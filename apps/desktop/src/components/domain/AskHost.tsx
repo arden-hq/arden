@@ -1,0 +1,30 @@
+import { useState, useSyncExternalStore } from "react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { answerAsk, currentAsk, subscribeAsk, type PendingAsk } from "@/lib/desktop/ask";
+
+export function AskHost() {
+  const ask = useSyncExternalStore(subscribeAsk, currentAsk);
+  const [shown, setShown] = useState<PendingAsk | null>(null);
+  const [text, setText] = useState("");
+  if (ask !== null && ask !== shown) {
+    setShown(ask);
+    setText(ask.kind === "text" ? ask.question.initial : "");
+  }
+  const field =
+    shown?.kind === "text"
+      ? { label: shown.question.label, value: text, onChange: setText }
+      : undefined;
+  return (
+    <ConfirmDialog
+      open={ask !== null}
+      title={shown?.question.title ?? ""}
+      message={shown?.kind === "confirm" ? shown.question.message : undefined}
+      cancelLabel="Cancel"
+      confirmLabel={shown?.question.confirmLabel ?? ""}
+      tone={shown?.kind === "confirm" ? (shown.question.tone ?? "danger") : "primary"}
+      field={field}
+      onCancel={() => answerAsk(field === undefined ? false : null)}
+      onConfirm={() => answerAsk(field === undefined ? true : text)}
+    />
+  );
+}

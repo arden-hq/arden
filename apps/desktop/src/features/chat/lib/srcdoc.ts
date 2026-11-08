@@ -1,0 +1,160 @@
+import { stackAttributes } from "@/components/layout/stackAttributes";
+import {
+  chartPartAttributes,
+  chartTipShellAttributes
+} from "@/components/ui/charts/chartLayoutRecipe";
+import { ROW_LIST_HAIRLINES } from "@/components/ui/ListRow";
+import { createScrollFadeRuntime, SCROLL_FADE } from "@/components/ui/scrollFadeRuntime";
+import { VISUALIZATION_RUNTIME_VERSION, type VisualizationLibrary } from "@arden-hq/protocol";
+import visualizationStyles from "./visualization.css?raw";
+import cornerStyles from "@/components/layout/corners.css?raw";
+import chartLayoutStyles from "@/components/layout/chart-layout.css?raw";
+import chartStyles from "@/components/ui/charts/charts.css?raw";
+import rowStyles from "@/components/layout/row-list.css?raw";
+import rowHairlines from "@/components/layout/row-hairlines.css?raw";
+import layoutStyles from "@/components/layout/layout.css?raw";
+import reducedMotionStyles from "@/design/reduced-motion.css?raw";
+import scrollStyles from "@/design/scroll.css?raw";
+import tickMask from "@/design/tick.svg?inline";
+import visualizationCharts from "./visualization-charts.js?raw";
+import visualizationTip from "./visualization-tip.js?raw";
+import visualizationTimeline from "./visualization-timeline.js?raw";
+import visualizationHistogram from "./visualization-histogram.js?raw";
+import visualizationHeatmap from "./visualization-heatmap.js?raw";
+import visualizationDiagram from "./visualization-diagram.js?raw";
+import visualizationRuntime from "./visualization-runtime.js?raw";
+
+const THEME_VARS = [
+  "--color-bg",
+  "--color-bg-main",
+  "--color-surface",
+  "--color-surface-soft",
+  "--color-surface-sunken",
+  "--color-code-bg",
+  "--color-line",
+  "--color-line-soft",
+  "--color-line-strong",
+  "--color-ink",
+  "--color-ink-soft",
+  "--color-on-ink",
+  "--color-muted",
+  "--color-faint",
+  "--color-whisper",
+  "--color-accent",
+  "--color-accent-soft",
+  "--color-accent-strong",
+  "--on-accent",
+  "--color-ok",
+  "--color-ok-soft",
+  "--color-warn",
+  "--color-warn-soft",
+  "--color-bad",
+  "--color-bad-soft",
+  "--color-info",
+  "--font-sans",
+  "--font-mono",
+  "--r-control",
+  "--r-menu",
+  "--r-shell",
+  "--r-row",
+  "--r-floor",
+  "--shadow-sm",
+  "--shadow-md",
+  "--shadow-pop",
+  "--color-surface-1",
+  "--color-surface-2",
+  "--color-surface-3",
+  "--color-surface-4",
+  "--shadow-1",
+  "--shadow-2",
+  "--shadow-3",
+  "--shadow-4",
+  "--shadow-color",
+  "--line",
+  "--ink",
+  "--ink-soft",
+  "--type-meta",
+  "--weight-medium",
+  "--leading-reading",
+  "--space-1",
+  "--space-2",
+  "--space-3",
+  "--state-hover-bg",
+  "--motion-snap",
+  "--motion-base",
+  "--motion-text-swap-ease",
+  "--smooth-out"
+] as const;
+
+export const VISUALIZATION_SANDBOX = "allow-scripts";
+
+const VISUALIZATION_CSP_META = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'">`;
+
+export interface VisualizationHostContext {
+  readonly reduceMotion: boolean;
+  readonly theme: "light" | "dark";
+  readonly themeVars: string;
+  readonly maxHeight: number;
+}
+
+export interface BuildVisualizationDocumentOptions {
+  readonly html: string;
+  readonly themeVars: string;
+  readonly theme?: "light" | "dark";
+  readonly libraries: ReadonlyArray<VisualizationLibrary>;
+  readonly librarySources: VisualizationLibrarySources;
+  readonly fontFaces?: string;
+}
+
+export type VisualizationLibrarySources = Readonly<Partial<Record<VisualizationLibrary, string>>>;
+
+const script = (source: string): string =>
+  `<script>${source.replaceAll("</script", "<\\/script")}</script>`;
+
+export function snapshotThemeVars(root: Element): string {
+  const style = getComputedStyle(root);
+  return THEME_VARS.map((name) => `${name}:${style.getPropertyValue(name).trim()}`)
+    .filter((declaration) => !declaration.endsWith(":"))
+    .join(";");
+}
+
+export function hostTheme(root: Element): "light" | "dark" {
+  return root.getAttribute("data-theme") === "dark" ? "dark" : "light";
+}
+
+export function hostContext(root: Element, maxHeight: number): VisualizationHostContext {
+  return {
+    theme: hostTheme(root),
+    themeVars: snapshotThemeVars(root),
+    maxHeight,
+    reduceMotion: root.getAttribute("data-reduce-motion") === "true"
+  };
+}
+
+export function buildSrcdoc({
+  html,
+  themeVars,
+  theme = "light",
+  libraries,
+  librarySources,
+  fontFaces = ""
+}: BuildVisualizationDocumentOptions): string {
+  const librariesSource = libraries
+    .map((library) => {
+      const source = librarySources[library];
+      if (source === undefined) throw new Error(`Missing visualization library: ${library}`);
+      return script(source);
+    })
+    .join("");
+  const chartLayoutSource = `const stackAttributes = ${stackAttributes.toString()};
+const chartPartAttributes = ${chartPartAttributes.toString()};
+const chartTipShellAttributes = ${chartTipShellAttributes.toString()};
+const chartHairlines = ${JSON.stringify(ROW_LIST_HAIRLINES)};`;
+  const scrollFadeSource = `const scrollFade = (${createScrollFadeRuntime.toString()})({className:${JSON.stringify(SCROLL_FADE)}});`;
+  return (
+    `<!doctype html><html style="color-scheme:${theme}" data-visualization-runtime="${VISUALIZATION_RUNTIME_VERSION}">` +
+    `<head><meta charset="utf-8">${VISUALIZATION_CSP_META}` +
+    `<style>${fontFaces}:root{${themeVars};--tick-mask:url("${tickMask}")}${visualizationStyles}${chartStyles}${layoutStyles}${chartLayoutStyles}${cornerStyles}${rowStyles}${rowHairlines}${scrollStyles}${reducedMotionStyles}</style>${librariesSource}${script(`(() => {\n"use strict";\n${chartLayoutSource}\n${scrollFadeSource}\n${visualizationCharts}\n${visualizationTip}\n${visualizationTimeline}\n${visualizationHistogram}\n${visualizationHeatmap}\n${visualizationDiagram}\n${visualizationRuntime}\n})();`)}` +
+    `</head><body>${html}</body></html>`
+  );
+}

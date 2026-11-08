@@ -1,0 +1,76 @@
+import type { State } from "@/stores/types";
+import { sessionById } from "@/stores/session-sets";
+import {
+  agentsWorkingFor,
+  delegatedWorkState,
+  selectAgentActivityRows
+} from "@/stores/background-agent-domain";
+import type { RunActivity } from "@arden-hq/protocol/chat";
+
+export type ConversationActivityState = Pick<
+  State,
+  | "sessions"
+  | "backgroundAgents"
+  | "running"
+  | "currentSessionId"
+  | "currentRunId"
+  | "acceptedRunObservation"
+>;
+
+function sessionActivity(
+  state: ConversationActivityState,
+  sessionId: string | null,
+  runId: string | null
+): RunActivity | undefined {
+  if (sessionId === null || runId === null) return undefined;
+  const own = sessionById(state.sessions, sessionId);
+  if (own?.is_active && own.active_run_id === runId && own.current_activity?.run_id === runId)
+    return own.current_activity ?? undefined;
+  const child = Object.values(selectAgentActivityRows(state)).find(
+    (agent) => agent.childSessionId === sessionId
+  );
+  return child?.status === "running" &&
+    child.activeRunId === runId &&
+    child.currentActivity?.run_id === runId
+    ? child.currentActivity
+    : undefined;
+}
+
+export function conversationActivity({
+  state,
+  sessionId,
+  runId
+}: {
+  readonly state: ConversationActivityState;
+  readonly sessionId: string | null;
+  readonly runId: string | null;
+}): {
+  readonly purpose: string | undefined;
+  readonly remainingWork: boolean;
+  readonly delegatedRunId?: string | undefined;
+  readonly delegated: ReturnType<typeof delegatedWorkState>;
+} {
+  const own = sessionActivity(state, sessionId, runId);
+  if (sessionId === null) return { purpose: undefined, remainingWork: false, delegated: undefined };
+  const rows = selectAgentActivityRows(state);
+  const agents = agentsWorkingFor(rows, sessionId, "nearest");
+  const active = agents.filter((agent) => agent.status === "running");
+  const child =
+    active.find(
+      (agent) =>
+        agent.currentActivity?.run_id === agent.activeRunId && agent.currentActivity?.purpose
+    ) ?? active.find((agent) => agent.activeRunId !== undefined);
+  const childPurpose =
+    child?.currentActivity?.run_id === child?.activeRunId
+      ? (child?.currentActivity?.purpose ?? undefined)
+      : undefined;
+  return {
+    purpose: own?.purpose ?? childPurpose,
+    ...(runId === null && child?.activeRunId ? { delegatedRunId: child.activeRunId } : {}),
+    remainingWork: (own?.active_tool_call_ids?.length ?? 0) > 0 || agents.length > 0,
+    delegated:
+      (own?.active_tool_call_ids?.length ?? 0) > 0
+        ? undefined
+        : delegatedWorkState({ rows, sessionId })
+  };
+}

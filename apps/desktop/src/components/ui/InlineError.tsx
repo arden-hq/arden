@@ -1,0 +1,42 @@
+import type { ReactNode } from "react";
+import clsx from "clsx";
+import { Button } from "@/components/ui/Button";
+
+export function InlineError({
+  children,
+  onRetry,
+  action,
+  tone = "bad",
+  className,
+  id,
+  role
+}: {
+  readonly id?: string | undefined;
+  readonly tone?: "bad" | "muted";
+  readonly role?: "alert" | "status";
+  readonly children: ReactNode;
+  readonly onRetry?: () => void;
+  readonly action?: ReactNode;
+  readonly className?: string;
+}) {
+  return (
+    <p
+      id={id}
+      role={role ?? (tone === "bad" ? "alert" : "status")}
+      data-tone={tone}
+      className={clsx("inline-error", className)}
+    >
+      {children}
+      {(onRetry || action) && (
+        <span className="inline-error__action">
+          {onRetry && (
+            <Button variant="quiet" size="sm" onClick={onRetry}>
+              Retry
+            </Button>
+          )}
+          {action}
+        </span>
+      )}
+    </p>
+  );
+}

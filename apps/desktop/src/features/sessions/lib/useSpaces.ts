@@ -1,0 +1,244 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { SpaceSummary } from "@/api/spaces";
+import type { SessionListItem } from "@/api/types";
+import {
+  BEAT_S,
+  spaceMarkState,
+  type SpaceMarkBeat,
+  type SpaceMarkState
+} from "@/components/domain/space-mark/causticRenderer";
+import { approvalsOf } from "@/features/inbox";
+import { spaceState, isSystemRun } from "@arden-hq/protocol/views";
+import { useRailAsks, type RailAsk } from "@/hooks/useRailAsks";
+import { inlineLabel } from "@/lib/markdown/inlineMarkup";
+import { useStore } from "@/stores";
+import {
+  selectUnreadSessionIds,
+  selectViewedSessionId,
+  selectWorkingChatIds,
+  sessionById
+} from "@/stores/session-sets";
+import { indexSpaceSessions } from "@/features/sessions/lib/spaceSessionIndex";
+
+export interface SpaceItem {
+  readonly space: SpaceSummary;
+  readonly ask: string | undefined;
+  readonly workingSessionId: string | null;
+  readonly workingRunId: string | null;
+  readonly state: SpaceMarkState;
+  readonly active: boolean;
+  readonly unread: boolean;
+}
+
+const NO_ASKS: readonly RailAsk[] = [];
+type InboxApprovalItem = ReturnType<typeof approvalsOf>[number];
+const NO_APPROVALS: readonly InboxApprovalItem[] = [];
+const NO_BEATS: ReadonlyMap<string, SpaceMarkBeat> = new Map();
+const SPACE_BEAT_MS = BEAT_S * 1000;
+const RUN_END_WAIT_MS = 5000;
+
+function waitingSessionIds(
+  sessions: readonly SessionListItem[],
+  asks: readonly RailAsk[],
+  approvals: readonly InboxApprovalItem[],
+  foregroundApprovals: readonly { readonly sessionId?: string | undefined }[]
+): ReadonlySet<string> {
+  const waiting = new Set<string>();
+  for (const row of sessions)
+    if ((row.pending_approvals_count ?? 0) > 0 || (row.pending_connections_count ?? 0) > 0)
+      waiting.add(row.session_id);
+  for (const { question } of asks) {
+    waiting.add(question.session_id);
+    waiting.add(question.destination_session_id);
+  }
+  for (const approval of approvals) {
+    waiting.add(approval.session_id);
+    if (approval.destination_session_id) waiting.add(approval.destination_session_id);
+  }
+  for (const { sessionId } of foregroundApprovals) if (sessionId) waiting.add(sessionId);
+  return waiting;
+}
+
+function beatOf(row: SessionListItem | undefined): SpaceMarkBeat | "none" | undefined {
+  switch (row?.run_status) {
+    case "completed":
+      return "finished";
+    case "error":
+      return "failed";
+    case "pending":
+    case "running":
+      return undefined;
+    case "interrupted":
+    case "cancelled":
+    case null:
+    case undefined:
+      return "none";
+  }
+}
+
+export function useSpaces(): readonly SpaceItem[] {
+  const currentSessionId = useStore((s) => selectViewedSessionId(s));
+  const foregroundSessionId = useStore((s) => s.currentSessionId);
+  const foregroundRunId = useStore((s) => (s.running || s.compacting ? s.currentRunId : null));
+  const foregroundBusy = useStore((s) => s.running || s.compacting);
+  const openSpaceKey = useStore((s) => s.spaces.openSpaceKey);
+  const atPanel = useStore((s) => s.workspace?.panel != null);
+  const sessions = useStore((s) => s.sessions);
+  const overview = useStore((s) => s.spaces.overview);
+  const chatWorkingIds = useStore(selectWorkingChatIds);
+  const unreadIds = useStore(selectUnreadSessionIds);
+  const asks = useRailAsks();
+  const inbox = useStore((s) => s.inbox.view);
+  const approvals = useMemo(() => (inbox ? approvalsOf(inbox) : NO_APPROVALS), [inbox]);
+  const foregroundApprovals = useStore((s) => s.pendingApprovals);
+  const [beats, setBeats] = useState<ReadonlyMap<string, SpaceMarkBeat>>(NO_BEATS);
+  const built = useMemo(() => {
+    const index = indexSpaceSessions(sessions, chatWorkingIds, unreadIds);
+    const current = sessionById(sessions, currentSessionId);
+    const runningSession = sessionById(sessions, foregroundSessionId);
+    const rosterRunId = runningSession?.is_active ? (runningSession.active_run_id ?? null) : null;
+    const visibleRunId = foregroundBusy ? foregroundRunId : rosterRunId;
+    const foregroundSpace =
+      runningSession &&
+      !isSystemRun(runningSession) &&
+      (foregroundBusy || chatWorkingIds.has(runningSession.session_id))
+        ? runningSession.space_id
+        : undefined;
+    const openKey = atPanel ? undefined : (current?.space_id ?? openSpaceKey ?? undefined);
+    const waiting = waitingSessionIds(sessions, asks.all, approvals, foregroundApprovals);
+    const blockedSpaces = new Set<string>();
+    for (const row of sessions)
+      if (
+        row.space_id &&
+        chatWorkingIds.has(row.session_id) &&
+        !isSystemRun(row) &&
+        waiting.has(row.session_id)
+      )
+        blockedSpaces.add(row.space_id);
+    if (foregroundSpace && foregroundSessionId && waiting.has(foregroundSessionId))
+      blockedSpaces.add(foregroundSpace);
+    return (overview?.spaces ?? []).map((space) => {
+      const activity = index.get(space.key);
+      const chat = activity?.workingChat;
+      const foreground = foregroundSpace === space.key;
+      const listedRunId = chat?.is_active ? (chat.active_run_id ?? null) : null;
+      const { tone, ask } = spaceState({
+        reviewing: space.live,
+        working: foreground || activity?.working === true,
+        asks: (asks.bySpace.get(space.key) ?? NO_ASKS).map((entry) => inlineLabel(entry.text))
+      });
+      return {
+        space,
+        ask: ask?.text,
+        workingSessionId: foreground ? foregroundSessionId : (chat?.session_id ?? null),
+        workingRunId: foreground ? visibleRunId : listedRunId,
+        state: spaceMarkState({
+          working: tone === "working",
+          blocked: blockedSpaces.has(space.key),
+          asking: tone === "asks",
+          beat: beats.get(space.key)
+        }),
+        active: openKey === space.key,
+        unread: activity?.unread === true
+      };
+    });
+  }, [
+    approvals,
+    asks,
+    atPanel,
+    beats,
+    foregroundApprovals,
+    chatWorkingIds,
+    currentSessionId,
+    openSpaceKey,
+    overview,
+    foregroundBusy,
+    foregroundRunId,
+    foregroundSessionId,
+    sessions,
+    unreadIds
+  ]);
+  const [shown, setShown] = useState<readonly SpaceItem[]>(built);
+  const next = reuseSpaceItems(shown, built);
+  if (next !== shown) setShown(next);
+  useRunEndBeats(next, sessions, setBeats);
+  return next;
+}
+
+function useRunEndBeats(
+  items: readonly SpaceItem[],
+  sessions: readonly SessionListItem[],
+  setBeats: (
+    update: (current: ReadonlyMap<string, SpaceMarkBeat>) => ReadonlyMap<string, SpaceMarkBeat>
+  ) => void
+): void {
+  const runs = useRef(new Map<string, { sessionId: string; stoppedAt: number }>());
+  const timers = useRef(new Map<string, number>());
+  useEffect(() => {
+    const now = Date.now();
+    const ended: [string, SpaceMarkBeat][] = [];
+    for (const item of items) {
+      const key = item.space.key;
+      if (item.state === "working" || item.state === "blocked") {
+        if (item.workingSessionId)
+          runs.current.set(key, { sessionId: item.workingSessionId, stoppedAt: 0 });
+        continue;
+      }
+      const run = runs.current.get(key);
+      if (!run) continue;
+      if (run.stoppedAt === 0) run.stoppedAt = now;
+      const beat = beatOf(sessionById(sessions, run.sessionId));
+      if (beat === undefined && now - run.stoppedAt < RUN_END_WAIT_MS) continue;
+      runs.current.delete(key);
+      if (beat !== undefined && beat !== "none") ended.push([key, beat]);
+    }
+    if (ended.length === 0) return;
+    setBeats((current) => new Map([...current, ...ended]));
+    for (const [key] of ended) {
+      window.clearTimeout(timers.current.get(key));
+      timers.current.set(
+        key,
+        window.setTimeout(() => {
+          timers.current.delete(key);
+          setBeats((current) => {
+            const next = new Map(current);
+            next.delete(key);
+            return next;
+          });
+        }, SPACE_BEAT_MS)
+      );
+    }
+  }, [items, sessions, setBeats]);
+  useEffect(() => {
+    const pending = timers.current;
+    return () => {
+      for (const timer of pending.values()) window.clearTimeout(timer);
+    };
+  }, []);
+}
+
+function reuseSpaceItems(
+  previous: readonly SpaceItem[],
+  next: readonly SpaceItem[]
+): readonly SpaceItem[] {
+  const before = new Map(previous.map((item) => [item.space.key, item]));
+  const items = next.map((item) => {
+    const old = before.get(item.space.key);
+    return old !== undefined && sameSpaceItem(old, item) ? old : item;
+  });
+  return items.length === previous.length && items.every((item, index) => item === previous[index])
+    ? previous
+    : items;
+}
+
+function sameSpaceItem(a: SpaceItem, b: SpaceItem): boolean {
+  return (
+    a.space === b.space &&
+    a.state === b.state &&
+    a.active === b.active &&
+    a.ask === b.ask &&
+    a.unread === b.unread &&
+    a.workingSessionId === b.workingSessionId &&
+    a.workingRunId === b.workingRunId
+  );
+}

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+/* A generic mail window in the macOS style (not Arden UI, no brand): the thing
+   a visitor hands to Arden. Rendered to renewal-shot.png for the capture. */
+html, body { margin: 0; background: transparent; font: 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; color: #1d1d1f; -webkit-font-smoothing: antialiased; }
+.mail { width: 780px; height: 480px; border-radius: 12px; overflow: hidden; background: #fff; box-shadow: 0 0 0 .5px rgb(0 0 0 / 22%); display: grid; grid-template-columns: 168px 250px 1fr; }
+.side { background: #eceaf0; padding: 14px 8px 0; border-right: .5px solid #d9d7dd; }
+.lights { display: flex; gap: 8px; padding: 0 6px 18px; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgb(0 0 0 / 12%); }
+.sec { font-size: 11px; font-weight: 600; color: #8e8e93; padding: 6px 8px 4px; }
+.box { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; font-size: 13px; }
+.box svg { width: 15px; height: 15px; color: #007aff; flex: none; }
+.box.on { background: rgb(0 0 0 / 8%); }
+.box em { margin-left: auto; font-style: normal; color: #8e8e93; font-size: 12px; }
+.list { border-right: .5px solid #e3e3e6; }
+.list .bar { height: 52px; display: flex; align-items: flex-end; padding: 0 14px 8px; font-weight: 700; font-size: 15px; border-bottom: .5px solid #e3e3e6; }
+.list .bar small { margin-left: 6px; font-weight: 400; color: #8e8e93; font-size: 12px; }
+.msg { padding: 10px 14px 10px 22px; border-bottom: .5px solid #ececef; position: relative; }
+.msg b { display: flex; justify-content: space-between; font-size: 13px; }
+.msg b span { font-weight: 400; color: #8e8e93; font-size: 12px; }
+.msg div { font-size: 12.5px; }
+.msg p { margin: 2px 0 0; color: #8e8e93; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msg.unread::before { content: ""; position: absolute; left: 8px; top: 15px; width: 8px; height: 8px; border-radius: 50%; background: #007aff; }
+.msg.on { background: #0a66d8; color: #fff; }
+.msg.on b span, .msg.on p { color: rgb(255 255 255 / 80%); }
+.read { display: flex; flex-direction: column; }
+.read .bar { height: 52px; border-bottom: .5px solid #e3e3e6; display: flex; align-items: center; justify-content: flex-end; gap: 16px; padding: 0 16px; color: #8e8e93; }
+.read .bar svg { width: 17px; height: 17px; }
+.head { display: flex; gap: 10px; padding: 14px 20px 12px; border-bottom: .5px solid #ececef; }
+.avatar { width: 34px; height: 34px; border-radius: 50%; background: linear-gradient(#9fa6b2, #7d8492); color: #fff; display: grid; place-items: center; font-weight: 600; font-size: 13px; }
+.head b { display: block; font-size: 13px; }
+.head small { color: #8e8e93; font-size: 12px; }
+.head time { margin-left: auto; color: #8e8e93; font-size: 12px; }
+.content { padding: 22px 26px; }
+.content h1 { font-size: 20px; margin: 0 0 6px; letter-spacing: -.01em; }
+.content .muted { color: #6e6e73; }
+.card { margin-top: 18px; border: .5px solid #e3e3e6; border-radius: 10px; padding: 14px 16px; display: grid; grid-template-columns: 1fr auto; row-gap: 8px; }
+.card span { color: #6e6e73; }
+.card strong { font-size: 13px; text-align: right; }
+.card .big { font-size: 22px; font-weight: 600; letter-spacing: -.02em; }
+.btn { display: inline-block; margin-top: 18px; padding: 7px 14px; border-radius: 7px; background: #1d1d1f; color: #fff; font-weight: 500; font-size: 12.5px; }
+/* Mail in dark appearance (?dark), for the dark landing */
+html.dark body { color: #f5f5f7; }
+html.dark .mail { background: #1e1e1e; box-shadow: 0 0 0 .5px rgb(255 255 255 / 16%); }
+html.dark .side { background: #2a2a2d; border-right-color: #3a3a3d; }
+html.dark .box.on { background: rgb(255 255 255 / 10%); }
+html.dark .list, html.dark .list .bar, html.dark .read .bar, html.dark .msg, html.dark .head { border-color: #333336; }
+html.dark .card { border-color: #3a3a3d; }
+html.dark .content .muted, html.dark .card span { color: #a1a1a6; }
+html.dark .btn { background: #f5f5f7; color: #1d1d1f; }
+</style>
+</head>
+<body>
+<script>if (location.search.includes("dark")) document.documentElement.classList.add("dark");</script>
+<div class="mail">
+  <div class="side">
+    <div class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+    <div class="sec">Favorites</div>
+    <div class="box on"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 9h3l1 2h4l1-2h3M2 9l2-5h8l2 5v3H2z"/></svg>Inbox<em>4</em></div>
+    <div class="box"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="m2 8 12-5-4 11-2-5z"/></svg>Sent</div>
+    <div class="box"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 3h8v11l-4-3-4 3z"/></svg>Flagged</div>
+    <div class="sec">Mailboxes</div>
+    <div class="box"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5h12v8H2zM5 5V3h6v2"/></svg>Receipts</div>
+    <div class="box"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5h12v8H2zM5 5V3h6v2"/></svg>Bills</div>
+  </div>
+  <div class="list">
+    <div class="bar">Inbox<small>4 unread</small></div>
+    <div class="msg unread"><b>Photo app<span>9:12</span></b><div>Your yearly plan renews soon</div><p>Your plan renews on October 12 for €18.00.</p></div>
+    <div class="msg unread"><b>Bank<span>8:40</span></b><div>Your September statement</div><p>Your statement for September is ready to view.</p></div>
+    <div class="msg unread on"><b>Cloud<span>9:30</span></b><div>Your October invoice</div><p>Invoice CL-2210 · €21.40 · due October 15.</p></div>
+    <div class="msg unread"><b>Security<span>Yesterday</span></b><div>New sign-in on a Mac</div><p>We noticed a new sign-in to your account.</p></div>
+  </div>
+  <div class="read">
+    <div class="bar"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M7 5 3 9l4 4M3 9h9a3 3 0 0 1 3 3v1"/></svg><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 5h12M6 5V3h6v2M5 5l1 10h6l1-10"/></svg><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M5 3h8v12l-4-3-4 3z"/></svg></div>
+    <div class="head"><span class="avatar">C</span><div><b>Cloud</b><small>Billing · to me</small></div><time>Today, 9:30</time></div>
+    <div class="content">
+      <h1>Your October invoice</h1>
+      <div class="muted">Invoice CL-2210 for storage and compute.</div>
+      <div class="card"><span>Period</span><strong>Oct 1 – Oct 31</strong><span>Due</span><strong>October 15</strong><span>Total</span><strong class="big">€21.40</strong></div>
+      <div class="btn">Pay invoice</div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,48 @@
+{
+  "ignoreCommand": "prev=\"${VERCEL_GIT_PREVIOUS_SHA:-}\"; if [ -n \"$prev\" ] && git cat-file -e \"$prev^{commit}\" 2>/dev/null; then git diff --quiet \"$prev\" HEAD -- .; else exit 1; fi",
+  "rewrites": [
+    {
+      "source": "/download",
+      "destination": "/api/download"
+    },
+    {
+      "source": "/faq",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/terms",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/privacy",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/admin/:path*",
+      "destination": "/index.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/admin/:path*",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store"
+        }
+      ]
+    }
+  ]
+}

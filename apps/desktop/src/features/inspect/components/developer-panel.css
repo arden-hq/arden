@@ -1,0 +1,97 @@
+.developer-panel {
+  position: fixed;
+  z-index: calc(var(--z-demo) + 2);
+  top: 52px;
+  right: var(--space-3);
+  width: var(--surface-width-inspector);
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 68px);
+  color: var(--ink);
+  font: var(--type-meta);
+}
+.developer-panel :focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.developer-panel .developer-hint {
+  color: var(--ink-soft);
+  font: var(--type-meta);
+  margin: 0;
+}
+.developer-panel .developer-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.developer-calls {
+  width: 100%;
+  border-collapse: collapse;
+}
+.developer-calls th {
+  color: var(--ink-soft);
+  font-weight: inherit;
+  text-align: left;
+}
+.developer-calls th,
+.developer-calls td {
+  padding: var(--space-0-5) 0;
+  white-space: nowrap;
+}
+.developer-calls-total td {
+  border-top: 1px solid var(--edge);
+}
+.developer-panel .developer-line,
+.developer-event-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.developer-id,
+.developer-run-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  white-space: nowrap;
+}
+.developer-run-head > .developer-id {
+  flex: 1;
+}
+.developer-id code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-soft);
+  font: var(--type-code-meta);
+}
+.developer-events {
+  display: flex;
+  flex-direction: column;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.developer-event {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-0-5) var(--space-1);
+  border-radius: var(--r-control);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+}
+.developer-event:hover {
+  background: var(--state-hover-bg);
+}
+.developer-event-type {
+  flex: 1;
+  min-width: 0;
+}
+.developer-event > .developer-num:first-child {
+  flex: none;
+  min-width: 4ch;
+}

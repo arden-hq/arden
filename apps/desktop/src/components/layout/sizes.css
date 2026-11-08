@@ -1,0 +1,89 @@
+:root {
+  --line-gap: var(--space-2);
+  --edge-min: var(--space-2);
+}
+
+:root {
+  --section-label-height: var(--control-size-sm);
+  --section-label-gap: var(--space-2);
+  --section-gap: var(--space-5);
+}
+
+:root {
+  --surface-width-ticket: 26rem;
+  --surface-width-inspector: 22.5rem;
+  --peek-width: clamp(21.25rem, 27vw, 24.5rem);
+}
+
+.surface-head[data-kind="page"] {
+  --head-pad-top: 0px;
+  --head-pad-bottom: var(--space-4);
+  --head-pad-start: calc(var(--surface-inset) + var(--text-inset));
+  --head-inset-end: var(--surface-inset);
+  --head-title-inset: 0px;
+  --head-min-height: 0px;
+}
+.surface-head[data-kind="bar"] {
+  --head-pad-top: 0px;
+  --head-pad-bottom: 0px;
+  --head-pad-start: var(--chrome-chat-title-start);
+  --head-inset-end: var(--chrome-chat-title-end-inset);
+  --head-title-inset: 0px;
+  --head-min-height: 52px;
+}
+.surface-head:is([data-kind="peek"], [data-kind="dialog"]) {
+  --head-pad-top: var(--surface-inset);
+  --head-pad-bottom: 0px;
+  --head-pad-start: var(--surface-inset);
+  --head-inset-end: var(--surface-inset);
+  --head-title-inset: var(--text-inset);
+  --head-min-height: 0px;
+}
+
+/* A modal's head row: one fixed height, the title centred in it, no inset above
+   (Codex 46, Grok 48, Claude 56, Muse 60: .local/demos/settings-modal/refs.md).
+   The page head and the nav head of a modal both read it, so their titles share a baseline. */
+:root {
+  --modal-head-height: 3.5rem;
+}
+.surface-head[data-row] {
+  --head-pad-top: 0px;
+  --head-pad-bottom: 0px;
+  --head-min-height: var(--modal-head-height);
+}
+/* A reading page's title stands on its body's text line (the card inset). */
+.surface-page[data-page="reading"] > .surface-head {
+  --head-pad-start: var(--card-inset);
+  --head-title-inset: 0px;
+}
+.surface-page[data-page="editor"] {
+  --surface-inset: var(--space-1-5);
+  --content-gutter: clamp(1rem, 2.5vw, 2rem);
+  --page-pad-top: 2.875rem;
+  --page-pad-bottom: 0px;
+  --page-foot-size: 3.375rem;
+}
+@media (max-width: 46.25rem) {
+  .surface-page[data-page="editor"] {
+    --page-pad-top: 3.5rem;
+  }
+}
+@media (max-width: 31rem) {
+  .surface-page[data-page="editor"] {
+    --content-gutter: var(--space-3);
+  }
+}
+
+[data-column="card"] {
+  --column-room: var(--space-4);
+}
+[data-column="pop"] {
+  --column-room: var(--space-3);
+}
+[data-column="note"] {
+  --column-room: var(--space-2-5);
+}
+
+:root {
+  --quote-measure: 16rem;
+}

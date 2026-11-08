@@ -1,0 +1,247 @@
+.feedback-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-nested) - 1);
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 38%);
+  --mark: #5b55ee;
+  --mark-ink: #fff;
+  --mark-ring: #fff;
+}
+
+.feedback-pending {
+  position: absolute;
+  border: 1px solid var(--mark);
+  border-radius: var(--r-mark);
+  background: color-mix(in oklab, var(--mark) 10%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--mark-ring) 55%, transparent);
+  pointer-events: none;
+}
+
+.feedback-mark {
+  position: absolute;
+  /* A native <button>: strip the UA control chrome so the mark keeps the
+     geometry it had as a div. .feedback-mark-area restyles it below. */
+  appearance: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  touch-action: none;
+  cursor: move;
+}
+
+.feedback-mark:not(:disabled):active {
+  transform: none;
+}
+
+.feedback-mark:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.feedback-mark-area {
+  border: 2px solid var(--mark);
+  border-radius: var(--r-mark);
+  background: color-mix(in oklab, var(--mark) 8%, transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--mark-ring) 50%, transparent),
+    inset 0 0 0 1px color-mix(in oklab, var(--mark-ring) 50%, transparent);
+}
+
+.feedback-mark-number {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 1.375rem;
+  height: 1.375rem;
+  transform: translate(-50%, -50%);
+  border-radius: var(--r-circle);
+  color: var(--mark-ink);
+  background: var(--mark);
+  box-shadow:
+    0 0 0 2px var(--mark-ring),
+    0 1px 3px rgb(0 0 0 / 35%);
+  font: var(--type-meta-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.feedback-mark-area > .feedback-mark-number {
+  left: 0.375rem;
+  top: 0.375rem;
+  transform: none;
+}
+.feedback-mark[data-active] > .feedback-mark-number {
+  box-shadow:
+    0 0 0 2px var(--mark-ring),
+    0 0 0 5px color-mix(in oklab, var(--mark) 32%, transparent),
+    0 1px 3px rgb(0 0 0 / 35%);
+}
+
+.feedback-mark-grip {
+  position: absolute;
+  width: 0.625rem;
+  height: 0.625rem;
+  border: 1px solid var(--mark);
+  border-radius: var(--r-mark);
+  background: var(--mark-ring);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 30%);
+}
+
+.feedback-mark-grip[data-handle="nw"] {
+  left: -0.375rem;
+  top: -0.375rem;
+  cursor: nwse-resize;
+}
+.feedback-mark-grip[data-handle="ne"] {
+  right: -0.375rem;
+  top: -0.375rem;
+  cursor: nesw-resize;
+}
+.feedback-mark-grip[data-handle="sw"] {
+  left: -0.375rem;
+  bottom: -0.375rem;
+  cursor: nesw-resize;
+}
+.feedback-mark-grip[data-handle="se"] {
+  right: -0.375rem;
+  bottom: -0.375rem;
+  cursor: nwse-resize;
+}
+
+.feedback-note {
+  position: absolute;
+  z-index: var(--z-raised);
+  width: 14rem;
+  border-radius: var(--r-shell-square);
+  color: var(--ink);
+  background: var(--card);
+  box-shadow: var(--shadow-5);
+  line-height: var(--leading-body);
+}
+
+.feedback-note[data-place="right"] {
+  transform: translate(1.125rem, -0.625rem);
+}
+.feedback-note[data-place="left"] {
+  transform: translate(calc(-100% - 1.125rem), -0.625rem);
+}
+.feedback-note[data-place="right-up"] {
+  transform: translate(1.125rem, calc(-100% + 0.625rem));
+}
+.feedback-note[data-place="left-up"] {
+  transform: translate(calc(-100% - 1.125rem), calc(-100% + 0.625rem));
+}
+.feedback-note[data-place="above"] {
+  transform: translate(-0.125rem, calc(-100% - 1.25rem));
+}
+.feedback-note[data-place="above-end"] {
+  transform: translate(calc(-100% + 0.125rem), calc(-100% - 1.25rem));
+}
+.feedback-note[data-place="below"] {
+  transform: translate(-0.125rem, 0.75rem);
+}
+.feedback-note[data-place="below-end"] {
+  transform: translate(calc(-100% + 0.125rem), 0.75rem);
+}
+.feedback-note[data-active] {
+  z-index: var(--z-sticky);
+}
+
+.feedback-note textarea {
+  min-height: 2.75rem;
+  max-height: 9rem;
+}
+
+.feedback-note-read {
+  min-height: 1.125rem;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+  font: var(--type-body);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.feedback-note-empty {
+  color: var(--whisper);
+}
+
+.feedback-panel {
+  position: fixed;
+  z-index: var(--z-nested);
+  right: 0;
+  bottom: var(--space-5);
+  left: 0;
+  width: min(34rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 4rem);
+  margin-inline: auto;
+  color: var(--ink);
+}
+
+.feedback-panel__title {
+  color: var(--ink);
+}
+
+.feedback-reply > span {
+  color: var(--muted);
+  font: var(--type-meta);
+}
+
+.feedback-panel textarea {
+  min-height: 3rem;
+  max-height: 11rem;
+}
+
+.feedback-panel[data-phase="sent"],
+.feedback-panel[data-phase="queued"] {
+  width: fit-content;
+  max-width: min(34rem, calc(100vw - 2rem));
+  border-radius: var(--r-shell-square);
+}
+
+.feedback-success > svg {
+  color: var(--success);
+}
+
+.feedback-success p {
+  font: var(--type-control);
+}
+
+.feedback-editor {
+  overflow: hidden;
+}
+.feedback-editor[data-mode="crop"],
+.feedback-editor[data-mode="hide"] {
+  cursor: crosshair;
+}
+
+.feedback-editor-selection {
+  position: absolute;
+  background: var(--ink);
+  opacity: 0.82;
+  pointer-events: none;
+}
+
+.feedback-editor[data-mode="crop"] .feedback-editor-selection {
+  background: transparent;
+  opacity: 1;
+  outline: 1px solid var(--paper);
+  box-shadow: 0 0 0 100vmax rgb(0 0 0 / 40%);
+}
+
+.feedback-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.feedback-editor-actions > :last-child {
+  margin-left: auto;
+}

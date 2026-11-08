@@ -1,0 +1,52 @@
+.service-status-column {
+  width: min(100%, 32rem);
+  display: grid;
+  justify-items: center;
+  text-align: center;
+}
+.service-status-column > h1 {
+  margin: 0;
+  padding-block-start: var(--space-5);
+}
+.service-status-column > .service-fail__what {
+  margin: 0;
+  padding-block-start: var(--space-2);
+}
+.service-status-column
+  > :is(.service-fail__acts, .service-updating__progress, .service-fail__details) {
+  padding-block-start: var(--space-5);
+}
+.service-status-column > .service-fail__acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}
+.service-status-column > .service-fail__retrying {
+  margin-block-start: var(--space-2-5);
+}
+.service-status-column .service-fail__details .disclosure__body > .service-fail__tech {
+  margin-block-start: var(--space-2-5);
+}
+.recovery-place {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-8);
+}
+.recovery-panel {
+  max-width: 480px;
+  padding: var(--space-6);
+  display: grid;
+  row-gap: var(--space-2);
+}
+.recovery-panel > :nth-child(3) {
+  padding-block-start: var(--space-1);
+}
+.recovery-panel > .recovery-panel__actions {
+  padding-block-start: var(--space-2);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}

@@ -1,0 +1,167 @@
+import type { ReactNode } from "react";
+import { useMutationState } from "@/hooks/useMutationState";
+import type { RunQuestion as Question } from "@arden-hq/protocol/runs";
+import { focusOpenLabel, type FocusChoice } from "@arden-hq/protocol/sessions/focus-choices";
+import { navigateToAppDestinationRef } from "@/actions/navigation";
+import { Button } from "@/components/ui/Button";
+import { formatMessageTime, formatPastInWords } from "@/lib/format/format";
+import { focusDecisions, settleFocusChoice, useFocusChoice } from "@/stores/focusChoices";
+import { CardFoot } from "@/components/ui/CardParts";
+import { AskPart, AskShell, type AskHead } from "@/components/ui/AskShell";
+import { reportActionFailure } from "@/lib/format/actionFailure";
+import { InlineError } from "@/components/ui/InlineError";
+
+function openLabel(choice: FocusChoice): string {
+  return focusOpenLabel(choice.target);
+}
+
+function settledAnswer(choice: FocusChoice | null): string {
+  if (choice === null) return "Answered";
+  return choice.decision === "continue_here" ? "Continue here" : openLabel(choice);
+}
+
+function openFailure(result: Awaited<ReturnType<typeof navigateToAppDestinationRef>>) {
+  if (result.ok) return null;
+  return result.reason === "unavailable"
+    ? result.error
+    : "Couldn’t open that chat. Press Open again.";
+}
+
+export function FocusAsk({
+  question,
+  mutable,
+  head,
+  record
+}: {
+  question: Question;
+  mutable: boolean;
+  head: (when: ReactNode) => AskHead | null;
+  record?: string | undefined;
+}) {
+  const entry = useFocusChoice(question);
+  const busy = focusDecisions.useStore((state) => state.settling.has(question.question_id));
+  const { error, fail: setError } = useMutationState();
+  const choice = entry?.value ?? null;
+  const settledChoice = choice !== null && choice.status === "settled" ? choice : null;
+  const open = async (decision: "continue_here" | "open_target") => {
+    if (choice === null) return;
+    setError(null);
+    let failure: string | null = null;
+    try {
+      const receipt = await settleFocusChoice(question, choice, decision);
+      if (decision === "open_target") {
+        if (receipt !== null) {
+          const result = await navigateToAppDestinationRef({
+            kind: "session",
+            session_ref: receipt.session_ref
+          });
+          failure = openFailure(result);
+        }
+      }
+    } catch (error) {
+      failure = `Couldn’t save that choice. ${reportActionFailure("settle Focus choice", error, { context: { decision } })}`;
+    }
+    if (failure !== null) setError(failure);
+  };
+
+  if (settledChoice !== null || question.status === "resolved") {
+    const openedRef =
+      settledChoice?.decision === "open_target" ? settledChoice.result_session_ref : null;
+    return (
+      <AskShell
+        state="resolved"
+        reading="resolved"
+        head={head(
+          settledChoice?.settled_at ? (
+            <>Answered {formatMessageTime(Date.parse(settledChoice.settled_at))}</>
+          ) : (
+            "Answered"
+          )
+        )}
+        heading={question.content.prompt}
+        status={
+          openedRef !== null ? (
+            <p className="ask-block__status" role="status">
+              <button
+                type="button"
+                className="ask-block__run"
+                onClick={() =>
+                  void navigateToAppDestinationRef({ kind: "session", session_ref: openedRef })
+                }
+              >
+                Open it →
+              </button>
+            </p>
+          ) : null
+        }
+        questionId={question.question_id}
+        record={record}
+      >
+        <AskPart kind="answer">
+          <p className="ask-block__answer">
+            <span className="ask-block__answer-label">Your answer:</span>
+            <span className="ask-block__answer-text">{settledAnswer(settledChoice)}</span>
+          </p>
+        </AskPart>
+      </AskShell>
+    );
+  }
+
+  if (question.status !== "open") {
+    const paused = question.status === "suspended";
+    return (
+      <AskShell
+        state="resolved"
+        reading={question.status}
+        head={head(paused ? "Paused" : "Closed")}
+        heading={question.content.prompt}
+        status={
+          <p className="ask-block__status" role="status">
+            {paused ? "Paused while this Task is deferred." : "This question is no longer active."}
+          </p>
+        }
+        questionId={question.question_id}
+        record={record}
+      />
+    );
+  }
+  const actionable = mutable && choice !== null && entry?.phase === "ready" && !busy;
+  const failure =
+    entry?.phase === "error"
+      ? "Couldn’t confirm where this would open. The doors reopen once it is read again."
+      : error;
+  return (
+    <AskShell
+      state="open"
+      reading="open"
+      head={head(`Asked ${formatPastInWords(question.created_at)}`)}
+      heading={question.content.prompt}
+      status={failure ? <InlineError>{failure}</InlineError> : null}
+      questionId={question.question_id}
+      record={record}
+      footer={
+        <>
+          <CardFoot>
+            <Button
+              data-focus-door
+              size="sm"
+              variant="secondary"
+              disabled={!actionable}
+              onClick={() => void open("open_target")}
+            >
+              {choice === null ? "Open…" : openLabel(choice)}
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={!actionable}
+              onClick={() => void open("continue_here")}
+            >
+              Continue here
+            </Button>
+          </CardFoot>
+        </>
+      }
+    />
+  );
+}

@@ -1,0 +1,192 @@
+.automation-trigger-editor {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.automation-trigger-editor__row {
+  min-height: 1.5rem;
+  padding-top: var(--space-2-5);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+  color: var(--muted);
+  font-size: var(--text-label);
+}
+
+.automation-trigger-editor__label {
+  width: 100%;
+  margin-bottom: -2px;
+  color: var(--muted);
+  font: var(--type-meta-strong);
+}
+
+.automation-trigger-editor__strip {
+  position: relative;
+  height: 1.5rem;
+  margin-top: var(--space-1);
+}
+
+.automation-trigger-editor__strip-track,
+.automation-trigger-editor__strip-window {
+  position: absolute;
+  top: 4px;
+  height: 4px;
+  border-radius: var(--r-pill);
+}
+
+.automation-trigger-editor__strip-track {
+  left: 0;
+  right: 0;
+  background: var(--panel-soft);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+.automation-trigger-editor__strip-window {
+  background: color-mix(in oklab, var(--accent) 22%, transparent);
+}
+
+.automation-trigger-editor__strip[data-editable] {
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.automation-trigger-editor__strip-window[data-part] {
+  cursor: grab;
+}
+
+.automation-trigger-editor__strip-window[data-part]::before {
+  content: "";
+  position: absolute;
+  inset: -5px 0;
+}
+
+.automation-trigger-editor__strip-handle {
+  position: absolute;
+  top: 0;
+  width: 12px;
+  height: 12px;
+  translate: -50% 0;
+  border-radius: var(--r-circle);
+  background: var(--ink);
+  box-shadow: 0 0 0 2px var(--card);
+  cursor: ew-resize;
+  transition: scale var(--motion-snap) var(--smooth-out);
+}
+
+.automation-trigger-editor__strip-handle:is(:hover, :active) {
+  scale: 1.2;
+}
+
+.automation-trigger-editor__strip-handle:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--card),
+    var(--focus-ring);
+}
+
+.automation-trigger-editor__strip-tick {
+  position: absolute;
+  top: 1px;
+  width: 2px;
+  height: 10px;
+  translate: -50% 0;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+}
+
+.automation-trigger-editor__strip-hour {
+  position: absolute;
+  top: 12px;
+  color: var(--muted);
+  font: var(--type-meta-strong);
+  font-size: var(--text-metadata);
+  transform: translateX(-50%);
+}
+
+.automation-trigger-editor__strip-hour {
+  pointer-events: none;
+}
+
+.automation-trigger-editor__strip-hour[data-edge="start"] {
+  transform: none;
+}
+
+.automation-trigger-editor__strip-hour[data-edge="end"] {
+  transform: translateX(-100%);
+}
+
+.automation-trigger-editor__sentence {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-metadata);
+  line-height: var(--leading-metadata);
+}
+
+.automation-trigger-editor__sentence b {
+  color: var(--ink-soft);
+  font-weight: var(--weight-medium);
+}
+
+.automation-trigger-editor__only-when {
+  display: grid;
+  gap: var(--space-1-5);
+}
+
+.automation-trigger-editor__actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.automation-trigger-editor__conditions {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-1-5);
+}
+
+.automation-trigger-editor__condition {
+  min-width: 0;
+  padding: var(--space-2);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-areas:
+    "field op remove"
+    "value value value";
+  align-items: center;
+  gap: var(--space-1-5);
+  border-radius: var(--r-card);
+  background: var(--card);
+  box-shadow: var(--shadow-2);
+}
+
+.automation-trigger-editor__condition-field {
+  grid-area: field;
+}
+
+.automation-trigger-editor__condition-op {
+  grid-area: op;
+}
+
+.automation-trigger-editor__condition-remove {
+  grid-area: remove;
+}
+
+.automation-trigger-editor__condition-value {
+  grid-area: value;
+}
+
+:where(:root[data-reduce-motion="true"]) {
+  .automation-trigger-editor__strip-handle {
+    transition: none;
+  }
+}
+
+.automation-trigger-editor__only-when > .arden-button {
+  justify-self: start;
+}
+.automation-trigger-editor__only-if > .arden-button {
+  grid-column: 2 / -1;
+  justify-self: start;
+}

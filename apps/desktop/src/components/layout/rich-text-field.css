@@ -1,0 +1,15 @@
+.rich-text-field-frame.arden-field {
+  padding: 0;
+  min-height: var(--rich-field-min, var(--control-size-md));
+  max-height: var(--rich-field-max, none);
+  overflow: clip;
+}
+.rich-text-field__body {
+  width: 100%;
+  min-width: 0;
+  min-height: calc(var(--rich-field-min, var(--control-size-md)) - 2 * var(--field-border-inset));
+  max-height: var(--rich-field-body-max, none);
+  overflow-y: auto;
+  padding: var(--rich-field-block, 0px) var(--field-pad-inline);
+  outline: 0;
+}

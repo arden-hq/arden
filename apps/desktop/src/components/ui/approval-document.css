@@ -1,0 +1,103 @@
+.approval-mail__avatar {
+  display: grid;
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: var(--text-metadata);
+  line-height: 1;
+}
+
+.approval-mail__subject {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+}
+
+.approval-mail__body {
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+  max-height: 10.5rem;
+  padding: var(--space-2) calc(var(--space-3) - var(--mail-body-hang, 0px));
+  border-radius: var(--r-house);
+  background: var(--well);
+  color: var(--ink);
+}
+.approval-mail__body:has(textarea) {
+  --mail-body-hang: var(--field-inline-pad-inline);
+}
+.approval-document--editor .approval-mail__body {
+  max-height: 20rem;
+}
+
+.approval-document__attachments {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.approval-document__attachment {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.approval-document__file {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-2);
+  max-width: min(24rem, 100%);
+  min-width: 0;
+  min-height: var(--control-size-md);
+  border-radius: var(--r-inner);
+  background: var(--panel-soft);
+  padding: var(--space-1-5) var(--space-2-5);
+  color: var(--ink-soft);
+  font-size: var(--text-metadata);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-metadata);
+  white-space: normal;
+}
+
+.approval-document__file > span:first-child {
+  grid-row: 1 / span 2;
+  color: var(--muted);
+}
+
+.approval-document__file-copy {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-0-5);
+  overflow-wrap: anywhere;
+}
+
+.approval-document__attachment-size {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--text-metadata);
+  font-variant-numeric: tabular-nums;
+}
+
+.approval-mail__message {
+  display: block;
+  field-sizing: content;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+
+.approval-attachments {
+  max-block-size: var(--approval-attachments-cap, 10rem);
+  --scroll-edge-end: var(--space-3);
+}

@@ -1,0 +1,179 @@
+import { SettingsRows } from "@/components/layout/SettingsRows";
+import type { StorageRetention } from "@arden-hq/protocol/storage";
+import { useState } from "react";
+
+import { getStorageRetentionApi, updateStorageRetentionApi } from "@/api/storage";
+import { Button } from "@/components/ui/Button";
+import { ConfirmAction } from "@/components/ui/ConfirmAction";
+import { Slider } from "@/components/ui/Slider";
+import { SwitchControl } from "@/components/ui/SwitchControl";
+import { useAutosave } from "@/features/settings/lib/useAutosave";
+import {
+  SettingsError,
+  SettingsSettingRow,
+  SettingsSkeleton,
+  SettingsSubRow
+} from "./SettingsPage";
+import { Stack, Section } from "@/components/layout/Layout";
+
+const DEFAULT_DAYS = 30;
+
+const trimsMore = (next: number | null, previous: number | null): boolean =>
+  next !== null && (previous === null || next < previous);
+
+export function StorageRetentionSettings() {
+  const retention = useAutosave<StorageRetention>({
+    load: getStorageRetentionApi,
+    save: (patch, stored) => updateStorageRetentionApi({ ...stored, ...patch })
+  });
+  const [pending, setPending] = useState<Partial<StorageRetention> | null>(null);
+
+  const draft = retention.draft;
+  const view: StorageRetention | null = draft === null ? null : { ...draft, ...pending };
+
+  const edit = (patch: Partial<StorageRetention>) => {
+    if (draft === null) return;
+    const trims = (Object.keys(patch) as Array<keyof StorageRetention>).some((key) =>
+      trimsMore(patch[key] ?? null, draft[key])
+    );
+    if (trims) {
+      setPending({ ...pending, ...patch });
+      return;
+    }
+    const rest =
+      pending === null
+        ? null
+        : (Object.fromEntries(
+            Object.entries(pending).filter(([key]) => !(key in patch))
+          ) as Partial<StorageRetention>);
+    setPending(rest !== null && Object.keys(rest).length > 0 ? rest : null);
+    retention.edit(patch);
+  };
+
+  const apply = () => {
+    if (pending === null) return;
+    retention.edit(pending);
+    setPending(null);
+  };
+
+  const enabled = view !== null && (view.agentTraceDays !== null || view.wikiHistoryDays !== null);
+
+  if (retention.status.kind === "unavailable") {
+    return (
+      <Section label="Automatic tidying">
+        <SettingsError
+          title="Couldn’t load automatic tidying"
+          message={retention.status.error}
+          onRetry={retention.reload}
+        />
+      </Section>
+    );
+  }
+
+  return (
+    <Section label="Automatic tidying" meta={view === null ? undefined : onOff(enabled)}>
+      <Stack gap="md">
+        <SettingsRows>
+          <SettingsSettingRow
+            title="Trim finished agent logs"
+            detail="Runs every hour"
+            control={
+              view === null ? (
+                <SettingsSkeleton width={32} />
+              ) : (
+                <SwitchControl
+                  checked={view.agentTraceDays !== null}
+                  aria-label="Trim finished agent logs"
+                  onChange={(on) => edit({ agentTraceDays: on ? DEFAULT_DAYS : null })}
+                />
+              )
+            }
+          />
+          {view !== null && view.agentTraceDays !== null && (
+            <SettingsSubRow
+              title="Keep logs for"
+              control={
+                <Slider
+                  label="Keep logs for"
+                  value={view.agentTraceDays}
+                  min={1}
+                  max={365}
+                  unit={{ spelled: "days", one: "day" }}
+                  onChange={(agentTraceDays) => edit({ agentTraceDays })}
+                />
+              }
+            />
+          )}
+          <SettingsSettingRow
+            title="Clean old wiki history"
+            detail="Runs every week"
+            control={
+              view === null ? (
+                <SettingsSkeleton width={32} />
+              ) : (
+                <SwitchControl
+                  checked={view.wikiHistoryDays !== null}
+                  aria-label="Clean old wiki history"
+                  onChange={(on) => edit({ wikiHistoryDays: on ? DEFAULT_DAYS : null })}
+                />
+              )
+            }
+          />
+          {view !== null && view.wikiHistoryDays !== null && (
+            <SettingsSubRow
+              title="Keep history for"
+              control={
+                <Slider
+                  label="Keep history for"
+                  value={view.wikiHistoryDays}
+                  min={1}
+                  max={730}
+                  unit={{ spelled: "days", one: "day" }}
+                  onChange={(wikiHistoryDays) => edit({ wikiHistoryDays })}
+                />
+              }
+            />
+          )}
+          {pending !== null && (
+            <SettingsSettingRow
+              title="Apply to existing data"
+              control={
+                <>
+                  <Button
+                    variant="quiet"
+                    disabled={retention.busy}
+                    onClick={() => setPending(null)}
+                  >
+                    Discard
+                  </Button>
+                  <ConfirmAction
+                    label="Apply tidying"
+                    description="Trims existing data older than this now. It can’t be brought back."
+                    confirmLabel="Apply"
+                    triggerVariant="secondary"
+                    triggerSize="md"
+                    disabled={retention.busy}
+                    onConfirm={apply}
+                  >
+                    Apply
+                  </ConfirmAction>
+                </>
+              }
+            />
+          )}
+        </SettingsRows>
+        {retention.saveError && (
+          <SettingsError
+            title="Couldn’t update automatic tidying"
+            message={retention.saveError}
+            onRetry={retention.retry}
+          />
+        )}
+      </Stack>
+    </Section>
+  );
+}
+
+function onOff(enabled: boolean): "On" | "Off" {
+  return enabled ? "On" : "Off";
+}

@@ -1,0 +1,17 @@
+.work-change-diff {
+  display: flex;
+  flex-direction: column;
+  max-height: min(52dvh, 28rem);
+}
+.chat-changes__totals {
+  display: inline-flex;
+  gap: var(--space-1-5);
+  font: var(--type-meta);
+  font-variant-numeric: tabular-nums;
+}
+.chat-changes__totals > [data-add] {
+  color: var(--success);
+}
+.chat-changes__totals > [data-del] {
+  color: var(--danger);
+}

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "tags": ["-internal"],
+  "ignore": ["landing/**"],
+  "workspaces": {
+    ".": {
+      "entry": ["tooling/*.mjs"],
+      "project": ["tooling/**/*.mjs", "*.mjs"],
+      "ignoreDependencies": ["@typescript/native", "effect"]
+    },
+    "apps/desktop": {
+      "entry": [
+        "src/app/quick-capture-main.tsx!",
+        "src/app/hand-note-main.tsx!",
+        "src/dev/*.tsx",
+        "src/global.d.ts!",
+        "src/lib/shell/browserChords.ts!",
+        "electron/preload.cjs!",
+        "electron/permission-helper/*.{cjs,js}!",
+        "scripts/**/*.{mjs,cjs}",
+        "contracts/*.mjs"
+      ],
+      "project": [
+        "src/**/*.{ts,tsx,css}!",
+        "electron/**/*.{cjs,ts}!",
+        "scripts/**/*.{mjs,cjs}"
+      ],
+      "ignoreDependencies": ["@arden-hq/server", "@arden-hq/sqlite-thread"],
+      "paths": { "@/*": ["./src/*"] },
+      "typescript": { "config": ["tsconfig.json"] }
+    }
+  }
+}

@@ -1,0 +1,90 @@
+.chart-swatch {
+  flex: none;
+  display: block;
+}
+
+.chart-key__label {
+  min-width: min-content;
+}
+
+.chart-legend[data-steady] {
+  min-block-size: 1lh;
+}
+
+.chart-legend__series.layout-stack[data-row] {
+  align-items: baseline;
+}
+
+.chart-legend__series > .chart-key {
+  align-self: center;
+}
+
+.chart-tip__rows {
+  --row-pad-inline: 0px;
+}
+
+.chart-tip__row {
+  justify-content: space-between;
+}
+
+.chart-plot__column {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.chart-plot__ticks {
+  align-self: flex-start;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-inline-size: 6ch;
+  translate: 0 -0.5lh;
+  text-align: right;
+}
+
+.chart-plot__column > svg {
+  display: block;
+  inline-size: 100%;
+  overflow: visible;
+}
+
+.chart-plot__axis {
+  position: relative;
+  block-size: 1lh;
+}
+
+.chart-plot__axis span {
+  position: absolute;
+  translate: -50% 0;
+}
+
+.chart-plot__axis span[data-edge="start"] {
+  translate: 0 0;
+}
+
+.chart-plot__axis span[data-edge="end"] {
+  translate: -100% 0;
+}
+
+.chart-plot__title {
+  text-align: center;
+}
+
+.usage-chart {
+  position: relative;
+  padding: var(--space-2) var(--space-4) var(--space-2-5);
+}
+.usage-compo {
+  padding: var(--space-3-5) var(--space-4) var(--space-4);
+}
+.inline-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: var(--space-2);
+}
+.inline-summary__cell {
+  padding: var(--space-2-5) var(--space-3);
+}
+.inline-summary__cell > * + * {
+  margin-block-start: var(--space-1);
+}

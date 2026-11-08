@@ -1,0 +1,107 @@
+:root {
+  --report-name-limit: 36ch;
+}
+.report-sentence {
+  display: inline-flex;
+  align-items: center;
+  max-inline-size: 100%;
+  vertical-align: top;
+  gap: var(--space-1);
+}
+.report-sentence__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--trail-gutter);
+  block-size: var(--trail-gutter);
+  flex: none;
+  margin-inline-end: calc(var(--trail-gap) - var(--space-1));
+}
+.report-sentence__icon > svg {
+  inline-size: var(--trail-glyph);
+  block-size: var(--trail-glyph);
+  margin: 0;
+  vertical-align: initial;
+}
+.report-sentence__name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-inline-size: var(--report-name-limit);
+  min-inline-size: 0;
+}
+.report-sentence__outcome {
+  flex: none;
+}
+.report-sentence:has(> .report-sentence__why) > .report-sentence__name {
+  flex-shrink: 0;
+  max-inline-size: min(var(--report-name-limit), 50%);
+}
+.report-sentence__why {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-inline-size: 0;
+}
+.board-event:has(> .report-sentence) {
+  max-inline-size: 100%;
+}
+.board-chat {
+  --report-row-gap: var(--chat-group-gap);
+  --report-label-weight: var(--weight-medium);
+}
+.board-chat .board-message-actions :is(svg, .t-icon-swap, .t-icon) {
+  inline-size: var(--chat-action-glyph);
+  block-size: var(--chat-action-glyph);
+  margin: 0;
+}
+.board-chat
+  :is(
+    .report-sentence__icon,
+    .board-live-row__glyph,
+    .chat-reference-line .destination-link__icon
+  ) {
+  display: inline-grid;
+  place-items: center;
+  inline-size: var(--trail-gutter);
+  block-size: var(--trail-gutter);
+  flex: none;
+}
+.board-chat :is(.report-sentence__icon, .chat-reference-line .destination-link__icon) > svg {
+  inline-size: var(--trail-glyph);
+  block-size: var(--trail-glyph);
+  margin: 0;
+}
+.board-chat .md.typeset .chat-reference-line > .destination-link {
+  display: inline-block;
+  max-inline-size: 100%;
+  padding-inline: var(--space-1);
+}
+.board-chat .chat-reference-line .destination-link__icon {
+  margin-inline-end: var(--trail-gap);
+  vertical-align: middle;
+}
+.board-chat [data-report-block] {
+  container-type: inline-size;
+  container-name: report-block;
+}
+@container report-block (max-width: 18rem) {
+  .report-sentence {
+    display: grid;
+    grid-template-columns: var(--trail-gutter) minmax(0, 1fr);
+    column-gap: var(--trail-gap);
+    row-gap: 0;
+  }
+  .report-sentence__icon {
+    margin-inline-end: 0;
+    align-self: start;
+    margin-block-start: calc((1lh - var(--trail-gutter)) / 2);
+  }
+  .report-sentence__outcome,
+  .report-sentence__why {
+    grid-column: 2;
+  }
+}
+.board-chat .board-event .report-sentence__name {
+  font-weight: var(--report-label-weight);
+}

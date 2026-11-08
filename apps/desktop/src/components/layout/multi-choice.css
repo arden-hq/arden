@@ -1,0 +1,26 @@
+.multi-choice {
+  --surface-radius: var(--r-control);
+  --multi-choice-inset: var(--space-0-5);
+  --surface-inset: var(--multi-choice-inset);
+  display: inline-flex;
+  gap: var(--multi-choice-inset);
+  padding: var(--multi-choice-inset);
+  border-radius: var(--surface-radius);
+  background: var(--well);
+}
+.multi-choice__option {
+  min-width: var(--control-size-sm);
+  height: 1.25rem;
+  padding-inline: var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-metadata);
+  font-weight: var(--weight-medium);
+  transition:
+    color var(--motion-snap) var(--smooth-out),
+    background var(--motion-snap) var(--smooth-out);
+}
+.multi-choice__option[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--card);
+  box-shadow: var(--shadow-1);
+}

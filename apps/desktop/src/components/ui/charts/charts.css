@@ -1,0 +1,107 @@
+:root {
+  --chart-s1: light-dark(#2a78d6, #3987e5);
+  --chart-s2: light-dark(#eb6834, #d95926);
+  --chart-s3: light-dark(#1baf7a, #199e70);
+  --chart-s4: light-dark(#eda100, #c98500);
+  --chart-s5: light-dark(#e87ba4, #d55181);
+  --chart-s6: light-dark(#7c5cd6, #9a82e6);
+  --chart-grid: light-dark(#ececec, rgb(255 255 255 / 7%));
+}
+
+.chart-key__label {
+  white-space: normal;
+}
+
+.chart-legend {
+  color: var(--ink-soft);
+  font: var(--type-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-legend__series b {
+  color: var(--ink);
+  font-weight: var(--weight-medium);
+}
+.chart-legend__share {
+  color: var(--muted);
+}
+
+.chart-hit {
+  cursor: default;
+}
+.chart-hit[role="button"] {
+  cursor: pointer;
+}
+.chart-hit:focus-visible {
+  outline: none;
+}
+.chart-hit[data-as="div"]:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.chart-tip {
+  pointer-events: none;
+  color: var(--muted);
+  font: var(--type-meta);
+  line-height: var(--leading-reading);
+  white-space: nowrap;
+}
+.chart-tip__title {
+  color: var(--ink);
+  font-weight: var(--weight-medium);
+}
+.chart-tip__total,
+.chart-tip__total b {
+  color: var(--ink);
+}
+
+.chart-tip__row b {
+  color: var(--ink-soft);
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-plot__ticks {
+  font: var(--type-meta-strong);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.chart-plot__line {
+  stroke: var(--chart-grid);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.chart-plot__path {
+  fill: none;
+  stroke: var(--chart-c);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  transition: d var(--motion-snap) var(--smooth-out);
+}
+.chart-plot[data-snap] .chart-plot__path {
+  transition: none;
+}
+.chart-plot__axis {
+  font: var(--type-meta-strong);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.chart-plot__axis span {
+  white-space: nowrap;
+}
+.chart-plot__axis span[data-hidden] {
+  visibility: hidden;
+}
+
+.chart-plot__title {
+  font: var(--type-meta);
+  color: var(--muted);
+}
+:where(:root[data-reduce-motion="true"]) {
+  .chart-plot__path {
+    transition: none;
+  }
+}

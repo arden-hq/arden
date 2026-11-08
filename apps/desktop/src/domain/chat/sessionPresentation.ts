@@ -1,0 +1,91 @@
+import type { ArchivedSession } from "@arden-hq/protocol/sessions";
+import { chatName } from "@arden-hq/protocol/views";
+import type { SessionListItem } from "@/api/types";
+
+export function isConversationSession(session: SessionListItem): boolean {
+  if (session.presentation) return session.presentation.kind === "conversation";
+  return (
+    (session.session_type ?? "chat") === "chat" &&
+    !session.parent_session_id &&
+    !session.parent_message_id
+  );
+}
+
+export function isMentionableChat(session: SessionListItem): boolean {
+  return isConversationSession(session) && Boolean(session.public_ref);
+}
+
+export function isLooseChat(session: SessionListItem): boolean {
+  return isConversationSession(session) && session.session_type !== "channel" && !session.space_id;
+}
+
+export function isAgentSession(session: SessionListItem | undefined): boolean {
+  return session?.session_type === "agent";
+}
+
+export function isOnboardingChat(session: SessionListItem | undefined): boolean {
+  return session?.origin === "onboarding";
+}
+
+export function isSpaceConversation(session: SessionListItem): boolean {
+  return session.presentation?.kind === "conversation" && session.presentation.role === "space";
+}
+
+export function isAtSpaceHome(input: {
+  readonly spaceKey: string;
+  readonly currentSessionId: string | null;
+  readonly currentSession: SessionListItem | undefined;
+  readonly conversationSessionId: string | null | undefined;
+}): boolean {
+  const { spaceKey, currentSessionId, currentSession, conversationSessionId } = input;
+  return (
+    currentSessionId !== null &&
+    (currentSessionId === conversationSessionId ||
+      (currentSession?.space_id === spaceKey && isSpaceConversation(currentSession)))
+  );
+}
+
+export function isListedChat(session: SessionListItem): boolean {
+  return isConversationSession(session) && !isSpaceConversation(session);
+}
+
+export function spaceListedChats(
+  sessions: readonly SessionListItem[],
+  spaceId: string
+): SessionListItem[] {
+  return sessions.filter((session) => session.space_id === spaceId && isListedChat(session));
+}
+
+export { chatName } from "@arden-hq/protocol/views";
+
+export function archivedChatName(session: ArchivedSession): string {
+  const named = session.name?.trim();
+  if (named && named !== "Untitled automation") return named;
+  return session.first_line ?? chatName(session);
+}
+
+export function isRunCopy(session: SessionListItem): boolean {
+  return runCopyOwner(session) !== null;
+}
+
+function runCopyOwner(session: SessionListItem): RunCopyHost | null {
+  const presentation = session.presentation;
+  if (
+    (session.session_type ?? "chat") !== "chat" ||
+    !session.parent_session_id ||
+    presentation?.kind !== "execution" ||
+    presentation.owner?.kind !== "automation"
+  )
+    return null;
+  return {
+    chatId: session.parent_session_id,
+    automation: presentation.owner.name,
+    automationId: presentation.owner.id
+  };
+}
+
+interface RunCopyHost {
+  readonly chatId: string;
+  readonly automation: string;
+  readonly automationId: string;
+}

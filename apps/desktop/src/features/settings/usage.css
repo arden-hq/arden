@@ -1,0 +1,74 @@
+.usage-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.usage-chart text {
+  font: var(--type-meta);
+  fill: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-chart .usage-gridline {
+  stroke: var(--chart-grid);
+  stroke-width: 1;
+}
+.usage-chart .usage-axis {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+
+.usage-chart g.usage-col .usage-marks {
+  transition: opacity var(--motion-snap) var(--smooth-out);
+}
+
+.usage-chart[data-hover-day] g.usage-col:not([data-hot="true"]) .usage-marks,
+.usage-chart[data-focus="true"] g.usage-col:not([data-pressed="true"]) .usage-marks {
+  opacity: 0.45;
+}
+
+.usage-chart .usage-marks > * {
+  transition: opacity var(--motion-snap) var(--smooth-out);
+}
+
+.usage-chart[data-picked] .usage-marks > *:not([data-picked="true"]) {
+  opacity: 0.22;
+}
+
+.usage-chart g.usage-col .usage-band {
+  fill: transparent;
+  transition: fill var(--motion-snap) var(--smooth-out);
+}
+.usage-chart g.usage-col[data-hot="true"] .usage-band {
+  fill: var(--state-hover-bg);
+}
+.usage-chart g.usage-col[data-pressed="true"] .usage-band {
+  fill: var(--state-selected-bg);
+}
+
+.usage-foot {
+  color: var(--muted);
+  font: var(--type-meta);
+}
+
+.usage-chart g.usage-col:focus-visible .usage-band {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+.usage-plan-level {
+  display: grid;
+  width: var(--bar-width);
+  max-width: 100%;
+  gap: var(--space-1-5);
+}
+.usage-plan-value {
+  color: var(--ink-soft);
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.usage-plan-warn {
+  color: var(--warning);
+}

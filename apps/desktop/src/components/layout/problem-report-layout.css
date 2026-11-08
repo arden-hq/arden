@@ -1,0 +1,40 @@
+.problem-report-layout > form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.problem-report-layout > form > h4 {
+  margin: 0;
+}
+.problem-report-layout > form > .problem-sheet__sub {
+  margin: 0;
+  padding-block: var(--space-1) var(--space-4);
+}
+.problem-report-layout > form > .problem-sheet__label {
+  padding-block: var(--space-4) var(--space-1-5);
+}
+.problem-report-layout > form > .inline-error {
+  margin-block-start: var(--space-2-5);
+}
+.problem-report-layout .problem-sheet__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block-start: 18px;
+}
+.problem-report-layout .problem-sheet__foot > .problem-sheet__left {
+  margin-inline-end: auto;
+}
+.problem-report-layout > .problem-sheet__done {
+  display: grid;
+  justify-items: start;
+  row-gap: var(--space-1-5);
+  padding-block: var(--space-1) var(--space-0-5);
+}
+.problem-report-layout > .problem-sheet__done > .problem-sheet__foot {
+  width: 100%;
+}
+.problem-report-layout > .problem-sheet__done > .problem-sheet__ok {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}

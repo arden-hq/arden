@@ -1,0 +1,24 @@
+.composer-controls {
+  position: relative;
+  display: grid;
+  min-height: calc(var(--control-size-md) + 2 * var(--composer-controls-inset));
+  flex: none;
+  padding: var(--composer-controls-inset);
+}
+.composer-controls__space {
+  flex: 1;
+}
+.composer-controls :is(.composer-toolbar-control, .board-composer__send) {
+  flex: none;
+}
+
+.composer-controls > .toolbar[data-gap="sm"] {
+  --toolbar-gap: var(--composer-controls-gap);
+}
+.composer-layout :is(.composer-toolbar-control, .board-composer__send) {
+  width: var(--control-size-md);
+  height: var(--control-size-md);
+  min-width: var(--control-size-md);
+  min-height: var(--control-size-md);
+  border-radius: var(--r-icon);
+}

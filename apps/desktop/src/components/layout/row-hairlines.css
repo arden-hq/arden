@@ -1,0 +1,36 @@
+:where(
+  .row-list--hairlines > * + *,
+  .settings-figures > * + *,
+  .checkbox-rows > :is(.checkbox-row, .checkbox-rows__preview) + .checkbox-row,
+  .au-block .au-row + .au-row,
+  .au-block .au-check + .au-check,
+  .settled-card > * + *,
+  .approval-mail > .approval-mail__attachments,
+  .approval-sections[data-kind="details"] > * + *,
+  .approval-sections[data-kind="calendar"] > * + *,
+  .task-peek__result > .task-peek__approval:not(:first-child),
+  .workspace-rail__footer
+) {
+  position: relative;
+}
+:where(
+  .row-list--hairlines > * + *,
+  .settings-figures > * + *,
+  .checkbox-rows > :is(.checkbox-row, .checkbox-rows__preview) + .checkbox-row,
+  .au-block .au-row + .au-row,
+  .au-block .au-check + .au-check,
+  .settled-card > * + *,
+  .approval-mail > .approval-mail__attachments,
+  .approval-sections[data-kind="details"] > * + *,
+  .approval-sections[data-kind="calendar"] > * + *,
+  .task-peek__result > .task-peek__approval:not(:first-child),
+  .workspace-rail__footer
+)::before {
+  content: "";
+  position: absolute;
+  inset: var(--row-divider-top, 0px) var(--row-pad-inline, var(--space-4)) auto
+    var(--row-pad-inline, var(--space-4));
+  height: 1px;
+  background: var(--row-divider-color, var(--line));
+  pointer-events: none;
+}

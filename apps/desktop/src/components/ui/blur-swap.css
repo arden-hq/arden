@@ -1,0 +1,10 @@
+.blur-swap {
+  display: inline-flex;
+  align-items: center;
+}
+.blur-swap--live {
+  position: relative;
+}
+.blur-swap--roll {
+  overflow: hidden;
+}

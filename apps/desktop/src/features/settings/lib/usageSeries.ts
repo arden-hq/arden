@@ -1,0 +1,169 @@
+import { utcDay } from "@arden-hq/std/time";
+import { usageGroup, type UsageDailyCell, type UsageGroup } from "@arden-hq/protocol/runs";
+import { SERIES_COUNT } from "@/components/ui/charts/series";
+import { modelTail } from "@/lib/models/modelNames";
+
+export type RangeDays = 1 | 7 | 30;
+export type GroupBy = "source" | "model" | "kind";
+export type Metric = "total" | "uncached" | "output";
+
+export interface SeriesRow {
+  total: number;
+  output: number;
+  cacheRead: number;
+  runs: number;
+}
+
+export interface Series {
+  key: string;
+  label: string;
+  spaceId: string | null;
+  rows: Map<string, SeriesRow>;
+  window: SeriesRow;
+}
+
+const GROUP_LABELS: Record<UsageGroup, string> = {
+  chats: "Chats",
+  automations: "Automations",
+  upkeep: "Upkeep",
+  safety: "Safety"
+};
+
+const cellGroup = (cell: UsageDailyCell): UsageGroup => usageGroup(cell.kind, cell.origin);
+
+export const dayLabel = (iso: string): string =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", {
+    weekday: "short",
+    day: "numeric",
+    timeZone: "UTC"
+  });
+
+export const longDay = (iso: string): string =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC"
+  });
+
+export const windowDays = (since: string, count: number): string[] => {
+  const [year = 0, month = 1, day = 1] = since.split("-").map(Number);
+  return Array.from({ length: count }, (_, index) =>
+    utcDay(Date.UTC(year, month - 1, day + index))
+  );
+};
+
+export const metricOf = (row: SeriesRow | undefined, metric: Metric): number => {
+  if (row === undefined) return 0;
+  switch (metric) {
+    case "output":
+      return row.output;
+    case "uncached":
+      return row.total - row.cacheRead;
+    case "total":
+      return row.total;
+  }
+};
+
+export const zeroRow = (): SeriesRow => ({ total: 0, output: 0, cacheRead: 0, runs: 0 });
+
+export const share = (value: number, of: number): string => {
+  if (of === 0 || value === 0) return "0%";
+  const percent = Math.round((value / of) * 100);
+  return percent === 0 ? "<1%" : `${percent}%`;
+};
+
+const addCell = (target: SeriesRow, cell: UsageDailyCell): void => {
+  target.total += cell.total;
+  target.output += cell.output;
+  target.cacheRead += cell.cache_read;
+  if (cell.kind === "chat") target.runs += cell.runs;
+};
+
+export const addRow = (target: SeriesRow, row: SeriesRow): SeriesRow => {
+  target.total += row.total;
+  target.output += row.output;
+  target.cacheRead += row.cacheRead;
+  target.runs += row.runs;
+  return target;
+};
+
+const sourceLabel = (cell: UsageDailyCell): string => {
+  if (cell.space_name !== null) return cell.space_name;
+  if (cell.space_id !== null) return "Removed space";
+  return GROUP_LABELS[cellGroup(cell)];
+};
+
+const cellLabel = (cell: UsageDailyCell, groupBy: GroupBy): string => {
+  switch (groupBy) {
+    case "model":
+      return cell.model_id === null ? "unknown" : modelTail(cell.model_id);
+    case "kind":
+      return GROUP_LABELS[cellGroup(cell)];
+    case "source":
+      return sourceLabel(cell);
+  }
+};
+
+const sourceKey = (cell: UsageDailyCell): string => {
+  if (cell.space_id !== null)
+    return cell.space_name === null ? "removed-spaces" : `space:${cell.space_id}`;
+  return `group:${cellGroup(cell)}`;
+};
+
+const cellKey = (cell: UsageDailyCell, groupBy: GroupBy): string => {
+  switch (groupBy) {
+    case "model":
+      return cell.model_id === null ? "unknown-model" : `model:${cell.model_id}`;
+    case "kind":
+      return `group:${cellGroup(cell)}`;
+    case "source":
+      return sourceKey(cell);
+  }
+};
+
+export const buildSeries = (cells: ReadonlyArray<UsageDailyCell>, groupBy: GroupBy): Series[] => {
+  const byKey = new Map<string, Series>();
+  for (const cell of cells) {
+    const key = cellKey(cell, groupBy);
+    const series = byKey.get(key) ?? {
+      key,
+      label: cellLabel(cell, groupBy),
+      spaceId: groupBy === "source" && cell.space_name !== null ? cell.space_id : null,
+      rows: new Map<string, SeriesRow>(),
+      window: zeroRow()
+    };
+    const row = series.rows.get(cell.day) ?? zeroRow();
+    addCell(row, cell);
+    series.rows.set(cell.day, row);
+    addCell(series.window, cell);
+    byKey.set(key, series);
+  }
+  const ordered = [...byKey.values()].sort((a, b) => b.window.total - a.window.total);
+  if (ordered.length <= SERIES_COUNT) return ordered;
+  const kept = ordered.slice(0, SERIES_COUNT - 1);
+  const other: Series = {
+    key: "overflow",
+    label: "Other",
+    spaceId: null,
+    rows: new Map(),
+    window: zeroRow()
+  };
+  for (const series of ordered.slice(SERIES_COUNT - 1)) {
+    addRow(other.window, series.window);
+    for (const [day, row] of series.rows)
+      other.rows.set(day, addRow(other.rows.get(day) ?? zeroRow(), row));
+  }
+  return [...kept, other];
+};
+
+export const gridStep = (max: number): number => {
+  const power = 10 ** Math.floor(Math.log10(max));
+  const ratio = max / power;
+  if (ratio >= 5) return power;
+  if (ratio >= 2) return power / 2;
+  return power / 5;
+};
+
+export const scopedRow = (series: Series, focusDay: string | null): SeriesRow =>
+  focusDay === null ? series.window : (series.rows.get(focusDay) ?? zeroRow());

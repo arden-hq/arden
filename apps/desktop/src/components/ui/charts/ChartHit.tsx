@@ -1,0 +1,57 @@
+import type { ReactNode } from "react";
+import type { ChartHover } from "@/components/ui/charts/useChartHover";
+import { withCssVars } from "@/lib/dom/cssVars";
+import "@/components/ui/charts/charts.css";
+
+interface ChartHitProps {
+  as: "g" | "div";
+  hover: ChartHover;
+  hitKey: string;
+  label: string;
+  onPress?: () => void;
+  pressed?: boolean;
+  className?: string;
+  style?: Record<`--${string}`, string>;
+  children: ReactNode;
+}
+
+export function ChartHit({
+  as,
+  hover,
+  hitKey,
+  label,
+  onPress,
+  pressed,
+  className,
+  style,
+  children
+}: ChartHitProps) {
+  const Tag = as;
+  const hot = hover.active?.key === hitKey;
+  return (
+    <Tag
+      className={className === undefined ? "chart-hit" : `chart-hit ${className}`}
+      data-as={as}
+      data-hot={hot || undefined}
+      data-pressed={pressed || undefined}
+      tabIndex={onPress === undefined ? undefined : 0}
+      role={onPress === undefined ? "img" : "button"}
+      aria-label={label}
+      aria-pressed={onPress === undefined ? undefined : (pressed ?? false)}
+      style={style === undefined ? undefined : withCssVars(style)}
+      onKeyDown={
+        onPress === undefined
+          ? undefined
+          : (event) => {
+              if (event.key !== "Enter" && event.key !== " ") return;
+              event.preventDefault();
+              onPress();
+            }
+      }
+      onClick={onPress}
+      {...hover.bind(hitKey)}
+    >
+      {children}
+    </Tag>
+  );
+}

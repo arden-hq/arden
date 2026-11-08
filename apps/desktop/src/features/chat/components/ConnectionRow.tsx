@@ -1,0 +1,21 @@
+import { Plug } from "@/components/icons";
+import { DoneActionCards } from "@/components/domain/DoneActionCards";
+import { connectionDoneAction } from "@/domain/approval/doneAction";
+import { entryAnimation, useRoleMessage } from "@/features/chat/lib/messageShared";
+import { ChatGroupSource } from "@/domain/chat/ChatGroupSource";
+import { transcriptDisplayMeta } from "@/stores/transcript-display";
+
+export function ConnectionRow({ id }: { id: string }) {
+  const message = useRoleMessage(id, "user");
+  const connection = message?.connection;
+  if (message === undefined || connection === undefined) return null;
+  return (
+    <ChatGroupSource mark={transcriptDisplayMeta(message).groupMark}>
+      <DoneActionCards
+        glyph={<Plug aria-hidden />}
+        actions={[connectionDoneAction(connection)]}
+        fresh={entryAnimation(message, "board-arrive") !== undefined}
+      />
+    </ChatGroupSource>
+  );
+}

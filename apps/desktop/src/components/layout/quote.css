@@ -1,0 +1,32 @@
+.layout-quote {
+  display: flex;
+  flex-direction: column;
+  contain: inline-size;
+  inline-size: stretch;
+  min-inline-size: 0;
+  padding-block: 0 var(--space-1-5);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-metadata);
+  line-height: var(--leading-metadata);
+  text-align: start;
+  cursor: pointer;
+}
+.layout-quote[data-placement="standalone"] {
+  inline-size: var(--quote-measure);
+  max-inline-size: 100%;
+}
+.layout-quote__author {
+  font-weight: var(--weight-medium);
+  color: var(--accent-ink);
+}
+.layout-quote__excerpt {
+  font-size: var(--text-body);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  transition: color var(--motion-base) var(--smooth-out);
+}
+.layout-quote:hover .layout-quote__excerpt {
+  color: var(--ink-soft);
+}

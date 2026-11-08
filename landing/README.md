@@ -1,0 +1,34 @@
+# Landing
+
+The site at fromarden.com. It uses Vite, React 19 and TypeScript, like the desktop app. It also holds the serverless functions for downloads and feedback.
+
+```bash
+cd landing
+bun install
+bun run dev        # http://127.0.0.1:4173
+bun run build      # static output in dist/
+bun run typecheck
+```
+
+## Layout
+
+| Path | What it holds |
+| --- | --- |
+| `src/` | The site (`Landing.tsx`, FAQ, legal pages, `admin/` feedback inbox) |
+| `src/demo/` | The demo stage and the Mac around the app window |
+| `demo/window.html`, `src/demo/player/` | The Arden window page and the player that plays the steps |
+| `api/`, `lib/` | Vercel functions: `download`, `latest`, `feedback`, `admin-feedback`, `bug-agent` |
+| `public/demo/` | Packed demo data: frames, the app CSS, loader sprites, icons, screenshots |
+| `supabase/` | SQL and notes for the feedback receiver. See `supabase/README.md` |
+| `vercel.json` | Rewrites and the build skip rule |
+
+## The demos
+
+The two demo stages play clips recorded earlier from the real app. Each frame is the DOM of the desktop app's `<App/>`, shown with the app's built stylesheet. The recording code is not in this repo.
+
+- `src/demo/DemoStage.tsx` shows a row of moments over a Mac. The Mac plays them in turn until the visitor picks one.
+- `src/demo/mac/` draws the Mac: menu bar, Dock, Mail window, the hand-off note and the camera. `MacController` implements `MacBridge` (`src/demo/bridge.ts`).
+- The director in `src/demo/player/` plays steps in order. It knows no scene by name. The view morphs between frames.
+- Each frame after the first in a scene is a patch to the one before it, in `public/demo/frames.json`.
+
+`scripts/invoice-mail.html` renders the screenshot in the hand-off scene (add `?dark` for dark mode).

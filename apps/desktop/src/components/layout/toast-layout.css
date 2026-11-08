@@ -1,0 +1,77 @@
+.arden-toast {
+  --toast-end-hang: calc(
+    (var(--control-size-2xs) - var(--icon-size)) / 2 + var(--control-glyph-bearing)
+  );
+  position: relative;
+  width: min(21.25rem, calc(100vw - 2rem));
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  text-align: left;
+}
+
+.arden-toast__body {
+  flex: 1;
+  min-width: 0;
+  display: block;
+  padding: 0;
+  text-align: left;
+}
+
+.arden-toast__lane {
+  position: absolute;
+  inset-block-start: var(--space-3);
+  inset-inline-end: max(0px, calc(var(--space-3) - var(--toast-end-hang)));
+  height: calc(var(--text-label) * var(--leading-body));
+  display: flex;
+  align-items: center;
+  gap: var(--space-0-5);
+}
+
+.arden-toast[data-actions="flow"] > .arden-button {
+  flex: none;
+}
+
+.arden-toast__close {
+  flex: none;
+  margin-block-start: calc((var(--control-size-sm) - var(--control-size-2xs)) / 2);
+}
+
+.arden-toast__lane .arden-toast__close {
+  margin-block-start: 0;
+}
+
+.arden-toast__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2-5);
+}
+
+.arden-toast[data-actions="flow"] .arden-toast__head {
+  min-height: var(--control-size-sm);
+}
+
+.arden-toast__title {
+  min-width: 0;
+  display: -webkit-box;
+}
+
+.arden-toast__status {
+  flex: none;
+  margin-left: auto;
+}
+
+.arden-toast__description {
+  margin: 0;
+  display: -webkit-box;
+}
+
+.arden-toast__body {
+  display: grid;
+  row-gap: var(--space-1-5);
+}
+
+.arden-toast[data-actions="flow"] {
+  padding-inline-end: max(0px, calc(var(--space-3) - var(--toast-end-hang)));
+}

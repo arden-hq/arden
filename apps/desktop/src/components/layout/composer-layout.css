@@ -1,0 +1,193 @@
+.board-composer-stack {
+  position: relative;
+  padding-bottom: var(--sidebar-edge);
+  pointer-events: auto;
+}
+.board-composer-wrap {
+  position: relative;
+  container-type: inline-size;
+}
+.composer-layout,
+.composer-foot {
+  --composer-controls-inset: var(--space-1-5);
+  --composer-controls-gap: var(--space-1-5);
+  --composer-start-bearing: var(--glyph-bearing);
+  --composer-end-bearing: var(--glyph-bearing);
+  --composer-end-glyph: var(--composer-control-glyph);
+  --composer-text-inset-start: calc(
+    var(--composer-controls-inset) + (var(--control-size-md) - var(--composer-control-glyph)) / 2 +
+      var(--composer-start-bearing)
+  );
+  --composer-text-inset-end: calc(
+    var(--composer-controls-inset) + (var(--control-size-md) - var(--composer-end-glyph)) / 2 +
+      var(--composer-end-bearing)
+  );
+  --composer-overlay-start: calc(
+    var(--composer-controls-inset) + var(--control-size-md) + var(--composer-controls-gap)
+  );
+  --composer-overlay-end: var(--composer-overlay-start);
+  --composer-part-gap: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.composer-layout:has(.board-composer__send[data-mode="stop"]) {
+  --composer-end-glyph: var(--composer-stop-glyph);
+}
+.composer-layout:has(.board-composer__send svg[data-bearing="4"]:not([data-glyph-hidden] *)) {
+  --composer-end-bearing: var(--control-bearing-four);
+}
+.composer-layout:has(.board-composer__send svg[data-bearing="6"]:not([data-glyph-hidden] *)) {
+  --composer-end-bearing: var(--control-bearing-six);
+}
+.board-composer__input-row {
+  display: flex;
+  align-items: flex-start;
+  min-height: var(--composer-rest-h);
+  padding-block: calc((var(--composer-rest-h) - var(--text-body) * var(--leading-body)) / 2);
+  padding-inline: var(--composer-text-inset-start) var(--composer-text-inset-end);
+}
+
+.board-composer__body .board-composer__input-row {
+  min-width: 0;
+  transition: padding-inline var(--composer-motion-duration) var(--smooth-out);
+  padding-inline: var(--composer-text-start, var(--composer-overlay-start))
+    var(--composer-text-end, var(--composer-overlay-end));
+}
+.board-composer__body > .composer-controls {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: var(--composer-rest-h);
+  pointer-events: none;
+}
+.board-composer__body
+  > .composer-controls
+  :is(.composer-toolbar-control, .board-composer__send, .composer-dictation) {
+  pointer-events: auto;
+}
+.board-composer__body[data-expanded] {
+  padding-bottom: var(--composer-rest-h);
+}
+.board-composer__body[data-expanded] .board-composer__input-row {
+  min-height: 0;
+  padding-bottom: 0;
+}
+
+.board-composer__body[data-wide] .board-composer__input-row {
+  padding-inline: var(--composer-text-inset-start) var(--composer-text-inset-end);
+  clip-path: inset(0 0 max(0px, calc(100% - var(--composer-text-room, 100%))) 0);
+}
+
+.composer-layout:is([data-composer-layout="compact"], [data-composer-layout="compact-inline"])
+  .board-composer__input-row {
+  min-height: 0;
+  padding-block: var(--space-2);
+  padding-inline: var(--composer-text-inset-start) var(--composer-text-inset-end);
+}
+
+.board-composer[data-size="compact"] .composer-controls {
+  opacity: 0;
+  filter: blur(2px);
+  transition:
+    opacity var(--motion-base) var(--smooth-out),
+    filter var(--motion-base) var(--smooth-out);
+}
+
+.board-composer[data-size="compact"][data-state="card"] .composer-controls {
+  opacity: 1;
+  filter: blur(0);
+}
+
+.board-composer__plain-input {
+  max-height: 140px;
+}
+
+.composer-layout[data-composer-layout="compact-inline"] {
+  flex-direction: row;
+  align-items: center;
+}
+.composer-layout[data-composer-layout="compact-inline"] > .height-glide,
+.composer-layout[data-composer-layout="compact-inline"] .board-composer__input-row {
+  flex: 1;
+  min-width: 0;
+}
+.composer-layout[data-composer-layout="compact-inline"] > .board-composer__tools {
+  height: auto !important;
+  flex: none;
+}
+.composer-layout[data-composer-layout="compact-inline"] .composer-controls__space {
+  display: none;
+}
+
+.composer-prelude {
+  display: flex;
+  flex-direction: column;
+}
+.composer-prelude > .board-composer__rail {
+  padding-inline: var(--composer-text-inset-start) var(--composer-controls-inset);
+}
+.composer-prelude > .board-composer__rail[data-lead="glyph"] {
+  padding-inline-start: calc(var(--composer-text-inset-start) - var(--glyph-bearing));
+}
+.composer-prelude > .board-composer__rail[data-tone="accent"] {
+  padding-block: var(--space-1-5);
+  border-radius: var(--r-panel) var(--r-panel) 0 0;
+}
+.composer-prelude > .board-composer__rail:not([data-tone="accent"]) {
+  padding-top: var(--space-2-5);
+}
+.composer-prelude > :is(.board-composer__images, .composer-status) {
+  margin-top: var(--composer-part-gap);
+  margin-inline: var(--composer-text-inset-start) var(--composer-text-inset-end);
+}
+.composer-foot {
+  --composer-foot-inset: var(--surface-inset, var(--space-2));
+  --composer-foot-gap: var(--space-1-5);
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: var(--composer-foot-gap);
+  padding: 0 var(--composer-foot-inset) var(--composer-foot-inset);
+}
+.composer-foot > :is(.inline-error, .composer-attachments) {
+  margin-inline: var(--composer-text-inset-start) var(--composer-text-inset-end);
+}
+.composer-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+}
+.composer-layout[data-composer-layout="capture"] {
+  --composer-text-inset-start: var(--space-5);
+  --composer-controls-inset: 0px;
+  --composer-controls-gap: var(--space-1);
+  --composer-text-inset-end: var(--space-3);
+}
+.composer-layout[data-composer-layout="capture"] > .inline-error {
+  padding: var(--space-2) var(--composer-text-inset-end) 0 var(--composer-text-inset-start);
+}
+.composer-layout[data-composer-layout="capture"] > .board-composer__input-row {
+  min-height: 3.5rem;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--composer-text-inset-end) 0 var(--composer-text-inset-start);
+}
+.composer-layout[data-composer-layout="capture"] .board-composer__plain-input {
+  padding-block: var(--space-1);
+}
+.composer-layout[data-composer-layout="capture"] .composer-controls__space {
+  display: none;
+}
+
+.composer-layout[data-composer-layout="full"]:has(
+    .composer-controls > .toolbar > .composer-toolbar-control:not(:first-child)
+  ) {
+  --composer-overlay-end: calc(
+    var(--composer-overlay-start) + var(--control-size-md) + var(--composer-controls-gap)
+  );
+}
+.composer-layout .composer-dictation {
+  padding: var(--composer-controls-inset);
+}

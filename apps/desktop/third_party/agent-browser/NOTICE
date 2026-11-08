@@ -1,0 +1,9 @@
+This distribution includes agent-browser from vercel-labs, licensed under Apache-2.0.
+Upstream: https://github.com/vercel-labs/agent-browser
+
+Arden's macOS ARM64 build modifies snapshot traversal to include nested frames
+with bounded work, coverage warnings and preserved frame/document references.
+Pinned source and patch: apps/desktop/third_party/agent-browser in the Arden source.
+Other platform builds retain their separately pinned upstream revisions.
+
+Arden also adds a bounded scroll preparation retry for intercepted ref actions, preserving obstruction checks before dispatch.

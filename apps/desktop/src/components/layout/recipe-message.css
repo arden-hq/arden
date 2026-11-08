@@ -1,0 +1,37 @@
+.recipe-editor__message {
+  --recipe-body-min: 7rem;
+  --recipe-body-max: 14rem;
+  --recipe-body-block: var(--space-2-5);
+  --recipe-body-inline: var(--field-default-pad-inline);
+  --recipe-part-gap: var(--space-1-5);
+}
+.recipe-editor__label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--recipe-part-gap);
+}
+
+.recipe-editor__message > :is(.rich-text-field-frame, .recipe-editor__preview) {
+  --rich-field-min: var(--recipe-body-min);
+  --rich-field-max: var(--recipe-body-max);
+  --rich-field-body-max: calc(var(--recipe-body-max) - 2 * var(--border-width));
+  --rich-field-block: var(--recipe-body-block);
+  min-height: var(--recipe-body-min);
+  max-height: var(--recipe-body-max);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+}
+.recipe-editor__preview {
+  border: var(--border-width) solid transparent;
+  border-radius: var(--r-control);
+  background: var(--panel);
+  white-space: normal;
+  font-size: var(--text-label);
+}
+.recipe-editor__preview-body {
+  padding: var(--recipe-body-block) var(--recipe-body-inline);
+}
+.recipe-editor__message > .recipe-editor__tools {
+  margin-top: var(--recipe-part-gap);
+}

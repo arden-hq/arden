@@ -1,0 +1,51 @@
+.arden-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  --swatch-size: 24px;
+  --swatch-shadow: inset 0 0 0 1px var(--control-edge);
+}
+.arden-swatches[data-size="compact"] {
+  --swatch-size: 22px;
+}
+.arden-swatches[data-appearance="outlined"] {
+  --swatch-shadow: inset 0 0 0 1px var(--line);
+}
+
+.arden-swatch {
+  position: relative;
+  width: var(--swatch-size);
+  height: var(--swatch-size);
+  flex: none;
+  --swatch-ring-inset: var(--space-1);
+  --swatch-ring-width: 1.5px;
+  border-radius: var(--r-circle);
+  outline: 0;
+  transition: transform var(--motion-snap) var(--smooth-out);
+}
+
+.arden-swatch::before {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--swatch-fill);
+  box-shadow: var(--swatch-shadow, none);
+  content: "";
+}
+
+.arden-swatch:active {
+  transform: scale(var(--press-scale));
+}
+.arden-swatch:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.arden-swatch[aria-checked="true"] {
+  outline: var(--swatch-ring-width) solid var(--ink);
+  outline-offset: calc(var(--swatch-ring-inset) - var(--swatch-ring-width));
+}
+
+html[data-corners="square"] .arden-swatch {
+  border-radius: var(--r-square);
+}

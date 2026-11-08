@@ -1,0 +1,70 @@
+[data-message-content] {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  inline-size: 100%;
+  max-inline-size: 100%;
+}
+[data-message-content="brief"] {
+  align-items: flex-start;
+}
+[data-message-content] > * + * {
+  margin-block-start: var(--chat-group-gap);
+}
+.board-message > [data-message-content] > * {
+  max-inline-size: 100%;
+}
+[data-message-content] > .board-user__files {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-1-5);
+}
+.layout-message-bubble {
+  padding-inline: 0;
+  padding-block: var(--space-2);
+  border-radius: var(--r-shell);
+  text-wrap: pretty;
+}
+.layout-message-bubble.board-user__bubble {
+  max-inline-size: var(--bubble-measure);
+}
+.layout-message-bubble[data-message-bubble^="peek-"] {
+  position: relative;
+  padding-block: var(--space-1-5);
+  max-inline-size: 100%;
+  font-size: var(--text-label);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+}
+.layout-message-bubble[data-message-bubble="peek-brief"] {
+  background: transparent;
+  box-shadow: none;
+}
+.layout-message-bubble[data-message-bubble="peek-brief"] .typeset {
+  --typeset-ink: var(--muted);
+  color: var(--muted);
+}
+.layout-message-bubble > .layout-quote + * {
+  margin-block-start: var(--space-1-5);
+}
+.layout-message-bubble > [data-bubble-label="recipe"] + * {
+  margin-block-start: var(--space-0-5);
+}
+.layout-message-bubble > [data-bubble-label="task"] + * {
+  margin-block-start: var(--space-1);
+}
+.layout-message-bubble > [data-bubble-label] {
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+}
+.layout-message-bubble > [data-bubble-label="recipe"] {
+  gap: var(--space-1);
+  font: var(--type-meta);
+}
+.layout-message-bubble > [data-bubble-label="task"] {
+  gap: var(--space-1-5);
+  font-size: var(--text-metadata);
+  font-weight: var(--weight-medium);
+}

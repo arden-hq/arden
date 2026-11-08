@@ -1,0 +1,432 @@
+import Foundation
+import Combine
+import SwiftUI
+import LocalAuthentication
+
+@MainActor
+final class AppModel: ObservableObject {
+    @Published private(set) var presence: MacPresence?
+    @Published private(set) var home = HomeSnapshot(asks: [], letter: nil, nextLetterAt: nil)
+    @Published private(set) var spaces = SpacesSnapshot(spaces: [], loose: [])
+    @Published private(set) var outbox: [OutboxItem] = [] {
+        didSet { persist() }
+    }
+    @Published private(set) var homeLoaded = false
+    @Published private(set) var spacesLoaded = false
+    @Published private(set) var settling: Set<String> = []
+    @Published var notice: String?
+    var onRevoked: (() -> Void)?
+
+    private let backend: Backend
+    private var conversations: [String: ConversationModel] = [:]
+    private let activity = LiveActivityController()
+
+    private let store: SnapshotStore?
+
+    init(backend: Backend, store: SnapshotStore? = nil) {
+        self.backend = backend
+        self.store = store
+        if let cached = store?.load() {
+            if let home = cached.home { self.home = home; homeLoaded = true }
+            if let spaces = cached.spaces { self.spaces = spaces; spacesLoaded = true }
+            outbox = cached.outbox
+        }
+    }
+
+    private func persist() {
+        store?.save(.init(home: homeLoaded ? home : nil, spaces: spacesLoaded ? spaces : nil, outbox: outbox))
+    }
+
+    func cachedConversation(_ id: String) -> Conversation? {
+        store?.conversation(id)
+    }
+
+    func keep(_ conversation: Conversation) {
+        store?.save(conversation)
+    }
+
+    private var started = false
+    @Published var opening: Destination?
+
+    func start() {
+        guard !started else { return }
+        started = true
+        backend.start { [weak self] update in self?.apply(update) }
+        AppDelegate.onToken = { [weak self] token in self?.pushToken = token; self?.sendPushToken() }
+        if let token = AppDelegate.lastToken { pushToken = token }
+    }
+
+    static let keepAwakeChoiceKey = "pairing.keepAwake"
+
+    private func sendKeepAwakeChoice() {
+        guard let on = UserDefaults.standard.object(forKey: Self.keepAwakeChoiceKey) as? Bool else { return }
+        Task {
+            do {
+                try await backend.setKeepAwake(on)
+                UserDefaults.standard.removeObject(forKey: Self.keepAwakeChoiceKey)
+            } catch {}
+        }
+    }
+
+    private var pushToken: String?
+    private var sentPushToken: String?
+
+    private func sendPushToken() {
+        guard let token = pushToken, token != sentPushToken, presence?.isReachable == true else { return }
+        Task {
+            do {
+                try await backend.registerPush(token: token, environment: PushEnvironment.current)
+                sentPushToken = token
+            } catch {}
+        }
+    }
+
+    func refresh() async {
+        await backend.refresh()
+    }
+
+    func shutdown() {
+        backend.shutdown()
+    }
+
+    func leave() {
+        backend.leave()
+    }
+
+
+    func conversation(_ id: String) -> ConversationModel {
+        if let model = conversations[id] { return model }
+        let model = ConversationModel(id: id, app: self)
+        conversations[id] = model
+        return model
+    }
+
+    func knownTitle(_ sessionId: String) -> String? {
+        spaces.spaces.first { $0.conversationId == sessionId }?.name
+            ?? spaces.loose.first { $0.id == sessionId }?.title
+    }
+
+    var waitingOnMac: Bool {
+        switch presence?.state {
+        case .none, .connecting, .online: true
+        case .asleep, .offline, .unreachable, .revoked: false
+        }
+    }
+
+    func olderPage(_ sessionId: String, before: String) async throws -> Conversation {
+        try await backend.olderPage(sessionId: sessionId, before: before)
+    }
+
+    func turnSteps(_ sessionId: String, _ turnId: String) async throws -> TurnSteps {
+        try await backend.turnSteps(sessionId: sessionId, turnId: turnId)
+    }
+
+    func openSpace(_ id: String) async throws -> String {
+        try await backend.openSpace(id: id)
+    }
+
+    func load(_ id: String) async throws -> Conversation {
+        try await backend.openConversation(id: id)
+    }
+
+
+    func answer(_ question: Question, with text: String, options: [Question.Option] = []) async {
+        if question.multiple == true {
+            await perform(.answer(questionId: question.id, text: text, optionId: nil, optionIds: options.isEmpty ? nil : options.map(\.id)))
+        } else {
+            await perform(.answer(questionId: question.id, text: text, optionId: options.first?.id, optionIds: nil))
+        }
+    }
+
+    @discardableResult
+    func decideWithFeedback(_ approval: Approval, approve: Bool) async -> Bool {
+        let decided = await decide(approval, approve: approve)
+        if decided { approve ? Haptics.success() : Haptics.denied() }
+        return decided
+    }
+
+    @discardableResult
+    func decide(_ approval: Approval, approve: Bool) async -> Bool {
+        if approve {
+            guard await Self.confirmOwner(reason: approval.title) else { return false }
+        }
+        await perform(.decide(approvalId: approval.id, runId: approval.runId, approve: approve))
+        return true
+    }
+
+    func decideConfirmed(_ approval: Approval, approve: Bool) async {
+        await perform(.decide(approvalId: approval.id, runId: approval.runId, approve: approve))
+    }
+
+    func decide(approvalId: String, runId: String, approve: Bool) async {
+        await perform(.decide(approvalId: approvalId, runId: runId, approve: approve))
+    }
+
+    func answer(questionId: String, text: String) async {
+        await perform(.answer(questionId: questionId, text: text, optionId: nil, optionIds: nil))
+    }
+
+    func closeConversation(_ id: String) {
+        backend.closeConversation(id: id)
+    }
+
+    func send(_ text: String, photos: [Photo] = [], replyTo: ReplyTarget? = nil, in sessionId: String, clientId: String = newId()) async throws {
+        if presence?.isReachable == false, !photos.isEmpty { throw BackendError.macUnreachable }
+        if presence?.isReachable == false {
+            outbox.append(OutboxItem(id: clientId, kind: .send(sessionId: sessionId, text: text), createdAt: .now))
+            return
+        }
+        try await backend.send(sessionId: sessionId, text: text, photos: photos, replyTo: replyTo, clientId: clientId)
+    }
+
+    func stop(_ sessionId: String) async throws {
+        try await backend.stop(sessionId: sessionId, clientId: Self.newId())
+    }
+
+    func capture(_ text: String, target: CaptureTarget, photos: [Photo] = []) async {
+        guard !photos.isEmpty else { return await perform(.capture(text: text, target: target)) }
+        do {
+            try await backend.capture(text: text, target: target, photos: photos, clientId: Self.newId())
+        } catch {
+            notice = error.localizedDescription
+        }
+    }
+
+    func startChat(_ text: String, spaceId: String?, photos: [Photo] = []) async throws -> String {
+        try await backend.startChat(text: text, spaceId: spaceId, photos: photos, clientId: Self.newId())
+    }
+
+    func isQueued(_ askId: String) -> Bool {
+        outbox.contains { $0.askId == askId }
+    }
+
+    func queuedLine(_ askId: String) -> String? {
+        guard let item = outbox.first(where: { $0.askId == askId }) else { return nil }
+        switch item.kind {
+        case .decide(_, _, let approve): return "\(approve ? "Allowed" : "Denied"). Sends when the Mac wakes."
+        case .answer(let questionId, let text, let optionId, let optionIds):
+            let picked = optionIds ?? optionId.map { [$0] } ?? []
+            let labels: [String] = home.asks.compactMap { ask -> [String]? in
+                guard case .question(let question) = ask, question.id == questionId else { return nil }
+                return question.options.filter { picked.contains($0.id) }.map(\.label)
+            }.first ?? []
+            return "Sends “\(labels.isEmpty ? text : labels.joined(separator: ", "))” when the Mac wakes."
+        case .capture, .send: return nil
+        }
+    }
+
+    private func perform(_ kind: OutboxItem.Kind) async {
+        let item = OutboxItem(id: Self.newId(), kind: kind, createdAt: .now)
+        guard presence?.isReachable != false else {
+            outbox.append(item)
+            return
+        }
+        if let askId = item.askId { settling.insert(askId) }
+        do {
+            try await deliver(item)
+        } catch BackendError.macUnreachable {
+            if let askId = item.askId { settling.remove(askId) }
+            outbox.append(item)
+        } catch {
+            if let askId = item.askId { settling.remove(askId) }
+            notice = error.localizedDescription
+        }
+    }
+
+    private func deliver(_ item: OutboxItem) async throws {
+        switch item.kind {
+        case .capture(let text, let target):
+            try await backend.capture(text: text, target: target, photos: [], clientId: item.id)
+        case .send(let sessionId, let text):
+            try await backend.send(sessionId: sessionId, text: text, photos: [], replyTo: nil, clientId: item.id)
+        case .answer(let questionId, let text, let optionId, let optionIds):
+            try await backend.answer(questionId: questionId, text: text, optionId: optionId, optionIds: optionIds, clientId: item.id)
+        case .decide(let approvalId, let runId, let approve):
+            try await backend.decide(approvalId: approvalId, runId: runId, approve: approve, clientId: item.id)
+        }
+    }
+
+
+    private func apply(_ update: BackendUpdate) {
+        switch update {
+        case .presence(let presence):
+            let cameBack = self.presence?.isReachable == false && presence.isReachable
+            let revoked = self.presence?.state != .revoked && presence.state == .revoked
+            self.presence = presence
+            if revoked { onRevoked?() }
+            if cameBack { Task { await flushOutbox() } }
+            if presence.isReachable {
+                sendPushToken()
+                sendKeepAwakeChoice()
+            }
+        case .home(let home):
+            self.home = home
+            homeLoaded = true
+            persist()
+            settling.formIntersection(home.asks.map(\.id))
+            syncActivity()
+        case .spaces(let spaces):
+            self.spaces = spaces
+            spacesLoaded = true
+            persist()
+            syncActivity()
+        case .conversation(let conversation):
+            conversations[conversation.id]?.receive(conversation)
+        case .draft(let sessionId, let messageId, let text):
+            conversations[sessionId]?.draft(messageId, text)
+        }
+    }
+
+    private func syncActivity() {
+        guard homeLoaded, spacesLoaded else { return }
+        activity.sync(macName: presence?.name ?? "Mac", home: home, spaces: spaces)
+    }
+
+    private func flushOutbox() async {
+        for item in outbox {
+            do {
+                try await deliver(item)
+                outbox.removeAll { $0.id == item.id }
+            } catch BackendError.macUnreachable {
+                return
+            } catch {
+                outbox.removeAll { $0.id == item.id }
+                if let askId = item.askId { settling.remove(askId) }
+                notice = error.localizedDescription
+            }
+        }
+    }
+
+    static func newId() -> String { UUID().uuidString.lowercased() }
+
+    private static func confirmOwner(reason: String) async -> Bool {
+        let context = LAContext()
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else { return true }
+        return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) ?? false
+    }
+}
+
+@MainActor
+final class ConversationModel: ObservableObject {
+    enum Phase: Equatable {
+        case loading
+        case ready
+        case failed(String)
+    }
+
+    let id: String
+    @Published private(set) var conversation: Conversation?
+    @Published private(set) var phase: Phase = .loading
+    @Published private(set) var stopping = false
+    @Published private(set) var pending: [TranscriptItem] = []
+    @Published private(set) var finished = 0
+    @Published private(set) var older: [TranscriptItem] = []
+    @Published private(set) var olderCursor: String?
+    private var loadingOlder = false
+    private var pagedBack = false
+
+    var items: [TranscriptItem] {
+        guard let conversation else { return [] }
+        let newest = Set(conversation.items.map(\.id))
+        return older.filter { !newest.contains($0.id) } + conversation.items
+    }
+
+    func loadOlder() async {
+        guard let cursor = olderCursor, !loadingOlder, let app else { return }
+        loadingOlder = true
+        defer { loadingOlder = false }
+        guard let page = try? await app.olderPage(id, before: cursor) else { return }
+        pagedBack = true
+        older = page.items + older
+        olderCursor = page.before
+    }
+
+    @Published private(set) var drafts: [(id: String, text: String)] = []
+
+    private static func opening(_ text: String) -> String {
+        String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
+    }
+
+    func draft(_ messageId: String, _ text: String) {
+        if conversation?.items.contains(where: { $0.id == "reply:\(messageId)" }) == true { return }
+        if let index = drafts.firstIndex(where: { $0.id == messageId }) {
+            drafts[index].text = text
+        } else {
+            drafts.append((messageId, text))
+        }
+    }
+
+    private weak var app: AppModel?
+
+    init(id: String, app: AppModel) {
+        self.id = id
+        self.app = app
+    }
+
+    func load() async {
+        guard let app else { return }
+        if conversation == nil, let cached = app.cachedConversation(id) {
+            conversation = cached
+            olderCursor = cached.before
+            phase = .ready
+        }
+        do {
+            receive(try await app.load(id))
+        } catch {
+            if conversation == nil { phase = .failed(error.localizedDescription) }
+        }
+    }
+
+    func receive(_ conversation: Conversation) {
+        app?.keep(conversation)
+        let ended = self.conversation?.live != nil && conversation.live == nil && !stopping
+        withAnimation(self.conversation == nil ? nil : Motion.land) {
+            self.conversation = conversation
+            if !pagedBack { olderCursor = conversation.before }
+            phase = .ready
+            if conversation.live == nil { stopping = false }
+            let saved = Set(conversation.items.map(\.id))
+            pending.removeAll { saved.contains($0.id) }
+            let replies = conversation.items.compactMap { item -> String? in
+                if case .reply(_, let markdown) = item { return Self.opening(markdown) }
+                return nil
+            }
+            drafts.removeAll {
+                saved.contains("reply:\($0.id)") || conversation.live == nil || replies.contains(Self.opening($0.text))
+            }
+        }
+        if ended { finished += 1 }
+    }
+
+    @Published var replyingTo: ReplyTarget?
+
+    func send(_ text: String, photos: [Photo] = []) async throws {
+        let clientId = AppModel.newId()
+        let target = replyingTo
+        let quote = target.map { Quote(fromArden: $0.fromArden, text: String(MessageActions.plain($0.content).prefix(120))) }
+        withAnimation(Motion.land) {
+            pending.append(.user(id: clientId, text: text, photos: photos.count, quote: quote))
+            replyingTo = nil
+        }
+        do {
+            try await app?.send(text, photos: photos, replyTo: target, in: id, clientId: clientId)
+        } catch {
+            pending.removeAll { $0.id == clientId }
+            replyingTo = target
+            app?.notice = error.localizedDescription
+            throw error
+        }
+    }
+
+    func stop() async {
+        guard !stopping else { return }
+        stopping = true
+        do {
+            try await app?.stop(id)
+        } catch {
+            stopping = false
+            app?.notice = error.localizedDescription
+        }
+    }
+}

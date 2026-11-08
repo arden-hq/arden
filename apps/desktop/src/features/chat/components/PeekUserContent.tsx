@@ -1,0 +1,43 @@
+import { useMemo } from "react";
+import { splitAttachedFiles } from "@arden-hq/protocol/chat";
+import { ClampedText } from "@/components/ui/ClampedText";
+import { Markdown } from "@/components/ui/Markdown";
+import { SentFileChip } from "@/features/chat/components/AttachedFileChip";
+import { Bubble, MessageContent } from "@/components/layout/MessageContent";
+
+export function PeekUserContent({
+  content,
+  kind = "steer"
+}: {
+  readonly content: string;
+  readonly kind?: "steer" | "brief";
+}) {
+  const sent = useMemo(() => splitAttachedFiles(content), [content]);
+  return (
+    <MessageContent kind={kind === "brief" ? "brief" : "end"}>
+      {sent.files.length > 0 && (
+        <div className="board-user__files">
+          {sent.files.map((file) => (
+            <SentFileChip
+              key={file.path}
+              name={file.name}
+              path={file.path}
+              directory={file.directory}
+            />
+          ))}
+        </div>
+      )}
+      {sent.text.trim().length > 0 && <ClampedBubble content={sent.text} kind={kind} />}
+    </MessageContent>
+  );
+}
+
+function ClampedBubble({ content, kind }: { content: string; kind: "steer" | "brief" }) {
+  return (
+    <Bubble kind={kind === "brief" ? "peek-brief" : "peek-steer"}>
+      <ClampedText lines={15}>
+        <Markdown content={content} className="typeset-verbatim break-words" />
+      </ClampedText>
+    </Bubble>
+  );
+}

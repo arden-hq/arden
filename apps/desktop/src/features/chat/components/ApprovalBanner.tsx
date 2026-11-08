@@ -1,0 +1,444 @@
+import { ApprovalSections } from "@/components/layout/ApprovalCardParts";
+import { canDenyApprovalByReply } from "@arden-hq/protocol/chat";
+import { GooglePermissionIssues } from "@/components/domain/GooglePermissionIssues";
+import { useEffect, useMemo, useState } from "react";
+import { shortcutKeyList } from "@/lib/shell/shortcuts";
+import { getState, setState, useStore, type ApprovalState } from "@/stores";
+import {
+  respondToApproval,
+  respondToApprovalAsDraft,
+  respondToApprovalForSpace,
+  respondToApprovalWithEdits
+} from "@/actions/approvals";
+import { Button } from "@/components/ui/Button";
+import { CardHead } from "@/components/ui/CardParts";
+import { standingGrantOf } from "@/domain/approval/approvalDecision";
+import { ApprovalDecisionRow } from "@/components/domain/ApprovalDecisionRow";
+import { ApprovalPresentationDetails } from "@/components/ui/ApprovalPresentationDetails";
+import { readCommandApproval } from "@/domain/approval/approvalCommand";
+import { approvalControls } from "@/domain/approval/approvalControls";
+import { useChatApprovals, type ChatApproval } from "./chatApprovals";
+import { DestinationLink } from "@/components/domain/DestinationLink";
+import {
+  mailApprovalSendable,
+  mailEditPatch,
+  mailWordsSendable,
+  mailWordsWith,
+  readMailApproval,
+  type MailWords
+} from "@/domain/approval/approvalMail";
+import { listGoogleAccounts } from "@/api/google";
+import { mailDraftAccount } from "@/domain/approval/mailDraft";
+import { MailDraftButton } from "@/features/chat/components/MailDraftButton";
+import { readFileChangeApproval } from "@/domain/approval/approvalFileChange";
+import { ApprovalFileChangeDetails } from "@/components/ui/ApprovalFileChange";
+import { ProseHunkDiff } from "@/components/ui/ProseHunkDiff";
+import { approvalHeadline, presentationSays } from "@/domain/approval/approvalVerbs";
+import { getApprovalEditsDraft, setApprovalEditsDraft } from "@/domain/approval/approvalEdits";
+import { readAutomationApproval } from "@/domain/approval/automationApproval";
+import { AutomationApprovalCard } from "@/features/chat/automation/AutomationApprovalCard";
+import { readSiteSecretApproval } from "@/domain/approval/siteSecretApproval";
+import { SiteSecretCard } from "@/features/chat/components/SiteSecretCard";
+import { useToolTitle } from "@/hooks/useToolTitle";
+import { useCardChord } from "@/features/chat/hooks/useCardChord";
+import { approvalDocumentKind } from "@/domain/approval/approvalDecision";
+import { ApprovalMailEditor } from "./ApprovalMailEditor";
+import "@/components/ui/approval-document.css";
+import { DockPager } from "./DockPager";
+
+export function ApprovalBanner({
+  docked
+}: {
+  docked?: {
+    readonly approval: ChatApproval;
+    readonly shortcut: boolean;
+  };
+} = {}) {
+  const approvals = useChatApprovals();
+  const [copyPlace, setCopyPlace] = useState(0);
+  const copyIndex = Math.min(copyPlace, approvals.length - 1);
+  const selected = docked?.approval ?? approvals[copyIndex];
+  const visibleSessionId = useStore((state) => state.currentSessionId);
+  const visibleRunId =
+    docked?.shortcut === false || selected === undefined || !canDenyApprovalByReply(selected)
+      ? undefined
+      : selected.runId;
+  const visibleToolId = selected?.toolId;
+  useEffect(() => {
+    if (visibleRunId === undefined || visibleToolId === undefined || visibleSessionId === null)
+      return;
+    const address = { sessionId: visibleSessionId, runId: visibleRunId, toolId: visibleToolId };
+    setState({ visibleApproval: address });
+    return () => {
+      const visible = getState().visibleApproval;
+      if (
+        visible?.sessionId === address.sessionId &&
+        visible.runId === address.runId &&
+        visible.toolId === address.toolId
+      )
+        setState({ visibleApproval: null });
+    };
+  }, [visibleSessionId, visibleRunId, visibleToolId]);
+
+  const frontEdits = (approval: ApprovalState) =>
+    approvalControls(approval).extras ? getApprovalEditsDraft(approval.toolId) : undefined;
+  useCardChord(
+    "approval",
+    selected === undefined
+      ? undefined
+      : JSON.stringify([selected.runId, selected.toolId, docked?.shortcut !== false]),
+    () => {
+      if (selected === undefined) return "absent";
+      if (selected.action === "verify_outcome") return "blocked";
+      if (readSiteSecretApproval(selected.toolName, selected.presentation) !== null)
+        return "blocked";
+      if (docked?.shortcut === false) return "blocked";
+      return mailApprovalSendable(selected.toolName, selected.presentation, frontEdits(selected))
+        ? "ready"
+        : "blocked";
+    },
+    () => {
+      if (selected === undefined) return;
+      const edits = frontEdits(selected);
+      void (edits === undefined
+        ? respondToApproval(selected.toolId, true, "", "none", selected.runId)
+        : respondToApprovalWithEdits(selected.toolId, edits, selected.runId));
+    }
+  );
+
+  if (selected === undefined) return null;
+  const pager =
+    docked === undefined && approvals.length > 1 ? (
+      <DockPager
+        index={copyIndex}
+        total={approvals.length}
+        onTurn={(step) =>
+          setCopyPlace((index) => (index + step + approvals.length) % approvals.length)
+        }
+      />
+    ) : undefined;
+  const card = (
+    <ApprovalCard
+      key={JSON.stringify([selected.runId, selected.toolId])}
+      approval={selected}
+      interactive={docked?.shortcut ?? true}
+      keyed={docked?.shortcut ?? true}
+      onDismissWith={(_reason, run) => void run()}
+    />
+  );
+  if (docked !== undefined)
+    return (
+      <section className="board-approval-stack" aria-label="Approval required">
+        <GooglePermissionIssues approvals={[selected]} />
+        {card}
+      </section>
+    );
+  return (
+    <section
+      className="board-approval-stack"
+      data-standalone=""
+      aria-label={
+        selected.action === "verify_outcome"
+          ? "Tool outcome confirmation required"
+          : "Approval required"
+      }
+    >
+      <div className="board-approval-stack__lane reading-column">
+        <GooglePermissionIssues approvals={[selected]} />
+        {card}
+        {pager}
+      </div>
+    </section>
+  );
+}
+
+function useGoogleAccountCount(wanted: boolean): number | null {
+  const [count, setCount] = useState<number | null>(null);
+  useEffect(() => {
+    if (!wanted) return;
+    let live = true;
+    let latest = 0;
+    const read = () => {
+      latest += 1;
+      const request = latest;
+      setCount(null);
+      void listGoogleAccounts().then(
+        (response) => {
+          if (live && request === latest) setCount(response.accounts.length);
+        },
+        () => {
+          if (live && request === latest) setCount(null);
+        }
+      );
+    };
+    read();
+    window.addEventListener("focus", read);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", read);
+    };
+  }, [wanted]);
+  return count;
+}
+
+function ApprovalCard({
+  approval,
+  interactive,
+  keyed,
+  onDismissWith
+}: {
+  approval: ChatApproval;
+  interactive: boolean;
+  keyed: boolean;
+  onDismissWith: (reason: "approve" | "reject", run: () => void | Promise<void>) => void;
+}) {
+  const live = interactive;
+  const from = approval.from;
+  const { toolId, toolName, presentation, path, diff } = approval;
+  const toolLabel = useToolTitle(toolName);
+  const fileChange = useMemo(
+    () => readFileChangeApproval(toolName, approval.preview, diff),
+    [toolName, approval.preview, diff]
+  );
+  const previewLine = presentation || fileChange ? "" : approval.preview;
+  const pagePatch = !fileChange ? diff : undefined;
+  const extras = approvalControls(approval).extras;
+  const mail = extras ? readMailApproval(toolName, presentation) : null;
+  const isMail = mail !== null;
+  const documentKind = presentation && approvalDocumentKind(toolName);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const accountCount = useGoogleAccountCount(isMail);
+  const mailEdit = mail?.edit ?? null;
+  const [mailWords, setMailWordsState] = useState<MailWords | null>(() =>
+    mailEdit === null ? null : mailWordsWith(mailEdit, getApprovalEditsDraft(toolId))
+  );
+  const setMailWords = (words: MailWords) => {
+    setMailWordsState(words);
+    if (mailEdit !== null) setApprovalEditsDraft(toolId, mailEditPatch(mailEdit, words));
+  };
+  const mailPatch =
+    mailEdit === null || mailWords === null ? undefined : mailEditPatch(mailEdit, mailWords);
+  const mailDraft = mailEdit === null ? null : mailDraftAccount(toolName, mailEdit);
+  const showFrom = accountCount !== 1;
+  const verifiesOutcome = approval.action === "verify_outcome";
+  const approveChord =
+    keyed &&
+    live &&
+    !verifiesOutcome &&
+    readSiteSecretApproval(approval.toolName, approval.presentation) === null &&
+    (mailWords === null || mailWordsSendable(mailWords, mailEdit))
+      ? shortcutKeyList("approveRequest")
+      : undefined;
+  const presentationTitle = presentation?.title ?? path;
+  const account = presentation?.fields.find(
+    (field) => field.label === "From" || field.label === "Account"
+  )?.value;
+  const contentPresentation =
+    documentKind && account && presentation
+      ? {
+          ...presentation,
+          fields: presentation.fields.filter((field) => field.label !== "Account")
+        }
+      : presentation;
+  const mailEditing =
+    mailEdit === null || mailWords === null
+      ? undefined
+      : {
+          fields: mailEdit.fields,
+          words: mailWords,
+          onChange: setMailWords,
+          tabIndex: live ? 0 : -1
+        };
+
+  const command = readCommandApproval(toolName, presentation);
+  const automation = extras ? readAutomationApproval(toolName, presentation) : null;
+  const siteSecret = extras ? readSiteSecretApproval(toolName, presentation) : null;
+
+  if (siteSecret !== null) {
+    return (
+      <div
+        aria-hidden={!live || undefined}
+        inert={!live || undefined}
+        data-approval-tool-id={toolId}
+        className="board-approval-card surface-panel surface-radius-md overflow-hidden"
+      >
+        <SiteSecretCard
+          approval={approval}
+          secret={siteSecret}
+          live={live}
+          onDismissWith={onDismissWith}
+        />
+      </div>
+    );
+  }
+
+  if (automation !== null) {
+    return (
+      <div
+        aria-hidden={!live || undefined}
+        inert={!live || undefined}
+        data-approval-tool-id={toolId}
+        className="board-approval-card surface-panel surface-radius-md"
+      >
+        <AutomationApprovalCard
+          approval={approval}
+          automation={automation}
+          live={live}
+          onDismissWith={onDismissWith}
+        />
+      </div>
+    );
+  }
+
+  const action = !command &&
+    ((presentation && presentationSays(presentation)) ||
+      (!presentation && fileChange) ||
+      previewLine ||
+      pagePatch) && (
+      <ApprovalSections kind="details">
+        {contentPresentation && (
+          <ApprovalPresentationDetails
+            toolName={toolName}
+            presentation={contentPresentation}
+            mailShowFrom={account ? false : showFrom}
+            mailEditing={mailEditing}
+          />
+        )}
+        {!presentation && fileChange && <ApprovalFileChangeDetails change={fileChange} />}
+        {previewLine && (
+          <p className="approval-card__preview m-0 font-mono text-sm text-ink-soft whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {previewLine}
+          </p>
+        )}
+        {pagePatch && <ProseHunkDiff patch={pagePatch} maxRows={Number.POSITIVE_INFINITY} />}
+      </ApprovalSections>
+    );
+
+  const mailActions = isMail ? (
+    <ApprovalDecisionRow
+      approval={approval}
+      context={action}
+      disabled={!live}
+      allowDisabled={mailWords !== null && !mailWordsSendable(mailWords, mailEdit)}
+      shortcut={approveChord}
+      onDecision={(decision) => {
+        if (decision !== "reject" && mailWords !== null && !mailWordsSendable(mailWords, mailEdit))
+          return;
+        onDismissWith(decision === "reject" ? "reject" : "approve", () => {
+          if (decision === "reject")
+            return respondToApproval(toolId, false, "", "none", approval.runId);
+          if (mailPatch !== undefined)
+            return respondToApprovalWithEdits(toolId, mailPatch, approval.runId, {
+              standing: standingGrantOf(decision)
+            });
+          return respondToApproval(toolId, true, "", standingGrantOf(decision), approval.runId);
+        });
+      }}
+    >
+      {mailEditing && (
+        <Button variant="ghost" size="sm" disabled={!live} onClick={() => setEditorOpen(true)}>
+          Edit
+        </Button>
+      )}
+      {mailDraft !== null && mailWords !== null && (
+        <MailDraftButton
+          account={mailDraft}
+          tabIndex={live ? 0 : -1}
+          disabled={!mailWordsSendable(mailWords, mailEdit)}
+          onSave={() =>
+            onDismissWith("approve", () =>
+              respondToApprovalAsDraft(toolId, mailPatch, approval.runId)
+            )
+          }
+        />
+      )}
+      {mailEdit !== null && mailPatch !== undefined && (
+        <Button
+          variant="ghost"
+          size="sm"
+          tabIndex={live ? 0 : -1}
+          onClick={() => setMailWords(mailEdit.words)}
+        >
+          Undo edits
+        </Button>
+      )}
+    </ApprovalDecisionRow>
+  ) : undefined;
+
+  return (
+    <div
+      aria-hidden={!live || undefined}
+      inert={!live || undefined}
+      data-approval-tool-id={toolId}
+      className={`board-approval-card approval-card surface-panel surface-radius-md overflow-hidden${documentKind ? " approval-document" : ""}`}
+    >
+      <div className="approval-card__heading">
+        {documentKind ? (
+          <CardHead
+            source={documentKind === "mail" ? "Email draft" : presentationTitle}
+            trail={account}
+          />
+        ) : (
+          <CardHead
+            title={
+              <h3 className="m-0 chat-card-title text-ink">
+                {approvalHeadline({
+                  verifiesOutcome,
+                  fileChange,
+                  title: presentationTitle,
+                  toolLabel
+                })}
+              </h3>
+            }
+          />
+        )}
+        {from && (
+          <p className="approval-card__from">
+            From{" "}
+            {from.destination === undefined ? (
+              from.name
+            ) : (
+              <DestinationLink destinationRef={from.destination}>{from.name}</DestinationLink>
+            )}
+          </p>
+        )}
+      </div>
+      {mailActions}
+
+      {!isMail && (
+        <ApprovalDecisionRow
+          approval={approval}
+          disabled={!live}
+          context={
+            command && presentation ? (
+              <ApprovalPresentationDetails toolName={toolName} presentation={presentation} />
+            ) : (
+              action
+            )
+          }
+          shortcut={approveChord}
+          onDecision={(decision) =>
+            onDismissWith(decision === "reject" ? "reject" : "approve", () =>
+              decision === "allow_for_space"
+                ? respondToApprovalForSpace(toolId, approval.runId)
+                : respondToApproval(
+                    toolId,
+                    decision !== "reject",
+                    "",
+                    standingGrantOf(decision),
+                    approval.runId
+                  )
+            )
+          }
+        />
+      )}
+      {editorOpen && mail && mailEditing && (
+        <ApprovalMailEditor
+          mail={mail}
+          editing={mailEditing}
+          onClose={() => setEditorOpen(false)}
+        />
+      )}
+    </div>
+  );
+}

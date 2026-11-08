@@ -1,0 +1,143 @@
+:root {
+  --control-bearing-four: 4px;
+  --control-bearing-six: 6px;
+  --button-pad-inline-sm: var(--space-2-5);
+  --button-pad-inline-metadata: 0px;
+  --control-lane-inline-width: 1rem;
+  --control-lane-inline-height: 1rem;
+  --control-lane-inline-glyph: 0.8125rem;
+  --control-lane-row-width: 1.625rem;
+  --control-lane-row-height: var(--control-size-2xs);
+  --control-lane-row-glyph: 0.875rem;
+  --inline-edit-title-inset: var(--space-2);
+}
+:where(
+  .arden-icon-button,
+  .arden-button,
+  .arden-field-shell,
+  .arden-callout,
+  .arden-toast,
+  [data-end="icon"],
+  [data-end="chevron"]
+) {
+  --control-glyph-bearing: var(--glyph-bearing);
+}
+:where(
+  .arden-icon-button:has(svg[data-bearing="4"]:not([data-glyph-hidden] *)),
+  .arden-button:has(svg[data-bearing="4"]:not([data-glyph-hidden] *)),
+  .arden-field-shell[data-start]:has(
+      > svg[data-bearing="4"]:not([data-glyph-hidden] *):first-child
+    ),
+  .arden-field-shell[data-start]:has(
+      > :first-child svg[data-bearing="4"]:not([data-glyph-hidden] *)
+    ),
+  .arden-callout:has(
+    > :is(.arden-icon-button, [data-control-placeholder="icon"]):last-child
+      svg[data-bearing="4"]:not([data-glyph-hidden] *)
+  ),
+  .arden-toast:has(
+    > .arden-toast__lane
+      > .arden-icon-button:last-child
+      svg[data-bearing="4"]:not([data-glyph-hidden] *)
+  ),
+  .arden-toast[data-actions="flow"]:has(
+      > .arden-icon-button:last-child svg[data-bearing="4"]:not([data-glyph-hidden] *)
+    ),
+  [data-end="icon"]:has(
+    > .line__end
+      > :is(.arden-icon-button, [data-control-placeholder="icon"]):last-child
+      svg[data-bearing="4"]:not([data-glyph-hidden] *)
+  ),
+  [data-end="icon"]:has(
+    > .line__end
+      > :last-child
+      > :is(.arden-icon-button, [data-control-placeholder="icon"]):last-child
+      svg[data-bearing="4"]:not([data-glyph-hidden] *)
+  ),
+  [data-end="chevron"]:has(
+    > .line__end > svg[data-bearing="4"]:not([data-glyph-hidden] *):last-child
+  ),
+  [data-end="chevron"]:has(
+    > .line__end > :last-child svg[data-bearing="4"]:not([data-glyph-hidden] *)
+  )
+) {
+  --control-glyph-bearing: var(--control-bearing-four);
+}
+:where(
+  .arden-icon-button:has(svg[data-bearing="6"]:not([data-glyph-hidden] *)),
+  .arden-button:has(svg[data-bearing="6"]:not([data-glyph-hidden] *)),
+  .arden-field-shell[data-start]:has(
+      > svg[data-bearing="6"]:not([data-glyph-hidden] *):first-child
+    ),
+  .arden-field-shell[data-start]:has(
+      > :first-child svg[data-bearing="6"]:not([data-glyph-hidden] *)
+    ),
+  .arden-callout:has(
+    > :is(.arden-icon-button, [data-control-placeholder="icon"]):last-child
+      svg[data-bearing="6"]:not([data-glyph-hidden] *)
+  ),
+  .arden-toast:has(
+    > .arden-toast__lane
+      > .arden-icon-button:last-child
+      svg[data-bearing="6"]:not([data-glyph-hidden] *)
+  ),
+  .arden-toast[data-actions="flow"]:has(
+      > .arden-icon-button:last-child svg[data-bearing="6"]:not([data-glyph-hidden] *)
+    ),
+  [data-end="icon"]:has(
+    > .line__end
+      > :is(.arden-icon-button, [data-control-placeholder="icon"]):last-child
+      svg[data-bearing="6"]:not([data-glyph-hidden] *)
+  ),
+  [data-end="icon"]:has(
+    > .line__end
+      > :last-child
+      > :is(.arden-icon-button, [data-control-placeholder="icon"]):last-child
+      svg[data-bearing="6"]:not([data-glyph-hidden] *)
+  ),
+  [data-end="chevron"]:has(
+    > .line__end > svg[data-bearing="6"]:not([data-glyph-hidden] *):last-child
+  ),
+  [data-end="chevron"]:has(
+    > .line__end > :last-child svg[data-bearing="6"]:not([data-glyph-hidden] *)
+  )
+) {
+  --control-glyph-bearing: var(--control-bearing-six);
+}
+
+:where(.list-row, .rail-place-head__heading) {
+  --row-glyph-bearing: var(--glyph-bearing);
+}
+:where(
+  .list-row:has(> .list-row__lead > svg[data-bearing="4"]:only-child),
+  .rail-place-head__heading:has(> .rail-place-head__mark > svg[data-bearing="4"]:only-child),
+  .inbox-row-shell:has(> .inbox-row > .inbox-row__visual > svg[data-bearing="4"]:only-child)
+) {
+  --row-glyph-bearing: var(--control-bearing-four);
+}
+:where(
+  .list-row:has(> .list-row__lead > svg[data-bearing="6"]:only-child),
+  .rail-place-head__heading:has(> .rail-place-head__mark > svg[data-bearing="6"]:only-child),
+  .inbox-row-shell:has(> .inbox-row > .inbox-row__visual > svg[data-bearing="6"]:only-child)
+) {
+  --row-glyph-bearing: var(--control-bearing-six);
+}
+
+:where([data-end="icon"]):has(
+  > .line__end > .arden-icon-button[data-icon-footprint="inline"]:last-child,
+  > .line__end > :last-child > .arden-icon-button[data-icon-footprint="inline"]:last-child
+) {
+  --end-hang: calc(
+    (var(--control-lane-inline-width) - var(--control-lane-inline-glyph)) / 2 +
+      var(--control-glyph-bearing)
+  );
+}
+:where([data-end="icon"]):has(
+  > .line__end > .arden-icon-button[data-icon-footprint="row"]:last-child,
+  > .line__end > :last-child > .arden-icon-button[data-icon-footprint="row"]:last-child
+) {
+  --end-hang: calc(
+    (var(--control-lane-row-width) - var(--control-lane-row-glyph)) / 2 +
+      var(--control-glyph-bearing)
+  );
+}

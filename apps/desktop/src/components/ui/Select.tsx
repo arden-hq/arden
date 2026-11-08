@@ -1,0 +1,211 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { ListRow } from "@/components/ui/ListRow";
+import { ChevronDown } from "@/components/icons";
+import { ChoiceCheck } from "@/components/ui/ChoiceCheck";
+import clsx from "clsx";
+import { ICON } from "@/lib/theme/icons";
+import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
+import "@/components/layout/field-controls.css";
+
+interface SelectOption<T extends string> {
+  value: T;
+  label: string;
+  description?: string;
+}
+
+interface SelectProps<T extends string> {
+  value: NoInfer<T> | "";
+  onChange: (value: T) => void;
+  options: ReadonlyArray<SelectOption<T>>;
+  "aria-label"?: string;
+  placeholder?: string;
+  className?: string;
+  disabled?: boolean;
+  size?: "sm" | "md";
+  appearance?: "field" | "sentence-word";
+}
+
+export function Select<T extends string>({
+  value,
+  onChange,
+  options,
+  "aria-label": ariaLabel,
+  placeholder = "Select…",
+  className,
+  disabled = false,
+  size = "md",
+  appearance = "field"
+}: SelectProps<T>) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const typeahead = useRef<{ query: string; at: number }>({ query: "", at: 0 });
+
+  const selected = options.find((o) => o.value === value);
+  const selectedIndex = options.findIndex((o) => o.value === value);
+
+  const close = () => {
+    setOpen(false);
+    triggerRef.current?.focus();
+  };
+
+  const select = (v: T) => {
+    onChange(v);
+    setOpen(false);
+    requestAnimationFrame(() => triggerRef.current?.focus());
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const id = requestAnimationFrame(() => {
+      const items = listRef.current?.querySelectorAll<HTMLElement>('[role="option"]');
+      if (!items || items.length === 0) return;
+      (items[selectedIndex >= 0 ? selectedIndex : 0] ?? items[0])?.focus();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [open, selectedIndex]);
+
+  const onTriggerKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (
+      !open &&
+      (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter" || e.key === " ")
+    ) {
+      e.preventDefault();
+      setOpen(true);
+    }
+  };
+
+  const focusOption = (index: number) => {
+    const items = listRef.current?.querySelectorAll<HTMLElement>('[role="option"]');
+    items?.[index]?.focus();
+  };
+
+  const onListKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const count = options.length;
+    if (count === 0) return;
+    const current = options.findIndex(
+      (o) => o.value === (e.target as HTMLElement).getAttribute("data-value")
+    );
+    const idx = current === -1 ? 0 : current;
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      focusOption((idx + 1) % count);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      focusOption((idx - 1 + count) % count);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      focusOption(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      focusOption(count - 1);
+    } else if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      const option = options[current];
+      if (option !== undefined) select(option.value);
+    } else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const now = e.timeStamp;
+      const ta = typeahead.current;
+      ta.query = now - ta.at > 500 ? e.key : ta.query + e.key;
+      ta.at = now;
+      const q = ta.query.toLowerCase();
+      const match = options.findIndex((o) => o.label.toLowerCase().startsWith(q));
+      if (match !== -1) focusOption(match);
+    }
+  };
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        role="combobox"
+        data-size={size}
+        data-appearance={appearance}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={ariaLabel}
+        disabled={disabled}
+        onClick={() => setOpen((v) => !v)}
+        onKeyDown={onTriggerKeyDown}
+        className={clsx("arden-field inline-flex items-center justify-between", className)}
+      >
+        <span
+          className={clsx(
+            "min-w-0 flex-1 truncate text-left",
+            selected ? "text-ink" : "text-muted"
+          )}
+        >
+          {selected?.label ?? placeholder}
+        </span>
+        <ChevronDown
+          size={ICON.SM}
+          className={clsx(
+            "shrink-0 text-muted transition-transform duration-palette ease-out",
+            open && "rotate-180"
+          )}
+        />
+      </button>
+
+      <AnchoredPopover
+        open={open}
+        onClose={close}
+        anchor={triggerRef}
+        {...(ariaLabel === undefined ? {} : { ariaLabel })}
+        cap="min(20rem, 60vh)"
+        padding="tight"
+        className="min-w-[12rem]"
+      >
+        <div
+          ref={listRef}
+          role="listbox"
+          aria-label={ariaLabel}
+          onKeyDown={onListKeyDown}
+          className="flex flex-col gap-0.5 outline-none"
+        >
+          {options.map((opt) => (
+            <SelectItem
+              key={opt.value}
+              option={opt}
+              selected={opt.value === value}
+              tabbable={opt.value === value || (selectedIndex === -1 && opt === options[0])}
+              onSelect={() => select(opt.value)}
+            />
+          ))}
+        </div>
+      </AnchoredPopover>
+    </>
+  );
+}
+
+function SelectItem<T extends string>({
+  option,
+  selected,
+  tabbable,
+  onSelect
+}: {
+  option: SelectOption<T>;
+  selected: boolean;
+  tabbable: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <ListRow
+      as="button"
+      role="option"
+      aria-selected={selected}
+      data-value={option.value}
+      tabIndex={tabbable ? 0 : -1}
+      onClick={onSelect}
+    >
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate">{option.label}</span>
+        {option.description && (
+          <span className="truncate text-xs text-muted">{option.description}</span>
+        )}
+      </span>
+      {selected && <ChoiceCheck />}
+    </ListRow>
+  );
+}

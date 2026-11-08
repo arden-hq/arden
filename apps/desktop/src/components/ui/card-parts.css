@@ -1,0 +1,66 @@
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 18px;
+  margin: 0 0 var(--space-1-5);
+  color: var(--muted);
+  font: var(--type-meta);
+}
+.card-head:last-child {
+  margin-bottom: 0;
+}
+.card-head__source {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.card-head__source:empty {
+  display: none;
+}
+.card-head__when {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.card-head__trail {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+  font: var(--type-meta);
+  font-variant-numeric: tabular-nums;
+}
+.card-head__when b {
+  color: var(--warning);
+  font-weight: var(--weight-medium);
+}
+
+.card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.card-foot__end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+.card-foot .arden-button[data-variant="secondary"] {
+  background: var(--panel-strong);
+}
+.card-foot .arden-button[data-variant="secondary"]:hover {
+  background: var(--state-hover-bg);
+}
+.card-foot__field,
+.card-foot > .arden-field {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.card-foot:has(> .card-foot__field) {
+  align-items: flex-start;
+}

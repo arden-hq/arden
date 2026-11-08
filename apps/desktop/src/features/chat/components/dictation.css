@@ -1,0 +1,42 @@
+.composer-dictation {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  background: var(--card);
+  color: var(--muted);
+  font: var(--type-control);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.composer-dictation > :is(.composer-toolbar-control, .board-composer__send) {
+  flex: none;
+}
+
+.composer-dictation__line {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  height: var(--control-size-md);
+  color: var(--ink-soft);
+}
+
+.composer-dictation__stamp {
+  flex: none;
+  min-width: 2.25em;
+  text-align: right;
+}
+
+.composer-dictated {
+  animation: composer-dictated-in var(--motion-sheet) var(--smooth-out) both;
+}
+
+@keyframes composer-dictated-in {
+  from {
+    opacity: 0;
+    filter: blur(var(--motion-blur-text-swap));
+  }
+}

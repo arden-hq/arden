@@ -1,0 +1,462 @@
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { backoffDelayMs, resolveArdenDir, writeAtomic } = require("./vendor/std.cjs");
+const { ipcContract, defineHandlers, mainFrameTrust } = require("./ipc-contract.cjs");
+const { withPane } = require("./image-composite.cjs");
+const { errorCode, isRecord } = require("./unknown.cjs");
+const { registerIdentity } = require("./identity.cjs");
+const {
+  mergeProblemLogs,
+  normalizeProblem,
+  readProblemLog,
+  systemName
+} = require("./problem-report.cjs");
+
+const ENDPOINT = "https://arden-website-rosy.vercel.app/api/feedback";
+const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+
+/** @typedef {{ kind: "point", x: number, y: number } | { kind: "area", x: number, y: number, width: number, height: number }} FeedbackRegion */
+/** @typedef {{ screenshot: number, comment: string, region?: FeedbackRegion }} FeedbackAnnotation */
+/**
+ * @typedef {{
+ *   id: string,
+ *   comment: string,
+ *   email: string,
+ *   category: "general" | "bug" | "idea",
+ *   screenshots: string[],
+ *   annotations: FeedbackAnnotation[],
+ *   withDiagnostics: boolean,
+ *   problem?: import("./problem-report.cjs").ProblemAttachment,
+ * }} FeedbackReport
+ */
+/** @typedef {{ id: string, comment: string, createdAt: string, status: "pending" | "sent", payload?: unknown }} FeedbackEntry */
+/** @typedef {(url: string, init: RequestInit) => Promise<Response>} FetchLike */
+
+/** @param {unknown} value @returns {value is number} */
+function isUnitFraction(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
+}
+
+/** @param {unknown} image @returns {image is string} */
+function isScreenshot(image) {
+  return (
+    typeof image === "string" &&
+    image.length <= 1400000 &&
+    /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(image) &&
+    Buffer.from(image.split(",")[1], "base64").length <= 1000000
+  );
+}
+
+/** @param {unknown} value @param {readonly string[]} screenshots @returns {FeedbackAnnotation[]} */
+function parseAnnotations(value, screenshots) {
+  if (!Array.isArray(value) || value.length > 50) throw new Error("Invalid annotations");
+  return value.map((/** @type {unknown} */ note) => {
+    if (
+      !isRecord(note) ||
+      typeof note.screenshot !== "number" ||
+      !Number.isInteger(note.screenshot) ||
+      note.screenshot < 0 ||
+      note.screenshot >= screenshots.length ||
+      typeof note.comment !== "string" ||
+      note.comment.length > 1000
+    )
+      throw new Error("Invalid annotation");
+    const region = note.region;
+    /** @type {FeedbackRegion | undefined} */
+    let parsed;
+    if (region !== undefined) {
+      if (!isRecord(region) || (region.kind !== "point" && region.kind !== "area"))
+        throw new Error("Invalid region");
+      const { x, y } = region;
+      if (region.kind === "area") {
+        const { width, height } = region;
+        if (
+          !isUnitFraction(x) ||
+          !isUnitFraction(y) ||
+          !isUnitFraction(width) ||
+          !isUnitFraction(height)
+        )
+          throw new Error("Invalid coordinates");
+        if (width <= 0 || height <= 0 || x + width > 1.000001 || y + height > 1.000001)
+          throw new Error("Invalid bounds");
+        parsed = { kind: "area", x, y, width, height };
+      } else {
+        if (!isUnitFraction(x) || !isUnitFraction(y)) throw new Error("Invalid coordinates");
+        parsed = { kind: "point", x, y };
+      }
+    }
+    return {
+      screenshot: note.screenshot,
+      comment: note.comment.trim(),
+      ...(parsed ? { region: parsed } : {})
+    };
+  });
+}
+
+/** @param {unknown} value @param {{ home: string }} options @returns {FeedbackReport} */
+function normalizeReport(value, options) {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== "string" ||
+    !UUID.test(value.id) ||
+    typeof value.comment !== "string" ||
+    value.comment.length > 4000 ||
+    typeof value.email !== "string" ||
+    value.email.length > 254 ||
+    (value.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.email.trim())) ||
+    (value.category !== "general" && value.category !== "bug" && value.category !== "idea")
+  )
+    throw new Error("Invalid feedback");
+  const screenshots = value.screenshots;
+  if (!Array.isArray(screenshots) || screenshots.length > 3 || !screenshots.every(isScreenshot))
+    throw new Error("Invalid screenshots");
+  const annotations = parseAnnotations(value.annotations ?? [], screenshots);
+  const problem =
+    value.problem === undefined || value.problem === null
+      ? undefined
+      : normalizeProblem(value.problem, options);
+  if (value.withDiagnostics !== undefined && typeof value.withDiagnostics !== "boolean")
+    throw new Error("Invalid feedback");
+  if (!value.comment.trim() && !annotations.some((note) => note.comment) && problem === undefined)
+    throw new Error("Missing comment");
+  return {
+    id: value.id,
+    comment: value.comment.trim(),
+    email: value.email.trim(),
+    category: value.category,
+    screenshots,
+    annotations,
+    withDiagnostics: value.withDiagnostics ?? true,
+    ...(problem === undefined ? {} : { problem })
+  };
+}
+
+/**
+ * @param {{
+ *   directory: string,
+ *   home: string,
+ *   fetch?: FetchLike,
+ *   diagnostics: () => unknown,
+ *   sign?: (body: string) => Promise<Record<string, string>>,
+ * }} options
+ */
+function createFeedback({
+  directory,
+  home,
+  fetch: send = fetch,
+  diagnostics,
+  sign = async () => ({})
+}) {
+  const file = path.join(directory, "feedback-outbox.json");
+  /** @type {Promise<unknown>} */
+  let serial = Promise.resolve();
+  /** @type {Map<string, Promise<ReturnType<typeof summary>>>} */
+  const active = new Map();
+  /** @returns {Promise<FeedbackEntry[]>} */
+  async function read() {
+    try {
+      return JSON.parse(await fs.readFile(file, "utf8"));
+    } catch (error) {
+      if (errorCode(error) === "ENOENT") return [];
+      throw error;
+    }
+  }
+  /**
+   * @template T
+   * @param {(entries: FeedbackEntry[]) => T} change
+   * @returns {Promise<T>}
+   */
+  function update(change) {
+    const next = serial.then(async () => {
+      const entries = await read();
+      const result = change(entries);
+      await fs.mkdir(directory, { recursive: true });
+      await writeAtomic(file, JSON.stringify(entries));
+      return result;
+    });
+    serial = next.catch(() => {});
+    return next;
+  }
+  /** @param {FeedbackEntry} entry */
+  function summary(entry) {
+    return {
+      id: entry.id,
+      comment: entry.comment,
+      createdAt: entry.createdAt,
+      status: entry.status
+    };
+  }
+  /** @param {unknown} value @returns {Promise<ReturnType<typeof summary>>} */
+  async function submit(value) {
+    const report = normalizeReport(value, { home });
+    const running = active.get(report.id);
+    if (running) return running;
+    const work = (async () => {
+      const entry = await update((entries) => {
+        const existing = entries.find((item) => item.id === report.id);
+        if (existing) {
+          if (
+            existing.status === "pending" &&
+            JSON.stringify(normalizeReport(existing.payload, { home })) !== JSON.stringify(report)
+          ) {
+            throw new Error("Retry the saved report before editing it");
+          }
+          return existing;
+        }
+        if (entries.filter((item) => item.status === "pending").length >= 20)
+          throw new Error("Retry or remove a pending report first");
+        /** @type {FeedbackEntry} */
+        const added = {
+          id: report.id,
+          comment:
+            report.comment ||
+            report.annotations
+              .map((note) => note.comment)
+              .filter(Boolean)
+              .join("\n\n"),
+          createdAt: new Date().toISOString(),
+          status: "pending",
+          payload: { ...report, diagnostics: report.withDiagnostics ? diagnostics() : null }
+        };
+        entries.push(added);
+        while (entries.length > 50) {
+          const index = entries.findIndex((item) => item.status === "sent");
+          if (index < 0) break;
+          entries.splice(index, 1);
+        }
+        return added;
+      });
+      if (entry.status === "sent") return summary(entry);
+      try {
+        const body = JSON.stringify(entry.payload);
+        const response = await send(ENDPOINT, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...(await sign(body)) },
+          body,
+          signal: AbortSignal.timeout(20000),
+          redirect: "error"
+        });
+        if (!response.ok) return summary(entry);
+        const receipt = await response.json();
+        if (receipt?.id !== report.id || receipt?.status !== "received") return summary(entry);
+        return await update((entries) => {
+          const saved = entries.find((item) => item.id === report.id);
+          if (!saved) throw new Error("Report not found");
+          saved.status = "sent";
+          delete saved.payload;
+          return summary(saved);
+        });
+      } catch {
+        return summary(entry);
+      }
+    })();
+    active.set(report.id, work);
+    try {
+      return await work;
+    } finally {
+      active.delete(report.id);
+    }
+  }
+  return {
+    submit,
+    retryPending: async () => {
+      await serial;
+      const entries = await read();
+      for (const entry of entries) {
+        if (entry.status !== "pending") continue;
+        await submit(entry.payload).catch(() => {});
+      }
+    },
+    list: async () => {
+      await serial;
+      return (await read()).map(summary).reverse();
+    },
+    pendingCount: async () => {
+      await serial;
+      return (await read()).filter((entry) => entry.status === "pending").length;
+    },
+    /** @param {unknown} id */
+    retry: async (id) => {
+      await serial;
+      const entry = (await read()).find((item) => item.id === id);
+      if (!entry) throw new Error("Report not found");
+      return entry.status === "sent" ? summary(entry) : submit(entry.payload);
+    },
+    /** @param {unknown} id */
+    remove: (id) =>
+      update((entries) => {
+        if (typeof id === "string" && active.has(id))
+          throw new Error("Wait for this send to finish");
+        const index = entries.findIndex((item) => item.id === id);
+        if (index >= 0) entries.splice(index, 1);
+      })
+  };
+}
+
+const OFFLINE_POLL_MS = 15_000;
+const RETRY_BASE_MS = 30_000;
+const RETRY_MAX_MS = 30 * 60_000;
+
+/** @param {{ online: boolean, failures: number }} options */
+function outboxRetryDelay({ online, failures }) {
+  if (!online) return OFFLINE_POLL_MS;
+  if (failures === 0) return 0;
+  return backoffDelayMs({ initialMs: RETRY_BASE_MS, maxMs: RETRY_MAX_MS }, failures);
+}
+
+/**
+ * @param {{
+ *   outbox: { pendingCount: () => Promise<number>, retryPending: () => Promise<void> },
+ *   isOnline: () => boolean,
+ * }} options
+ */
+function createOutboxRetry({ outbox, isOnline }) {
+  /** @type {NodeJS.Timeout | undefined} */
+  let timer;
+  let failures = 0;
+  let running = false;
+  let again = false;
+  async function tick() {
+    timer = undefined;
+    if (running) {
+      again = true;
+      return;
+    }
+    running = true;
+    try {
+      if ((await outbox.pendingCount()) === 0) {
+        failures = 0;
+        return;
+      }
+      const online = isOnline();
+      if (online) {
+        await outbox.retryPending();
+        if ((await outbox.pendingCount()) === 0) {
+          failures = 0;
+          return;
+        }
+        failures += 1;
+      }
+      timer = setTimeout(() => void tick(), outboxRetryDelay({ online, failures })).unref();
+    } catch {
+      timer = setTimeout(() => void tick(), OFFLINE_POLL_MS).unref();
+    } finally {
+      running = false;
+      if (again) {
+        again = false;
+        kick();
+      }
+    }
+  }
+  function kick() {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    void tick();
+  }
+  return {
+    kick,
+    dispose: () => {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+    }
+  };
+}
+
+/**
+ * @param {{
+ *   ipcMain: import("electron").IpcMain,
+ *   app: Pick<import("electron").App, "getPath">,
+ *   isTrustedSender: (event: import("electron").IpcMainInvokeEvent | import("electron").IpcMainEvent) => boolean,
+ *   fetch: FetchLike,
+ *   isOnline: () => boolean,
+ *   serviceLogPath: () => string,
+ *   desktopLogPath: () => string,
+ *   buildLabel: string,
+ *   capturePane?: () => Promise<{ image: import("electron").NativeImage, bounds: { x: number, y: number, width: number, height: number } } | null>,
+ * }} options
+ */
+function registerFeedback({
+  ipcMain,
+  app,
+  isTrustedSender,
+  fetch,
+  isOnline,
+  serviceLogPath,
+  desktopLogPath,
+  buildLabel,
+  capturePane = async () => null
+}) {
+  const home = app.getPath("home");
+  const identity = registerIdentity({
+    ipcMain,
+    isTrustedSender,
+    directory: path.join(resolveArdenDir(), "identity")
+  });
+  const feedback = createFeedback({
+    directory: app.getPath("userData"),
+    home,
+    fetch,
+    sign: identity.sign,
+    diagnostics: () => ({
+      appVersion: buildLabel,
+      electron: process.versions.electron,
+      platform: process.platform,
+      architecture: process.arch,
+      osVersion: systemName()
+    })
+  });
+  const outboxRetry = createOutboxRetry({ outbox: feedback, isOnline });
+  defineHandlers(
+    ipcMain,
+    ipcContract.feedback,
+    {
+      list: () => feedback.list(),
+      submit: async (_event, value) => {
+        const receipt = await feedback.submit(value);
+        if (receipt.status === "pending") outboxRetry.kick();
+        return receipt;
+      },
+      problemLog: async () => {
+        const [service, desktop] = await Promise.all([
+          readProblemLog({ filePath: serviceLogPath(), home }),
+          readProblemLog({ filePath: desktopLogPath(), home }).catch(() => [])
+        ]);
+        return mergeProblemLogs(service, desktop);
+      },
+      retry: (_event, id) => feedback.retry(id),
+      remove: (_event, id) => feedback.remove(id),
+      capture: async (event, rect) => {
+        if (
+          !rect ||
+          ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) ||
+          rect.width < 1 ||
+          rect.height < 1 ||
+          rect.width > 10000 ||
+          rect.height > 10000 ||
+          rect.x < 0 ||
+          rect.y < 0
+        )
+          throw new Error("Select a visible area first");
+        const zoom = event.sender.getZoomFactor();
+        const area = {
+          x: Math.round(rect.x * zoom),
+          y: Math.round(rect.y * zoom),
+          width: Math.round(rect.width * zoom),
+          height: Math.round(rect.height * zoom)
+        };
+        const captured = await event.sender.capturePage(area);
+        if (captured.isEmpty()) throw new Error("Could not capture this area");
+        // The page in the browser pane is a native view, absent from that capture.
+        const pane = await capturePane().catch(() => null);
+        const image = pane
+          ? withPane(captured, area, pane, require("electron").nativeImage)
+          : captured;
+        return image.toDataURL({ scaleFactor: Math.max(...image.getScaleFactors()) });
+      }
+    },
+    mainFrameTrust(isTrustedSender)
+  );
+  outboxRetry.kick();
+  return outboxRetry;
+}
+module.exports = { registerFeedback };

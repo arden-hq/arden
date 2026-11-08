@@ -1,0 +1,16 @@
+node_modules/
+dist/
+build/
+.env
+.env.*
+.DS_Store
+.local/
+.vercel
+.engine/
+apps/desktop/release/
+apps/desktop/.cache/
+.claude/*
+!.claude/skills/
+apps/desktop/electron/vendor/*.cjs
+
+.engine-local.json

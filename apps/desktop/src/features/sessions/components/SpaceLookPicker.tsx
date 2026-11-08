@@ -1,0 +1,241 @@
+import "@/features/sessions/components/space-look-picker.css";
+import { useMutationState } from "@/hooks/useMutationState";
+import { useEffect, useState } from "react";
+import {
+  SPACE_MARK_COLOURS,
+  SPACE_MARK_MEDIA,
+  type SpaceMarkColour,
+  type SpaceMarkLook,
+  type SpaceMarkMedium
+} from "@arden-hq/protocol/spaces";
+import type { SpaceSummary } from "@/api/spaces";
+import { updateSpaceSettings } from "@/actions/spaces/detail";
+import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
+import { Section } from "@/components/layout/Layout";
+import { Button } from "@/components/ui/Button";
+import { CardFoot } from "@/components/ui/CardParts";
+import { Slider } from "@/components/ui/Slider";
+import { Swatches, type SwatchOption } from "@/components/ui/Swatches";
+import { createTabs } from "@/components/ui/Tabs";
+import type { SpaceMarkState } from "@/components/domain/space-mark/causticRenderer";
+import { SPACE_ROW_MARK_SIZE, SpaceMark } from "@/components/domain/space-mark/SpaceMark";
+import { DEFAULT_LOOK, sameLook } from "@/components/domain/space-mark/spaceLook";
+import { colourPair, type Rgb } from "@/components/domain/space-mark/spacePalette";
+import { useSpaceLook } from "@/components/domain/space-mark/spaceStates";
+import { reportActionFailure } from "@/lib/format/actionFailure";
+import { showNotice } from "@/lib/toast/toast";
+
+const PREVIEW_MARK_SIZE = 112;
+
+type PreviewState = Extract<SpaceMarkState, "idle" | "working" | "blocked" | "asking">;
+const { Tabs: PreviewTabs, Tab: PreviewTab } = createTabs<PreviewState>();
+const { Tabs: MediumTabs, Tab: MediumTab } = createTabs<SpaceMarkMedium>();
+
+const COLOUR_NAMES: Record<SpaceMarkColour, string> = {
+  peach: "Peach",
+  butter: "Butter",
+  mint: "Mint",
+  aqua: "Aqua",
+  sky: "Sky",
+  lavender: "Lavender",
+  orchid: "Orchid",
+  mono: "Mono"
+};
+
+const AUTO = "auto";
+const fill = (colour: SpaceMarkColour) => {
+  const pair = colourPair(colour);
+  return `light-dark(${css(pair.light)}, ${css(pair.dark)})`;
+};
+const COLOUR_SWATCHES: readonly SwatchOption<SpaceMarkColour | typeof AUTO>[] = [
+  {
+    value: AUTO,
+    name: "Auto",
+    fill: `conic-gradient(${SPACE_MARK_COLOURS.slice(0, 7).map(fill).join(", ")}, ${fill("peach")})`
+  },
+  ...SPACE_MARK_COLOURS.map((colour) => ({
+    value: colour,
+    name: COLOUR_NAMES[colour],
+    fill: fill(colour)
+  }))
+];
+
+const MEDIUM_NAMES: Record<SpaceMarkMedium, string> = { pool: "Pool", swell: "Swell" };
+
+type Lens = "zoom" | "aberration" | "focus";
+const LENSES: readonly {
+  readonly key: Lens;
+  readonly name: string;
+  readonly ends: readonly [string, string];
+}[] = [
+  { key: "zoom", name: "Zoom", ends: ["In", "Out"] },
+  { key: "aberration", name: "Aberration", ends: ["Clean", "Prism"] },
+  { key: "focus", name: "Focus", ends: ["Haze", "Hairline"] }
+];
+
+export function SpaceLookPicker({
+  space,
+  anchor,
+  onClose
+}: {
+  readonly space: SpaceSummary;
+  readonly anchor: HTMLElement;
+  readonly onClose: () => void;
+}) {
+  const saved = useSpaceLook(space.key);
+  const [draft, setDraft] = useState(saved);
+  const [preview, setPreview] = useState<PreviewState>("idle");
+  const { busy: saving, run } = useMutationState();
+  const [closing, setClosing] = useState(false);
+  const busy = saving || closing;
+  const changed = !sameLook(draft, saved);
+  const attached = anchor.isConnected;
+  useEffect(() => {
+    if (!attached) onClose();
+  }, [attached, onClose]);
+  const edit = (patch: Partial<SpaceMarkLook>) => setDraft((look) => ({ ...look, ...patch }));
+  const save = async () => {
+    const mark = sameLook(draft, DEFAULT_LOOK) ? null : draft;
+    await run(
+      async () => {
+        await updateSpaceSettings(space.key, { mark });
+        setClosing(true);
+        onClose();
+      },
+      {
+        describe: (error) => reportActionFailure("Space orb: save", error),
+        onError: (detail) =>
+          showNotice(
+            {
+              title: "Couldn’t save the orb",
+              detail,
+              status: { word: "failed", tone: "danger" }
+            },
+            `space-look-fail:${space.key}`
+          )
+      }
+    );
+  };
+  if (!attached) return null;
+  return (
+    <AnchoredPopover
+      open
+      onClose={onClose}
+      anchor={anchor.getBoundingClientRect()}
+      side="inline"
+      size="md"
+      role="dialog"
+      ariaLabel={`${space.title} orb`}
+      cap="min(40rem, calc(100vh - 24px))"
+    >
+      <form
+        className="space-look"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (changed && !busy) void save();
+        }}
+      >
+        <div className="space-look__preview">
+          <SpaceMark spaceKey={space.key} state={preview} size={PREVIEW_MARK_SIZE} look={draft} />
+          <div className="space-look__row">
+            <SpaceMark
+              spaceKey={space.key}
+              state={preview}
+              size={SPACE_ROW_MARK_SIZE}
+              look={draft}
+            />
+            <span className="space-look__name">{space.title}</span>
+          </div>
+        </div>
+        <section aria-label="Preview">
+          <PreviewTabs variant="pill" label="Preview" value={preview} onChange={setPreview}>
+            <PreviewTab value="idle">Idle</PreviewTab>
+            <PreviewTab value="working">Working</PreviewTab>
+            <PreviewTab value="blocked">Blocked</PreviewTab>
+            <PreviewTab value="asking">Asking</PreviewTab>
+          </PreviewTabs>
+        </section>
+        <Section label="Colour" variant="compact-picker">
+          <Swatches
+            size="compact"
+            label="Colour"
+            appearance="outlined"
+            value={draft.colour ?? AUTO}
+            options={COLOUR_SWATCHES}
+            onChange={(colour) => edit({ colour: colour === AUTO ? null : colour })}
+          />
+        </Section>
+        <Section label="Medium" variant="compact-picker">
+          <MediumTabs
+            variant="segmented"
+            size="md"
+            fill
+            label="Medium"
+            value={draft.medium}
+            onChange={(medium) => edit({ medium })}
+          >
+            {SPACE_MARK_MEDIA.map((medium) => (
+              <MediumTab key={medium} value={medium}>
+                {MEDIUM_NAMES[medium]}
+              </MediumTab>
+            ))}
+          </MediumTabs>
+        </Section>
+        {LENSES.map((lens) => (
+          <Section key={lens.key} label={lens.name} variant="compact-picker">
+            <div className="space-look__lens">
+              <Slider
+                label={lens.name}
+                min={0}
+                max={100}
+                unit="percent"
+                readout="caller"
+                value={Math.round(draft[lens.key] * 100)}
+                onChange={(value) => edit({ [lens.key]: value / 100 })}
+                onPreview={(value) => edit({ [lens.key]: value / 100 })}
+              />
+              <span className="space-look__ends">
+                <span>{lens.ends[0]}</span>
+                <span>{lens.ends[1]}</span>
+              </span>
+            </div>
+          </Section>
+        ))}
+        <CardFoot
+          className="space-look__foot"
+          end={
+            <Button variant="primary" size="sm" type="submit" disabled={!changed} busy={busy}>
+              Save orb
+            </Button>
+          }
+        >
+          <Button variant="secondary" size="sm" onClick={() => setDraft(DEFAULT_LOOK)}>
+            Use default
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => setDraft(randomLook())}>
+            Randomize
+          </Button>
+        </CardFoot>
+      </form>
+    </AnchoredPopover>
+  );
+}
+
+const pick = <T,>(values: readonly [T, ...T[]]): T =>
+  values[Math.floor(Math.random() * values.length)] ?? values[0];
+const between = (from: number, to: number) =>
+  Math.round((from + Math.random() * (to - from)) * 100) / 100;
+
+function randomLook(): SpaceMarkLook {
+  return {
+    colour: pick(SPACE_MARK_COLOURS),
+    medium: pick(SPACE_MARK_MEDIA),
+    zoom: between(0.15, 0.9),
+    aberration: between(0, 0.85),
+    focus: between(0.15, 0.9)
+  };
+}
+
+function css([r, g, b]: Rgb): string {
+  return `rgb(${Math.round(r * 255)} ${Math.round(g * 255)} ${Math.round(b * 255)})`;
+}

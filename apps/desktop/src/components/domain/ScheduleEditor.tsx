@@ -1,0 +1,500 @@
+import { wallClockWords } from "@arden-hq/std/time";
+import { useRef, useState, type JSX, type KeyboardEvent, type PointerEvent } from "react";
+import { AUTOMATION_ACTIVITY_TRIGGERS } from "@arden-hq/protocol/automations";
+import { Input } from "@/components/ui/Input";
+import { Select } from "@/components/ui/Select";
+import { EventTriggerEditor, type RunOnlyIf } from "@/components/domain/EventTriggerEditor";
+import { useEventCatalog } from "@/hooks/useEventCatalog";
+import type { Schedule } from "@/domain/automation/triggerSchedule";
+import {
+  DAY_LABELS,
+  DAY_MINUTES,
+  INTERVAL_UNITS,
+  clockOf,
+  clockWords,
+  fireMinutes,
+  fireSentence,
+  intervalOf,
+  minuteOf,
+  parseDays,
+  serializeDays,
+  unitWord,
+  type IntervalUnit,
+  type TimeCadence
+} from "@/domain/automation/cadence";
+import { useDepsChanged } from "@/hooks/useDepsChanged";
+import "@/components/domain/trigger-editor.css";
+import { MultiChoiceGroup, MultiChoiceOption } from "@/components/layout/MultiChoiceGroup";
+
+type ScheduleMode = "every" | "at";
+
+const DEFAULT_WINDOW = { start: "09:00", end: "18:00" } as const;
+const RULER_HOURS = [0, 6, 12, 18, 24] as const;
+const MAX_TICKS = 96;
+
+export function ScheduleEditor({
+  schedule,
+  onChange,
+  anchor,
+  runOnlyIf
+}: {
+  schedule: Schedule;
+  onChange: (next: Schedule) => void;
+  runOnlyIf?: RunOnlyIf | undefined;
+  anchor?: number | undefined;
+}): JSX.Element {
+  const set = (patch: Partial<Schedule>) => onChange({ ...schedule, ...patch });
+  const catalog = useEventCatalog();
+
+  switch (schedule.kind) {
+    case "at":
+    case "every":
+      return <TimeEditor schedule={schedule} set={set} anchor={anchor} />;
+    case "idle":
+      return (
+        <div className="automation-trigger-editor">
+          <div className="automation-trigger-editor__row">
+            <span>Run after</span>
+            <NumberField
+              value={schedule.idleMinutes}
+              onChange={(idleMinutes) => set({ idleMinutes })}
+              ariaLabel="Minutes"
+            />
+            <span>{AUTOMATION_ACTIVITY_TRIGGERS.idle.unit}</span>
+          </div>
+        </div>
+      );
+    case "count":
+      return (
+        <div className="automation-trigger-editor">
+          <div className="automation-trigger-editor__row">
+            <span>Run every</span>
+            <NumberField
+              value={schedule.everyN}
+              onChange={(everyN) => set({ everyN })}
+              ariaLabel="Turns"
+            />
+            <span>{AUTOMATION_ACTIVITY_TRIGGERS.count.unit}</span>
+          </div>
+        </div>
+      );
+    case "event":
+      return (
+        <EventTriggerEditor
+          schedule={schedule}
+          catalog={catalog}
+          runOnlyIf={runOnlyIf}
+          onChange={set}
+        />
+      );
+  }
+}
+
+function TimeEditor({
+  schedule,
+  set,
+  anchor
+}: {
+  schedule: Schedule;
+  set: (patch: Partial<Schedule>) => void;
+  anchor: number | undefined;
+}): JSX.Element {
+  const every = schedule.kind === "every";
+  const { text, unit } = splitEvery(schedule.every);
+  const byDays = every && unit === "days";
+  const allDay = !schedule.start && !schedule.end;
+  const cadence = cadenceOf(schedule);
+  const sentence = fireSentence(cadence, anchor);
+
+  return (
+    <div className="automation-trigger-editor">
+      <div className="automation-trigger-editor__row">
+        <Select
+          appearance="sentence-word"
+          value={every ? "every" : "at"}
+          onChange={(mode) =>
+            set(
+              mode === "every"
+                ? { kind: "every", on: "" }
+                : { kind: "at", days: schedule.days.trim() || "daily" }
+            )
+          }
+          options={MODE_OPTIONS}
+          aria-label="Schedule type"
+        />
+        {every ? (
+          <>
+            <NumberField
+              value={text}
+              onChange={(n) => set({ every: `${n}${UNIT_SUFFIX[unit]}` })}
+              ariaLabel="Interval"
+            />
+            <Select
+              appearance="sentence-word"
+              value={unit}
+              onChange={(next) =>
+                set(
+                  next === "days"
+                    ? { every: `${text || "1"}d`, start: "", end: "", days: "" }
+                    : { every: `${text || "1"}${UNIT_SUFFIX[next]}` }
+                )
+              }
+              options={INTERVAL_UNITS.map((option) => ({
+                value: option,
+                label: unitWord(Number(text) || 1, option)
+              }))}
+              aria-label="Unit"
+            />
+            {!byDays && (
+              <Select
+                appearance="sentence-word"
+                value={allDay ? "all" : "between"}
+                onChange={(span) =>
+                  set(span === "all" ? { start: "", end: "" } : { ...DEFAULT_WINDOW })
+                }
+                options={SPAN_OPTIONS}
+                aria-label="Hours"
+              />
+            )}
+            {!byDays && !allDay && (
+              <>
+                <TimeField
+                  value={schedule.start || "00:00"}
+                  onChange={(start) => set({ start })}
+                  ariaLabel="From"
+                />
+                <span>and</span>
+                <TimeField
+                  value={schedule.end || "24:00"}
+                  onChange={(end) => set({ end })}
+                  ariaLabel="To"
+                />
+              </>
+            )}
+          </>
+        ) : (
+          <TimeField value={schedule.at} onChange={(at) => set({ at })} ariaLabel="Time" />
+        )}
+      </div>
+      {!byDays && !schedule.on && (
+        <DayRow days={schedule.days} onChange={(days) => set({ days })} />
+      )}
+      {!byDays && !schedule.on && (
+        <DayStrip
+          cadence={cadence}
+          anchor={anchor}
+          onAt={every ? undefined : (minute) => set({ at: clockOf(minute) })}
+          onWindow={
+            every
+              ? (from, to) =>
+                  set({ start: clockOf(from), end: to >= DAY_MINUTES ? "" : clockOf(to) })
+              : undefined
+          }
+        />
+      )}
+      <p className="automation-trigger-editor__sentence">
+        {sentence.before}
+        {sentence.strong && <b>{sentence.strong}</b>}
+        {sentence.after}
+      </p>
+    </div>
+  );
+}
+
+const MODE_OPTIONS = [
+  { value: "at", label: "At" },
+  { value: "every", label: "Every" }
+] as const satisfies ReadonlyArray<{ value: ScheduleMode; label: string }>;
+const SPAN_OPTIONS = [
+  { value: "all", label: "all day" },
+  { value: "between", label: "between" }
+] as const;
+
+const UNIT_SUFFIX: Record<IntervalUnit, string> = { minutes: "m", hours: "h", days: "d" };
+const SUFFIX_UNIT: Record<string, IntervalUnit> = { m: "minutes", h: "hours", d: "days" };
+
+function splitEvery(every: string): { text: string; unit: IntervalUnit } {
+  const interval = intervalOf(every);
+  if (interval) return { text: String(interval.n), unit: interval.unit };
+  const match = /^(\d*)([mhd])$/i.exec(every.trim());
+  return {
+    text: match?.[1] ?? "",
+    unit: SUFFIX_UNIT[match?.[2]?.toLowerCase() ?? "h"] ?? "hours"
+  };
+}
+
+function cadenceOf(schedule: Schedule): TimeCadence {
+  return schedule.kind === "every"
+    ? {
+        mode: "every",
+        every: schedule.every,
+        days: schedule.days,
+        start: schedule.start,
+        end: schedule.end
+      }
+    : { mode: "at", at: schedule.at, days: schedule.days, on: schedule.on };
+}
+
+function NumberField({
+  value,
+  onChange,
+  ariaLabel
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  ariaLabel: string;
+}): JSX.Element {
+  return (
+    <Input
+      size="sm"
+      value={value}
+      inputMode="numeric"
+      aria-label={ariaLabel}
+      appearance="sentence-number"
+      onChange={(event) => onChange(event.target.value.replace(/\D/g, ""))}
+    />
+  );
+}
+
+function TimeField({
+  value,
+  onChange,
+  ariaLabel
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  ariaLabel: string;
+}): JSX.Element {
+  const [text, setText] = useState(value);
+  const valueChanged = useDepsChanged([value]);
+  if (valueChanged && minuteOf(text) !== minuteOf(value)) setText(value);
+  return (
+    <Input
+      size="sm"
+      value={text}
+      aria-label={ariaLabel}
+      spellCheck={false}
+      appearance="sentence-time"
+      onChange={(event) => {
+        const next = event.target.value;
+        setText(next);
+        if (next.trim() === "24:00") onChange("");
+        const minute = minuteOf(next);
+        if (minute !== undefined) onChange(clockOf(minute));
+      }}
+    />
+  );
+}
+
+function DayRow({ days, onChange }: { days: string; onChange: (days: string) => void }) {
+  const chosen = parseDays(days);
+  const toggle = (day: number) => {
+    const next = new Set(chosen);
+    if (next.has(day)) next.delete(day);
+    else next.add(day);
+    if (next.size === 0) next.add(day);
+    onChange(serializeDays(next));
+  };
+  return (
+    <div className="automation-trigger-editor__row">
+      <span>on</span>
+      <MultiChoiceGroup label="Days">
+        {DAY_LABELS.map((label, day) => (
+          <MultiChoiceOption
+            key={label}
+            pressed={chosen.has(day)}
+            label={label}
+            onClick={() => toggle(day)}
+          >
+            {label.slice(0, 2)}
+          </MultiChoiceOption>
+        ))}
+      </MultiChoiceGroup>
+    </div>
+  );
+}
+
+const SNAP = 15;
+const snap = (minute: number) =>
+  Math.min(DAY_MINUTES, Math.max(0, Math.round(minute / SNAP) * SNAP));
+
+function DayStrip({
+  cadence,
+  anchor,
+  onAt,
+  onWindow
+}: {
+  cadence: TimeCadence;
+  anchor: number | undefined;
+  onAt: ((minute: number) => void) | undefined;
+  onWindow: ((from: number, to: number) => void) | undefined;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const drag = useRef<{
+    part: "at" | "start" | "end" | "move" | "draw";
+    origin: number;
+    from: number;
+    to: number;
+  } | null>(null);
+  const fires = fireMinutes(cadence, anchor);
+  const windowed = cadence.mode === "every" && Boolean(cadence.start || cadence.end);
+  const from = windowed && cadence.mode === "every" ? (minuteOf(cadence.start) ?? 0) : 0;
+  const to =
+    windowed && cadence.mode === "every" ? (minuteOf(cadence.end) ?? DAY_MINUTES) : DAY_MINUTES;
+  const at = cadence.mode === "at" ? minuteOf(cadence.at) : undefined;
+  const pct = (minute: number) => `${((minute / DAY_MINUTES) * 100).toFixed(2)}%`;
+  const minuteAt = (clientX: number) => {
+    const box = ref.current?.getBoundingClientRect();
+    if (!box) return 0;
+    return ((clientX - box.left) / box.width) * DAY_MINUTES;
+  };
+  const apply = (part: NonNullable<typeof drag.current>["part"], minute: number) => {
+    const d = drag.current;
+    if (!d) return;
+    if (part === "at") onAt?.(snap(minute) % DAY_MINUTES);
+    else if (part === "start") onWindow?.(Math.max(0, Math.min(snap(minute), d.to - SNAP)), d.to);
+    else if (part === "end") onWindow?.(d.from, Math.max(snap(minute), d.from + SNAP));
+    else if (part === "move") {
+      const span = d.to - d.from;
+      const next = Math.min(DAY_MINUTES - span, Math.max(0, snap(d.from + minute - d.origin)));
+      onWindow?.(next, next + span);
+    } else {
+      const a = snap(Math.min(d.origin, minute));
+      const b = snap(Math.max(d.origin, minute));
+      if (b - a >= SNAP) onWindow?.(a, b);
+    }
+  };
+  const onDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || (!onAt && !onWindow)) return;
+    const minute = minuteAt(event.clientX);
+    const part = (event.target as HTMLElement).dataset["part"] as
+      | "start"
+      | "end"
+      | "move"
+      | undefined;
+    const nearerEnd = Math.abs(minute - from) <= Math.abs(minute - to) ? "start" : "end";
+    const end = part === "start" || part === "end" ? nearerEnd : part;
+    const kind = onAt ? "at" : (end ?? (windowed ? "move" : "draw"));
+    if (kind === "move" && !part && (minute < from || minute > to)) {
+      const nearer = Math.abs(minute - from) < Math.abs(minute - to) ? "start" : "end";
+      drag.current = { part: nearer, origin: minute, from, to };
+      apply(nearer, minute);
+    } else {
+      drag.current = { part: kind, origin: minute, from, to };
+      if (kind === "at") apply("at", minute);
+    }
+    if ((event.target as HTMLElement).getAttribute("role") === "slider")
+      (event.target as HTMLElement).focus();
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const onMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (drag.current) apply(drag.current.part, minuteAt(event.clientX));
+  };
+  const onUp = () => {
+    drag.current = null;
+  };
+  const step = (event: KeyboardEvent, value: number, change: (next: number) => void) => {
+    const by = event.shiftKey ? 60 : SNAP;
+    if (event.key === "ArrowLeft" || event.key === "ArrowDown") change(value - by);
+    else if (event.key === "ArrowRight" || event.key === "ArrowUp") change(value + by);
+    else return;
+    event.preventDefault();
+  };
+  const clamp = (minute: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, minute));
+  return (
+    <div
+      ref={ref}
+      className="automation-trigger-editor__strip"
+      data-editable={onAt || onWindow ? "" : undefined}
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
+    >
+      <span className="automation-trigger-editor__strip-track" />
+      {windowed && (
+        <span
+          className="automation-trigger-editor__strip-window"
+          data-part="move"
+          style={{ left: pct(from), width: pct(to - from) }}
+        />
+      )}
+      {fires.length <= MAX_TICKS &&
+        fires.map((minute) => (
+          <span
+            key={minute}
+            className="automation-trigger-editor__strip-tick"
+            style={{ left: pct(minute) }}
+            title={clockWords(minute)}
+          />
+        ))}
+      {at !== undefined && onAt && (
+        <span
+          role="slider"
+          tabIndex={0}
+          aria-label="Run time"
+          aria-valuemin={0}
+          aria-valuemax={DAY_MINUTES - 1}
+          aria-valuenow={at}
+          aria-valuetext={clockWords(at)}
+          className="automation-trigger-editor__strip-handle"
+          style={{ left: pct(at) }}
+          onKeyDown={(event) =>
+            step(event, at, (next) => onAt(((next % DAY_MINUTES) + DAY_MINUTES) % DAY_MINUTES))
+          }
+        />
+      )}
+      {windowed && onWindow && (
+        <>
+          <span
+            role="slider"
+            tabIndex={0}
+            aria-label="From"
+            aria-valuemin={0}
+            aria-valuemax={to - SNAP}
+            aria-valuenow={from}
+            aria-valuetext={clockWords(from)}
+            data-part="start"
+            className="automation-trigger-editor__strip-handle"
+            style={{ left: pct(from) }}
+            onKeyDown={(event) =>
+              step(event, from, (next) => onWindow(clamp(next, 0, to - SNAP), to))
+            }
+          />
+          <span
+            role="slider"
+            tabIndex={0}
+            aria-label="To"
+            aria-valuemin={from + SNAP}
+            aria-valuemax={DAY_MINUTES}
+            aria-valuenow={to}
+            aria-valuetext={to >= DAY_MINUTES ? wallClockWords("24:00") : clockWords(to)}
+            data-part="end"
+            className="automation-trigger-editor__strip-handle"
+            style={{ left: pct(to) }}
+            onKeyDown={(event) =>
+              step(event, to, (next) => onWindow(from, clamp(next, from + SNAP, DAY_MINUTES)))
+            }
+          />
+        </>
+      )}
+      {RULER_HOURS.map((hour) => (
+        <span
+          key={hour}
+          className="automation-trigger-editor__strip-hour"
+          data-edge={hourEdge(hour)}
+          style={{ left: pct(hour * 60) }}
+          aria-hidden
+        >
+          {String(hour).padStart(2, "0")}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function hourEdge(hour: number): "start" | "end" | undefined {
+  if (hour === 0) return "start";
+  if (hour === 24) return "end";
+  return undefined;
+}

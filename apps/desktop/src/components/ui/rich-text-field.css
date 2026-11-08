@@ -1,0 +1,13 @@
+.rich-text-field {
+  position: relative;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.rich-text-field[data-empty="true"]::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  max-width: 100%;
+  color: var(--placeholder);
+  pointer-events: none;
+}

@@ -1,0 +1,52 @@
+import { useLayoutEffect, useRef, type ComponentProps } from "react";
+import { RichTextField } from "@/components/ui/RichTextField";
+import { useMergedRef } from "@/hooks/useMergedRef";
+import { placeCaretAtEnd } from "@/lib/dom/caret";
+import { readPlainText } from "@/lib/dom/plainText";
+
+export function PlainTextField({
+  ref,
+  value,
+  onValueChange,
+  readOnly = false,
+  onInput,
+  onBeforeInput,
+  ...rest
+}: Omit<ComponentProps<typeof RichTextField>, "empty" | "appearance" | "children"> & {
+  value: string;
+  onValueChange: (value: string) => void;
+  readOnly?: boolean;
+}) {
+  const own = useRef<HTMLDivElement>(null);
+  const setRef = useMergedRef(own, ref);
+  useLayoutEffect(() => {
+    const el = own.current;
+    if (!el || readPlainText(el) === value) return;
+    el.textContent = value;
+    if (document.activeElement === el) placeCaretAtEnd(el);
+  }, [value]);
+  return (
+    <RichTextField
+      {...rest}
+      ref={setRef}
+      empty={value.length === 0}
+      aria-readonly={readOnly || undefined}
+      onInput={(event) => {
+        onInput?.(event);
+        onValueChange(readPlainText(event.currentTarget));
+      }}
+      onBeforeInput={(event) => {
+        onBeforeInput?.(event);
+        if (event.defaultPrevented) return;
+        if (readOnly) {
+          event.preventDefault();
+          return;
+        }
+        if (event.nativeEvent.inputType === "insertParagraph") {
+          event.preventDefault();
+          document.execCommand("insertLineBreak");
+        }
+      }}
+    />
+  );
+}

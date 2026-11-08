@@ -1,0 +1,68 @@
+.nested-views__shell {
+  position: relative;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+  transition:
+    width var(--motion-base) var(--smooth-out),
+    height var(--motion-base) var(--smooth-out);
+}
+
+.nested-views__layer {
+  position: relative;
+  width: max-content;
+  transition:
+    opacity var(--motion-sheet) var(--motion-text-swap-ease),
+    filter var(--motion-sheet) var(--motion-text-swap-ease);
+}
+
+:where(:root[data-reduce-motion="false"]) {
+  @starting-style {
+    .nested-views__shell:not([data-reduced]) > .nested-views__layer[data-enter] {
+      opacity: 0;
+      filter: blur(var(--motion-blur-content-swap));
+    }
+  }
+}
+
+.nested-views__layer[aria-hidden] {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  opacity: 0;
+  filter: blur(var(--motion-blur-content-swap));
+  pointer-events: none;
+}
+
+.nested-views__back > :first-child {
+  transition: transform var(--motion-snap) var(--smooth-out);
+}
+.nested-views__back:is(:hover, :focus-visible) > :first-child {
+  transform: translateX(calc(-1 * var(--motion-distance-subtle)));
+}
+
+.nested-views__shell[data-reduced],
+.nested-views__shell[data-reduced] .nested-views__layer,
+.nested-views[data-reduced] .nested-views__shell,
+.nested-views[data-reduced] .nested-views__layer {
+  transition-duration: var(--motion-reduced);
+}
+.nested-views__shell[data-reduced] .nested-views__layer[aria-hidden],
+.nested-views[data-reduced] .nested-views__layer[aria-hidden] {
+  filter: none;
+}
+.nested-views[data-reduced] .nested-views__back:is(:hover, :focus-visible) > :first-child {
+  transform: none;
+}
+
+:where(:root[data-reduce-motion="true"]) {
+  .nested-views__shell,
+  .nested-views__layer {
+    transition-duration: var(--motion-reduced);
+  }
+  .nested-views__layer[aria-hidden] {
+    filter: none;
+  }
+  .nested-views__back:is(:hover, :focus-visible) > :first-child {
+    transform: none;
+  }
+}

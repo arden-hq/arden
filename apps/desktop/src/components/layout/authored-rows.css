@@ -1,0 +1,14 @@
+.inline-rows {
+  --surface-radius: var(--r-menu);
+  --surface-inset: var(--space-1);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-1);
+  border-radius: var(--surface-radius);
+  box-shadow: inset 0 0 0 var(--border-width) var(--edge);
+}
+
+:where(.md.typeset) :where(.inline-rows:not(.au-block *)) {
+  margin-block: var(--space-1-5) var(--typeset-block-flow);
+}

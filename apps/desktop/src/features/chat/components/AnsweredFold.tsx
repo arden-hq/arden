@@ -1,0 +1,196 @@
+import { ChatGroupSource } from "@/domain/chat/ChatGroupSource";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
+import clsx from "clsx";
+import type { RunQuestion as Question } from "@arden-hq/protocol/runs";
+import {
+  ChoicePills,
+  SettledCard,
+  SettledCardSection,
+  SettledCardPart,
+  type ChoicePill
+} from "@/components/ui/SettledCard";
+import { InlineMarkup } from "@/components/ui/InlineMarkup";
+import { answerText, chosenIds, continuityRecordKey } from "@/components/domain/askAnswers";
+import { continuedElsewhere, numberedItems, timerTook } from "@/domain/run/answeredStretches";
+import type { FocusChoice } from "@arden-hq/protocol/sessions/focus-choices";
+import { useFocusChoice } from "@/stores/focusChoices";
+import { MessageActionTray, MessageTimestamp } from "./MessageActions";
+import { NewLineFor } from "./CommunicationRow";
+import { ChatDoorLine } from "./ChatDoorLine";
+
+export function AnsweredFold({
+  questions,
+  continuity,
+  fresh,
+  nameOf
+}: {
+  questions: readonly Question[];
+  continuity: boolean;
+  fresh: boolean;
+  nameOf: (question: Question) => string | undefined;
+}) {
+  return questions.map((question) => {
+    const key = continuityRecordKey(question, continuity);
+    const keys = key === undefined ? [] : [key];
+    if (continuedElsewhere(question)) {
+      return (
+        <ContinuedLine
+          key={question.question_id}
+          question={question}
+          recordKeys={keys}
+          fresh={fresh}
+        />
+      );
+    }
+    const at = answeredAt(question);
+    return (
+      <Fragment key={question.question_id}>
+        <NewLineFor recordKey={keys} />
+        <ChatGroupSource
+          mark={{
+            runId: question.run_id,
+            turnId: question.turn_id,
+            at: Date.parse(question.created_at)
+          }}
+        >
+          <div className="answered-question" data-reveal-scope>
+            {at !== undefined && (
+              <MessageActionTray aria-label="Message time">
+                <MessageTimestamp at={Date.parse(at)} />
+              </MessageActionTray>
+            )}
+            <SettledCard fresh={fresh} recordKeys={keys}>
+              <AnsweredRow question={question} name={nameOf(question)} />
+            </SettledCard>
+          </div>
+        </ChatGroupSource>
+      </Fragment>
+    );
+  });
+}
+
+function ContinuedLine({
+  question,
+  recordKeys,
+  fresh
+}: {
+  question: Question;
+  recordKeys: readonly string[];
+  fresh: boolean;
+}) {
+  const choice = useFocusChoice(question)?.value ?? null;
+  return (
+    <ChatGroupSource
+      mark={{
+        runId: question.run_id,
+        turnId: question.turn_id,
+        at: Date.parse(question.created_at)
+      }}
+    >
+      <ChatDoorLine
+        verb="Continued in"
+        sessionRef={choice?.status === "settled" ? choice.result_session_ref : null}
+        name={choice === null ? undefined : focusTargetName(choice.target)}
+        recordKeys={recordKeys}
+        fresh={fresh}
+      />
+    </ChatGroupSource>
+  );
+}
+
+function focusTargetName(target: FocusChoice["target"]): string {
+  return target.kind === "existing" ? target.label : target.name;
+}
+
+function AnsweredRow({ question, name }: { question: Question; name: string | undefined }) {
+  const typed = bubbleText(question);
+  return (
+    <SettledCardSection id={question.question_id}>
+      {name !== undefined && (
+        <SettledCardPart kind="task">
+          <p className="ask-fold__task" title={name}>
+            {name}
+          </p>
+        </SettledCardPart>
+      )}
+      <SettledCardPart kind="question">
+        <p className="ask-fold__question">
+          <InlineMarkup text={question.content.prompt} />
+        </p>
+      </SettledCardPart>
+      <ChoicePills pills={offeredPills(question)} />
+      {typed !== undefined && (
+        <SettledCardPart kind="answer">
+          <AnswerBubble text={typed} />
+        </SettledCardPart>
+      )}
+    </SettledCardSection>
+  );
+}
+
+function AnswerBubble({ text }: { text: string }) {
+  const clamp = useRef<HTMLDivElement | null>(null);
+  const [over, setOver] = useState(false);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    const el = clamp.current;
+    if (!el || open) return;
+    // oxlint-disable-next-line arden/source-contracts -- a two-line pill whose "more" sits inline, a CSS line clamp
+    const measure = () => setOver(el.scrollHeight > el.clientHeight + 2);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text, open]);
+  const items = numberedItems(text);
+  return (
+    <div
+      className={clsx(
+        "ask-fold__bubble",
+        over && "ask-fold__bubble--over",
+        open && "ask-fold__bubble--open"
+      )}
+    >
+      <div ref={clamp} className="ask-fold__clamp">
+        {items === undefined ? (
+          text
+        ) : (
+          <ol className="ask-fold__list">
+            {items.map((item, index) => (
+              <li key={index}>{item}</li>
+            ))}
+          </ol>
+        )}
+      </div>
+      <button type="button" className="ask-fold__more" onClick={() => setOpen((value) => !value)}>
+        {open ? "less" : "more"}
+      </button>
+    </div>
+  );
+}
+
+function offeredPills(question: Question): ChoicePill[] {
+  const chosen =
+    question.timer !== undefined && timerTook(question)
+      ? [question.timer.fallback_choice_id]
+      : chosenIds(question);
+  return question.content.choices.map((choice) => ({
+    label: choice.label,
+    chosen: chosen.includes(choice.id)
+  }));
+}
+
+function bubbleText(question: Question): string | undefined {
+  if (timerTook(question)) return undefined;
+  const answer = question.resolution?.answer;
+  if (answer?.kind === "choice") return undefined;
+  if (answer?.kind === "choices") return answer.text?.trim() || undefined;
+  return answerText(question);
+}
+
+function answeredAt(question: Question): string | undefined {
+  return (
+    question.resolution?.resolved_at ??
+    (timerTook(question) ? question.timer?.expires_at : undefined)
+  );
+}

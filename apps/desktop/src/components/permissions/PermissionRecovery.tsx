@@ -1,0 +1,104 @@
+import { useEffect, useRef } from "react";
+import { useMutationState } from "@/hooks/useMutationState";
+import { permissionsBridge } from "@/lib/desktop/bridge";
+import { Button } from "@/components/ui/Button";
+import { parseSystemPermissions } from "@/lib/desktop/systemPermissions";
+import { InlineError } from "@/components/ui/InlineError";
+
+export function PermissionRecovery({
+  onRetry,
+  onDismiss
+}: {
+  onRetry: (signal?: AbortSignal) => Promise<void>;
+  onDismiss: () => void;
+}) {
+  const { error, busy: opening, run, fail: setError } = useMutationState();
+  const cancellation = useRef<AbortController | undefined>(undefined);
+  useEffect(() => {
+    const bridge = permissionsBridge();
+    if (!bridge) return;
+    let running = false;
+    let active = true;
+    const controller = new AbortController();
+    cancellation.current = controller;
+    const retry = () => {
+      if (!active || running) return;
+      running = true;
+      void onRetry(controller.signal)
+        .catch(() => {
+          if (active) setError("Still blocked. Check the file’s permissions, then retry.");
+        })
+        .finally(() => {
+          running = false;
+        });
+    };
+    const unsubscribe = bridge.onChanged((value) => {
+      try {
+        if (parseSystemPermissions(value).helper !== "closed") retry();
+      } catch {}
+    });
+    window.addEventListener("focus", retry);
+    const timeout = window.setTimeout(() => {
+      active = false;
+      unsubscribe();
+      window.removeEventListener("focus", retry);
+    }, 120_000);
+    return () => {
+      active = false;
+      controller.abort();
+      window.clearTimeout(timeout);
+      unsubscribe();
+      window.removeEventListener("focus", retry);
+    };
+  }, [onRetry, setError]);
+
+  return (
+    <span className="permission-recovery" role="group" aria-label="File access recovery">
+      <span role="status">File access is blocked. Your conversation is kept.</span>
+      <Button
+        size="sm"
+        disabled={opening}
+        onClick={() => {
+          const bridge = permissionsBridge();
+          if (!bridge) return;
+          void run(
+            async () => {
+              await bridge.guide("files");
+            },
+            () => "Open System Settings → Privacy & Security → Files & Folders."
+          );
+        }}
+      >
+        Open Settings
+      </Button>
+      <Button
+        size="sm"
+        onClick={() =>
+          void onRetry(cancellation.current?.signal).catch(() =>
+            setError("Still blocked. Check the file’s permissions, then retry.")
+          )
+        }
+      >
+        Retry file
+      </Button>
+      <Button size="sm" variant="ghost" onClick={onDismiss}>
+        Dismiss
+      </Button>
+      <span>
+        If your task needs protected folders,{" "}
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            void permissionsBridge()
+              ?.guide("fullDiskAccess")
+              .catch(() => setError("Couldn’t open the guide. Retry from Settings → Permissions."));
+          }}
+        >
+          Review Full Disk Access
+        </Button>
+      </span>
+      {error && <InlineError>{error}</InlineError>}
+    </span>
+  );
+}

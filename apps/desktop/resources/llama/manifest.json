@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "tag": "b11541",
+  "commit": "f2918cabb",
+  "license": "MIT",
+  "source": "https://github.com/ggml-org/llama.cpp/releases/tag/b11541",
+  "assets": {
+    "arm64": {
+      "name": "llama-b11541-bin-macos-arm64.tar.gz",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11541/llama-b11541-bin-macos-arm64.tar.gz",
+      "bytes": 12078846,
+      "sha256": "226929037cfcb956f50ae1d54bac13d3d9446d8d819c439580e1e2c00197da5e"
+    },
+    "x64": {
+      "name": "llama-b11541-bin-macos-x64.tar.gz",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11541/llama-b11541-bin-macos-x64.tar.gz",
+      "bytes": 11602041,
+      "sha256": "f74c3e79f68e9d0099bd2adc45c72208ec9748cd39e4098eeef7e49011445565"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "useDefineForClassFields": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": ["vite/client"],
+    // Engine libs typecheck against their source in the linked engine
+    // checkout, as Vite resolves them through `arden-source`. Paths, not
+    // customConditions: bun honours only paths.
+    "paths": {
+      "@/*": ["./src/*"],
+      "@arden-hq/answer-ui": ["./node_modules/@arden-hq/answer-ui/src/index.ts"],
+      "@arden-hq/answer-ui/fence": ["./node_modules/@arden-hq/answer-ui/src/fence.ts"],
+      "@arden-hq/answer-ui/tool-result": ["./node_modules/@arden-hq/answer-ui/src/tool-result.ts"],
+      "@arden-hq/protocol": ["./node_modules/@arden-hq/protocol/src/index.ts"],
+      "@arden-hq/protocol/*": ["./node_modules/@arden-hq/protocol/src/*/index.ts"],
+      "@arden-hq/std/*": ["./node_modules/@arden-hq/std/src/*.ts"]
+    },
+    "allowImportingTsExtensions": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "noImplicitReturns": true
+  },
+  "include": ["src"]
+}

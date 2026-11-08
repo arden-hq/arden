@@ -1,0 +1,88 @@
+import type { UiMessageImage } from "@/stores";
+import {
+  splitAttachedFiles,
+  withAttachedFiles as joinAttachedFiles
+} from "@arden-hq/protocol/chat";
+import type { AttachedFile } from "@/stores/composer-draft";
+import { blobBase64 } from "@/lib/dom/blobBase64";
+
+const isImageType = (type: string): type is UiMessageImage["mediaType"] =>
+  type === "image/png" || type === "image/jpeg";
+
+export function isInlineImage(file: Pick<File, "type">): boolean {
+  return isImageType(file.type);
+}
+
+export function withAttachedFiles(text: string, files: ReadonlyArray<AttachedFile>): string {
+  return joinAttachedFiles(
+    text,
+    files.map((file) => ({ path: file.path, directory: file.entry === "directory" }))
+  );
+}
+
+export function draftOfMessage(
+  content: string,
+  images: ReadonlyArray<UiMessageImage> = []
+): {
+  text: string;
+  files: ReadonlyArray<AttachedFile>;
+  images: UiMessageImage[];
+} {
+  const { text, files } = splitAttachedFiles(content);
+  return {
+    text,
+    files: files.map((file) => ({
+      path: file.path,
+      name: file.name,
+      entry: file.directory ? "directory" : "file"
+    })),
+    images: images.map((image) => ({ mediaType: image.mediaType, data: image.data }))
+  };
+}
+
+export interface AttachFailure {
+  readonly name: string;
+  readonly reason: "no_path" | "unreadable" | "missing" | "permission" | "unsupported" | "failed";
+}
+
+const FAILURE_CLAUSE: Record<AttachFailure["reason"], string> = {
+  no_path: "only PNG and JPEG images can be pasted",
+  unreadable: "Arden couldn’t read it",
+  missing: "it no longer exists",
+  permission: "macOS blocked access to it",
+  unsupported: "it isn’t a file or a folder",
+  failed: "Arden couldn’t copy it"
+};
+
+export function attachFailureLine(failures: ReadonlyArray<AttachFailure>): string | undefined {
+  const [first] = failures;
+  if (first === undefined) return undefined;
+  const name = first.name || "a file";
+  const clause = FAILURE_CLAUSE[first.reason];
+  if (failures.length === 1) return `Couldn’t attach ${name} because ${clause}.`;
+  if (failures.every((failure) => failure.reason === first.reason))
+    return `Couldn’t attach ${failures.length} files, starting with ${name}, because ${clause}.`;
+  const others = failures.length - 1;
+  return `Couldn’t attach ${name} because ${clause}; ${others} other ${others === 1 ? "file" : "files"} didn’t attach either.`;
+}
+
+export async function fileToImageBlock(file: File): Promise<UiMessageImage> {
+  const mediaType = file.type;
+  if (!isImageType(mediaType)) throw new Error("Only PNG and JPEG images are supported");
+  const data = await blobBase64(file);
+  if (data.length === 0) throw new Error("Image is empty");
+  return { mediaType, data };
+}
+
+export function mentionQueryAt(
+  text: string,
+  caret: number
+): { query: string; start: number; trigger: "/" | "@" } | null {
+  const head = text.slice(0, caret);
+  const at = Math.max(head.lastIndexOf("/"), head.lastIndexOf("@"));
+  if (at === -1) return null;
+  if (at > 0 && !/\s/.test(head.charAt(at - 1))) return null;
+  const token = head.slice(at + 1);
+  if (/\s/.test(token)) return null;
+  return { query: token, start: at, trigger: head[at] as "/" | "@" };
+}

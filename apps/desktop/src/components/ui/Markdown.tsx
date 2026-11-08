@@ -1,0 +1,35 @@
+import { PendingLayout } from "@/components/ui/PendingLayout";
+import { markdownReady, type Renderer, renderer } from "@/components/ui/markdownReady";
+import { lazyComponent } from "@/lib/react/lazyComponent";
+import { Suspense, type AnchorHTMLAttributes, type ComponentProps } from "react";
+
+const LazyMarkdown = lazyComponent(() => markdownReady.then((module) => module.Markdown));
+const LazySources = lazyComponent(() => markdownReady.then((module) => module.SourceReferences));
+const LazyProseLink = lazyComponent(() => markdownReady.then((module) => module.ProseLink));
+
+export function Markdown(props: ComponentProps<Renderer["Markdown"]>) {
+  if (renderer !== null) return <renderer.Markdown {...props} />;
+  return (
+    <Suspense fallback={<PendingLayout />}>
+      <LazyMarkdown {...props} />
+    </Suspense>
+  );
+}
+
+export function ProseLink(props: AnchorHTMLAttributes<HTMLAnchorElement>) {
+  if (renderer !== null) return <renderer.ProseLink {...props} />;
+  return (
+    <Suspense fallback={<a {...props} />}>
+      <LazyProseLink {...props} />
+    </Suspense>
+  );
+}
+
+export function SourceReferences(props: ComponentProps<Renderer["SourceReferences"]>) {
+  if (renderer !== null) return <renderer.SourceReferences {...props} />;
+  return (
+    <Suspense fallback={<PendingLayout />}>
+      <LazySources {...props} />
+    </Suspense>
+  );
+}

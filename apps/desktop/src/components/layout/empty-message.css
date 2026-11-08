@@ -1,0 +1,83 @@
+.empty-message-layout {
+  display: grid;
+  min-width: 0;
+}
+.empty-message-layout__copy {
+  display: grid;
+  min-width: 0;
+}
+.empty-message-layout__copy > :is(h1, h2, p) {
+  margin: 0;
+}
+.empty-message-layout[data-empty-kind="automation"] {
+  height: 100%;
+  padding-block: var(--space-8);
+  align-content: center;
+  justify-items: start;
+  row-gap: var(--space-4);
+}
+.empty-message-layout[data-empty-kind="automation"] > .empty-message-layout__copy {
+  row-gap: var(--space-1);
+}
+.empty-message-layout[data-empty-kind="automation"] .empty-message-layout__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.empty-message-layout[data-empty-kind="memory"] {
+  min-height: 100%;
+  padding-block: calc(6.875rem + 4.5rem) 8.75rem;
+}
+.empty-message-layout[data-empty-kind="memory"] > .empty-message-layout__copy {
+  align-content: start;
+  row-gap: 1.125rem;
+}
+.empty-message-layout[data-empty-kind="process"] {
+  justify-items: center;
+  row-gap: var(--space-4);
+  padding: calc(var(--space-5) * 3) var(--process-inset);
+  text-align: center;
+}
+.empty-message-layout[data-empty-kind="process"] > .empty-message-layout__copy {
+  justify-items: center;
+  row-gap: var(--space-2);
+}
+.empty-message-layout[data-empty-kind="process"] p {
+  max-width: 45ch;
+}
+.empty-message-layout[data-empty-kind="process"] h2 {
+  font-size: inherit;
+  font-weight: 500;
+  color: var(--ink);
+}
+.empty-message-layout[data-empty-kind="process"] p {
+  font-size: 12px;
+}
+.empty-message-layout[data-empty-kind="process"] {
+  color: var(--muted);
+}
+.placeholder-layout {
+  display: grid;
+  place-items: center;
+  padding-inline: var(--space-6);
+  text-align: center;
+}
+.placeholder-layout[data-placeholder-height="detail"] {
+  height: 100%;
+}
+.placeholder-layout[data-placeholder-height="empty"] {
+  min-height: 200px;
+}
+.placeholder-layout > .placeholder-layout__content {
+  display: flex;
+  max-width: 260px;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+}
+.placeholder-layout[data-placeholder-size="sm"] > .placeholder-layout__content {
+  gap: var(--space-2-5);
+}
+.placeholder-layout > .placeholder-layout__content > :last-child:not(:nth-child(2)) {
+  padding-block-start: var(--space-1);
+}

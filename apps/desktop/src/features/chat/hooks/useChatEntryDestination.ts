@@ -1,0 +1,132 @@
+import type { MessageSegment } from "@/domain/chat/messageSegments";
+import type { SenderRun } from "@/domain/chat/senderRuns";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { abandonMessageJump, completeMessageJump } from "@/actions/messageJump";
+import type { MessageSourceFocus } from "@/domain/chat/messageSourceFocus";
+import type { Landing } from "@/domain/chat/continuity";
+import type { LandCommand } from "@/lib/dom/scrollEngine";
+
+const CONTINUITY_WAIT_MS = 1_200;
+
+type ChatTarget = Omit<LandCommand, "motion">;
+
+export type ChatEntryDestination =
+  | { readonly kind: "pending" }
+  | { readonly kind: "navigation-loading"; readonly key: string; readonly onAbandon: () => void }
+  | { readonly kind: "navigation-pending"; readonly key: string; readonly onAbandon: () => void }
+  | { readonly kind: "tail" }
+  | {
+      readonly kind: "target";
+      readonly key: string;
+      readonly index: number | undefined;
+      readonly land: ChatTarget;
+    };
+
+export function useChatEntryDestination({
+  currentSessionId,
+  sessionReady,
+  sourceFocus,
+  firstSourceFocusId,
+  runs,
+  displaySegments,
+  continuityReady,
+  newLineLanding,
+  newLineKey
+}: {
+  readonly currentSessionId: string | null;
+  readonly sessionReady: boolean;
+  readonly sourceFocus: MessageSourceFocus | null;
+  readonly firstSourceFocusId: string | null;
+  readonly runs: readonly SenderRun[];
+  readonly displaySegments: readonly MessageSegment[];
+  readonly continuityReady: boolean;
+  readonly newLineLanding: Landing;
+  readonly newLineKey: string | null;
+}) {
+  const segmentIndexByMessage = useMemo(() => {
+    const indexes = new Map<string, number>();
+    runs.forEach((run, row) => {
+      for (const index of run.indexes) {
+        const segment = displaySegments[index];
+        if (!segment) continue;
+        for (const id of [segment.turnId, segment.userId, ...segment.childIds]) {
+          if (id != null && !indexes.has(id)) indexes.set(id, row);
+        }
+      }
+    });
+    return indexes;
+  }, [runs, displaySegments]);
+  const indexForMessage = useCallback(
+    (messageId: string) => segmentIndexByMessage.get(messageId),
+    [segmentIndexByMessage]
+  );
+  const sourceFocusSegmentIndex = firstSourceFocusId
+    ? (indexForMessage(firstSourceFocusId) ?? -1)
+    : -1;
+  const sourceFocusKey = runs[sourceFocusSegmentIndex]?.key;
+
+  const [continuityExpired, setContinuityExpired] = useState(false);
+  useEffect(() => {
+    if (!sessionReady || continuityReady) return;
+    const timer = window.setTimeout(() => setContinuityExpired(true), CONTINUITY_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [continuityReady, sessionReady]);
+
+  const sourceDestination = useMemo((): ChatTarget | undefined => {
+    if (!sourceFocus || sourceFocus.sessionId !== currentSessionId || sourceFocusKey === undefined)
+      return undefined;
+    return {
+      key: sourceFocusKey,
+      find: (content) => content.querySelector('[data-source-focus="true"]') ?? undefined,
+      align: "center",
+      onSettled: () => completeMessageJump(sourceFocus),
+      onInterrupted: () => abandonMessageJump(sourceFocus)
+    };
+  }, [currentSessionId, sourceFocus, sourceFocusKey]);
+  const newLineRowKey = newLineLanding.kind === "row" ? runs[newLineLanding.index]?.key : undefined;
+  const entryDestination = useMemo<ChatEntryDestination>(() => {
+    if (sourceFocus?.sessionId === currentSessionId && sourceFocus.phase !== "settled") {
+      if (sourceFocus.phase === "loading")
+        return {
+          kind: "navigation-loading",
+          key: `source:${sourceFocus.nonce}`,
+          onAbandon: () => abandonMessageJump(sourceFocus)
+        };
+      if (sourceDestination === undefined)
+        return {
+          kind: "navigation-pending",
+          key: `source:${sourceFocus.nonce}`,
+          onAbandon: () => abandonMessageJump(sourceFocus)
+        };
+      return {
+        kind: "target",
+        key: `source:${sourceFocus.nonce}`,
+        index: sourceFocusSegmentIndex,
+        land: sourceDestination
+      };
+    }
+    if (!continuityReady) return continuityExpired ? { kind: "tail" } : { kind: "pending" };
+    if (newLineLanding.kind === "none") return { kind: "tail" };
+    return {
+      kind: "target",
+      key: `unread:${newLineKey}`,
+      index: newLineLanding.kind === "row" ? newLineLanding.index : undefined,
+      land: {
+        key: newLineRowKey ?? "",
+        find: (content) => content.querySelector("[data-new-line]") ?? undefined,
+        align: "start"
+      }
+    };
+  }, [
+    continuityExpired,
+    continuityReady,
+    currentSessionId,
+    newLineKey,
+    newLineLanding,
+    newLineRowKey,
+    sourceDestination,
+    sourceFocus,
+    sourceFocusSegmentIndex
+  ]);
+  return { entryDestination, sourceDestination, indexForMessage };
+}

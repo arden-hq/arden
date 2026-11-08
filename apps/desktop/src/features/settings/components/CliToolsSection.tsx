@@ -1,0 +1,129 @@
+import { SettingsRows } from "@/components/layout/SettingsRows";
+import { ICON } from "@/lib/theme/icons";
+import type { CliTool, CliToolsReport } from "@arden-hq/protocol/cli-tools";
+import type { JSX, ReactNode } from "react";
+import { viewSkill } from "@/actions/skills";
+import { typeInNewTerminal } from "@/actions/terminalInput";
+import { BrandMark } from "@/components/brand/BrandMark";
+import { ConnectionAction } from "@/features/settings/components/mcp/connectionStatus";
+import { Section } from "@/components/layout/Layout";
+import { SettingsDataRow, SettingsStatus } from "@/features/settings/components/SettingsPage";
+import { formatRelativePastAgo } from "@/lib/format/format";
+import { useStore } from "@/stores";
+
+const CLI_BRANDS: Readonly<Record<string, string>> = { gh: "github" };
+
+export function CliToolsSection({
+  report,
+  tools,
+  checking,
+  onCheckAgain
+}: {
+  report: CliToolsReport;
+  tools: ReadonlyArray<CliTool>;
+  checking: boolean;
+  onCheckAgain: () => void;
+}): JSX.Element {
+  const openPanel = useStore((state) => state.openPanel);
+  const openSkill = (name: string) => {
+    openPanel({ panel: "settings", tab: "skills" });
+    void viewSkill(name);
+  };
+  return (
+    <Section
+      label="Command-line tools"
+      meta={`${tools.length}`}
+      foot={
+        <>
+          {report.path_source === "login_shell"
+            ? "Found on the PATH your terminal uses."
+            : "Found on Arden’s own PATH."}{" "}
+          {checking ? (
+            <span role="status">Checking…</span>
+          ) : (
+            <>
+              Checked {formatRelativePastAgo(report.checked_at)}.{" "}
+              <button type="button" className="settings-link" onClick={onCheckAgain}>
+                Check again
+              </button>
+            </>
+          )}
+        </>
+      }
+    >
+      <SettingsRows>
+        {tools.map((tool) => (
+          <SettingsDataRow
+            key={tool.id}
+            columns="connection"
+            lead={
+              <BrandMark slug={CLI_BRANDS[tool.id] ?? tool.id} label={tool.name} size={ICON.XL} />
+            }
+            title={tool.name}
+            tag={tool.version === null ? tool.command : `${tool.command} ${tool.version}`}
+            sub={skillLine(tool.skill)}
+            cell={signInStatus(tool.sign_in)}
+            end={toolAction(tool, openSkill)}
+          />
+        ))}
+      </SettingsRows>
+    </Section>
+  );
+}
+
+function skillLine(skill: CliTool["skill"]): ReactNode {
+  switch (skill.kind) {
+    case "built_in":
+      return (
+        <>
+          Uses the built-in <b>{skill.name}</b> Skill
+        </>
+      );
+    case "installed":
+      return skill.enabled ? (
+        <>
+          Uses your <b>{skill.name}</b> Skill
+        </>
+      ) : (
+        <>
+          Your <b>{skill.name}</b> Skill is off
+        </>
+      );
+    case "none":
+      return "No Skill yet";
+  }
+}
+
+function signInStatus(signIn: CliTool["sign_in"]): ReactNode {
+  switch (signIn) {
+    case "signed_in":
+      return <SettingsStatus word="Signed in" />;
+    case "signed_out":
+      return <SettingsStatus word="Not signed in" tone="warn" />;
+    case "unknown":
+      return null;
+  }
+}
+
+function toolAction(tool: CliTool, openSkill: (name: string) => void): ReactNode {
+  const login = tool.login_command;
+  if (tool.sign_in === "signed_out" && login !== null)
+    return (
+      <ConnectionAction
+        label="Sign in"
+        title={tool.name}
+        disabled={false}
+        onClick={() => void typeInNewTerminal(login)}
+      />
+    );
+  if (tool.skill.kind === "none") return null;
+  const name = tool.skill.name;
+  return (
+    <ConnectionAction
+      label="Open Skill"
+      title={tool.name}
+      disabled={false}
+      onClick={() => openSkill(name)}
+    />
+  );
+}

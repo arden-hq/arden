@@ -1,0 +1,66 @@
+set shell := ["bash", "-uc"]
+
+# List recipes.
+default:
+    @just --list
+
+# Install the app and landing dependencies. Run `just link` in ../engine first.
+install:
+    bun install --frozen-lockfile
+    cd landing && bun install --frozen-lockfile
+
+# Switch where the desktop gets the engine: `local` (your ../engine checkout; run `just link` there first), `npm` (the published versions), or `check` (fail on a committed local link).
+engine mode:
+    node tooling/engine-source.mjs {{mode}}
+
+# Run the bundled Desktop app in development.
+desktop:
+    bun run --cwd apps/desktop dev
+
+# Typecheck the desktop and landing, run the CSS and compiler checks, lint, check formatting, dead code and import rules.
+check:
+    bun run --cwd apps/desktop typecheck
+    bun run --cwd landing typecheck
+    bun run css:tokens
+    bun run css:rows
+    bun run css:spin
+    bun run css:loops
+    bun run css:layers
+    bun run --cwd apps/desktop check:compiler
+    bun run lint
+    bun run format:check
+    bun run knip
+    bun run depcruise
+
+# Lower the checked-in baselines to the current counts (never raises one).
+ratchet:
+    node tooling/css-tokens.mjs --update
+    node tooling/contract-ratchet.mjs
+    bun run depcruise --baseline --baseline-mode shrink-only
+
+# Build the Desktop app (the engine's server is built from the linked engine).
+build:
+    bun run --cwd apps/desktop build
+
+# Build an unsigned local macOS ARM64 app directory.
+package-mac-arm64:
+    bun run --cwd apps/desktop build
+    cd apps/desktop && bunx electron-builder --mac dir --arm64 -c.mac.identity=null -c.mac.forceCodeSigning=false -c.mac.notarize=false
+
+# Release from main: next version from PR labels (or the one given), commit + tag it, push the tag; CI builds, smoke-tests and publishes. docs/releasing.md.
+release version="":
+    node apps/desktop/scripts/release/release.mjs {{version}}
+
+# Point the live feed back at an earlier published version (pushes publish-v<version>; the Release workflow's publish job switches the feed).
+release-rollback version:
+    node -e 'if (require("./apps/desktop/electron/release-channel.cjs").releaseChannel(process.argv[1]) === undefined) { console.error("Usage: just release-rollback X.Y.Z | X.Y.Z-beta.N"); process.exit(1); }' "{{version}}"
+    git tag -a "publish-v{{version}}" -m "Publish Arden {{version}}"
+    git push origin "publish-v{{version}}"
+    @echo "CI switches the live feed to {{version}} (Actions → Release, publish job)."
+
+# Smoke-test updating from a published version to what the live feed offers now, on a clean CI Mac (the Update smoke workflow).
+release-smoke from:
+    node -e 'if (require("./apps/desktop/electron/release-channel.cjs").releaseChannel(process.argv[1]) === undefined) { console.error("Usage: just release-smoke X.Y.Z | X.Y.Z-beta.N"); process.exit(1); }' "{{from}}"
+    git tag -a "smoke-v{{from}}" -m "Update smoke from Arden {{from}}"
+    git push origin "smoke-v{{from}}"
+    @echo "CI installs {{from}}, updates it to the live feed's version and reports each stage (the Update smoke workflow)."

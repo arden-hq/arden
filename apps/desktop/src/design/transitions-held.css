@@ -1,0 +1,6 @@
+:root:is([data-theme-switching], [data-pane-resizing]),
+:root:is([data-theme-switching], [data-pane-resizing]) *,
+:root:is([data-theme-switching], [data-pane-resizing]) *::before,
+:root:is([data-theme-switching], [data-pane-resizing]) *::after {
+  transition: none !important;
+}

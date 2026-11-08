@@ -1,0 +1,210 @@
+.model-picker__positioner {
+  z-index: var(--z-nested);
+  outline: 0;
+}
+
+.model-picker__popup-motion {
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity var(--motion-base) var(--smooth-out),
+    transform var(--motion-base) var(--smooth-out),
+    filter var(--motion-base) var(--smooth-out);
+}
+
+.model-picker__popup-motion:is([data-starting-style], [data-ending-style]) {
+  opacity: 0;
+  filter: blur(var(--popover-blur));
+  transform: translateY(var(--popover-offset)) scale(var(--popover-scale));
+}
+
+.model-picker__popup-motion[data-ending-style] {
+  transition-duration: var(--motion-snap);
+}
+
+.model-picker__popup-motion[data-side="top"] {
+  --popover-offset: var(--popover-offset-above);
+}
+
+.model-picker__popup {
+  max-width: var(--available-width);
+  max-height: var(--available-height);
+  color: var(--ink);
+  background: var(--floating);
+  box-shadow: var(--shadow-3);
+  outline: 0;
+}
+
+.model-picker__model-menu {
+  width: 300px;
+  max-height: var(--available-height);
+  overflow: hidden;
+}
+
+.model-picker__search {
+  color: var(--muted);
+  background: var(--panel-strong);
+  box-shadow: var(--shadow-2);
+  transition:
+    border-color var(--motion-base) var(--smooth-out),
+    box-shadow var(--motion-base) var(--smooth-out),
+    background var(--motion-snap) var(--smooth-out);
+}
+
+.model-picker__search:hover {
+  background: var(--floating);
+}
+
+.model-picker__search:focus-within {
+  border-color: var(--field-ring-focus);
+  box-shadow: var(--shadow-2), var(--field-halo);
+}
+
+.model-picker__search > svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+.model-picker__search input {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  color: var(--ink);
+  background: transparent;
+  outline: 0;
+  font-size: var(--text-label);
+}
+
+.model-picker__search input::placeholder {
+  color: var(--placeholder);
+}
+
+.composer-model-trigger {
+  height: var(--control-size-md);
+  min-width: 0;
+  padding: 0 var(--space-2-5);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  border: 0;
+  border-radius: var(--r-control);
+  color: var(--ink);
+  background: transparent;
+  font: var(--weight-regular) var(--text-label)/1 var(--sans);
+  outline: 0;
+}
+
+.composer-model-trigger[data-appearance="field"] {
+  background: var(--paper);
+  box-shadow: var(--shadow-2);
+  transition:
+    background var(--motion-snap) var(--smooth-out),
+    transform var(--motion-snap) var(--smooth-out),
+    box-shadow var(--motion-base) var(--smooth-out);
+}
+
+.composer-model-trigger[data-appearance="field"]:hover {
+  background: var(--field-hover-bg);
+}
+
+.composer-model-trigger[data-appearance="field"]:active {
+  transform: scale(var(--press-scale));
+}
+
+.composer-model-trigger[data-appearance="field"]:focus-visible {
+  box-shadow: var(--shadow-2), var(--focus-ring);
+}
+
+.composer-model-trigger__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-model-trigger__effort {
+  flex: none;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.model-picker__lane {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  overflow: clip;
+  overflow-clip-margin: 2px;
+  transition: width var(--motion-sheet) var(--smooth-out);
+}
+
+.model-picker__lane-live {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.model-picker__lane-sizers {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.dp-menu-compact {
+  width: 212px;
+  padding: var(--space-1-5);
+}
+
+.model-picker__model-list {
+  max-height: 200px;
+}
+
+.composer-effort__name {
+  flex: none;
+  color: var(--ink-soft);
+  font: var(--weight-regular) var(--text-label)/1 var(--sans);
+}
+
+.composer-effort__level {
+  min-width: 0;
+  white-space: nowrap;
+  color: var(--ink);
+  font: var(--weight-medium) var(--text-label)/1 var(--sans);
+}
+
+.composer-effort[data-unset] .composer-effort__level {
+  color: color-mix(in oklab, var(--muted) 62%, transparent);
+  font-weight: var(--weight-regular);
+}
+
+.composer-effort__reset {
+  flex: none;
+  padding: var(--space-1) var(--space-1-5);
+  border: 0;
+  color: var(--muted);
+  background: transparent;
+  font: var(--weight-regular) var(--text-label)/1 var(--sans);
+  cursor: default;
+  transition:
+    color var(--motion-snap) var(--smooth-out),
+    background var(--motion-snap) var(--smooth-out);
+}
+
+.composer-effort__reset:hover {
+  color: var(--ink);
+  background: var(--state-hover-bg);
+}
+
+.composer-effort__reset[hidden] {
+  display: none;
+}
+
+.composer-model-trigger:hover {
+  background: var(--state-hover-bg);
+}
+.composer-model-trigger[data-popup-open] {
+  background: var(--state-hover-bg);
+}

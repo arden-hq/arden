@@ -1,0 +1,29 @@
+import { LIST_ROW } from "@/components/ui/ListRow";
+import { endMarks } from "@/components/ui/lineEnd";
+import "./setup-rows.css";
+
+export type SetupRole = "group" | "child" | "trigger" | "add";
+
+export function setupRowAttributes({
+  role,
+  fixed = false,
+  chevron = true
+}: {
+  role: SetupRole;
+  fixed?: boolean;
+  chevron?: boolean;
+}) {
+  const skin = {
+    group: "automation-setup-group__head",
+    child: "",
+    trigger: "automation-setup-trigger__head",
+    add: "automation-setup-add"
+  }[role];
+  return {
+    className: `${LIST_ROW} automation-setup-row ${role === "group" ? "" : "automation-setup-row--child"} ${skin}`,
+    "data-static": fixed ? "" : undefined,
+    ...endMarks(chevron ? { kind: "chevron", node: undefined } : undefined)
+  };
+}
+
+export const SETUP_CHILD_ATTRIBUTES = setupRowAttributes({ role: "child" });

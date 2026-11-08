@@ -1,0 +1,24 @@
+.notice-slot[data-notice-slot="terminal"] {
+  flex-shrink: 0;
+  padding: var(--space-1-5) var(--space-4);
+}
+.notice-slot[data-notice-slot="terminal-fill"] {
+  flex: 1;
+  min-height: 100px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.notice-slot[data-notice-slot="memory-review"] {
+  padding: var(--space-2) var(--memory-review-inline) var(--space-3);
+}
+.notice-slot[data-notice-slot="memory-editor"] {
+  padding-block-start: var(--space-4);
+}
+.notice-slot[data-notice-slot="action-start"] {
+  margin-inline-end: auto;
+}
+.notice-slot[data-notice-slot="permission-list"] {
+  padding: var(--space-2) var(--space-4);
+}

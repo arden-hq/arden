@@ -1,0 +1,6 @@
+{
+  "version": "0.38.1-arden.3",
+  "repository": "https://github.com/vercel-labs/agent-browser.git",
+  "commit": "aff6125c023b810ea3f2e5deec5379e9a4270bdc",
+  "rust": "1.89.0"
+}

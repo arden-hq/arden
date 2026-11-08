@@ -1,0 +1,136 @@
+import { useMutationState } from "@/hooks/useMutationState";
+import { Section } from "@/components/layout/Layout";
+import { useRef, useState } from "react";
+import { useScrollFade } from "@/components/ui/scrollFade";
+import { Skeleton } from "@/components/ui/Skeleton";
+import type { SpaceTask } from "@arden-hq/protocol/spaces/work";
+import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/Input";
+import { useStore } from "@/stores";
+import { moveTaskToChat } from "@/stores/tasks";
+import { sessionPages, useSessionPage, type SessionPageKey } from "@/stores/session-pages";
+import { isListedChat } from "@/domain/chat/sessionPresentation";
+import { reportActionFailure } from "@/lib/format/actionFailure";
+import { InlineError } from "@/components/ui/InlineError";
+
+export function TaskMoveChat({
+  task,
+  mutable,
+  choosing,
+  onClose
+}: {
+  task: SpaceTask;
+  mutable: boolean;
+  choosing: boolean;
+  onClose: () => void;
+}) {
+  const { busy: pending, error, run } = useMutationState();
+  const move = async (sessionId: string) => {
+    if (!mutable || pending) return;
+    await run(
+      async () => {
+        await moveTaskToChat({ itemId: task.item_id, sessionId });
+        onClose();
+      },
+      (error) =>
+        `Couldn’t move the Task. ${reportActionFailure("move Task to chat", error, {
+          context: { itemId: task.item_id, sessionId }
+        })}`
+    );
+  };
+  if (!choosing) return null;
+  return (
+    <Section label="Move to chat" fold>
+      <ChatPicker
+        task={task}
+        disabled={!mutable || pending}
+        onChoose={(sessionId) => void move(sessionId)}
+        onClose={onClose}
+      />
+      {error && <InlineError>{error}</InlineError>}
+    </Section>
+  );
+}
+
+function ChatPicker({
+  task,
+  disabled,
+  onChoose,
+  onClose
+}: {
+  task: SpaceTask;
+  disabled: boolean;
+  onChoose: (sessionId: string) => void;
+  onClose: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  const options = useRef<HTMLUListElement>(null);
+  useScrollFade(options, true);
+  const sessions = useStore((state) => state.sessions);
+  const pageKey: SessionPageKey = task.space_id === null ? "inbox" : `space:${task.space_id}`;
+  const page = useSessionPage(pageKey, 11);
+  const chats = sessions.filter(isListedChat);
+  const available = chats.filter(
+    (session) =>
+      session.session_id !== task.home_session_id &&
+      (session.name || "Untitled Chat").toLocaleLowerCase().includes(query.toLocaleLowerCase())
+  );
+  const unavailableMessage =
+    task.space_id === null
+      ? "Start a Chat outside a Space, then move it there."
+      : "Create a Chat in this Space, then move it there.";
+  return (
+    <div className="task-peek__chat-picker">
+      <p className="task-peek__muted">
+        Choose a Chat. This Task’s questions, approvals and results go there.
+      </p>
+      <Input
+        aria-label="Find a Chat to move the Task to"
+        placeholder="Find a Chat…"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        autoFocus
+      />
+      <ul ref={options} className="task-peek__chat-options scroll-thin">
+        {available.map((session) => (
+          <li key={session.session_id}>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={disabled}
+              onClick={() => onChoose(session.session_id)}
+            >
+              {session.name || "Untitled Chat"}
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {page.status.kind === "loading" && <Skeleton height="2rem" />}
+      {page.status.kind === "error" && (
+        <InlineError onRetry={() => void sessionPages.load(pageKey)}>
+          Couldn’t load Chats.
+        </InlineError>
+      )}
+      {page.status.kind === "ready" && available.length === 0 && (
+        <p className="task-peek__muted">
+          {query ? "No matching Chats in this list." : unavailableMessage}
+        </p>
+      )}
+      <div className="task-peek__chat-picker-actions">
+        {page.cursor && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={page.status.kind === "loading"}
+            onClick={() => void sessionPages.load(pageKey)}
+          >
+            Load more Chats
+          </Button>
+        )}
+        <Button size="sm" variant="ghost" onClick={onClose}>
+          Close
+        </Button>
+      </div>
+    </div>
+  );
+}

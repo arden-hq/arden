@@ -1,0 +1,199 @@
+@property --scroll-edge-start {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 28px;
+}
+@property --scroll-edge-end {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 48px;
+}
+
+@property --sf-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --sf-bottom {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --sf-left {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --sf-right {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+.scroll-fade {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    rgb(0 0 0 / 0.08) calc(var(--sf-top, 0px) * 0.2),
+    rgb(0 0 0 / 0.3) calc(var(--sf-top, 0px) * 0.4),
+    rgb(0 0 0 / 0.62) calc(var(--sf-top, 0px) * 0.6),
+    rgb(0 0 0 / 0.88) calc(var(--sf-top, 0px) * 0.8),
+    #000 var(--sf-top, 0px),
+    #000 calc(100% - var(--sf-bottom, 0px)),
+    rgb(0 0 0 / 0.88) calc(100% - var(--sf-bottom, 0px) * 0.8),
+    rgb(0 0 0 / 0.62) calc(100% - var(--sf-bottom, 0px) * 0.6),
+    rgb(0 0 0 / 0.3) calc(100% - var(--sf-bottom, 0px) * 0.4),
+    rgb(0 0 0 / 0.08) calc(100% - var(--sf-bottom, 0px) * 0.2),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    rgb(0 0 0 / 0.08) calc(var(--sf-top, 0px) * 0.2),
+    rgb(0 0 0 / 0.3) calc(var(--sf-top, 0px) * 0.4),
+    rgb(0 0 0 / 0.62) calc(var(--sf-top, 0px) * 0.6),
+    rgb(0 0 0 / 0.88) calc(var(--sf-top, 0px) * 0.8),
+    #000 var(--sf-top, 0px),
+    #000 calc(100% - var(--sf-bottom, 0px)),
+    rgb(0 0 0 / 0.88) calc(100% - var(--sf-bottom, 0px) * 0.8),
+    rgb(0 0 0 / 0.62) calc(100% - var(--sf-bottom, 0px) * 0.6),
+    rgb(0 0 0 / 0.3) calc(100% - var(--sf-bottom, 0px) * 0.4),
+    rgb(0 0 0 / 0.08) calc(100% - var(--sf-bottom, 0px) * 0.2),
+    transparent 100%
+  );
+}
+
+.scroll-fade[data-fade-x] {
+  -webkit-mask-image:
+    linear-gradient(
+      to bottom,
+      transparent 0,
+      rgb(0 0 0 / 0.08) calc(var(--sf-top) * 0.2),
+      rgb(0 0 0 / 0.3) calc(var(--sf-top) * 0.4),
+      rgb(0 0 0 / 0.62) calc(var(--sf-top) * 0.6),
+      rgb(0 0 0 / 0.88) calc(var(--sf-top) * 0.8),
+      #000 var(--sf-top),
+      #000 calc(100% - var(--sf-bottom)),
+      rgb(0 0 0 / 0.88) calc(100% - var(--sf-bottom) * 0.8),
+      rgb(0 0 0 / 0.62) calc(100% - var(--sf-bottom) * 0.6),
+      rgb(0 0 0 / 0.3) calc(100% - var(--sf-bottom) * 0.4),
+      rgb(0 0 0 / 0.08) calc(100% - var(--sf-bottom) * 0.2),
+      transparent 100%
+    ),
+    linear-gradient(
+      to right,
+      transparent 0,
+      #000 var(--sf-left),
+      #000 calc(100% - var(--sf-right)),
+      transparent 100%
+    );
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(
+      to bottom,
+      transparent 0,
+      rgb(0 0 0 / 0.08) calc(var(--sf-top) * 0.2),
+      rgb(0 0 0 / 0.3) calc(var(--sf-top) * 0.4),
+      rgb(0 0 0 / 0.62) calc(var(--sf-top) * 0.6),
+      rgb(0 0 0 / 0.88) calc(var(--sf-top) * 0.8),
+      #000 var(--sf-top),
+      #000 calc(100% - var(--sf-bottom)),
+      rgb(0 0 0 / 0.88) calc(100% - var(--sf-bottom) * 0.8),
+      rgb(0 0 0 / 0.62) calc(100% - var(--sf-bottom) * 0.6),
+      rgb(0 0 0 / 0.3) calc(100% - var(--sf-bottom) * 0.4),
+      rgb(0 0 0 / 0.08) calc(100% - var(--sf-bottom) * 0.2),
+      transparent 100%
+    ),
+    linear-gradient(
+      to right,
+      transparent 0,
+      #000 var(--sf-left),
+      #000 calc(100% - var(--sf-right)),
+      transparent 100%
+    );
+  mask-composite: intersect;
+}
+
+.scroll-head {
+  position: sticky;
+  top: 0;
+}
+.scroll-fade:has(.scroll-head) {
+  --scroll-edge-start: 0px;
+}
+
+.scroll-frame {
+  display: flex;
+  flex-direction: column;
+}
+.scroll-frame > .scroll-frame__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+:not(.scroll-frame) > .scroll-frame__body {
+  display: contents;
+}
+
+.arden-scrollbar {
+  position: absolute;
+  z-index: var(--z-raised);
+  display: flex;
+  touch-action: none;
+  user-select: none;
+  opacity: 0;
+  transition: opacity var(--motion-snap) var(--smooth-out) var(--motion-snap);
+}
+.arden-scrollbar[data-orientation="vertical"] {
+  top: 0;
+  right: 0;
+  height: 100%;
+  width: 10px;
+}
+.arden-scrollbar[data-orientation="horizontal"] {
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 10px;
+  flex-direction: column;
+}
+.arden-scrollbar[data-hovering],
+.arden-scrollbar[data-scrolling] {
+  opacity: 1;
+  transition-duration: var(--motion-snap);
+  transition-delay: 0s;
+}
+
+.arden-scrollbar__thumb {
+  position: relative;
+  border-radius: var(--r-control);
+  background: color-mix(in oklab, var(--ink) 8%, transparent);
+  transition:
+    background var(--motion-snap) var(--smooth-out),
+    width var(--motion-snap) var(--smooth-out),
+    height var(--motion-snap) var(--smooth-out);
+}
+.arden-scrollbar:hover .arden-scrollbar__thumb {
+  background: color-mix(in oklab, var(--ink) 12%, transparent);
+}
+.arden-scrollbar__thumb:active {
+  background: color-mix(in oklab, var(--ink) 16%, transparent);
+}
+.arden-scrollbar[data-orientation="vertical"] .arden-scrollbar__thumb {
+  width: 4px;
+  height: var(--scroll-area-thumb-height);
+  margin: var(--space-1) auto;
+  translate: -2px 0;
+}
+.arden-scrollbar[data-orientation="vertical"]:hover .arden-scrollbar__thumb {
+  width: 6px;
+}
+.arden-scrollbar[data-orientation="horizontal"] .arden-scrollbar__thumb {
+  height: 4px;
+  width: var(--scroll-area-thumb-width);
+  margin: auto var(--space-1);
+  translate: 0 -2px;
+}
+.arden-scrollbar[data-orientation="horizontal"]:hover .arden-scrollbar__thumb {
+  height: 6px;
+}

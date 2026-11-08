@@ -1,0 +1,37 @@
+.surface-popover[data-popover-size] {
+  width: var(--popover-card-width);
+  max-width: calc(100vw - 2rem);
+}
+.surface-popover[data-popover-size="sm"] {
+  --popover-card-width: 17rem;
+}
+.surface-popover[data-popover-size="md"] {
+  --popover-card-width: 22.5rem;
+}
+.surface-popover[data-popover-size="content"] {
+  --popover-card-width: max-content;
+}
+.surface-popover[data-popover-size="lg"] {
+  --popover-card-width: 28rem;
+}
+.surface-popover.scroll-frame {
+  display: flex;
+  flex-direction: column;
+}
+.surface-popover.scroll-frame > .scroll-frame__body {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+}
+
+/* The shell sets the width; the content never sets it. A long token breaks inside the card
+   (break-word keeps min-content, so a shrink-to-fit popover keeps its width and a menu never
+   wraps mid-word). */
+.surface-popover > .scroll-frame__body {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.surface-popover > .scroll-frame__body > * {
+  min-width: 0;
+  max-width: 100%;
+}

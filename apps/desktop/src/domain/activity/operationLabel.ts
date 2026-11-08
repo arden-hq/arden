@@ -1,0 +1,119 @@
+import { clipLine } from "@arden-hq/std/text";
+import type { ActivityItem } from "@/stores";
+import { activityItemStatus, isCodeMode } from "@/domain/activity/agent";
+import { codeModeCallSummary } from "@/stores/code-mode";
+import { useStore } from "@/stores";
+import { sessionByRef } from "@/stores/session-sets";
+import { chatName } from "@/domain/chat/sessionPresentation";
+import {
+  SAVED_DRAFT_WORDS,
+  callKindWords,
+  callSubject,
+  parseCallArgs,
+  waitingVerb,
+  type CallSubject,
+  type CallWordsInput,
+  type StepIconKey
+} from "@arden-hq/protocol/views";
+import { toolDisplay } from "@/domain/tool-display";
+
+export interface OperationLabel {
+  verb: string;
+  subject: CallSubject | null;
+  iconKey: StepIconKey;
+  noun: string | null;
+}
+
+const MAX_DETAIL = 64;
+
+function truncate(s: string): string {
+  return clipLine(s, MAX_DETAIL);
+}
+
+const parsedArgs = new WeakMap<
+  ActivityItem,
+  { readonly args: string | undefined; readonly parsed: Record<string, unknown> | null }
+>();
+
+function itemArgs(item: ActivityItem): Record<string, unknown> | null {
+  const held = parsedArgs.get(item);
+  if (held !== undefined && held.args === item.args) return held.parsed;
+  const parsed = parseCallArgs(item.args);
+  parsedArgs.set(item, { args: item.args, parsed });
+  return parsed;
+}
+
+function callWords(item: ActivityItem): CallWordsInput {
+  if (item.mailDraft !== undefined) {
+    return { name: SAVED_DRAFT_WORDS, displayName: undefined, args: null };
+  }
+  return {
+    name: item.kind,
+    displayName: item.displayName,
+    args: itemArgs(item),
+    icon: item.icon,
+    noun: item.noun
+  };
+}
+
+function callTitle(item: ActivityItem): string | null {
+  const t = item.displayTitle;
+  if (typeof t !== "string" || !t.trim()) return null;
+  return activityItemStatus(item) === "ongoing" ? truncate(t) : null;
+}
+
+function operationKindLabel(item: ActivityItem): {
+  verb: string;
+  iconKey: StepIconKey;
+  noun: string | null;
+} {
+  return callKindWords(callWords(item));
+}
+
+export function operationLabel(item: ActivityItem): OperationLabel {
+  const base = operationKindLabel(item);
+  const title = callTitle(item);
+  const script = isCodeMode(item);
+  const summary = script ? codeModeCallSummary(item.codeModeCalls, "done") : undefined;
+  const moved =
+    isCodeMode(item) && item.codeModeTrace?.detached !== undefined
+      ? "moved to the background"
+      : undefined;
+  if (item.computerStep !== undefined) {
+    return {
+      verb: title ?? item.computerStep.title,
+      subject:
+        item.computerStep.window === null
+          ? null
+          : { kind: "text", value: item.computerStep.window },
+      iconKey: base.iconKey,
+      noun: base.noun
+    };
+  }
+  if (item.mailDraft !== undefined) {
+    return {
+      verb: title ?? `Saved as a draft in ${item.mailDraft.account}`,
+      subject: null,
+      iconKey: base.iconKey,
+      noun: base.noun
+    };
+  }
+  const words = (value: string): CallSubject => ({ kind: "text", value });
+  let subject: CallSubject | null = null;
+  if (summary) subject = words(truncate(summary));
+  else if (moved !== undefined) subject = words(moved);
+  else if (toolDisplay(item.kind.toLowerCase()).row === "chat_read") subject = chatSubject(item);
+  else if (!script) subject = callSubject(callWords(item), MAX_DETAIL);
+  return { verb: title ?? base.verb, subject, iconKey: base.iconKey, noun: base.noun };
+}
+
+function chatSubject(item: ActivityItem): CallSubject | null {
+  const ref = itemArgs(item)?.session_ref;
+  if (typeof ref !== "string") return null;
+  const session = sessionByRef(useStore.getState().sessions, ref);
+  return session === undefined ? null : { kind: "text", value: truncate(chatName(session)) };
+}
+
+export function waitingCallVerb(item: ActivityItem): string {
+  return waitingVerb(operationKindLabel(item).verb);
+}

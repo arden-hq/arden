@@ -1,0 +1,356 @@
+/// <reference types="vite/client" />
+
+declare module "*.css";
+declare module "@fontsource-variable/geist-mono";
+
+interface Window {
+  ardenPerformance?: {
+    markdown?: () => import("@/lib/markdown/markdownPerformance").MarkdownPerformanceSummary;
+    resetMarkdown?: () => void;
+    mainThread?: () => import("@/lib/dom/mainThreadPerformance").MainThreadSummary;
+    longFrames?: () => readonly unknown[];
+    resetMainThread?: () => void;
+    chatOpens?: () => readonly import("@/lib/dom/chatOpenPerformance").ChatOpenTrace[];
+    resetChatOpens?: () => void;
+  };
+  /** The preload bridge, built from electron/ipc-contract.cjs; the payload
+   *  types are the renderer's, in `ArdenDesktopSignatures`. A .d.ts is not
+   *  checked (skipLibCheck), so lib/desktop/bridge.ts checks the pair. */
+  ardenDesktop: import("../electron/ipc-contract-types.cjs").ArdenDesktopBridge<ArdenDesktopSignatures>;
+  __ardenStore?: typeof import("@/stores/index").useStore;
+}
+
+interface ArdenDesktopSignatures {
+  feedback: import("@/features/feedback/model").FeedbackBridge;
+  identity: {
+    status: () => Promise<{ publicKey: string; createdAt: string } | null>;
+    create: () => Promise<{ publicKey: string; createdAt: string }>;
+    remove: () => Promise<null>;
+  };
+  developer: {
+    state: () => Promise<import("@/features/inspect/lib/developer").DeveloperState>;
+    command: (
+      command: import("@/features/inspect/lib/developer").DeveloperCommand
+    ) => Promise<import("@/features/inspect/lib/developer").DeveloperState>;
+    onState: (
+      callback: (state: import("@/features/inspect/lib/developer").DeveloperState) => void
+    ) => () => void;
+    onTogglePanel: (callback: () => void) => () => void;
+  };
+  app: {
+    reload: () => Promise<void>;
+    quit: () => Promise<void>;
+    openAtLogin: () => Promise<boolean>;
+    setOpenAtLogin: (open: boolean) => Promise<boolean>;
+  };
+  permissions: import("@/lib/desktop/systemPermissions").SystemPermissionsBridge;
+  service: {
+    processes: () => Promise<import("@arden-hq/protocol/processes").ProcessSnapshot>;
+    state: () => Promise<import("@/lib/desktop/serviceLifecycle").ServiceLifecycleState>;
+    onState: (
+      listener: (state: import("@/lib/desktop/serviceLifecycle").ServiceLifecycleState) => void
+    ) => () => void;
+    onProviderChange: (listener: () => void) => () => void;
+    restart: () => Promise<boolean>;
+    ready: () => Promise<boolean>;
+    access: () => Promise<import("@/api/daemonAccess").DaemonAccess>;
+    about: () => Promise<{ version: string; system: string }>;
+    download: () => Promise<void>;
+    onReportProblem: (listener: () => void) => () => void;
+  };
+  mcp: {
+    clientState: (
+      preset: "slack" | "github"
+    ) => Promise<{ source: "missing" | "arden" | "custom" }>;
+    importClient: (
+      preset: "slack" | "github"
+    ) => Promise<import("@/features/settings/lib/mcpSetup").McpClientImportReceipt>;
+  };
+  google: {
+    importClient: () => Promise<
+      import("@/features/settings/lib/googleSetup").GoogleClientImportReceipt
+    >;
+  };
+  update: {
+    status: () => Promise<UpdateStatus>;
+    act: (from: "row" | "notice") => Promise<void>;
+    setAutomatic: (automatic: boolean) => Promise<void>;
+    releaseHistory: () => Promise<readonly import("@/lib/desktop/whatsNew").ReleaseNotes[]>;
+    onStatus: (callback: (status: UpdateStatus) => void) => () => void;
+    onNotice: (callback: (notice: UpdateNotice) => void) => () => void;
+  };
+  codex: {
+    status: () => Promise<CodexAuthStatus>;
+    signIn: () => Promise<CodexAuthStatus>;
+    signOut: () => Promise<CodexAuthStatus>;
+    onStatus: (callback: (status: CodexAuthStatus) => void) => () => void;
+  };
+  window: {
+    isPresented: () => Promise<boolean>;
+    onPresentationChange: (callback: (presented: boolean) => void) => () => void;
+    isFullScreen: () => Promise<boolean>;
+    onFullScreenChange: (callback: (isFullScreen: boolean) => void) => () => void;
+    syncZoom: () => Promise<number>;
+    setZoomLevel: (level: number) => Promise<number>;
+  };
+  dialog: {
+    pickDirectory: () => Promise<string | null>;
+  };
+  terminal: import("@/lib/desktop/userTerminal").UserTerminalBridge;
+  shell: {
+    openPath: (path: string) => Promise<string>;
+    showItemInFolder: (path: string) => Promise<boolean>;
+  };
+  files: {
+    readText: (path: string) => Promise<
+      | { kind: "text"; content: string }
+      | { kind: "directory" }
+      | {
+          kind: "error";
+          reason: "binary" | "too_large" | "missing" | "invalid" | "permission";
+          message: string;
+        }
+    >;
+    attach: (
+      source: string | { text: string }
+    ) => Promise<
+      | { kind: "attached"; path: string; name: string; entry: "file" | "directory" }
+      | { kind: "error"; name: string; reason: "missing" | "permission" | "unsupported" | "failed" }
+    >;
+  };
+  links: {
+    setOpenBehavior: (behavior: "system" | "arden") => Promise<"system" | "arden">;
+    openLocalPage: (path: string) => Promise<"arden" | "system">;
+    openExternal: (url: string) => Promise<boolean>;
+  };
+  clipboard: {
+    writeText: (text: string) => Promise<boolean>;
+  };
+  browser: {
+    state: () => Promise<BrowserState>;
+    setPlacements: (placements: readonly BrowserPlacement[]) => void;
+    setPreviewTab: (tabRef: string | null) => void;
+    onPreviewFrame: (
+      callback: (frame: { tab_ref: string; data: string; width: number; height: number }) => void
+    ) => () => void;
+    setCursorTheme: (theme: BrowserCursorTheme) => void;
+    setContext: (
+      context: {
+        sessionId: string | null;
+        snapshot: import("@arden-hq/protocol/browser-scope").BrowserScopeSnapshot;
+      } | null
+    ) => Promise<boolean>;
+    open: (value: { url?: string; profile_ref?: string }) => Promise<BrowserTab>;
+    select: (tabRef: string) => Promise<BrowserTab>;
+    close: (tabRef: string) => Promise<boolean>;
+    command: (tabRef: string, command: "back" | "forward" | "reload") => Promise<BrowserTab>;
+    navigate: (tabRef: string, url: string) => Promise<BrowserTab>;
+    setOwnership: (tabRef: string, ownership: "agent" | "user") => Promise<BrowserTab>;
+    answerPermission: (
+      tabRef: string,
+      answer: {
+        request_ref: string;
+        origin: string;
+        permissions: BrowserSitePermission[];
+        answer: "once" | "always" | "deny";
+      }
+    ) => Promise<unknown>;
+    clearProfile: (profileRef: string) => Promise<boolean>;
+    saveSiteSecret: (request: { origin: string; name: string; value: string }) => Promise<boolean>;
+    listSiteSecrets: () => Promise<SavedSiteSecret[]>;
+    deleteSiteSecret: (request: { origin: string; name: string }) => Promise<boolean>;
+    captureStill: (tabRef: string) => Promise<BrowserStill | null>;
+    onChord: (callback: (chord: BrowserChord) => void) => () => void;
+    onState: (callback: (state: BrowserState) => void) => () => void;
+    onPointer: (callback: (updates: BrowserPointerUpdate[]) => void) => () => void;
+  };
+  favicons: {
+    get: (host: string) => Promise<string | null>;
+  };
+  contextMenu: {
+    describe: (items: readonly import("@/lib/menu/nativeContextMenu").NativeMenuWireItem[]) => void;
+    onCommand: (callback: (id: string) => void) => () => void;
+  };
+  quickCapture: {
+    close: () => Promise<void>;
+    setShortcut: (accelerator: string) => Promise<boolean>;
+    onSummon: (callback: () => void) => () => void;
+    /** Fires in the QUICK window when main catches Esc (AppKit consumes
+     *  the key at the NSPanel layer, so main claims it as a global
+     *  shortcut while the panel is visible) — the signal to run the
+     *  cancel exit. Returns an unsubscribe function. */
+    onDismiss: (callback: () => void) => () => void;
+  };
+  handCapture: {
+    setShortcut: (shortcut: string) => Promise<boolean>;
+  };
+  speech: import("@/lib/desktop/speech").SpeechBridge;
+  handNote: {
+    settle: () => Promise<void>;
+    close: () => Promise<void>;
+    openChat: (sessionId: string) => Promise<void>;
+    openScreenRecording: () => Promise<void>;
+    onPresent: (callback: (value: unknown) => void) => () => void;
+    onCancel: (callback: () => void) => () => void;
+  };
+  notifications: {
+    show: (notification: { id: string; title: string; body: string }) => Promise<boolean>;
+    onOpen: (callback: (id: unknown) => void) => () => void;
+  };
+  dock: {
+    setChats: (chats: {
+      readonly needsYou: readonly { readonly id: string; readonly name: string }[];
+      readonly working: readonly { readonly id: string; readonly name: string }[];
+    }) => void;
+    onNewChat: (callback: () => void) => () => void;
+    onOpenChat: (callback: (sessionId: unknown) => void) => () => void;
+  };
+  go: {
+    setSpaces: (spaces: readonly { readonly key: string; readonly title: string }[]) => void;
+    onNavigate: (
+      callback: (action: import("../electron/ipc-payloads.cjs").GoAction) => void
+    ) => () => void;
+  };
+  boot: {
+    mark: (mark: { readonly phase: "first_paint" | "app_mounted"; readonly at: number }) => void;
+  };
+}
+
+interface UpdateStatus {
+  readonly state:
+    | { readonly kind: "disabled" | "idle" }
+    | { readonly kind: "error"; readonly manual: boolean }
+    | { readonly kind: "checking"; readonly manual: boolean }
+    | {
+        readonly kind: "available" | "ready";
+        readonly version: string;
+        readonly followed: boolean;
+        readonly notes?: import("@/lib/desktop/whatsNew").UpdateNotes;
+      }
+    | { readonly kind: "restarting"; readonly version: string; readonly runs: number }
+    | {
+        readonly kind: "downloading";
+        readonly version: string;
+        readonly percent: number;
+        readonly followed: boolean;
+        readonly notes?: import("@/lib/desktop/whatsNew").UpdateNotes;
+      }
+    | { readonly kind: "current"; readonly version: string };
+  readonly row: {
+    readonly label: string;
+    readonly icon: "refresh" | "check" | "alert";
+    readonly trailing: string | undefined;
+    readonly trailingAction: boolean;
+    readonly busy: boolean;
+    readonly attention: boolean;
+    readonly enabled: boolean;
+    readonly action: "check" | "follow" | "install" | "none";
+    readonly title: string | undefined;
+  };
+}
+
+interface UpdateNotice {
+  readonly title: string;
+  readonly detail: string | undefined;
+  readonly status: { readonly word: string; readonly tone: "info" | "danger" } | undefined;
+  readonly action: { readonly label: string } | undefined;
+}
+
+interface CodexAuthStatus {
+  state: "connected" | "disconnected" | "signing_in" | "unavailable";
+  message?: string;
+  canReset?: boolean;
+}
+
+interface BrowserBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+interface BrowserCursorTheme {
+  accent: string;
+  onAccent: string;
+  foreground: string;
+  font: string;
+  padding: string;
+}
+
+interface BrowserPlacement {
+  surface: "pane";
+  tab_ref: string;
+  rect: BrowserBounds;
+  radius: number;
+  scale: number;
+  visible: boolean;
+}
+
+interface BrowserStill {
+  data_url: string;
+  width: number;
+  height: number;
+}
+
+interface BrowserChord {
+  key: string;
+  shift: boolean;
+}
+
+interface BrowserTab {
+  tab_ref: string;
+  profile_ref: string;
+  title: string;
+  url: string;
+  loading: boolean;
+  sleeping: boolean;
+  favicon_url: string | null;
+  selected: boolean;
+  ownership: "agent" | "user";
+  revision: number;
+  session_ref: string | null;
+  agent_active: boolean;
+  agent_action: string | null;
+  agent_activity_sequence: number;
+  agent_activity_at: number;
+  agent_pointer: BrowserAgentPointer | null;
+  permission_request: BrowserPermissionRequest | null;
+}
+
+type BrowserSitePermission = "camera" | "microphone" | "location";
+
+interface SavedSiteSecret {
+  origin: string;
+  name: string;
+  savedAt?: string;
+}
+
+interface BrowserPermissionRequest {
+  request_ref: string;
+  origin: string;
+  permissions: BrowserSitePermission[];
+  waiting: boolean;
+}
+
+interface BrowserAgentPointer {
+  x: number;
+  y: number;
+  type: "move" | "press" | "release" | "scroll";
+  sequence: number;
+}
+
+interface BrowserPointerUpdate {
+  tab_ref: string;
+  pointer: BrowserAgentPointer;
+}
+
+interface BrowserState {
+  available: boolean;
+  visible: boolean;
+  bounds: BrowserBounds;
+  active_session_ref: string | null;
+  tabs: BrowserTab[];
+  all_tabs: BrowserTab[];
+}
+
+declare const __APP_VERSION__: string;

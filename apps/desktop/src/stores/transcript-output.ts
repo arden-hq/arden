@@ -1,0 +1,389 @@
+import type { ServerEvent } from "@arden-hq/protocol";
+import type {
+  ActivityItem,
+  ActivityItemPatch,
+  ReasoningMessage,
+  TodoMessage
+} from "@/stores/types";
+import { activityItemsOf, semanticKindOf } from "@/stores/activity-item";
+import { projectToolCallArguments } from "@/domain/activity/toolCallMetadata";
+import { appendLiveToolOutput } from "@/domain/activity/toolOutput";
+import { nextCodeModeTrace } from "@/stores/code-mode";
+import { applyTranscriptUiEvent } from "@/stores/transcript-ui-event";
+import {
+  activityInsertAnchor,
+  activityItemFromPending,
+  activityPatchFromPending,
+  appendActivityItemImmediately,
+  appendAssistantDelta,
+  assistantIdFrom,
+  createProjectionContext,
+  endActivity,
+  ensureAssistantMessage,
+  conversationPresentation,
+  mergeOrBufferActivityPatch,
+  onCurrentPhase,
+  reconcileAssistantContent,
+  takePendingResultPatch,
+  formatCallTarget
+} from "@/stores/transcript-projection-helpers";
+import type {
+  PendingToolCall,
+  ProjectionContext,
+  TranscriptProjectionResult,
+  TranscriptProjectionState,
+  TranscriptProjectionTarget
+} from "@/stores/transcript-projection-types";
+import { toolDisplay } from "@/domain/tool-display";
+
+const toolExecution = (value: unknown): "runtime" | "provider" =>
+  value === "provider" ? "provider" : "runtime";
+const activityToolId = (id: string, execution: unknown): string =>
+  toolExecution(execution) === "provider" ? `provider:${id}` : id;
+
+function insertReasoningMessage(context: ProjectionContext, message: ReasoningMessage): void {
+  const state = context.getTarget();
+  const assistantId = context.state.activeAssistantMessageId;
+  const beforeId =
+    assistantId &&
+    state.messages.get(assistantId)?.role === "assistant" &&
+    state.messages.get(assistantId)?.content.trim().length === 0 &&
+    onCurrentPhase(context, assistantId)
+      ? assistantId
+      : null;
+  state.insertMessageBefore(
+    context.state.activeAssistantMessageId && !message.sourceMessageId
+      ? {
+          ...message,
+          sourceMessageId: context.state.activeAssistantMessageId,
+          ...(state.currentTurnId === null ? {} : { turnId: state.currentTurnId })
+        }
+      : {
+          ...message,
+          ...(state.currentTurnId === null ? {} : { turnId: state.currentTurnId })
+        },
+    beforeId
+  );
+}
+
+function activityItemById(
+  target: Pick<TranscriptProjectionTarget, "activityItemIndex" | "messages">,
+  itemId: string
+): ActivityItem | undefined {
+  const messageId = target.activityItemIndex.get(itemId);
+  return messageId
+    ? activityItemsOf(target.messages.get(messageId)).find((candidate) => candidate.id === itemId)
+    : undefined;
+}
+
+export function applyTranscriptOutput(
+  state: TranscriptProjectionState,
+  event: ServerEvent,
+  getTarget: () => TranscriptProjectionTarget
+): TranscriptProjectionResult {
+  const context = createProjectionContext(state, getTarget);
+  const s = getTarget();
+  const ts = event.timestamp ?? 0;
+  const suppressEntryMotion = event.replay === true;
+  const effects: Array<{ type: "todo_updated"; message: TodoMessage }> = [];
+  const uiTarget = {
+    mergeActivityItem: (ids: ReadonlyArray<string | null | undefined>, patch: ActivityItemPatch) =>
+      mergeOrBufferActivityPatch(context, [...ids], patch),
+    upsertTodo: (message: TodoMessage) => {
+      const projected = {
+        ...message,
+        ...(s.currentTurnId === null ? {} : { turnId: s.currentTurnId })
+      };
+      s.upsertTodoList(projected, activityInsertAnchor(context));
+      effects.push({ type: "todo_updated", message: projected });
+    }
+  };
+  switch (event.type) {
+    case "TEXT_MESSAGE_START":
+      ensureAssistantMessage(context, assistantIdFrom(event), ts, suppressEntryMotion);
+      break;
+
+    case "TEXT_MESSAGE_CONTENT":
+      appendAssistantDelta(context, assistantIdFrom(event), event.delta, ts, suppressEntryMotion);
+      break;
+
+    case "TEXT_MESSAGE_END": {
+      if (event.content !== undefined) {
+        reconcileAssistantContent(
+          context,
+          assistantIdFrom(event),
+          event.content,
+          ts,
+          suppressEntryMotion
+        );
+      }
+      const id = assistantIdFrom(event);
+      const message = getTarget().messages.get(id);
+      if (message?.turn && message.turn.endedAt === null) {
+        getTarget().mutateMessage(id, {
+          turn: {
+            ...message.turn,
+            endedAt: ts,
+            durationMs: Math.max(0, ts - message.turn.startedAt)
+          }
+        });
+      }
+      break;
+    }
+
+    case "TEXT_MESSAGE_PHASE": {
+      const message = s.messages.get(assistantIdFrom(event));
+      if (message?.role === "assistant")
+        s.appendMessage({ ...message, assistantPhase: event.phase });
+      break;
+    }
+
+    case "REASONING_MESSAGE_END": {
+      if (event.content === undefined) break;
+      const messageId = context.state.reasoningMessageIds.get(event.message_id) ?? event.message_id;
+      if (event.content.length > 0 && (s.messages.get(messageId)?.content ?? "").length === 0)
+        endActivity(s);
+      if (s.messages.has(messageId)) {
+        s.mutateMessage(messageId, { content: event.content });
+      } else {
+        const reasoningMessageIds = new Map(context.state.reasoningMessageIds);
+        reasoningMessageIds.set(event.message_id, messageId);
+        context.update({ ...context.state, reasoningMessageIds });
+        insertReasoningMessage(context, {
+          id: messageId,
+          role: "reasoning",
+          title: "Reasoning",
+          content: event.content,
+          suppressEntryMotion
+        });
+      }
+      break;
+    }
+
+    case "model_response_reset": {
+      const discardedToolIds = event.tool_call_ids.flatMap((id) => [
+        id,
+        activityToolId(id, "provider")
+      ]);
+      const discardedMessageIds = event.message_ids.flatMap((id) => {
+        const projected = context.state.reasoningMessageIds.get(id);
+        return projected === undefined || projected === id ? [id] : [id, projected];
+      });
+      s.discardMessagesAndActivityItems(discardedMessageIds, discardedToolIds);
+      s.setActiveActivityId(null);
+      const discardedTools = new Set(discardedToolIds);
+      context.update({
+        ...context.state,
+        pendingToolCalls: new Map(
+          [...context.state.pendingToolCalls].filter(([id]) => !discardedTools.has(id))
+        ),
+        pendingResultPatches: new Map(
+          [...context.state.pendingResultPatches].filter(([id]) => !discardedTools.has(id))
+        ),
+        reasoningMessageIds: new Map(
+          [...context.state.reasoningMessageIds].filter(([id]) => !event.message_ids.includes(id))
+        ),
+        activeAssistantMessageId: null
+      });
+      break;
+    }
+
+    case "REASONING_MESSAGE_START": {
+      const messageId = context.state.reasoningMessageIds.get(event.message_id) ?? event.message_id;
+      const reasoningMessageIds = new Map(context.state.reasoningMessageIds);
+      reasoningMessageIds.set(event.message_id, messageId);
+      context.update({ ...context.state, reasoningMessageIds });
+      insertReasoningMessage(context, {
+        id: messageId,
+        role: "reasoning",
+        title: "Reasoning",
+        content: "",
+        suppressEntryMotion
+      });
+      break;
+    }
+
+    case "REASONING_MESSAGE_CONTENT": {
+      const messageId = context.state.reasoningMessageIds.get(event.message_id) ?? event.message_id;
+      if (event.delta.length > 0 && (s.messages.get(messageId)?.content ?? "").length === 0) {
+        endActivity(s);
+      }
+      const message = s.messages.get(messageId);
+      if (message) {
+        s.mutateMessage(messageId, { content: message.content + event.delta });
+      } else {
+        const reasoningMessageIds = new Map(context.state.reasoningMessageIds);
+        reasoningMessageIds.set(event.message_id, messageId);
+        context.update({ ...context.state, reasoningMessageIds });
+        insertReasoningMessage(context, {
+          id: messageId,
+          role: "reasoning",
+          title: "Reasoning",
+          content: event.delta,
+          suppressEntryMotion
+        });
+      }
+      break;
+    }
+
+    case "TOOL_CALL_START": {
+      if (toolDisplay(event.tool_call_name).trail !== undefined) break;
+      const execution = toolExecution(event.execution);
+      const itemId = activityToolId(event.tool_call_id, execution);
+      const pending: PendingToolCall = {
+        toolCallId: event.tool_call_id,
+        execution,
+        name: event.tool_call_name,
+        displayName: event.display_name,
+        displayTitle: event.display_title,
+        argsBuffer: "",
+        parentId: typeof event.parent_id === "string" ? event.parent_id : null,
+        semanticKind: semanticKindOf(event.kind, event.tool_call_name),
+        ...(conversationPresentation(event.presentation) === undefined
+          ? {}
+          : { presentation: event.presentation }),
+        startedAt: ts,
+        startSeq: typeof event.seq === "number" ? event.seq : undefined,
+        icon: event.icon ?? undefined,
+        noun: event.noun ?? undefined,
+        source: event.source ?? undefined
+      };
+      const pendingToolCalls = new Map(context.state.pendingToolCalls);
+      pendingToolCalls.set(itemId, pending);
+      context.update({ ...context.state, pendingToolCalls });
+      appendActivityItemImmediately(
+        context,
+        activityItemFromPending(itemId, pending),
+        suppressEntryMotion
+      );
+      if (activityItemById(s, itemId)?.waiting) s.mergeActivityItem(itemId, { waiting: false });
+      break;
+    }
+
+    case "TOOL_CALL_WAITING": {
+      const itemId = activityToolId(event.tool_call_id, event.execution);
+      if (activityItemById(s, itemId)?.result == null) {
+        s.mergeActivityItem(itemId, { waiting: true });
+      }
+      break;
+    }
+
+    case "TOOL_CALL_ARGS": {
+      const itemId = activityToolId(event.tool_call_id, event.execution);
+      const pending = context.state.pendingToolCalls.get(itemId);
+      if (!pending) break;
+      const argsBuffer = pending.argsBuffer + event.delta;
+      const projected = projectToolCallArguments(argsBuffer, pending.displayTitle);
+      const pendingToolCalls = new Map(context.state.pendingToolCalls);
+      pendingToolCalls.set(itemId, {
+        ...pending,
+        argsBuffer
+      });
+      context.update({ ...context.state, pendingToolCalls });
+      s.mergeActivityItem(itemId, {
+        args: projected.args,
+        displayTitle: projected.displayTitle,
+        target: formatCallTarget(pending.name, projected.args || "{}", pending.displayName)
+      });
+      break;
+    }
+
+    case "TOOL_CALL_OUTPUT_DELTA": {
+      const itemId = activityToolId(event.tool_call_id, event.execution);
+      const item = activityItemById(s, itemId);
+      const next = appendLiveToolOutput(item?.liveOutput, event.delta, event.stream);
+      s.mergeActivityItem(itemId, {
+        liveOutput: next.output,
+        liveOutputTruncated: next.truncated || item?.liveOutputTruncated
+      });
+      break;
+    }
+
+    case "TOOL_CALL_PROGRESS": {
+      const itemId = activityToolId(event.tool_call_id, event.execution);
+      const codeModeTrace =
+        event.data === undefined
+          ? undefined
+          : nextCodeModeTrace(activityItemById(s, itemId)?.codeModeTrace, event.data);
+      s.mergeActivityItem(itemId, {
+        progress: event.message,
+        ...(codeModeTrace === undefined ? {} : { codeModeTrace })
+      });
+      break;
+    }
+
+    case "TOOL_CALL_END": {
+      const itemId = activityToolId(event.tool_call_id, event.execution);
+      const pending = context.state.pendingToolCalls.get(itemId);
+      const pendingToolCalls = new Map(context.state.pendingToolCalls);
+      pendingToolCalls.delete(itemId);
+      context.update({ ...context.state, pendingToolCalls });
+      if (!pending) break;
+
+      const item = activityItemFromPending(itemId, pending);
+      const pendingPatch = takePendingResultPatch(context, item.id);
+      const patch = pendingPatch
+        ? { ...activityPatchFromPending(pending), ...pendingPatch }
+        : activityPatchFromPending(pending);
+      s.mergeActivityItem(item.id, patch);
+      break;
+    }
+
+    case "TOOL_CALL_RESULT": {
+      if (toolDisplay(event.name).trail !== undefined) break;
+      applyTranscriptUiEvent(uiTarget, event);
+      break;
+    }
+
+    case "todo_updated": {
+      if (s.currentRunId && s.currentRunId !== event.run_id) break;
+      applyTranscriptUiEvent(uiTarget, event);
+      break;
+    }
+
+    case "RUN_STARTED":
+    case "session_updated":
+    case "RUN_FINISHED":
+    case "run_cancelled":
+    case "RUN_ERROR":
+    case "token_usage":
+    case "run_activity":
+    case "thinking":
+    case "stream_retry":
+    case "input_taken":
+    case "final_text_superseded":
+    case "approval_needed":
+    case "approval_resolved":
+    case "connection_needed":
+    case "connection_resolved":
+    case "message_ingested":
+    case "transcript_changed":
+    case "compaction_started":
+    case "compaction_finished":
+    case "focus_updated":
+    case "focus_cleared":
+    case "stream_keepalive":
+    case "stream_snapshot":
+    case "stream_live":
+    case "stream_overflow":
+    case "chat_input_committed":
+    case "automation_progress":
+    case "automation_finished":
+    case "record_told":
+    case "session_created":
+    case "session_activity":
+    case "session_blocking_work":
+    case "navigation_requested":
+    case "mcp_server_changed":
+    case "entity_changed":
+    case "work_changed":
+    case "task_proposal_changed":
+    case "focus_choice_changed":
+    case "task_work_changed":
+    case "task_visibility_changed":
+    case "question_changed":
+    case "stream_reset":
+      break;
+  }
+  return { state: context.state, effects };
+}

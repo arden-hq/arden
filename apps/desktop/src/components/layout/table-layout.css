@@ -1,0 +1,191 @@
+.md.typeset,
+.au-block {
+  --table-text-cap: 24rem;
+  --table-text-min: 14rem;
+}
+
+.md.typeset :where(table) {
+  display: table;
+  max-width: 100%;
+  overflow: visible;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.md.typeset :where(thead th) {
+  padding: 0.65em calc(1em - var(--th-hang, 0px));
+}
+
+.md.typeset :where(:is(tbody, tfoot) :is(td, th)) {
+  padding: 0.75em 1em;
+  vertical-align: top;
+}
+
+.md.typeset :where(th:first-child, td:first-child) {
+  padding-inline-start: var(--first-cell-pad, 0px);
+}
+
+.md.typeset :where(thead th):has(.md-table__sort) {
+  --th-hang: var(--space-1);
+}
+
+.md.typeset .md-table:has(.md-table__sort) {
+  --hang-start: var(--space-1);
+}
+
+[data-column] > .md-table:has(.md-table__sort) td {
+  --first-cell-pad: var(--space-1);
+}
+
+.md.typeset :where(thead th:first-child) {
+  --sort-pad-start: 0px;
+}
+
+[data-column] > .md-table:has(.md-table__sort) thead th:first-child {
+  --sort-pad-start: var(--space-1);
+}
+
+.md.typeset .md-table__sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline: var(--sort-pad-start, var(--space-1)) var(--space-1);
+}
+
+.md.typeset .md-table__caret {
+  flex: none;
+}
+
+.md.typeset .md-table {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.md.typeset .md-table__scroll {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.md.typeset .md-table__scroll > table {
+  inline-size: max-content;
+  min-inline-size: 100%;
+  margin-block: 0;
+}
+
+.md.typeset .md-table :where(td) > .md-table__cell-text {
+  max-inline-size: var(--table-text-cap);
+  overflow-wrap: break-word;
+}
+
+.md.typeset .md-table :where(td) > .md-table__cell-text[data-long] {
+  min-inline-size: var(--table-text-min);
+}
+
+.md.typeset .md-table :is(th, td)[data-whole],
+.md.typeset .md-table--wide :is(th, td) {
+  white-space: nowrap;
+}
+
+.md.typeset .md-table :is(th, td)[data-whole] :is(code, kbd, samp),
+.md.typeset .md-table--wide :is(code, kbd, samp) {
+  text-wrap-mode: inherit;
+}
+
+.md.typeset .md-table--wide .md-table__cell-text {
+  display: block;
+  max-inline-size: 17rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.md.typeset .md-table--tall .md-table__scroll {
+  max-block-size: 19rem;
+  overflow-y: auto;
+}
+
+.md.typeset .md-table__foot {
+  display: flex;
+  align-items: center;
+}
+
+.settings-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.settings-table th,
+.settings-table td {
+  padding: var(--space-2) var(--space-4);
+  text-align: left;
+}
+
+.settings-table .settings-num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.settings-table .settings-table-action {
+  width: 1%;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.au-block .au-table {
+  overflow: hidden;
+}
+
+.au-block .au-table__grid {
+  display: grid;
+}
+
+.au-block .au-table__row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.au-block .au-table__cell {
+  padding: var(--space-2) var(--au-inset);
+  max-inline-size: var(--table-text-cap);
+  overflow-wrap: break-word;
+}
+
+.au-block .au-table__cell[data-whole] {
+  white-space: nowrap;
+}
+
+.au-block .au-table__cell[data-long] {
+  min-inline-size: var(--table-text-min);
+}
+
+.au-block .au-table__row:not(.au-table__row--head) > .au-table__cell[data-num] {
+  white-space: nowrap;
+}
+
+.au-block .au-table__row--head .au-table__cell {
+  align-self: end;
+  padding-block: var(--space-2-5) var(--space-2);
+}
+
+.au-block .au-table__sort {
+  display: block;
+  width: 100%;
+  padding: 0;
+  text-align: inherit;
+}
+
+.au-block .au-table__arrow {
+  display: inline-block;
+  width: 1ch;
+  margin-inline-start: var(--space-1);
+}
+
+.au-block .au-table__cell[data-num] .au-table__arrow {
+  margin-inline: 0 var(--space-1);
+}
+
+.au-block .au-table__cell[data-num] {
+  text-align: end;
+}

@@ -1,0 +1,34 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "semi": false,
+  "singleQuote": false,
+  "tabWidth": 2,
+  "useTabs": false,
+  "trailingComma": "none",
+  "printWidth": 100,
+  "endOfLine": "lf",
+  "sortPackageJson": false,
+  // The desktop keeps semicolons.
+  "overrides": [{ "files": ["apps/desktop/**"], "options": { "semi": true } }],
+  // Formatted: apps/desktop's src, electron, scripts and contracts. Everything else is left as written.
+  "ignorePatterns": [
+    "/*",
+    "!/apps/",
+    "/apps/*",
+    "!/apps/desktop/",
+    "/apps/desktop/*",
+    "!/apps/desktop/src/",
+    "!/apps/desktop/electron/",
+    "!/apps/desktop/scripts/",
+    "!/apps/desktop/contracts/",
+    "**/dist/",
+    "**/node_modules/",
+    "**/*.md",
+    "**/*.toml",
+    // Generated or recorded data: written by scripts or captured runs, not by hand.
+    "/apps/desktop/src/components/iconData.ts",
+    "/apps/desktop/electron/icons/",
+    "**/test/fixtures/**/*.json",
+    "**/__snapshots__/"
+  ]
+}

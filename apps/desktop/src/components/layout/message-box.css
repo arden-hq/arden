@@ -1,0 +1,22 @@
+.layout-message-box {
+  inline-size: fit-content;
+  max-inline-size: 100%;
+}
+.layout-message-box[data-kind="reply"] {
+  min-inline-size: min(var(--quote-measure), 100%);
+}
+.layout-message-box[data-kind="reply"] > :last-child > [data-column="card"] {
+  min-inline-size: 100%;
+}
+
+.board-user > .board-message {
+  max-inline-size: var(--bubble-measure);
+}
+.board-assistant > .board-message {
+  --assistant-bubble-measure: var(--bubble-measure);
+  justify-self: start;
+  max-inline-size: var(--assistant-bubble-measure);
+}
+.board-assistant > .board-message:has(.md-table--wide, .board-visualization--wide) {
+  max-inline-size: min(100%, calc(var(--chat-text-width) + 2 * var(--chat-line)));
+}

@@ -1,0 +1,61 @@
+:where(.md .code-block) {
+  position: relative;
+  min-width: 0;
+  margin: calc(var(--typeset-block-flow, 1.25em) / 0.875) 0 0;
+  border-radius: var(--typeset-radius);
+  background: var(--well);
+}
+.md.typeset :where(pre) {
+  max-width: none;
+  padding: 0.75em 1em;
+  overflow-x: auto;
+}
+.md.typeset .code-block > pre {
+  margin: 0;
+  background: none;
+}
+.md .code-block:has(.code-block-copy.copied) > [data-reveal] {
+  --reveal: 1;
+  --reveal-events: auto;
+}
+.arden-code-well {
+  --code-well-pad: 0px;
+  min-width: 0;
+  max-width: 100%;
+  max-block-size: min(40vh, 24rem);
+  margin: 0;
+}
+.arden-code-well__body {
+  margin: 0;
+  border-radius: inherit;
+  overscroll-behavior: inherit;
+  padding: var(--code-well-pad);
+}
+.arden-code-well--padded {
+  --code-well-pad: var(--space-3);
+}
+.arden-code-well[data-code-size="compact"] {
+  overscroll-behavior: contain;
+  min-block-size: calc(1lh + 2 * var(--code-well-pad));
+  max-block-size: calc(4lh + 2 * var(--code-well-pad));
+  --scroll-edge-start: var(--space-3);
+  --scroll-edge-end: var(--space-3);
+}
+.arden-code-well[data-code-presentation="reading"] {
+  max-block-size: none;
+  overflow: visible;
+}
+.arden-code-well[data-code-presentation="reading"] > .arden-code-well__body {
+  overflow: visible;
+}
+[data-content-layout="task-description"] > * + * {
+  margin-block-start: var(--space-3);
+}
+
+.au-host.au-block {
+  padding: var(--space-1-5) 0;
+  --au-slot: var(--image-slot);
+  --au-inset: var(--space-3-5);
+  --au-inset-block: var(--space-3);
+  --au-field-label-track: 9rem;
+}

@@ -1,0 +1,218 @@
+import { isApprovalMode, type ApprovalMode } from "@arden-hq/protocol/permissions";
+import { isStoredAbsent, readStored, writeStored } from "@/lib/data/storage";
+import {
+  isCornerProfile,
+  isReadingTextSize,
+  isReduceMotion,
+  isReadingWidth,
+  isSidebarDock,
+  isThinkingIntensity,
+  type ImageSite,
+  type DictationEngine,
+  type NotificationLevel,
+  type OnboardingStep,
+  type Prefs,
+  type SidebarDock
+} from "@/stores/types";
+import { DEFAULT_ACCENT } from "@/lib/theme/palettes";
+import type { StoreApi } from "zustand";
+import { isRecord } from "@arden-hq/std/json";
+import { INITIAL_APPROVE_CHORD_HINT, isApproveChordHint } from "@/domain/approval/approveChordHint";
+
+export const SIDEBAR_MIN_WIDTH = 200;
+export const SIDEBAR_MAX_WIDTH = 380;
+export const SIDEBAR_SNAP_POINTS = [220, 244, 288, 320] as const;
+export const SIDEBAR_SNAP_THRESHOLD_PX = 12;
+const DEFAULT_SIDEBAR_DOCK: SidebarDock = { side: "left", y: 48 };
+
+export const RIGHT_PANEL_SNAP_THRESHOLD_PX = 12;
+
+const BROWSER_PANE_DEFAULT_WIDTH = 520;
+export const BROWSER_PANE_MIN_WIDTH = 320;
+export const BROWSER_PANE_MAX_WIDTH = 960;
+export const BROWSER_PANE_SNAP_POINTS = [420, 520, 640, 800] as const;
+
+const DEFAULT_QUICK_CAPTURE_SHORTCUT = "CommandOrControl+Shift+Space";
+export const HAND_CAPTURE_BOTH_COMMAND = "Shift+BothCommand";
+
+const PREFS_KEY = "arden.desktop.prefs";
+const PREFS_VERSION = 15;
+
+export const DEFAULT_PREFS: Prefs = {
+  theme: "system",
+  accent: DEFAULT_ACCENT,
+  cornerProfile: "round",
+  thinkingIntensity: "normal",
+  readingWidth: "default",
+  readingTextSize: "default",
+  reduceMotion: "system",
+  pinnedSessionIds: [],
+  lastSpaceKey: null,
+  collapsedGroupKeys: [],
+  sidebarHidden: false,
+  sidebarDock: DEFAULT_SIDEBAR_DOCK,
+  sidebarWidth: 288,
+  browserPaneWidth: BROWSER_PANE_DEFAULT_WIDTH,
+  browserAutoScale: false,
+  linkOpenBehavior: "system",
+  browserPreviewPosition: null,
+  quickCaptureShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT,
+  handCaptureShortcut: HAND_CAPTURE_BOTH_COMMAND,
+  showReasoning: false,
+  automaticUpdates: true,
+  notificationLevel: "needs_you",
+  dictationEngine: "chatgpt",
+  onboarding: "done",
+  approveChordHint: INITIAL_APPROVE_CHORD_HINT,
+  imageSites: []
+};
+
+const FIRST_RUN_PREFS: Prefs = {
+  ...DEFAULT_PREFS,
+  onboarding: "privacy"
+};
+
+const isOnboardingStep = (value: unknown): value is OnboardingStep =>
+  value === "privacy" ||
+  value === "chatgpt" ||
+  value === "models" ||
+  value === "space" ||
+  value === "done";
+
+function decodePrefs(value: unknown): Prefs | undefined {
+  if (!isRecord(value) || value.prefsVersion !== PREFS_VERSION) return undefined;
+  const cornerProfile = value.cornerProfile === "squircle" ? "round" : value.cornerProfile;
+  if (
+    !["light", "dark", "system"].includes(String(value.theme)) ||
+    typeof value.accent !== "string" ||
+    !isCornerProfile(cornerProfile) ||
+    !isThinkingIntensity(value.thinkingIntensity) ||
+    !isReadingWidth(value.readingWidth) ||
+    !Array.isArray(value.pinnedSessionIds) ||
+    !value.pinnedSessionIds.every((id) => typeof id === "string") ||
+    typeof value.sidebarHidden !== "boolean" ||
+    typeof value.sidebarWidth !== "number" ||
+    typeof value.browserPaneWidth !== "number" ||
+    typeof value.browserAutoScale !== "boolean" ||
+    (value.linkOpenBehavior !== "system" && value.linkOpenBehavior !== "arden") ||
+    !isBrowserPreviewPosition(value.browserPreviewPosition) ||
+    typeof value.quickCaptureShortcut !== "string" ||
+    typeof value.showReasoning !== "boolean"
+  )
+    return undefined;
+  return {
+    theme: value.theme === "light" || value.theme === "dark" ? value.theme : "system",
+    accent: value.accent,
+    cornerProfile,
+    thinkingIntensity: value.thinkingIntensity,
+    readingWidth: value.readingWidth,
+    readingTextSize: isReadingTextSize(value.readingTextSize) ? value.readingTextSize : "default",
+    reduceMotion: isReduceMotion(value.reduceMotion) ? value.reduceMotion : "system",
+    pinnedSessionIds: value.pinnedSessionIds,
+    lastSpaceKey: typeof value.lastSpaceKey === "string" ? value.lastSpaceKey : null,
+    collapsedGroupKeys: Array.isArray(value.collapsedGroupKeys)
+      ? value.collapsedGroupKeys.filter((key): key is string => typeof key === "string")
+      : [],
+    sidebarHidden: value.sidebarHidden,
+    sidebarDock: isSidebarDock(value.sidebarDock) ? value.sidebarDock : DEFAULT_SIDEBAR_DOCK,
+    sidebarWidth: value.sidebarWidth,
+    browserPaneWidth: value.browserPaneWidth,
+    browserAutoScale: value.browserAutoScale,
+    linkOpenBehavior: value.linkOpenBehavior,
+    browserPreviewPosition: value.browserPreviewPosition,
+    quickCaptureShortcut: value.quickCaptureShortcut,
+    handCaptureShortcut:
+      typeof value.handCaptureShortcut === "string"
+        ? value.handCaptureShortcut
+        : HAND_CAPTURE_BOTH_COMMAND,
+    showReasoning: value.showReasoning,
+    automaticUpdates: value.automaticUpdates !== false,
+    notificationLevel: isNotificationLevel(value.notificationLevel)
+      ? value.notificationLevel
+      : "needs_you",
+    dictationEngine: isDictationEngine(value.dictationEngine) ? value.dictationEngine : "chatgpt",
+    onboarding: isOnboardingStep(value.onboarding) ? value.onboarding : "done",
+    approveChordHint: isApproveChordHint(value.approveChordHint)
+      ? value.approveChordHint
+      : INITIAL_APPROVE_CHORD_HINT,
+    imageSites: Array.isArray(value.imageSites) ? value.imageSites.filter(isImageSite) : []
+  };
+}
+
+function isImageSite(value: unknown): value is ImageSite {
+  return isRecord(value) && typeof value.host === "string" && typeof value.addedAt === "string";
+}
+
+function isNotificationLevel(value: unknown): value is NotificationLevel {
+  return value === "off" || value === "needs_you" || value === "everything";
+}
+
+function isDictationEngine(value: unknown): value is DictationEngine {
+  return value === "chatgpt" || value === "mac";
+}
+
+function isBrowserPreviewPosition(value: unknown): value is { x: number; y: number } | null {
+  return (
+    value === null ||
+    (isRecord(value) &&
+      typeof value.x === "number" &&
+      Number.isFinite(value.x) &&
+      typeof value.y === "number" &&
+      Number.isFinite(value.y))
+  );
+}
+
+export function isValidPrefValue(key: keyof Prefs, value: unknown): boolean {
+  if (key === "thinkingIntensity") return isThinkingIntensity(value);
+  if (key === "readingWidth") return isReadingWidth(value);
+  if (key === "readingTextSize") return isReadingTextSize(value);
+  if (key === "reduceMotion") return isReduceMotion(value);
+  if (key === "cornerProfile") return isCornerProfile(value);
+  if (key === "linkOpenBehavior") return value === "system" || value === "arden";
+  if (key === "onboarding") return isOnboardingStep(value);
+  if (key === "notificationLevel") return isNotificationLevel(value);
+  if (key === "dictationEngine") return isDictationEngine(value);
+  if (key === "approveChordHint") return isApproveChordHint(value);
+  if (key === "imageSites") return Array.isArray(value) && value.every(isImageSite);
+  if (key === "sidebarDock") return isSidebarDock(value);
+  if (key === "lastSpaceKey") return value === null || typeof value === "string";
+  if (key === "collapsedGroupKeys")
+    return Array.isArray(value) && value.every((key) => typeof key === "string");
+  if (key === "browserPreviewPosition") {
+    return (
+      value === null || (isRecord(value) && Number.isFinite(value.x) && Number.isFinite(value.y))
+    );
+  }
+  return true;
+}
+
+export function legacyApprovalMode(): ApprovalMode | undefined {
+  const stored = readStored(PREFS_KEY, (value) => value);
+  return isRecord(stored) && isApprovalMode(stored.approvalMode) ? stored.approvalMode : undefined;
+}
+
+export function loadPrefs(): Prefs {
+  if (isStoredAbsent(PREFS_KEY)) return FIRST_RUN_PREFS;
+  return readStored(PREFS_KEY, decodePrefs) ?? DEFAULT_PREFS;
+}
+
+function storedPrefs(prefs: Prefs): object {
+  const current = decodePrefs({ ...prefs, prefsVersion: PREFS_VERSION }) ?? DEFAULT_PREFS;
+  return { ...current, prefsVersion: PREFS_VERSION };
+}
+
+export function persistPrefs(prefs: Prefs, { handedOver = false } = {}): void {
+  const legacy = handedOver ? undefined : legacyApprovalMode();
+  const next =
+    legacy === undefined ? storedPrefs(prefs) : { ...storedPrefs(prefs), approvalMode: legacy };
+  const stored = readStored(PREFS_KEY, (value) => value);
+  if (JSON.stringify(stored) !== JSON.stringify(next)) writeStored(PREFS_KEY, next);
+}
+
+export function subscribePrefsPersistence<T extends { readonly prefs: Prefs }>(
+  store: Pick<StoreApi<T>, "subscribe">
+): () => void {
+  return store.subscribe((state, previous) => {
+    if (state.prefs !== previous.prefs) persistPrefs(state.prefs);
+  });
+}

@@ -1,0 +1,246 @@
+
+.mac {
+  position: absolute;
+  inset: 0;
+  width: 1440px;
+  height: 900px;
+  overflow: hidden;
+  transform-origin: 0 0;
+  font: 500 13px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  background:
+    radial-gradient(90% 70% at 15% 0%, #f4d9c6 0%, transparent 60%),
+    radial-gradient(80% 70% at 100% 20%, #c8d6f2 0%, transparent 60%),
+    radial-gradient(90% 80% at 50% 110%, #9fb3d8 0%, transparent 60%),
+    #dfe3ec;
+  --mac-menubar-ink: #1d1d1f;
+  --mac-menubar-bg: rgb(246 246 248 / 55%);
+  --mac-menubar-edge: rgb(0 0 0 / 8%);
+  --mac-dock-bg: rgb(255 255 255 / 22%);
+  --mac-dock-edge: inset 0 0 0 .5px rgb(255 255 255 / 55%), 0 0 0 .5px rgb(0 0 0 / 10%), 0 10px 30px rgb(0 0 0 / 18%);
+  --mac-dock-dot: rgb(0 0 0 / 55%);
+  --mac-dock-sep: rgb(0 0 0 / 14%);
+}
+@media (prefers-color-scheme: dark) {
+  .mac {
+    background:
+      radial-gradient(90% 70% at 15% 0%, #4a3a52 0%, transparent 60%),
+      radial-gradient(80% 70% at 100% 20%, #23334f 0%, transparent 60%),
+      radial-gradient(90% 80% at 50% 110%, #1b2236 0%, transparent 60%),
+      #14161d;
+    --mac-menubar-ink: #f5f5f7;
+    --mac-menubar-bg: rgb(30 30 34 / 50%);
+    --mac-menubar-edge: rgb(255 255 255 / 8%);
+    --mac-dock-bg: rgb(40 40 46 / 55%);
+    --mac-dock-edge: inset 0 0 0 .5px rgb(255 255 255 / 14%), 0 10px 30px rgb(0 0 0 / 40%);
+    --mac-dock-dot: rgb(255 255 255 / 70%);
+    --mac-dock-sep: rgb(255 255 255 / 18%);
+  }
+}
+
+.mac-menubar {
+  position: absolute;
+  z-index: 40;
+  inset: 0 0 auto;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 0 14px;
+  color: var(--mac-menubar-ink);
+  background: var(--mac-menubar-bg);
+  backdrop-filter: blur(24px) saturate(1.6);
+  box-shadow: 0 .5px 0 var(--mac-menubar-edge);
+}
+.mac-menubar__apple { width: 14px; height: 16px; }
+.mac-menubar__menus { display: flex; gap: 18px; }
+.mac-menubar__menus b { font-weight: 700; }
+.mac-menubar__status { margin-left: auto; display: flex; align-items: center; gap: 16px; }
+.mac-menubar svg { display: block; }
+
+.mac-window {
+  position: absolute;
+  z-index: 2;
+  left: 125px;
+  top: 44px;
+  width: 1190px;
+  height: 744px;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 0 0 .5px rgb(0 0 0 / 24%), 0 1px 2px rgb(0 0 0 / 8%), 0 14px 32px rgb(0 0 0 / 16%), 0 40px 90px rgb(0 0 0 / 22%);
+}
+@media (hover: none) {
+  .mac-window iframe { pointer-events: none; }
+}
+.mac-window iframe {
+  display: block;
+  width: 1280px;
+  height: 800px;
+  border: 0;
+  transform: scale(.9297);
+  transform-origin: 0 0;
+}
+
+.mac-dock {
+  position: absolute;
+  z-index: 20;
+  left: 50%;
+  bottom: 8px;
+  translate: -50% 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 22px;
+  background: var(--mac-dock-bg);
+  backdrop-filter: blur(28px) saturate(1.8);
+  box-shadow: var(--mac-dock-edge);
+}
+.mac-dock__tile {
+  position: relative;
+  width: var(--size, 50px);
+  height: var(--size, 50px);
+  border-radius: 22.5%;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 14%), inset 0 0 0 .5px rgb(255 255 255 / 35%);
+  transition: width 90ms ease-out, height 90ms ease-out;
+}
+.mac-dock__tile svg { width: 52%; height: 52%; color: #fff; }
+.mac-dock__tile picture { display: block; width: 100%; height: 100%; }
+.mac-dock__tile img { width: 100%; height: 100%; border-radius: 22.5%; display: block; }
+.mac-dock__tile--files { background: linear-gradient(#7cc8ff, #3e9bf0); }
+.mac-dock__tile--web { background: radial-gradient(circle at 50% 40%, #6fd3ff, #1a86f0 70%); }
+.mac-dock__tile--mail { background: linear-gradient(#5ab0ff, #1f7cf2); }
+.mac-dock__tile--notes { background: linear-gradient(#fff6c7, #ffd84a); }
+.mac-dock__tile--terminal { background: linear-gradient(#3a3a3c, #1c1c1e); }
+.mac-dock__tile--calendar {
+  background: #fff;
+  grid-template-rows: auto 1fr;
+  padding-top: 6px;
+  font: 600 9px/1 -apple-system, sans-serif;
+  color: #ff3b30;
+}
+.mac-dock__tile--calendar b { font: 300 24px/1 -apple-system, sans-serif; color: #1d1d1f; }
+.mac-dock__dot {
+  position: absolute;
+  bottom: -5px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--mac-dock-dot);
+  transition: opacity .2s;
+}
+.mac-dock__sep { width: 1px; align-self: stretch; margin: 6px 3px; background: var(--mac-dock-sep); }
+
+.mac-mail {
+  position: absolute;
+  z-index: 5;
+  left: 520px;
+  top: 150px;
+  border-radius: 12px;
+  box-shadow: 0 0 0 .5px rgb(0 0 0 / 20%), 0 18px 50px rgb(0 0 0 / 28%);
+}
+.mac-keys {
+  position: absolute;
+  z-index: 35;
+  left: 50%;
+  bottom: 112px;
+  translate: -50% 0;
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: rgb(30 30 32 / 72%);
+  backdrop-filter: blur(20px);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 25%);
+}
+.mac-keys kbd {
+  min-width: 34px;
+  height: 34px;
+  padding: 0 8px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: linear-gradient(#5a5a5e, #3a3a3e);
+  color: #fff;
+  font: 500 17px/1 -apple-system, sans-serif;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%), 0 2px 0 rgb(0 0 0 / 40%);
+}
+.mac-flash { position: absolute; z-index: 34; background: #fff; border-radius: 12px; pointer-events: none; }
+.mac-flyshot { position: absolute; z-index: 36; border-radius: 10px; box-shadow: 0 10px 30px rgb(0 0 0 / 30%); pointer-events: none; transform-origin: 0 0; }
+
+.mac-note {
+  position: absolute;
+  z-index: 30;
+  top: 36px;
+  right: 18px;
+  width: 340px;
+  display: grid;
+  gap: 8px;
+  justify-items: end;
+  --accent: #5b55ee;
+  --accent-ink: #4a45d0;
+  --faint: #6b6b6b;
+  --floating: #fff;
+  --ink: #171717;
+  --line: #ececec;
+  --muted: #676767;
+  --r-menu: 20px;
+  --sans: "Geist Variable", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --shadow-5: 0 0 0 1px #0000000f, 0 1px 1px -.5px #0000000f, 0 3px 3px -1.5px #0000000f, 0 6px 6px -3px #0000000f, 0 12px 12px -6px #0000000f;
+  --type-body: 400 14px/1.43 var(--sans);
+  --type-meta: 400 12px/1.33333 var(--sans);
+}
+@media (prefers-color-scheme: dark) {
+  .mac-note {
+    --accent: #918cff;
+    --accent-ink: #b8b5ff;
+    --faint: #ababab;
+    --floating: #333;
+    --ink: #ededed;
+    --line: #ffffff1a;
+    --muted: #b3b3b3;
+    --shadow-5: inset 0 1px 0 0 #ffffff0a, inset 0 0 0 1px #ffffff0a, 0 0 0 1px #00000029, 0 1px 1px -.5px #0000002e, 0 3px 3px -1.5px #0000002e, 0 6px 6px -3px #0000002e, 0 12px 12px -6px #0000002e;
+  }
+}
+.mac-note .hand-note__card {
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--r-menu);
+  background: var(--floating);
+  box-shadow: var(--shadow-5);
+  color: var(--ink);
+}
+.mac-note .hand-note__shot { width: 100%; border-radius: var(--r-menu); box-shadow: var(--shadow-5); display: block; }
+.mac-note .hand-note__field { padding: 8px 10px 10px; }
+.mac-note .hand-note__field input { width: 100%; border: 0; outline: 0; background: transparent; color: var(--ink); font: var(--type-body); }
+.mac-note .hand-note__field input::placeholder { color: var(--faint); }
+.mac-note .hand-note__clock { height: 2px; border-radius: 2px; margin-top: 6px; overflow: hidden; background: var(--line); }
+.mac-note .hand-note__clock i { display: block; height: 100%; background: var(--accent); transform-origin: left; animation: mac-note-clock linear forwards; }
+@keyframes mac-note-clock { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.mac-note .hand-note__meta { display: flex; justify-content: space-between; margin-top: 7px; font: var(--type-meta); color: var(--faint); }
+.mac-note .hand-note__answer { display: grid; grid-template-columns: 52px 1fr; gap: 10px; padding: 10px 12px 10px 10px; }
+.mac-note .hand-note__answer[data-plain="true"] { grid-template-columns: 1fr; padding: 12px 14px; }
+.mac-note .hand-note__thumb { width: 52px; height: 36px; object-fit: cover; object-position: top; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); margin-top: 2px; }
+.mac-note .hand-note__head { display: flex; align-items: center; gap: 6px; min-height: 18px; font: var(--type-meta); color: var(--muted); }
+.mac-note .hand-note__head .arden-mark { color: var(--ink); }
+.mac-note .hand-note__body { margin: 2px 0 0; font: var(--type-body); color: var(--ink); }
+.mac-note .hand-note__looking { color: var(--muted); }
+.mac-note .hand-note__looking::after { content: ""; animation: mac-note-dots 1s steps(4) infinite; }
+@keyframes mac-note-dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+.mac-note .hand-note__actions { display: flex; gap: 14px; margin-top: 7px; }
+.mac-note .hand-note__actions button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font: 500 13px/1.2 var(--sans);
+  color: var(--muted);
+}
+.mac-note .hand-note__actions button:hover { color: var(--ink); }
+.mac-note .hand-note__actions .hand-note__primary { color: var(--accent-ink); }
+@media (prefers-reduced-motion: reduce) {
+  .mac-note .hand-note__clock i { animation: none; }
+}

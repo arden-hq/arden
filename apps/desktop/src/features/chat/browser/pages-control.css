@@ -1,0 +1,115 @@
+.board-chat__actions {
+  flex: none;
+}
+.board-chat__panel-button {
+  top: -1px;
+}
+
+.chat-pill {
+  --pill-ground: var(--surface-muted);
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1-5);
+  height: var(--control-size-sm);
+  max-width: 180px;
+  padding: 0 var(--space-2-5);
+  border-radius: var(--r-pill);
+  background: var(--pill-ground);
+  color: var(--ink-soft);
+  font-size: var(--text-label);
+  white-space: nowrap;
+  transition:
+    background var(--motion-snap) var(--smooth-out),
+    color var(--motion-snap) var(--smooth-out);
+}
+.chat-pill:hover {
+  --pill-ground: var(--state-hover-bg);
+  color: var(--ink);
+}
+.chat-pill[data-active] {
+  --pill-ground: var(--state-selected-bg);
+  color: var(--ink);
+}
+.chat-pages-pill__marks {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc(var(--mark-size) - var(--mark-overlap));
+  padding-inline-end: var(--mark-overlap);
+}
+.chat-pages-pill__marks {
+  --mark-size: 14px;
+  --mark-overlap: 4px;
+}
+.chat-pages-pill__marks > .browser-mark {
+  width: var(--mark-size);
+  height: var(--mark-size);
+}
+.chat-pages-pill__marks > .browser-mark:not(:last-child) {
+  mask: radial-gradient(
+    circle calc(var(--mark-size) / 2 + 1.5px) at calc(var(--mark-size) * 1.5 - var(--mark-overlap))
+      50%,
+    transparent 98%,
+    #000 100%
+  );
+}
+.chat-pages-pill__text {
+  min-width: 0;
+  max-width: 100%;
+}
+@container surface-head (max-width: 34em) {
+  .chat-pages-pill__text {
+    display: none;
+  }
+  .chat-pages-pill {
+    padding-inline: var(--space-1-5);
+  }
+}
+.chat-pages-menu {
+  width: 21.25rem;
+  max-width: calc(100vw - 2rem);
+}
+.chat-pages-menu__scroll {
+  position: relative;
+}
+.chat-pages-menu__list {
+  max-height: calc(8 * var(--control-size-sm));
+  overflow-y: auto;
+}
+.chat-pages-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-1);
+}
+.chat-pages-row__open {
+  flex: 1;
+  min-width: 0;
+}
+.chat-pages-row__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-pages-row__host {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--text-metadata);
+}
+.chat-pages-row__close {
+  flex: none;
+}
+.chat-pages-menu__foot {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--line);
+}
+.chat-pages-menu__foot > .menu-row {
+  width: auto;
+}

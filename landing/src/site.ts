@@ -1,0 +1,5 @@
+export const SITE = "https://fromarden.com";
+export const DOWNLOAD = `${SITE}/download`;
+export const CONTACT = "hello@fromarden.com";
+export const X_HANDLE = "postimortem";
+export const X_URL = `https://x.com/${X_HANDLE}`;

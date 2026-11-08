@@ -1,0 +1,9 @@
+.approval-mail > .fact-list {
+  padding-block: var(--space-1) var(--space-0-5);
+}
+.layout-approval-facts {
+  font: var(--type-chat-detail);
+}
+.layout-approval-facts > .fact-list {
+  font: inherit;
+}
