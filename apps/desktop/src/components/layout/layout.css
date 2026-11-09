@@ -7,9 +7,6 @@
 .surface-panel.surface-popover[data-popover-inset="tight"] {
   --surface-inset: var(--row-inset);
 }
-.surface-panel.surface-popover[data-popover-inset="none"] {
-  --surface-inset: 0px;
-}
 .surface-panel.surface-popover[data-popover-inset] {
   padding: var(--surface-inset);
 }
@@ -18,6 +15,23 @@
 }
 .surface-panel.surface-popover.scroll-frame[data-popover-inset] > .scroll-frame__body {
   padding: var(--surface-inset);
+}
+.surface-panel.surface-popover[data-popover-inset="default"] {
+  --row-hang-edge: max(0px, calc(var(--surface-inset) - var(--row-inset)));
+  --row-content-inset: var(--row-hang-edge);
+  --row-pad-inline: 0px;
+}
+.surface-popover__title {
+  flex: none;
+  padding-bottom: var(--space-2);
+  color: var(--ink);
+  font: var(--weight-medium) var(--text-label) / 20px var(--sans);
+}
+.surface-panel.surface-popover.scroll-frame > .surface-popover__title {
+  padding: var(--surface-inset) var(--surface-inset) var(--space-2);
+}
+.surface-panel.surface-popover.scroll-frame > .surface-popover__title + .scroll-frame__body {
+  padding-top: 0;
 }
 
 .line.line {

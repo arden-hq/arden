@@ -1,4 +1,4 @@
-import { CONTENT_LINE, ROW_LIST_SNUG } from "@/components/ui/ListRow";
+import { CONTENT_LINE } from "@/components/ui/ListRow";
 import { SurfaceHead } from "@/components/layout/Layout";
 import { ActivityLane } from "@/features/chat/components/ActivityLane";
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
@@ -546,7 +546,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
                     ariaLabel="Chat details"
                     padding="default"
                   >
-                    <div className={ROW_LIST_SNUG}>{runDetails}</div>
+                    {runDetails}
                   </AnchoredPopover>
                 </>
               )}

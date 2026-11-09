@@ -3,8 +3,7 @@ import "@/components/layout/navigation.css";
 import { ReleaseNotesLists } from "@/components/domain/ReleaseNotesLists";
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { Disclosure } from "@/components/ui/Disclosure";
-import { EdgeScroll } from "@/components/ui/EdgeScroll";
-import { ROW_LIST_HAIRLINES, ROW_LIST_SNUG } from "@/components/ui/ListRow";
+import { ROW_LIST_HAIRLINES } from "@/components/ui/ListRow";
 import { releaseDay, type ReleaseNotes } from "@/lib/desktop/whatsNew";
 
 export function ReleaseChangelog({
@@ -29,14 +28,12 @@ export function ReleaseChangelog({
       anchor={anchor}
       side="inline"
       role="dialog"
-      ariaLabel="What’s new"
       size="md"
-      padding="none"
-      className="release-changelog"
+      title="What’s new"
+      cap="24.5rem"
       dismissGroup={dismissGroup}
     >
-      <div className="release-changelog__title">What’s new</div>
-      <EdgeScroll className={`release-changelog__body ${ROW_LIST_HAIRLINES} ${ROW_LIST_SNUG}`}>
+      <div className={ROW_LIST_HAIRLINES}>
         {history.map((notes) => (
           <ReleaseDisclosure
             key={notes.version}
@@ -44,7 +41,7 @@ export function ReleaseChangelog({
             installed={notes.version === installed}
           />
         ))}
-      </EdgeScroll>
+      </div>
     </AnchoredPopover>
   );
 }
@@ -59,7 +56,7 @@ function ReleaseDisclosure({
   const [expanded, setExpanded] = useState(installed);
   const day = releaseDay(notes.date);
   return (
-    <section className="release-changelog__release" data-row-group="">
+    <section data-row-group="">
       <Disclosure
         density="regular"
         label={notes.version}

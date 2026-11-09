@@ -238,9 +238,6 @@
   --row-edge: var(--row-hang-edge, var(--row-content-inset, var(--space-4)));
   --row-inset: 0px;
 }
-.row-list--snug {
-  --row-content-inset: var(--row-inset);
-}
 @scope (.layout-card) to (.fact-list[data-layout="document"]) {
   :is(.list-row, .list-row-line).row-hang {
     --row-inset: var(--space-1);

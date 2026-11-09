@@ -46,20 +46,6 @@
   max-height: calc(100dvh - 3.5rem - var(--floating-edge));
 }
 
-.release-changelog {
-  --changelog-text-inset: var(--space-3);
-  --changelog-row-inset: var(--space-2);
-  --changelog-fill-inset: calc(var(--changelog-text-inset) - var(--changelog-row-inset));
-}
-.release-changelog__title {
-  padding: var(--space-3) var(--changelog-text-inset) var(--space-2);
-}
-.release-changelog__body {
-  padding: 0 var(--changelog-fill-inset);
-}
-.release-changelog__release {
-  --row-pad-inline: var(--changelog-row-inset);
-}
 .release-changelog__notes {
-  padding: var(--space-1) var(--changelog-row-inset) var(--space-2-5);
+  padding-block: var(--space-1) var(--space-2-5);
 }

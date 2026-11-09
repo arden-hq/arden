@@ -23,7 +23,6 @@ export const LIST_ROW = "list-row";
 export const ROW_LIST = "row-list";
 export const CONTENT_LINE = "content-line";
 export const ROW_LIST_HAIRLINES = "row-list row-list--hairlines";
-export const ROW_LIST_SNUG = "row-list--snug";
 export const ROW_REACH = "row-reach";
 const ROW_HANG = "row-hang";
 export const LIST_ROWS_CAP = 5;

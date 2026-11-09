@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -80,9 +81,10 @@ type AnchoredPopoverProps = AnchoredPopoverBaseProps &
   (
     | {
         variant?: "popover";
-        padding?: "default" | "tight" | "none";
+        padding?: "default" | "tight";
+        title?: string;
       }
-    | { variant: "menu" | "context-menu"; padding?: never }
+    | { variant: "menu" | "context-menu"; padding?: never; title?: never }
   );
 
 function isRefAnchor(anchor: Anchor): anchor is RefObject<HTMLElement | null> {
@@ -175,6 +177,7 @@ export function AnchoredPopover({
   className,
   size,
   padding = "default",
+  title,
   align = "start",
   side = "block",
   gap = ANCHORED_POPOVER_GAP,
@@ -196,6 +199,7 @@ export function AnchoredPopover({
   children
 }: AnchoredPopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
   const body = useRef<HTMLDivElement>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
   const restoreFocusOnClose = useRef(true);
@@ -447,11 +451,17 @@ export function AnchoredPopover({
             tabIndex={role === "tooltip" ? undefined : -1}
             data-popover-group={dismissGroup}
             aria-label={ariaLabel}
+            aria-labelledby={title !== undefined && ariaLabel === undefined ? titleId : undefined}
             onKeyDown={isMenu ? onMenuKeyDown : undefined}
             onMouseEnter={onMouseEnter}
             onMouseLeave={onMouseLeave}
           >
             <SurfaceLevelProvider level={surfaceLevel}>
+              {title !== undefined && (
+                <div id={titleId} className="surface-popover__title">
+                  {title}
+                </div>
+              )}
               <div ref={body} className="scroll-frame__body">
                 {children}
               </div>
