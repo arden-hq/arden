@@ -8,9 +8,39 @@ enum Motion {
     static let drift = Animation.timingCurve(0.45, 0, 0.55, 1, duration: 0.42)
     static let swap = Animation.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.18)
     static let exit = Animation.timingCurve(0.22, 1, 0.36, 1, duration: 0.12)
-    static let disclosure = Animation.spring(duration: 0.16, bounce: 0)
     static let layout = Animation.interpolatingSpring(mass: 1, stiffness: 380, damping: 34)
     static let bump = Animation.spring(duration: 0.42, bounce: 0.5)
+
+
+    static func snapBack(velocity: CGFloat, from: CGFloat, to: CGFloat, reduceMotion: Bool) -> Animation {
+        guard !reduceMotion else { return exit }
+        return releaseSpring(stiffness: 520, dampingRatio: 1, velocity: velocity, from: from, to: to)
+    }
+
+    static func slideLand(velocity: CGFloat, from: CGFloat, to: CGFloat, reduceMotion: Bool) -> Animation {
+        guard !reduceMotion else { return exit }
+        return releaseSpring(stiffness: 420, dampingRatio: 0.8, velocity: velocity, from: from, to: to)
+    }
+
+    static func settle(from: CGFloat, to: CGFloat, reduceMotion: Bool) -> Animation {
+        snapBack(velocity: 0, from: from, to: to, reduceMotion: reduceMotion)
+    }
+
+    private static let releaseSpeedCap: CGFloat = 300
+
+    private static func releaseSpring(
+        stiffness: Double, dampingRatio: Double, velocity: CGFloat, from: CGFloat, to: CGFloat
+    ) -> Animation {
+        let distance = Double(to - from)
+        let toward = velocity * CGFloat(distance) > 0 ? velocity : 0
+        let capped = min(max(toward, -releaseSpeedCap), releaseSpeedCap)
+        let relative = abs(distance) < 1 ? 0 : Double(capped) / distance
+        return .interpolatingSpring(
+            mass: 1, stiffness: stiffness, damping: 2 * dampingRatio * stiffness.squareRoot(),
+            initialVelocity: relative
+        )
+    }
+
     static let pressScale: CGFloat = 0.98
 }
 

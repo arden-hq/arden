@@ -3,213 +3,197 @@ import SwiftUI
 struct SpacesView: View {
     @EnvironmentObject private var model: AppModel
     @State private var path: [Destination] = []
-    @State private var startingChat = false
+    @State private var showingSettings = false
+    @State private var search = ""
+    @State private var spaceChats: [String: [ChatRef]] = [:]
+
+    private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var spaces: [SpaceSummary] {
+        query.isEmpty ? model.spaces.spaces : model.spaces.spaces.filter { $0.name.localizedCaseInsensitiveContains(query) }
+    }
+
+    private var chats: [LooseChat] {
+        query.isEmpty ? [] : model.spaces.loose.filter { $0.title.localizedCaseInsensitiveContains(query) }
+    }
+
+    private var showsArden: Bool { query.isEmpty || "Arden".localizedCaseInsensitiveContains(query) }
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
-                LoadingSlot(loading: !model.spacesLoaded && model.waitingOnMac, label: "Loading Spaces…") {
-                    if model.spacesLoaded { content }
+            List {
+                if showsArden { ardenRow }
+                ForEach(spaces) { space in
+                    Button { path.append(.space(id: space.id)) } label: { SpaceRow(space: space) }
+                        .hidesRowSeparators()
+                        .contextMenu {
+                            ForEach(spaceChats[space.id] ?? []) { chat in
+                                Button(chat.title, systemImage: "bubble.left") { path.append(.session(id: chat.id)) }
+                            }
+                        }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, Metrics.gutter)
-                .padding(.bottom, 24)
+                if !chats.isEmpty {
+                    Section("Chats") {
+                        ForEach(chats) { chat in
+                            Button { path.append(.session(id: chat.id)) } label: {
+                                HStack(alignment: .capCentre) {
+                                    Text(chat.title).lineLimit(1).capCentred(.body)
+                                    Spacer(minLength: Metrics.gap)
+                                    Text(RelativeTime.short(chat.updatedAt)).font(.subheadline).foregroundStyle(.secondary).capCentred(.subheadline)
+                                }
+                            }
+                            .hidesRowSeparators()
+                        }
+                    }
+                }
             }
-            .background(Palette.paper)
+            .listStyle(.plain)
+            .scrollFade()
+            .overlay {
+                if model.spacesLoaded, spaces.isEmpty, chats.isEmpty, !query.isEmpty {
+                    ContentUnavailableView.search(text: query)
+                } else if model.spacesLoaded, model.spaces.spaces.isEmpty, model.spaces.loose.isEmpty, query.isEmpty {
+                    ContentUnavailableView("No Spaces yet", systemImage: "square.grid.2x2", description: Text("Tell Arden what you want done."))
+                }
+                LoadingSlot(loading: !model.spacesLoaded && model.waitingOnMac, label: "Loading Spaces…") { EmptyView() }
+            }
             .navigationTitle("Spaces")
+            .navigationBarTitleDisplayMode(.large)
+            .safeAreaInset(edge: .bottom, spacing: 0) { CaptureBar() }
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("New chat", systemImage: "square.and.pencil") { startingChat = true }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Settings", systemImage: "person.crop.circle") { showingSettings = true }
                 }
             }
-            .sheet(isPresented: $startingChat) {
-                CaptureSheet(mode: .chat(started: { path.append(.session(id: $0)) }))
-            }
-            .toolbar(path.isEmpty ? .visible : .hidden, for: .tabBar)
             .refreshable { await model.refresh() }
             .navigationDestination(for: Destination.self) { destination in
                 DestinationView(destination: destination)
             }
+            .sheet(isPresented: $showingSettings) { SettingsView() }
         }
         .ardenLinks($path)
+        .task(id: model.spaces.spaces.map(\.id)) {
+            await model.fetchChats(ofConversations: model.spaces.spaces.compactMap(\.conversationId))
+            spaceChats = Dictionary(uniqueKeysWithValues: model.spaces.spaces.map { ($0.id, model.chats(ofConversation: $0.conversationId)) })
+        }
+        .task(id: model.opening) {
+            guard let destination = model.opening else { return }
+            model.opening = nil
+            path = [destination]
+        }
     }
 
-    @ViewBuilder private var content: some View {
-        if model.spaces.spaces.isEmpty && model.spaces.loose.isEmpty {
-            Text("No Spaces or chats yet.")
-                .font(.body)
-                .foregroundStyle(Palette.muted)
-                .padding(.horizontal, 4)
-                .padding(.top, 4)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    if !model.spaces.spaces.isEmpty {
-                    RowGroup {
-                        ForEach(model.spaces.spaces) { space in
-                            NavigationLink(value: Destination.space(id: space.id)) {
-                                SpaceRow(space: space)
-                            }
-                            .buttonStyle(RowStyle())
-                            if space.id != model.spaces.spaces.last?.id { RowDivider(inset: 60) }
-                        }
-                    }
-                    }
-
-                    if !model.spaces.loose.isEmpty {
-                        Text("Not in a Space")
-                            .font(.footnote)
-                            .foregroundStyle(Palette.muted)
-                            .padding(.horizontal, 4)
-                            .padding(.top, model.spaces.spaces.isEmpty ? 4 : 18)
-                        RowGroup {
-                            ForEach(model.spaces.loose) { chat in
-                                NavigationLink(value: Destination.session(id: chat.id)) {
-                                    LooseChatRow(chat: chat)
-                                }
-                                .buttonStyle(RowStyle())
-                                if chat.id != model.spaces.loose.last?.id { RowDivider(inset: 44) }
-                            }
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+    private var ardenRow: some View {
+        Button { path.append(.home) } label: {
+            SpaceRowLayout(
+                orb: SpaceOrb.arden(),
+                name: "Arden",
+                time: model.home.letter.map { RelativeTime.clock($0.writtenAt) },
+                preview: letterPreview ?? "Ask me anything",
+                tone: .quiet,
+                working: false
+            )
         }
+        .hidesRowSeparators()
+    }
+
+    private var letterPreview: String? {
+        guard let letter = model.home.letter, let first = letter.paragraphs.first else { return nil }
+        let words = first.map(\.text).joined()
+        return Calendar.current.isDateInToday(letter.writtenAt) ? "Today: \(words)" : words
     }
 }
 
-struct SpaceRow: View {
+private struct CaptureBar: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.isSearching) private var searching
+
+    var body: some View {
+        if !searching { composer }
+    }
+
+    private var composer: some View {
+        VStack(spacing: 0) {
+            MacLine()
+            bar
+        }
+    }
+
+    private var bar: some View {
+        Composer(
+            placeholder: "Tell Arden…",
+            working: false,
+            stopping: false,
+            send: { text, photos in await model.capture(text, target: .arden, photos: photos) },
+            stop: {}
+        )
+        .equatable()
+    }
+}
+
+private struct SpaceRow: View {
     let space: SpaceSummary
 
     var body: some View {
-        HStack(spacing: 12) {
-            SpaceMark(name: space.name, state: space.state)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(space.name)
-                    .fontWeight(.medium)
-                    .foregroundStyle(Palette.ink)
-                if case .asks(let text) = space.state {
-                    Text(text)
-                        .font(.footnote)
+        SpaceRowLayout(
+            orb: SpaceOrb(space: space),
+            name: space.name,
+            time: space.updatedAt.map { RelativeTime.short($0) },
+            preview: space.preview ?? askText,
+            tone: space.state.asks != nil ? .waiting : .quiet,
+            working: space.state == .working
+        )
+    }
+
+    private var askText: String? { space.state.asks }
+}
+
+extension SpaceSummary.State {
+    var asks: String? {
+        if case .asks(let text) = self { text } else { nil }
+    }
+}
+
+private struct SpaceRowLayout: View {
+    enum Tone { case quiet, waiting }
+
+    let orb: SpaceOrb
+    let name: String
+    let time: String?
+    let preview: String?
+    let tone: Tone
+    let working: Bool
+
+    var body: some View {
+        HStack(spacing: Metrics.markGap) {
+            orb
+            VStack(alignment: .leading, spacing: Metrics.hair) {
+                HStack(alignment: .capCentre) {
+                    Text(name).font(.body).foregroundStyle(.primary).lineLimit(1).capCentred(.body)
+                    Spacer(minLength: Metrics.gap)
+                    if working {
+                        ProgressView().controlSize(.small)
+                    } else if let time {
+                        Text(time).font(.subheadline).foregroundStyle(.secondary).monospacedDigit().capCentred(.subheadline)
+                    }
+                }
+                .frame(minHeight: Metrics.markSlot)
+                HStack(alignment: .capCentre, spacing: Metrics.sm) {
+                    Text(preview ?? " ")
+                        .font(.subheadline)
+                        .foregroundStyle(tone == .waiting ? Palette.waiting : Color.secondary)
                         .lineLimit(1)
-                        .foregroundStyle(Palette.inkSoft)
+                        .capCentred(.subheadline)
+                    Spacer(minLength: 0)
+                    if tone == .waiting {
+                        StatusDot()
+                    }
                 }
             }
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(minHeight: 60)
+        .padding(.vertical, Metrics.sm)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
-    }
-}
-
-struct SpaceMark: View {
-    let name: String
-    let state: SpaceSummary.State
-
-    var body: some View {
-        Text(String(name.prefix(1)))
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(Palette.inkSoft)
-            .frame(width: 32, height: 32)
-            .background(Palette.sunken, in: .rect(cornerRadius: 10))
-            .overlay(alignment: .topTrailing) {
-                if let dot {
-                    Circle()
-                        .fill(dot)
-                        .frame(width: 10, height: 10)
-                        .overlay { Circle().strokeBorder(Palette.card, lineWidth: 2) }
-                        .offset(x: 3, y: -3)
-                }
-            }
-    }
-
-    private var dot: Color? {
-        switch state {
-        case .working: Palette.accent
-        case .asks: Palette.ink
-        case .quiet: nil
-        }
-    }
-}
-
-struct LooseChatRow: View {
-    let chat: LooseChat
-
-    var body: some View {
-        HStack(spacing: 12) {
-            StateRing(kind: chat.working == true ? .working : chat.unread ? .unread : .idle)
-            Text(chat.title)
-                .foregroundStyle(Palette.ink)
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            Text(RelativeTime.short(chat.updatedAt))
-                .font(.footnote)
-                .foregroundStyle(Palette.whisper)
-        }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 52)
-        .contentShape(.rect)
-    }
-}
-
-struct ShimmerText: View {
-    let text: String
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        if reduceMotion {
-            Text(text).foregroundStyle(Palette.muted)
-        } else {
-            TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
-                let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.8) / 1.8
-                let center = phase * 1.6 - 0.3
-                let clamp = { (x: Double) in min(1, max(0, x)) }
-                Text(text)
-                    .foregroundStyle(
-                        LinearGradient(
-                            stops: [
-                                .init(color: Palette.muted, location: 0),
-                                .init(color: Palette.muted, location: clamp(center - 0.15)),
-                                .init(color: Palette.ink, location: clamp(center)),
-                                .init(color: Palette.muted, location: clamp(center + 0.15)),
-                                .init(color: Palette.muted, location: 1),
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-            }
-        }
-    }
-}
-
-struct RowGroup<Content: View>: View {
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        VStack(spacing: 0) { content }
-            .cardBackground()
-            .clipShape(.rect(cornerRadius: Metrics.cardRadius))
-    }
-}
-
-struct RowDivider: View {
-    let inset: CGFloat
-
-    var body: some View {
-        Rectangle()
-            .fill(Palette.line)
-            .frame(height: 1)
-            .padding(.leading, inset)
-    }
-}
-
-struct RowStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(configuration.isPressed ? Palette.tint5 : .clear)
     }
 }

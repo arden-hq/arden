@@ -57,7 +57,7 @@ struct LoadingMark: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Metrics.gap) {
             if reduceMotion {
                 mark(opacity: 0.8)
             } else {
@@ -78,7 +78,7 @@ struct LoadingMark: View {
             .renderingMode(.template)
             .resizable()
             .scaledToFit()
-            .frame(width: 18, height: 18)
+            .frame(width: Metrics.spinner, height: Metrics.spinner)
             .foregroundStyle(Palette.inkSoft)
             .opacity(opacity)
     }

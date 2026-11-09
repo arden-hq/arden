@@ -8,7 +8,7 @@ The phone and the Mac talk through the relay (`apps/relay` in the engine reposit
 
 | Path | What it is |
 | --- | --- |
-| `Arden/` | The app, in SwiftUI: `App`, `Home`, `Spaces`, `Conversation`, `Pairing`, `Settings`, `Capture`, `Design`, `Core` |
+| `Arden/` | The app, in SwiftUI: `App`, `Home`, `Spaces`, `Conversation`, `Pairing`, `Settings`, `Design`, `Core` |
 | `Arden/Core/` | `AppModel`, the `Backend` interface, `RelayBackend` (the real one) and `DemoBackend` (fake data) |
 | `ArdenKit/` | Swift package with no UI: relay client, frames, end-to-end crypto, pairing and keychain, Live Activity types |
 | `ArdenNotifications/` | Notification service extension |
@@ -30,3 +30,4 @@ Launch arguments: `-demo`, `-demo-spaces` (open on Spaces), `-demo-asleep` (the 
 
 - A change to the wire format starts in the engine's `relay-protocol`. Change `ArdenKit` in the same step.
 - Demo data must match the real shapes in `MobileWire.swift`.
+- `bun run check:ios` holds the layout rules (tokens for every gap and size, one scroll fade, no row separators, animation curves only in `Motion.swift`). `ALIGNMENT.md` and `tooling/ios-align-check.py` cover the pixel check on simulator screenshots.

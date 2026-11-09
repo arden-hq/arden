@@ -7,7 +7,9 @@ import LocalAuthentication
 final class AppModel: ObservableObject {
     @Published private(set) var presence: MacPresence?
     @Published private(set) var home = HomeSnapshot(asks: [], letter: nil, nextLetterAt: nil)
-    @Published private(set) var spaces = SpacesSnapshot(spaces: [], loose: [])
+    @Published private(set) var spaces = SpacesSnapshot(spaces: [], loose: []) {
+        didSet { OrbPalette.assign(spaces.spaces.map(\.id)) }
+    }
     @Published private(set) var outbox: [OutboxItem] = [] {
         didSet { persist() }
     }
@@ -39,6 +41,19 @@ final class AppModel: ObservableObject {
 
     func cachedConversation(_ id: String) -> Conversation? {
         store?.conversation(id)
+    }
+
+    func chats(ofConversation id: String?) -> [ChatRef] {
+        guard let id else { return [] }
+        return cachedConversation(id)?.chats ?? []
+    }
+
+    func fetchChats(ofConversations ids: [String]) async {
+        for id in ids where cachedConversation(id) == nil {
+            guard let conversation = try? await load(id) else { continue }
+            keep(conversation)
+            closeConversation(id)
+        }
     }
 
     func keep(_ conversation: Conversation) {
@@ -115,10 +130,6 @@ final class AppModel: ObservableObject {
 
     func olderPage(_ sessionId: String, before: String) async throws -> Conversation {
         try await backend.olderPage(sessionId: sessionId, before: before)
-    }
-
-    func turnSteps(_ sessionId: String, _ turnId: String) async throws -> TurnSteps {
-        try await backend.turnSteps(sessionId: sessionId, turnId: turnId)
     }
 
     func openSpace(_ id: String) async throws -> String {
@@ -299,7 +310,14 @@ final class AppModel: ObservableObject {
 
     static func newId() -> String { UUID().uuidString.lowercased() }
 
+    static let faceIDKey = "settings.faceIDToAllow"
+
+    func setKeepAwake(_ on: Bool) async {
+        do { try await backend.setKeepAwake(on) } catch { notice = "Couldn't reach your Mac." }
+    }
+
     private static func confirmOwner(reason: String) async -> Bool {
+        if UserDefaults.standard.object(forKey: faceIDKey) as? Bool == false { return true }
         let context = LAContext()
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else { return true }

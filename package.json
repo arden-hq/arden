@@ -22,6 +22,7 @@
     "knip": "knip --no-progress --no-config-hints",
     "depcruise": "NODE_OPTIONS=--import=./tooling/depcruise-typescript.mjs depcruise --ignore-known --output-type err apps/desktop/src apps/desktop/electron",
     "css:tokens": "node tooling/css-tokens.mjs",
+    "check:ios": "node tooling/ios-layout.mjs",
     "css:rows": "node tooling/css-rows.mjs",
     "css:spin": "node tooling/css-spin.mjs",
     "css:loops": "node tooling/css-loops.mjs",

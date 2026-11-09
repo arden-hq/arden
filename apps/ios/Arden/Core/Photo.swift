@@ -13,7 +13,7 @@ struct Photo: Identifiable, Equatable, Sendable {
         let resized = UIGraphicsImageRenderer(size: size).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
         guard let jpeg = resized.jpegData(compressionQuality: 0.7) else { return nil }
         self.jpeg = jpeg
-        let thumbSide: CGFloat = 160
+        let thumbSide = Metrics.photoPreview
         let thumbScale = min(1, thumbSide / max(longSide, 1))
         let thumbSize = CGSize(width: image.size.width * thumbScale, height: image.size.height * thumbScale)
         preview = UIGraphicsImageRenderer(size: thumbSize).image { _ in image.draw(in: CGRect(origin: .zero, size: thumbSize)) }

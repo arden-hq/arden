@@ -68,17 +68,6 @@ final class DemoBackend: Backend {
         }
     }
 
-    func turnSteps(sessionId: String, turnId: String) async throws -> TurnSteps {
-        try await Task.sleep(for: .milliseconds(150))
-        return TurnSteps(turnId: turnId, steps: [
-            .tool(id: "s1", title: "Searched email", detail: "\"Q3 numbers\" from Maya", state: .done, seconds: 4),
-            .tool(id: "s2", title: "Read sales-q3.xlsx", detail: "~/Finance/sales-q3.xlsx", state: .done, seconds: 2),
-            .note(id: "s3", text: "Renewals look like most of the growth; checking ad spend next."),
-            .tool(id: "s4", title: "Read marketing-spend.csv", detail: "~/Finance/marketing-spend.csv", state: .done, seconds: 1),
-            .tool(id: "s5", title: "Read board-notes.md", detail: "~/Finance/board-notes.md", state: .failed, seconds: nil),
-        ])
-    }
-
     func openSpace(id: String) async throws -> String {
         spaces.spaces.first { $0.id == id }?.conversationId ?? id
     }
@@ -172,10 +161,8 @@ final class DemoBackend: Backend {
                 try? await Task.sleep(for: .milliseconds(90))
                 if Task.isCancelled { return }
             }
-            let seconds = Int(Date.now.timeIntervalSince(started))
             self.mutate(sessionId) {
                 $0.live = nil
-                $0.items.append(.work(id: UUID().uuidString, summary: "Worked", seconds: seconds))
                 $0.items.append(.reply(id: replyId, markdown: reply))
             }
             self.setSpaceState(sessionId: sessionId, .quiet)
@@ -194,7 +181,7 @@ final class DemoBackend: Backend {
         guard let index = spaces.spaces.firstIndex(where: { $0.conversationId == sessionId }) else { return }
         let space = spaces.spaces[index]
         guard space.state != state else { return }
-        spaces.spaces[index] = SpaceSummary(id: space.id, name: space.name, conversationId: space.conversationId, state: state)
+        spaces.spaces[index] = SpaceSummary(id: space.id, name: space.name, conversationId: space.conversationId, state: state, preview: space.preview, updatedAt: .now, look: space.look)
         onUpdate?(.spaces(spaces))
     }
 }
@@ -202,13 +189,14 @@ final class DemoBackend: Backend {
 enum DemoData {
     static let financeSteps = ["Reading the sales sheet", "Drawing the monthly chart", "Adding the chart to the one-pager"]
 
-    static let financeHistory: [TranscriptItem] = (1...6).flatMap { week -> [TranscriptItem] in
-        [
-            .user(id: "fh\(week)", text: "Week \(week): where did the money go?"),
-            .work(id: "fh\(week)", summary: "Read the bank export", seconds: 30 + week),
-            .reply(id: "fh\(week)r", markdown: "Week \(week) spent **€\(400 + week * 37)**, mostly on rent and the studio."),
-        ]
-    }
+    static let financeHistory: [TranscriptItem] = [
+        .user(id: "fh1", text: "How much did the studio cost me in September?"),
+        .reply(id: "fh1r", markdown: "**€1,240** in September: €900 rent, €210 electricity and internet, €130 supplies."),
+        .user(id: "fh2", text: "Any subscriptions I stopped using?"),
+        .reply(id: "fh2r", markdown: "Two: the stock photo plan (**€29** a month, unused since June) and the design font license (**€18**). I can cancel both if you say so."),
+        .user(id: "fh3", text: "Cancel the photo plan, keep the fonts"),
+        .reply(id: "fh3r", markdown: "Done. The photo plan ends on the 30th, and I saved the confirmation in this Space."),
+    ]
 
     static func home(now: Date) -> HomeSnapshot {
         let calendar = Calendar.current
@@ -220,7 +208,7 @@ enum DemoData {
                     id: "q-flight", sessionId: "travel", place: "Travel",
                     askedAt: now.addingTimeInterval(-12 * 60),
                     text: "Which flight should I hold?",
-                    options: [.init(id: "tap", label: "TAP 08:10 · €212", detail: "Bag included"), .init(id: "ezy", label: "easyJet 13:45 · €164", detail: "Bag costs extra")]
+                    options: [.init(id: "tap", label: "TAP 08:10, €212, bag included"), .init(id: "ezy", label: "easyJet 13:45, €164, bag extra")]
                 )),
                 .approval(Approval(
                     id: "a-prices", runId: "run-website", sessionId: "website", place: "Website",
@@ -231,7 +219,8 @@ enum DemoData {
                         DiffLine(id: 1, kind: .added, text: "Personal · $10 a month"),
                         DiffLine(id: 2, kind: .removed, text: "Team · $30 per seat"),
                         DiffLine(id: 3, kind: .added, text: "Team · $24 per seat"),
-                    ])])
+                    ])]),
+                    actionLabel: "Push new prices"
                 )),
             ],
             letter: Letter(
@@ -258,10 +247,11 @@ enum DemoData {
     static func spaces(now: Date) -> SpacesSnapshot {
         SpacesSnapshot(
             spaces: [
-                SpaceSummary(id: "d-finance", name: "Finance", conversationId: "finance", state: .working),
-                SpaceSummary(id: "d-travel", name: "Travel", conversationId: "travel", state: .asks("Asks which flight to hold")),
-                SpaceSummary(id: "d-website", name: "Website", conversationId: "website", state: .asks("Asks to push the new prices")),
-                SpaceSummary(id: "d-health", name: "Health", conversationId: "health", state: .quiet),
+                SpaceSummary(id: "d-website", name: "Website", conversationId: "website", state: .asks("Waiting for you: Push the new prices?"), updatedAt: now.addingTimeInterval(-60)),
+                SpaceSummary(id: "d-travel", name: "Travel", conversationId: "travel", state: .asks("Waiting for you: Which flight should I hold?"), updatedAt: now.addingTimeInterval(-12 * 60)),
+                SpaceSummary(id: "d-finance", name: "Finance", conversationId: "finance", state: .working, preview: "Adding the chart to the one-pager", updatedAt: now),
+                SpaceSummary(id: "d-health", name: "Health", conversationId: "health", state: .quiet, preview: "Sleep averaged 7h 12m this week", updatedAt: now.addingTimeInterval(-4 * 86400)),
+                SpaceSummary(id: "d-home", name: "Home", conversationId: "home", state: .quiet, preview: "Boiler service booked for Thursday", updatedAt: now.addingTimeInterval(-3 * 86400)),
             ],
             loose: [
                 LooseChat(id: "gifts", title: "Gift ideas for Sam", unread: true, working: false, updatedAt: now.addingTimeInterval(-26 * 3600)),
@@ -281,9 +271,9 @@ enum DemoData {
                 id: "finance", title: "Finance", spaceId: "d-finance",
                 items: [
                     .user(id: "f1", text: "Can you pull Q3 into a one-pager for Maya?"),
-                    .work(id: "f1", summary: "Read 3 files, searched email", seconds: 134),
                     .reply(id: "f3", markdown: "Q3 revenue was **$412k**, up 18% on Q2.\n\n- **Renewals** brought 71% of new revenue.\n- **Ad spend** rose 40% with flat sign-ups."),
-                    .user(id: "f4", text: "Add a monthly revenue chart"),
+                    .file(id: "f3file", name: "Q3 one-pager", detail: "2 pages"),
+                    .user(id: "f4", text: "Add the revenue chart to it"),
                 ],
                 live: LiveRow(text: "Reading the sales sheet", startedAt: now.addingTimeInterval(-38)),
                 chats: financeChats,
@@ -293,17 +283,15 @@ enum DemoData {
                 id: "travel", title: "Travel", spaceId: "d-travel",
                 items: [
                     .user(id: "t1", text: "Find me a flight to Lisbon on the 14th, morning or early afternoon."),
-                    .work(id: "t1", summary: "Searched 4 sites", seconds: 96),
-                    .reply(id: "t3", markdown: "Two fit your dates: **TAP 08:10** for €212 and **easyJet 13:45** for €164. Which should I hold?"),
+                    .reply(id: "t3", markdown: "Two fit your dates. Which flight should I hold?"),
                 ],
                 live: nil, chats: []
             ),
             "website": Conversation(
                 id: "website", title: "Website", spaceId: "d-website",
                 items: [
-                    .user(id: "w1", text: "Drop Personal to $10 and Team to $24 and put it live today."),
-                    .work(id: "w1", summary: "Edited pricing.md", seconds: 41),
-                    .reply(id: "w3", markdown: "The change is ready. Allow the push to send it."),
+                    .user(id: "w1", text: "Drop Personal to $10 and Team to $24 on the pricing page"),
+                    .reply(id: "w3", markdown: "I've updated the pricing page. Push the new prices to the site?"),
                 ],
                 live: nil, chats: []
             ),
@@ -315,11 +303,9 @@ enum DemoData {
                         body: "Look for anything **health-related** in today's mail, and tell me only if something needs a reply.",
                         failed: false, sessionId: nil, at: now.addingTimeInterval(-5 * 3600)
                     )),
-                    .work(id: "h0", summary: "Searched email", seconds: 21),
                     .reply(id: "h0r", markdown: "The clinic wrote to move your appointment. Details are in [Travel](arden://session/travel) since it clashes with the flight, and on [their site](https://example.com/clinic)."),
                     .sent(id: "h0s", sessionId: "travel", title: "Travel"),
                     .user(id: "h1", text: "Move my dentist appointment to later this week."),
-                    .work(id: "h1", summary: "Called the clinic's booking page", seconds: 72),
                     .sender(id: "h2", row: SenderRow(
                         kind: .agent, name: "Booker", preview: "Booked **Thursday 15:30**; Friday was full.",
                         body: "Booked **Thursday 15:30**. Friday was full, and Wednesday only had 08:00.",

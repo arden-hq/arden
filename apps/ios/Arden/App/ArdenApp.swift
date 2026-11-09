@@ -7,7 +7,6 @@ struct ArdenApp: App {
     @StateObject private var session = AppSession.shared
 
     init() {
-        Appearance.apply()
         NotificationRouter.shared.register()
     }
 
@@ -43,61 +42,23 @@ struct ArdenApp: App {
 }
 
 struct RootView: View {
-    enum Place: Hashable { case home, spaces, capture }
-
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
-    @State private var place: Place = Self.launchPlace
-    @State private var capturing = false
+    @AppStorage(AppearanceChoice.key) private var appearance = AppearanceChoice.system.rawValue
 
     var body: some View {
-        TabView(selection: selection) {
-            Tab("Home", systemImage: "house", value: Place.home) {
-                HomeView()
-            }
-            .badge(model.home.asks.count)
-
-            Tab("Spaces", systemImage: "square.grid.2x2", value: Place.spaces) {
-                SpacesView()
-            }
-
-            Tab("Capture", systemImage: "plus", value: Place.capture, role: .prominent) {
-                Color.clear
-            }
-        }
-        .tabViewBottomAccessory(isEnabled: model.presence.map { !$0.isReachable } ?? false) {
-            MacLine()
-        }
-        .tint(Palette.ink)
-        .sheet(isPresented: $capturing) {
-            CaptureSheet()
-        }
-        .overlay(alignment: .top) { NoticeBanner() }
-        .onChange(of: model.opening) { _, next in
-            if next != nil { place = .home }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            guard phase == .active else { return }
-            Task {
-                await model.refresh()
-                if await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .authorized {
-                    UIApplication.shared.registerForRemoteNotifications()
+        SpacesView()
+            .overlay(alignment: .top) { NoticeBanner() }
+            .preferredColorScheme(AppearanceChoice(rawValue: appearance)?.scheme)
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .active else { return }
+                Task {
+                    await model.refresh()
+                    if await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .authorized {
+                        UIApplication.shared.registerForRemoteNotifications()
+                    }
                 }
             }
-        }
-    }
-
-    private var selection: Binding<Place> {
-        Binding(
-            get: { place },
-            set: { next in
-                if next == .capture { capturing = true } else { place = next }
-            }
-        )
-    }
-
-    private static var launchPlace: Place {
-        ProcessInfo.processInfo.arguments.contains("-demo-spaces") ? .spaces : .home
     }
 }
 
@@ -106,33 +67,38 @@ struct MacLine: View {
     @EnvironmentObject private var session: AppSession
 
     var body: some View {
-        if let presence = model.presence {
-            HStack(spacing: 8) {
-                Image(systemName: "laptopcomputer")
-                    .foregroundStyle(Palette.inkSoft)
-                Circle()
-                    .strokeBorder(Palette.whisper, lineWidth: 1.5)
-                    .frame(width: 7, height: 7)
-                Text(presence.name).fontWeight(.medium)
-                SwappingText(key: Self.detail(presence.state)) {
-                    Text(Self.detail(presence.state))
-                        .foregroundStyle(Palette.muted)
+        if let presence = model.presence, !presence.isReachable {
+            HStack(spacing: Metrics.gap) {
+                Label(presence.name, systemImage: Self.symbol(presence.state))
+                    .fontWeight(.medium)
+                SwappingText(key: presence.state.words) {
+                    Text(presence.state.words)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                Spacer(minLength: 0)
                 if presence.state == .revoked {
                     Button("Pair again") { session.unpair() }
-                        .fontWeight(.medium)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                 }
             }
-            .font(.subheadline)
-            .padding(.horizontal, 16)
+            .font(.footnote)
+            .padding(.horizontal, Metrics.bubbleX)
+            .padding(.vertical, Metrics.gap)
+            .glassEffect(.regular, in: .capsule)
+            .padding(.bottom, Metrics.gap)
             .accessibilityElement(children: .combine)
         }
     }
 
-    static func detail(_ state: MacPresence.State) -> String {
-        state == .online ? "" : state.words
+    private static func symbol(_ state: MacPresence.State) -> String {
+        switch state {
+        case .online: "laptopcomputer"
+        case .connecting: "arrow.triangle.2.circlepath"
+        case .asleep: "moon.zzz"
+        case .offline, .unreachable: "wifi.slash"
+        case .revoked: "laptopcomputer.slash"
+        }
     }
 }
 
@@ -143,10 +109,10 @@ struct NoticeBanner: View {
         if let notice = model.notice {
             Text(notice)
                 .font(.subheadline)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                .padding(.horizontal, Metrics.lg)
+                .padding(.vertical, Metrics.bubbleY)
                 .glassEffect(.regular, in: .capsule)
-                .padding(.top, 8)
+                .padding(.top, Metrics.gap)
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .task(id: notice) {
                     try? await Task.sleep(for: .seconds(3))

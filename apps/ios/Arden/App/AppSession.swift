@@ -12,6 +12,7 @@ final class AppSession: ObservableObject {
 
     @Published private(set) var mode: Mode = .welcome
     private(set) var paired: PairedMac?
+    private(set) var isDemo = false
 
     var runningModel: AppModel? {
         guard case .running(let model) = mode else { return nil }
@@ -30,6 +31,7 @@ final class AppSession: ObservableObject {
 
     func startDemo(asleep: Bool = false, empty: Bool = false) {
         paired = nil
+        isDemo = true
         replaceMode(.running(AppModel(backend: DemoBackend(asleep: asleep, empty: empty), store: SnapshotStore(macId: "demo"))))
     }
 
@@ -42,11 +44,13 @@ final class AppSession: ObservableObject {
         if let paired { SnapshotStore.remove(macId: paired.macId) }
         PairingKeychain.clear()
         paired = nil
+        isDemo = false
         replaceMode(.welcome, leaving: true)
     }
 
     private func start(_ paired: PairedMac) {
         self.paired = paired
+        isDemo = false
         let model = AppModel(backend: RelayBackend(paired: paired), store: SnapshotStore(macId: paired.macId))
         model.onRevoked = { [weak model] in
             PairingKeychain.clear()

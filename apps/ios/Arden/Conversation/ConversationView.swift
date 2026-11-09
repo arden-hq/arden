@@ -4,37 +4,27 @@ import SwiftUI
 struct ConversationView: View {
     @ObservedObject var model: ConversationModel
     @EnvironmentObject private var app: AppModel
-    @State private var showingChats = false
+
+    private var asks: [Ask] { app.home.asks.filter { $0.sessionId == model.id } }
+
+    private var question: Question? {
+        for case .question(let question) in asks { return question }
+        return nil
+    }
 
     var body: some View {
         TranscriptView(model: model)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                ComposerBar(model: model)
+                VStack(spacing: 0) {
+                    MacLine()
+                    AskDock(asks: asks)
+                    ComposerBar(model: model, question: question)
+                }
+                .background(Palette.paper, ignoresSafeAreaEdges: .bottom)
             }
             .background(Palette.paper)
             .navigationTitle(model.conversation?.title ?? app.knownTitle(model.id) ?? "")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if let chats = model.conversation?.chats, !chats.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            showingChats = true
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "bubble.left")
-                                Text("\(chats.count)").monospacedDigit()
-                                    .contentTransition(.numericText(value: Double(chats.count)))
-                                    .animation(Motion.bump, value: chats.count)
-                            }
-                            .padding(.horizontal, 4)
-                        }
-                        .accessibilityLabel("\(chats.count) other chats")
-                    }
-                }
-            }
-            .sheet(isPresented: $showingChats) {
-                SpaceChatsSheet(chats: model.conversation?.chats ?? [])
-            }
             .onChange(of: model.finished) { Haptics.finished() }
             .task { await model.load() }
             .onDisappear { app.closeConversation(model.id) }
@@ -44,7 +34,6 @@ struct ConversationView: View {
 private struct TranscriptView: View {
     @ObservedObject var model: ConversationModel
     @EnvironmentObject private var app: AppModel
-    @State private var reviewing: Approval?
     @State private var anchor: String?
     @State private var scroll = ScrollPosition(idType: String.self)
     @State private var atBottom = true
@@ -57,6 +46,7 @@ private struct TranscriptView: View {
             }
         }
         .defaultScrollAnchor(.bottom)
+        .scrollFade()
         .scrollPosition($scroll)
         .onChange(of: model.older.count) {
             guard let anchor else { return }
@@ -65,7 +55,7 @@ private struct TranscriptView: View {
             withTransaction(keep) { scroll.scrollTo(id: anchor, anchor: .top) }
         }
         .onScrollGeometryChange(for: Bool.self) { geometry in
-            geometry.visibleRect.maxY - geometry.contentInsets.bottom >= geometry.contentSize.height - 40
+            geometry.visibleRect.maxY - geometry.contentInsets.bottom >= geometry.contentSize.height - Metrics.seenSlack
         } action: { _, bottom in
             atBottom = bottom
             if bottom { unseen = false }
@@ -83,20 +73,20 @@ private struct TranscriptView: View {
                     Group {
                         if unseen {
                             Label("New messages", systemImage: "arrow.down")
-                                .padding(.horizontal, 14)
+                                .padding(.horizontal, Metrics.bubbleX)
                         } else {
                             Image(systemName: "arrow.down")
-                                .frame(width: 36)
+                                .frame(width: Metrics.pill)
                                 .accessibilityLabel("Latest message")
                         }
                     }
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Palette.ink)
-                    .frame(height: 36)
+                    .frame(height: Metrics.pill)
                     .glassEffect(.regular, in: .capsule)
                 }
                 .buttonStyle(.plain)
-                .padding(.bottom, 10)
+                .padding(.bottom, Metrics.gap)
                 .transition(.arriving)
                 .animation(Motion.arrive, value: unseen)
             }
@@ -104,8 +94,9 @@ private struct TranscriptView: View {
             .animation(Motion.arrive, value: atBottom)
         }
         .scrollDismissesKeyboard(.interactively)
-        .sheet(item: $reviewing) { approval in
-            ApprovalSheet(approval: approval)
+        .task(id: asks.map(\.id)) {
+            try? await Task.sleep(for: .milliseconds(250))
+            scroll.scrollTo(edge: .bottom)
         }
     }
 
@@ -113,47 +104,85 @@ private struct TranscriptView: View {
         app.home.asks.filter { $0.sessionId == model.id }
     }
 
+    private var entries: [TranscriptEntry] {
+        let items = (model.items.filter(\.isVisible) + model.pending).map { item in
+            TranscriptEntry.item(item, pending: model.pending.contains { $0.id == item.id })
+        }
+        let drafts = model.drafts.map { TranscriptEntry.draft(id: $0.id, text: $0.text) }
+        let live = model.conversation?.live.map { [TranscriptEntry.live($0)] } ?? []
+        return items + drafts + live + asks.map(TranscriptEntry.ask)
+    }
+
     private var transcript: some View {
-            VStack(alignment: .leading, spacing: 18) {
-                if let conversation = model.conversation {
+            VStack(alignment: .leading, spacing: 0) {
+                if model.conversation != nil {
                     if model.olderCursor != nil {
                         ProgressView()
                             .controlSize(.small)
                             .frame(maxWidth: .infinity)
+                            .padding(.bottom, Space.turn)
                             .onAppear {
                                 anchor = model.items.first(where: \.isVisible)?.id
                                 Task { await model.loadOlder() }
                             }
                     }
-                    ForEach(model.items.filter(\.isVisible) + model.pending) { item in
-                        let pending = model.pending.contains { $0.id == item.id }
-                        TranscriptRow(item: item, sessionId: model.id, onReply: { target in
-                            withAnimation(Motion.arrive) { model.replyingTo = target }
-                        }).equatable()
-                            .opacity(pending ? 0.55 : 1)
-                            .transition(.landing)
-                    }
-                    ForEach(model.drafts, id: \.id) { draft in
-                        MarkdownText(source: draft.text)
-                            .transition(.landing)
-                    }
-                    if let live = conversation.live {
-                        LiveRowView(live: live, stopping: model.stopping)
-                            .transition(.arriving)
-                    }
-                    ForEach(asks) { ask in
-                        AskCard(ask: ask, review: { reviewing = $0 }, showsPlace: false)
-                            .transition(.asymmetric(insertion: .arriving, removal: .opacity.combined(with: .scale(scale: 0.97))))
+                    let all = entries
+                    ForEach(Array(all.enumerated()), id: \.element.id) { index, entry in
+                        entryView(entry)
+                            .padding(.top, TurnRole.gap(before: entry.role, after: index == 0 ? nil : all[index - 1].role))
                     }
                 } else if case .failed(let message) = model.phase {
                     ContentUnavailableView("Can't open this chat", systemImage: "exclamationmark.bubble", description: Text(message))
-                        .padding(.top, 80)
+                        .padding(.top, Metrics.emptyTop)
                 }
             }
             .scrollTargetLayout()
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
+            .padding(.horizontal, Metrics.inset)
+            .padding(.vertical, Metrics.lg)
             .animation(Motion.layout, value: asks.map(\.id))
+    }
+
+    @ViewBuilder private func entryView(_ entry: TranscriptEntry) -> some View {
+        switch entry {
+        case .item(let item, let pending):
+            TranscriptRow(item: item, sessionId: model.id, onReply: { target in
+                withAnimation(Motion.arrive) { model.replyingTo = target }
+            }).equatable()
+                .opacity(pending ? 0.55 : 1)
+                .transition(.landing)
+        case .draft(_, let text):
+            MarkdownText(source: text)
+                .transition(.landing)
+        case .live(let live):
+            LiveRowView(live: live, stopping: model.stopping)
+                .transition(.arriving)
+        case .ask(let ask):
+            AskContext(ask: ask)
+                .transition(.asymmetric(insertion: .arriving, removal: .opacity))
+        }
+    }
+}
+
+private enum TranscriptEntry {
+    case item(TranscriptItem, pending: Bool)
+    case draft(id: String, text: String)
+    case live(LiveRow)
+    case ask(Ask)
+
+    var id: String {
+        switch self {
+        case .item(let item, _): item.id
+        case .draft(let id, _): "draft:\(id)"
+        case .live: "live"
+        case .ask(let ask): "ask:\(ask.id)"
+        }
+    }
+
+    var role: TurnRole {
+        switch self {
+        case .item(.user, _), .item(.handoff, _), .item(.sender, _): .opener
+        default: .continuation
+        }
     }
 }
 
@@ -169,7 +198,7 @@ private struct TranscriptRow: View, Equatable {
     var body: some View {
         switch item {
         case .user(_, let text, let photos, let quote, let recipe, let files):
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Metrics.sm) {
                 if let recipe {
                     Label(recipe, systemImage: "book.closed")
                         .font(.footnote)
@@ -194,14 +223,12 @@ private struct TranscriptRow: View, Equatable {
                     Text(text).foregroundStyle(Palette.ink)
                 }
             }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .bubbleBackground(cornerRadius: 20)
+                .padding(.horizontal, Metrics.bubbleX)
+                .padding(.vertical, Metrics.bubbleY)
+                .bubbleBackground(cornerRadius: Metrics.radiusL)
                 .contextMenu { MessageActions(text: text, reply: nil) }
-                .frame(maxWidth: 300, alignment: .trailing)
+                .frame(maxWidth: Metrics.column, alignment: .trailing)
                 .frame(maxWidth: .infinity, alignment: .trailing)
-        case .work(let turnId, let summary, let seconds):
-            WorkFold(sessionId: sessionId, turnId: turnId, line: seconds.map { "\(summary) in \(RelativeTime.duration($0))" } ?? summary)
         case .reply(let id, let markdown):
             MarkdownText(source: markdown)
                 .contentShape(.rect)
@@ -217,7 +244,32 @@ private struct TranscriptRow: View, Equatable {
             SenderRowView(row: row)
         case .sent(_, let sessionId, let title):
             DoorLine(verb: "Sent to", title: title, destination: sessionId.map { .session(id: $0) })
+        case .file(_, let name, let detail):
+            FileCard(name: name, detail: detail)
         }
+    }
+}
+
+private struct FileCard: View {
+    let name: String
+    let detail: String
+
+    var body: some View {
+        HStack(spacing: Metrics.md) {
+            Image(systemName: "doc.richtext")
+                .font(.title2)
+                .foregroundStyle(.secondary)
+                .frame(width: Metrics.tile, height: Metrics.tile)
+                .background(Palette.sunken, in: .rect(cornerRadius: Metrics.radiusS))
+            VStack(alignment: .leading, spacing: Metrics.hair) {
+                Text(name).font(.body)
+                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(Metrics.md)
+        .background(Palette.card, in: .rect(cornerRadius: Metrics.radiusL))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -228,7 +280,7 @@ private struct HandoffRow: View {
     let at: Date
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Metrics.gap) {
             QuietLine(
                 symbol: "arrowshape.turn.up.left",
                 destination: fromSessionId.map { .session(id: $0) }
@@ -246,13 +298,12 @@ private struct SenderRowView: View {
 
     var body: some View {
         Button { reading = true } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: row.kind.symbol)
-                    .font(.footnote)
-                    .frame(width: 16)
+            HStack(alignment: .capCentre, spacing: Metrics.gap) {
+                RowMark(symbol: row.kind.symbol)
                 Text(line)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
+                    .capCentred(.subheadline)
                 Spacer(minLength: 0)
             }
             .font(.subheadline)
@@ -290,8 +341,9 @@ private struct SenderSheet: View {
         NavigationStack {
             ScrollView {
                 MarkdownText(source: row.body)
-                    .padding(20)
+                    .padding(Metrics.inset)
             }
+            .scrollFade()
             .background(Palette.paper)
             .navigationTitle(row.name.map { "\(row.kind.word) \($0)" } ?? row.kind.word)
             .navigationBarTitleDisplayMode(.inline)
@@ -302,6 +354,7 @@ private struct SenderSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .sheetGround()
     }
 }
 
@@ -312,7 +365,11 @@ private struct DoorLine: View {
 
     var body: some View {
         QuietLine(symbol: "arrow.turn.up.right", destination: destination) {
-            Text("\(verb) **\(title)**\(destination == nil ? "" : " ›")")
+            if destination == nil {
+                Text("\(verb) **\(title)**")
+            } else {
+                Text("\(verb) **\(title)** \(Image(systemName: "chevron.right"))")
+            }
         }
     }
 }
@@ -325,13 +382,12 @@ private struct QuietLine<Label: View>: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        let row = HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: symbol)
-                .font(.footnote)
-                .frame(width: 16)
+        let row = HStack(alignment: .capCentre, spacing: Metrics.gap) {
+            RowMark(symbol: symbol)
             label
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
+                .capCentred(.subheadline)
             Spacer(minLength: 0)
         }
         .font(.subheadline)
@@ -346,141 +402,13 @@ private struct QuietLine<Label: View>: View {
     }
 }
 
-private struct WorkFold: View {
-    let sessionId: String
-    let turnId: String
-    let line: String
-    @EnvironmentObject private var app: AppModel
-    @State private var open = false
-    @State private var steps: Phase = .idle
-
-    enum Phase: Equatable {
-        case idle
-        case loading
-        case loaded([TurnSteps.Step])
-        case failed
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button {
-                withAnimation(Motion.disclosure) { open.toggle() }
-                if open, steps == .idle || steps == .failed { load() }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(line).lineLimit(1)
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .rotationEffect(.degrees(open ? 90 : 0))
-                }
-                .font(.subheadline)
-                .foregroundStyle(Palette.muted)
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint(open ? "Hides the steps" : "Shows the steps")
-
-            if open {
-                Group {
-                    switch steps {
-                    case .idle, .loading:
-                        ProgressView().controlSize(.small)
-                    case .failed:
-                        Text("Couldn't load the steps.").font(.footnote).foregroundStyle(Palette.muted)
-                    case .loaded(let list):
-                        StepRail(steps: list)
-                    }
-                }
-                .transition(.opacity)
-            }
-        }
-    }
-
-    private func load() {
-        steps = .loading
-        Task {
-            do {
-                steps = .loaded(try await app.turnSteps(sessionId, turnId).steps)
-            } catch {
-                steps = .failed
-            }
-        }
-    }
-}
-
-private struct StepRail: View {
-    let steps: [TurnSteps.Step]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(spacing: 0) {
-                        mark(step)
-                            .frame(width: 14, height: 18)
-                        if index < steps.count - 1 {
-                            Rectangle().fill(Palette.line).frame(width: 1).frame(maxHeight: .infinity)
-                        }
-                    }
-                    content(step)
-                        .padding(.bottom, index < steps.count - 1 ? 12 : 0)
-                    Spacer(minLength: 0)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(.leading, 2)
-    }
-
-    @ViewBuilder private func mark(_ step: TurnSteps.Step) -> some View {
-        switch step {
-        case .tool(_, _, _, .failed, _):
-            Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(Palette.danger)
-        case .tool(_, _, _, .running, _):
-            WorkingArc().frame(width: 11, height: 11)
-        case .tool:
-            Circle().fill(Palette.whisper).frame(width: 5, height: 5)
-        case .note:
-            Circle().strokeBorder(Palette.whisper, lineWidth: 1).frame(width: 5, height: 5)
-        }
-    }
-
-    @ViewBuilder private func content(_ step: TurnSteps.Step) -> some View {
-        switch step {
-        case .tool(_, let title, let detail, _, let seconds):
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(title).foregroundStyle(Palette.inkSoft)
-                    if let seconds, seconds > 0 {
-                        Text(RelativeTime.duration(seconds)).monospacedDigit().foregroundStyle(Palette.whisper)
-                    }
-                }
-                .font(.subheadline)
-                .lineLimit(1)
-                if let detail {
-                    Text(detail)
-                        .font(.footnote)
-                        .foregroundStyle(Palette.muted)
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                }
-            }
-        case .note(_, let text):
-            Text(MarkdownBlocks.inline(text))
-                .font(.subheadline)
-                .foregroundStyle(Palette.muted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
 private struct LiveRowView: View {
     let live: LiveRow
     let stopping: Bool
 
     var body: some View {
-        HStack(spacing: 8) {
-            StateRing(kind: .working)
+        HStack(alignment: .capCentre, spacing: Metrics.gap) {
+            ProgressView().controlSize(.small)
             SwappingText(key: stopping ? "Stopping…" : live.text, animation: Motion.drift) {
                 if stopping {
                     Text("Stopping…").foregroundStyle(Palette.muted)
@@ -488,10 +416,12 @@ private struct LiveRowView: View {
                     ShimmerText(text: live.text)
                 }
             }
+            .capCentred(.subheadline)
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 Text("\(RelativeTime.duration(max(0, Int(context.date.timeIntervalSince(live.startedAt)))))")
                     .monospacedDigit()
                     .foregroundStyle(Palette.whisper)
+                    .capCentred(.subheadline)
             }
         }
         .font(.subheadline)
@@ -501,6 +431,7 @@ private struct LiveRowView: View {
 
 private struct ComposerBar: View {
     @ObservedObject var model: ConversationModel
+    let question: Question?
     @EnvironmentObject private var app: AppModel
 
     var body: some View {
@@ -508,7 +439,9 @@ private struct ComposerBar: View {
             placeholder: placeholder,
             working: model.conversation?.live != nil,
             stopping: model.stopping,
-            send: { text, photos in try await model.send(text, photos: photos) },
+            send: { text, photos in
+                if let question { await app.answer(question, with: text, options: []) } else { try await model.send(text, photos: photos) }
+            },
             stop: { await model.stop() },
             replyingTo: model.replyingTo,
             clearReply: { withAnimation(Motion.exit) { model.replyingTo = nil } }
@@ -517,12 +450,13 @@ private struct ComposerBar: View {
     }
 
     private var placeholder: String {
+        if question != nil { return "Or say something else" }
         if let title = model.conversation?.title, model.conversation?.spaceId != nil { return "Message \(title)" }
         return "Message"
     }
 }
 
-private struct Composer: View, Equatable {
+struct Composer: View, Equatable {
     let placeholder: String
     let working: Bool
     let stopping: Bool
@@ -532,6 +466,8 @@ private struct Composer: View, Equatable {
     @State private var text = ""
     @State private var photos: [Photo] = []
     @State private var picked: [PhotosPickerItem] = []
+    @State private var choosingPhotos = false
+    @State private var takingPhoto = false
     @State private var sending = false
     @FocusState private var focused: Bool
 
@@ -544,46 +480,56 @@ private struct Composer: View, Equatable {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Metrics.gap) {
             if let replyingTo {
-                HStack(spacing: 8) {
+                HStack(spacing: Metrics.gap) {
                     QuoteLine(quote: Quote(fromArden: replyingTo.fromArden, text: MessageActions.plain(replyingTo.content)))
                     Spacer(minLength: 0)
                     Button("Don't reply", systemImage: "xmark", action: clearReply)
                         .labelStyle(.iconOnly)
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(Palette.muted)
-                        .frame(width: 28, height: 28)
+                        .frame(width: Metrics.smallHit, height: Metrics.smallHit)
                 }
-                .padding(.top, 4)
-                .padding(.leading, 6)
+                .padding(.top, Metrics.xs)
+                .padding(.leading, Metrics.sm)
                 .transition(.arriving)
             }
             if !photos.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: Metrics.gap) {
                         ForEach(photos) { photo in
                             PhotoThumb(photo: photo) { photos.removeAll { $0.id == photo.id } }
                         }
                     }
-                    .padding(.top, 4)
+                    .padding(.top, Metrics.xs)
                 }
                 .transition(.arriving)
             }
-            HStack(alignment: .bottom, spacing: 8) {
-                PhotosPicker(selection: $picked, maxSelectionCount: 4, matching: .images) {
-                    Text(Image(systemName: "photo"))
+            HStack(alignment: .bottom, spacing: Metrics.gap) {
+                Menu {
+                    Button("Take Photo", systemImage: "camera") { takingPhoto = true }
+                        .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
+                    Button("Photo Library", systemImage: "photo") { choosingPhotos = true }
+                } label: {
+                    Image(systemName: "plus")
                         .font(.body)
                         .foregroundStyle(Palette.inkSoft)
-                        .frame(width: 30)
-                        .padding(.vertical, 8)
+                        .frame(width: Metrics.leadSlot, height: Metrics.fieldLine)
                 }
                 .accessibilityLabel("Add photos")
+                .photosPicker(isPresented: $choosingPhotos, selection: $picked, maxSelectionCount: 4, matching: .images)
+                .fullScreenCover(isPresented: $takingPhoto) {
+                    CameraPicker { data in
+                        if let photo = Photo(from: data) { photos = Array((photos + [photo]).prefix(4)) }
+                    }
+                    .ignoresSafeArea()
+                }
                 TextField(placeholder, text: $text, axis: .vertical)
                     .lineLimit(1...6)
                     .focused($focused)
                     .autocorrectionDisabled(false)
-                    .padding(.vertical, 8)
+                    .frame(minHeight: Metrics.fieldLine)
                 action
             }
         }
@@ -598,42 +544,26 @@ private struct Composer: View, Equatable {
                 picked = []
             }
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 6)
-        .padding(.vertical, 6)
-        .glassEffect(.regular, in: .rect(cornerRadius: 24))
-        .padding(.horizontal, 12)
-        .padding(.bottom, 8)
+        .padding(.leading, Metrics.md)
+        .padding(.trailing, Metrics.roundActionInset)
+        .padding(.vertical, Metrics.fieldInset)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.horizontal, Metrics.inset)
+        .padding(.bottom, Metrics.gap)
         .animation(Motion.arrive, value: hasText)
         .animation(Motion.arrive, value: working)
     }
 
     @ViewBuilder private var action: some View {
         if hasText {
-            Button("Send", systemImage: "arrow.up") { submit() }
-                .labelStyle(.iconOnly)
-                .buttonStyle(SendStyle())
-                .padding(.bottom, 4)
+            RoundAction(title: "Send", symbol: "arrow.up") { submit() }
                 .disabled(sending)
                 .transition(.scale.combined(with: .opacity))
         } else if working {
-            Button {
-                Task { await stop() }
-            } label: {
-                HStack(spacing: 6) {
-                    RoundedRectangle(cornerRadius: 2).frame(width: 10, height: 10)
-                    Text(stopping ? "Stopping…" : "Stop")
-                }
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(Palette.paper)
-                .padding(.horizontal, 14)
-                .frame(height: 34)
-                .background(Palette.ink, in: .capsule)
-            }
-            .disabled(stopping)
-            .padding(.bottom, 2)
-            .sensoryFeedback(.impact(weight: .medium), trigger: stopping) { _, now in now }
-            .transition(.scale.combined(with: .opacity))
+            RoundAction(title: stopping ? "Stopping" : "Stop", symbol: "stop.fill") { Task { await stop() } }
+                .disabled(stopping)
+                .sensoryFeedback(.impact(weight: .medium), trigger: stopping) { _, now in now }
+                .transition(.scale.combined(with: .opacity))
         }
     }
 
@@ -660,33 +590,6 @@ private struct Composer: View, Equatable {
     }
 }
 
-private struct SpaceChatsSheet: View {
-    let chats: [ChatRef]
-    @EnvironmentObject private var app: AppModel
-
-    var body: some View {
-        NavigationStack {
-            List(chats) { chat in
-                NavigationLink {
-                    ConversationView(model: app.conversation(chat.id))
-                } label: {
-                    HStack(spacing: 12) {
-                        StateRing(kind: chat.working ? .working : .idle)
-                        Text(chat.title).lineLimit(1)
-                        Spacer(minLength: 8)
-                        Text(RelativeTime.short(chat.updatedAt))
-                            .font(.footnote)
-                            .foregroundStyle(Palette.whisper)
-                    }
-                }
-            }
-            .navigationTitle("Chats")
-            .navigationBarTitleDisplayMode(.inline)
-        }
-        .presentationDetents([.medium, .large])
-    }
-}
-
 struct PhotoThumb: View {
     let photo: Photo
     let remove: () -> Void
@@ -699,13 +602,13 @@ struct PhotoThumb: View {
                 Palette.tint8
             }
         }
-        .frame(width: 64, height: 64)
-        .clipShape(.rect(cornerRadius: 12))
+        .frame(width: Metrics.thumb, height: Metrics.thumb)
+        .clipShape(.rect(cornerRadius: Metrics.radiusS))
         .overlay(alignment: .topTrailing) {
             Button("Remove photo", systemImage: "xmark.circle.fill", action: remove)
                 .labelStyle(.iconOnly)
                 .foregroundStyle(.white, .black.opacity(0.55))
-                .padding(3)
+                .padding(Metrics.xs)
         }
     }
 }
@@ -714,8 +617,8 @@ struct QuoteLine: View {
     let quote: Quote
 
     var body: some View {
-        HStack(spacing: 6) {
-            Rectangle().fill(Palette.line).frame(width: 2)
+        HStack(spacing: Metrics.sm) {
+            Rectangle().fill(Palette.line).frame(width: Metrics.hair)
             Text("\(quote.fromArden ? "Arden" : "You"): \(quote.text)")
                 .font(.footnote)
                 .foregroundStyle(Palette.muted)
@@ -740,5 +643,25 @@ struct MessageActions: View {
     static func plain(_ markdown: String) -> String {
         let parsed = (try? AttributedString(markdown: markdown, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(markdown)
         return String(parsed.characters)
+    }
+}
+
+private struct AskContext: View {
+    let ask: Ask
+
+    var body: some View {
+        switch ask {
+        case .approval(let approval):
+            ChangeView(change: approval.change)
+        case .question(let question):
+            if let detail = question.detail {
+                Text(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.inkSoft)
+                    .padding(Metrics.md)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Palette.sunken, in: .rect(cornerRadius: Metrics.radiusM))
+            }
+        }
     }
 }

@@ -69,11 +69,6 @@ final class RelayBackend: Backend {
         return Wire.map(try JSONDecoder().decode(Wire.Conversation.self, from: data))
     }
 
-    func turnSteps(sessionId: String, turnId: String) async throws -> TurnSteps {
-        let data = try await request("GET", "/mobile/sessions/\(sessionId)/turns/\(turnId)")
-        return Wire.map(try JSONDecoder().decode(Wire.TurnSteps.self, from: data))
-    }
-
     func openSpace(id: String) async throws -> String {
         struct Opened: Decodable { let session_id: String? ; let conversation_session_id: String? }
         let response = try await request("POST", "/spaces/\(id)/conversation")

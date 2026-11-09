@@ -11,37 +11,41 @@ struct WelcomeView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Spacer(minLength: 24)
-            ArdenMark(size: 64)
+            Spacer(minLength: Space.turn)
+            ArdenMark(size: Metrics.mark)
             Text("Scan the code on your Mac")
-                .font(.display(.title))
+                .font(.title.bold())
                 .multilineTextAlignment(.center)
-                .padding(.top, 22)
+                .padding(.top, Space.turn)
             Text("Arden → Settings → iPhone → Pair an iPhone")
                 .font(.subheadline)
                 .foregroundStyle(Palette.muted)
-                .padding(.top, 6)
+                .padding(.top, Metrics.sm)
 
             ScannerCard(onCode: accept)
-                .padding(.top, 28)
-                .padding(.horizontal, 24)
+                .padding(.top, Space.turn)
+                .padding(.horizontal, Space.turn)
 
             if let problem {
                 Text(problem)
                     .font(.footnote)
                     .foregroundStyle(Palette.danger)
-                    .padding(.top, 10)
+                    .padding(.top, Metrics.gap)
             }
 
-            Spacer(minLength: 24)
+            Spacer(minLength: Space.turn)
 
-            VStack(spacing: 4) {
-                Button("Paste the link instead") { pasting = true }
-                Button("Look around without a Mac") { session.startDemo() }
+            VStack(spacing: Metrics.gap) {
+                Button { pasting = true } label: {
+                    Text("Paste the link instead").frame(maxWidth: .infinity)
+                }
+                Button { session.startDemo() } label: {
+                    Text("Look around without a Mac").frame(maxWidth: .infinity)
+                }
             }
-            .font(.subheadline)
-            .foregroundStyle(Palette.muted)
-            .padding(.bottom, 16)
+            .buttonStyle(.control)
+            .frame(maxWidth: Metrics.column)
+            .padding(.bottom, Metrics.lg)
         }
         .frame(maxWidth: .infinity)
         .background(Palette.paper)
@@ -81,14 +85,13 @@ private struct ScannerCard: View {
             } else {
                 Palette.sunken
                 Image(systemName: "qrcode.viewfinder")
-                    .font(.system(size: 44, weight: .light))
+                    .font(.system(size: Metrics.glyph, weight: .light))
                     .foregroundStyle(Palette.whisper)
             }
         }
         .aspectRatio(1, contentMode: .fit)
-        .frame(maxWidth: 300)
-        .clipShape(.rect(cornerRadius: 28))
-        .overlay { RoundedRectangle(cornerRadius: 28).strokeBorder(Palette.edge, lineWidth: 1) }
+        .frame(maxWidth: Metrics.column)
+        .clipShape(.rect(cornerRadius: Metrics.radiusXL))
     }
 }
 

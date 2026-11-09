@@ -4,7 +4,7 @@ import SwiftUI
 import WidgetKit
 
 struct ArdenLiveActivity: Widget {
-    private let accent = Color(red: 0.788, green: 0.776, blue: 1.0)
+    private let accent = Color(red: 0.878, green: 0.647, blue: 0.282)
 
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ArdenActivityAttributes.self) { context in
@@ -14,12 +14,12 @@ struct ArdenLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Mark().padding(.leading, 4)
+                    Mark().padding(.leading, WidgetMetrics.xs)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     Counts(state: context.state, accent: accent)
                         .font(.subheadline.weight(.semibold))
-                        .padding(.trailing, 4)
+                        .padding(.trailing, WidgetMetrics.xs)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     Text(context.state.line)
@@ -27,7 +27,7 @@ struct ArdenLiveActivity: Widget {
                         .foregroundStyle(.white.opacity(0.75))
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 4)
+                        .padding(.horizontal, WidgetMetrics.xs)
                 }
             } compactLeading: {
                 Mark()
@@ -42,7 +42,7 @@ struct ArdenLiveActivity: Widget {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(accent)
                 } else {
-                    Image("ArdenMark").resizable().scaledToFit().foregroundStyle(.white).frame(width: 16, height: 16)
+                    Image("ArdenMark").resizable().scaledToFit().foregroundStyle(.white).frame(width: WidgetMetrics.islandMark, height: WidgetMetrics.islandMark)
                 }
             }
             .keylineTint(accent)
@@ -55,8 +55,8 @@ private struct LockScreenCard: View {
     let accent: Color
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: WidgetMetrics.gap) {
+            HStack(spacing: WidgetMetrics.md) {
                 Mark()
                 Text("Arden").font(.subheadline.weight(.semibold))
             }
@@ -68,7 +68,7 @@ private struct LockScreenCard: View {
                 .lineLimit(1)
         }
         .foregroundStyle(.white)
-        .padding(16)
+        .padding(WidgetMetrics.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -101,8 +101,8 @@ private struct Mark: View {
             .resizable()
             .scaledToFit()
             .foregroundStyle(.white)
-            .padding(5)
-            .frame(width: 26, height: 26)
-            .background(Color.white.opacity(0.14), in: .rect(cornerRadius: 7))
+            .padding(WidgetMetrics.badgeInset)
+            .frame(width: WidgetMetrics.badge, height: WidgetMetrics.badge)
+            .background(Color.white.opacity(0.14), in: .rect(cornerRadius: WidgetMetrics.badgeRadius))
     }
 }

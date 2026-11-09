@@ -85,6 +85,7 @@ enum Wire {
             let name: String
             let conversation_session_id: String?
             let state_line: StateLine
+            @LossyValue var mark: SpaceLook?
         }
 
         struct Loose: Decodable {
@@ -114,14 +115,13 @@ enum Wire {
 
     enum Item: Decodable {
         case user(id: String, text: String, photos: Int, quote: Quote?, recipe: String?, files: [String])
-        case work(turnId: String, summary: String, seconds: Int?)
         case reply(id: String, markdown: String)
         case handoff(id: String, fromSessionId: String?, fromTitle: String?, markdown: String, at: String)
         case sender(id: String, sender: String, name: String?, preview: String, body: String, failed: Bool, sessionId: String?, at: String)
         case sent(id: String, sessionId: String?, title: String)
 
         enum Keys: String, CodingKey {
-            case kind, id, client_id, text, photos, files, reply_to, recipe, turn_id, summary, seconds, markdown
+            case kind, id, client_id, text, photos, files, reply_to, recipe, markdown
             case from_session_id, from_title, at, sender, name, preview, body, failed, session_id
             case title
         }
@@ -139,12 +139,6 @@ enum Wire {
                     quote: reply.map { Quote(fromArden: $0.role == "assistant", text: $0.text) },
                     recipe: try c.decodeIfPresent(String.self, forKey: .recipe),
                     files: try c.decodeIfPresent([String].self, forKey: .files) ?? []
-                )
-            case "work":
-                self = .work(
-                    turnId: try c.decode(String.self, forKey: .turn_id),
-                    summary: try c.decode(String.self, forKey: .summary),
-                    seconds: try c.decodeIfPresent(Int.self, forKey: .seconds)
                 )
             case "reply": self = .reply(id: try c.decode(String.self, forKey: .id), markdown: try c.decode(String.self, forKey: .markdown))
             case "handoff":
@@ -180,48 +174,6 @@ enum Wire {
 
     struct Rejection: Decodable { let message: String? }
     struct ReplyTo: Decodable { let role: String; let text: String }
-
-    struct TurnSteps: Decodable {
-        enum Step: Decodable {
-            case tool(id: String, title: String, detail: String?, state: String, seconds: Int?)
-            case note(id: String, text: String)
-
-            enum Keys: String, CodingKey { case kind, id, title, detail, state, seconds, text }
-
-            init(from decoder: Decoder) throws {
-                let c = try decoder.container(keyedBy: Keys.self)
-                let id = try c.decode(String.self, forKey: .id)
-                switch try c.decode(String.self, forKey: .kind) {
-                case "note":
-                    self = .note(id: id, text: try c.decode(String.self, forKey: .text))
-                case "tool":
-                    self = .tool(
-                        id: id,
-                        title: try c.decode(String.self, forKey: .title),
-                        detail: try c.decodeIfPresent(String.self, forKey: .detail),
-                        state: try c.decode(String.self, forKey: .state),
-                        seconds: try c.decodeIfPresent(Int.self, forKey: .seconds)
-                    )
-                case let other:
-                    throw DecodingError.dataCorruptedError(forKey: .kind, in: c, debugDescription: "unknown step \(other)")
-                }
-            }
-        }
-
-        let turn_id: String
-        @Lossy var steps: [Step]
-    }
-
-    static func map(_ steps: TurnSteps) -> ArdenTurnSteps {
-        ArdenTurnSteps(turnId: steps.turn_id, steps: steps.steps.map { step in
-            switch step {
-            case .tool(let id, let title, let detail, let state, let seconds):
-                .tool(id: id, title: title, detail: detail, state: state == "failed" ? .failed : state == "running" ? .running : .done, seconds: seconds)
-            case .note(let id, let text):
-                .note(id: id, text: text)
-            }
-        })
-    }
 
 
     static func date(_ iso: String) -> Date {
@@ -289,7 +241,7 @@ enum Wire {
                 case "asks": .asks(line.more > 0 ? "\(line.text) and \(line.more) more" : line.text)
                 default: .quiet
                 }
-                return SpaceSummary(id: space.id, name: space.name, conversationId: space.conversation_session_id, state: state)
+                return SpaceSummary(id: space.id, name: space.name, conversationId: space.conversation_session_id, state: state, preview: line.text.isEmpty ? nil : line.text, look: space.mark)
             },
             loose: spaces.loose.map { LooseChat(id: $0.session_id, title: $0.title, unread: $0.has_unread, working: $0.working ?? false, updatedAt: date($0.updated_at)) }
         )
@@ -303,7 +255,6 @@ enum Wire {
             items: conversation.items.compactMap { item -> TranscriptItem? in
                 switch item {
                 case .user(let id, let text, let photos, let quote, let recipe, let files): .user(id: id, text: text, photos: photos, quote: quote, recipe: recipe, files: files)
-                case .work(let turnId, let summary, let seconds): .work(id: turnId, summary: summary, seconds: seconds)
                 case .reply(let id, let markdown): .reply(id: id, markdown: markdown)
                 case .handoff(let id, let from, let title, let markdown, let at):
                     .handoff(id: id, fromSessionId: from, fromTitle: title, markdown: markdown, at: date(at))
@@ -322,7 +273,6 @@ enum Wire {
 }
 
 typealias ArdenConversation = Conversation
-typealias ArdenTurnSteps = TurnSteps
 typealias ArdenLetter = Letter
 typealias ArdenDiffLine = DiffLine
 

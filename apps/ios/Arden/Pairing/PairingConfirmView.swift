@@ -20,74 +20,67 @@ struct PairingConfirmView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ArdenMark(size: 56)
-                .padding(.top, 36)
-            SwappingText(key: title, animation: Motion.swap) {
-                Text(title)
-                    .font(.display(.title))
-                    .multilineTextAlignment(.center)
-            }
-            .padding(.top, 20)
-
-            if phase == .compare {
-                Text(code)
-                    .font(.system(size: 34, weight: .medium, design: .monospaced))
-                    .tracking(2)
-                    .padding(.vertical, 12)
-                    .padding(.horizontal, 22)
-                    .background(Palette.card, in: .rect(cornerRadius: 16))
-                    .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Palette.edge, lineWidth: 1) }
-                    .padding(.top, 24)
-                    .accessibilityLabel("Code \(code.map(String.init).joined(separator: " "))")
-                    .transition(.arriving)
-                Text("Allow it on your Mac if the codes match.")
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.muted)
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 14)
-            } else {
-                VStack(spacing: 0) {
-                    SettingToggle(
-                        icon: "laptopcomputer",
-                        title: "Keep awake while Arden works",
-                        isOn: $keepAwake
-                    )
-                    RowDivider(inset: 52)
-                    SettingToggle(
-                        icon: "bell",
-                        title: "Notifications",
-                        isOn: $notify
-                    )
+        Form {
+            Section {
+                VStack(spacing: Metrics.lg) {
+                    ArdenMark(size: Metrics.mark)
+                    SwappingText(key: title, animation: Motion.swap) {
+                        Text(title)
+                            .font(.title.bold())
+                            .multilineTextAlignment(.center)
+                    }
+                    if phase == .compare {
+                        Text(code)
+                            .font(.system(.largeTitle, design: .monospaced, weight: .medium))
+                            .tracking(2)
+                            .accessibilityLabel("Code \(code.map(String.init).joined(separator: " "))")
+                            .transition(.arriving)
+                        Text("Allow it on your Mac if the codes match.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
                 }
-                .cardBackground()
-                .padding(.top, 28)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, Metrics.gap)
+                .listRowBackground(Color.clear)
+                .hidesRowSeparators()
+            }
+            if phase != .compare {
+                Section {
+                    Toggle(isOn: $keepAwake) { Label { Text("Keep awake while Arden works") } icon: { Image(systemName: "laptopcomputer") } }
+                        .hidesRowSeparators()
+                    Toggle(isOn: $notify) { Label("Notifications", systemImage: "bell") }
+                        .hidesRowSeparators()
+                }
                 .disabled(phase == .connecting)
             }
-
-            Spacer(minLength: 16)
-
             if case .failed(let failure) = phase {
-                Text(Self.message(failure))
-                    .font(.footnote)
-                    .foregroundStyle(Palette.danger)
-                    .multilineTextAlignment(.center)
-                    .padding(.bottom, 12)
+                Section {
+                    Text(Self.message(failure))
+                        .font(.footnote)
+                        .foregroundStyle(Palette.danger)
+                        .frame(maxWidth: .infinity)
+                        .multilineTextAlignment(.center)
+                        .listRowBackground(Color.clear)
+                        .hidesRowSeparators()
+                }
             }
-
-            primary
-
-            Button("Cancel", action: cancel)
-                .font(.body)
-                .foregroundStyle(Palette.muted)
-                .frame(minHeight: 44)
-                .padding(.top, 4)
         }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 12)
-        .background(Palette.paper)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: Metrics.xs) {
+                primary
+                Button("Cancel", role: .cancel, action: cancel)
+                    .frame(minHeight: Metrics.hit)
+            }
+            .padding(.horizontal, Metrics.inset)
+            .padding(.bottom, Metrics.md)
+        }
         .animation(Motion.swap, value: phase)
         .interactiveDismissDisabled(phase == .connecting || phase == .compare)
+        .presentationDetents([.height(Metrics.pairingSheet), .large])
+        .presentationDragIndicator(.visible)
+        .sheetGround(grouped: true)
         .onDisappear { attempt?.cancel() }
     }
 
@@ -102,18 +95,25 @@ struct PairingConfirmView: View {
     @ViewBuilder private var primary: some View {
         switch phase {
         case .ready:
-            Button("Connect", action: connect).buttonStyle(PillStyle(prominent: true))
+            wide("Connect", action: connect)
         case .connecting:
-            Button("Connecting…") {}.buttonStyle(PillStyle(prominent: true)).disabled(true)
+            wide("Connecting…", action: {}).disabled(true)
         case .compare:
             EmptyView()
         case .failed(let failure):
             if Self.canRetry(failure) {
-                Button("Try again", action: connect).buttonStyle(PillStyle(prominent: true))
+                wide("Try again", action: connect)
             } else {
-                Button("Scan again") { dismiss() }.buttonStyle(PillStyle(prominent: true))
+                wide("Scan again") { dismiss() }
             }
         }
+    }
+
+    private func wide(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.controlProminent)
     }
 
     private static func canRetry(_ failure: RelayClient.PairingFailure) -> Bool {
@@ -173,26 +173,5 @@ struct PairingConfirmView: View {
     private func cancel() {
         attempt?.cancel()
         dismiss()
-    }
-}
-
-struct SettingToggle: View {
-    let icon: String
-    let title: String
-    @Binding var isOn: Bool
-
-    var body: some View {
-        Toggle(isOn: $isOn) {
-            HStack(spacing: 14) {
-                Image(systemName: icon)
-                    .font(.body)
-                    .foregroundStyle(Palette.inkSoft)
-                    .frame(width: 22)
-                Text(title).foregroundStyle(Palette.ink)
-            }
-        }
-        .tint(Palette.success)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
     }
 }

@@ -7,41 +7,28 @@ struct ApprovalSheet: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: Space.block) {
                 AskHeader(place: approval.place, askedAt: approval.askedAt)
                 Text(approval.title)
-                    .font(.display(.title2))
+                    .font(.title2.bold())
                     .foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 ChangeView(change: approval.change)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 24)
+            .padding(.horizontal, Metrics.inset)
+            .padding(.top, Space.turn)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .scrollFade()
         .safeAreaInset(edge: .bottom) {
-            HStack(spacing: 10) {
-                Button("Deny") { decide(false) }
-                    .buttonStyle(PillStyle(prominent: false))
-                Button {
-                    decide(true)
-                } label: {
-                    Label("Allow once", systemImage: "faceid")
-                }
-                .buttonStyle(PillStyle(prominent: true))
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .disabled(model.settling.contains(approval.id))
+            ApprovalActions(approval: approval, decided: { dismiss() })
+                .padding(.horizontal, Metrics.inset)
+                .padding(.vertical, Metrics.md)
+                .disabled(model.settling.contains(approval.id))
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-    }
-
-    private func decide(_ approve: Bool) {
-        Task {
-            if await model.decideWithFeedback(approval, approve: approve) { dismiss() }
-        }
+        .sheetGround()
     }
 }
 
@@ -51,16 +38,16 @@ struct ChangeView: View {
     var body: some View {
         switch change {
         case .diff(let files):
-            VStack(spacing: 10) {
+            VStack(spacing: Metrics.gap) {
                 ForEach(files) { file in DiffCard(file: file) }
             }
         case .command(let command):
             Text(command)
                 .font(.system(.footnote, design: .monospaced))
                 .foregroundStyle(Palette.inkSoft)
-                .padding(12)
+                .padding(Metrics.md)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Palette.tint8, in: .rect(cornerRadius: 12))
+                .background(Palette.tint8, in: .rect(cornerRadius: Metrics.radiusS))
         case .summary(let summary):
             Text(summary)
                 .foregroundStyle(Palette.inkSoft)
@@ -81,24 +68,23 @@ private struct DiffCard: View {
             }
             .font(.footnote)
             .foregroundStyle(Palette.muted)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            Divider().overlay(Palette.line)
+            .padding(.horizontal, Metrics.md)
+            .padding(.vertical, Metrics.gap)
             ForEach(file.lines) { line in
                 Text(prefix(line.kind) + line.text)
                     .font(.system(.footnote, design: .monospaced))
                     .foregroundStyle(Palette.inkSoft)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 2)
+                    .padding(.horizontal, Metrics.md)
+                    .padding(.vertical, Metrics.hair)
                     .background(tint(line.kind))
             }
         }
-        .padding(.bottom, 6)
-        .clipShape(.rect(cornerRadius: 16))
-        .background(Palette.card, in: .rect(cornerRadius: 16))
-        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Palette.edge, lineWidth: 1) }
+        .padding(.bottom, Metrics.sm)
+        .clipShape(.rect(cornerRadius: Metrics.radiusM))
+        .background(Palette.card, in: .rect(cornerRadius: Metrics.radiusM))
+        .overlay { RoundedRectangle(cornerRadius: Metrics.radiusM).strokeBorder(Palette.edge, lineWidth: Metrics.stroke) }
     }
 
     private func prefix(_ kind: DiffLine.Kind) -> String {

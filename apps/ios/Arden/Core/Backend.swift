@@ -17,7 +17,6 @@ protocol Backend: AnyObject {
     func openConversation(id: String) async throws -> Conversation
     func olderPage(sessionId: String, before: String) async throws -> Conversation
     func closeConversation(id: String)
-    func turnSteps(sessionId: String, turnId: String) async throws -> TurnSteps
     func send(sessionId: String, text: String, photos: [Photo], replyTo: ReplyTarget?, clientId: String) async throws
     func answer(questionId: String, text: String, optionId: String?, optionIds: [String]?, clientId: String) async throws
     func decide(approvalId: String, runId: String, approve: Bool, clientId: String) async throws

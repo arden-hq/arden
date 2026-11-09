@@ -99,6 +99,7 @@ struct Approval: Identifiable, Equatable, Sendable, Codable {
     let askedAt: Date
     let title: String
     let change: ChangePreview
+    var actionLabel: String? = nil
 }
 
 enum ChangePreview: Equatable, Sendable, Codable {
@@ -121,6 +122,7 @@ struct DiffLine: Equatable, Sendable, Codable, Identifiable {
 }
 
 enum Destination: Hashable, Sendable, Codable {
+    case home
     case space(id: String)
     case session(id: String)
     case web(URL)
@@ -153,6 +155,9 @@ struct SpaceSummary: Identifiable, Equatable, Sendable, Codable {
     let name: String
     let conversationId: String?
     let state: State
+    var preview: String? = nil
+    var updatedAt: Date? = nil
+    var look: SpaceLook? = nil
 }
 
 struct LooseChat: Identifiable, Equatable, Sendable, Codable {
@@ -220,48 +225,30 @@ struct ReplyTarget: Equatable, Sendable {
 
 enum TranscriptItem: Identifiable, Equatable, Sendable, Codable {
     case user(id: String, text: String, photos: Int = 0, quote: Quote? = nil, recipe: String? = nil, files: [String] = [])
-    case work(id: String, summary: String, seconds: Int?)
     case reply(id: String, markdown: String)
     case handoff(id: String, fromSessionId: String?, fromTitle: String?, markdown: String, at: Date)
     case sender(id: String, row: SenderRow)
     case sent(id: String, sessionId: String?, title: String)
+    case file(id: String, name: String, detail: String)
 
     var id: String {
         switch self {
         case .user(let id, _, _, _, _, _): "user:\(id)"
-        case .work(let turnId, _, _): "work:\(turnId)"
         case .reply(let id, _): "reply:\(id)"
         case .handoff(let id, _, _, _, _): "handoff:\(id)"
         case .sender(let id, _): "sender:\(id)"
         case .sent(let id, _, _): "sent:\(id)"
+        case .file(let id, _, _): "file:\(id)"
         }
     }
 
     var isVisible: Bool {
         switch self {
         case .user(_, let text, let photos, _, _, let files): photos > 0 || !files.isEmpty || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        case .work(_, let summary, _): !summary.isEmpty
         case .reply(_, let markdown): !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        case .handoff, .sender, .sent: true
+        case .handoff, .sender, .sent, .file: true
         }
     }
-}
-
-struct TurnSteps: Equatable, Sendable {
-    enum Step: Identifiable, Equatable, Sendable {
-        enum State: Equatable, Sendable { case done, failed, running }
-        case tool(id: String, title: String, detail: String?, state: State, seconds: Int?)
-        case note(id: String, text: String)
-
-        var id: String {
-            switch self {
-            case .tool(let id, _, _, _, _), .note(let id, _): id
-            }
-        }
-    }
-
-    let turnId: String
-    let steps: [Step]
 }
 
 struct LiveRow: Equatable, Sendable, Codable {

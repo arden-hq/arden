@@ -88,7 +88,7 @@ private struct MarkdownBlocksView: View {
     let depth: Int
 
     var body: some View {
-        VStack(alignment: .leading, spacing: depth == 0 ? 12 : 6) {
+        VStack(alignment: .leading, spacing: depth == 0 ? Space.block : Space.line) {
             ForEach(nodes) { node in
                 MarkdownBlockView(node: node, depth: depth)
             }
@@ -107,14 +107,13 @@ private struct MarkdownBlockView: View {
                 .font(Self.headingFont(level))
                 .foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, depth == 0 ? 4 : 0)
         case .orderedList, .unorderedList:
             MarkdownList(node: node, depth: depth)
         case .blockQuote:
             MarkdownBlocksView(nodes: node.children, depth: depth + 1)
                 .foregroundStyle(Palette.inkSoft)
-                .padding(.leading, 12)
-                .overlay(alignment: .leading) { Rectangle().fill(Palette.line).frame(width: 2) }
+                .padding(.leading, Metrics.md)
+                .overlay(alignment: .leading) { Rectangle().fill(Palette.line).frame(width: Metrics.hair) }
         case .codeBlock(let language):
             if MarkdownBlocks.isMacOnly(language) {
                 MacOnlyBlock()
@@ -122,14 +121,14 @@ private struct MarkdownBlockView: View {
                 CodeBlock(code: String(trimmed.characters))
             }
         case .thematicBreak:
-            Rectangle().fill(Palette.line).frame(height: 1).padding(.vertical, 4)
+            Color.clear.frame(height: Space.line)
         case .table(let columns):
             MarkdownTable(node: node, columns: columns)
         case .paragraph, .none:
             if node.children.isEmpty {
                 Text(linked: trimmed)
                     .foregroundStyle(Palette.ink)
-                    .lineSpacing(3)
+                    .lineSpacing(Space.lead)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             } else {
@@ -156,12 +155,12 @@ private struct MarkdownList: View {
     let depth: Int
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.line) {
             ForEach(node.children) { item in
                 let task = Self.task(item)
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: Metrics.gap) {
                     marker(item, task: task)
-                        .frame(minWidth: 14, alignment: .trailing)
+                        .frame(minWidth: Metrics.marker, alignment: .trailing)
                     MarkdownBlocksView(nodes: task?.item.children ?? item.children, depth: depth + 1)
                 }
             }
@@ -215,21 +214,17 @@ private struct MarkdownTable: View {
                             .font(.subheadline.weight(header ? .semibold : .regular))
                             .foregroundStyle(header ? Palette.ink : Palette.inkSoft)
                             .multilineTextAlignment(textAlignment(columnIndex))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
+                            .padding(.horizontal, Metrics.cellX)
+                            .padding(.vertical, Metrics.cellY)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment(columnIndex))
-                            .background(header ? Palette.tint5 : .clear)
-                            .overlay(alignment: .bottom) {
-                                if rowIndex < node.children.count - 1 {
-                                    Rectangle().fill(Palette.line).frame(height: 1)
-                                }
-                            }
+                            .background(header ? Palette.tint8 : .clear)
                             .layoutValue(key: TableCell.self, value: TableCell.Position(row: rowIndex, column: columnIndex))
                     }
                 }
             }
-            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line, lineWidth: 1) }
-            .clipShape(.rect(cornerRadius: 10))
+            .containerRelativeFrame(.horizontal)
+            .background(Palette.sunken.opacity(0.5))
+            .clipShape(.rect(cornerRadius: Metrics.radiusS))
         }
     }
 
@@ -267,37 +262,38 @@ private struct TableLayout: Layout {
         var heights: [CGFloat]
     }
 
-    func makeCache(subviews: Subviews) -> Measure? { nil }
-
-    private func measure(_ subviews: Subviews, cache: inout Measure?) -> Measure {
-        if let cache { return cache }
+    private func measure(_ subviews: Subviews, width: CGFloat?) -> Measure {
         let positions = subviews.map { $0[TableCell.self] }
         let columns = (positions.map(\.column).max() ?? -1) + 1
         let rows = (positions.map(\.row).max() ?? -1) + 1
-        var widths = Array(repeating: CGFloat(0), count: columns)
+        var ideals = Array(repeating: CGFloat(0), count: columns)
         for (subview, position) in zip(subviews, positions) {
-            let ideal = subview.sizeThatFits(.unspecified).width
-            widths[position.column] = max(widths[position.column], min(ideal, maxColumnWidth))
+            ideals[position.column] = max(ideals[position.column], min(subview.sizeThatFits(.unspecified).width, maxColumnWidth))
+        }
+        var widths = ideals
+        if let width, width.isFinite, ideals.reduce(0, +) > width {
+            var low: CGFloat = Metrics.minColumn, high = maxColumnWidth
+            for _ in 0..<20 {
+                let mid = (low + high) / 2
+                if ideals.map({ min($0, mid) }).reduce(0, +) > width { high = mid } else { low = mid }
+            }
+            widths = ideals.map { min($0, low) }
         }
         var heights = Array(repeating: CGFloat(0), count: rows)
         for (subview, position) in zip(subviews, positions) {
             let height = subview.sizeThatFits(ProposedViewSize(width: widths[position.column], height: nil)).height
             heights[position.row] = max(heights[position.row], height)
         }
-        let measured = Measure(widths: widths, heights: heights)
-        cache = measured
-        return measured
+        return Measure(widths: widths, heights: heights)
     }
 
-    func updateCache(_ cache: inout Measure?, subviews: Subviews) { cache = nil }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Measure?) -> CGSize {
-        let measure = measure(subviews, cache: &cache)
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let measure = measure(subviews, width: proposal.width)
         return CGSize(width: measure.widths.reduce(0, +), height: measure.heights.reduce(0, +))
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Measure?) {
-        let measure = measure(subviews, cache: &cache)
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let measure = measure(subviews, width: bounds.width)
         for subview in subviews {
             let position = subview[TableCell.self]
             let x = bounds.minX + measure.widths[..<position.column].reduce(0, +)
@@ -319,10 +315,10 @@ private struct CodeBlock: View {
                 .font(.system(.footnote, design: .monospaced))
                 .foregroundStyle(Palette.inkSoft)
                 .textSelection(.enabled)
-                .padding(12)
+                .padding(Metrics.md)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.tint8, in: .rect(cornerRadius: 12))
+        .background(Palette.tint8, in: .rect(cornerRadius: Metrics.radiusS))
     }
 }
 
@@ -331,8 +327,8 @@ private struct MacOnlyBlock: View {
         Label("Open on your Mac to see this", systemImage: "laptopcomputer")
             .font(.subheadline)
             .foregroundStyle(Palette.muted)
-            .padding(12)
+            .padding(Metrics.md)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Palette.tint8, in: .rect(cornerRadius: 12))
+            .background(Palette.tint8, in: .rect(cornerRadius: Metrics.radiusS))
     }
 }

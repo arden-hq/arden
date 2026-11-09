@@ -2,74 +2,55 @@ import SwiftUI
 
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var path: [Destination] = []
-    @State private var showingSettings = false
     @State private var reviewing: Approval?
 
     var body: some View {
-        NavigationStack(path: $path) {
-            ScrollView {
-                LoadingSlot(loading: !model.homeLoaded && model.waitingOnMac, label: "Loading Home…") {
-                    if model.homeLoaded { content }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, Metrics.gutter)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
-            }
-            .background(Palette.paper)
-            .navigationTitle("Home")
-            .toolbar(path.isEmpty ? .visible : .hidden, for: .tabBar)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Settings", systemImage: "gearshape") { showingSettings = true }
-                }
-            }
-            .refreshable { await model.refresh() }
-            .navigationDestination(for: Destination.self) { destination in
-                DestinationView(destination: destination)
-            }
-            .sheet(item: $reviewing) { approval in
-                ApprovalSheet(approval: approval)
-            }
-            .sheet(isPresented: $showingSettings) {
-                SettingsView()
-            }
+        List {
+            if model.homeLoaded { content }
         }
-        .ardenLinks($path)
-        .task(id: model.opening) {
-            guard let destination = model.opening else { return }
-            model.opening = nil
-            path = [destination]
+        .listStyle(.insetGrouped)
+        .scrollFade()
+        .background(Color(.systemGroupedBackground), ignoresSafeAreaEdges: .all)
+        .overlay {
+            LoadingSlot(loading: !model.homeLoaded && model.waitingOnMac, label: "Loading Arden…") { EmptyView() }
+        }
+        .navigationTitle("Arden")
+        .navigationBarTitleDisplayMode(.inline)
+        .refreshable { await model.refresh() }
+        .sheet(item: $reviewing) { approval in
+            ApprovalSheet(approval: approval)
         }
     }
 
-    private var content: some View {
-                VStack(alignment: .leading, spacing: 28) {
-                    if !model.home.asks.isEmpty {
-                        VStack(spacing: 10) {
-                            ForEach(model.home.asks) { ask in
-                                AskCard(ask: ask, review: { reviewing = $0 })
-                                    .transition(.asymmetric(insertion: .arriving, removal: .opacity.combined(with: .scale(scale: 0.97))))
-                            }
-                        }
-                    }
-                    if let letter = model.home.letter {
-                        LetterView(letter: letter, nextAt: model.home.nextLetterAt)
-                    } else if model.home.asks.isEmpty, let nextAt = model.home.nextLetterAt {
-                        Text("The first letter comes at \(RelativeTime.clock(nextAt)).")
-                            .font(.body)
-                            .foregroundStyle(Palette.muted)
-                            .padding(.horizontal, 4)
-                            .padding(.top, 4)
-                    }
-                    let listed = model.outbox.filter { $0.listedText != nil }
-                    if !listed.isEmpty {
-                        OutboxList(items: listed)
-                    }
+    @ViewBuilder private var content: some View {
+        ForEach(model.home.asks) { ask in
+            Section {
+                AskCard(ask: ask, review: { reviewing = $0 })
+                    .hidesRowSeparators()
+            }
+        }
+        if let letter = model.home.letter {
+            Section {
+                LetterView(letter: letter, nextAt: model.home.nextLetterAt)
+                    .hidesRowSeparators()
+            }
+        } else if model.home.asks.isEmpty, let nextAt = model.home.nextLetterAt {
+            Section {
+                Text("The first letter comes at \(RelativeTime.clock(nextAt)).")
+                    .foregroundStyle(.secondary)
+                    .hidesRowSeparators()
+            }
+        }
+        let listed = model.outbox.filter { $0.listedText != nil }
+        if !listed.isEmpty {
+            Section("Sends when the Mac wakes") {
+                ForEach(listed) { item in
+                    Label(item.listedText ?? "", systemImage: "clock")
+                        .lineLimit(2)
+                        .hidesRowSeparators()
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .animation(Motion.layout, value: model.home.asks.map(\.id))
+            }
+        }
     }
 }
 
@@ -81,6 +62,8 @@ struct DestinationView: View {
 
     var body: some View {
         switch destination {
+        case .home:
+            HomeView()
         case .session(let id):
             ConversationView(model: model.conversation(id))
         case .space(let id):
@@ -111,6 +94,7 @@ extension Destination {
         let id = url.lastPathComponent
         switch host {
         case "session": self = .session(id: id)
+        case "home": self = .home
         case "space": self = .space(id: id)
         default: return nil
         }
@@ -119,6 +103,7 @@ extension Destination {
     var url: URL {
         switch self {
         case .session(let id): URL(string: "arden://session/\(id)")!
+        case .home: URL(string: "arden://home")!
         case .space(let id): URL(string: "arden://space/\(id)")!
         case .web(let url): url
         }
@@ -130,7 +115,7 @@ struct LetterView: View {
     let nextAt: Date?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Space.block) {
             HStack {
                 Text(dayLabel)
                 Spacer()
@@ -142,7 +127,7 @@ struct LetterView: View {
             ForEach(Array(letter.paragraphs.enumerated()), id: \.offset) { _, paragraph in
                 Text(linked: attributed(paragraph))
                     .font(.body)
-                    .lineSpacing(5)
+                    .lineSpacing(Space.letterLead)
                     .foregroundStyle(Palette.inkSoft)
                     .tint(Palette.ink)
             }
@@ -152,7 +137,6 @@ struct LetterView: View {
                 .monospacedDigit()
                 .foregroundStyle(Palette.muted)
         }
-        .padding(.horizontal, 4)
     }
 
     private var dayLabel: String {
@@ -173,30 +157,5 @@ struct LetterView: View {
             result += piece
         }
         return result
-    }
-}
-
-struct OutboxList: View {
-    let items: [OutboxItem]
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ForEach(items) { item in
-                HStack(spacing: 12) {
-                    StateRing(kind: .idle)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.listedText ?? "").lineLimit(1)
-                        Text("Sends when the Mac wakes")
-                            .font(.footnote)
-                            .foregroundStyle(Palette.muted)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                if item.id != items.last?.id { Divider().overlay(Palette.line).padding(.leading, 44) }
-            }
-        }
-        .cardBackground()
     }
 }
