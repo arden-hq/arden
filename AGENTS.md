@@ -54,19 +54,6 @@ The owner rule, 2026-11-01: "the shared components must work good by default,
 without any 'i checked and fixed padding by 20px in this screen', otherwise we
 would get the same code as before".
 
-Grok and Muse show what holds this. Their pieces with almost no per-screen
-padding fixes are the ones where the container owns its children's layout:
-- Grok menus: 1 fix in 63 items. Grok settings sections: 0 in 34.
-- Muse settings cards: 1 in 196. Muse settings pages: 0 in 50.
-
-Their bare boxes, which screens fill freely, get padded at nearly every site:
-- Grok dialog bodies: about 14 in 40. Grok list items: 5 in 5.
-- Muse popovers: 9 in 9. Muse list cells: 16 in 123.
-
-Evidence: `exploration/references/grok-muse-components.md` in the old `ntrp` repo.
-
-So, in Arden:
-
 1. **The container places its children and sets their spacing.**
    - A surface, card, section, menu or list wraps each child.
    - It puts the gap and the separators between them, and picks the first and last child's inset.
@@ -74,12 +61,10 @@ So, in Arden:
 2. **Children read the container's values.**
    - The container publishes its inset, text line and corner as CSS variables.
    - Children read those variables (`--surface-inset`, the row tokens, `--r-self`), so a child has the right spacing in any container without being told.
-   - Grok does this with `--ui-menu-row-padding-inline` and its siblings.
 3. **Screens pass no spacing, `className` or `style` to structural pieces.**
    - Structural pieces are Surface, its head and body, Section, Card, Stack, the row lists, the menu, and Disclosure.
    - They have closed props: a fixed size or density table, with no open style door.
    - When a screen needs a size the piece lacks, add that step to the piece for every screen. Never patch it at the site.
-   - Grok and Muse both patch missing size steps per site (a 46px list item at 5 of 5 sites); Arden adds the step instead.
 4. **A screen that needs a fix in its own CSS points at a gap in the shared piece.**
    - Fix the piece, measure every consumer (see "Blast radius"), then delete the screen's fix.
    - The layout and css:tokens guards hold the count down.
@@ -89,10 +74,8 @@ So, in Arden:
 The owner rule, 2026-11-01: a fix that breaks something else is not a fix.
 Before building, and again before reporting, list every surface and behavior
 the change touches: every consumer of the component, token, rule or function
-you edit, plus the owner decisions and research notes for that area (AGENTS.md; older
-notes: ISSUES.md and `exploration/references/` in the old `ntrp` repo). Read those decisions and follow them.
-Never contradict a researched or decided behavior. For example, live status
-follows the Grok model in `agent-progress.md`.
+you edit, plus the owner decisions for that area (this file, `docs/`). Follow
+them; never contradict a decided behavior.
 
 Show each listed surface after the change: a screenshot, or a measured rect
 table, for each. A change goes back unmerged when:
@@ -123,12 +106,10 @@ them, follow `docs/copy.md`: show the question or the action itself.
 
 # Temporary demos
 
-Temporary demos and their captures or traces live under the ignored
-`.local/demos/<name>/` root. Reuse the real renderer and styles; do not copy UI.
-Track decision summaries in their appropriate project directories. Purge
-only completed or inactive disposable output after seven days without changes.
-Never purge product source, reusable harnesses, user data, databases, worktrees,
-datasets, or unfinished artifacts. A Desktop rescue ZIP the owner explicitly keeps is exempt.
+Temporary demos and their captures live under the ignored `.local/demos/<name>/`.
+Reuse the real renderer and styles; do not copy UI. Delete finished demo output
+after seven days without changes; never delete source, user data or unfinished
+work.
 
 # Desktop scrolling
 
@@ -149,21 +130,33 @@ its own capped box; the card's title and buttons do not scroll away.
 
 # Desktop performance diagnostics
 
-For UI delays, use the running desktop's bounded recorder before proposing an
-optimization. There is no recording script: the running app serves a local
-HTTP recorder (`/status`, `/start`, `/stop`, `/export`), documented in
-[`apps/desktop/README.md`](apps/desktop/README.md#agent-recording). Export
-saves the trace locally without a file dialog. Use explicit start/stop
-requests; do not toggle recording through renderer JavaScript. Do not
-interrupt a recording the user started.
+For UI delays, record a trace with the running desktop's recorder before
+proposing an optimization ([`apps/desktop/README.md`](apps/desktop/README.md#agent-recording)).
+Do not interrupt a recording the user started. Say which build and which action
+you measured; a fixture capture does not prove the installed build has the change.
+Traces can contain URLs; do not upload them without asking.
 
-Reproduce the reported action during capture, export the JSON, and inspect its
-`arden:` timing entries alongside Chromium work. Recording ends after 60 seconds
-and retains a 64 MB rolling buffer. The trace measures desktop processes;
-server/model waits need the existing model-request diagnostics. A successful
-fixture capture does not prove an installed build contains the change. State
-which build and interaction were measured. Traces can contain URLs and execution
-details; do not upload them without authorization.
+# Pull request descriptions
+
+A full agent-written PR description is accurate but too long to read. Write
+every PR description in this shape
+([Simon Willison, 2026-11-09](https://simonwillison.net/2026/Nov/9/details-summary/)):
+
+1. One or two sentences first: what the change does and whether it needs a
+   close look. Check each claim against the diff; this is the part a person
+   vouches for.
+2. A screenshot when the change is visible.
+3. The full description in a collapsed block, labeled with the model and effort.
+   Keep the blank lines, or GitHub does not render the Markdown inside:
+
+```html
+<details>
+<summary>Claude Opus 5.5, medium effort (the model and effort used)</summary>
+
+…the full description…
+
+</details>
+```
 
 # Engine
 
