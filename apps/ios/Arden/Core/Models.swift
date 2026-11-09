@@ -157,7 +157,6 @@ struct SpaceSummary: Identifiable, Equatable, Sendable, Codable {
     let state: State
     var preview: String? = nil
     var updatedAt: Date? = nil
-    var look: SpaceLook? = nil
 }
 
 struct LooseChat: Identifiable, Equatable, Sendable, Codable {

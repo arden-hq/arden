@@ -181,7 +181,7 @@ final class DemoBackend: Backend {
         guard let index = spaces.spaces.firstIndex(where: { $0.conversationId == sessionId }) else { return }
         let space = spaces.spaces[index]
         guard space.state != state else { return }
-        spaces.spaces[index] = SpaceSummary(id: space.id, name: space.name, conversationId: space.conversationId, state: state, preview: space.preview, updatedAt: .now, look: space.look)
+        spaces.spaces[index] = SpaceSummary(id: space.id, name: space.name, conversationId: space.conversationId, state: state, preview: space.preview, updatedAt: .now)
         onUpdate?(.spaces(spaces))
     }
 }

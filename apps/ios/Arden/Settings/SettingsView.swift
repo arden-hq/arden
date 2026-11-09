@@ -155,7 +155,7 @@ private struct NotificationsSettings: View {
                         }
                     )) {
                         HStack(spacing: Metrics.markGap) {
-                            SpaceOrb(space: space, size: Metrics.markSlot)
+                            SpaceOrb(space: space, look: model.looks[space.id], size: Metrics.markSlot)
                             Text(space.name)
                         }
                     }

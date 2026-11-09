@@ -84,6 +84,9 @@ enum Metrics {
     static let slideResistance: CGFloat = 0.2
     static let slideStretch: CGFloat = 16
     static let photoPreview: CGFloat = 160
+    static let lookOrb: CGFloat = 96
+    static let swatch: CGFloat = 36
+    static let swatchRing: CGFloat = 3
 }
 
 extension Space {

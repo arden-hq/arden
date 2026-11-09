@@ -4,6 +4,7 @@ struct SpacesView: View {
     @EnvironmentObject private var model: AppModel
     @State private var path: [Destination] = []
     @State private var showingSettings = false
+    @State private var lookSpace: SpaceSummary?
     @State private var search = ""
     @State private var spaceChats: [String: [ChatRef]] = [:]
 
@@ -30,6 +31,7 @@ struct SpacesView: View {
                             ForEach(spaceChats[space.id] ?? []) { chat in
                                 Button(chat.title, systemImage: "bubble.left") { path.append(.session(id: chat.id)) }
                             }
+                            Button("Change Look", systemImage: "paintpalette") { lookSpace = space }
                         }
                 }
                 if !chats.isEmpty {
@@ -71,6 +73,7 @@ struct SpacesView: View {
                 DestinationView(destination: destination)
             }
             .sheet(isPresented: $showingSettings) { SettingsView() }
+            .sheet(item: $lookSpace) { SpaceLookSheet(space: $0) }
         }
         .ardenLinks($path)
         .task(id: model.spaces.spaces.map(\.id)) {
@@ -133,11 +136,12 @@ private struct CaptureBar: View {
 }
 
 private struct SpaceRow: View {
+    @EnvironmentObject private var model: AppModel
     let space: SpaceSummary
 
     var body: some View {
         SpaceRowLayout(
-            orb: SpaceOrb(space: space),
+            orb: SpaceOrb(space: space, look: model.looks[space.id]),
             name: space.name,
             time: space.updatedAt.map { RelativeTime.short($0) },
             preview: space.preview ?? askText,

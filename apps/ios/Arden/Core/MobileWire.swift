@@ -85,7 +85,6 @@ enum Wire {
             let name: String
             let conversation_session_id: String?
             let state_line: StateLine
-            @LossyValue var mark: SpaceLook?
         }
 
         struct Loose: Decodable {
@@ -241,7 +240,7 @@ enum Wire {
                 case "asks": .asks(line.more > 0 ? "\(line.text) and \(line.more) more" : line.text)
                 default: .quiet
                 }
-                return SpaceSummary(id: space.id, name: space.name, conversationId: space.conversation_session_id, state: state, preview: line.text.isEmpty ? nil : line.text, look: space.mark)
+                return SpaceSummary(id: space.id, name: space.name, conversationId: space.conversation_session_id, state: state, preview: line.text.isEmpty ? nil : line.text)
             },
             loose: spaces.loose.map { LooseChat(id: $0.session_id, title: $0.title, unread: $0.has_unread, working: $0.working ?? false, updatedAt: date($0.updated_at)) }
         )

@@ -10,6 +10,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var spaces = SpacesSnapshot(spaces: [], loose: []) {
         didSet { OrbPalette.assign(spaces.spaces.map(\.id)) }
     }
+    @Published private(set) var looks = SpaceLookStore.load()
     @Published private(set) var outbox: [OutboxItem] = [] {
         didSet { persist() }
     }
@@ -33,6 +34,11 @@ final class AppModel: ObservableObject {
             if let spaces = cached.spaces { self.spaces = spaces; spacesLoaded = true }
             outbox = cached.outbox
         }
+    }
+
+    func setLook(_ look: SpaceLook, of space: String) {
+        looks[space] = look == .standard ? nil : look
+        SpaceLookStore.save(looks)
     }
 
     private func persist() {

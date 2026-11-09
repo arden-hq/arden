@@ -26,13 +26,13 @@ struct SpaceOrb: View {
 }
 
 extension SpaceOrb {
-    init(space: SpaceSummary, size: CGFloat = Metrics.orb) {
+    init(space: SpaceSummary, look: SpaceLook?, size: CGFloat = Metrics.orb) {
         let state: OrbState = switch space.state {
         case .working: .working
         case .asks: .asking
         case .quiet: .idle
         }
-        self.init(key: space.id, look: space.look, state: state, size: size)
+        self.init(key: space.id, look: look, state: state, size: size)
     }
 
     static func arden(size: CGFloat = Metrics.orb) -> SpaceOrb {

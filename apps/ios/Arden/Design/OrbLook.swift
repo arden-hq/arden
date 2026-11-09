@@ -1,11 +1,11 @@
 import Foundation
 
 struct SpaceLook: Equatable, Sendable, Codable {
-    enum Colour: String, Equatable, Sendable, Codable {
+    enum Colour: String, Equatable, Sendable, Codable, CaseIterable {
         case peach, butter, mint, aqua, sky, lavender, orchid, mono
     }
 
-    enum Medium: String, Equatable, Sendable, Codable {
+    enum Medium: String, Equatable, Sendable, Codable, CaseIterable {
         case pool, swell
 
         var slot: Double { self == .pool ? 0 : 1 }
