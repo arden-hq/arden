@@ -167,11 +167,13 @@ details; do not upload them without authorization.
 
 # Engine
 
-The engine (server, protocol, libraries) is the public repo `arden-engine`,
-checked out beside this one as `../engine`. The desktop takes its packages
-(`@arden-hq/protocol`, `@arden-hq/server`, …) as npm dependencies; until they are
-published, run `just link` in `../engine` and then `bun install` here. A change
-to the engine goes to the engine repo first.
+The engine (server, protocol, libraries) is the public repo `arden-engine`.
+For work on both, check it out beside this one as `../engine`. The desktop takes its packages
+(`@arden-hq/protocol`, `@arden-hq/server`, …) as npm dependencies, and Renovate
+opens one pull request after each engine release. To change both repos together,
+run `just link` in `../engine`, then `just engine local` here; run `just engine npm`
+before you commit (`just check` fails on a committed local link). A change to the
+engine goes to the engine repo first.
 
 # Before every commit
 

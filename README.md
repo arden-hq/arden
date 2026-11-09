@@ -1,9 +1,8 @@
 # Arden app
 
-The private Arden products: the macOS desktop app, the iPhone app and the landing site. The agent server and its libraries are in the public engine repository (`arden-engine`). It sits next to this one as `../engine`.
+The private Arden products: the macOS desktop app, the iPhone app and the landing site. The agent server and its libraries are in the public engine repository (`arden-engine`); the app installs them from npm (`@arden-hq/*`). To change both at once, check the engine out next to this one as `../engine` and run `just engine local` (see `AGENTS.md`).
 
 ```bash
-(cd ../engine && bun install && just build && just link)   # once
 just install
 just desktop
 ```
@@ -20,4 +19,4 @@ Run `just` to list every recipe. `just check` typechecks the desktop and the lan
 | `third-party` | Notices for adapted outside material |
 | `tooling` | Lint, CSS and baseline scripts |
 
-`AGENTS.md` holds the rules for contributors and coding agents. The desktop app links the engine packages with `link:`. Renovate bumps them when the engine is published.
+`AGENTS.md` holds the rules for contributors and coding agents. The desktop app takes the engine packages from npm at an exact version. Renovate opens one pull request after each engine release.

@@ -8,8 +8,9 @@
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx",
     "types": ["vite/client"],
-    // Engine libs typecheck against their source in the linked engine
-    // checkout, as Vite resolves them through `arden-source`. Paths, not
+    // Engine libs typecheck against their TypeScript source (shipped in each
+    // package, or the linked engine checkout), as Vite resolves them through
+    // `arden-source`. Paths, not
     // customConditions: bun honours only paths.
     "paths": {
       "@/*": ["./src/*"],

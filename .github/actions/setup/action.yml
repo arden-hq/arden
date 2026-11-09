@@ -38,23 +38,6 @@ runs:
         key: bun-v2-${{ runner.os }}-${{ runner.arch }}-landing-${{ inputs.landing }}-${{ hashFiles('bun.lock', 'landing/bun.lock') }}
         restore-keys: bun-v2-${{ runner.os }}-${{ runner.arch }}-landing-${{ inputs.landing }}-
 
-    # Until the engine packages are on npm, the app links a checkout of the
-    # public engine repo (the same `bun link` setup as local work).
-    - name: Check out the engine
-      uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      with:
-        repository: esceptico/arden-engine
-        path: .engine
-        persist-credentials: false
-
-    - name: Install, build and link the engine
-      shell: bash
-      working-directory: .engine
-      run: |
-        bun install --frozen-lockfile
-        just build
-        just link
-
     - name: Install dependencies
       shell: bash
       run: bun install --frozen-lockfile

@@ -4,7 +4,7 @@
 # prompts for what only you have and never prints a secret.
 set -euo pipefail
 
-REPO="${REPO:-esceptico/arden-app}"
+REPO="${REPO:-arden-hq/arden-app}"
 KEY_DIR="$HOME/.appstoreconnect/private_keys"
 
 command -v gh >/dev/null || { echo "Install the GitHub CLI (gh) first."; exit 1; }

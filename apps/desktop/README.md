@@ -4,15 +4,14 @@ The Arden app for macOS. It is an Electron client. It starts the Arden server (`
 
 ## Run
 
-You need Node.js 26 or later and Bun. The engine must sit next to this repository, built and linked:
+You need Node.js 26 or later and Bun. The engine packages come from npm. To run against your own engine checkout, see `just engine local` in the root `AGENTS.md`.
 
 ```bash
-(cd ../engine && bun install && just build && just link)   # once
 just install                                                # from the app root
 just desktop                                                # same as: bun run --cwd apps/desktop dev
 ```
 
-`dev` builds the server bundle from the linked engine, then starts Electron and Vite. It refreshes when app source changes. While agents rebuild the repository, run a production renderer instead: `bun run build`, then `bun run start`.
+`dev` builds the server bundle from the engine package, then starts Electron and Vite. It refreshes when app source changes. While agents rebuild the repository, run a production renderer instead: `bun run build`, then `bun run start`.
 
 Electron starts the server on a free loopback port. The server has a capability for each launch. The renderer never gets the address or the capability. Chat needs a configured model provider. Storage and read APIs work without one.
 

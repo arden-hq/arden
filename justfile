@@ -4,7 +4,7 @@ set shell := ["bash", "-uc"]
 default:
     @just --list
 
-# Install the app and landing dependencies. Run `just link` in ../engine first.
+# Install the app and landing dependencies.
 install:
     bun install --frozen-lockfile
     cd landing && bun install --frozen-lockfile
@@ -19,6 +19,7 @@ desktop:
 
 # Typecheck the desktop and landing, run the CSS and compiler checks, lint, check formatting, dead code and import rules.
 check:
+    node tooling/engine-source.mjs check
     bun run --cwd apps/desktop typecheck
     bun run --cwd landing typecheck
     bun run css:tokens
@@ -38,7 +39,7 @@ ratchet:
     node tooling/contract-ratchet.mjs
     bun run depcruise --baseline --baseline-mode shrink-only
 
-# Build the Desktop app (the engine's server is built from the linked engine).
+# Build the Desktop app (its server bundle comes from the @arden-hq/server package).
 build:
     bun run --cwd apps/desktop build
 

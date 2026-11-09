@@ -28,9 +28,9 @@
     "node": ">=26.0.0"
   },
   "devDependencies": {
-    "@arden-hq/server": "link:@arden-hq/server",
-    "@arden-hq/sqlite-thread": "link:@arden-hq/sqlite-thread",
-    "@arden-hq/std": "link:@arden-hq/std",
+    "@arden-hq/server": "0.1.3",
+    "@arden-hq/sqlite-thread": "0.1.3",
+    "@arden-hq/std": "0.1.3",
     "@babel/core": "7.29.7",
     "@base-ui/react": "1.8.0",
     "@floating-ui/dom": "1.8.0",
@@ -85,8 +85,8 @@
     "zustand": "5.0.15"
   },
   "dependencies": {
-    "@arden-hq/answer-ui": "link:@arden-hq/answer-ui",
-    "@arden-hq/protocol": "link:@arden-hq/protocol",
+    "@arden-hq/answer-ui": "0.1.3",
+    "@arden-hq/protocol": "0.1.3",
     "@dnd-kit/core": "6.3.1",
     "@dnd-kit/sortable": "10.0.0",
     "@dnd-kit/utilities": "3.2.2",
