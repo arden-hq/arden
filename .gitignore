@@ -14,3 +14,4 @@ apps/desktop/.cache/
 apps/desktop/electron/vendor/*.cjs
 
 .engine-local.json
+.env*
