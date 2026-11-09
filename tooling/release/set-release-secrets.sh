@@ -24,7 +24,22 @@ echo "1/5  Developer ID certificate. macOS asks for your login password to expor
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 P12_PASSWORD="$(openssl rand -hex 24)"
-security export -k login.keychain-db -t identities -f pkcs12 -P "$P12_PASSWORD" -o "$WORK/all.p12" >/dev/null
+if ! security export -k login.keychain-db -t identities -f pkcs12 -P "$P12_PASSWORD" -o "$WORK/all.p12" >/dev/null; then
+  echo "     The keychain refused. Export it by hand instead: Keychain Access → My Certificates →"
+  echo "     right-click \"$CERT_NAME\" → Export → .p12, with any password."
+  open -a "Keychain Access"
+  read -r -p "     Path to the .p12 [~/Downloads/Certificates.p12]: " P12
+  P12="${P12:-$HOME/Downloads/Certificates.p12}"
+  P12="${P12/#\~/$HOME}"
+  [ -f "$P12" ] || { echo "     Not found: $P12"; exit 1; }
+  read -r -s -p "     The password you set when exporting it: " P12_PASSWORD; echo
+  base64 -i "$P12" | gh secret set CSC_LINK -R "$REPO"
+  set_value CSC_KEY_PASSWORD "$P12_PASSWORD"
+  unset P12_PASSWORD
+  rm -f "$P12"
+  SKIP_CERT=1
+fi
+if [ -z "${SKIP_CERT:-}" ]; then
 # Keep only the Developer ID identity (the keychain may hold other identities).
 openssl pkcs12 -in "$WORK/all.p12" -passin "pass:$P12_PASSWORD" -nodes -legacy 2>/dev/null >"$WORK/all.pem" \
   || openssl pkcs12 -in "$WORK/all.p12" -passin "pass:$P12_PASSWORD" -nodes >"$WORK/all.pem"
@@ -41,6 +56,7 @@ openssl pkcs12 -export -legacy -inkey "$KEY" -in "$WORK/cert.pem" -passout "pass
 base64 -i "$WORK/devid.p12" | gh secret set CSC_LINK -R "$REPO"
 set_value CSC_KEY_PASSWORD "$P12_PASSWORD"
 unset P12_PASSWORD
+fi
 
 # 2. App Store Connect API key.
 [ -f "$API_KEY_FILE" ] || { echo "2/5  Missing $API_KEY_FILE"; exit 1; }
