@@ -215,11 +215,6 @@ export default [
     message: "The transcript's controls wear their own material, never surface-floating."
   },
   {
-    files: ["src/features/chat/components/ReasoningMessage.tsx"],
-    forbid: "Identifier[name=/^(scrollTop|scrollIntoView)$/]",
-    message: "The reasoning window follows its stream in CSS: no scrollTop or scrollIntoView."
-  },
-  {
     files: ["src/features/chat/components/TurnPhase.tsx"],
     forbid: "JSXIdentifier[name='ThinkingRow'], Identifier[name='ThinkingRow']",
     message: "One live-phase line, trail or no trail: the live row says it; no second thinking row."

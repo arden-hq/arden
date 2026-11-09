@@ -89,15 +89,6 @@ for a run. Do not add a bare "Loading…" line.
 - **BlurSwap** rolls overlapping text.
 - **AnimatedNumber** animates numeric reels and supports interruption.
 
-## Timeline
-
-**ThinkingStep** renders one step in a vertical "thinking" timeline. A gutter
-`node`, an icon or dot, sits at the top of the row with a connector below it.
-`last` hides the connector. The label and optional description stack to the
-right. Both the live tail and settled view use this component. It renders spans,
-so it is valid inside a `<button>`. The activity trace combines it with
-`operationLabel`, which maps a tool kind to a natural-language verb and icon.
-
 ## Hooks
 
 Each hook has one file under `src/hooks`.

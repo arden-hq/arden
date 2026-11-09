@@ -88,8 +88,7 @@ interface AgentChatTextReply {
 
 function agentChatTranscript(
   selection: SessionDocumentSelection,
-  messages: ReadonlyArray<HistoryMessage>,
-  showReasoning: boolean
+  messages: ReadonlyArray<HistoryMessage>
 ): {
   readonly replies: AgentChatReply[];
   readonly answering: boolean;
@@ -144,8 +143,7 @@ function agentChatTranscript(
       isHiddenTranscriptMessage({
         role: item.role,
         content: item.content,
-        isMeta: display.isMeta,
-        showReasoning
+        isMeta: display.isMeta
       })
     ) {
       continue;
@@ -256,7 +254,6 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
     return sync?.phase === "failed" ? { kind: "failed" } : { kind: "loading" };
   }, [sync]);
   const currentSessionId = useStore((s) => s.currentSessionId);
-  const showReasoning = useStore((s) => s.prefs.showReasoning);
   const root = useStore((s) =>
     peek?.anchorMessageId ? s.messages.get(peek?.anchorMessageId) : undefined
   );
@@ -308,8 +305,8 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
     () =>
       selection === undefined
         ? { replies: [], answering: false, reasoning: undefined }
-        : agentChatTranscript(selection, messages, showReasoning),
-    [messages, selection, showReasoning]
+        : agentChatTranscript(selection, messages),
+    [messages, selection]
   );
   const reading = selection !== undefined && selectReadingMessage(selection);
   const lastReply = replies[replies.length - 1];

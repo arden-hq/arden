@@ -16,10 +16,6 @@ export function useRoleMessage<R extends Role>(id: string, role: R): UiMessageOf
   });
 }
 
-export function useIsLast(id: string): boolean {
-  return useStore((s) => s.order[s.order.length - 1] === id);
-}
-
 export function useSourceFocused(id: string): boolean {
   return useStore((s) =>
     messageInSourceFocus(s.messages.get(id), s.sourceFocus, s.currentSessionId)

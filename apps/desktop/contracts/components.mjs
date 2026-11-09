@@ -303,7 +303,6 @@ export default [
       "src/components/ui/SearchInput.tsx",
       "src/components/domain/SidebarToggle.tsx",
       "src/features/chat/components/AssistantMessage.tsx",
-      "src/features/chat/components/ReasoningMessage.tsx",
       "src/features/chat/components/Chat.tsx",
       "src/features/chat/components/MessageActions.tsx"
     ],

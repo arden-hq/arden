@@ -6,7 +6,6 @@ type MessageVisibilityInput = {
   content?: string | undefined;
   isMeta?: boolean | undefined;
   startsTurn?: boolean | undefined;
-  showReasoning?: boolean | undefined;
   isCorrespondence?: boolean | undefined;
 };
 
@@ -29,11 +28,10 @@ function messageDisplayPolicy(message: MessageVisibilityInput): MessageDisplayPo
   const isTodoState = message.role === "todo";
   const isHiddenContinuation = isReasoning || isEmptyAssistant || isTodoState;
   const keepsActivityOpen = isEmptyAssistant || isTodoState || isHiddenPromptContinuation;
-  const isRevealedReasoning = isReasoning && message.showReasoning === true;
 
   return {
     hiddenInTranscript:
-      (isHiddenContinuation && !isRevealedReasoning) ||
+      isHiddenContinuation ||
       isHiddenPrompt ||
       isMetaAssistant ||
       message.isCorrespondence === true,
@@ -60,7 +58,6 @@ export function visibleMessageIds({
   metaFlags,
   startsTurnFlags,
   contents,
-  showReasoning,
   correspondenceFlags
 }: {
   ids: string[];
@@ -68,7 +65,6 @@ export function visibleMessageIds({
   metaFlags?: boolean[] | undefined;
   startsTurnFlags?: boolean[] | undefined;
   contents?: string[] | undefined;
-  showReasoning?: boolean | undefined;
   correspondenceFlags?: boolean[] | undefined;
 }): string[] {
   return ids.filter((id, index) => {
@@ -82,7 +78,6 @@ export function visibleMessageIds({
       content,
       isMeta: metaFlags?.[index] ?? false,
       startsTurn: startsTurnFlags?.[index] ?? true,
-      showReasoning,
       isCorrespondence: correspondenceFlags?.[index] ?? false
     });
   });

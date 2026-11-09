@@ -374,33 +374,6 @@
   white-space: nowrap;
 }
 
-.board-reasoning,
-.board-reasoning__step-label {
-  font: var(--type-trail);
-  color: var(--ink);
-}
-.board-reasoning__step-label:has(.dp-running-text) {
-  font: var(--type-trail-active);
-}
-
-.board-reasoning__step-body.md.typeset {
-  max-inline-size: 36rem;
-  margin-top: var(--space-1);
-  font-size: var(--text-body);
-  line-height: var(--leading-reading);
-  color: var(--muted);
-}
-
-.board-reasoning__stream {
-  --scroll-edge-start: 16px;
-  --scroll-edge-end: 0px;
-  display: flex;
-  flex-direction: column-reverse;
-  max-height: 8.75rem;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
 .board-error-message__card {
   border-radius: var(--r-panel);
   box-shadow: var(--shadow-1);

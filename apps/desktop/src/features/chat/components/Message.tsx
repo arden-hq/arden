@@ -1,7 +1,6 @@
 import { useStore } from "@/stores";
 import { UserMessage } from "@/features/chat/components/UserMessage";
 import { AssistantMessage } from "@/features/chat/components/AssistantMessage";
-import { ReasoningMessage } from "@/features/chat/components/ReasoningMessage";
 import { StatusMessage, ErrorMessage } from "@/features/chat/components/SimpleMessages";
 import { ActivityMessage } from "@/features/chat/components/ActivityMessage";
 import { SenderRow } from "@/features/chat/components/SenderRow";
@@ -42,7 +41,7 @@ export function Message({ id, isFinal = true }: { id: string; isFinal?: boolean 
     case "assistant":
       return <AssistantMessage id={id} isFinal={isFinal} />;
     case "reasoning":
-      return <ReasoningMessage id={id} />;
+      return null;
     case "activity":
       return <ActivityMessage id={id} />;
     case "todo":

@@ -58,7 +58,6 @@ export const DEFAULT_PREFS: Prefs = {
   browserPreviewPosition: null,
   quickCaptureShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT,
   handCaptureShortcut: HAND_CAPTURE_BOTH_COMMAND,
-  showReasoning: false,
   automaticUpdates: true,
   notificationLevel: "needs_you",
   dictationEngine: "chatgpt",
@@ -96,8 +95,7 @@ function decodePrefs(value: unknown): Prefs | undefined {
     typeof value.browserAutoScale !== "boolean" ||
     (value.linkOpenBehavior !== "system" && value.linkOpenBehavior !== "arden") ||
     !isBrowserPreviewPosition(value.browserPreviewPosition) ||
-    typeof value.quickCaptureShortcut !== "string" ||
-    typeof value.showReasoning !== "boolean"
+    typeof value.quickCaptureShortcut !== "string"
   )
     return undefined;
   return {
@@ -125,7 +123,6 @@ function decodePrefs(value: unknown): Prefs | undefined {
       typeof value.handCaptureShortcut === "string"
         ? value.handCaptureShortcut
         : HAND_CAPTURE_BOTH_COMMAND,
-    showReasoning: value.showReasoning,
     automaticUpdates: value.automaticUpdates !== false,
     notificationLevel: isNotificationLevel(value.notificationLevel)
       ? value.notificationLevel

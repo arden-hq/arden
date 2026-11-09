@@ -46,7 +46,6 @@ const APPEARANCE_KEYS = [
   "readingTextSize",
   "reduceMotion",
   "thinkingIntensity",
-  "showReasoning",
   "linkOpenBehavior",
   "quickCaptureShortcut",
   "handCaptureShortcut",
@@ -118,7 +117,6 @@ export function AppearanceTab() {
     readingWidth,
     readingTextSize,
     reduceMotion,
-    showReasoning,
     linkOpenBehavior,
     notificationLevel,
     dictationEngine,
@@ -283,16 +281,6 @@ export function AppearanceTab() {
                   </IntensityTabs.Tab>
                 ))}
               </IntensityTabs.Tabs>
-            }
-          />
-          <SettingsSettingRow
-            title="Show reasoning"
-            control={
-              <SwitchControl
-                checked={showReasoning}
-                onChange={(next) => setPref("showReasoning", next)}
-                aria-label="Show reasoning"
-              />
             }
           />
           <SettingsSettingRow

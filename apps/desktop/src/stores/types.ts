@@ -127,7 +127,6 @@ export interface Prefs {
   quickCaptureShortcut: string;
   handCaptureShortcut: string;
   automaticUpdates: boolean;
-  showReasoning: boolean;
   onboarding: OnboardingStep;
   approveChordHint: ApproveChordHint;
   imageSites: ReadonlyArray<ImageSite>;

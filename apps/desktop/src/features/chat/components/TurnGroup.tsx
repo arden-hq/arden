@@ -56,7 +56,6 @@ export const TurnGroup = memo(function TurnGroup({
   const workError = activeRequest?.phase === "failed" ? activeRequest.error : null;
   const workLoaded = hydratedPage !== undefined || authorityBefore !== undefined;
 
-  const showReasoning = useStore((state) => state.prefs.showReasoning);
   const candidateIds = useMemo(
     () => Array.from(new Set([...childIds, ...hydratedWorkIds])),
     [childIds, hydratedWorkIds]
@@ -70,8 +69,8 @@ export const TurnGroup = memo(function TurnGroup({
     )
   );
   const turnItemIds = useMemo(
-    () => orderedTurnItemIds(childIds, candidateIds, hydratedWorkIds, itemKeys, showReasoning),
-    [childIds, candidateIds, hydratedWorkIds, itemKeys, showReasoning]
+    () => orderedTurnItemIds(candidateIds, hydratedWorkIds, itemKeys),
+    [candidateIds, hydratedWorkIds, itemKeys]
   );
   const selectDisplay = useMemo(() => createTurnDisplaySelector(turnItemIds), [turnItemIds]);
   const displayById = useStore((state) => selectDisplay(state.messages));
@@ -98,7 +97,7 @@ export const TurnGroup = memo(function TurnGroup({
       })
     )
   );
-  const hasVisibleWork = hasVisibleTurnWork({ turn, showReasoning });
+  const hasVisibleWork = hasVisibleTurnWork({ turn });
   const fallbackWorkPhaseKey =
     !hasProjectedWork && hasVisibleWork ? (phases[0]?.key ?? turnId) : null;
   const pagingOwnerKey =
@@ -173,17 +172,14 @@ export const TurnGroup = memo(function TurnGroup({
 });
 
 function orderedTurnItemIds(
-  childIds: readonly string[],
   candidateIds: readonly string[],
   hydratedWorkIds: readonly string[],
-  itemKeys: readonly (boolean | number | undefined)[],
-  showReasoning: boolean
+  itemKeys: readonly (boolean | number | undefined)[]
 ): string[] {
   const hydrated = new Set(hydratedWorkIds);
-  const children = new Set(childIds);
   const entries = candidateIds.flatMap((id, index) => {
     const isReasoning = itemKeys[index * 3] === true;
-    if (!showReasoning && isReasoning && hydrated.has(id) && !children.has(id)) return [];
+    if (isReasoning) return [];
     return [
       {
         id,

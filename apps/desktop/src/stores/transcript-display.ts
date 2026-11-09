@@ -43,8 +43,7 @@ export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta
     activity.items.length > 0 &&
     activity.items.every((item) => isAskCall(item.kind));
   const hasPagedToolWork =
-    message.id === message.turnId &&
-    hasVisibleTurnWork({ turn: message.turn, showReasoning: false });
+    message.id === message.turnId && hasVisibleTurnWork({ turn: message.turn });
   const phaseRole = phaseRoleOf(message.role, {
     askOnly,
     correspondence,

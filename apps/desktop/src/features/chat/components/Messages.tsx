@@ -224,7 +224,6 @@ export function Messages() {
       correspondenceFlags
     };
   }, [order, transcriptDisplay, undisplayedMessages, automationContentFlags]);
-  const showReasoning = useStore((s) => s.prefs.showReasoning);
   const visibleOrder = useMemo(
     () =>
       visibleMessageIds({
@@ -233,10 +232,9 @@ export function Messages() {
         metaFlags,
         startsTurnFlags,
         contents: contentFlags,
-        showReasoning,
         correspondenceFlags
       }),
-    [order, roles, metaFlags, startsTurnFlags, contentFlags, showReasoning, correspondenceFlags]
+    [order, roles, metaFlags, startsTurnFlags, contentFlags, correspondenceFlags]
   );
 
   const hostingTurns = useTurnsHostingBlocks();
