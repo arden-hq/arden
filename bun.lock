@@ -19,7 +19,7 @@
     },
     "apps/desktop": {
       "name": "arden-desktop",
-      "version": "2.0.1",
+      "version": "2.0.2",
       "dependencies": {
         "@arden-hq/answer-ui": "0.1.4",
         "@arden-hq/protocol": "0.1.4",
