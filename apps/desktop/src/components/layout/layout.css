@@ -142,6 +142,7 @@
 .surface-head {
   --line-pad-start: var(--head-pad-start);
   --line-inset-end: var(--head-inset-end);
+  --line-end-min: 0px;
   --line-hangs: 0;
   container: surface-head / inline-size;
   flex: none;
@@ -238,6 +239,32 @@
   letter-spacing: var(--tracking-title);
   text-wrap: balance;
   white-space: normal;
+}
+.surface-head__title > .surface-head__parent {
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-mark);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  transition: color var(--motion-snap) var(--smooth-out);
+}
+.surface-head__title > .surface-head__parent:hover {
+  color: var(--ink);
+}
+.surface-head__title > .surface-head__crumb {
+  flex: none;
+  margin-inline: var(--space-1);
+  color: var(--muted);
+}
+.surface-head__title > .surface-head__current {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .surface-head[data-kind="bar"] .surface-head__lead {
   gap: var(--space-1-5);

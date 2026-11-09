@@ -51,9 +51,12 @@
   --head-pad-bottom: 0px;
   --head-min-height: var(--modal-head-height);
 }
-/* A reading page's title stands on its body's text line (the card inset). */
+/* A reading page's head and body share one column (--page-inline): the title stands on
+   the body's text line (the card inset) and the last end control's fill ends on the card's
+   outer edge, so the head adds no end inset of its own. */
 .surface-page[data-page="reading"] > .surface-head {
   --head-pad-start: var(--card-inset);
+  --head-inset-end: 0px;
   --head-title-inset: 0px;
 }
 .surface-page[data-page="editor"] {

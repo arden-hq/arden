@@ -30,6 +30,7 @@ const TITLE_TAG = { page: "h1", bar: "h2", peek: "h2", dialog: "strong" } as con
 
 export function SurfaceHead({
   back,
+  parent,
   title,
   nav,
   titleId,
@@ -46,6 +47,7 @@ export function SurfaceHead({
   row
 }: {
   back?: ReactNode;
+  parent?: { readonly label: string; readonly onOpen: () => void } | undefined;
   title?: ReactNode;
   nav?: ReactNode;
   titleId?: string | undefined;
@@ -63,7 +65,8 @@ export function SurfaceHead({
 }) {
   const kind = useSurfaceKind();
   const Title = TITLE_TAG[kind];
-  const whole = titleText ?? (typeof title === "string" ? title : undefined);
+  const own = titleText ?? (typeof title === "string" ? title : undefined);
+  const whole = parent === undefined || own === undefined ? own : `${parent.label} › ${own}`;
   const [titleRef, cut] = useTruncated<HTMLHeadingElement>(whole ?? "");
   const end =
     actions != null || onClose !== undefined ? (
@@ -102,7 +105,17 @@ export function SurfaceHead({
             data-wrap={wrap}
             onClick={onTitleClick}
           >
-            {title}
+            {parent === undefined ? (
+              title
+            ) : (
+              <>
+                <button type="button" className="surface-head__parent" onClick={parent.onOpen}>
+                  {parent.label}
+                </button>
+                <ChevronRight className="surface-head__crumb" size={ICON.MD} aria-hidden="true" />
+                <span className="surface-head__current">{title}</span>
+              </>
+            )}
           </Title>
         </Tooltip>
       )}

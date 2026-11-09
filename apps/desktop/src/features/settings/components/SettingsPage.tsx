@@ -11,7 +11,6 @@ import {
   type ComponentPropsWithoutRef,
   type ReactNode
 } from "react";
-import { ChevronLeft } from "@/components/icons";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import { Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
@@ -19,7 +18,6 @@ import { Card, SurfaceBody, SurfaceHead, SurfacePage } from "@/components/layout
 import { StatusMark } from "@/components/ui/StatusMark";
 import { Skeleton, SkeletonGroup } from "@/components/ui/Skeleton";
 import { useLatest } from "@/lib/react/useLatest";
-import { ICON } from "@/lib/theme/icons";
 
 interface SubPageHead {
   readonly title: string;
@@ -71,14 +69,7 @@ export function SettingsPage({
     <SettingsHeadContext.Provider value={registry}>
       <SurfacePage kind="reading" labelledBy={titleId}>
         <SurfaceHead
-          back={
-            subPage ? (
-              <button type="button" className="settings-page-back" onClick={subPage.onBack}>
-                <ChevronLeft size={ICON.XS} aria-hidden="true" />
-                {subPage.backLabel}
-              </button>
-            ) : undefined
-          }
+          parent={subPage ? { label: subPage.backLabel, onOpen: subPage.onBack } : undefined}
           title={subPage?.title ?? title}
           titleId={titleId}
           actions={action}

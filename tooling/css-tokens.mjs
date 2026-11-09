@@ -32,7 +32,7 @@ const selectorSubjects = (selector) => selectorsOf(selector).map((part) => subje
 
 const contentStructure = /\.(?:layout-(?:section(?:__[\w-]+)?|card(?:-block)?|stack|links))(?![\w-])/
 const surfaceStructure = /\.(?:surface-page|surface-head(?:__[\w-]+)?|layout-body|surface-nav|layout-foot)(?![\w-])/
-const surfaceGeometry = /(?:^|[;\s])(?:padding(?:-[\w-]+)?|margin(?:-[\w-]+)?|gap|row-gap|column-gap|(?:min-|max-)?(?:width|height)|display|grid(?:-[\w-]+)?|border-radius|--(?:page-[\w-]+|head-[\w-]+|surface-inset|text-inset|content-gutter|diff-inset))\s*:/
+const surfaceGeometry = /(?:^|[;\s])(?:padding(?:-[\w-]+)?|margin(?:-[\w-]+)?|gap|row-gap|column-gap|(?:min-|max-)?(?:width|height)|display|grid(?:-[\w-]+)?|border-radius|--(?:page-[\w-]+|head-[\w-]+|line-(?:end-min|inset-end|pad-[\w-]+)|surface-inset|text-inset|content-gutter|diff-inset))\s*:/
 const ROW_HAIRLINES_OWNER = "apps/desktop/src/components/layout/row-hairlines.css"
 const isRowHairline = (name, rule) =>
   name === ROW_HAIRLINES_OWNER && rule.selector.startsWith(":where(") &&

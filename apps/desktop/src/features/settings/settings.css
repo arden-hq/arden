@@ -36,24 +36,6 @@
   overflow: hidden;
 }
 
-.settings-page-back {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  height: 18px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font: var(--type-meta);
-  cursor: pointer;
-  transition: color var(--motion-snap) var(--smooth-out);
-}
-
-.settings-page-back:hover {
-  color: var(--ink);
-}
-
 .settings-list-search {
   width: 100%;
   min-width: 0;
