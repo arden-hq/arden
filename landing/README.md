@@ -24,11 +24,23 @@ bun run typecheck
 
 ## The demos
 
-The two demo stages play clips recorded earlier from the real app. Each frame is the DOM of the desktop app's `<App/>`, shown with the app's built stylesheet. The recording code is not in this repo.
+The two demo stages play clips recorded earlier from the real app. Each frame is the DOM of the desktop app's `<App/>`, shown with the app's built stylesheet.
 
 - `src/demo/DemoStage.tsx` shows a row of moments over a Mac. The Mac plays them in turn until the visitor picks one.
 - `src/demo/mac/` draws the Mac: menu bar, Dock, Mail window, the hand-off note and the camera. `MacController` implements `MacBridge` (`src/demo/bridge.ts`).
 - The director in `src/demo/player/` plays steps in order. It knows no scene by name. The view morphs between frames.
 - Each frame after the first in a scene is a patch to the one before it, in `public/demo/frames.json`.
+
+### Updating the demos
+
+Run these three commands in order. The first records the scenes into `landing/.capture/`. The second builds the app stylesheet. The third packs both into `public/demo/`.
+
+```bash
+cd apps/desktop && node demo/capture.mjs
+cd apps/desktop && bunx vite build
+cd landing && node scripts/pack-demo.mjs
+```
+
+`node demo/capture.mjs refs hand` records only those scenes.
 
 `scripts/invoice-mail.html` renders the screenshot in the hand-off scene (add `?dark` for dark mode).

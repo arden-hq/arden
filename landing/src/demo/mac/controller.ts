@@ -145,7 +145,7 @@ export class MacController implements MacBridge {
   }
 
   noteOpen(ms: number): Promise<void> {
-    const open = this.noteEl?.querySelector(".hand-note__primary");
+    const open = this.noteEl?.querySelector(".hand-note__actions button");
     return new Promise((resolve) => {
       const done = () => {
         clearTimeout(timer);

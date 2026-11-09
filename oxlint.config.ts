@@ -193,7 +193,7 @@ export default defineConfig({
   categories: { correctness: "off" },
   plugins: [],
   options: { typeAware: true },
-  ignorePatterns: ["landing/**"],
+  ignorePatterns: ["landing/**", "apps/desktop/demo/**"],
   overrides: [
     {
       files: [allFiles],

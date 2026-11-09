@@ -25,7 +25,13 @@
         "electron/**/*.{cjs,ts}!",
         "scripts/**/*.{mjs,cjs}"
       ],
-      "ignoreDependencies": ["@arden-hq/server", "@arden-hq/sqlite-thread"],
+      "ignoreDependencies": [
+        "@arden-hq/server",
+        "@arden-hq/sqlite-thread",
+        "@happy-dom/global-registrator",
+        "bun-types",
+        "happy-dom"
+      ],
       "paths": { "@/*": ["./src/*"] },
       "typescript": { "config": ["tsconfig.json"] }
     }
