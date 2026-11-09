@@ -435,6 +435,10 @@ def user_bubble_rights(s, y0, y1):
 
 
 
+def gname7(s, name, line):
+    return first_glyph(s, name[0], line[0] - 1, line[1] + 1, width=7, tol=60)
+
+
 def spaces_rows(s):
     prof = top_button(s)
     if prof is None:
@@ -468,7 +472,8 @@ def spaces(s, tag):
             eq(tag, f"row {i} spinner right edge vs 420", spin[2], s.right)
             eq(tag, f"row {i} spinner centre vs name cap centre", cy(spin), cy(gname))
             continue
-        eq(tag, f"row {i} name ink centre vs time ink centre", cy(name), cy(time))
+        gtime = first_glyph(s, time[0], name_line[0] - 1, name_line[1] + 1, width=7, tol=60)
+        eq(tag, f"row {i} name first-letter ink centre vs time first-glyph ink centre", cy(gname7(s, name, name_line)), cy(gtime))
         info(tag, f"row {i} name ink {cy(name):.2f} time ink {cy(time):.2f}, time right {time[2]:.2f}")
     for i in (1, 2):
         pl = previews[i]

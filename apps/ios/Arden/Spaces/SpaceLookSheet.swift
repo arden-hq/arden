@@ -13,32 +13,31 @@ struct SpaceLookSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    SpaceOrb(key: space.id, look: look, size: Metrics.lookOrb)
-                        .frame(maxWidth: .infinity)
+            VStack(spacing: 0) {
+                SpaceOrb(space: space, look: look, size: Metrics.lookOrb)
+                    .padding(.vertical, Metrics.lg)
+                    .frame(maxWidth: .infinity)
+                Form {
+                    Section {
+                        Picker("Medium", selection: medium) {
+                            ForEach(SpaceLook.Medium.allCases, id: \.self) { medium in
+                                Text(medium.title).tag(medium)
+                            }
+                        }
+                        .pickerStyle(.segmented)
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets())
-                }
-                .listSectionSpacing(.compact)
-                Section {
-                    Picker("Medium", selection: medium) {
-                        ForEach(SpaceLook.Medium.allCases, id: \.self) { medium in
-                            Text(medium.title).tag(medium)
-                        }
                     }
-                    .pickerStyle(.segmented)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                }
-                Section("Colour") {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Metrics.md), count: Self.columns), spacing: Metrics.md) {
-                        ForEach(colours, id: \.self) { colour in
-                            swatch(colour)
+                    Section("Colour") {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Metrics.md), count: Self.columns), spacing: Metrics.md) {
+                            ForEach(colours, id: \.self) { colour in
+                                swatch(colour)
+                            }
                         }
+                        .padding(.vertical, Metrics.gap)
                     }
-                    .padding(.vertical, Metrics.gap)
                 }
+                .contentMargins(.top, 0, for: .scrollContent)
             }
             .navigationTitle(space.name)
             .navigationBarTitleDisplayMode(.inline)
@@ -77,8 +76,10 @@ struct SpaceLookSheet: View {
                 .frame(width: Metrics.swatch, height: Metrics.swatch)
                 .clipShape(.circle)
                 .overlay { Circle().strokeBorder(Palette.edge, lineWidth: Metrics.stroke) }
-                .padding(Metrics.hair)
-                .overlay { if chosen { Circle().strokeBorder(Palette.accent, lineWidth: Metrics.swatchRing) } }
+                .padding(Metrics.swatchHalo)
+                .overlay {
+                    if chosen { Circle().strokeBorder(Palette.accent, lineWidth: Metrics.swatchRing) }
+                }
                 .frame(maxWidth: .infinity, minHeight: Metrics.hit)
                 .contentShape(.rect)
         }

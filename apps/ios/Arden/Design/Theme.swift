@@ -86,7 +86,9 @@ enum Metrics {
     static let photoPreview: CGFloat = 160
     static let lookOrb: CGFloat = 96
     static let swatch: CGFloat = 36
-    static let swatchRing: CGFloat = 3
+    static let swatchRing: CGFloat = 2
+    static let swatchGap: CGFloat = 3
+    static let swatchHalo: CGFloat = swatchRing + swatchGap
 }
 
 extension Space {
