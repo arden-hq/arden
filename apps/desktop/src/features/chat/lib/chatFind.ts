@@ -1,5 +1,3 @@
-export type FindScope = "chat" | "all";
-
 export interface FindMatch {
   readonly messageId: string;
   readonly occurrence: number;
@@ -52,6 +50,7 @@ export function landingTurns(): { begin: () => () => boolean; cancel: () => void
   };
 }
 
+/** The engine skips shorter finds across all chats. */
 export const ALL_CHATS_MIN_CHARS = 2;
 
 export function snippetSegments(

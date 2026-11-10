@@ -631,7 +631,7 @@ const pickerLayoutSelectors = new Set([
   '.picker-layout__results',
   '.picker-layout__heading',
   '[data-picker-layout="catalog"] .picker-layout__heading',
-  '[data-palette-kind="notes"]',
+  '[data-palette-kind="detailed"]',
   '.command-palette__group [cmdk-group-items]',
   '[data-picker-layout="catalog"] .picker-layout__search',
   '.model-picker__group:not(:last-child)',

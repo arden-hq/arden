@@ -8,7 +8,7 @@ import { AskHost } from "@/components/domain/AskHost";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { ModalScrim } from "@/components/ui/ModalScrim";
 import { Toaster } from "@/components/ui/Toaster";
-import { AgentChatPeek, RecipeEditorHost } from "@/features/chat";
+import { AgentChatPeek, ChatSearchPalette, RecipeEditorHost } from "@/features/chat";
 import { CommandPalette } from "@/features/command-palette";
 import { FeedbackPanel, ProblemReport } from "@/features/feedback";
 import { DeveloperPanel } from "@/features/inspect";
@@ -40,6 +40,7 @@ export function ShellOverlays({
       </ErrorBoundary>
       <ProcessesModal />
       <CommandPalette />
+      <ChatSearchPalette />
       <ModalScrim />
       <MarkdownViewer />
       <ShortcutsSheet />

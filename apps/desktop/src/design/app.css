@@ -232,49 +232,11 @@ html[data-desktop="true"]:not([data-fullscreen="true"]) {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.find-bar:has(.find-bar__results) {
-  border-radius: var(--r-menu);
-}
-.find-bar__results {
-  width: min(32rem, calc(100vw - 6rem));
-  max-height: 18rem;
-  border-top: 1px solid var(--line);
-}
-.find-bar__results-list {
-  margin: 0;
-  padding: var(--space-1);
-  list-style: none;
-}
-.find-bar__result {
-  --row-ink: var(--muted);
-  align-items: baseline;
-  white-space: nowrap;
-}
-.find-bar__result-chat {
-  flex: none;
-  max-width: 45%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--ink);
-}
-.find-bar__result-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.find-bar__match,
+.search-match,
 .object-preview__citation mark {
   border-radius: var(--r-hair);
   color: var(--color-ink);
   background-color: var(--color-warn-soft);
-}
-.find-bar__note {
-  margin: 0;
-  padding: var(--space-1-5) var(--space-2-5);
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: var(--text-label);
-  white-space: nowrap;
 }
 
 button,

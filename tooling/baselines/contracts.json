@@ -97,7 +97,6 @@
     "src/features/browser/components/BrowserPane.tsx": 1,
     "src/features/chat/browser/BrowserPagesControl.tsx": 2,
     "src/features/chat/components/AgentChatPeek.tsx": 1,
-    "src/features/chat/components/ChatFindBar.tsx": 1,
     "src/features/chat/components/CommandPicker.tsx": 1,
     "src/features/chat/components/Messages.tsx": 2,
     "src/features/chat/components/QuestionDock.tsx": 1,

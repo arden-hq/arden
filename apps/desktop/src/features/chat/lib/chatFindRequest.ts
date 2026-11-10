@@ -1,9 +1,7 @@
-import type { FindScope } from "@/features/chat/lib/chatFind";
-
 export interface FindOpening {
-  readonly scope: FindScope;
   readonly query?: string;
-  readonly opened?: number;
+  /** Land on this message's first match instead of the newest match. */
+  readonly messageId?: string;
 }
 
 type OpenFind = (opening: FindOpening) => void;
@@ -21,20 +19,19 @@ export function registerChatFindHost(open: OpenFind): () => void {
   };
 }
 
-export function chatFindHostMounted(): boolean {
-  return host !== null;
-}
-
-export function requestChatFind(scope: FindScope): void {
-  if (host) host({ scope });
-  else pending = { scope };
-}
-
+/** Opens find in the chat being opened: a find bar that mounts on the way takes
+ * it then, one already mounted takes it once the chat has opened. */
 export function carryChatFind(opening: FindOpening, settled: Promise<unknown>): void {
   pending = opening;
-  void settled.then(() =>
+  void settled.then(() => {
+    if (pending !== opening) return;
+    if (host) {
+      pending = null;
+      host(opening);
+      return;
+    }
     setTimeout(() => {
       if (pending === opening) pending = null;
-    }, 1_000)
-  );
+    }, 1_000);
+  });
 }

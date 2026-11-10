@@ -1,51 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { landOnChatMatch } from "@/lib/navigation/chatLanding";
 import { useShortcut } from "@/lib/shell/shortcutLayer";
-import type { ChatSearchHit } from "@arden-hq/protocol/sessions";
-import { chatName } from "@arden-hq/protocol/views";
 import { useStore } from "@/stores";
-import { findInChatApi, searchChatsApi } from "@/api/sessions";
+import { useViewStore } from "@/stores/view";
+import { findInChatApi } from "@/api/sessions";
 import { loadHistoryAround } from "@/actions/sessions";
-import { navigateToSession } from "@/actions/navigation";
+import { Button } from "@/components/ui/Button";
 import { FindBar } from "@/components/ui/FindBar";
-import { PickerRow } from "@/components/ui/PickerRow";
+import { shortcutLabel } from "@/lib/shell/shortcuts";
 import { clearFindRanges, collectFindRanges, paintFindRanges } from "@/lib/dom/findHighlights";
 import { hasBlockingOverlay } from "@/lib/dom/overlayStack";
-import { useScrollFade } from "@/components/ui/scrollFade";
 import {
-  ALL_CHATS_MIN_CHARS,
   activeMarkIndex,
   findMatches,
   firstFindIndex,
   landingTurns,
   rowsForStoredMessage,
-  snippetSegments,
   stepFindIndex,
-  type FindMatch,
-  type FindScope
+  type FindMatch
 } from "@/features/chat/lib/chatFind";
-import {
-  carryChatFind,
-  registerChatFindHost,
-  type FindOpening
-} from "@/features/chat/lib/chatFindRequest";
+import { registerChatFindHost, type FindOpening } from "@/features/chat/lib/chatFindRequest";
 
 const FIND_DEBOUNCE_MS = 150;
 const REPAINT_MS = 100;
 
-type Found =
-  | {
-      readonly kind: "chat";
-      readonly sessionId: string;
-      readonly query: string;
-      readonly matches: readonly FindMatch[];
-    }
-  | {
-      readonly kind: "all";
-      readonly query: string;
-      readonly hits: readonly ChatSearchHit[];
-      readonly failed?: boolean;
-    };
+interface Found {
+  readonly sessionId: string;
+  readonly query: string;
+  readonly matches: readonly FindMatch[];
+}
 
 interface Target {
   readonly sessionId: string;
@@ -53,45 +36,37 @@ interface Target {
   readonly occurrence: number;
 }
 
+/** Find in the open chat. A find across all chats is ChatSearchPalette. */
 export function ChatFindBar({ sessionId }: { sessionId: string | null }) {
-  const [scope, setScope] = useState<FindScope | null>(null);
+  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<Found | undefined>(undefined);
   const [active, setActive] = useState(0);
-  const [listFolded, setListFolded] = useState(false);
   const [target, setTarget] = useState<Target | undefined>(undefined);
+  /** A message the find opened for: it lands there, not on the newest match. */
+  const [landOn, setLandOn] = useState<{ readonly messageId: string } | undefined>(undefined);
   const inputRef = useRef<HTMLInputElement>(null);
-  const resultsRef = useRef<HTMLUListElement>(null);
   const cancelLandingRef = useRef<(() => void) | undefined>(undefined);
   const [landings] = useState(landingTurns);
-  const shownScope: FindScope | null = scope === "chat" && sessionId === null ? "all" : scope;
+  const openChatSearch = useViewStore((state) => state.openChatSearch);
+  const shown = open && sessionId !== null;
   const trimmed = query.trim();
-  const findSessionId = shownScope === "chat" ? sessionId : null;
   const current =
-    found !== undefined &&
-    found.query === trimmed &&
-    found.kind === shownScope &&
-    (found.kind === "all" || found.sessionId === findSessionId)
+    found !== undefined && found.query === trimmed && found.sessionId === sessionId
       ? found
       : undefined;
-  const hits = current?.kind === "all" ? current.hits : [];
-  useScrollFade(resultsRef, hits.length > 0 && !listFolded);
-  const searchFailed = current?.kind === "all" && current.failed === true;
-  const total = current?.kind === "chat" ? current.matches.length : hits.length;
+  const total = current?.matches.length ?? 0;
 
-  const carriedRef = useRef<number | undefined>(undefined);
-
-  const openRef = useRef(shownScope !== null);
-  const openFind = useCallback(({ scope: next, query: typed, opened }: FindOpening) => {
-    setScope(next);
-    setListFolded(opened !== undefined);
-    carriedRef.current = opened;
+  const openRef = useRef(shown);
+  const openFind = useCallback(({ query: typed, messageId }: FindOpening) => {
+    setOpen(true);
+    setLandOn(messageId === undefined ? undefined : { messageId });
     if (typed !== undefined) setQuery(typed);
     requestAnimationFrame(() => inputRef.current?.select());
   }, []);
 
   const close = useCallback(() => {
-    setScope(null);
+    setOpen(false);
     setQuery("");
     setFound(undefined);
     setTarget(undefined);
@@ -136,46 +111,20 @@ export function ChatFindBar({ sessionId }: { sessionId: string | null }) {
     [landings, trimmed]
   );
 
-  const openHit = useCallback(
-    (hit: ChatSearchHit, index: number) => {
-      const match = { messageId: hit.message_id, occurrence: 0 };
-      setListFolded(true);
-      if (hit.session_id === useStore.getState().currentSessionId) {
-        void land(hit.session_id, match);
-        return;
-      }
-      landings.cancel();
-      cancelLandingRef.current?.();
-      const next = { sessionId: hit.session_id, ...match };
-      setTarget(next);
-      const opened = navigateToSession(hit.session_id, {
-        around: hit.message_id,
-        focusMessageId: hit.message_id
-      });
-      carryChatFind({ scope: "all", query, opened: index }, opened);
-    },
-    [land, landings, query]
-  );
-
   const step = useCallback(
     (delta: 1 | -1) => {
-      if (current === undefined || total === 0) return;
+      if (current === undefined || total === 0 || sessionId === null) return;
       const next = stepFindIndex(active, total, delta);
       setActive(next);
-      if (current.kind === "chat") {
-        const match = current.matches[next];
-        if (match && findSessionId !== null) void land(findSessionId, match);
-      } else {
-        const hit = current.hits[next];
-        if (hit) openHit(hit, next);
-      }
+      const match = current.matches[next];
+      if (match) void land(sessionId, match);
     },
-    [active, current, findSessionId, land, openHit, total]
+    [active, current, sessionId, land, total]
   );
   const stepRef = useRef(step);
   useEffect(() => {
     stepRef.current = step;
-    openRef.current = shownScope !== null;
+    openRef.current = shown;
   });
 
   useEffect(
@@ -184,7 +133,7 @@ export function ChatFindBar({ sessionId }: { sessionId: string | null }) {
       cancelLandingRef.current?.();
       cancelLandingRef.current = undefined;
     },
-    [landings, trimmed, shownScope]
+    [landings, trimmed, shown]
   );
 
   useEffect(() => {
@@ -207,13 +156,8 @@ export function ChatFindBar({ sessionId }: { sessionId: string | null }) {
   useShortcut("findInChat", (event) => {
     if (hasBlockingOverlay() || useStore.getState().workspace !== null) return false;
     event.preventDefault();
-    openFind({ scope: "chat" });
-    return true;
-  });
-  useShortcut("findInAllChats", (event) => {
-    if (hasBlockingOverlay() || useStore.getState().workspace !== null) return false;
-    event.preventDefault();
-    openFind({ scope: "all" });
+    if (sessionId === null) openChatSearch();
+    else openFind({});
     return true;
   });
   useShortcut("findNextInChat", (event) => {
@@ -230,48 +174,23 @@ export function ChatFindBar({ sessionId }: { sessionId: string | null }) {
   });
 
   useEffect(() => {
-    if (shownScope === null || !trimmed) return;
-    const allChats = !(shownScope === "chat" && findSessionId !== null);
-    if (allChats && trimmed.length < ALL_CHATS_MIN_CHARS) return;
+    if (!shown || !trimmed || sessionId === null) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      const request: Promise<Found> =
-        shownScope === "chat" && findSessionId !== null
-          ? findInChatApi(findSessionId, trimmed, controller.signal).then((response) => ({
-              kind: "chat",
-              sessionId: findSessionId,
-              query: trimmed,
-              matches: findMatches(response.hits)
-            }))
-          : searchChatsApi(trimmed, controller.signal).then((response) => ({
-              kind: "all",
-              query: trimmed,
-              hits: response.hits
-            }));
-      void request
-        .catch((): Found =>
-          shownScope === "chat" && findSessionId !== null
-            ? { kind: "chat", sessionId: findSessionId, query: trimmed, matches: [] }
-            : { kind: "all", query: trimmed, hits: [], failed: true }
-        )
-        .then((next) => {
+      void findInChatApi(sessionId, trimmed, controller.signal)
+        .then((response) => findMatches(response.hits))
+        .catch((): FindMatch[] => [])
+        .then((matches) => {
           if (controller.signal.aborted) return;
-          setFound(next);
-          if (next.kind === "all") {
-            const carried = carriedRef.current;
-            carriedRef.current = undefined;
-            setActive(
-              carried !== undefined && carried >= 0 && carried < next.hits.length ? carried : 0
-            );
-            const hit = carried === undefined ? undefined : next.hits[carried];
-            if (hit?.session_id === useStore.getState().currentSessionId)
-              void land(hit.session_id, { messageId: hit.message_id, occurrence: 0 });
-            return;
-          }
-          const first = firstFindIndex(next.matches.length);
+          setFound({ sessionId, query: trimmed, matches });
+          const carried =
+            landOn === undefined
+              ? -1
+              : matches.findIndex((match) => match.messageId === landOn.messageId);
+          const first = carried >= 0 ? carried : firstFindIndex(matches.length);
           setActive(first ?? 0);
-          const match = first === undefined ? undefined : next.matches[first];
-          if (match && findSessionId !== null) void land(findSessionId, match);
+          const match = first === undefined ? undefined : matches[first];
+          if (match) void land(sessionId, match);
           else setTarget(undefined);
         });
     }, FIND_DEBOUNCE_MS);
@@ -279,9 +198,9 @@ export function ChatFindBar({ sessionId }: { sessionId: string | null }) {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [findSessionId, land, shownScope, trimmed]);
+  }, [sessionId, land, shown, trimmed, landOn]);
 
-  const paintQuery = shownScope === null ? "" : (current?.query ?? "");
+  const paintQuery = shown ? (current?.query ?? "") : "";
   useEffect(() => {
     if (!paintQuery) {
       clearFindRanges();
@@ -332,83 +251,34 @@ export function ChatFindBar({ sessionId }: { sessionId: string | null }) {
 
   useEffect(() => () => clearFindRanges(), []);
 
-  useEffect(() => {
-    resultsRef.current
-      ?.querySelector<HTMLElement>(`[data-hit-index="${active}"]`)
-      ?.scrollIntoView({ block: "nearest" });
-  }, [active, current]);
-
-  if (shownScope === null) return null;
+  if (!shown) return null;
 
   return (
     <FindBar
-      label={shownScope === "chat" ? "Find in chat" : "Find in all chats"}
+      label="Find in chat"
       query={query}
       onQueryChange={(next) => {
         setQuery(next);
-        setListFolded(false);
+        setLandOn(undefined);
       }}
       count={current === undefined ? undefined : { active, total }}
       onStep={step}
       onClose={close}
       inputRef={inputRef}
       returnFocus={() => document.getElementById("message-input")}
-      onKeyDown={(event) => {
-        if (shownScope !== "all" || hits.length === 0) return false;
-        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-          event.preventDefault();
-          if (listFolded) setListFolded(false);
-          else setActive(stepFindIndex(active, hits.length, event.key === "ArrowDown" ? 1 : -1));
-          return true;
-        }
-        if (event.key === "Enter" && !event.shiftKey && !listFolded) {
-          event.preventDefault();
-          const hit = hits[active];
-          if (hit) openHit(hit, active);
-          return true;
-        }
-        return false;
-      }}
-    >
-      {searchFailed && <p className="find-bar__note">Search failed. Try again.</p>}
-      {hits.length > 0 && !listFolded && (
-        <div className="find-bar__results scroll-frame">
-          <ul
-            ref={resultsRef}
-            className="find-bar__results-list scroll-frame__body"
-            aria-label="Matches in all chats"
-          >
-            {hits.map((hit, index) => (
-              <li key={`${hit.session_id}:${hit.message_id}`} data-hit-index={index}>
-                <PickerRow
-                  active={index === active}
-                  className="find-bar__result"
-                  onMouseMove={() => setActive(index)}
-                  onClick={() => {
-                    setActive(index);
-                    openHit(hit, index);
-                  }}
-                >
-                  <span className="find-bar__result-chat">
-                    {chatName({ name: hit.session_name })}
-                  </span>
-                  <span className="find-bar__result-text">
-                    {snippetSegments(hit.snippet, hit.ranges).map((segment, at) =>
-                      segment.match ? (
-                        <mark key={at} className="find-bar__match">
-                          {segment.text}
-                        </mark>
-                      ) : (
-                        segment.text
-                      )
-                    )}
-                  </span>
-                </PickerRow>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </FindBar>
+      actions={
+        <Button
+          size="xs"
+          variant="ghost"
+          title={`Find in all chats (${shortcutLabel("findInAllChats")})`}
+          onClick={() => {
+            close();
+            openChatSearch(trimmed);
+          }}
+        >
+          All chats
+        </Button>
+      }
+    />
   );
 }

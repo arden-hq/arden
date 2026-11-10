@@ -19,7 +19,8 @@ export function Palette({
   open: boolean;
   onClose: () => void;
   label: string;
-  kind: "command" | "notes";
+  /** "command": one-line rows; "detailed": rows with a title and a detail line. */
+  kind: "command" | "detailed";
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);

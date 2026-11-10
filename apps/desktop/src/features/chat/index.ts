@@ -4,7 +4,7 @@ export { AgentChatPeek } from "./components/AgentChatPeek";
 export { Chat } from "./components/Chat";
 export { InlineChart, InlineSummary } from "./components/InlineFigures";
 export { InlineRows, InlineRowsPlaceholder } from "./components/InlineRows";
-export { chatFindHostMounted, requestChatFind } from "./lib/chatFindRequest";
+export { ChatSearchPalette } from "./components/ChatSearchPalette";
 export { addToMessage, composer } from "./lib/composerInsert";
 export { requestDictation } from "./lib/dictationRequest";
 export { editMessage, replyToMessage } from "./lib/messageActions";

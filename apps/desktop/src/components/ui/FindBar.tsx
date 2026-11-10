@@ -22,7 +22,7 @@ export function FindBar({
   inputRef,
   onKeyDown,
   returnFocus,
-  children
+  actions
 }: {
   label: string;
   query: string;
@@ -33,7 +33,8 @@ export function FindBar({
   inputRef: RefObject<HTMLInputElement | null>;
   onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => boolean;
   returnFocus?: () => HTMLElement | null;
-  children?: ReactNode;
+  /** Controls between the match arrows and the close button. */
+  actions?: ReactNode;
 }) {
   const [opener] = useState(() =>
     document.activeElement instanceof HTMLElement && document.activeElement !== document.body
@@ -110,11 +111,11 @@ export function FindBar({
         >
           <ChevronDown size={ICON.XS} />
         </Button>
+        {actions}
         <Button iconOnly size="xs" iconTone="faint" aria-label="Close find" onClick={onClose}>
           <X size={ICON.XS} />
         </Button>
       </div>
-      {children}
     </div>
   );
 }

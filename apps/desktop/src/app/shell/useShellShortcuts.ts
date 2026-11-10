@@ -7,7 +7,7 @@ import {
   navigateToSpace,
   navigateToPanel
 } from "@/actions/navigation";
-import { chatFindHostMounted, requestChatFind, requestDictation } from "@/features/chat";
+import { requestDictation } from "@/features/chat";
 import { placeCaretAtEnd } from "@/lib/dom/caret";
 import { hasBlockingOverlay } from "@/lib/dom/overlayStack";
 import { redirectsTypingToComposer } from "@/lib/dom/keyboard";
@@ -44,14 +44,6 @@ export function useShellShortcuts({
     "newChat",
     act(() => void navigateNewChat())
   );
-  useShortcut("findInAllChats", (event) => {
-    if (chatFindHostMounted() || hasBlockingOverlay()) return false;
-    event.preventDefault();
-    void navigateNewChat();
-    const moved = useStore.getState();
-    if (moved.workspace === null && moved.newChatOpen) requestChatFind("all");
-    return true;
-  });
   useShortcut(
     "goHome",
     act(() => void navigateHome())

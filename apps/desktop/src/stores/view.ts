@@ -7,6 +7,8 @@ interface ViewState {
   viewingMarkdown: MarkdownViewState | null;
   recipeEditor: RecipeEditorState | null;
   paletteOpen: boolean;
+  /** The find across all chats, with the text it opened with; null while closed. */
+  chatSearch: { readonly query: string } | null;
   newAutomationRequested: boolean;
   modalOrigin: { x: number; y: number } | null;
   shortcutsOpen: boolean;
@@ -24,6 +26,8 @@ interface ViewActions {
   openPalette: () => void;
   closePalette: () => void;
   togglePalette: () => void;
+  openChatSearch: (query?: string) => void;
+  closeChatSearch: () => void;
 }
 
 export const useViewStore = create<ViewState & ViewActions>((set) => ({
@@ -32,6 +36,7 @@ export const useViewStore = create<ViewState & ViewActions>((set) => ({
   viewingMarkdown: null,
   recipeEditor: null,
   paletteOpen: false,
+  chatSearch: null,
   newAutomationRequested: false,
   modalOrigin: null,
   shortcutsOpen: false,
@@ -45,7 +50,9 @@ export const useViewStore = create<ViewState & ViewActions>((set) => ({
   closeShortcuts: () => set({ shortcutsOpen: false }),
   openPalette: () => set({ paletteOpen: true }),
   closePalette: () => set({ paletteOpen: false }),
-  togglePalette: () => set((s) => ({ paletteOpen: !s.paletteOpen }))
+  togglePalette: () => set((s) => ({ paletteOpen: !s.paletteOpen })),
+  openChatSearch: (query = "") => set({ chatSearch: { query } }),
+  closeChatSearch: () => set({ chatSearch: null })
 }));
 
 export const viewState = (): ViewState & ViewActions => useViewStore.getState();

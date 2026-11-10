@@ -58,11 +58,16 @@
 [data-picker-layout="catalog"] .picker-layout__heading {
   font: var(--weight-semibold) var(--text-metadata)/1 var(--sans);
 }
-[data-palette-kind="notes"] {
+[data-palette-kind="detailed"] {
   --row-font-size: var(--text-label);
   --picker-row-inset: var(--space-2-5);
-  --picker-row-size: calc(var(--control-size-lg) + var(--space-2));
+  /* Room for both lines (title, detail) on every row, so a row without a detail
+     line is the same height as one with it. */
   --picker-row-pad-block: var(--space-2);
+  --picker-row-size: calc(
+    2 * var(--picker-row-pad-block) + (var(--text-label) + var(--text-metadata)) *
+      var(--leading-body) + var(--space-0-5)
+  );
   --row-title-weight: var(--weight-medium);
 }
 .command-palette__group [cmdk-group-items] {

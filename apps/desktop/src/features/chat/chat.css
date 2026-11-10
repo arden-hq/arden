@@ -65,11 +65,6 @@
 .board-chat__body > .find-bar ~ * .board-chat__scroll {
   scroll-padding-top: calc(var(--find-bar-top) + var(--control-size-md) + var(--space-3));
 }
-.board-chat__body > .find-bar ~ * .board-chat__lane {
-  --chat-find-room: calc(
-    var(--find-bar-top) + var(--control-size-md) + var(--space-3) - var(--chat-head-pad)
-  );
-}
 .board-chat__scroll {
   transition: opacity var(--motion-base) var(--ease-route);
 }
@@ -81,7 +76,7 @@
 
 .board-chat__lane {
   min-height: 100%;
-  padding-top: calc(var(--chat-banner-room, 0px) + var(--chat-find-room, 0px));
+  padding-top: var(--chat-banner-room, 0px);
   padding-bottom: var(--space-5);
   --chat-content-gap: var(--chat-block-gap);
 }
