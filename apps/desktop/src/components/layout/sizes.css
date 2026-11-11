@@ -86,6 +86,9 @@
 [data-column="note"] {
   --column-room: var(--space-2-5);
 }
+[data-column="sheet"] {
+  --column-room: var(--text-inset);
+}
 
 :root {
   --quote-measure: 16rem;

@@ -157,7 +157,7 @@ export function SortableTable({
         />
         {!inSheet && (
           <ExpandSheet open={expanded} onClose={() => setExpanded(false)} title="Table">
-            <div className="md typeset">
+            <div className="md typeset" data-column="sheet">
               <SortableTable inSheet>{children}</SortableTable>
             </div>
           </ExpandSheet>
