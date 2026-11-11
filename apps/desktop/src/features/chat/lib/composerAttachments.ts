@@ -1,10 +1,15 @@
 import { CHAT_MESSAGE_MAX_LENGTH } from "@arden-hq/protocol/chat";
 import { attempt } from "@arden-hq/std/attempt";
 import type { ClipboardEvent } from "react";
-import type { UiMessageImage } from "@/stores";
-import type { AttachedFile } from "@/stores/composer-draft";
+import { useStore, type UiMessageImage } from "@/stores";
+import {
+  selectPendingFiles,
+  selectPendingImages,
+  type AttachedFile
+} from "@/stores/composer-draft";
 import { filesBridge, localPathOf } from "@/lib/desktop/bridge";
 import {
+  MAX_ATTACHMENTS,
   attachFailureLine,
   fileToImageBlock,
   isInlineImage,
@@ -54,10 +59,21 @@ export function pasteIntoComposer(
   pasteEditorText(editor, text);
 }
 
+function attachmentRoom(): number {
+  const state = useStore.getState();
+  const held = selectPendingImages(state).length + selectPendingFiles(state).length;
+  return Math.max(0, MAX_ATTACHMENTS - held);
+}
+
 export async function readAttachments(
-  files: ReadonlyArray<File | { text: string }>
+  offered: ReadonlyArray<File | { text: string }>
 ): Promise<ReadAttachments> {
-  const failures: AttachFailure[] = [];
+  const room = attachmentRoom();
+  const files = offered.slice(0, room);
+  const failures: AttachFailure[] = offered.slice(room).map((file) => ({
+    name: file instanceof File ? file.name : "Pasted text",
+    reason: "too_many"
+  }));
   const imageFiles = files.filter(
     (file): file is File => file instanceof File && isInlineImage(file)
   );

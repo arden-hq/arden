@@ -40,9 +40,20 @@ export function draftOfMessage(
   };
 }
 
+/** Images and files together on one message. Owner decision, 2026-11-11: 10,
+ *  the cap another chat app uses; nothing in the engine sets one. */
+export const MAX_ATTACHMENTS = 10;
+
 export interface AttachFailure {
   readonly name: string;
-  readonly reason: "no_path" | "unreadable" | "missing" | "permission" | "unsupported" | "failed";
+  readonly reason:
+    | "no_path"
+    | "unreadable"
+    | "missing"
+    | "permission"
+    | "unsupported"
+    | "failed"
+    | "too_many";
 }
 
 const FAILURE_CLAUSE: Record<AttachFailure["reason"], string> = {
@@ -51,7 +62,8 @@ const FAILURE_CLAUSE: Record<AttachFailure["reason"], string> = {
   missing: "it no longer exists",
   permission: "macOS blocked access to it",
   unsupported: "it isn’t a file or a folder",
-  failed: "Arden couldn’t copy it"
+  failed: "Arden couldn’t copy it",
+  too_many: `a message holds at most ${MAX_ATTACHMENTS} attachments`
 };
 
 export function attachFailureLine(failures: ReadonlyArray<AttachFailure>): string | undefined {
