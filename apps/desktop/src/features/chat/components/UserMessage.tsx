@@ -1,3 +1,4 @@
+import { prefetchSession } from "@/actions/prefetch";
 import { Bubble, BubbleLabel, MessageContent } from "@/components/layout/MessageContent";
 import { chatGroupAttributes } from "@/domain/chat/chatGroups";
 import { messageChatGroupMark } from "@/stores/transcript-display";
@@ -53,7 +54,7 @@ function ChatInlineToken({ session }: { session: SessionListItem }) {
   });
   const preview = usePreview(
     { kind: "session", ref: session.public_ref ?? session.session_id },
-    { label }
+    { label, warm: () => void prefetchSession(session.session_id) }
   );
   const previewRef = preview.triggerProps.ref;
   const ref = useCallback(

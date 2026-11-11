@@ -1,3 +1,4 @@
+import { prefetchSession } from "@/actions/prefetch";
 import { useRowMenu } from "@/components/ui/rowMenu";
 import { SpaceName } from "@/components/domain/space-mark/SpaceName";
 import { WorkList, WorkListRow } from "@/components/layout/WorkList";
@@ -268,7 +269,10 @@ function InlineSessionRow({ sessionRef }: { readonly sessionRef: string }) {
   const menu = useRowMenu();
   const preview = usePreview(
     session === undefined ? undefined : { kind: "session", ref: sessionRef },
-    { label: session?.name ?? "Untitled chat" }
+    {
+      label: session?.name ?? "Untitled chat",
+      warm: () => session && void prefetchSession(session.session_id)
+    }
   );
   useRowName(`arden:session/${encodeURIComponent(sessionRef)}`, name);
   if (session === undefined) return <UnresolvedRow label="A chat" state="Not found" />;

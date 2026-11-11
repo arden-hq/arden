@@ -1,3 +1,4 @@
+import { prefetchSession } from "@/actions/prefetch";
 import { useStore } from "@/stores";
 import { navigateToSession } from "@/actions/navigation";
 import { forkedParentName } from "@/features/chat/lib/fork";
@@ -6,7 +7,10 @@ import { usePreview } from "@/components/domain/preview/usePreview";
 export function SideChatHeading({ sourceSessionId }: { sourceSessionId: string }) {
   const sessions = useStore((state) => state.sessions);
   const name = forkedParentName(sessions, sourceSessionId);
-  const preview = usePreview({ kind: "session", ref: sourceSessionId }, { label: name });
+  const preview = usePreview(
+    { kind: "session", ref: sourceSessionId },
+    { label: name, warm: () => void prefetchSession(sourceSessionId) }
+  );
   return (
     <span className="flex items-baseline gap-1 min-w-0">
       <span className="shrink-0">Side chat from</span>
