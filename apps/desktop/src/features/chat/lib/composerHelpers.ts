@@ -44,6 +44,16 @@ export function draftOfMessage(
  *  the cap another chat app uses; nothing in the engine sets one. */
 export const MAX_ATTACHMENTS = 10;
 
+/** Image limits, owner decision 2026-11-12, taken from other agents' code. One
+ *  image: 20 MB, as OpenCode's picker and the engine's own image artifacts.
+ *  All images on a message: 32 MB, as Codex, because they travel inline in one
+ *  request. Pixel size needs no limit here: the engine shrinks images for the
+ *  model. Files have none either: they are attached by path, not inline. */
+export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+export const MAX_MESSAGE_IMAGE_BYTES = 32 * 1024 * 1024;
+
+const megabytes = (bytes: number): number => bytes / (1024 * 1024);
+
 export interface AttachFailure {
   readonly name: string;
   readonly reason:
@@ -53,7 +63,9 @@ export interface AttachFailure {
     | "permission"
     | "unsupported"
     | "failed"
-    | "too_many";
+    | "too_many"
+    | "too_large"
+    | "too_much";
 }
 
 const FAILURE_CLAUSE: Record<AttachFailure["reason"], string> = {
@@ -63,7 +75,9 @@ const FAILURE_CLAUSE: Record<AttachFailure["reason"], string> = {
   permission: "macOS blocked access to it",
   unsupported: "it isn’t a file or a folder",
   failed: "Arden couldn’t copy it",
-  too_many: `a message holds at most ${MAX_ATTACHMENTS} attachments`
+  too_many: `a message holds at most ${MAX_ATTACHMENTS} attachments`,
+  too_large: `an image can be at most ${megabytes(MAX_IMAGE_BYTES)} MB`,
+  too_much: `the images on a message can total at most ${megabytes(MAX_MESSAGE_IMAGE_BYTES)} MB`
 };
 
 export function attachFailureLine(failures: ReadonlyArray<AttachFailure>): string | undefined {

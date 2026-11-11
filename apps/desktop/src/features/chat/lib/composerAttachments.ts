@@ -11,6 +11,8 @@ import { filesBridge, localPathOf } from "@/lib/desktop/bridge";
 import { clipboardMarkdown } from "@/lib/dom/clipboardMarkdown";
 import {
   MAX_ATTACHMENTS,
+  MAX_IMAGE_BYTES,
+  MAX_MESSAGE_IMAGE_BYTES,
   attachFailureLine,
   fileToImageBlock,
   isInlineImage,
@@ -66,6 +68,26 @@ function attachmentRoom(): number {
   return Math.max(0, MAX_ATTACHMENTS - held);
 }
 
+/** The images that fit the size limits; each one that does not is a failure. */
+function admittedImages(offered: ReadonlyArray<File>, failures: AttachFailure[]): File[] {
+  // Held images are base64: three bytes for every four characters.
+  let total = selectPendingImages(useStore.getState()).reduce(
+    (bytes, image) => bytes + image.data.length * 0.75,
+    0
+  );
+  return offered.filter((file) => {
+    const reason = sizeRefusal(file.size, total);
+    if (reason === undefined) total += file.size;
+    else failures.push({ name: file.name, reason });
+    return reason === undefined;
+  });
+}
+
+function sizeRefusal(size: number, held: number): "too_large" | "too_much" | undefined {
+  if (size > MAX_IMAGE_BYTES) return "too_large";
+  return held + size > MAX_MESSAGE_IMAGE_BYTES ? "too_much" : undefined;
+}
+
 export async function readAttachments(
   offered: ReadonlyArray<File | { text: string }>
 ): Promise<ReadAttachments> {
@@ -75,8 +97,9 @@ export async function readAttachments(
     name: file instanceof File ? file.name : "Pasted text",
     reason: "too_many"
   }));
-  const imageFiles = files.filter(
-    (file): file is File => file instanceof File && isInlineImage(file)
+  const imageFiles = admittedImages(
+    files.filter((file): file is File => file instanceof File && isInlineImage(file)),
+    failures
   );
   const imageResults = await Promise.allSettled(imageFiles.map(fileToImageBlock));
   const images = imageResults.flatMap((result, index) => {
