@@ -6,6 +6,7 @@ import { ArrowUp, Paperclip } from "@/components/icons";
 import { Button } from "@/components/ui/Button";
 import { Collapse } from "@/components/ui/Collapse";
 import { HeightGlide } from "@/components/ui/HeightGlide";
+import { clipboardMarkdown } from "@/lib/dom/clipboardMarkdown";
 import { ICON } from "@/lib/theme/icons";
 
 export function ComposerField({
@@ -77,6 +78,12 @@ export function ComposerField({
               onBlur={() => {
                 setFocused(false);
                 if (!value.trim()) onDismiss?.();
+              }}
+              onPaste={(e) => {
+                const markdown = clipboardMarkdown(e.clipboardData);
+                if (markdown === undefined) return;
+                e.preventDefault();
+                document.execCommand("insertText", false, markdown);
               }}
               onKeyDown={(e) => {
                 if (e.key === "Escape") {

@@ -8,6 +8,7 @@ import {
   type AttachedFile
 } from "@/stores/composer-draft";
 import { filesBridge, localPathOf } from "@/lib/desktop/bridge";
+import { clipboardMarkdown } from "@/lib/dom/clipboardMarkdown";
 import {
   MAX_ATTACHMENTS,
   attachFailureLine,
@@ -39,7 +40,7 @@ export function pasteIntoComposer(
     void attach(files);
     return;
   }
-  const text = event.clipboardData.getData("text/plain");
+  const text = clipboardMarkdown(event.clipboardData) ?? event.clipboardData.getData("text/plain");
   if (!text) return;
   const editor = event.currentTarget;
   const selection = editor.ownerDocument.getSelection();
