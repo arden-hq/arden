@@ -1,4 +1,6 @@
 const CHAT_GROUP_WINDOW_MS = 5 * 60_000;
+// How long after a turn ends a turn that continues its work still joins it.
+const CHAT_CONTINUES_WINDOW_MS = 15 * 60_000;
 
 export interface ChatGroupMark {
   readonly runId?: string | null;
@@ -26,7 +28,12 @@ export function sameChatGroup(
   below: ChatGroupMark | null | undefined
 ): boolean {
   if (above == null || below == null) return true;
-  if (below.continues === true && below.turnId !== above.turnId) return true;
+  if (below.continues === true && below.turnId !== above.turnId) {
+    // A turn that continues earlier work joins it only while it is recent: a
+    // reply that arrives days later is a new block. Unknown times still join.
+    const ended = above.until ?? above.at;
+    return ended === null || below.at === null || below.at - ended <= CHAT_CONTINUES_WINDOW_MS;
+  }
   const aboveRun = above.runId ?? null;
   const belowRun = below.runId ?? null;
   if (aboveRun !== null && belowRun !== null) return aboveRun === belowRun;
