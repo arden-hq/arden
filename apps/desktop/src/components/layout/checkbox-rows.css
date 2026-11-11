@@ -18,7 +18,7 @@
   align-items: start;
   gap: var(--check-row-gap, var(--space-2-5));
   padding: var(--check-row-block, 0px) var(--check-row-inline, 0px);
-  cursor: pointer;
+  cursor: default;
 }
 .checkbox-row__control {
   display: flex;

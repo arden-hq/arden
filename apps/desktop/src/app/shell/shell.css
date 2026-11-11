@@ -78,7 +78,7 @@
   text-decoration: underline;
   text-decoration-color: transparent;
   text-underline-offset: 2px;
-  cursor: pointer;
+  cursor: default;
   transition:
     color var(--motion-snap) var(--smooth-out),
     text-decoration-color var(--motion-snap) var(--smooth-out);

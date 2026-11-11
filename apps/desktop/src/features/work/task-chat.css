@@ -398,7 +398,7 @@
   text-decoration: underline;
   text-decoration-color: var(--line-strong);
   text-underline-offset: 3px;
-  cursor: pointer;
+  cursor: default;
   white-space: nowrap;
 }
 .task-peek__ask-door:hover {

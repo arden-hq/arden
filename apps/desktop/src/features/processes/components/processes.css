@@ -19,7 +19,7 @@
   color: inherit;
   font: inherit;
   text-align: right;
-  cursor: pointer;
+  cursor: default;
 }
 .processes-row {
   color: inherit;

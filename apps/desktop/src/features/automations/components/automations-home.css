@@ -30,7 +30,7 @@
   border: 0;
   border-radius: var(--r-mark);
   background: none;
-  cursor: pointer;
+  cursor: default;
 }
 .automation-home__head button:hover {
   color: var(--ink);
@@ -452,7 +452,7 @@ button.automation-home__link {
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--line);
   color: var(--whisper);
-  cursor: pointer;
+  cursor: default;
 }
 
 :where(:root[data-reduce-motion="true"]) {

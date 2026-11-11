@@ -30,7 +30,7 @@
   cursor: default;
 }
 .chart-hit[role="button"] {
-  cursor: pointer;
+  cursor: default;
 }
 .chart-hit:focus-visible {
   outline: none;

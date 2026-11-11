@@ -293,7 +293,7 @@ button,
 
 .md .code-block-copy {
   border: 0;
-  cursor: pointer;
+  cursor: default;
 }
 .md .code-block-copy.copied {
   --reveal: 1;

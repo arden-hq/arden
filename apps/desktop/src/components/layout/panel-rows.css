@@ -102,7 +102,7 @@
   --row-gap: var(--row-gap-wide);
 }
 .panel-row:where(button, a) {
-  cursor: pointer;
+  cursor: default;
 }
 @scope (.panel-list) to (.panel-list) {
   .panel-row[data-panel-edit] {

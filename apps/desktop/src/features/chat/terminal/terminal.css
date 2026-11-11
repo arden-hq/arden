@@ -82,7 +82,7 @@
   background: var(--paper);
   color: var(--ink);
   font-size: var(--text-metadata);
-  cursor: pointer;
+  cursor: default;
 }
 .chat-terminal__stop:hover {
   background: color-mix(in oklab, var(--ink) 6%, var(--paper));
@@ -183,7 +183,7 @@
   background: transparent;
   color: var(--muted);
   font-size: var(--text-metadata);
-  cursor: pointer;
+  cursor: default;
 }
 .chat-agent-terminal__actions button:hover {
   background: var(--state-hover-bg);
@@ -218,7 +218,7 @@
   background: transparent;
   color: var(--muted);
   font-size: var(--text-metadata);
-  cursor: pointer;
+  cursor: default;
 }
 .chat-agent-terminal__more:hover {
   color: var(--ink);

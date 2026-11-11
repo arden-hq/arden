@@ -291,7 +291,7 @@
     0 0 0 1px var(--line-strong),
     var(--shadow-3),
     0 10px 30px -10px rgb(0 0 0 / 0.6);
-  cursor: pointer;
+  cursor: default;
 }
 .board-selection-reply:hover {
   background: color-mix(in oklab, var(--card) 90%, var(--ink));
@@ -1445,7 +1445,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  cursor: pointer;
+  cursor: default;
   transition:
     background var(--motion-snap) var(--smooth-out),
     color var(--motion-snap) var(--smooth-out);

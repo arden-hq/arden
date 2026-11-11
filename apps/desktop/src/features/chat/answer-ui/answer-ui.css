@@ -87,7 +87,7 @@
   justify-content: space-between;
   gap: var(--space-3);
   min-height: var(--control-size-md);
-  cursor: pointer;
+  cursor: default;
 }
 .au-block .au-switch__text {
   display: flex;
@@ -175,7 +175,7 @@
   font: inherit;
   color: inherit;
 
-  cursor: pointer;
+  cursor: default;
   transition: color var(--motion-snap) var(--smooth-out);
 }
 .au-block .au-table__sort:hover {
@@ -321,7 +321,7 @@
   font: inherit;
   color: inherit;
   text-align: left;
-  cursor: pointer;
+  cursor: default;
   transition:
     box-shadow var(--motion-snap) var(--smooth-out),
     transform var(--motion-snap) var(--smooth-out);
@@ -608,7 +608,7 @@
   color: var(--ink);
   font: var(--type-label);
   font-size: var(--text-lede);
-  cursor: pointer;
+  cursor: default;
   transition:
     transform var(--motion-snap) var(--smooth-out),
     opacity var(--motion-snap);
@@ -658,7 +658,7 @@
   align-items: start;
   gap: var(--space-3);
   text-align: left;
-  cursor: pointer;
+  cursor: default;
   color: inherit;
   font: inherit;
 }

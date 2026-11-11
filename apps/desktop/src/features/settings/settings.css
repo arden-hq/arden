@@ -198,7 +198,7 @@
 }
 
 .settings-table tr[role="button"] {
-  cursor: pointer;
+  cursor: default;
 }
 
 .settings-table tr[aria-pressed="true"] td {

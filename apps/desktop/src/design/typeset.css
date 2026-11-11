@@ -150,7 +150,7 @@
   vertical-align: -0.15em;
 }
 .md.typeset :where(li.task-list-item > input[type="checkbox"]:not(:disabled)) {
-  cursor: pointer;
+  cursor: default;
 }
 
 .md.typeset :where(strong, b) {
@@ -266,7 +266,7 @@ html[data-corners="square"] :is(.md.typeset, .inline-markup) {
   margin-block: var(--typeset-block-flow) 0;
 }
 .md.typeset :where(summary) {
-  cursor: pointer;
+  cursor: default;
   font-weight: var(--weight-medium);
 }
 .md.typeset :where(summary)::marker {
@@ -477,7 +477,7 @@ html[data-corners="square"] :is(.md.typeset, .inline-markup) {
   border-radius: var(--r-row);
   color: inherit;
   font: inherit;
-  cursor: pointer;
+  cursor: default;
   transition: color var(--motion-snap) var(--smooth-out);
 }
 

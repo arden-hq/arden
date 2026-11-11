@@ -62,7 +62,7 @@
   flex-direction: column;
   gap: var(--space-3);
   scroll-snap-align: center;
-  cursor: pointer;
+  cursor: default;
 }
 
 .mission-control__day[data-centre] {
@@ -157,7 +157,7 @@
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
-  cursor: pointer;
+  cursor: default;
 }
 
 .mission-control__letter-body :is(.destination-link__icon, .external-link__icon) {

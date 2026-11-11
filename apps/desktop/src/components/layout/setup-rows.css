@@ -21,7 +21,7 @@
   line-height: inherit;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  cursor: pointer;
+  cursor: default;
 }
 
 .automation-setup-row:disabled,
