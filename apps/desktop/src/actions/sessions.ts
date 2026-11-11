@@ -1,3 +1,4 @@
+import { EMPTY_COMPOSER_DRAFT, composerDraftKey } from "@/stores/composer-draft";
 import { listWords } from "@arden-hq/std/count";
 import { refreshQuestions } from "@/stores/questions";
 import { viewState } from "@/stores/view";
@@ -520,6 +521,7 @@ function dropArchivedSession(sessionId: string): void {
   archivedSessionsRemote.set(
     (archivedSessionsRemote.get() ?? []).filter((session) => session.session_id !== sessionId)
   );
+  getState().patchComposerDraft(composerDraftKey(sessionId), EMPTY_COMPOSER_DRAFT);
 }
 
 async function takeSessionBack(sessionId: string): Promise<void> {

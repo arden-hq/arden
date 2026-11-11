@@ -39,7 +39,7 @@ export function buttonDraftPatch(
 
 export const NEW_CHAT_DRAFT_KEY = "new-chat";
 
-const EMPTY_DRAFT: ComposerDraft = Object.freeze({
+export const EMPTY_COMPOSER_DRAFT: ComposerDraft = Object.freeze({
   text: "",
   images: [] as UiMessageImage[],
   files: [],
@@ -53,7 +53,7 @@ export function composerDraftKey(sessionId: string | null): string {
 }
 
 function draftAt(composers: State["composers"], key: string): ComposerDraft {
-  return composers.get(key) ?? EMPTY_DRAFT;
+  return composers.get(key) ?? EMPTY_COMPOSER_DRAFT;
 }
 
 export function draftFor(state: Pick<State, "composers">, key: string): ComposerDraft {
@@ -115,34 +115,36 @@ export function selectReplyTo(
 
 const STORAGE_KEY = "arden.desktop.composerDrafts.v1";
 
-type StoredDraft = Omit<ComposerDraft, "images">;
-
-/** Drafts survive a restart (owner decision, 2026-11-11). Images stay in memory
- *  only: they are inline base64 and would fill the storage quota. */
-function storedDraft(draft: ComposerDraft): StoredDraft | undefined {
-  if (draft.text.length === 0 && draft.files.length === 0 && draft.replyTo === null)
-    return undefined;
-  return {
-    text: draft.text,
-    files: draft.files,
-    replyTo: draft.replyTo,
-    recipe: draft.recipe,
-    answerText: draft.answerText
-  };
+/** Drafts survive a restart (owner decision, 2026-11-11). Images are inline
+ *  base64, so a write that does not fit the storage quota is repeated without
+ *  them: the text is never lost to a large image. */
+function storedDrafts(
+  composers: State["composers"],
+  images: "kept" | "dropped"
+): Record<string, ComposerDraft> {
+  const drafts: Record<string, ComposerDraft> = {};
+  for (const [key, draft] of composers) {
+    const kept = images === "kept" ? draft : { ...draft, images: [] };
+    if (
+      kept.text.length > 0 ||
+      kept.images.length > 0 ||
+      kept.files.length > 0 ||
+      kept.replyTo !== null
+    )
+      drafts[key] = kept;
+  }
+  return drafts;
 }
 
 function persistComposerDrafts(
   composers: State["composers"],
   options: { readonly storage?: Pick<Storage, "removeItem" | "setItem"> } = {}
 ): boolean {
-  const drafts: Record<string, StoredDraft> = {};
-  for (const [key, draft] of composers) {
-    const kept = storedDraft(draft);
-    if (kept) drafts[key] = kept;
-  }
-  return Object.keys(drafts).length === 0
-    ? removeStored(STORAGE_KEY, options.storage)
-    : writeStored(STORAGE_KEY, drafts, options.storage);
+  const save = (drafts: Record<string, ComposerDraft>) =>
+    Object.keys(drafts).length === 0
+      ? removeStored(STORAGE_KEY, options.storage)
+      : writeStored(STORAGE_KEY, drafts, options.storage);
+  return save(storedDrafts(composers, "kept")) || save(storedDrafts(composers, "dropped"));
 }
 
 export function loadComposerDrafts(
@@ -184,11 +186,20 @@ function decodeComposerDraft(value: unknown): ComposerDraft | undefined {
       : [];
   });
   const replyTo = decodeReplyTo(value["replyTo"]);
+  const images = (Array.isArray(value["images"]) ? value["images"] : []).flatMap(
+    (image): UiMessageImage[] => {
+      if (!isRecord(image)) return [];
+      const { mediaType, data } = image;
+      return (mediaType === "image/png" || mediaType === "image/jpeg") && typeof data === "string"
+        ? [{ mediaType, data }]
+        : [];
+    }
+  );
   const recipe = value["recipe"];
   const answerText = value["answerText"];
   return {
     text,
-    images: [],
+    images,
     files,
     replyTo,
     recipe: typeof recipe === "string" ? recipe : null,
