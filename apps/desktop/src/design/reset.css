@@ -19,6 +19,34 @@ button {
   background: none;
   cursor: default;
 }
+/* Interface text is not selectable, as in a native app: controls, navigation
+   and labels. Content (messages, documents, code) and fields stay selectable.
+   Zero specificity, so a piece that must be copyable sets user-select: text. */
+:where(
+  button,
+  summary,
+  label,
+  nav,
+  aside,
+  header,
+  [role="button"],
+  [role="tab"],
+  [role="tablist"],
+  [role="menu"],
+  [role="menuitem"],
+  [role="menuitemradio"],
+  [role="menuitemcheckbox"],
+  [role="option"],
+  [role="listbox"],
+  [role="switch"],
+  [role="checkbox"],
+  [role="radio"],
+  [role="toolbar"],
+  [role="tooltip"],
+  [role="navigation"]
+) {
+  user-select: none;
+}
 button:not(:disabled):active {
   transform: scale(var(--press-scale));
 }
