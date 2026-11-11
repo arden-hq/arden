@@ -91,10 +91,7 @@ export function WorkspaceShell({
         <AppSidebar collapsed={sidebar.collapsed} settled={sidebar.drawerSettled} />
         <SidebarResizeHandle />
       </motion.div>
-      <AppSidebarCard
-        collapsed={sidebar.collapsed}
-        settled={sidebar.collapsed && sidebar.drawerSettled}
-      />
+      <AppSidebarCard collapsed={sidebar.collapsed} />
       <SidebarToggle
         visible={!shell.ownsRail}
         hidden={sidebar.collapsed}

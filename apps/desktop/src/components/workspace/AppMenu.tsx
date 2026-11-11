@@ -1,18 +1,20 @@
 import { openProcesses } from "@/stores/processes";
 import { useRef, useState } from "react";
 import { openFeedback } from "@/actions/feedback";
-import { startTour } from "@/actions/tour";
+import { navigateToPanel } from "@/actions/navigation";
+import { shortcutLabel } from "@/lib/shell/shortcuts";
 import { ArdenMark } from "@/components/brand/ArdenMark";
 import {
   AlertCircle,
+  BookOpen01,
   Check,
-  HelpCircle,
   MessageSquare,
   Monitor,
   Moon02,
   RefreshCw,
   Settings as SettingsIcon,
-  Sun
+  Sun,
+  TimeSchedule
 } from "@/components/icons";
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { ContextMenuItem, MenuItemScope } from "@/components/ui/MenuItem";
@@ -37,6 +39,8 @@ const NEXT_THEME = { dark: "light", light: "system", system: "dark" } as const s
 const THEME_LABEL = { dark: "Dark", light: "Light", system: "System" } as const;
 
 const MENU_GROUP = "app-menu";
+/** The tour stops this menu answers: Settings, and the two pages it opens. */
+const MENU_TOUR = "settings automations memory";
 
 const UPDATE_ICON = {
   refresh: RefreshCw,
@@ -54,6 +58,7 @@ export function AppMenu({ compact = false }: { readonly compact?: boolean } = {}
   const mark = useRef<HTMLButtonElement>(null);
   const openPanel = useStore((s) => s.openPanel);
   const theme = useStore((s) => s.prefs.theme);
+  const dockSide = useStore((s) => s.prefs.sidebarDock.side);
   const setPref = useStore((s) => s.setPref);
   const isDark = useIsDark();
   const { state: updateState, row: update } = useUpdateState();
@@ -66,7 +71,7 @@ export function AppMenu({ compact = false }: { readonly compact?: boolean } = {}
     <div
       ref={anchor}
       className={compact ? "sidebar-card__app" : "workspace-rail__app-trigger"}
-      data-tour={compact ? undefined : "settings"}
+      data-tour={compact ? undefined : MENU_TOUR}
     >
       {/* On the collapsed card the row is its mark alone, and the menu opens
           beside the card rather than under it. */}
@@ -75,13 +80,15 @@ export function AppMenu({ compact = false }: { readonly compact?: boolean } = {}
           iconOnly
           ref={mark}
           className="sidebar-card__button"
-          data-tour="settings"
+          data-tour={MENU_TOUR}
           title={readyLine ?? "Arden"}
+          tooltipSide={dockSide === "left" ? "right" : "left"}
+          tooltipDisabled={open}
           aria-expanded={open}
           active={open}
           onClick={() => setOpen((current) => !current)}
         >
-          <ArdenMark size={ICON.MD} />
+          <ArdenMark size={ICON.LG} />
           {readyLine !== undefined && (
             <StatusMark
               kind="dot"
@@ -171,6 +178,31 @@ export function AppMenu({ compact = false }: { readonly compact?: boolean } = {}
           <ContextMenuItem
             role="menuitem"
             tabIndex={-1}
+            leading={<TimeSchedule size={ICON.SM} aria-hidden />}
+            shortcut={shortcutLabel("openAutomations")}
+            onClick={() => {
+              setOpen(false);
+              void navigateToPanel("automations");
+            }}
+          >
+            Automations
+          </ContextMenuItem>
+          <ContextMenuItem
+            role="menuitem"
+            tabIndex={-1}
+            leading={<BookOpen01 size={ICON.SM} aria-hidden />}
+            shortcut={shortcutLabel("openMemory")}
+            onClick={() => {
+              setOpen(false);
+              void navigateToPanel("memory");
+            }}
+          >
+            Memory
+          </ContextMenuItem>
+          <div className="arden-context-menu__separator" role="separator" />
+          <ContextMenuItem
+            role="menuitem"
+            tabIndex={-1}
             leading={<Monitor size={ICON.SM} aria-hidden />}
             onClick={() => {
               setOpen(false);
@@ -199,17 +231,6 @@ export function AppMenu({ compact = false }: { readonly compact?: boolean } = {}
             onClick={() => setPref("theme", NEXT_THEME[theme])}
           >
             Theme
-          </ContextMenuItem>
-          <ContextMenuItem
-            role="menuitem"
-            tabIndex={-1}
-            leading={<HelpCircle size={ICON.SM} aria-hidden />}
-            onClick={() => {
-              setOpen(false);
-              startTour("all");
-            }}
-          >
-            Show me around
           </ContextMenuItem>
           <ContextMenuItem
             role="menuitem"

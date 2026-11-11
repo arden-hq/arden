@@ -13,6 +13,8 @@ import { DEFAULT_LOOK } from "./spaceLook";
 import { useSpaceLook } from "./spaceStates";
 
 export const SPACE_ROW_MARK_SIZE = 32;
+/** The mark inside a compact control: the collapsed sidebar card. */
+export const SPACE_CARD_MARK_SIZE = 24;
 
 export function SpaceMark({
   spaceKey,

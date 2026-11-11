@@ -16,7 +16,8 @@ import {
 import { getEventCoordinates } from "@dnd-kit/utilities";
 import { SortableContext, arrayMove, rectSortingStrategy, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Tooltip } from "@/components/ui/Tooltip";
+import { SpaceTile } from "@/features/sessions/components/SpaceTile";
+import { SpaceDetail } from "@/features/sessions/components/SpaceDetail";
 import { pinSpaces } from "@/actions/spaces/records";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { showNotice } from "@/lib/toast/toast";
@@ -42,9 +43,6 @@ import { RailRow } from "@/components/workspace/RailRow";
 import { RailList } from "@/components/layout/RailList";
 import { ROW_REACH } from "@/components/ui/ListRow";
 import { CORNER } from "@/components/layout/corners";
-import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
-import { useWorkingStripText } from "@/features/chat/lib/workingStripText";
-import { BlurSwap } from "@/components/ui/BlurSwap";
 
 export function SpacesPlace() {
   const settledSessionId = useStore((s) => s.currentSessionId);
@@ -291,37 +289,26 @@ function PinnedStrip({
 }
 
 function PinnedTile({
-  space: { space, ask, state, active },
+  space,
   onContextMenu
 }: {
   space: SpaceItem;
   onContextMenu: (event: MouseEvent<HTMLElement>) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: space.key
+    id: space.space.key
   });
   return (
-    <Tooltip label={ask ? `${space.title}: ${ask}` : space.title}>
-      <Button
-        iconOnly
-        ref={setNodeRef}
-        size="lg"
-        className="spaces-pinned__tile"
-        {...CORNER.row}
-        style={{ transform: CSS.Translate.toString(transform), transition }}
-        {...attributes}
-        {...listeners}
-        aria-label={ask ? `${space.title}, ${ask}` : space.title}
-        aria-current={active ? "page" : undefined}
-        data-active={active || undefined}
-        data-dragging={isDragging || undefined}
-        data-space-key={space.key}
-        onClick={() => void navigateToSpace(space.key)}
-        onContextMenu={onContextMenu}
-      >
-        <SpaceMark spaceKey={space.key} state={state} size={SPACE_ROW_MARK_SIZE} />
-      </Button>
-    </Tooltip>
+    <SpaceTile
+      space={space}
+      ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      {...attributes}
+      {...listeners}
+      data-dragging={isDragging || undefined}
+      tooltipDisabled={isDragging}
+      onContextMenu={onContextMenu}
+    />
   );
 }
 
@@ -342,12 +329,13 @@ function SpaceList({ children }: { children: ReactNode }) {
 }
 
 function SpaceRow({
-  space: { space, ask, state, active, unread, workingSessionId, workingRunId },
+  space: item,
   onContextMenu
 }: {
   space: SpaceItem;
   onContextMenu: (event: MouseEvent<HTMLElement>) => void;
 }) {
+  const { space, ask, state, active, unread } = item;
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: space.key });
   const blocked = state === "blocked";
   const working = state === "working" || blocked;
@@ -375,39 +363,10 @@ function SpaceRow({
           {space.title}
         </>
       }
-      detail={
-        <SpaceDetail
-          working={working}
-          sessionId={workingSessionId}
-          runId={workingRunId}
-          idleText={ask ?? space.last_line ?? space.unseen?.line ?? null}
-        />
-      }
+      detail={<SpaceDetail space={item} />}
       detailTone={detailTone}
       onClick={() => void navigateToSpace(space.key)}
       onContextMenu={onContextMenu}
     />
-  );
-}
-
-function SpaceDetail({
-  working,
-  sessionId,
-  runId,
-  idleText
-}: {
-  working: boolean;
-  sessionId: string | null;
-  runId: string | null;
-  idleText: string | null;
-}) {
-  const text = useWorkingStripText({ sessionId, runId });
-  const { readout } = useSessionLiveStatus({ sessionId, runId, observeProgress: false });
-  const label = working ? (text ?? readout.text) : idleText;
-  if (!label) return null;
-  return (
-    <BlurSwap swapKey={label} className="max-w-full">
-      <span className="truncate">{label}</span>
-    </BlurSwap>
   );
 }

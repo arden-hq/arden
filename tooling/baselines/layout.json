@@ -4,7 +4,7 @@
   "apps/desktop/src/app/ShortcutsSheet.tsx": 5,
   "apps/desktop/src/app/hand-note.css": 4,
   "apps/desktop/src/app/shell/shell.css": 10,
-  "apps/desktop/src/app/shell/sidebar.css": 8,
+  "apps/desktop/src/app/shell/sidebar.css": 5,
   "apps/desktop/src/components/domain/ConnectionRequest.tsx": 4,
   "apps/desktop/src/components/domain/EventTriggerEditor.tsx": 2,
   "apps/desktop/src/components/domain/PeekAgentRow.tsx": 1,

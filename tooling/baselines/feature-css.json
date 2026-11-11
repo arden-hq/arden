@@ -1,7 +1,7 @@
 {
   "apps/desktop/src/app/hand-note.css": 46,
   "apps/desktop/src/app/shell/shell.css": 98,
-  "apps/desktop/src/app/shell/sidebar.css": 128,
+  "apps/desktop/src/app/shell/sidebar.css": 69,
   "apps/desktop/src/features/automations/components/automations-home.css": 258,
   "apps/desktop/src/features/automations/components/automations-workspace.css": 217,
   "apps/desktop/src/features/browser/browser.css": 366,

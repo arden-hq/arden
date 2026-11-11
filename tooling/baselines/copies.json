@@ -1,6 +1,6 @@
 {
   "card|apps/desktop/src/app/shell/shell.css": 3,
-  "card|apps/desktop/src/app/shell/sidebar.css": 2,
+  "card|apps/desktop/src/app/shell/sidebar.css": 1,
   "card|apps/desktop/src/features/automations/components/automations-home.css": 4,
   "card|apps/desktop/src/features/automations/components/automations-workspace.css": 3,
   "card|apps/desktop/src/features/browser/browser.css": 4,
@@ -36,7 +36,6 @@
   "head|apps/desktop/src/features/chat/answer-ui/controlParts.tsx": 1,
   "head|apps/desktop/src/features/processes/components/ProcessesModal.tsx": 1,
   "head|apps/desktop/src/features/settings/components/models/EndpointFormBlock.tsx": 1,
-  "outward|apps/desktop/src/app/shell/sidebar.css": 3,
   "outward|apps/desktop/src/components/domain/space-mark/space-mark.css": 1,
   "outward|apps/desktop/src/components/domain/trigger-editor.css": 1,
   "outward|apps/desktop/src/design/foundation.css": 2,
@@ -53,7 +52,6 @@
   "push|apps/desktop/src/features/chat/terminal/terminal.css": 2,
   "push|apps/desktop/src/features/feedback/feedback.css": 1,
   "row|apps/desktop/src/app/shell/shell.css": 2,
-  "row|apps/desktop/src/app/shell/sidebar.css": 1,
   "row|apps/desktop/src/features/automations/components/automations-home.css": 2,
   "row|apps/desktop/src/features/automations/components/automations-workspace.css": 3,
   "row|apps/desktop/src/features/browser/browser.css": 1,

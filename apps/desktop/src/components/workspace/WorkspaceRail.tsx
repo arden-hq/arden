@@ -9,41 +9,15 @@ function classes(...names: Array<string | undefined>) {
 
 export function WorkspaceRail({
   children,
-  label = "Workspace sidebar",
-  presentation = "docked"
+  label = "Workspace sidebar"
 }: {
   children: ReactNode;
   label?: string;
-  presentation?: "docked" | "flyout";
 }) {
   return (
-    <aside
-      {...CORNER[presentation === "flyout" ? "menu" : "edge"]}
-      className={classes("workspace-rail", ROW_LIST)}
-      data-presentation={presentation}
-      aria-label={label}
-    >
+    <aside {...CORNER.edge} className={classes("workspace-rail", ROW_LIST)} aria-label={label}>
       {children}
     </aside>
-  );
-}
-
-export function WorkspaceRailStatus({
-  children,
-  tone = "neutral",
-  className
-}: {
-  children: ReactNode;
-  tone?: "neutral" | "live" | "warning" | "danger";
-  className?: string;
-}) {
-  return (
-    <span
-      className={classes("workspace-rail__status", className)}
-      data-tone={tone === "neutral" ? undefined : tone}
-    >
-      {children}
-    </span>
   );
 }
 

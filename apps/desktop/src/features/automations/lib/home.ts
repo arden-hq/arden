@@ -32,7 +32,7 @@ const isFailing = (a: Automation): boolean => a.enabled && automationState(a) ==
 
 const isBlocked = (a: Automation): boolean => automationState(a) === "blocked";
 
-export const needingALook = (automations: ReadonlyArray<Automation>): Automation[] =>
+const needingALook = (automations: ReadonlyArray<Automation>): Automation[] =>
   automations.filter((a) => isFailing(a) || isBlocked(a));
 
 const isRunning = (a: Automation): boolean => a.running_since != null;

@@ -84,8 +84,6 @@
     "src/features/inspect/components/Inspect.tsx": 2
   },
   "structure-props": {
-    "src/app/ActivePlace.tsx": 1,
-    "src/app/AppSidebar.tsx": 1,
     "src/features/automations/components/AskAutomationMenu.tsx": 1,
     "src/features/automations/components/AutomationInstructions.tsx": 1,
     "src/features/automations/components/AutomationRail.tsx": 4,

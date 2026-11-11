@@ -1,7 +1,7 @@
 [
   {
     "type": "dependency",
-    "from": "apps/desktop/src/features/sessions/components/SpacesPlace.tsx",
+    "from": "apps/desktop/src/features/sessions/components/SpaceDetail.tsx",
     "to": "apps/desktop/src/features/chat/lib/workingStripText.ts",
     "unresolvedTo": "@/features/chat/lib/workingStripText",
     "dependencyTypes": [

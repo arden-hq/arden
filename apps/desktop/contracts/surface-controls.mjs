@@ -76,7 +76,7 @@ export default [
       "src/components/domain/ModelPickers.tsx",
       "src/features/automations/components/AutomationRunSetup.tsx",
       "src/app/HandNote.tsx",
-      "src/app/{ActivePlace,AppSidebar}.tsx",
+      "src/app/AppSidebar.tsx",
       "src/features/memory/components/NotebookRail.tsx",
       "src/features/automations/components/AutomationsPlaceHead.tsx"
     ],

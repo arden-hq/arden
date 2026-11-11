@@ -86,41 +86,6 @@
   text-overflow: clip;
 }
 
-.workspace-rail__session .workspace-rail__status {
-  max-width: calc(var(--reveal, 0) * 6rem);
-  overflow: hidden;
-  opacity: var(--reveal, 0);
-  white-space: nowrap;
-
-  transition: opacity var(--motion-snap) var(--smooth-out) var(--reveal-delay, 0ms);
-}
-
-.workspace-rail__session .workspace-rail__status[data-tone] {
-  --reveal: 1;
-  --reveal-events: auto;
-}
-
-.workspace-rail__status {
-  min-width: 0;
-  color: var(--muted);
-  font: var(--weight-medium) var(--workspace-rail-meta-size)/var(--workspace-rail-meta-leading)
-    var(--sans);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  white-space: nowrap;
-  transition: opacity var(--motion-snap) var(--smooth-out);
-}
-
-.workspace-rail__status[data-tone="live"] {
-  color: var(--accent-ink);
-}
-.workspace-rail__status[data-tone="warning"] {
-  color: var(--warning);
-}
-.workspace-rail__status[data-tone="danger"] {
-  color: var(--danger);
-}
-
 .rail-count {
   display: inline-grid;
   min-width: 1.125rem;
@@ -198,7 +163,7 @@
   padding-bottom: var(--space-2);
 }
 
-.spaces-pinned__tile,
+.space-tile,
 .spaces-pinned__slot {
   display: grid;
   place-items: center;
@@ -206,22 +171,23 @@
   height: var(--rail-space-height);
 }
 
-.spaces-pinned__tile {
+.space-tile {
+  position: relative;
   padding: 0;
   border: 0;
   background: transparent;
   cursor: default;
 }
 
-.spaces-pinned__tile:hover {
+.space-tile:hover {
   background: var(--state-hover-bg);
 }
 
-.spaces-pinned__tile[data-active] {
+.space-tile[data-active] {
   background: var(--state-selected-bg);
 }
 
-.spaces-pinned__tile[data-dragging],
+.space-tile[data-dragging],
 .workspace-rail .spaces__row[data-dragging] {
   opacity: 0.35;
 }
@@ -278,17 +244,6 @@
   padding: var(--shell-titlebar-height) var(--rail-fill-inset) var(--row-inset);
   color: var(--ink-soft);
   background: var(--panel);
-}
-.workspace-rail[data-presentation="flyout"] {
-  --typeset-ground: var(--panel);
-  --surface-radius: var(--r-menu);
-  --surface-inset: var(--space-1);
-  --rail-fill-inset: var(--row-inset);
-  height: auto;
-  flex: 0 1 auto;
-  padding-block: var(--space-2) 0;
-  border-radius: inherit;
-  background: transparent;
 }
 .rail-list {
   position: relative;
@@ -396,17 +351,6 @@
 .workspace-rail__scroll {
   padding-block-start: var(--space-1);
 }
-.workspace-rail[data-presentation="flyout"] .sidebar-place__scroll {
-  flex: 0 1 auto;
-  padding-bottom: var(--space-1);
-}
-.workspace-rail[data-presentation="flyout"] .sidebar-place__scroll:empty {
-  display: none;
-}
-.workspace-rail[data-presentation="flyout"] :is(.sidebar-place-slot, .sidebar-place-slot > *) {
-  flex: 0 1 auto;
-}
-
 .rail-place-head {
   position: relative;
   flex: none;

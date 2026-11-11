@@ -44,9 +44,13 @@ const TOUR_GROUPS: readonly GroupDef[] = [
       stop(
         "automations",
         "Automations",
-        "Things that run on a schedule, or when something happens."
+        "In the Arden menu. Things that run on a schedule, or when something happens."
       ),
-      stop("memory", "Memory", "What I know about you. Edit or archive any of it."),
+      stop(
+        "memory",
+        "Memory",
+        "In the Arden menu. What I know about you. Edit or archive any of it."
+      ),
       stop("create", "New Space", "Starts a new Space: one place, one conversation."),
       stop("home", "Home", "What happened while you were away, and what Arden asks.")
     ]
@@ -78,7 +82,11 @@ const TOUR_GROUPS: readonly GroupDef[] = [
     id: "you",
     name: "You",
     stops: [
-      stop("memory", "Memory", "What I know about you. Edit or archive any of it."),
+      stop(
+        "memory",
+        "Memory",
+        "In the Arden menu. What I know about you. Edit or archive any of it."
+      ),
       stop(
         "settings",
         "Settings",
@@ -93,9 +101,9 @@ const TOUR_GROUPS: readonly GroupDef[] = [
       stop(
         "automations",
         "Automations",
-        "I run things on a schedule and report back, like a check every Monday."
+        "In the Arden menu. I run things on a schedule and report back, like a check every Monday."
       ),
-      stop("memory", "Memory", "What I remember about you and your work.")
+      stop("memory", "Memory", "In the Arden menu. What I remember about you and your work.")
     ]
   }
 ];

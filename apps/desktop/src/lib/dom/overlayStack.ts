@@ -124,17 +124,6 @@ function hasAnyOverlay(): boolean {
   return stack.length > 0;
 }
 
-export function overlayMark(): number {
-  return lastSerial;
-}
-
-function openedSince(
-  entries: readonly Pick<OverlayEntry, "serial" | "keepUnderBlocking" | "passive">[],
-  mark: number
-): boolean {
-  return entries.some((entry) => entry.serial > mark && takesEveryPress(entry));
-}
-
 function takesEveryPress(entry: Pick<OverlayEntry, "keepUnderBlocking" | "passive">): boolean {
   return !entry.passive && !entry.keepUnderBlocking;
 }
@@ -156,14 +145,6 @@ export function overlayOwnsPress(target: EventTarget | null): boolean {
 
 export function useHasAnyOverlay(): boolean {
   return useSyncExternalStore(subscribe, hasAnyOverlay, () => false);
-}
-
-export function useOverlayOpenedSince(mark: number | undefined): boolean {
-  return useSyncExternalStore(
-    subscribe,
-    () => mark !== undefined && openedSince(stack, mark),
-    () => false
-  );
 }
 
 function notifyOverlayChange(): void {
