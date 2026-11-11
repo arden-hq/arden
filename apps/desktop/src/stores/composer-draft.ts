@@ -17,6 +17,8 @@ export interface ComposerDraft {
   readonly replyTo: ChatReplyContext | null;
   readonly recipe: string | null;
   readonly answerText: string | null;
+  /** When the draft last changed, in ms. Retention reads it. */
+  readonly editedAt: number;
 }
 
 function answerSentFrom(
@@ -45,7 +47,8 @@ export const EMPTY_COMPOSER_DRAFT: ComposerDraft = Object.freeze({
   files: [],
   replyTo: null,
   recipe: null,
-  answerText: null
+  answerText: null,
+  editedAt: 0
 });
 
 export function composerDraftKey(sessionId: string | null): string {
@@ -115,6 +118,22 @@ export function selectReplyTo(
 
 const STORAGE_KEY = "arden.desktop.composerDrafts.v1";
 
+/** Saved drafts are not kept for ever (owner decision, 2026-11-12: "if we save
+ *  something we need a retention policy or cap"). A draft untouched for 30 days
+ *  is dropped, and only the 100 most recently edited are kept. */
+const DRAFT_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
+const DRAFTS_KEPT = 100;
+
+function retained(
+  drafts: ReadonlyArray<readonly [string, ComposerDraft]>,
+  now: number
+): Array<readonly [string, ComposerDraft]> {
+  return drafts
+    .filter(([, draft]) => now - draft.editedAt <= DRAFT_LIFETIME_MS)
+    .toSorted(([, a], [, b]) => b.editedAt - a.editedAt)
+    .slice(0, DRAFTS_KEPT);
+}
+
 /** Drafts survive a restart (owner decision, 2026-11-11). Images are inline
  *  base64, so a write that does not fit the storage quota is repeated without
  *  them: the text is never lost to a large image. */
@@ -123,7 +142,7 @@ function storedDrafts(
   images: "kept" | "dropped"
 ): Record<string, ComposerDraft> {
   const drafts: Record<string, ComposerDraft> = {};
-  for (const [key, draft] of composers) {
+  for (const [key, draft] of retained([...composers], Date.now())) {
     const kept = images === "kept" ? draft : { ...draft, images: [] };
     if (
       kept.text.length > 0 ||
@@ -155,12 +174,12 @@ export function loadComposerDrafts(
 
 function decodeComposerDrafts(value: unknown): Map<string, ComposerDraft> | undefined {
   if (!isRecord(value)) return undefined;
-  const drafts = new Map<string, ComposerDraft>();
-  for (const [key, stored] of Object.entries(value)) {
-    const draft = decodeComposerDraft(stored);
-    if (draft) drafts.set(key, draft);
-  }
-  return drafts;
+  const now = Date.now();
+  const drafts = Object.entries(value).flatMap(([key, stored]) => {
+    const draft = decodeComposerDraft(stored, now);
+    return draft ? [[key, draft] as const] : [];
+  });
+  return new Map(retained(drafts, now));
 }
 
 function decodeReplyTo(value: unknown): ChatReplyContext | null {
@@ -171,7 +190,8 @@ function decodeReplyTo(value: unknown): ChatReplyContext | null {
   return { messageId, role, content };
 }
 
-function decodeComposerDraft(value: unknown): ComposerDraft | undefined {
+/** A draft saved before retention has no time: its clock starts at this load. */
+function decodeComposerDraft(value: unknown, now: number): ComposerDraft | undefined {
   if (!isRecord(value)) return undefined;
   const text = value["text"];
   const stored = value["files"];
@@ -203,7 +223,8 @@ function decodeComposerDraft(value: unknown): ComposerDraft | undefined {
     files,
     replyTo,
     recipe: typeof recipe === "string" ? recipe : null,
-    answerText: typeof answerText === "string" ? answerText : null
+    answerText: typeof answerText === "string" ? answerText : null,
+    editedAt: typeof value["editedAt"] === "number" ? value["editedAt"] : now
   };
 }
 
@@ -212,7 +233,7 @@ function reduceComposerDraft(
   key: string,
   patch: Partial<ComposerDraft>
 ): Pick<State, "composers"> {
-  const merged = { ...draftAt(composers, key), ...patch };
+  const merged = { ...draftAt(composers, key), ...patch, editedAt: Date.now() };
   const emptied = merged.text.length === 0;
   const edited = merged.answerText !== null && merged.text.trim() !== merged.answerText.trim();
   const next = {
