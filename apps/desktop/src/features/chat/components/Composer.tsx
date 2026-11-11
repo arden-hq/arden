@@ -74,6 +74,7 @@ import {
   withAttachedFiles
 } from "@/features/chat/lib/composerHelpers";
 import { pasteIntoComposer, readAttachments } from "@/features/chat/lib/composerAttachments";
+import { usePromptHistory } from "@/features/chat/hooks/usePromptHistory";
 import { carriesDragPayload, readDragPayload } from "@/lib/dom/drag";
 import {
   caretOffset,
@@ -184,6 +185,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
       : matches;
   }, [allCommands, referenceTargets, chatTargets, mention, query]);
 
+  const history = usePromptHistory({ draft, caret, blocked: pickerOpen, setDraft });
   const dismissedQueryRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -372,6 +374,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
     patchComposerDraft(key, { text: "", replyTo: null, files: [] });
     clearPendingImages();
     setPickerOpen(false);
+    if (sent.sentFrom === undefined) history.remember(reason);
 
     if (snapshot.editingId) {
       void sendMessage(text, { images, editDraft: draftFor(snapshot, key) });
@@ -492,6 +495,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
             skillsOnly={mention !== null && mention.start > 0}
           />
         )}
+        {history.picker}
         <form
           ref={formRef}
           onSubmit={(e) => {
@@ -638,6 +642,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
                     aria-label="Message Arden"
                     empty={draft.length === 0}
                     placeholder={dragOver ? "Drop files here" : inputPlaceholder}
+                    completion={history.completion}
                     onClick={(e) => {
                       if (!(e.target instanceof Element)) return;
                       const ref = e.target.closest<HTMLElement>("[data-reference-href]");
@@ -701,6 +706,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
                       document.execCommand("delete");
                     }}
                     onKeyDown={(e) => {
+                      if (history.onKeyDown(e)) return;
                       if (e.key === "Escape" && !pickerOpen && answer.active) {
                         e.preventDefault();
                         answer.stop();

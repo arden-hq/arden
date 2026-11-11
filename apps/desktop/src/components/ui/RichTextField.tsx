@@ -17,6 +17,7 @@ export function RichTextField({
   appearance = "bare",
   empty = false,
   placeholder,
+  completion,
   className,
   onKeyDown,
   onPaste,
@@ -29,6 +30,8 @@ export function RichTextField({
   appearance?: "bare" | "field";
   empty?: boolean;
   placeholder?: string | undefined;
+  /** Muted text shown after the last character: the rest of a suggestion. */
+  completion?: string | undefined;
   onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
   onPaste?: (event: ClipboardEvent<HTMLDivElement>) => void;
 }) {
@@ -45,6 +48,7 @@ export function RichTextField({
       suppressContentEditableWarning
       data-empty={empty ? "true" : undefined}
       data-placeholder={placeholder}
+      data-completion={completion}
       className={clsx(
         "rich-text-field",
         appearance === "field" && "rich-text-field__body",

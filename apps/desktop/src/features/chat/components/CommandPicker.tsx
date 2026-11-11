@@ -244,7 +244,10 @@ function recipeSource(recipe: RecipeSkill): string {
 
 function Footer({ active, trigger }: { active?: CommandEntry | undefined; trigger: "/" | "@" }) {
   if (!active) return null;
-  const action = footerAction(active, trigger);
+  return <PickerFooter action={footerAction(active, trigger)} />;
+}
+
+export function PickerFooter({ action }: { action: string }) {
   return (
     <ComposerPickerFooter>
       <ComposerPickerHint icon={<span className="font-mono">↑↓</span>} label="navigate" />
