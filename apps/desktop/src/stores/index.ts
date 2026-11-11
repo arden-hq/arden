@@ -8,7 +8,7 @@ import {
   reduceOpenPanel,
   reduceSetPanelCurrent
 } from "@/stores/workspace";
-import { createComposerDraftActions } from "@/stores/composer-draft";
+import { createComposerDraftActions, loadComposerDrafts } from "@/stores/composer-draft";
 import { commitTranscript } from "@/stores/transcript-commit";
 import {
   withAppendedActivityItem,
@@ -133,7 +133,7 @@ export const useStore = create<State & Actions>((set, get) => ({
   running: false,
   blockingWork: false,
   error: null,
-  composers: new Map(),
+  composers: loadComposerDrafts(),
   workspace: null,
   usage: initialUsage,
   editingId: null,
