@@ -19,6 +19,10 @@ export interface ReadAttachments {
   readonly failure: string | undefined;
 }
 
+/** A paste longer than this becomes a "Pasted text" file instead of composer
+ *  text. Owner decision, 2026-11-11: 32k; the 16k another app uses was too low. */
+const PASTE_AS_FILE_LENGTH = 32_000;
+
 export function pasteIntoComposer(
   event: ClipboardEvent<HTMLElement>,
   pendingFiles: ReadonlyArray<AttachedFile>,
@@ -40,7 +44,10 @@ export function pasteIntoComposer(
       ? serializeEditor(range.cloneContents()).length
       : 0;
   const current = withAttachedFiles(serializeEditor(editor), pendingFiles);
-  if (current.length - replaced + text.length > CHAT_MESSAGE_MAX_LENGTH) {
+  if (
+    text.length > PASTE_AS_FILE_LENGTH ||
+    current.length - replaced + text.length > CHAT_MESSAGE_MAX_LENGTH
+  ) {
     void attach({ text });
     return;
   }
