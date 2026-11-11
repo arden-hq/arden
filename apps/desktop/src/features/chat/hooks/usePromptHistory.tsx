@@ -41,7 +41,15 @@ export function usePromptHistory({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>): boolean => {
-    if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return false;
+    if (event.altKey || event.shiftKey) return false;
+    if (event.metaKey || event.ctrlKey) {
+      // Cmd-Right takes the next word of the suggestion, as it moves by a word in text.
+      const word = rest === undefined ? null : /^\s*\S+/.exec(rest);
+      if (event.key !== "ArrowRight" || word === null) return false;
+      event.preventDefault();
+      fill(draft + word[0]);
+      return true;
+    }
     if (listed) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
