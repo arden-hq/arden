@@ -21,13 +21,14 @@
       "name": "arden-desktop",
       "version": "2.0.5",
       "dependencies": {
+        "@arden-hq/protocol": "0.1.7",
+        "effect": "catalog:",
         "electron-updater": "6.8.9",
         "node-pty": "1.1.0",
         "ws": "8.22.0",
       },
       "devDependencies": {
         "@arden-hq/answer-ui": "0.1.7",
-        "@arden-hq/protocol": "0.1.7",
         "@arden-hq/server": "0.1.7",
         "@arden-hq/sqlite-thread": "0.1.7",
         "@arden-hq/std": "0.1.7",
@@ -62,7 +63,6 @@
         "cmdk": "1.1.1",
         "d3": "7.9.0",
         "diff": "9.0.0",
-        "effect": "catalog:",
         "electron": "43.8.3",
         "electron-builder": "26.15.3",
         "esbuild": "0.27.7",
