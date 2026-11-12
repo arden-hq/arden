@@ -33,19 +33,9 @@ export function ComposerPickerSection({
   );
 }
 
-export function ComposerPickerStatus({
-  loading,
-  children
-}: {
-  loading: boolean;
-  children: ReactNode;
-}): JSX.Element {
+export function ComposerPickerStatus({ children }: { children: ReactNode }): JSX.Element {
   return (
-    <div
-      className="composer-picker-status"
-      role="status"
-      aria-label={loading ? "Loading references" : undefined}
-    >
+    <div className="composer-picker-status" role="status">
       {children}
     </div>
   );

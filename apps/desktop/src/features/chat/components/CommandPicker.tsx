@@ -1,5 +1,4 @@
 import { DESTINATION_ICONS } from "@/components/domain/DestinationLink";
-import { Spinner } from "@/components/ui/Spinner";
 import { useViewStore } from "@/stores/view";
 import { parseAppDestinationHref } from "@/lib/navigation/appDestination";
 import { useEffect, useMemo, useRef } from "react";
@@ -67,11 +66,9 @@ export function CommandPicker({
   onSelect,
   skillsOnly = false,
   referenceTargets = [],
-  loading = false,
   error
 }: {
   referenceTargets?: CommandEntry[] | undefined;
-  loading?: boolean | undefined;
   error?: string | undefined;
   query: string;
   trigger: "/" | "@";
@@ -167,13 +164,10 @@ export function CommandPicker({
           />
         ))}
       </EdgeScroll>
-      {/* No row for "loading" while the list already has rows: it showed for a
-          moment under the list and then left, so the picker jumped. */}
-      {trigger === "@" && (error || filtered.length === 0) && (
-        <ComposerPickerStatus loading={loading}>
-          {loading ? <Spinner /> : error || "No matching references"}
-        </ComposerPickerStatus>
-      )}
+      {/* The one line under the list is a real reason the list is short. No
+          spinner and no "nothing matches": with nothing to pick the picker is
+          closed, and rows appear as their sources load. */}
+      {trigger === "@" && error && <ComposerPickerStatus>{error}</ComposerPickerStatus>}
       <Footer active={active} trigger={trigger} />
     </ComposerPickerLayout>
   );

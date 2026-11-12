@@ -194,12 +194,13 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
       if (pickerOpen) setPickerOpen(false);
       return;
     }
-    if (filteredCommands.length === 0 && mention?.trigger !== "@") {
+    // Nothing to pick: no picker. An empty box is never drawn, for either trigger.
+    if (filteredCommands.length === 0) {
       if (pickerOpen) setPickerOpen(false);
       return;
     }
     if (!pickerOpen) setPickerOpen(true);
-  }, [query, mention?.trigger, filteredCommands.length, pickerOpen, setPickerOpen]);
+  }, [query, filteredCommands.length, pickerOpen, setPickerOpen]);
 
   const hasDraft = draft.trim().length > 0;
   const hasAttachments = pendingImages.length > 0 || pendingFiles.length > 0;
@@ -483,7 +484,6 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
         {pickerOpen && query !== null && (
           <CommandPicker
             referenceTargets={referenceTargets}
-            loading={entitySearch.loading}
             error={entitySearch.error}
             query={query}
             trigger={mention?.trigger ?? "/"}
@@ -722,18 +722,6 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
                         e.preventDefault();
                         void stopRun();
                         return;
-                      }
-                      if (pickerOpen && filteredCommands.length === 0) {
-                        if (e.key === "Escape") {
-                          e.preventDefault();
-                          dismissedQueryRef.current = query;
-                          setPickerOpen(false);
-                          return;
-                        }
-                        if (e.key === "Enter" && !e.shiftKey) {
-                          e.preventDefault();
-                          return;
-                        }
                       }
                       if (pickerOpen && filteredCommands.length > 0) {
                         if (e.key === "Tab") {

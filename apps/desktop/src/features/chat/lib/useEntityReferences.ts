@@ -11,7 +11,6 @@ import {
 
 interface ReferenceSearch {
   readonly entries: EntityReference[];
-  readonly loading: boolean;
   readonly error: string | undefined;
 }
 
@@ -30,11 +29,10 @@ async function taskReferences(): Promise<EntityReference[]> {
   return entries;
 }
 
-const OPENING: ReferenceSearch = { entries: [], loading: true, error: undefined };
-const CLOSED: ReferenceSearch = { entries: [], loading: false, error: undefined };
+const EMPTY: ReferenceSearch = { entries: [], error: undefined };
 
 export function useEntityReferences(enabled: boolean): ReferenceSearch {
-  const [state, setState] = useState<ReferenceSearch>(OPENING);
+  const [state, setState] = useState<ReferenceSearch>(EMPTY);
   const spaces = useStore((store) => store.spaces.overview?.spaces);
   const spaceEntries = useMemo(
     (): EntityReference[] =>
@@ -76,7 +74,6 @@ export function useEntityReferences(enabled: boolean): ReferenceSearch {
       if (!current) return;
       setState({
         entries: results.flatMap((result) => (result.status === "fulfilled" ? result.value : [])),
-        loading: false,
         error: results.some((result) => result.status === "rejected")
           ? "Some references could not be loaded. Type @ again to retry."
           : undefined
@@ -84,10 +81,10 @@ export function useEntityReferences(enabled: boolean): ReferenceSearch {
     });
     return () => {
       current = false;
-      setState(OPENING);
+      setState(EMPTY);
     };
   }, [enabled]);
   return enabled
     ? { ...state, entries: [...spaceEntries, ...state.entries, ...PLACE_REFERENCES] }
-    : CLOSED;
+    : EMPTY;
 }
