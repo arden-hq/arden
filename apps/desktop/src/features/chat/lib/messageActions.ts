@@ -1,3 +1,4 @@
+import { quoteInReply } from "@/features/chat/lib/replyQuotes";
 import { useStore } from "@/stores";
 import type { QueuedMessage, State } from "@/stores/types";
 import { placeCaretAtEnd } from "@/lib/dom/caret";
@@ -56,9 +57,7 @@ export function previousComposerEdit(state: State): ComposerEdit | undefined {
 export function replyToMessage(id: string, role: "user" | "assistant"): void {
   const message = useStore.getState().messages.get(id);
   if (!message || !message.content.trim()) return;
-  const state = useStore.getState();
-  state.setEditingId(null);
-  state.setReplyTo({
+  quoteInReply({
     messageId: message.sourceMessageId ?? message.id,
     role,
     content: message.content

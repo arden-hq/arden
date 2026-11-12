@@ -65,7 +65,7 @@ interface SendMessageOptions {
   clientId?: string | undefined;
   fromQueue?: boolean | undefined;
   images?: ReadonlyArray<UiMessageImage> | undefined;
-  replyTo?: ChatReplyContext | undefined;
+  replyTo?: ReadonlyArray<ChatReplyContext> | undefined;
   recipe?: string | undefined;
   sentFrom?: ChatSentFrom | undefined;
 }
@@ -509,7 +509,7 @@ export async function steerMessage(
   text: string,
   options: EnqueueMessageOptions & {
     clientId?: string | undefined;
-    replyTo?: ChatReplyContext | undefined;
+    replyTo?: ReadonlyArray<ChatReplyContext> | undefined;
     approvalReply?: { readonly runId: string; readonly toolId: string } | undefined;
   } = {}
 ): Promise<boolean> {

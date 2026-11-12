@@ -389,7 +389,7 @@ export type UiMessagePatch = Partial<
 >;
 
 interface PromptRowFields {
-  replyTo?: ChatReplyContext | undefined;
+  replyTo?: ReadonlyArray<ChatReplyContext> | undefined;
   recipe?: string | undefined;
   sentFrom?: ChatSentFrom | undefined;
   images?: UiMessageImage[] | undefined;
@@ -658,7 +658,7 @@ export interface Actions {
   removePendingImage: (index: number) => void;
   clearPendingImages: () => void;
   setEditingId: (id: string | null) => void;
-  setReplyTo: (replyTo: ChatReplyContext | null) => void;
+  setReplyTo: (replyTo: ReadonlyArray<ChatReplyContext> | null) => void;
   setAgentChatPeek: (peek: AgentChatPeekState | null) => void;
   setChildChatDraft: (draft: ChildChatDraftState | null) => void;
   resetUsage: () => void;

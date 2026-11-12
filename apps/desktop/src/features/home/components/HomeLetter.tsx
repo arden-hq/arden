@@ -39,7 +39,7 @@ const clock = (at: string) => formatDayClock(new Date(at), new Date());
 
 function askAbout(source: HomeEvidence): void {
   useStore.getState().patchComposerDraft(NEW_CHAT_DRAFT_KEY, {
-    replyTo: { messageId: source.id, role: "assistant", content: evidenceText(source) }
+    replyTo: [{ messageId: source.id, role: "assistant", content: evidenceText(source) }]
   });
   void navigateNewChat().then(() =>
     requestAnimationFrame(() =>

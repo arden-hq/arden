@@ -233,9 +233,14 @@ export const UserMessage = memo(function UserMessage({ id }: { id: string }) {
           kind={message.replyTo && showBubble && !taskRequest ? "reply" : "plain"}
         >
           <MessageContent>
-            {message.replyTo && !showBubble && (
-              <ReplyQuote replyTo={message.replyTo} placement="standalone" />
-            )}
+            {!showBubble &&
+              message.replyTo?.map((quoted) => (
+                <ReplyQuote
+                  key={`${quoted.messageId}:${quoted.content}`}
+                  replyTo={quoted}
+                  placement="standalone"
+                />
+              ))}
             {images.length > 0 && <UserMessageImages images={images} />}
             {files.length > 0 && (
               <div className="board-user__files">
@@ -254,7 +259,9 @@ export const UserMessage = memo(function UserMessage({ id }: { id: string }) {
             ) : (
               showBubble && (
                 <Bubble kind="user">
-                  {message.replyTo && <ReplyQuote replyTo={message.replyTo} />}
+                  {message.replyTo?.map((quoted) => (
+                    <ReplyQuote key={`${quoted.messageId}:${quoted.content}`} replyTo={quoted} />
+                  ))}
                   {message.recipe && <RecipeLine name={message.recipe} />}
                   <ClampedText lines={USER_MESSAGE_LINES} held={held}>
                     {mentionSegments ? (

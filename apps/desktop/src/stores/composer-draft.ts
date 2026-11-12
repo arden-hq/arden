@@ -10,11 +10,14 @@ export interface AttachedFile {
   readonly entry: "file" | "directory";
 }
 
+/** The messages a reply quotes, in the order they were quoted. Never empty. */
+export type ReplyQuotes = ReadonlyArray<ChatReplyContext>;
+
 export interface ComposerDraft {
   readonly text: string;
   readonly images: UiMessageImage[];
   readonly files: ReadonlyArray<AttachedFile>;
-  readonly replyTo: ChatReplyContext | null;
+  readonly replyTo: ReplyQuotes | null;
   readonly recipe: string | null;
   readonly answerText: string | null;
   /** When the draft last changed, in ms. Retention reads it. */
@@ -112,7 +115,7 @@ export function selectAnswerSentFrom(
 
 export function selectReplyTo(
   state: Pick<State, "currentSessionId" | "composers">
-): ChatReplyContext | null {
+): ReplyQuotes | null {
   return selectComposerDraft(state).replyTo;
 }
 
@@ -182,7 +185,16 @@ function decodeComposerDrafts(value: unknown): Map<string, ComposerDraft> | unde
   return new Map(retained(drafts, now));
 }
 
-function decodeReplyTo(value: unknown): ChatReplyContext | null {
+/** A draft saved before multi-quote holds one quote, not a list. */
+function decodeReplyTo(value: unknown): ReplyQuotes | null {
+  const quotes = (Array.isArray(value) ? value : [value]).flatMap((quote) => {
+    const decoded = decodeReplyQuote(quote);
+    return decoded === null ? [] : [decoded];
+  });
+  return quotes.length === 0 ? null : quotes;
+}
+
+function decodeReplyQuote(value: unknown): ChatReplyContext | null {
   if (!isRecord(value)) return null;
   const { messageId, role, content } = value;
   if (typeof messageId !== "string" || typeof content !== "string") return null;

@@ -1,4 +1,5 @@
 import { useStore } from "@/stores";
+import { quoteInReply } from "@/features/chat/lib/replyQuotes";
 
 export interface SelectionReplyTarget {
   range: Range;
@@ -28,9 +29,7 @@ export function replyToSelection(target: SelectionReplyTarget | null): void {
   const message = useStore.getState().messages.get(target.messageId);
   document.getSelection()?.removeAllRanges();
   if (!message || text.length === 0) return;
-  const state = useStore.getState();
-  state.setEditingId(null);
-  state.setReplyTo({
+  quoteInReply({
     messageId: message.sourceMessageId ?? message.id,
     role: "assistant",
     content: text

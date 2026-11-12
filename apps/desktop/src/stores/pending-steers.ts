@@ -20,7 +20,7 @@ interface StoredPendingSteer {
     mediaType: "image/png" | "image/jpeg";
     data: string;
   }>;
-  replyTo?: ChatReplyContext;
+  replyTo?: ReadonlyArray<ChatReplyContext>;
   sentFrom?: ChatSentFrom;
 }
 
@@ -198,7 +198,7 @@ function decodeStoredPendingSteer(value: unknown): PendingSteer | undefined {
   if (value.approvalMode !== undefined && !isApprovalMode(value.approvalMode)) return undefined;
   const images = value.images === undefined ? undefined : decodeImages(value.images);
   if (value.images !== undefined && images === undefined) return undefined;
-  const replyTo = value.replyTo === undefined ? undefined : decodeReplyContext(value.replyTo);
+  const replyTo = value.replyTo === undefined ? undefined : decodeReplyQuotes(value.replyTo);
   if (value.replyTo !== undefined && replyTo === undefined) return undefined;
   if (value.content.trim().length === 0 && (images === undefined || images.length === 0)) {
     return undefined;
@@ -224,6 +224,13 @@ function decodeStoredPendingSteer(value: unknown): PendingSteer | undefined {
         : {})
     }
   };
+}
+
+/** A steer saved before multi-quote holds one quote, not a list. */
+function decodeReplyQuotes(value: unknown): ReadonlyArray<ChatReplyContext> | undefined {
+  const quotes = (Array.isArray(value) ? value : [value]).map(decodeReplyContext);
+  const decoded = quotes.filter((quote) => quote !== undefined);
+  return decoded.length === 0 || decoded.length !== quotes.length ? undefined : decoded;
 }
 
 function decodeReplyContext(value: unknown): ChatReplyContext | undefined {

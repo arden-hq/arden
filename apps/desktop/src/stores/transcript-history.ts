@@ -117,11 +117,11 @@ export function rebuildTranscriptFromHistory(
         ...(msg.reply_to === undefined
           ? {}
           : {
-              replyTo: {
-                messageId: msg.reply_to.message_id,
-                role: msg.reply_to.role,
-                content: msg.reply_to.content
-              }
+              replyTo: msg.reply_to.map((quoted) => ({
+                messageId: quoted.message_id,
+                role: quoted.role,
+                content: quoted.content
+              }))
             }),
         ...steerPhase({ startsDurableTurn, stampedAt, appliedAt }),
         ...(startsDurableTurn ? {} : { startsTurn: false }),

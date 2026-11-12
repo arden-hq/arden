@@ -71,6 +71,7 @@ import {
 } from "@/features/chat/lib/composerHelpers";
 import { pasteIntoComposer, readAttachments } from "@/features/chat/lib/composerAttachments";
 import { usePromptHistory } from "@/features/chat/hooks/usePromptHistory";
+import { withoutQuote } from "@/features/chat/lib/replyQuotes";
 import { carriesDragPayload, readDragPayload } from "@/lib/dom/drag";
 import {
   caretOffset,
@@ -583,13 +584,13 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
                   )}
                 </AnimatePresence>
                 <AnimatePresence initial={false}>
-                  {replyTo && (
+                  {replyTo?.map((quoted, index) => (
                     <ComposerReplyBanner
-                      key="reply-banner"
-                      replyTo={replyTo}
-                      onCancel={() => setReplyTo(null)}
+                      key={`reply:${quoted.messageId}:${quoted.content}`}
+                      replyTo={quoted}
+                      onCancel={() => setReplyTo(withoutQuote(replyTo, index))}
                     />
-                  )}
+                  ))}
                 </AnimatePresence>
                 <AnimatePresence initial={false}>
                   {answer.active && (
@@ -710,7 +711,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
                       }
                       if (e.key === "Escape" && !pickerOpen && replyTo !== null) {
                         e.preventDefault();
-                        setReplyTo(null);
+                        setReplyTo(withoutQuote(replyTo, replyTo.length - 1));
                         return;
                       }
                       if (e.key === "Escape" && !pickerOpen && editingId) {
