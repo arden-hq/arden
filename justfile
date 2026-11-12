@@ -44,10 +44,11 @@ ratchet:
 build:
     bun run --cwd apps/desktop build
 
-# Build an unsigned local macOS ARM64 app directory.
+# Build a local macOS ARM64 app directory, signed ad hoc. Without a signature macOS kills it at launch ("Code Signature Invalid"): the builder edits the Electron binary after its linker signature.
 package-mac-arm64:
     bun run --cwd apps/desktop build
     cd apps/desktop && bunx electron-builder --mac dir --arm64 -c.mac.identity=null -c.mac.forceCodeSigning=false -c.mac.notarize=false
+    codesign --force --deep --sign - apps/desktop/release/mac-arm64/Arden.app
 
 # Release from main: next version from PR labels (or the one given), commit + tag it, push the tag; CI builds, smoke-tests and publishes. docs/releasing.md.
 release version="":
