@@ -167,7 +167,9 @@ export function CommandPicker({
           />
         ))}
       </EdgeScroll>
-      {trigger === "@" && (loading || error || filtered.length === 0) && (
+      {/* No row for "loading" while the list already has rows: it showed for a
+          moment under the list and then left, so the picker jumped. */}
+      {trigger === "@" && (error || filtered.length === 0) && (
         <ComposerPickerStatus loading={loading}>
           {loading ? <Spinner /> : error || "No matching references"}
         </ComposerPickerStatus>

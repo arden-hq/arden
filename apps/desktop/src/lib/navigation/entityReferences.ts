@@ -83,10 +83,13 @@ export function inlineReferences(text: string): InlineReference[] {
 }
 
 /** What a picker row says after a reference's name: its kind, then its address
- *  when a person can read it. A task's address is an id, so it is left out. */
+ *  when a person can read it. A memory page and a place have a path; a task, a
+ *  Space and an automation have an id, which is left out. */
 export function referenceDetail(reference: Pick<EntityReference, "href" | "kind">): string {
   const label = REFERENCE_LABELS[reference.kind];
-  return reference.kind === "task" ? label : `${label}, ${referenceAddress(reference)}`;
+  return reference.kind === "memory" || reference.kind === "place"
+    ? `${label}, ${referenceAddress(reference)}`
+    : label;
 }
 
 const REFERENCE_LABELS = {
