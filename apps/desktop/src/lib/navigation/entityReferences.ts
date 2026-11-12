@@ -27,7 +27,7 @@ export const PLACE_REFERENCES: readonly EntityReference[] = [
   }
 ];
 
-export function referenceAddress(reference: Pick<EntityReference, "href" | "kind">): string {
+function referenceAddress(reference: Pick<EntityReference, "href" | "kind">): string {
   const body = appDestinationBody(reference.href);
   return decodeURIComponent(reference.kind === "place" ? body : body.split("/").slice(1).join("/"));
 }
@@ -82,7 +82,14 @@ export function inlineReferences(text: string): InlineReference[] {
   });
 }
 
-export const REFERENCE_LABELS = {
+/** What a picker row says after a reference's name: its kind, then its address
+ *  when a person can read it. A task's address is an id, so it is left out. */
+export function referenceDetail(reference: Pick<EntityReference, "href" | "kind">): string {
+  const label = REFERENCE_LABELS[reference.kind];
+  return reference.kind === "task" ? label : `${label}, ${referenceAddress(reference)}`;
+}
+
+const REFERENCE_LABELS = {
   automation: "Automation",
   memory: "Memory",
   task: "Task",

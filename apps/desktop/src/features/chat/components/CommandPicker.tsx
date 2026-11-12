@@ -132,7 +132,18 @@ export function CommandPicker({
     if (index < 0) setIndex(0);
   }, [filtered.length, index, setIndex]);
 
+  // A row the pointer picked is already under the pointer. Scrolling to it would
+  // slide the next row under the pointer and pick that one: the list runs away.
+  const pointed = useRef(false);
+  const point = (next: number) => {
+    pointed.current = true;
+    setIndex(next);
+  };
   useEffect(() => {
+    if (pointed.current) {
+      pointed.current = false;
+      return;
+    }
     const el = containerRef.current?.querySelector<HTMLElement>(`[data-cmd-idx="${index}"]`);
     el?.scrollIntoView({ block: "nearest" });
   }, [index]);
@@ -152,7 +163,7 @@ export function CommandPicker({
             startIndex={section.startIndex}
             activeIndex={index}
             onSelect={onSelect}
-            setIndex={setIndex}
+            setIndex={point}
           />
         ))}
       </EdgeScroll>

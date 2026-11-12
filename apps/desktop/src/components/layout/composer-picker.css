@@ -51,12 +51,24 @@
 .composer-picker-footer > :last-child {
   margin-inline-start: auto;
 }
+/* The footer is one line at any width, so it never changes height as the
+   highlighted row changes: the action hint in the middle gives way and is cut. */
+.composer-picker-footer > :is(:first-child, :last-child) {
+  flex-shrink: 0;
+}
 .composer-picker-hint {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
+  min-width: 0;
+  white-space: nowrap;
+}
+.composer-picker-hint > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .composer-picker-key {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;

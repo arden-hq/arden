@@ -3,11 +3,7 @@ import { CHAT_MESSAGE_MAX_LENGTH, canDenyApprovalByReply } from "@arden-hq/proto
 import { attempt } from "@arden-hq/std/attempt";
 import { sessionById } from "@/stores/session-sets";
 import { useViewStore } from "@/stores/view";
-import {
-  filterEntityReferences,
-  REFERENCE_LABELS,
-  referenceAddress
-} from "@/lib/navigation/entityReferences";
+import { filterEntityReferences, referenceDetail } from "@/lib/navigation/entityReferences";
 import { navigateToAppDestinationRef } from "@/actions/navigation";
 import { parseAppDestinationHref } from "@/lib/navigation/appDestination";
 import { useEntityReferences } from "../lib/useEntityReferences";
@@ -165,7 +161,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
       filterEntityReferences(entitySearch.entries, query ?? "").map((reference) => ({
         kind: "reference",
         name: reference.label,
-        description: `${REFERENCE_LABELS[reference.kind]}, ${referenceAddress(reference)}`,
+        description: referenceDetail(reference),
         reference
       })),
     [entitySearch.entries, query]
