@@ -642,7 +642,13 @@ async function startApp() {
     userDataPath: app.getPath("userData"),
     fetch: mainProcessFetch,
     openExternal: (url) => shell.openExternal(url),
-    onStatusChange: publishCodexStatus(getMainWindow)
+    onStatusChange: publishCodexStatus(getMainWindow),
+    // The record shows whether a slow fetch was the saved-token read or the
+    // network refresh. The engine asks often, so only slow fetches are kept.
+    onCredentialTiming: (timing) => {
+      if (timing.loadMs + (timing.refreshMs ?? 0) < 250) return;
+      void desktopRecords.write({ event: "codex_credential", ...timing });
+    }
   });
   const credentialVault = createCredentialVault({
     safeStorage,

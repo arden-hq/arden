@@ -121,14 +121,13 @@ function daemonStartupPhase(message) {
     message.type !== "startup_phase" ||
     typeof message.phase !== "string" ||
     !STARTUP_PHASES.has(message.phase) ||
-    (message.route !== "local_only" && message.route !== "codex") ||
     typeof message.elapsedMs !== "number" ||
     !Number.isSafeInteger(message.elapsedMs) ||
     message.elapsedMs < 0 ||
     message.elapsedMs > 1_200_000
   )
     return null;
-  const phase = { phase: message.phase, route: message.route, daemonElapsedMs: message.elapsedMs };
+  const phase = { phase: message.phase, daemonElapsedMs: message.elapsedMs };
   if (message.phase !== "schema_migration") return phase;
   const migration = schemaMigration(message.migration);
   return migration === null ? null : { ...phase, migration };

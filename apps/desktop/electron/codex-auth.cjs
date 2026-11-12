@@ -218,6 +218,7 @@ function successPage(ok) {
  *   fetch?: (input: string, init: RequestInit) => Promise<Response>,
  *   openExternal?: (url: string) => Promise<unknown>,
  *   onStatusChange?: (status: CodexStatus) => void,
+ *   onCredentialTiming?: (timing: { loadMs: number, refreshMs: number | null }) => void,
  * }} [options]
  */
 function createCodexAuth(options) {
@@ -226,7 +227,8 @@ function createCodexAuth(options) {
     userDataPath,
     fetch: givenFetch,
     openExternal: givenOpenExternal,
-    onStatusChange = () => {}
+    onStatusChange = () => {},
+    onCredentialTiming = () => {}
   } = options ?? {};
 
   if (
@@ -708,9 +710,24 @@ function createCodexAuth(options) {
   /** @param {{ forceRefresh?: boolean, signal?: AbortSignal }} [request] */
   async function getCredential({ forceRefresh = false, signal } = {}) {
     if (signal?.aborted) return null;
+    // Split the wait into its two parts: reading the saved tokens (file and
+    // Keychain) and the network refresh. `refreshMs` is null when none ran.
+    const startedAt = performance.now();
     const current = await loadTokens();
-    if (!current || issue || signal?.aborted) return null;
+    const loadMs = Math.round(performance.now() - startedAt);
+    /** @type {number | null} */
+    let refreshMs = null;
+    const report = () => {
+      try {
+        onCredentialTiming({ loadMs, refreshMs });
+      } catch {}
+    };
+    if (!current || issue || signal?.aborted) {
+      report();
+      return null;
+    }
     if (forceRefresh || current.expires <= Date.now() + REFRESH_MARGIN_MS) {
+      const refreshStartedAt = performance.now();
       if (!refreshPromise) {
         const generation = authGeneration;
         refreshAbort = new AbortController();
@@ -719,7 +736,12 @@ function createCodexAuth(options) {
           refreshAbort = null;
         });
       }
-      if (!(await waitForRefresh(refreshPromise, signal))) return null;
+      const refreshed = await waitForRefresh(refreshPromise, signal);
+      refreshMs = Math.round(performance.now() - refreshStartedAt);
+      report();
+      if (!refreshed) return null;
+    } else {
+      report();
     }
     if (!tokens || issue || signal?.aborted) return null;
     return Object.freeze({
