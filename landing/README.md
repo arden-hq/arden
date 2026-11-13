@@ -14,7 +14,7 @@ bun run typecheck
 
 | Path | What it holds |
 | --- | --- |
-| `src/` | The site (`Landing.tsx`, FAQ, legal pages, `admin/` feedback inbox) |
+| `src/` | The site (`App.tsx` is the one-screen home page; FAQ, legal pages, `admin/` feedback inbox) |
 | `src/demo/` | The demo stage and the Mac around the app window |
 | `demo/window.html`, `src/demo/player/` | The Arden window page and the player that plays the steps |
 | `api/`, `lib/` | Vercel functions: `download`, `latest`, `feedback`, `admin-feedback`, `bug-agent` |
@@ -23,6 +23,8 @@ bun run typecheck
 | `vercel.json` | Rewrites and the build skip rule |
 
 ## The demos
+
+The home page does not show the demos since 2026-11-13 (it is one screen). The code and data below are kept but unused.
 
 The two demo stages play clips recorded earlier from the real app. Each frame is the DOM of the desktop app's `<App/>`, shown with the app's built stylesheet.
 

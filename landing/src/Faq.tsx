@@ -7,13 +7,23 @@ const QUESTIONS: ReadonlyArray<{ q: string; a: React.ReactNode }> = [
     q: "What is Arden?",
     a: (
       <>
-        A personal assistant on your Mac. It remembers what you’re in the middle of, does the work
-        across your mail, calendar and the web, and brings back only what needs you.
+        A personal assistant that runs on your own Mac. It takes on real work in your files, apps and
+        accounts, remembers what you’re in the middle of, and keeps going while you’re away.
       </>
     ),
   },
   {
-    q: "What does “keeps your thread” mean?",
+    q: "What can it do?",
+    a: (
+      <>
+        It reads and writes files, runs commands, uses a browser, searches the web and controls Mac
+        apps. It works in your Google account (Gmail, Calendar, Drive and Docs) and in other services
+        you connect. It can also run a task on a schedule.
+      </>
+    ),
+  },
+  {
+    q: "What does “picks up where you left off” mean?",
     a: (
       <>
         Arden holds on to what you’re in the middle of, so you don’t have to. Come back to a chat after
@@ -27,7 +37,7 @@ const QUESTIONS: ReadonlyArray<{ q: string; a: React.ReactNode }> = [
     q: "What does it cost?",
     a: (
       <>
-        Nothing right now. Arden uses the ChatGPT plan you already have — any plan works.
+        Nothing right now. Arden uses the ChatGPT plan you already have, and any plan works.
       </>
     ),
   },
@@ -58,7 +68,8 @@ const QUESTIONS: ReadonlyArray<{ q: string; a: React.ReactNode }> = [
         ask.
       </>
     ),
-  },  {
+  },
+  {
     q: "Which models can it use?",
     a: (
       <>
@@ -67,8 +78,6 @@ const QUESTIONS: ReadonlyArray<{ q: string; a: React.ReactNode }> = [
       </>
     ),
   },
-
-
   {
     q: "Windows or Linux?",
     a: (
@@ -108,7 +117,7 @@ export function Faq() {
       <main className="legal faq">
         <h1>Frequently asked questions</h1>
         <p className="lead">
-          Arden is a personal assistant that lives on your Mac.{" "}
+          Arden is a personal assistant that runs on your Mac.{" "}
           Your chats, memory and files stay on your Mac, and it runs on your own ChatGPT plan.
         </p>
         {QUESTIONS.map(({ q, a }) => (

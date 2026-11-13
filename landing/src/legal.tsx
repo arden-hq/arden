@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { Footer, Header } from "./chrome";
 import { CONTACT } from "./site";
 
-const OPERATOR = "Timur Ganiev, doing business as Intention";
+const OPERATOR = "Timur Ganiev";
 
 function LegalPage({ title, effective, children }: { title: string; effective: string; children: React.ReactNode }) {
   useEffect(() => {
@@ -28,7 +28,7 @@ export function Terms() {
     <LegalPage title="Terms of Service" effective="September 24, 2026">
       <p>
         These Terms of Service (“Terms”) govern your use of the Arden desktop application (“Arden”) and this website,
-        provided by {OPERATOR} (“Intention”, “we”, “us”). By downloading, installing or using Arden, you agree to these
+        provided by {OPERATOR} (“we”, “us”). By downloading, installing or using Arden, you agree to these
         Terms. If you do not agree, do not use Arden.
       </p>
 
@@ -171,7 +171,7 @@ export function Privacy() {
     <LegalPage title="Privacy Policy" effective="September 25, 2026">
       <p>
         This Privacy Policy explains what information the Arden desktop application (“Arden”) and this website handle,
-        and why. Arden is provided by {OPERATOR} (“Intention”, “we”, “us”). Arden is built to keep your data on your
+        and why. Arden is provided by {OPERATOR} (“we”, “us”). Arden is built to keep your data on your
         Mac: this policy lists everything that leaves it.
       </p>
 

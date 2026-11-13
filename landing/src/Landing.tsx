@@ -5,9 +5,9 @@ import "@fontsource-variable/geist-mono";
 import { App } from "./App";
 import "./landing.css";
 
-const FACES = ['400 1em "Newsreader Variable"', 'italic 380 1em "Newsreader Variable"', '400 1em "Geist Variable"'];
+const FACES = ['400 1em "Newsreader Variable"', '400 1em "Geist Variable"'];
 void Promise.race([
-  Promise.all(FACES.map((face) => document.fonts.load(face, "Everything"))).catch(() => undefined),
+  Promise.all(FACES.map((face) => document.fonts.load(face, "Arden"))).catch(() => undefined),
   new Promise((resolve) => setTimeout(resolve, 1200)),
 ]).then(() => document.documentElement.classList.add("type-ready"));
 
