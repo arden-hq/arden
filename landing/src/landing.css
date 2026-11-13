@@ -76,8 +76,19 @@
 
   .top {
     display: flex;
+    /* The name and the link share one text baseline. */
+    align-items: baseline;
+    justify-content: space-between;
     padding: 1.25rem clamp(1.25rem, 3vw, 2rem);
   }
+  /* The engine's source, opposite the name. Same size and colour as the footer links. */
+  .source {
+    padding-block: .5rem;
+    font-size: 14px;
+    color: var(--muted);
+    transition: color 150ms var(--smooth-out);
+  }
+  .source svg { width: 16px; height: 16px; margin-right: .5rem; vertical-align: -3px; }
   /* One row on the page's centre line, the same axis as the content above it. */
   .bottom {
     display: flex;
@@ -98,7 +109,7 @@
     color: var(--ink);
   }
   @media (hover: hover) and (pointer: fine) {
-    .bottom a:hover { color: var(--ink); }
+    .bottom a:hover, .source:hover { color: var(--ink); }
   }
 
   .leaf-light {
@@ -169,7 +180,6 @@
   }
   .btn svg { width: 16px; height: 16px; margin-top: -2px; }
   .btn:active { transform: scale(.98); }
-  .btn-version { margin-left: .125rem; font-weight: 400; font-variant-numeric: tabular-nums; opacity: .7; }
   @media (hover: hover) and (pointer: fine) {
     .btn:hover { background: var(--btn-hover); }
   }
