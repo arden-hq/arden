@@ -751,6 +751,44 @@ shrinkOnly(
   }
 )
 
+// Values written by hand where a token exists, which no rule above sees: a colour literal, a
+// width, height or offset in a Tailwind bracket, and spacing in an inline style. Colour data
+// (logos, the theme palettes, the Space palette) and design/ are where such values live.
+const VALUE_OWNERS =
+  /^apps\/desktop\/src\/(?:design\/|dev\/|components\/brand\/logos\.tsx$|lib\/theme\/palettes\.ts$|components\/domain\/space-mark\/spacePalette\.ts$)/
+const RAW_COLOUR =
+  /(?<=["'`\s:(,])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])|\b(?:rgba?|hsla?|oklch|oklab)\((?!\s*(?:var\(|from\b))/gi
+const RAW_SIZE =
+  /(?<![-\w:[])(?:(?:min-|max-)?(?:w|h)|size|inset(?:-[xy])?|top|right|bottom|left|start|end)-\[\d[\d.]*(?:px|rem)\]/g
+const INLINE_SPACING = /style=\{\{[^}]*\b(?:padding|margin|gap|borderRadius)\w*\s*:/g
+const ADHOC_FIX = {
+  colour: "use a colour role from design/base.css (--ink, --muted, --line, --accent, --control-bg, …)",
+  size: "use a size token (--control-size-*, a layout piece) or add the step to the shared piece",
+  "inline spacing": "spacing and corners come from Stack, Card, Section and the corner rungs, never an inline style"
+}
+const adhocCounts = {}
+const adhoc = (kind, name, found) => {
+  if (found !== null) adhocCounts[`${kind}|${name}`] = found.length
+}
+for (const path of ts) {
+  const name = relative(root, path)
+  if (VALUE_OWNERS.test(name)) continue
+  const body = text(path).replace(/^\s*\/\/.*$/gm, "")
+  adhoc("colour", name, body.match(RAW_COLOUR))
+  adhoc("size", name, body.match(RAW_SIZE))
+  adhoc("inline spacing", name, body.match(INLINE_SPACING))
+}
+for (const path of css) {
+  const name = relative(root, path)
+  if (VALUE_OWNERS.test(name)) continue
+  const found = rulesOf(text(path)).flatMap((rule) => rule.declarations.match(RAW_COLOUR) ?? [])
+  adhoc("colour", name, found.length > 0 ? found : null)
+}
+shrinkOnly({ root, forbidden }, "adhoc", adhocCounts, (key, now, was) => {
+  const [kind, name] = key.split("|")
+  return `${name}  ${now} raw ${kind} (baseline ${was}): ${ADHOC_FIX[kind]}.`
+})
+
 for (const message of forbidden) console.error(message)
 if (forbidden.length > 0) process.exitCode = 1
 

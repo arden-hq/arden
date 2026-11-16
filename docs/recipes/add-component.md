@@ -107,6 +107,7 @@ What each failure means:
 - `N padding/margin/gap/radius declarations (baseline M)`: spacing or a radius outside `apps/desktop/src/components/layout`.
 - `a raw length or curve in "transition…"`: use the motion variables.
 
-These pass, so look for them yourself: a raw hex or `rgb()` colour, `w-[37px]`, an
-inline `style={{ padding }}`, any raw value inside `apps/desktop/src/components/layout`,
-a copy of a component with no guard row.
+- `N raw colour`, `N raw size` or `N raw inline spacing (baseline M)`: a hex or `rgb()`
+  colour, a `w-[37px]`, or an inline `style={{ padding }}`. Use the token (step 4).
+
+This passes, so look for it yourself: a copy of a component with no guard row.
