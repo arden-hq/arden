@@ -220,6 +220,11 @@ format (oxfmt). A site that keeps a lint violation on purpose carries an inline
 
 # CI
 
-`.github/workflows/ci.yml` runs `just check` and the desktop build on pushes to
-`main` and pull requests into it. Release workflows build, sign and publish the
+`.github/workflows/ci.yml` runs `just check` and the desktop build, as two jobs
+side by side, on pushes to `main` and pull requests into it. A run with unchanged
+lockfiles installs nothing: the setup action restores every `node_modules` and the
+built engine. `.github/workflows/packaged-launch.yml` packages the macOS app from
+`main` each night that has a new commit, installs it on a clean Mac and waits for
+its server to report ready (`apps/desktop/scripts/release/launch-smoke.mjs`); never
+run that script on your own Mac. Release workflows build, sign and publish the
 desktop from a `v*` tag (`just release`, `docs/releasing.md`).
