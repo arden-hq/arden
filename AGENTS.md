@@ -160,13 +160,24 @@ every PR description in this shape
 
 # Engine
 
-The engine (server, protocol, libraries) is the public repo `arden-engine`.
-For work on both, check it out beside this one as `../engine`. The desktop takes its packages
-(`@arden-hq/protocol`, `@arden-hq/server`, …) as npm dependencies, and Renovate
-opens one pull request after each engine release. To change both repos together,
-run `just link` in `../engine`, then `just engine local` here; run `just engine npm`
-before you commit (`just check` fails on a committed local link). A change to the
-engine goes to the engine repo first.
+The engine (server, protocol, libraries) is the public repo `arden-engine`. It is a
+standalone service with its own releases; this repo never waits for one. The desktop
+uses the engine at one commit, named in `.engine-pin`. `just install` checks that
+commit out and builds it once per machine (`~/.cache/arden-engine/<commit>`), and
+`.engine` is a symlink to it. `apps/desktop/package.json` names the packages by path
+(`link:../../.engine/…`), so it does not change when the engine does.
+
+To change both repos together, check the engine out beside this one as `../engine`:
+
+1. `just engine local` here. `.engine` now points at `../engine`, uncommitted changes
+   included. Run `just build` there after you change it.
+2. Commit in the engine and push the commit to GitHub (any branch).
+3. `just engine pin` here. It writes that commit to `.engine-pin`; commit the file
+   with the app change.
+
+`just check` fails while the engine in use is not exactly the pinned commit, so what
+you tested is what you commit. `just engine sync` goes back to the pin. A change to
+the engine goes to the engine repo first.
 
 # Before every commit
 

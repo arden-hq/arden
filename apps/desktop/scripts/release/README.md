@@ -37,7 +37,7 @@ Build output files: `Arden-<version>-arm64.dmg`, the `.zip`, their `.blockmap` f
 
 ## What you need
 
-- An Apple Silicon Mac with Xcode tools, Node.js and Bun 1.3.10.
+- An Apple Silicon Mac with Xcode tools, Node.js and Bun 1.4.4.
 - A `Developer ID Application` certificate with its private key in the signing keychain.
 - Notarization credentials saved with `xcrun notarytool store-credentials`. In CI, an App Store Connect API key is used instead (`APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`).
 - For `stage` and `publish`: `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`. CI holds the key. It never goes into a build.

@@ -19,4 +19,4 @@ Run `just` to list every recipe. `just check` typechecks the desktop and the lan
 | `third-party` | Notices for adapted outside material |
 | `tooling` | Lint, CSS and baseline scripts |
 
-`AGENTS.md` holds the rules for contributors and coding agents. The desktop app takes the engine packages from npm at an exact version. Renovate opens one pull request after each engine release.
+`AGENTS.md` holds the rules for contributors and coding agents. The desktop app uses the engine at the commit named in `.engine-pin`; `just install` checks it out and builds it.

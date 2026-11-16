@@ -4,7 +4,7 @@ The Arden app for macOS. It is an Electron client. It starts the Arden server (`
 
 ## Run
 
-You need Node.js 26 or later and Bun. The engine packages come from npm. To run against your own engine checkout, see `just engine local` in the root `AGENTS.md`.
+You need Node.js 26 or later and Bun 1.4.4 or later. `just install` builds the engine at the commit in `.engine-pin`. To run against your own engine checkout, see `just engine local` in the root `AGENTS.md`.
 
 ```bash
 just install                                                # from the app root

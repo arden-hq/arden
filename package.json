@@ -3,7 +3,7 @@
   "name": "arden-app",
   "private": true,
   "type": "module",
-  "packageManager": "bun@1.3.10",
+  "packageManager": "bun@1.4.4",
   "workspaces": {
     "packages": [
       "apps/desktop"

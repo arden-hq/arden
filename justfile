@@ -4,14 +4,15 @@ set shell := ["bash", "-uc"]
 default:
     @just --list
 
-# Install the app and landing dependencies.
+# Check out and build the pinned engine, then install the app and landing dependencies.
 install:
+    node tooling/engine-source.mjs sync
     bun install --frozen-lockfile
     cd landing && bun install --frozen-lockfile
 
-# Switch where the desktop gets the engine: `local` (your ../engine checkout; run `just link` there first), `npm` (the published versions), or `check` (fail on a committed local link).
-engine mode:
-    node tooling/engine-source.mjs {{mode}}
+# Choose the engine the desktop uses: `sync` (the commit in .engine-pin), `local` (your ../engine checkout), `pin [ref]` (write ../engine's HEAD or a ref to .engine-pin; the commit must be on GitHub), or `check` (fail unless the engine in use is the pinned commit).
+engine mode *args:
+    node tooling/engine-source.mjs {{mode}} {{args}}
 
 # Run the bundled Desktop app in development.
 desktop:

@@ -6,12 +6,11 @@ build/
 .DS_Store
 .local/
 .vercel
-.engine/
+.engine
 apps/desktop/release/
 apps/desktop/.cache/
 .claude/*
 !.claude/skills/
 apps/desktop/electron/vendor/*.cjs
 
-.engine-local.json
 .env*

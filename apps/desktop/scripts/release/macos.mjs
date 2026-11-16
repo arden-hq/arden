@@ -8,7 +8,6 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { AwsClient } from "aws4fetch";
-import { enginePackage, isSourceCheckout } from "../engine.mjs";
 import { compareVersions } from "./update-smoke.mjs";
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -158,7 +157,7 @@ function macCheck(auth) {
     throw new Error(`Signing identity not available: ${identity}`);
   run("xcrun", ["--find", "notarytool"]);
   run("xcrun", ["--find", "swiftc"]);
-  if (capture("bun", ["--version"]) !== "1.3.10") throw new Error("Install Bun 1.3.10");
+  if (capture("bun", ["--version"]) !== "1.4.4") throw new Error("Install Bun 1.4.4");
   const [nodeMajor, nodeMinor] = process.versions.node.split(".").map(Number);
   if (nodeMajor < 22 || (nodeMajor === 22 && nodeMinor < 16))
     throw new Error("Use Node 22.16+ or newer");
@@ -375,11 +374,9 @@ async function build({ ref, profile, output, tag }) {
     );
     for (const app of ["slack", "github"])
       run("node", [`scripts/stage-${app}-oauth.mjs`, "--required"], { cwd: desktop, env });
+    // The archived source has no .engine: check out and build the pinned engine before the install links it.
+    run("node", ["tooling/engine-source.mjs", "sync"], { cwd: source, env });
     run("bun", ["install", "--frozen-lockfile"], { cwd: source, env });
-    for (const name of ["std", "protocol", "answer-ui", "sqlite-thread"]) {
-      const packageRoot = enginePackage(name, desktop);
-      if (isSourceCheckout(packageRoot)) run("bun", ["run", "build"], { cwd: packageRoot, env });
-    }
     run("bun", ["run", "build"], { cwd: desktop, env });
     await stageReleaseNotes({
       folder: path.dirname(path.join(source, releaseNotesFile(version))),

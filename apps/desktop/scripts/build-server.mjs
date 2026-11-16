@@ -3,7 +3,7 @@ import { chmod, copyFile, cp, mkdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
-import { desktopRoot, enginePackage, isSourceCheckout } from "./engine.mjs";
+import { desktopRoot, enginePackage, isLocalEngine } from "./engine.mjs";
 
 const repositoryRoot = path.resolve(desktopRoot, "../..");
 const serverRoot = enginePackage("server");
@@ -36,7 +36,7 @@ function run(command, args, cwd = repositoryRoot) {
   });
 }
 
-if (isSourceCheckout(serverRoot)) await run("bun", ["run", "build"], serverRoot);
+if (isLocalEngine()) await run("bun", ["run", "build"], serverRoot);
 await rm(outputDirectory, { recursive: true, force: true });
 await mkdir(outputDirectory, { recursive: true });
 await run("bun", [
