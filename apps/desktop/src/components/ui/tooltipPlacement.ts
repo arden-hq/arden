@@ -1,3 +1,5 @@
+import { flipsToOpposite } from "@/components/ui/flipSide";
+
 export type TooltipSide = "top" | "bottom" | "left" | "right";
 
 export interface TooltipRect {
@@ -59,14 +61,10 @@ export function calculateTooltipPlacement({
 
   if (preferredSide === "top" || preferredSide === "bottom") {
     const opposite = preferredSide === "top" ? "bottom" : "top";
-    if (tooltip.height > room[preferredSide] && room[opposite] > room[preferredSide]) {
-      side = opposite;
-    }
+    if (flipsToOpposite(tooltip.height, room[preferredSide], room[opposite])) side = opposite;
   } else {
     const opposite = preferredSide === "left" ? "right" : "left";
-    if (tooltip.width > room[preferredSide] && room[opposite] > room[preferredSide]) {
-      side = opposite;
-    }
+    if (flipsToOpposite(tooltip.width, room[preferredSide], room[opposite])) side = opposite;
   }
 
   const cx = trigger.left + trigger.width / 2;

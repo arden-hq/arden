@@ -1,4 +1,12 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject
+} from "react";
 import { emptyLineClass } from "@/components/ui/emptyLineClass";
 import { Combobox } from "@base-ui/react/combobox";
 import clsx from "clsx";
@@ -41,6 +49,7 @@ function usePickerOverlay(
   onDismiss: () => void
 ): {
   popupRef: (element: HTMLDivElement | null) => void;
+  popup: HTMLDivElement | null;
   overlayLayer: LayerHandle;
 } {
   const [element, setElement] = useState<HTMLDivElement | null>(null);
@@ -51,7 +60,26 @@ function usePickerOverlay(
   const overlayLayer = useOverlayLayer(overlayRef, open && element !== null, onDismiss, {
     blocksInput: false
   });
-  return { popupRef: setElement, overlayLayer };
+  return { popupRef: setElement, popup: element, overlayLayer };
+}
+
+/**
+ * The side an open picker settled on. An anchored picker flips once, when it opens with no room, and
+ * then keeps that side, so the list does not jump across its trigger as a search narrows it.
+ */
+function useHeldSide(popup: HTMLDivElement | null): "top" | "bottom" | undefined {
+  const [held, setHeld] = useState<{ popup: HTMLDivElement; side: "top" | "bottom" } | null>(null);
+  useEffect(() => {
+    if (!popup) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        const side = popup.dataset.side;
+        if (side === "top" || side === "bottom") setHeld({ popup, side });
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [popup]);
+  return held?.popup === popup ? held.side : undefined;
 }
 
 function useModelName(): (model: string) => string {
@@ -103,7 +131,8 @@ function ModelCatalog({
   };
   const [query, setQuery] = useState("");
   const modelName = useModelName();
-  const { popupRef, overlayLayer } = usePickerOverlay(open, () => setOpen(false));
+  const { popupRef, popup, overlayLayer } = usePickerOverlay(open, () => setOpen(false));
+  const heldSide = useHeldSide(popup);
   const listRef = useRef<HTMLDivElement>(null);
   useScrollFade(listRef, open);
   const groupedModels = useMemo(
@@ -136,11 +165,11 @@ function ModelCatalog({
           <Combobox.Positioner
             {...PICKER_POSITIONING}
             collisionAvoidance={
-              anchored
+              anchored && heldSide
                 ? { side: "none", align: "shift", fallbackAxisSide: "none" }
                 : PICKER_POSITIONING.collisionAvoidance
             }
-            side={side}
+            side={anchored && heldSide ? heldSide : side}
             align={align}
             className="model-picker__positioner"
           >

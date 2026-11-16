@@ -1,3 +1,4 @@
+import { flipsToOpposite } from "@/components/ui/flipSide";
 import {
   useCallback,
   useEffect,
@@ -110,8 +111,9 @@ function placeSidePopover(
   viewport: Viewport,
   gap: number = ANCHORED_POPOVER_GAP
 ): PopoverPosition {
-  const roomRight = viewport.width - rect.right - ANCHORED_POPOVER_EDGE;
-  const flip = roomRight < width + gap && rect.left - ANCHORED_POPOVER_EDGE >= width + gap;
+  const roomRight = viewport.width - rect.right - gap - ANCHORED_POPOVER_EDGE;
+  const roomLeft = rect.left - gap - ANCHORED_POPOVER_EDGE;
+  const flip = flipsToOpposite(width, roomRight, roomLeft);
   const left = clamp(
     flip ? rect.left - width - gap : rect.right + gap,
     ANCHORED_POPOVER_EDGE,

@@ -1,3 +1,5 @@
+import { flipsToOpposite } from "@/components/ui/flipSide";
+
 export type Viewport = { width: number; height: number };
 
 export const ANCHORED_POPOVER_EDGE = 16;
@@ -40,14 +42,10 @@ export function placeAnchoredPopover(
         ANCHORED_POPOVER_EDGE,
         Math.max(ANCHORED_POPOVER_EDGE, viewport.width - width - ANCHORED_POPOVER_EDGE)
       );
-  const required = height + gap;
-  const above =
-    keepAbove ??
-    (viewport.height - rect.bottom - ANCHORED_POPOVER_EDGE < required &&
-      rect.top - ANCHORED_POPOVER_EDGE >= required);
-  const room = above
-    ? rect.top - gap - ANCHORED_POPOVER_EDGE
-    : viewport.height - rect.bottom - gap - ANCHORED_POPOVER_EDGE;
+  const roomAbove = rect.top - gap - ANCHORED_POPOVER_EDGE;
+  const roomBelow = viewport.height - rect.bottom - gap - ANCHORED_POPOVER_EDGE;
+  const above = keepAbove ?? flipsToOpposite(height, roomBelow, roomAbove);
+  const room = above ? roomAbove : roomBelow;
   const capped = keepAbove !== undefined && height > room;
   const shown = capped ? Math.max(0, room) : height;
   const desiredTop = above ? rect.top - shown - gap : rect.bottom + gap;
