@@ -4,7 +4,7 @@ import { automationDecoders } from "@arden-hq/protocol/automations";
 import { chatDecoders } from "@arden-hq/protocol/chat";
 import { configDecoders } from "@arden-hq/protocol/config";
 import { computerDecoders } from "@arden-hq/protocol/computer";
-import { spaceDecoders, type Space, type SpaceOverview, type SpacesOverview, type SpaceMarkLook } from "@arden-hq/protocol/spaces";
+import { spaceDecoders, type Space, type SpacesOverview, type SpaceMarkLook } from "@arden-hq/protocol/spaces";
 import { spaceContinuityDecoders } from "@arden-hq/protocol/spaces/continuity";
 import { taskProposalDecoders } from "@arden-hq/protocol/proposals";
 import { workDecoders } from "@arden-hq/protocol/spaces/work";
@@ -42,7 +42,6 @@ export interface World {
   pinnedSpaces: string[];
   readonly spaceMarks: Map<string, SpaceMarkLook>;
   spaceInstructions: string | null;
-  spaceOverview: SpaceOverview | null;
   tasks: SpaceTask[];
   readonly rows: Map<string, Json>;
   letter: Json;
@@ -107,7 +106,6 @@ export class Daemon {
     pinnedSpaces: [],
     spaceMarks: new Map(),
     spaceInstructions: SPACE.instructions,
-    spaceOverview: null,
     tasks: TASKS.map((task) => ({ ...task })),
     rows: new Map(CHATS.map((row) => [String(row.session_id), { ...row }])),
     letter: { ...LETTER },
@@ -615,7 +613,7 @@ export class Daemon {
     {
       method: "GET", path: /^\/spaces\/[^/]+$/, decode: spaceDecoders.detail,
       serve: (p) => part(p, 2) !== SPACE.key ? spaceDetail({ key: part(p, 2), title: this.world.extraSpaces.find((space) => space.key === part(p, 2))?.title ?? part(p, 2) }) : spaceDetail({
-        key: SPACE.key, title: SPACE.title, instructions: this.world.spaceInstructions, overview: this.world.spaceOverview, conversation_session_id: SPACE.conversation,
+        key: SPACE.key, title: SPACE.title, instructions: this.world.spaceInstructions, conversation_session_id: SPACE.conversation,
         sessions: this.spaceChats().map((row) => ({ session_id: String(row.session_id), name: typeof row.name === "string" ? row.name : null, last_activity: String(row.last_activity), summary: typeof row.summary === "string" ? row.summary : null })),
         work: { results: [], work_items: this.world.tasks.filter((task) => task.space_id === SPACE.key), events: [], comments: [], attachments: [] }
       })
@@ -743,7 +741,6 @@ export class Daemon {
     { method: "GET", path: /^\/sessions\/[^/]+\/todo$/, serve: () => null, decode: todoDecoders.response },
     { method: "GET", path: /^\/sessions\/[^/]+\/queue$/, serve: (p) => ({ session_id: part(p, 2), messages: [] }), decode: chatDecoders.queue },
     { method: "GET", path: /^\/admin\/wiki\/pages/, serve: () => ({ repository_head: null, pages: [], next_cursor: null }), decode: wikiDecoders.pages },
-    { method: "GET", path: /^\/admin\/wiki\/rename-approvals$/, serve: () => ({ approvals: [] }), decode: wikiDecoders.renameApprovals },
     { method: "GET", path: /^\/mcp\/offers\/[^/]+$/, serve: () => ({ offers: [] }), decode: mcpDecoders.offers },
     { method: "GET", path: /^\/mcp\/servers$/, serve: () => ({ servers: [] }), decode: mcpDecoders.list },
     { method: "GET", path: /^\/permissions\/rules$/, serve: () => ({ rules: [] }), decode: permissionDecoders.rules },

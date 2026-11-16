@@ -17,12 +17,13 @@ import { navigateToMemory, navigateToTaskSource } from "@/actions/navigation";
 import { useStore } from "@/stores";
 import { openTaskPeek } from "@/stores/tasks";
 import {
-  deferProposal,
   proposalIssueMessage,
   proposalStartState,
+  putOffProposal,
   refreshProposalReview,
   recheckProposal,
   skipProposal,
+  offerTakesChoice,
   useProposalReview,
   useProposalStore
 } from "@/stores/proposals";
@@ -61,7 +62,7 @@ export function ProposalRow({
       startState === "blocked"
         ? "Couldn’t recheck that. Try again."
         : "Couldn’t save that. Try again.";
-  const busy = state === "starting";
+  const busy = !offerTakesChoice(state);
   const runs = proposal.owner === "worker";
   const verb = runs ? "Start" : "Add";
   const pending = runs ? "Starting…" : "Adding…";
@@ -132,10 +133,10 @@ export function ProposalRow({
             <Button
               size="sm"
               variant="ghost"
-              disabled={busy}
+              disabled={!mutable || busy}
               onClick={(event) => {
                 keepFocusInDockCard(event.currentTarget);
-                deferProposal(proposal);
+                putOffProposal(proposal);
               }}
               aria-label={`Not now: ${proposal.text}`}
             >

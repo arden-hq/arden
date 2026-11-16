@@ -32,12 +32,10 @@ export type ApprovalDecisionRowProps = {
   | {
       approval: ApprovalState;
       browserPermission?: never;
-      renamePermission?: never;
       devicePermission?: never;
     }
   | {
       approval?: never;
-      renamePermission?: never;
       devicePermission?: never;
       browserPermission: {
         readonly requestRef: string;
@@ -48,13 +46,6 @@ export type ApprovalDecisionRowProps = {
   | {
       approval?: never;
       browserPermission?: never;
-      renamePermission: { readonly approvalId: string };
-      devicePermission?: never;
-    }
-  | {
-      approval?: never;
-      browserPermission?: never;
-      renamePermission?: never;
       devicePermission: { readonly name: string };
     }
 );
@@ -217,6 +208,5 @@ function nativePlaces(
 function decisionIdentity(props: ApprovalDecisionRowProps): string {
   if (props.approval) return JSON.stringify([props.approval.runId, props.approval.toolId]);
   if (props.browserPermission) return props.browserPermission.requestRef;
-  if (props.renamePermission) return props.renamePermission.approvalId;
   return props.devicePermission.name;
 }

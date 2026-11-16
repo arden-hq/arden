@@ -7,19 +7,18 @@ import {
   type RefObject,
   type SetStateAction
 } from "react";
-import { isApiStatus } from "@/api/core";
+import { wikiRevisionConflict } from "@/api/wiki";
 import {
   archiveMemoryArtifact,
   getPageHistory,
   getPageLinks,
   readMemoryArtifactDetail,
   rebuildMemoryArtifactSummaries,
-  restorePageMaintenanceChange
+  restorePageVersion
 } from "@/api/memoryArtifacts";
-import { canRestorePageEdit } from "@/features/memory/components/memoryDiff";
+import { pageEditRestore } from "@/features/memory/components/memoryDiff";
 import { memoryDocuments } from "@/features/memory/lib/memoryViewCache";
 import { clearDraft } from "@/features/memory/lib/draftStore";
-import type { MemoryConflict } from "@/features/memory/components/MemoryEditReview";
 import type {
   MemoryArtifactDetail,
   MemoryArtifactSummary,
@@ -57,27 +56,9 @@ interface InspectorRefresh {
   accept: (path: string, history: PageEditHistory, links: PageLinks) => void;
 }
 
-function revisionConflict(reason: unknown): MemoryConflict | null {
-  if (!isApiStatus(reason, 409) || !reason.data || typeof reason.data !== "object") return null;
-  const detail = (reason.data as { detail?: unknown }).detail;
-  if (!detail || typeof detail !== "object") return null;
-  const value = detail as {
-    error?: unknown;
-    current_revision?: unknown;
-    current_content?: unknown;
-  };
-  if (
-    value.error !== "page_revision_conflict" ||
-    typeof value.current_revision !== "string" ||
-    typeof value.current_content !== "string"
-  )
-    return null;
-  return { currentRevision: value.current_revision, currentContent: value.current_content };
-}
-
 function restoreFailure(reason: unknown): string {
-  return isApiStatus(reason, 409)
-    ? "A newer edit prevents automatic restoration."
+  return wikiRevisionConflict(reason)
+    ? "Memory changed since you opened this, so nothing was restored. Try again."
     : userErrorText(reason);
 }
 
@@ -230,15 +211,17 @@ export function useMemoryDocument({
     async (inspector: InspectorRefresh) => {
       const event = diffEvent;
       const page = visibleDetail;
+      const side = event && pageEditRestore(event);
       if (
         !event ||
+        !side ||
         !page ||
         page.path !== event.path ||
         page.repositoryHead == null ||
-        !canRestorePageEdit(event, page.revision) ||
         mutationPendingRef.current
       )
         return;
+      const restoredNotice = side === "before" ? "Undid this change." : "Restored this version.";
 
       const generation = ++restoreGeneration.current;
       mutationPendingRef.current = true;
@@ -250,9 +233,10 @@ export function useMemoryDocument({
       const expectedHead = page.repositoryHead;
       const perform = async (): Promise<void> => {
         try {
-          const restored = await restorePageMaintenanceChange({
+          const restored = await restorePageVersion({
             path: page.path,
             commitId: event.id,
+            side,
             expectedVersion: page.revision,
             expectedHead
           });
@@ -263,7 +247,7 @@ export function useMemoryDocument({
           onRestoreArtifact(restored.artifact);
           setActiveDetail(restored.artifact);
           setContentError(null);
-          setContentNotice("Restored Maintenance edit.");
+          setContentNotice(restoredNotice);
           closeDiff();
 
           const refreshRequest = beginSummaryRequest();
@@ -291,9 +275,7 @@ export function useMemoryDocument({
           } catch (reason) {
             if (refreshGone(refreshRequest)) return;
             const detail = userErrorText(reason);
-            setContentNotice(
-              `Restored Maintenance edit. Related page data refresh failed: ${detail}`
-            );
+            setContentNotice(`${restoredNotice} Related page data refresh failed: ${detail}`);
             setContentRefreshKey((key) => key + 1);
             void refreshSummaries();
           }
@@ -340,7 +322,7 @@ export function useMemoryDocument({
           setContentNotice(`Archived ${page.title}.`);
           await refreshSummaries();
         } catch (reason) {
-          if (revisionConflict(reason)) {
+          if (wikiRevisionConflict(reason)) {
             setArchiveError(
               `Couldn’t archive ${page.title}: the page changed. Review the refreshed page and try again.`
             );

@@ -17,12 +17,7 @@ import { AskBlock, type OptionKeys } from "@/components/domain/AskBlock";
 import { useCardChord } from "@/features/chat/hooks/useCardChord";
 import { ProposalRow } from "@/components/domain/ProposalRow";
 import { TaskApproval } from "@/components/domain/TaskApproval";
-import {
-  proposalDecisions,
-  proposalRowState,
-  resolveProposal,
-  useProposalStore
-} from "@/stores/proposals";
+import { resolveProposal, useProposalRows } from "@/stores/proposals";
 import type { TaskProposal } from "@arden-hq/protocol/proposals";
 import type { PlacedProposals } from "@/domain/chat/proposalPlacement";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
@@ -165,21 +160,12 @@ function dockLabel(page: DockPage): string {
 
 function useWaitingOffers(): DockPage[] {
   const groups = useChatWork((work) => work?.proposals ?? NO_PROPOSALS);
-  const deferred = useProposalStore((state) => state.deferred);
-  const skipping = useProposalStore((state) => state.skipping);
-  const settling = proposalDecisions.useStore((state) => state.settling);
-  return groups
-    .flatMap((group) => group.proposals)
-    .flatMap((proposal): DockPage[] => {
-      const state = proposalRowState(proposal, {
-        deferred,
-        skipping,
-        settling: settling.get(proposal.proposal_id)
-      });
-      return state === "offered" || state === "starting"
+  return useProposalRows(groups.flatMap((group) => group.proposals)).flatMap(
+    ({ proposal, state }): DockPage[] =>
+      state === "offered" || state === "starting"
         ? [{ kind: "offer", key: `proposal:${proposal.proposal_id}`, proposal, state }]
-        : [];
-    });
+        : []
+  );
 }
 
 function DockedOffer({

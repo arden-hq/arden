@@ -158,7 +158,7 @@ async function read(target: PreviewTarget): Promise<PreviewResult> {
         kind: "object",
         title: detail.title,
         meta: undefined,
-        body: plain(detail.overview?.now, detail.title),
+        body: undefined,
         where: `${count(open, "open Task", "open Tasks")}, ${count(detail.sessions.length, "chat", "chats")}`
       };
     }

@@ -9,11 +9,7 @@ import { useExitDeadline } from "@/lib/motion/presence";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { formatMessageTime } from "@/lib/format/format";
 import { InlineError } from "@/components/ui/InlineError";
-import {
-  canRestorePageEdit,
-  diffLines,
-  pageEditStat
-} from "@/features/memory/components/memoryDiff";
+import { diffLines, pageEditRestore, pageEditStat } from "@/features/memory/components/memoryDiff";
 
 type PatchLoad =
   | { kind: "ready"; event: PageEditEvent; patch: string }
@@ -25,7 +21,6 @@ export function MemoryDiffOverlay({
   open,
   onOpenChange,
   onExitComplete,
-  currentPageVersion = null,
   restorePending = false,
   restoreError = null,
   onRestore
@@ -35,7 +30,6 @@ export function MemoryDiffOverlay({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onExitComplete: () => void;
-  currentPageVersion?: string | null;
   restorePending?: boolean;
   restoreError?: string | null;
   onRestore?: (() => void) | undefined;
@@ -69,7 +63,8 @@ export function MemoryDiffOverlay({
 
   const when = formatMessageTime(Date.parse(event.occurredAt));
   const title = (path.split("/").at(-1)?.replace(/\.md$/i, "") || path).replace(/[-_]+/g, " ");
-  const restoreEligible = onRestore != null && canRestorePageEdit(event, currentPageVersion);
+  const restoreSide = onRestore == null ? null : pageEditRestore(event);
+  const restoreLabel = restoreSide === "before" ? "Undo this change" : "Restore this version";
 
   return (
     <Dialog
@@ -97,9 +92,9 @@ export function MemoryDiffOverlay({
           <Button variant="quiet" size="md" onClick={requestClose}>
             Close
           </Button>
-          {restoreEligible && (
+          {restoreSide && (
             <Button variant="primary" size="md" disabled={restorePending} onClick={onRestore}>
-              {restorePending ? "Restoring…" : "Restore"}
+              {restorePending ? "Restoring…" : restoreLabel}
             </Button>
           )}
         </>

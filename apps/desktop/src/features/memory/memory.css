@@ -411,7 +411,6 @@
   padding: var(--space-4) var(--memory-review-inline);
 }
 
-[data-wiki-rename-approval] .fact-list code,
 .wiki-rename-sheet__current code {
   color: var(--ink);
   font: var(--type-code-meta);

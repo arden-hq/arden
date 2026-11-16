@@ -8,13 +8,14 @@ import {
   readWikiPageDiff,
   readWikiPageHistory,
   readWikiPageLinks,
-  restoreWikiMaintenanceChange,
+  restoreWikiHistory,
   updateWikiPage,
   type WikiHistoryCommit,
   type WikiLink,
   type WikiPage,
   type WikiPageChat,
-  type WikiPageSummary
+  type WikiPageSummary,
+  type WikiRestoreSide
 } from "@/api/wiki";
 import { frontmatterValue, parseMarkdownFile, type Frontmatter } from "@/lib/markdown/frontmatter";
 
@@ -31,12 +32,9 @@ interface PageEditEvent {
   occurredAt: string;
   sequence: number;
   actor: string;
-  origin: "desktop" | "external" | "agent";
-  rawOrigin: string;
   reason: string;
   path: string;
-  baseRevision: string;
-  resultRevision: string;
+  restorable: ReadonlyArray<WikiRestoreSide>;
   diff:
     | { kind: "inline"; patch: string }
     | {
@@ -92,7 +90,6 @@ export interface MemoryArtifactSummary {
   summary: string | null;
   revision: string | null;
   editable: boolean;
-  readonlyReason: string | null;
   updatedAt: string | null;
   createdAt: string | null;
   pageId?: string;
@@ -256,8 +253,7 @@ function artifactSummary(page: WikiPageSummary): MemoryArtifactSummary {
     snippet: page.excerpt,
     summary,
     revision: page.version,
-    editable: page.resourceState === "active" && page.path !== "health.md",
-    readonlyReason: page.path === "health.md" ? "Generated health report" : null,
+    editable: page.resourceState === "active",
     updatedAt: page.updatedAt,
     createdAt: page.createdAt,
     pageId: page.pageId,
@@ -266,12 +262,13 @@ function artifactSummary(page: WikiPageSummary): MemoryArtifactSummary {
 }
 
 function artifactDetail(page: WikiPage): MemoryArtifactDetailResponse {
+  const summary = artifactSummary(page);
   return {
     artifact: {
-      ...artifactSummary(page),
+      ...summary,
       revision: page.version,
       content: parseMarkdownFile(page.content).body,
-      editableContent: page.path === "health.md" ? null : page.content,
+      editableContent: page.content,
       frontmatter: pageFrontmatter(page)
     }
   };
@@ -306,6 +303,7 @@ function conflict(page: WikiPage): ApiError {
     data: {
       detail: {
         error: "page_revision_conflict",
+        message: "The page changed.",
         current_revision: page.version,
         current_content: page.content,
         current_head: page.repositoryHead
@@ -325,12 +323,6 @@ function unifiedPatch(path: string, before: string, after: string): string {
     ...afterLines.map((line) => `+${line}`),
     ""
   ].join("\n");
-}
-
-function origin(value: string): PageEditEvent["origin"] {
-  if (value === "desktop") return "desktop";
-  if (value.includes("agent") || value.includes("tool")) return "agent";
-  return "external";
 }
 
 function commitChange(commit: WikiHistoryCommit, pageId: string) {
@@ -458,12 +450,9 @@ export async function applyPageEdit(
       occurredAt: page.updatedAt ?? new Date().toISOString(),
       sequence: 0,
       actor: preview.actor,
-      origin: "desktop",
-      rawOrigin: "desktop",
       reason: "edit wiki page",
       path: page.path,
-      baseRevision: preview.baseRevision,
-      resultRevision: page.version,
+      restorable: [],
       diff: { kind: "inline", patch: preview.patch }
     }
   };
@@ -485,33 +474,27 @@ export async function archiveMemoryArtifact(input: {
   pageCache.invalidate();
 }
 
-export interface RestorePageMaintenanceChangeInput {
+export interface RestorePageVersionInput {
   path: string;
   commitId: string;
+  side: WikiRestoreSide;
   expectedVersion: string;
   expectedHead: string;
 }
 
-export async function restorePageMaintenanceChange(
-  input: RestorePageMaintenanceChangeInput
+export async function restorePageVersion(
+  input: RestorePageVersionInput
 ): Promise<MemoryArtifactDetailResponse> {
   const summary = await pageForPath(input.path);
-  const page = await restoreWikiMaintenanceChange({
+  const page = await restoreWikiHistory({
     pageId: summary.pageId,
     commitId: input.commitId,
+    side: input.side,
     expectedVersion: input.expectedVersion,
     expectedHead: input.expectedHead
   });
   pageCache.commitMutation(page);
-  return {
-    artifact: {
-      ...artifactSummary(page),
-      revision: page.version,
-      content: parseMarkdownFile(page.content).body,
-      editableContent: page.path === "health.md" ? null : page.content,
-      frontmatter: pageFrontmatter(page)
-    }
-  };
+  return artifactDetail(page);
 }
 
 export interface PageHistoryParams {
@@ -536,12 +519,9 @@ export async function getPageHistory(
       occurredAt: commit.timestamp,
       sequence: commits.length - index,
       actor: commit.actor,
-      origin: origin(commit.origin),
-      rawOrigin: commit.origin,
       reason: commit.reason,
       path: change?.after?.path ?? change?.before?.path ?? page.path,
-      baseRevision: change?.before?.versionId ?? "",
-      resultRevision: change?.after?.versionId ?? "",
+      restorable: commit.restorable,
       diff: {
         kind: "revision",
         pageId: page.pageId,

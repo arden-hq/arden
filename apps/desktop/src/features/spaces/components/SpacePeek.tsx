@@ -2,16 +2,14 @@ import { useMemo, useState } from "react";
 import { useStore } from "@/stores";
 import { selectSpaceWritable } from "@/stores/session-space";
 import type { SpaceDetail } from "@arden-hq/protocol/spaces";
-import { InlineMarkup } from "@/components/ui/InlineMarkup";
 import { NestedViews } from "@/components/ui/NestedViews";
-import { Card, Links, Section, SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
+import { Links, SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
 import { createTabs } from "@/components/ui/Tabs";
 import { PeekSurface } from "@/components/workspace/PeekSurface";
 import { Button } from "@/components/ui/Button";
 import { ArrowLeft } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
 import { byState } from "@/domain/work/workState";
-import { formatRelativePastAgo } from "@/lib/format/format";
 import { readStoredText, writeStoredText } from "@/lib/data/storage";
 import { useSessionPageOnOpen } from "@/stores/session-pages";
 import { SpaceTasksList } from "./SpaceActions";
@@ -135,7 +133,6 @@ function SpaceTabBody({
       finished: tasks.filter((item) => item.status !== "open")
     };
   }, [detail]);
-  const overview = detail.overview ?? null;
   if (tab === "chats")
     return <SpaceChatsList detail={detail} mutable={mutable} onClose={onClose} />;
   if (tab === "tasks")
@@ -146,26 +143,6 @@ function SpaceTabBody({
   return (
     <SurfaceBody>
       <SpaceInstructions key={detail.key} spaceKey={detail.key} />
-      {overview && (
-        <Section label="Latest" meta={`Updated ${formatRelativePastAgo(overview.updated_at)}`}>
-          <Card>
-            <div className="md typeset">
-              <p>
-                <InlineMarkup text={overview.now} />
-              </p>
-              {overview.next.length > 0 && (
-                <ul>
-                  {overview.next.map((step) => (
-                    <li key={step}>
-                      <InlineMarkup text={step} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </Card>
-        </Section>
-      )}
       <SpaceMemory detail={detail} />
       <SpaceLinks detail={detail} onOpenRules={onOpenRules} />
     </SurfaceBody>

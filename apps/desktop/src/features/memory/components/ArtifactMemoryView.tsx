@@ -10,7 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import clsx from "clsx";
 import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import { MOTION, ROUTE_FADE_TRANSITION } from "@/lib/motion/tokens";
-import type { WikiRenameApproval } from "@/api/wiki";
+import { keptWikiPage, type WikiRenamePlan } from "@/api/wiki";
 import { ContextMenu, type ContextMenuPosition } from "@/components/ui/ContextMenu";
 import { SidebarPlacePortal } from "@/components/workspace/SidebarPlaceSlot";
 import { PeekSurface } from "@/components/workspace/PeekSurface";
@@ -33,7 +33,7 @@ import {
   MemoryInstruments,
   type MemoryPageContextMenuState
 } from "@/features/memory/components/MemoryInstruments";
-import { WikiRenameDialogs } from "@/features/memory/components/WikiRenameDialogs";
+import { WikiRenameDialog } from "@/features/memory/components/WikiRenameDialog";
 import { useMemoryVaultReconciliation } from "@/features/memory/hooks/useMemoryVaultReconciliation";
 import { useMemoryEditing } from "@/features/memory/hooks/useMemoryEditing";
 import { useMemoryDocument } from "@/features/memory/hooks/useMemoryDocument";
@@ -41,7 +41,7 @@ import { useMemoryInspector } from "@/features/memory/hooks/useMemoryInspector";
 import { useInstrumentsFit } from "@/features/memory/hooks/useInstrumentsFit";
 import { useMemorySummaries } from "@/features/memory/hooks/useMemorySummaries";
 import { useMemoryNavigation } from "@/features/memory/hooks/useMemoryNavigation";
-import { useWikiRenameApprovals } from "@/features/memory/hooks/useWikiRenameApprovals";
+import { useWikiRename } from "@/features/memory/hooks/useWikiRename";
 import { memoryWikiHandlers } from "@/features/memory/lib/wikiResolution";
 import { isNotebookResourcePath } from "@/features/memory/lib/notebookIndex";
 import {
@@ -311,32 +311,15 @@ export function ArtifactMemoryView() {
     contentRefreshKey
   });
 
-  const onRenameResolved = useCallback(
-    (approval: WikiRenameApproval) => {
-      if (approval.status !== "accepted") return;
+  const onRenamed = useCallback(
+    (plan: WikiRenamePlan) => {
       clearDetailCache();
-      void load(() => navigateTo(approval.newPath, null));
+      void load(() => navigateTo(plan.newPath, null));
     },
     [clearDetailCache, load, navigateTo]
   );
-  const {
-    draft: renameDraft,
-    openDraft: openRenameDraft,
-    cancelDraft: cancelRenameDraft,
-    activeApproval: activeRenameApproval,
-    pending: renamePending,
-    error: renameError,
-    reconciliationRequired: renameReconciliationRequired,
-    verification: renameVerification,
-    request: requestRename,
-    reconcile: reconcileRename,
-    resolve: resolveRename
-  } = useWikiRenameApprovals(onRenameResolved);
-  const renameBlocked = renameDraft != null || activeRenameApproval != null;
-  const availabilityError = renameVerification === "error" ? renameError : null;
-  const retryAvailabilityChecks = () => {
-    if (renameVerification === "error") void reconcileRename();
-  };
+  const rename = useWikiRename(onRenamed);
+  const openRename = rename.open;
 
   useShortcut("openMemoryPage", (event) => {
     if (editing != null || reviewPending) return false;
@@ -364,14 +347,14 @@ export function ArtifactMemoryView() {
 
   const pageMenuEntries = useCallback(
     (
-      page: Pick<
-        MemoryArtifactSummary,
-        "path" | "title" | "editable" | "pageId" | "repositoryHead"
-      > & { revision: string | null },
+      page: Pick<MemoryArtifactSummary, "path" | "title" | "editable" | "pageId"> & {
+        revision: string | null;
+      },
       { open, local }: { open?: () => void; local?: MenuEntry[] } = {}
     ): MenuEntry[] => {
-      const { pageId, repositoryHead, revision } = page;
+      const { pageId, revision } = page;
       const onScreen = visibleDetail?.path === page.path ? visibleDetail : null;
+      const kept = keptWikiPage(page.path) !== undefined;
       return memoryPageMenuEntries({
         path: page.path,
         writable: page.editable && !pageMutationPending && !reviewPending,
@@ -379,18 +362,11 @@ export function ArtifactMemoryView() {
           open,
           edit: onScreen && onScreen.editableContent != null && !editing ? beginEditing : undefined,
           rename:
-            pageId && repositoryHead != null && revision != null
-              ? () =>
-                  openRenameDraft({
-                    pageId,
-                    oldPath: page.path,
-                    oldTitle: page.title,
-                    expectedVersion: revision,
-                    expectedHead: repositoryHead
-                  })
+            pageId && !kept
+              ? () => openRename({ pageId, path: page.path, title: page.title })
               : undefined,
           archive:
-            revision != null
+            revision != null && !kept
               ? () => void archiveDocument({ path: page.path, title: page.title, revision })
               : undefined
         },
@@ -401,7 +377,7 @@ export function ArtifactMemoryView() {
       archiveDocument,
       beginEditing,
       editing,
-      openRenameDraft,
+      openRename,
       pageMutationPending,
       reviewPending,
       visibleDetail
@@ -568,11 +544,6 @@ export function ArtifactMemoryView() {
               {archiveError && (
                 <NoticeSlot kind="memory-review">
                   <InlineError>{archiveError}</InlineError>
-                </NoticeSlot>
-              )}
-              {availabilityError && !renameBlocked && (
-                <NoticeSlot kind="memory-review">
-                  <InlineError onRetry={retryAvailabilityChecks}>{availabilityError}</InlineError>
                 </NoticeSlot>
               )}
               {tabs.length > 0 && (
@@ -746,9 +717,6 @@ export function ArtifactMemoryView() {
             event={diffEvent}
             path={diffEvent.path}
             open={!diffClosing}
-            currentPageVersion={
-              visibleDetail?.path === diffEvent.path ? visibleDetail.revision : null
-            }
             restorePending={restorePending}
             restoreError={restoreError}
             onRestore={
@@ -792,17 +760,14 @@ export function ArtifactMemoryView() {
           />
         )}
       </div>
-      <WikiRenameDialogs
-        approval={activeRenameApproval}
-        draft={renameDraft}
-        pending={renamePending}
-        reconciliationRequired={renameReconciliationRequired}
-        error={renameError}
-        onAccept={(approvalId) => void resolveRename(approvalId, "accept")}
-        onReject={(approvalId) => void resolveRename(approvalId, "reject")}
-        onCancel={cancelRenameDraft}
-        onRequest={(input) => void requestRename(input)}
-        onReconcile={() => void reconcileRename()}
+      <WikiRenameDialog
+        step={rename.step}
+        pending={rename.pending}
+        error={rename.error}
+        onClose={rename.close}
+        onEdit={rename.edit}
+        onPreview={(ask) => void rename.preview(ask)}
+        onConfirm={(review) => void rename.confirm(review)}
       />
     </>
   );

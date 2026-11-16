@@ -5,13 +5,13 @@ import type { TaskProposal } from "@arden-hq/protocol/proposals";
 import { useStore } from "@/stores";
 import { subscribeHomeChanges } from "@/lib/data/homeChanges";
 import {
-  proposalDecisions,
-  proposalRowState,
   refreshHomeProposals,
   resolveProposal,
   useHomeProposals,
+  useProposalRows,
   useProposalStore,
-  type ProposalRowState
+  type ProposalRowState,
+  type ProposalRowView
 } from "@/stores/proposals";
 
 type LetterSegment = HomeLetterBody["paragraphs"][number][number];
@@ -35,28 +35,11 @@ export function useHomeProposalsRead(): void {
   }, [connected]);
 }
 
-export function useHomeProposalRows(): ReadonlyArray<{
-  readonly proposal: TaskProposal;
-  readonly state: ProposalRowState;
-}> {
-  const proposals = useHomeProposals();
-  const deferred = useProposalStore((state) => state.deferred);
-  const skipping = useProposalStore((state) => state.skipping);
-  const settling = proposalDecisions.useStore((state) => state.settling);
-  return proposals.map((proposal) => ({
-    proposal,
-    state: proposalRowState(proposal, {
-      deferred,
-      skipping,
-      settling: settling.get(proposal.proposal_id)
-    })
-  }));
+export function useHomeProposalRows(): readonly ProposalRowView[] {
+  return useProposalRows(useHomeProposals());
 }
 
-export function useTodayOffers(cited: ReadonlySet<string>): ReadonlyArray<{
-  readonly proposal: TaskProposal;
-  readonly state: ProposalRowState;
-}> {
+export function useTodayOffers(cited: ReadonlySet<string>): readonly ProposalRowView[] {
   const rows = useHomeProposalRows();
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
   const open = rows.filter(

@@ -9,7 +9,9 @@ import {
   type WikiPageHistoryResponse,
   type WikiPageLinks,
   type WikiPageSummary,
-  type WikiRenameApproval
+  type WikiRenamePlan,
+  type WikiRestoreSide,
+  type WikiRevisionConflict
 } from "@arden-hq/protocol/wiki";
 import { ApiError, apiDecoded, isApiStatus } from "@/api/core";
 
@@ -21,7 +23,8 @@ export type {
   WikiPageDiff,
   WikiPageLinks,
   WikiPageSummary,
-  WikiRenameApproval
+  WikiRenamePlan,
+  WikiRestoreSide
 } from "@arden-hq/protocol/wiki";
 
 export interface WikiPageCollection {
@@ -42,9 +45,10 @@ export interface ArchiveWikiPageInput {
   expectedHead: string;
 }
 
-export interface RestoreWikiMaintenanceChangeInput {
+export interface RestoreWikiHistoryInput {
   pageId: string;
   commitId: string;
+  side: WikiRestoreSide;
   expectedVersion: string;
   expectedHead: string;
 }
@@ -59,6 +63,34 @@ function pageGuard(input: {
     version: input.expectedVersion,
     repositoryHead: input.expectedHead
   };
+}
+
+/** The engine's answer when Memory changed after the version a write was based on. Every other
+ * 409 is a refusal whose `detail` says why. */
+export function wikiRevisionConflict(error: unknown): WikiRevisionConflict | null {
+  if (!isApiStatus(error, 409)) return null;
+  try {
+    return wikiDecoders.revisionConflict(error.data);
+  } catch {
+    return null;
+  }
+}
+
+const KEPT_PAGES = [
+  { path: "agents.md", label: "Global instructions" },
+  { path: "forgotten.md", label: "Forgotten" }
+] as const;
+
+export type KeptWikiPage = (typeof KEPT_PAGES)[number];
+
+/** The page's place in `KEPT_PAGES`, or -1 for any other page. */
+export function keptWikiPageRank(path: string): number {
+  const key = path.toLowerCase();
+  return KEPT_PAGES.findIndex((page) => page.path === key);
+}
+
+export function keptWikiPage(path: string): KeptWikiPage | undefined {
+  return KEPT_PAGES[keptWikiPageRank(path)];
 }
 
 export async function listWikiPages(
@@ -140,44 +172,44 @@ export function readWikiPageDiff(
   );
 }
 
-export function listWikiRenameApprovals(
-  options: { signal?: AbortSignal | undefined } = {}
-): Promise<WikiRenameApproval[]> {
-  return apiDecoded(wikiRoutes.renameApprovals, wikiDecoders.renameApprovals, {
-    signal: options.signal
-  }).then((approvals) => approvals.slice());
-}
-
-export function requestWikiRenameApproval(input: {
+export interface WikiRenameRequest {
   pageId: string;
   newPath: string;
   newTitle: string;
   expectedVersion: string;
   expectedHead: string;
-}): Promise<WikiRenameApproval> {
-  return apiDecoded(wikiRoutes.renameApprovals, wikiDecoders.renameApproval, {
+}
+
+export interface WikiRenamePreview {
+  plan: WikiRenamePlan;
+  request: WikiRenameRequest;
+}
+
+function postRename(route: string, request: WikiRenameRequest): Promise<WikiRenamePlan> {
+  return apiDecoded(route, wikiDecoders.rename, {
     method: "POST",
-    body: wikiRequests.rename(pageGuard(input), {
-      newPath: input.newPath,
-      newTitle: input.newTitle
+    body: wikiRequests.rename(pageGuard(request), {
+      newPath: request.newPath,
+      newTitle: request.newTitle
     })
   });
 }
 
-export function acceptWikiRenameApproval(approvalId: string): Promise<WikiRenameApproval> {
-  return apiDecoded(wikiRoutes.renameDecision(approvalId, "accept"), wikiDecoders.renameApproval, {
-    method: "POST"
-  });
+/** What a rename would change, against the page as it is now. */
+export async function previewWikiRename(input: {
+  pageId: string;
+  newPath: string;
+  newTitle: string;
+}): Promise<WikiRenamePreview> {
+  const page = await readWikiPage(input.pageId);
+  if (page.repositoryHead == null) throw new Error("Memory has no saved version yet. Try again.");
+  const request = { ...input, expectedVersion: page.version, expectedHead: page.repositoryHead };
+  return { plan: await postRename(wikiRoutes.renamePreview, request), request };
 }
 
-export function rejectWikiRenameApproval(
-  approvalId: string,
-  resolution?: string
-): Promise<WikiRenameApproval> {
-  return apiDecoded(wikiRoutes.renameDecision(approvalId, "reject"), wikiDecoders.renameApproval, {
-    method: "POST",
-    body: wikiRequests.rejectRename(resolution)
-  });
+/** Refused with a revision conflict when Memory changed after the preview. */
+export function renameWikiPage(request: WikiRenameRequest): Promise<WikiRenamePlan> {
+  return postRename(wikiRoutes.rename, request);
 }
 
 export function updateWikiPage(input: UpdateWikiPageInput): Promise<WikiPage> {
@@ -194,11 +226,10 @@ export function archiveWikiPage(input: ArchiveWikiPageInput): Promise<void> {
   }).then(() => undefined);
 }
 
-export function restoreWikiMaintenanceChange(
-  input: RestoreWikiMaintenanceChangeInput
-): Promise<WikiPage> {
+/** `side` is one the history entry lists in `restorable`. */
+export function restoreWikiHistory(input: RestoreWikiHistoryInput): Promise<WikiPage> {
   return apiDecoded(wikiRoutes.historyRestore(input.pageId, input.commitId), wikiDecoders.page, {
     method: "POST",
-    body: wikiRequests.restoreHistory(pageGuard(input))
+    body: wikiRequests.restoreHistory(pageGuard(input), input.side)
   });
 }

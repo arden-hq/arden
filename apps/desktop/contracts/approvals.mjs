@@ -46,7 +46,6 @@ export default [
     "src/features/chat/components/SiteSecretCard.tsx",
     "src/features/chat/automation/AutomationApprovalCard.tsx",
     "src/features/browser/components/SitePermissionPrompt.tsx",
-    "src/features/memory/components/WikiRenameSheets.tsx",
     "src/features/settings/components/PairIphoneDialog.tsx"
   ].map((file) => ({
     files: [file],
