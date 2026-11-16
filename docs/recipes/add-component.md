@@ -21,8 +21,9 @@ in `apps/desktop/src/components/domain/rules/PermissionRuleRow.tsx`, the other a
 and chevron in `apps/desktop/src/features/automations/components/AutomationSetupRows.tsx`.
 So it needed a shared component on `Button`. Today the searches find `ValueTrigger`.
 
-If a component has the role but lacks a size or state, add that step to it for every
-screen. Never a second one: `RadioMenu` copied a `ContextMenu` entry with `checked`
+If a component has the role but lacks a size, state or slot, add that to it for every
+screen, then go to step 4: list its consumers first (`AGENTS.md`, Blast radius), and
+design it (step 3) only when the look changes. Never a second one: `RadioMenu` copied a `ContextMenu` entry with `checked`
 and was retired (`82942de7d`).
 
 ## 2. Create it in the right folder

@@ -89,7 +89,7 @@ change, after `just check`. `just engine sync` goes back to the pin.
 node tooling/engine-source.mjs check && bun run --cwd apps/desktop typecheck && node tooling/lint.mjs apps/desktop/src/features/chat apps/desktop/src/stores apps/desktop/src/actions/messages.ts && bun run --cwd apps/desktop test
 ```
 
-Lint the folders you touched. It takes about 11 seconds and must end with (the count
+Lint the folders you touched; it prints nothing when it passes. It takes about 11 seconds and must end with (the count
 grows with your test):
 
 ```
