@@ -21,17 +21,16 @@ import { openTaskPeek } from "@/stores/tasks";
 import { useMutationState } from "@/hooks/useMutationState";
 import { InlineError } from "@/components/ui/InlineError";
 import {
-  deferProposal,
   proposalIssueMessage,
   proposalStartState,
+  putOffProposal,
   refreshProposalReview,
   recheckProposal,
   skipProposal,
-  undeferProposal,
   undoSkip,
   useProposalReview,
   useProposalStore,
-  type ProposalRowState
+  type ProposalRowView
 } from "@/stores/proposals";
 import {
   offerSignals,
@@ -39,8 +38,6 @@ import {
   useHomeProposalRows,
   useSignalPhase
 } from "@/features/home/hooks/useHomeProposals";
-
-type Row = { readonly proposal: TaskProposal; readonly state: ProposalRowState };
 
 export function OfferLink({
   offerId,
@@ -71,7 +68,6 @@ export function OfferLink({
         )}
         onClick={(event) => {
           event.preventDefault();
-          if (row.state === "later") undeferProposal(offerId);
           setOpen((value) => !value);
         }}
       >
@@ -94,7 +90,7 @@ export function OfferLink({
   );
 }
 
-export function HomeTodayOffers({ rows }: { rows: readonly Row[] }) {
+export function HomeTodayOffers({ rows }: { rows: readonly ProposalRowView[] }) {
   return (
     <article
       className="mission-control__letter mission-control__since"
@@ -128,7 +124,7 @@ function keepFocusInCard(button: HTMLElement): void {
   button.closest<HTMLElement>('[role="dialog"]')?.focus();
 }
 
-function OfferCard({ row, onClose }: { row: Row; onClose: () => void }) {
+function OfferCard({ row, onClose }: { row: ProposalRowView; onClose: () => void }) {
   const { proposal, state } = row;
   const id = proposal.proposal_id;
   const conflict = useProposalStore((s) => s.conflicts.get(id));
@@ -168,7 +164,7 @@ function OfferCard({ row, onClose }: { row: Row; onClose: () => void }) {
         </span>
       </p>
       <p className="home-offer-card__title">{proposal.signal?.title ?? proposal.text}</p>
-      {(state === "offered" || state === "starting") && what && (
+      {(state === "offered" || state === "later" || state === "starting") && what && (
         <p className="home-offer-card__what">
           <InlineMarkup text={what} />
         </p>
@@ -192,7 +188,7 @@ function OfferCardFoot({
   startState,
   reviewReadError
 }: {
-  row: Row;
+  row: ProposalRowView;
   onClose: () => void;
   onError: (error: string | null) => void;
   startState: "ready" | "blocked" | "rechecking";
@@ -224,9 +220,10 @@ function OfferCardFoot({
     ));
   switch (state) {
     case "held":
-    case "later":
     case "retired":
       return null;
+    case "expired":
+      return <p className="home-offer-card__state">Expired without an answer.</p>;
     case "started": {
       const name = proposal.space_id === null ? undefined : recordsById[proposal.space_id]?.name;
       const itemId = proposal.item_id;
@@ -286,6 +283,7 @@ function OfferCardFoot({
         </p>
       );
     case "offered":
+    case "later":
       return (
         <div className="home-offer-card__bar">
           <SplitAction
@@ -340,7 +338,7 @@ function OfferCardFoot({
             className="home-offer-card__quiet"
             aria-label={`Not now: ${proposal.text}`}
             onClick={() => {
-              deferProposal(proposal);
+              putOffProposal(proposal);
               onClose();
             }}
           >

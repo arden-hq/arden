@@ -2,6 +2,7 @@ import { countOf } from "@arden-hq/std/count";
 import { callKindWords, namedTool, runningVerb, toolMeta } from "@arden-hq/protocol/views";
 import {
   parseWorkflowStatus,
+  type ScriptAgent,
   type ScriptAgentAttempt,
   type WorkflowStatus
 } from "@arden-hq/protocol/workflows";
@@ -72,7 +73,7 @@ export interface CodeModeTraceAgent {
   executionStatus?: string;
   index: number;
   label: string;
-  mode: "research" | "code";
+  mode: NonNullable<ScriptAgent["mode"]>;
   status: "running" | "completed" | "failed";
 }
 
@@ -146,6 +147,16 @@ function detachedScript(value: unknown): DetachedScript | undefined {
   return { workflowRef, version, attempt, status };
 }
 
+const AGENT_MODES: Record<NonNullable<ScriptAgent["mode"]>, true> = {
+  research: true,
+  code: true,
+  work: true
+};
+
+function isAgentMode(value: unknown): value is NonNullable<ScriptAgent["mode"]> {
+  return typeof value === "string" && Object.hasOwn(AGENT_MODES, value);
+}
+
 function traceAgent(value: unknown): CodeModeTraceAgent[] {
   if (!isRecord(value)) return [];
   const { index, label, phase, mode, status } = value;
@@ -153,7 +164,7 @@ function traceAgent(value: unknown): CodeModeTraceAgent[] {
     typeof index !== "number" ||
     typeof label !== "string" ||
     typeof phase !== "string" ||
-    (mode !== "research" && mode !== "code") ||
+    !isAgentMode(mode) ||
     !isRunStatus(status)
   ) {
     return [];

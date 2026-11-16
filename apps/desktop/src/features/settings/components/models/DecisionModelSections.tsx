@@ -28,14 +28,12 @@ const { Tabs, Tab } = createTabs<DecisionSource>();
 
 const PLACES: Record<DecisionSiteId, string> = {
   capture: "Where a handed screenshot belongs",
-  automation_prefilter: "If an event should start an automation",
-  space_review_gate: "If a Space review would find anything to do"
+  automation_prefilter: "If an event should start an automation"
 };
 
 const DECIDES: Record<DecisionSiteStatus["state"], string> = {
   decision_model: "Decision model",
-  helper: "Helper",
-  not_used: "Not used"
+  helper: "Helper"
 };
 
 type Run<T> = (change: () => Promise<T>) => void;

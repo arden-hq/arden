@@ -25,6 +25,7 @@ type FocusOutcomeForNews = Pick<
   | "content"
   | "status"
   | "focus_choice"
+  // oxlint-disable-next-line arden/source-contracts -- a field of the question that shares a tool's name, not a tool check
   | "permission_offer"
 > & {
   readonly contract_proposal: RunQuestion["contract_proposal"];

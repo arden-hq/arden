@@ -1,6 +1,7 @@
 import { formatClock } from "@arden-hq/std/time";
 import type { MemoryArtifactSummary } from "@/features/memory/lib/notebookTypes";
 import { spacePageSlug } from "@arden-hq/protocol/views";
+import { keptWikiPage } from "@/api/wiki";
 import { isNotebookResourcePath } from "@/features/memory/lib/notebookIndex";
 
 export interface WorkspaceDir {
@@ -16,7 +17,7 @@ export function stem(path: string): string {
 }
 
 export function displayTitle(artifact: Pick<MemoryArtifactSummary, "path" | "title">): string {
-  return artifact.title.trim() || stem(artifact.path);
+  return keptWikiPage(artifact.path)?.label ?? (artifact.title.trim() || stem(artifact.path));
 }
 
 function parentDir(path: string): string {

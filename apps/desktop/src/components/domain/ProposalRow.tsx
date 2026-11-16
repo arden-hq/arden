@@ -17,9 +17,9 @@ import { navigateToMemory, navigateToTaskSource } from "@/actions/navigation";
 import { useStore } from "@/stores";
 import { openTaskPeek } from "@/stores/tasks";
 import {
-  deferProposal,
   proposalIssueMessage,
   proposalStartState,
+  putOffProposal,
   refreshProposalReview,
   recheckProposal,
   skipProposal,
@@ -132,10 +132,10 @@ export function ProposalRow({
             <Button
               size="sm"
               variant="ghost"
-              disabled={busy}
+              disabled={!mutable || busy}
               onClick={(event) => {
                 keepFocusInDockCard(event.currentTarget);
-                deferProposal(proposal);
+                putOffProposal(proposal);
               }}
               aria-label={`Not now: ${proposal.text}`}
             >

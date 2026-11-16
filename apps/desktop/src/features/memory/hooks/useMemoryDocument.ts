@@ -7,7 +7,7 @@ import {
   type RefObject,
   type SetStateAction
 } from "react";
-import { isApiStatus } from "@/api/core";
+import { wikiRevisionConflict } from "@/api/wiki";
 import {
   archiveMemoryArtifact,
   getPageHistory,
@@ -19,7 +19,6 @@ import {
 import { canRestorePageEdit } from "@/features/memory/components/memoryDiff";
 import { memoryDocuments } from "@/features/memory/lib/memoryViewCache";
 import { clearDraft } from "@/features/memory/lib/draftStore";
-import type { MemoryConflict } from "@/features/memory/components/MemoryEditReview";
 import type {
   MemoryArtifactDetail,
   MemoryArtifactSummary,
@@ -57,26 +56,8 @@ interface InspectorRefresh {
   accept: (path: string, history: PageEditHistory, links: PageLinks) => void;
 }
 
-function revisionConflict(reason: unknown): MemoryConflict | null {
-  if (!isApiStatus(reason, 409) || !reason.data || typeof reason.data !== "object") return null;
-  const detail = (reason.data as { detail?: unknown }).detail;
-  if (!detail || typeof detail !== "object") return null;
-  const value = detail as {
-    error?: unknown;
-    current_revision?: unknown;
-    current_content?: unknown;
-  };
-  if (
-    value.error !== "page_revision_conflict" ||
-    typeof value.current_revision !== "string" ||
-    typeof value.current_content !== "string"
-  )
-    return null;
-  return { currentRevision: value.current_revision, currentContent: value.current_content };
-}
-
 function restoreFailure(reason: unknown): string {
-  return isApiStatus(reason, 409)
+  return wikiRevisionConflict(reason)
     ? "A newer edit prevents automatic restoration."
     : userErrorText(reason);
 }
@@ -340,7 +321,7 @@ export function useMemoryDocument({
           setContentNotice(`Archived ${page.title}.`);
           await refreshSummaries();
         } catch (reason) {
-          if (revisionConflict(reason)) {
+          if (wikiRevisionConflict(reason)) {
             setArchiveError(
               `Couldn’t archive ${page.title}: the page changed. Review the refreshed page and try again.`
             );

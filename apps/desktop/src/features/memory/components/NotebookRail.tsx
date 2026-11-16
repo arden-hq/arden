@@ -37,6 +37,7 @@ import { ContextMenu, type ContextMenuPosition } from "@/components/ui/ContextMe
 import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores";
 import { stripCites } from "@/features/memory/lib/format";
+import { keptWikiPageRank } from "@/api/wiki";
 import type { MemoryArtifactSummary } from "@/features/memory/lib/notebookTypes";
 import {
   displayTitle,
@@ -347,10 +348,17 @@ export function NotebookRail({
       );
     };
 
+    const rootPages = filesOrder(tree.files);
+    const kept = rootPages
+      .filter((artifact) => keptWikiPageRank(artifact.path) >= 0)
+      .sort((left, right) => keptWikiPageRank(left.path) - keptWikiPageRank(right.path));
     return (
       <RailTree>
+        {kept.map((artifact) => pageRow(artifact, 0))}
         {tree.dirs.map((dir) => folder(dir, 0))}
-        {filesOrder(tree.files).map((artifact) => pageRow(artifact, 0))}
+        {rootPages
+          .filter((artifact) => keptWikiPageRank(artifact.path) < 0)
+          .map((artifact) => pageRow(artifact, 0))}
       </RailTree>
     );
   }, [spaceTitles, openFolders, pageProps, shownWhole, tree]);

@@ -3,6 +3,7 @@ import type { ChatGroupMark } from "@/domain/chat/chatGroups";
 import { sessionById } from "@/stores/session-sets";
 import { createStore } from "zustand";
 import type { RunQuestion as Question } from "@arden-hq/protocol/runs";
+import type { TaskProposal } from "@arden-hq/protocol/proposals";
 import { useQuestionScope } from "@/stores/questions";
 import { useHeldForOutage } from "@/lib/desktop/serviceScreen";
 import { AskBlock } from "@/components/domain/AskBlock";
@@ -29,13 +30,7 @@ import { ProposalFold, type SettledProposalState } from "./ProposalFold";
 import { QuestionTimeline } from "./QuestionStack";
 import { observeChatSurfaceBoundaries } from "@/features/chat/lib/chatSurfaceBoundaries";
 import { AnsweredFold } from "./AnsweredFold";
-import {
-  proposalDecisions,
-  proposalRowState,
-  useSpaceProposals,
-  useProposalStore,
-  type ProposalRowState
-} from "@/stores/proposals";
+import { useProposalRows, useSpaceProposals, type ProposalRowState } from "@/stores/proposals";
 import {
   placeProposals,
   turnStarts,
@@ -55,6 +50,7 @@ import {
 
 const NO_DRAWN: readonly DrawnQuestion[] = [];
 const NO_PROPOSALS: readonly PlacedProposals[] = [];
+const NO_OFFERS: readonly TaskProposal[] = [];
 const NO_FAILURES: readonly ChatLoadFailure[] = [];
 const unnamed = (): undefined => undefined;
 
@@ -423,18 +419,8 @@ export function ChatProposals({ at }: { at: ProposalPlace }) {
   }, []);
   const key = at.kind === "head" ? "head" : `turn:${at.turnKey}`;
   const group = useChatWork((work) => work?.proposals.find((entry) => entry.key === key));
-  const deferred = useProposalStore((state) => state.deferred);
-  const skipping = useProposalStore((state) => state.skipping);
-  const settling = proposalDecisions.useStore((state) => state.settling);
   const [seen, setSeen] = useState<ReadonlySet<string>>(NO_HELD);
-  const rows = (group?.proposals ?? []).map((proposal) => ({
-    proposal,
-    state: proposalRowState(proposal, {
-      deferred,
-      skipping,
-      settling: settling.get(proposal.proposal_id)
-    })
-  }));
+  const rows = useProposalRows(group?.proposals ?? NO_OFFERS);
   const waiting = rows
     .filter((row) => row.state === "offered" || row.state === "starting")
     .map((row) => row.proposal.proposal_id);
@@ -468,6 +454,7 @@ function settledState(state: ProposalRowState): SettledProposalState | undefined
     case "later":
     case "skipping":
     case "skipped":
+    case "expired":
     case "retired":
       return state;
   }

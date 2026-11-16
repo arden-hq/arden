@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useShortcut } from "@/lib/shell/shortcutLayer";
-import { isApiStatus } from "@/api/core";
+import { wikiRevisionConflict } from "@/api/wiki";
 import { applyPageEdit, previewPageEdit } from "@/api/memoryArtifacts";
 import type { MemoryConflict } from "@/features/memory/components/MemoryEditReview";
 import {
@@ -93,22 +93,10 @@ function conflictFromDrift(
   };
 }
 
-function revisionConflict(reason: unknown): MemoryConflict | null {
-  if (!isApiStatus(reason, 409) || !reason.data || typeof reason.data !== "object") return null;
-  const detail = (reason.data as { detail?: unknown }).detail;
-  if (!detail || typeof detail !== "object") return null;
-  const value = detail as {
-    error?: unknown;
-    current_revision?: unknown;
-    current_content?: unknown;
-  };
-  if (
-    value.error !== "page_revision_conflict" ||
-    typeof value.current_revision !== "string" ||
-    typeof value.current_content !== "string"
-  )
-    return null;
-  return { currentRevision: value.current_revision, currentContent: value.current_content };
+function editConflict(reason: unknown): MemoryConflict | null {
+  const conflict = wikiRevisionConflict(reason);
+  if (conflict?.currentVersion === undefined || conflict.currentContent === undefined) return null;
+  return { currentRevision: conflict.currentVersion, currentContent: conflict.currentContent };
 }
 
 const INTERACTIVE_SELECTOR = [
@@ -263,7 +251,7 @@ export function useMemoryEditing({
           setReview({ kind: "preview", generation: ++reviewGeneration.current, snapshot, preview });
         } catch (reason) {
           if (!mountedRef.current || superseded()) return;
-          const conflict = revisionConflict(reason);
+          const conflict = editConflict(reason);
           if (conflict)
             setReview({
               kind: "conflict",
@@ -408,7 +396,7 @@ export function useMemoryEditing({
         completeLocalSave(result.revision, activeReview.snapshot, activeReviewGeneration);
       } catch (reason) {
         if (gone()) return;
-        const conflict = revisionConflict(reason);
+        const conflict = editConflict(reason);
         if (conflict) {
           setReview({
             kind: "conflict",

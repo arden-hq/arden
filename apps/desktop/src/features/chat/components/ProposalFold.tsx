@@ -12,8 +12,14 @@ import { InlineMarkup } from "@/components/ui/InlineMarkup";
 import { RetirementEvidence } from "@/components/domain/ProposalRow";
 import { settledClock as clock } from "@/lib/format/format";
 import { openTaskPeek } from "@/stores/tasks";
-import { PROPOSAL_DEFER_MS, undeferProposal, undoSkip, useProposalStore } from "@/stores/proposals";
-export type SettledProposalState = "started" | "later" | "skipping" | "skipped" | "retired";
+import { undoSkip } from "@/stores/proposals";
+export type SettledProposalState =
+  | "started"
+  | "later"
+  | "skipping"
+  | "skipped"
+  | "expired"
+  | "retired";
 
 export function ProposalFold({
   proposal,
@@ -24,13 +30,9 @@ export function ProposalFold({
   state: SettledProposalState;
   fresh: boolean;
 }) {
-  const deferredUntil = useProposalStore(
-    (store) => store.deferred.get(proposal.proposal_id)?.until
-  );
   const verb = proposal.owner === "worker" ? "Start" : "Add";
   const title = taskTitle(proposal.text);
-  const chosen = chosenLabel(state, verb);
-  const at = handledAt(proposal, state, deferredUntil);
+  const at = state === "later" ? proposal.updated_at : proposal.settled_at;
   return (
     <ChatGroupSource
       mark={{
@@ -51,37 +53,56 @@ export function ProposalFold({
               <span className="ask-fold__time">{clock(at ?? proposal.created_at)}</span>
             </p>
           </SettledCardPart>
-          {state === "retired" ? (
-            <SettledCardPart kind="proposal-note">
-              <p className="proposal-fold__note">
-                Already done
-                {(proposal.retirement?.evidence.length ?? 0) > 0 && " in "}
-                <RetirementEvidence evidence={proposal.retirement?.evidence ?? []} />
-              </p>
-            </SettledCardPart>
-          ) : (
-            <ChoicePills
-              pills={[verb, "Not now", "Skip"].map((label) => ({
-                label,
-                chosen: label === chosen
-              }))}
-            />
-          )}
+          <FoldOutcome proposal={proposal} state={state} verb={verb} />
         </SettledCardSection>
       </SettledCard>
     </ChatGroupSource>
   );
 }
 
+function FoldOutcome({
+  proposal,
+  state,
+  verb
+}: {
+  proposal: TaskProposal;
+  state: SettledProposalState;
+  verb: "Start" | "Add";
+}) {
+  switch (state) {
+    case "retired":
+      return (
+        <SettledCardPart kind="proposal-note">
+          <p className="proposal-fold__note">
+            Already done
+            {(proposal.retirement?.evidence.length ?? 0) > 0 && " in "}
+            <RetirementEvidence evidence={proposal.retirement?.evidence ?? []} />
+          </p>
+        </SettledCardPart>
+      );
+    case "expired":
+      return (
+        <SettledCardPart kind="proposal-note">
+          <p className="proposal-fold__note">Expired without an answer</p>
+        </SettledCardPart>
+      );
+    case "started":
+    case "later":
+    case "skipping":
+    case "skipped": {
+      const chosen = chosenLabel(state, verb);
+      return (
+        <ChoicePills
+          pills={[verb, "Not now", "Skip"].map((label) => ({ label, chosen: label === chosen }))}
+        />
+      );
+    }
+  }
+}
+
 function foldAction({ proposal, state }: { proposal: TaskProposal; state: SettledProposalState }) {
   const itemId = proposal.item_id;
   switch (state) {
-    case "later":
-      return (
-        <Button size="sm" variant="ghost" onClick={() => undeferProposal(proposal.proposal_id)}>
-          Bring it back
-        </Button>
-      );
     case "skipping":
       return (
         <Button size="sm" variant="ghost" onClick={() => undoSkip(proposal.proposal_id)}>
@@ -95,7 +116,9 @@ function foldAction({ proposal, state }: { proposal: TaskProposal; state: Settle
           Open Task
         </Button>
       );
+    case "later":
     case "skipped":
+    case "expired":
     case "retired":
       return null;
   }
@@ -110,16 +133,8 @@ function chosenLabel(state: SettledProposalState, verb: "Start" | "Add"): string
     case "skipping":
     case "skipped":
       return "Skip";
+    case "expired":
     case "retired":
       return undefined;
   }
-}
-
-function handledAt(
-  proposal: TaskProposal,
-  state: SettledProposalState,
-  deferredUntil: number | undefined
-): string | number | undefined {
-  if (state !== "later") return proposal.settled_at ?? undefined;
-  return deferredUntil === undefined ? undefined : deferredUntil - PROPOSAL_DEFER_MS;
 }

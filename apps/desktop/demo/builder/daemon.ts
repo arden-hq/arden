@@ -743,7 +743,6 @@ export class Daemon {
     { method: "GET", path: /^\/sessions\/[^/]+\/todo$/, serve: () => null, decode: todoDecoders.response },
     { method: "GET", path: /^\/sessions\/[^/]+\/queue$/, serve: (p) => ({ session_id: part(p, 2), messages: [] }), decode: chatDecoders.queue },
     { method: "GET", path: /^\/admin\/wiki\/pages/, serve: () => ({ repository_head: null, pages: [], next_cursor: null }), decode: wikiDecoders.pages },
-    { method: "GET", path: /^\/admin\/wiki\/rename-approvals$/, serve: () => ({ approvals: [] }), decode: wikiDecoders.renameApprovals },
     { method: "GET", path: /^\/mcp\/offers\/[^/]+$/, serve: () => ({ offers: [] }), decode: mcpDecoders.offers },
     { method: "GET", path: /^\/mcp\/servers$/, serve: () => ({ servers: [] }), decode: mcpDecoders.list },
     { method: "GET", path: /^\/permissions\/rules$/, serve: () => ({ rules: [] }), decode: permissionDecoders.rules },

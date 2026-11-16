@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { create } from "zustand";
 import {
   fetchTaskProposalReview,
@@ -20,9 +21,7 @@ import {
 } from "@/lib/data/remoteCollection";
 import { startVisiblePoll } from "@/lib/dom/visiblePoll";
 import { moduleState } from "@/lib/data/moduleState";
-import { readStored, removeStored, writeStored } from "@/lib/data/storage";
 import { refreshTasks } from "@/stores/tasks";
-import { isRecord } from "@arden-hq/std/json";
 
 export type ProposalDecision = ResolveTaskProposalInput["decision"];
 export type ProposalReviewEntry = RemoteEntry<TaskProposalReview | null>;
@@ -30,22 +29,14 @@ export interface ProposalConflictState {
   readonly revision: number;
   readonly conflict: TaskProposalConflict;
 }
-interface ProposalDeferral {
-  readonly revision: number;
-  readonly until: number;
-}
-export const PROPOSAL_DEFER_MS = 24 * 60 * 60 * 1000;
 const PROPOSAL_SKIP_UNDO_MS = 6_000;
-const DEFERRED_KEY = "arden.desktop.deferredProposals";
 interface ProposalsState {
   readonly conflicts: ReadonlyMap<string, ProposalConflictState>;
-  readonly deferred: ReadonlyMap<string, ProposalDeferral>;
   readonly skipping: ReadonlySet<string>;
   readonly failed: ReadonlySet<string>;
 }
 export const useProposalStore = create<ProposalsState>(() => ({
   conflicts: new Map(),
-  deferred: loadDeferredProposals(),
   skipping: new Set(),
   failed: new Set()
 }));
@@ -57,63 +48,8 @@ const skipTimers = moduleState(
   }
 );
 
-function loadDeferredProposals(now: number = Date.now()): Map<string, ProposalDeferral> {
-  const deferred = new Map<string, ProposalDeferral>();
-  const value = readStored(DEFERRED_KEY, (stored) => stored);
-  if (!isRecord(value)) return deferred;
-  for (const [id, entry] of Object.entries(value)) {
-    if (!isRecord(entry)) continue;
-    const { revision, until } = entry;
-    if (typeof revision === "number" && typeof until === "number" && until > now)
-      deferred.set(id, { revision, until });
-  }
-  return deferred;
-}
-
-function persistDeferred(deferred: ReadonlyMap<string, ProposalDeferral>): void {
-  if (deferred.size === 0) removeStored(DEFERRED_KEY);
-  else writeStored(DEFERRED_KEY, Object.fromEntries(deferred));
-}
-
-function writeDeferred(
-  change: (deferred: Map<string, ProposalDeferral>) => void,
-  now: number
-): void {
-  useProposalStore.setState((state) => {
-    const deferred = new Map([...state.deferred].filter(([, deferral]) => deferral.until > now));
-    change(deferred);
-    persistDeferred(deferred);
-    return { deferred };
-  });
-}
-
-export function deferProposal(proposal: TaskProposal, now: number = Date.now()): void {
-  writeDeferred(
-    (deferred) =>
-      deferred.set(proposal.proposal_id, {
-        revision: proposal.revision,
-        until: now + PROPOSAL_DEFER_MS
-      }),
-    now
-  );
-}
-
-export function undeferProposal(proposalId: string, now: number = Date.now()): void {
-  writeDeferred((deferred) => deferred.delete(proposalId), now);
-}
-
-function isDeferred(
-  proposal: TaskProposal,
-  deferred: ReadonlyMap<string, ProposalDeferral>,
-  now: number = Date.now()
-): boolean {
-  const deferral = deferred.get(proposal.proposal_id);
-  return (
-    proposal.status === "offered" &&
-    deferral !== undefined &&
-    deferral.revision === proposal.revision &&
-    deferral.until > now
-  );
+export function putOffProposal(proposal: TaskProposal): void {
+  resolveProposal(proposal, "later").catch(() => undefined);
 }
 
 export function skipProposal(proposal: TaskProposal, undoMs: number = PROPOSAL_SKIP_UNDO_MS): void {
@@ -304,7 +240,7 @@ const proposalLists = createRemoteCollection<string, readonly TaskProposal[]>({
   initial: [],
   refreshing: "held"
 });
-export const proposalDecisions = createRemoteDecisions<ProposalDecision>();
+const proposalDecisions = createRemoteDecisions<ProposalDecision>();
 
 export function refreshSpaceProposals(spaceId: string): Promise<void> {
   return proposalLists.refresh(listKey({ place: "space", spaceId }));
@@ -473,16 +409,21 @@ export type ProposalRowState =
   | "skipping"
   | "started"
   | "skipped"
+  | "expired"
   | "retired";
 
-export function proposalRowState(
+export interface ProposalRowView {
+  readonly proposal: TaskProposal;
+  readonly state: ProposalRowState;
+}
+
+function proposalRowState(
   proposal: TaskProposal,
   local: {
-    readonly deferred: ReadonlyMap<string, ProposalDeferral>;
     readonly skipping: ReadonlySet<string>;
     readonly settling: ProposalDecision | undefined;
   },
-  now: number = Date.now()
+  now: number
 ): ProposalRowState {
   switch (proposal.status) {
     case "held":
@@ -493,10 +434,42 @@ export function proposalRowState(
       return "retired";
     case "rejected":
       return "skipped";
+    case "expired":
+      return "expired";
     case "offered":
       if (local.skipping.has(proposal.proposal_id)) return "skipping";
       if (local.settling === "reject") return "skipped";
       if (local.settling === "accept") return "starting";
-      return isDeferred(proposal, local.deferred, now) ? "later" : "offered";
+      if (local.settling === "later") return "later";
+      return putOffUntil(proposal) > now ? "later" : "offered";
   }
+}
+
+function putOffUntil(proposal: TaskProposal): number {
+  return proposal.put_off_until === null ? 0 : Date.parse(proposal.put_off_until);
+}
+
+/** Each offer's row state; a put-off offer reads `later` until the engine's `put_off_until`,
+ * and the rows are read again at that moment. */
+export function useProposalRows(proposals: readonly TaskProposal[]): readonly ProposalRowView[] {
+  const skipping = useProposalStore((state) => state.skipping);
+  const settling = proposalDecisions.useStore((state) => state.settling);
+  const [now, setNow] = useState(Date.now);
+  const back = Math.min(
+    ...proposals.map(putOffUntil).filter((until) => until > now),
+    Number.POSITIVE_INFINITY
+  );
+  useEffect(() => {
+    if (back === Number.POSITIVE_INFINITY) return;
+    const timer = setTimeout(() => setNow(Math.max(Date.now(), back)), back - Date.now());
+    return () => clearTimeout(timer);
+  }, [back]);
+  return proposals.map((proposal) => ({
+    proposal,
+    state: proposalRowState(
+      proposal,
+      { skipping, settling: settling.get(proposal.proposal_id) },
+      now
+    )
+  }));
 }

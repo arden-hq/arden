@@ -8,6 +8,7 @@ import {
   readWikiPageDiff,
   readWikiPageHistory,
   readWikiPageLinks,
+  keptWikiPage,
   restoreWikiMaintenanceChange,
   updateWikiPage,
   type WikiHistoryCommit,
@@ -247,6 +248,7 @@ function pageFrontmatter(page: WikiPageSummary): Frontmatter {
 }
 
 function artifactSummary(page: WikiPageSummary): MemoryArtifactSummary {
+  const readonlyReason = keptWikiPage(page.path)?.readonlyReason ?? null;
   const summary = typeof page.metadata.summary === "string" ? page.metadata.summary : null;
   return {
     path: page.path,
@@ -256,8 +258,8 @@ function artifactSummary(page: WikiPageSummary): MemoryArtifactSummary {
     snippet: page.excerpt,
     summary,
     revision: page.version,
-    editable: page.resourceState === "active" && page.path !== "health.md",
-    readonlyReason: page.path === "health.md" ? "Generated health report" : null,
+    editable: page.resourceState === "active" && readonlyReason == null,
+    readonlyReason,
     updatedAt: page.updatedAt,
     createdAt: page.createdAt,
     pageId: page.pageId,
@@ -266,12 +268,13 @@ function artifactSummary(page: WikiPageSummary): MemoryArtifactSummary {
 }
 
 function artifactDetail(page: WikiPage): MemoryArtifactDetailResponse {
+  const summary = artifactSummary(page);
   return {
     artifact: {
-      ...artifactSummary(page),
+      ...summary,
       revision: page.version,
       content: parseMarkdownFile(page.content).body,
-      editableContent: page.path === "health.md" ? null : page.content,
+      editableContent: summary.readonlyReason == null ? page.content : null,
       frontmatter: pageFrontmatter(page)
     }
   };
@@ -306,6 +309,7 @@ function conflict(page: WikiPage): ApiError {
     data: {
       detail: {
         error: "page_revision_conflict",
+        message: "The page changed.",
         current_revision: page.version,
         current_content: page.content,
         current_head: page.repositoryHead
@@ -503,15 +507,7 @@ export async function restorePageMaintenanceChange(
     expectedHead: input.expectedHead
   });
   pageCache.commitMutation(page);
-  return {
-    artifact: {
-      ...artifactSummary(page),
-      revision: page.version,
-      content: parseMarkdownFile(page.content).body,
-      editableContent: page.path === "health.md" ? null : page.content,
-      frontmatter: pageFrontmatter(page)
-    }
-  };
+  return artifactDetail(page);
 }
 
 export interface PageHistoryParams {

@@ -149,7 +149,7 @@ export default [
   {
     files: [
       "src/features/memory/components/MemoryEditReview.tsx",
-      "src/features/memory/components/WikiRenameSheets.tsx",
+      "src/features/memory/components/WikiRenameDialog.tsx",
       "src/features/memory/components/MemoryDiffOverlay.tsx"
     ],
     require: "JSXOpeningElement[name.name='Dialog']",
