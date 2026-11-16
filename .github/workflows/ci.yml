@@ -24,8 +24,32 @@ jobs:
         with:
           landing: "true"
 
+      # check-compiler keeps the files that compiled clean (keyed by their text and bun.lock), so
+      # a run compiles only what changed. Each run on main saves a newer copy.
+      - name: Restore the compiler check's clean files
+        uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: node_modules/.cache/check-compiler
+          key: check-compiler-v1-${{ hashFiles('bun.lock') }}-${{ github.sha }}
+          restore-keys: check-compiler-v1-${{ hashFiles('bun.lock') }}-
+
       - name: Typecheck, lint and format
         run: just check
+
+      - name: Save the compiler check's clean files
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: node_modules/.cache/check-compiler
+          key: check-compiler-v1-${{ hashFiles('bun.lock') }}-${{ github.sha }}
+
+  # Beside the checks, not after them: the build needs nothing the checks make.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: ./.github/actions/setup
 
       - name: Build desktop
         working-directory: apps/desktop

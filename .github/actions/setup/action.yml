@@ -1,7 +1,7 @@
 name: Set up the workspace
 description: >-
   The toolchain every CI job shares (Bun, Node, just) and a frozen
-  install of the workspace, with Bun's package cache restored between runs.
+  install of the workspace, with the installed packages restored between runs.
   A new job takes this one step instead of copying the setup.
 
 inputs:
@@ -28,10 +28,22 @@ runs:
       with:
         just-version: 1.50.0
 
-    # Keep package archives separate by OS and architecture. Tags restore main's
-    # cache without creating an isolated cache for every release tag.
+    # The installed packages themselves, so a run with the same lockfiles installs nothing. The key
+    # holds every package.json too: a manifest that no longer matches its lockfile must reach the
+    # frozen install and fail there. Tags restore main's cache and save none.
+    - name: Restore the installed packages
+      id: modules-cache
+      uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+      with:
+        path: |
+          node_modules
+          landing/node_modules
+        key: modules-v1-${{ runner.os }}-${{ runner.arch }}-landing-${{ inputs.landing }}-${{ hashFiles('bun.lock', 'landing/bun.lock', '**/package.json', 'patches/**', 'apps/desktop/scripts/prepare-terminal-native.cjs') }}
+
+    # Bun's package archives, for a run that must install. Separate by OS and architecture.
     - name: Restore the Bun package cache
       id: bun-cache
+      if: steps.modules-cache.outputs.cache-hit != 'true'
       uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
       with:
         path: ~/.bun/install/cache
@@ -59,17 +71,27 @@ runs:
         key: ${{ steps.engine-cache.outputs.cache-primary-key }}
 
     - name: Install dependencies
+      if: steps.modules-cache.outputs.cache-hit != 'true'
       shell: bash
       run: bun install --frozen-lockfile
 
     - name: Install landing dependencies
-      if: inputs.landing == 'true'
+      if: inputs.landing == 'true' && steps.modules-cache.outputs.cache-hit != 'true'
       shell: bash
       working-directory: landing
       run: bun install --frozen-lockfile
 
+    - name: Save the installed packages
+      if: github.ref_type != 'tag' && steps.modules-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+      with:
+        path: |
+          node_modules
+          landing/node_modules
+        key: ${{ steps.modules-cache.outputs.cache-primary-key }}
+
     - name: Save the Bun package cache
-      if: github.ref_type != 'tag' && steps.bun-cache.outputs.cache-hit != 'true'
+      if: github.ref_type != 'tag' && steps.modules-cache.outputs.cache-hit != 'true' && steps.bun-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
       with:
         path: ~/.bun/install/cache
