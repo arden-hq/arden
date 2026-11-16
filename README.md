@@ -1,6 +1,6 @@
 # Arden app
 
-The private Arden products: the macOS desktop app, the iPhone app and the landing site. The agent server and its libraries are in the public engine repository (`arden-engine`); the app installs them from npm (`@arden-hq/*`). To change both at once, check the engine out next to this one as `../engine` and run `just engine local` (see `AGENTS.md`).
+The private Arden products: the macOS desktop app, the iPhone app and the landing site. The agent server and its libraries are in the public engine repository (`arden-engine`); the app uses them at the engine commit named in `.engine-pin`. To change both at once, check the engine out next to this one as `../engine` and run `just engine local` (see `AGENTS.md`).
 
 ```bash
 just install

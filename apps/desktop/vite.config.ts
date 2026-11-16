@@ -5,6 +5,7 @@ import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 import { LAYER_ORDER, isEntrySheet, layerOf } from "./css-layers.mjs";
+import { sharedRendererDependencies } from "./scripts/engine.mjs";
 
 // @vitejs/plugin-react injects its Fast Refresh preamble as an INLINE
 // <script type="module"> (see its transformIndexHtml — children, not src), and
@@ -62,9 +63,10 @@ export default defineConfig({
     ],
     // Setting `conditions` replaces Vite's defaults, so they are spread back in.
     conditions: ["arden-source", ...defaultClientConditions],
-    // One `effect` in the renderer. The linked @arden-hq/protocol source would otherwise pull the
-    // copy beside it, and two Effect runtimes fail with "Not a valid effect".
-    dedupe: ["effect"],
+    // One copy of every package the renderer shares with the engine. The linked engine source would
+    // otherwise pull the copy beside it: two Effect runtimes fail with "Not a valid effect", and two
+    // zods do not accept each other's schemas. `just engine check` holds both sides to one version.
+    dedupe: sharedRendererDependencies().map(({ name }) => name),
   },
   // Relative asset paths. Electron loads the packaged index.html via the
   // `file://` protocol, where the default absolute base (`/assets/...`)

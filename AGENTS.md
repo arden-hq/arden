@@ -171,7 +171,9 @@ To change both repos together, check the engine out beside this one as `../engin
 
 1. `just engine local` here. `.engine` now points at `../engine`, uncommitted changes
    included. Run `just build` there after you change it.
-2. Commit in the engine and push the commit to GitHub (any branch).
+2. Commit in the engine and land the commit on the engine's `main` on GitHub. A
+   commit that is only on a branch can vanish, and the app commit that pinned it
+   could then never be built.
 3. `just engine pin` here. It writes that commit to `.engine-pin`; commit the file
    with the app change.
 

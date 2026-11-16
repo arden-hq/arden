@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream, realpathSync } from "node:fs";
+import { createReadStream, existsSync, realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
@@ -374,9 +374,15 @@ async function build({ ref, profile, output, tag }) {
     );
     for (const app of ["slack", "github"])
       run("node", [`scripts/stage-${app}-oauth.mjs`, "--required"], { cwd: desktop, env });
-    // The archived source has no .engine: check out and build the pinned engine before the install links it.
-    run("node", ["tooling/engine-source.mjs", "sync"], { cwd: source, env });
+    // The archived source has no .engine. A release builds the pinned engine fresh from GitHub, in
+    // its own folder: the machine's shared copy could have been edited. A tag from before
+    // .engine-pin took the engine from npm and has nothing to sync.
+    const pinned = existsSync(path.join(source, ".engine-pin"));
+    const engineEnv = { ...env, ARDEN_ENGINE_CACHE: path.join(temporary, "engine") };
+    if (pinned) run("node", ["tooling/engine-source.mjs", "sync"], { cwd: source, env: engineEnv });
     run("bun", ["install", "--frozen-lockfile"], { cwd: source, env });
+    if (pinned)
+      run("node", ["tooling/engine-source.mjs", "check"], { cwd: source, env: engineEnv });
     run("bun", ["run", "build"], { cwd: desktop, env });
     await stageReleaseNotes({
       folder: path.dirname(path.join(source, releaseNotesFile(version))),
