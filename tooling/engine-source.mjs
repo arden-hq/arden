@@ -12,7 +12,7 @@
 //                       uncommitted change (`just check` and CI run this)
 //
 // The engine releases to npm on its own schedule; the app never waits for a release. To use a
-// newer engine, push the engine commit to any branch on GitHub and run `just engine pin`.
+// newer engine, push the engine commit to the engine's main on GitHub and run `just engine pin`.
 
 import { execFileSync } from "node:child_process"
 import {
@@ -37,7 +37,22 @@ const root = path.resolve(import.meta.dirname, "..")
 const manifestPath = path.join(root, "apps/desktop/package.json")
 const pinPath = path.join(root, ".engine-pin")
 const enginePath = path.join(root, ".engine")
-const siblingEngine = path.resolve(root, "../engine")
+// The engine checkout sits beside the app's main checkout. A git worktree of the app lives somewhere
+// else, so the place is found from the folder that holds the app's .git, not from this folder.
+const mainCheckout = () => {
+  try {
+    return path.dirname(
+      execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
+        cwd: root,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"]
+      }).trim()
+    )
+  } catch {
+    return root
+  }
+}
+const siblingEngine = path.resolve(mainCheckout(), "../engine")
 const cacheRoot =
   process.env.ARDEN_ENGINE_CACHE ?? path.join(process.env.XDG_CACHE_HOME ?? path.join(homedir(), ".cache"), "arden-engine")
 const ENGINE_URL = "https://github.com/arden-hq/arden-engine.git"
