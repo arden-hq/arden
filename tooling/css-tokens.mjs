@@ -40,7 +40,7 @@ const isRowHairline = (name, rule) =>
 const MENU_TRACK_OWNER = "apps/desktop/src/components/layout/menu-item.css"
 
 for (const path of css) {
-  const name = relative(root, path); forbidden.push(...popoverContainmentProblems(name, text(path)))
+  const name = relative(root, path); forbidden.push(...popoverContainmentProblems(name, text(path))); if (/var\(--shadow-[123]\),\s*var\(--field-halo\)/.test(text(path))) forbidden.push(`${name}  a bordered field takes --field-bg and --field-shadow; a raised shadow on a field leaves only its outline in dark theme.`)
   if (/corner-shape\s*:|--corner-(?:k|superellipse)\b|squircle/.test(text(path)))
     forbidden.push(`${name}  retired squircle rendering; use the shared round/square radius contract.`)
   if (!name.endsWith("visualization.css")) {

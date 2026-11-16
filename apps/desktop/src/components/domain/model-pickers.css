@@ -42,8 +42,8 @@
 
 .model-picker__search {
   color: var(--muted);
-  background: var(--panel-strong);
-  box-shadow: var(--shadow-2);
+  background: var(--field-bg);
+  box-shadow: var(--field-shadow);
   transition:
     border-color var(--motion-base) var(--smooth-out),
     box-shadow var(--motion-base) var(--smooth-out),
@@ -51,12 +51,12 @@
 }
 
 .model-picker__search:hover {
-  background: var(--floating);
+  background: var(--panel-strong);
 }
 
 .model-picker__search:focus-within {
   border-color: var(--field-ring-focus);
-  box-shadow: var(--shadow-2), var(--field-halo);
+  box-shadow: var(--field-shadow), var(--field-halo);
 }
 
 .model-picker__search > svg {
@@ -95,8 +95,8 @@
 }
 
 .composer-model-trigger[data-appearance="field"] {
-  background: var(--paper);
-  box-shadow: var(--shadow-2);
+  background: light-dark(var(--paper), var(--field-bg));
+  box-shadow: var(--field-ringed-shadow);
   transition:
     background var(--motion-snap) var(--smooth-out),
     transform var(--motion-snap) var(--smooth-out),
@@ -112,7 +112,7 @@
 }
 
 .composer-model-trigger[data-appearance="field"]:focus-visible {
-  box-shadow: var(--shadow-2), var(--focus-ring);
+  box-shadow: var(--field-ringed-shadow), var(--focus-ring);
 }
 
 .composer-model-trigger__name {

@@ -138,8 +138,9 @@ img:is(.site-favicon, .external-link__favicon, .browser-mark) {
   overflow: hidden;
   contain: layout paint;
   border-radius: inherit;
-  background: var(--panel-soft);
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ink) 6%, transparent);
+  background: light-dark(var(--panel-soft), var(--well));
+  box-shadow: inset 0 0 0 1px
+    light-dark(color-mix(in oklab, var(--ink) 6%, transparent), transparent);
   cursor: default;
   touch-action: none;
   user-select: none;
@@ -155,8 +156,9 @@ img:is(.site-favicon, .external-link__favicon, .browser-mark) {
   bottom: var(--slider-inset);
   left: var(--slider-inset);
   width: calc(var(--slider-at) + var(--slider-fill-lead) - var(--slider-inset));
-  background: var(--card);
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ink) 10%, transparent);
+  background: var(--control-selected-bg);
+  box-shadow: inset 0 0 0 1px
+    light-dark(color-mix(in oklab, var(--ink) 10%, transparent), transparent);
   pointer-events: none;
   transition: width var(--motion-base) var(--smooth-out);
 }
@@ -602,7 +604,7 @@ button.arden-slider__value {
 }
 .arden-icon-button[data-tone="secondary"] {
   color: var(--ink);
-  background: var(--card);
+  background: var(--control-bg);
   box-shadow: var(--control-shadow);
 }
 .arden-icon-button[data-active="true"] {
@@ -624,7 +626,7 @@ button.arden-slider__value {
     :not([aria-disabled="true"], [aria-busy="true"])
   ) {
   color: var(--ink);
-  background: var(--state-hover-bg);
+  background: var(--control-hover-bg);
 }
 .arden-button[aria-disabled="true"],
 .arden-icon-button[aria-disabled="true"] {
@@ -989,7 +991,7 @@ button.arden-slider__value {
   gap: var(--button-gap, var(--space-2));
   border-radius: var(--r-control);
   color: var(--ink);
-  background: var(--card);
+  background: var(--control-bg);
   box-shadow: var(--control-shadow);
   font-size: var(--text-label);
   font-weight: var(--weight-medium);
@@ -1037,7 +1039,9 @@ span.arden-button__icon {
 .arden-button[data-size="sm"][data-trailing="true"]:not([data-leading="true"]) {
   --button-pad-end: 0.4375rem;
 }
-.arden-button:hover:where(:not([aria-disabled="true"], [aria-busy="true"])),
+.arden-button:hover:where(:not([aria-disabled="true"], [aria-busy="true"])) {
+  background: var(--control-hover-bg);
+}
 .arden-button[data-variant="ghost"]:hover:where(:not([aria-disabled="true"], [aria-busy="true"])) {
   background: var(--state-hover-bg);
 }
@@ -1066,7 +1070,7 @@ span.arden-button__icon {
 .arden-button[data-variant="quiet"] {
   color: var(--ink-soft);
   background: var(--well);
-  box-shadow: inset 0 0 0 var(--border-width) color-mix(in srgb, var(--line) 50%, transparent);
+  box-shadow: inset 0 0 0 var(--border-width) var(--control-line);
 }
 .arden-button[data-variant="quiet"]:hover:where(:not([aria-disabled="true"], [aria-busy="true"])) {
   color: var(--ink);
@@ -1375,8 +1379,8 @@ html[data-corners="square"] .switch-control-knob {
   border: var(--field-border-inset) solid var(--field-ring);
   border-radius: var(--r-control);
   color: var(--muted);
-  background: var(--panel-strong);
-  box-shadow: var(--shadow-2);
+  background: var(--field-bg);
+  box-shadow: var(--field-shadow);
   transition:
     border-color var(--motion-base) var(--smooth-out),
     box-shadow var(--motion-base) var(--smooth-out),
@@ -1407,11 +1411,11 @@ html[data-corners="square"] .switch-control-knob {
 }
 :where(.arden-field-shell:hover) {
   border-color: var(--field-ring-hover);
-  background: var(--floating);
+  background: var(--panel-strong);
 }
 :where(.arden-field-shell:focus-within) {
   border-color: var(--field-ring-focus);
-  box-shadow: var(--shadow-2), var(--field-halo);
+  box-shadow: var(--field-shadow), var(--field-halo);
 }
 :where(.arden-field-shell[data-size="command"]:is(:hover, :focus-within)) {
   border-color: transparent;

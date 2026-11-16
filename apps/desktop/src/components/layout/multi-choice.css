@@ -21,6 +21,6 @@
 }
 .multi-choice__option[aria-pressed="true"] {
   color: var(--ink);
-  background: var(--card);
-  box-shadow: var(--shadow-1);
+  background: var(--control-selected-bg);
+  box-shadow: 0 0 0 1px light-dark(var(--shadow-edge), transparent);
 }

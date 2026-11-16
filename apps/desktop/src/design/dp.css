@@ -106,8 +106,8 @@
   border: var(--border-width) solid var(--line-strong);
   border-radius: var(--r-menu);
   color: var(--muted);
-  background: var(--panel-strong);
-  box-shadow: var(--shadow-2);
+  background: var(--field-bg);
+  box-shadow: var(--field-shadow);
   transition:
     border-color var(--motion-base) var(--smooth-out),
     box-shadow var(--motion-base) var(--smooth-out),
@@ -117,11 +117,11 @@
   min-height: 2rem;
 }
 .dp-search-shell:hover {
-  background: var(--floating);
+  background: var(--panel-strong);
 }
 .dp-search-shell:focus-within {
   border-color: var(--field-ring-focus);
-  box-shadow: var(--shadow-2), var(--field-halo);
+  box-shadow: var(--field-shadow), var(--field-halo);
 }
 .dp-search-shell > svg {
   width: var(--icon-size);

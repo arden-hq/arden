@@ -78,7 +78,7 @@
   --row-inset: var(--space-1);
   --glyph-bearing: 2px;
   --interactive-row-inline-padding: var(--space-3);
-  --field-hover-bg: light-dark(#fbfbfb, var(--panel-soft));
+  --field-hover-bg: light-dark(#fbfbfb, var(--panel-strong));
   --border-width: 1px;
   --field-ring: var(--line-strong);
   --field-ring-hover: var(--line-strong);
@@ -93,11 +93,33 @@
   --switch-thumb: light-dark(#fff, var(--ink));
   --switch-track-shadow: inset 0 0 0 1px var(--control-edge);
   --switch-thumb-shadow: 0 1px 3px light-dark(rgb(0 0 0 / 18%), rgb(0 0 0 / 48%));
+  /* Controls in dark theme are tints over whatever they sit on, with one thin line and no lift.
+     A fixed grey sat darker than a dialog or a notice and left only its outline showing.
+     Light theme keeps the white raised look; every light value below is unchanged. */
+  --control-line: color-mix(in srgb, var(--line) 50%, transparent);
+  --control-bg: light-dark(var(--card), var(--state-selected-bg));
+  --control-hover-bg: light-dark(
+    var(--state-hover-bg),
+    color-mix(in oklab, var(--ink) 15%, transparent)
+  );
   --control-shadow:
-    inset 0 0 0 1px var(--shadow-edge), inset 0 0 0 2px var(--shadow-ring),
-    inset 0 2px 0 0 var(--shadow-hi), 0 1px 1px -0.5px var(--shadow-color);
-  --control-selected-bg: var(--panel-strong);
-  --control-selected-shadow: var(--shadow-3);
+    inset 0 0 0 1px light-dark(var(--shadow-edge), var(--control-line)),
+    0 1px 1px -0.5px light-dark(var(--shadow-color), transparent);
+  /* A field with its own border: one fill and that border in dark, no raised shadow on top.
+     A field without a border (the model chip) draws the same line as an inner ring. */
+  --field-bg: light-dark(var(--panel-strong), var(--card));
+  --field-shadow:
+    0 0 0 1px light-dark(var(--shadow-edge), transparent),
+    0 1px 1px -0.5px light-dark(var(--shadow-color), transparent);
+  --field-ringed-shadow:
+    var(--field-shadow), inset 0 0 0 var(--border-width) light-dark(transparent, var(--field-ring));
+  /* The selected pill. Light: a raised white pill. Dark: the house selected fill over the track and
+     no shadow, because a fixed grey sat darker than a dialog and left only its outline showing. */
+  --control-selected-bg: light-dark(var(--panel-strong), var(--state-selected-bg));
+  --control-selected-shadow:
+    0 0 0 1px light-dark(var(--shadow-edge), transparent),
+    0 1px 1px -0.5px light-dark(var(--shadow-color), transparent),
+    0 3px 3px -1.5px light-dark(var(--shadow-color), transparent);
   --hl-keyword: light-dark(#c41562, #ff4d8d);
   --hl-string: light-dark(#107d32, #62c073);
   --hl-number: light-dark(#005ff2, #52a8ff);

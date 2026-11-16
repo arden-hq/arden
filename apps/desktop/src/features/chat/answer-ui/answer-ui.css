@@ -603,7 +603,7 @@
   width: var(--control-size-sm);
   height: calc(var(--control-size-sm) - 4px);
   border-radius: var(--r-control);
-  background: var(--panel);
+  background: light-dark(var(--panel), var(--control-bg));
   box-shadow: var(--control-shadow);
   color: var(--ink);
   font: var(--type-label);
