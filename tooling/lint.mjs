@@ -1,5 +1,7 @@
-// The React Compiler rules run as a JS plugin, which oxlint runs on one
-// thread and which costs most of the run.
+// oxlint runs JS plugin rules (the React Compiler rules and `arden/*`) on one
+// thread per process, so the renderer files are split across processes. More
+// than one process per two cores was slower: each also runs the native rules
+// on every core.
 import { execFileSync, spawn } from "node:child_process"
 import { availableParallelism } from "node:os"
 import { resolve } from "node:path"

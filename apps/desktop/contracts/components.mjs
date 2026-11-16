@@ -5,6 +5,9 @@ const classNameHas = (pattern) => [
   `:has(> JSXOpeningElement:has(JSXAttribute[name.name='className'] Literal[value=${pattern}]))`,
   `:has(> JSXOpeningElement:has(JSXAttribute[name.name='className'] TemplateElement[value.raw=${pattern}]))`
 ];
+// The same test as a selector of its own. It names `JSXElement`, the only node with a
+// JSXOpeningElement child: a bare `:has` is tried on every node of every file.
+const elementWithClassName = (pattern) => classNameHas(pattern).map((has) => `JSXElement${has}`);
 
 const zLiteral = "/\\bz-(?:\\d+|\\[\\d+\\])/";
 
@@ -108,7 +111,7 @@ export default [
   {
     files: ["src/**/*.tsx"],
     ignores: ["src/**/*.test.tsx", "src/components/workspace/RailRow.tsx"],
-    forbid: classNameHas("/\\bworkspace-rail__(?:session|nav-row)(?![\\w-])/").join(", "),
+    forbid: elementWithClassName("/\\bworkspace-rail__(?:session|nav-row)(?![\\w-])/").join(", "),
     message:
       "A rail row is a RailRow (components/workspace/RailRow.tsx): it owns workspace-rail__session / __nav-row on the list row. Pass className only for a variant."
   },
@@ -136,14 +139,14 @@ export default [
   {
     files: ["src/**/*.tsx"],
     ignores: ["src/**/*.test.tsx"],
-    forbid: classNameHas("/\\brounded-\\[calc\\(/").join(", "),
+    forbid: elementWithClassName("/\\brounded-\\[calc\\(/").join(", "),
     message:
       "A corner is never a sum in a class: a child of a padded surface wears var(--r-inner) (the surface states --surface-radius and --surface-inset, design/foundation.css, Nested corners)."
   },
   {
     files: ["src/**/*.tsx"],
     ignores: ["src/**/*.test.tsx", "src/components/ui/ListRow.tsx"],
-    forbid: classNameHas("/(^|\\s)list-row(\\s|$)/").join(", "),
+    forbid: elementWithClassName("/(^|\\s)list-row(\\s|$)/").join(", "),
     message:
       'Wear the list row through ListRow, or LIST_ROW (components/ui/ListRow.tsx) on a host that draws its own element: a bare "list-row" class does not load the chassis sheet.'
   },
@@ -168,7 +171,7 @@ export default [
     ignores: ["src/**/*.test.tsx", "src/components/ui/Dialog.tsx"],
     forbid: [
       "JSXOpeningElement[name.name=/^(Dialog|PageModal)$/] > JSXAttribute[name.name='size'] > Literal[value!=/^(sm|md|lg|xl|xxl|fit)$/]",
-      ...classNameHas("/(?:^|\\s)dialog(?:\\s|$)/")
+      ...elementWithClassName("/(?:^|\\s)dialog(?:\\s|$)/")
     ].join(", "),
     message:
       "A dialog takes size sm | md | lg | xl | xxl (components/ui/Dialog.tsx) and nothing else sets its width; the .dialog panel is drawn only by Dialog."

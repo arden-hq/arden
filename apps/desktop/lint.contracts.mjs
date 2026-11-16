@@ -27,9 +27,22 @@ const sourceContracts = (
   )
 ).flat();
 
+// The files each glob names, read from disk once. Matching every row's globs against every
+// linted file with matchesGlob took 10 s of a lint run.
+const globFiles = new Map();
+const filesOf = (glob) => {
+  let files = globFiles.get(glob);
+  if (files === undefined) {
+    files = new Set(globSync(glob, { cwd: desktopRoot }));
+    globFiles.set(glob, files);
+  }
+  return files;
+};
+const knownFiles = new Set(moduleStems.values());
+
 for (const row of sourceContracts) {
   for (const glob of row.files) {
-    if (globSync(glob, { cwd: desktopRoot }).length === 0) {
+    if (filesOf(glob).size === 0) {
       throw new Error(`lint.contracts.mjs: "${glob}" names no file; move its row with the file (${row.message})`);
     }
   }
@@ -51,11 +64,10 @@ const countAll = process.env.ARDEN_CONTRACT_COUNT === "1";
 
 export function contractsFor(filename) {
   const path = relative(desktopRoot, resolve(filename));
+  // A file the walk above did not see (made after this module loaded, or outside src) is matched by pattern.
+  const names = knownFiles.has(path) ? (glob) => filesOf(glob).has(path) : (glob) => matchesGlob(path, glob);
   return sourceContracts
-    .filter((row) =>
-      row.files.some((glob) => matchesGlob(path, glob))
-      && !(row.ignores ?? []).some((glob) => matchesGlob(path, glob))
-    )
+    .filter((row) => row.files.some(names) && !(row.ignores ?? []).some(names))
     .map((row) => {
       const selector = row.require === undefined ? row.forbid : `Program:not(:has(${row.require}))`;
       const allowed =

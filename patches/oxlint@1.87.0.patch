@@ -1,0 +1,13 @@
+diff --git a/dist/lint.js b/dist/lint.js
+index 72f929048eaba4a85f6c578bd43955114ad96dcc..39934103961d160a54c10382e455fcdd6ea3a8b5 100644
+--- a/dist/lint.js
++++ b/dist/lint.js
+@@ -22514,7 +22514,7 @@ const { matches: esqueryMatches, parse: esqueryParse } = (/* @__PURE__ */ __toES
+ 				}, f.prototype.remove = function() {
+ 					this.notify(s);
+ 				}, f.prototype.__initialize = function(e, t) {
+-					this.visitor = t, this.root = e, this.__worklist = [], this.__leavelist = [], this.__current = null, this.__state = null, this.__fallback = null, t.fallback === "iteration" ? this.__fallback = Object.keys : typeof t.fallback == "function" && (this.__fallback = t.fallback), this.__keys = o, t.keys && (this.__keys = Object.assign(Object.create(this.__keys), t.keys));
++					this.visitor = t, this.root = e, this.__worklist = [], this.__leavelist = [], this.__current = null, this.__state = null, this.__fallback = null, t.fallback === "iteration" ? this.__fallback = Object.keys : typeof t.fallback == "function" && (this.__fallback = t.fallback), this.__keys = o, t.keys && (this.__keys = (f.__kc || (f.__kc = new WeakMap())).get(t.keys) || (f.__kc.set(t.keys, Object.assign(Object.create(o), t.keys)), f.__kc.get(t.keys)));
+ 				}, f.prototype.traverse = function(e, t) {
+ 					var r, n, o, s, u, l, f, y, m, x, v, g;
+ 					for (this.__initialize(e, t), g = {}, r = this.__worklist, n = this.__leavelist, r.push(new c(e, null, null, null)), n.push(new c(null, null, null, null)); r.length;) if ((o = r.pop()) !== g) {

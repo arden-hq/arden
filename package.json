@@ -64,6 +64,7 @@
   },
   "patchedDependencies": {
     "effect@4.0.0-beta.107": "patches/effect@4.0.0-beta.107.patch",
-    "@kitlangton/rolling-number@0.3.0": "patches/@kitlangton%2Frolling-number@0.3.0.patch"
+    "@kitlangton/rolling-number@0.3.0": "patches/@kitlangton%2Frolling-number@0.3.0.patch",
+    "oxlint@1.87.0": "patches/oxlint@1.87.0.patch"
   }
 }
