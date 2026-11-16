@@ -450,8 +450,6 @@ function putOffUntil(proposal: TaskProposal): number {
   return proposal.put_off_until === null ? 0 : Date.parse(proposal.put_off_until);
 }
 
-/** The one clock for put-off offers. It is read again whenever a list lands, when the window
- * comes back or takes focus, and by one timer at the next `put_off_until` of any held offer. */
 const putOffClock = create<{ readonly now: number }>(() => ({ now: Date.now() }));
 const putOffTimer = moduleState(
   () => ({ timer: undefined as ReturnType<typeof setTimeout> | undefined }),

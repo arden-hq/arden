@@ -20,7 +20,6 @@ const REVIEW_ACTION = {
 
 const decodePath = Schema.decodeUnknownResult(WikiPathSchema);
 
-/** The protocol's own reasons for refusing a Memory path, in the owner's words. */
 const PATH_PROBLEM: Readonly<Record<string, string>> = {
   "must be a normalized relative Markdown path":
     "The path must end in .md, like notes/plan.md, and can’t start with / or have an empty folder name.",

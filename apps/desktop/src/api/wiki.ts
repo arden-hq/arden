@@ -76,8 +76,6 @@ export function wikiRevisionConflict(error: unknown): WikiRevisionConflict | nul
   }
 }
 
-/** Pages the engine keeps at the root of Memory, in the order the Memory tree shows them. Only
- * the owner changes them, and none can be renamed or archived. */
 const KEPT_PAGES = [
   { path: "agents.md", label: "Global instructions" },
   { path: "forgotten.md", label: "Forgotten" }
