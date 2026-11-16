@@ -29,6 +29,7 @@ const log = (message) =>
   console.log(`[launch-smoke ${new Date().toISOString().slice(11, 19)}] ${message}`);
 // System tools, as update-smoke.mjs runs them.
 const attempt = (command, args) => spawnSync(command, args, { stdio: "ignore" });
+const run = (command, args) => execFileSync(command, args, { stdio: "inherit" });
 const appRunning = () => attempt("pgrep", ["-x", PROCESS_NAME]).status === 0;
 
 async function waitFor(what, timeoutMs, probe) {
@@ -48,22 +49,18 @@ async function main() {
     throw new Error(
       `${app} or ${dataRoot} exists, or Arden is running: this smoke needs a clean Mac`
     );
-  execFileSync("ditto", [built, app], { stdio: "inherit" });
+  run("ditto", [built, app]);
 
   mkdirSync(logsDir, { recursive: true });
   const since = new Date().toISOString();
-  execFileSync(
-    "open",
-    [
-      "-a",
-      app,
-      "--stdout",
-      path.join(logsDir, "main.out.log"),
-      "--stderr",
-      path.join(logsDir, "main.err.log")
-    ],
-    { stdio: "inherit" }
-  );
+  run("open", [
+    "-a",
+    app,
+    "--stdout",
+    path.join(logsDir, "main.out.log"),
+    "--stderr",
+    path.join(logsDir, "main.err.log")
+  ]);
   log(`launched ${version}; waiting for its server`);
 
   await waitFor(`the ${version} server to report ready in ${serverLog}`, 5 * 60_000, () => {
