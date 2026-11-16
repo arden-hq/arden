@@ -106,7 +106,6 @@ What each failure means:
 - `opens from ValueTrigger` or another one-owner message: you rebuilt a component that exists.
 - `N padding/margin/gap/radius declarations (baseline M)`: spacing or a radius outside `apps/desktop/src/components/layout`.
 - `a raw length or curve in "transition…"`: use the motion variables.
-
 - `N raw colour`, `N raw size` or `N raw inline spacing (baseline M)`: a hex or `rgb()`
   colour, a `w-[37px]`, or an inline `style={{ padding }}`. Use the token (step 4).
 

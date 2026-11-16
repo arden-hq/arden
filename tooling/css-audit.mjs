@@ -193,3 +193,87 @@ export function reportLayoutBudgets({ root, css, ts, text, forbidden }) {
         `${name}  a stylesheet in feature code: style the shared component in components/ (catalog: apps/desktop/src/components/README.md), or add the role there first.`
       )
 }
+
+// Values written by hand where a token exists, which no rule above sees: a colour literal, a
+// width, height or offset in a Tailwind bracket, and spacing in an inline style. Colour data
+// (logos, the theme palettes, the Space palette) and design/ are where such values live.
+const VALUE_OWNERS =
+  /^apps\/desktop\/src\/(?:design\/|dev\/|components\/brand\/logos\.tsx$|lib\/theme\/palettes\.ts$|components\/domain\/space-mark\/spacePalette\.ts$)/
+const RAW_COLOUR =
+  /(?<=["'`\s:(,])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])|\b(?:rgba?|hsla?|oklch|oklab)\((?!\s*(?:var\(|from\b))/gi
+const RAW_SIZE =
+  /(?<![-\w:[])(?:(?:min-|max-)?(?:w|h)|size|inset(?:-[xy])?|top|right|bottom|left|start|end)-\[\d[\d.]*(?:px|rem)\]/g
+const INLINE_SPACING = /style=\{\{[^}]*\b(?:padding|margin|gap|borderRadius)\w*\s*:/g
+const ADHOC_FIX = {
+  colour: "use a colour role from design/base.css (--ink, --muted, --line, --accent, --control-bg, …)",
+  size: "use a size token (--control-size-*, a layout piece) or add the step to the shared piece",
+  "inline spacing": "spacing and corners come from Stack, Card, Section and the corner rungs, never an inline style"
+}
+/** Counts them per file against tooling/baselines/adhoc.json, which only goes down. */
+export function reportAdhocValues({ root, ts, css, text, forbidden }) {
+  const adhocCounts = {}
+  const adhoc = (kind, name, found) => {
+    if (found !== null) adhocCounts[`${kind}|${name}`] = found.length
+  }
+  for (const path of ts) {
+    const name = relative(root, path)
+    if (VALUE_OWNERS.test(name)) continue
+    const body = text(path).replace(/^\s*\/\/.*$/gm, "")
+    adhoc("colour", name, body.match(RAW_COLOUR))
+    adhoc("size", name, body.match(RAW_SIZE))
+    adhoc("inline spacing", name, body.match(INLINE_SPACING))
+  }
+  for (const path of css) {
+    const name = relative(root, path)
+    if (VALUE_OWNERS.test(name)) continue
+    const found = rulesOf(text(path)).flatMap((rule) => rule.declarations.match(RAW_COLOUR) ?? [])
+    adhoc("colour", name, found.length > 0 ? found : null)
+  }
+  shrinkOnly({ root, forbidden }, "adhoc", adhocCounts, (key, now, was) => {
+    const [kind, name] = key.split("|")
+    return `${name}  ${now} raw ${kind} (baseline ${was}): ${ADHOC_FIX[kind]}.`
+  })
+}
+
+/** Hand-made heads, closes, cards, rows and pushes in feature code, per file, against tooling/baselines/copies.json. */
+export function reportHandMadeCopies({ root, ts, css, text, forbidden }) {
+  const inFeature = (name) => FEATURE_CSS.test(name)
+  const copyCounts = {}
+  const copy = (kind, name, n = 1) => {
+    if (n > 0) copyCounts[`${kind}|${name}`] = (copyCounts[`${kind}|${name}`] ?? 0) + n
+  }
+  for (const path of ts) {
+    const name = relative(root, path)
+    if (!inFeature(name) || /\.test\.tsx?$/.test(name)) continue
+    const body = text(path)
+    copy("head", name, (body.match(/<header\b/g) ?? []).length + (body.match(/className=["'`{][^"'`]*(?:__head|-header)(?![\w-])/g) ?? []).length)
+    copy("close", name, (body.match(/<X\s[^>]*size=|aria-label=["']Close/g) ?? []).length)
+    copy("push", name, (body.match(/(?<![-\w:[])(?:ml|ms)-auto(?![-\w])/g) ?? []).length)
+  }
+  for (const path of css) {
+    const name = relative(root, path)
+    if (/visualization\.css$|components\/layout\//.test(name)) continue
+    for (const rule of rulesOf(text(path))) {
+      const declarations = rule.declarations
+      if (inFeature(name)) {
+        if (/(?:^|[;\s])background(?:-color)?\s*:/.test(declarations) && /(?:^|[;\s])padding(?:-[a-z]+)*\s*:/.test(declarations)) copy("card", name)
+        if (/(?:^|[;\s])(?:min-)?height\s*:/.test(declarations) && /(?:^|[;\s])padding(?:-[a-z]+)*\s*:/.test(declarations)) copy("row", name)
+      }
+      copy("push", name, (declarations.match(/(?:^|[;\s])margin-(?:inline-start|left)\s*:\s*auto/g) ?? []).length)
+      if (
+        /(?:^|[;\s])(?:inset|top|right|bottom|left)(?:-[a-z]+)*\s*:\s*-/.test(declarations) &&
+        (/position\s*:\s*absolute/.test(declarations) || /::?(?:before|after)/.test(rule.selector))
+      )
+        copy("outward", name)
+    }
+  }
+  shrinkOnly(
+    { root, forbidden },
+    "copies",
+    copyCounts,
+    (key, now, was) => {
+      const [kind, name] = key.split("|")
+      return `${name}  ${now} hand-made ${kind} (baseline ${was}): use the shared piece (src/components/README.md) or add the role there first; a second recipe is a bug.`
+    }
+  )
+}
