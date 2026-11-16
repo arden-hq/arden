@@ -14,9 +14,9 @@ import {
   getPageLinks,
   readMemoryArtifactDetail,
   rebuildMemoryArtifactSummaries,
-  restorePageMaintenanceChange
+  restorePageVersion
 } from "@/api/memoryArtifacts";
-import { canRestorePageEdit } from "@/features/memory/components/memoryDiff";
+import { pageEditRestore } from "@/features/memory/components/memoryDiff";
 import { memoryDocuments } from "@/features/memory/lib/memoryViewCache";
 import { clearDraft } from "@/features/memory/lib/draftStore";
 import type {
@@ -58,7 +58,7 @@ interface InspectorRefresh {
 
 function restoreFailure(reason: unknown): string {
   return wikiRevisionConflict(reason)
-    ? "A newer edit prevents automatic restoration."
+    ? "Memory changed since you opened this, so nothing was restored. Try again."
     : userErrorText(reason);
 }
 
@@ -211,15 +211,17 @@ export function useMemoryDocument({
     async (inspector: InspectorRefresh) => {
       const event = diffEvent;
       const page = visibleDetail;
+      const side = event && pageEditRestore(event);
       if (
         !event ||
+        !side ||
         !page ||
         page.path !== event.path ||
         page.repositoryHead == null ||
-        !canRestorePageEdit(event, page.revision) ||
         mutationPendingRef.current
       )
         return;
+      const restoredNotice = side === "before" ? "Undid this change." : "Restored this version.";
 
       const generation = ++restoreGeneration.current;
       mutationPendingRef.current = true;
@@ -231,9 +233,10 @@ export function useMemoryDocument({
       const expectedHead = page.repositoryHead;
       const perform = async (): Promise<void> => {
         try {
-          const restored = await restorePageMaintenanceChange({
+          const restored = await restorePageVersion({
             path: page.path,
             commitId: event.id,
+            side,
             expectedVersion: page.revision,
             expectedHead
           });
@@ -244,7 +247,7 @@ export function useMemoryDocument({
           onRestoreArtifact(restored.artifact);
           setActiveDetail(restored.artifact);
           setContentError(null);
-          setContentNotice("Restored Maintenance edit.");
+          setContentNotice(restoredNotice);
           closeDiff();
 
           const refreshRequest = beginSummaryRequest();
@@ -272,9 +275,7 @@ export function useMemoryDocument({
           } catch (reason) {
             if (refreshGone(refreshRequest)) return;
             const detail = userErrorText(reason);
-            setContentNotice(
-              `Restored Maintenance edit. Related page data refresh failed: ${detail}`
-            );
+            setContentNotice(`${restoredNotice} Related page data refresh failed: ${detail}`);
             setContentRefreshKey((key) => key + 1);
             void refreshSummaries();
           }

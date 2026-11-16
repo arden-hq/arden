@@ -10,6 +10,7 @@ import {
   type WikiPageLinks,
   type WikiPageSummary,
   type WikiRenamePlan,
+  type WikiRestoreSide,
   type WikiRevisionConflict
 } from "@arden-hq/protocol/wiki";
 import { ApiError, apiDecoded, isApiStatus } from "@/api/core";
@@ -22,7 +23,8 @@ export type {
   WikiPageDiff,
   WikiPageLinks,
   WikiPageSummary,
-  WikiRenamePlan
+  WikiRenamePlan,
+  WikiRestoreSide
 } from "@arden-hq/protocol/wiki";
 
 export interface WikiPageCollection {
@@ -43,9 +45,10 @@ export interface ArchiveWikiPageInput {
   expectedHead: string;
 }
 
-export interface RestoreWikiMaintenanceChangeInput {
+export interface RestoreWikiHistoryInput {
   pageId: string;
   commitId: string;
+  side: WikiRestoreSide;
   expectedVersion: string;
   expectedHead: string;
 }
@@ -225,11 +228,10 @@ export function archiveWikiPage(input: ArchiveWikiPageInput): Promise<void> {
   }).then(() => undefined);
 }
 
-export function restoreWikiMaintenanceChange(
-  input: RestoreWikiMaintenanceChangeInput
-): Promise<WikiPage> {
+/** `side` is one the history entry lists in `restorable`. */
+export function restoreWikiHistory(input: RestoreWikiHistoryInput): Promise<WikiPage> {
   return apiDecoded(wikiRoutes.historyRestore(input.pageId, input.commitId), wikiDecoders.page, {
     method: "POST",
-    body: wikiRequests.restoreHistory(pageGuard(input))
+    body: wikiRequests.restoreHistory(pageGuard(input), input.side)
   });
 }

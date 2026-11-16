@@ -1,3 +1,4 @@
+import type { WikiRestoreSide } from "@/api/wiki";
 import type { PageEditEvent } from "@/features/memory/lib/notebookTypes";
 
 function patchStat(patch: string): string {
@@ -16,16 +17,12 @@ export function pageEditStat(event: PageEditEvent): string {
     : `+${event.diff.addedLines} −${event.diff.removedLines}`;
 }
 
-export function canRestorePageEdit(
-  event: PageEditEvent,
-  currentPageVersion: string | null
-): boolean {
-  return (
-    event.rawOrigin === "wiki.maintenance" &&
-    event.baseRevision.length > 0 &&
-    event.resultRevision.length > 0 &&
-    event.resultRevision === currentPageVersion
-  );
+/** The one restore a history entry offers, from the sides the engine says it accepts now. An
+ * entry is a change, so undoing it comes first when both are offered. */
+export function pageEditRestore(event: PageEditEvent): WikiRestoreSide | null {
+  if (event.restorable.includes("before")) return "before";
+  if (event.restorable.includes("after")) return "after";
+  return null;
 }
 
 type DiffKind = "add" | "del" | "ctx" | "hunk";

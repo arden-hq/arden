@@ -717,9 +717,6 @@ export function ArtifactMemoryView() {
             event={diffEvent}
             path={diffEvent.path}
             open={!diffClosing}
-            currentPageVersion={
-              visibleDetail?.path === diffEvent.path ? visibleDetail.revision : null
-            }
             restorePending={restorePending}
             restoreError={restoreError}
             onRestore={
