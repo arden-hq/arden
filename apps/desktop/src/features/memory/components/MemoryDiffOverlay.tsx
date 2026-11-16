@@ -8,7 +8,6 @@ import type { PageEditEvent } from "@/features/memory/lib/notebookTypes";
 import { useExitDeadline } from "@/lib/motion/presence";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { formatMessageTime } from "@/lib/format/format";
-import { NoticeSlot } from "@/components/layout/NoticeSlot";
 import { InlineError } from "@/components/ui/InlineError";
 import {
   canRestorePageEdit,
@@ -92,13 +91,9 @@ export function MemoryDiffOverlay({
         meta: pageEditStat(event),
         closeLabel: "Close page edit diff"
       }}
+      footerStart={restoreError && <InlineError>{restoreError}</InlineError>}
       footer={
         <>
-          {restoreError && (
-            <NoticeSlot kind="action-start">
-              <InlineError>{restoreError}</InlineError>
-            </NoticeSlot>
-          )}
           <Button variant="quiet" size="md" onClick={requestClose}>
             Close
           </Button>

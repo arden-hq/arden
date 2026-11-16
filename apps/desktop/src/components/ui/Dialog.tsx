@@ -46,6 +46,8 @@ export interface DialogProps {
   fullHeight?: boolean;
   header?: DialogHeader | undefined;
   footer?: ReactNode;
+  /** Sits at the footer's start edge, apart from the footer's actions. */
+  footerStart?: ReactNode;
   scroll?: boolean;
   body?: "content" | "review";
   disableEscape?: boolean;
@@ -82,6 +84,7 @@ export function Dialog({
   fullHeight = false,
   header,
   footer,
+  footerStart,
   scroll = true,
   body = "content",
   disableEscape,
@@ -192,7 +195,7 @@ export function Dialog({
                 ) : (
                   <FadeCell fade={header !== undefined && fade}>{content}</FadeCell>
                 )}
-                {footer && <SurfaceFoot>{footer}</SurfaceFoot>}
+                {footer && <SurfaceFoot start={footerStart}>{footer}</SurfaceFoot>}
               </motion.div>
             </div>
           </div>

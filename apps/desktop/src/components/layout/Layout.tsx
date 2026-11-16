@@ -195,8 +195,14 @@ export function SurfaceNav({ children }: { children: ReactNode }) {
   return <div className="surface-nav">{children}</div>;
 }
 
-export function SurfaceFoot({ children }: { children: ReactNode }) {
-  return <footer className="layout-foot">{children}</footer>;
+/** `start`: what sits at the foot's start edge, apart from the actions (a destructive action, an error). */
+export function SurfaceFoot({ start, children }: { start?: ReactNode; children: ReactNode }) {
+  return (
+    <footer className="layout-foot">
+      {present(start) && <div className="layout-foot__start">{start}</div>}
+      {children}
+    </footer>
+  );
 }
 
 const present = (node: ReactNode): boolean => node !== undefined && node !== null && node !== "";
@@ -394,6 +400,13 @@ type StackProps = StackContent &
     | { as?: "div"; ref?: Ref<HTMLDivElement> | undefined }
     | { as: "ul"; ref?: Ref<HTMLUListElement> | undefined }
     | { as: "li"; ref?: Ref<HTMLLIElement> | undefined }
+    | {
+        /** A form whose fields stack: Enter in a field submits it, and a footer button can name it by `id`. */
+        as: "form";
+        id: string;
+        onSubmit: FormEventHandler<HTMLFormElement>;
+        ref?: Ref<HTMLFormElement> | undefined;
+      }
   );
 
 export function Stack(props: StackProps): React.JSX.Element {
@@ -416,6 +429,12 @@ export function Stack(props: StackProps): React.JSX.Element {
       <li {...attributes} ref={ref}>
         {children}
       </li>
+    );
+  if (as === "form")
+    return (
+      <form {...attributes} ref={ref} id={props.id} onSubmit={props.onSubmit}>
+        {children}
+      </form>
     );
   return (
     <div {...attributes} ref={ref}>

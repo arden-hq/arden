@@ -1,27 +1,40 @@
 import { CardBlock } from "@/components/layout/Layout";
-import type { ReactNode } from "react";
 import type { ModelEndpoint, ModelEndpointKind } from "@arden-hq/protocol/model-endpoints";
 import { saveModelEndpointApi } from "@/api/modelEndpoints";
-import { BlurSwap } from "@/components/ui/BlurSwap";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { LabeledField } from "@/components/ui/LabeledField";
 import { createTabs } from "@/components/ui/Tabs";
 import { SettingsLink } from "@/features/settings/components/SettingsPage";
+import {
+  CheckLine,
+  KeyField,
+  ServiceSwitch
+} from "@/features/settings/components/models/EndpointFields";
 import { hostOf } from "@/features/settings/components/models/modelWords";
+import {
+  badWords,
+  CHECKING,
+  hintWords,
+  KEY_REFUSED,
+  keepsKey,
+  missingWords,
+  unreachableWords,
+  type CheckWords
+} from "@/features/settings/lib/endpointCheck";
 import {
   checkOf,
   CUSTOM_DECISION_FORMATS,
   draftOf,
   ENDPOINT_PRESETS,
   endpointServices,
+  savedKeyAt,
   withEndpointService,
   type DecisionFormat,
   type EndpointForm,
   type EndpointService
 } from "@/features/settings/lib/endpointForm";
 
-const { Tabs: ServiceTabs, Tab: ServiceTab } = createTabs<EndpointService>();
 const { Tabs: FormatTabs, Tab: FormatTab } = createTabs<DecisionFormat>();
 
 const SERVICE_LABEL: Record<EndpointService, string> = {
@@ -35,31 +48,35 @@ const FORMAT_LABEL: Record<(typeof CUSTOM_DECISION_FORMATS)[number], string> = {
   systemone: "Jev native"
 };
 
-function checkLine(kind: ModelEndpointKind, form: EndpointForm, filled: boolean): ReactNode {
+function checkLine(
+  kind: ModelEndpointKind,
+  form: EndpointForm,
+  filled: boolean
+): CheckWords | undefined {
   switch (form.check.kind) {
     case "checking":
-      return <span className="dp-running-text">Checking…</span>;
+      return CHECKING;
     case "works":
-      if (kind === "search") return "Works. Reads text pages.";
-      return form.check.input === "text+image"
-        ? "Works. Reads images too."
-        : "Text works. Image check failed.";
+      if (kind === "search") return hintWords("Works. Reads text pages.");
+      return hintWords(
+        form.check.input === "text+image"
+          ? "Works. Reads images too."
+          : "Text works. Image check failed."
+      );
     case "refused":
-      return <span className="model-bad">The service did not accept the key.</span>;
+      return KEY_REFUSED;
     case "format":
-      return (
-        <span className="model-bad">
-          {kind === "search"
-            ? "The answer was not in the OpenAI embeddings format."
-            : "The answer was not in this format."}
-        </span>
+      return badWords(
+        kind === "search"
+          ? "The answer was not in the OpenAI embeddings format."
+          : "The answer was not in this format."
       );
     case "unreachable":
-      return <span className="model-bad">{`Arden could not reach ${hostOf(form.url)}.`}</span>;
+      return unreachableWords(hostOf(form.url));
     case "empty":
-      if (filled) return "";
-      if (form.url === "" || form.model === "") return "Add the address and the model to check.";
-      return form.header ? "Add the header to check." : "Add the key to check.";
+      if (filled) return undefined;
+      if (form.url === "" || form.model === "") return missingWords(["the address", "the model"]);
+      return missingWords([form.header ? "the header" : "the key"]);
   }
 }
 
@@ -93,22 +110,12 @@ export function EndpointFormBlock({
   };
   return (
     <CardBlock kind="joined-form">
-      <LabeledField label="Service">
-        <ServiceTabs
-          variant="segmented"
-          size="sm"
-          fill
-          value={form.service}
-          label="Service"
-          onChange={(service) => onChange(withEndpointService(form, kind, service, saved))}
-        >
-          {endpointServices(kind).map((service) => (
-            <ServiceTab key={service} value={service}>
-              {SERVICE_LABEL[service]}
-            </ServiceTab>
-          ))}
-        </ServiceTabs>
-      </LabeledField>
+      <ServiceSwitch
+        services={endpointServices(kind)}
+        labels={SERVICE_LABEL}
+        value={form.service}
+        onChange={(service) => onChange(withEndpointService(form, kind, service, saved))}
+      />
       {/* A preset fills the address and the format; only a custom service asks for them. */}
       {form.service === "custom" && (
         <>
@@ -164,13 +171,10 @@ export function EndpointFormBlock({
           </span>
         </LabeledField>
       ) : (
-        <Input
-          label="Key"
-          size="sm"
-          type="password"
-          placeholder="Paste the key"
+        <KeyField
           value={form.key}
-          onChange={(e) => edit({ key: e.currentTarget.value })}
+          keeps={keepsKey({ url: form.url, savedKeyAt: savedKeyAt(saved) })}
+          onChange={(key) => edit({ key })}
         />
       )}
       <Input
@@ -182,11 +186,7 @@ export function EndpointFormBlock({
         onChange={(e) => edit({ model: e.currentTarget.value })}
       />
       <div className="model-form-foot">
-        <div className="model-check-line">
-          <BlurSwap swapKey={`${form.check.kind}${String(filled)}`}>
-            {checkLine(kind, form, filled) || " "}
-          </BlurSwap>
-        </div>
+        <CheckLine words={checkLine(kind, form, filled)} />
         <SettingsLink onClick={() => edit({ header: !form.header })}>
           {form.header ? "Use a key" : "Use a header"}
         </SettingsLink>

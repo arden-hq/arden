@@ -16,9 +16,6 @@
 .notice-slot[data-notice-slot="memory-editor"] {
   padding-block-start: var(--space-4);
 }
-.notice-slot[data-notice-slot="action-start"] {
-  margin-inline-end: auto;
-}
 .notice-slot[data-notice-slot="permission-list"] {
   padding: var(--space-2) var(--space-4);
 }

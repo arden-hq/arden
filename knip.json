@@ -18,7 +18,8 @@
         "electron/preload.cjs!",
         "electron/permission-helper/*.{cjs,js}!",
         "scripts/**/*.{mjs,cjs}",
-        "contracts/*.mjs"
+        "contracts/*.mjs",
+        "tests/*.test.ts"
       ],
       "project": [
         "src/**/*.{ts,tsx,css}!",

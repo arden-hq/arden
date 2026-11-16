@@ -5,6 +5,7 @@ import type {
   ModelEndpointKind,
   ModelEndpointSaveResult
 } from "@arden-hq/protocol/model-endpoints";
+import { keyAuth, sameOrigin } from "@/features/settings/lib/endpointCheck";
 
 export const ENDPOINT_PRESETS = {
   openrouter: {
@@ -46,9 +47,6 @@ export interface EndpointForm {
   readonly service: EndpointService;
   readonly check: EndpointCheck;
 }
-
-const sameOrigin = (left: string, right: string): boolean =>
-  URL.parse(left)?.origin === URL.parse(right)?.origin;
 
 function serviceOf(kind: ModelEndpointKind, saved: ModelEndpoint): EndpointService {
   if (saved.format === "openrouter-decisions") return "openrouter";
@@ -153,11 +151,12 @@ function authOf(
       ? { kind: "keep" }
       : undefined;
   }
-  if (form.key !== "") return { kind: "bearer", apiKey: form.key };
-  return saved?.auth.kind === "bearer" && sameOrigin(saved.baseUrl, form.url)
-    ? { kind: "keep" }
-    : undefined;
+  return keyAuth({ key: form.key, url: form.url, savedKeyAt: savedKeyAt(saved) });
 }
+
+/** The address a saved endpoint's key was saved for; undefined when it has none. */
+export const savedKeyAt = (saved: ModelEndpoint | null): string | undefined =>
+  saved?.auth.kind === "bearer" ? saved.baseUrl : undefined;
 
 export function checkOf(result: ModelEndpointSaveResult): EndpointCheck {
   switch (result.result) {

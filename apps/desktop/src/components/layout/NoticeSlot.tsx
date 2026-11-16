@@ -5,13 +5,7 @@ export function NoticeSlot({
   kind,
   children
 }: {
-  kind:
-    | "terminal"
-    | "terminal-fill"
-    | "memory-review"
-    | "memory-editor"
-    | "action-start"
-    | "permission-list";
+  kind: "terminal" | "terminal-fill" | "memory-review" | "memory-editor" | "permission-list";
   children: ReactNode;
 }): ReactElement {
   return (

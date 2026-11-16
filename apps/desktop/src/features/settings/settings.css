@@ -286,11 +286,8 @@
 .model-check-line {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
   color: var(--muted);
   font-size: var(--text-label);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 @media (max-width: 32.5rem) {

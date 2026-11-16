@@ -17,11 +17,12 @@ engine mode:
 desktop:
     bun run --cwd apps/desktop dev
 
-# Typecheck the desktop and landing, run the CSS, iPhone layout and compiler checks, lint, check formatting, dead code and import rules.
+# Typecheck and unit-test the desktop, typecheck the landing, run the CSS, iPhone layout and compiler checks, lint, check formatting, dead code and import rules.
 check:
     node tooling/engine-source.mjs check
     node tooling/main-process-deps.mjs
     bun run --cwd apps/desktop typecheck
+    bun run --cwd apps/desktop test
     bun run --cwd landing typecheck
     bun run css:tokens
     bun run css:rows

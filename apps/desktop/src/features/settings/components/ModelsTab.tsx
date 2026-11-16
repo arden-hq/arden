@@ -20,6 +20,7 @@ import {
   SettingsSkeleton
 } from "@/features/settings/components/SettingsPage";
 import { CodexAccountSection } from "@/features/settings/components/CodexAccountSection";
+import { ModelServersSection } from "@/features/settings/components/models/ModelServersSection";
 
 const NEW_CHATS = { title: "Model for new chats" };
 
@@ -34,6 +35,7 @@ export function ModelsTab() {
   return (
     <>
       <CodexAccountSection />
+      <ModelServersSection />
       <ModelDefaults />
     </>
   );
@@ -80,10 +82,7 @@ export function ModelDefaults({ only = "chat" }: { only?: "chat" | "background-h
   if (!chatModel && models.providers.length === 0) {
     return (
       <Section label="Default models">
-        <SettingsEmpty
-          title="No models yet"
-          detail="Sign in to ChatGPT above to load the models in your plan."
-        />
+        <SettingsEmpty title="No models yet" detail="Sign in to ChatGPT or add a server above." />
       </Section>
     );
   }
