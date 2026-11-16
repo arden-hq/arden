@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { WikiPathSchema } from "@arden-hq/protocol/effect/wiki";
 import { countOf } from "@arden-hq/std/count";
+import { Result, Schema } from "effect";
 import { Stack } from "@/components/layout/Layout";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
@@ -15,6 +17,23 @@ const REVIEW_ACTION = {
   current: { idle: "Rename", busy: "Renaming…" },
   changed: { idle: "Preview again", busy: "Checking…" }
 } as const;
+
+const decodePath = Schema.decodeUnknownResult(WikiPathSchema);
+
+/** The protocol's own reasons for refusing a Memory path, in the owner's words. */
+const PATH_PROBLEM: Readonly<Record<string, string>> = {
+  "must be a normalized relative Markdown path":
+    "The path must end in .md, like notes/plan.md, and can’t start with / or have an empty folder name.",
+  "contains characters reserved by Wiki links": "The path can’t contain [ ] | or #.",
+  "a nested README.md is a directory page": "Only the top folder can have a README.md page."
+};
+
+function pathProblem(path: string): string | null {
+  const result = decodePath(path);
+  if (Result.isSuccess(result)) return null;
+  const reason = result.failure.message;
+  return PATH_PROBLEM[reason] ?? `This path can’t be used: ${reason}.`;
+}
 
 function Arrow() {
   return (
@@ -104,7 +123,7 @@ export function WikiRenameDialog({
               <Fact label="Title">
                 {review.preview.plan.oldTitle} <Arrow /> {review.preview.plan.newTitle}
               </Fact>
-              <Fact label="Path">
+              <Fact label="Path" kind="code">
                 <code>{review.preview.plan.oldPath}</code> <Arrow />{" "}
                 <code>{review.preview.plan.newPath}</code>
               </Fact>
@@ -131,8 +150,12 @@ export function WikiRenameDialog({
             const values = new FormData(event.currentTarget);
             const newTitle = String(values.get("title") ?? "").trim();
             const newPath = String(values.get("path") ?? "").trim();
-            if (newPath.toLowerCase() === ask.oldPath.toLowerCase()) {
-              setValidationError("Choose a new path.");
+            const problem =
+              newPath.toLowerCase() === ask.oldPath.toLowerCase()
+                ? "Choose a new path."
+                : pathProblem(newPath);
+            if (problem !== null) {
+              setValidationError(problem);
               pathRef.current?.focus({ preventScroll: true });
               return;
             }
@@ -158,7 +181,7 @@ export function WikiRenameDialog({
               disabled={pending}
               required
               aria-invalid={validationError ? true : undefined}
-              aria-describedby={validationError ? "wiki-rename-validation" : undefined}
+              aria-describedby={(validationError ?? error) ? "wiki-rename-validation" : undefined}
               onInput={() => setValidationError(null)}
             />
             <p className="wiki-rename-sheet__current">

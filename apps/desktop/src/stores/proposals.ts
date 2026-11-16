@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { create } from "zustand";
 import {
   fetchTaskProposalReview,
@@ -20,6 +20,7 @@ import {
   type RemoteEntry
 } from "@/lib/data/remoteCollection";
 import { startVisiblePoll } from "@/lib/dom/visiblePoll";
+import { subscribeWindowPresentation } from "@/lib/dom/windowPresentation";
 import { moduleState } from "@/lib/data/moduleState";
 import { refreshTasks } from "@/stores/tasks";
 
@@ -449,21 +450,55 @@ function putOffUntil(proposal: TaskProposal): number {
   return proposal.put_off_until === null ? 0 : Date.parse(proposal.put_off_until);
 }
 
-/** Each offer's row state; a put-off offer reads `later` until the engine's `put_off_until`,
- * and the rows are read again at that moment. */
+/** The one clock for put-off offers. It is read again whenever a list lands, when the window
+ * comes back or takes focus, and by one timer at the next `put_off_until` of any held offer. */
+const putOffClock = create<{ readonly now: number }>(() => ({ now: Date.now() }));
+const putOffTimer = moduleState(
+  () => ({ timer: undefined as ReturnType<typeof setTimeout> | undefined }),
+  (held) => clearTimeout(held.timer)
+);
+
+function readPutOffClock(): void {
+  const now = Date.now();
+  let next = Number.POSITIVE_INFINITY;
+  for (const entry of proposalLists.useStore.getState().entries.values()) {
+    for (const proposal of entry.value) {
+      const until = putOffUntil(proposal);
+      if (until > now && until < next) next = until;
+    }
+  }
+  const held = putOffTimer();
+  clearTimeout(held.timer);
+  held.timer =
+    next === Number.POSITIVE_INFINITY ? undefined : setTimeout(readPutOffClock, next - now);
+  putOffClock.setState({ now });
+}
+
+proposalLists.useStore.subscribe(readPutOffClock);
+
+function watchPutOffClock(): () => void {
+  const stop = subscribeWindowPresentation(readPutOffClock);
+  window.addEventListener("focus", readPutOffClock);
+  readPutOffClock();
+  return () => {
+    stop();
+    window.removeEventListener("focus", readPutOffClock);
+  };
+}
+
+/** Start, Not now and Skip take a click only while the offer waits for an answer. */
+export function offerTakesChoice(state: ProposalRowState): boolean {
+  return state === "offered";
+}
+
+export const OFFER_EXPIRED_NOTE = "Expired without an answer";
+
+/** Each offer's row state; a put-off offer reads `later` until the engine's `put_off_until`. */
 export function useProposalRows(proposals: readonly TaskProposal[]): readonly ProposalRowView[] {
   const skipping = useProposalStore((state) => state.skipping);
   const settling = proposalDecisions.useStore((state) => state.settling);
-  const [now, setNow] = useState(Date.now);
-  const back = Math.min(
-    ...proposals.map(putOffUntil).filter((until) => until > now),
-    Number.POSITIVE_INFINITY
-  );
-  useEffect(() => {
-    if (back === Number.POSITIVE_INFINITY) return;
-    const timer = setTimeout(() => setNow(Math.max(Date.now(), back)), back - Date.now());
-    return () => clearTimeout(timer);
-  }, [back]);
+  const now = putOffClock((state) => state.now);
+  useEffect(watchPutOffClock, []);
   return proposals.map((proposal) => ({
     proposal,
     state: proposalRowState(

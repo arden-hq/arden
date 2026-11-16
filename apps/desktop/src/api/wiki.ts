@@ -74,15 +74,10 @@ export function wikiRevisionConflict(error: unknown): WikiRevisionConflict | nul
 }
 
 /** Pages the engine keeps at the root of Memory, in the order the Memory tree shows them. Only
- * the owner changes them, and none can be renamed or archived. `forgotten.md` holds its entries
- * in frontmatter and the engine writes its text from them, so the app does not edit it. */
+ * the owner changes them, and none can be renamed or archived. */
 const KEPT_PAGES = [
-  { path: "agents.md", label: "Standing rules", readonlyReason: null },
-  {
-    path: "forgotten.md",
-    label: "Forgotten",
-    readonlyReason: "Arden keeps this list. Ask in a chat to undo an entry."
-  }
+  { path: "agents.md", label: "Global instructions" },
+  { path: "forgotten.md", label: "Forgotten" }
 ] as const;
 
 export type KeptWikiPage = (typeof KEPT_PAGES)[number];

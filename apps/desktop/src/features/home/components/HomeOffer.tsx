@@ -30,6 +30,8 @@ import {
   undoSkip,
   useProposalReview,
   useProposalStore,
+  offerTakesChoice,
+  OFFER_EXPIRED_NOTE,
   type ProposalRowView
 } from "@/stores/proposals";
 import {
@@ -223,7 +225,15 @@ function OfferCardFoot({
     case "retired":
       return null;
     case "expired":
-      return <p className="home-offer-card__state">Expired without an answer.</p>;
+      return <p className="home-offer-card__state">{OFFER_EXPIRED_NOTE}.</p>;
+    case "later":
+      return (
+        <p className="home-offer-card__state">
+          {proposal.put_off_until === null
+            ? "Put off."
+            : `Put off until ${when(proposal.put_off_until)}.`}
+        </p>
+      );
     case "started": {
       const name = proposal.space_id === null ? undefined : recordsById[proposal.space_id]?.name;
       const itemId = proposal.item_id;
@@ -283,11 +293,11 @@ function OfferCardFoot({
         </p>
       );
     case "offered":
-    case "later":
       return (
         <div className="home-offer-card__bar">
           <SplitAction
             disabled={
+              !offerTakesChoice(state) ||
               startState === "rechecking" ||
               (startState === "ready" && needsSpace && space === undefined)
             }
@@ -336,6 +346,7 @@ function OfferCardFoot({
             variant="ghost"
             size="sm"
             className="home-offer-card__quiet"
+            disabled={!offerTakesChoice(state)}
             aria-label={`Not now: ${proposal.text}`}
             onClick={() => {
               putOffProposal(proposal);
@@ -348,6 +359,7 @@ function OfferCardFoot({
             variant="ghost"
             size="sm"
             className="home-offer-card__quiet"
+            disabled={!offerTakesChoice(state)}
             aria-label={`Skip: ${proposal.text}`}
             onClick={(event) => {
               keepFocusInCard(event.currentTarget);

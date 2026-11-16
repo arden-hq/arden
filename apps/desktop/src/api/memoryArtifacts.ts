@@ -8,7 +8,6 @@ import {
   readWikiPageDiff,
   readWikiPageHistory,
   readWikiPageLinks,
-  keptWikiPage,
   restoreWikiMaintenanceChange,
   updateWikiPage,
   type WikiHistoryCommit,
@@ -93,7 +92,6 @@ export interface MemoryArtifactSummary {
   summary: string | null;
   revision: string | null;
   editable: boolean;
-  readonlyReason: string | null;
   updatedAt: string | null;
   createdAt: string | null;
   pageId?: string;
@@ -248,7 +246,6 @@ function pageFrontmatter(page: WikiPageSummary): Frontmatter {
 }
 
 function artifactSummary(page: WikiPageSummary): MemoryArtifactSummary {
-  const readonlyReason = keptWikiPage(page.path)?.readonlyReason ?? null;
   const summary = typeof page.metadata.summary === "string" ? page.metadata.summary : null;
   return {
     path: page.path,
@@ -258,8 +255,7 @@ function artifactSummary(page: WikiPageSummary): MemoryArtifactSummary {
     snippet: page.excerpt,
     summary,
     revision: page.version,
-    editable: page.resourceState === "active" && readonlyReason == null,
-    readonlyReason,
+    editable: page.resourceState === "active",
     updatedAt: page.updatedAt,
     createdAt: page.createdAt,
     pageId: page.pageId,
@@ -274,7 +270,7 @@ function artifactDetail(page: WikiPage): MemoryArtifactDetailResponse {
       ...summary,
       revision: page.version,
       content: parseMarkdownFile(page.content).body,
-      editableContent: summary.readonlyReason == null ? page.content : null,
+      editableContent: page.content,
       frontmatter: pageFrontmatter(page)
     }
   };

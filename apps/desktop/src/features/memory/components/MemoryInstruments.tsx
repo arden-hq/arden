@@ -129,7 +129,7 @@ export function MemoryInstruments({
         <Tooltip
           label={
             !editing && detail && (!detail.editable || detail.editableContent == null)
-              ? (detail.readonlyReason ?? "Read-only page")
+              ? "Read-only page"
               : "Edit source"
           }
           shortcut={

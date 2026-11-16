@@ -12,7 +12,7 @@ import { InlineMarkup } from "@/components/ui/InlineMarkup";
 import { RetirementEvidence } from "@/components/domain/ProposalRow";
 import { settledClock as clock } from "@/lib/format/format";
 import { openTaskPeek } from "@/stores/tasks";
-import { undoSkip } from "@/stores/proposals";
+import { OFFER_EXPIRED_NOTE, undoSkip } from "@/stores/proposals";
 export type SettledProposalState =
   | "started"
   | "later"
@@ -83,7 +83,7 @@ function FoldOutcome({
     case "expired":
       return (
         <SettledCardPart kind="proposal-note">
-          <p className="proposal-fold__note">Expired without an answer</p>
+          <p className="proposal-fold__note">{OFFER_EXPIRED_NOTE}</p>
         </SettledCardPart>
       );
     case "started":
