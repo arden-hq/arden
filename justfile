@@ -22,6 +22,7 @@ desktop:
 check:
     node tooling/engine-source.mjs check
     node tooling/main-process-deps.mjs
+    bun run check:recipes
     bun run --cwd apps/desktop typecheck
     bun run --cwd apps/desktop test
     bun run --cwd landing typecheck

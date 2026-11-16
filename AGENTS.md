@@ -12,6 +12,18 @@ Distinguish working machinery from achieving the requested outcome.
 Fix gaps within the authorized scope before declaring completion.
 Explicitly identify anything still incomplete.
 
+# Task recipes
+
+For a task in this table, read its file in `docs/recipes` before you start. Each
+one shows a real past change file by file and ends with a check to run. (Here
+"recipe" means a how-to file. In the next section it means a second copy of an
+implementation.) `just check` fails when a recipe names a file that is gone.
+
+| Task | Recipe |
+|---|---|
+| Adopt an engine change in the desktop, or change both repos together | `docs/recipes/follow-engine-change.md` |
+| Add a UI component | `docs/recipes/add-component.md` |
+
 # One behavior, one implementation
 
 The minimum bar for every change (owner, 2026-10-19). One behavior has one
