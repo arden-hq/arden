@@ -1,6 +1,10 @@
 const path = require("node:path");
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
+const { secretRanges } = require("./site-secrets.cjs");
 const { createKeyProxy } = require("./vault-key-proxy.cjs");
+
+/** The shortest saved value the engine's scrub looks for. */
+const MIN_SCRUBBED_LENGTH = 8;
 const { createVaultKeys } = require("./vault-keys.cjs");
 const { variableOf } = require("./vendor/std.cjs");
 
@@ -26,6 +30,7 @@ function createVaultHost({ vault, siteSecrets, tempDirectory }) {
     const [savedKeys, passwords] = await Promise.all([keys.list(), siteSecrets.list()]);
     return {
       keys: savedKeys.map((key) => ({
+        id: key.id,
         name: key.name,
         variable: key.variable,
         addresses: key.addresses
@@ -61,15 +66,20 @@ function createVaultHost({ vault, siteSecrets, tempDirectory }) {
    * @param {string} text
    */
   async function findSecrets(text) {
-    const values = [...(await keys.values()), ...(await siteSecrets.allValues())];
-    /** @type {[number, number][]} */
-    const ranges = [];
-    for (const value of values) {
-      if (value.length === 0) continue;
-      for (let at = text.indexOf(value); at >= 0; at = text.indexOf(value, at + 1))
-        ranges.push([at, at + value.length]);
-    }
-    return { ranges: ranges.sort((left, right) => left[0] - right[0]) };
+    // A short value (a PIN) is left out: a scrub that answered for it would let the engine guess
+    // it line by line. The browser's own scrub of a password it just typed is not this one.
+    const values = [...(await keys.values()), ...(await siteSecrets.allValues())].filter(
+      (value) => value.length >= MIN_SCRUBBED_LENGTH
+    );
+    return { ranges: secretRanges(text, values) };
+  }
+
+  /**
+   * A run ended (done, failed or cancelled): its proxy token and fakes stop working at once.
+   * @param {string} runId
+   */
+  async function endKeySession(runId) {
+    return { ended: proxy.end(runId) };
   }
 
   /**
@@ -103,7 +113,7 @@ function createVaultHost({ vault, siteSecrets, tempDirectory }) {
      * @template {object} V
      * @param {V} base
      */
-    brokerVault: (base) => ({ ...base, listVault, keyEnvironment, findSecrets }),
+    brokerVault: (base) => ({ ...base, listVault, keyEnvironment, findSecrets, endKeySession }),
     close: () => proxy.close()
   });
 }

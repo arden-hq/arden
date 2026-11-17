@@ -8,6 +8,13 @@ import { respondToApproval } from "@/actions/approvals";
 import { standingGrantOf } from "@/domain/approval/approvalDecision";
 import { keyAddressesSaid, type VaultKeyApproval } from "@/domain/approval/vaultKeyApproval";
 import { SAVE_FAILED } from "@/domain/vault/vaultWords";
+import {
+  addressError,
+  addressesShown,
+  keyExists,
+  localAddressLine,
+  readAskAddresses
+} from "@/domain/vault/vaultKeys";
 import { vaultBridge } from "@/lib/desktop/bridge";
 import type { ApprovalState } from "@/stores";
 
@@ -43,6 +50,9 @@ export function KeyUseCard({ approval, vaultKey, live, onDismissWith }: CardProp
             <div className="text-sm text-ink">
               {`Arden sends it only to ${keyAddressesSaid(vaultKey)}.`}
             </div>
+            {localAddressLine(vaultKey.addresses) && (
+              <div className="text-sm text-muted">{localAddressLine(vaultKey.addresses)}</div>
+            )}
             {vaultKey.reason && <div className="text-sm text-muted">{vaultKey.reason}</div>}
           </ApprovalSections>
         }
@@ -63,31 +73,47 @@ export function KeyUseCard({ approval, vaultKey, live, onDismissWith }: CardProp
 }
 
 /**
- * "Add a Todoist key": the user pastes the key into a masked field; Arden saves it in the Vault
- * from the renderer's own bridge, and the agent learns only that it was saved.
+ * "Add a Todoist key": the user pastes the key into a masked field and checks where it may go.
+ * "Send only to" starts with the agent's suggestion; only what the user leaves there is saved.
+ * Arden saves it from the renderer's own bridge; the agent learns only that it was saved, and
+ * the run may use it (the engine allows it for this run only, never as a standing rule).
  */
 export function KeyAskCard({ approval, vaultKey, live, onDismissWith }: CardProps) {
   const [value, setValue] = useState("");
-  const { busy, error, run } = useMutationState();
+  const [sendTo, setSendTo] = useState(() => addressesShown(vaultKey.addresses));
+  const [taken, setTaken] = useState(false);
+  const { busy, error, run, reset } = useMutationState();
   const [dismissing, setDismissing] = useState(false);
   const saving = busy || dismissing;
+  const addresses = readAskAddresses(sendTo);
+  const ready = value.trim().length > 0 && addresses.kind === "ok" && !taken;
+  const local = localAddressLine(addresses.kind === "ok" ? addresses.addresses : []);
   const save = async (event?: FormEvent) => {
     event?.preventDefault();
-    if (value.trim().length === 0 || saving) return;
+    if (!ready || addresses.kind !== "ok" || saving) return;
+    const reply: { answer?: "saved" | "exists" } = {};
     const saved = await run(async () => {
-      await vaultBridge().saveKey({
+      reply.answer = await vaultBridge().saveKey({
         name: vaultKey.name,
         value: value.trim(),
-        addresses: [...vaultKey.addresses],
+        addresses: [...addresses.addresses],
         onlyNew: true
       });
     });
     if (!saved) return;
+    if (reply.answer === "exists") {
+      setTaken(true);
+      return;
+    }
     setDismissing(true);
     setValue("");
     onDismissWith("approve", () =>
       respondToApproval(approval.toolId, true, "", "none", approval.runId)
     );
+  };
+  const keyError = () => {
+    if (taken) return keyExists(vaultKey.name);
+    return error !== null ? SAVE_FAILED : undefined;
   };
 
   return (
@@ -99,8 +125,9 @@ export function KeyAskCard({ approval, vaultKey, live, onDismissWith }: CardProp
           <ApprovalSections kind="secret">
             {vaultKey.reason && <div className="text-sm text-muted">{vaultKey.reason}</div>}
             <div className="text-sm text-muted">
-              {`Arden uses it only on ${keyAddressesSaid(vaultKey)} and never shows it to the agent.`}
+              Arden sends it only to the addresses below and never shows it to the agent.
             </div>
+            {local && <div className="text-sm text-muted">{local}</div>}
             <div className="approval-secret-field">
               <Input
                 type="password"
@@ -113,14 +140,37 @@ export function KeyAskCard({ approval, vaultKey, live, onDismissWith }: CardProp
                 spellCheck={false}
                 value={value}
                 disabled={saving}
-                error={error !== null ? SAVE_FAILED : undefined}
-                onChange={(event) => setValue(event.target.value)}
+                error={keyError()}
+                onChange={(event) => {
+                  reset();
+                  setValue(event.target.value);
+                }}
+              />
+            </div>
+            <div className="approval-secret-field">
+              <Input
+                size="sm"
+                tabIndex={live ? 0 : -1}
+                aria-label="Send only to"
+                placeholder="api.todoist.com, todoist.com"
+                autoComplete="off"
+                spellCheck={false}
+                value={sendTo}
+                disabled={saving}
+                error={
+                  addressError(addresses) ??
+                  (addresses.kind === "incomplete" ? NO_ADDRESS : undefined)
+                }
+                onChange={(event) => {
+                  reset();
+                  setSendTo(event.target.value);
+                }}
               />
             </div>
           </ApprovalSections>
         }
         disabled={!live || saving}
-        allowDisabled={value.trim().length === 0}
+        allowDisabled={!ready}
         onDecision={(decision) => {
           if (decision === "approve") void save();
           else if (decision === "reject")
@@ -132,3 +182,5 @@ export function KeyAskCard({ approval, vaultKey, live, onDismissWith }: CardProp
     </form>
   );
 }
+
+const NO_ADDRESS = "Add at least one address the key may go to.";

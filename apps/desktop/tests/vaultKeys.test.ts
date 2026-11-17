@@ -31,24 +31,30 @@ function memoryDocuments() {
 describe("key store", () => {
   test("lists names, variables and addresses, never the value; adding never replaces", async () => {
     const vault = memoryDocuments();
-    const keys = createVaultKeys({ vault, now: () => new Date("2026-11-17T10:00:00Z") });
+    const ids = ["0123456789abcdef01234567", "fedcba9876543210fedcba98"];
+    const keys = createVaultKeys({ vault, now: () => new Date("2026-11-17T10:00:00Z"), newId: () => ids.shift() ?? "" });
     expect(await keys.save({ name: " Todoist ", value: REAL, addresses: ["api.todoist.com"], onlyNew: true })).toBe("saved");
     expect(await keys.list()).toEqual([
-      { name: "Todoist", variable: "TODOIST_API_KEY", addresses: ["api.todoist.com"], savedAt: "2026-11-17T10:00:00.000Z" }
+      { id: "0123456789abcdef01234567", name: "Todoist", variable: "TODOIST_API_KEY", addresses: ["api.todoist.com"], savedAt: "2026-11-17T10:00:00.000Z" }
     ]);
     expect(await keys.save({ name: "todoist", value: "other-value-123", addresses: ["x.com"], onlyNew: true })).toBe("exists");
     expect(await keys.resolve(["Todoist"])).toEqual([
-      { name: "Todoist", value: REAL, addresses: ["api.todoist.com"], savedAt: "2026-11-17T10:00:00.000Z" }
+      { id: "0123456789abcdef01234567", name: "Todoist", value: REAL, addresses: ["api.todoist.com"], savedAt: "2026-11-17T10:00:00.000Z" }
     ]);
+    // Deleted and added again under the same name, it is another key: a rule about the old id does not cover it.
+    await keys.remove("Todoist");
+    await keys.save({ name: "Todoist", value: REAL, addresses: ["api.todoist.com"], onlyNew: true });
+    expect((await keys.list())[0]?.id).toBe("fedcba9876543210fedcba98");
   });
 
   test("an edit without a value keeps the key and changes the addresses", async () => {
     const vault = memoryDocuments();
     const keys = createVaultKeys({ vault });
     await keys.save({ name: "Todoist", value: REAL, addresses: ["api.todoist.com"] });
+    const [before] = await keys.list();
     await keys.save({ name: "Todoist", addresses: ["api.todoist.com", "todoist.com"] });
     expect(await keys.resolve(["Todoist"])).toMatchObject([
-      { value: REAL, addresses: ["api.todoist.com", "todoist.com"] }
+      { id: before?.id, value: REAL, addresses: ["api.todoist.com", "todoist.com"] }
     ]);
     expect(await keys.remove("Todoist")).toBe(true);
     expect(await keys.list()).toEqual([]);
@@ -95,7 +101,7 @@ describe("the engine's broker", () => {
       writeTransportSecrets: async () => {},
       clearTransportSecrets: async () => {}
     });
-    return { broker, vaultHost };
+    return { broker, vaultHost, siteSecrets };
   };
 
   test("cannot read, write or clear the keys or passwords as documents", () => {
@@ -121,10 +127,10 @@ describe("the engine's broker", () => {
   });
 
   test("no Vault operation answers with a key's value or a password", async () => {
-    const { broker, vaultHost } = await host();
+    const { broker, vaultHost, siteSecrets } = await host();
     const listed = await executeCredentialVaultRequest(broker, request({ operation: "list_vault" }));
     expect(listed).toEqual({
-      keys: [{ name: "Todoist", variable: "TODOIST_API_KEY", addresses: ["api.todoist.com"] }],
+      keys: [{ id: expect.stringMatching(/^[0-9a-f]{24}$/), name: "Todoist", variable: "TODOIST_API_KEY", addresses: ["api.todoist.com"] }],
       passwords: [{ site: "https://github.com", name: "password", userName: "alex" }]
     });
     const environment = await executeCredentialVaultRequest(
@@ -153,6 +159,14 @@ describe("the engine's broker", () => {
         [second, second + PASSWORD.length]
       ]
     });
+    // A value shorter than 8 characters (a PIN) is never looked for: the scrub cannot be used to guess it.
+    await siteSecrets.save({ origin: "https://bank.example", name: "pin", value: "4821" });
+    expect(
+      await executeCredentialVaultRequest(broker, request({ operation: "find_secrets", text: "pin 4821" }))
+    ).toEqual({ ranges: [] });
+    expect(
+      await executeCredentialVaultRequest(broker, request({ operation: "end_key_session", runId: "run-1" }))
+    ).toEqual({ ended: true });
     vaultHost.close();
   });
 

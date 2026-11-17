@@ -16,7 +16,7 @@ import {
   readAddKeyForm,
   readEditKeyForm,
   type AddKeyForm
-} from "@/features/settings/lib/vaultKeys";
+} from "@/domain/vault/vaultKeys";
 
 interface DialogProps {
   open: boolean;

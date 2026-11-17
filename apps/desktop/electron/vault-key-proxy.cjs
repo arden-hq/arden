@@ -22,7 +22,9 @@ const { addressCovers, isLoopbackHost } = require("./vendor/std.cjs");
 
 const PROXY_USER = "arden";
 const MAX_SESSIONS = 256;
-const SESSION_IDLE_MS = 12 * 60 * 60 * 1_000;
+/** A run's keys end with the run (`end`); these bound a run that never says it ended. */
+const SESSION_IDLE_MS = 60 * 60 * 1_000;
+const SESSION_LIFETIME_MS = 6 * 60 * 60 * 1_000;
 const HOP_BY_HOP = new Set([
   "proxy-authorization",
   "proxy-connection",
@@ -43,6 +45,7 @@ const HOP_BY_HOP = new Set([
  *   tokens: Partial<Record<ProxyReach, string>>,
  *   fakes: Map<string, string>,
  *   usedAt: number,
+ *   createdAt: number,
  * }} RunKeys one run's fakes, and a proxy token for each reach its commands asked for
  * @typedef {{ run: RunKeys, reach: ProxyReach }} Session what a token stands for
  * @typedef {{
@@ -86,11 +89,18 @@ const replaceAll = (text, from, to) => text.split(from).join(to);
  *   directory: string,
  *   upstreamCa?: string[],
  *   lookup?: (host: string) => Promise<string>,
+ *   now?: () => number,
  * }} options
  *   `directory` holds the certificate files commands read; `upstreamCa` adds roots for the
- *   real servers (tests); `lookup` resolves a host for the local-address check.
+ *   real servers (tests); `lookup` resolves a host for the local-address check; `now` is the clock.
  */
-function createKeyProxy({ keys, directory, upstreamCa = [], lookup = defaultLookup }) {
+function createKeyProxy({
+  keys,
+  directory,
+  upstreamCa = [],
+  lookup = defaultLookup,
+  now = Date.now
+}) {
   const authority = createCertificateAuthority();
   /** @type {Map<string, RunKeys>} by run */
   const sessions = new Map();
@@ -110,7 +120,11 @@ function createKeyProxy({ keys, directory, upstreamCa = [], lookup = defaultLook
     void forward(request, response, target);
   });
 
-  /** @typedef {{ host: string, port: number, secure: boolean, session: Session }} Target */
+  /**
+   * Where one request goes: the host and port it named, and the address the proxy checked and
+   * connects to (undefined: connect by name, for a command that may reach this machine anyway).
+   * @typedef {{ host: string, port: number, secure: boolean, session: Session, address: string | undefined }} Target
+   */
 
   function start() {
     started ??= new Promise((resolve, reject) => {
@@ -144,11 +158,16 @@ function createKeyProxy({ keys, directory, upstreamCa = [], lookup = defaultLook
   async function session({ runId, names, reach }) {
     const listening = await start();
     const found = await keys.resolve(names);
-    const now = Date.now();
-    prune(now);
+    const at = now();
+    prune(at);
     /** @type {RunKeys} */
-    const current = sessions.get(runId) ?? { tokens: {}, fakes: new Map(), usedAt: now };
-    current.usedAt = now;
+    const current = sessions.get(runId) ?? {
+      tokens: {},
+      fakes: new Map(),
+      usedAt: at,
+      createdAt: at
+    };
+    current.usedAt = at;
     const token = current.tokens[reach] ?? crypto.randomBytes(24).toString("hex");
     current.tokens[reach] = token;
     for (const key of found) {
@@ -170,14 +189,23 @@ function createKeyProxy({ keys, directory, upstreamCa = [], lookup = defaultLook
     };
   }
 
-  /** @param {number} now */
-  function prune(now) {
-    for (const [runId, held] of sessions) {
-      if (now - held.usedAt < SESSION_IDLE_MS && sessions.size <= MAX_SESSIONS) continue;
-      sessions.delete(runId);
-      for (const token of Object.values(held.tokens))
-        if (token !== undefined) byToken.delete(token);
-    }
+  /** @param {RunKeys} held @param {number} at */
+  const expired = (held, at) =>
+    at - held.usedAt >= SESSION_IDLE_MS || at - held.createdAt >= SESSION_LIFETIME_MS;
+
+  /** @param {string} runId */
+  function end(runId) {
+    const held = sessions.get(runId);
+    if (held === undefined) return false;
+    sessions.delete(runId);
+    for (const token of Object.values(held.tokens)) if (token !== undefined) byToken.delete(token);
+    return true;
+  }
+
+  /** @param {number} at */
+  function prune(at) {
+    for (const [runId, held] of sessions)
+      if (expired(held, at) || sessions.size > MAX_SESSIONS) end(runId);
   }
 
   /** @param {http.IncomingMessage} request @returns {Session | undefined} */
@@ -189,7 +217,15 @@ function createKeyProxy({ keys, directory, upstreamCa = [], lookup = defaultLook
     if (colon < 0 || decoded.slice(0, colon) !== PROXY_USER) return undefined;
     const token = decoded.slice(colon + 1);
     // A Map lookup by the token; the token is 48 random hex characters, so timing reveals nothing usable.
-    return byToken.get(token);
+    const held = byToken.get(token);
+    if (held === undefined) return undefined;
+    const at = now();
+    if (expired(held.run, at)) {
+      prune(at);
+      return undefined;
+    }
+    held.run.usedAt = at;
+    return held;
   }
 
   /**
@@ -206,15 +242,19 @@ function createKeyProxy({ keys, directory, upstreamCa = [], lookup = defaultLook
 
   /**
    * A sandboxed command may not reach this machine's services through the proxy, except an
-   * address its own key lists.
+   * address its own key lists. The name is resolved once, and the proxy connects to the address
+   * it checked, so a second lookup cannot point it elsewhere.
    * @param {Session} held @param {string} host @param {boolean} listed
+   * @returns {Promise<{ reachable: false } | { reachable: true, address: string | undefined }>}
    */
-  async function reachable(held, host, listed) {
-    if (held.reach === "all" || listed) return true;
+  async function reach(held, host, listed) {
+    if (held.reach === "all" || listed) return { reachable: true, address: undefined };
     const bare = host.replace(/^\[|\]$/g, "");
-    if (isLoopbackHost(host.toLowerCase())) return false;
+    if (isLoopbackHost(host.toLowerCase())) return { reachable: false };
     const address = net.isIP(bare) ? bare : await lookup(bare).catch(() => undefined);
-    return address !== undefined && !isLocalAddress(address);
+    return address === undefined || isLocalAddress(address)
+      ? { reachable: false }
+      : { reachable: true, address };
   }
 
   /** @param {http.IncomingMessage} request @param {import("node:stream").Duplex} socket @param {Buffer} head */
@@ -224,18 +264,18 @@ function createKeyProxy({ keys, directory, upstreamCa = [], lookup = defaultLook
     const at = targetOf(request.url ?? "", 443);
     if (held === undefined) return socket.end(statusLine(407, "The key proxy needs its token."));
     if (at === undefined) return socket.end(statusLine(400, "The key proxy needs host:port."));
-    held.run.usedAt = Date.now();
     let covered;
     try {
       covered = await coveredKeys(held, { ...at, secure: true });
     } catch {
       return socket.end(statusLine(502, "Arden could not read its saved keys."));
     }
-    if (!(await reachable(held, at.host, covered.length > 0)))
+    const checked = await reach(held, at.host, covered.length > 0);
+    if (!checked.reachable)
       return socket.end(
         statusLine(403, "A sandboxed command cannot reach this machine's services.")
       );
-    if (covered.length === 0) return tunnel(socket, head, at);
+    if (covered.length === 0) return tunnel(socket, head, { ...at, address: checked.address });
     socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
     if (head.length > 0) socket.unshift(head);
     const issued = authority.hostCertificate(at.host);
@@ -246,14 +286,14 @@ function createKeyProxy({ keys, directory, upstreamCa = [], lookup = defaultLook
         ALPNProtocols: ["http/1.1"]
       })
     );
-    secured.arden = { ...at, secure: true, session: held };
+    secured.arden = { ...at, secure: true, session: held, address: checked.address };
     secured.on("error", () => secured.destroy());
     intercept.emit("connection", secured);
   }
 
-  /** @param {import("node:stream").Duplex} socket @param {Buffer} head @param {{ host: string, port: number }} at */
+  /** @param {import("node:stream").Duplex} socket @param {Buffer} head @param {{ host: string, port: number, address: string | undefined }} at */
   function tunnel(socket, head, at) {
-    const upstream = net.connect(at.port, at.host.replace(/^\[|\]$/g, ""), () => {
+    const upstream = net.connect(at.port, at.address ?? at.host.replace(/^\[|\]$/g, ""), () => {
       socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       if (head.length > 0) upstream.write(head);
       upstream.pipe(socket);
@@ -273,7 +313,6 @@ function createKeyProxy({ keys, directory, upstreamCa = [], lookup = defaultLook
       response.setHeader("Proxy-Authenticate", `Basic realm="${PROXY_USER}"`);
       return refuse(response, 407, "The key proxy needs its token.");
     }
-    held.run.usedAt = Date.now();
     if (!URL.canParse(request.url ?? ""))
       return refuse(response, 400, "The key proxy needs a full http address.");
     const url = new URL(request.url ?? "");
@@ -281,7 +320,7 @@ function createKeyProxy({ keys, directory, upstreamCa = [], lookup = defaultLook
       return refuse(response, 400, "The key proxy needs a full http address.");
     const at = targetOf(url.host, 80);
     if (at === undefined) return refuse(response, 400, "The key proxy needs a full http address.");
-    return forward(request, response, { ...at, secure: false, session: held });
+    return forward(request, response, { ...at, secure: false, session: held, address: undefined });
   }
 
   /**
@@ -300,9 +339,15 @@ function createKeyProxy({ keys, directory, upstreamCa = [], lookup = defaultLook
     const covered = found.filter((key) =>
       key.addresses.some((address) => addressCovers(address, target))
     );
-    if (!target.secure && !(await reachable(held, target.host, covered.length > 0)))
+    const checked = target.secure
+      ? { reachable: true, address: target.address }
+      : await reach(held, target.host, covered.length > 0);
+    if (!checked.reachable)
       return refuse(response, 403, "A sandboxed command cannot reach this machine's services.");
-    const pathAndQuery = target.secure ? (request.url ?? "/") : pathOf(request.url ?? "/");
+    // Origin form only: the target is the one checked above, whatever the request line names.
+    const pathAndQuery = originForm(request.url ?? "");
+    if (pathAndQuery === undefined)
+      return refuse(response, 400, "The key proxy sends a request to a path on its host only.");
     /** @type {{ name: string, fake: string, value: string }[]} */
     const swaps = [];
     for (const [name, fake] of held.run.fakes) {
@@ -327,15 +372,24 @@ function createKeyProxy({ keys, directory, upstreamCa = [], lookup = defaultLook
         );
       if (inHeaders) swaps.push({ name, fake, value: key.value });
     }
+    // Every key this host may get is swapped back to its fake in the answer, sent or not.
+    const answered = covered.flatMap((key) => {
+      const fake = held.run.fakes.get(key.name);
+      return fake === undefined || fake.length !== key.value.length
+        ? []
+        : [{ name: key.name, fake, value: key.value }];
+    });
     /** @type {http.OutgoingHttpHeaders} */
     const headers = {};
     for (const [header, value] of Object.entries(request.headers)) {
-      if (HOP_BY_HOP.has(header) || value === undefined) continue;
+      if (HOP_BY_HOP.has(header) || header === "host" || value === undefined) continue;
       headers[header] = swapped(value, swaps, "fake");
     }
-    if (swaps.length > 0) headers["accept-encoding"] = "identity";
+    headers.host = hostHeader(target);
+    // The answer is read for the key, so it must come uncompressed.
+    if (answered.length > 0) headers["accept-encoding"] = "identity";
     const options = {
-      host: target.host.replace(/^\[|\]$/g, ""),
+      host: checked.address ?? target.host.replace(/^\[|\]$/g, ""),
       port: target.port,
       method: request.method,
       path: pathAndQuery,
@@ -346,15 +400,26 @@ function createKeyProxy({ keys, directory, upstreamCa = [], lookup = defaultLook
         : {})
     };
     const outgoing = (target.secure ? https : http).request(options, (incoming) => {
+      const encoding = String(incoming.headers["content-encoding"] ?? "identity")
+        .trim()
+        .toLowerCase();
+      if (answered.length > 0 && encoding !== "identity" && encoding !== "") {
+        incoming.destroy();
+        return refuse(
+          response,
+          502,
+          "The address answered compressed, so Arden could not check the answer for the key."
+        );
+      }
       /** @type {http.OutgoingHttpHeaders} */
       const back = {};
       for (const [header, value] of Object.entries(incoming.headers)) {
         if (value === undefined || header === "connection" || header === "keep-alive") continue;
-        back[header] = swapped(value, swaps, "real");
+        back[header] = swapped(value, answered, "real");
       }
       response.writeHead(incoming.statusCode ?? 502, incoming.statusMessage, back);
-      if (swaps.length === 0) incoming.pipe(response);
-      else incoming.pipe(realToFake(swaps)).pipe(response);
+      if (answered.length === 0) incoming.pipe(response);
+      else incoming.pipe(realToFake(answered)).pipe(response);
     });
     outgoing.on("error", () => {
       if (!response.headersSent) refuse(response, 502, "The address did not answer.");
@@ -370,7 +435,7 @@ function createKeyProxy({ keys, directory, upstreamCa = [], lookup = defaultLook
     server = undefined;
   }
 
-  return Object.freeze({ session, close, certificate: authority.certificate });
+  return Object.freeze({ session, end, close, certificate: authority.certificate });
 }
 
 /**
@@ -431,10 +496,24 @@ function decodeSafe(text) {
   }
 }
 
-/** @param {string} url */
-function pathOf(url) {
-  const parsed = new URL(url);
+/**
+ * A request target as a path on its host: "/a?b" as it is, an absolute "http://h/a?b" as
+ * "/a?b". Anything else (an authority, "*") has no path to send.
+ * @param {string} target
+ * @returns {string | undefined}
+ */
+function originForm(target) {
+  if (target.startsWith("/")) return target;
+  if (!/^https?:\/\//i.test(target) || !URL.canParse(target)) return undefined;
+  const parsed = new URL(target);
   return `${parsed.pathname}${parsed.search}`;
+}
+
+/** The Host header for a target: its host, and its port when not the scheme's default. @param {{ host: string, port: number, secure: boolean }} target */
+function hostHeader(target) {
+  const host =
+    target.host.includes(":") && !target.host.startsWith("[") ? `[${target.host}]` : target.host;
+  return target.port === (target.secure ? 443 : 80) ? host : `${host}:${target.port}`;
 }
 
 /**

@@ -13,7 +13,7 @@ import {
 } from "@/features/settings/components/vault/PasswordDialogs";
 import { AddKeyDialog, EditKeyDialog } from "@/features/settings/components/vault/KeyDialogs";
 import { passwordKey, secretNameShown, siteLabel } from "@/features/settings/lib/vaultPasswords";
-import { addressesShown } from "@/features/settings/lib/vaultKeys";
+import { addressesShown } from "@/domain/vault/vaultKeys";
 import { SettingsDataRow, SettingsError, SettingsSkeleton } from "./SettingsPage";
 
 /** Settings → Vault: what Arden keeps for you. Passwords and keys for now. */

@@ -341,6 +341,8 @@ interface BrowserTab {
 type BrowserSitePermission = "camera" | "microphone" | "location";
 
 interface SavedVaultKey {
+  /** New each time a key is added, kept while it is edited. */
+  id: string;
   name: string;
   /** The environment variable a command reads it from, such as TODOIST_API_KEY. */
   variable: string;

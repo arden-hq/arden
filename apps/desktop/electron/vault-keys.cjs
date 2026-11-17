@@ -1,9 +1,11 @@
+const crypto = require("node:crypto");
 const { keyName, storedAddresses, variableOf } = require("./vendor/std.cjs");
 
 /** The vault document that holds the keys. The engine's broker may never read or write it. */
 const VAULT_KEYS_DOCUMENT_KEY = "vault-keys";
 const TARGET = Object.freeze({ documentKey: VAULT_KEYS_DOCUMENT_KEY, binding: "vault-keys.v1" });
 const FORMAT_VERSION = 1;
+const KEY_ID = /^[0-9a-f]{24}$/;
 const MAX_KEYS = 64;
 const MIN_VALUE_LENGTH = 8;
 const MAX_VALUE_LENGTH = 8_192;
@@ -17,8 +19,10 @@ class VaultKeyError extends Error {
 }
 
 /**
- * @typedef {{ name: string, value: string, addresses: string[], savedAt: string }} VaultKey
- * @typedef {{ name: string, variable: string, addresses: string[], savedAt: string }} VaultKeyEntry
+ * @typedef {{ id: string, name: string, value: string, addresses: string[], savedAt: string }} VaultKey
+ *   `id` is new each time a key is added and kept while it is edited, so a rule that allows "this
+ *   key" (the engine keys it by id) does not carry over to a new key given an old one's name.
+ * @typedef {{ id: string, name: string, variable: string, addresses: string[], savedAt: string }} VaultKeyEntry
  * @typedef {{
  *   readDocument(target: { documentKey: string, binding: string }): Promise<unknown>,
  *   writeDocument(target: { documentKey: string, binding: string }, value: unknown): Promise<void>,
@@ -58,6 +62,10 @@ function parseDocument(document) {
     const name = isRecord(entry) ? keyName(entry.name) : undefined;
     const value = isRecord(entry) ? keyValue(entry.value) : undefined;
     const addresses = isRecord(entry) ? storedAddresses(entry.addresses) : undefined;
+    const id =
+      isRecord(entry) && typeof entry.id === "string" && KEY_ID.test(entry.id)
+        ? entry.id
+        : undefined;
     const savedAt =
       isRecord(entry) &&
       typeof entry.savedAt === "string" &&
@@ -70,10 +78,11 @@ function parseDocument(document) {
       name !== entry.name ||
       value === undefined ||
       addresses === undefined ||
-      savedAt === undefined
+      savedAt === undefined ||
+      id === undefined
     )
       throw new VaultKeyError("Saved keys could not be read");
-    return { name, value, addresses, savedAt };
+    return { id, name, value, addresses, savedAt };
   });
   const variables = keys.map((key) => variableOf(key.name));
   if (new Set(variables).size !== variables.length)
@@ -85,9 +94,13 @@ function parseDocument(document) {
  * API keys the agent's commands may use without reading them. They live in the main process's
  * encrypted vault beside the saved passwords; `list` returns names and addresses only, and only
  * the key proxy (`values`, `resolve`) and the output scrub (`values`) read a value.
- * @param {{ vault: VaultKeyStorage, now?: () => Date }} options
+ * @param {{ vault: VaultKeyStorage, now?: () => Date, newId?: () => string }} options
  */
-function createVaultKeys({ vault, now = () => new Date() }) {
+function createVaultKeys({
+  vault,
+  now = () => new Date(),
+  newId = () => crypto.randomBytes(12).toString("hex")
+}) {
   if (
     !vault ||
     typeof vault.readDocument !== "function" ||
@@ -138,8 +151,14 @@ function createVaultKeys({ vault, now = () => new Date() }) {
         throw new VaultKeyError(`Arden keeps at most ${MAX_KEYS} keys`);
       const next =
         value === undefined && current !== undefined
-          ? { name, value: current.value, addresses, savedAt: current.savedAt }
-          : { name, value: /** @type {string} */ (value), addresses, savedAt: now().toISOString() };
+          ? { id: current.id, name, value: current.value, addresses, savedAt: current.savedAt }
+          : {
+              id: current?.id ?? newId(),
+              name,
+              value: /** @type {string} */ (value),
+              addresses,
+              savedAt: now().toISOString()
+            };
       await write(
         current === undefined ? [...keys, next] : keys.map((key) => (key === current ? next : key))
       );
@@ -151,6 +170,7 @@ function createVaultKeys({ vault, now = () => new Date() }) {
   function list() {
     return exclusive(async () =>
       (await read()).map((key) => ({
+        id: key.id,
         name: key.name,
         variable: variableOf(key.name),
         addresses: [...key.addresses],

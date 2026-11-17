@@ -11,8 +11,10 @@
 // and one exec_command that prints the variable, sends it to both echo servers and prints a file
 // that holds the real test value. It checks that the listed server got the real value, the other
 // only the fake, and that nothing the agent read holds the real value.
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
+import zlib from "node:zlib";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -38,6 +40,16 @@ const echo = (bucket) =>
 const listen = (server, host) =>
   new Promise((resolve) => server.listen(0, host, () => resolve(server.address().port)));
 const listedPort = await listen(echo("listed"), "127.0.0.1");
+// A listed service that answers gzip whatever it is asked, echoing the key and the headers it got.
+seen.gzip = [];
+const gzipServer = http.createServer((request, response) => {
+  seen.gzip.push({ authorization: request.headers.authorization ?? "", host: request.headers.host, encoding: request.headers["accept-encoding"] });
+  response.writeHead(200, { "content-encoding": "gzip" });
+  response.end(zlib.gzipSync(`gzip got ${request.headers.authorization} host=${request.headers.host}\n`));
+});
+const gzipPort = await listen(gzipServer, "127.0.0.1");
+// The command writes its proxy address here (not to its output), so the check can try it after the run.
+const proxyFile = path.join(OUT, "proxy-url.txt");
 const otherPort = await listen(echo("other"), "127.0.0.1");
 // The user's own file with the key in it: only the output scrub stands between it and the agent.
 const leakFile = path.join(OUT, "notes-with-key.txt");
@@ -49,7 +61,9 @@ const COMMAND = [
   'printf "variable=%s\\n" "$TODOIST_API_KEY"',
   `curl -sS -H "Authorization: Bearer $TODOIST_API_KEY" http://localhost:${listedPort}/tasks`,
   `curl -sS -H "Authorization: Bearer $TODOIST_API_KEY" http://127.0.0.1:${otherPort}/tasks`,
-  `cat ${JSON.stringify(leakFile)}`
+  `cat ${JSON.stringify(leakFile)}`,
+  `curl -sS --compressed -H "Authorization: Bearer $TODOIST_API_KEY" http://localhost:${gzipPort}/`,
+  `printf "%s" "$HTTP_PROXY" > ${JSON.stringify(proxyFile)}`
 ].join("; ");
 const nextStep = (body) => {
   const tools = (body.tools ?? []).map((tool) => tool.function?.name);
@@ -61,6 +75,8 @@ const nextStep = (body) => {
   if (!called.includes("vault_list")) return { tool: "vault_list", args: {} };
   if (!called.includes("vault_use_key"))
     return { tool: "vault_use_key", args: { name: "Todoist", reason: "You asked me to list your Todoist tasks." } };
+  // The second chat (Never ask, no rule) stops once its key card is answered.
+  if (JSON.stringify(body.messages).includes("ALLOW MODE CHECK")) return { text: "Done." };
   if (!called.includes("exec_command"))
     return { tool: "exec_command", args: { cmd: COMMAND, access: "host", yield_time_ms: 20000 } };
   return { text: "Done." };
@@ -153,7 +169,7 @@ const evaluate = async (expression) => {
 
 // The key is saved the way the Vault page saves it: through the renderer's own bridge.
 const saved = await evaluate(
-  `window.ardenDesktop.vault.saveKey(${JSON.stringify({ name: "Todoist", value: TEST_VALUE, addresses: [`localhost:${listedPort}`] })})`
+  `window.ardenDesktop.vault.saveKey(${JSON.stringify({ name: "Todoist", value: TEST_VALUE, addresses: [`localhost:${listedPort}`, `localhost:${gzipPort}`] })})`
 );
 check("the test key is saved through the Vault bridge", saved === "saved" || saved === "exists", String(saved));
 const listedKeys = await evaluate("window.ardenDesktop.vault.listKeys()");
@@ -222,6 +238,39 @@ check("nothing sent to the model holds the real value", !everythingTheModelRead.
 check("the command printed the fake variable", everythingTheModelRead.includes(`variable=${fake}`));
 check("the listed server's echo came back as the fake", everythingTheModelRead.includes(`listed got Bearer ${fake}`));
 check("the file with the real value was scrubbed", everythingTheModelRead.includes("my todoist key is [saved secret]"));
+check(
+  "a listed server answering gzip is refused, and was asked for identity with its own Host",
+  everythingTheModelRead.includes("answered compressed") &&
+    seen.gzip.length > 0 &&
+    seen.gzip.every((entry) => entry.encoding === "identity" && entry.host === `localhost:${gzipPort}`),
+  JSON.stringify(seen.gzip.map(({ host, encoding }) => ({ host, encoding })))
+);
+
+// (ii) The finished run's proxy token: refused, and nothing reaches the listed server.
+const finishedProxy = readFileSync(proxyFile, "utf8").trim();
+const before = seen.listed.length;
+const afterRun = await new Promise((resolve) =>
+  execFile(
+    "curl",
+    ["-sS", "-o", "/dev/null", "-w", "%{http_code}", "-H", `Authorization: Bearer ${fake}`, `http://localhost:${listedPort}/later`],
+    { env: { ...process.env, http_proxy: finishedProxy, HTTP_PROXY: finishedProxy, NO_PROXY: "", no_proxy: "" } },
+    (_error, stdout) => resolve(stdout.trim())
+  )
+);
+check("a finished run's proxy token is refused", afterRun === "407" && seen.listed.length === before, `status ${afterRun}`);
+
+// (iii) Never ask, no rule: the key's card still asks; answered Deny, the key is not used.
+const allowSession = (await api("POST", "/sessions", { chat_model: MODEL })).session_id;
+await api("POST", "/chat/message", { session_id: allowSession, message: "ALLOW MODE CHECK: list my Todoist tasks.", approval_mode: "allow" });
+let allowCard;
+for (let tries = 0; tries < 60 && allowCard === undefined; tries++) {
+  await sleep(1000);
+  const allowHistory = await api("GET", `/session/history?session_id=${encodeURIComponent(allowSession)}&limit=100`);
+  allowCard = (allowHistory.runtime?.pending_approvals ?? []).find((approval) => approval.tool_name === "vault_use_key");
+}
+check("in Never ask with no rule, the key's card still asks", allowCard !== undefined, allowCard?.presentation?.title ?? "no card");
+if (allowCard !== undefined)
+  await api("POST", "/tools/result", { run_id: allowCard.run_id, tool_id: allowCard.tool_id, result: "", approved: false });
 
 const { data } = await send("Page.captureScreenshot", { format: "png" });
 writeFileSync(path.join(OUT, "app-after-run.png"), Buffer.from(data, "base64"));

@@ -1,9 +1,9 @@
-import { quoted } from "@arden-hq/std/count";
-import { keyName, readAddresses } from "@arden-hq/std/vault-key";
+import { listWords, quoted } from "@arden-hq/std/count";
+import { keyName, onThisMachine, readAddresses } from "@arden-hq/std/vault-key";
 
 /**
- * The pure parts of Settings → Vault → Keys: what the dialogs accept and the save request each
- * sends. The rules themselves (a name, an address) live in `@arden-hq/std/vault-key`, which the
+ * The pure parts of the Vault's keys, for the Settings dialogs and the chat cards: what they
+ * accept and the save request each sends. The rules themselves (a name, an address) live in `@arden-hq/std/vault-key`, which the
  * main process checks again; a saved key's value never comes back to the renderer.
  */
 
@@ -81,8 +81,44 @@ export function readEditKeyForm(
 }
 
 /** The "Send only to" field's error for a read, or none. */
-export function addressError(read: AddKeyRead | EditKeyRead): string | undefined {
+export function addressError(
+  read: AddKeyRead | EditKeyRead | AskAddressesRead
+): string | undefined {
   if (read.kind === "address_refused") return addressRefused(read.entry);
   if (read.kind === "too_many") return TOO_MANY_ADDRESSES;
   return undefined;
+}
+
+/** The ask card's error when the name it saves under is taken (another key has its variable). */
+export const keyExists = (name: string): string => `A key named ${name} already exists.`;
+
+/**
+ * The line a card adds when an address is on this Mac, or undefined: a key sent there reaches
+ * whichever program listens on it.
+ */
+export function localAddressLine(addresses: readonly string[]): string | undefined {
+  const local = addresses.filter(onThisMachine);
+  return local.length === 0
+    ? undefined
+    : `Any program on this Mac that listens on ${listWords(local)} can receive it.`;
+}
+
+export type AskAddressesRead =
+  | { readonly kind: "ok"; readonly addresses: string[] }
+  | { readonly kind: "incomplete" }
+  | AddressIssue;
+
+/** The ask card's "Send only to" field: what the owner left in it is all that is saved. */
+export function readAskAddresses(text: string): AskAddressesRead {
+  const read = readAddresses(text);
+  switch (read.kind) {
+    case "ok":
+      return { kind: "ok", addresses: read.addresses };
+    case "empty":
+      return { kind: "incomplete" };
+    case "refused":
+      return { kind: "address_refused", entry: read.entry };
+    case "too_many":
+      return { kind: "too_many" };
+  }
 }

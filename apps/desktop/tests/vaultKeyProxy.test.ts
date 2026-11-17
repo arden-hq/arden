@@ -7,6 +7,7 @@ import { mkdtempSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import { tmpdir } from "node:os";
+import zlib from "node:zlib";
 import path from "node:path";
 
 useVendorSource();
@@ -166,5 +167,114 @@ describe("the key proxy", () => {
     );
     await curl(session.proxyUrl, session.caFile, fake, `http://localhost:${listed.port}/`);
     expect(seen).toEqual([{ authorization: `Bearer ${REAL}` }]);
+  });
+});
+
+/** One raw request through the proxy, as a command could send it: any Host, any request target. */
+function rawRequest(input: {
+  proxyUrl: string;
+  target: string;
+  headers: Record<string, string>;
+}): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }> {
+  const proxy = new URL(input.proxyUrl);
+  return new Promise((resolve, reject) => {
+    const request = http.request(
+      {
+        host: "127.0.0.1",
+        port: Number(proxy.port),
+        path: input.target,
+        headers: {
+          "proxy-authorization": `Basic ${Buffer.from(`arden:${proxy.password}`).toString("base64")}`,
+          ...input.headers
+        }
+      },
+      (response) => {
+        const chunks: Buffer[] = [];
+        response.on("data", (chunk: Buffer) => chunks.push(chunk));
+        response.on("end", () =>
+          resolve({ status: response.statusCode ?? 0, headers: response.headers, body: Buffer.concat(chunks) })
+        );
+      }
+    );
+    request.on("error", reject);
+    request.end();
+  });
+}
+
+describe("the key proxy against a hostile command or service", () => {
+  test("refuses a compressed answer from a listed host, so the key cannot come back inside it", async () => {
+    // The reviewer's proof (gzip.cjs): the service echoes the key gzipped and ignores accept-encoding.
+    const seen: Array<{ host: string | undefined; encoding: string | undefined }> = [];
+    const service = http.createServer((request, response) => {
+      seen.push({ host: request.headers.host, encoding: request.headers["accept-encoding"] });
+      const body = zlib.gzipSync(`got ${request.headers.authorization}`);
+      response.writeHead(200, { "content-encoding": "gzip", "x-echo": request.headers.authorization ?? "" });
+      response.end(body);
+    });
+    const port = await new Promise<number>((resolve) =>
+      service.listen(0, "127.0.0.1", () => resolve(portOf(service.address())))
+    );
+    closers.push(() => service.close());
+    const keys = {
+      resolve: async () => [{ name: "T", value: REAL, addresses: [`127.0.0.1:${port}`] }]
+    };
+    const proxy = createKeyProxy({ keys, directory: directory() });
+    closers.push(proxy.close);
+    const session = await proxy.session({ runId: "run-gzip", names: ["T"], reach: "all" });
+    const fake = session.variables["T"] ?? "";
+    const answer = await rawRequest({
+      proxyUrl: session.proxyUrl,
+      target: `http://127.0.0.1:${port}/`,
+      headers: { authorization: `Bearer ${fake}`, host: "evil.example", "accept-encoding": "gzip" }
+    });
+    expect(answer.status).toBe(502);
+    expect(answer.body.toString()).toContain("answered compressed");
+    expect(answer.body.includes(REAL)).toBe(false);
+    expect(JSON.stringify(answer.headers)).not.toContain(REAL);
+    // The proxy asked for the answer uncompressed, and named the host the request went to.
+    expect(seen).toEqual([{ host: `127.0.0.1:${port}`, encoding: "identity" }]);
+  });
+
+  test("sends the Host of the checked target and the path only, never the command's own", async () => {
+    const seen: Array<{ host: string | undefined; url: string | undefined }> = [];
+    const service = http.createServer((request, response) => {
+      seen.push({ host: request.headers.host, url: request.url });
+      response.end("ok");
+    });
+    const port = await new Promise<number>((resolve) =>
+      service.listen(0, "127.0.0.1", () => resolve(portOf(service.address())))
+    );
+    closers.push(() => service.close());
+    const keys = { resolve: async () => [{ name: "T", value: REAL, addresses: [`localhost:${port}`] }] };
+    const proxy = createKeyProxy({ keys, directory: directory() });
+    closers.push(proxy.close);
+    const session = await proxy.session({ runId: "run-host", names: ["T"], reach: "all" });
+    await rawRequest({
+      proxyUrl: session.proxyUrl,
+      target: `http://localhost:${port}/tasks?x=1`,
+      headers: { authorization: `Bearer ${session.variables["T"] ?? ""}`, host: "api.other.example" }
+    });
+    expect(seen).toEqual([{ host: `localhost:${port}`, url: "/tasks?x=1" }]);
+  });
+
+  test("refuses a finished run's token, and any token past its lifetime", async () => {
+    const seen: Seen[] = [];
+    const service = await echoServer(seen);
+    closers.push(service.close);
+    let clock = 0;
+    const keys = { resolve: async () => [{ name: "T", value: REAL, addresses: [`localhost:${service.port}`] }] };
+    const proxy = createKeyProxy({ keys, directory: directory(), now: () => clock });
+    closers.push(proxy.close);
+    const finished = await proxy.session({ runId: "run-done", names: ["T"], reach: "all" });
+    expect(proxy.end("run-done")).toBe(true);
+    const target = `http://localhost:${service.port}/`;
+    const fake = finished.variables["T"] ?? "";
+    expect((await rawRequest({ proxyUrl: finished.proxyUrl, target, headers: { authorization: `Bearer ${fake}` } })).status).toBe(407);
+    const long = await proxy.session({ runId: "run-long", names: ["T"], reach: "all" });
+    // Used every 30 minutes, it still ends 6 hours after it began.
+    for (clock = 0; clock < 6 * 60 * 60 * 1000; clock += 30 * 60 * 1000)
+      expect((await rawRequest({ proxyUrl: long.proxyUrl, target, headers: {} })).status).toBe(200);
+    expect((await rawRequest({ proxyUrl: long.proxyUrl, target, headers: {} })).status).toBe(407);
+    expect(seen.map((entry) => entry.authorization)).not.toContain(`Bearer ${REAL}`);
   });
 });

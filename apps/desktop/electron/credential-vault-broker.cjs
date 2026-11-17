@@ -26,7 +26,8 @@ const SECRET_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,127}$/;
  *   | { operation: "write_document", requestId: string, target: VaultTarget, value: unknown }
  *   | { operation: "list_vault", requestId: string }
  *   | { operation: "key_environment", requestId: string, runId: string, names: string[], reach: "all" | "remote" }
- *   | { operation: "find_secrets", requestId: string, text: string }} CredentialVaultRequest
+ *   | { operation: "find_secrets", requestId: string, text: string }
+ *   | { operation: "end_key_session", requestId: string, runId: string }} CredentialVaultRequest
  */
 /**
  * The Vault's operations, on the vault the main process hands the broker (`vault-host.cjs`).
@@ -34,6 +35,7 @@ const SECRET_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,127}$/;
  *   listVault(): Promise<unknown>,
  *   keyEnvironment(request: { runId: string, names: string[], reach: "all" | "remote" }): Promise<unknown>,
  *   findSecrets(text: string): Promise<unknown>,
+ *   endKeySession(runId: string): Promise<unknown>,
  * }} VaultHostOperations
  */
 const RUN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -102,6 +104,8 @@ async function executeCredentialVaultRequest(vault, request) {
       );
     case "find_secrets":
       return normalizeResult(await vaultHost(vault).findSecrets(request.text));
+    case "end_key_session":
+      return normalizeResult(await vaultHost(vault).endKeySession(request.runId));
     default:
       throw new TypeError("Invalid credential vault request");
   }
@@ -117,7 +121,8 @@ function vaultHost(vault) {
     !isPlainObject(vault) ||
     typeof vault.listVault !== "function" ||
     typeof vault.keyEnvironment !== "function" ||
-    typeof vault.findSecrets !== "function"
+    typeof vault.findSecrets !== "function" ||
+    typeof vault.endKeySession !== "function"
   )
     throw new TypeError("The Vault is unavailable");
   return /** @type {VaultHostOperations} */ (/** @type {unknown} */ (vault));
@@ -204,6 +209,9 @@ function parseRequest(input, requestId) {
         names: parseKeyNames(input.names),
         reach: parseReach(input.reach)
       };
+    case "end_key_session":
+      requireExactKeys(input, ["type", "requestId", "operation", "runId"]);
+      return { operation, requestId, runId: parseRunId(input.runId) };
     case "find_secrets":
       requireExactKeys(input, ["type", "requestId", "operation", "text"]);
       if (typeof input.text !== "string" || input.text.length > MAX_FIND_CHARS)

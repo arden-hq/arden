@@ -286,20 +286,50 @@ function createSiteSecrets({ vault }) {
 }
 
 /**
+ * Where any of the secrets appears in the text: sorted [start, end) ranges, overlaps merged.
+ * The one search behind every scrub: the browser's after Arden types a password, and the
+ * engine's over what the model reads (`vault-host.cjs`).
+ * @param {string} text
+ * @param {readonly string[]} secrets
+ * @returns {[number, number][]}
+ */
+function secretRanges(text, secrets) {
+  /** @type {[number, number][]} */
+  const found = [];
+  for (const secret of secrets) {
+    if (secret.length === 0) continue;
+    for (let at = text.indexOf(secret); at >= 0; at = text.indexOf(secret, at + 1))
+      found.push([at, at + secret.length]);
+  }
+  found.sort((left, right) => left[0] - right[0]);
+  /** @type {[number, number][]} */
+  const merged = [];
+  for (const [from, to] of found) {
+    const last = merged.at(-1);
+    if (last !== undefined && from <= last[1]) last[1] = Math.max(last[1], to);
+    else merged.push([from, to]);
+  }
+  return merged;
+}
+
+/**
  * @param {string} text
  * @param {readonly string[]} secrets
  */
 function redactSecrets(text, secrets) {
-  let redacted = text;
-  for (const secret of [...secrets].sort((left, right) => right.length - left.length)) {
-    if (secret.length > 0) redacted = redacted.split(secret).join("[saved secret]");
+  let redacted = "";
+  let at = 0;
+  for (const [from, to] of secretRanges(text, secrets)) {
+    redacted += `${text.slice(at, from)}[saved secret]`;
+    at = to;
   }
-  return redacted;
+  return `${redacted}${text.slice(at)}`;
 }
 
 module.exports = {
   SITE_SECRETS_DOCUMENT_KEY,
   createSiteSecrets,
   originMatches,
-  redactSecrets
+  redactSecrets,
+  secretRanges
 };
