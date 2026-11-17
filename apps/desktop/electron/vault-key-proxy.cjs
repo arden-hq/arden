@@ -90,16 +90,18 @@ const replaceAll = (text, from, to) => text.split(from).join(to);
  *   upstreamCa?: string[],
  *   lookup?: (host: string) => Promise<string>,
  *   now?: () => number,
+ *   openTunnel?: (port: number, host: string) => net.Socket,
  * }} options
  *   `directory` holds the certificate files commands read; `upstreamCa` adds roots for the
- *   real servers (tests); `lookup` resolves a host for the local-address check; `now` is the clock.
+ *   real servers (tests); `lookup` resolves a host for the local-address check; `now` is the clock; `openTunnel` opens a passed-through connection (tests).
  */
 function createKeyProxy({
   keys,
   directory,
   upstreamCa = [],
   lookup = defaultLookup,
-  now = Date.now
+  now = Date.now,
+  openTunnel = (port, host) => net.connect(port, host)
 }) {
   const authority = createCertificateAuthority();
   /** @type {Map<string, RunKeys>} by run */
@@ -293,7 +295,8 @@ function createKeyProxy({
 
   /** @param {import("node:stream").Duplex} socket @param {Buffer} head @param {{ host: string, port: number, address: string | undefined }} at */
   function tunnel(socket, head, at) {
-    const upstream = net.connect(at.port, at.address ?? at.host.replace(/^\[|\]$/g, ""), () => {
+    const upstream = openTunnel(at.port, at.address ?? at.host.replace(/^\[|\]$/g, ""));
+    upstream.once("connect", () => {
       socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       if (head.length > 0) upstream.write(head);
       upstream.pipe(socket);

@@ -5,6 +5,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { execFile } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import http from "node:http";
+import net from "node:net";
 import https from "node:https";
 import { tmpdir } from "node:os";
 import zlib from "node:zlib";
@@ -276,5 +277,47 @@ describe("the key proxy against a hostile command or service", () => {
       expect((await rawRequest({ proxyUrl: long.proxyUrl, target, headers: {} })).status).toBe(200);
     expect((await rawRequest({ proxyUrl: long.proxyUrl, target, headers: {} })).status).toBe(407);
     expect(seen.map((entry) => entry.authorization)).not.toContain(`Bearer ${REAL}`);
+  });
+
+  test("connects a sandboxed command to the address it checked, never to a second lookup", async () => {
+    const service = await echoServer([]);
+    closers.push(service.close);
+    const lookups: string[] = [];
+    const connected: string[] = [];
+    const keys = { resolve: async () => [{ name: "T", value: REAL, addresses: ["api.listed.example"] }] };
+    const proxy = createKeyProxy({
+      keys,
+      directory: directory(),
+      // The name checks out as a public address once; a second lookup could say 127.0.0.1.
+      lookup: async (host: string) => {
+        lookups.push(host);
+        return "203.0.113.10";
+      },
+      openTunnel: (_port: number, host: string) => {
+        connected.push(host);
+        return net.connect(service.port, "127.0.0.1");
+      }
+    });
+    closers.push(proxy.close);
+    const session = await proxy.session({ runId: "run-dns", names: ["T"], reach: "remote" });
+    const url = new URL(session.proxyUrl);
+    const status = await new Promise<number>((resolve, reject) => {
+      const request = http.request({
+        host: "127.0.0.1",
+        port: Number(url.port),
+        method: "CONNECT",
+        path: "rebind.example:443",
+        headers: { "proxy-authorization": `Basic ${Buffer.from(`arden:${url.password}`).toString("base64")}` }
+      });
+      request.on("connect", (response, socket) => {
+        socket.destroy();
+        resolve(response.statusCode ?? 0);
+      });
+      request.on("error", reject);
+      request.end();
+    });
+    expect(status).toBe(200);
+    expect(lookups).toEqual(["rebind.example"]);
+    expect(connected).toEqual(["203.0.113.10"]);
   });
 });
