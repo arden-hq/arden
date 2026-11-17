@@ -197,12 +197,13 @@ function createVaultKeys({
   }
 
   /**
-   * The saved keys with these names, values included. Main process only: the key proxy.
-   * @param {readonly string[]} names
+   * The saved keys with these ids, values included. Main process only: the key proxy. By id, so
+   * a key deleted and added again under its name is not the key a run was allowed.
+   * @param {readonly string[]} ids
    * @returns {Promise<VaultKey[]>}
    */
-  function resolve(names) {
-    return exclusive(async () => (await read()).filter((key) => names.includes(key.name)));
+  function resolve(ids) {
+    return exclusive(async () => (await read()).filter((key) => ids.includes(key.id)));
   }
 
   /** Every saved value, for the output scrub. @returns {Promise<string[]>} */

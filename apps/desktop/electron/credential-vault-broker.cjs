@@ -33,7 +33,7 @@ const SECRET_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,127}$/;
  *   | { operation: "write_transport_secrets", requestId: string, target: VaultTarget, secrets: Record<string, string> }
  *   | { operation: "write_document", requestId: string, target: VaultTarget, value: unknown }
  *   | { operation: "list_vault", requestId: string }
- *   | { operation: "key_environment", requestId: string, runId: string, names: string[], reach: "all" | "remote" }
+ *   | { operation: "key_environment", requestId: string, runId: string, ids: string[], reach: "all" | "remote" }
  *   | { operation: "find_secrets", requestId: string, text: string }
  *   | { operation: "end_key_session", requestId: string, runId: string }} CredentialVaultRequest
  */
@@ -41,13 +41,15 @@ const SECRET_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,127}$/;
  * The Vault's operations, on the vault the main process hands the broker (`vault-host.cjs`).
  * @typedef {{
  *   listVault(): Promise<unknown>,
- *   keyEnvironment(request: { runId: string, names: string[], reach: "all" | "remote" }): Promise<unknown>,
+ *   keyEnvironment(request: { runId: string, ids: string[], reach: "all" | "remote" }): Promise<unknown>,
  *   findSecrets(text: string): Promise<unknown>,
  *   endKeySession(runId: string): Promise<unknown>,
  * }} VaultHostOperations
  */
 const RUN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
-const MAX_KEY_NAMES = 16;
+const MAX_KEY_IDS = 16;
+/** A saved key's id (`vault-keys.cjs`): the engine asks for the keys a run was allowed by id. */
+const KEY_ID_PATTERN = /^[0-9a-f]{24}$/;
 const MAX_FIND_CHARS = 256 * 1_024;
 
 /**
@@ -106,7 +108,7 @@ async function executeCredentialVaultRequest(vault, request) {
       return normalizeResult(
         await vaultHost(vault).keyEnvironment({
           runId: request.runId,
-          names: request.names,
+          ids: request.ids,
           reach: request.reach
         })
       );
@@ -209,12 +211,12 @@ function parseRequest(input, requestId) {
       requireExactKeys(input, ["type", "requestId", "operation"]);
       return { operation, requestId };
     case "key_environment":
-      requireExactKeys(input, ["type", "requestId", "operation", "runId", "names", "reach"]);
+      requireExactKeys(input, ["type", "requestId", "operation", "runId", "ids", "reach"]);
       return {
         operation,
         requestId,
         runId: parseRunId(input.runId),
-        names: parseKeyNames(input.names),
+        ids: parseKeyIds(input.ids),
         reach: parseReach(input.reach)
       };
     case "end_key_session":
@@ -237,11 +239,11 @@ function parseRunId(value) {
 }
 
 /** @param {unknown} value @returns {string[]} */
-function parseKeyNames(value) {
-  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_KEY_NAMES)
+function parseKeyIds(value) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_KEY_IDS)
     throw invalidRequest();
-  for (const name of value)
-    if (typeof name !== "string" || name.length < 1 || name.length > 64) throw invalidRequest();
+  for (const id of value)
+    if (typeof id !== "string" || !KEY_ID_PATTERN.test(id)) throw invalidRequest();
   return [...new Set(value)];
 }
 

@@ -239,6 +239,15 @@ function createServerSupervisor(options) {
     }
   }
 
+  /**
+   * The engine process is gone, crashed or stopped: every run's key session ends with it, so no
+   * proxy token it handed to a command outlives it. A restarted engine asks again.
+   */
+  function endKeySessions() {
+    const vault = /** @type {{ endAllKeySessions?: unknown } | null} */ (credentialVault);
+    if (vault !== null && typeof vault.endAllKeySessions === "function") vault.endAllKeySessions();
+  }
+
   /** @param {number} delayMs @returns {Promise<boolean>} */
   function waitForRestart(delayMs) {
     if (delayMs === 0) return Promise.resolve(desired);
@@ -667,6 +676,7 @@ function createServerSupervisor(options) {
             detail: lastDiagnostic
           });
           resolveExit(daemonLog.flush());
+          endKeySessions();
           settleProviderWaiters(running, null);
           onKeepAwake(false);
           if (current?.generation !== launchGeneration) return;

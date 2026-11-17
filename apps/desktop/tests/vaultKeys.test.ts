@@ -16,6 +16,7 @@ const { executeCredentialVaultRequest, parseCredentialVaultRequest } = await imp
 
 const REAL = "tdk_Real1234567890abcdefXYZ";
 const PASSWORD = "hunter2-correct-horse";
+const GONE_ID = "f".repeat(24);
 
 function memoryDocuments() {
   const documents = new Map<string, unknown>();
@@ -38,7 +39,7 @@ describe("key store", () => {
       { id: "0123456789abcdef01234567", name: "Todoist", variable: "TODOIST_API_KEY", addresses: ["api.todoist.com"], savedAt: "2026-11-17T10:00:00.000Z" }
     ]);
     expect(await keys.save({ name: "todoist", value: "other-value-123", addresses: ["x.com"], onlyNew: true })).toBe("exists");
-    expect(await keys.resolve(["Todoist"])).toEqual([
+    expect(await keys.resolve(["0123456789abcdef01234567"])).toEqual([
       { id: "0123456789abcdef01234567", name: "Todoist", value: REAL, addresses: ["api.todoist.com"], savedAt: "2026-11-17T10:00:00.000Z" }
     ]);
     // Deleted and added again under the same name, it is another key: a rule about the old id does not cover it.
@@ -53,7 +54,7 @@ describe("key store", () => {
     await keys.save({ name: "Todoist", value: REAL, addresses: ["api.todoist.com"] });
     const [before] = await keys.list();
     await keys.save({ name: "Todoist", addresses: ["api.todoist.com", "todoist.com"] });
-    expect(await keys.resolve(["Todoist"])).toMatchObject([
+    expect(await keys.resolve([before?.id ?? ""])).toMatchObject([
       { id: before?.id, value: REAL, addresses: ["api.todoist.com", "todoist.com"] }
     ]);
     expect(await keys.remove("Todoist")).toBe(true);
@@ -115,6 +116,24 @@ describe("the engine's broker", () => {
     return { broker, vaultHost, siteSecrets };
   };
 
+  test("asks for a run's keys by id only, never by name", () => {
+    for (const operation of [
+      { ids: ["Todoist"] },
+      { names: ["Todoist"] },
+      { ids: [GONE_ID], names: ["Todoist"] }
+    ])
+      expect(
+        parseCredentialVaultRequest({
+          type: "credential_vault_request",
+          requestId: "r1",
+          operation: "key_environment",
+          runId: "run-1",
+          reach: "all",
+          ...operation
+        })
+      ).toEqual({ kind: "invalid", requestId: "r1" });
+  });
+
   test("cannot read, write or clear the keys or passwords as documents", () => {
     for (const documentKey of ["vault-keys", "site-secrets"])
       for (const operation of ["read_document", "clear_document"])
@@ -140,6 +159,7 @@ describe("the engine's broker", () => {
   test("no Vault operation answers with a key's value or a password", async () => {
     const { broker, vaultHost, siteSecrets } = await host();
     const listed = await executeCredentialVaultRequest(broker, request({ operation: "list_vault" }));
+    const todoistId = (await vaultHost.keys.list())[0]?.id ?? "";
     expect(listed).toEqual({
       keys: [{ id: expect.stringMatching(/^[0-9a-f]{24}$/), name: "Todoist", variable: "TODOIST_API_KEY", addresses: ["api.todoist.com"] }],
       passwords: [{ site: "https://github.com", name: "password", userName: "alex" }],
@@ -147,11 +167,11 @@ describe("the engine's broker", () => {
     });
     const environment = await executeCredentialVaultRequest(
       broker,
-      request({ operation: "key_environment", runId: "run-1", names: ["Todoist", "Gone"], reach: "remote" })
+      request({ operation: "key_environment", runId: "run-1", ids: [todoistId, GONE_ID], reach: "remote" })
     );
     expect(environment).toMatchObject({
       variables: { TODOIST_API_KEY: expect.stringMatching(/^[a-z]{3}_[A-Z][a-z]{3}[0-9]{10}[a-z]{6}[A-Z]{3}$/) },
-      missing: ["Gone"],
+      missing: [GONE_ID],
       proxyUrl: expect.stringMatching(/^http:\/\/arden:[0-9a-f]{48}@127\.0\.0\.1:\d+$/)
     });
     expect(JSON.stringify(environment)).not.toContain(REAL);

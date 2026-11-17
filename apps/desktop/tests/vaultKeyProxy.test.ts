@@ -17,6 +17,9 @@ const { createKeyProxy, fakeShapedLike } = await import("../electron/vault-key-p
 const { createCertificateAuthority } = await import("../electron/vault-key-certs.cjs");
 
 const REAL = "tdk_Real1234567890abcdefXYZ";
+const KEY_ID = "a".repeat(24);
+/** The fake a session gave its (only) key. */
+const fakeOf = (session: { keys: ReadonlyArray<{ fake: string }> }): string => session.keys[0]?.fake ?? "";
 
 interface Seen {
   readonly authorization: string | undefined;
@@ -82,13 +85,13 @@ describe("the key proxy", () => {
     const other = await echoServer(otherSeen);
     closers.push(listed.close, other.close);
     const keys = {
-      resolve: async (names: readonly string[]) =>
-        names.includes("Todoist") ? [{ name: "Todoist", value: REAL, addresses: [`localhost:${listed.port}`] }] : []
+      resolve: async (ids: readonly string[]) =>
+        ids.includes(KEY_ID) ? [{ id: KEY_ID, name: "Todoist", value: REAL, addresses: [`localhost:${listed.port}`] }] : []
     };
     const proxy = createKeyProxy({ keys, directory: directory() });
     closers.push(proxy.close);
-    const session = await proxy.session({ runId: "run-1", names: ["Todoist"], reach: "all" });
-    const fake = session.variables["Todoist"] ?? "";
+    const session = await proxy.session({ runId: "run-1", ids: [KEY_ID], reach: "all" });
+    const fake = fakeOf(session);
     expect(fake).not.toBe(REAL);
 
     const listedOut = await curl(session.proxyUrl, session.caFile, fake, `http://localhost:${listed.port}/tasks`);
@@ -109,12 +112,12 @@ describe("the key proxy", () => {
     const service = await echoServer(seen, upstreamAuthority.hostCertificate("localhost"));
     closers.push(service.close);
     const keys = {
-      resolve: async () => [{ name: "Todoist", value: REAL, addresses: [`localhost:${service.port}`] }]
+      resolve: async () => [{ id: KEY_ID, name: "Todoist", value: REAL, addresses: [`localhost:${service.port}`] }]
     };
     const proxy = createKeyProxy({ keys, directory: directory(), upstreamCa: [upstreamAuthority.certificate] });
     closers.push(proxy.close);
-    const session = await proxy.session({ runId: "run-2", names: ["Todoist"], reach: "all" });
-    const fake = session.variables["Todoist"] ?? "";
+    const session = await proxy.session({ runId: "run-2", ids: [KEY_ID], reach: "all" });
+    const fake = fakeOf(session);
     const out = await curl(session.proxyUrl, session.caFile, fake, `https://localhost:${service.port}/`);
     expect(seen).toEqual([{ authorization: `Bearer ${REAL}` }]);
     expect(out).toContain(`you sent Bearer ${fake}`);
@@ -130,13 +133,13 @@ describe("the key proxy", () => {
     const keys = {
       resolve: async () => {
         if (failing) throw new Error("vault locked");
-        return saved ? [{ name: "Todoist", value: REAL, addresses: [`localhost:${service.port}`] }] : [];
+        return saved ? [{ id: KEY_ID, name: "Todoist", value: REAL, addresses: [`localhost:${service.port}`] }] : [];
       }
     };
     const proxy = createKeyProxy({ keys, directory: directory() });
     closers.push(proxy.close);
-    const session = await proxy.session({ runId: "run-3", names: ["Todoist"], reach: "all" });
-    const fake = session.variables["Todoist"] ?? "";
+    const session = await proxy.session({ runId: "run-3", ids: [KEY_ID], reach: "all" });
+    const fake = fakeOf(session);
     const base = `http://localhost:${service.port}`;
 
     expect(await curl(session.proxyUrl, session.caFile, fake, `${base}/?key=${fake}`)).toContain(
@@ -152,18 +155,43 @@ describe("the key proxy", () => {
     expect(seen).toEqual([]);
   });
 
+  test("a key deleted and added again under its name is not sent for a run allowed the old one", async () => {
+    // The third security review's proof (poc3 step 1): the proxy found keys by name, so the new key
+    // (new id, new value of the same length) went out on the old run's token.
+    const seen: Seen[] = [];
+    const service = await echoServer(seen);
+    closers.push(service.close);
+    const NEW = "tdk_NEWKEYVAL_TWO_9876abcde";
+    let store = [{ id: KEY_ID, name: "Todoist", value: REAL, addresses: [`localhost:${service.port}`] }];
+    const keys = { resolve: async (ids: readonly string[]) => store.filter((key) => ids.includes(key.id)) };
+    const proxy = createKeyProxy({ keys, directory: directory() });
+    closers.push(proxy.close);
+    const session = await proxy.session({ runId: "run-readded", ids: [KEY_ID], reach: "all" });
+    const fake = fakeOf(session);
+    store = [{ id: "b".repeat(24), name: "Todoist", value: NEW, addresses: [`localhost:${service.port}`] }];
+    expect(await curl(session.proxyUrl, session.caFile, fake, `http://localhost:${service.port}/`)).toContain(
+      "The Todoist key is no longer saved"
+    );
+    expect(seen).toEqual([]);
+    // Asked again by the old id, the run gets nothing for the new key.
+    expect(await proxy.session({ runId: "run-readded", ids: [KEY_ID], reach: "all" })).toMatchObject({
+      keys: [],
+      missing: [KEY_ID]
+    });
+  });
+
   test("a sandboxed command reaches only the local addresses its key lists", async () => {
     const seen: Seen[] = [];
     const listed = await echoServer(seen);
     const local = await echoServer(seen);
     closers.push(listed.close, local.close);
     const keys = {
-      resolve: async () => [{ name: "Todoist", value: REAL, addresses: [`localhost:${listed.port}`] }]
+      resolve: async () => [{ id: KEY_ID, name: "Todoist", value: REAL, addresses: [`localhost:${listed.port}`] }]
     };
     const proxy = createKeyProxy({ keys, directory: directory() });
     closers.push(proxy.close);
-    const session = await proxy.session({ runId: "run-4", names: ["Todoist"], reach: "remote" });
-    const fake = session.variables["Todoist"] ?? "";
+    const session = await proxy.session({ runId: "run-4", ids: [KEY_ID], reach: "remote" });
+    const fake = fakeOf(session);
     expect(await curl(session.proxyUrl, session.caFile, fake, `http://127.0.0.1:${local.port}/`)).toContain(
       "cannot reach this machine's services"
     );
@@ -218,12 +246,12 @@ describe("the key proxy against a hostile command or service", () => {
     );
     closers.push(() => service.close());
     const keys = {
-      resolve: async () => [{ name: "T", value: REAL, addresses: [`127.0.0.1:${port}`] }]
+      resolve: async () => [{ id: KEY_ID, name: "T", value: REAL, addresses: [`127.0.0.1:${port}`] }]
     };
     const proxy = createKeyProxy({ keys, directory: directory() });
     closers.push(proxy.close);
-    const session = await proxy.session({ runId: "run-gzip", names: ["T"], reach: "all" });
-    const fake = session.variables["T"] ?? "";
+    const session = await proxy.session({ runId: "run-gzip", ids: [KEY_ID], reach: "all" });
+    const fake = fakeOf(session);
     const answer = await rawRequest({
       proxyUrl: session.proxyUrl,
       target: `http://127.0.0.1:${port}/`,
@@ -247,14 +275,14 @@ describe("the key proxy against a hostile command or service", () => {
       service.listen(0, "127.0.0.1", () => resolve(portOf(service.address())))
     );
     closers.push(() => service.close());
-    const keys = { resolve: async () => [{ name: "T", value: REAL, addresses: [`localhost:${port}`] }] };
+    const keys = { resolve: async () => [{ id: KEY_ID, name: "T", value: REAL, addresses: [`localhost:${port}`] }] };
     const proxy = createKeyProxy({ keys, directory: directory() });
     closers.push(proxy.close);
-    const session = await proxy.session({ runId: "run-host", names: ["T"], reach: "all" });
+    const session = await proxy.session({ runId: "run-host", ids: [KEY_ID], reach: "all" });
     await rawRequest({
       proxyUrl: session.proxyUrl,
       target: `http://localhost:${port}/tasks?x=1`,
-      headers: { authorization: `Bearer ${session.variables["T"] ?? ""}`, host: "api.other.example" }
+      headers: { authorization: `Bearer ${fakeOf(session)}`, host: "api.other.example" }
     });
     expect(seen).toEqual([{ host: `localhost:${port}`, url: "/tasks?x=1" }]);
   });
@@ -264,15 +292,15 @@ describe("the key proxy against a hostile command or service", () => {
     const service = await echoServer(seen);
     closers.push(service.close);
     let clock = 0;
-    const keys = { resolve: async () => [{ name: "T", value: REAL, addresses: [`localhost:${service.port}`] }] };
+    const keys = { resolve: async () => [{ id: KEY_ID, name: "T", value: REAL, addresses: [`localhost:${service.port}`] }] };
     const proxy = createKeyProxy({ keys, directory: directory(), now: () => clock });
     closers.push(proxy.close);
-    const finished = await proxy.session({ runId: "run-done", names: ["T"], reach: "all" });
+    const finished = await proxy.session({ runId: "run-done", ids: [KEY_ID], reach: "all" });
     expect(proxy.end("run-done")).toBe(true);
     const target = `http://localhost:${service.port}/`;
-    const fake = finished.variables["T"] ?? "";
+    const fake = fakeOf(finished);
     expect((await rawRequest({ proxyUrl: finished.proxyUrl, target, headers: { authorization: `Bearer ${fake}` } })).status).toBe(407);
-    const long = await proxy.session({ runId: "run-long", names: ["T"], reach: "all" });
+    const long = await proxy.session({ runId: "run-long", ids: [KEY_ID], reach: "all" });
     // Used every 30 minutes, it still ends 6 hours after it began.
     for (clock = 0; clock < 6 * 60 * 60 * 1000; clock += 30 * 60 * 1000)
       expect((await rawRequest({ proxyUrl: long.proxyUrl, target, headers: {} })).status).toBe(200);
@@ -285,7 +313,7 @@ describe("the key proxy against a hostile command or service", () => {
     closers.push(service.close);
     const lookups: string[] = [];
     const connected: string[] = [];
-    const keys = { resolve: async () => [{ name: "T", value: REAL, addresses: ["api.listed.example"] }] };
+    const keys = { resolve: async () => [{ id: KEY_ID, name: "T", value: REAL, addresses: ["api.listed.example"] }] };
     const proxy = createKeyProxy({
       keys,
       directory: directory(),
@@ -300,7 +328,7 @@ describe("the key proxy against a hostile command or service", () => {
       }
     });
     closers.push(proxy.close);
-    const session = await proxy.session({ runId: "run-dns", names: ["T"], reach: "remote" });
+    const session = await proxy.session({ runId: "run-dns", ids: [KEY_ID], reach: "remote" });
     const url = new URL(session.proxyUrl);
     const status = await new Promise<number>((resolve, reject) => {
       const request = http.request({
@@ -384,7 +412,7 @@ function sendOn(socket: tls.TLSSocket, path: string, fake: string, extra = ""): 
 
 describe("the key proxy against the second review's attacks", () => {
   const proxyFor = async (port: number, now?: () => number) => {
-    const keys = { resolve: async () => [{ name: "Todoist", value: REAL, addresses: [`localhost:${port}`] }] };
+    const keys = { resolve: async () => [{ id: KEY_ID, name: "Todoist", value: REAL, addresses: [`localhost:${port}`] }] };
     const proxy = createKeyProxy({
       keys,
       directory: directory(),
@@ -400,18 +428,18 @@ describe("the key proxy against the second review's attacks", () => {
     closers.push(service.close);
     let clock = 0;
     const proxy = await proxyFor(service.port, () => clock);
-    const ended = await proxy.session({ runId: "run-keep", names: ["Todoist"], reach: "all" });
+    const ended = await proxy.session({ runId: "run-keep", ids: [KEY_ID], reach: "all" });
     const socket = await tunnelThrough(ended.proxyUrl, proxy.certificate, service.port);
-    await sendOn(socket, "/1", ended.variables["Todoist"] ?? "");
+    await sendOn(socket, "/1", fakeOf(ended));
     proxy.end("run-keep");
-    await sendOn(socket, "/2", ended.variables["Todoist"] ?? "");
+    await sendOn(socket, "/2", fakeOf(ended));
     expect(service.seen).toEqual([`Bearer ${REAL}`]);
 
-    const aged = await proxy.session({ runId: "run-old", names: ["Todoist"], reach: "all" });
+    const aged = await proxy.session({ runId: "run-old", ids: [KEY_ID], reach: "all" });
     const kept = await tunnelThrough(aged.proxyUrl, proxy.certificate, service.port);
-    for (clock = 0; clock < 6 * 60 * 60 * 1000; clock += 30 * 60 * 1000) await sendOn(kept, "/", aged.variables["Todoist"] ?? "");
+    for (clock = 0; clock < 6 * 60 * 60 * 1000; clock += 30 * 60 * 1000) await sendOn(kept, "/", fakeOf(aged));
     const seenBefore = service.seen.length;
-    await sendOn(kept, "/late", aged.variables["Todoist"] ?? "");
+    await sendOn(kept, "/late", fakeOf(aged));
     expect(service.seen).toHaveLength(seenBefore);
   });
 
@@ -424,9 +452,9 @@ describe("the key proxy against the second review's attacks", () => {
     });
     closers.push(service.close);
     const proxy = await proxyFor(service.port);
-    const session = await proxy.session({ runId: "run-te", names: ["Todoist"], reach: "all" });
+    const session = await proxy.session({ runId: "run-te", ids: [KEY_ID], reach: "all" });
     const socket = await tunnelThrough(session.proxyUrl, proxy.certificate, service.port);
-    const out = await sendOn(socket, "/", session.variables["Todoist"] ?? "");
+    const out = await sendOn(socket, "/", fakeOf(session));
     expect(out.toString("latin1").split("\r\n")[0]).toContain("502");
     expect(out.toString("latin1")).not.toContain("gzip");
     expect(out.includes(REAL)).toBe(false);
@@ -449,9 +477,9 @@ describe("the key proxy against the second review's attacks", () => {
     });
     closers.push(service.close);
     const proxy = await proxyFor(service.port);
-    const session = await proxy.session({ runId: "run-range", names: ["Todoist"], reach: "all" });
+    const session = await proxy.session({ runId: "run-range", ids: [KEY_ID], reach: "all" });
     const socket = await tunnelThrough(session.proxyUrl, proxy.certificate, service.port);
-    const fake = session.variables["Todoist"] ?? "";
+    const fake = fakeOf(session);
     const first = await sendOn(socket, "/", fake, "Range: bytes=0-29\r\n");
     const second = await sendOn(socket, "/", fake, "Range: bytes=30-\r\n");
     const joined = Buffer.concat([first, second]).toString("latin1");
@@ -464,14 +492,132 @@ describe("the key proxy against the second review's attacks", () => {
     const seen: Seen[] = [];
     const local = await echoServer(seen);
     closers.push(local.close);
-    const keys = { resolve: async () => [{ name: "T", value: REAL, addresses: ["api.listed.example"] }] };
+    const keys = { resolve: async () => [{ id: KEY_ID, name: "T", value: REAL, addresses: ["api.listed.example"] }] };
     const proxy = createKeyProxy({ keys, directory: directory() });
     closers.push(proxy.close);
-    const session = await proxy.session({ runId: "run-mapped", names: ["T"], reach: "remote" });
+    const session = await proxy.session({ runId: "run-mapped", ids: [KEY_ID], reach: "remote" });
     for (const host of ["[::ffff:127.0.0.1]", "[::ffff:7f00:1]", "[::ffff:0:0]", "[::127.0.0.1]"]) {
       const answer = await rawRequest({ proxyUrl: session.proxyUrl, target: `http://${host}:${local.port}/`, headers: {} });
       expect([host, answer.status]).toEqual([host, 403]);
     }
     expect(seen).toEqual([]);
+  });
+});
+
+describe("the engine process and the key sessions", () => {
+  test("every run's key session ends when the engine process exits", async () => {
+    const { EventEmitter } = await import("node:events");
+    const { PassThrough } = await import("node:stream");
+    const { createServerSupervisor } = await import("../electron/server-supervisor.cjs");
+    const { createVaultHost } = await import("../electron/vault-host.cjs");
+    const { createVaultKeys } = await import("../electron/vault-keys.cjs");
+    const { createSiteSecrets } = await import("../electron/site-secrets.cjs");
+    const seen: Seen[] = [];
+    const service = await echoServer(seen);
+    closers.push(service.close);
+    const documents = new Map<string, unknown>();
+    const storage = {
+      readDocument: async (target: { documentKey: string }) => documents.get(target.documentKey) ?? null,
+      writeDocument: async (target: { documentKey: string }, value: unknown) => {
+        documents.set(target.documentKey, structuredClone(value));
+      }
+    };
+    await createVaultKeys({ vault: storage }).save({ name: "Todoist", value: REAL, addresses: [`localhost:${service.port}`] });
+    const host = createVaultHost({ vault: storage, siteSecrets: createSiteSecrets({ vault: storage }), tempDirectory: directory() });
+    closers.push(host.close);
+    const vault = host.brokerVault({
+      ...storage,
+      clearDocument: async () => {},
+      read: async () => null,
+      write: async () => {},
+      clear: async () => {},
+      resolveClient: async () => null,
+      readTransportSecrets: async () => null,
+      writeTransportSecrets: async () => {},
+      clearTransportSecrets: async () => {}
+    });
+    const [saved] = await host.keys.list();
+    const environment = await vault.keyEnvironment({ runId: "run-crash", ids: [saved?.id ?? ""], reach: "all" });
+    const fake = environment.variables.TODOIST_API_KEY ?? "";
+    const base = `http://localhost:${service.port}/`;
+    expect(await curl(environment.proxyUrl, environment.caFile, fake, base)).toContain("you sent");
+
+    // An engine process that starts and then dies.
+    const children: Array<InstanceType<typeof EventEmitter>> = [];
+    const utilityProcess = {
+      fork: () => {
+        const child = Object.assign(new EventEmitter(), {
+          stdout: new PassThrough(),
+          stderr: new PassThrough(),
+          pid: 1,
+          postMessage: () => {},
+          kill: () => {}
+        });
+        children.push(child);
+        return child;
+      }
+    };
+    const supervisor = createServerSupervisor({
+      utilityProcess,
+      modulePath: "/nonexistent/arden-server.js",
+      databasePath: path.join(directory(), "arden.db"),
+      rendererOrigin: "http://localhost",
+      version: "0.0.0-test",
+      credentialVault: vault
+    });
+    const started = supervisor.start().catch(() => undefined);
+    while (children.length === 0) await new Promise((resolve) => setTimeout(resolve, 10));
+    children[0]?.emit("exit", 1);
+    await supervisor.stop().catch(() => undefined);
+    await started;
+    expect(await curl(environment.proxyUrl, environment.caFile, fake, base)).toContain("407");
+    expect(seen).toEqual([{ authorization: `Bearer ${REAL}` }]);
+  });
+});
+
+describe("the certificate folder", () => {
+  test("is made owner-only, and a link or a file in its place is refused", async () => {
+    const { lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync, readlinkSync } = await import("node:fs");
+    const { prepareCertificateFolder, writeCertificateFile } = await import("../electron/vault-key-certs.cjs");
+    const root = directory();
+    const fresh = path.join(root, "fresh");
+    prepareCertificateFolder(fresh);
+    expect(lstatSync(fresh).mode & 0o777).toBe(0o700);
+    const open = path.join(root, "open");
+    mkdirSync(open, { mode: 0o777 });
+    prepareCertificateFolder(open);
+    expect(lstatSync(open).mode & 0o777).toBe(0o700);
+
+    const elsewhere = path.join(root, "elsewhere");
+    mkdirSync(elsewhere);
+    const linked = path.join(root, "linked");
+    symlinkSync(elsewhere, linked);
+    expect(() => prepareCertificateFolder(linked)).toThrow("not a folder");
+    const plainFile = path.join(root, "plain");
+    writeFileSync(plainFile, "x");
+    expect(() => prepareCertificateFolder(plainFile)).toThrow("not a folder");
+
+    // A link planted where a certificate goes is replaced, and its target is not written.
+    const target = path.join(elsewhere, "victim.txt");
+    writeFileSync(target, "untouched");
+    symlinkSync(target, path.join(fresh, "arden-key-proxy-ca.pem"));
+    const file = writeCertificateFile(fresh, "arden-key-proxy-ca.pem", "CERT");
+    expect(readFileSync(file, "utf8")).toBe("CERT");
+    expect(lstatSync(file).isSymbolicLink()).toBe(false);
+    expect(readFileSync(target, "utf8")).toBe("untouched");
+    expect(() => readlinkSync(file)).toThrow();
+
+    // The proxy refuses to start on a folder it may not use.
+    const proxy = createKeyProxy({ keys: { resolve: async () => [] }, directory: linked });
+    closers.push(proxy.close);
+    await expect(proxy.session({ runId: "run-folder", ids: [KEY_ID], reach: "all" })).rejects.toThrow("not a folder");
+  });
+
+  test("a folder another user owns is refused", async () => {
+    const { existsSync } = await import("node:fs");
+    const { prepareCertificateFolder } = await import("../electron/vault-key-certs.cjs");
+    // /var/empty belongs to root on macOS (and on most Linux systems that have it).
+    if (process.getuid?.() === 0 || !existsSync("/var/empty")) return;
+    expect(() => prepareCertificateFolder("/var/empty")).toThrow("another user");
   });
 });

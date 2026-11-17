@@ -4,7 +4,10 @@
 // signs with node:crypto (ECDSA P-256, SHA-256).
 
 const crypto = require("node:crypto");
+const fs = require("node:fs");
 const net = require("node:net");
+const path = require("node:path");
+const { writeAtomicSync } = require("./vendor/std.cjs");
 
 const HOUR_MS = 60 * 60 * 1_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -215,4 +218,39 @@ function createCertificateAuthority({ now = () => new Date() } = {}) {
   return Object.freeze({ certificate: pem(caDer), hostCertificate });
 }
 
-module.exports = { createCertificateAuthority };
+/**
+ * The folder the certificate files go in, in the shared temp directory. Made with owner-only
+ * permissions when it is not there; an existing path is used only when it is a real folder (not
+ * a symlink) owned by this user, and is then made owner-only. Anything else is refused, so
+ * another user cannot hand the proxy a folder or a link to write through.
+ * @param {string} directory
+ */
+function prepareCertificateFolder(directory) {
+  try {
+    fs.mkdirSync(directory, { mode: 0o700 });
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== "EEXIST") throw error;
+  }
+  const stat = fs.lstatSync(directory);
+  const uid = typeof process.getuid === "function" ? process.getuid() : undefined;
+  if (stat.isSymbolicLink() || !stat.isDirectory())
+    throw new Error(`The key proxy's certificate folder is not a folder: ${directory}`);
+  if (uid !== undefined && stat.uid !== uid)
+    throw new Error(`The key proxy's certificate folder belongs to another user: ${directory}`);
+  fs.chmodSync(directory, 0o700);
+}
+
+/**
+ * Writes one certificate file in the prepared folder without following a link: the shared atomic
+ * write makes a new file exclusively (O_EXCL never opens an existing link) and renames it over
+ * the name, so a link planted there is replaced, not written through.
+ * @param {string} directory @param {string} name @param {string} text
+ * @returns {string} the file's path
+ */
+function writeCertificateFile(directory, name, text) {
+  const file = path.join(directory, name);
+  writeAtomicSync(file, text, { mode: 0o644 });
+  return file;
+}
+
+module.exports = { createCertificateAuthority, prepareCertificateFolder, writeCertificateFile };

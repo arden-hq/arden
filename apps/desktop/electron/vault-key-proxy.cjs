@@ -14,14 +14,16 @@
 
 const crypto = require("node:crypto");
 const dns = require("node:dns/promises");
-const fs = require("node:fs");
 const http = require("node:http");
 const https = require("node:https");
 const net = require("node:net");
-const path = require("node:path");
 const tls = require("node:tls");
 const { Transform } = require("node:stream");
-const { createCertificateAuthority } = require("./vault-key-certs.cjs");
+const {
+  createCertificateAuthority,
+  prepareCertificateFolder,
+  writeCertificateFile
+} = require("./vault-key-certs.cjs");
 const { addressCovers, isLoopbackHost } = require("./vendor/std.cjs");
 
 const PROXY_USER = "arden";
@@ -40,23 +42,25 @@ const HOP_BY_HOP = new Set([
 ]);
 
 /**
- * @typedef {{ name: string, value: string, addresses: string[] }} ProxyKey
- * @typedef {{ resolve(names: readonly string[]): Promise<ProxyKey[]> }} ProxyKeySource
+ * @typedef {{ id: string, name: string, value: string, addresses: string[] }} ProxyKey
+ * @typedef {{ resolve(ids: readonly string[]): Promise<ProxyKey[]> }} ProxyKeySource
+ *   by the key's id: a key deleted and added again under its name has a new id, so a run allowed
+ *   the old one never gets the new one
  * @typedef {"all" | "remote"} ProxyReach
  *   all: the command may reach this machine's own services anyway (host access).
  *   remote: a sandboxed command that may not; only a local address listed on its key is let through.
  * @typedef {{
  *   runId: string,
  *   tokens: Partial<Record<ProxyReach, string>>,
- *   fakes: Map<string, string>,
+ *   fakes: Map<string, { name: string, fake: string }>,
  *   usedAt: number,
  *   createdAt: number,
  *   sockets: Set<import("node:stream").Duplex>,
- * }} RunKeys one run's fakes, a proxy token for each reach its commands asked for, and the
+ * }} RunKeys one run's fakes by key id, a proxy token for each reach its commands asked for, and the
  *   connections opened with them (closed when the run's session ends)
  * @typedef {{ run: RunKeys, reach: ProxyReach }} Session what a token stands for
  * @typedef {{
- *   variables: Record<string, string>,
+ *   keys: { id: string, name: string, fake: string }[],
  *   missing: string[],
  *   proxyUrl: string,
  *   caFile: string,
@@ -137,13 +141,17 @@ function createKeyProxy({
 
   function start() {
     started ??= new Promise((resolve, reject) => {
-      fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-      const caFile = path.join(directory, "arden-key-proxy-ca.pem");
-      const caBundleFile = path.join(directory, "arden-key-proxy-roots.pem");
-      fs.writeFileSync(caFile, authority.certificate, { mode: 0o644 });
-      fs.writeFileSync(caBundleFile, [...tls.rootCertificates, authority.certificate].join("\n"), {
-        mode: 0o644
-      });
+      prepareCertificateFolder(directory);
+      const caFile = writeCertificateFile(
+        directory,
+        "arden-key-proxy-ca.pem",
+        authority.certificate
+      );
+      const caBundleFile = writeCertificateFile(
+        directory,
+        "arden-key-proxy-roots.pem",
+        [...tls.rootCertificates, authority.certificate].join("\n")
+      );
       const listener = http.createServer((request, response) => void plain(request, response));
       listener.on("connect", (request, socket, head) => void connect(request, socket, head));
       listener.on("clientError", (_error, socket) => socket.destroy());
@@ -160,13 +168,13 @@ function createKeyProxy({
 
   /**
    * The fake values and proxy details for a run's keys. The same run gets the same fakes, so a
-   * command still running keeps working. Names with no saved key come back in `missing`.
-   * @param {{ runId: string, names: readonly string[], reach: ProxyReach }} input
+   * command still running keeps working. Ids with no saved key come back in `missing`.
+   * @param {{ runId: string, ids: readonly string[], reach: ProxyReach }} input
    * @returns {Promise<KeySession>}
    */
-  async function session({ runId, names, reach }) {
+  async function session({ runId, ids, reach }) {
     const listening = await start();
-    const found = await keys.resolve(names);
+    const found = await keys.resolve(ids);
     const at = now();
     prune(at);
     /** @type {RunKeys} */
@@ -182,22 +190,30 @@ function createKeyProxy({
     const token = current.tokens[reach] ?? crypto.randomBytes(24).toString("hex");
     current.tokens[reach] = token;
     for (const key of found) {
-      const fake = current.fakes.get(key.name);
-      if (fake === undefined || fake.length !== key.value.length)
-        current.fakes.set(key.name, fakeShapedLike(key.value));
+      const held = current.fakes.get(key.id);
+      if (held === undefined || held.fake.length !== key.value.length)
+        current.fakes.set(key.id, { name: key.name, fake: fakeShapedLike(key.value) });
     }
     sessions.set(runId, current);
     byToken.set(token, { run: current, reach });
-    const variables = Object.fromEntries(
-      found.map((key) => [key.name, /** @type {string} */ (current.fakes.get(key.name))])
-    );
     return {
-      variables,
-      missing: names.filter((name) => !found.some((key) => key.name === name)),
+      keys: found.map((key) => ({
+        id: key.id,
+        name: key.name,
+        fake: /** @type {{ fake: string }} */ (current.fakes.get(key.id)).fake
+      })),
+      missing: ids.filter((id) => !found.some((key) => key.id === id)),
       proxyUrl: `http://${PROXY_USER}:${token}@127.0.0.1:${listening.port}`,
       caFile: listening.caFile,
       caBundleFile: listening.caBundleFile
     };
+  }
+
+  /** Every run's session ends: the engine that asked for them is gone. @returns {number} */
+  function endAll() {
+    const runIds = [...sessions.keys()];
+    for (const runId of runIds) end(runId);
+    return runIds.length;
   }
 
   /** @param {RunKeys} held @param {number} at */
@@ -270,9 +286,9 @@ function createKeyProxy({
    * @param {Session} held @param {{ host: string, port: number, secure: boolean }} at
    */
   async function coveredKeys(held, at) {
-    const names = [...held.run.fakes.keys()];
-    if (names.length === 0) return [];
-    const found = await keys.resolve(names);
+    const ids = [...held.run.fakes.keys()];
+    if (ids.length === 0) return [];
+    const found = await keys.resolve(ids);
     return found.filter((key) => key.addresses.some((address) => addressCovers(address, at)));
   }
 
@@ -393,14 +409,14 @@ function createKeyProxy({
       return refuse(response, 400, "The key proxy sends a request to a path on its host only.");
     /** @type {{ name: string, fake: string, value: string }[]} */
     const swaps = [];
-    for (const [name, fake] of held.run.fakes) {
-      const key = covered.find((candidate) => candidate.name === name);
+    for (const [id, { name, fake }] of held.run.fakes) {
+      const key = covered.find((candidate) => candidate.id === id);
       const inHeaders = Object.values(request.headers).some((value) =>
         [value ?? ""].flat().some((text) => text.includes(fake))
       );
       if (key === undefined) {
         // Deleted since the command started: its fake must not reach a listed address unswapped.
-        if (inHeaders && !found.some((candidate) => candidate.name === name)) {
+        if (inHeaders && !found.some((candidate) => candidate.id === id)) {
           return refuse(response, 403, `The ${name} key is no longer saved.`);
         }
         continue;
@@ -417,7 +433,7 @@ function createKeyProxy({
     }
     // Every key this host may get is swapped back to its fake in the answer, sent or not.
     const answered = covered.flatMap((key) => {
-      const fake = held.run.fakes.get(key.name);
+      const fake = held.run.fakes.get(key.id)?.fake;
       return fake === undefined || fake.length !== key.value.length
         ? []
         : [{ name: key.name, fake, value: key.value }];
@@ -497,7 +513,7 @@ function createKeyProxy({
     server = undefined;
   }
 
-  return Object.freeze({ session, end, close, certificate: authority.certificate });
+  return Object.freeze({ session, end, endAll, close, certificate: authority.certificate });
 }
 
 /**

@@ -54,15 +54,14 @@ function createVaultHost({ vault, siteSecrets, tempDirectory }) {
   }
 
   /**
-   * Fake values and proxy details for a run's keys, by variable name.
-   * @param {{ runId: string, names: string[], reach: "all" | "remote" }} request
+   * Fake values and proxy details for a run's keys, by variable name. The run names its keys by
+   * id; an id with no saved key comes back in `missing`.
+   * @param {{ runId: string, ids: string[], reach: "all" | "remote" }} request
    */
   async function keyEnvironment(request) {
     const session = await proxy.session(request);
     return {
-      variables: Object.fromEntries(
-        Object.entries(session.variables).map(([name, fake]) => [variableOf(name), fake])
-      ),
+      variables: Object.fromEntries(session.keys.map((key) => [variableOf(key.name), key.fake])),
       missing: session.missing,
       proxyUrl: session.proxyUrl,
       caFile: session.caFile,
@@ -128,7 +127,15 @@ function createVaultHost({ vault, siteSecrets, tempDirectory }) {
      * @template {object} V
      * @param {V} base
      */
-    brokerVault: (base) => ({ ...base, listVault, keyEnvironment, findSecrets, endKeySession }),
+    brokerVault: (base) => ({
+      ...base,
+      listVault,
+      keyEnvironment,
+      findSecrets,
+      endKeySession,
+      // Not a broker operation: the server supervisor calls it when the engine process exits.
+      endAllKeySessions: () => proxy.endAll()
+    }),
     close: () => proxy.close()
   });
 }
