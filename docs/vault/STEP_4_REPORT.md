@@ -140,7 +140,7 @@ Earlier runs found two real faults, both fixed: detaching Arden's frame session 
 
 ## Commands run
 
-App (each part of `just check` but the pin step): `node tooling/main-process-deps.mjs`, `bun run check:recipes`, `bun run --cwd apps/desktop typecheck`, `bun run --cwd apps/desktop test` (150 pass, 0 fail), `bun run --cwd landing typecheck`, `css:tokens`, `css:rows`, `check:ios`, `css:spin`, `css:loops`, `css:layers`, `check:compiler`, `lint`, `format:check`, `knip`, `depcruise`, `npx tsc -p apps/desktop/electron/tsconfig.json --noEmit`: all ok.
+App (each part of `just check` but the pin step): `node tooling/main-process-deps.mjs`, `bun run check:recipes`, `bun run --cwd apps/desktop typecheck`, `bun run --cwd apps/desktop test` (146 pass, 0 fail), `bun run --cwd landing typecheck`, `css:tokens`, `css:rows`, `check:ios`, `css:spin`, `css:loops`, `css:layers`, `check:compiler`, `lint`, `format:check`, `knip`, `depcruise`, `npx tsc -p apps/desktop/electron/tsconfig.json --noEmit`: all ok.
 
 Engine: `typecheck:libs`, `typecheck:server`, `lint`, `format:check`, `knip`, `check:tells`, `check:decision-words`, `test:libs` (std 42), `test:server` (1224 passed, 13 skipped): all ok; `just build` so the dev app ran this engine.
 
@@ -165,11 +165,15 @@ Found while fixing: the private-world `aria-hidden` marking (the review's prefer
 
 ## Third security review (2026-11-17)
 
+*Replaced by the fifth review below: the card tab now belongs to the owner. Kept as the record.*
+
 The model recovered the security code and the number in 104 calls through CSS selectors: `browser_wait` condition `element` and the `browser_snapshot` `scope` option reached the page without the field-value drop, and React mirrors a typed value into the `value` attribute, so `input[autocomplete=cc-csc][value^="7"]` answered yes or no. The guard changed shape: one gate, default deny, for a tab a card was typed into (above). The separate card checks (screenshot refusal, typing lock, key list) are gone; the gate is their one implementation. Tests: the table case by case, the reviewer's oracle sent to Arden's own tool host (refused before the page is asked, the adapter never called), and the completeness test. Live check: 23/23, including the wait-element oracle, a scoped snapshot, the 3-digit URL, a screenshot and typing, all refused by the gate.
 
 How to finish a purchase under these limits (in `vault_pay`'s description and its result): fill every other field of the checkout first (name, address, postcode, any field in the payment frame that is not the card), then the card fields, then click Pay; after the card is typed nothing else can be typed in that tab; if the shop then asks for more, stop and tell the user what it asks for.
 
 ## Fourth security review (2026-11-17)
+
+*Replaced by the fifth review below: the card tab now belongs to the owner. Kept as the record.*
 
 Filtering the snapshot text failed: Chrome puts a field's value into the accessible name of the elements around it (a table cell, a link, a heading, an option, a radio, a summary, a `role=` override, `aria-labelledby`), so `<td>CVC</td><td><input autocomplete=cc-csc></td>` printed `- cell "737"`. The premise changed instead of the filter.
 
@@ -186,6 +190,28 @@ Second layers kept: the number scrub and the field-value line filter on reads th
 Runs after this review: `card-live-check.mjs` 28/28 (shop A's Pay unmounts its form, the SPA case, and reads come back; a table-layout shop keeps the card in its form after Pay and both read modes are refused; the frame shop's Pay goes to a thanks page and reads come back), `card-read-check.mjs` 60/60, `key-e2e.mjs` 14/14, `card-edges.mjs` 30/30, desktop tests 150, server tests 1225 (13 skipped). The live run also found that `vault_checkout` stopped the server from starting (a tool that changes state must declare its target); fixed, and an engine test now builds the card tools through the server's own checks.
 
 Weak point added: a page control that happens to hold the code's digits (a phone number containing "737", say) keeps the tab unreadable until the page changes; the agent then stops and tells the user.
+
+## Fifth security review (2026-11-17): the tab belongs to the owner
+
+The fifth review read the card back four more ways: the tab list showed a card tab's address, and a form without a method submits with GET, so the address held `cardnumber=…&cvc=…`; an allowed read's `data.tab.url` showed `cvc=105`; the allowed wait for an address answered guesses; and the read refusal became a guess oracle when a shop's own "+" stepper let clicks put digits into a control. Every review found another channel because the agent kept some access to a tab that holds the card. So the access is gone.
+
+**The rule.** Once Arden has typed any character of a card in a tab, that tab belongs to the owner for the rest of its life (`browser-card-gate.cjs`). The agent can only close it: every other operation is refused before any browser tool is asked, and the gate's table has an entry for every operation, so a new one cannot ship without a decision (a test fails while one is missing). A tab the page opens from such a tab is handed over too. This holds from the first typed character, also when `vault_checkout` fails half way.
+
+**No address or title leaves the main process.** The agent's tool host and the permission notes get the browser manager through `agentManager`, whose tab list shows a handed-over tab as "Payment tab at booking.com" with the shop's origin as its address, no path, query, title, icon or permission request; `close` carries no address for it. The renderer (the owner's own browser pane) still shows the real tab. The renderer sends the engine browser scope requests with tab refs and session ids only.
+
+**The number** of every card typed in the app session is scrubbed from every browser tool result of every tab, before a snapshot is cut to size, in every spacing: its digits in order, plain or full width, with up to three spacing characters between any two (spaces of any kind, dashes, dots, URL escapes such as `%20`). The security code is never matched as text.
+
+**What the agent is told** (the result of `vault_checkout`, and its description): "Arden typed the card and clicked Pay on <shop>. Arden cannot read or use that tab any more. The user sees it in the browser. Ask the user whether the payment went through, and what the shop says if it asks for anything more (for example a code from the bank)." The tab is brought to the front of the browser pane (selected in the pane, without taking focus from another app). The chat keeps its settled line "Approved $84.20 at booking.com with Visa ending 4242".
+
+**The cost, plainly:** Arden cannot confirm a payment itself. The owner looks at the browser and tells the agent.
+
+**Removed** (no longer protecting anything): the read check of form controls, the field-value line filter, the history-entry removal, the dropping of a sleeping tab's page state, the list of allowed operations for a card tab. **Kept:** the number scrub (other tabs can still show the number, a confirmation page in a new tab for example) and the password marks (passwords unchanged).
+
+**Smaller items:** the card is typed only into the top page or an `iframe` payment frame, never a `frame`, `object` or `embed`; the 10-minute approval is checked again right before each field (one that ran out types nothing); the "could not confirm" error says only "Arden started typing the card but could not confirm it. The tab now belongs to the user; ask them what it shows."
+
+**Proof:** unit tests (only close passes the gate; every operation has an entry; the tab list and close show no address or title, the GET-form address included; a tab opened from a handed-over tab is handed over; a checkout failing half way hands the tab over; the number scrub with `%20`, full-width digits and other tabs' results; the approval running out between fields); `docs/vault/card-read-check.mjs` 15/15, the reviewer's channels against the real tool host, agent-browser and headless Chrome (the GET form really puts the card into the address; the tab list, a read, the address wait, a load wait, a time wait, a click, a key, a screenshot and an open on the tab are all refused and leak nothing; close carries no address; the stepper shop cannot be clicked or read); `card-live-check.mjs` 28/28 in the real dev app; `key-e2e.mjs` 14/14; `card-edges.mjs` 30/30; desktop tests 146; engine server tests 1225 (13 skipped), std 42.
+
+Weak points that stay: a download the shop's page starts from a handed-over tab is listed to the agent like any download of the chat (file name only); not changed here.
 
 ## Not done, and why
 

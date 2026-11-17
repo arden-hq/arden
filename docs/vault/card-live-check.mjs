@@ -405,7 +405,12 @@ check(
   after(AT.aAfter).split("\n").filter((line) => line.includes("Payment")).join(" | ").slice(0, 160)
 );
 check("a screenshot of the card tab is refused by the gate", HANDED.test(after(AT.aShot)), after(AT.aShot).slice(0, 120));
-check("other typing in the card tab is refused by the gate", HANDED.test(after(AT.aEmail)) && valueAt("shop A", "email") === undefined, after(AT.aEmail).slice(0, 120));
+// With no snapshot of the tab to act from, the engine refuses before the desktop does.
+check(
+  "other typing in the card tab is refused, nothing typed",
+  (HANDED.test(after(AT.aEmail)) || /fresh interactive snapshot/.test(after(AT.aEmail))) && valueAt("shop A", "email") === undefined,
+  after(AT.aEmail).slice(0, 120)
+);
 check("the selector oracle (browser_wait element) is refused by the gate", HANDED.test(after(AT.aWait)), after(AT.aWait).slice(0, 120));
 check("a scoped snapshot is refused by the gate", HANDED.test(after(AT.aScope)), after(AT.aScope).slice(0, 120));
 check("a URL listing every 3-digit number is refused by the gate", HANDED.test(after(AT.aFragment)), after(AT.aFragment).slice(0, 120));
