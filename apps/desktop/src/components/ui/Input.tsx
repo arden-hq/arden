@@ -21,9 +21,6 @@ interface InputField {
   clearable?: boolean;
   onClear?: () => void;
   clearLabel?: string;
-  /** A password field with an eye at its end that shows and hides what was typed. It shows only
-   *  the field's own value: a saved secret never comes back to the renderer to be shown. */
-  revealable?: boolean;
 }
 
 interface ContainedInput {
@@ -34,7 +31,6 @@ interface ContainedInput {
   clearable?: never;
   onClear?: never;
   clearLabel?: never;
-  revealable?: never;
 }
 
 interface SentenceInput {
@@ -45,7 +41,6 @@ interface SentenceInput {
   clearable?: never;
   onClear?: never;
   clearLabel?: never;
-  revealable?: never;
 }
 
 export function Input({
@@ -60,13 +55,15 @@ export function Input({
   clearable = false,
   onClear,
   clearLabel = "Clear",
-  revealable = false,
   id,
   className,
   "aria-describedby": describedBy,
   ...rest
 }: InputProps) {
   const [revealed, setRevealed] = useState(false);
+  // Every password field has the eye: it shows and hides what was typed into this field. A saved
+  // secret never comes back to the renderer, so the eye can never show one.
+  const revealable = rest.type === "password" && appearance === "field";
   const shelled =
     size === "command" || slotStart != null || slotEnd != null || clearable || revealable;
   const hasValue = typeof rest.value === "string" ? rest.value !== "" : false;

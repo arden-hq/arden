@@ -1,3 +1,4 @@
+import { quoted } from "@arden-hq/std/count";
 import { serverUrlIssue } from "@arden-hq/std/url";
 
 /**
@@ -14,6 +15,25 @@ export const SITE_REFUSED = "Use an https address, such as github.com.";
 
 export const SAVE_FAILED = "Arden could not save it. Try again.";
 
+/** The Site field's error when that site already has a saved password: adding never replaces. */
+export const alreadySaved = (origin: string): string =>
+  `${siteLabel(origin)} already has a saved password. Open it to change it.`;
+
+/**
+ * The secret's own name when the row, the dialog and the delete confirm must show it: a site
+ * can hold several secrets (the agent may save "otp" next to "password"), and only the usual
+ * "password" goes without saying.
+ */
+export const secretNameShown = (secret: SavedSiteSecret): string | undefined =>
+  secret.name === PASSWORD_NAME ? undefined : secret.name;
+
+/** The delete confirm's question, without its "?": the site, or the named secret on it. */
+export const deleteLabel = (secret: SavedSiteSecret): string => {
+  const name = secretNameShown(secret);
+  const site = siteLabel(secret.origin);
+  return name === undefined ? `Delete ${quoted(site)}` : `Delete ${quoted(name)} on ${site}`;
+};
+
 /**
  * The origin a password is saved for, from what was typed in the Site field: a host
  * ("github.com") or an https address ("https://github.com/login"). Anything else, an http
@@ -27,7 +47,11 @@ export function siteOriginOf(typed: string): string | undefined {
   const address = hasScheme ? text : `https://${text}`;
   // A pasted page address may carry a #fragment; the origin drops it.
   const issue = serverUrlIssue(address, { http: "never" });
-  return issue === undefined || issue === "fragment" ? new URL(address).origin : undefined;
+  if (issue !== undefined && issue !== "fragment") return undefined;
+  const url = new URL(address);
+  // "github.com." names the same site as "github.com"; the stored origin has no trailing dot.
+  if (url.hostname.endsWith(".")) url.hostname = url.hostname.replace(/\.+$/, "");
+  return url.hostname.length === 0 ? undefined : url.origin;
 }
 
 /** The site as a row and a dialog title show it: the host. */
@@ -39,6 +63,8 @@ export interface SaveRequest {
   readonly name: string;
   readonly userName: string;
   readonly value?: string;
+  /** Added by hand: never replaces a saved secret (the main process answers "exists"). */
+  readonly onlyNew?: true;
 }
 
 export interface AddForm {
@@ -67,7 +93,8 @@ export function readAddForm(form: AddForm): AddRead {
       origin,
       name: PASSWORD_NAME,
       userName: form.userName.trim(),
-      value: form.password
+      value: form.password,
+      onlyNew: true
     }
   };
 }

@@ -161,8 +161,11 @@ function createSiteSecrets({ vault }) {
   /**
    * Saves a password, or changes a saved one. Without a value, the saved value stays as it is
    * and only the user name changes; that needs a saved password to change. Without a user name
-   * the saved one stays; an empty one removes it.
-   * @param {{ origin: unknown, name: unknown, value?: unknown, userName?: unknown }} input
+   * the saved one stays; an empty one removes it. With `onlyNew` (a password added by hand),
+   * a site that already has a secret under that name keeps it, and the answer is "exists";
+   * without it (the agent's card asking again), a new value replaces the saved one.
+   * @param {{ origin: unknown, name: unknown, value?: unknown, userName?: unknown, onlyNew?: unknown }} input
+   * @returns {Promise<"saved" | "exists">}
    */
   async function save(input) {
     const origin = siteOrigin(input?.origin);
@@ -184,6 +187,7 @@ function createSiteSecrets({ vault }) {
       const same = (/** @type {SiteSecret} */ secret) =>
         secret.origin === origin && secret.name === name;
       const current = secrets.find(same);
+      if (current !== undefined && input?.onlyNew === true) return "exists";
       const kept = secrets.filter((secret) => !same(secret));
       if (value === undefined && current === undefined)
         throw new SiteSecretError("There is no saved secret to change");
@@ -204,6 +208,7 @@ function createSiteSecrets({ vault }) {
           ? [...kept, next]
           : secrets.map((secret) => (same(secret) ? next : secret));
       await vault.writeDocument(TARGET, { version: FORMAT_VERSION, secrets: written });
+      return "saved";
     });
   }
 

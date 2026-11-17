@@ -156,13 +156,15 @@ interface ArdenDesktopSignatures {
       }
     ) => Promise<unknown>;
     clearProfile: (profileRef: string) => Promise<boolean>;
-    /** Saves a password; without `value` the saved one stays and only the user name changes. */
+    /** Saves a password; without `value` the saved one stays and only the user name changes.
+     *  With `onlyNew`, a site that already has one keeps it and the answer is "exists". */
     saveSiteSecret: (request: {
       origin: string;
       name: string;
       value?: string;
       userName?: string;
-    }) => Promise<boolean>;
+      onlyNew?: boolean;
+    }) => Promise<"saved" | "exists">;
     listSiteSecrets: () => Promise<SavedSiteSecret[]>;
     deleteSiteSecret: (request: { origin: string; name: string }) => Promise<boolean>;
     captureStill: (tabRef: string) => Promise<BrowserStill | null>;

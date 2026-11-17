@@ -84,6 +84,34 @@ type DataColumns =
   | "place"
   | "rule";
 
+interface DataRowBase {
+  columns: DataColumns;
+  lead?: ReactNode;
+  title: ReactNode;
+  tag?: ReactNode;
+  sub?: ReactNode;
+  cell?: ReactNode;
+  selected?: boolean;
+  wrap?: boolean;
+  muted?: boolean;
+  onContextMenu?: ((event: MouseEvent<HTMLDivElement>) => void) | undefined;
+  onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
+}
+
+/** A row that holds its own controls at its end. */
+interface DataRowWithEnd extends DataRowBase {
+  end?: ReactNode;
+  endKind?: EndKind;
+  onOpen?: undefined;
+}
+
+/** The whole row is one button that opens its item (a dialog), so it holds no other control. */
+interface DataRowOpens extends DataRowBase {
+  onOpen: () => void;
+  end?: never;
+  endKind?: never;
+}
+
 export function SettingsDataRow({
   columns,
   lead,
@@ -99,24 +127,7 @@ export function SettingsDataRow({
   onContextMenu,
   onKeyDown,
   onOpen
-}: {
-  columns: DataColumns;
-  lead?: ReactNode;
-  title: ReactNode;
-  tag?: ReactNode;
-  sub?: ReactNode;
-  cell?: ReactNode;
-  end?: ReactNode;
-  endKind?: EndKind;
-  selected?: boolean;
-  wrap?: boolean;
-  muted?: boolean;
-  onContextMenu?: ((event: MouseEvent<HTMLDivElement>) => void) | undefined;
-  onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
-  /** The whole row is one button that opens the item (a dialog); the row then holds no other
-   *  control, so `end` stays empty. */
-  onOpen?: (() => void) | undefined;
-}) {
+}: DataRowWithEnd | DataRowOpens) {
   const hasLead = columns === "connection" || columns === "archive" || columns === "rule";
   const hasCell = columns !== "skill" && columns !== "archive";
   const keepsEnd = columns !== "model" && columns !== "place" && columns !== "tool";

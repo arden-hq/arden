@@ -9,7 +9,7 @@ import {
   AddPasswordDialog,
   EditPasswordDialog
 } from "@/features/settings/components/vault/PasswordDialogs";
-import { passwordKey, siteLabel } from "@/features/settings/lib/vaultPasswords";
+import { passwordKey, secretNameShown, siteLabel } from "@/features/settings/lib/vaultPasswords";
 import { SettingsDataRow, SettingsError, SettingsSkeleton } from "./SettingsPage";
 
 /** Settings → Vault: what Arden keeps for you. Passwords only for now. */
@@ -106,6 +106,7 @@ function PasswordRow({ saved, onOpen }: { saved: SavedSiteSecret; onOpen: () => 
       columns="model"
       onOpen={onOpen}
       title={site}
+      tag={secretNameShown(saved)}
       sub={saved.userName}
       cell={
         saved.savedAt === undefined ? null : (

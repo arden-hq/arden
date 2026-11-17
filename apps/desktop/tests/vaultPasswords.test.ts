@@ -1,10 +1,13 @@
 // Run: bun test (from apps/desktop). The pure parts of Settings → Vault → Passwords.
 import { describe, expect, test } from "bun:test";
 import {
+  alreadySaved,
+  deleteLabel,
   editChanged,
   editRequest,
   PASSWORD_NAME,
   readAddForm,
+  secretNameShown,
   siteLabel,
   siteOriginOf
 } from "@/features/settings/lib/vaultPasswords";
@@ -16,6 +19,8 @@ describe("siteOriginOf", () => {
     expect(siteOriginOf("https://github.com/login?next=1")).toBe("https://github.com");
     expect(siteOriginOf("HTTPS://GitHub.com")).toBe("https://github.com");
     expect(siteOriginOf("app.example.com:8443")).toBe("https://app.example.com:8443");
+    expect(siteOriginOf("github.com.")).toBe("https://github.com");
+    expect(siteOriginOf("https://github.com./login")).toBe("https://github.com");
   });
 
   test("refuses anything that is not https", () => {
@@ -47,7 +52,8 @@ describe("readAddForm", () => {
         origin: "https://github.com",
         name: PASSWORD_NAME,
         userName: "alex",
-        value: "pw"
+        value: "pw",
+        onlyNew: true
       }
     });
     expect(readAddForm({ site: "github.com", userName: "", password: "pw" }).kind).toBe("ready");
@@ -90,5 +96,22 @@ describe("edit", () => {
     expect(editChanged(saved, { userName: "", password: "" })).toBe(true);
     expect(editChanged(saved, { userName: "a", password: "x" })).toBe(true);
     expect(editChanged({ origin: saved.origin, name: "password" }, { userName: "", password: "" })).toBe(false);
+  });
+});
+
+describe("names", () => {
+  const github = { origin: "https://github.com" };
+  test("only a secret not called password shows its name", () => {
+    expect(secretNameShown({ ...github, name: "password" })).toBeUndefined();
+    expect(secretNameShown({ ...github, name: "otp" })).toBe("otp");
+  });
+  test("the delete confirm names the site, or the secret on it", () => {
+    expect(deleteLabel({ ...github, name: "password" })).toBe("Delete “github.com”");
+    expect(deleteLabel({ ...github, name: "otp" })).toBe("Delete “otp” on github.com");
+  });
+  test("an add for a site that has one says so with the host", () => {
+    expect(alreadySaved("https://github.com")).toBe(
+      "github.com already has a saved password. Open it to change it."
+    );
   });
 });

@@ -91,7 +91,6 @@ export function SiteSecretCard({
             <div className="approval-secret-field">
               <Input
                 type="password"
-                revealable
                 size="sm"
                 tabIndex={tabIndex}
                 aria-label={`Password for ${secret.host}`}

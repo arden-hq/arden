@@ -116,4 +116,67 @@ describe("site secrets", () => {
     });
     await expect(secrets.list()).rejects.toThrow("could not be read");
   });
+
+  test("a password added by hand never replaces a saved one; the agent's card still does", async () => {
+    const vault = memoryVault();
+    const secrets = createSiteSecrets({ vault });
+    expect(
+      await secrets.save({ origin: GITHUB, name: "password", value: "first", userName: "alex" })
+    ).toBe("saved");
+    expect(
+      await secrets.save({
+        origin: GITHUB,
+        name: "password",
+        value: "other",
+        userName: "sam",
+        onlyNew: true
+      })
+    ).toBe("exists");
+    expect(await secrets.values(GITHUB)).toEqual(["first"]);
+    expect((await secrets.list())[0]?.userName).toBe("alex");
+    expect(
+      await secrets.save({ origin: GITHUB, name: "otp", value: "123456", onlyNew: true })
+    ).toBe("saved");
+    // The card asking again (replace) has no onlyNew and replaces the value.
+    expect(await secrets.save({ origin: GITHUB, name: "password", value: "second" })).toBe(
+      "saved"
+    );
+    expect(await secrets.resolve({ pageOrigin: GITHUB, name: "password" })).toBe("second");
+  });
+
+  test("keeps at most 64; a full store still changes a saved one", async () => {
+    const full = Array.from({ length: 64 }, (_, index) => ({
+      origin: `https://site${index}.example.com`,
+      name: "password",
+      value: `v${index}`
+    }));
+    const vault = memoryVault({ version: 1, secrets: full });
+    const secrets = createSiteSecrets({ vault });
+    await expect(secrets.save({ origin: GITHUB, name: "password", value: "x" })).rejects.toThrow(
+      "at most 64"
+    );
+    await secrets.save({ origin: "https://site3.example.com", name: "password", userName: "a" });
+    await secrets.save({ origin: "https://site4.example.com", name: "password", value: "new" });
+    expect(vault.document.secrets).toHaveLength(64);
+    expect(vault.document.secrets[3]?.["userName"]).toBe("a");
+    expect(vault.document.secrets[4]?.["value"]).toBe("new");
+    const tooMany = memoryVault({ version: 1, secrets: [...full, full[0]] });
+    await expect(createSiteSecrets({ vault: tooMany }).list()).rejects.toThrow("could not be read");
+  });
+
+  test("a value is 1 to 4,096 characters and a user name at most 256", async () => {
+    const secrets = createSiteSecrets({ vault: memoryVault() });
+    await secrets.save({ origin: GITHUB, name: "password", value: "v".repeat(4_096) });
+    await expect(
+      secrets.save({ origin: GITHUB, name: "password", value: "v".repeat(4_097) })
+    ).rejects.toThrow("1 to 4096");
+    await expect(secrets.save({ origin: GITHUB, name: "password", value: "" })).rejects.toThrow(
+      "1 to 4096"
+    );
+    await secrets.save({ origin: GITHUB, name: "password", userName: "u".repeat(256) });
+    expect((await secrets.list())[0]?.userName).toHaveLength(256);
+    await expect(
+      secrets.save({ origin: GITHUB, name: "password", userName: "u".repeat(257) })
+    ).rejects.toThrow("user name");
+  });
 });

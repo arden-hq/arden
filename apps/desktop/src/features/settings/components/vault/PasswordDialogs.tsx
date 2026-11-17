@@ -1,5 +1,4 @@
 import { useId, useState } from "react";
-import { quoted } from "@arden-hq/std/count";
 import { Stack } from "@/components/layout/Layout";
 import { Button } from "@/components/ui/Button";
 import { ConfirmAction } from "@/components/ui/ConfirmAction";
@@ -9,10 +8,13 @@ import { InlineError } from "@/components/ui/InlineError";
 import { useMutationState } from "@/hooks/useMutationState";
 import { browserBridge } from "@/lib/desktop/bridge";
 import {
+  alreadySaved,
+  deleteLabel,
   editChanged,
   editRequest,
   readAddForm,
   SAVE_FAILED,
+  secretNameShown,
   siteLabel,
   SITE_REFUSED,
   type AddForm
@@ -30,22 +32,34 @@ export function AddPasswordDialog({ open, onClose, onChanged }: DialogProps) {
   const formId = useId();
   const [form, setForm] = useState<AddForm>({ site: "", userName: "", password: "" });
   const [siteTouched, setSiteTouched] = useState(false);
+  // The site the main process said already has a password; cleared when the site changes.
+  const [exists, setExists] = useState<string>();
   const saving = useMutationState();
   const read = readAddForm(form);
   const edit = (patch: Partial<AddForm>) => {
     saving.reset();
+    if (patch.site !== undefined) setExists(undefined);
     setForm({ ...form, ...patch });
   };
 
   const save = async () => {
     if (read.kind !== "ready" || saving.busy) return;
-    const saved = await saving.run(async () => {
-      await browserBridge().saveSiteSecret(read.request);
+    const { request } = read;
+    const reply: { answer?: "saved" | "exists" } = {};
+    const done = await saving.run(async () => {
+      reply.answer = await browserBridge().saveSiteSecret(request);
     });
-    if (!saved) return;
+    if (!done) return;
+    if (reply.answer === "exists") {
+      setExists(request.origin);
+      return;
+    }
     onChanged();
     onClose();
   };
+  let siteError: string | undefined;
+  if (exists !== undefined) siteError = alreadySaved(exists);
+  else if (siteTouched && read.kind === "site_refused") siteError = SITE_REFUSED;
 
   return (
     <Dialog
@@ -62,7 +76,7 @@ export function AddPasswordDialog({ open, onClose, onChanged }: DialogProps) {
             variant="primary"
             type="submit"
             form={formId}
-            disabled={read.kind !== "ready" || saving.busy}
+            disabled={read.kind !== "ready" || saving.busy || exists !== undefined}
           >
             Save password
           </Button>
@@ -86,7 +100,7 @@ export function AddPasswordDialog({ open, onClose, onChanged }: DialogProps) {
           spellCheck={false}
           autoComplete="off"
           value={form.site}
-          error={siteTouched && read.kind === "site_refused" ? SITE_REFUSED : undefined}
+          error={siteError}
           onBlur={() => setSiteTouched(true)}
           onChange={(event) => edit({ site: event.currentTarget.value })}
         />
@@ -102,7 +116,6 @@ export function AddPasswordDialog({ open, onClose, onChanged }: DialogProps) {
           label="Password"
           size="sm"
           type="password"
-          revealable
           spellCheck={false}
           autoComplete="off"
           value={form.password}
@@ -126,6 +139,7 @@ export function EditPasswordDialog({
 }: DialogProps & { saved: SavedSiteSecret }) {
   const formId = useId();
   const site = siteLabel(saved.origin);
+  const name = secretNameShown(saved);
   const [form, setForm] = useState({ userName: saved.userName ?? "", password: "" });
   const saving = useMutationState();
   const removal = useMutationState();
@@ -159,10 +173,10 @@ export function EditPasswordDialog({
       open={open}
       onClose={onClose}
       size="md"
-      header={{ title: site }}
+      header={{ title: site, meta: name }}
       footerStart={
         <ConfirmAction
-          label={`Delete ${quoted(site)}`}
+          label={deleteLabel(saved)}
           description={`Arden can’t sign in to ${site} with it again.`}
           confirmLabel="Delete"
           busy={removal.busy}

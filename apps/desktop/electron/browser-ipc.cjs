@@ -248,13 +248,13 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
         },
         saveSiteSecret: async (_event, request) => {
           if (!siteSecrets) throw new Error("Secure storage is unavailable");
-          await siteSecrets.save({
+          return siteSecrets.save({
             origin: request?.origin,
             name: request?.name,
             value: request?.value,
-            userName: request?.userName
+            userName: request?.userName,
+            onlyNew: request?.onlyNew === true
           });
-          return true;
         },
         listSiteSecrets: async () => (siteSecrets ? await siteSecrets.list() : []),
         deleteSiteSecret: async (_event, request) => {
