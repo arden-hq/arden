@@ -79,6 +79,12 @@ export function approvalDecisionLabels(approval: ApprovalState | undefined): {
       approve: approval.presentation.approve_label ?? DECISION_WORD.allowOnce,
       reject: approval.presentation.reject_label ?? (document === "mail" ? "Discard" : "Cancel")
     };
+  // A password card saves a secret; it does not allow an action, so it shows the words the tool sent.
+  if (approval && readSiteSecretApproval(approval.toolName, approval.presentation) !== null)
+    return {
+      approve: approval.presentation?.approve_label ?? DECISION_WORD.allowOnce,
+      reject: approval.presentation?.reject_label ?? DECISION_WORD.deny
+    };
   return { approve: DECISION_WORD.allowOnce, reject: DECISION_WORD.deny };
 }
 
