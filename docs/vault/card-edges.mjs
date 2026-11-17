@@ -25,7 +25,15 @@ const CARDS = [
   // In the ask dock, whose pager sits on the buttons' line.
   { name: "use a key, docked", params: { card: "use", dock: "1" } },
   { name: "add a key, docked", params: { card: "ask", dock: "1" } },
-  { name: "automation, docked", params: { card: "automation", dock: "1" }, open: "Instructions" }
+  { name: "automation, docked", params: { card: "automation", dock: "1" }, open: "Instructions" },
+  // Step 4: paying with a saved card, and a payment frame Arden does not know. "refuse" sets the
+  // rig's answer and presses the button, so the card shows its refusal line.
+  { name: "pay with a card", params: { card: "pay" } },
+  { name: "pay, Touch ID cancelled", params: { card: "pay" }, refuse: { __pay: "cancelled", button: "Pay with Touch ID" } },
+  { name: "pay, no Touch ID", params: { card: "pay", touchid: "0" } },
+  { name: "unknown payment frame", params: { card: "frame" } },
+  { name: "payment frame, refused", params: { card: "frame" }, refuse: { __frame: "no_approval", button: "Allow once" } },
+  { name: "pay with a card, docked", params: { card: "pay", dock: "1" } }
 ];
 
 const measure = () => {
@@ -73,7 +81,7 @@ const measure = () => {
   const sentence = root.querySelector(
     ".approval-sections > .text-sm, .approval-sections > .approval-edit__about"
   );
-  const error = root.querySelector(".arden-field-error");
+  const error = root.querySelector(".arden-field-error, .approval-sections .inline-error, .approval-sections [role=alert]");
   const factLabel = root.querySelector(".layout-approval-facts");
   const rowLabel = root.querySelector(".disclosure button, .disclosure [role=button]");
   const round = (value) => (value === null || value === undefined ? null : Math.round(value * 100) / 100);
@@ -116,6 +124,11 @@ for (const theme of ["light", "dark"])
       const typed = page.locator("#card input[type=password]").first();
       await typed.fill("typed-secret-value-123");
       await page.getByRole("button", { name: card.fail }).click();
+    }
+    if (card.refuse) {
+      const { button, ...answers } = card.refuse;
+      await page.evaluate((values) => Object.assign(window, values), answers);
+      await page.getByRole("button", { name: button }).click();
     }
     await page.waitForTimeout(500);
     const measured = await page.evaluate(measure);
