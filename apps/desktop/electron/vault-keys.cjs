@@ -93,7 +93,8 @@ function parseDocument(document) {
 /**
  * API keys the agent's commands may use without reading them. They live in the main process's
  * encrypted vault beside the saved passwords; `list` returns names and addresses only, and only
- * the key proxy (`values`, `resolve`) and the output scrub (`values`) read a value.
+ * the key proxy (`values`, `resolve`), the output scrub (`values`) and the owner's own look at a
+ * key in Settings (`valueOf`, after Touch ID) read a value.
  * @param {{ vault: VaultKeyStorage, now?: () => Date, newId?: () => string }} options
  */
 function createVaultKeys({
@@ -211,7 +212,17 @@ function createVaultKeys({
     return exclusive(async () => (await read()).map((key) => key.value));
   }
 
-  return Object.freeze({ save, list, remove, resolve, values });
+  /**
+   * One saved key's value, by name. Main process only: the owner asked to see it in Settings.
+   * @param {unknown} name @returns {Promise<string | undefined>}
+   */
+  function valueOf(name) {
+    const wanted = keyName(name);
+    if (wanted === undefined) return Promise.resolve(undefined);
+    return exclusive(async () => (await read()).find((key) => key.name === wanted)?.value);
+  }
+
+  return Object.freeze({ save, list, remove, resolve, values, valueOf });
 }
 
 module.exports = { VAULT_KEYS_DOCUMENT_KEY, createVaultKeys };

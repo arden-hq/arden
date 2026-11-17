@@ -42,7 +42,8 @@ const NO_TOUCH_ID = {
  * the engine may ask over the credential broker. The engine gets names, addresses, user names,
  * fake values, contact details (not secret) and cards' safe fields; a key's value, a password, a
  * card number or a security code never crosses to it. Payments are approved here, with Touch ID,
- * from the main window only.
+ * from the main window only. The owner can see a key or a password they saved, in Settings, after
+ * Touch ID (`showSaved`).
  * @param {{
  *   vault: import("./vault-keys.cjs").VaultKeyStorage,
  *   siteSecrets: ReturnType<typeof import("./site-secrets.cjs").createSiteSecrets>,
@@ -142,6 +143,35 @@ function createVaultHost({
   }
 
   /**
+   * The owner asked, in Settings, to see a key or a password they saved. Touch ID first, every
+   * time, so only the person at this Mac gets it; the value goes to the main window and nowhere
+   * else. The engine has no such operation.
+   * @param {{ kind?: unknown, name?: unknown, origin?: unknown } | undefined} request
+   * @returns {Promise<{ kind: "shown", value: string } | { kind: "missing" | "no-touch-id" | "cancelled" }>}
+   */
+  async function showSaved(request) {
+    /** @type {{ read: () => Promise<string | undefined>, words: string } | undefined} */
+    let what;
+    if (request?.kind === "key")
+      what = { read: () => keys.valueOf(request.name), words: "show a saved key" };
+    else if (request?.kind === "password")
+      what = {
+        read: () => siteSecrets.valueOf({ origin: request.origin, name: request.name }),
+        words: "show a saved password"
+      };
+    if (what === undefined || (await what.read()) === undefined) return { kind: "missing" };
+    if (!touchId.canPrompt()) return { kind: "no-touch-id" };
+    try {
+      await touchId.prompt(what.words);
+    } catch {
+      return { kind: "cancelled" };
+    }
+    // Read again: it may have been deleted or replaced while the prompt was up.
+    const value = await what.read();
+    return value === undefined ? { kind: "missing" } : { kind: "shown", value };
+  }
+
+  /**
    * @param {import("electron").IpcMain} ipcMain
    * @param {import("./ipc-contract-types.cjs").TrustPolicies<typeof ipc.vault>} trust
    */
@@ -160,6 +190,7 @@ function createVaultHost({
             fromCard: request?.fromCard === true
           }),
         deleteKey: (_event, name) => keys.remove(name),
+        showSaved: (_event, request) => showSaved(request),
         listContacts: () => contacts.list(),
         saveContact: (_event, request) =>
           contacts.save({ id: request?.id, contact: request?.contact }),
@@ -199,6 +230,7 @@ function createVaultHost({
     contacts,
     cards,
     payments,
+    showSaved,
     registerIpc,
     /**
      * The credential vault the engine's broker serves, with the Vault's three operations.

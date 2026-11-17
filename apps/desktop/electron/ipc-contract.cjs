@@ -176,6 +176,7 @@ const ipcContract = {
     listKeys: invoke("vault:listKeys", 0, "main-window"),
     saveKey: invoke("vault:saveKey", 1, "main-window"),
     deleteKey: invoke("vault:deleteKey", 1, "main-window"),
+    showSaved: invoke("vault:showSaved", 1, "main-window"),
     listContacts: invoke("vault:listContacts", 0, "main-window"),
     saveContact: invoke("vault:saveContact", 1, "main-window"),
     deleteContact: invoke("vault:deleteContact", 1, "main-window"),

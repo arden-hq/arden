@@ -277,7 +277,23 @@ function createSiteSecrets({ vault }) {
     );
   }
 
-  return Object.freeze({ save, names, resolve, values, list, remove });
+  /**
+   * One saved password, by its exact site and name. Main process only: the owner asked to see it
+   * in Settings.
+   * @param {{ origin: unknown, name: unknown }} input
+   * @returns {Promise<string | undefined>}
+   */
+  function valueOf(input) {
+    const origin = siteOrigin(input?.origin);
+    const name = secretName(input?.name);
+    if (origin === undefined || name === undefined) return Promise.resolve(undefined);
+    return exclusive(
+      async () =>
+        (await read()).find((secret) => secret.origin === origin && secret.name === name)?.value
+    );
+  }
+
+  return Object.freeze({ save, names, resolve, values, list, remove, valueOf });
 }
 
 /**

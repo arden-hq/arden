@@ -9,6 +9,7 @@ import { InlineError } from "@/components/ui/InlineError";
 import { useMutationState } from "@/hooks/useMutationState";
 import { SAVE_FAILED } from "@/domain/vault/vaultWords";
 import { vaultBridge } from "@/lib/desktop/bridge";
+import { useShowSaved } from "./useShowSaved";
 import {
   addressError,
   addressesShown,
@@ -127,8 +128,8 @@ export function AddKeyDialog({ open, onClose, onChanged }: DialogProps) {
 }
 
 /**
- * Settings → Vault → Keys → a row: the saved key named by `saved`. The key itself is never shown;
- * pasting a new one replaces it, and an empty field keeps it.
+ * Settings → Vault → Keys → a row: the saved key named by `saved`. The eye shows the saved key
+ * after Touch ID; pasting a new one replaces it, and an empty field keeps it.
  */
 export function EditKeyDialog({
   open,
@@ -140,6 +141,7 @@ export function EditKeyDialog({
   const [form, setForm] = useState({ key: "", addresses: addressesShown(saved.addresses) });
   const saving = useMutationState();
   const removal = useMutationState();
+  const shown = useShowSaved({ kind: "key", name: saved.name });
   const busy = saving.busy || removal.busy;
   const read = readEditKeyForm(saved, form);
   const edit = (patch: Partial<typeof form>) => {
@@ -218,6 +220,8 @@ export function EditKeyDialog({
           placeholder="Saved. Paste a new key to replace it."
           spellCheck={false}
           autoComplete="off"
+          showSaved={shown.showSaved}
+          error={shown.error}
           value={form.key}
           onChange={(event) => edit({ key: event.currentTarget.value })}
         />

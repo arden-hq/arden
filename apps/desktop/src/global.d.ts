@@ -190,6 +190,12 @@ interface ArdenDesktopSignatures {
       fromCard?: boolean;
     }) => Promise<"saved" | "exists">;
     deleteKey: (name: string) => Promise<boolean>;
+    /** The owner looks at a key or a password they saved. Touch ID is asked every time. */
+    showSaved: (
+      request: { kind: "key"; name: string } | { kind: "password"; origin: string; name: string }
+    ) => Promise<
+      { kind: "shown"; value: string } | { kind: "missing" | "no-touch-id" | "cancelled" }
+    >;
     /** The saved contact details, every field. They are not secret. */
     listContacts: () => Promise<SavedVaultContact[]>;
     /** Adds an item (no `id`) or replaces every field of the saved one with that `id`. */

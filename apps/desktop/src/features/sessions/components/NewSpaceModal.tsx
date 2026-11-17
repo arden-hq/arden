@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useMutationState } from "@/hooks/useMutationState";
 import { createSpaceApi } from "@/api/sessions";
 import { fetchSpacesOverview } from "@/actions/spaces/records";
 import { navigateToSpace } from "@/actions/navigation";
 import { startOnboardingChat } from "@/actions/onboarding";
 import { getState, useStore } from "@/stores";
-import { PageModal } from "@/components/ui/PageModal";
+import { Stack } from "@/components/layout/Layout";
+import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Textarea";
 import { Button } from "@/components/ui/Button";
@@ -22,6 +23,7 @@ export function NewSpaceModal({
   first?: boolean;
 }) {
   const upsertSpaceRecord = useStore((s) => s.upsertSpaceRecord);
+  const formId = useId();
   const [name, setName] = useState("");
   const [about, setAbout] = useState("");
   const { busy, run } = useMutationState();
@@ -68,16 +70,29 @@ export function NewSpaceModal({
   };
 
   return (
-    <PageModal
+    <Dialog
       open={open}
       onClose={close}
       header={{ title: first ? "Your first Space" : "New Space" }}
       size="sm"
-      ariaLabel={first ? "Your first Space" : "New Space"}
       required={first}
+      footer={
+        <>
+          {!first && (
+            <Button variant="quiet" onClick={close} disabled={busy}>
+              Cancel
+            </Button>
+          )}
+          <Button type="submit" form={formId} variant="primary" disabled={busy || !name.trim()}>
+            Create space
+          </Button>
+        </>
+      }
     >
-      <form
-        className="flex flex-col gap-4 px-5 pb-5"
+      <Stack
+        as="form"
+        id={formId}
+        gap="md"
         onSubmit={(event) => {
           event.preventDefault();
           void hire();
@@ -97,17 +112,7 @@ export function NewSpaceModal({
           rows={3}
           placeholder="Context, constraints, and what matters here."
         />
-        <div className="flex justify-end gap-2">
-          {!first && (
-            <Button variant="quiet" onClick={close} disabled={busy}>
-              Cancel
-            </Button>
-          )}
-          <Button type="submit" variant="primary" disabled={busy || !name.trim()}>
-            Create space
-          </Button>
-        </div>
-      </form>
-    </PageModal>
+      </Stack>
+    </Dialog>
   );
 }

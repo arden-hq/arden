@@ -8,6 +8,7 @@ import { InlineError } from "@/components/ui/InlineError";
 import { useMutationState } from "@/hooks/useMutationState";
 import { SAVE_FAILED } from "@/domain/vault/vaultWords";
 import { browserBridge } from "@/lib/desktop/bridge";
+import { useShowSaved } from "./useShowSaved";
 import {
   alreadySaved,
   deleteLabel,
@@ -128,8 +129,8 @@ export function AddPasswordDialog({ open, onClose, onChanged }: DialogProps) {
 }
 
 /**
- * Settings → Vault → Passwords → a row: the saved password named by `saved`. The saved value is
- * never shown; typing a new one replaces it, and an empty field keeps it.
+ * Settings → Vault → Passwords → a row: the saved password named by `saved`. The eye shows the saved
+ * password after Touch ID; typing a new one replaces it, and an empty field keeps it.
  */
 export function EditPasswordDialog({
   open,
@@ -143,6 +144,7 @@ export function EditPasswordDialog({
   const [form, setForm] = useState({ userName: saved.userName ?? "", password: "" });
   const saving = useMutationState();
   const removal = useMutationState();
+  const shown = useShowSaved({ kind: "password", origin: saved.origin, name: saved.name });
   const busy = saving.busy || removal.busy;
   const changed = editChanged(saved, form);
   const edit = (patch: Partial<typeof form>) => {
@@ -223,6 +225,8 @@ export function EditPasswordDialog({
           placeholder="Saved. Type a new password to replace it."
           spellCheck={false}
           autoComplete="off"
+          showSaved={shown.showSaved}
+          error={shown.error}
           value={form.password}
           onChange={(event) => edit({ password: event.currentTarget.value })}
         />

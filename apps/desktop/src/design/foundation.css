@@ -1204,6 +1204,20 @@ span.arden-button__icon {
   :where(.arden-field-group, .arden-field, .arden-field-shell) {
   --field-pad-inline: var(--field-small-pad-inline);
 }
+/* A dialog has one text line, the title's (`--text-inset`): every labelled field in it, small
+   ones too, starts its label and its text there. A page inside a dialog (Settings) and a card
+   keep their own line. */
+[data-surface="dialog"]
+  :where(
+    .arden-field-group:has(> label),
+    .arden-field-group:has(> label) :is(.arden-field, .arden-field-shell)
+  ):not(
+    .surface-page *,
+    :where(.approval-card, .approval-frame, .site-secret-card) *,
+    [data-size="command"]
+  ) {
+  --field-pad-inline: calc(var(--text-inset) - var(--field-border-inset));
+}
 :where(.arden-field-group, .arden-field-shell)[data-size="command"] {
   --field-pad-inline: 0px;
   --field-border-inset: 0px;
