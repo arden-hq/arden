@@ -1386,6 +1386,9 @@ html[data-corners="square"] .switch-control-knob {
     box-shadow var(--motion-base) var(--smooth-out),
     background var(--motion-snap) var(--smooth-out);
 }
+:where(.arden-field-shell:not([data-start])) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
 :where(.arden-field-shell[data-start]) {
   --hang-start: calc(
     var(--field-pad-inline) + var(--field-border-inset) + var(--control-glyph-bearing)
