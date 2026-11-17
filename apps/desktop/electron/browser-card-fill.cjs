@@ -331,4 +331,4 @@ async function typeCardField({
   }
 }
 
-module.exports = { FIELD_KINDS, expiryTyped, parseCardFill, typeCardField };
+module.exports = { expiryTyped, parseCardFill, typeCardField };

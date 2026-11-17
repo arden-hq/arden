@@ -240,11 +240,9 @@ function createCardPayments({ cards, touchId, findTab, now = Date.now }) {
 
 module.exports = {
   APPROVAL_WINDOW_MS,
-  PAYMENT_FRAME_ORIGINS,
   CardPaymentError,
   createCardPayments,
   frameDecision,
   placeAllowed,
-  secureOrigin,
   touchIdFor
 };
