@@ -1,12 +1,10 @@
 // Run: bun test (from apps/desktop). Saved keys: their store (electron/vault-keys.cjs), and what
 // the engine's broker may ask (credential-vault-broker.cjs, vault-host.cjs).
-import { useVendorSource } from "./electronVendor";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-useVendorSource();
 const { createVaultKeys } = await import("../electron/vault-keys.cjs");
 const { createSiteSecrets } = await import("../electron/site-secrets.cjs");
 const { createVaultHost } = await import("../electron/vault-host.cjs");

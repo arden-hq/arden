@@ -4,7 +4,6 @@
 // (electron/browser-card-fill.cjs), and the handover of the tab to the owner before the first
 // character of the card: no connection (electron/browser-cdp-bridge.cjs), no agent-browser
 // process (electron/agent-browser-adapter.cjs), one refusal (electron/browser-card-gate.cjs).
-import { useVendorSource } from "./electronVendor";
 import { errorMessage } from "@arden-hq/std/errors";
 import { describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
@@ -14,7 +13,6 @@ import net from "node:net";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 
-useVendorSource();
 const { createVaultCards } = await import("../electron/vault-cards.cjs");
 const { createSiteSecrets } = await import("../electron/site-secrets.cjs");
 const { createVaultHost } = await import("../electron/vault-host.cjs");

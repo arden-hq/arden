@@ -12,7 +12,7 @@
     "build": "node scripts/check-node.mjs && node scripts/build-server.mjs --release && node scripts/build-electron-vendor.mjs && node scripts/minify-electron.mjs && vite build",
     "check:compiler": "node scripts/check-compiler.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/apps-desktop.tsbuildinfo",
-    "test": "bun test tests",
+    "test": "node scripts/build-electron-vendor.mjs && bun test tests",
     "start": "node scripts/build-electron-vendor.mjs && node scripts/prepare-terminal-native.cjs && node scripts/build-native-helpers.cjs && node scripts/sign-dev-electron.cjs && bun run build:server && node scripts/agent-browser-builder.cjs --install-dev && electron .",
     "native:build": "node scripts/build-native-helpers.cjs",
     "browser:install": "node scripts/agent-browser-builder.cjs --install-dev",

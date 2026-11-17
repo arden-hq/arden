@@ -1,13 +1,11 @@
 // Run: bun test (from apps/desktop). Contact details: their store (electron/vault-contacts.cjs),
 // what the engine's broker lists, and what the Vault dialog accepts (domain/vault/vaultContacts).
-import { useVendorSource } from "./electronVendor";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { contactForm, contactSub, readContactForm } from "@/domain/vault/vaultContacts";
 
-useVendorSource();
 const { createVaultContacts } = await import("../electron/vault-contacts.cjs");
 const { createSiteSecrets } = await import("../electron/site-secrets.cjs");
 const { createVaultHost } = await import("../electron/vault-host.cjs");

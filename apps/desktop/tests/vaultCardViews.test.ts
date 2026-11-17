@@ -3,6 +3,7 @@
 // and the settled lines a payment leaves in the chat (domain/approval/doneAction).
 import { describe, expect, mock, test } from "bun:test";
 import { APPROVAL_FIELD_LABEL, type ApprovalPresentation } from "@arden-hq/protocol/chat";
+import { LEGACY_TOOL_DISPLAY } from "@arden-hq/protocol/tools";
 
 void mock.module("@/api/settings", () => ({
   listToolsApi: async () => ({
@@ -14,7 +15,9 @@ void mock.module("@/api/settings", () => ({
         display: { card: "vault_card_frame" }
       }
     ],
-    unlisted: {}
+    // The catalog is one per process, and test files share the process: it must keep every tool
+    // the other files read, or their cards lose their kind when they run after this file.
+    unlisted: LEGACY_TOOL_DISPLAY
   })
 }));
 const { readToolCatalog } = await import("@/domain/tool-display");

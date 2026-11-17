@@ -1,8 +1,6 @@
 // Run: bun test (from apps/desktop). The saved site password store (electron/site-secrets.cjs).
-import { useVendorSource } from "./electronVendor";
 import { describe, expect, test } from "bun:test";
 
-useVendorSource();
 const { createSiteSecrets } = await import("../electron/site-secrets.cjs");
 
 const TARGET_KEY = "site-secrets";
