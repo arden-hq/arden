@@ -1202,7 +1202,8 @@ span.arden-button__icon {
   --field-pad-inline: 0px;
   --field-border-inset: 0px;
 }
-.arden-field-group > :is(label, .arden-field-help) {
+/* Every line of a field group starts on the field's text line: the label, the help and the error. */
+.arden-field-group > :is(label, .arden-field-help, .arden-field-error) {
   padding-inline: calc(var(--field-pad-inline) + var(--field-border-inset));
 }
 

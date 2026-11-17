@@ -56,7 +56,11 @@ export function FieldGroup(props: FieldGroupProps): ReactElement {
 
   if (!props.label && !props.help && !props.error && !(animated && errorSlot)) return field;
 
-  const error = props.error && <InlineError id={errorId}>{props.error}</InlineError>;
+  const error = props.error && (
+    <InlineError id={errorId} {...(animated ? {} : { className: "arden-field-error" })}>
+      {props.error}
+    </InlineError>
+  );
   return (
     <div
       className="arden-field-group"
@@ -85,6 +89,7 @@ export function FieldGroup(props: FieldGroupProps): ReactElement {
           {error && (
             <motion.div
               key="error"
+              className="arden-field-error"
               initial={reducedMotion ? { opacity: 0 } : RISE_IN}
               animate={reducedMotion ? REDUCED_SETTLED : RISE_SETTLED}
               exit={
