@@ -21,6 +21,7 @@ export function SiteSecretCard({
   onDismissWith: (reason: "approve" | "reject", run: () => void | Promise<void>) => void;
 }) {
   const [value, setValue] = useState("");
+  const [userName, setUserName] = useState("");
   const { busy, error, run } = useMutationState();
   const [dismissing, setDismissing] = useState(false);
   const saving = busy || dismissing;
@@ -34,12 +35,15 @@ export function SiteSecretCard({
       await browserBridge().saveSiteSecret({
         origin: secret.origin,
         name: secret.name,
-        value
+        value,
+        // Empty keeps a user name saved before, when the agent asks again for a new password.
+        ...(userName.trim() === "" ? {} : { userName: userName.trim() })
       });
     });
     if (!saved) return;
     setDismissing(true);
     setValue("");
+    setUserName("");
     onDismissWith("approve", () =>
       respondToApproval(approval.toolId, true, "", "none", approval.runId)
     );
@@ -72,9 +76,23 @@ export function SiteSecretCard({
 
             <div className="approval-secret-field">
               <Input
-                type="password"
                 size="sm"
                 autoFocus={live}
+                tabIndex={tabIndex}
+                aria-label={`User name for ${secret.host}`}
+                placeholder="User name"
+                autoComplete="off"
+                spellCheck={false}
+                value={userName}
+                disabled={saving}
+                onChange={(event) => setUserName(event.target.value)}
+              />
+            </div>
+            <div className="approval-secret-field">
+              <Input
+                type="password"
+                revealable
+                size="sm"
                 tabIndex={tabIndex}
                 aria-label={`Password for ${secret.host}`}
                 placeholder="Password"

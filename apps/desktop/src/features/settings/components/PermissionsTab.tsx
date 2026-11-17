@@ -32,7 +32,6 @@ import {
   SettingsSettingRow,
   SettingsSkeleton
 } from "./SettingsPage";
-import { SiteSecretsSection } from "./SiteSecretsSection";
 import { SystemPermissionsSection } from "./SystemPermissionsSection";
 import "@/features/settings/settings.css";
 
@@ -189,7 +188,6 @@ export function PermissionsTab() {
       <SystemPermissionsSection />
       <ComputerControlSection />
       <CommandSandboxSection />
-      <SiteSecretsSection />
       <ImageSitesSection />
     </>
   );

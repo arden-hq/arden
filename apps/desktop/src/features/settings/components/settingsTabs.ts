@@ -7,6 +7,7 @@ import {
   BookOpen01,
   Notebook01,
   Key01,
+  LockPassword,
   FingerPrint,
   Smartphone,
   Activity01,
@@ -27,6 +28,7 @@ import { SkillsTab } from "@/features/settings/components/SkillsTab";
 import { StorageTab } from "@/features/settings/components/StorageTab";
 import { ToolsTab } from "@/features/settings/components/ToolsTab";
 import { UsageTab } from "@/features/settings/components/UsageTab";
+import { VaultTab } from "@/features/settings/components/VaultTab";
 import type { SettingsTabId } from "@/stores/types";
 import type { ComponentType } from "react";
 
@@ -102,6 +104,12 @@ export const SETTINGS_TABS: Record<TabId, SettingsTab> = {
     label: "Permissions",
     icon: Key01,
     Panel: PermissionsTab
+  },
+  vault: {
+    group: "capabilities",
+    label: "Vault",
+    icon: LockPassword,
+    Panel: VaultTab
   },
   iphone: {
     group: "capabilities",

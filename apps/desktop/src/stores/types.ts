@@ -54,7 +54,7 @@ export interface SequencedMemoryVaultChange extends MemoryVaultChange {
   seq: number;
 }
 
-export type SettingsTabId = AppSettingsTabId | "advanced" | "identity";
+export type SettingsTabId = AppSettingsTabId | "advanced" | "identity" | "vault";
 
 export type ThemeChoice = "light" | "dark" | "system";
 export type LinkOpenBehavior = "system" | "arden";

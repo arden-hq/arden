@@ -1,0 +1,220 @@
+import { useId, useState } from "react";
+import { quoted } from "@arden-hq/std/count";
+import { Stack } from "@/components/layout/Layout";
+import { Button } from "@/components/ui/Button";
+import { ConfirmAction } from "@/components/ui/ConfirmAction";
+import { Dialog } from "@/components/ui/Dialog";
+import { Input } from "@/components/ui/Input";
+import { InlineError } from "@/components/ui/InlineError";
+import { useMutationState } from "@/hooks/useMutationState";
+import { browserBridge } from "@/lib/desktop/bridge";
+import {
+  editChanged,
+  editRequest,
+  readAddForm,
+  SAVE_FAILED,
+  siteLabel,
+  SITE_REFUSED,
+  type AddForm
+} from "@/features/settings/lib/vaultPasswords";
+
+interface DialogProps {
+  open: boolean;
+  onClose: () => void;
+  /** The list changed: read it again. Called also when a save lands after Cancel. */
+  onChanged: () => void;
+}
+
+/** Settings → Vault → Passwords → Add: Site, User name and Password, with the eye. */
+export function AddPasswordDialog({ open, onClose, onChanged }: DialogProps) {
+  const formId = useId();
+  const [form, setForm] = useState<AddForm>({ site: "", userName: "", password: "" });
+  const [siteTouched, setSiteTouched] = useState(false);
+  const saving = useMutationState();
+  const read = readAddForm(form);
+  const edit = (patch: Partial<AddForm>) => {
+    saving.reset();
+    setForm({ ...form, ...patch });
+  };
+
+  const save = async () => {
+    if (read.kind !== "ready" || saving.busy) return;
+    const saved = await saving.run(async () => {
+      await browserBridge().saveSiteSecret(read.request);
+    });
+    if (!saved) return;
+    onChanged();
+    onClose();
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      size="md"
+      header={{ title: "Add a password" }}
+      footer={
+        <>
+          <Button variant="quiet" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            type="submit"
+            form={formId}
+            disabled={read.kind !== "ready" || saving.busy}
+          >
+            Save password
+          </Button>
+        </>
+      }
+    >
+      <Stack
+        as="form"
+        id={formId}
+        gap="md"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <Input
+          label="Site"
+          size="sm"
+          autoFocus
+          placeholder="github.com"
+          spellCheck={false}
+          autoComplete="off"
+          value={form.site}
+          error={siteTouched && read.kind === "site_refused" ? SITE_REFUSED : undefined}
+          onBlur={() => setSiteTouched(true)}
+          onChange={(event) => edit({ site: event.currentTarget.value })}
+        />
+        <Input
+          label="User name"
+          size="sm"
+          spellCheck={false}
+          autoComplete="off"
+          value={form.userName}
+          onChange={(event) => edit({ userName: event.currentTarget.value })}
+        />
+        <Input
+          label="Password"
+          size="sm"
+          type="password"
+          revealable
+          spellCheck={false}
+          autoComplete="off"
+          value={form.password}
+          onChange={(event) => edit({ password: event.currentTarget.value })}
+        />
+        {saving.error !== null && <InlineError>{SAVE_FAILED}</InlineError>}
+      </Stack>
+    </Dialog>
+  );
+}
+
+/**
+ * Settings → Vault → Passwords → a row: the saved password named by `saved`. The saved value is
+ * never shown; typing a new one replaces it, and an empty field keeps it.
+ */
+export function EditPasswordDialog({
+  open,
+  saved,
+  onClose,
+  onChanged
+}: DialogProps & { saved: SavedSiteSecret }) {
+  const formId = useId();
+  const site = siteLabel(saved.origin);
+  const [form, setForm] = useState({ userName: saved.userName ?? "", password: "" });
+  const saving = useMutationState();
+  const removal = useMutationState();
+  const busy = saving.busy || removal.busy;
+  const changed = editChanged(saved, form);
+  const edit = (patch: Partial<typeof form>) => {
+    saving.reset();
+    setForm({ ...form, ...patch });
+  };
+
+  const save = async () => {
+    if (!changed || busy) return;
+    const done = await saving.run(async () => {
+      await browserBridge().saveSiteSecret(editRequest(saved, form));
+    });
+    if (!done) return;
+    onChanged();
+    onClose();
+  };
+
+  const remove = async () => {
+    const done = await removal.run(async () => {
+      await browserBridge().deleteSiteSecret({ origin: saved.origin, name: saved.name });
+    });
+    onChanged();
+    if (done) onClose();
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      size="md"
+      header={{ title: site }}
+      footerStart={
+        <ConfirmAction
+          label={`Delete ${quoted(site)}`}
+          description={`Arden can’t sign in to ${site} with it again.`}
+          confirmLabel="Delete"
+          busy={removal.busy}
+          disabled={busy}
+          triggerSize="md"
+          onConfirm={() => void remove()}
+        >
+          Delete password
+        </ConfirmAction>
+      }
+      footer={
+        <>
+          <Button variant="quiet" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" type="submit" form={formId} disabled={!changed || busy}>
+            Save password
+          </Button>
+        </>
+      }
+    >
+      <Stack
+        as="form"
+        id={formId}
+        gap="md"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <Input
+          label="User name"
+          size="sm"
+          autoFocus
+          spellCheck={false}
+          autoComplete="off"
+          value={form.userName}
+          onChange={(event) => edit({ userName: event.currentTarget.value })}
+        />
+        <Input
+          label="Password"
+          size="sm"
+          type="password"
+          placeholder="Saved. Type a new password to replace it."
+          spellCheck={false}
+          autoComplete="off"
+          value={form.password}
+          onChange={(event) => edit({ password: event.currentTarget.value })}
+        />
+        {saving.error !== null && <InlineError>{SAVE_FAILED}</InlineError>}
+        {removal.error !== null && <InlineError>Couldn’t delete it. It’s still saved.</InlineError>}
+      </Stack>
+    </Dialog>
+  );
+}
