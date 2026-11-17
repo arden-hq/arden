@@ -8,8 +8,24 @@ const MIN_SCRUBBED_LENGTH = 8;
 const { createVaultKeys } = require("./vault-keys.cjs");
 const { createVaultContacts } = require("./vault-contacts.cjs");
 const { createVaultCards } = require("./vault-cards.cjs");
-const { createCardPayments } = require("./vault-card-pay.cjs");
+const { CardPaymentError, createCardPayments } = require("./vault-card-pay.cjs");
 const { variableOf } = require("./vendor/std.cjs");
+
+/**
+ * A payment step's outcome for the card in the chat: what happened, or why nothing did, as a word
+ * the card says in its own words. Anything else is a fault and stays an error.
+ * @template {string} T
+ * @param {() => Promise<T>} step
+ * @returns {Promise<T | import("./vault-card-pay.cjs").CardPaymentCode>}
+ */
+async function answered(step) {
+  try {
+    return await step();
+  } catch (cause) {
+    if (cause instanceof CardPaymentError) return cause.code;
+    throw cause;
+  }
+}
 
 /** Without a Touch ID to prompt, no saved card can be used. */
 /** @type {import("./vault-card-pay.cjs").TouchId} */
@@ -148,21 +164,25 @@ function createVaultHost({
         deleteCard: (_event, id) => cards.remove(id),
         canPayWithCard: () => payments.canPay(),
         payWithCard: (_event, request) =>
-          payments.approve({
-            sessionId: request?.sessionId,
-            tabRef: request?.tabRef,
-            cardId: request?.cardId,
-            shop: request?.shop,
-            amount: request?.amount,
-            currency: request?.currency
-          }),
+          answered(() =>
+            payments.approve({
+              sessionId: request?.sessionId,
+              tabRef: request?.tabRef,
+              cardId: request?.cardId,
+              shop: request?.shop,
+              amount: request?.amount,
+              currency: request?.currency
+            })
+          ),
         allowCardFrame: (_event, request) =>
-          payments.allowFrame({
-            sessionId: request?.sessionId,
-            tabRef: request?.tabRef,
-            cardId: request?.cardId,
-            frame: request?.frame
-          })
+          answered(async () =>
+            payments.allowFrame({
+              sessionId: request?.sessionId,
+              tabRef: request?.tabRef,
+              cardId: request?.cardId,
+              frame: request?.frame
+            })
+          )
       },
       trust
     );

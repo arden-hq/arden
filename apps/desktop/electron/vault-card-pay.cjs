@@ -42,6 +42,7 @@ function secureOrigin(value) {
  * @typedef {"number" | "expiry" | "security_code" | "name"} CardFieldName
  * @typedef {{ cardId: string, origin: string, expiresAt: number, place: string | undefined, allowedFrames: Set<string>, title: string, amount: string }} CardGrant
  * @typedef {{ canPrompt(): boolean, prompt(reason: string): Promise<void> }} TouchId
+ * @typedef {"no_touch_id" | "no_card" | "tab" | "shop" | "amount" | "cancelled" | "no_approval"} CardPaymentCode
  */
 
 /**
@@ -104,7 +105,7 @@ function touchIdFor({ systemPreferences, isPackaged, env, log = () => {} }) {
 }
 
 class CardPaymentError extends Error {
-  /** @param {"no_touch_id" | "no_card" | "tab" | "shop" | "amount" | "cancelled" | "no_approval"} code @param {string} message */
+  /** @param {CardPaymentCode} code @param {string} message */
   constructor(code, message) {
     super(message);
     this.name = "CardPaymentError";

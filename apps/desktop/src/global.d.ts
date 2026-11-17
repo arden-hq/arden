@@ -210,8 +210,8 @@ interface ArdenDesktopSignatures {
     /** Whether this Mac can ask for Touch ID; without it a saved card cannot be used. */
     canPayWithCard: () => Promise<boolean>;
     /** "Pay with Touch ID": prompts Touch ID for this shop and amount, then lets Arden type this
-     *  card on that tab for 10 minutes or until the tab leaves the shop. Rejects when Touch ID
-     *  did not confirm, the tab is not on the shop, or the card is gone. */
+     *  card on that tab for 10 minutes or until the tab leaves the shop. Any other answer says
+     *  why nothing was opened. */
     payWithCard: (request: {
       sessionId: string;
       tabRef: string;
@@ -219,7 +219,7 @@ interface ArdenDesktopSignatures {
       shop: string;
       amount: string;
       currency: string;
-    }) => Promise<"approved">;
+    }) => Promise<"approved" | CardPaymentRefusal>;
     /** "Allow once" on "Give your card to …?": that frame address may get the card during the
      *  open payment on that tab. */
     allowCardFrame: (request: {
@@ -227,7 +227,7 @@ interface ArdenDesktopSignatures {
       tabRef: string;
       cardId: string;
       frame: string;
-    }) => Promise<"allowed">;
+    }) => Promise<"allowed" | CardPaymentRefusal>;
   };
   favicons: {
     get: (host: string) => Promise<string | null>;
@@ -402,6 +402,17 @@ interface SavedVaultContact extends VaultContactFields {
   readonly id: string;
   readonly savedAt: string;
 }
+
+/** Why a payment step opened nothing: no Touch ID on this Mac, the card is gone, the tab is gone
+ *  or not on the shop, the amount is unreadable, Touch ID did not confirm, no payment is open. */
+type CardPaymentRefusal =
+  | "no_touch_id"
+  | "no_card"
+  | "tab"
+  | "shop"
+  | "amount"
+  | "cancelled"
+  | "no_approval";
 
 /** A saved card as the renderer sees it: `@arden-hq/std/vault-card`'s safe fields. */
 type SavedVaultCard = import("@arden-hq/std/vault-card").CardSafeFields & {
