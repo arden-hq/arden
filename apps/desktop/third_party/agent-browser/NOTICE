@@ -7,3 +7,6 @@ Pinned source and patch: apps/desktop/third_party/agent-browser in the Arden sou
 Other platform builds retain their separately pinned upstream revisions.
 
 Arden also adds a bounded scroll preparation retry for intercepted ref actions, preserving obstruction checks before dispatch.
+Arden also traverses iframes a page marks role="presentation" or role="none" (Chromium's
+IframePresentational, as payment providers such as Stripe use for their card fields) like any
+other frame, under the same depth and work limits.

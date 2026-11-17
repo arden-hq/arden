@@ -267,21 +267,19 @@ const pageOf = async (shop) => {
     const data = JSON.parse(message.data);
     waiting.get(data.id)?.(data.result);
   };
-  // A hidden tab may never paint, so a screenshot is given up after a few seconds.
   const ask = (method, params = {}) =>
-    new Promise((resolve) => {
-      waiting.set(++id, resolve);
-      tab.send(JSON.stringify({ id, method, params }));
-      setTimeout(() => resolve(undefined), 5000);
-    });
+    new Promise((resolve) => (waiting.set(++id, resolve), tab.send(JSON.stringify({ id, method, params }))));
   let text = "";
   for (let tries = 0; tries < 20 && !text; tries++) {
     text = (await ask("Runtime.evaluate", { expression: "document.getElementById('result')?.textContent ?? ''", returnByValue: true }))?.result?.value ?? "";
     if (!text) await sleep(500);
   }
-  const shot = await ask("Page.captureScreenshot", { format: "png" });
   tab.close();
-  return { text, shot: shot?.data };
+  // The picture the owner's pane shows of the tab, taken the app's own way. (A screenshot through
+  // the debugging port waits for a frame that a tab not on screen never paints.)
+  const still = await evaluate(`window.ardenDesktop.browser.captureStill(${JSON.stringify(checkoutTab[shop])})`);
+  const shot = typeof still?.data_url === "string" ? still.data_url.replace(/^data:image\/\w+;base64,/, "") : undefined;
+  return { text, shot };
 };
 
 check("the run finished", JSON.stringify(history).includes('"Done."'));
@@ -290,7 +288,8 @@ for (const [index, shape] of ["card", "split", "payment"].entries()) {
   const base = 1 + index * 8;
   const paid = after(base + 5);
   const { text, shot } = await pageOf(SHOP[shape]);
-  if (shot) writeFileSync(path.join(OUT, `stripe-${shape}.png`), Buffer.from(shot, "base64"));
+  if (shot) writeFileSync(path.join(OUT, `stripe-${shape}.${/^\/9j\//.test(shot) ? "jpg" : "png"}`), Buffer.from(shot, "base64"));
+  check(`${shape}: a picture of the tab as the pane shows it was saved`, shot !== undefined);
   check(`${shape}: vault_checkout typed the card into Stripe's frames and clicked Pay`, /Arden typed the card and clicked Pay/.test(paid), paid.slice(0, 200));
   check(`${shape}: Stripe accepted the card (its frame got a valid card)`, /^accepted: visa ending 4242/.test(text), text);
   check(`${shape}: the tab is handed over; reading it is refused`, HANDED.test(after(base + 6)), after(base + 6).slice(0, 100));

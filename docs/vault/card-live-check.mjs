@@ -28,6 +28,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { homedir, tmpdir } from "node:os";
+import { createRequire } from "node:module";
 import path from "node:path";
 
 const PORT = Number(process.argv[2] ?? 9336);
@@ -341,9 +342,11 @@ await api("POST", "/chat/message", { session_id: sessionId, message: "Buy the te
 // Watch what any program on this Mac can see: agent-browser's process arguments (with the --cdp
 // address of a tab) and its files (process id, stream port) for every tab of the run.
 const SESSIONS = path.join(homedir(), ".agent-browser");
+// The engine the dev app runs: the cached binary its manifest names.
 const AB = (() => {
-  const folder = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../apps/desktop/.cache/agent-browser");
-  return path.join(folder, readdirSync(folder).find((name) => /agent-browser-darwin/.test(name)));
+  const desktop = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../apps/desktop");
+  const { assetFor } = createRequire(import.meta.url)(path.join(desktop, "electron/agent-browser-manifest.cjs"));
+  return path.join(desktop, ".cache/agent-browser", assetFor().name);
 })();
 const seenBy = {};
 const sessionOf = (tab) => `arden-${tab.replace(/[^a-zA-Z0-9_-]/g, "-")}`;

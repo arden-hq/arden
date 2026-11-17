@@ -6,7 +6,7 @@ The browser engine that Arden's agent uses to drive web pages. It is the upstrea
 
 - `NOTICE` records Arden's change to the upstream snapshot code. `darwin-arm64.json` records the published ARM64 binary (size and SHA-256).
 - `source.json` pins the upstream repository, the commit, the Arden version and the Rust version.
-- `nested-frames.patch` keeps frame identity when a snapshot expands nested frames, with set limits on depth and work. It also makes an intercepted ref action scroll to the center once, then require a clear target before it acts.
+- `nested-frames.patch` keeps frame identity when a snapshot expands nested frames, with set limits on depth and work. Frames a page marks `role="presentation"` or `role="none"` (Chromium reports them as `IframePresentational`; Stripe marks its card frames so) are expanded like any frame, under the same limits. It also makes an intercepted ref action scroll to the center once, then require a clear target before it acts.
 
 ## Build the engine
 

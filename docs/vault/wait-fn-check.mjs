@@ -17,7 +17,8 @@ const require = createRequire(path.join(DESKTOP, "electron/x.cjs"));
 const { AgentBrowserAdapter } = require("./agent-browser-adapter.cjs");
 const run = promisify(execFile);
 const CACHE = path.join(DESKTOP, ".cache/agent-browser");
-const BIN = fs.readdirSync(CACHE).map((n) => path.join(CACHE, n)).find((file) => /agent-browser-darwin/.test(file));
+// The engine the dev app runs: the cached binary its manifest names.
+const BIN = path.join(CACHE, require("./agent-browser-manifest.cjs").assetFor().name);
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "waitfn-"));
 const port = 9400 + Math.floor(Math.random() * 400);

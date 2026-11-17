@@ -242,7 +242,7 @@ index a74035e..43c31bd 100644
      const up = (n) => n.parentNode || n.host || (n.getRootNode && n.getRootNode().host) || null;
      for (let n = hit; n; n = up(n)) { if (n === el) return null; }
 diff --git a/cli/src/native/snapshot.rs b/cli/src/native/snapshot.rs
-index 80c5de0..f9a2666 100644
+index 80c5de0..e9e2c12 100644
 --- a/cli/src/native/snapshot.rs
 +++ b/cli/src/native/snapshot.rs
 @@ -1,4 +1,4 @@
@@ -251,7 +251,22 @@ index 80c5de0..f9a2666 100644
  
  use serde_json::Value;
  
-@@ -179,7 +179,7 @@ fn normalize_snapshot_name(name: &str) -> String {
+@@ -123,8 +123,14 @@ const INTERACTIVE_ROLES: &[&str] = &[
+     "tab",
+     "treeitem",
+     "Iframe",
++    "IframePresentational",
+ ];
+ 
++/// Roles Chromium gives an iframe element: `IframePresentational` when the page marks the frame
++/// `role="presentation"` or `role="none"` (payment providers such as Stripe do). Its document is
++/// still content, so it is traversed like any frame, under the same limits.
++const FRAME_ROLES: &[&str] = &["Iframe", "IframePresentational"];
++
+ const CONTENT_ROLES: &[&str] = &[
+     "heading",
+     "cell",
+@@ -179,7 +185,7 @@ fn normalize_snapshot_name(name: &str) -> String {
          .collect()
  }
  
@@ -260,7 +275,7 @@ index 80c5de0..f9a2666 100644
  pub struct SnapshotOptions {
      pub selector: Option<String>,
      pub interactive: bool,
-@@ -318,6 +318,34 @@ impl RoleNameTracker {
+@@ -318,6 +324,34 @@ impl RoleNameTracker {
      }
  }
  
@@ -295,7 +310,7 @@ index 80c5de0..f9a2666 100644
  pub async fn take_snapshot(
      client: &CdpClient,
      session_id: &str,
-@@ -325,6 +353,47 @@ pub async fn take_snapshot(
+@@ -325,6 +359,47 @@ pub async fn take_snapshot(
      ref_map: &mut RefMap,
      frame_id: Option<&str>,
      iframe_sessions: &HashMap<String, String>,
@@ -343,7 +358,7 @@ index 80c5de0..f9a2666 100644
  ) -> Result<String, String> {
      client
          .send_command_no_params("DOM.enable", Some(session_id))
-@@ -633,12 +702,10 @@ pub async fn take_snapshot(
+@@ -633,39 +708,63 @@ pub async fn take_snapshot(
          render_tree(&tree_nodes, root_idx, 0, &mut output, options);
      }
  
@@ -358,9 +373,11 @@ index 80c5de0..f9a2666 100644
 +    {
 +        let mut iframe_snapshots: Vec<(String, String)> = Vec::new();
          for node in tree_nodes.iter() {
-             if node.role != "Iframe" || !node.has_ref {
+-            if node.role != "Iframe" || !node.has_ref {
++            if !FRAME_ROLES.contains(&node.role.as_str()) || !node.has_ref {
                  continue;
-@@ -647,25 +714,51 @@ pub async fn take_snapshot(
+             }
+             let Some(bid) = node.backend_node_id else {
                  continue;
              };
              let ref_id = node.ref_id.as_deref().unwrap_or("");
@@ -429,7 +446,7 @@ index 80c5de0..f9a2666 100644
                  }
              }
          }
-@@ -1752,3 +1845,173 @@ mod tests {
+@@ -1752,3 +1851,213 @@ mod tests {
          assert_eq!(nodes[0].role, "LabelText"); // unchanged
      }
  }
@@ -444,6 +461,15 @@ index 80c5de0..f9a2666 100644
 +    // CDP wire fixture: backend IDs are deliberately reused in separate renderers.
 +    // A wrong renderer must not accidentally resolve the intended child.
 +    async fn fixture(depth: usize, wide: bool, scoped: bool) -> (String, RefMap, Vec<Value>) {
++        fixture_with_role(depth, wide, scoped, "Iframe").await
++    }
++
++    async fn fixture_with_role(
++        depth: usize,
++        wide: bool,
++        scoped: bool,
++        frame_role: &'static str,
++    ) -> (String, RefMap, Vec<Value>) {
 +        let requests = Arc::new(Mutex::new(Vec::new()));
 +        let recorded = requests.clone();
 +        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -475,7 +501,7 @@ index 80c5de0..f9a2666 100644
 +                        };
 +                        let nodes: Vec<Value> = (0..count).map(|i| json!({
 +                            "nodeId":format!("{i}"),
-+                            "role":{"type":"role","value":if level < depth {"Iframe"} else {"textbox"}},
++                            "role":{"type":"role","value":if level < depth {frame_role} else {"textbox"}},
 +                            "name":{"type":"string","value":format!("level-{level}-{i}")},
 +                            "backendDOMNodeId":42+i
 +                        })).collect();
@@ -550,6 +576,37 @@ index 80c5de0..f9a2666 100644
 +    }
 +
 +    #[tokio::test]
++    async fn presentational_frames_are_traversed_under_the_same_bounds() {
++        let (output, refs, _) = fixture_with_role(3, false, false, "IframePresentational").await;
++        let entries = refs.entries_sorted();
++        let leaf = entries
++            .iter()
++            .find(|(_, entry)| entry.role == "textbox")
++            .expect("a control inside role=presentation frames must be actionable");
++        assert!(output.contains(&format!("[ref={}]", leaf.0)));
++        assert_eq!(leaf.1.frame_id.as_deref(), Some("f3"));
++        let (output, _, requests) =
++            fixture_with_role(20, false, false, "IframePresentational").await;
++        assert_eq!(
++            requests
++                .iter()
++                .filter(|r| r["method"] == "Accessibility.getFullAXTree")
++                .count(),
++            9
++        );
++        assert!(output.starts_with("[Frame coverage incomplete"));
++        let (output, _, requests) = fixture_with_role(1, true, false, "IframePresentational").await;
++        assert_eq!(
++            requests
++                .iter()
++                .filter(|r| r["method"] == "DOM.describeNode")
++                .count(),
++            32
++        );
++        assert!(output.starts_with("[Frame coverage incomplete"));
++    }
++
++    #[tokio::test]
 +    async fn nested_frames_bound_depth_and_failed_resolution_work() {
 +        let (output, refs, requests) = fixture(20, false, false).await;
 +        assert_eq!(
@@ -618,7 +675,7 @@ index 421216d..6da7ea7 100644
  Options:
    -i, --interactive    Only include interactive elements
 diff --git a/docs/src/app/commands/page.mdx b/docs/src/app/commands/page.mdx
-index 618a402..2cb9fb7 100644
+index 618a402..6212ef4 100644
 --- a/docs/src/app/commands/page.mdx
 +++ b/docs/src/app/commands/page.mdx
 @@ -290,7 +290,9 @@ agent-browser snapshot --delta --full
@@ -626,7 +683,7 @@ index 618a402..2cb9fb7 100644
  ### Iframe support
  
 -Iframes are detected automatically during snapshots. `Iframe` nodes are resolved and their content is inlined beneath the iframe element in the snapshot output. Refs assigned to elements inside iframes carry frame context, so `click`, `fill`, and other interactions work without manually switching frames.
-+Iframes are detected automatically during snapshots. Nested traversal stops after eight frame boundaries or 32 frame-resolution attempts per snapshot, including failed attempts. Incomplete coverage is reported for bounded-out, repeated, or inaccessible frames; this is separate from the accessibility-tree `--depth` filter. `Iframe` nodes are resolved and their content is inlined beneath the iframe element in the snapshot output. Refs assigned to elements inside iframes carry frame context, so `click`, `fill`, and other interactions work without manually switching frames.
++Iframes are detected automatically during snapshots. Nested traversal stops after eight frame boundaries or 32 frame-resolution attempts per snapshot, including failed attempts. Incomplete coverage is reported for bounded-out, repeated, or inaccessible frames; this is separate from the accessibility-tree `--depth` filter. `Iframe` nodes, including iframes a page marks `role="presentation"` or `role="none"` (shown as `IframePresentational`), are resolved and their content is inlined beneath the iframe element in the snapshot output. Refs assigned to elements inside iframes carry frame context, so `click`, `fill`, and other interactions work without manually switching frames.
 +
 +If a ref action is intercepted, the engine center-scrolls the same node once and checks again before dispatching input. Persistent overlays still block the action.
  

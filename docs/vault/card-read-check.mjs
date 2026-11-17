@@ -23,10 +23,8 @@ const require = createRequire(import.meta.url);
 const APP = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../apps/desktop");
 const { createBrowserToolHost } = require(`${APP}/electron/browser-tool-host.cjs`);
 const { agentManager } = require(`${APP}/electron/browser-card-gate.cjs`);
-const AB = fs
-  .readdirSync(path.join(APP, ".cache/agent-browser"))
-  .map((name) => path.join(APP, ".cache/agent-browser", name))
-  .find((file) => /agent-browser-darwin/.test(file));
+// The engine the dev app runs: the cached binary its manifest names.
+const AB = path.join(APP, ".cache/agent-browser", require(`${APP}/electron/agent-browser-manifest.cjs`).assetFor().name);
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const NUMBER = "4242424242424242";
 const CODE = "105";
