@@ -15,7 +15,13 @@ const { targetAnswerer, targetOperation } = require("./browser-target.cjs");
 const { parsePermissionOperation } = require("./browser-permissions.cjs");
 const { createSiteSecretTools } = require("./browser-secret-fill.cjs");
 const { parseCardFill } = require("./browser-card-fill.cjs");
-const { ACTIONS, OPERATION_TYPES, passCardTabGate } = require("./browser-card-gate.cjs");
+const {
+  ACTIONS,
+  OPERATION_TYPES,
+  isLoadState,
+  isWaitTime,
+  passCardTabGate
+} = require("./browser-card-gate.cjs");
 const { createBrowserLearningCapture } = require("./browser-procedure-learning.cjs");
 const {
   agentData,
@@ -392,13 +398,18 @@ function parseOperation(value) {
     const tabRef = string(input.tabRef, "browser tab ref", { max: 128, pattern: TAB_REF });
     const timeoutMs = integer(input.timeoutMs, "browser wait timeout", 100, 60_000);
     if (condition === "download") return { type: "wait", tabRef, condition, timeoutMs };
-    return {
-      type: "wait",
-      tabRef,
-      condition,
-      value: string(input.value, "browser wait value", { max: 4_096 }),
-      timeoutMs
-    };
+    const value = string(input.value, "browser wait value", { max: 4_096 });
+    // A time that is not a number would be read as a selector by the browser tool.
+    if (condition === "time" && !isWaitTime(value)) {
+      throw new BrowserToolHostError(
+        "invalid_browser_request",
+        "A wait for a time takes milliseconds as digits"
+      );
+    }
+    if (condition === "load" && !isLoadState(value)) {
+      throw new BrowserToolHostError("invalid_browser_request", "Invalid browser load state");
+    }
+    return { type: "wait", tabRef, condition, value, timeoutMs };
   }
   if (input.type === "permission") return parsePermissionOperation(input);
   if (input.type === "site_secrets")

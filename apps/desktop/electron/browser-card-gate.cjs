@@ -22,6 +22,20 @@ const { BrowserToolHostError } = require("./browser-tool-errors.cjs");
 const ALLOWED_KEYS = new Set(["Enter", "Tab", "Escape"]);
 
 /**
+ * The browser tool reads a wait whose first argument is not a number as a selector, and a
+ * selector can ask a yes-or-no question about a field's value. So a wait for a time takes
+ * digits only, and a wait for a load takes one of the three states the tool knows. The parser
+ * holds every tab to these two rules; the gate checks them again for a card tab.
+ */
+const WAIT_MILLISECONDS = /^\d{1,5}$/;
+const LOAD_STATES = new Set(["load", "domcontentloaded", "networkidle"]);
+
+/** @param {unknown} value */
+const isWaitTime = (value) => typeof value === "string" && WAIT_MILLISECONDS.test(value);
+/** @param {unknown} value */
+const isLoadState = (value) => typeof value === "string" && LOAD_STATES.has(value);
+
+/**
  * One entry for every action of `browser_act`: whether it may run in a card tab.
  * @type {Record<import("./browser-tool-host.cjs").BrowserActOperation["action"], Allow>}
  */
@@ -58,8 +72,8 @@ const OPERATION_RULES = {
     return rule !== undefined && rule(operation);
   },
   wait: (operation) =>
-    operation.condition === "time" ||
-    operation.condition === "load" ||
+    (operation.condition === "time" && isWaitTime(operation.value)) ||
+    (operation.condition === "load" && isLoadState(operation.value)) ||
     operation.condition === "url",
   open: () => false,
   screenshot: () => false,
@@ -139,6 +153,8 @@ module.exports = {
   ACT_RULES,
   OPERATION_RULES,
   OPERATION_TYPES,
+  isLoadState,
+  isWaitTime,
   passCardTabGate,
   passGate
 };

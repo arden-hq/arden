@@ -872,6 +872,11 @@ describe("the card-tab gate: default deny, one table", () => {
     // The reviewer's oracle: a selector that answers yes or no about a typed value.
     { type: "wait", tabRef: TAB, condition: "element", value: 'input[autocomplete=cc-csc][value^="7"]', timeoutMs: 300 },
     { type: "snapshot", tabRef: TAB, mode: "interactive", scope: 'input[value="737"]', maxChars: 16_000 },
+    // The same oracle under the name of a wait for a time or a load: the value is a selector.
+    { type: "wait", tabRef: TAB, condition: "time", value: 'input[autocomplete=cc-csc][value^="7"]', timeoutMs: 300 },
+    { type: "wait", tabRef: TAB, condition: "time", value: "500 ", timeoutMs: 300 },
+    { type: "wait", tabRef: TAB, condition: "time", value: "", timeoutMs: 300 },
+    { type: "wait", tabRef: TAB, condition: "load", value: 'input[value^="7"]', timeoutMs: 300 },
     { type: "wait", tabRef: TAB, condition: "text", value: "737", timeoutMs: 300 },
     { type: "wait", tabRef: TAB, condition: "download", timeoutMs: 300 },
     { type: "open", url: `${SHOP}/#000.001.737`, disposition: "current", tabRef: TAB, profileRef: "default" },
@@ -944,5 +949,48 @@ describe("the card-tab gate: default deny, one table", () => {
     expect(String(scoped)).toContain("Arden typed a card in this tab");
     expect(answers).toBe(0);
     expect(asked).toEqual([]);
+  });
+
+  test("a wait for a time or a load cannot carry a selector, in a card tab or any other tab", async () => {
+    for (const cardTyped of [true, false]) {
+      const asked: string[] = [];
+      const tab = { id: TAB, cardTyped };
+      const host = toolHost.createBrowserToolHost({
+        manager: stand({
+          requireTab: (ref: string) => {
+            if (ref !== TAB) throw new Error("no tab");
+            return tab;
+          },
+          hasSessionTab: () => true,
+          listTabs: () => []
+        }),
+        adapter: stand({
+          execute: async (_tab: string, command: string) => {
+            asked.push(command);
+            return { success: true };
+          },
+          release: () => {}
+        })
+      });
+      const attempts = [
+        { condition: "time", value: 'input[autocomplete=cc-csc][value^="7"]' },
+        { condition: "time", value: "300; input" },
+        { condition: "time", value: "-1" },
+        { condition: "load", value: 'input[autocomplete=cc-number][value^="4"]' }
+      ];
+      for (const attempt of attempts) {
+        const answer = await host
+          .execute({
+            sessionId: "s1",
+            operation: { type: "wait", tabRef: TAB, timeoutMs: 300, ...attempt }
+          })
+          .then(
+            () => "answered",
+            (cause: unknown) => errorMessage(cause)
+          );
+        expect(answer).not.toBe("answered");
+      }
+      expect(asked).toEqual([]);
+    }
   });
 });
