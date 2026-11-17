@@ -13,17 +13,21 @@ import {
 } from "@/features/settings/components/vault/PasswordDialogs";
 import { AddKeyDialog, EditKeyDialog } from "@/features/settings/components/vault/KeyDialogs";
 import { ContactDialog } from "@/features/settings/components/vault/ContactDialogs";
+import { CardDialog } from "@/features/settings/components/vault/CardDialogs";
+import { cardTitle } from "@arden-hq/std/vault-card";
+import { cardSub } from "@/domain/vault/vaultCards";
 import { passwordKey, secretNameShown, siteLabel } from "@/features/settings/lib/vaultPasswords";
 import { addressesShown } from "@/domain/vault/vaultKeys";
 import { contactSub } from "@/domain/vault/vaultContacts";
 import { SettingsDataRow, SettingsError, SettingsSkeleton } from "./SettingsPage";
 
-/** Settings → Vault: what Arden keeps for you. Passwords, keys and contact details for now. */
+/** Settings → Vault: what Arden keeps for you. Passwords, keys, cards and contact details. */
 export function VaultTab() {
   return (
     <>
       <PasswordsSection />
       <KeysSection />
+      <CardsSection />
       <ContactsSection />
     </>
   );
@@ -236,6 +240,46 @@ function KeysSection() {
             onChanged={reread}
           />
         ))}
+    </Section>
+  );
+}
+
+const readCards = (): Promise<SavedVaultCard[]> => vaultBridge().listCards();
+
+function CardsSection() {
+  const read = useCachedRead("vault-cards", readCards);
+  const { dialog, open, close } = useItemDialog<SavedVaultCard>();
+  const reread = () => void read.refresh();
+
+  return (
+    <Section label="Cards">
+      <VaultSection
+        failed={!read.loading && read.error !== null ? "the cards" : undefined}
+        loading={read.value === undefined}
+        addLabel="Add a card"
+        onAdd={() => open({ kind: "add" })}
+        onRetry={reread}
+      >
+        {read.value?.map((saved) => (
+          <SettingsDataRow
+            key={saved.id}
+            columns="model"
+            onOpen={() => open({ kind: "edit", saved })}
+            title={cardTitle(saved)}
+            sub={cardSub(saved)}
+            cell={savedCell(saved.savedAt)}
+          />
+        ))}
+      </VaultSection>
+      {dialog !== undefined && (
+        <CardDialog
+          key={dialog.key}
+          open={dialog.open}
+          {...(dialog.target.kind === "edit" ? { saved: dialog.target.saved } : {})}
+          onClose={() => close(dialog.key)}
+          onChanged={reread}
+        />
+      )}
     </Section>
   );
 }
