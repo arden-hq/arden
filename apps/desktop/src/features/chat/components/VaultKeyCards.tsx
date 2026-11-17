@@ -3,6 +3,7 @@ import { ApprovalSections } from "@/components/layout/ApprovalCardParts";
 import { ApprovalDecisionRow } from "@/components/domain/ApprovalDecisionRow";
 import { CardHead } from "@/components/ui/CardParts";
 import { Input } from "@/components/ui/Input";
+import { Textarea } from "@/components/ui/Textarea";
 import { useMutationState } from "@/hooks/useMutationState";
 import { respondToApproval } from "@/actions/approvals";
 import { standingGrantOf } from "@/domain/approval/approvalDecision";
@@ -97,7 +98,8 @@ export function KeyAskCard({ approval, vaultKey, live, onDismissWith }: CardProp
         name: vaultKey.name,
         value: value.trim(),
         addresses: [...addresses.addresses],
-        onlyNew: true
+        onlyNew: true,
+        fromCard: true
       });
     });
     if (!saved) return;
@@ -148,8 +150,9 @@ export function KeyAskCard({ approval, vaultKey, live, onDismissWith }: CardProp
               />
             </div>
             <div className="approval-secret-field">
-              <Input
-                size="sm"
+              {/* Wraps, so every address the agent suggested is in plain sight. */}
+              <Textarea
+                rows={1}
                 tabIndex={live ? 0 : -1}
                 aria-label="Send only to"
                 placeholder="api.todoist.com, todoist.com"
@@ -163,7 +166,7 @@ export function KeyAskCard({ approval, vaultKey, live, onDismissWith }: CardProp
                 }
                 onChange={(event) => {
                   reset();
-                  setSendTo(event.target.value);
+                  setSendTo(event.target.value.replace(/\n/g, " "));
                 }}
               />
             </div>

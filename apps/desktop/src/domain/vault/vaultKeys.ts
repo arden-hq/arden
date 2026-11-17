@@ -1,5 +1,5 @@
 import { listWords, quoted } from "@arden-hq/std/count";
-import { keyName, onThisMachine, readAddresses } from "@arden-hq/std/vault-key";
+import { fitsCard, keyName, onThisMachine, readAddresses } from "@arden-hq/std/vault-key";
 
 /**
  * The pure parts of the Vault's keys, for the Settings dialogs and the chat cards: what they
@@ -86,6 +86,7 @@ export function addressError(
 ): string | undefined {
   if (read.kind === "address_refused") return addressRefused(read.entry);
   if (read.kind === "too_many") return TOO_MANY_ADDRESSES;
+  if (read.kind === "over_card") return OVER_CARD;
   return undefined;
 }
 
@@ -106,14 +107,19 @@ export function localAddressLine(addresses: readonly string[]): string | undefin
 export type AskAddressesRead =
   | { readonly kind: "ok"; readonly addresses: string[] }
   | { readonly kind: "incomplete" }
+  | { readonly kind: "over_card" }
   | AddressIssue;
+
+const OVER_CARD = "A key from a chat card goes to at most 3 addresses of up to 80 characters.";
 
 /** The ask card's "Send only to" field: what the owner left in it is all that is saved. */
 export function readAskAddresses(text: string): AskAddressesRead {
   const read = readAddresses(text);
   switch (read.kind) {
     case "ok":
-      return { kind: "ok", addresses: read.addresses };
+      return fitsCard(read.addresses)
+        ? { kind: "ok", addresses: read.addresses }
+        : { kind: "over_card" };
     case "empty":
       return { kind: "incomplete" };
     case "refused":

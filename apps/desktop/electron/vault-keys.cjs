@@ -1,5 +1,5 @@
 const crypto = require("node:crypto");
-const { keyName, storedAddresses, variableOf } = require("./vendor/std.cjs");
+const { fitsCard, keyName, storedAddresses, variableOf } = require("./vendor/std.cjs");
 
 /** The vault document that holds the keys. The engine's broker may never read or write it. */
 const VAULT_KEYS_DOCUMENT_KEY = "vault-keys";
@@ -124,7 +124,9 @@ function createVaultKeys({
   /**
    * Adds a key, or changes a saved one. A name whose variable another key has is "exists" when
    * adding (`onlyNew`), so adding never replaces. Changing keeps the value when none is given.
-   * @param {{ name: unknown, value?: unknown, addresses: unknown, onlyNew?: unknown }} input
+   * With `fromCard` (the chat's add-a-key card, pre-filled by the agent) the addresses are held to
+   * the card's limit: at most 3, each at most 80 characters, so none can hide in a long field.
+   * @param {{ name: unknown, value?: unknown, addresses: unknown, onlyNew?: unknown, fromCard?: unknown }} input
    * @returns {Promise<"saved" | "exists">}
    */
   async function save(input) {
@@ -139,6 +141,8 @@ function createVaultKeys({
         `A key is ${MIN_VALUE_LENGTH} to ${MAX_VALUE_LENGTH} characters, without spaces`
       );
     if (addresses === undefined) throw new VaultKeyError("A key needs 1 to 16 addresses");
+    if (input?.fromCard === true && !fitsCard(addresses))
+      throw new VaultKeyError("A key added from a chat card goes to at most 3 short addresses");
     const variable = variableOf(name);
     return exclusive(async () => {
       const keys = await read();

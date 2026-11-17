@@ -66,11 +66,10 @@ function createVaultHost({ vault, siteSecrets, tempDirectory }) {
    * @param {string} text
    */
   async function findSecrets(text) {
-    // A short value (a PIN) is left out: a scrub that answered for it would let the engine guess
-    // it line by line. The browser's own scrub of a password it just typed is not this one.
-    const values = [...(await keys.values()), ...(await siteSecrets.allValues())].filter(
-      (value) => value.length >= MIN_SCRUBBED_LENGTH
-    );
+    // Saved keys only, never site passwords: the model could print password guesses and see which
+    // one comes back marked. A short value is left out for the same reason. (The browser's own
+    // scrub of a password it just typed into a tab is not this one.)
+    const values = (await keys.values()).filter((value) => value.length >= MIN_SCRUBBED_LENGTH);
     return { ranges: secretRanges(text, values) };
   }
 
@@ -97,7 +96,8 @@ function createVaultHost({ vault, siteSecrets, tempDirectory }) {
             name: request?.name,
             value: request?.value,
             addresses: request?.addresses,
-            onlyNew: request?.onlyNew === true
+            onlyNew: request?.onlyNew === true,
+            fromCard: request?.fromCard === true
           }),
         deleteKey: (_event, name) => keys.remove(name)
       },

@@ -60,6 +60,17 @@ describe("key store", () => {
     expect(await keys.list()).toEqual([]);
   });
 
+  test("a key from a chat card goes to at most 3 addresses of at most 80 characters", async () => {
+    const keys = createVaultKeys({ vault: memoryDocuments() });
+    await expect(
+      keys.save({ name: "A", value: REAL, addresses: ["a.com", "b.com", "c.com", "d.com"], fromCard: true })
+    ).rejects.toThrow("at most 3 short addresses");
+    await expect(
+      keys.save({ name: "A", value: REAL, addresses: [`${"a".repeat(40)}.${"b".repeat(40)}.com`], fromCard: true })
+    ).rejects.toThrow("at most 3 short addresses");
+    expect(await keys.save({ name: "A", value: REAL, addresses: ["a.com", "b.com", "c.com", "d.com"] })).toBe("saved");
+  });
+
   test("refuses a value that could break a header, a bad address, and an unreadable document", async () => {
     const vault = memoryDocuments();
     const keys = createVaultKeys({ vault });
@@ -151,14 +162,9 @@ describe("the engine's broker", () => {
       broker,
       request({ operation: "find_secrets", text: `token ${REAL} and ${PASSWORD}` })
     );
+    // Keys only: a saved password is never looked for, so printed guesses cannot test it.
     const start = "token ".length;
-    const second = start + REAL.length + " and ".length;
-    expect(scrubbed).toEqual({
-      ranges: [
-        [start, start + REAL.length],
-        [second, second + PASSWORD.length]
-      ]
-    });
+    expect(scrubbed).toEqual({ ranges: [[start, start + REAL.length]] });
     // A value shorter than 8 characters (a PIN) is never looked for: the scrub cannot be used to guess it.
     await siteSecrets.save({ origin: "https://bank.example", name: "pin", value: "4821" });
     expect(

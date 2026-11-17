@@ -315,6 +315,12 @@
 .approval-sections[data-kind="secret"] > .approval-secret-field {
   padding-inline: var(--approval-field-hang-sm);
 }
+/* A text box on a secret card grows with what it holds, so nothing in it is out of sight. */
+.approval-sections[data-kind="secret"] > .approval-secret-field textarea {
+  field-sizing: content;
+  min-height: 0;
+  resize: none;
+}
 .approval-document__payload {
   overflow-y: auto;
   overscroll-behavior: contain;

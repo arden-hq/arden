@@ -1,4 +1,5 @@
 import { listWords } from "@arden-hq/std/count";
+import { fitsCard } from "@arden-hq/std/vault-key";
 import { APPROVAL_FIELD_LABEL, type ApprovalPresentation } from "@arden-hq/protocol/chat";
 import { toolDisplay } from "@/domain/tool-display";
 
@@ -25,6 +26,9 @@ export function readVaultKeyApproval(
     .map((address) => address.trim())
     .filter(Boolean);
   if (addresses.length === 0) return null;
+  // The engine holds the agent's suggestion to the add-a-key card's limit; an ask past it is not
+  // drawn as one. A saved key's own card may list all of its addresses.
+  if (card === "vault_key_ask" && !fitsCard(addresses)) return null;
   return {
     kind: card === "vault_key_use" ? "use" : "ask",
     name,

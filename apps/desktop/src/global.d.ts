@@ -182,6 +182,8 @@ interface ArdenDesktopSignatures {
       value?: string;
       addresses: string[];
       onlyNew?: boolean;
+      /** From the chat's add-a-key card: at most 3 addresses of at most 80 characters. */
+      fromCard?: boolean;
     }) => Promise<"saved" | "exists">;
     deleteKey: (name: string) => Promise<boolean>;
   };
