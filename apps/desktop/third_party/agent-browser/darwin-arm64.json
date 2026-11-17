@@ -1,16 +1,16 @@
 {
-  "version": "0.38.1-arden.3",
+  "version": "0.38.1-arden.4",
   "repository": "https://github.com/vercel-labs/agent-browser.git",
   "commit": "aff6125c023b810ea3f2e5deec5379e9a4270bdc",
   "rust": "1.89.0",
   "platform": "darwin-arm64",
   "name": "agent-browser-darwin-arm64",
   "size": 14072496,
-  "sha256": "cdcebc9ba4d1512377249d53c8b2397b6d8a153e20f0a13d41fb9e855a1e8df1",
-  "url": "https://downloads.fromarden.com/dependencies/agent-browser/0.38.1-arden.3/agent-browser-darwin-arm64",
-  "patchSha256": "fe88ebcdcecca926bcd62cd257f28ee6d926c0e09e2ceca99cc24ca47b30b61b",
+  "sha256": "6b5519fee030cf587bfcace7072f41974aa988f7e4c4cb4e86820a441531e680",
+  "url": "https://downloads.fromarden.com/dependencies/agent-browser/0.38.1-arden.4/agent-browser-darwin-arm64",
+  "patchSha256": "e9665ed2b50c207ddb59830cc927e163a16c75136605349252ec4cf5b4772f29",
   "cargoLockSha256": "872db146655bd875cea819142c3dc34c1cb9282f67a774f455345ec038b4c6c8",
   "dashboard": "not bundled; Arden does not expose dashboard commands",
-  "build_run": "https://github.com/esceptico/arden-app/actions/runs/37945621635",
-  "arden_build_commit": "e3ec35c8b13345eded42f75f1953d95a37e679e7"
+  "build_run": "https://github.com/arden-hq/arden-app/actions/runs/44128435069",
+  "arden_build_commit": "7a9f5eab6b300047ee5e5c82e2e90f16df9d5a0e"
 }

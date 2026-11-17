@@ -6,10 +6,10 @@ const RELEASE_BASE = `https://github.com/vercel-labs/agent-browser/releases/down
 /** @type {Readonly<Record<string, AgentBrowserAsset | undefined>>} */
 const ASSETS = Object.freeze({
   "darwin-arm64": {
-    name: "agent-browser-darwin-arm64-0.38.1-arden.3",
-    version: "0.38.1-arden.3",
-    url: "https://downloads.fromarden.com/dependencies/agent-browser/0.38.1-arden.3/agent-browser-darwin-arm64",
-    sha256: "cdcebc9ba4d1512377249d53c8b2397b6d8a153e20f0a13d41fb9e855a1e8df1",
+    name: "agent-browser-darwin-arm64-0.38.1-arden.4",
+    version: "0.38.1-arden.4",
+    url: "https://downloads.fromarden.com/dependencies/agent-browser/0.38.1-arden.4/agent-browser-darwin-arm64",
+    sha256: "6b5519fee030cf587bfcace7072f41974aa988f7e4c4cb4e86820a441531e680",
     size: 14072496
   },
   "darwin-x64": {
