@@ -6,8 +6,8 @@
 import { useVendorSource } from "./electronVendor";
 import { describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 
 useVendorSource();
@@ -15,6 +15,7 @@ const { createVaultCards } = await import("../electron/vault-cards.cjs");
 const { createSiteSecrets } = await import("../electron/site-secrets.cjs");
 const { createVaultHost } = await import("../electron/vault-host.cjs");
 const pay = await import("../electron/vault-card-pay.cjs");
+const profile = await import("../electron/ephemeral-profile.cjs");
 const { expiryTyped, typeCardField } = await import("../electron/browser-card-fill.cjs");
 const { createSiteSecretTools } = await import("../electron/browser-secret-fill.cjs");
 const { executeCredentialVaultRequest, parseCredentialVaultRequest } = await import(
@@ -193,31 +194,55 @@ describe("Touch ID", () => {
     canPromptTouchID: () => true,
     promptTouchID: async () => {}
   };
-  test("a packaged or non-ephemeral app always uses the system's prompt", () => {
+  /** Runs main's own profile wiring on a stand-in app, then builds Touch ID the way main does. */
+  function touchIdAsMainDoes(isPackaged: boolean, env: Record<string, string>) {
+    const paths = new Map<string, string>([["temp", tmpdir()]]);
+    const app = {
+      isPackaged,
+      setPath: (name: string, value: string) => void paths.set(name, value),
+      getPath: (name: string) => paths.get(name) ?? ""
+    };
+    const applied = profile.applyEphemeralProfile(stand(app), env);
+    const prompted: string[] = [];
+    const touchId = pay.touchIdFor({
+      systemPreferences: { ...system, promptTouchID: async (reason: string) => void prompted.push(reason) },
+      throwaway: profile.onThrowawayProfile(stand(app), applied),
+      env
+    });
+    return { touchId, prompted, applied };
+  }
+  const throwawayFolder = () => {
+    const root = mkdtempSync(path.join(tmpdir(), "arden-ephemeral-dev-"));
+    mkdirSync(path.join(root, "electron"));
+    return path.join(root, "electron");
+  };
+
+  test("the stand-in never answers unless main moved the profile to a throwaway folder", async () => {
+    const elsewhere = mkdtempSync(path.join(tmpdir(), "arden-kept-profile-"));
     for (const [isPackaged, env] of [
-      [true, { ARDEN_EPHEMERAL: "1", ARDEN_TOUCH_ID_STANDIN: "approve" }],
-      [false, { ARDEN_TOUCH_ID_STANDIN: "approve" }],
-      [false, { ARDEN_EPHEMERAL: "0", ARDEN_TOUCH_ID_STANDIN: "approve" }],
-      [false, { ARDEN_EPHEMERAL: "1", ARDEN_TOUCH_ID_STANDIN: "yes" }]
+      // The variables alone, without a profile main applied: the owner's own vault.
+      [false, { ARDEN_EPHEMERAL: "1", ARDEN_TOUCH_ID_STANDIN: "approve" }],
+      // A packaged app never moves its profile.
+      [true, { ARDEN_EPHEMERAL: "1", ARDEN_DESKTOP_USER_DATA: throwawayFolder(), ARDEN_TOUCH_ID_STANDIN: "approve" }],
+      // A kept --profile= folder, or any folder not made by --ephemeral.
+      [false, { ARDEN_EPHEMERAL: "1", ARDEN_DESKTOP_USER_DATA: path.join(elsewhere, "electron"), ARDEN_TOUCH_ID_STANDIN: "approve" }],
+      [false, { ARDEN_EPHEMERAL: "1", ARDEN_DESKTOP_USER_DATA: homedir(), ARDEN_TOUCH_ID_STANDIN: "approve" }],
+      // Not asked for in the right words.
+      [false, { ARDEN_EPHEMERAL: "1", ARDEN_DESKTOP_USER_DATA: throwawayFolder(), ARDEN_TOUCH_ID_STANDIN: "yes" }]
     ] as const) {
-      const prompted: string[] = [];
-      const touchId = pay.touchIdFor({
-        systemPreferences: { ...system, promptTouchID: async (reason: string) => void prompted.push(reason) },
-        isPackaged,
-        env
-      });
-      void touchId.prompt("pay $1.00 at shop");
+      const { touchId, prompted } = touchIdAsMainDoes(isPackaged, env);
+      await touchId.prompt("pay $1.00 at shop");
       expect(prompted).toEqual(["pay $1.00 at shop"]);
     }
   });
 
-  test("only an ephemeral development run may use the stand-in", async () => {
-    const prompted: string[] = [];
-    const touchId = pay.touchIdFor({
-      systemPreferences: { ...system, promptTouchID: async (reason: string) => void prompted.push(reason) },
-      isPackaged: false,
-      env: { ARDEN_EPHEMERAL: "1", ARDEN_TOUCH_ID_STANDIN: "deny" }
+  test("on a throwaway profile main applied, the live check may answer", async () => {
+    const { touchId, prompted, applied } = touchIdAsMainDoes(false, {
+      ARDEN_EPHEMERAL: "1",
+      ARDEN_DESKTOP_USER_DATA: throwawayFolder(),
+      ARDEN_TOUCH_ID_STANDIN: "deny"
     });
+    expect(applied).toContain("arden-ephemeral-dev-");
     await expect(touchId.prompt("pay")).rejects.toThrow();
     expect(prompted).toEqual([]);
   });

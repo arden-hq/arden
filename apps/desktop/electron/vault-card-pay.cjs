@@ -76,20 +76,21 @@ function placeAllowed(grant, field, place) {
 }
 
 /**
- * The Touch ID the payments use. In a packaged app, or without ARDEN_EPHEMERAL=1, it is always the
- * system's. A development run with a throwaway profile may set ARDEN_TOUCH_ID_STANDIN to
- * "approve" or "deny" so the live check can answer the prompt; nothing else can.
+ * The Touch ID the payments use: always the system's, except in a development run whose profile
+ * main actually moved to a throwaway folder (`ephemeral-profile.cjs`), which may set
+ * ARDEN_TOUCH_ID_STANDIN to "approve" or "deny" so the live check can answer the prompt. A
+ * packaged app, the owner's own profile or a kept profile never gets the stand-in.
  * @param {{
  *   systemPreferences: Pick<import("electron").SystemPreferences, "canPromptTouchID" | "promptTouchID">,
- *   isPackaged: boolean,
+ *   throwaway: boolean,
  *   env: Record<string, string | undefined>,
  *   log?: (line: string) => void,
  * }} options
  * @returns {TouchId}
  */
-function touchIdFor({ systemPreferences, isPackaged, env, log = () => {} }) {
+function touchIdFor({ systemPreferences, throwaway, env, log = () => {} }) {
   const answer = env.ARDEN_TOUCH_ID_STANDIN;
-  if (!isPackaged && env.ARDEN_EPHEMERAL === "1" && (answer === "approve" || answer === "deny")) {
+  if (throwaway && (answer === "approve" || answer === "deny")) {
     return {
       canPrompt: () => true,
       prompt: async (reason) => {

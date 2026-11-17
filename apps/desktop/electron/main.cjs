@@ -52,6 +52,7 @@ const { createCredentialVault } = require("./credential-vault.cjs");
 const { createSiteSecrets } = require("./site-secrets.cjs");
 const { createVaultHost } = require("./vault-host.cjs");
 const { touchIdFor } = require("./vault-card-pay.cjs");
+const { applyEphemeralProfile, onThrowawayProfile } = require("./ephemeral-profile.cjs");
 const { createUserTerminalRegistry } = require("./user-terminal.cjs");
 const { createWindowBounds } = require("./window-bounds.cjs");
 const { createServiceLifecycle } = require("./service-lifecycle.cjs");
@@ -99,15 +100,7 @@ const build = buildLabel({
   packaged: app.isPackaged,
   commit: buildCommit({ packaged: app.isPackaged, appPath: app.getAppPath() })
 });
-// `bun run dev --ephemeral` (scripts/dev.mjs) hands a throwaway userData so a
-// run inherits no sign-in, vault, cookies or localStorage. Dev only: a
-// packaged app never moves its profile. Must run before the single-instance
-// lock, which is scoped to userData.
-const ephemeralUserData =
-  !app.isPackaged && process.env.ARDEN_EPHEMERAL === "1"
-    ? process.env.ARDEN_DESKTOP_USER_DATA
-    : undefined;
-if (ephemeralUserData) app.setPath("userData", ephemeralUserData);
+const ephemeralUserData = applyEphemeralProfile(app, process.env);
 
 const logsDir = desktopLogsDir(app, resolveDesktopDataRoot);
 const desktopRecords = createDesktopRecords({ logsDir, app, version: build.label });
@@ -670,7 +663,11 @@ async function startApp() {
     vault: credentialVault,
     siteSecrets,
     tempDirectory: app.getPath("temp"),
-    touchId: touchIdFor({ systemPreferences, isPackaged: app.isPackaged, env: process.env }),
+    touchId: touchIdFor({
+      systemPreferences,
+      throwaway: onThrowawayProfile(app, ephemeralUserData),
+      env: process.env
+    }),
     findTab: (sessionId, tabRef) => browser.findAgentTab(sessionId, tabRef)
   });
   browser.useCardPayments(vault.payments);
