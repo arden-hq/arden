@@ -1,0 +1,200 @@
+import { useState } from "react";
+import { Card } from "@/components/layout/Layout";
+import { StepGlyph } from "@/components/domain/ActivityRows";
+import { AlertCircle, CheckCircle2, ChevronDown, ChevronUp } from "@/components/icons";
+import { ListRow } from "@/components/ui/ListRow";
+import { MotionMark } from "@/components/ui/MotionMark";
+import { operationLabel } from "@/domain/activity/operationLabel";
+import { stepLabel } from "./stepLabel";
+import { WORK_PEEK_SHOWN, foldTail, stepState } from "@/domain/work/workPeek";
+import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
+import { ICON } from "@/lib/theme/icons";
+import { useQuestionStore } from "@/stores/questions";
+import type { ActivityItem, BackgroundAgent } from "@/stores/types";
+
+/** Longest result line a done step shows at its row end. */
+const PREVIEW_MAX = 28;
+
+function FoldRow({
+  open,
+  count,
+  word,
+  onToggle
+}: {
+  readonly open: boolean;
+  readonly count: number;
+  readonly word: "earlier" | "more";
+  readonly onToggle: () => void;
+}) {
+  return (
+    <ListRow
+      as="button"
+      quiet
+      density="compact"
+      lead={open ? <ChevronUp size={ICON.XS} /> : <ChevronDown size={ICON.XS} />}
+      label={open ? "Show fewer" : `${count} ${word}`}
+      onClick={onToggle}
+    />
+  );
+}
+
+function StepRow({ item, onOpen }: { item: ActivityItem; onOpen: () => void }) {
+  const state = stepState(item);
+  const { iconKey } = operationLabel(item);
+  const runId = item.runId;
+  // The question the step waits on, as the ask card words it.
+  const prompt = useQuestionStore((store) => {
+    if (state !== "waiting" || runId === undefined) return null;
+    for (const record of store.records.values()) {
+      if (record.status === "open" && record.run_id === runId) return record.content.prompt;
+    }
+    return null;
+  });
+  const words = state === "waiting" ? (prompt ?? stepLabel(item)) : stepLabel(item);
+  const preview = item.preview;
+  const meta =
+    state === "done" && preview !== undefined && preview !== "" && preview.length <= PREVIEW_MAX
+      ? preview
+      : undefined;
+  let lead = <StepGlyph iconKey={iconKey} errored={state === "failed"} />;
+  if (state === "running")
+    lead = <MotionMark motion="relay" size={ICON.XS} className="text-accent" />;
+  if (state === "waiting")
+    lead = <MotionMark motion="breathe" size={ICON.XS} className="text-accent" />;
+  const live = state === "running" || state === "waiting";
+  return (
+    <ListRow
+      as="button"
+      tone={state === "failed" ? "danger" : undefined}
+      lead={lead}
+      label={
+        live ? (
+          <span className={state === "waiting" ? "font-medium text-warn" : "font-medium text-ink"}>
+            {words}
+          </span>
+        ) : (
+          words
+        )
+      }
+      meta={meta}
+      onClick={onOpen}
+    />
+  );
+}
+
+/** One card of steps, newest `cap` shown, the rest behind "N earlier". `live` is a running line
+ *  that has no step of its own yet; it is the last row. */
+export function StepRows({
+  steps,
+  cap,
+  live,
+  onOpen,
+  onOpenEarlier
+}: {
+  readonly steps: readonly ActivityItem[];
+  readonly cap: number;
+  readonly live?: string | null | undefined;
+  readonly onOpen: (item: ActivityItem) => void;
+  readonly onOpenEarlier?: (() => void) | undefined;
+}) {
+  const [open, setOpen] = useState(false);
+  const { shown } = foldTail(steps, cap, open);
+  const toggle = () => {
+    if (!open) onOpenEarlier?.();
+    setOpen(!open);
+  };
+  const last = steps.at(-1);
+  const extra =
+    live !== null && live !== undefined && (last === undefined || stepLabel(last) !== live);
+  return (
+    <Card kind="rows">
+      {steps.length > cap && (
+        <FoldRow open={open} count={steps.length - cap} word="earlier" onToggle={toggle} />
+      )}
+      {shown.map((item) => (
+        <StepRow key={item.id} item={item} onOpen={() => onOpen(item)} />
+      ))}
+      {extra && (
+        <ListRow
+          lead={<MotionMark motion="relay" size={ICON.XS} className="text-accent" />}
+          label={<span className="font-medium text-ink">{live}</span>}
+        />
+      )}
+    </Card>
+  );
+}
+
+function WorkingHelper({ agent, onOpen }: { agent: BackgroundAgent; onOpen: () => void }) {
+  const child = agent.childSessionId ?? null;
+  const status = useSessionLiveStatus({
+    sessionId: child,
+    runId: agent.activeRunId ?? null,
+    // The first view loads nothing new: the words come from the pushed session row, not run progress.
+    observeProgress: false
+  });
+  return (
+    <ListRow
+      as="button"
+      density="tall"
+      disabled={child === null}
+      lead={
+        <MotionMark
+          motion={agent.status === "waiting" ? "breathe" : "relay"}
+          size={ICON.XS}
+          className="text-accent"
+        />
+      }
+      label={<span className="font-medium text-ink">{agent.command}</span>}
+      detail={status.line ?? undefined}
+      onClick={onOpen}
+    />
+  );
+}
+
+/** The helpers of the turn in one card: working ones first, then finished ones folded at three. */
+export function HelperRows({
+  working,
+  finished,
+  onOpen
+}: {
+  readonly working: readonly BackgroundAgent[];
+  readonly finished: readonly BackgroundAgent[];
+  readonly onOpen: (agent: BackgroundAgent) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const { shown } = foldTail(finished, WORK_PEEK_SHOWN, open);
+  if (working.length + finished.length === 0) return null;
+  return (
+    <Card kind="rows">
+      {working.map((agent) => (
+        <WorkingHelper key={agent.taskId} agent={agent} onOpen={() => onOpen(agent)} />
+      ))}
+      {shown.map((agent) => (
+        <ListRow
+          key={agent.taskId}
+          as="button"
+          quiet
+          tone={agent.status === "failed" ? "danger" : undefined}
+          disabled={agent.childSessionId === undefined}
+          lead={
+            agent.status === "failed" ? (
+              <AlertCircle size={ICON.XS} />
+            ) : (
+              <CheckCircle2 size={ICON.XS} />
+            )
+          }
+          label={agent.command}
+          onClick={() => onOpen(agent)}
+        />
+      ))}
+      {finished.length > WORK_PEEK_SHOWN && (
+        <FoldRow
+          open={open}
+          count={finished.length - WORK_PEEK_SHOWN}
+          word="more"
+          onToggle={() => setOpen(!open)}
+        />
+      )}
+    </Card>
+  );
+}

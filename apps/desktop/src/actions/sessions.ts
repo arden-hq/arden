@@ -102,6 +102,7 @@ export async function switchSession(
   setState({ workspace: null });
   viewState().closePalette();
   getState().setAgentChatPeek(null);
+  getState().setWorkPeek(null);
   getState().setCurrentSession(sessionId);
   materializeSessionSyncState(lease.sync.getSnapshot());
   const focus = historyOptions.focusMessageId

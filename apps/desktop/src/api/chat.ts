@@ -11,6 +11,8 @@ import {
   type HistoryResponse,
   type HistoryRouteOptions,
   type QueuedChatMessages,
+  type ToolCallResponse,
+  type ToolCallRouteOptions,
   type RunsStatus,
   type TurnWorkResponse,
   type TurnWorkRouteOptions,
@@ -85,6 +87,13 @@ export function getChatHistoryApi(options: HistoryRouteOptions): Promise<History
 
 export function getTurnWorkApi(options: TurnWorkRouteOptions): Promise<TurnWorkResponse> {
   return apiDecoded(chatRoutes.turnWork(options), chatDecoders.turnWork);
+}
+
+export function getToolCallApi(
+  options: ToolCallRouteOptions,
+  init: { readonly signal?: AbortSignal } = {}
+): Promise<ToolCallResponse> {
+  return apiDecoded(chatRoutes.toolCall(options), chatDecoders.toolCall, init);
 }
 
 export function getToolResultValueApi(

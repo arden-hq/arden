@@ -14,14 +14,15 @@ export type RunProgressState =
 
 interface Entry {
   state: RunProgressState;
-  readonly listeners: Set<() => void>;
+  // Each subscriber's own check interval; the entry polls at the shortest one.
+  readonly listeners: Map<() => void, number>;
   controller: AbortController | undefined;
   timer: ReturnType<typeof setTimeout> | undefined;
   dueAt: number | undefined;
   dirty: boolean;
 }
 
-function createRunProgressStore({
+export function createRunProgressStore({
   read,
   visible = () => true,
   intervalMs = 5_000
@@ -33,9 +34,10 @@ function createRunProgressStore({
   const entries = new Map<string, Entry>();
   const publish = (entry: Entry, state: RunProgressState) => {
     entry.state = state;
-    for (const listener of entry.listeners) listener();
+    for (const listener of entry.listeners.keys()) listener();
   };
   const current = (runId: string, entry: Entry) => entries.get(runId) === entry;
+  const intervalOf = (entry: Entry) => Math.min(...entry.listeners.values());
   const terminal = (entry: Entry) =>
     entry.state.kind === "fresh" && !isActiveRunStatus(entry.state.value.status);
   const schedule = (runId: string, entry: Entry, delay: number) => {
@@ -77,17 +79,21 @@ function createRunProgressStore({
       if (entry.controller !== controller) return;
       entry.controller = undefined;
       if (current(runId, entry) && visible() && !terminal(entry))
-        schedule(runId, entry, entry.dirty ? 100 : intervalMs);
+        schedule(runId, entry, entry.dirty ? 100 : intervalOf(entry));
     }
   };
   return {
     getSnapshot: (runId: string): RunProgressState | undefined => entries.get(runId)?.state,
-    subscribe(runId: string, listener: () => void): () => void {
+    subscribe(
+      runId: string,
+      listener: () => void,
+      options: { readonly intervalMs?: number } = {}
+    ): () => void {
       let entry = entries.get(runId);
       if (!entry) {
         entry = {
           state: { kind: "loading" },
-          listeners: new Set(),
+          listeners: new Map(),
           controller: undefined,
           timer: undefined,
           dueAt: undefined,
@@ -95,8 +101,14 @@ function createRunProgressStore({
         };
         entries.set(runId, entry);
       }
-      entry.listeners.add(listener);
+      const own = options.intervalMs ?? intervalMs;
+      const shorter = entry.listeners.size > 0 && own < intervalOf(entry);
+      entry.listeners.set(listener, own);
       if (entry.listeners.size === 1) void load(runId, entry);
+      // `schedule` only ever moves a timer earlier, so a watcher joining a run that waits on the
+      // long interval pulls the next check in without delaying anyone else.
+      else if (shorter && !entry.controller && visible() && !terminal(entry))
+        schedule(runId, entry, own);
       return () => {
         entry.listeners.delete(listener);
         if (entry.listeners.size !== 0) return;
@@ -187,9 +199,13 @@ export function invalidateRunProgress(input: {
   progress.invalidate(input);
 }
 
-export function subscribeRunProgress(runId: string, listener: () => void): () => void {
+export function subscribeRunProgress(
+  runId: string,
+  listener: () => void,
+  options?: { readonly intervalMs?: number }
+): () => void {
   if (observers++ === 0) document.addEventListener("visibilitychange", onVisibility);
-  const release = progress.subscribe(runId, listener);
+  const release = progress.subscribe(runId, listener, options);
   return () => {
     release();
     if (--observers === 0) document.removeEventListener("visibilitychange", onVisibility);

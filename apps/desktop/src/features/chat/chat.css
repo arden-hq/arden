@@ -518,7 +518,10 @@
 
 .board-live-row:disabled {
   opacity: 1;
-  cursor: default;
+}
+
+.board-live-row:enabled {
+  cursor: pointer;
 }
 
 .board-live-row__glyph {

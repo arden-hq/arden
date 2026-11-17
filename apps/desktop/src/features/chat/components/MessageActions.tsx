@@ -6,10 +6,15 @@ import {
   type ComponentPropsWithoutRef
 } from "react";
 import { createPortal } from "react-dom";
-import { PencilEdit02, Reply } from "@/components/icons";
+import { LeftToRightListBullet, PencilEdit02, Reply } from "@/components/icons";
 import { MessageBox } from "@/components/layout/MessageBox";
 import { ActionTime } from "@/components/layout/ActionTime";
-import { useStore } from "@/stores";
+import { useStore, type State } from "@/stores";
+import { openWorkPeek } from "@/actions/workPeek";
+import { selectTurnSteps } from "@/stores/work-peek";
+import { selectTurnWork } from "@/stores/turn-work";
+import { hasVisibleTurnWork } from "@/domain/chat/turnWorkVisibility";
+import { turnAnswerId } from "@/features/chat/lib/phaseEntryOrder";
 import { editMessage, replyToMessage } from "@/features/chat/lib/messageActions";
 import { ICON } from "@/lib/theme/icons";
 import { Button } from "@/components/ui/Button";
@@ -127,6 +132,10 @@ function MessageActionButtons({ id, role }: { id: string; role: MessageRole }) {
     );
   });
 
+  const stepsTurnId = useStore((s) =>
+    role === "assistant" ? answeredTurnWithSteps(s, id) : undefined
+  );
+
   return (
     <>
       <CopyButton
@@ -159,9 +168,39 @@ function MessageActionButtons({ id, role }: { id: string; role: MessageRole }) {
           <PencilEdit02 size={ICON.SM} />
         </Button>
       )}
+      {stepsTurnId !== undefined && (
+        <Button
+          iconOnly
+          size="sm"
+          iconTone="faint"
+          onClick={() => {
+            const sessionId = useStore.getState().currentSessionId;
+            if (sessionId !== null) openWorkPeek({ sessionId, turnId: stepsTurnId });
+          }}
+          title="Show steps"
+        >
+          <LeftToRightListBullet size={ICON.SM} />
+        </Button>
+      )}
       {startedAt !== undefined && <MessageTimestamp at={startedAt} role={role} />}
     </>
   );
+}
+
+/** The turn this message answers when that turn has steps worth showing. */
+function answeredTurnWithSteps(state: State, id: string): string | undefined {
+  const message = state.messages.get(id);
+  const turnId = message?.turnId;
+  if (turnId === undefined) return undefined;
+  // A turn that just ended can still carry the meta it started with (no work counted yet),
+  // so steps already in the store count too.
+  const counted = hasVisibleTurnWork({ turn: message?.turn ?? state.messages.get(turnId)?.turn });
+  const steps = selectTurnSteps(state, turnId).length;
+  // Work already loaded with no peek steps (plumbing only) has nothing to show.
+  const loaded = selectTurnWork(state, turnId).page !== undefined;
+  if (steps === 0 && (!counted || loaded)) return undefined;
+  const itemIds = state.order.filter((key) => state.messages.get(key)?.turnId === turnId);
+  return turnAnswerId(itemIds, (key) => state.messages.get(key)) === id ? turnId : undefined;
 }
 
 export function MessageTimestamp({ at, role = "assistant" }: { at: number; role?: MessageRole }) {

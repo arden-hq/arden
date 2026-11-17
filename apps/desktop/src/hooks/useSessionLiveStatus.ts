@@ -10,12 +10,15 @@ export function useSessionLiveStatus({
   sessionId,
   runId,
   live,
-  observeProgress = true
+  observeProgress = true,
+  watch = false
 }: {
   readonly sessionId: string | null;
   readonly runId: string | null;
   readonly live?: Omit<Parameters<typeof primaryRunActivity>[0], "purpose">;
   readonly observeProgress?: boolean;
+  /** True while a person is looking at this run: its progress is checked every second. */
+  readonly watch?: boolean;
 }): {
   readonly readout: ReturnType<typeof primaryRunActivity>["readout"];
   readonly line: string | null;
@@ -63,7 +66,9 @@ export function useSessionLiveStatus({
           (agent) => agent.childSessionId === sessionId && agent.activeRunId === runId
         )?.status
   );
-  const progress = useRunProgress(live === undefined && observeProgress ? runId : null);
+  const progress = useRunProgress(live === undefined && observeProgress ? runId : null, {
+    watch
+  });
   const inferredControl = foregroundRunControl({
     approvalPending,
     connectionLabel: connectionLabel ?? null,
@@ -81,7 +86,8 @@ export function useSessionLiveStatus({
       ? { kind: current.delegated }
       : foreground;
   const delegatedProgress = useRunProgress(
-    live !== undefined ? (current.delegatedRunId ?? null) : null
+    live !== undefined ? (current.delegatedRunId ?? null) : null,
+    { watch }
   );
   const activity = primaryRunActivity({
     ...(live ?? { reading, work: "model" }),

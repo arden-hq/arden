@@ -5,6 +5,7 @@ import {
   useReducedMotionConfig,
   type MotionStyle
 } from "motion/react";
+import "@/components/workspace/peek-ticket.css";
 import { useExitDeadline, usePresenceInert } from "@/lib/motion/presence";
 import { useEffect, useLayoutEffect, useRef, type ReactNode, useState } from "react";
 import {

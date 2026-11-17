@@ -19,5 +19,6 @@ export function openAgentChat(agent: BackgroundAgent): void {
       }
     }
   }
+  state.setWorkPeek(null);
   state.setAgentChatPeek({ sessionId: childSessionId, anchorMessageId: rootId ?? null });
 }

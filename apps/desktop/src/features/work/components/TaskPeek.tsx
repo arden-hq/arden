@@ -24,6 +24,7 @@ import { useFold } from "@/components/ui/useFold";
 import { WorkspaceResizeHandle } from "@/components/workspace/WorkspaceResizeHandle";
 import { localWidth } from "@/hooks/useDragWidth";
 import { PeekSurface } from "@/components/workspace/PeekSurface";
+import { useRetainedPeek } from "@/components/workspace/useRetainedPeek";
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { NestedViews } from "@/components/ui/NestedViews";
 import { ContextMenuRows } from "@/components/ui/ContextMenuRows";
@@ -91,36 +92,9 @@ import { InlineError } from "@/components/ui/InlineError";
 
 export function TaskPeek() {
   const itemId = useTaskStore((state) => state.peekId);
-  const [retainedId, setRetainedId] = useState(itemId);
-  const exitFrame = useRef<number | null>(null);
-  useEffect(() => {
-    if (!itemId) return;
-    if (exitFrame.current !== null) {
-      cancelAnimationFrame(exitFrame.current);
-      exitFrame.current = null;
-    }
-    // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- cancels the exit frame in the same step; split, the frame could fire between them
-    setRetainedId(itemId);
-  }, [itemId]);
-  useEffect(
-    () => () => {
-      if (exitFrame.current !== null) cancelAnimationFrame(exitFrame.current);
-    },
-    []
-  );
-  const shown = itemId ?? retainedId;
+  const { shown, onExited } = useRetainedPeek(itemId);
   return shown ? (
-    <TaskPeekQuery
-      key={shown}
-      itemId={shown}
-      open={itemId !== null}
-      onExited={() => {
-        exitFrame.current = requestAnimationFrame(() => {
-          exitFrame.current = null;
-          setRetainedId(null);
-        });
-      }}
-    />
+    <TaskPeekQuery key={shown} itemId={shown} open={itemId !== null} onExited={onExited} />
   ) : null;
 }
 
@@ -158,7 +132,7 @@ function TaskPeekQuery({
         onExited={onExited}
         layer="task-peek"
         ariaLabel={known ? `Task: ${known.text}` : "Task"}
-        className="task-peek work-ticket absolute"
+        className="peek-ticket work-ticket absolute"
       >
         <WorkspaceResizeHandle
           target={documentRoot}

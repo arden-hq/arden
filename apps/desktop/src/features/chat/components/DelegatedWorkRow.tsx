@@ -1,5 +1,7 @@
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
+import { toggleWorkPeek } from "@/actions/workPeek";
 import { useStore } from "@/stores";
+import { selectLatestTurnId } from "@/stores/work-peek";
 import { delegatedWorkState, selectAgentActivityRows } from "@/stores/background-agent-domain";
 import { LiveTraceRowView } from "@/features/chat/components/LiveTraceRow";
 
@@ -22,11 +24,20 @@ export function DelegatedWorkRow({
       reading: false
     }
   });
+  // Only this chat's own row opens its newest turn's steps; the helper chat peek shows another session.
+  const turnId = useStore((state) =>
+    sessionId !== null && state.currentSessionId === sessionId ? selectLatestTurnId(state) : null
+  );
   if (status === undefined) return null;
   return (
     <LiveTraceRowView
       readout={activity.readout}
       mirror={mirror ? { sessionId, runId: null } : undefined}
+      onOpen={
+        sessionId !== null && turnId !== null
+          ? () => toggleWorkPeek({ sessionId, turnId })
+          : undefined
+      }
     />
   );
 }

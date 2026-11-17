@@ -58,6 +58,8 @@ function activityToolId(toolCallId: string, execution: unknown): string {
 export function toolResultPatchFrom(event: ToolResultEvent): ActivityItemPatch {
   const patch: ActivityItemPatch = {
     result: event.content ?? event.preview ?? "",
+    // `result` falls back to the short line, so only `preview` tells a short line from full text.
+    ...(event.preview === undefined || event.preview === "" ? {} : { preview: event.preview }),
     status: "executed",
     liveOutput: undefined,
     liveOutputTruncated: undefined

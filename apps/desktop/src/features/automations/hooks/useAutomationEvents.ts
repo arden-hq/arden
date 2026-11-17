@@ -37,6 +37,7 @@ import { coalesce } from "@/lib/data/coalesce";
 import { isReadMarkOnly } from "@/domain/chat/readMark";
 import { showToast } from "@/lib/toast/toast";
 import { publishAutomationEvent } from "@/lib/data/automationEventTaps";
+import { invalidateRunProgress } from "@/stores/run-progress";
 
 interface AutomationProjectionRefreshes {
   automations: () => Promise<void>;
@@ -262,6 +263,7 @@ function handleAutomationEvent(
       store().patchSession(event.session);
       return undefined;
     }
+    invalidateRunProgress({ sessionId: event.session.session_id });
     reread.tasks({ runSessionId: event.session.session_id });
     reread.inbox();
     void reconcileVisibleDecisions(event.session.session_id).catch(() => undefined);

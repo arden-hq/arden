@@ -107,6 +107,7 @@ export function openTaskPeek(
   itemId: string,
   { from, file }: { from?: SpaceTask; file?: number } = {}
 ): void {
+  useStore.getState().setWorkPeek(null);
   useTaskStore.setState({ peekId: itemId, peekSeed: from ?? null, peekFile: file ?? null });
 }
 export function closeTaskPeek(): void {

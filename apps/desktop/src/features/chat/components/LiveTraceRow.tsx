@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { useEffect, useState } from "react";
 import { Clock } from "@/components/icons";
 import { useStore } from "@/stores";
+import { toggleWorkPeek } from "@/actions/workPeek";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import { RunDotLoader } from "@/components/ui/RunDotLoader";
 import { ICON } from "@/lib/theme/icons";
@@ -79,7 +80,18 @@ export function LiveTraceRow({
   if (!status.visible) return null;
   const mirror = { sessionId, runId };
   if (onCard && ongoing !== null) return <LiveNeedRow item={ongoing} mirror={mirror} />;
-  return <LiveTraceRowView key={turnId} readout={status.readout} mirror={mirror} />;
+  return (
+    <LiveTraceRowView
+      key={turnId}
+      readout={status.readout}
+      mirror={mirror}
+      onOpen={
+        sessionId !== null && turnId !== null
+          ? () => toggleWorkPeek({ sessionId, turnId })
+          : undefined
+      }
+    />
+  );
 }
 
 const RECONNECTING_READOUT: LiveReadout = {
@@ -93,11 +105,14 @@ const RECONNECTING_READOUT: LiveReadout = {
 export function LiveTraceRowView({
   readout,
   connected: surfaceConnected,
-  mirror
+  mirror,
+  onOpen
 }: {
   readout: LiveReadout;
   connected?: boolean;
   mirror?: WorkingStripTarget | undefined;
+  /** Opens the turn's steps. Without it the row only reports. */
+  onOpen?: (() => void) | undefined;
 }) {
   const foregroundConnected = useStore((state) => state.connected);
   const connected = surfaceConnected ?? foregroundConnected;
@@ -113,9 +128,10 @@ export function LiveTraceRowView({
   return (
     <button
       type="button"
-      disabled
+      disabled={onOpen === undefined}
+      onClick={onOpen}
       aria-label={label}
-      title={shown.title ?? undefined}
+      title={onOpen === undefined ? (shown.title ?? undefined) : "Show steps"}
       data-active={visible ? "true" : undefined}
       className="board-live-row"
     >

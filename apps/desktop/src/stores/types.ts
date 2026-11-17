@@ -229,6 +229,8 @@ interface ActivityItemBase extends Optional<CallExtensionMap> {
   target: string;
   args?: string | undefined;
   result?: string | undefined;
+  /** The tool's stored short result line, kept apart from `result`, which holds the full text. */
+  preview?: string | undefined;
   compact?: boolean | undefined;
   historyAddress?: { sessionId: string; turnId: string; toolCallId: string } | undefined;
   liveOutput?: string | undefined;
@@ -503,6 +505,12 @@ export interface MarkdownViewState {
 
 export type CachedSessionState = SessionScoped & { sessionView: SessionViewState };
 
+/** The chat-scoped peek on one turn's work: the steps and helpers of that turn. */
+export interface WorkPeekState {
+  readonly sessionId: string;
+  readonly turnId: string;
+}
+
 export interface AgentChatPeekState {
   readonly runId?: string;
   readonly returnTo?: AgentChatPeekState;
@@ -563,6 +571,7 @@ export interface State {
   usage: SessionUsage;
   editingId: string | null;
   agentChatPeek: AgentChatPeekState | null;
+  workPeek: WorkPeekState | null;
   childChatDraft: ChildChatDraftState | null;
   activeActivityId: string | null;
   currentRunId: string | null;
@@ -660,6 +669,7 @@ export interface Actions {
   setEditingId: (id: string | null) => void;
   setReplyTo: (replyTo: ReadonlyArray<ChatReplyContext> | null) => void;
   setAgentChatPeek: (peek: AgentChatPeekState | null) => void;
+  setWorkPeek: (peek: WorkPeekState | null) => void;
   setChildChatDraft: (draft: ChildChatDraftState | null) => void;
   resetUsage: () => void;
   accumulateUsage: (usage: {

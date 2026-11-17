@@ -1,29 +1,3 @@
-:root {
-  --work-ticket-width: var(--work-ticket-w, var(--surface-width-ticket));
-}
-
-.work-ticket {
-  width: var(--work-ticket-width);
-  min-height: 0;
-  max-height: calc(100dvh - 3.5rem - var(--floating-edge));
-  top: 3.5rem;
-  right: var(--floating-edge);
-}
-
-@media (max-width: 60rem) {
-  .work-ticket {
-    left: var(--floating-edge);
-    width: auto;
-  }
-}
-.task-peek-host {
-  display: contents;
-}
-.task-peek {
-  max-width: calc(100vw - 32px);
-  color: var(--ink);
-}
-
 .task-peek__meaning-region {
   flex: none;
   margin-top: var(--space-2-5);
@@ -157,10 +131,6 @@
 .task-peek__panel > [role="alert"] {
   border-top: 0;
   padding-top: 0;
-}
-.task-peek :where(.layout-body[data-body="peek"]) p {
-  font-size: var(--text-label);
-  line-height: var(--leading-reading);
 }
 .task-peek__label {
   display: flex;

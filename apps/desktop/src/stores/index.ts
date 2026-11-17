@@ -138,6 +138,7 @@ export const useStore = create<State & Actions>((set, get) => ({
   usage: initialUsage,
   editingId: null,
   agentChatPeek: null,
+  workPeek: null,
   childChatDraft: loadChildChatDraft(),
   activeActivityId: null,
   currentRunId: null,
@@ -184,6 +185,7 @@ export const useStore = create<State & Actions>((set, get) => ({
   clearPanelTarget: (panel) => set((state) => reduceClearPanelTarget(state, panel)),
   setPanelCurrent: (panel, current) => set((state) => reduceSetPanelCurrent(state, panel, current)),
 
+  setWorkPeek: (workPeek) => set({ workPeek }),
   setActiveActivityId: (activeActivityId) => set({ activeActivityId }),
 
   appendActivityItem: (activityId, item) =>

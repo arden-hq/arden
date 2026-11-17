@@ -5,6 +5,7 @@ import { NativePreview } from "@/app/shell/NativePreview";
 import type { useNativePreview } from "@/app/shell/useNativePreview";
 import type { ShellState } from "@/app/shell/useShellState";
 import { AskHost } from "@/components/domain/AskHost";
+import { WorkPeek } from "@/components/domain/work-peek/WorkPeek";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { ModalScrim } from "@/components/ui/ModalScrim";
 import { Toaster } from "@/components/ui/Toaster";
@@ -32,6 +33,7 @@ export function ShellOverlays({
     <>
       {!shell.ownsRail && !taskPeekOpen && <AgentChatPeek />}
       {!shell.ownsRail && <TaskPeek />}
+      {!shell.ownsRail && !taskPeekOpen && <WorkPeek />}
       {!shell.ownsRail && <SpacePanelHost />}
       <ErrorBoundary label="settings">
         <Suspense fallback={null}>
