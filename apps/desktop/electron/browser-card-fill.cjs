@@ -33,11 +33,12 @@ const CARD_FIELDS = new Set(["number", "expiry", "security_code", "name"]);
  * A saved card's field to type, named by the card's id and the field, never a value.
  * @typedef {{ id: string, field: "number" | "expiry" | "security_code" | "name" }} CardFill
  * Only a fill of one field by its node ref, with no value, secret or list beside it.
- * @param {unknown} value
+ * @param {unknown} value undefined when the request names no card
  * @param {{ action: string, alone: boolean, nodeRef: string | undefined }} act
- * @returns {CardFill}
+ * @returns {CardFill | undefined}
  */
 function parseCardFill(value, act) {
+  if (value === undefined) return undefined;
   if (act.action !== "fill" || !act.alone || act.nodeRef === undefined)
     throw new BrowserToolHostError(
       "invalid_browser_request",

@@ -15,6 +15,7 @@ const { targetAnswerer, targetOperation } = require("./browser-target.cjs");
 const { parsePermissionOperation } = require("./browser-permissions.cjs");
 const { createSiteSecretTools } = require("./browser-secret-fill.cjs");
 const { parseCardFill } = require("./browser-card-fill.cjs");
+const { ACTIONS, OPERATION_TYPES, passCardTabGate } = require("./browser-card-gate.cjs");
 const { createBrowserLearningCapture } = require("./browser-procedure-learning.cjs");
 const {
   agentData,
@@ -29,21 +30,6 @@ const NODE_REF = /^@e[1-9][0-9]*$/;
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const SECRET_NAME = /^[a-z][a-z0-9_]{0,47}$/;
 const MAX_UPLOAD_FILES = 10;
-const ACTIONS = new Set(
-  /** @type {const} */ ([
-    "click",
-    "dblclick",
-    "hover",
-    "focus",
-    "fill",
-    "type",
-    "press",
-    "select",
-    "check",
-    "uncheck",
-    "scroll"
-  ])
-);
 const TARGET_KINDS = new Set(
   /** @type {const} */ (["role", "text", "label", "placeholder", "alt", "title", "testid"])
 );
@@ -67,7 +53,7 @@ const WAIT_CONDITIONS = new Set(
  *     | { action: "scroll", direction?: ScrollDirection, amount?: number, target?: undefined, value?: string, values?: undefined, secret?: undefined, card?: undefined }
  *     | { action: "fill" | "type", target: BrowserTarget, value: string, values?: undefined, secret?: undefined, card?: undefined }
  *     | { action: "fill", target: Extract<BrowserTarget, { nodeRef: string }>, secret: string, value?: undefined, values?: undefined, card?: undefined }
- *     | { action: "fill", target: Extract<BrowserTarget, { nodeRef: string }>, card: CardFill, value?: undefined, values?: undefined, secret?: undefined }
+ *     | { action: "fill", target: Extract<BrowserTarget, { nodeRef: string }>, card: import("./browser-card-fill.cjs").CardFill, value?: undefined, values?: undefined, secret?: undefined }
  *     | { action: "select", target: BrowserTarget, values: string[], value?: string, secret?: undefined, card?: undefined }
  *     | { action: "click" | "dblclick" | "hover" | "focus" | "check" | "uncheck", target: BrowserTarget, value?: string, values?: undefined, secret?: undefined, card?: undefined })} BrowserActOperation
  */
@@ -96,7 +82,6 @@ const WAIT_CONDITIONS = new Set(
 /** @typedef {Pick<InstanceType<typeof import("./agent-browser-adapter.cjs").AgentBrowserAdapter>, "execute" | "release">} BrowserToolAdapter */
 /** @typedef {Pick<ReturnType<typeof import("./site-secrets.cjs").createSiteSecrets>, "names" | "resolve" | "values" | "list">} BrowserSiteSecrets */
 /** @typedef {Pick<ReturnType<typeof import("./vault-card-pay.cjs").createCardPayments>, "grantFor" | "resolveCard">} BrowserCardPayments */
-/** @typedef {import("./browser-card-fill.cjs").CardFill} CardFill */
 
 /** @param {unknown} value @returns {Record<string, unknown> | null} */
 function record(value) {
@@ -186,7 +171,7 @@ function parseTarget(value) {
 /** @param {unknown} value @returns {BrowserOperation} */
 function parseOperation(value) {
   const input = record(value);
-  if (!input || typeof input.type !== "string") {
+  if (!input || typeof input.type !== "string" || !OPERATION_TYPES.has(input.type)) {
     throw new BrowserToolHostError("invalid_browser_request", "Invalid browser operation");
   }
   if (input.type === "pointer") {
@@ -290,11 +275,11 @@ function parseOperation(value) {
         "A site secret fills one field by its node ref, with no value"
       );
     }
-    const alone = secret === undefined && valueText === undefined && input.values === undefined;
-    const card =
-      input.card === undefined
-        ? undefined
-        : parseCardFill(input.card, { action, alone, nodeRef: target?.nodeRef });
+    const card = parseCardFill(input.card, {
+      action,
+      alone: secret === undefined && valueText === undefined && input.values === undefined,
+      nodeRef: target?.nodeRef
+    });
     const values = input.values;
     if (
       values !== undefined &&
@@ -535,6 +520,7 @@ function createBrowserToolHost({
       operation: parseOperation(raw?.operation)
     };
     const operation = request.operation;
+    passCardTabGate(manager, operation);
     if (["open", "act", "pointer", "upload"].includes(operation.type)) {
       const tabRef = "tabRef" in operation ? operation.tabRef : undefined;
       if (tabRef !== undefined) requireSessionTab(manager, request.sessionId, tabRef);
@@ -623,8 +609,10 @@ function createBrowserToolHost({
             maxOutputChars: operation.maxChars
           })
         );
-        // Scrubbed before it is cut to size: a cut inside a typed value would leave part of it.
-        const result = boundPageData(secrets.scrubPage(tab, page), operation.maxChars);
+        // Scrubbed before it is cut to size (a cut inside a typed value would leave part of it),
+        // and before its targets are read, which also reach the model.
+        const shown = secrets.scrubPage(tab, page);
+        const result = boundPageData(shown, operation.maxChars);
         const current = requireSessionTab(manager, request.sessionId, tab.id);
         if (current !== tab || current.revision !== revision) {
           throw new BrowserToolHostError(
@@ -641,7 +629,7 @@ function createBrowserToolHost({
           preview: operation.mode === "text" ? "Read page" : "Browser snapshot",
           data: { tab: publicTab, origin: tabOrigin(tab), snapshot: result },
           ...(operation.mode === "interactive"
-            ? { observation: { tabRef: tab.id, revision, targets: snapshotTargets(page) } }
+            ? { observation: { tabRef: tab.id, revision, targets: snapshotTargets(shown) } }
             : {})
         };
       } catch (cause) {

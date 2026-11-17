@@ -4,7 +4,7 @@ const { targetMiss } = require("./browser-targets.cjs");
 const { originMatches, redactSecrets } = require("./site-secrets.cjs");
 const { focusedCardFrameIs, typeCardField } = require("./browser-card-fill.cjs");
 const { checkFocus, topFrameId, typedIntoChecked } = require("./browser-field-check.cjs");
-const { cardNumberSpellings, cardTitle } = require("./vendor/std.cjs");
+const { cardTitle } = require("./vendor/std.cjs");
 const { isRecord } = require("./unknown.cjs");
 
 /** @param {unknown} value @returns {Record<string, unknown> | null} */
@@ -26,28 +26,6 @@ const SECRET_REFUSALS = {
 
 const TYPING_REFUSED =
   "Arden did not type this text, so nothing was changed. Take a fresh interactive snapshot, or ask the user to type it with Take control.";
-
-/**
- * After a card field is typed, a key press on that page may only be one that types nothing
- * (Enter, Tab, an arrow), never a character or a key that makes one (Digit1, KeyA, Numpad7).
- * @param {string} key
- */
-const namedKey = (key) => TYPES_NOTHING.has(key);
-const TYPES_NOTHING = new Set([
-  "Enter",
-  "Tab",
-  "Escape",
-  "Backspace",
-  "Delete",
-  "ArrowUp",
-  "ArrowDown",
-  "ArrowLeft",
-  "ArrowRight",
-  "Home",
-  "End",
-  "PageUp",
-  "PageDown"
-]);
 
 /**
  * Hides a typed card number however the page spaces it: its digits in order, with up to three
@@ -92,12 +70,9 @@ const scrub = (text, typed) => redactNumbers(redactSecrets(text, typed.values), 
 const SCREENSHOT_REFUSED =
   "Arden typed a saved secret on this page, so it takes no screenshot of it until the page loads again. Use browser_snapshot instead.";
 
-const CARD_SCREENSHOT_REFUSED =
-  "Arden typed a card in this tab, so it takes no screenshot of this tab again. Use browser_snapshot instead.";
-
 const MARK_WORLD = 7_313;
 
-/** @type {Record<import("./browser-tool-host.cjs").CardFill["field"], string>} */
+/** @type {Record<import("./browser-card-fill.cjs").CardFill["field"], string>} */
 const CARD_FIELD_WORDS = {
   number: "number",
   expiry: "expiry",
@@ -271,7 +246,7 @@ function createSiteSecretTools({
   onTypedSecret,
   cardPayments = () => null
 }) {
-  /** @typedef {{ values: Set<string>, card: boolean, token: string, held: boolean, epoch: number }} Mark */
+  /** @typedef {{ values: Set<string>, token: string, held: boolean, epoch: number }} Mark */
   /** @type {WeakMap<import("electron").WebContents, Mark>} */
   const marks = new WeakMap();
   /** @type {Set<string>} */
@@ -310,7 +285,7 @@ function createSiteSecretTools({
 
   /**
    * @param {import("./browser-manager.cjs").BrowserTab} tab
-   * @param {{ values: readonly string[], card?: boolean }} typed
+   * @param {{ values: readonly string[] }} typed
    * @param {string} token
    */
   const mark = (tab, typed, token) => {
@@ -319,13 +294,12 @@ function createSiteSecretTools({
     let current = marks.get(guest);
     if (!current) {
       /** @type {Mark} */
-      const created = { values: new Set(), card: false, token, held: true, epoch: 0 };
+      const created = { values: new Set(), token, held: true, epoch: 0 };
       current = created;
       marks.set(guest, created);
       guest.on("did-navigate", () => void settle(guest, created));
     }
     for (const value of typed.values) current.values.add(value);
-    if (typed.card === true) current.card = true;
     current.epoch += 1;
     current.held = true;
   };
@@ -392,12 +366,6 @@ function createSiteSecretTools({
     return current?.held ? [...current.values] : [];
   };
 
-  /** @param {import("./browser-manager.cjs").BrowserTab} tab */
-  const cardTypedInto = (tab) => {
-    const current = tab.guest ? marks.get(tab.guest) : undefined;
-    return current?.held === true && current.card;
-  };
-
   /** @param {unknown} sessionId @param {unknown} tabRef */
   const tabOfRef = (sessionId, tabRef) => {
     if (typeof sessionId !== "string" || typeof tabRef !== "string") return undefined;
@@ -444,7 +412,7 @@ function createSiteSecretTools({
    * takes no other typing, the tab no screenshot for its whole life, the number is scrubbed from
    * every result for the tab, and page reads of the tab show no text field's value.
    * @param {string} sessionId
-   * @param {{ tabRef: string, profileRef: string, origin: string, expectedRevision: number, card: import("./browser-tool-host.cjs").CardFill, target: { nodeRef: string } }} operation
+   * @param {{ tabRef: string, profileRef: string, origin: string, expectedRevision: number, card: import("./browser-card-fill.cjs").CardFill, target: { nodeRef: string } }} operation
    * @param {AbortSignal | undefined} signal
    */
   const fillCard = async (sessionId, operation, signal) => {
@@ -468,7 +436,6 @@ function createSiteSecretTools({
     }
     tab.revision += 1;
     const token = tokenFor(tab);
-    const typed = { values: [...cardNumberSpellings(saved.card.number)], card: true };
     await typeCardField({
       adapter,
       tab,
@@ -480,10 +447,8 @@ function createSiteSecretTools({
       nodeRef: operation.target.nodeRef,
       signal,
       beforeTyping: () => plantMark(guest, token),
-      onTyped: () => {
-        mark(tab, typed, token);
-        holdCard(tab, saved.card.number);
-      },
+      // From the first card field typed, the card-tab gate holds the tab for its whole life.
+      onTyped: () => holdCard(tab, saved.card.number),
       confirm: () =>
         readMark(guest).then(
           (found) => found === token,
@@ -599,8 +564,6 @@ function createSiteSecretTools({
     },
     /** @param {import("./browser-manager.cjs").BrowserTab} tab */
     refuseScreenshot: (tab) => {
-      if (cardTabs.has(tab) || tab.cardTyped)
-        throw new BrowserToolHostError("browser_action_failed", CARD_SCREENSHOT_REFUSED);
       if (typedInto(tab).length > 0) {
         throw new BrowserToolHostError("browser_action_failed", SCREENSHOT_REFUSED);
       }
@@ -614,13 +577,6 @@ function createSiteSecretTools({
       const typed = [...(operation.values ?? [])];
       if (operation.value !== undefined && operation.action !== "scroll")
         typed.push(operation.value);
-      if (
-        operation.action === "press" &&
-        operation.value !== undefined &&
-        !namedKey(operation.value) &&
-        cardTypedInto(tab)
-      )
-        throw new BrowserToolHostError("browser_action_failed", TYPING_REFUSED);
       if (typed.length === 0) return;
       if (stopped.has(sessionId) || (operation.action !== "press" && typedInto(tab).length > 0)) {
         throw new BrowserToolHostError("browser_action_failed", TYPING_REFUSED);

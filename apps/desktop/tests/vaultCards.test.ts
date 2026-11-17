@@ -4,6 +4,7 @@
 // (electron/browser-card-fill.cjs), and the scrub of a tab a card was typed into
 // (electron/browser-secret-fill.cjs).
 import { useVendorSource } from "./electronVendor";
+import { errorMessage } from "@arden-hq/std/errors";
 import { describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync } from "node:fs";
@@ -19,6 +20,8 @@ const profile = await import("../electron/ephemeral-profile.cjs");
 const { expiryTyped, typeCardField } = await import("../electron/browser-card-fill.cjs");
 const { createSiteSecretTools } = await import("../electron/browser-secret-fill.cjs");
 const { sleepTab } = await import("../electron/browser-residency.cjs");
+const gate = await import("../electron/browser-card-gate.cjs");
+const toolHost = await import("../electron/browser-tool-host.cjs");
 const { executeCredentialVaultRequest, parseCredentialVaultRequest } = await import(
   "../electron/credential-vault-broker.cjs"
 );
@@ -743,14 +746,6 @@ describe("a tab a card was typed into", () => {
     expect(tools.scrubPage(stand(page.tab), { snapshot })).toEqual({ snapshot: bare });
   });
 
-  test("screenshots of the tab stay refused for its whole life", async () => {
-    const { page, tools, fill } = await typedTab();
-    await fill("number");
-    expect(() => tools.refuseScreenshot(stand(page.tab))).toThrow("no screenshot of this tab again");
-    page.navigate(`${SHOP}/done`);
-    expect(() => tools.refuseScreenshot(stand(page.tab))).toThrow("no screenshot of this tab again");
-  });
-
   test("Back cannot bring the typed values back: the typed page's history entry is removed when the tab leaves it", async () => {
     const { page, fill } = await typedTab();
     await fill("number");
@@ -775,23 +770,10 @@ describe("a tab a card was typed into", () => {
     expect(kept.sleeping?.entries.map((entry) => entry.pageState)).toEqual(["cart-state", "checkout-state"]);
   });
 
-  test("text that may not have landed in the checked field: outcome unknown, and the tab is locked as if typed", async () => {
-    const { page, tools, fill } = await typedTab({ steal: true });
+  test("text that may not have landed in the checked field: outcome unknown, and the tab is held as if typed", async () => {
+    const { page, fill } = await typedTab({ steal: true });
     await expect(fill("number")).rejects.toThrow("could not confirm it went into the card field");
-    expect(() => tools.refuseScreenshot(stand(page.tab))).toThrow();
-    await expect(
-      tools.refuseTypedSecret("s1", stand(page.tab), stand({ ...act, action: "fill", value: "x" }))
-    ).rejects.toThrow("did not type");
-  });
-
-  test("after a card, only keys that type nothing are pressed on that page", async () => {
-    const { page, tools, fill } = await typedTab();
-    await fill("number");
-    for (const key of ["1", "Digit1", "Numpad7", "KeyA", "Shift+1"])
-      await expect(
-        tools.refuseTypedSecret("s1", stand(page.tab), stand({ ...act, action: "press", value: key }))
-      ).rejects.toThrow("did not type");
-    await tools.refuseTypedSecret("s1", stand(page.tab), stand({ ...act, action: "press", value: "Enter" }));
+    expect(page.tab.cardTyped).toBe(true);
   });
 
   test("page text is scrubbed before it is cut to size", async () => {
@@ -860,5 +842,107 @@ describe("the password fill", () => {
     const frame = passwordTools({ origin: SHOP, ancestors: [], field: "frame" });
     await expect(frame.fill()).rejects.toThrow("embedded frame");
     expect([...text.page.typed, ...frame.page.typed]).toEqual([]);
+  });
+});
+
+describe("the card-tab gate: default deny, one table", () => {
+  test("every browser operation and every action has an entry, so a new one cannot ship without a decision", () => {
+    expect([...gate.OPERATION_TYPES].sort()).toEqual(Object.keys(gate.OPERATION_RULES).sort());
+    expect([...gate.ACTIONS].sort()).toEqual(Object.keys(gate.ACT_RULES).sort());
+  });
+
+  const TAB = "browser-tab-1";
+  const base = { tabRef: TAB, profileRef: "default", origin: SHOP, expectedRevision: 3 };
+  const allowed = [
+    { type: "snapshot", tabRef: TAB, mode: "interactive", maxChars: 16_000 },
+    { type: "snapshot", tabRef: TAB, mode: "text", maxChars: 16_000 },
+    { type: "act", ...base, action: "click", target: { nodeRef: "@e2", exact: false } },
+    { type: "act", ...base, action: "press", value: "Enter" },
+    { type: "act", ...base, action: "press", value: "Tab" },
+    { type: "act", ...base, action: "press", value: "Escape" },
+    { type: "act", ...base, action: "scroll", direction: "down" },
+    { type: "act", ...base, action: "fill", target: { nodeRef: "@e6", exact: false }, card: { id: "c".repeat(24), field: "security_code" } },
+    { type: "wait", tabRef: TAB, condition: "time", value: "500", timeoutMs: 1_000 },
+    { type: "wait", tabRef: TAB, condition: "load", value: "load", timeoutMs: 1_000 },
+    { type: "wait", tabRef: TAB, condition: "url", value: "**/thanks", timeoutMs: 1_000 },
+    { type: "close", tabRef: TAB },
+    { type: "card_frame", tabRef: TAB, shop: SHOP, frame: STRIPE }
+  ];
+  const refused = [
+    // The reviewer's oracle: a selector that answers yes or no about a typed value.
+    { type: "wait", tabRef: TAB, condition: "element", value: 'input[autocomplete=cc-csc][value^="7"]', timeoutMs: 300 },
+    { type: "snapshot", tabRef: TAB, mode: "interactive", scope: 'input[value="737"]', maxChars: 16_000 },
+    { type: "wait", tabRef: TAB, condition: "text", value: "737", timeoutMs: 300 },
+    { type: "wait", tabRef: TAB, condition: "download", timeoutMs: 300 },
+    { type: "open", url: `${SHOP}/#000.001.737`, disposition: "current", tabRef: TAB, profileRef: "default" },
+    { type: "screenshot", tabRef: TAB, annotated: false },
+    { type: "target", tabRef: TAB, nodeRef: "@e6" },
+    { type: "upload", ...base, nodeRef: "@e6", files: ["/tmp/x"] },
+    { type: "act", ...base, action: "click", target: { kind: "text", value: "737", exact: true } },
+    { type: "act", ...base, action: "press", value: "1" },
+    { type: "act", ...base, action: "press", value: "Digit1" },
+    { type: "act", ...base, action: "fill", target: { nodeRef: "@e3", exact: false }, value: "alex@example.com" },
+    { type: "act", ...base, action: "type", target: { nodeRef: "@e3", exact: false }, value: "x" },
+    { type: "act", ...base, action: "select", target: { nodeRef: "@e3", exact: false }, values: ["GB"] },
+    { type: "act", ...base, action: "fill", target: { nodeRef: "@e3", exact: false }, secret: "password" },
+    { type: "act", ...base, action: "hover", target: { nodeRef: "@e3", exact: false } },
+    { type: "pointer", tabRef: TAB }
+  ];
+
+  test("the table: what may run in a card tab, and what may not", () => {
+    for (const operation of allowed) expect(() => gate.passGate(stand(operation))).not.toThrow();
+    for (const operation of refused)
+      expect(() => gate.passGate(stand(operation))).toThrow("Arden typed a card in this tab");
+  });
+
+  test("the reviewer's selector oracle, sent to Arden's own tool host for a card tab, is refused before the page is asked", async () => {
+    const asked: string[] = [];
+    const cardTab = { id: TAB, cardTyped: true };
+    const host = toolHost.createBrowserToolHost({
+      manager: stand({
+        requireTab: (ref: string) => {
+          if (ref !== TAB) throw new Error("no tab");
+          return cardTab;
+        },
+        hasSessionTab: () => true,
+        listTabs: () => []
+      }),
+      adapter: stand({
+        execute: async (_tab: string, command: string) => {
+          asked.push(command);
+          return { success: true };
+        },
+        release: () => {}
+      })
+    });
+    let answers = 0;
+    for (const digit of "0123456789") {
+      const answer = await host
+        .execute({
+          sessionId: "s1",
+          operation: {
+            type: "wait",
+            tabRef: TAB,
+            condition: "element",
+            value: `input[autocomplete=cc-csc][value^="${digit}"]`,
+            timeoutMs: 300
+          }
+        })
+        .then(
+          () => "answered",
+          (cause: unknown) => errorMessage(cause)
+        );
+      expect(answer).toContain("Arden typed a card in this tab");
+      answers += answer === "answered" ? 1 : 0;
+    }
+    const scoped = await host
+      .execute({
+        sessionId: "s1",
+        operation: { type: "snapshot", tabRef: TAB, mode: "interactive", scope: 'input[value^="7"]', maxChars: 16_000 }
+      })
+      .catch((cause: unknown) => errorMessage(cause));
+    expect(String(scoped)).toContain("Arden typed a card in this tab");
+    expect(answers).toBe(0);
+    expect(asked).toEqual([]);
   });
 });

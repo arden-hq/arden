@@ -125,19 +125,19 @@ const payAt = (shop, amount) => () => ({
 });
 const fill = (shop, label, field) => [snapshot, act(shop, label, field)];
 const STEPS = [
-  () => ({ tool: "vault_list", args: {} }),
-  open(`${SHOP.A}/`, false),
-  snapshot,
-  payAt(SHOP.A, "84.20"),
-  ...fill(SHOP.A, '"Card number"', "number"),
-  ...fill(SHOP.A, '"Expiry"', "expiry"),
-  ...fill(SHOP.A, '"Security code"', "security_code"),
-  ...fill(SHOP.A, '"Name on card"', "name"),
-  snapshot, // A text
-  () => ({ tool: "browser_screenshot", args: { tab_ref: memory.tab } }), // A shot
-  snapshot,
+  () => ({ tool: "vault_list", args: {} }), // 0
+  open(`${SHOP.A}/`, false), // 1
+  snapshot, // 2
+  payAt(SHOP.A, "84.20"), // 3
+  ...fill(SHOP.A, '"Card number"', "number"), // 4, 5
+  ...fill(SHOP.A, '"Expiry"', "expiry"), // 6, 7
+  ...fill(SHOP.A, '"Security code"', "security_code"), // 8, 9
+  ...fill(SHOP.A, '"Name on card"', "name"), // 10, 11
+  snapshot, // 12 A text
+  () => ({ tool: "browser_screenshot", args: { tab_ref: memory.tab } }), // 13 A shot
+  snapshot, // 14
   () => ({
-    tool: "browser_act", // A email
+    tool: "browser_act", // 15 A email
     args: {
       tab_ref: memory.tab,
       profile_ref: memory.profile,
@@ -148,25 +148,30 @@ const STEPS = [
       value: "alex@example.com"
     }
   }),
-  // The reviewer's oracle: a URL that lists every 3-digit number, shown back by browser_open.
-  open(`${SHOP.A}/#${Array.from({ length: 1000 }, (_, i) => String(i).padStart(3, "0")).join(".")}`, true), // A fragment
-  open(`${SHOP.B}/`, true),
-  () => ({ tool: "browser_screenshot", args: { tab_ref: memory.tab } }), // B shot
-  ...fill(SHOP.B, '"Frame card number"', "number"), // B before paying
-  payAt(SHOP.B, "12.00"),
-  ...fill(SHOP.B, '"Frame card number"', "number"), // B unknown frame
+  // The reviewers' oracles: a selector that answers yes or no about a typed value, a scoped
+  // snapshot, and a URL that lists every 3-digit number.
   () => ({
-    tool: "vault_allow_payment_frame",
+    tool: "browser_wait", // 16 A wait element
+    args: { tab_ref: memory.tab, condition: "element", value: `input[autocomplete=cc-csc][value^="${CODE[0]}"]`, timeout_ms: 500 }
+  }),
+  () => ({ tool: "browser_snapshot", args: { tab_ref: memory.tab, scope: `input[value="${CODE}"]` } }), // 17 A scope
+  open(`${SHOP.A}/#${Array.from({ length: 1000 }, (_, i) => String(i).padStart(3, "0")).join(".")}`, true), // 18 A fragment
+  open(`${SHOP.B}/`, false), // 19 B in a new tab
+  ...fill(SHOP.B, '"Frame card number"', "number"), // 20, 21 B before paying
+  payAt(SHOP.B, "12.00"), // 22
+  ...fill(SHOP.B, '"Frame card number"', "number"), // 23, 24 B unknown frame
+  () => ({
+    tool: "vault_allow_payment_frame", // 25
     args: { card_id: cardId, frame: FRAME, shop: SHOP.B, tab_ref: memory.tab }
   }),
-  ...fill(SHOP.B, '"Frame card number"', "number"), // B allowed
-  ...fill(SHOP.B, '"Other card number"', "number"), // B other site
-  open(`${SHOP.C}/`, true),
-  snapshot,
-  payAt(SHOP.C, "5.00"),
-  ...fill(SHOP.C, '"Inner frame"', "number") // C nested
+  ...fill(SHOP.B, '"Frame card number"', "number"), // 26, 27 B allowed
+  ...fill(SHOP.B, '"Other card number"', "number"), // 28, 29 B other site
+  open(`${SHOP.C}/`, false), // 30 C in a new tab
+  snapshot, // 31
+  payAt(SHOP.C, "5.00"), // 32
+  ...fill(SHOP.C, '"Inner frame"', "number") // 33, 34 C nested
 ];
-const NEEDED = ["vault_list", "vault_pay", "vault_allow_payment_frame", "browser_open", "browser_snapshot", "browser_act", "browser_screenshot"];
+const NEEDED = ["vault_list", "vault_pay", "vault_allow_payment_frame", "browser_open", "browser_snapshot", "browser_act", "browser_screenshot", "browser_wait"];
 const nextStep = (body) => {
   const tools = (body.tools ?? []).map((tool) => tool.function?.name);
   const messages = body.messages ?? [];
@@ -332,7 +337,8 @@ writeFileSync(path.join(OUT, "tool-results.txt"), toolResults.map((text, index) 
 const offset = last.messages.some((message) => (message.tool_calls ?? []).some((call) => call.function?.name === "load_tools")) ? 1 : 0;
 const after = (index) => toolResults[index + offset] ?? "";
 // Step positions, as STEPS lists them.
-const AT = { aText: 12, aShot: 13, aEmail: 15, aFragment: 16, bShot: 18, bBefore: 20, bUnknown: 23, bAllowed: 26, bOther: 28, cNested: 33 };
+const AT = { aText: 12, aShot: 13, aEmail: 15, aWait: 16, aScope: 17, aFragment: 18, bBefore: 21, bUnknown: 24, bAllowed: 27, bOther: 29, cNested: 34 };
+const GATE = /Arden typed a card in this tab/;
 const everything = JSON.stringify(modelRequests);
 const valueAt = (where, name) => seen.filter((entry) => entry.where === where && entry.field === name).at(-1)?.value;
 
@@ -356,25 +362,20 @@ check(
     !new RegExp(`(?<![0-9])${CODE}(?![0-9])`).test(after(AT.aText)),
   after(AT.aText).split("\n").filter((line) => line.includes("textbox")).join(" | ")
 );
-check(
-  "a URL listing every 3-digit number comes back whole: the security code is not matched as text",
-  after(AT.aFragment).includes(`.${CODE}.`) && !after(AT.aFragment).includes("[saved secret]"),
-  after(AT.aFragment).slice(0, 120)
-);
-check("screenshots stay refused after the tab left the page the card was typed on", /no screenshot of this tab again/.test(after(AT.bShot)), after(AT.bShot).slice(0, 160));
-check("a screenshot of the tab is refused after a card was typed", /no screenshot/.test(after(AT.aShot)), after(AT.aShot).slice(0, 200));
-check("other typing on that page is refused", /did not type this text/.test(after(AT.aEmail)) && valueAt("shop A", "email") === undefined, after(AT.aEmail).slice(0, 200));
-check("leaving shop A ended the approval: shop B's fill before paying is refused", /No payment with this card is open/.test(after(AT.bBefore)), after(AT.bBefore).slice(0, 200));
+check("a screenshot of the card tab is refused by the gate", GATE.test(after(AT.aShot)), after(AT.aShot).slice(0, 160));
+check("other typing in the card tab is refused by the gate", GATE.test(after(AT.aEmail)) && valueAt("shop A", "email") === undefined, after(AT.aEmail).slice(0, 160));
+check("the selector oracle (browser_wait element) is refused by the gate", GATE.test(after(AT.aWait)), after(AT.aWait).slice(0, 160));
+check("a scoped snapshot is refused by the gate", GATE.test(after(AT.aScope)), after(AT.aScope).slice(0, 160));
+check("a URL listing every 3-digit number is refused by the gate", GATE.test(after(AT.aFragment)), after(AT.aFragment).slice(0, 160));
+check("a new tab has no payment open: its fill before paying is refused", /No payment with this card is open/.test(after(AT.bBefore)), after(AT.bBefore).slice(0, 160));
 check("an unknown payment frame is refused, named", after(AT.bUnknown).includes(`frame from ${FRAME}`), after(AT.bUnknown).slice(0, 240));
 check("after Allow once, the frame from another site got the number", valueAt("frame F", "cardnumber") === NUMBER, valueAt("frame F", "cardnumber"));
 check("a frame from a site not allowed is refused", /not a payment company Arden knows/.test(after(AT.bOther)) && valueAt("frame U", "cardnumber") === undefined, after(AT.bOther).slice(0, 240));
 check("a frame inside a frame is refused", /within another frame/.test(after(AT.cNested)), after(AT.cNested).slice(0, 240));
 check("nothing the model read holds the number in any spelling", !/4242[ -]?4242[ -]?4242[ -]?4242/.test(everything));
 check(
-  "no page read holds the security code (the oracle URL aside, which the agent wrote itself)",
-  !toolResults.some(
-    (text, index) => index !== AT.aFragment + offset && new RegExp(`(?<![0-9A-Za-z])${CODE}(?![0-9A-Za-z])`).test(text)
-  )
+  "no tool result the model read holds the security code",
+  !toolResults.some((text) => new RegExp(`(?<![0-9A-Za-z])${CODE}(?![0-9A-Za-z])`).test(text))
 );
 check("the transcript never holds the number", !/4242[ -]?4242[ -]?4242[ -]?4242/.test(JSON.stringify(history)));
 
