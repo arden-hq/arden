@@ -186,7 +186,13 @@ export function AutomationRunSetup({
             rows={rows}
             openIndex={open.group === "when" ? open.trigger : undefined}
             oldCondition={oldCondition}
-            runOnlyIf={system === null}
+            runOnlyIf={
+              // A built-in takes a sentence only when it comes with one ("Urgent events").
+              system === null ||
+              system.default_triggers.some(
+                (trigger) => trigger.type === "event" && trigger.run_only_if !== undefined
+              )
+            }
             anchor={anchorMinute}
             disabled={!mutable}
             onToggle={(index) => {
