@@ -175,15 +175,10 @@
 :is(.approval-card, .approval-frame, .site-secret-card) {
   --approval-content-inset: var(--chat-line);
   /* Text in an approval card starts and ends on the content inset. A boxed field hangs out by its
-     own text inset on both sides, so its typed text sits on that line; one value per field size.
-     A card with a hung field publishes the edge its boxes end on (`--approval-box-inset`), and the
-     action row ends its buttons there; without one they stay on the text edge. */
-  --approval-field-hang: calc(
-    var(--approval-content-inset) - var(--field-default-pad-inline) - var(--border-width)
-  );
-  --approval-field-hang-sm: calc(
-    var(--approval-content-inset) - var(--field-small-pad-inline) - var(--border-width)
-  );
+     own text inset on both sides, so its typed text sits on that line. Every field in an approval
+     card takes the small padding (foundation.css), so a card has one box inset. A card with a
+     hung field publishes it (`--approval-box-inset`), and the action row ends its buttons there;
+     without one they stay on the text edge. */
   --card-edge-start: 0px;
   --card-edge-end: var(--space-2);
 }
@@ -194,6 +189,18 @@
 .approval-document--editor {
   --approval-document-inset: 0px;
 }
+/* The ask dock's card: its insets are the docked card's, so its pager sits on the line the card's
+   buttons sit on, as far from the bottom as the last button is from the end. */
+.ask-dock__card {
+  --approval-content-inset: var(--ask-dock-inset);
+  --ask-dock-foot-bottom: var(--approval-box-inset, var(--approval-content-inset));
+}
+/* The one box inset, read by the cards and by the ask dock. */
+:is(.approval-card, .approval-frame, .site-secret-card, .ask-dock__card) {
+  --approval-field-hang-sm: calc(
+    var(--approval-content-inset) - var(--field-small-pad-inline) - var(--border-width)
+  );
+}
 :where(.approval-card, .approval-frame, .site-secret-card)
   > .approval-decision
   > [data-card-actions] {
@@ -202,10 +209,9 @@
     var(--ask-dock-foot-bottom, var(--approval-box-inset, var(--approval-content-inset)))
     var(--approval-content-inset);
 }
-.approval-frame {
-  --approval-box-inset: var(--approval-field-hang);
-}
-:where(.approval-card, .site-secret-card):has(.approval-secret-field) {
+.approval-frame,
+:where(.approval-card, .site-secret-card):has(.approval-secret-field),
+.ask-dock__card:has(.approval-frame, .approval-secret-field) {
   --approval-box-inset: var(--approval-field-hang-sm);
 }
 .approval-document > .approval-decision > [data-card-actions] {
@@ -253,7 +259,7 @@
   padding-inline: var(--approval-content-inset);
 }
 .approval-frame > .approval-decision > .approval-decision__details {
-  padding-inline: var(--approval-field-hang);
+  padding-inline: var(--approval-field-hang-sm);
 }
 .approval-document > .approval-decision > .approval-decision__details {
   padding-inline: 0;
@@ -277,7 +283,7 @@
   margin: 0;
 }
 .approval-sections[data-kind="automation"] {
-  --automation-field-interior: calc(var(--field-default-pad-inline) + var(--border-width));
+  --automation-field-interior: calc(var(--field-small-pad-inline) + var(--border-width));
   grid-template-columns: var(--automation-field-interior) minmax(0, 1fr) var(
       --automation-field-interior
     );

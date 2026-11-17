@@ -61,11 +61,9 @@
   --ask-dock-pager-room: 6.5rem;
   --approval-nested-payload-cap: none;
   --ask-dock-inset: var(--chat-line);
-  --ask-dock-foot-bottom: var(--space-3-5);
 }
 .ask-dock__card:has(.approval-document) {
   --ask-dock-inset: var(--space-5);
-  --ask-dock-foot-bottom: var(--space-3);
 }
 .ask-dock__pager {
   display: flex;

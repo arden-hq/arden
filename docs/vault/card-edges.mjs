@@ -21,7 +21,11 @@ const CARDS = [
   { name: "use a local key", params: { card: "use", local: "1" } },
   { name: "add a key", params: { card: "ask" }, fail: "Save key" },
   { name: "add a local key", params: { card: "ask", local: "1" } },
-  { name: "automation", params: { card: "automation" }, open: "Instructions" }
+  { name: "automation", params: { card: "automation" }, open: "Instructions" },
+  // In the ask dock, whose pager sits on the buttons' line.
+  { name: "use a key, docked", params: { card: "use", dock: "1" } },
+  { name: "add a key, docked", params: { card: "ask", dock: "1" } },
+  { name: "automation, docked", params: { card: "automation", dock: "1" }, open: "Instructions" }
 ];
 
 const measure = () => {
@@ -70,6 +74,8 @@ const measure = () => {
     ".approval-sections > .text-sm, .approval-sections > .approval-edit__about"
   );
   const error = root.querySelector(".arden-field-error");
+  const factLabel = root.querySelector(".layout-approval-facts");
+  const rowLabel = root.querySelector(".disclosure button, .disclosure [role=button]");
   const round = (value) => (value === null || value === undefined ? null : Math.round(value * 100) / 100);
   const boxRects = allBoxes.map((box) => box.getBoundingClientRect());
   return {
@@ -84,6 +90,8 @@ const measure = () => {
     sentenceText: round(textStart(sentence)),
     typedText: fields.map((input) => round(inputStart(input))),
     errorText: round(textStart(error)),
+    factLabelText: round(textStart(factLabel)),
+    rowLabelText: round(textStart(rowLabel)),
     fieldBoxEnd: boxes.map((box) => round(box.getBoundingClientRect().right)),
     lastButtonEnd: round(buttons.at(-1)?.getBoundingClientRect().right),
     contentEnd: round(contentEnd)
@@ -111,7 +119,14 @@ for (const theme of ["light", "dark"])
     }
     await page.waitForTimeout(500);
     const measured = await page.evaluate(measure);
-    const starts = [measured.titleText, measured.sentenceText, ...measured.typedText, measured.errorText].filter(
+    const starts = [
+      measured.titleText,
+      measured.sentenceText,
+      ...measured.typedText,
+      measured.errorText,
+      measured.factLabelText,
+      measured.rowLabelText
+    ].filter(
       (value) => value !== null
     );
     const spread = (values) => (values.length === 0 ? 0 : Math.max(...values) - Math.min(...values));
@@ -129,13 +144,13 @@ await browser.close();
 
 const cell = (value) => (Array.isArray(value) ? value.join(" / ") || "–" : (value ?? "–"));
 console.log(
-  "| Card | Theme | Title / sentence / typed / error start x | Box from card left | Box from card right | Field box end x | Last button end x | Text inset (no field) | Last button to card end | Buttons to card bottom | Result |"
+  "| Card | Theme | Title / sentence / typed / error / fact label / row label start x | Box from card left | Box from card right | Field box end x | Last button end x | Text inset (no field) | Last button to card end | Buttons to card bottom | Result |"
 );
 console.log("|---|---|---|---|---|---|---|---|---|---|---|");
 const noField = (row, value) => (row.fieldBoxEnd.length === 0 ? cell(value) : "–");
 for (const row of rows)
   console.log(
-    `| ${row.card} | ${row.theme} | ${cell(row.titleText)} / ${cell(row.sentenceText)} / ${cell(row.typedText)} / ${cell(row.errorText)} | ${cell(row.boxFromLeft)} | ${cell(row.boxFromRight)} | ${cell(row.fieldBoxEnd)} | ${cell(row.lastButtonEnd)} | ${noField(row, row.textInset)} | ${cell(row.buttonInset)} | ${cell(row.buttonToBottom)} | ${row.pass ? "pass" : "FAIL"} |`
+    `| ${row.card} | ${row.theme} | ${cell(row.titleText)} / ${cell(row.sentenceText)} / ${cell(row.typedText)} / ${cell(row.errorText)} / ${cell(row.factLabelText)} / ${cell(row.rowLabelText)} | ${cell(row.boxFromLeft)} | ${cell(row.boxFromRight)} | ${cell(row.fieldBoxEnd)} | ${cell(row.lastButtonEnd)} | ${noField(row, row.textInset)} | ${cell(row.buttonInset)} | ${cell(row.buttonToBottom)} | ${row.pass ? "pass" : "FAIL"} |`
   );
 if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify(rows, null, 2));
 process.exit(rows.every((row) => row.pass) ? 0 : 1);

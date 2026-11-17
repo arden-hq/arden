@@ -1198,6 +1198,12 @@ span.arden-button__icon {
 :where(.arden-field-group, .arden-field, .arden-field-shell)[data-size="sm"] {
   --field-pad-inline: var(--field-small-pad-inline);
 }
+/* An approval card has one box inset: every field in it takes the small padding
+   (`components/layout/card-layout.css`). */
+:where(.approval-card, .approval-frame, .site-secret-card)
+  :where(.arden-field-group, .arden-field, .arden-field-shell) {
+  --field-pad-inline: var(--field-small-pad-inline);
+}
 :where(.arden-field-group, .arden-field-shell)[data-size="command"] {
   --field-pad-inline: 0px;
   --field-border-inset: 0px;
