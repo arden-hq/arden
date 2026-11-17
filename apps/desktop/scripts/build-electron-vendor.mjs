@@ -45,6 +45,7 @@ await build({
   stdin: {
     contents: [
       'export { appChord } from "@/lib/shell/browserChords";',
+      'export { addressCovers, keyName, storedAddresses, variableOf } from "@/lib/vault/keyRules";',
       `export const CURSOR_MOTION_SOURCE = ${JSON.stringify(cursorMotionSource)};`
     ].join("\n"),
     resolveDir: desktopRoot,

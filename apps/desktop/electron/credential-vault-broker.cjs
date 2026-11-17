@@ -1,5 +1,9 @@
 const { cloneJson, isPlainObject, validateJson } = require("./credential-vault-values.cjs");
 const { SITE_SECRETS_DOCUMENT_KEY } = require("./site-secrets.cjs");
+const { VAULT_KEYS_DOCUMENT_KEY } = require("./vault-keys.cjs");
+
+/** Documents only the main process reads: their values never cross to the engine. */
+const HOST_ONLY_DOCUMENTS = new Set([SITE_SECRETS_DOCUMENT_KEY, VAULT_KEYS_DOCUMENT_KEY]);
 
 const MAX_MESSAGE_BYTES = 640 * 1_024;
 const REFERENCE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
@@ -19,8 +23,22 @@ const SECRET_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,127}$/;
  *   | { operation: "write", requestId: string, target: VaultTarget, credentials: unknown }
  *   | { operation: "resolve_client", requestId: string, reference: { clientIdReference: string, clientSecretReference: string } }
  *   | { operation: "write_transport_secrets", requestId: string, target: VaultTarget, secrets: Record<string, string> }
- *   | { operation: "write_document", requestId: string, target: VaultTarget, value: unknown }} CredentialVaultRequest
+ *   | { operation: "write_document", requestId: string, target: VaultTarget, value: unknown }
+ *   | { operation: "list_vault", requestId: string }
+ *   | { operation: "key_environment", requestId: string, runId: string, names: string[], reach: "all" | "remote" }
+ *   | { operation: "redact_text", requestId: string, text: string }} CredentialVaultRequest
  */
+/**
+ * The Vault's operations, on the vault the main process hands the broker (`vault-host.cjs`).
+ * @typedef {{
+ *   listVault(): Promise<unknown>,
+ *   keyEnvironment(request: { runId: string, names: string[], reach: "all" | "remote" }): Promise<unknown>,
+ *   redactText(text: string): Promise<unknown>,
+ * }} VaultHostOperations
+ */
+const RUN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const MAX_KEY_NAMES = 16;
+const MAX_REDACT_CHARS = 512 * 1_024;
 
 /**
  * @param {unknown} input
@@ -72,9 +90,37 @@ async function executeCredentialVaultRequest(vault, request) {
     case "clear_document":
       await vault.clearDocument(request.target);
       return null;
+    case "list_vault":
+      return normalizeResult(await vaultHost(vault).listVault());
+    case "key_environment":
+      return normalizeResult(
+        await vaultHost(vault).keyEnvironment({
+          runId: request.runId,
+          names: request.names,
+          reach: request.reach
+        })
+      );
+    case "redact_text":
+      return normalizeResult(await vaultHost(vault).redactText(request.text));
     default:
       throw new TypeError("Invalid credential vault request");
   }
+}
+
+/**
+ * The Vault's operations, or a refusal: a vault without them (no Vault host) answers nothing.
+ * @param {unknown} vault
+ * @returns {VaultHostOperations}
+ */
+function vaultHost(vault) {
+  if (
+    !isPlainObject(vault) ||
+    typeof vault.listVault !== "function" ||
+    typeof vault.keyEnvironment !== "function" ||
+    typeof vault.redactText !== "function"
+  )
+    throw new TypeError("The Vault is unavailable");
+  return /** @type {VaultHostOperations} */ (/** @type {unknown} */ (vault));
 }
 
 /** @param {unknown} value @returns {CredentialVault} */
@@ -146,9 +192,47 @@ function parseRequest(input, requestId) {
         target: parseTarget(input.target, "documentKey"),
         value: parseDocument(input.value)
       };
+    case "list_vault":
+      requireExactKeys(input, ["type", "requestId", "operation"]);
+      return { operation, requestId };
+    case "key_environment":
+      requireExactKeys(input, ["type", "requestId", "operation", "runId", "names", "reach"]);
+      return {
+        operation,
+        requestId,
+        runId: parseRunId(input.runId),
+        names: parseKeyNames(input.names),
+        reach: parseReach(input.reach)
+      };
+    case "redact_text":
+      requireExactKeys(input, ["type", "requestId", "operation", "text"]);
+      if (typeof input.text !== "string" || input.text.length > MAX_REDACT_CHARS)
+        throw invalidRequest();
+      return { operation, requestId, text: input.text };
     default:
       throw new TypeError("Invalid credential vault request");
   }
+}
+
+/** @param {unknown} value @returns {string} */
+function parseRunId(value) {
+  if (typeof value !== "string" || !RUN_ID_PATTERN.test(value)) throw invalidRequest();
+  return value;
+}
+
+/** @param {unknown} value @returns {string[]} */
+function parseKeyNames(value) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_KEY_NAMES)
+    throw invalidRequest();
+  for (const name of value)
+    if (typeof name !== "string" || name.length < 1 || name.length > 64) throw invalidRequest();
+  return [...new Set(value)];
+}
+
+/** @param {unknown} value @returns {"all" | "remote"} */
+function parseReach(value) {
+  if (value !== "all" && value !== "remote") throw invalidRequest();
+  return value;
 }
 
 /** @param {unknown} value @param {string} key @returns {VaultTarget} */
@@ -157,7 +241,7 @@ function parseTarget(value, key) {
   const reference = value[key];
   if (
     typeof reference !== "string" ||
-    (key === "documentKey" && reference === SITE_SECRETS_DOCUMENT_KEY) ||
+    (key === "documentKey" && HOST_ONLY_DOCUMENTS.has(reference)) ||
     !REFERENCE_PATTERN.test(reference) ||
     typeof value.binding !== "string" ||
     value.binding.length < 1 ||

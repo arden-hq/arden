@@ -172,6 +172,11 @@ const ipcContract = {
     onState: event("browser:state"),
     onPointer: event("browser:pointer")
   },
+  vault: {
+    listKeys: invoke("vault:listKeys", 0, "main-window"),
+    saveKey: invoke("vault:saveKey", 1, "main-window"),
+    deleteKey: invoke("vault:deleteKey", 1, "main-window")
+  },
   contextMenu: {
     describe: send("context-menu:target", 1),
     onCommand: event("context-menu:command")

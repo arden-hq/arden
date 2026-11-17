@@ -9,7 +9,6 @@ const { createBrowserViews } = require("./browser-views.cjs");
 const { createPasskeyChooser, enablePasskeys } = require("./browser-passkeys.cjs");
 const { createCursorOverlay } = require("./browser-cursor-overlay.cjs");
 const { coalesceOncePerFrame } = require("./event-batch.cjs");
-const { createSiteSecrets } = require("./site-secrets.cjs");
 const { errorMessage } = require("./unknown.cjs");
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
 
@@ -44,7 +43,7 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
   let adapter = null;
   /** @type {ReturnType<typeof import("./browser-tool-host.cjs").createBrowserToolHost> | null} */
   let toolHost = null;
-  /** @type {ReturnType<typeof createSiteSecrets> | null} */
+  /** @type {ReturnType<typeof import("./site-secrets.cjs").createSiteSecrets> | null} */
   let siteSecrets = null;
   let ready = false;
   let presented = false;
@@ -285,9 +284,9 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
     ready: () => ready,
     create,
     initialize,
-    /** @param {import("./site-secrets.cjs").SiteSecretVault} vault */
-    useCredentialVault: (vault) => {
-      siteSecrets = createSiteSecrets({ vault });
+    /** @param {ReturnType<typeof import("./site-secrets.cjs").createSiteSecrets>} secrets */
+    useSiteSecrets: (secrets) => {
+      siteSecrets = secrets;
     },
     execute,
     registerIpc,

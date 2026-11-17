@@ -55,6 +55,11 @@ export interface DesktopContract {
     readonly capture: Invoke<1, "main-frame">;
     readonly problemLog: Invoke<0, "main-frame">;
   };
+  readonly vault: {
+    readonly listKeys: Invoke<0, "main-window">;
+    readonly saveKey: Invoke<1, "main-window">;
+    readonly deleteKey: Invoke<1, "main-window">;
+  };
   readonly identity: {
     readonly status: Invoke<0, "main-frame">;
     readonly create: Invoke<0, "main-frame">;

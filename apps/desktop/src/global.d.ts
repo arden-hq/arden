@@ -172,6 +172,19 @@ interface ArdenDesktopSignatures {
     onState: (callback: (state: BrowserState) => void) => () => void;
     onPointer: (callback: (updates: BrowserPointerUpdate[]) => void) => () => void;
   };
+  vault: {
+    /** The saved keys without their values. */
+    listKeys: () => Promise<SavedVaultKey[]>;
+    /** Adds a key, or changes a saved one (without `value` the saved key stays). With `onlyNew`,
+     *  a name whose variable another key has answers "exists" and nothing is written. */
+    saveKey: (request: {
+      name: string;
+      value?: string;
+      addresses: string[];
+      onlyNew?: boolean;
+    }) => Promise<"saved" | "exists">;
+    deleteKey: (name: string) => Promise<boolean>;
+  };
   favicons: {
     get: (host: string) => Promise<string | null>;
   };
@@ -326,6 +339,14 @@ interface BrowserTab {
 }
 
 type BrowserSitePermission = "camera" | "microphone" | "location";
+
+interface SavedVaultKey {
+  name: string;
+  /** The environment variable a command reads it from, such as TODOIST_API_KEY. */
+  variable: string;
+  addresses: string[];
+  savedAt: string;
+}
 
 interface SavedSiteSecret {
   origin: string;

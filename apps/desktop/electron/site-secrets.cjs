@@ -277,7 +277,12 @@ function createSiteSecrets({ vault }) {
     );
   }
 
-  return Object.freeze({ save, names, resolve, values, list, remove });
+  /** Every saved value, for the command-output scrub. @returns {Promise<string[]>} */
+  function allValues() {
+    return exclusive(async () => (await read()).map((secret) => secret.value));
+  }
+
+  return Object.freeze({ save, names, resolve, values, allValues, list, remove });
 }
 
 /**

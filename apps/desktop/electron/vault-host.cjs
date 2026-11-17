@@ -1,0 +1,102 @@
+const path = require("node:path");
+const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
+const { redactSecrets } = require("./site-secrets.cjs");
+const { createKeyProxy } = require("./vault-key-proxy.cjs");
+const { createVaultKeys } = require("./vault-keys.cjs");
+const { variableOf } = require("./vendor/shared.cjs");
+
+/**
+ * The Vault's main-process side: the saved keys, their proxy, the Settings page's IPC, and what
+ * the engine may ask over the credential broker. The engine gets names, addresses, user names
+ * and fake values; a key's value or a password never crosses to it.
+ * @param {{
+ *   vault: import("./vault-keys.cjs").VaultKeyStorage,
+ *   siteSecrets: ReturnType<typeof import("./site-secrets.cjs").createSiteSecrets>,
+ *   tempDirectory: string,
+ * }} options
+ */
+function createVaultHost({ vault, siteSecrets, tempDirectory }) {
+  const keys = createVaultKeys({ vault });
+  const proxy = createKeyProxy({
+    keys,
+    directory: path.join(tempDirectory, `arden-key-proxy-${process.pid}`)
+  });
+
+  /** The agent's list: names, kinds, addresses and user names, never a value. */
+  async function listVault() {
+    const [savedKeys, passwords] = await Promise.all([keys.list(), siteSecrets.list()]);
+    return {
+      keys: savedKeys.map((key) => ({
+        name: key.name,
+        variable: key.variable,
+        addresses: key.addresses
+      })),
+      passwords: passwords.map((saved) => ({
+        site: saved.origin,
+        name: saved.name,
+        ...(saved.userName === undefined ? {} : { userName: saved.userName })
+      }))
+    };
+  }
+
+  /**
+   * Fake values and proxy details for a run's keys, by variable name.
+   * @param {{ runId: string, names: string[], reach: "all" | "remote" }} request
+   */
+  async function keyEnvironment(request) {
+    const session = await proxy.session(request);
+    return {
+      variables: Object.fromEntries(
+        Object.entries(session.variables).map(([name, fake]) => [variableOf(name), fake])
+      ),
+      missing: session.missing,
+      proxyUrl: session.proxyUrl,
+      caFile: session.caFile,
+      caBundleFile: session.caBundleFile
+    };
+  }
+
+  /** Command output with every saved key and password replaced. @param {string} text */
+  async function redactText(text) {
+    const values = [...(await keys.values()), ...(await siteSecrets.allValues())];
+    const redacted = redactSecrets(text, values);
+    return { text: redacted, redacted: redacted !== text };
+  }
+
+  /**
+   * @param {import("electron").IpcMain} ipcMain
+   * @param {import("./ipc-contract-types.cjs").TrustPolicies<typeof ipc.vault>} trust
+   */
+  function registerIpc(ipcMain, trust) {
+    defineHandlers(
+      ipcMain,
+      ipc.vault,
+      {
+        listKeys: () => keys.list(),
+        saveKey: (_event, request) =>
+          keys.save({
+            name: request?.name,
+            value: request?.value,
+            addresses: request?.addresses,
+            onlyNew: request?.onlyNew === true
+          }),
+        deleteKey: (_event, name) => keys.remove(name)
+      },
+      trust
+    );
+  }
+
+  return Object.freeze({
+    keys,
+    registerIpc,
+    /**
+     * The credential vault the engine's broker serves, with the Vault's three operations.
+     * @template {object} V
+     * @param {V} base
+     */
+    brokerVault: (base) => ({ ...base, listVault, keyEnvironment, redactText }),
+    close: () => proxy.close()
+  });
+}
+
+module.exports = { createVaultHost };

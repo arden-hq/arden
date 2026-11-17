@@ -49,6 +49,8 @@ const { createDockMenu } = require("./dock-menu.cjs");
 const { createGoMenu } = require("./go-menu.cjs");
 const { createCodexAuth } = require("./codex-auth.cjs");
 const { createCredentialVault } = require("./credential-vault.cjs");
+const { createSiteSecrets } = require("./site-secrets.cjs");
+const { createVaultHost } = require("./vault-host.cjs");
 const { createUserTerminalRegistry } = require("./user-terminal.cjs");
 const { createWindowBounds } = require("./window-bounds.cjs");
 const { createServiceLifecycle } = require("./service-lifecycle.cjs");
@@ -167,6 +169,8 @@ let codexAuth = null;
 let systemPermissions = null;
 /** @type {ReturnType<typeof createHandCapture> | null} */
 let handCapture = null;
+/** @type {ReturnType<typeof createVaultHost> | null} */
+let vaultHost = null;
 
 /** @param {import("./hand-capture.cjs").HandCaptureResult} result */
 function describeHandCapture(result) {
@@ -659,7 +663,14 @@ async function startApp() {
     resourcesPath: process.resourcesPath,
     appRoot: path.join(__dirname, "..")
   });
-  browser.useCredentialVault(credentialVault);
+  const siteSecrets = createSiteSecrets({ vault: credentialVault });
+  browser.useSiteSecrets(siteSecrets);
+  const vault = createVaultHost({
+    vault: credentialVault,
+    siteSecrets,
+    tempDirectory: app.getPath("temp")
+  });
+  vaultHost = vault;
   const googleOAuthClient = await loadGoogleOAuthClient({
     isPackaged: app.isPackaged,
     resourcesPath: process.resourcesPath,
@@ -668,7 +679,7 @@ async function startApp() {
   localService.start({
     dataRootPath,
     codexAuth,
-    credentialVault: withMcpOAuthApps(credentialVault, mcpOAuthApps),
+    credentialVault: vault.brokerVault(withMcpOAuthApps(credentialVault, mcpOAuthApps)),
     googleOAuthClient,
     browserBroker: (request) => browser.execute(request)
   });
@@ -742,6 +753,7 @@ async function startApp() {
     credentialChanged: localService.credentialChanged
   });
   browser.registerIpc(ipcMain, trust);
+  vault.registerIpc(ipcMain, trust);
   links.registerIpc(ipcMain, trust);
   contextMenus.registerIpc(ipcMain, trust);
   quickCapture.registerIpc(ipcMain, trust);
@@ -872,6 +884,7 @@ app.on("will-quit", () => {
   globalShortcut.unregisterAll();
   handCapture?.dispose();
   browser.dispose();
+  vaultHost?.close();
 });
 
 app.on("window-all-closed", () => {
