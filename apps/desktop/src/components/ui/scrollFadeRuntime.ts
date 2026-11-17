@@ -102,7 +102,15 @@ export function createScrollFadeRuntime({
       measure();
     });
     watch();
-    rows.observe(scroller, { childList: true, subtree: true, characterData: true });
+    // `hidden` is watched too: a height Collapse ends by hiding its box, which
+    // drops the scroll height without resizing the scroller or its children.
+    rows.observe(scroller, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["hidden"]
+    });
     measure();
     scroller.addEventListener("scroll", write, { passive: true });
     scroller.addEventListener("input", measure);
