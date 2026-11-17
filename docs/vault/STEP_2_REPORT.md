@@ -7,10 +7,11 @@ The owner's words: "why do you think we build VAULT???"; keys work "as something
 ## How it works
 
 1. The user saves a key in Settings → Vault → Keys: a plain name ("Todoist"), the key, and "Send only to" (one or more hosts, or a local address with a port such as `localhost:11434`). It is stored in the main process's encrypted vault beside the saved passwords, in a document the engine's broker refuses to read or write.
-2. The agent calls `vault_list` (names, variables, addresses, user names; never values), then `vault_use_key` with a reason. The card "Use your Todoist key?" says where Arden sends it; Allow once allows it for this run, Always allow saves a `vault_key` rule in this Space only, Deny refuses. A key that is missing is asked for with `vault_ask_key`: the "Add a Todoist key" card with a masked field; the renderer saves it through its own bridge, and the run may use it at once.
+2. The agent calls `vault_list` (names, variables, addresses, user names; never values), then `vault_use_key` with a reason. The card "Use your Todoist key?" says where Arden sends it; Allow once allows it for this run, Always allow saves a `vault_key` rule for this key (by its id) in this Space only, Deny refuses. No approval mode allows a key by itself: without the owner's answer or such a rule, the card asks, and waits in the chat when nobody is there. A key that is missing is asked for with `vault_ask_key`: the "Add a Todoist key" card with a masked field and an editable "Send only to" field holding the agent's suggestion; only what the owner leaves there is saved, saving allows the key for this run only, and no rule is created.
 3. Every later `exec_command` of the run (access network or host) gets `TODOIST_API_KEY` holding a fake value, plus `HTTPS_PROXY`/`HTTP_PROXY` (and lower case), `NO_PROXY=""`, `NODE_USE_ENV_PROXY=1` and the certificate variables (`NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`, `GIT_SSL_CAINFO`). The engine asks the app for these over the broker (`key_environment`) and never receives a value.
 4. The key proxy in the Electron main process opens (with its own certificate authority, made in memory at launch) only connections to an address on one of the run's keys, swaps the fake for the real key in request headers, and swaps the real key back to the fake in the response's headers and body. Everything else is passed through untouched, so it carries only the fake. It refuses rather than sends when it cannot swap safely.
-5. Before the agent reads any command output (`exec_command`, `write_stdin`, the saved full-output artifact), the engine asks the app where saved keys and passwords appear in it (`find_secrets`, ranges only) and replaces them with "[saved secret]". If that check fails, the output is withheld.
+5. Every tool result of a run's toolset (its text, preview, text blocks, and a failure's message) passes through one scrub before the model reads it (`createToolset`'s `scrub`, set in the registry from `vaultResultScrub`): the engine asks the app where saved keys and passwords of 8 or more characters appear (`find_secrets`, ranges only) and replaces them with "[saved secret]". If that check fails, the text is withheld.
+6. When a run's runner ends (done, failed, stopped, or paused for a card), the engine tells the app (`end_key_session`) and the run's proxy token and fakes stop working; a resumed run gets new ones. The proxy also ends a session after an hour unused or six hours in all.
 
 ## What changed
 
@@ -66,18 +67,23 @@ The owner's words: "why do you think we build VAULT???"; keys work "as something
 
 ```
 PASS the test key is saved through the Vault bridge: saved
-PASS the renderer's list has no value
+PASS the renderer's list has no value: [{"id":"8d01bc47c1d65cc8192e7c76","name":"Todoist","variable":"TODOIST_API_KEY","addresses":["localhost:54451","localhost:54452"],"savedAt":"2026-11-17T04:53:04.437Z"}]
 PASS the run finished
 PASS a card asked to use the key: vault_use_key, exec_command
-PASS the listed server got the real test value: ["Bearer tdk_e2eTEST1794889644773abcdefXYZ"]
-PASS the other server got only a fake of the same shape: ["Bearer qmy_y6mBVPP0022795077656xrwyjjXSS"]
+PASS the listed server got the real test value: ["Bearer tdk_e2eTEST1794891184389abcdefXYZ"]
+PASS the other server got only a fake of the same shape: ["Bearer poc_p4oMVDH4113820899782aaunnbPPE"]
 PASS the transcript never holds the real value
 PASS nothing sent to the model holds the real value
 PASS the command printed the fake variable
 PASS the listed server's echo came back as the fake
 PASS the file with the real value was scrubbed
-11/11 passed
+PASS a listed server answering gzip is refused, and was asked for identity with its own Host: [{"host":"localhost:54452","encoding":"identity"}]
+PASS a finished run's proxy token is refused: status 407
+PASS in Never ask with no rule, the key's card still asks: Use your Todoist key?
+14/14 passed; output in .local/demos/vault/e2e
 ```
+
+Second round (after the security review, on engine 2c39899; the later engine commit only changes a tool description) adds three checks: a listed server that answers gzip (refused; it was asked for identity with its own Host), the finished run's proxy token (407), and a key asked for in Never ask with no rule (the card asks).
 
 ## Blast radius
 
@@ -100,28 +106,61 @@ node tooling/engine-source.mjs check      # fails: the engine in use is the loca
 node tooling/main-process-deps.mjs        # ok
 bun run check:recipes                     # ok
 bun run --cwd apps/desktop typecheck      # ok
-bun run --cwd apps/desktop test           # 77 pass, 0 fail
-bun run --cwd landing typecheck           # not run this round (no landing change)
+bun run --cwd apps/desktop test           # 80 pass, 0 fail (second round)
+bun run --cwd landing typecheck           # ok
 bun run css:tokens / css:rows / check:ios / css:spin / css:loops / css:layers   # ok
 bun run --cwd apps/desktop check:compiler # ok
 bun run lint / format:check / knip / depcruise   # ok
 tsc -p apps/desktop/electron/tsconfig.json       # ok
 ```
 
-Engine: `typecheck:libs`, `typecheck:server`, `typecheck:cli`, `check:tells`, `check:decision-words`, `check:recipes`, `lint`, `format:check`, `knip`, `depcruise`, `test:libs`, `test:server` (195 files, 1208 tests, 0 failed), `startup-without-credential.test.ts` (1 passed). `test:cli`, `test:dist`, the relay tests and `just speed` were not run.
+Engine (second round): `typecheck:libs`, `typecheck:server`, `typecheck:cli`, `check:tells`, `check:decision-words`, `lint`, `format:check`, `knip`, `depcruise`, `test:libs` (all pass; loop 129, std 29), `test:server` (195 files, 1211 tests, 0 failed), `startup-without-credential.test.ts` (1 passed). `test:cli`, `test:dist`, the relay tests and `just speed` were not run.
 
-Screenshots: `.local/demos/vault/shots-step2/` (39 files, light and dark): k01 keys, k02 row hover, k03 empty, k04 loading, k05 could not read, k06 add, k06b key shown, k06c save failed, k06d address refused, k06e name taken, k06f after add, k07 edit, k07b after edit (light), k08 delete confirm, c01 use-a-key card, c02 ask card, c02b typed, c02c shown, c03 saving, c04 save failed. Rig: `.local/demos/vault/` (`main.tsx`, `capture-step2.mjs`, `daemonStub.ts`): the real components on the demo daemon, with in-memory key and password stores.
+Screenshots: `.local/demos/vault/shots-step2/` (51 files, light and dark, re-shot after the review fixes and the card-edge rule; added c05 use card with a local address, c06 ask card with a local address, c06b address refused, c07 name taken, c08 password card, c09 automation card): k01 keys, k02 row hover, k03 empty, k04 loading, k05 could not read, k06 add, k06b key shown, k06c save failed, k06d address refused, k06e name taken, k06f after add, k07 edit, k07b after edit (light), k08 delete confirm, c01 use-a-key card, c02 ask card, c02b typed, c02c shown, c03 saving, c04 save failed. Rig: `.local/demos/vault/` (`main.tsx`, `capture-step2.mjs`, `daemonStub.ts`): the real components on the demo daemon, with in-memory key and password stores.
+
+## Security review fixes (second round)
+
+The independent security review found the first version not safe to merge. Each item, as fixed:
+
+1. **The agent picked "Send only to".** The "Add a … key" card now has an editable "Send only to" field, pre-filled with the agent's suggestion and read with the same rules as the Vault dialog; only what the owner leaves there is saved. Its sentence is "Arden sends it only to the addresses below and never shows it to the agent." Saving allows the key for this run only; the ask tool creates no rule (shots c02, c06, c06b).
+2. **Key leak through a compressed answer; Host and absolute-form forwarded.** On a request to a listed address the proxy asks for `accept-encoding: identity` and refuses any answer whose content-encoding is not identity (the reviewer's `gzip.cjs` is now the test "refuses a compressed answer from a listed host"); it sets `Host` from the checked target, sends the path in origin form only, and swaps the real value back to the fake in the answer's headers and body for every key the host covers, sent or not (tests in `vaultKeyProxy.test.ts`; end to end, the gzip server got `accept-encoding: identity` and `Host: localhost:<port>`, and the command got the refusal).
+3. **Never ask used a key without a card.** `vault_use_key` no longer bypasses its own requirement: a key needs the owner's answer on its card (checked against the key's id) or a saved rule for this key in this Space, in every mode; the helper reviewer cannot answer it (owner-only card). Test `vault-keys.test.ts` "needs the owner's card or a rule for this key, in every mode"; end to end, a Never ask chat with no rule got the card.
+4. **Allow once outlived the run.** New broker operation `end_key_session`, called when a run's runner ends however it ends; the proxy's idle limit is now one hour and its absolute limit six hours from the session's start, whatever the use. Tests: "refuses a finished run's token, and any token past its lifetime" (app), "ends the run's proxy session when its runner ends" (engine); end to end, the finished run's token got 407 and nothing reached the server.
+5. **The scrub.** (a) One owner: the loop's `createToolset` takes a `scrub` that runs over every result's content, preview, text blocks and failure message; the server's registry sets it from the Vault, and the per-tool scrub in `exec_command`/`write_stdin` is gone (test `libs/loop/test/result-scrub.test.ts`). (b) The engine's scrub skips values under 8 characters (test: a 4-digit PIN gives no ranges); the browser's own scrub of a password it typed is unchanged. (c) One search: `secretRanges` in `site-secrets.cjs` serves both `redactSecrets` and `find_secrets`.
+6. **Local addresses.** (a) Both key cards add "Any program on this Mac that listens on localhost:11434 can receive it." when an address is on this Mac (`onThisMachine` in `@arden-hq/std/vault-key`; shots c05, c06). (b) The proxy resolves a name once and connects to the address it checked (tunnel and request), so a second lookup cannot point it elsewhere. This path has no test of its own: it needs a non-local address.
+7. **Smaller.** A taken name on the ask card shows "A key named Todoist already exists." and keeps the card open (shot c07). A key gets a random id when added and keeps it while edited; the `vault_key` rule matches the id (migration 170 has `key_id`), so deleting a key and adding a new one with the same name does not carry an old Always allow over (tests on both sides). `browser_ask_secret`'s "Save password" and the user name it returns have tests.
+8. **Can one run read another run's token or fakes?** Checked on this Mac (Darwin 27.2): a process started with `ARDEN_PROBE_TOKEN=probe123` in its environment, read by another process of the same user, shows no environment through `ps -E`, `ps eww`, or `sysctl KERN_PROCARGS2` (the probe printed `False`). So a host or sandboxed command (the sandbox runs `/bin/ps` outside itself) cannot read another command's environment this way. What remains: a command could still attach a debugger to another same-user process if macOS lets it (Developer Tools access), and on Linux `/proc/<pid>/environ` is readable by the same user. Not fixable here without binding the proxy to the calling process (no portable way to get a TCP peer's process in Node); the limits are that a token ends with its run and only ever sends a key to the key's own addresses.
+
+### Card edges (owner, item 9)
+
+The owner's rule, after his correction: text has one inset on both sides (the card's content inset); a boxed field hangs out by its own text inset on both sides; the buttons end on the card's box edge (the field's box edge when the card has a field, the text edge when it has none); and the last button is as far from the bottom edge as from the end edge. One implementation in `components/layout/card-layout.css`: the card publishes `--approval-field-hang` / `--approval-field-hang-sm` (one per field size), a card with a hung field publishes `--approval-box-inset` (the automation frame always, a card holding `.approval-secret-field` through one `:has()` on that field), and the shared action row reads it for its end and bottom padding, with the content inset as the fallback. Deleted: `--automation-body-inset`, the per-field calc on `.approval-secret-field`, the document's own bottom padding, and the end-only title padding. Found on the way: the automation sections' grid gap (12px) also applied between its columns, so its text started 12px off the text line; `column-gap: 0` fixes it. The mail document's `--mail-body-hang` hangs typed text inside its own well, a different pattern, and was left as it is apart from the shared bottom padding; RedirectCard holds no field. Measured with `docs/vault/card-edges.mjs` on the rig (x in CSS pixels; the card spans 320 to 880):
+
+| Card | Theme | Title / sentence / typed / error start x | Box from card left | Box from card right | Field box end x | Last button end x | Text inset (no field) | Last button to card end | Buttons to card bottom | Result |
+|---|---|---|---|---|---|---|---|---|---|---|
+| password card | light | 336 / 336 / 336 / 336 / 336 | 7 / 7 | 7 / 7 | 873 / 873 | 873 | – | 7 | 7 | pass |
+| use a key | light | 336 / 336 / – / – | – | – | – | 864 | 16 | 16 | 16 | pass |
+| use a local key | light | 336 / 336 / – / – | – | – | – | 864 | 16 | 16 | 16 | pass |
+| add a key | light | 336 / 336 / 336 / 336 / 336 | 7 / 7 | 7 / 7 | 873 / 873 | 873 | – | 7 | 7 | pass |
+| add a local key | light | 336 / 336 / 336 / 336 / – | 7 / 7 | 7 / 7 | 873 / 873 | 873 | – | 7 | 7 | pass |
+| automation | light | 336 / 336 / 336 / 336 / – | 8 / 3 | 8 / 3 | 877 | 877 | – | 3 | 3 | pass |
+| password card | dark | 336 / 336 / 336 / 336 / 336 | 7 / 7 | 7 / 7 | 873 / 873 | 873 | – | 7 | 7 | pass |
+| use a key | dark | 336 / 336 / – / – | – | – | – | 864 | 16 | 16 | 16 | pass |
+| use a local key | dark | 336 / 336 / – / – | – | – | – | 864 | 16 | 16 | 16 | pass |
+| add a key | dark | 336 / 336 / 336 / 336 / 336 | 7 / 7 | 7 / 7 | 873 / 873 | 873 | – | 7 | 7 | pass |
+| add a local key | dark | 336 / 336 / 336 / 336 / – | 7 / 7 | 7 / 7 | 873 / 873 | 873 | – | 7 | 7 | pass |
+| automation | dark | 336 / 336 / 336 / 336 / – | 8 / 3 | 8 / 3 | 877 | 877 | – | 3 | 3 | pass |
 
 ## Not done, and why
 
 - The engine commits are only on the local branch `tim/vault`; nothing was pushed or pinned (as asked). Until they land on the engine's GitHub `main` and `just engine pin` runs, `just check` fails on its first step.
-- The live output a running command streams to the owner's chat is not scrubbed; everything the agent reads (the result, `write_stdin`, the saved output artifact) is. The response swap in the proxy keeps the key out of the command in the first place.
+- The live output a running command streams to the owner's chat is not scrubbed, and the saved full-output artifact file on disk is not either; every tool result the model reads (including a later read of that artifact) is. Values shorter than 8 characters are not scrubbed by this scrub.
 - The proxy swaps keys in request headers only. A fake in the URL of a listed host is refused; a fake in a request body goes out as the fake.
 - A helper agent's run has its own run id, so it calls `vault_use_key` itself (a saved Always allow answers it without a card).
 - A sandboxed command without network gets no keys. A user's own upstream proxy is not chained while keys are active.
 - The certificate authority is new at each app launch: a command left running across a restart loses its proxy.
 - On Linux the "no local services" limit for sandboxed commands is held by the proxy only; bubblewrap shares the host's network.
 - The cards were captured in the rig and answered by request in the end-to-end run, not clicked in the live app.
-- `browser_ask_secret`'s user name and button word have no test of their own.
+- A docked card (the ask dock) keeps the dock's own bottom padding (`--ask-dock-foot-bottom`: 14px, 12px for a mail document), so there the bottom gap is not equal to the end gap (7px with a key field, 16px without). The dock case was not measured in the rig.
+- In the automation card the rule puts the buttons 3px from the card's end and bottom edges, because its instructions field hangs out 13px from the text line; this follows the rule as given, and looks tight against the card's corner (shot c09). It may need the owner's eye.
 - The development ledger is in this worktree's `.local/ledgers/vault-step-2-keys`: writing into the main checkout's `.local` was refused by the tool's safety check.
 - The independent reviewer: the lead runs it.
