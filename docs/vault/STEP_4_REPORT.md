@@ -239,6 +239,26 @@ How a checkout runs (`browser-secret-fill.cjs:298`, `browser-card-fill.cjs`):
 
 **Still open:** a command the owner allows to run with host access runs as the owner (see the top of the next section). The independent reviewer pass AGENTS.md asks for was not run in this round.
 
+## Stripe's real card frames, test mode (2026-11-17)
+
+The owner: "try real stripe payment frames in test mode". A local shop (`docs/vault/stripe-shop.mjs`, title "Checkout", no names) loads Stripe.js from js.stripe.com with Stripe's public sample test key from its documentation (`pk_test_TYooMQauvdEDq54NiTphI7jx`, docs.stripe.com/js/initializing) and the test card 4242 4242 4242 4242; Pay asks Stripe for a token or payment method and writes only "accepted: <brand> ending <last4>". No account, no money.
+
+**What the real frames are** (read in headless Chrome): every card field is in an iframe from `https://js.stripe.com` placed directly in the shop's page (`location.ancestorOrigins` = the shop), each input declares itself (`autocomplete` cc-number, cc-exp, cc-csc; Card Element names cardnumber / exp-date / cvc, Payment Element number / expiry / cvc), `type=text`, placeholder "MM / YY". So all three shapes are inside the 6a rule as built: https direct-child frame on the built-in list, declared fields, one address. The iframes carry `role="presentation"`.
+
+**Result per shape:**
+
+| Shape | Arden's checkout on the real frame | In the real app, driven by the agent |
+|---|---|---|
+| Card Element (one frame) | works: Stripe accepted, "accepted: Visa ending 4242" (token) | fails: the agent gets no refs for the fields |
+| Split Elements (three frames) | works: Stripe accepted (token) | fails, same reason |
+| Payment Element, deferred mode | works: Stripe accepted (payment method) | fails, same reason |
+
+**Why the app run fails: the agent cannot see inside Stripe's frames.** The shipped agent-browser (0.38.1-arden.3) expands an iframe in a snapshot only when its accessibility role is `Iframe` (`snapshot.rs`, `if node.role != "Iframe" || !node.has_ref`); `role="presentation"` makes Chrome report the frame as role none, so its content never appears and the agent has no node refs to give `vault_checkout`. Shown on a plain test page: the same cross-origin iframe with and without `role="presentation"` (with it, the input inside disappears from the snapshot). This is not Arden's card rule: the fix belongs in Arden's agent-browser patch (`apps/desktop/third_party/agent-browser/nested-frames.patch`): expand a node whose DOM element is an `iframe` whatever its role. That needs a new engine build and release (Rust 1.89 build, a pushed `agent-browser-<version>` tag, the manifest's new size and hash), which this step does not do.
+
+**Found and fixed inside the rule:** Stripe moves the focus on to the next field once a field is complete. Arden's check that the text landed required the focus to still be on the typed field, so after the card number it reported "could not confirm" and stopped. Now, for card fields only, the focus may have moved on to another input of the same document, as long as the very field Arden checked (by node id) holds exactly what was typed (`browser-field-check.cjs` `typedIntoChecked`, `movesOn`). Passwords keep the strict check (test).
+
+**Proof:** `docs/vault/stripe-fill-check.mjs` runs Arden's real tool host and checkout (6a checks, handover, its own clicks and typing, Pay) on Stripe's real frames in headless Chrome, standing in only for the agent's ref clicks: 12/12, each shape accepted by Stripe, each tab handed over and its read refused, no result with the number or the code. Screenshots after Pay (test card only, headless page, not the app pane since the app run cannot reach Pay): `.local/demos/vault/stripe/fill/stripe-{card,split,payment}.png`. The real-app run, `docs/vault/stripe-frame-check.mjs`: output in `.local/demos/vault/stripe/app/`.
+
 ### Seventh round, follow-up review (2026-11-17)
 
 - **Closed, tested:** an agent-supplied `wait` or `find` value cannot become agent-browser's `wait --fn <js>`: the shipped binary takes `--fn=…` as selector text, and the script form is refused by Arden's policy ("Action 'waitforfunction' denied by policy"). Now permanent: `docs/vault/wait-fn-check.mjs` (10/10) and a unit guard that the policy stays default deny with no script action.

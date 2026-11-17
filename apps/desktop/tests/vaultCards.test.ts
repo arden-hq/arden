@@ -280,6 +280,8 @@ function fakeTab(options: {
   covered?: string[];
   /** Elements gone after the handover. */
   gone?: string[];
+  /** Once a field is typed, the page moves the focus on to its next input (Stripe's frames do). */
+  movesOn?: boolean;
   /** The page starts to go elsewhere right after this many fields are typed. */
   leavesAfter?: number;
   oopif?: boolean;
@@ -328,7 +330,15 @@ function fakeTab(options: {
         const ref = parse(params.objectId);
         const declaration = String(params.functionDeclaration);
         if (declaration.includes("focused:"))
-          return { result: { value: { focused: focused === ref && options.steal !== true, value: typed.at(-1)?.text ?? "" } } };
+          return {
+            result: {
+              value: {
+                focused: focused === ref && options.steal !== true && options.movesOn !== true,
+                movedOn: options.movesOn === true,
+                value: typed.at(-1)?.text ?? ""
+              }
+            }
+          };
         if (declaration.includes("AUTOCOMPLETE")) return { result: { value: factsOf(ref) } };
         if (declaration.includes("scrollIntoView")) {
           if (!ref.startsWith("owner:")) lastSpot = ref;
@@ -832,6 +842,17 @@ describe("the handover, before the first character of the card", () => {
     expect(await fillInto(unpaid, "number")).toBe(UNCONFIRMED);
   });
 
+  test("a card form that moves the focus on to its next field once one is complete is typed (Stripe's frames do)", async () => {
+    const page = fakeTab({
+      oopif: true,
+      movesOn: true,
+      elements: { "@e3": inFrame(STRIPE, "number"), "@e4": inFrame(STRIPE, "exp", 4), "@e9": PAY }
+    });
+    const { run } = await paying(page);
+    expect(await run([["@e3", "number"], ["@e4", "expiry"]])).toBe(PAID);
+    expect(page.typed.map((typed) => typed.text)).toEqual([NUMBER, "08/40"]);
+  });
+
   test("a navigation of the tab between two fields stops the typing before the next keystroke", async () => {
     const page = fakeTab({
       elements: { "@e3": onPage("number"), "@e4": onPage("csc", 4), "@e9": PAY },
@@ -1090,8 +1111,8 @@ function isRunning(pid: number) {
 }
 
 describe("the password fill", () => {
-  function passwordTools(top: Record<string, unknown>) {
-    const page = fakeTab({ elements: { "@e2": { frame: "TOP", facts: top, node: 2 } } });
+  function passwordTools(top: Record<string, unknown>, movesOn = false) {
+    const page = fakeTab({ elements: { "@e2": { frame: "TOP", facts: top, node: 2 } }, movesOn });
     const tools = createSiteSecretTools({
       manager: stand({ listTabs: () => [] }),
       adapter: stand(page.adapter),
@@ -1133,6 +1154,11 @@ describe("the password fill", () => {
     const frame = passwordTools({ origin: SHOP, ancestors: [], field: "frame" });
     await expect(frame.fill()).rejects.toThrow("embedded frame");
     expect([...text.page.typed, ...frame.page.typed]).toEqual([]);
+  });
+
+  test("a password field must still have the focus after typing: moving on is for card forms only", async () => {
+    const moved = passwordTools({ origin: SHOP, ancestors: [], field: "input", password: true }, true);
+    await expect(moved.fill()).rejects.toThrow("could not confirm");
   });
 
   test("a typed password is scrubbed from a page read before it is cut to size", async () => {

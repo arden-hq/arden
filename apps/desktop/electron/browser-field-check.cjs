@@ -56,7 +56,12 @@ const FIELD_CHECK = `(() => {
 
 /** Whether the checked element still has the focus, and what it now holds. */
 const TYPED_INTO = `function () {
-  return { focused: ${FOCUSED} === this, value: String(this.value ?? "") };
+  const now = ${FOCUSED};
+  return {
+    focused: now === this,
+    movedOn: !!now && now !== this && now.tagName === "INPUT" && now.ownerDocument === this.ownerDocument,
+    value: String(this.value ?? "")
+  };
 }`;
 
 /**
@@ -152,11 +157,15 @@ async function onElement(debuggerApi, session, element, declaration) {
  * was typed (digits compared alone, since pages space a card number or an expiry their own way).
  * @param {Debugger} debuggerApi @param {string | undefined} session @param {string | undefined} element
  * @param {string} typed
+ * @param {{ movesOn?: boolean }} [options] movesOn: a card form may move the focus on to its next
+ *   field once one is complete (Stripe's frames do, found live); then the focus may be on another
+ *   input of the same document, as long as the checked element holds the text.
  */
-async function typedIntoChecked(debuggerApi, session, element, typed) {
+async function typedIntoChecked(debuggerApi, session, element, typed, { movesOn = false } = {}) {
   if (element === undefined) return false;
   const found = await onElement(debuggerApi, session, element, TYPED_INTO).catch(() => undefined);
-  if (!isRecord(found) || found.focused !== true || typeof found.value !== "string") return false;
+  if (!isRecord(found) || typeof found.value !== "string") return false;
+  if (found.focused !== true && !(movesOn && found.movedOn === true)) return false;
   const digits = (/** @type {string} */ text) => text.replace(/[^0-9]/g, "");
   return /^[0-9 /]+$/.test(typed)
     ? digits(found.value) === digits(typed)

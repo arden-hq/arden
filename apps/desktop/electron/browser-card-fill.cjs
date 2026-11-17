@@ -361,7 +361,10 @@ async function typeCardField({
   // The text must have gone into the very element checked (a frame or script could take the
   // focus between the check and the typing), and the page must still be the one marked.
   const landed =
-    typed && (await typedIntoChecked(own.debuggerApi, again.session, again.focus.element, text));
+    typed &&
+    (await typedIntoChecked(own.debuggerApi, again.session, again.focus.element, text, {
+      movesOn: true
+    }));
   if (!landed || !(await confirm())) throw unconfirmed();
 }
 
