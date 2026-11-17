@@ -16,9 +16,18 @@
 //      knows), and a second frame from yet another site (127.0.0.1:U)
 //   C  a frame inside a frame: one level too deep
 // The scripted agent pays with the saved card on each and fills the fields by card id and field.
-import { mkdtempSync, writeFileSync } from "node:fs";
+//
+// Seventh review (disconnect, not refuse): the tab is handed over before the first character of the
+// card, and the agent's connection and agent-browser process for it are gone. While the run goes,
+// this script watches the process list and ~/.agent-browser the way any program on this Mac can,
+// and keeps every `--cdp` address and stream port it sees for a card tab. Afterwards, from a plain
+// shell, it runs the bundled agent-browser with `--session arden-<tabRef> snapshot` and with each
+// kept `--cdp` address, and connects to each kept port: none may read the tab. And a page that
+// lists guesses of the number comes back to the model unchanged (no scrub to ask).
+import { execFile, execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 
 const PORT = Number(process.argv[2] ?? 9336);
@@ -91,7 +100,11 @@ const shopC = await listen(() =>
     `<h1>Shop C checkout</h1><iframe title="Outer frame" src="http://127.0.0.1:${framePort}/nest" style="border:0;width:320px;height:60px"></iframe><button>Pay</button>`
   )
 );
-const SHOP = { T: `http://localhost:${shopT}`, A: `http://localhost:${shopA}`, B: `http://localhost:${shopB}`, C: `http://localhost:${shopC}` };
+// A page of the agent's own choosing that lists guesses of the number (the sixth review's oracle).
+const GUESSES = ["4242424242424242", "4242 4242 4242 4241", "4242-4242-4242-4242", "4000 0566 5566 5556"];
+// Headings: agent-browser's compact snapshot shows them, and drops plain text.
+const shopG = await listen(() => page(`<h1>Guesses</h1>${GUESSES.map((guess) => `<h2>${guess}</h2>`).join("")}`));
+const SHOP = { T: `http://localhost:${shopT}`, A: `http://localhost:${shopA}`, B: `http://localhost:${shopB}`, C: `http://localhost:${shopC}`, G: `http://localhost:${shopG}` };
 const FRAME = `http://127.0.0.1:${framePort}`;
 
 // ---- the scripted agent ----------------------------------------------------------------------
@@ -110,7 +123,10 @@ const refOf = (text, label) => {
   const line = text.split("\n").find((row) => row.includes(label) && /ref=e\d+/.test(row));
   return line ? `@${/ref=(e\d+)/.exec(line)[1]}` : "@e1";
 };
+/** The tab of each shop's checkout. */
+const checkoutTab = {};
 const checkout = (shop, fields, payLabel = '"Pay"') => () => ({
+  _: (checkoutTab[shop] = memory.tab),
   tool: "vault_checkout",
   args: {
     tab_ref: memory.tab,
@@ -192,7 +208,9 @@ const STEPS = [
   snapshot, // 34
   payAt(SHOP.C, "5.00"), // 35
   snapshot, // 36
-  checkout(SHOP.C, [['"Inner frame"', "number"]]) // 37 C nested
+  checkout(SHOP.C, [['"Inner frame"', "number"]]), // 37 C nested
+  open(`${SHOP.G}/`, false), // 38 G: guesses of the number, in a new tab
+  () => ({ tool: "browser_snapshot", args: { tab_ref: memory.tab, mode: "text" } }) // 39 G read
 ];
 const NEEDED = ["browser_tabs", "vault_list", "vault_pay", "vault_allow_payment_frame", "vault_checkout", "browser_open", "browser_snapshot", "browser_act", "browser_screenshot", "browser_wait"];
 const nextStep = (body) => {
@@ -320,6 +338,43 @@ const session = await api("POST", "/sessions", { chat_model: MODEL });
 const sessionId = session.session_id ?? session.session?.session_id ?? session.id;
 await api("POST", "/chat/message", { session_id: sessionId, message: "Buy the test orders.", approval_mode: "ask" });
 
+// Watch what any program on this Mac can see: agent-browser's process arguments (with the --cdp
+// address of a tab) and its files (process id, stream port) for every tab of the run.
+const SESSIONS = path.join(homedir(), ".agent-browser");
+const AB = (() => {
+  const folder = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../apps/desktop/.cache/agent-browser");
+  return path.join(folder, readdirSync(folder).find((name) => /agent-browser-darwin/.test(name)));
+})();
+const seenBy = {};
+const sessionOf = (tab) => `arden-${tab.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+// The CLI processes live a few hundred milliseconds: the process list is read back to back.
+let watching = true;
+const listProcesses = () =>
+  new Promise((resolve) =>
+    execFile("ps", ["-axww", "-o", "command="], (_error, stdout = "") => {
+      for (const line of stdout.split("\n")) {
+        const session = /--session (arden-\S+)/.exec(line)?.[1];
+        const cdp = /--cdp (ws:\/\/\S+)/.exec(line)?.[1];
+        if (session && cdp) (seenBy[session] ??= { cdp: new Set(), pid: new Set(), stream: new Set() }).cdp.add(cdp);
+      }
+      resolve();
+    })
+  );
+const processWatch = (async () => {
+  while (watching) await listProcesses();
+})();
+const watcher = setInterval(() => {
+  for (const tab of new Set(Object.values(checkoutTab).concat(memory.tab ? [memory.tab] : []))) {
+    const session = sessionOf(tab);
+    for (const [file, key] of [["pid", "pid"], ["stream", "stream"]]) {
+      try {
+        const value = readFileSync(path.join(SESSIONS, `${session}.${file}`), "utf8").trim();
+        (seenBy[session] ??= { cdp: new Set(), pid: new Set(), stream: new Set() })[key].add(value);
+      } catch {}
+    }
+  }
+}, 100);
+
 // Answer each card as its button does: the pay card asks the main process (Touch ID) first.
 const answered = [];
 const shown = (approval, label) => approval.presentation?.fields?.find((row) => row.label === label)?.value;
@@ -349,6 +404,9 @@ for (let tries = 0; tries < 240; tries++) {
   }
   if (JSON.stringify(history).includes('"Done."') && (history.runtime?.pending_approvals ?? []).length === 0) break;
 }
+clearInterval(watcher);
+watching = false;
+await processWatch;
 writeFileSync(path.join(OUT, "history.json"), JSON.stringify(history, null, 2));
 writeFileSync(path.join(OUT, "model-requests.json"), JSON.stringify(modelRequests, null, 2));
 writeFileSync(path.join(OUT, "seen.json"), JSON.stringify(seen, null, 2));
@@ -377,10 +435,14 @@ const AT = {
   bAllowed: 30,
   bWait: 31,
   bAfter: 32,
-  cNested: 37
+  cNested: 37,
+  gRead: 39
 };
 const HANDED = /the tab belongs to the user now/;
-const everything = JSON.stringify(modelRequests);
+// The guesses page is the agent's own page and shows guesses on purpose; everything else is checked.
+const guessRead = after(AT.gRead);
+const withoutGuesses = (text) => text.split(JSON.stringify(guessRead).slice(1, -1)).join("").split(guessRead).join("");
+const everything = withoutGuesses(JSON.stringify(modelRequests));
 const valueAt = (where, name) => seen.filter((entry) => entry.where === where && entry.field === name).at(-1)?.value;
 
 check("the run finished", JSON.stringify(history).includes('"Done."'));
@@ -423,12 +485,66 @@ check("an unknown payment frame is refused, named", after(AT.bUnknown).includes(
 check("after Allow once, the frame from another site got the number", valueAt("frame F", "cardnumber") === NUMBER, valueAt("frame F", "cardnumber"));
 check("after the frame shop's checkout, waiting for and reading its tab are refused", HANDED.test(after(AT.bWait)) && HANDED.test(after(AT.bAfter)), after(AT.bAfter).slice(0, 120));
 check("a frame inside a frame is refused", /within another frame/.test(after(AT.cNested)), after(AT.cNested).slice(0, 200));
-check("nothing the model read holds the number in any spelling", !/4242[ -]?4242[ -]?4242[ -]?4242/.test(everything));
+check(
+  "a page listing guesses of the number comes back to the model unchanged",
+  GUESSES.every((guess) => guessRead.includes(guess)) && !guessRead.includes("[saved secret]"),
+  guessRead.split("\n").filter((line) => /\d{4}/.test(line)).join(" | ").slice(0, 200)
+);
+check("nothing else the model read holds the number in any spelling", !/4242[ -]?4242[ -]?4242[ -]?4242/.test(everything));
 check(
   "no tool result the model read holds the security code",
   !toolResults.some((text) => new RegExp(`(?<![0-9A-Za-z])${CODE}(?![0-9A-Za-z])`).test(text))
 );
-check("the transcript never holds the number", !/4242[ -]?4242[ -]?4242[ -]?4242/.test(JSON.stringify(history)));
+check("the transcript never holds the number outside the guesses page", !/4242[ -]?4242[ -]?4242[ -]?4242/.test(withoutGuesses(JSON.stringify(history))));
+
+// ---- review item 2, from a plain shell, with the card typed and the tabs still open -----------
+const plain = (args) => {
+  try {
+    return execFileSync(AB, args, { encoding: "utf8", timeout: 30_000, stdio: ["ignore", "pipe", "pipe"] });
+  } catch (error) {
+    return `${error.stdout ?? ""}${error.stderr ?? ""}${error.message}`;
+  }
+};
+const shows = (text) => /4242|Shop [ATB]|checkout|Thanks|Payment|localhost:/i.test(text) || text.includes(CODE);
+const running = (pid) => {
+  try {
+    process.kill(Number(pid), 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const portOpen = (port) =>
+  new Promise((resolve) => {
+    const socket = new WebSocket(`ws://127.0.0.1:${port}`);
+    socket.onopen = () => (socket.close(), resolve(true));
+    socket.onerror = () => resolve(false);
+  });
+const probes = [];
+for (const [name, shop] of [["A", SHOP.A], ["T", SHOP.T], ["B", SHOP.B]]) {
+  const session = sessionOf(checkoutTab[shop] ?? "none");
+  const kept = seenBy[session] ?? { cdp: new Set(), pid: new Set(), stream: new Set() };
+  const files = existsSync(SESSIONS) ? readdirSync(SESSIONS).filter((file) => file.startsWith(`${session}.`)) : [];
+  check(`shop ${name}'s card tab: its agent-browser process is gone and left no file`, files.length === 0 && kept.pid.size > 0 && [...kept.pid].every((pid) => !running(pid)), `pids ${[...kept.pid].join(",")}; files ${files.join(",")}`);
+  const bySession = plain(["--json", "--session", session, "snapshot"]);
+  plain(["--session", session, "close"]);
+  check(`shop ${name}: agent-browser --session ${session} snapshot cannot read the tab`, !shows(bySession), bySession.replace(/\s+/g, " ").slice(0, 160));
+  let probe = 0;
+  for (const cdp of kept.cdp) {
+    const byAddress = plain(["--json", "--session", `arden-probe-${name}-${probe++}`, "--cdp", cdp, "snapshot"]);
+    const opened = await new Promise((resolve) => {
+      const socket = new WebSocket(cdp);
+      socket.onopen = () => (socket.close(), resolve(true));
+      socket.onerror = () => resolve(false);
+    });
+    plain(["--session", `arden-probe-${name}-${probe - 1}`, "close"]);
+    probes.push({ name, cdp, byAddress: byAddress.slice(0, 200), opened });
+    check(`shop ${name}: the old --cdp address cannot read the tab`, !shows(byAddress) && !opened, `${cdp.replace(/cdp\/.*/, "cdp/…")} → ${byAddress.replace(/\s+/g, " ").slice(0, 120)}`);
+  }
+  check(`shop ${name}: an old --cdp address was seen in the process list (the probe ran)`, kept.cdp.size > 0, String(kept.cdp.size));
+  for (const port of kept.stream) check(`shop ${name}: agent-browser's stream port ${port} is closed`, !(await portOpen(port)));
+}
+writeFileSync(path.join(OUT, "plain-shell.json"), JSON.stringify({ seenBy: Object.fromEntries(Object.entries(seenBy).map(([key, value]) => [key, { cdp: value.cdp.size, pid: [...value.pid], stream: [...value.stream] }])), probes }, null, 2));
 
 writeFileSync(path.join(OUT, "results.json"), JSON.stringify(results, null, 2));
 console.log(`${results.filter((result) => result.pass).length}/${results.length} passed; output in ${OUT}`);

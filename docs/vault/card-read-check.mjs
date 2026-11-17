@@ -1,4 +1,5 @@
-// Vault step 4, fifth security review: a tab Arden typed a card into belongs to the owner. Run
+// Vault step 4, fifth and seventh security reviews: a tab Arden types a card into belongs to the
+// owner, from before the first character (the agent's connection is gone then). Run
 // through Arden's real tool host, the shipped agent-browser and headless Chrome, on local pages
 // with test values only.
 //
@@ -113,7 +114,7 @@ const guest = Object.assign(new EventEmitter(), {
   executeJavaScriptInIsolatedWorld: async (_world, [{ code }]) =>
     (await raw("Runtime.evaluate", { expression: code, returnByValue: true }, pageSession)).result.value
 });
-const tab = { id: "browser-tab-1", profileId: "default", ownership: "agent", revision: 1, cardTyped: false, cardShop: null, sleeping: null, guest };
+const tab = { id: "browser-tab-1", profileId: "default", ownership: "agent", revision: 1, cardShop: null, sleeping: null, viewScale: 1, guest };
 const realUrl = async () => (await raw("Runtime.evaluate", { expression: "location.href", returnByValue: true }, pageSession)).result.value;
 const navigate = async (url) => {
   current = url;
@@ -141,6 +142,12 @@ const host = createBrowserToolHost({
   }),
   adapter: {
     release: () => {},
+    // The handover ends this script's agent-browser session for the tab, as Arden's adapter does.
+    endSession: async () => {
+      try {
+        execFileSync(AB, ["--session", "cardread", "close"], { stdio: "ignore", env: { ...process.env, AGENT_BROWSER_ACTION_POLICY: policy } });
+      } catch {}
+    },
     execute: async (_tab, command, args, options = {}) => {
       try {
         return JSON.parse(
@@ -181,7 +188,6 @@ const refOf = (text, label) =>
   )?.[1];
 const leaks = (text) => text.includes(NUMBER) || /cvc=|cardnumber=|Order 7|Checkout for Alex/.test(text) || text.includes(`=${CODE}`);
 const checkout = async (key) => {
-  tab.cardTyped = false;
   tab.cardShop = null;
   await navigate(`${SHOP}/${key}`);
   const before = await snapshot();
@@ -230,7 +236,7 @@ try {
   check("closing it works, and carries no address", closed.ok && !leaks(closed.text) && !closed.text.includes(SHOP), closed.text.slice(0, 160));
   // 2. A shop whose own "+" stepper would let clicks put digits into a control.
   const stepped = await checkout("stepper");
-  check("the stepper shop's checkout hands the tab over", stepped.ok && tab.cardTyped);
+  check("the stepper shop's checkout hands the tab over", stepped.ok && tab.cardShop === SHOP);
   const plus = await run({ type: "act", tabRef: tab.id, profileRef: "default", origin: SHOP, expectedRevision: tab.revision, action: "click", target: { nodeRef: "@e3", exact: false } });
   const read = await snapshot();
   check("its stepper cannot be clicked and its page cannot be read", !plus.ok && plus.text.includes(HANDED) && !read.ok && read.text.includes(HANDED), `${plus.text.slice(0, 60)} | ${read.text.slice(0, 60)}`);
