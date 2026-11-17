@@ -3,6 +3,7 @@ import type { ApprovalState } from "@/stores/types";
 import { approvalControls } from "@/domain/approval/approvalControls";
 import { readSiteSecretApproval } from "@/domain/approval/siteSecretApproval";
 import { readVaultKeyApproval } from "@/domain/approval/vaultKeyApproval";
+import { readVaultCardApproval } from "@/domain/approval/vaultCardApproval";
 import { siteGrantScope } from "@/domain/approval/approvalSiteGrant";
 import { savedPlace, savedPlaceLabel } from "@/lib/format/savedIn";
 import { toolDisplay } from "@/domain/tool-display";
@@ -53,6 +54,8 @@ export function approvalDecisionChoices(approval: ApprovalState): ApprovalDecisi
 
 function alwaysAllowPlaces(approval: ApprovalState): readonly AlwaysAllowPlace[] {
   if (readSiteSecretApproval(approval.toolName, approval.presentation) !== null) return [];
+  // A payment, or a frame that gets a card, is allowed once each time; nothing is saved as a rule.
+  if (readVaultCardApproval(approval.toolName, approval.presentation) !== null) return [];
   const extras = approvalControls(approval).extras;
   const folders: AlwaysAllowPlace[] = [];
   if (extras && approval.canAttachFolderToSpace)
@@ -80,11 +83,13 @@ export function approvalDecisionLabels(approval: ApprovalState | undefined): {
       approve: approval.presentation.approve_label ?? DECISION_WORD.allowOnce,
       reject: approval.presentation.reject_label ?? (document === "mail" ? "Discard" : "Cancel")
     };
-  // A password or key card saves a secret; it does not allow an action, so it shows the words the tool sent.
+  // A password or key card saves a secret, and a pay card answers with Touch ID; neither only
+  // allows an action, so each shows the words the tool sent.
   if (
     approval &&
     (readSiteSecretApproval(approval.toolName, approval.presentation) !== null ||
-      readVaultKeyApproval(approval.toolName, approval.presentation)?.kind === "ask")
+      readVaultKeyApproval(approval.toolName, approval.presentation)?.kind === "ask" ||
+      readVaultCardApproval(approval.toolName, approval.presentation) !== null)
   )
     return {
       approve: approval.presentation?.approve_label ?? DECISION_WORD.allowOnce,

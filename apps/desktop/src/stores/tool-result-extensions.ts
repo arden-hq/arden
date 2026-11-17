@@ -23,6 +23,7 @@ import {
   type CodeModeTrace
 } from "@/stores/code-mode";
 import { chatSentFromToolResult, type ChatSent } from "@/domain/chat/sentDoors";
+import { cardPaymentFromToolResult, type CardPayment } from "@/domain/approval/vaultCardApproval";
 import {
   mailDraftFromToolResult,
   mailSendProofFromToolResult,
@@ -52,6 +53,7 @@ export interface CallExtensionMap extends ConversationExtensionMap {
   computerStep: ComputerStep;
   appliedFileEdit: AppliedFileEdit;
   automationCreated: AutomationCreated;
+  cardPayment: CardPayment;
   codeModeCalls: ReadonlyArray<string>;
   codeModeTrace: CodeModeTrace;
 }
@@ -109,6 +111,7 @@ const TOOL_RESULT_EXTENSIONS: ExtensionTable = {
   capabilityProposal: { decode: (event) => capabilityProposalFromToolResultData(event.data) },
   navigationRequest: { decode: (event) => navigationRequestFromToolResultData(event.data) },
   chatSent: { decode: chatSentFromToolResult },
+  cardPayment: { decode: cardPaymentFromToolResult },
   codeModeCalls: { decode: (event) => codeModeCallsFromToolResultData(event.data) },
   codeModeTrace: { decode: (event) => codeModeTraceFromData(event.data) },
   appliedFileEdit: {

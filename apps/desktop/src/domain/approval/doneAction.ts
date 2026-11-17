@@ -1,5 +1,6 @@
 import { DECISION_WORD } from "@arden-hq/protocol/permissions";
 import { quoted } from "@arden-hq/std/count";
+import { readAmount } from "@arden-hq/std/vault-card";
 import { gmailDraftsUrl, gmailThreadUrl } from "@/stores/gmail-receipt";
 import { escapeInline } from "@/lib/markdown/inlineMarkup";
 import { appDestinationHref } from "@/lib/navigation/appDestination";
@@ -75,6 +76,18 @@ export function doneActionOf(item: ActivityItem): DoneAction | null {
         return null;
     }
   }
+  if (display.card === "vault_card_pay") return paymentDone(item, approval.decision === "rejected");
+  if (display.card === "vault_card_frame") {
+    const frame = hostOf(argument(item, "frame"));
+    if (frame === null) return null;
+    return {
+      lead: escapeInline(
+        approval.decision === "rejected"
+          ? `${frame}, denied`
+          : `${DECISION_WORD.allowed} ${frame} once`
+      )
+    };
+  }
   if (display.card === "automation") {
     const created = item.automationCreated;
     if (created === undefined) {
@@ -92,6 +105,26 @@ export function doneActionOf(item: ActivityItem): DoneAction | null {
   }
   return null;
 }
+
+/**
+ * A payment's line once the owner answered its card. It says what the owner did, not that the
+ * shop charged the card: Arden cannot see that.
+ */
+function paymentDone(item: ActivityItem, denied: boolean): DoneAction | null {
+  if (!denied) {
+    const paid = item.cardPayment;
+    return paid === undefined
+      ? null
+      : { lead: escapeInline(`Approved ${paid.amount} at ${paid.shop} with ${paid.card}`) };
+  }
+  const amount = readAmount(argument(item, "amount") ?? "", argument(item, "currency") ?? "");
+  const shop = hostOf(argument(item, "shop"));
+  if (amount.kind !== "ok" || shop === null) return null;
+  return { lead: escapeInline(`Pay ${amount.text} at ${shop}, denied`) };
+}
+
+const hostOf = (origin: string | null): string | null =>
+  origin !== null && URL.canParse(origin) ? new URL(origin).host : null;
 
 function argument(item: ActivityItem, field: string): string | null {
   try {
