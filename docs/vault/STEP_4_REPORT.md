@@ -7,10 +7,10 @@ The owner's words: "cards would be nice"; Stripe Link is out, "we're not in us/c
 ## How it works
 
 1. The owner saves a card in Settings → Vault → Cards: Card number, Expires, Security code (with the eye), Name on card, Billing address (one of the saved contact details, or none). It is stored in the same encrypted vault file, in its own document (`vault-cards`) that the engine's broker may not read or write. The renderer and the engine get the safe fields only: brand, last 4, expiry, name on card, and the billing contact (the engine gets its name).
-2. The agent calls `vault_list` (cards listed by id, "Visa ending 4242", expiry, name, billing name), then `vault_pay` with the card id, the amount and currency the page shows, the shop's origin, the tab and a reason. The engine checks the tab is on that shop and raises the card "Pay $84.20 at booking.com?" / "Visa ending 4242" / the reason, with "Pay with Touch ID" and "Deny". No approval mode, rule or helper answers it; with nobody there it waits in the chat; a read-only run is refused.
-3. "Pay with Touch ID" asks the Electron main process (`vault:payWithCard`, main window only). The main process checks the card, that the tab is still on the shop, prompts Touch ID with "pay $84.20 at booking.com" (macOS shows "Arden is trying to pay $84.20 at booking.com."), checks the tab again, and only then opens the approval: that card, that tab, 10 minutes, ended at once when the tab leaves the shop's address. Then the card answers the engine. If Touch ID did not confirm, the card stays with a line saying so. If this Mac cannot prompt for Touch ID, the card says "This Mac can’t ask for Touch ID, so Arden can’t use saved cards." and offers only "Deny".
+2. The agent calls `vault_list` (cards listed by id, "Visa ending 4242", expiry, name, billing name), then `vault_pay` with the card id, the amount and currency the page shows, the shop's origin, the tab and a reason. The engine checks the tab is on that shop and raises the card "Pay $84.20 at booking.com?" / "Visa ending 4242" / the reason / "Arden read the amount on the page.", with "Pay with Touch ID" and "Deny". No approval mode, rule or helper answers it; with nobody there it waits in the chat; a read-only run is refused.
+3. "Pay with Touch ID" asks the Electron main process (`vault:payWithCard`, main window only). The main process checks the card, that the tab is still on the shop, prompts Touch ID with "pay $84.20 at booking.com, the amount Arden read on the page" (macOS shows "Arden is trying to pay $84.20 at booking.com, the amount Arden read on the page."), checks the tab again, and only then opens the approval: that card, that tab, 10 minutes, ended at once when the tab leaves the shop's address. Then the card answers the engine. If Touch ID did not confirm, the card stays with a line saying so. If this Mac cannot prompt for Touch ID, the card says "This Mac can’t ask for Touch ID, so Arden can’t use saved cards." and offers only "Deny".
 4. The agent fills with `browser_act` action fill, a node ref and `card: {id, field}` (number, expiry, security_code, name), never a value. The main process types it (`browser-card-fill.cjs`) under the rule below, and marks the tab as for passwords.
-5. A frame from an address Arden does not know is refused with its address; the agent asks with `vault_allow_payment_frame`; the card "Give your card to pay.example.com?" ("booking.com uses it to take payments." / "Arden does not know this payment company.") has "Allow once" and "Deny". Allow once adds that frame address to the open approval only (`vault:allowCardFrame`; refused when no payment is open on that tab).
+5. A frame from an address Arden does not know is refused with its address; the agent asks with `vault_allow_payment_frame`. Before the card is raised, the main process checks (browser operation `card_frame`) that the tab's focused card field really is in a frame from that address placed directly in the shop's page; otherwise the tool is refused. The card "Give your card to pay.example.com?" ("The card fields on booking.com come from pay.example.com." / "Arden does not know this payment company.") has "Allow once" and "Deny". Allow once checks the frame again and adds that address to the open approval only (`vault:allowCardFrame`; refused when no payment is open on that tab or the frame check fails).
 6. Once the card is answered, it settles to one line: "Approved $84.20 at booking.com with Visa ending 4242", or "Pay $84.20 at booking.com, denied".
 
 ### The fill rule (VAULT_RESEARCH 6a)
@@ -30,18 +30,25 @@ Built-in payment company list: `https://js.stripe.com` only. Source: Stripe's ow
 
 ### After a card field is typed
 
-- No screenshot of the tab until the page loads again (as for passwords).
-- No other typing or selecting on that page, and key presses only of keys that type nothing (Enter, Tab, Escape, Backspace, Delete, arrows, Home, End, Page Up/Down). The agent is told to fill every other field first.
-- The scrub, for every tool result of that tab: the number in every spelling: its digits in order with up to three non-letter, non-digit characters between any two (no spaces, groups of four, Amex 4-6-5, Diners 4-6-4, dashes, dots, non-breaking and thin spaces).
-- **The security code rule (decided):** the code is scrubbed where it stands alone, with no letter or digit right before or after it, so "CVC 737." and a field value "737" are hidden while an id like "snap-737fb9…" or a total "$1737" is left whole. It is only 3 or 4 digits, so a scrub could be a guessing oracle if the agent could put numbers of its choosing on the page; once a card field is typed Arden refuses all typing, selecting and character keys on that page, so the page shows only what the shop shows. What stays: a number on the shop's own page equal to the code is hidden too, and "CVC737" (letter touching) is not hidden.
+What the model can and cannot read, for each field (after the second security review):
+
+| After Arden types | The model can read | The model cannot read |
+|---|---|---|
+| the number | the result "Typed the Visa ending 4242's number…"; the card's safe fields from `vault_list` | the number: scrubbed from every tool result of that tab for the tab's whole life, in any spacing (its digits in order with up to three non-letter, non-digit characters between any two), before a snapshot is cut to size; and no page read of the tab shows any text field's value |
+| the expiry, the name | what `vault_list` already gives (expiry, name on card) | the typed field values in page reads (left out like every text field's value) |
+| the security code | nothing about it | the code: no page read of the tab shows a text field's value (snapshots of every mode, page after an action), no screenshot of the tab is taken for its life, and the code is never matched as text, so no tool result changes because of it (the reviewer's "#000.001.….999" URL comes back whole) |
+
+For the rest of the tab's life: no screenshot of it; no other typing, selecting or character key on the page the card was typed on (only keys that type nothing); text fields' values never shown; the number scrubbed. The pages the card was typed on are removed from the tab's history once the tab leaves them, so Back cannot restore their form values, and a tab that sleeps keeps no form state (`pageState`) to wake with. Card fills are never learned as browser procedures.
+
+Why not a scrub of the code: a 3 or 4 digit code matched as text tells the model which number it is (the review's proof). Why not hiding the typed fields with `aria-hidden` from the private world, the first fix tried: agent-browser's snapshot still showed the field and its value (live check), so every text field's value is left out of the snapshot text instead, by its shape (`- textbox "…" [ref=…]: value`), never by the value.
 
 ## The security boundary for cards
 
 - **The boundary:** the card number and security code never leave the Electron main process except as keystrokes into the field the fill rule allows, on the shop the owner approved with Touch ID, for 10 minutes or until the tab leaves the shop. The engine, the model and the renderer never receive them: no broker operation or IPC answer carries them (tested), and the engine's list decoder refuses a card with any extra field.
-- **Not the boundary, a last guard:** the scrub of tool results. A page can show the number in a form the pattern does not match (a truncated prefix, digits split by more than three characters).
+- **Not the boundary, last guards:** the number scrub (a page can show the number in a form the pattern does not match: a truncated prefix, digits split by more than three characters), and leaving text field values out of snapshots by their line shape (a page could show a typed value as plain text, for example in a summary; the number is still scrubbed there, the code would not be: no checkout echoes the security code, but it is a page's choice).
 - **What Arden cannot check:** the amount. The amount and shop on the pay card and in the Touch ID prompt come from the agent; Arden checks the shop's address against the tab, but cannot check the amount against the page or what the shop then charges. The settled line therefore says "Approved $84.20 …", not "Paid" (the draft 167-0 said "Paid"; Arden cannot see whether the shop charged the card).
 - **As for any online purchase,** the approved shop's page gets the real card, and so does a payment frame the owner allows once.
-- **Remaining window:** the field is checked again right before typing, but one debugger round trip still separates that check from the keystrokes.
+- **Remaining window:** the field is checked again right before typing, and after typing Arden confirms in the private world that the text went into the very element it checked (still focused, holding the typed digits); if not, the outcome is reported unknown and the tab is locked as if the card was typed. One debugger round trip still separates the second check from the keystrokes.
 
 ## What changed
 
@@ -79,7 +86,7 @@ Built-in payment company list: `https://js.stripe.com` only. Source: Stripe's ow
 
 ## Live check
 
-`ARDEN_TOUCH_ID_STANDIN=approve bun run dev --ephemeral --remote-debugging-port=9336` (from `apps/desktop`, stopped afterwards), then `node docs/vault/card-live-check.mjs 9336 .local/demos/vault/live-step4`. A scripted local model drives a real run: it lists the Vault, pays at three local test shops and fills by card id. Last run (after the review fixes): 20/20.
+`ARDEN_TOUCH_ID_STANDIN=approve bun run dev --ephemeral --remote-debugging-port=9336` (from `apps/desktop`, stopped afterwards), then `node docs/vault/card-live-check.mjs 9336 .local/demos/vault/live-step4`. A scripted local model drives a real run: it lists the Vault, pays at three local test shops and fills by card id. Last run (after the second security review): 22/22, including "page reads after a card was typed show no text field's value", "a URL listing every 3-digit number comes back whole", "screenshots stay refused after the tab left the page the card was typed on" and "no page read holds the security code". The same app then ran `docs/vault/key-e2e.mjs`: 14/14. The list below is the first review's run:
 
 ```
 PASS the test card is saved through the Vault bridge
@@ -108,7 +115,7 @@ Earlier runs found two real faults, both fixed: detaching Arden's frame session 
 
 ## Card edges
 
-`docs/vault/card-edges.mjs`, extended to the pay card (plain, after a cancelled Touch ID, without Touch ID, docked) and the frame card (plain, refused): 30 rows, all pass. Title, sentence and refusal line start at x 336 (16 docked); the last button sits 16px from the card's end and 16px from its bottom, light and dark. Numbers: `.local/demos/vault/card-edges-step4.json`.
+`docs/vault/card-edges.mjs`, extended to the pay card (plain, after a cancelled Touch ID, without Touch ID, docked) and the frame card (plain, refused): 30 rows, all pass (run again after the second review). Title, sentence and refusal line start at x 336 (16 docked); the last button sits 16px from the card's end and 16px from its bottom, light and dark. Numbers: `.local/demos/vault/card-edges-step4.json`.
 
 ## Blast radius
 
@@ -127,19 +134,34 @@ Earlier runs found two real faults, both fixed: detaching Arden's frame session 
 - The security code is stored encrypted with the card.
 - Brand by prefix; Luhn; code 3 digits, 4 for Amex. Name on card required, billing optional.
 - A secure frame or shop is https, or plain http on this Mac (as browsers treat it); this is what lets the live check use local shops.
-- The security code scrub rule above.
+- The security code is never matched as text; page reads of a card tab show no text field values (second review).
 - A card fill needs no browser card of its own beyond the normal fill approval (the pay card is the person's approval; the main process types nothing without it).
 - The settled line says "Approved …", not the draft's "Paid …".
 
 ## Commands run
 
-App (each part of `just check` but the pin step): `node tooling/main-process-deps.mjs`, `bun run check:recipes`, `bun run --cwd apps/desktop typecheck`, `bun run --cwd apps/desktop test` (135 pass, 0 fail), `bun run --cwd landing typecheck`, `css:tokens`, `css:rows`, `check:ios`, `css:spin`, `css:loops`, `css:layers`, `check:compiler`, `lint`, `format:check`, `knip`, `depcruise`, `npx tsc -p apps/desktop/electron/tsconfig.json --noEmit`: all ok.
+App (each part of `just check` but the pin step): `node tooling/main-process-deps.mjs`, `bun run check:recipes`, `bun run --cwd apps/desktop typecheck`, `bun run --cwd apps/desktop test` (144 pass, 0 fail), `bun run --cwd landing typecheck`, `css:tokens`, `css:rows`, `check:ios`, `css:spin`, `css:loops`, `css:layers`, `check:compiler`, `lint`, `format:check`, `knip`, `depcruise`, `npx tsc -p apps/desktop/electron/tsconfig.json --noEmit`: all ok.
 
-Engine: `typecheck:libs`, `typecheck:server`, `lint`, `format:check`, `knip`, `check:tells`, `check:decision-words`, `test:libs` (std 42), `test:server` (1223 passed, 13 skipped): all ok; `just build` so the dev app ran this engine.
+Engine: `typecheck:libs`, `typecheck:server`, `lint`, `format:check`, `knip`, `check:tells`, `check:decision-words`, `test:libs` (std 42), `test:server` (1224 passed, 13 skipped): all ok; `just build` so the dev app ran this engine.
 
 ## Screenshots
 
 `.local/demos/vault/shots-step4/` (48 files, light and dark): c01 rows, c02 row hover, c03 empty, c04 loading, c05 could not read, c06 add, c06a billing menu, c06b filled with the code shown, c06c refused fields, c06d already saved, c06e save failed, c06f after add, c07 edit, c07b after edit, c07c edit save failed, c08 delete confirm, c10 pay, c10b Touch ID cancelled, c10c tab left the shop, c10d docked, c11 no Touch ID, c12 frame card, c12b frame refused, c13 settled lines. Rig: `.local/demos/vault/main.tsx`, `capture-step4.mjs`. Live output: `.local/demos/vault/live-step4/`.
+
+## Second security review (2026-11-17)
+
+An independent review found the model could read the card back. Each finding and its fix:
+
+1. **The number came back after history restore** (a tab that sleeps and wakes, or Back to the checkout, gives a fresh page holding the typed values and no mark). Fixed: the typed-card state hangs on the tab for its whole life (number scrub, screenshot refusal, no field values in reads); the typed pages' history entries are removed when the tab leaves them; a sleeping tab drops `pageState`. Tests: Back, sleep and wake, after navigation (`tests/vaultCards.test.ts`). Not live: the agent has no Back tool; Back was driven in the unit tests only.
+2. **The security code scrub was an oracle.** Fixed: no text match for the code at all; page reads of a card tab show no text field's value. Tests; live check: the reviewer's URL comes back whole, the snapshot after typing shows `textbox "Security code" [ref=e6]` with no value, and no page read holds the code.
+3. **The Touch ID stand-in** depended on variables, not on the profile actually used. Fixed: `ephemeral-profile.cjs` is the one place main moves the profile (`applyEphemeralProfile`), and the stand-in exists only when that profile is a folder `arden-ephemeral-dev-…` directly in the temp folder (`onThrowawayProfile`). The test runs main's own wiring with a stand-in app: variables alone, a packaged app, a kept `--profile=` folder and the home folder all get the system prompt.
+4. **The amount was shown as fact.** Fixed: "Arden read the amount on the page." on the pay card (shots c10, light and dark) and in the Touch ID reason.
+5. **The frame card claimed what was not checked.** Fixed: the frame is checked in the main process before the card is raised and again on Allow once; the sentence is "The card fields on booking.com come from pay.example.com." (shots c12).
+6. **Two focused-field checks.** Fixed: one check (`browser-field-check.cjs`) in a private world for both; the password fill keeps its rules (a password field only, never a frame). Test: the password fill makes no main-world read.
+7. **Snapshots were cut before the scrub.** Fixed: scrubbed (and field values left out) before `boundPageData`. Test.
+8. **No proof the text landed in the checked element.** Fixed: confirmed in the private world after typing; otherwise outcome unknown and the tab locked. Test.
+
+Found while fixing: the private-world `aria-hidden` marking (the review's preferred design) does not reach agent-browser's snapshot, so values are left out by line shape instead (item 2). The dev Electron's window-restore prompt after an earlier crash blocked relaunching; the live runs set `ApplePersistenceIgnoreState` for `com.github.Electron` and removed it again afterwards.
 
 ## Not done, and why
 
