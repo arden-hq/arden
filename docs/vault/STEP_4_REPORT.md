@@ -38,7 +38,7 @@ What the model can and cannot read, for each field (after the second security re
 | the expiry, the name | what `vault_list` already gives (expiry, name on card) | the typed field values in page reads (left out like every text field's value) |
 | the security code | nothing about it | the code: no page read of the tab shows a text field's value (snapshots of every mode, page after an action), no screenshot of the tab is taken for its life, and the code is never matched as text, so no tool result changes because of it (the reviewer's "#000.001.….999" URL comes back whole) |
 
-For the rest of the tab's life: no screenshot of it; no other typing, selecting or character key on the page the card was typed on (only keys that type nothing); text fields' values never shown; the number scrubbed. The pages the card was typed on are removed from the tab's history once the tab leaves them, so Back cannot restore their form values, and a tab that sleeps keeps no form state (`pageState`) to wake with. Card fills are never learned as browser procedures.
+For the rest of the tab's life, one gate decides every browser operation in that tab, default deny (`electron/browser-card-gate.cjs`, third review). Allowed: a whole-page snapshot (no scope selector; field values left out, number scrubbed, its targets read from the scrubbed page), a click on an element by a ref from a snapshot, the keys Enter, Tab and Escape, scrolling, the fill of the card's own fields (while the approval is open), waits for a duration, for the page to load or for its address, closing the tab, and the main process's payment-frame check. Refused: anything that takes a selector, script, URL, text to type, file or pointer coordinates, screenshots, and every other operation or action, including any added later (a test fails while an operation or action has no entry in the table). The number stays scrubbed. The pages the card was typed on are removed from the tab's history once the tab leaves them, so Back cannot restore their form values, and a tab that sleeps keeps no form state (`pageState`) to wake with. Card fills are never learned as browser procedures.
 
 Why not a scrub of the code: a 3 or 4 digit code matched as text tells the model which number it is (the review's proof). Why not hiding the typed fields with `aria-hidden` from the private world, the first fix tried: agent-browser's snapshot still showed the field and its value (live check), so every text field's value is left out of the snapshot text instead, by its shape (`- textbox "…" [ref=…]: value`), never by the value.
 
@@ -86,7 +86,7 @@ Why not a scrub of the code: a 3 or 4 digit code matched as text tells the model
 
 ## Live check
 
-`ARDEN_TOUCH_ID_STANDIN=approve bun run dev --ephemeral --remote-debugging-port=9336` (from `apps/desktop`, stopped afterwards), then `node docs/vault/card-live-check.mjs 9336 .local/demos/vault/live-step4`. A scripted local model drives a real run: it lists the Vault, pays at three local test shops and fills by card id. Last run (after the second security review): 22/22, including "page reads after a card was typed show no text field's value", "a URL listing every 3-digit number comes back whole", "screenshots stay refused after the tab left the page the card was typed on" and "no page read holds the security code". The same app then ran `docs/vault/key-e2e.mjs`: 14/14. The list below is the first review's run:
+`ARDEN_TOUCH_ID_STANDIN=approve bun run dev --ephemeral --remote-debugging-port=9336` (from `apps/desktop`, stopped afterwards), then `node docs/vault/card-live-check.mjs 9336 .local/demos/vault/live-step4`. A scripted local model drives a real run: it lists the Vault, pays at three local test shops and fills by card id. Last run (after the second security review): 22/22, including "page reads after a card was typed show no text field's value", "a URL listing every 3-digit number comes back whole", "screenshots stay refused after the tab left the page the card was typed on" and "no page read holds the security code". The same app then ran `docs/vault/key-e2e.mjs`: 14/14. After the third review (the gate): `card-live-check.mjs` 23/23, `key-e2e.mjs` 14/14, `card-edges.mjs` 30/30. The list below is the first review's run:
 
 ```
 PASS the test card is saved through the Vault bridge
@@ -140,7 +140,7 @@ Earlier runs found two real faults, both fixed: detaching Arden's frame session 
 
 ## Commands run
 
-App (each part of `just check` but the pin step): `node tooling/main-process-deps.mjs`, `bun run check:recipes`, `bun run --cwd apps/desktop typecheck`, `bun run --cwd apps/desktop test` (144 pass, 0 fail), `bun run --cwd landing typecheck`, `css:tokens`, `css:rows`, `check:ios`, `css:spin`, `css:loops`, `css:layers`, `check:compiler`, `lint`, `format:check`, `knip`, `depcruise`, `npx tsc -p apps/desktop/electron/tsconfig.json --noEmit`: all ok.
+App (each part of `just check` but the pin step): `node tooling/main-process-deps.mjs`, `bun run check:recipes`, `bun run --cwd apps/desktop typecheck`, `bun run --cwd apps/desktop test` (145 pass, 0 fail), `bun run --cwd landing typecheck`, `css:tokens`, `css:rows`, `check:ios`, `css:spin`, `css:loops`, `css:layers`, `check:compiler`, `lint`, `format:check`, `knip`, `depcruise`, `npx tsc -p apps/desktop/electron/tsconfig.json --noEmit`: all ok.
 
 Engine: `typecheck:libs`, `typecheck:server`, `lint`, `format:check`, `knip`, `check:tells`, `check:decision-words`, `test:libs` (std 42), `test:server` (1224 passed, 13 skipped): all ok; `just build` so the dev app ran this engine.
 
@@ -163,8 +163,18 @@ An independent review found the model could read the card back. Each finding and
 
 Found while fixing: the private-world `aria-hidden` marking (the review's preferred design) does not reach agent-browser's snapshot, so values are left out by line shape instead (item 2). The dev Electron's window-restore prompt after an earlier crash blocked relaunching; the live runs set `ApplePersistenceIgnoreState` for `com.github.Electron` and removed it again afterwards.
 
+## Third security review (2026-11-17)
+
+The model recovered the security code and the number in 104 calls through CSS selectors: `browser_wait` condition `element` and the `browser_snapshot` `scope` option reached the page without the field-value drop, and React mirrors a typed value into the `value` attribute, so `input[autocomplete=cc-csc][value^="7"]` answered yes or no. The guard changed shape: one gate, default deny, for a tab a card was typed into (above). The separate card checks (screenshot refusal, typing lock, key list) are gone; the gate is their one implementation. Tests: the table case by case, the reviewer's oracle sent to Arden's own tool host (refused before the page is asked, the adapter never called), and the completeness test. Live check: 23/23, including the wait-element oracle, a scoped snapshot, the 3-digit URL, a screenshot and typing, all refused by the gate.
+
+How to finish a purchase under these limits (in `vault_pay`'s description and its result): fill every other field of the checkout first (name, address, postcode, any field in the payment frame that is not the card), then the card fields, then click Pay; after the card is typed nothing else can be typed in that tab; if the shop then asks for more, stop and tell the user what it asks for.
+
 ## Not done, and why
 
+- **A checkout that asks for anything after the card** (a bank's one-time code, a second form, a field shown only after the card) cannot be finished by Arden: the card tab takes no more typing. The agent stops and tells the user.
+- **A security code that a shop displays as page text** cannot be hidden: field values are left out of reads, but text the shop writes into the page is shown (the number is still scrubbed there).
+- **A page the shop's own script opens from the card tab** is a new tab without the card state (no gate, no scrub).
+- History removal follows main-frame navigations only (`browser-secret-fill.cjs`, `watchHistory`); a frame's own navigations add no tracked entries. Left as is: frame entries are part of the main-frame entry that is removed.
 - Nothing pushed or pinned (as asked); `just check` fails on its first step until the engine commits land on `main` and `just engine pin` runs.
 - The real Touch ID prompt was not seen: it cannot be automated. The live check used the stand-in.
 - The live check answered cards through the same calls the buttons make, not by clicking them; the chat cards are shown in the rig.
