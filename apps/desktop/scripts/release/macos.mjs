@@ -183,26 +183,44 @@ export async function archiveSource({ ref, destination, sourceRepository = repos
 }
 
 /**
- * The llama.cpp helper and its dylibs ship ad-hoc signed and are re-signed by
- * electron-builder with the rest of Contents; `--deep` does not reach loose
- * Mach-O files in Resources, so each one is checked here: our team and the
- * hardened runtime.
+ * Programs that sit loose in Resources: the llama.cpp helper and its dylibs (they ship ad-hoc
+ * signed) and the app's own compiled helpers. electron-builder re-signs them with the rest of
+ * Contents, but `--deep` does not reach loose Mach-O files there, so each one is checked here:
+ * our team and the hardened runtime.
  */
-async function verifyLlamaSignatures(app) {
-  const folder = path.join(app, "Contents", "Resources", "server", "llama");
-  const files = (await readdir(folder)).filter((name) => name !== "LICENSE");
-  if (!files.includes("llama-server")) throw new Error("Packaged app has no llama-server");
-  for (const name of files) {
-    const signature = spawnSync("codesign", ["-dv", "--verbose=4", path.join(folder, name)], {
-      encoding: "utf8"
-    });
+async function verifyLooseSignatures(app) {
+  const resources = path.join(app, "Contents", "Resources");
+  const llama = (await readdir(path.join(resources, "server", "llama"))).filter(
+    (name) => name !== "LICENSE"
+  );
+  if (!llama.includes("llama-server")) throw new Error("Packaged app has no llama-server");
+  const native = await readdir(path.join(resources, "native"));
+  if (!native.includes("arden-apple")) throw new Error("Packaged app has no arden-apple");
+  const files = [
+    ...llama.map((name) => path.join(resources, "server", "llama", name)),
+    ...native.map((name) => path.join(resources, "native", name))
+  ];
+  for (const file of files) {
+    const signature = spawnSync("codesign", ["-dv", "--verbose=4", file], { encoding: "utf8" });
     const lines = signature.stderr.split("\n");
     const runtime = lines.some((line) =>
       /^CodeDirectory .*flags=0x[0-9a-f]+\(.*runtime/u.test(line)
     );
     if (signature.status !== 0 || !lines.includes(`TeamIdentifier=${team}`) || !runtime) {
-      throw new Error(`llama.cpp file ${name} is not signed by ${team} with the hardened runtime`);
+      throw new Error(
+        `${path.relative(resources, file)} is not signed by ${team} with the hardened runtime`
+      );
     }
+  }
+  // arden-apple reads Calendar, Reminders and Contacts itself, so it carries those entitlements.
+  const entitlements = spawnSync(
+    "codesign",
+    ["-d", "--entitlements", "-", "--xml", path.join(resources, "native", "arden-apple")],
+    { encoding: "utf8" }
+  ).stdout;
+  for (const key of ["personal-information.calendars", "personal-information.addressbook"]) {
+    if (!entitlements.includes(`com.apple.security.${key}`))
+      throw new Error(`arden-apple is signed without the ${key} entitlement`);
   }
 }
 
@@ -212,7 +230,7 @@ async function verifyApple(app) {
   if (signature.status !== 0 || !signature.stderr.split("\n").includes(`TeamIdentifier=${team}`)) {
     throw new Error("Packaged app has the wrong signing team");
   }
-  await verifyLlamaSignatures(app);
+  await verifyLooseSignatures(app);
   run("xcrun", ["stapler", "validate", app]);
   run("spctl", ["--assess", "--type", "execute", "--verbose=2", app]);
 }

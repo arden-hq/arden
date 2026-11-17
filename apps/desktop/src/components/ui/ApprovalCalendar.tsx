@@ -20,7 +20,7 @@ export function ApprovalCalendar({ presentation }: { presentation: ApprovalPrese
         className="approval-calendar__body approval-document__payload"
         tabIndex={0}
         role="region"
-        aria-label="Calendar event details"
+        aria-label="Details"
       >
         <ApprovalSections kind="calendar">
           <ApprovalFields fields={fields} body={presentation.body} scrollBody={false} />

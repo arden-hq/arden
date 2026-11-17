@@ -181,11 +181,15 @@
       "forceCodeSigning": true,
       "notarize": true,
       "entitlements": "electron/entitlements.mac.plist",
+      "entitlementsInherit": "electron/entitlements.mac.inherit.plist",
       "extendInfo": {
         "NSLocationUsageDescription": "A website in Arden’s browser asked for your location, and you allowed it.",
         "NSLocationWhenInUseUsageDescription": "A website in Arden’s browser asked for your location, and you allowed it.",
         "NSMicrophoneUsageDescription": "Arden listens only while you dictate a message in the composer.",
-        "NSSpeechRecognitionUsageDescription": "Arden turns your dictated message into text on this Mac."
+        "NSSpeechRecognitionUsageDescription": "Arden turns your dictated message into text on this Mac.",
+        "NSCalendarsFullAccessUsageDescription": "Arden reads and changes your calendar events when you ask it to.",
+        "NSRemindersFullAccessUsageDescription": "Arden reads and changes your reminders when you ask it to.",
+        "NSContactsUsageDescription": "Arden looks up your contacts when you ask it to."
       }
     },
     "dmg": {

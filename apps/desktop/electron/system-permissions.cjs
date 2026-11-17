@@ -7,6 +7,7 @@ const { pathToFileURL } = require("node:url");
 const { ipcContract, surfaceArgument, defineHandlers } = require("./ipc-contract.cjs");
 const { isWithin } = require("./vendor/std.cjs");
 const { fieldOf, isRecord } = require("./unknown.cjs");
+const { nativeHelper } = require("./native-helpers.cjs");
 
 const PRIVACY = "x-apple.systempreferences:com.apple.preference.security?";
 /** @type {Readonly<Record<PermissionId, string>>} */
@@ -336,9 +337,7 @@ function createSystemPermissions({
   const watch = () => {
     polling = setInterval(update, 2000);
     timeout = setTimeout(close, 120_000);
-    const binary = app.isPackaged
-      ? path.join(process.resourcesPath, "native/settings-window-tracker")
-      : path.join(__dirname, "../.cache/native/settings-window-tracker");
+    const binary = nativeHelper("settings-window-tracker", { packaged: app.isPackaged });
     const child = spawn(binary, [], { stdio: ["ignore", "pipe", "ignore"] });
     tracking = child;
     const fallback = () => {

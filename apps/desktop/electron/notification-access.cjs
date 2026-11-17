@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { fieldOf } = require("./unknown.cjs");
+const { nativeHelper } = require("./native-helpers.cjs");
 
 /** @typedef {import("./ipc-payloads.cjs").SystemPermissionStatus} NotificationAccess */
 
@@ -20,9 +21,7 @@ function createNotificationSettingsQuery({ packaged }) {
   };
   return async () => {
     if (process.platform !== "darwin") return "unavailable";
-    const file = packaged
-      ? path.join(process.resourcesPath, "native", "notification-access.node")
-      : path.join(__dirname, "../.cache/native/notification-access.node");
+    const file = nativeHelper("notification-access.node", { packaged });
     /** @type {unknown} */
     let native;
     try {

@@ -35,6 +35,7 @@ const { createSystemPermissions, resolvePermissionOwner } = require("./system-pe
 const { createHandCapture, screenAccessOf } = require("./hand-capture.cjs");
 const { allowsAppMicrophone } = require("./app-media-permission.cjs");
 const { createSpeechToText } = require("./speech-to-text.cjs");
+const { nativeHelper } = require("./native-helpers.cjs");
 const { createHandNoteWindow } = require("./hand-note-window.cjs");
 const { createNotifications } = require("./notifications.cjs");
 const {
@@ -591,9 +592,7 @@ async function startApp() {
   );
 
   handCapture = createHandCapture({
-    binary: app.isPackaged
-      ? path.join(process.resourcesPath, "native/hand-capture")
-      : path.join(__dirname, "../.cache/native/hand-capture"),
+    binary: nativeHelper("hand-capture", { packaged: app.isPackaged }),
     systemPreferences,
     globalShortcut,
     onPressed: () => {
@@ -761,9 +760,7 @@ async function startApp() {
   handNote.registerIpc(ipcMain, trust);
   handCapture?.registerIpc(ipcMain, trust);
   createSpeechToText({
-    binary: app.isPackaged
-      ? path.join(process.resourcesPath, "native/speech-to-text")
-      : path.join(__dirname, "../.cache/native/speech-to-text")
+    binary: nativeHelper("speech-to-text", { packaged: app.isPackaged })
   }).registerIpc(ipcMain, trust);
   createNotifications({ Notification, getMainWindow }).registerIpc(ipcMain, trust);
   dockMenu.registerIpc(ipcMain, trust);

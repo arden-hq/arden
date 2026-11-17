@@ -6,7 +6,9 @@ const os = require("node:os");
 const NATIVE_HELPERS = Object.freeze([
   { name: "settings-window-tracker", source: "SettingsWindowTracker.swift" },
   { name: "hand-capture", source: "HandCapture.swift" },
-  { name: "speech-to-text", source: "SpeechToText.swift" }
+  { name: "speech-to-text", source: "SpeechToText.swift" },
+  // The engine's Calendar, Reminders and Contacts tools run it (electron/daemon-environment.cjs).
+  { name: "arden-apple", source: "AppleApps.swift" }
 ]);
 
 /** @param {{ source: string, destination: string, arch?: string }} options */
