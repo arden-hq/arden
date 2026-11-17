@@ -70,12 +70,20 @@ const unknownPort = await listen(() =>
 );
 const shopA = await listen(() =>
   page(
-    `<h1>Shop A checkout</h1><p>Total $84.20</p>${field("email", "email", "Email")}${field("cardnumber", "cc-number", "Card number")}${field("exp", "cc-exp", "Expiry", 'placeholder="MM / YY"')}${field("cvc", "cc-csc", "Security code")}${field("ccname", "cc-name", "Name on card")}<p id="echo"></p><button>Pay</button>${report("shop A")}`
+    `<h1>Shop A checkout</h1><p>Total $84.20</p>${field("email", "email", "Email")}${field("cardnumber", "cc-number", "Card number")}${field("exp", "cc-exp", "Expiry", 'placeholder="MM / YY"')}${field("cvc", "cc-csc", "Security code")}${field("ccname", "cc-name", "Name on card")}<p id="echo"></p><button onclick="document.querySelectorAll('label').forEach((label) => label.remove()); document.body.insertAdjacentHTML('beforeend', '<p>Thanks for your order</p>')">Pay</button>${report("shop A")}`
   )
 );
-const shopB = await listen(() =>
+// A shop that lays its form out in a table and keeps it after Pay.
+const shopT = await listen(() =>
   page(
-    `<h1>Shop B checkout</h1><p>Total $12.00</p><iframe title="Card frame" src="http://127.0.0.1:${framePort}/number" style="border:0;width:300px;height:40px"></iframe><br><iframe title="Other frame" src="http://127.0.0.1:${unknownPort}/" style="border:0;width:300px;height:40px"></iframe><button>Pay</button>`
+    `<h1>Shop T checkout</h1><table><tr><td>Card number</td><td><input name="cardnumber" autocomplete="cc-number" aria-label="Card number"></td></tr><tr><td>CVC</td><td><input name="cvc" autocomplete="cc-csc" aria-label="Security code"></td></tr></table><button>Pay</button>${report("shop T")}`
+  )
+);
+const shopB = await listen((pathname) =>
+  pathname === "/thanks"
+    ? page(`<h1>Shop B: thanks for your order</h1>`)
+    : page(
+    `<h1>Shop B checkout</h1><p>Total $12.00</p><iframe title="Card frame" src="http://127.0.0.1:${framePort}/number" style="border:0;width:300px;height:40px"></iframe><br><iframe title="Other frame" src="http://127.0.0.1:${unknownPort}/" style="border:0;width:300px;height:40px"></iframe><button onclick="location.href='/thanks'">Pay</button>`
   )
 );
 const shopC = await listen(() =>
@@ -83,7 +91,7 @@ const shopC = await listen(() =>
     `<h1>Shop C checkout</h1><iframe title="Outer frame" src="http://127.0.0.1:${framePort}/nest" style="border:0;width:320px;height:60px"></iframe><button>Pay</button>`
   )
 );
-const SHOP = { A: `http://localhost:${shopA}`, B: `http://localhost:${shopB}`, C: `http://localhost:${shopC}` };
+const SHOP = { T: `http://localhost:${shopT}`, A: `http://localhost:${shopA}`, B: `http://localhost:${shopB}`, C: `http://localhost:${shopC}` };
 const FRAME = `http://127.0.0.1:${framePort}`;
 
 // ---- the scripted agent ----------------------------------------------------------------------
@@ -102,16 +110,16 @@ const refOf = (text, label) => {
   const line = text.split("\n").find((row) => row.includes(label) && /ref=e\d+/.test(row));
   return line ? `@${/ref=(e\d+)/.exec(line)[1]}` : "@e1";
 };
-const act = (shop, label, field) => () => ({
-  tool: "browser_act",
+const checkout = (shop, fields, payLabel = '"Pay"') => () => ({
+  tool: "vault_checkout",
   args: {
     tab_ref: memory.tab,
     profile_ref: memory.profile,
     origin: shop,
     snapshot_ref: memory.snapshot,
-    action: "fill",
-    target: { node_ref: refOf(memory.last, label) },
-    card: { id: cardId, field }
+    card_id: cardId,
+    fields: fields.map(([label, field]) => ({ node_ref: refOf(memory.last, label), field })),
+    pay_node_ref: refOf(memory.last, payLabel)
   }
 });
 const snapshot = () => ({ tool: "browser_snapshot", args: { tab_ref: memory.tab } });
@@ -123,21 +131,24 @@ const payAt = (shop, amount) => () => ({
   tool: "vault_pay",
   args: { card_id: cardId, amount, currency: "USD", shop, tab_ref: memory.tab, reason: "You asked me to buy the test order." }
 });
-const fill = (shop, label, field) => [snapshot, act(shop, label, field)];
+const CARD_A = [
+  ['"Card number"', "number"],
+  ['"Expiry"', "expiry"],
+  ['"Security code"', "security_code"],
+  ['"Name on card"', "name"]
+];
 const STEPS = [
   () => ({ tool: "vault_list", args: {} }), // 0
   open(`${SHOP.A}/`, false), // 1
   snapshot, // 2
   payAt(SHOP.A, "84.20"), // 3
-  ...fill(SHOP.A, '"Card number"', "number"), // 4, 5
-  ...fill(SHOP.A, '"Expiry"', "expiry"), // 6, 7
-  ...fill(SHOP.A, '"Security code"', "security_code"), // 8, 9
-  ...fill(SHOP.A, '"Name on card"', "name"), // 10, 11
-  snapshot, // 12 A text
-  () => ({ tool: "browser_screenshot", args: { tab_ref: memory.tab } }), // 13 A shot
-  snapshot, // 14
+  snapshot, // 4 the one snapshot before the card
+  checkout(SHOP.A, CARD_A), // 5 A checkout: Pay unmounts the form (an SPA)
+  () => ({ tool: "browser_snapshot", args: { tab_ref: memory.tab, mode: "text" } }), // 6 A after
+  () => ({ tool: "browser_screenshot", args: { tab_ref: memory.tab } }), // 7 A shot
+  snapshot, // 8
   () => ({
-    tool: "browser_act", // 15 A email
+    tool: "browser_act", // 9 A email
     args: {
       tab_ref: memory.tab,
       profile_ref: memory.profile,
@@ -148,30 +159,42 @@ const STEPS = [
       value: "alex@example.com"
     }
   }),
-  // The reviewers' oracles: a selector that answers yes or no about a typed value, a scoped
-  // snapshot, and a URL that lists every 3-digit number.
   () => ({
-    tool: "browser_wait", // 16 A wait element
+    tool: "browser_wait", // 10 A wait element
     args: { tab_ref: memory.tab, condition: "element", value: `input[autocomplete=cc-csc][value^="${CODE[0]}"]`, timeout_ms: 500 }
   }),
-  () => ({ tool: "browser_snapshot", args: { tab_ref: memory.tab, scope: `input[value="${CODE}"]` } }), // 17 A scope
-  open(`${SHOP.A}/#${Array.from({ length: 1000 }, (_, i) => String(i).padStart(3, "0")).join(".")}`, true), // 18 A fragment
-  open(`${SHOP.B}/`, false), // 19 B in a new tab
-  ...fill(SHOP.B, '"Frame card number"', "number"), // 20, 21 B before paying
-  payAt(SHOP.B, "12.00"), // 22
-  ...fill(SHOP.B, '"Frame card number"', "number"), // 23, 24 B unknown frame
+  () => ({ tool: "browser_snapshot", args: { tab_ref: memory.tab, scope: `input[value="${CODE}"]` } }), // 11 A scope
+  open(`${SHOP.A}/#${Array.from({ length: 1000 }, (_, i) => String(i).padStart(3, "0")).join(".")}`, true), // 12 A fragment
+  open(`${SHOP.T}/`, false), // 13 T in a new tab
+  snapshot, // 14
+  payAt(SHOP.T, "9.00"), // 15
+  snapshot, // 16
+  checkout(SHOP.T, [['"Card number"', "number"], ['"Security code"', "security_code"]]), // 17 T checkout, form stays
+  snapshot, // 18 T read: refused, the card is in the form
+  () => ({ tool: "browser_snapshot", args: { tab_ref: memory.tab, mode: "text" } }), // 19 T text read: refused
+  open(`${SHOP.B}/`, false), // 20 B in a new tab
+  snapshot, // 21
+  checkout(SHOP.B, [['"Frame card number"', "number"]]), // 22 B before paying
+  payAt(SHOP.B, "12.00"), // 23
+  snapshot, // 24
+  checkout(SHOP.B, [['"Other card number"', "number"]]), // 25 B frame from a site not allowed
+  snapshot, // 26
+  checkout(SHOP.B, [['"Frame card number"', "number"]]), // 27 B unknown frame
   () => ({
-    tool: "vault_allow_payment_frame", // 25
+    tool: "vault_allow_payment_frame", // 28
     args: { card_id: cardId, frame: FRAME, shop: SHOP.B, tab_ref: memory.tab }
   }),
-  ...fill(SHOP.B, '"Frame card number"', "number"), // 26, 27 B allowed
-  ...fill(SHOP.B, '"Other card number"', "number"), // 28, 29 B other site
-  open(`${SHOP.C}/`, false), // 30 C in a new tab
-  snapshot, // 31
-  payAt(SHOP.C, "5.00"), // 32
-  ...fill(SHOP.C, '"Inner frame"', "number") // 33, 34 C nested
+  snapshot, // 29
+  checkout(SHOP.B, [['"Frame card number"', "number"]]), // 30 B allowed; Pay goes to /thanks
+  () => ({ tool: "browser_wait", args: { tab_ref: memory.tab, condition: "load", value: "load", timeout_ms: 5000 } }), // 31
+  snapshot, // 32 B after: the thanks page
+  open(`${SHOP.C}/`, false), // 33 C in a new tab
+  snapshot, // 34
+  payAt(SHOP.C, "5.00"), // 35
+  snapshot, // 36
+  checkout(SHOP.C, [['"Inner frame"', "number"]]) // 37 C nested
 ];
-const NEEDED = ["vault_list", "vault_pay", "vault_allow_payment_frame", "browser_open", "browser_snapshot", "browser_act", "browser_screenshot", "browser_wait"];
+const NEEDED = ["vault_list", "vault_pay", "vault_allow_payment_frame", "vault_checkout", "browser_open", "browser_snapshot", "browser_act", "browser_screenshot", "browser_wait"];
 const nextStep = (body) => {
   const tools = (body.tools ?? []).map((tool) => tool.function?.name);
   const messages = body.messages ?? [];
@@ -337,8 +360,26 @@ writeFileSync(path.join(OUT, "tool-results.txt"), toolResults.map((text, index) 
 const offset = last.messages.some((message) => (message.tool_calls ?? []).some((call) => call.function?.name === "load_tools")) ? 1 : 0;
 const after = (index) => toolResults[index + offset] ?? "";
 // Step positions, as STEPS lists them.
-const AT = { aText: 12, aShot: 13, aEmail: 15, aWait: 16, aScope: 17, aFragment: 18, bBefore: 21, bUnknown: 24, bAllowed: 27, bOther: 29, cNested: 34 };
+const AT = {
+  aCheckout: 5,
+  aAfter: 6,
+  aShot: 7,
+  aEmail: 9,
+  aWait: 10,
+  aScope: 11,
+  aFragment: 12,
+  tCheckout: 17,
+  tRead: 18,
+  tText: 19,
+  bBefore: 22,
+  bOther: 25,
+  bUnknown: 27,
+  bAllowed: 30,
+  bAfter: 32,
+  cNested: 37
+};
 const GATE = /Arden typed a card in this tab/;
+const IN_FORM = /The card is still in the form/;
 const everything = JSON.stringify(modelRequests);
 const valueAt = (where, name) => seen.filter((entry) => entry.where === where && entry.field === name).at(-1)?.value;
 
@@ -346,32 +387,33 @@ check("the run finished", JSON.stringify(history).includes('"Done."'));
 check(
   "a pay card asked for each shop, with the amount and shop",
   answered.filter((card) => card.tool_name === "vault_pay").map((card) => card.title).join(" | ") ===
-    `Pay $84.20 at localhost:${shopA}? | Pay $12.00 at localhost:${shopB}? | Pay $5.00 at localhost:${shopC}?`,
+    `Pay $84.20 at localhost:${shopA}? | Pay $9.00 at localhost:${shopT}? | Pay $12.00 at localhost:${shopB}? | Pay $5.00 at localhost:${shopC}?`,
   answered.map((card) => `${card.title} → ${card.main ?? "approved"}`).join(" | ")
 );
 check("Touch ID (stand-in) approved each pay card in the main process", answered.filter((card) => card.tool_name === "vault_pay").every((card) => card.main === "approved"));
+check("vault_checkout typed shop A's card and clicked Pay in one call", /clicked @e\d+/.test(after(AT.aCheckout)), after(AT.aCheckout).slice(0, 160));
 check("shop A's page got the number", valueAt("shop A", "cardnumber") === NUMBER, valueAt("shop A", "cardnumber"));
 check("shop A's single expiry field got its placeholder's shape", valueAt("shop A", "exp") === "08 / 40", valueAt("shop A", "exp"));
 check("shop A got the security code and the name", valueAt("shop A", "cvc") === CODE && valueAt("shop A", "ccname") === "Alex Morgan");
 check(
-  "page reads after a card was typed show no text field's value",
-  /textbox "Email"/.test(after(AT.aText)) &&
-    /textbox "Card number" \[ref=e\d+\]\n/.test(after(AT.aText)) &&
-    /textbox "Security code" \[ref=e\d+\]\n/.test(after(AT.aText)) &&
-    !/textbox "[^"]*" \[ref=e\d+\]:/.test(after(AT.aText)) &&
-    !new RegExp(`(?<![0-9])${CODE}(?![0-9])`).test(after(AT.aText)),
-  after(AT.aText).split("\n").filter((line) => line.includes("textbox")).join(" | ")
+  "after Pay unmounted shop A's form (no navigation), the page is read again, without the card",
+  /PAGE CONTENT/.test(after(AT.aAfter)) && !IN_FORM.test(after(AT.aAfter)) && !after(AT.aAfter).includes("Card number"),
+  after(AT.aAfter).slice(0, 160)
 );
-check("a screenshot of the card tab is refused by the gate", GATE.test(after(AT.aShot)), after(AT.aShot).slice(0, 160));
-check("other typing in the card tab is refused by the gate", GATE.test(after(AT.aEmail)) && valueAt("shop A", "email") === undefined, after(AT.aEmail).slice(0, 160));
-check("the selector oracle (browser_wait element) is refused by the gate", GATE.test(after(AT.aWait)), after(AT.aWait).slice(0, 160));
-check("a scoped snapshot is refused by the gate", GATE.test(after(AT.aScope)), after(AT.aScope).slice(0, 160));
-check("a URL listing every 3-digit number is refused by the gate", GATE.test(after(AT.aFragment)), after(AT.aFragment).slice(0, 160));
-check("a new tab has no payment open: its fill before paying is refused", /No payment with this card is open/.test(after(AT.bBefore)), after(AT.bBefore).slice(0, 160));
-check("an unknown payment frame is refused, named", after(AT.bUnknown).includes(`frame from ${FRAME}`), after(AT.bUnknown).slice(0, 240));
+check("a screenshot of the card tab is refused by the gate", GATE.test(after(AT.aShot)), after(AT.aShot).slice(0, 120));
+check("other typing in the card tab is refused by the gate", GATE.test(after(AT.aEmail)) && valueAt("shop A", "email") === undefined, after(AT.aEmail).slice(0, 120));
+check("the selector oracle (browser_wait element) is refused by the gate", GATE.test(after(AT.aWait)), after(AT.aWait).slice(0, 120));
+check("a scoped snapshot is refused by the gate", GATE.test(after(AT.aScope)), after(AT.aScope).slice(0, 120));
+check("a URL listing every 3-digit number is refused by the gate", GATE.test(after(AT.aFragment)), after(AT.aFragment).slice(0, 120));
+check("the table-layout shop got the number and the code", valueAt("shop T", "cardnumber") === NUMBER && valueAt("shop T", "cvc") === CODE);
+check("while the table form still holds the card, the snapshot is refused", IN_FORM.test(after(AT.tRead)), after(AT.tRead).slice(0, 160));
+check("and the text read too", IN_FORM.test(after(AT.tText)), after(AT.tText).slice(0, 160));
+check("a new tab has no payment open: its checkout before paying is refused", /No payment with this card is open/.test(after(AT.bBefore)), after(AT.bBefore).slice(0, 160));
+check("a frame from a site not allowed is refused, nothing typed", /not a payment company Arden knows/.test(after(AT.bOther)) && valueAt("frame U", "cardnumber") === undefined, after(AT.bOther).slice(0, 200));
+check("an unknown payment frame is refused, named", after(AT.bUnknown).includes(`frame from ${FRAME}`), after(AT.bUnknown).slice(0, 200));
 check("after Allow once, the frame from another site got the number", valueAt("frame F", "cardnumber") === NUMBER, valueAt("frame F", "cardnumber"));
-check("a frame from a site not allowed is refused", /not a payment company Arden knows/.test(after(AT.bOther)) && valueAt("frame U", "cardnumber") === undefined, after(AT.bOther).slice(0, 240));
-check("a frame inside a frame is refused", /within another frame/.test(after(AT.cNested)), after(AT.cNested).slice(0, 240));
+check("after Pay went to the thanks page, the page is read again", /thanks for your order/.test(after(AT.bAfter)), after(AT.bAfter).slice(0, 200));
+check("a frame inside a frame is refused", /within another frame/.test(after(AT.cNested)), after(AT.cNested).slice(0, 200));
 check("nothing the model read holds the number in any spelling", !/4242[ -]?4242[ -]?4242[ -]?4242/.test(everything));
 check(
   "no tool result the model read holds the security code",

@@ -142,7 +142,8 @@ const modelPort = await listen(model, "127.0.0.1");
 
 // ---- the app, through its debugging port ---------------------------------------------------
 const targets = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
-const page = targets.find((target) => target.type === "page" && target.url.endsWith("/"));
+// The app window, not a browser tab (test pages are on localhost).
+const page = targets.find((target) => target.type === "page" && target.url.endsWith("/") && !target.url.startsWith("http://localhost"));
 if (!page) throw new Error("no app page on the debugging port");
 const socket = new WebSocket(page.webSocketDebuggerUrl);
 await new Promise((resolve, reject) => ((socket.onopen = resolve), (socket.onerror = reject)));
