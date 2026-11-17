@@ -1,10 +1,10 @@
 import { quoted } from "@arden-hq/std/count";
-import { keyName, readAddresses } from "@/lib/vault/keyRules";
+import { keyName, readAddresses } from "@arden-hq/std/vault-key";
 
 /**
  * The pure parts of Settings → Vault → Keys: what the dialogs accept and the save request each
- * sends. The rules themselves (a name, an address) live in `lib/vault/keyRules`, which the main
- * process checks again; a saved key's value never comes back to the renderer.
+ * sends. The rules themselves (a name, an address) live in `@arden-hq/std/vault-key`, which the
+ * main process checks again; a saved key's value never comes back to the renderer.
  */
 
 /** What the "Send only to" field says when an entry is not an address. */

@@ -1,16 +1,8 @@
 // Run: bun test (from apps/desktop). The saved site password store (electron/site-secrets.cjs).
-import { plugin } from "bun";
+import { useVendorSource } from "./electronVendor";
 import { describe, expect, test } from "bun:test";
 
-// The store's std helpers come from a bundle the Electron build writes; the test uses the source.
-plugin({
-  name: "electron-vendor-std",
-  setup(build) {
-    build.onResolve({ filter: /\/vendor\/std\.cjs$/ }, () => ({
-      path: Bun.resolveSync("@arden-hq/std/url", import.meta.dir)
-    }));
-  }
-});
+useVendorSource();
 const { createSiteSecrets } = await import("../electron/site-secrets.cjs");
 
 const TARGET_KEY = "site-secrets";

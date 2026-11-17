@@ -1,9 +1,8 @@
 const path = require("node:path");
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
-const { redactSecrets } = require("./site-secrets.cjs");
 const { createKeyProxy } = require("./vault-key-proxy.cjs");
 const { createVaultKeys } = require("./vault-keys.cjs");
-const { variableOf } = require("./vendor/shared.cjs");
+const { variableOf } = require("./vendor/std.cjs");
 
 /**
  * The Vault's main-process side: the saved keys, their proxy, the Settings page's IPC, and what
@@ -56,11 +55,21 @@ function createVaultHost({ vault, siteSecrets, tempDirectory }) {
     };
   }
 
-  /** Command output with every saved key and password replaced. @param {string} text */
-  async function redactText(text) {
+  /**
+   * Where saved keys and passwords appear in a piece of command output, as [start, end) ranges,
+   * so the engine can replace them before the agent reads it. Never the values themselves.
+   * @param {string} text
+   */
+  async function findSecrets(text) {
     const values = [...(await keys.values()), ...(await siteSecrets.allValues())];
-    const redacted = redactSecrets(text, values);
-    return { text: redacted, redacted: redacted !== text };
+    /** @type {[number, number][]} */
+    const ranges = [];
+    for (const value of values) {
+      if (value.length === 0) continue;
+      for (let at = text.indexOf(value); at >= 0; at = text.indexOf(value, at + 1))
+        ranges.push([at, at + value.length]);
+    }
+    return { ranges: ranges.sort((left, right) => left[0] - right[0]) };
   }
 
   /**
@@ -94,7 +103,7 @@ function createVaultHost({ vault, siteSecrets, tempDirectory }) {
      * @template {object} V
      * @param {V} base
      */
-    brokerVault: (base) => ({ ...base, listVault, keyEnvironment, redactText }),
+    brokerVault: (base) => ({ ...base, listVault, keyEnvironment, findSecrets }),
     close: () => proxy.close()
   });
 }

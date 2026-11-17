@@ -13,8 +13,6 @@ export const PASSWORD_NAME = "password";
 
 export const SITE_REFUSED = "Use an https address, such as github.com.";
 
-export const SAVE_FAILED = "Arden could not save it. Try again.";
-
 /** The Site field's error when that site already has a saved password: adding never replaces. */
 export const alreadySaved = (origin: string): string =>
   `${siteLabel(origin)} already has a saved password. Open it to change it.`;

@@ -40,12 +40,3 @@ export interface CursorMotionModule {
   };
   cursorTransforms(state: CursorPaint): { node: string; glyph: string };
 }
-
-/** `src/lib/vault/keyRules.ts`: the rules of a saved key, shared with the renderer. */
-export function keyName(value: unknown): string | undefined;
-export function variableOf(name: string): string;
-export function storedAddresses(value: unknown): string[] | undefined;
-export function addressCovers(
-  address: string,
-  request: { readonly host: string; readonly port: number; readonly secure: boolean }
-): boolean;

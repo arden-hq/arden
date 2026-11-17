@@ -15,7 +15,6 @@
         "src/dev/*.tsx",
         "src/global.d.ts!",
         "src/lib/shell/browserChords.ts!",
-        "src/lib/vault/keyRules.ts!",
         "electron/preload.cjs!",
         "electron/permission-helper/*.{cjs,js}!",
         "scripts/**/*.{mjs,cjs}",

@@ -41,6 +41,8 @@ export function ruleSentence(subject: PermissionRuleSubject): RuleSentence {
       return plain(subject.text);
     case "path":
       return plain(`${PATH_ACTION[subject.access]} ${homeRelative(subject.path)}`);
+    case "vault_key":
+      return plain(`${RULE_ACTION.use} the ${subject.name} key`);
   }
 }
 

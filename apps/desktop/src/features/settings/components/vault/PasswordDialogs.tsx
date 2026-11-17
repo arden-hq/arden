@@ -6,6 +6,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { InlineError } from "@/components/ui/InlineError";
 import { useMutationState } from "@/hooks/useMutationState";
+import { SAVE_FAILED } from "@/domain/vault/vaultWords";
 import { browserBridge } from "@/lib/desktop/bridge";
 import {
   alreadySaved,
@@ -13,7 +14,6 @@ import {
   editChanged,
   editRequest,
   readAddForm,
-  SAVE_FAILED,
   secretNameShown,
   siteLabel,
   SITE_REFUSED,

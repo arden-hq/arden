@@ -18,8 +18,7 @@ const path = require("node:path");
 const tls = require("node:tls");
 const { Transform } = require("node:stream");
 const { createCertificateAuthority } = require("./vault-key-certs.cjs");
-const { addressCovers } = require("./vendor/shared.cjs");
-const { isLoopbackHost } = require("./vendor/std.cjs");
+const { addressCovers, isLoopbackHost } = require("./vendor/std.cjs");
 
 const PROXY_USER = "arden";
 const MAX_SESSIONS = 256;

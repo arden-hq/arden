@@ -21,7 +21,8 @@ export const RULE_ICON: Record<RuleKind, ArdenIcon> = {
   connector: Plug,
   command: Terminal,
   host_commands: Terminal,
-  path: Folder
+  path: Folder,
+  vault_key: Key01
 };
 
 export const LOCKED_ICON: Record<LockedCategory, ArdenIcon> = {

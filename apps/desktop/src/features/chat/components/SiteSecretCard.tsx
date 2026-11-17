@@ -8,6 +8,7 @@ import type { ApprovalState } from "@/stores";
 import { respondToApproval } from "@/actions/approvals";
 import { browserBridge } from "@/lib/desktop/bridge";
 import type { SiteSecretApproval } from "@/domain/approval/siteSecretApproval";
+import { SAVE_FAILED } from "@/domain/vault/vaultWords";
 
 export function SiteSecretCard({
   approval,
@@ -99,7 +100,7 @@ export function SiteSecretCard({
                 spellCheck={false}
                 value={value}
                 disabled={saving}
-                error={failed ? "Arden could not save it. Try again." : undefined}
+                error={failed ? SAVE_FAILED : undefined}
                 onChange={(event) => setValue(event.target.value)}
               />
             </div>

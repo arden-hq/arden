@@ -39,6 +39,8 @@ import { readAutomationApproval } from "@/domain/approval/automationApproval";
 import { AutomationApprovalCard } from "@/features/chat/automation/AutomationApprovalCard";
 import { readSiteSecretApproval } from "@/domain/approval/siteSecretApproval";
 import { SiteSecretCard } from "@/features/chat/components/SiteSecretCard";
+import { readVaultKeyApproval } from "@/domain/approval/vaultKeyApproval";
+import { KeyAskCard, KeyUseCard } from "@/features/chat/components/VaultKeyCards";
 import { useToolTitle } from "@/hooks/useToolTitle";
 import { useCardChord } from "@/features/chat/hooks/useCardChord";
 import { approvalDocumentKind } from "@/domain/approval/approvalDecision";
@@ -91,6 +93,8 @@ export function ApprovalBanner({
       if (selected === undefined) return "absent";
       if (selected.action === "verify_outcome") return "blocked";
       if (readSiteSecretApproval(selected.toolName, selected.presentation) !== null)
+        return "blocked";
+      if (readVaultKeyApproval(selected.toolName, selected.presentation)?.kind === "ask")
         return "blocked";
       if (docked?.shortcut === false) return "blocked";
       return mailApprovalSendable(selected.toolName, selected.presentation, frontEdits(selected))
@@ -226,6 +230,7 @@ function ApprovalCard({
     live &&
     !verifiesOutcome &&
     readSiteSecretApproval(approval.toolName, approval.presentation) === null &&
+    readVaultKeyApproval(approval.toolName, approval.presentation)?.kind !== "ask" &&
     (mailWords === null || mailWordsSendable(mailWords, mailEdit))
       ? shortcutKeyList("approveRequest")
       : undefined;
@@ -253,6 +258,21 @@ function ApprovalCard({
   const command = readCommandApproval(toolName, presentation);
   const automation = extras ? readAutomationApproval(toolName, presentation) : null;
   const siteSecret = extras ? readSiteSecretApproval(toolName, presentation) : null;
+  const vaultKey = extras ? readVaultKeyApproval(toolName, presentation) : null;
+
+  if (vaultKey !== null) {
+    const Card = vaultKey.kind === "use" ? KeyUseCard : KeyAskCard;
+    return (
+      <div
+        aria-hidden={!live || undefined}
+        inert={!live || undefined}
+        data-approval-tool-id={toolId}
+        className="board-approval-card approval-card surface-panel surface-radius-md overflow-hidden"
+      >
+        <Card approval={approval} vaultKey={vaultKey} live={live} onDismissWith={onDismissWith} />
+      </div>
+    );
+  }
 
   if (siteSecret !== null) {
     return (

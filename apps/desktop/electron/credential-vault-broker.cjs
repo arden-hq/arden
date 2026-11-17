@@ -26,19 +26,19 @@ const SECRET_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,127}$/;
  *   | { operation: "write_document", requestId: string, target: VaultTarget, value: unknown }
  *   | { operation: "list_vault", requestId: string }
  *   | { operation: "key_environment", requestId: string, runId: string, names: string[], reach: "all" | "remote" }
- *   | { operation: "redact_text", requestId: string, text: string }} CredentialVaultRequest
+ *   | { operation: "find_secrets", requestId: string, text: string }} CredentialVaultRequest
  */
 /**
  * The Vault's operations, on the vault the main process hands the broker (`vault-host.cjs`).
  * @typedef {{
  *   listVault(): Promise<unknown>,
  *   keyEnvironment(request: { runId: string, names: string[], reach: "all" | "remote" }): Promise<unknown>,
- *   redactText(text: string): Promise<unknown>,
+ *   findSecrets(text: string): Promise<unknown>,
  * }} VaultHostOperations
  */
 const RUN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const MAX_KEY_NAMES = 16;
-const MAX_REDACT_CHARS = 512 * 1_024;
+const MAX_FIND_CHARS = 256 * 1_024;
 
 /**
  * @param {unknown} input
@@ -100,8 +100,8 @@ async function executeCredentialVaultRequest(vault, request) {
           reach: request.reach
         })
       );
-    case "redact_text":
-      return normalizeResult(await vaultHost(vault).redactText(request.text));
+    case "find_secrets":
+      return normalizeResult(await vaultHost(vault).findSecrets(request.text));
     default:
       throw new TypeError("Invalid credential vault request");
   }
@@ -117,7 +117,7 @@ function vaultHost(vault) {
     !isPlainObject(vault) ||
     typeof vault.listVault !== "function" ||
     typeof vault.keyEnvironment !== "function" ||
-    typeof vault.redactText !== "function"
+    typeof vault.findSecrets !== "function"
   )
     throw new TypeError("The Vault is unavailable");
   return /** @type {VaultHostOperations} */ (/** @type {unknown} */ (vault));
@@ -204,9 +204,9 @@ function parseRequest(input, requestId) {
         names: parseKeyNames(input.names),
         reach: parseReach(input.reach)
       };
-    case "redact_text":
+    case "find_secrets":
       requireExactKeys(input, ["type", "requestId", "operation", "text"]);
-      if (typeof input.text !== "string" || input.text.length > MAX_REDACT_CHARS)
+      if (typeof input.text !== "string" || input.text.length > MAX_FIND_CHARS)
         throw invalidRequest();
       return { operation, requestId, text: input.text };
     default:

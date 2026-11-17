@@ -5,7 +5,7 @@ import { build } from "esbuild";
 
 const desktopRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-const STD_ENTRIES = ["atomic-file", "count", "paths", "retry", "text", "url"];
+const STD_ENTRIES = ["atomic-file", "count", "paths", "retry", "text", "url", "vault-key"];
 
 await mkdir(path.join(desktopRoot, "electron", "vendor"), { recursive: true });
 await build({
@@ -45,7 +45,6 @@ await build({
   stdin: {
     contents: [
       'export { appChord } from "@/lib/shell/browserChords";',
-      'export { addressCovers, keyName, storedAddresses, variableOf } from "@/lib/vault/keyRules";',
       `export const CURSOR_MOTION_SOURCE = ${JSON.stringify(cursorMotionSource)};`
     ].join("\n"),
     resolveDir: desktopRoot,

@@ -2,6 +2,7 @@ import { DECISION_WORD } from "@arden-hq/protocol/permissions";
 import type { ApprovalState } from "@/stores/types";
 import { approvalControls } from "@/domain/approval/approvalControls";
 import { readSiteSecretApproval } from "@/domain/approval/siteSecretApproval";
+import { readVaultKeyApproval } from "@/domain/approval/vaultKeyApproval";
 import { siteGrantScope } from "@/domain/approval/approvalSiteGrant";
 import { savedPlace, savedPlaceLabel } from "@/lib/format/savedIn";
 import { toolDisplay } from "@/domain/tool-display";
@@ -79,8 +80,12 @@ export function approvalDecisionLabels(approval: ApprovalState | undefined): {
       approve: approval.presentation.approve_label ?? DECISION_WORD.allowOnce,
       reject: approval.presentation.reject_label ?? (document === "mail" ? "Discard" : "Cancel")
     };
-  // A password card saves a secret; it does not allow an action, so it shows the words the tool sent.
-  if (approval && readSiteSecretApproval(approval.toolName, approval.presentation) !== null)
+  // A password or key card saves a secret; it does not allow an action, so it shows the words the tool sent.
+  if (
+    approval &&
+    (readSiteSecretApproval(approval.toolName, approval.presentation) !== null ||
+      readVaultKeyApproval(approval.toolName, approval.presentation)?.kind === "ask")
+  )
     return {
       approve: approval.presentation?.approve_label ?? DECISION_WORD.allowOnce,
       reject: approval.presentation?.reject_label ?? DECISION_WORD.deny

@@ -1,4 +1,4 @@
-const { keyName, storedAddresses, variableOf } = require("./vendor/shared.cjs");
+const { keyName, storedAddresses, variableOf } = require("./vendor/std.cjs");
 
 /** The vault document that holds the keys. The engine's broker may never read or write it. */
 const VAULT_KEYS_DOCUMENT_KEY = "vault-keys";

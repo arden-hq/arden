@@ -7,8 +7,8 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { InlineError } from "@/components/ui/InlineError";
 import { useMutationState } from "@/hooks/useMutationState";
+import { SAVE_FAILED } from "@/domain/vault/vaultWords";
 import { vaultBridge } from "@/lib/desktop/bridge";
-import { SAVE_FAILED } from "@/features/settings/lib/vaultPasswords";
 import {
   addressError,
   addressesShown,

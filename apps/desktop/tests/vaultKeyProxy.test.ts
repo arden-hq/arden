@@ -1,6 +1,6 @@
 // Run: bun test (from apps/desktop). The key proxy (electron/vault-key-proxy.cjs): a listed address
 // gets the real key, every other address only the fake, and what it cannot swap it refuses.
-import { plugin } from "bun";
+import { useVendorSource } from "./electronVendor";
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFile } from "node:child_process";
 import { mkdtempSync } from "node:fs";
@@ -9,14 +9,7 @@ import https from "node:https";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-plugin({
-  name: "electron-vendor",
-  setup(build) {
-    build.onResolve({ filter: /\/vendor\/shared\.cjs$/ }, () => ({
-      path: path.join(import.meta.dir, "../src/lib/vault/keyRules.ts")
-    }));
-  }
-});
+useVendorSource();
 const { createKeyProxy, fakeShapedLike } = await import("../electron/vault-key-proxy.cjs");
 const { createCertificateAuthority } = await import("../electron/vault-key-certs.cjs");
 

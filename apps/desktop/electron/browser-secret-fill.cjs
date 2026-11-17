@@ -312,13 +312,22 @@ function createSiteSecretTools({
   const names = async (origin) => {
     const store = siteSecrets();
     const saved = store ? await store.names(origin).catch(() => []) : [];
+    // The user name typed with a password is not secret: the agent may type it into the form.
+    const listed = store ? await store.list().catch(() => []) : [];
+    const users = Object.fromEntries(
+      listed.flatMap((entry) =>
+        entry.origin === origin && entry.userName !== undefined && saved.includes(entry.name)
+          ? [[entry.name, entry.userName]]
+          : []
+      )
+    );
     return {
       result:
         saved.length === 0
           ? `No secrets are saved for ${origin}.`
           : `Saved secrets for ${origin}: ${saved.join(", ")}.`,
       preview: saved.length === 0 ? "No saved secrets" : `${saved.length} saved secrets`,
-      data: { origin, names: saved }
+      data: { origin, names: saved, users }
     };
   };
 

@@ -1,25 +1,12 @@
-// Run: bun test (from apps/desktop). Saved keys: their rules (src/lib/vault/keyRules.ts), their
-// store (electron/vault-keys.cjs), and what the engine's broker may ask (credential-vault-broker.cjs,
-// vault-host.cjs).
-import { plugin } from "bun";
+// Run: bun test (from apps/desktop). Saved keys: their store (electron/vault-keys.cjs), and what
+// the engine's broker may ask (credential-vault-broker.cjs, vault-host.cjs).
+import { useVendorSource } from "./electronVendor";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { addressCovers, readAddresses, variableOf } from "@/lib/vault/keyRules";
 
-// The main process reads its helpers from bundles the Electron build writes; the test uses the source.
-plugin({
-  name: "electron-vendor",
-  setup(build) {
-    build.onResolve({ filter: /\/vendor\/std\.cjs$/ }, () => ({
-      path: Bun.resolveSync("@arden-hq/std/url", import.meta.dir)
-    }));
-    build.onResolve({ filter: /\/vendor\/shared\.cjs$/ }, () => ({
-      path: path.join(import.meta.dir, "../src/lib/vault/keyRules.ts")
-    }));
-  }
-});
+useVendorSource();
 const { createVaultKeys } = await import("../electron/vault-keys.cjs");
 const { createSiteSecrets } = await import("../electron/site-secrets.cjs");
 const { createVaultHost } = await import("../electron/vault-host.cjs");
@@ -40,43 +27,6 @@ function memoryDocuments() {
     documents
   };
 }
-
-describe("key rules", () => {
-  test("a name gives the variable a command reads", () => {
-    expect(["Todoist", "GitHub token", "Open AI", "Ünïcode Ünit", "1Password", "Stripe key"].map(variableOf)).toEqual([
-      "TODOIST_API_KEY",
-      "GITHUB_TOKEN",
-      "OPEN_AI_API_KEY",
-      "UNICODE_UNIT_API_KEY",
-      "KEY_1PASSWORD_API_KEY",
-      "STRIPE_KEY"
-    ]);
-  });
-
-  test("Send only to reads hosts, ports and addresses, and refuses the rest", () => {
-    expect(readAddresses("api.todoist.com, https://Todoist.com/app localhost:11434 todoist.com")).toEqual({
-      kind: "ok",
-      addresses: ["api.todoist.com", "todoist.com", "localhost:11434"]
-    });
-    expect(readAddresses("  ")).toEqual({ kind: "empty" });
-    expect(readAddresses("ftp://files.example.com")).toEqual({ kind: "refused", entry: "ftp://files.example.com" });
-    expect(readAddresses("user@example.com")).toEqual({ kind: "refused", entry: "user@example.com" });
-    expect(readAddresses("example.com/?key=1")).toEqual({ kind: "refused", entry: "example.com/?key=1" });
-  });
-
-  test("an address covers its exact host, https on 443, its own port, and plain http only on this machine", () => {
-    const at = (host: string, port: number, secure: boolean) => ({ host, port, secure });
-    expect(addressCovers("api.todoist.com", at("api.todoist.com", 443, true))).toBe(true);
-    expect(addressCovers("api.todoist.com", at("API.todoist.com.", 443, true))).toBe(true);
-    expect(addressCovers("todoist.com", at("api.todoist.com", 443, true))).toBe(false);
-    expect(addressCovers("api.todoist.com", at("api.todoist.com", 80, false))).toBe(false);
-    expect(addressCovers("api.todoist.com", at("api.todoist.com", 8443, true))).toBe(false);
-    expect(addressCovers("example.com:8080", at("example.com", 8080, false))).toBe(false);
-    expect(addressCovers("localhost:11434", at("localhost", 11434, false))).toBe(true);
-    expect(addressCovers("localhost:11434", at("localhost", 11435, false))).toBe(false);
-    expect(addressCovers("[::1]:8080", at("[::1]", 8080, false))).toBe(true);
-  });
-});
 
 describe("key store", () => {
   test("lists names, variables and addresses, never the value; adding never replaces", async () => {
@@ -193,9 +143,16 @@ describe("the engine's broker", () => {
     }
     const scrubbed = await executeCredentialVaultRequest(
       broker,
-      request({ operation: "redact_text", text: `token ${REAL} and ${PASSWORD}` })
+      request({ operation: "find_secrets", text: `token ${REAL} and ${PASSWORD}` })
     );
-    expect(scrubbed).toEqual({ text: "token [saved secret] and [saved secret]", redacted: true });
+    const start = "token ".length;
+    const second = start + REAL.length + " and ".length;
+    expect(scrubbed).toEqual({
+      ranges: [
+        [start, start + REAL.length],
+        [second, second + PASSWORD.length]
+      ]
+    });
     vaultHost.close();
   });
 
