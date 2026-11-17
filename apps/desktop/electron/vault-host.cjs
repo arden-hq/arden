@@ -7,21 +7,44 @@ const { createKeyProxy } = require("./vault-key-proxy.cjs");
 const MIN_SCRUBBED_LENGTH = 8;
 const { createVaultKeys } = require("./vault-keys.cjs");
 const { createVaultContacts } = require("./vault-contacts.cjs");
+const { createVaultCards } = require("./vault-cards.cjs");
+const { createCardPayments } = require("./vault-card-pay.cjs");
 const { variableOf } = require("./vendor/std.cjs");
+
+/** Without a Touch ID to prompt, no saved card can be used. */
+/** @type {import("./vault-card-pay.cjs").TouchId} */
+const NO_TOUCH_ID = {
+  canPrompt: () => false,
+  prompt: async () => {
+    throw new Error("This Mac cannot ask for Touch ID");
+  }
+};
 
 /**
  * The Vault's main-process side: the saved keys, their proxy, the Settings page's IPC, and what
  * the engine may ask over the credential broker. The engine gets names, addresses, user names,
- * fake values and contact details (not secret); a key's value or a password never crosses to it.
+ * fake values, contact details (not secret) and cards' safe fields; a key's value, a password, a
+ * card number or a security code never crosses to it. Payments are approved here, with Touch ID,
+ * from the main window only.
  * @param {{
  *   vault: import("./vault-keys.cjs").VaultKeyStorage,
  *   siteSecrets: ReturnType<typeof import("./site-secrets.cjs").createSiteSecrets>,
  *   tempDirectory: string,
+ *   touchId?: import("./vault-card-pay.cjs").TouchId,
+ *   findTab?: (sessionId: string, tabRef: string) => { guest: import("electron").WebContents, origin: string } | undefined,
  * }} options
  */
-function createVaultHost({ vault, siteSecrets, tempDirectory }) {
+function createVaultHost({
+  vault,
+  siteSecrets,
+  tempDirectory,
+  touchId = NO_TOUCH_ID,
+  findTab = () => undefined
+}) {
   const keys = createVaultKeys({ vault });
   const contacts = createVaultContacts({ vault });
+  const cards = createVaultCards({ vault });
+  const payments = createCardPayments({ cards, touchId, findTab });
   const proxy = createKeyProxy({
     keys,
     directory: path.join(tempDirectory, `arden-key-proxy-${process.pid}`)
@@ -32,10 +55,11 @@ function createVaultHost({ vault, siteSecrets, tempDirectory }) {
    * contact details in full, since the agent types them into forms.
    */
   async function listVault() {
-    const [savedKeys, passwords, savedContacts] = await Promise.all([
+    const [savedKeys, passwords, savedContacts, savedCards] = await Promise.all([
       keys.list(),
       siteSecrets.list(),
-      contacts.list()
+      contacts.list(),
+      cards.list()
     ]);
     return {
       keys: savedKeys.map((key) => ({
@@ -49,7 +73,12 @@ function createVaultHost({ vault, siteSecrets, tempDirectory }) {
         name: saved.name,
         ...(saved.userName === undefined ? {} : { userName: saved.userName })
       })),
-      contacts: savedContacts.map(({ id: _id, savedAt: _savedAt, ...fields }) => fields)
+      contacts: savedContacts.map(({ id: _id, savedAt: _savedAt, ...fields }) => fields),
+      // Safe fields only; the billing address is named by its contact's name.
+      cards: savedCards.map(({ savedAt: _savedAt, billingContactId, ...safe }) => {
+        const billing = savedContacts.find((contact) => contact.id === billingContactId);
+        return billing === undefined ? safe : { ...safe, billingName: billing.name };
+      })
     };
   }
 
@@ -112,7 +141,28 @@ function createVaultHost({ vault, siteSecrets, tempDirectory }) {
         listContacts: () => contacts.list(),
         saveContact: (_event, request) =>
           contacts.save({ id: request?.id, contact: request?.contact }),
-        deleteContact: (_event, id) => contacts.remove(id)
+        deleteContact: (_event, id) => contacts.remove(id),
+        listCards: () => cards.list(),
+        addCard: (_event, request) => cards.add(request),
+        changeCard: (_event, request) => cards.change(request?.id, request?.change),
+        deleteCard: (_event, id) => cards.remove(id),
+        canPayWithCard: () => payments.canPay(),
+        payWithCard: (_event, request) =>
+          payments.approve({
+            sessionId: request?.sessionId,
+            tabRef: request?.tabRef,
+            cardId: request?.cardId,
+            shop: request?.shop,
+            amount: request?.amount,
+            currency: request?.currency
+          }),
+        allowCardFrame: (_event, request) =>
+          payments.allowFrame({
+            sessionId: request?.sessionId,
+            tabRef: request?.tabRef,
+            cardId: request?.cardId,
+            frame: request?.frame
+          })
       },
       trust
     );
@@ -121,6 +171,8 @@ function createVaultHost({ vault, siteSecrets, tempDirectory }) {
   return Object.freeze({
     keys,
     contacts,
+    cards,
+    payments,
     registerIpc,
     /**
      * The credential vault the engine's broker serves, with the Vault's three operations.

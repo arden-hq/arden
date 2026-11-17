@@ -12,6 +12,7 @@ const STD_ENTRIES = [
   "retry",
   "text",
   "url",
+  "vault-card",
   "vault-contact",
   "vault-key"
 ];

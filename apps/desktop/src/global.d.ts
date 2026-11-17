@@ -191,6 +191,43 @@ interface ArdenDesktopSignatures {
     /** Adds an item (no `id`) or replaces every field of the saved one with that `id`. */
     saveContact: (request: { id?: string; contact: VaultContactFields }) => Promise<"saved">;
     deleteContact: (id: string) => Promise<boolean>;
+    /** The saved cards' safe fields: never the number or the security code. */
+    listCards: () => Promise<SavedVaultCard[]>;
+    /** Adds a card. A number already saved answers "exists" and nothing is written. */
+    addCard: (request: {
+      number: string;
+      expiry: string;
+      securityCode: string;
+      nameOnCard: string;
+      billingContactId: string;
+    }) => Promise<"saved" | "exists">;
+    /** Changes a saved card's expiry, name on card and billing address ("" for none). */
+    changeCard: (request: {
+      id: string;
+      change: { expiry: string; nameOnCard: string; billingContactId: string };
+    }) => Promise<"saved">;
+    deleteCard: (id: string) => Promise<boolean>;
+    /** Whether this Mac can ask for Touch ID; without it a saved card cannot be used. */
+    canPayWithCard: () => Promise<boolean>;
+    /** "Pay with Touch ID": prompts Touch ID for this shop and amount, then lets Arden type this
+     *  card on that tab for 10 minutes or until the tab leaves the shop. Rejects when Touch ID
+     *  did not confirm, the tab is not on the shop, or the card is gone. */
+    payWithCard: (request: {
+      sessionId: string;
+      tabRef: string;
+      cardId: string;
+      shop: string;
+      amount: string;
+      currency: string;
+    }) => Promise<"approved">;
+    /** "Allow once" on "Give your card to …?": that frame address may get the card during the
+     *  open payment on that tab. */
+    allowCardFrame: (request: {
+      sessionId: string;
+      tabRef: string;
+      cardId: string;
+      frame: string;
+    }) => Promise<"allowed">;
   };
   favicons: {
     get: (host: string) => Promise<string | null>;
@@ -365,6 +402,13 @@ interface SavedVaultContact extends VaultContactFields {
   readonly id: string;
   readonly savedAt: string;
 }
+
+/** A saved card as the renderer sees it: `@arden-hq/std/vault-card`'s safe fields. */
+type SavedVaultCard = import("@arden-hq/std/vault-card").CardSafeFields & {
+  /** New when the card is added, kept while it is edited. */
+  readonly id: string;
+  readonly savedAt: string;
+};
 
 interface SavedSiteSecret {
   origin: string;

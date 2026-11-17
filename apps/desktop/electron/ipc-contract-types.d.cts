@@ -62,6 +62,13 @@ export interface DesktopContract {
     readonly listContacts: Invoke<0, "main-window">;
     readonly saveContact: Invoke<1, "main-window">;
     readonly deleteContact: Invoke<1, "main-window">;
+    readonly listCards: Invoke<0, "main-window">;
+    readonly addCard: Invoke<1, "main-window">;
+    readonly changeCard: Invoke<1, "main-window">;
+    readonly deleteCard: Invoke<1, "main-window">;
+    readonly canPayWithCard: Invoke<0, "main-window">;
+    readonly payWithCard: Invoke<1, "main-window">;
+    readonly allowCardFrame: Invoke<1, "main-window">;
   };
   readonly identity: {
     readonly status: Invoke<0, "main-frame">;

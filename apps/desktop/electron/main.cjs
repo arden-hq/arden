@@ -51,6 +51,7 @@ const { createCodexAuth } = require("./codex-auth.cjs");
 const { createCredentialVault } = require("./credential-vault.cjs");
 const { createSiteSecrets } = require("./site-secrets.cjs");
 const { createVaultHost } = require("./vault-host.cjs");
+const { touchIdFor } = require("./vault-card-pay.cjs");
 const { createUserTerminalRegistry } = require("./user-terminal.cjs");
 const { createWindowBounds } = require("./window-bounds.cjs");
 const { createServiceLifecycle } = require("./service-lifecycle.cjs");
@@ -668,8 +669,11 @@ async function startApp() {
   const vault = createVaultHost({
     vault: credentialVault,
     siteSecrets,
-    tempDirectory: app.getPath("temp")
+    tempDirectory: app.getPath("temp"),
+    touchId: touchIdFor({ systemPreferences, isPackaged: app.isPackaged, env: process.env }),
+    findTab: (sessionId, tabRef) => browser.findAgentTab(sessionId, tabRef)
   });
+  browser.useCardPayments(vault.payments);
   vaultHost = vault;
   const googleOAuthClient = await loadGoogleOAuthClient({
     isPackaged: app.isPackaged,

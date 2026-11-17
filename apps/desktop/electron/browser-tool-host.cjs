@@ -14,6 +14,7 @@ const { openForAgent } = require("./browser-tool-open.cjs");
 const { targetAnswerer, targetOperation } = require("./browser-target.cjs");
 const { parsePermissionOperation } = require("./browser-permissions.cjs");
 const { createSiteSecretTools } = require("./browser-secret-fill.cjs");
+const { parseCardFill } = require("./browser-card-fill.cjs");
 const { createBrowserLearningCapture } = require("./browser-procedure-learning.cjs");
 const {
   agentData,
@@ -62,12 +63,13 @@ const WAIT_CONDITIONS = new Set(
  */
 /**
  * @typedef {{ type: "act", tabRef: string, profileRef: string, origin: string, expectedRevision: number }
- *   & ({ action: "press", value: string, target?: undefined, values?: undefined, secret?: undefined }
- *     | { action: "scroll", direction?: ScrollDirection, amount?: number, target?: undefined, value?: string, values?: undefined, secret?: undefined }
- *     | { action: "fill" | "type", target: BrowserTarget, value: string, values?: undefined, secret?: undefined }
- *     | { action: "fill", target: Extract<BrowserTarget, { nodeRef: string }>, secret: string, value?: undefined, values?: undefined }
- *     | { action: "select", target: BrowserTarget, values: string[], value?: string, secret?: undefined }
- *     | { action: "click" | "dblclick" | "hover" | "focus" | "check" | "uncheck", target: BrowserTarget, value?: string, values?: undefined, secret?: undefined })} BrowserActOperation
+ *   & ({ action: "press", value: string, target?: undefined, values?: undefined, secret?: undefined, card?: undefined }
+ *     | { action: "scroll", direction?: ScrollDirection, amount?: number, target?: undefined, value?: string, values?: undefined, secret?: undefined, card?: undefined }
+ *     | { action: "fill" | "type", target: BrowserTarget, value: string, values?: undefined, secret?: undefined, card?: undefined }
+ *     | { action: "fill", target: Extract<BrowserTarget, { nodeRef: string }>, secret: string, value?: undefined, values?: undefined, card?: undefined }
+ *     | { action: "fill", target: Extract<BrowserTarget, { nodeRef: string }>, card: CardFill, value?: undefined, values?: undefined, secret?: undefined }
+ *     | { action: "select", target: BrowserTarget, values: string[], value?: string, secret?: undefined, card?: undefined }
+ *     | { action: "click" | "dblclick" | "hover" | "focus" | "check" | "uncheck", target: BrowserTarget, value?: string, values?: undefined, secret?: undefined, card?: undefined })} BrowserActOperation
  */
 /**
  * @typedef {{ type: "tabs" }
@@ -92,6 +94,8 @@ const WAIT_CONDITIONS = new Set(
  */
 /** @typedef {Pick<InstanceType<typeof import("./agent-browser-adapter.cjs").AgentBrowserAdapter>, "execute" | "release">} BrowserToolAdapter */
 /** @typedef {Pick<ReturnType<typeof import("./site-secrets.cjs").createSiteSecrets>, "names" | "resolve" | "values" | "list">} BrowserSiteSecrets */
+/** @typedef {Pick<ReturnType<typeof import("./vault-card-pay.cjs").createCardPayments>, "grantFor" | "resolveCard">} BrowserCardPayments */
+/** @typedef {import("./browser-card-fill.cjs").CardFill} CardFill */
 
 /** @param {unknown} value @returns {Record<string, unknown> | null} */
 function record(value) {
@@ -285,6 +289,11 @@ function parseOperation(value) {
         "A site secret fills one field by its node ref, with no value"
       );
     }
+    const alone = secret === undefined && valueText === undefined && input.values === undefined;
+    const card =
+      input.card === undefined
+        ? undefined
+        : parseCardFill(input.card, { action, alone, nodeRef: target?.nodeRef });
     const values = input.values;
     if (
       values !== undefined &&
@@ -322,7 +331,8 @@ function parseOperation(value) {
     if (
       (action === "fill" || action === "type" || action === "press") &&
       valueText === undefined &&
-      secret === undefined
+      secret === undefined &&
+      card === undefined
     ) {
       throw new BrowserToolHostError("invalid_browser_request", "Browser action value is required");
     }
@@ -353,6 +363,7 @@ function parseOperation(value) {
       ...(target === undefined ? {} : { target }),
       ...(valueText === undefined ? {} : { value: valueText }),
       ...(secret === undefined ? {} : { secret }),
+      ...(card === undefined ? {} : { card }),
       ...(parsedValues === undefined ? {} : { values: parsedValues }),
       ...(direction === undefined ? {} : { direction }),
       ...(amount === undefined ? {} : { amount })
@@ -481,6 +492,7 @@ function requireSessionTab(manager, sessionId, tabRef, { requireAgent = true } =
  *   manager: BrowserToolManager,
  *   adapter: BrowserToolAdapter,
  *   siteSecrets?: () => BrowserSiteSecrets | null,
+ *   cardPayments?: () => BrowserCardPayments | null,
  *   onTypedSecret?: (notice: { sessionId: string, origin: string }) => void,
  *   readTarget?: ReturnType<typeof import("./browser-target.cjs").createBrowserTargetReader>,
  * }} options
@@ -489,6 +501,7 @@ function createBrowserToolHost({
   manager,
   adapter,
   siteSecrets = () => null,
+  cardPayments = () => null,
   onTypedSecret = () => {},
   readTarget = async () => ({ context: null, crop: null })
 }) {
@@ -500,7 +513,8 @@ function createBrowserToolHost({
     siteSecrets,
     requireTab: (sessionId, tabRef) => requireSessionTab(manager, sessionId, tabRef),
     tabOrigin,
-    onTypedSecret
+    onTypedSecret,
+    cardPayments
   });
   const target = targetAnswerer({ manager, secrets, readTarget, requireSessionTab });
   const learning = createBrowserLearningCapture(manager);
@@ -678,7 +692,11 @@ function createBrowserToolHost({
       }
     }
 
-    if (operation.type === "act" && operation.secret === undefined) {
+    if (
+      operation.type === "act" &&
+      operation.secret === undefined &&
+      operation.card === undefined
+    ) {
       let attempted = false;
       let attemptedTab = null;
       try {

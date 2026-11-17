@@ -178,7 +178,14 @@ const ipcContract = {
     deleteKey: invoke("vault:deleteKey", 1, "main-window"),
     listContacts: invoke("vault:listContacts", 0, "main-window"),
     saveContact: invoke("vault:saveContact", 1, "main-window"),
-    deleteContact: invoke("vault:deleteContact", 1, "main-window")
+    deleteContact: invoke("vault:deleteContact", 1, "main-window"),
+    listCards: invoke("vault:listCards", 0, "main-window"),
+    addCard: invoke("vault:addCard", 1, "main-window"),
+    changeCard: invoke("vault:changeCard", 1, "main-window"),
+    deleteCard: invoke("vault:deleteCard", 1, "main-window"),
+    canPayWithCard: invoke("vault:canPayWithCard", 0, "main-window"),
+    payWithCard: invoke("vault:payWithCard", 1, "main-window"),
+    allowCardFrame: invoke("vault:allowCardFrame", 1, "main-window")
   },
   contextMenu: {
     describe: send("context-menu:target", 1),

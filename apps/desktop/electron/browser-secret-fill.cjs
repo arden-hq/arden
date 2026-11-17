@@ -2,6 +2,8 @@ const { randomUUID } = require("node:crypto");
 const { BrowserToolHostError, safeDetail } = require("./browser-tool-errors.cjs");
 const { targetMiss } = require("./browser-targets.cjs");
 const { originMatches, redactSecrets } = require("./site-secrets.cjs");
+const { typeCardField } = require("./browser-card-fill.cjs");
+const { cardNumberSpellings, cardTitle } = require("./vendor/std.cjs");
 const { isRecord } = require("./unknown.cjs");
 
 /** @param {unknown} value @returns {Record<string, unknown> | null} */
@@ -44,10 +46,42 @@ const SECRET_REFUSALS = {
 const TYPING_REFUSED =
   "Arden did not type this text, so nothing was changed. Take a fresh interactive snapshot, or ask the user to type it with Take control.";
 
+/**
+ * After a card field is typed, a key press may only be a named key (Enter, Tab, an arrow), never a
+ * character: otherwise the agent could put numbers of its choosing in the page and see which one
+ * the security code's scrub hides.
+ * @param {string} key
+ */
+const namedKey = (key) => /^[A-Z][A-Za-z0-9]+$/.test(key);
+
+/**
+ * Hides a typed card's security code where it stands as a whole number (no digit right before or
+ * after it), so a longer number that contains the same digits is left as it is.
+ * @param {string} text @param {readonly string[]} codes
+ */
+function redactCodes(text, codes) {
+  return codes.reduce(
+    (current, code) =>
+      current.replace(new RegExp(`(?<![0-9])${code}(?![0-9])`, "g"), "[saved secret]"),
+    text
+  );
+}
+
+/** @param {string} text @param {{ values: readonly string[], codes: readonly string[] }} typed */
+const scrub = (text, typed) => redactCodes(redactSecrets(text, typed.values), typed.codes);
+
 const SCREENSHOT_REFUSED =
   "Arden typed a saved secret on this page, so it takes no screenshot of it until the page loads again. Use browser_snapshot instead.";
 
 const MARK_WORLD = 7_313;
+
+/** @type {Record<import("./browser-tool-host.cjs").CardFill["field"], string>} */
+const CARD_FIELD_WORDS = {
+  number: "number",
+  expiry: "expiry",
+  security_code: "security code",
+  name: "name on card"
+};
 const MARK_KEY = "__ardenSecretMark";
 
 /**
@@ -72,11 +106,11 @@ function readMark(contents) {
 
 /**
  * @param {unknown} value
- * @param {readonly string[]} secrets
+ * @param {{ values: readonly string[], codes: readonly string[] }} secrets
  * @returns {unknown}
  */
 function redactValue(value, secrets) {
-  if (typeof value === "string") return redactSecrets(value, secrets);
+  if (typeof value === "string") return scrub(value, secrets);
   if (Array.isArray(value)) return value.map((item) => redactValue(item, secrets));
   const input = record(value);
   return input ? redactRecord(input, secrets) : value;
@@ -84,7 +118,7 @@ function redactValue(value, secrets) {
 
 /**
  * @param {Record<string, unknown>} input
- * @param {readonly string[]} secrets
+ * @param {{ values: readonly string[], codes: readonly string[] }} secrets
  * @returns {Record<string, unknown>}
  */
 function redactRecord(input, secrets) {
@@ -185,6 +219,7 @@ async function typeSiteSecret({
  *   requireTab: (sessionId: string, tabRef: string) => import("./browser-manager.cjs").BrowserTab,
  *   tabOrigin: (tab: import("./browser-manager.cjs").BrowserTab) => string,
  *   onTypedSecret: (notice: { sessionId: string, origin: string }) => void,
+ *   cardPayments?: () => import("./browser-tool-host.cjs").BrowserCardPayments | null,
  * }} options
  */
 function createSiteSecretTools({
@@ -193,9 +228,10 @@ function createSiteSecretTools({
   siteSecrets,
   requireTab,
   tabOrigin,
-  onTypedSecret
+  onTypedSecret,
+  cardPayments = () => null
 }) {
-  /** @typedef {{ values: Set<string>, token: string, held: boolean, epoch: number }} Mark */
+  /** @typedef {{ values: Set<string>, codes: Set<string>, card: boolean, token: string, held: boolean, epoch: number }} Mark */
   /** @type {WeakMap<import("electron").WebContents, Mark>} */
   const marks = new WeakMap();
   /** @type {Set<string>} */
@@ -223,19 +259,32 @@ function createSiteSecretTools({
     return existing?.token ?? randomUUID();
   };
 
-  /** @param {import("./browser-manager.cjs").BrowserTab} tab @param {string} value @param {string} token */
-  const mark = (tab, value, token) => {
+  /**
+   * @param {import("./browser-manager.cjs").BrowserTab} tab
+   * @param {{ values: readonly string[], codes?: readonly string[], card?: boolean }} typed
+   * @param {string} token
+   */
+  const mark = (tab, typed, token) => {
     const guest = tab.guest;
     if (!guest) return;
     let current = marks.get(guest);
     if (!current) {
       /** @type {Mark} */
-      const created = { values: new Set(), token, held: true, epoch: 0 };
+      const created = {
+        values: new Set(),
+        codes: new Set(),
+        card: false,
+        token,
+        held: true,
+        epoch: 0
+      };
       current = created;
       marks.set(guest, created);
       guest.on("did-navigate", () => void settle(guest, created));
     }
-    current.values.add(value);
+    for (const value of typed.values) current.values.add(value);
+    for (const code of typed.codes ?? []) current.codes.add(code);
+    if (typed.card === true) current.card = true;
     current.epoch += 1;
     current.held = true;
   };
@@ -246,22 +295,37 @@ function createSiteSecretTools({
     return current?.held ? [...current.values] : [];
   };
 
-  /** @param {unknown} sessionId @param {unknown} tabRef @returns {string[]} */
+  /** @param {import("./browser-manager.cjs").BrowserTab} tab */
+  const cardTypedInto = (tab) => {
+    const current = tab.guest ? marks.get(tab.guest) : undefined;
+    return current?.held === true && current.card;
+  };
+
+  /**
+   * @param {unknown} sessionId @param {unknown} tabRef
+   * @returns {{ values: string[], codes: string[] }}
+   */
   const typedIntoRef = (sessionId, tabRef) => {
-    if (typeof sessionId !== "string" || typeof tabRef !== "string") return [];
+    if (typeof sessionId !== "string" || typeof tabRef !== "string")
+      return { values: [], codes: [] };
     try {
-      return typedInto(requireTab(sessionId, tabRef));
+      const tab = requireTab(sessionId, tabRef);
+      const current = tab.guest ? marks.get(tab.guest) : undefined;
+      return {
+        values: typedInto(tab),
+        codes: current?.held ? [...current.codes] : []
+      };
     } catch {
-      return [];
+      return { values: [], codes: [] };
     }
   };
 
   /**
+   * The tab an approved fill acts on: still on the snapshot's profile, site and revision.
    * @param {string} sessionId
-   * @param {{ tabRef: string, profileRef: string, origin: string, expectedRevision: number, secret: string, target: { nodeRef: string } }} operation
-   * @param {AbortSignal | undefined} signal
+   * @param {{ tabRef: string, profileRef: string, origin: string, expectedRevision: number }} operation
    */
-  const fill = async (sessionId, operation, signal) => {
+  const checkedTab = (sessionId, operation) => {
     const tab = requireTab(sessionId, operation.tabRef);
     const origin = tabOrigin(tab);
     if (tab.profileId !== operation.profileRef || origin !== operation.origin) {
@@ -277,6 +341,79 @@ function createSiteSecretTools({
         { retryable: true }
       );
     }
+    return { tab, origin };
+  };
+
+  /**
+   * Types one field of a saved card. Needs the owner's open approval for this card on this tab
+   * (Touch ID on the pay card); the value never leaves this process, and once it is typed the tab
+   * is marked like a password's: no screenshot, no other typing, and the number in every spelling
+   * and the security code scrubbed from what the agent reads.
+   * @param {string} sessionId
+   * @param {{ tabRef: string, profileRef: string, origin: string, expectedRevision: number, card: import("./browser-tool-host.cjs").CardFill, target: { nodeRef: string } }} operation
+   * @param {AbortSignal | undefined} signal
+   */
+  const fillCard = async (sessionId, operation, signal) => {
+    const { tab, origin } = checkedTab(sessionId, operation);
+    const payments = cardPayments();
+    const guest = tab.guest;
+    const grant =
+      payments && guest ? payments.grantFor(guest, origin, operation.card.id) : undefined;
+    if (!payments || !guest || grant === undefined) {
+      throw new BrowserToolHostError(
+        "browser_action_failed",
+        "No payment with this card is open on this tab, so nothing was typed. Ask with vault_pay first; an approval lasts 10 minutes and ends when the tab leaves the shop."
+      );
+    }
+    const saved = await payments.resolveCard(operation.card.id).catch(() => undefined);
+    if (saved === undefined) {
+      throw new BrowserToolHostError(
+        "browser_action_failed",
+        "That card is no longer saved or has expired, so nothing was typed. Tell the user."
+      );
+    }
+    tab.revision += 1;
+    const token = tokenFor(tab);
+    const typed = {
+      values: [...cardNumberSpellings(saved.card.number)],
+      codes: [saved.card.securityCode],
+      card: true
+    };
+    await typeCardField({
+      adapter,
+      tab,
+      shop: origin,
+      pageOrigin: () => tabOrigin(tab),
+      grant,
+      card: saved.card,
+      field: operation.card.field,
+      nodeRef: operation.target.nodeRef,
+      signal,
+      beforeTyping: () => plantMark(guest, token),
+      onTyped: () => mark(tab, typed, token),
+      confirm: () =>
+        readMark(guest).then(
+          (found) => found === token,
+          () => false
+        )
+    });
+    const current = manager.listTabs(sessionId).find((item) => item.tab_ref === tab.id);
+    const title = cardTitle(saved.entry);
+    const what = CARD_FIELD_WORDS[operation.card.field];
+    return {
+      result: `Typed the ${title}'s ${what} into the card field. Nothing was submitted.\n\nTab: ${tab.id}`,
+      preview: "Browser fill",
+      data: { tab: current, card: title, field: operation.card.field }
+    };
+  };
+
+  /**
+   * @param {string} sessionId
+   * @param {{ tabRef: string, profileRef: string, origin: string, expectedRevision: number, secret: string, target: { nodeRef: string } }} operation
+   * @param {AbortSignal | undefined} signal
+   */
+  const fill = async (sessionId, operation, signal) => {
+    const { tab, origin } = checkedTab(sessionId, operation);
     const store = siteSecrets();
     const value = store
       ? await store.resolve({ pageOrigin: origin, name: operation.secret }).catch(() => undefined)
@@ -298,7 +435,7 @@ function createSiteSecretTools({
       nodeRef: operation.target.nodeRef,
       signal,
       token,
-      onTyped: () => mark(tab, value, token)
+      onTyped: () => mark(tab, { values: [value] }, token)
     });
     const current = manager.listTabs(sessionId).find((item) => item.tab_ref === tab.id);
     return {
@@ -342,6 +479,9 @@ function createSiteSecretTools({
       if (operation.type === "act" && operation.secret !== undefined) {
         return fill(sessionId, operation, signal);
       }
+      if (operation.type === "act" && operation.card !== undefined) {
+        return fillCard(sessionId, operation, signal);
+      }
       return undefined;
     },
     /** @param {import("./browser-manager.cjs").BrowserTab} tab */
@@ -359,6 +499,13 @@ function createSiteSecretTools({
       const typed = [...(operation.values ?? [])];
       if (operation.value !== undefined && operation.action !== "scroll")
         typed.push(operation.value);
+      if (
+        operation.action === "press" &&
+        operation.value !== undefined &&
+        !namedKey(operation.value) &&
+        cardTypedInto(tab)
+      )
+        throw new BrowserToolHostError("browser_action_failed", TYPING_REFUSED);
       if (typed.length === 0) return;
       if (stopped.has(sessionId) || (operation.action !== "press" && typedInto(tab).length > 0)) {
         throw new BrowserToolHostError("browser_action_failed", TYPING_REFUSED);
@@ -381,13 +528,19 @@ function createSiteSecretTools({
      */
     redact: async (sessionId, tabRef, run) => {
       const before = typedIntoRef(sessionId, tabRef);
-      const secrets = () => [...before, ...typedIntoRef(sessionId, tabRef)];
+      const secrets = () => {
+        const after = typedIntoRef(sessionId, tabRef);
+        return {
+          values: [...before.values, ...after.values],
+          codes: [...before.codes, ...after.codes]
+        };
+      };
       let output;
       try {
         output = await run();
       } catch (cause) {
         const values = secrets();
-        if (values.length === 0) throw cause;
+        if (values.values.length === 0 && values.codes.length === 0) throw cause;
         if (!(cause instanceof BrowserToolHostError)) {
           throw new BrowserToolHostError(
             "browser_internal_error",
@@ -395,15 +548,15 @@ function createSiteSecretTools({
             { retryable: true }
           );
         }
-        cause.message = redactSecrets(cause.message, values);
+        cause.message = scrub(cause.message, values);
         throw cause;
       }
       const values = secrets();
-      if (values.length === 0) return output;
+      if (values.values.length === 0 && values.codes.length === 0) return output;
       return {
         ...output,
-        result: redactSecrets(output.result, values),
-        preview: redactSecrets(output.preview, values),
+        result: scrub(output.result, values),
+        preview: scrub(output.preview, values),
         ...(output.data === undefined ? {} : { data: redactRecord(output.data, values) })
       };
     }

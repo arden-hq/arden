@@ -45,6 +45,8 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
   let toolHost = null;
   /** @type {ReturnType<typeof import("./site-secrets.cjs").createSiteSecrets> | null} */
   let siteSecrets = null;
+  /** @type {import("./browser-tool-host.cjs").BrowserCardPayments | null} */
+  let cardPayments = null;
   let ready = false;
   let presented = false;
 
@@ -154,6 +156,7 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
         manager: browserManager,
         adapter: agentAdapter,
         siteSecrets: () => siteSecrets,
+        cardPayments: () => cardPayments,
         onTypedSecret: noticeTypedSecret,
         readTarget: createBrowserTargetReader({
           nativeImage: require("electron").nativeImage,
@@ -287,6 +290,30 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
     /** @param {ReturnType<typeof import("./site-secrets.cjs").createSiteSecrets>} secrets */
     useSiteSecrets: (secrets) => {
       siteSecrets = secrets;
+    },
+    /** @param {import("./browser-tool-host.cjs").BrowserCardPayments} payments */
+    useCardPayments: (payments) => {
+      cardPayments = payments;
+    },
+    /**
+     * The agent's tab a pay card names, with its current origin, or undefined when it is gone, is
+     * not this chat's, or the user has taken control of it.
+     * @param {string} sessionId @param {string} tabRef
+     */
+    findAgentTab: (sessionId, tabRef) => {
+      if (!manager || !manager.hasSessionTab(sessionId, tabRef)) return undefined;
+      let tab;
+      try {
+        tab = manager.requireTab(tabRef);
+      } catch {
+        return undefined;
+      }
+      const guest = tab.guest;
+      if (!guest || guest.isDestroyed() || tab.ownership !== "agent") return undefined;
+      return {
+        guest,
+        origin: URL.canParse(guest.getURL()) ? new URL(guest.getURL()).origin : "null"
+      };
     },
     execute,
     registerIpc,

@@ -140,7 +140,8 @@ describe("the engine's broker", () => {
     expect(await executeCredentialVaultRequest(broker, parsed.request)).toEqual({
       keys: [],
       passwords: [],
-      contacts: [ALEX]
+      contacts: [ALEX],
+      cards: []
     });
     for (const operation of ["read_document", "clear_document"])
       expect(
