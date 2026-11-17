@@ -5,7 +5,16 @@ import { build } from "esbuild";
 
 const desktopRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-const STD_ENTRIES = ["atomic-file", "count", "paths", "retry", "text", "url", "vault-key"];
+const STD_ENTRIES = [
+  "atomic-file",
+  "count",
+  "paths",
+  "retry",
+  "text",
+  "url",
+  "vault-contact",
+  "vault-key"
+];
 
 await mkdir(path.join(desktopRoot, "electron", "vendor"), { recursive: true });
 await build({

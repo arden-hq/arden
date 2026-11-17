@@ -142,7 +142,8 @@ describe("the engine's broker", () => {
     const listed = await executeCredentialVaultRequest(broker, request({ operation: "list_vault" }));
     expect(listed).toEqual({
       keys: [{ id: expect.stringMatching(/^[0-9a-f]{24}$/), name: "Todoist", variable: "TODOIST_API_KEY", addresses: ["api.todoist.com"] }],
-      passwords: [{ site: "https://github.com", name: "password", userName: "alex" }]
+      passwords: [{ site: "https://github.com", name: "password", userName: "alex" }],
+      contacts: []
     });
     const environment = await executeCredentialVaultRequest(
       broker,

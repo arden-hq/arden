@@ -6,12 +6,13 @@ const { createKeyProxy } = require("./vault-key-proxy.cjs");
 /** The shortest saved value the engine's scrub looks for. */
 const MIN_SCRUBBED_LENGTH = 8;
 const { createVaultKeys } = require("./vault-keys.cjs");
+const { createVaultContacts } = require("./vault-contacts.cjs");
 const { variableOf } = require("./vendor/std.cjs");
 
 /**
  * The Vault's main-process side: the saved keys, their proxy, the Settings page's IPC, and what
- * the engine may ask over the credential broker. The engine gets names, addresses, user names
- * and fake values; a key's value or a password never crosses to it.
+ * the engine may ask over the credential broker. The engine gets names, addresses, user names,
+ * fake values and contact details (not secret); a key's value or a password never crosses to it.
  * @param {{
  *   vault: import("./vault-keys.cjs").VaultKeyStorage,
  *   siteSecrets: ReturnType<typeof import("./site-secrets.cjs").createSiteSecrets>,
@@ -20,14 +21,22 @@ const { variableOf } = require("./vendor/std.cjs");
  */
 function createVaultHost({ vault, siteSecrets, tempDirectory }) {
   const keys = createVaultKeys({ vault });
+  const contacts = createVaultContacts({ vault });
   const proxy = createKeyProxy({
     keys,
     directory: path.join(tempDirectory, `arden-key-proxy-${process.pid}`)
   });
 
-  /** The agent's list: names, kinds, addresses and user names, never a value. */
+  /**
+   * The agent's list: names, kinds, addresses and user names, never a key's value or a password;
+   * contact details in full, since the agent types them into forms.
+   */
   async function listVault() {
-    const [savedKeys, passwords] = await Promise.all([keys.list(), siteSecrets.list()]);
+    const [savedKeys, passwords, savedContacts] = await Promise.all([
+      keys.list(),
+      siteSecrets.list(),
+      contacts.list()
+    ]);
     return {
       keys: savedKeys.map((key) => ({
         id: key.id,
@@ -39,7 +48,8 @@ function createVaultHost({ vault, siteSecrets, tempDirectory }) {
         site: saved.origin,
         name: saved.name,
         ...(saved.userName === undefined ? {} : { userName: saved.userName })
-      }))
+      })),
+      contacts: savedContacts.map(({ id: _id, savedAt: _savedAt, ...fields }) => fields)
     };
   }
 
@@ -99,7 +109,11 @@ function createVaultHost({ vault, siteSecrets, tempDirectory }) {
             onlyNew: request?.onlyNew === true,
             fromCard: request?.fromCard === true
           }),
-        deleteKey: (_event, name) => keys.remove(name)
+        deleteKey: (_event, name) => keys.remove(name),
+        listContacts: () => contacts.list(),
+        saveContact: (_event, request) =>
+          contacts.save({ id: request?.id, contact: request?.contact }),
+        deleteContact: (_event, id) => contacts.remove(id)
       },
       trust
     );
@@ -107,6 +121,7 @@ function createVaultHost({ vault, siteSecrets, tempDirectory }) {
 
   return Object.freeze({
     keys,
+    contacts,
     registerIpc,
     /**
      * The credential vault the engine's broker serves, with the Vault's three operations.

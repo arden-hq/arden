@@ -1,9 +1,17 @@
 const { cloneJson, isPlainObject, validateJson } = require("./credential-vault-values.cjs");
 const { SITE_SECRETS_DOCUMENT_KEY } = require("./site-secrets.cjs");
 const { VAULT_KEYS_DOCUMENT_KEY } = require("./vault-keys.cjs");
+const { VAULT_CONTACTS_DOCUMENT_KEY } = require("./vault-contacts.cjs");
 
-/** Documents only the main process reads: their values never cross to the engine. */
-const HOST_ONLY_DOCUMENTS = new Set([SITE_SECRETS_DOCUMENT_KEY, VAULT_KEYS_DOCUMENT_KEY]);
+/**
+ * Documents only the main process reads or writes. Keys and passwords never cross to the engine;
+ * contact details reach it through `list_vault` only, and only the owner changes them.
+ */
+const HOST_ONLY_DOCUMENTS = new Set([
+  SITE_SECRETS_DOCUMENT_KEY,
+  VAULT_KEYS_DOCUMENT_KEY,
+  VAULT_CONTACTS_DOCUMENT_KEY
+]);
 
 const MAX_MESSAGE_BYTES = 640 * 1_024;
 const REFERENCE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;

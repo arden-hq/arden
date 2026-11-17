@@ -59,6 +59,9 @@ export interface DesktopContract {
     readonly listKeys: Invoke<0, "main-window">;
     readonly saveKey: Invoke<1, "main-window">;
     readonly deleteKey: Invoke<1, "main-window">;
+    readonly listContacts: Invoke<0, "main-window">;
+    readonly saveContact: Invoke<1, "main-window">;
+    readonly deleteContact: Invoke<1, "main-window">;
   };
   readonly identity: {
     readonly status: Invoke<0, "main-frame">;

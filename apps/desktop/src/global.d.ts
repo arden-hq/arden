@@ -186,6 +186,11 @@ interface ArdenDesktopSignatures {
       fromCard?: boolean;
     }) => Promise<"saved" | "exists">;
     deleteKey: (name: string) => Promise<boolean>;
+    /** The saved contact details, every field. They are not secret. */
+    listContacts: () => Promise<SavedVaultContact[]>;
+    /** Adds an item (no `id`) or replaces every field of the saved one with that `id`. */
+    saveContact: (request: { id?: string; contact: VaultContactFields }) => Promise<"saved">;
+    deleteContact: (id: string) => Promise<boolean>;
   };
   favicons: {
     get: (host: string) => Promise<string | null>;
@@ -350,6 +355,15 @@ interface SavedVaultKey {
   variable: string;
   addresses: string[];
   savedAt: string;
+}
+
+/** One contact item's fields, as `@arden-hq/std/vault-contact` reads them. Only `name` is required. */
+type VaultContactFields = import("@arden-hq/std/vault-contact").ContactDetails;
+
+interface SavedVaultContact extends VaultContactFields {
+  /** New when the item is added, kept while it is edited. */
+  readonly id: string;
+  readonly savedAt: string;
 }
 
 interface SavedSiteSecret {
