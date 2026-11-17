@@ -4,13 +4,14 @@ const { targetMiss } = require("./browser-targets.cjs");
 const { originMatches, redactSecrets } = require("./site-secrets.cjs");
 const {
   clickPay,
+  watchLeaving,
   findCardFields,
   findPayButton,
   focusedCardFrameIs,
   typeCardField
 } = require("./browser-card-fill.cjs");
 const { checkFocus, topFrameId, typedIntoChecked } = require("./browser-field-check.cjs");
-const { handOverTab } = require("./browser-card-gate.cjs");
+const { handOverTab, steeredByAnotherSite } = require("./browser-card-gate.cjs");
 const { cardTitle } = require("./vendor/std.cjs");
 const { isRecord } = require("./unknown.cjs");
 
@@ -181,7 +182,7 @@ async function typeSiteSecret({
 
 /**
  * @param {{
- *   manager: Pick<import("./browser-tool-host.cjs").BrowserToolManager, "listTabs" | "selectTab">,
+ *   manager: Pick<import("./browser-tool-host.cjs").BrowserToolManager, "listTabs" | "selectTab" | "requireTab">,
  *   adapter: import("./browser-tool-host.cjs").BrowserToolAdapter,
  *   siteSecrets: () => import("./browser-tool-host.cjs").BrowserSiteSecrets | null,
  *   requireTab: (sessionId: string, tabRef: string) => import("./browser-manager.cjs").BrowserTab,
@@ -315,6 +316,12 @@ function createSiteSecretTools({
         "That card is no longer saved or has expired, so nothing was typed. Tell the user."
       );
     }
+    if (steeredByAnotherSite(manager, tab, origin)) {
+      throw new BrowserToolHostError(
+        "browser_action_failed",
+        "A tab on another site opened this tab or was opened from it, and could send it elsewhere while Arden types, so nothing was typed. Open the checkout address in a new tab with browser_open, ask with vault_pay there, and pay in that tab."
+      );
+    }
     tab.revision += 1;
     const fields = await findCardFields({
       adapter,
@@ -336,30 +343,40 @@ function createSiteSecretTools({
       );
     }
     const token = tokenFor(tab);
-    for (const kept of fields) {
-      // The approval is checked again right before each field: it may have run out meanwhile.
-      if (approval() !== grant) {
-        throw new BrowserToolHostError(
-          "browser_action_failed",
-          "The payment's approval ended before Arden typed every card field. Ask the user whether to pay again."
-        );
+    /** Types each kept field and clicks Pay, stopping before the next keystroke if the page leaves. */
+    const typeAndPay = async (/** @type {() => boolean} */ left) => {
+      for (const kept of fields) {
+        // The approval is checked again right before each field: it may have run out meanwhile.
+        if (approval() !== grant) {
+          throw new BrowserToolHostError(
+            "browser_action_failed",
+            "The payment's approval ended before Arden typed every card field. Ask the user whether to pay again."
+          );
+        }
+        await typeCardField({
+          tab,
+          shop: origin,
+          pageOrigin: () => tabOrigin(tab),
+          grant,
+          card: saved.card,
+          kept,
+          beforeTyping: () => plantMark(guest, token),
+          confirm: () =>
+            readMark(guest).then(
+              (found) => found === token,
+              () => false
+            ),
+          left
+        });
       }
-      await typeCardField({
-        tab,
-        shop: origin,
-        pageOrigin: () => tabOrigin(tab),
-        grant,
-        card: saved.card,
-        kept,
-        beforeTyping: () => plantMark(guest, token),
-        confirm: () =>
-          readMark(guest).then(
-            (found) => found === token,
-            () => false
-          )
-      });
+      await clickPay(tab, pay, left);
+    };
+    const leaving = watchLeaving(guest);
+    try {
+      await typeAndPay(leaving.left);
+    } finally {
+      leaving.stop();
     }
-    await clickPay(tab, pay);
     // The owner sees the payment tab in the browser pane; this does not take focus from another app.
     try {
       manager.selectTab(tab.id);

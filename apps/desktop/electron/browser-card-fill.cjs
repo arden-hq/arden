@@ -299,9 +299,20 @@ async function findKept(tab, kept) {
  *   kept: CardField,
  *   beforeTyping: () => Promise<void>,
  *   confirm: () => Promise<boolean>,
+ *   left: () => boolean,
  * }} input
  */
-async function typeCardField({ tab, shop, pageOrigin, grant, card, kept, beforeTyping, confirm }) {
+async function typeCardField({
+  tab,
+  shop,
+  pageOrigin,
+  grant,
+  card,
+  kept,
+  beforeTyping,
+  confirm,
+  left
+}) {
   if (tab.ownership !== "agent") throw refuse("user");
   const found = await findKept(tab, kept);
   if (found === undefined) throw refuse("moved");
@@ -337,6 +348,8 @@ async function typeCardField({ tab, shop, pageOrigin, grant, card, kept, beforeT
   if (again === undefined) throw refuse("moved");
   if (kept.field !== "name" && grant.place === undefined) grant.place = kept.place;
   const text = typedFor(card, kept.field, kept);
+  // The tab's page started to go elsewhere: not one more keystroke.
+  if (left()) throw unconfirmed();
   let typed = false;
   try {
     await own.debuggerApi.sendCommand("Input.insertText", { text }, again.session);
@@ -353,11 +366,33 @@ async function typeCardField({ tab, shop, pageOrigin, grant, card, kept, beforeT
  * After the handover: clicks the kept Pay button, with Arden's own debugger only, when it is
  * still the same element and a click lands on it.
  * @param {import("./browser-manager.cjs").BrowserTab} tab @param {PayButton} pay
+ * @param {() => boolean} left
  */
-async function clickPay(tab, pay) {
+async function clickPay(tab, pay, left) {
   const found = await findKept(tab, pay);
-  if (found === undefined || tab.ownership !== "agent" || !(await found.click()))
+  if (found === undefined || tab.ownership !== "agent" || left() || !(await found.click()))
     throw unconfirmed();
+}
+
+/**
+ * Watches the tab's page from the handover to the Pay click: once its main frame starts to go to
+ * another document (a link, a script, another tab that holds a handle on it), `left` is true for
+ * good, and Arden types and clicks nothing more. Checked right before each keystroke and the click.
+ * @param {import("electron").WebContents} guest
+ */
+function watchLeaving(guest) {
+  let left = false;
+  /** @param {{ isMainFrame?: boolean, isSameDocument?: boolean } | undefined} event @param {unknown[]} legacy */
+  const onStart = (event, ...legacy) => {
+    const mainFrame = event?.isMainFrame ?? legacy[2] === true;
+    const sameDocument = event?.isSameDocument ?? legacy[1] === true;
+    if (mainFrame && !sameDocument) left = true;
+  };
+  guest.on("did-start-navigation", onStart);
+  return {
+    left: () => left || guest.isDestroyed(),
+    stop: () => void guest.off("did-start-navigation", onStart)
+  };
 }
 
 const unconfirmed = () =>
@@ -452,6 +487,7 @@ async function focusedCardFrameIs(tab, shop, frame) {
 }
 
 module.exports = {
+  watchLeaving,
   clickPay,
   expiryTyped,
   findCardFields,

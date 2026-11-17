@@ -280,6 +280,8 @@ function fakeTab(options: {
   covered?: string[];
   /** Elements gone after the handover. */
   gone?: string[];
+  /** The page starts to go elsewhere right after this many fields are typed. */
+  leavesAfter?: number;
   oopif?: boolean;
 }) {
   const typed: Array<{ text: string; session: string | undefined }> = [];
@@ -362,6 +364,8 @@ function fakeTab(options: {
       case "Input.insertText":
         log.push("insertText");
         typed.push({ text: String(params.text), session });
+        if (typed.length === options.leavesAfter)
+          guest.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
         return {};
     }
     throw new Error(`unexpected ${method}`);
@@ -377,11 +381,13 @@ function fakeTab(options: {
     }
   });
   let shop: string | null = null;
+  const opener: string | null = null;
   const tab = {
     id: "tab-1",
     profileId: "default",
     ownership: "agent",
     revision: 0,
+    openerTabId: opener,
     get cardShop() {
       return shop;
     },
@@ -462,15 +468,34 @@ const grantOf = (extra: Partial<{ place: string; allowed: string[] }> = {}) => (
 async function paying(
   page: ReturnType<typeof fakeTab>,
   grant = grantOf(),
-  options: { grantFor?: () => ReturnType<typeof grantOf> | undefined; endSession?: () => Promise<void> } = {}
+  options: {
+    grantFor?: () => ReturnType<typeof grantOf> | undefined;
+    endSession?: () => Promise<void>;
+    /** Other tabs: their opener, and the address their page is on. */
+    others?: Record<string, { openerTabId: string | null; url: string; closed?: boolean }>;
+  } = {}
 ) {
+  const others = Object.fromEntries(
+    Object.entries(options.others ?? {}).map(([ref, other]) => [
+      ref,
+      {
+        id: ref,
+        openerTabId: other.openerTabId,
+        guest: { isDestroyed: () => other.closed === true, getURL: () => other.url }
+      }
+    ])
+  );
   const cards = cardsOn();
   await cards.add({ ...VISA, expiry: "08/40" });
   const [saved] = await cards.list();
   const cardId = saved?.id ?? "";
   grant.cardId = cardId;
   const tools = createSiteSecretTools({
-    manager: stand({ listTabs: () => [], selectTab: () => {} }),
+    manager: stand({
+      listTabs: () => ["tab-1", ...Object.keys(others)].map((ref) => ({ tab_ref: ref })),
+      requireTab: (ref: string) => (ref === "tab-1" ? page.tab : others[ref]),
+      selectTab: () => {}
+    }),
     adapter: stand({ ...page.adapter, ...(options.endSession ? { endSession: options.endSession } : {}) }),
     siteSecrets: () => null,
     requireTab: () => stand(page.tab),
@@ -780,6 +805,41 @@ describe("the handover, before the first character of the card", () => {
     }
   });
 
+  test("a navigation of the tab between two fields stops the typing before the next keystroke", async () => {
+    const page = fakeTab({
+      elements: { "@e3": onPage("number"), "@e4": onPage("csc", 4), "@e9": PAY },
+      leavesAfter: 1
+    });
+    const { run } = await paying(page);
+    expect(await run([["@e3", "number"], ["@e4", "security_code"]])).toContain("could not confirm");
+    expect(page.typed.map((typed) => typed.text)).toEqual([NUMBER]);
+    // Nothing after the first field's text: no second keystroke and no Pay click.
+    expect(page.log.slice(page.log.indexOf("insertText") + 1).filter((entry) => entry === "insertText" || entry === "mouse mousePressed")).toEqual([
+      "mouse mousePressed"
+    ]);
+  });
+
+  test("a tab another site can steer is refused before the handover; the shop's own tabs are not a reason", async () => {
+    const evil = "https://evil.example";
+    for (const others of [
+      { opener: { openerTabId: null, url: `${evil}/start` } },
+      { child: { openerTabId: "tab-1", url: `${evil}/popup` } }
+    ]) {
+      const page = fakeTab({ elements: { "@e3": onPage("number"), "@e9": PAY } });
+      if ("opener" in others) page.tab.openerTabId = "opener";
+      const { run } = await paying(page, grantOf(), { others });
+      expect(await run([["@e3", "number"]])).toContain("Open the checkout address in a new tab");
+      expect(page.typed).toEqual([]);
+      expect(page.log).toEqual([]);
+    }
+    const page = fakeTab({ elements: { "@e3": onPage("number"), "@e9": PAY } });
+    page.tab.openerTabId = "opener";
+    const { run } = await paying(page, grantOf(), {
+      others: { opener: { openerTabId: null, url: `${SHOP}/cart` }, closed: { openerTabId: "tab-1", url: `${"https://evil.example"}/gone`, closed: true } }
+    });
+    expect(await run([["@e3", "number"]])).toBe(PAID);
+  });
+
   test("Pay is clicked only when it is still the same element", async () => {
     const page = fakeTab({ elements: { "@e3": onPage("number"), "@e9": PAY }, gone: ["@e9"] });
     expect(await fillInto(page, "number")).toBe(
@@ -979,6 +1039,10 @@ describe("the tab's agent-browser process", () => {
     await adapter.initialize();
     const policy = JSON.parse(readFileSync(path.join(folder, "browser", "agent-browser-policy.json"), "utf8"));
     expect(policy.allow).toContain("close");
+    // No script, ever: docs/vault/wait-fn-check.mjs runs this against the shipped binary.
+    expect(policy.default).toBe("deny");
+    for (const script of ["eval", "evaluate", "waitforfunction", "addinitscript", "batch"])
+      expect(policy.allow).not.toContain(script);
     await expect(adapter.execute("tab-1", "close")).rejects.toThrow("not allowed");
   });
 });

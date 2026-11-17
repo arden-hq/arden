@@ -20,6 +20,40 @@ function handOverTab(tab, shop) {
   if (tab.guest) handOver(tab.guest);
 }
 
+/**
+ * Arden pays only in a tab no other site can steer. A tab keeps a handle on the tab it opened, and
+ * the opened tab on its opener: with it, a page from another site can send the payment tab
+ * elsewhere between Arden's last check and a keystroke. So a checkout is refused while the tab's
+ * opener, or a tab it opened, is open on a site other than the shop. (Within the shop's own site
+ * the handle reaches only the shop, which gets the card anyway.)
+ * @param {Pick<import("./browser-tool-host.cjs").BrowserToolManager, "listTabs" | "requireTab">} manager
+ * @param {Pick<import("./browser-manager.cjs").BrowserTab, "id" | "openerTabId">} tab
+ * @param {string} shop
+ */
+function steeredByAnotherSite(manager, tab, shop) {
+  /** @param {string} ref */
+  const tabOf = (ref) => {
+    try {
+      return manager.requireTab(ref);
+    } catch {
+      return undefined;
+    }
+  };
+  const related = [
+    ...(tab.openerTabId === null ? [] : [tabOf(tab.openerTabId)]),
+    ...manager
+      .listTabs()
+      .map((shown) => tabOf(shown.tab_ref))
+      .filter((other) => other?.openerTabId === tab.id)
+  ];
+  return related.some((other) => {
+    const guest = other?.guest;
+    if (!guest || guest.isDestroyed()) return false;
+    const url = guest.getURL();
+    return !URL.canParse(url) || new URL(url).origin !== shop;
+  });
+}
+
 const REFUSED =
   "Arden typed a card in this tab, so the tab belongs to the user now: Arden cannot read or use it, only close it. Ask the user whether the payment went through and what the shop shows.";
 
@@ -86,4 +120,4 @@ function agentManager(manager) {
   });
 }
 
-module.exports = { agentManager, handOverTab, refuseHandedOver };
+module.exports = { agentManager, handOverTab, refuseHandedOver, steeredByAnotherSite };
