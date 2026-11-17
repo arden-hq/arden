@@ -8,6 +8,10 @@ The browser engine that Arden's agent uses to drive web pages. It is the upstrea
 - `source.json` pins the upstream repository, the commit, the Arden version and the Rust version.
 - `nested-frames.patch` keeps frame identity when a snapshot expands nested frames, with set limits on depth and work. Frames a page marks `role="presentation"` or `role="none"` (Chromium reports them as `IframePresentational`; Stripe marks its card frames so) are expanded like any frame, under the same limits. It also makes an intercepted ref action scroll to the center once, then require a clear target before it acts.
 
+## Frame limits
+
+Research on other agents' browsers (2026-11-17) found none that filters ad or decoration frames out of the page snapshot; they cap depth and count instead. Playwright includes frames with no frame limits [docs]; browser-use leaves cross-site frames off by default, 100 frames, depth 5 [docs, search snippet]; BrowserGym merges all frames but skips presentation ones [code]. Arden keeps depth 8 and 32 frame attempts per snapshot.
+
 ## Build the engine
 
 The macOS ARM64 binary is built apart from app packaging:

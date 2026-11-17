@@ -67,13 +67,31 @@ function frameDecision({ shop, frameOrigin, ancestors, allowed }) {
   return { kind: "ok", origin };
 }
 
+/** The fields that are secret: the agent never sees them, so they go to one place only. */
+const SECRET_FIELDS = new Set(["number", "security_code"]);
+
 /**
- * Number, expiry and security code all go to one place: the shop's page or frames of one address.
- * The name on the card may go anywhere the card may be typed.
- * @param {CardGrant} grant @param {CardFieldName} field @param {string} place
+ * Where the fields of a checkout may go (VAULT_RESEARCH 6a): the number and the security code to
+ * one place, the shop's page or frames of one address; the expiry and the name on the card to that
+ * place or to the approved shop's own page (they are not secret: the agent reads them in
+ * vault_list). A frame of any other address gets none of them. Cybersource Microform needs this:
+ * number and code in its frames, the expiry an ordinary field on the shop's page.
+ * @param {CardGrant} grant the approval; its `place` is the number's and code's place once fixed
+ * @param {{ field: CardFieldName, place: string }[]} fields
+ * @returns {{ ok: true, place: string | undefined } | { ok: false }} the place of the number and code
  */
-function placeAllowed(grant, field, place) {
-  return field === "name" || grant.place === undefined || grant.place === place;
+function cardPlaces(grant, fields) {
+  const secret = new Set([
+    ...(grant.place === undefined ? [] : [grant.place]),
+    ...fields.filter((item) => SECRET_FIELDS.has(item.field)).map((item) => item.place)
+  ]);
+  if (secret.size > 1) return { ok: false };
+  const [place] = secret;
+  return fields.every(
+    (item) => SECRET_FIELDS.has(item.field) || item.place === grant.origin || item.place === place
+  )
+    ? { ok: true, place }
+    : { ok: false };
 }
 
 /**
@@ -254,7 +272,7 @@ module.exports = {
   APPROVAL_WINDOW_MS,
   CardPaymentError,
   createCardPayments,
+  cardPlaces,
   frameDecision,
-  placeAllowed,
   touchIdFor
 };

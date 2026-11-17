@@ -1,6 +1,6 @@
 const { BrowserToolHostError, safeDetail } = require("./browser-tool-errors.cjs");
 const { targetMiss } = require("./browser-targets.cjs");
-const { frameDecision, placeAllowed } = require("./vault-card-pay.cjs");
+const { cardPlaces, frameDecision } = require("./vault-card-pay.cjs");
 const { isOneOf, isRecord } = require("./unknown.cjs");
 const {
   checkFocus,
@@ -90,7 +90,7 @@ const CARD_REFUSALS = {
   not_secure:
     "The card field's frame is not served over https, so Arden did not type the card. Ask the user to pay with Take control.",
   place:
-    "The card number, expiry and security code must all go to the same place, and this field is in a different one, so nothing was typed. Ask the user to pay with Take control.",
+    "The card number and security code must go to the same place, and the expiry and name only to that place or the shop's own page; a field here is somewhere else, so nothing was typed. Ask the user to pay with Take control.",
   moved:
     "The focus or the frame changed while Arden was about to type, so nothing was typed. Take a fresh snapshot.",
   user: "The user took control of this tab, so nothing was typed.",
@@ -189,7 +189,7 @@ async function pointAt(adapter, tab, command, nodeRef, signal) {
 
 /**
  * Before the handover: puts the focus on each card field by its ref, checks it (6a: the shop, the
- * frame, the kind, one place for number, expiry and code) and keeps it. Nothing is typed.
+ * frame, the kind, where each field may go) and keeps it. Nothing is typed.
  * @param {{
  *   adapter: import("./browser-tool-host.cjs").BrowserToolAdapter,
  *   tab: import("./browser-manager.cjs").BrowserTab,
@@ -203,7 +203,6 @@ async function pointAt(adapter, tab, command, nodeRef, signal) {
 async function findCardFields({ adapter, tab, shop, grant, fields, signal }) {
   /** @type {CardField[]} */
   const found = [];
-  let place = grant.place;
   for (const { nodeRef, field } of fields) {
     await pointAt(adapter, tab, "click", nodeRef, signal);
     const own = ownDebugger(tab);
@@ -215,10 +214,6 @@ async function findCardFields({ adapter, tab, shop, grant, fields, signal }) {
     const kind = facts?.kind;
     if (facts?.field !== "input" || typeof kind !== "string" || !FIELD_KINDS[field].includes(kind))
       throw refuse("field");
-    if (field !== "name") {
-      if (place !== undefined && place !== located.place) throw refuse("place");
-      place = located.place;
-    }
     const node = await nodeOf(own.debuggerApi, located.session, located.focus.element);
     if (node === undefined) throw refuse("field");
     found.push({
@@ -231,6 +226,10 @@ async function findCardFields({ adapter, tab, shop, grant, fields, signal }) {
       maxLength: facts.maxLength
     });
   }
+  // Checked over every field before any is typed; the number's and code's place is then fixed.
+  const places = cardPlaces(grant, found);
+  if (!places.ok) throw refuse("place");
+  if (places.place !== undefined) grant.place = places.place;
   return found;
 }
 
@@ -337,7 +336,7 @@ async function typeCardField({
     return located;
   };
   if ((await stillThere()) === undefined) throw refuse("moved");
-  if (!placeAllowed(grant, kept.field, kept.place)) throw refuse("place");
+  if (!cardPlaces(grant, [kept]).ok) throw refuse("place");
   if (tab.ownership !== "agent") throw refuse("user");
   try {
     await beforeTyping();
@@ -348,7 +347,6 @@ async function typeCardField({
   // again, right before typing, that the same field in the same place has the focus.
   const again = await stillThere();
   if (again === undefined) throw refuse("moved");
-  if (kept.field !== "name" && grant.place === undefined) grant.place = kept.place;
   const text = typedFor(card, kept.field, kept);
   // The tab's page started to go elsewhere: not one more keystroke.
   if (left()) throw unconfirmed();

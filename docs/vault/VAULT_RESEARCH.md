@@ -213,7 +213,7 @@ Electron's debugger can address a frame the same way (`sendCommand(method, param
 2. The frame is served over https and sits directly in the shop's page, not inside another frame.
 3. The focused field says it is a card field (`cc-number`, `cc-exp`, `cc-csc` or `cc-name`).
 4. The frame comes from a payment company on Arden's built-in list. If it does not, Arden asks once: "Give your card to pay.example.com?" (screen 31 in the draft). Reason: a shop page can also hold frames from advertisers, and a fake card field there must not get the card.
-5. The number, expiry and security code all go into frames from the same address. The name on the card may go on the shop's own page.
+5. The number and the security code go to one place: the shop's page, or frames from one address. The expiry and the name on the card go to that place or to the approved shop's own page, never to a frame of another address (changed 2026-11-17: Cybersource Microform puts number and code in its frames and leaves the expiry on the shop's page; the expiry is not secret, the agent reads it in `vault_list`).
 
 Passwords do not change. Arden still never types a password into a frame.
 
@@ -243,6 +243,25 @@ Add and edit in other products:
 - **[code]** Grok Bot: a row click opens the item. Add and edit share one dialog. When you edit a card, the number is fixed (shown as brand and last 4); you can change the holder name, expiry, nickname and billing address. Remove is inside the dialog.
 - **[code]** Claude: editing keeps the stored secret ("The stored secret stays as is"). Replacing it is a separate "rotate" action.
 - Muse: no vault page found locally.
+
+## Other payment companies (2026-11-17, from public SDK code and docs, not tried)
+
+None of these addresses is on the built-in list: none was tried, and for Adyen, PayPal, Square and Mollie the `autocomplete` values inside the frame were not confirmed. No public demo without an account was found for any of them; a real trial needs a sandbox key from the owner.
+
+- **Fits after the owner's one-time "Give your card to …?"** (one frame per field or one frame for all, placed directly in the shop's page, https):
+  - Adyen: `checkoutshopper-live.adyen.com` (and `-live-us`, `-live-au`, `-live-in`, `-live-nea`), test `checkoutshopper-test.adyen.com` [code: adyen-web 6.48.1].
+  - Braintree: `assets.braintreegateway.com`; its inputs carry cc-name, cc-number, cc-exp, cc-csc [code].
+  - PayPal card fields: `www.paypal.com/smart/card-field`, sandbox `www.sandbox.paypal.com` [code]. The same host serves PayPal's login.
+  - Checkout.com Frames: `js.checkout.com/framesv2/` [code].
+  - Square: `web.squarecdn.com`, sandbox `sandbox.web.squarecdn.com` [docs + code].
+  - Worldpay Access Checkout: `access.worldpay.com`, sandbox `try.access.worldpay.com`; cc-number, cc-exp, cc-csc set [code].
+  - Mollie: `js.mollie.com` [code].
+  - Authorize.net AcceptUI: `jstest.authorize.net/v3/acceptMain` [code].
+  - Shopify Payments: `checkout.pci.shopifyinc.com` [unverified].
+- **Card fields on the shop's own page** (no frame, already supported): Authorize.net Accept.js.
+- **Cybersource Microform** (`flex.cybersource.com`, `testflex.cybersource.com`): number and code in its frames, the expiry on the shop's page [code]. Fits since the 6a rule change of 2026-11-17 (`card-live-check.mjs` has a local shop of this shape).
+- **Unknown:** Paddle (`buy.paddle.com`: the whole checkout in one frame; the card fields may sit in a frame inside it, which the rule refuses); Checkout.com Flow (markup not found).
+- **Not card forms:** Amazon Pay, Apple Pay, Google Pay (a wallet button or sheet). 3-D Secure is the bank's page, with a code or an app approval; the owner finishes it in the handed-over tab.
 
 ## How the agent uses a secret in each product (researched 2026-11-16)
 

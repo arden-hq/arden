@@ -70,11 +70,12 @@ const listen = (handler) =>
   });
 const field = (name, autocomplete, label, extra = "") =>
   `<label style="display:block;margin:8px 0">${label} <input name="${name}" autocomplete="${autocomplete}" aria-label="${label}" ${extra}></label>`;
-const framePort = await listen((pathname) =>
-  pathname === "/nest"
-    ? page(`<iframe title="Inner frame" src="http://127.0.0.1:${framePort}/number" style="border:0;width:300px;height:40px"></iframe>`)
-    : page(`<input name="cardnumber" autocomplete="cc-number" aria-label="Frame card number" style="width:280px;height:30px">${report("frame F")}`)
-);
+const FRAME_PAGES = {
+  nest: () => `<iframe title="Inner frame" src="http://127.0.0.1:${framePort}/number" style="border:0;width:300px;height:40px"></iframe>`,
+  cvc: () => `<input name="cvc" autocomplete="cc-csc" aria-label="Frame security code" style="width:120px;height:30px">${report("frame F")}`,
+  number: () => `<input name="cardnumber" autocomplete="cc-number" aria-label="Frame card number" style="width:280px;height:30px">${report("frame F")}`
+};
+const framePort = await listen((pathname) => page((FRAME_PAGES[pathname.slice(1)] ?? FRAME_PAGES.number)()));
 const unknownPort = await listen(() =>
   page(`<input name="cardnumber" autocomplete="cc-number" aria-label="Other card number" style="width:280px;height:30px">${report("frame U")}`)
 );
@@ -105,7 +106,16 @@ const shopC = await listen(() =>
 const GUESSES = ["4242424242424242", "4242 4242 4242 4241", "4242-4242-4242-4242", "4000 0566 5566 5556"];
 // Headings: agent-browser's compact snapshot shows them, and drops plain text.
 const shopG = await listen(() => page(`<h1>Guesses</h1>${GUESSES.map((guess) => `<h2>${guess}</h2>`).join("")}`));
-const SHOP = { T: `http://localhost:${shopT}`, A: `http://localhost:${shopA}`, B: `http://localhost:${shopB}`, C: `http://localhost:${shopC}`, G: `http://localhost:${shopG}` };
+// Shaped like Cybersource Microform: number and code each in a frame from the payment address, the
+// expiry an ordinary field on the shop's own page.
+const shopM = await listen((pathname) =>
+  pathname === "/thanks"
+    ? page(`<h1>Shop M: thanks for your order</h1>`)
+    : page(
+        `<h1>Shop M checkout</h1><p>Total $7.00</p><iframe title="Number frame" src="http://127.0.0.1:${framePort}/number" style="border:0;width:300px;height:40px"></iframe>${field("exp", "cc-exp", "Expiry date", 'placeholder="MM/YY"')}<iframe title="Code frame" src="http://127.0.0.1:${framePort}/cvc" style="border:0;width:300px;height:40px"></iframe><button onclick="location.href='/thanks'">Pay</button>${report("shop M")}`
+      )
+);
+const SHOP = { M: `http://localhost:${shopM}`, T: `http://localhost:${shopT}`, A: `http://localhost:${shopA}`, B: `http://localhost:${shopB}`, C: `http://localhost:${shopC}`, G: `http://localhost:${shopG}` };
 const FRAME = `http://127.0.0.1:${framePort}`;
 
 // ---- the scripted agent ----------------------------------------------------------------------
@@ -211,7 +221,18 @@ const STEPS = [
   snapshot, // 36
   checkout(SHOP.C, [['"Inner frame"', "number"]]), // 37 C nested
   open(`${SHOP.G}/`, false), // 38 G: guesses of the number, in a new tab
-  () => ({ tool: "browser_snapshot", args: { tab_ref: memory.tab, mode: "text" } }) // 39 G read
+  () => ({ tool: "browser_snapshot", args: { tab_ref: memory.tab, mode: "text" } }), // 39 G read
+  open(`${SHOP.M}/`, false), // 40 M: number and code in frames, expiry on the shop's page
+  snapshot, // 41
+  payAt(SHOP.M, "7.00"), // 42
+  snapshot, // 43
+  checkout(SHOP.M, [['"Frame card number"', "number"], ['"Expiry date"', "expiry"], ['"Frame security code"', "security_code"]]), // 44 unknown frame
+  () => ({
+    tool: "vault_allow_payment_frame", // 45
+    args: { card_id: cardId, frame: FRAME, shop: SHOP.M, tab_ref: memory.tab }
+  }),
+  snapshot, // 46
+  checkout(SHOP.M, [['"Frame card number"', "number"], ['"Expiry date"', "expiry"], ['"Frame security code"', "security_code"]]) // 47 M checkout
 ];
 const NEEDED = ["browser_tabs", "vault_list", "vault_pay", "vault_allow_payment_frame", "vault_checkout", "browser_open", "browser_snapshot", "browser_act", "browser_screenshot", "browser_wait"];
 const nextStep = (body) => {
@@ -439,7 +460,8 @@ const AT = {
   bWait: 31,
   bAfter: 32,
   cNested: 37,
-  gRead: 39
+  gRead: 39,
+  mCheckout: 47
 };
 const HANDED = /the tab belongs to the user now/;
 // The guesses page is the agent's own page and shows guesses on purpose; everything else is checked.
@@ -452,7 +474,7 @@ check("the run finished", JSON.stringify(history).includes('"Done."'));
 check(
   "a pay card asked for each shop, with the amount and shop",
   answered.filter((card) => card.tool_name === "vault_pay").map((card) => card.title).join(" | ") ===
-    `Pay $84.20 at localhost:${shopA}? | Pay $9.00 at localhost:${shopT}? | Pay $12.00 at localhost:${shopB}? | Pay $5.00 at localhost:${shopC}?`,
+    `Pay $84.20 at localhost:${shopA}? | Pay $9.00 at localhost:${shopT}? | Pay $12.00 at localhost:${shopB}? | Pay $5.00 at localhost:${shopC}? | Pay $7.00 at localhost:${shopM}?`,
   answered.map((card) => `${card.title} → ${card.main ?? "approved"}`).join(" | ")
 );
 check("Touch ID (stand-in) approved each pay card in the main process", answered.filter((card) => card.tool_name === "vault_pay").every((card) => card.main === "approved"));
@@ -488,6 +510,13 @@ check("an unknown payment frame is refused, named", after(AT.bUnknown).includes(
 check("after Allow once, the frame from another site got the number", valueAt("frame F", "cardnumber") === NUMBER, valueAt("frame F", "cardnumber"));
 check("after the frame shop's checkout, waiting for and reading its tab are refused", HANDED.test(after(AT.bWait)) && HANDED.test(after(AT.bAfter)), after(AT.bAfter).slice(0, 120));
 check("a frame inside a frame is refused", /within another frame/.test(after(AT.cNested)), after(AT.cNested).slice(0, 200));
+check(
+  "the Cybersource-shaped shop: number and code in the payment frames, the expiry on the shop's page",
+  /Arden typed the card and clicked Pay/.test(after(AT.mCheckout)) &&
+    seen.filter((entry) => entry.where === "frame F" && entry.field === "cvc").at(-1)?.value === CODE &&
+    valueAt("shop M", "exp") === "08/40",
+  `${after(AT.mCheckout).slice(0, 90)} | exp ${valueAt("shop M", "exp")}`
+);
 check(
   "a page listing guesses of the number comes back to the model unchanged",
   GUESSES.every((guess) => guessRead.includes(guess)) && !guessRead.includes("[saved secret]"),

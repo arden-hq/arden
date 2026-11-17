@@ -631,7 +631,8 @@ describe("payment frames: the 6a rule, case by case", () => {
     expect(await fillInto(allowed, "number", grantOf({ allowed: ["https://pay.example"] }))).toBe(PAID);
   });
 
-  test("5. number, expiry and code go to one address, checked before any is typed; the name may go to the shop's page", async () => {
+  test("5. number and code go to one address; the expiry and the name to that address or the shop's own page", async () => {
+    // Number and code in different places: refused before anything is typed.
     const split = fakeTab({
       oopif: true,
       elements: { "@e3": inFrame(STRIPE, "number"), "@e4": onPage("csc", 4), "@e9": PAY }
@@ -639,13 +640,39 @@ describe("payment frames: the 6a rule, case by case", () => {
     const { run } = await paying(split);
     expect(await run([["@e3", "number"], ["@e4", "security_code"]])).toContain("same place");
     refusedBefore(split);
+    // Cybersource Microform: number and code in its frames, the expiry on the shop's page; in any order.
+    const microform = fakeTab({
+      oopif: true,
+      elements: {
+        "@e3": inFrame(STRIPE, "number"),
+        "@e4": inFrame(STRIPE, "csc", 4),
+        "@e5": onPage("exp", 5),
+        "@e9": PAY
+      }
+    });
+    const paid = await paying(microform);
+    expect(await paid.run([["@e5", "expiry"], ["@e3", "number"], ["@e4", "security_code"]])).toBe(PAID);
+    expect(paid.grant.place).toBe(STRIPE);
+    expect(microform.typed.map((typed) => typed.text)).toEqual(["08/40", NUMBER, CODE]);
+    // The expiry in a frame of a third address: refused, though that address is allowed.
+    const third = fakeTab({
+      oopif: true,
+      elements: {
+        "@e3": inFrame(STRIPE, "number"),
+        "@e5": { frame: "F2", facts: field("https://pay.example", "exp"), node: 5 },
+        "@e9": PAY
+      }
+    });
+    const thirdRun = await paying(third, grantOf({ allowed: ["https://pay.example"] }));
+    expect(await thirdRun.run([["@e3", "number"], ["@e5", "expiry"]])).toContain("same place");
+    refusedBefore(third);
+    // The name may go to the shop's own page.
     const named = fakeTab({
       oopif: true,
       elements: { "@e3": inFrame(STRIPE, "number"), "@e4": onPage("name", 4), "@e9": PAY }
     });
-    const paid = await paying(named);
-    expect(await paid.run([["@e3", "number"], ["@e4", "name"]])).toBe(PAID);
-    expect(paid.grant.place).toBe(STRIPE);
+    const namedRun = await paying(named);
+    expect(await namedRun.run([["@e3", "number"], ["@e4", "name"]])).toBe(PAID);
     expect(named.typed.map((typed) => typed.text)).toEqual([NUMBER, "Alex Morgan"]);
   });
 
