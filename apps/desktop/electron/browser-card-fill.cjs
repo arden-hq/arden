@@ -102,6 +102,8 @@ const CARD_REFUSALS = {
     "The card field's frame is not served over https, so Arden did not type the card. Ask the user to pay with Take control.",
   place:
     "The card number, expiry and security code must all go to the same place, and this field is in a different one, so nothing was typed. Ask the user to pay with Take control.",
+  moved:
+    "The focus or the frame changed while Arden was about to type, so nothing was typed. Take a fresh snapshot.",
   user: "The user took control of this tab, so nothing was typed.",
   unavailable:
     "Arden's browser connection is not ready, so nothing was typed. Take a fresh snapshot and retry."
@@ -268,9 +270,13 @@ async function typeCardField({
 
   /** @type {string | undefined} */
   let session;
+  /** Where the field was checked: the top page, or the frame and its session. */
+  /** @type {{ frameId: string, session: string | undefined }} */
+  let checkedIn;
   const tree = await debuggerApi.sendCommand("Page.getFrameTree").catch(() => undefined);
   const topFrame = tree?.frameTree?.frame?.id;
   if (typeof topFrame !== "string") throw refuse("unavailable");
+  checkedIn = { frameId: topFrame, session: undefined };
   const top = facts(
     await inPrivateWorld(debuggerApi, topFrame, undefined, CARD_FIELD_CHECK, true).catch(
       () => undefined
@@ -320,6 +326,7 @@ async function typeCardField({
       throw new BrowserToolHostError("browser_action_failed", unknownFrame(decision.origin));
     }
     place = decision.origin;
+    checkedIn = { frameId, session };
   }
   const kind = focused?.kind;
   if (focused?.field !== "card" || typeof kind !== "string" || !FIELD_KINDS[field].includes(kind))
@@ -332,6 +339,37 @@ async function typeCardField({
   } catch {
     throw refuse("unavailable");
   }
+  // The page may have moved focus or sent the frame elsewhere while the mark was planted: check
+  // again, right before typing, that the same field in the same place has the focus.
+  const again = facts(
+    await inPrivateWorld(
+      debuggerApi,
+      checkedIn.frameId,
+      checkedIn.session,
+      CARD_FIELD_CHECK,
+      true
+    ).catch(() => undefined)
+  );
+  const topAgain =
+    checkedIn.frameId === topFrame
+      ? again
+      : facts(
+          await inPrivateWorld(debuggerApi, topFrame, undefined, CARD_FIELD_CHECK, true).catch(
+            () => undefined
+          )
+        );
+  if (
+    again?.origin !== focused?.origin ||
+    again?.field !== "card" ||
+    again?.kind !== kind ||
+    JSON.stringify(again?.ancestors) !== JSON.stringify(focused?.ancestors) ||
+    topAgain?.origin !== shop ||
+    (checkedIn.frameId !== topFrame && topAgain?.field !== "frame") ||
+    pageOrigin() !== shop
+  )
+    throw refuse("moved");
+  // Recorded before typing, so a field whose typing cannot be confirmed still fixes the place.
+  if (field !== "name" && grant.place === undefined) grant.place = place;
   let typed = false;
   try {
     await debuggerApi.sendCommand(
@@ -351,7 +389,6 @@ async function typeCardField({
       { outcomeUnknown: true }
     );
   }
-  if (field !== "name" && grant.place === undefined) grant.place = place;
   return { place };
 }
 

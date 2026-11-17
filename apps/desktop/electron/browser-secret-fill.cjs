@@ -47,12 +47,27 @@ const TYPING_REFUSED =
   "Arden did not type this text, so nothing was changed. Take a fresh interactive snapshot, or ask the user to type it with Take control.";
 
 /**
- * After a card field is typed, a key press may only be a named key (Enter, Tab, an arrow), never a
- * character: otherwise the agent could put numbers of its choosing in the page and see which one
+ * After a card field is typed, a key press may only be one that types nothing (Enter, Tab, an
+ * arrow), never a character or a key that makes one (Digit1, KeyA, Numpad7): otherwise the agent could put numbers of its choosing in the page and see which one
  * the security code's scrub hides.
  * @param {string} key
  */
-const namedKey = (key) => /^[A-Z][A-Za-z0-9]+$/.test(key);
+const namedKey = (key) => TYPES_NOTHING.has(key);
+const TYPES_NOTHING = new Set([
+  "Enter",
+  "Tab",
+  "Escape",
+  "Backspace",
+  "Delete",
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown"
+]);
 
 /**
  * Hides a typed card's security code where it stands alone (no letter or digit right before or
@@ -67,8 +82,32 @@ function redactCodes(text, codes) {
   );
 }
 
+/**
+ * Hides a typed card number however the page spaces it: its digits in order, with up to three
+ * characters that are neither a letter nor a digit between any two (spaces of any kind, dashes,
+ * dots), and no digit right before or after.
+ * @param {string} text @param {readonly string[]} numbers
+ */
+function redactNumbers(text, numbers) {
+  return numbers.reduce(
+    (current, number) =>
+      current.replace(
+        new RegExp(`(?<![0-9])${[...number].join("[^0-9A-Za-z]{0,3}")}(?![0-9])`, "gu"),
+        "[saved secret]"
+      ),
+    text
+  );
+}
+
 /** @param {string} text @param {{ values: readonly string[], codes: readonly string[] }} typed */
-const scrub = (text, typed) => redactCodes(redactSecrets(text, typed.values), typed.codes);
+const scrub = (text, typed) =>
+  redactCodes(
+    redactNumbers(
+      redactSecrets(text, typed.values),
+      typed.values.filter((value) => /^[0-9]{12,19}$/.test(value))
+    ),
+    typed.codes
+  );
 
 const SCREENSHOT_REFUSED =
   "Arden typed a saved secret on this page, so it takes no screenshot of it until the page loads again. Use browser_snapshot instead.";

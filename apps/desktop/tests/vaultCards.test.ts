@@ -226,12 +226,15 @@ describe("Touch ID", () => {
 /** A browser tab whose page answers the debugger with the given facts per frame. */
 function fakeTab(options: {
   frames: Record<string, Record<string, unknown>>;
+  /** What a frame's check answers from its second time on: the page changed under the fill. */
+  later?: Record<string, Record<string, unknown>>;
   oopif?: boolean;
   url?: string;
 }) {
   const typed: Array<{ text: string; session: string | undefined }> = [];
   const detached: string[] = [];
   let attached = 0;
+  const checks = new Map<string, number>();
   let mark: unknown;
   let url = options.url ?? `${SHOP}/checkout`;
   const sendCommand = async (method: string, params: Record<string, unknown> = {}, session?: string) => {
@@ -241,7 +244,10 @@ function fakeTab(options: {
       case "Page.createIsolatedWorld":
         return { executionContextId: params.frameId };
       case "Runtime.evaluate": {
-        const facts = options.frames[String(params.contextId)];
+        const context = String(params.contextId);
+        const asked = (checks.get(context) ?? 0) + 1;
+        if (String(params.expression).includes("AUTOCOMPLETE")) checks.set(context, asked);
+        const facts = (asked > 1 ? options.later?.[context] : undefined) ?? options.frames[context];
         return String(params.expression).includes("AUTOCOMPLETE")
           ? { result: { value: facts } }
           : { result: { objectId: "frame-element" } };
@@ -416,6 +422,22 @@ describe("payment frames: the 6a rule, case by case", () => {
     expect(await fillInto(name, "name", grant)).toEqual({ place: SHOP });
   });
 
+  test("a frame sent elsewhere between the check and the typing gets nothing", async () => {
+    const page = fakeTab({
+      oopif: true,
+      frames: { TOP: TOP_FRAME, F1: field(STRIPE, "number") },
+      later: { F1: field("https://evil.example", "number") }
+    });
+    await expect(fillInto(page, "number")).rejects.toThrow("changed while Arden was about to type");
+    expect(page.typed).toEqual([]);
+    const moved = fakeTab({
+      frames: { TOP: field(SHOP, "number", []) },
+      later: { TOP: { origin: SHOP, ancestors: [], field: "frame" } }
+    });
+    await expect(fillInto(moved, "number")).rejects.toThrow("changed");
+    expect(moved.typed).toEqual([]);
+  });
+
   test("a same-site frame (no target of its own) is checked and typed through the page", async () => {
     const page = fakeTab({
       frames: { TOP: TOP_FRAME, F1: field(SHOP, "number") }
@@ -580,12 +602,14 @@ describe("a tab a card was typed into", () => {
       "4242424242424242",
       "4242 4242 4242 4242",
       "4242-4242-4242-4242",
+      "4242\u00a04242\u20094242.4242",
+      "4242  4242 / 4242 4242",
       "CVC 123.",
       "Total $1234.00 and 0123 and 123"
     ].join(" | ");
     const read = await tools.redact("s1", "tab-1", async () => ({ result: page_, preview: "" }));
     expect(read.result).toBe(
-      "[saved secret] | [saved secret] | [saved secret] | CVC [saved secret]. | Total $1234.00 and 0123 and [saved secret]"
+      "[saved secret] | [saved secret] | [saved secret] | [saved secret] | [saved secret] | CVC [saved secret]. | Total $1234.00 and 0123 and [saved secret]"
     );
     expect(() => tools.refuseScreenshot(stand(page.tab))).toThrow("no screenshot");
     const act = { type: "act", tabRef: "tab-1", profileRef: "default", origin: SHOP, expectedRevision: 5 };
@@ -595,6 +619,10 @@ describe("a tab a card was typed into", () => {
     await expect(
       tools.refuseTypedSecret("s1", stand(page.tab), stand({ ...act, action: "fill", value: "x" }))
     ).rejects.toThrow("did not type");
+    for (const key of ["Digit1", "Numpad7", "KeyA", "Shift+1"])
+      await expect(
+        tools.refuseTypedSecret("s1", stand(page.tab), stand({ ...act, action: "press", value: key }))
+      ).rejects.toThrow("did not type");
     await tools.refuseTypedSecret("s1", stand(page.tab), stand({ ...act, action: "press", value: "Enter" }));
   });
 
