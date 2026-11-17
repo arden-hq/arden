@@ -391,6 +391,14 @@ export function CardBlock(
   return <div {...attributes}>{props.children}</div>;
 }
 
+/**
+ * Two form fields side by side in equal columns (City and Postal code), the form's field gap
+ * between them; one column on a narrow surface. Its children are fields, nothing else.
+ */
+export function FieldPair({ children }: { children: [ReactNode, ReactNode] }): React.JSX.Element {
+  return <div className="layout-field-pair">{children}</div>;
+}
+
 type StackContent = StackLayout &
   Pick<ComponentPropsWithRef<"div">, "children" | "hidden" | "role" | "aria-label"> & {
     "data-inspect-ui"?: boolean;
