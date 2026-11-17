@@ -135,7 +135,7 @@ function typedFor(card, field, focused) {
  *   nodeRef: string,
  *   signal: AbortSignal | undefined,
  *   beforeTyping: () => Promise<void>,
- *   onTyped: (fields: import("./browser-field-check.cjs").HeldField[]) => void,
+ *   onTyped: () => void,
  *   confirm: () => Promise<boolean>,
  * }} input
  * @returns {Promise<{ place: string }>}
@@ -207,7 +207,7 @@ async function typeCardField({
   } catch {
   } finally {
     // Marked whatever happened: a card may have reached the page.
-    onTyped(again.focus.element === undefined ? [] : [{ session, element: again.focus.element }]);
+    onTyped();
   }
   // The text must have gone into the very element checked (a frame or script could take the
   // focus between the check and the typing), and the page must still be the one marked.

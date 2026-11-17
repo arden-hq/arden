@@ -148,7 +148,10 @@ const STEPS = [
       value: "alex@example.com"
     }
   }),
+  // The reviewer's oracle: a URL that lists every 3-digit number, shown back by browser_open.
+  open(`${SHOP.A}/#${Array.from({ length: 1000 }, (_, i) => String(i).padStart(3, "0")).join(".")}`, true), // A fragment
   open(`${SHOP.B}/`, true),
+  () => ({ tool: "browser_screenshot", args: { tab_ref: memory.tab } }), // B shot
   ...fill(SHOP.B, '"Frame card number"', "number"), // B before paying
   payAt(SHOP.B, "12.00"),
   ...fill(SHOP.B, '"Frame card number"', "number"), // B unknown frame
@@ -329,7 +332,7 @@ writeFileSync(path.join(OUT, "tool-results.txt"), toolResults.map((text, index) 
 const offset = last.messages.some((message) => (message.tool_calls ?? []).some((call) => call.function?.name === "load_tools")) ? 1 : 0;
 const after = (index) => toolResults[index + offset] ?? "";
 // Step positions, as STEPS lists them.
-const AT = { aText: 12, aShot: 13, aEmail: 15, bBefore: 18, bUnknown: 21, bAllowed: 24, bOther: 26, cNested: 31 };
+const AT = { aText: 12, aShot: 13, aEmail: 15, aFragment: 16, bShot: 18, bBefore: 20, bUnknown: 23, bAllowed: 26, bOther: 28, cNested: 33 };
 const everything = JSON.stringify(modelRequests);
 const valueAt = (where, name) => seen.filter((entry) => entry.where === where && entry.field === name).at(-1)?.value;
 
@@ -345,11 +348,20 @@ check("shop A's page got the number", valueAt("shop A", "cardnumber") === NUMBER
 check("shop A's single expiry field got its placeholder's shape", valueAt("shop A", "exp") === "08 / 40", valueAt("shop A", "exp"));
 check("shop A got the security code and the name", valueAt("shop A", "cvc") === CODE && valueAt("shop A", "ccname") === "Alex Morgan");
 check(
-  "the snapshot shows the number and the security code fields as [saved secret]",
-  /"Card number" \[ref=e\d+\]: \[saved secret\]/.test(after(AT.aText)) &&
-    /"Security code" \[ref=e\d+\]: \[saved secret\]/.test(after(AT.aText)),
+  "page reads after a card was typed show no text field's value",
+  /textbox "Email"/.test(after(AT.aText)) &&
+    /textbox "Card number" \[ref=e\d+\]\n/.test(after(AT.aText)) &&
+    /textbox "Security code" \[ref=e\d+\]\n/.test(after(AT.aText)) &&
+    !/textbox "[^"]*" \[ref=e\d+\]:/.test(after(AT.aText)) &&
+    !new RegExp(`(?<![0-9])${CODE}(?![0-9])`).test(after(AT.aText)),
   after(AT.aText).split("\n").filter((line) => line.includes("textbox")).join(" | ")
 );
+check(
+  "a URL listing every 3-digit number comes back whole: the security code is not matched as text",
+  after(AT.aFragment).includes(`.${CODE}.`) && !after(AT.aFragment).includes("[saved secret]"),
+  after(AT.aFragment).slice(0, 120)
+);
+check("screenshots stay refused after the tab left the page the card was typed on", /no screenshot of this tab again/.test(after(AT.bShot)), after(AT.bShot).slice(0, 160));
 check("a screenshot of the tab is refused after a card was typed", /no screenshot/.test(after(AT.aShot)), after(AT.aShot).slice(0, 200));
 check("other typing on that page is refused", /did not type this text/.test(after(AT.aEmail)) && valueAt("shop A", "email") === undefined, after(AT.aEmail).slice(0, 200));
 check("leaving shop A ended the approval: shop B's fill before paying is refused", /No payment with this card is open/.test(after(AT.bBefore)), after(AT.bBefore).slice(0, 200));
@@ -358,7 +370,12 @@ check("after Allow once, the frame from another site got the number", valueAt("f
 check("a frame from a site not allowed is refused", /not a payment company Arden knows/.test(after(AT.bOther)) && valueAt("frame U", "cardnumber") === undefined, after(AT.bOther).slice(0, 240));
 check("a frame inside a frame is refused", /within another frame/.test(after(AT.cNested)), after(AT.cNested).slice(0, 240));
 check("nothing the model read holds the number in any spelling", !/4242[ -]?4242[ -]?4242[ -]?4242/.test(everything));
-check("no tool result the model read holds the security code", !toolResults.some((text) => new RegExp(`(?<![0-9A-Za-z])${CODE}(?![0-9A-Za-z])`).test(text)));
+check(
+  "no page read holds the security code (the oracle URL aside, which the agent wrote itself)",
+  !toolResults.some(
+    (text, index) => index !== AT.aFragment + offset && new RegExp(`(?<![0-9A-Za-z])${CODE}(?![0-9A-Za-z])`).test(text)
+  )
+);
 check("the transcript never holds the number", !/4242[ -]?4242[ -]?4242[ -]?4242/.test(JSON.stringify(history)));
 
 writeFileSync(path.join(OUT, "results.json"), JSON.stringify(results, null, 2));

@@ -56,13 +56,6 @@ const TYPED_INTO = `function () {
   return { focused: element === this, value: String(this.value ?? "") };
 }`;
 
-/**
- * Leaves the element out of the accessibility tree every page read is built from. The page could
- * take the attribute off again, so `HELD` is asked after each read too.
- */
-const HIDE = `function () { this.setAttribute("aria-hidden", "true"); return this.isConnected; }`;
-const HELD = `function () { return this.isConnected && this.getAttribute("aria-hidden") === "true"; }`;
-
 const WORLD_NAME = "arden-field-check";
 
 /**
@@ -143,39 +136,6 @@ async function typedIntoChecked(debuggerApi, session, element, typed) {
 }
 
 /**
- * @typedef {{ session: string | undefined, element: string }} HeldField
- *   A field Arden typed a card value into: its frame's session and its handle.
- */
-
-/**
- * Takes each typed field out of what a page read sees. A field whose page is gone is dropped (its
- * value went with it); a field the page has taken out of the document or replaced answers false.
- * @param {Debugger} debuggerApi @param {HeldField[]} fields
- * @param {"hide" | "check"} step
- * @returns {Promise<{ held: boolean, kept: HeldField[] }>}
- */
-async function holdFields(debuggerApi, fields, step) {
-  let held = true;
-  /** @type {HeldField[]} */
-  const kept = [];
-  for (const field of fields) {
-    const answer = await onElement(
-      debuggerApi,
-      field.session,
-      field.element,
-      step === "hide" ? HIDE : HELD
-    ).then(
-      (value) => ({ alive: true, value }),
-      () => ({ alive: false, value: undefined })
-    );
-    if (!answer.alive) continue;
-    kept.push(field);
-    if (answer.value !== true) held = false;
-  }
-  return { held, kept };
-}
-
-/**
  * Arden's own debugging session for each cross-site frame of a tab, kept while the frame lives.
  * Detaching it was found (live, Electron 43) to drop the browser daemon's view of that frame, so
  * a session is attached once per frame and reused; it ends with the frame.
@@ -227,7 +187,6 @@ module.exports = {
   checkFocus,
   frameOf,
   frameSession,
-  holdFields,
   topFrameId,
   typedIntoChecked
 };

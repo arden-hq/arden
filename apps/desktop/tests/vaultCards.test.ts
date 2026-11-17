@@ -731,20 +731,29 @@ describe("a tab a card was typed into", () => {
     expect((await read(tools, "4242424242424242")).result).toBe("[saved secret]");
   });
 
-  test("the typed fields are kept out of page reads, before and after each read; a read the page undid is not shown", async () => {
+  test("page reads of the tab show no text field's value, for the tab's life, whatever the value", async () => {
     const { page, tools, fill } = await typedTab();
+    const snapshot = [
+      '- textbox "Email" [ref=e3]: alex@example.com',
+      `- textbox "Security code" [ref=e6]: ${CODE}`,
+      '  - spinbutton "Quantity" [ref=e9]: 2',
+      '- combobox "Country": United Kingdom',
+      '- heading "Total $84.20" [level=1, ref=e1]',
+      '- button "Pay" [ref=e2]'
+    ].join("\n");
+    expect(tools.scrubPage(stand(page.tab), { snapshot })).toEqual({ snapshot });
     await fill("number");
-    let hiddenDuringRead = 0;
-    await tools.redact("s1", "tab-1", async () => {
-      hiddenDuringRead = page.hidden;
-      return { result: "page", preview: "" };
-    });
-    expect(hiddenDuringRead).toBe(1);
-    page.undo();
-    await expect(read(tools, "page")).rejects.toThrow("changed the card fields Arden typed");
-    // Once the page is gone its fields went with it: reads of the next page are shown.
+    const bare = [
+      '- textbox "Email" [ref=e3]',
+      '- textbox "Security code" [ref=e6]',
+      '  - spinbutton "Quantity" [ref=e9]',
+      '- combobox "Country"',
+      '- heading "Total $84.20" [level=1, ref=e1]',
+      '- button "Pay" [ref=e2]'
+    ].join("\n");
+    expect(tools.scrubPage(stand(page.tab), { snapshot })).toEqual({ snapshot: bare });
     page.navigate(`${SHOP}/done`);
-    expect((await read(tools, "done")).result).toBe("done");
+    expect(tools.scrubPage(stand(page.tab), { snapshot })).toEqual({ snapshot: bare });
   });
 
   test("screenshots of the tab stay refused for its whole life", async () => {
