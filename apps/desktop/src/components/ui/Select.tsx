@@ -5,6 +5,7 @@ import { ChoiceCheck } from "@/components/ui/ChoiceCheck";
 import clsx from "clsx";
 import { ICON } from "@/lib/theme/icons";
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
+import { FieldGroup } from "@/components/ui/FieldGroup";
 import "@/components/layout/field-controls.css";
 
 interface SelectOption<T extends string> {
@@ -18,6 +19,8 @@ interface SelectProps<T extends string> {
   onChange: (value: T) => void;
   options: ReadonlyArray<SelectOption<T>>;
   "aria-label"?: string;
+  /** A visible label above a boxed field, on the field's text line like an Input's. */
+  label?: string;
   placeholder?: string;
   className?: string;
   disabled?: boolean;
@@ -30,6 +33,7 @@ export function Select<T extends string>({
   onChange,
   options,
   "aria-label": ariaLabel,
+  label,
   placeholder = "Select…",
   className,
   disabled = false,
@@ -115,44 +119,53 @@ export function Select<T extends string>({
     }
   };
 
+  const listName = ariaLabel ?? label;
+  const trigger = (binding?: { id: string; "aria-describedby": string | undefined }) => (
+    <button
+      ref={triggerRef}
+      type="button"
+      role="combobox"
+      {...binding}
+      data-size={size}
+      data-appearance={appearance}
+      aria-haspopup="listbox"
+      aria-expanded={open}
+      aria-label={ariaLabel}
+      disabled={disabled}
+      onClick={() => setOpen((v) => !v)}
+      onKeyDown={onTriggerKeyDown}
+      className={clsx("arden-field inline-flex items-center justify-between", className)}
+    >
+      <span
+        className={clsx("min-w-0 flex-1 truncate text-left", selected ? "text-ink" : "text-muted")}
+      >
+        {selected?.label ?? placeholder}
+      </span>
+      <ChevronDown
+        size={ICON.SM}
+        className={clsx(
+          "shrink-0 text-muted transition-transform duration-palette ease-out",
+          open && "rotate-180"
+        )}
+      />
+    </button>
+  );
+
   return (
     <>
-      <button
-        ref={triggerRef}
-        type="button"
-        role="combobox"
-        data-size={size}
-        data-appearance={appearance}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label={ariaLabel}
-        disabled={disabled}
-        onClick={() => setOpen((v) => !v)}
-        onKeyDown={onTriggerKeyDown}
-        className={clsx("arden-field inline-flex items-center justify-between", className)}
-      >
-        <span
-          className={clsx(
-            "min-w-0 flex-1 truncate text-left",
-            selected ? "text-ink" : "text-muted"
-          )}
-        >
-          {selected?.label ?? placeholder}
-        </span>
-        <ChevronDown
-          size={ICON.SM}
-          className={clsx(
-            "shrink-0 text-muted transition-transform duration-palette ease-out",
-            open && "rotate-180"
-          )}
-        />
-      </button>
+      {label === undefined || appearance !== "field" ? (
+        trigger()
+      ) : (
+        <FieldGroup kind="input" size={size} appearance="field" label={label}>
+          {(binding) => trigger(binding)}
+        </FieldGroup>
+      )}
 
       <AnchoredPopover
         open={open}
         onClose={close}
         anchor={triggerRef}
-        {...(ariaLabel === undefined ? {} : { ariaLabel })}
+        {...(listName === undefined ? {} : { ariaLabel: listName })}
         cap="min(20rem, 60vh)"
         padding="tight"
         className="min-w-[12rem]"
@@ -160,7 +173,7 @@ export function Select<T extends string>({
         <div
           ref={listRef}
           role="listbox"
-          aria-label={ariaLabel}
+          aria-label={listName}
           onKeyDown={onListKeyDown}
           className="flex flex-col gap-0.5 outline-none"
         >
