@@ -55,14 +55,14 @@ const TYPING_REFUSED =
 const namedKey = (key) => /^[A-Z][A-Za-z0-9]+$/.test(key);
 
 /**
- * Hides a typed card's security code where it stands as a whole number (no digit right before or
- * after it), so a longer number that contains the same digits is left as it is.
+ * Hides a typed card's security code where it stands alone (no letter or digit right before or
+ * after it), so a longer number or an id that contains the same digits is left as it is.
  * @param {string} text @param {readonly string[]} codes
  */
 function redactCodes(text, codes) {
   return codes.reduce(
     (current, code) =>
-      current.replace(new RegExp(`(?<![0-9])${code}(?![0-9])`, "g"), "[saved secret]"),
+      current.replace(new RegExp(`(?<![0-9A-Za-z])${code}(?![0-9A-Za-z])`, "g"), "[saved secret]"),
     text
   );
 }

@@ -176,6 +176,41 @@ async function inPrivateWorld(debuggerApi, frameId, session, expression, byValue
   return evaluated?.result;
 }
 
+/**
+ * Arden's own debugging session for each cross-site frame of a tab, kept while the frame lives.
+ * Detaching it was found (live, Electron 43) to drop the browser daemon's view of that frame, so
+ * a session is attached once per frame and reused; it ends with the frame.
+ * @type {WeakMap<object, Map<string, string>>}
+ */
+const frameSessions = new WeakMap();
+
+/**
+ * The session to talk to a frame through: Arden's own for a frame from another site (its own
+ * target), or undefined for a frame from the shop's own site, reached through the page.
+ * @param {object} contents @param {Debugger} debuggerApi @param {string} frameId
+ */
+async function frameSession(contents, debuggerApi, frameId) {
+  const known = frameSessions.get(contents) ?? new Map();
+  frameSessions.set(contents, known);
+  const kept = known.get(frameId);
+  if (kept !== undefined) {
+    const alive = await debuggerApi
+      .sendCommand("Runtime.evaluate", { expression: "1", returnByValue: true }, kept)
+      .then(
+        () => true,
+        () => false
+      );
+    if (alive) return kept;
+    known.delete(frameId);
+  }
+  const attached = await debuggerApi
+    .sendCommand("Target.attachToTarget", { targetId: frameId, flatten: true })
+    .catch(() => undefined);
+  if (typeof attached?.sessionId !== "string") return undefined;
+  known.set(frameId, attached.sessionId);
+  return attached.sessionId;
+}
+
 /** @param {unknown} value */
 const facts = (value) => {
   const result = isRecord(value) ? value : null;
@@ -233,102 +268,91 @@ async function typeCardField({
 
   /** @type {string | undefined} */
   let session;
-  try {
-    const tree = await debuggerApi.sendCommand("Page.getFrameTree").catch(() => undefined);
-    const topFrame = tree?.frameTree?.frame?.id;
-    if (typeof topFrame !== "string") throw refuse("unavailable");
-    const top = facts(
-      await inPrivateWorld(debuggerApi, topFrame, undefined, CARD_FIELD_CHECK, true).catch(
+  const tree = await debuggerApi.sendCommand("Page.getFrameTree").catch(() => undefined);
+  const topFrame = tree?.frameTree?.frame?.id;
+  if (typeof topFrame !== "string") throw refuse("unavailable");
+  const top = facts(
+    await inPrivateWorld(debuggerApi, topFrame, undefined, CARD_FIELD_CHECK, true).catch(
+      () => undefined
+    )
+  );
+  if (
+    pageOrigin() !== shop ||
+    top?.origin !== shop ||
+    !Array.isArray(top.ancestors) ||
+    top.ancestors.length !== 0
+  )
+    throw refuse("origin");
+
+  /** @type {Record<string, unknown> | null} */
+  let focused = top;
+  let place = shop;
+  if (top.field === "frame") {
+    const element = await inPrivateWorld(
+      debuggerApi,
+      topFrame,
+      undefined,
+      FOCUSED_FRAME,
+      false
+    ).catch(() => undefined);
+    const objectId = isRecord(element) ? element.objectId : undefined;
+    const described =
+      typeof objectId === "string"
+        ? await debuggerApi.sendCommand("DOM.describeNode", { objectId }).catch(() => undefined)
+        : undefined;
+    const frameId = described?.node?.frameId;
+    if (typeof frameId !== "string") throw refuse("field");
+    session = await frameSession(contents, debuggerApi, frameId);
+    focused = facts(
+      await inPrivateWorld(debuggerApi, frameId, session, CARD_FIELD_CHECK, true).catch(
         () => undefined
       )
     );
-    if (
-      pageOrigin() !== shop ||
-      top?.origin !== shop ||
-      !Array.isArray(top.ancestors) ||
-      top.ancestors.length !== 0
-    )
-      throw refuse("origin");
-
-    /** @type {Record<string, unknown> | null} */
-    let focused = top;
-    let place = shop;
-    if (top.field === "frame") {
-      const element = await inPrivateWorld(
-        debuggerApi,
-        topFrame,
-        undefined,
-        FOCUSED_FRAME,
-        false
-      ).catch(() => undefined);
-      const objectId = isRecord(element) ? element.objectId : undefined;
-      const described =
-        typeof objectId === "string"
-          ? await debuggerApi.sendCommand("DOM.describeNode", { objectId }).catch(() => undefined)
-          : undefined;
-      const frameId = described?.node?.frameId;
-      if (typeof frameId !== "string") throw refuse("field");
-      // A frame from another site is its own target; one from the shop's own site is not.
-      const attached = await debuggerApi
-        .sendCommand("Target.attachToTarget", { targetId: frameId, flatten: true })
-        .catch(() => undefined);
-      session = typeof attached?.sessionId === "string" ? attached.sessionId : undefined;
-      focused = facts(
-        await inPrivateWorld(debuggerApi, frameId, session, CARD_FIELD_CHECK, true).catch(
-          () => undefined
-        )
-      );
-      if (focused?.field === "frame") throw refuse("nested");
-      const decision = frameDecision({
-        shop,
-        frameOrigin: focused?.origin,
-        ancestors: focused?.ancestors,
-        allowed: grant.allowedFrames
-      });
-      if (decision.kind === "refused") {
-        if (decision.reason !== "unknown") throw refuse(decision.reason);
-        throw new BrowserToolHostError("browser_action_failed", unknownFrame(decision.origin));
-      }
-      place = decision.origin;
+    if (focused?.field === "frame") throw refuse("nested");
+    const decision = frameDecision({
+      shop,
+      frameOrigin: focused?.origin,
+      ancestors: focused?.ancestors,
+      allowed: grant.allowedFrames
+    });
+    if (decision.kind === "refused") {
+      if (decision.reason !== "unknown") throw refuse(decision.reason);
+      throw new BrowserToolHostError("browser_action_failed", unknownFrame(decision.origin));
     }
-    const kind = focused?.kind;
-    if (focused?.field !== "card" || typeof kind !== "string" || !FIELD_KINDS[field].includes(kind))
-      throw refuse("field");
-    if (!placeAllowed(grant, field, place)) throw refuse("place");
-    if (tab.ownership !== "agent") throw refuse("user");
-    if (pageOrigin() !== shop) throw refuse("origin");
-    try {
-      await beforeTyping();
-    } catch {
-      throw refuse("unavailable");
-    }
-    let typed = false;
-    try {
-      await debuggerApi.sendCommand(
-        "Input.insertText",
-        { text: typedFor(card, field, { ...focused, kind }) },
-        session
-      );
-      typed = true;
-    } catch {
-    } finally {
-      onTyped();
-    }
-    if (!typed || !(await confirm())) {
-      throw new BrowserToolHostError(
-        "browser_action_outcome_unknown",
-        "Arden started typing the card but could not confirm it. Take a fresh interactive snapshot; do not repeat it blindly.",
-        { outcomeUnknown: true }
-      );
-    }
-    if (field !== "name" && grant.place === undefined) grant.place = place;
-    return { place };
-  } finally {
-    if (session !== undefined)
-      await debuggerApi
-        .sendCommand("Target.detachFromTarget", { sessionId: session })
-        .catch(() => {});
+    place = decision.origin;
   }
+  const kind = focused?.kind;
+  if (focused?.field !== "card" || typeof kind !== "string" || !FIELD_KINDS[field].includes(kind))
+    throw refuse("field");
+  if (!placeAllowed(grant, field, place)) throw refuse("place");
+  if (tab.ownership !== "agent") throw refuse("user");
+  if (pageOrigin() !== shop) throw refuse("origin");
+  try {
+    await beforeTyping();
+  } catch {
+    throw refuse("unavailable");
+  }
+  let typed = false;
+  try {
+    await debuggerApi.sendCommand(
+      "Input.insertText",
+      { text: typedFor(card, field, { ...focused, kind }) },
+      session
+    );
+    typed = true;
+  } catch {
+  } finally {
+    onTyped();
+  }
+  if (!typed || !(await confirm())) {
+    throw new BrowserToolHostError(
+      "browser_action_outcome_unknown",
+      "Arden started typing the card but could not confirm it. Take a fresh interactive snapshot; do not repeat it blindly.",
+      { outcomeUnknown: true }
+    );
+  }
+  if (field !== "name" && grant.place === undefined) grant.place = place;
+  return { place };
 }
 
 module.exports = { expiryTyped, parseCardFill, typeCardField };

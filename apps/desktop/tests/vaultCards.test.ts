@@ -231,6 +231,7 @@ function fakeTab(options: {
 }) {
   const typed: Array<{ text: string; session: string | undefined }> = [];
   const detached: string[] = [];
+  let attached = 0;
   let mark: unknown;
   let url = options.url ?? `${SHOP}/checkout`;
   const sendCommand = async (method: string, params: Record<string, unknown> = {}, session?: string) => {
@@ -249,6 +250,7 @@ function fakeTab(options: {
         return { node: { frameId: "F1" } };
       case "Target.attachToTarget":
         if (!options.oopif) throw new Error("No target with given id found");
+        attached += 1;
         return { sessionId: "S1" };
       case "Target.detachFromTarget":
         detached.push(String(params.sessionId));
@@ -274,6 +276,9 @@ function fakeTab(options: {
     guest,
     typed,
     detached,
+    get attached() {
+      return attached;
+    },
     navigate: (next: string) => {
       url = next;
       guest.emit("did-navigate", {}, next);
@@ -342,7 +347,11 @@ describe("payment frames: the 6a rule, case by case", () => {
     const page = fakeTab({ oopif: true, frames: { TOP: TOP_FRAME, F1: field(STRIPE, "number") } });
     expect(await fillInto(page, "number")).toEqual({ place: STRIPE });
     expect(page.typed).toEqual([{ text: NUMBER, session: "S1" }]);
-    expect(page.detached).toEqual(["S1"]);
+    // Kept and reused: detaching it drops the browser daemon's view of the frame.
+    await fillInto(page, "number");
+    expect(page.typed.map((typed) => typed.session)).toEqual(["S1", "S1"]);
+    expect(page.attached).toBe(1);
+    expect(page.detached).toEqual([]);
   });
 
   test("1. the page must be the approved shop", async () => {
