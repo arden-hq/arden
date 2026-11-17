@@ -1,11 +1,7 @@
 const { agentManager } = require("./browser-card-gate.cjs");
 const path = require("node:path");
 const { BrowserManager } = require("./browser-manager.cjs");
-const {
-  answerForAgent,
-  createSiteGrants,
-  withPermissionRequests
-} = require("./browser-permissions.cjs");
+const { createSiteGrants, withPermissionRequests } = require("./browser-permissions.cjs");
 const { createBrowserViews } = require("./browser-views.cjs");
 const { createPasskeyChooser, enablePasskeys } = require("./browser-passkeys.cjs");
 const { createCursorOverlay } = require("./browser-cursor-overlay.cjs");
@@ -186,12 +182,8 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
       });
     }
     manager.applyScope(request.scope);
-    const { sessionId, operation } = request;
-    const output =
-      operation.type === "permission"
-        ? answerForAgent(manager, { sessionId, operation })
-        : await toolHost.execute(request, { signal: request.signal });
-    return withPermissionRequests(output, agentManager(manager).listTabs(sessionId));
+    const output = await toolHost.execute(request, { signal: request.signal });
+    return withPermissionRequests(output, agentManager(manager).listTabs(request.sessionId));
   }
 
   /** @param {import("electron").IpcMain} ipcMain @param {import("./ipc-contract-types.cjs").TrustPolicies<typeof ipc.browser>} trust */

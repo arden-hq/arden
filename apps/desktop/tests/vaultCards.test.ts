@@ -1,13 +1,16 @@
 // Run: bun test (from apps/desktop). Payment cards: the store (electron/vault-cards.cjs), what the
 // engine's broker lists, the payment approval with Touch ID and its window
 // (electron/vault-card-pay.cjs), the payment-frame rule case by case and the guarded fill
-// (electron/browser-card-fill.cjs), and the scrub of a tab a card was typed into
-// (electron/browser-secret-fill.cjs).
+// (electron/browser-card-fill.cjs), and the handover of the tab to the owner before the first
+// character of the card: no connection (electron/browser-cdp-bridge.cjs), no agent-browser
+// process (electron/agent-browser-adapter.cjs), one refusal (electron/browser-card-gate.cjs).
 import { useVendorSource } from "./electronVendor";
 import { errorMessage } from "@arden-hq/std/errors";
 import { describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import net from "node:net";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 
@@ -17,11 +20,13 @@ const { createSiteSecrets } = await import("../electron/site-secrets.cjs");
 const { createVaultHost } = await import("../electron/vault-host.cjs");
 const pay = await import("../electron/vault-card-pay.cjs");
 const profile = await import("../electron/ephemeral-profile.cjs");
-const { expiryTyped, typeCardField } = await import("../electron/browser-card-fill.cjs");
+const { expiryTyped } = await import("../electron/browser-card-fill.cjs");
 const { createSiteSecretTools } = await import("../electron/browser-secret-fill.cjs");
-const { sleepTab } = await import("../electron/browser-residency.cjs");
 const gate = await import("../electron/browser-card-gate.cjs");
 const toolHost = await import("../electron/browser-tool-host.cjs");
+const bridgeModule = await import("../electron/browser-cdp-bridge.cjs");
+const { AgentBrowserAdapter } = await import("../electron/agent-browser-adapter.cjs");
+const { BrowserManager } = await import("../electron/browser-manager.cjs");
 const { executeCredentialVaultRequest, parseCredentialVaultRequest } = await import(
   "../electron/credential-vault-broker.cjs"
 );
@@ -252,84 +257,110 @@ describe("Touch ID", () => {
   });
 });
 
-/** A browser tab whose page answers the debugger with the given facts per frame. */
+type FakeElement = { frame: string; facts: Record<string, unknown>; node: number };
+
+/**
+ * A browser tab whose page answers the debugger: elements by the agent's ref, each in a frame
+ * ("TOP" or a frame id), with the facts the private world reads about it and the node id the
+ * browser gives it. The agent's browser tool (a click or focus by ref) moves the focus while the
+ * tab is not handed over; after the handover only Arden's own mouse clicks move it.
+ */
 function fakeTab(options: {
-  frames: Record<string, Record<string, unknown>>;
-  /** What a frame's check answers from its second time on: the page changed under the fill. */
-  later?: Record<string, Record<string, unknown>>;
-  oopif?: boolean;
+  elements: Record<string, FakeElement>;
   url?: string;
-  /** Another element takes the focus between the check and the typing. */
+  /** What the top page says when the focus is in a frame. */
+  top?: Record<string, unknown>;
+  /** After the handover: what a kept element says when read again (the page changed). */
+  later?: Record<string, Record<string, unknown>>;
+  /** After the handover: the element that takes the focus when Arden clicks. */
+  stolenBy?: string;
+  /** The typed text does not land in the checked element. */
   steal?: boolean;
-  /**
-   * What each frame's form controls hold (digits) and the frames inside it, for the check that
-   * no control still holds the card. A frame missing here cannot be checked.
-   */
-  controls?: Record<string, { digits: string[]; frames?: string[] }>;
-  /** Frames reachable only through a session of their own. */
-  ownTargets?: string[];
+  /** Elements a click would not land on (something is drawn over them). */
+  covered?: string[];
+  /** Elements gone after the handover. */
+  gone?: string[];
+  oopif?: boolean;
 }) {
   const typed: Array<{ text: string; session: string | undefined }> = [];
-  const detached: string[] = [];
+  const log: string[] = [];
   let attached = 0;
-  const checks = new Map<string, number>();
-  let mainWorldReads = 0;
   let mark: unknown;
-  // One page per history entry; a handle on an element belongs to the page it was made in.
-  const entries = [
-    { url: `${SHOP}/cart`, pageState: "cart-state" },
-    { url: options.url ?? `${SHOP}/checkout`, pageState: "checkout-state" }
-  ];
+  let focused: string | undefined;
+  let lastSpot: string | undefined;
+  let handedOver = false;
   let active = 1;
   let page = 1;
+  const entries = [`${SHOP}/cart`, options.url ?? `${SHOP}/checkout`];
+  const elements = options.elements;
+  const frameOfFocus = () => (focused === undefined ? undefined : elements[focused]?.frame);
+  const factsOf = (ref: string) =>
+    (handedOver ? options.later?.[ref] : undefined) ?? elements[ref]?.facts ?? { field: "none" };
+  const none = { origin: SHOP, ancestors: [], field: "none" };
+  const parse = (objectId: unknown) => {
+    const text = String(objectId);
+    if (!text.startsWith(`page${page}:`)) throw new Error("Cannot find context");
+    return text.slice(`page${page}:`.length);
+  };
   const sendCommand = async (method: string, params: Record<string, unknown> = {}, session?: string) => {
+    const context = String(params.contextId ?? params.executionContextId ?? "");
     switch (method) {
       case "Page.getFrameTree":
         return { frameTree: { frame: { id: "TOP" } } };
       case "Page.createIsolatedWorld":
         return { executionContextId: params.frameId };
       case "Runtime.evaluate": {
-        if (params.contextId === undefined && session === undefined) mainWorldReads += 1;
-        const context = String(params.contextId);
         const expression = String(params.expression);
-        if (expression.includes("__ardenFrames = frames")) {
-          const reachable = session === undefined ? !(options.ownTargets ?? []).includes(context) : session === `S:${context}`;
-          const held = options.controls?.[context];
-          if (!reachable || !held) throw new Error("Cannot find context");
-          return { result: { value: { digits: held.digits, frames: (held.frames ?? []).length } } };
+        if (expression === "1") return { result: { value: 1 } };
+        const inFrame = frameOfFocus();
+        if (expression.includes("AUTOCOMPLETE")) {
+          if (focused !== undefined && inFrame === context) return { result: { value: factsOf(focused) } };
+          if (context === "TOP" && inFrame !== undefined)
+            return { result: { value: options.top ?? { origin: SHOP, ancestors: [], field: "frame" } } };
+          return { result: { value: none } };
         }
-        const child = /__ardenFrames\[(\d+)\]/.exec(expression);
-        if (child)
-          return { result: { objectId: `frame:${options.controls?.[context]?.frames?.[Number(child[1])] ?? ""}` } };
-        if (!String(params.expression).includes("AUTOCOMPLETE"))
-          return { result: { objectId: `page${page}:${context}` } };
-        const asked = (checks.get(context) ?? 0) + 1;
-        checks.set(context, asked);
-        const facts = (asked > 1 ? options.later?.[context] : undefined) ?? options.frames[context];
-        return { result: { value: facts } };
+        if (focused !== undefined && inFrame === context) return { result: { objectId: `page${page}:${focused}` } };
+        return { result: { objectId: `page${page}:owner:${inFrame ?? "none"}` } };
       }
       case "Runtime.callFunctionOn": {
-        const element = String(params.objectId);
-        if (!element.startsWith(`page${page}:`)) throw new Error("Cannot find context");
+        const ref = parse(params.objectId);
         const declaration = String(params.functionDeclaration);
-        if (declaration.includes("focused"))
-          return { result: { value: { focused: options.steal !== true, value: typed.at(-1)?.text ?? "" } } };
+        if (declaration.includes("focused:"))
+          return { result: { value: { focused: focused === ref && options.steal !== true, value: typed.at(-1)?.text ?? "" } } };
+        if (declaration.includes("AUTOCOMPLETE")) return { result: { value: factsOf(ref) } };
+        if (declaration.includes("scrollIntoView")) {
+          if (!ref.startsWith("owner:")) lastSpot = ref;
+          return { result: { value: { x: 5, y: 5, lands: !(options.covered ?? []).includes(ref) } } };
+        }
+        if (declaration.includes("getComputedStyle")) return { result: { value: { x: 15, y: 15, lands: true } } };
         throw new Error(`unexpected function ${declaration.slice(0, 40)}`);
       }
       case "DOM.describeNode": {
-        const element = String(params.objectId);
-        return { node: { frameId: element.startsWith("frame:") ? element.slice(6) : "F1" } };
+        const ref = parse(params.objectId);
+        if (ref.startsWith("owner:")) return { node: { frameId: ref.slice(6), backendNodeId: 900 } };
+        return { node: { frameId: elements[ref]?.frame, backendNodeId: elements[ref]?.node } };
       }
+      case "DOM.resolveNode": {
+        if (params.backendNodeId === 900) return { object: { objectId: `page${page}:owner:frame` } };
+        const ref = Object.keys(elements).find(
+          (key) => elements[key]?.node === params.backendNodeId && elements[key]?.frame === context
+        );
+        if (ref === undefined || (handedOver && (options.gone ?? []).includes(ref)))
+          throw new Error("No node with given id found");
+        return { object: { objectId: `page${page}:${ref}` } };
+      }
+      case "DOM.getFrameOwner":
+        return { backendNodeId: 900 };
       case "Target.attachToTarget":
-        if ((options.ownTargets ?? []).includes(String(params.targetId)))
-          return { sessionId: `S:${String(params.targetId)}` };
         if (!options.oopif) throw new Error("No target with given id found");
         attached += 1;
         return { sessionId: "S1" };
-      case "Target.detachFromTarget":
-        detached.push(String(params.sessionId));
+      case "Input.dispatchMouseEvent":
+        log.push(`mouse ${String(params.type)}`);
+        if (params.type === "mousePressed") focused = handedOver ? (options.stolenBy ?? lastSpot) : lastSpot;
         return {};
       case "Input.insertText":
+        log.push("insertText");
         typed.push({ text: String(params.text), session });
         return {};
     }
@@ -337,58 +368,58 @@ function fakeTab(options: {
   };
   const guest = Object.assign(new EventEmitter(), {
     isDestroyed: () => false,
-    getURL: () => entries[active]?.url ?? "",
+    getURL: () => entries[active] ?? "",
     getTitle: () => "Checkout",
-    debugger: { isAttached: () => true, sendCommand },
-    navigationHistory: {
-      getActiveIndex: () => active,
-      getAllEntries: () => entries.map((entry) => ({ ...entry, title: "" })),
-      removeEntryAtIndex: (index: number) => {
-        if (index === active || index < 0 || index >= entries.length) return false;
-        entries.splice(index, 1);
-        if (index < active) active -= 1;
-        return true;
-      }
-    },
+    debugger: { isAttached: () => true, attach: () => {}, sendCommand },
     executeJavaScriptInIsolatedWorld: async (_world: number, [{ code }]: Array<{ code: string }>) => {
       if (code.includes("=")) mark = code.slice(code.indexOf("=") + 1).trim().replace(/;$/, "").replace(/"/g, "");
       return mark;
     }
   });
+  let shop: string | null = null;
   const tab = {
     id: "tab-1",
     profileId: "default",
     ownership: "agent",
     revision: 0,
-    cardTyped: false,
+    get cardShop() {
+      return shop;
+    },
+    /** Arden hands the tab over: from here the agent's browser tool has no connection. */
+    set cardShop(value: string | null) {
+      shop = value;
+      handedOver = true;
+      log.push("handOver");
+    },
     sleeping: null,
+    viewScale: 1,
     guest
-  };
-  const arrive = () => {
-    page += 1;
-    mark = undefined;
-    guest.emit("did-navigate", {}, entries[active]?.url ?? "");
   };
   return {
     tab,
     guest,
     typed,
-    detached,
-    entries,
+    log,
     get attached() {
       return attached;
     },
-    get mainWorldReads() {
-      return mainWorldReads;
+    /** The agent's browser tool: works only while the tab is not handed over. */
+    adapter: {
+      execute: async (_tab: string, command: string, args: string[]) => {
+        if (handedOver) throw new Error("no connection to this tab");
+        log.push(`${command} ${args[0]}`);
+        focused = args[0];
+        return { success: true };
+      },
+      endSession: async () => void log.push("endSession"),
+      release: () => {}
     },
     navigate: (next: string) => {
-      entries.splice(active + 1, entries.length, { url: next, pageState: `${next}-state` });
+      entries.splice(active + 1, entries.length, next);
       active += 1;
-      arrive();
-    },
-    back: () => {
-      active -= 1;
-      arrive();
+      page += 1;
+      mark = undefined;
+      guest.emit("did-navigate", {}, next);
     }
   };
 }
@@ -404,12 +435,15 @@ const field = (origin: string, kind: string, ancestors: string[] = [SHOP], extra
   ...extra
 });
 
-const CARD = {
-  number: NUMBER,
-  expiry: { month: 8, year: 2028 },
-  securityCode: CODE,
-  nameOnCard: "Alex Morgan"
-};
+const PAY = { frame: "TOP", facts: { origin: SHOP, ancestors: [], field: "other" }, node: 9 };
+/** A card field on the shop's own page. */
+const onPage = (kind: string, node = 3): FakeElement => ({ frame: "TOP", facts: field(SHOP, kind, []), node });
+/** A card field in frame F1 from `origin`. */
+const inFrame = (origin: string, kind: string, node = 3, ancestors = [SHOP]): FakeElement => ({
+  frame: "F1",
+  facts: field(origin, kind, ancestors),
+  node
+});
 
 const grantOf = (extra: Partial<{ place: string; allowed: string[] }> = {}) => ({
   cardId: "c".repeat(24),
@@ -421,132 +455,166 @@ const grantOf = (extra: Partial<{ place: string; allowed: string[] }> = {}) => (
   amount: "$84.20"
 });
 
-async function fillInto(
+/**
+ * A saved card and the real secret tools on a fake page: `run` checks out with the given card
+ * fields (ref, field) and the Pay button @e9.
+ */
+async function paying(
   page: ReturnType<typeof fakeTab>,
-  requested: "number" | "expiry" | "security_code" | "name",
-  grant = grantOf()
+  grant = grantOf(),
+  options: { grantFor?: () => ReturnType<typeof grantOf> | undefined; endSession?: () => Promise<void> } = {}
 ) {
-  return typeCardField({
-    adapter: stand({ execute: async () => ({ success: true }) }),
-    tab: stand(page.tab),
-    shop: SHOP,
-    pageOrigin: () => new URL(page.guest.getURL()).origin,
-    grant,
-    card: CARD,
-    field: requested,
-    nodeRef: "@e3",
-    signal: undefined,
-    beforeTyping: async () => {},
-    onTyped: () => {},
-    confirm: async () => true
+  const cards = cardsOn();
+  await cards.add({ ...VISA, expiry: "08/40" });
+  const [saved] = await cards.list();
+  const cardId = saved?.id ?? "";
+  grant.cardId = cardId;
+  const tools = createSiteSecretTools({
+    manager: stand({ listTabs: () => [], selectTab: () => {} }),
+    adapter: stand({ ...page.adapter, ...(options.endSession ? { endSession: options.endSession } : {}) }),
+    siteSecrets: () => null,
+    requireTab: () => stand(page.tab),
+    tabOrigin: () => new URL(page.guest.getURL()).origin,
+    onTypedSecret: () => {},
+    cardPayments: () => ({
+      grantFor:
+        options.grantFor ??
+        ((_guest: unknown, origin: string, id: string) => (origin === SHOP && id === cardId ? grant : undefined)),
+      resolveCard: (id: string) => cards.resolve(id)
+    })
   });
+  const run = (fields: Array<[string, "number" | "expiry" | "security_code" | "name"]>) =>
+    tools
+      .execute(
+        "s1",
+        {
+          type: "card_checkout",
+          tabRef: "tab-1",
+          profileRef: "default",
+          origin: SHOP,
+          expectedRevision: page.tab.revision,
+          card: cardId,
+          fields: fields.map(([nodeRef, requested]) => ({ nodeRef, field: requested })),
+          payRef: "@e9"
+        },
+        undefined
+      )
+      .then(
+        (output) => stand<{ result: string }>(output).result,
+        (cause: unknown) => `refused: ${errorMessage(cause)}`
+      );
+  return { tools, run, grant };
 }
 
-const TOP_FRAME = { origin: SHOP, ancestors: [], field: "frame" };
+/** One card field typed through a whole checkout; what the checkout answered. */
+async function fillInto(page: ReturnType<typeof fakeTab>, requested: "number" | "security_code" | "name", grant = grantOf()) {
+  const { run } = await paying(page, grant);
+  return run([["@e3", requested]]);
+}
+
+const PAID =
+  "Arden typed the card and clicked Pay on booking.example. Arden cannot read or use that tab any more. The user sees it in the browser. Ask the user whether the payment went through, and what the shop says if it asks for anything more (for example a code from the bank).";
 
 describe("payment frames: the 6a rule, case by case", () => {
   test("a card field on the shop's own page is typed there", async () => {
-    const page = fakeTab({ frames: { TOP: field(SHOP, "number", []) } });
-    expect(await fillInto(page, "number")).toEqual({ place: SHOP });
+    const page = fakeTab({ elements: { "@e3": onPage("number"), "@e9": PAY } });
+    expect(await fillInto(page, "number")).toBe(PAID);
     expect(page.typed).toEqual([{ text: NUMBER, session: undefined }]);
   });
 
   test("a payment company's frame directly in the shop's page gets it through the frame's own session", async () => {
-    const page = fakeTab({ oopif: true, frames: { TOP: TOP_FRAME, F1: field(STRIPE, "number") } });
-    expect(await fillInto(page, "number")).toEqual({ place: STRIPE });
+    const page = fakeTab({ oopif: true, elements: { "@e3": inFrame(STRIPE, "number"), "@e9": PAY } });
+    expect(await fillInto(page, "number")).toBe(PAID);
     expect(page.typed).toEqual([{ text: NUMBER, session: "S1" }]);
-    // Kept and reused: detaching it drops the browser daemon's view of the frame.
-    await fillInto(page, "number");
-    expect(page.typed.map((typed) => typed.session)).toEqual(["S1", "S1"]);
+    // Kept and reused from the check before the handover to the typing after it.
     expect(page.attached).toBe(1);
-    expect(page.detached).toEqual([]);
   });
 
-  test("1. the page must be the approved shop", async () => {
-    const page = fakeTab({ url: "https://evil.example/", frames: { TOP: field("https://evil.example", "number", []) } });
-    await expect(fillInto(page, "number")).rejects.toThrow("no longer on the shop");
+  // Each refusal comes before the handover: nothing typed, and the tab is still the agent's.
+  const refusedBefore = (page: ReturnType<typeof fakeTab>) => {
     expect(page.typed).toEqual([]);
+    expect(page.log).not.toContain("handOver");
+  };
+
+  test("1. the page must be the approved shop", async () => {
+    const page = fakeTab({
+      url: "https://evil.example/",
+      elements: { "@e3": { frame: "TOP", facts: field("https://evil.example", "number", []), node: 3 }, "@e9": PAY }
+    });
+    expect(await fillInto(page, "number")).toContain("no longer");
+    refusedBefore(page);
   });
 
   test("2a. the frame must be https (or on this Mac)", async () => {
-    const page = fakeTab({ oopif: true, frames: { TOP: TOP_FRAME, F1: field("http://pay.example", "number") } });
-    await expect(fillInto(page, "number", grantOf({ allowed: ["http://pay.example"] }))).rejects.toThrow("https");
-    expect(page.typed).toEqual([]);
+    const page = fakeTab({ oopif: true, elements: { "@e3": inFrame("http://pay.example", "number"), "@e9": PAY } });
+    expect(await fillInto(page, "number", grantOf({ allowed: ["http://pay.example"] }))).toContain("https");
+    refusedBefore(page);
   });
 
   test("2b. the frame must sit directly in the shop's page", async () => {
-    const page = fakeTab({
-      oopif: true,
-      frames: { TOP: TOP_FRAME, F1: field(STRIPE, "number", [STRIPE, SHOP]) }
-    });
-    await expect(fillInto(page, "number")).rejects.toThrow("directly");
-    const other = fakeTab({ oopif: true, frames: { TOP: TOP_FRAME, F1: field(STRIPE, "number", ["https://ads.example"]) } });
-    await expect(fillInto(other, "number")).rejects.toThrow("directly");
+    const page = fakeTab({ oopif: true, elements: { "@e3": inFrame(STRIPE, "number", 3, [STRIPE, SHOP]), "@e9": PAY } });
+    expect(await fillInto(page, "number")).toContain("directly");
+    const other = fakeTab({ oopif: true, elements: { "@e3": inFrame(STRIPE, "number", 3, ["https://ads.example"]), "@e9": PAY } });
+    expect(await fillInto(other, "number")).toContain("directly");
+    refusedBefore(page);
+    refusedBefore(other);
   });
 
   test("2c. a frame inside another frame is one level too deep", async () => {
     const page = fakeTab({
       oopif: true,
-      frames: { TOP: TOP_FRAME, F1: { origin: STRIPE, ancestors: [SHOP], field: "frame" } }
+      elements: { "@e3": { frame: "F1", facts: { origin: STRIPE, ancestors: [SHOP], field: "frame" }, node: 3 }, "@e9": PAY }
     });
-    await expect(fillInto(page, "number")).rejects.toThrow("within another frame");
+    expect(await fillInto(page, "number")).toContain("within another frame");
+    refusedBefore(page);
   });
 
   test("3. the focused field must say it is the card field named", async () => {
-    const other = fakeTab({ oopif: true, frames: { TOP: TOP_FRAME, F1: { origin: STRIPE, ancestors: [SHOP], field: "other" } } });
-    await expect(fillInto(other, "number")).rejects.toThrow("card field");
-    const code = fakeTab({ oopif: true, frames: { TOP: TOP_FRAME, F1: field(STRIPE, "csc") } });
-    await expect(fillInto(code, "number")).rejects.toThrow("card field");
-    expect(code.typed).toEqual([]);
+    const other = fakeTab({
+      oopif: true,
+      elements: { "@e3": { frame: "F1", facts: { origin: STRIPE, ancestors: [SHOP], field: "other" }, node: 3 }, "@e9": PAY }
+    });
+    expect(await fillInto(other, "number")).toContain("card field");
+    const code = fakeTab({ oopif: true, elements: { "@e3": inFrame(STRIPE, "csc"), "@e9": PAY } });
+    expect(await fillInto(code, "number")).toContain("card field");
+    refusedBefore(other);
+    refusedBefore(code);
   });
 
   test("4. an unknown payment company needs the owner's Allow once", async () => {
-    const page = fakeTab({ oopif: true, frames: { TOP: TOP_FRAME, F1: field("https://pay.example", "number") } });
-    await expect(fillInto(page, "number")).rejects.toThrow(
+    const page = fakeTab({ oopif: true, elements: { "@e3": inFrame("https://pay.example", "number"), "@e9": PAY } });
+    expect(await fillInto(page, "number")).toContain(
       "frame from https://pay.example, which is not a payment company Arden knows"
     );
-    expect(page.typed).toEqual([]);
-    expect(await fillInto(page, "number", grantOf({ allowed: ["https://pay.example"] }))).toEqual({
-      place: "https://pay.example"
-    });
+    refusedBefore(page);
+    const allowed = fakeTab({ oopif: true, elements: { "@e3": inFrame("https://pay.example", "number"), "@e9": PAY } });
+    expect(await fillInto(allowed, "number", grantOf({ allowed: ["https://pay.example"] }))).toBe(PAID);
   });
 
-  test("5. number, expiry and code go to one address; the name may go to the shop's page", async () => {
-    const grant = grantOf({ allowed: ["https://pay.example"] });
-    const first = fakeTab({ oopif: true, frames: { TOP: TOP_FRAME, F1: field(STRIPE, "number") } });
-    await fillInto(first, "number", grant);
-    expect(grant.place).toBe(STRIPE);
-    const second = fakeTab({ oopif: true, frames: { TOP: TOP_FRAME, F1: field("https://pay.example", "csc") } });
-    await expect(fillInto(second, "security_code", grant)).rejects.toThrow("same place");
-    const shopPage = fakeTab({ frames: { TOP: field(SHOP, "csc", []) } });
-    await expect(fillInto(shopPage, "security_code", grant)).rejects.toThrow("same place");
-    const name = fakeTab({ frames: { TOP: field(SHOP, "name", []) } });
-    expect(await fillInto(name, "name", grant)).toEqual({ place: SHOP });
-  });
-
-  test("a frame sent elsewhere between the check and the typing gets nothing", async () => {
-    const page = fakeTab({
+  test("5. number, expiry and code go to one address, checked before any is typed; the name may go to the shop's page", async () => {
+    const split = fakeTab({
       oopif: true,
-      frames: { TOP: TOP_FRAME, F1: field(STRIPE, "number") },
-      later: { F1: field("https://evil.example", "number") }
+      elements: { "@e3": inFrame(STRIPE, "number"), "@e4": onPage("csc", 4), "@e9": PAY }
     });
-    await expect(fillInto(page, "number")).rejects.toThrow("changed while Arden was about to type");
-    expect(page.typed).toEqual([]);
-    const moved = fakeTab({
-      frames: { TOP: field(SHOP, "number", []) },
-      later: { TOP: { origin: SHOP, ancestors: [], field: "frame" } }
+    const { run } = await paying(split);
+    expect(await run([["@e3", "number"], ["@e4", "security_code"]])).toContain("same place");
+    refusedBefore(split);
+    const named = fakeTab({
+      oopif: true,
+      elements: { "@e3": inFrame(STRIPE, "number"), "@e4": onPage("name", 4), "@e9": PAY }
     });
-    await expect(fillInto(moved, "number")).rejects.toThrow("changed");
-    expect(moved.typed).toEqual([]);
+    const paid = await paying(named);
+    expect(await paid.run([["@e3", "number"], ["@e4", "name"]])).toBe(PAID);
+    expect(paid.grant.place).toBe(STRIPE);
+    expect(named.typed.map((typed) => typed.text)).toEqual([NUMBER, "Alex Morgan"]);
   });
 
   test("a same-site frame (no target of its own) is checked and typed through the page", async () => {
-    const page = fakeTab({
-      frames: { TOP: TOP_FRAME, F1: field(SHOP, "number") }
-    });
-    await expect(fillInto(page, "number")).rejects.toThrow("not a payment company");
-    await fillInto(page, "number", grantOf({ allowed: [SHOP] }));
-    expect(page.typed).toEqual([{ text: NUMBER, session: undefined }]);
+    const page = fakeTab({ elements: { "@e3": inFrame(SHOP, "number"), "@e9": PAY } });
+    expect(await fillInto(page, "number")).toContain("not a payment company");
+    const allowed = fakeTab({ elements: { "@e3": inFrame(SHOP, "number"), "@e9": PAY } });
+    expect(await fillInto(allowed, "number", grantOf({ allowed: [SHOP] }))).toBe(PAID);
+    expect(allowed.typed).toEqual([{ text: NUMBER, session: undefined }]);
   });
 
   test("the expiry fits the field's shape", () => {
@@ -572,7 +640,7 @@ describe("the approval with Touch ID", () => {
     const cards = cardsOn();
     await cards.add({ ...VISA, expiry: "08/40" });
     const [card] = await cards.list();
-    const page = fakeTab({ frames: {} });
+    const page = fakeTab({ elements: {} });
     const prompted: string[] = [];
     let now = 1_000;
     const payments = pay.createCardPayments({
@@ -675,182 +743,261 @@ describe("the approval with Touch ID", () => {
   });
 });
 
-/** A tab with a saved card, checked out through the real secret tools on a fake page. */
-async function typedTab(
-  options: {
-    steal?: boolean;
-    frames?: Record<string, Record<string, unknown>>;
-    controls?: Record<string, { digits: string[]; frames?: string[] }>;
-    ownTargets?: string[];
-  } = {}
-) {
-  const page = fakeTab({
-    frames: options.frames ?? { TOP: field(SHOP, "number", []) },
-    steal: options.steal ?? false,
-    ...(options.controls === undefined ? {} : { controls: options.controls }),
-    ...(options.ownTargets === undefined ? {} : { ownTargets: options.ownTargets })
-  });
-  page.tab.revision = 4;
-  const cards = cardsOn();
-  await cards.add({ ...VISA, securityCode: CODE, expiry: "08/40" });
-  const [saved] = await cards.list();
-  const cardId = saved?.id ?? "";
-  const grant = grantOf();
-  grant.cardId = cardId;
-  const tools = createSiteSecretTools({
-    manager: stand({ listTabs: () => [] }),
-    adapter: stand({ execute: async () => ({ success: true }) }),
-    siteSecrets: () => null,
-    requireTab: () => stand(page.tab),
-    tabOrigin: () => new URL(page.guest.getURL()).origin,
-    onTypedSecret: () => {},
-    cardPayments: () => ({
-      grantFor: (_guest: unknown, origin: string, id: string) =>
-        origin === SHOP && id === cardId ? grant : undefined,
-      resolveCard: (id: string) => cards.resolve(id)
-    })
-  });
-  const fill = (requested: "number" | "security_code") =>
-    tools.execute(
-      "s1",
-      {
-        type: "card_checkout",
-        tabRef: "tab-1",
-        profileRef: "default",
-        origin: SHOP,
-        expectedRevision: page.tab.revision,
-        card: cardId,
-        fields: [{ nodeRef: "@e3", field: requested }],
-        payRef: "@e9"
-      },
-      undefined
-    );
-  return { page, tools, fill };
-}
-
-describe("a tab a card was typed into", () => {
-  const read = (tools: ReturnType<typeof createSiteSecretTools>, text: string) =>
-    tools.redact("s1", "tab-1", async () => ({ result: text, preview: "" }));
-  const act = { type: "act", tabRef: "tab-1", profileRef: "default", origin: SHOP, expectedRevision: 5 };
-
-  test("checkout hands the tab over; the number is scrubbed from every result of every tab, however written; the code is never matched", async () => {
-    const { page, tools, fill } = await typedTab();
-    const output = stand<{ result: string } | undefined>(await fill("number"));
-    expect(output?.result).toBe(
-      "Arden typed the card and clicked Pay on booking.example. Arden cannot read or use that tab any more. The user sees it in the browser. Ask the user whether the payment went through, and what the shop says if it asks for anything more (for example a code from the bank)."
-    );
-    expect(page.tab.cardTyped).toBe(true);
+describe("the handover, before the first character of the card", () => {
+  test("the agent's connection and its agent-browser process are gone before anything is typed; Arden alone types and clicks Pay", async () => {
+    const page = fakeTab({
+      oopif: true,
+      elements: { "@e3": inFrame(STRIPE, "number"), "@e4": inFrame(STRIPE, "csc", 4), "@e9": PAY }
+    });
+    const { run } = await paying(page);
+    expect(await run([["@e3", "number"], ["@e4", "security_code"]])).toBe(PAID);
+    const at = (entry: string) => page.log.indexOf(entry);
+    expect(page.log.slice(0, 5)).toEqual(["click @e3", "click @e4", "focus @e9", "handOver", "endSession"]);
+    expect(at("endSession")).toBeLessThan(at("insertText"));
+    // After the handover nothing goes through the agent's browser tool: only Arden's own clicks.
+    expect(page.log.slice(at("handOver") + 1).filter((entry) => !/^(endSession|insertText|mouse )/.test(entry))).toEqual([]);
+    expect(page.log.filter((entry) => entry === "mouse mousePressed")).toHaveLength(3);
+    expect(page.typed.map((typed) => typed.text)).toEqual([NUMBER, CODE]);
     expect(page.tab.cardShop).toBe(SHOP);
-    const full = (digits: string) => [...digits].map((digit) => String.fromCharCode(0xff10 + Number(digit))).join("");
-    const shown = [
-      "4242424242424242",
-      "4242 4242 4242 4242",
-      "4242-4242-4242-4242",
-      "4242\u00a04242\u20094242.4242",
-      "4242  4242 / 4242 4242",
-      "cardnumber=4242%204242%204242%204242&cvc=123",
-      `cardnumber=${full(NUMBER)}`,
-      `${full("4242")} ${full("4242")} 4242 4242`,
-      `CVC ${CODE}.`
-    ].join(" | ");
-    const expected = [
-      "[saved secret]",
-      "[saved secret]",
-      "[saved secret]",
-      "[saved secret]",
-      "[saved secret]",
-      "cardnumber=[saved secret]&cvc=123",
-      "cardnumber=[saved secret]",
-      "[saved secret]",
-      `CVC ${CODE}.`
-    ].join(" | ");
-    expect((await read(tools, shown)).result).toBe(expected);
-    // Results of any other tab are scrubbed too.
-    const other = await tools.redact("s1", "browser-tab-9", async () => ({ result: `Opened ${SHOP}/?n=4242424242424242`, preview: "" }));
-    expect(other.result).toBe(`Opened ${SHOP}/?n=[saved secret]`);
   });
 
-  test("a checkout that fails half way hands the tab over, and its error says nothing of the field", async () => {
-    const { page, fill } = await typedTab({ steal: true });
-    const failed = await fill("number").then(
-      () => "done",
-      (cause: unknown) => errorMessage(cause)
+  test("a kept field that changed, moved or is covered after the handover gets nothing", async () => {
+    for (const change of [
+      { later: { "@e3": field("https://evil.example", "number") } },
+      { later: { "@e3": field(STRIPE, "csc") } },
+      { stolenBy: "@e4" },
+      { covered: ["@e3"] },
+      { gone: ["@e3"] }
+    ]) {
+      const page = fakeTab({
+        oopif: true,
+        elements: { "@e3": inFrame(STRIPE, "number"), "@e4": inFrame(STRIPE, "number", 4), "@e9": PAY },
+        ...change
+      });
+      expect(await fillInto(page, "number")).toContain("changed while Arden was about to type");
+      expect(page.typed).toEqual([]);
+      expect(page.tab.cardShop).toBe(SHOP);
+    }
+  });
+
+  test("Pay is clicked only when it is still the same element", async () => {
+    const page = fakeTab({ elements: { "@e3": onPage("number"), "@e9": PAY }, gone: ["@e9"] });
+    expect(await fillInto(page, "number")).toBe(
+      "refused: Arden started typing the card but could not confirm it. The tab now belongs to the user; ask them what it shows."
     );
-    expect(failed).toBe("Arden started typing the card but could not confirm it. The tab now belongs to the user; ask them what it shows.");
-    expect(page.tab.cardTyped).toBe(true);
+    const covered = fakeTab({ elements: { "@e3": onPage("number"), "@e9": PAY }, covered: ["@e9"] });
+    expect(await fillInto(covered, "number")).toContain("could not confirm");
+    expect(covered.log.filter((entry) => entry === "mouse mousePressed")).toHaveLength(1);
+  });
+
+  test("a Pay ref that takes no focus is refused before the handover", async () => {
+    const page = fakeTab({ elements: { "@e3": onPage("number") } });
+    expect(await fillInto(page, "number")).toContain("Pay button");
+    expect(page.typed).toEqual([]);
+    expect(page.log).not.toContain("handOver");
+  });
+
+  test("when the agent-browser process cannot be ended, nothing is typed and the tab stays handed over", async () => {
+    const page = fakeTab({ elements: { "@e3": onPage("number"), "@e9": PAY } });
+    const { run } = await paying(page, grantOf(), {
+      endSession: async () => {
+        throw new Error("still running");
+      }
+    });
+    expect(await run([["@e3", "number"]])).toContain("nothing was typed");
+    expect(page.typed).toEqual([]);
+    expect(page.tab.cardShop).toBe(SHOP);
+  });
+
+  test("a typed field that cannot be confirmed is reported unknown", async () => {
+    const page = fakeTab({ elements: { "@e3": onPage("number"), "@e9": PAY }, steal: true });
+    expect(await fillInto(page, "number")).toBe(
+      "refused: Arden started typing the card but could not confirm it. The tab now belongs to the user; ask them what it shows."
+    );
   });
 
   test("the approval is checked again right before each field: one that ran out types nothing", async () => {
-    const page = fakeTab({ frames: { TOP: field(SHOP, "number", []) } });
-    const cards = cardsOn();
-    await cards.add({ ...VISA, expiry: "08/40" });
-    const [saved] = await cards.list();
-    const grant = { ...grantOf(), cardId: saved?.id ?? "" };
+    const page = fakeTab({ elements: { "@e3": onPage("number"), "@e9": PAY } });
+    const grant = grantOf();
     let asked = 0;
-    const tools = createSiteSecretTools({
-      manager: stand({ listTabs: () => [], selectTab: () => {} }),
-      adapter: stand({ execute: async () => ({ success: true }) }),
-      siteSecrets: () => null,
-      requireTab: () => stand(page.tab),
-      tabOrigin: () => SHOP,
-      onTypedSecret: () => {},
-      cardPayments: () => ({
-        // Open when the checkout starts, run out right after.
-        grantFor: () => (asked++ === 0 ? grant : undefined),
-        resolveCard: (id: string) => cards.resolve(id)
-      })
-    });
-    const answer = await tools
-      .execute(
-        "s1",
-        {
-          type: "card_checkout",
-          tabRef: "tab-1",
-          profileRef: "default",
-          origin: SHOP,
-          expectedRevision: 0,
-          card: saved?.id ?? "",
-          fields: [{ nodeRef: "@e3", field: "number" }],
-          payRef: "@e9"
-        },
-        undefined
-      )
-      .then(
-        () => "paid",
-        (cause: unknown) => errorMessage(cause)
-      );
-    expect(answer).toContain("approval ended");
+    const { run } = await paying(page, grant, { grantFor: () => (asked++ === 0 ? grant : undefined) });
+    expect(await run([["@e3", "number"]])).toContain("approval ended");
     expect(page.typed).toEqual([]);
-    expect(page.tab.cardTyped).toBe(false);
-  });
-
-  test("page text is scrubbed before it is cut to size", async () => {
-    const { page, tools, fill } = await typedTab();
-    await fill("number");
-    const text = `${"x".repeat(990)}4242 4242 4242 4242`;
-    expect(tools.scrubPage(stand(page.tab), { snapshot: text })).toEqual({
-      snapshot: `${"x".repeat(990)}[saved secret]`
-    });
   });
 
   test("the frame card's check: the focused card field is in a frame from that address, directly in the shop", async () => {
-    const { tools } = await typedTab({
-      frames: { TOP: { origin: SHOP, ancestors: [], field: "frame" }, F1: field("https://pay.example", "number") }
-    });
+    const page = fakeTab({ oopif: true, elements: { "@e3": inFrame("https://pay.example", "number"), "@e9": PAY } });
+    const { tools } = await paying(page);
+    await page.adapter.execute("tab-1", "click", ["@e3"]);
     const ask = (frame: string, shop = SHOP) =>
       tools.execute("s1", { type: "card_frame", tabRef: "tab-1", shop, frame }, undefined);
     expect((await ask("https://pay.example"))?.data).toEqual({ matches: true });
     expect((await ask("https://other.example"))?.data).toEqual({ matches: false });
     expect((await ask("https://pay.example", "https://elsewhere.example"))?.data).toEqual({ matches: false });
   });
+
+  test("no code path compares the card number or code with tool output", async () => {
+    const page = fakeTab({ elements: { "@e3": onPage("number"), "@e9": PAY } });
+    const { tools, run } = await paying(page);
+    expect(await run([["@e3", "number"]])).toBe(PAID);
+    // The sixth review's oracle: a page the agent controls lists guesses; they come back unchanged.
+    const guesses = ["4242424242424242", "4242 4242 4242 4241", "4000056655665556", `CVC ${CODE}`].join("\n");
+    for (const tabRef of ["tab-1", "browser-tab-9"]) {
+      const shown = await tools.redact("s1", tabRef, async () => ({ result: guesses, preview: guesses, data: { text: guesses } }));
+      expect(shown).toEqual({ result: guesses, preview: guesses, data: { text: guesses } });
+    }
+    // Only the store and the typing touch a card's number and security code.
+    const electron = path.join(import.meta.dir, "../electron");
+    const touching = readdirSync(electron)
+      .filter((name) => name.endsWith(".cjs"))
+      .filter((name) => /\.(number|securityCode)\b/.test(readFileSync(path.join(electron, name), "utf8").replace(/\.number\(\)|Number\./g, "")))
+      .filter((name) => /card|vault/.test(name));
+    expect(touching.sort()).toEqual(["browser-card-fill.cjs", "vault-cards.cjs"]);
+    const fill = readFileSync(path.join(electron, "browser-card-fill.cjs"), "utf8");
+    expect(fill.match(/card\.(number|securityCode)/g)).toEqual(["card.number", "card.securityCode"]);
+  });
 });
+
+describe("no connection to a handed-over tab", () => {
+  /** A web contents whose debugger answers the bridge's own setup. */
+  const contents = () => {
+    let attached = false;
+    const debuggerApi = Object.assign(new EventEmitter(), {
+      isAttached: () => attached,
+      attach: () => void (attached = true),
+      detach: () => void (attached = false),
+      sendCommand: async (method: string) =>
+        method === "Target.getTargetInfo" ? { targetInfo: { targetId: "T1", type: "page" } } : {}
+    });
+    return { isDestroyed: () => false, debugger: debuggerApi };
+  };
+
+  test("handing over closes the live connection, and none is issued again, by any bridge", async () => {
+    const page = contents();
+    const connection = await bridgeModule.createCdpBridge().issue(stand(page));
+    const port = Number(new URL(connection.url).port);
+    const listening = () =>
+      new Promise<boolean>((resolve) => {
+        const socket = net.connect(port, "127.0.0.1");
+        socket.once("connect", () => {
+          socket.destroy();
+          resolve(true);
+        });
+        socket.once("error", () => resolve(false));
+      });
+    expect(await listening()).toBe(true);
+    bridgeModule.handOver(page);
+    expect(await listening()).toBe(false);
+    for (const bridge of [bridgeModule.createCdpBridge(), bridgeModule.createCdpBridge()])
+      await expect(bridge.issue(stand(page))).rejects.toThrow("belongs to the user");
+    // Another tab is untouched.
+    const other = await bridgeModule.createCdpBridge().issue(stand(contents()));
+    expect(other.url).toContain("/cdp/");
+    other.close();
+  });
+
+  test("a connection being made while the tab is handed over never comes out", async () => {
+    const page = contents();
+    const making = bridgeModule.createCdpBridge().issue(stand(page));
+    bridgeModule.handOver(page);
+    await expect(making).rejects.toThrow("belongs to the user");
+  });
+
+  test("a tab opened from a handed-over tab, and a handed-over tab that wakes, are handed over: no connection for them", async () => {
+    /** A page for the manager: the bridge's debugger, and every other Electron method a no-op. */
+    const lenient = <T extends object>(target: T) =>
+      new Proxy(target, {
+        get: (base, property) => (property in base ? Reflect.get(base, property) : () => undefined)
+      });
+    const managed = () =>
+      lenient(Object.assign(new EventEmitter(), contents(), { getURL: () => "about:blank" }));
+    const manager = new BrowserManager(
+      stand({ createSurface: () => lenient({ contents: managed() }) })
+    );
+    stand<{ _profiles: Map<string, unknown> }>(manager)._profiles.set("default", {
+      id: "default",
+      session: { getUserAgent: () => "Arden" }
+    });
+    const register = (openerTabId: string | null) =>
+      stand<{ _registerTab: (input: unknown) => { id: string; cardShop: string | null; guest: unknown } }>(manager)._registerTab({
+        profile: stand<{ _profiles: Map<string, unknown> }>(manager)._profiles.get("default"),
+        openerTabId,
+        select: false
+      });
+    const shop = register(null);
+    const before = register(shop.id);
+    gate.handOverTab(shop, SHOP);
+    const popup = register(shop.id);
+    expect([shop.cardShop, before.cardShop, popup.cardShop]).toEqual([SHOP, null, SHOP]);
+    for (const tab of [shop, popup])
+      await expect(bridgeModule.createCdpBridge().issue(stand(tab.guest))).rejects.toThrow("belongs to the user");
+    const connection = await bridgeModule.createCdpBridge().issue(stand(before.guest));
+    connection.close();
+    // A tab that sleeps and wakes gets a new web contents; it is handed over when it is bound.
+    const woken = managed();
+    stand<{ _bindGuest: (tab: unknown, page: unknown) => void }>(manager)._bindGuest(shop, woken);
+    await expect(bridgeModule.createCdpBridge().issue(stand(woken))).rejects.toThrow("belongs to the user");
+  });
+});
+
+describe("the tab's agent-browser process", () => {
+  test("ends, is confirmed gone, and leaves no file of its session", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "arden-ab-"));
+    const daemon = spawn("sleep", ["60"], { stdio: "ignore" });
+    const session = "arden-browser-tab-1-ab12";
+    for (const file of ["pid", "sock", "stream", "version", "config", "target"])
+      writeFileSync(path.join(folder, `${session}.${file}`), file === "pid" ? String(daemon.pid) : "x");
+    writeFileSync(path.join(folder, "arden-browser-tab-12-ab12.target"), "another tab's");
+    const asked: string[][] = [];
+    const released: string[] = [];
+    const adapter = new AgentBrowserAdapter({
+      binaryPath: "/bin/agent-browser",
+      browserManager: stand({}),
+      userDataPath: folder,
+      sessionFolder: folder,
+      // The CLI's close does not end it here, so Arden kills it.
+      execFileImpl: async (_file, args) => {
+        asked.push(args);
+        return { stdout: "{}", stderr: "" };
+      }
+    });
+    stand<{ release: (tabRef: string) => void }>(adapter).release = (tabRef: string) => void released.push(tabRef);
+    await adapter.endSession("browser-tab-1-ab12");
+    expect(released).toEqual(["browser-tab-1-ab12"]);
+    expect(asked).toEqual([["--json", "--session", session, "close"]]);
+    expect(daemon.exitCode !== null || daemon.signalCode !== null || !isRunning(daemon.pid ?? 0)).toBe(true);
+    expect(readdirSync(folder)).toEqual(["arden-browser-tab-12-ab12.target"]);
+  });
+
+  test("Arden's policy lets the CLI close a session, and the agent still cannot send close", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "arden-ab-"));
+    const adapter = new AgentBrowserAdapter({
+      binaryPath: "/bin/agent-browser",
+      browserManager: stand({ requireTab: () => ({ ownership: "agent" }) }),
+      userDataPath: folder
+    });
+    await adapter.initialize();
+    const policy = JSON.parse(readFileSync(path.join(folder, "browser", "agent-browser-policy.json"), "utf8"));
+    expect(policy.allow).toContain("close");
+    await expect(adapter.execute("tab-1", "close")).rejects.toThrow("not allowed");
+  });
+});
+
+function isRunning(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 describe("the password fill", () => {
   function passwordTools(top: Record<string, unknown>) {
-    const page = fakeTab({ frames: { TOP: top } });
+    const page = fakeTab({ elements: { "@e2": { frame: "TOP", facts: top, node: 2 } } });
     const tools = createSiteSecretTools({
       manager: stand({ listTabs: () => [] }),
-      adapter: stand({ execute: async () => ({ success: true }) }),
+      adapter: stand(page.adapter),
       siteSecrets: () =>
         stand({
           resolve: async () => "correct-horse-battery",
@@ -877,64 +1024,121 @@ describe("the password fill", () => {
         },
         undefined
       );
-    return { page, fill };
+    return { page, tools, fill };
   }
 
   test("checks the field in the private world, with the same rules as before", async () => {
     const typedIn = passwordTools({ origin: SHOP, ancestors: [], field: "input", password: true });
     await typedIn.fill();
     expect(typedIn.page.typed).toEqual([{ text: "correct-horse-battery", session: undefined }]);
-    expect(typedIn.page.mainWorldReads).toBe(0);
     const text = passwordTools({ origin: SHOP, ancestors: [], field: "input", password: false, kind: "number" });
     await expect(text.fill()).rejects.toThrow("only into a password field");
     const frame = passwordTools({ origin: SHOP, ancestors: [], field: "frame" });
     await expect(frame.fill()).rejects.toThrow("embedded frame");
     expect([...text.page.typed, ...frame.page.typed]).toEqual([]);
   });
+
+  test("a typed password is scrubbed from a page read before it is cut to size", async () => {
+    const { page, tools, fill } = passwordTools({ origin: SHOP, ancestors: [], field: "input", password: true });
+    await fill();
+    expect(tools.scrubPage(stand(page.tab), { snapshot: `${"x".repeat(990)}correct-horse-battery` })).toEqual({
+      snapshot: `${"x".repeat(990)}[saved secret]`
+    });
+  });
 });
 
 describe("a tab handed over to the owner", () => {
-  test("every browser operation has an entry, so a new one cannot ship without a decision", () => {
-    expect([...gate.OPERATION_TYPES].sort()).toEqual(Object.keys(gate.HANDED_OVER).sort());
-  });
-
   const TAB = "browser-tab-1";
   const base = { tabRef: TAB, profileRef: "default", origin: SHOP, expectedRevision: 3 };
-  const refused = [
+  const every = [
     { type: "snapshot", tabRef: TAB, mode: "interactive", maxChars: 16_000 },
     { type: "snapshot", tabRef: TAB, mode: "text", maxChars: 16_000 },
+    { type: "snapshot", tabRef: TAB, mode: "interactive", scope: 'input[value="737"]', maxChars: 16_000 },
     { type: "act", ...base, action: "click", target: { nodeRef: "@e2", exact: false } },
     { type: "act", ...base, action: "press", value: "Enter" },
-    { type: "act", ...base, action: "scroll", direction: "down" },
+    { type: "act", ...base, action: "fill", target: { nodeRef: "@e3", exact: false }, value: "alex@example.com" },
+    { type: "act", ...base, action: "fill", target: { nodeRef: "@e3", exact: false }, secret: "password" },
     { type: "card_checkout", ...base, card: "c".repeat(24), fields: [{ nodeRef: "@e6", field: "security_code" }], payRef: "@e9" },
-    { type: "wait", tabRef: TAB, condition: "time", value: "500", timeoutMs: 1_000 },
-    { type: "wait", tabRef: TAB, condition: "load", value: "load", timeoutMs: 1_000 },
-    { type: "wait", tabRef: TAB, condition: "url", value: "**/thanks*", timeoutMs: 1_000 },
     { type: "card_frame", tabRef: TAB, shop: SHOP, frame: STRIPE },
     { type: "wait", tabRef: TAB, condition: "element", value: 'input[autocomplete=cc-csc][value^="7"]', timeoutMs: 300 },
-    { type: "snapshot", tabRef: TAB, mode: "interactive", scope: 'input[value="737"]', maxChars: 16_000 },
-    { type: "wait", tabRef: TAB, condition: "text", value: "737", timeoutMs: 300 },
+    { type: "wait", tabRef: TAB, condition: "url", value: "**cvc=1*", timeoutMs: 300 },
+    { type: "wait", tabRef: TAB, condition: "time", value: "500", timeoutMs: 1_000 },
     { type: "wait", tabRef: TAB, condition: "download", timeoutMs: 300 },
     { type: "open", url: `${SHOP}/#000.001.737`, disposition: "current", tabRef: TAB, profileRef: "default" },
     { type: "screenshot", tabRef: TAB, annotated: false },
     { type: "target", tabRef: TAB, nodeRef: "@e6" },
     { type: "upload", ...base, nodeRef: "@e6", files: ["/tmp/x"] },
-    { type: "act", ...base, action: "fill", target: { nodeRef: "@e3", exact: false }, value: "alex@example.com" },
-    { type: "act", ...base, action: "fill", target: { nodeRef: "@e3", exact: false }, secret: "password" },
-    { type: "pointer", tabRef: TAB },
-    { type: "permission", tabRef: TAB }
+    {
+      type: "pointer",
+      tabRef: TAB,
+      profileRef: "default",
+      origin: SHOP,
+      screenshotRef: "s",
+      action: "click",
+      point: { x: 0.5, y: 0.5 }
+    },
+    {
+      type: "permission",
+      tabRef: TAB,
+      requestRef: "permission-ab12",
+      origin: SHOP,
+      permissions: ["camera"],
+      answer: "once"
+    }
   ];
 
-  test("only closing it goes through", () => {
-    expect(() => gate.passGate(stand({ type: "close", tabRef: TAB }))).not.toThrow();
-    for (const operation of refused)
-      expect(() => gate.passGate(stand(operation))).toThrow("the tab belongs to the user now");
+  test("only closing it goes through: every other operation, a permission answer included, is refused before anything runs", async () => {
+    const asked: string[] = [];
+    const tab = { id: TAB, cardShop: SHOP, ownership: "agent", guest: null };
+    const host = toolHost.createBrowserToolHost({
+      manager: stand({
+        requireTab: (ref: string) => {
+          if (ref !== TAB) throw new Error("no tab");
+          return tab;
+        },
+        hasSessionTab: () => true,
+        listTabs: () => [],
+        applyScope: () => {},
+        noteAgentUse: () => asked.push("noteAgentUse"),
+        closeTab: () => asked.push("closeTab"),
+        permissions: { answer: () => asked.push("permission") }
+      }),
+      adapter: stand({
+        execute: async (_tab: string, command: string) => {
+          asked.push(command);
+          return { success: true };
+        },
+        release: () => asked.push("release")
+      })
+    });
+    for (const operation of every) {
+      const answer = await host.execute({ sessionId: "s1", operation }).then(
+        () => "answered",
+        (cause: unknown) => errorMessage(cause)
+      );
+      expect(answer).toContain("the tab belongs to the user now");
+    }
+    expect(asked).toEqual([]);
+    const closed = await host.execute({ sessionId: "s1", operation: { type: "close", tabRef: TAB } });
+    expect(closed.data).toEqual({ tab_ref: TAB });
+    expect(asked).toEqual(["release", "closeTab"]);
+  });
+
+  test("the check is default deny: an operation added later is refused too", () => {
+    const manager = stand({ requireTab: () => ({ cardShop: SHOP }) });
+    expect(() => gate.refuseHandedOver(manager, stand({ type: "some_new_operation", tabRef: TAB }))).toThrow(
+      "the tab belongs to the user now"
+    );
+    expect(() => gate.refuseHandedOver(manager, stand({ type: "close", tabRef: TAB }))).not.toThrow();
+    expect(() =>
+      gate.refuseHandedOver(stand({ requireTab: () => ({ cardShop: null }) }), stand({ type: "snapshot", tabRef: TAB }))
+    ).not.toThrow();
   });
 
   test("its address and title never reach the agent: a GET form's card number and code in the address included", () => {
-    const tabs = new Map<string, { cardTyped: boolean; cardShop: string | null }>([
-      ["browser-tab-1", { cardTyped: true, cardShop: SHOP }],
-      ["browser-tab-2", { cardTyped: false, cardShop: null }]
+    const tabs = new Map<string, { cardShop: string | null }>([
+      ["browser-tab-1", { cardShop: SHOP }],
+      ["browser-tab-2", { cardShop: null }]
     ]);
     const listed = [
       { tab_ref: "browser-tab-1", title: "Order 7 for Alex", url: `${SHOP}/pay?cardnumber=4242424242424242&cvc=105`, favicon_url: `${SHOP}/f.png`, permission_request: { origin: SHOP } },
@@ -953,105 +1157,5 @@ describe("a tab handed over to the owner", () => {
     ]);
     expect(stand<{ other: () => string }>(view).other()).toBe("kept");
     expect(JSON.stringify(view.listTabs("s1"))).not.toMatch(/cvc|cardnumber|Order 7|pay\?/);
-  });
-
-  test("a tab its page opens is handed over too", () => {
-    expect(gate.handedOverFrom({ cardTyped: true, cardShop: SHOP })).toEqual({ cardTyped: true, cardShop: SHOP });
-    expect(gate.handedOverFrom(undefined)).toEqual({ cardTyped: false, cardShop: null });
-    expect(gate.handedOverFrom({ cardTyped: false, cardShop: null })).toEqual({ cardTyped: false, cardShop: null });
-  });
-
-  test("the reviewer's selector oracle, sent to Arden's own tool host for a card tab, is refused before the page is asked", async () => {
-    const asked: string[] = [];
-    const cardTab = { id: TAB, cardTyped: true };
-    const host = toolHost.createBrowserToolHost({
-      manager: stand({
-        requireTab: (ref: string) => {
-          if (ref !== TAB) throw new Error("no tab");
-          return cardTab;
-        },
-        hasSessionTab: () => true,
-        listTabs: () => []
-      }),
-      adapter: stand({
-        execute: async (_tab: string, command: string) => {
-          asked.push(command);
-          return { success: true };
-        },
-        release: () => {}
-      })
-    });
-    let answers = 0;
-    for (const digit of "0123456789") {
-      const answer = await host
-        .execute({
-          sessionId: "s1",
-          operation: {
-            type: "wait",
-            tabRef: TAB,
-            condition: "element",
-            value: `input[autocomplete=cc-csc][value^="${digit}"]`,
-            timeoutMs: 300
-          }
-        })
-        .then(
-          () => "answered",
-          (cause: unknown) => errorMessage(cause)
-        );
-      expect(answer).toContain("the tab belongs to the user now");
-      answers += answer === "answered" ? 1 : 0;
-    }
-    const scoped = await host
-      .execute({
-        sessionId: "s1",
-        operation: { type: "snapshot", tabRef: TAB, mode: "interactive", scope: 'input[value^="7"]', maxChars: 16_000 }
-      })
-      .catch((cause: unknown) => errorMessage(cause));
-    expect(String(scoped)).toContain("the tab belongs to the user now");
-    expect(answers).toBe(0);
-    expect(asked).toEqual([]);
-  });
-
-  test("a wait for a time or a load cannot carry a selector, in a card tab or any other tab", async () => {
-    for (const cardTyped of [true, false]) {
-      const asked: string[] = [];
-      const tab = { id: TAB, cardTyped };
-      const host = toolHost.createBrowserToolHost({
-        manager: stand({
-          requireTab: (ref: string) => {
-            if (ref !== TAB) throw new Error("no tab");
-            return tab;
-          },
-          hasSessionTab: () => true,
-          listTabs: () => []
-        }),
-        adapter: stand({
-          execute: async (_tab: string, command: string) => {
-            asked.push(command);
-            return { success: true };
-          },
-          release: () => {}
-        })
-      });
-      const attempts = [
-        { condition: "time", value: 'input[autocomplete=cc-csc][value^="7"]' },
-        { condition: "time", value: "300; input" },
-        { condition: "time", value: "-1" },
-        { condition: "load", value: 'input[autocomplete=cc-number][value^="4"]' }
-      ];
-      for (const attempt of attempts) {
-        const answer = await host
-          .execute({
-            sessionId: "s1",
-            operation: { type: "wait", tabRef: TAB, timeoutMs: 300, ...attempt }
-          })
-          .then(
-            () => "answered",
-            (cause: unknown) => errorMessage(cause)
-          );
-        expect(answer).not.toBe("answered");
-      }
-      expect(asked).toEqual([]);
-    }
   });
 });

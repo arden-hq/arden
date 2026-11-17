@@ -4,17 +4,24 @@ const { frameDecision, placeAllowed } = require("./vault-card-pay.cjs");
 const { isOneOf, isRecord } = require("./unknown.cjs");
 const {
   checkFocus,
+  clickElement,
+  elementOf,
+  factsOf,
   frameOf,
   frameSession,
+  nodeOf,
   topFrameId,
   typedIntoChecked
 } = require("./browser-field-check.cjs");
 
 /**
- * The guarded card fill: Arden types one field of a saved card, in the shop's own page or in a
- * payment frame placed directly in it (VAULT_RESEARCH 6a). Every fact it decides on is read in a
- * private script world (the page cannot fake it) or from the browser itself. Passwords never take
- * this path: the password fill still refuses every frame.
+ * The guarded card fill, in two parts with the handover between them. First, while the agent's
+ * connection is still there, Arden puts the focus on each card field and on the Pay button by the
+ * agent's refs, checks each field (VAULT_RESEARCH 6a) and keeps it by the node id the browser
+ * gives it; nothing is typed. Then the tab is handed over and the agent's connection is gone.
+ * Last, with Arden's own debugger only, Arden finds each kept field again, checks it again, types
+ * it and clicks Pay. Every fact it decides on is read in a private script world (the page cannot
+ * fake it) or from the browser itself. Passwords never take this path.
  */
 
 /** Which kinds of card field each requested field may go into. */
@@ -87,6 +94,7 @@ const CARD_REFUSALS = {
   moved:
     "The focus or the frame changed while Arden was about to type, so nothing was typed. Take a fresh snapshot.",
   user: "The user took control of this tab, so nothing was typed.",
+  pay: "Arden could not put the focus on the Pay button by that ref, so nothing was typed. Target the shop's Pay button from a fresh snapshot.",
   unavailable:
     "Arden's browser connection is not ready, so nothing was typed. Take a fresh snapshot and retry."
 };
@@ -136,69 +144,188 @@ function typedFor(card, field, focused) {
 }
 
 /**
- * Types one field of a saved card into the focused field of the shop's tab. The caller has
- * checked the snapshot, the tab's profile and site and the open approval.
- * @param {{
- *   adapter: import("./browser-tool-host.cjs").BrowserToolAdapter,
- *   tab: import("./browser-manager.cjs").BrowserTab,
- *   shop: string,
- *   pageOrigin: () => string,
- *   grant: import("./vault-card-pay.cjs").CardGrant,
- *   card: import("./vendor/std.cjs").CardDetails,
- *   field: keyof typeof FIELD_KINDS,
- *   nodeRef: string,
- *   signal: AbortSignal | undefined,
- *   dryRun?: boolean,
- *   beforeTyping: () => Promise<void>,
- *   onTyped: () => void,
- *   confirm: () => Promise<boolean>,
- * }} input
- * @returns {Promise<{ place: string }>}
+ * Arden's own debugger on the tab's page, attached if nothing holds it (after the handover the
+ * agent's connection is gone, and with it the attachment it made).
+ * @param {import("./browser-manager.cjs").BrowserTab} tab
  */
-async function typeCardField({
-  adapter,
-  tab,
-  shop,
-  pageOrigin,
-  grant,
-  card,
-  field,
-  nodeRef,
-  signal,
-  dryRun = false,
-  beforeTyping,
-  onTyped,
-  confirm
-}) {
-  const click = await adapter
-    .execute(tab.id, "click", [nodeRef], { signal, timeoutMs: 10_000 })
+function ownDebugger(tab) {
+  const contents = tab.guest;
+  if (!contents || contents.isDestroyed()) return undefined;
+  const debuggerApi = contents.debugger;
+  try {
+    if (!debuggerApi.isAttached()) debuggerApi.attach("1.3");
+  } catch {
+    return undefined;
+  }
+  return { contents, debuggerApi };
+}
+
+/**
+ * Puts the browser tool on an element by the agent's ref (a click on a card field, a focus on the
+ * Pay button), before the handover: the only use of the agent's connection in a checkout.
+ * @param {import("./browser-tool-host.cjs").BrowserToolAdapter} adapter
+ * @param {import("./browser-manager.cjs").BrowserTab} tab
+ * @param {"click" | "focus"} command @param {string} nodeRef @param {AbortSignal | undefined} signal
+ */
+async function pointAt(adapter, tab, command, nodeRef, signal) {
+  const reply = await adapter
+    .execute(tab.id, command, [nodeRef], { signal, timeoutMs: 10_000 })
     .catch(() => undefined);
-  const miss = targetMiss(click);
+  const miss = targetMiss(reply);
   if (miss !== undefined) {
     throw new BrowserToolHostError(
       "browser_action_failed",
       `Nothing was typed: ${safeDetail(miss, "no element matched the target").slice(0, 600)} Take a fresh interactive snapshot.`
     );
   }
-  const contents = tab.guest;
-  const debuggerApi = contents && !contents.isDestroyed() ? contents.debugger : null;
-  if (!contents || !debuggerApi?.isAttached()) throw refuse("unavailable");
+}
+
+/**
+ * A card field found by the agent's ref and checked under the 6a rule, kept by the node id the
+ * browser gives it, so Arden alone can find it again after the handover.
+ * @typedef {{ field: keyof typeof FIELD_KINDS, kind: string, place: string, frameId: string, node: number, placeholder?: unknown, maxLength?: unknown }} CardField
+ * @typedef {{ frameId: string, node: number }} PayButton
+ */
+
+/**
+ * Before the handover: puts the focus on each card field by its ref, checks it (6a: the shop, the
+ * frame, the kind, one place for number, expiry and code) and keeps it. Nothing is typed.
+ * @param {{
+ *   adapter: import("./browser-tool-host.cjs").BrowserToolAdapter,
+ *   tab: import("./browser-manager.cjs").BrowserTab,
+ *   shop: string,
+ *   grant: import("./vault-card-pay.cjs").CardGrant,
+ *   fields: { nodeRef: string, field: keyof typeof FIELD_KINDS }[],
+ *   signal: AbortSignal | undefined,
+ * }} input
+ * @returns {Promise<CardField[]>}
+ */
+async function findCardFields({ adapter, tab, shop, grant, fields, signal }) {
+  /** @type {CardField[]} */
+  const found = [];
+  let place = grant.place;
+  for (const { nodeRef, field } of fields) {
+    await pointAt(adapter, tab, "click", nodeRef, signal);
+    const own = ownDebugger(tab);
+    if (!own) throw refuse("unavailable");
+    if (tab.ownership !== "agent") throw refuse("user");
+    const located = await locateCardField(own.contents, own.debuggerApi, shop, grant.allowedFrames);
+    if (located.kind === "refused") throw located.error;
+    const facts = located.focus.facts;
+    const kind = facts?.kind;
+    if (facts?.field !== "input" || typeof kind !== "string" || !FIELD_KINDS[field].includes(kind))
+      throw refuse("field");
+    if (field !== "name") {
+      if (place !== undefined && place !== located.place) throw refuse("place");
+      place = located.place;
+    }
+    const node = await nodeOf(own.debuggerApi, located.session, located.focus.element);
+    if (node === undefined) throw refuse("field");
+    found.push({
+      field,
+      kind,
+      place: located.place,
+      frameId: located.frameId,
+      node,
+      placeholder: facts.placeholder,
+      maxLength: facts.maxLength
+    });
+  }
+  return found;
+}
+
+/**
+ * Before the handover: puts the focus on the Pay button by its ref and keeps it by node id.
+ * Nothing is clicked.
+ * @param {{ adapter: import("./browser-tool-host.cjs").BrowserToolAdapter, tab: import("./browser-manager.cjs").BrowserTab, payRef: string, signal: AbortSignal | undefined }} input
+ * @returns {Promise<PayButton>}
+ */
+async function findPayButton({ adapter, tab, payRef, signal }) {
+  await pointAt(adapter, tab, "focus", payRef, signal);
+  const own = ownDebugger(tab);
+  if (!own) throw refuse("unavailable");
+  const focused = await focusedIn(own.contents, own.debuggerApi);
+  const shown = focused?.focus.facts?.field;
+  const node =
+    focused === undefined || shown === undefined || shown === "none" || shown === "frame"
+      ? undefined
+      : await nodeOf(own.debuggerApi, focused.session, focused.focus.element);
+  if (focused === undefined || node === undefined) throw refuse("pay");
+  return { frameId: focused.frameId, node };
+}
+
+/**
+ * After the handover, with Arden's own debugger only: a kept element found again by its node id,
+ * in a fresh private world of its frame, or undefined when it is gone.
+ * @param {import("./browser-manager.cjs").BrowserTab} tab @param {{ frameId: string, node: number }} kept
+ */
+async function findKept(tab, kept) {
+  const own = ownDebugger(tab);
+  if (!own) return undefined;
+  const topFrame = await topFrameId(own.debuggerApi);
+  if (topFrame === undefined) return undefined;
+  const session =
+    kept.frameId === topFrame
+      ? undefined
+      : await frameSession(own.contents, own.debuggerApi, kept.frameId);
+  const element = await elementOf(own.debuggerApi, kept.frameId, session, kept.node);
+  if (element === undefined) return undefined;
+  return {
+    own,
+    session,
+    element,
+    /** Clicks it with the mouse, as a person would; false when a click would not land on it. */
+    click: () =>
+      clickElement(own.debuggerApi, {
+        topFrame,
+        frameId: kept.frameId,
+        session,
+        element,
+        scale: tab.viewScale
+      }).catch(() => false)
+  };
+}
+
+/**
+ * After the handover: types one kept card field, with Arden's own debugger only. The field must
+ * still be there and still be the card field it was (read again in a private world), a mouse
+ * click on it must give it the focus, and the 6a check runs again right before the text goes in.
+ * @param {{
+ *   tab: import("./browser-manager.cjs").BrowserTab,
+ *   shop: string,
+ *   pageOrigin: () => string,
+ *   grant: import("./vault-card-pay.cjs").CardGrant,
+ *   card: import("./vendor/std.cjs").CardDetails,
+ *   kept: CardField,
+ *   beforeTyping: () => Promise<void>,
+ *   confirm: () => Promise<boolean>,
+ * }} input
+ */
+async function typeCardField({ tab, shop, pageOrigin, grant, card, kept, beforeTyping, confirm }) {
   if (tab.ownership !== "agent") throw refuse("user");
-  const located = await locateCardField(contents, debuggerApi, shop, grant.allowedFrames);
-  if (located.kind === "refused") throw located.error;
-  const { focus, place, frameId, session } = located;
-  const kind = focus.facts?.kind;
-  if (
-    focus.facts?.field !== "input" ||
-    typeof kind !== "string" ||
-    !FIELD_KINDS[field].includes(kind)
-  )
-    throw refuse("field");
-  if (!placeAllowed(grant, field, place)) throw refuse("place");
+  const found = await findKept(tab, kept);
+  if (found === undefined) throw refuse("moved");
+  const { own } = found;
+  const facts = await factsOf(own.debuggerApi, found.session, found.element);
+  if (facts?.field !== "input" || facts.kind !== kept.kind) throw refuse("moved");
+  if (!(await found.click())) throw refuse("moved");
+  /** The focus is on the kept field, in the same place, and 6a still holds there. */
+  const stillThere = async () => {
+    const located = await locateCardField(own.contents, own.debuggerApi, shop, grant.allowedFrames);
+    if (
+      located.kind !== "ok" ||
+      located.frameId !== kept.frameId ||
+      located.place !== kept.place ||
+      located.focus.facts?.kind !== kept.kind ||
+      (await nodeOf(own.debuggerApi, located.session, located.focus.element)) !== kept.node ||
+      pageOrigin() !== shop
+    )
+      return undefined;
+    return located;
+  };
+  if ((await stillThere()) === undefined) throw refuse("moved");
+  if (!placeAllowed(grant, kept.field, kept.place)) throw refuse("place");
   if (tab.ownership !== "agent") throw refuse("user");
-  if (pageOrigin() !== shop) throw refuse("origin");
-  // A dry run checks the field only: the checkout checks every field before it types any.
-  if (dryRun) return { place };
   try {
     await beforeTyping();
   } catch {
@@ -206,38 +333,56 @@ async function typeCardField({
   }
   // The page may have moved focus or sent the frame elsewhere while the mark was planted: check
   // again, right before typing, that the same field in the same place has the focus.
-  const again = await locateCardField(contents, debuggerApi, shop, grant.allowedFrames);
-  if (
-    again.kind !== "ok" ||
-    again.frameId !== frameId ||
-    again.place !== place ||
-    again.focus.facts?.kind !== kind ||
-    pageOrigin() !== shop
-  )
-    throw refuse("moved");
-  // Recorded before typing, so a field whose typing cannot be confirmed still fixes the place.
-  if (field !== "name" && grant.place === undefined) grant.place = place;
-  const text = typedFor(card, field, { ...focus.facts, kind });
+  const again = await stillThere();
+  if (again === undefined) throw refuse("moved");
+  if (kept.field !== "name" && grant.place === undefined) grant.place = kept.place;
+  const text = typedFor(card, kept.field, kept);
   let typed = false;
   try {
-    await debuggerApi.sendCommand("Input.insertText", { text }, session);
+    await own.debuggerApi.sendCommand("Input.insertText", { text }, again.session);
     typed = true;
-  } catch {
-  } finally {
-    // Marked whatever happened: a card may have reached the page.
-    onTyped();
-  }
+  } catch {}
   // The text must have gone into the very element checked (a frame or script could take the
   // focus between the check and the typing), and the page must still be the one marked.
-  const landed = typed && (await typedIntoChecked(debuggerApi, session, again.focus.element, text));
-  if (!landed || !(await confirm())) {
-    throw new BrowserToolHostError(
-      "browser_action_outcome_unknown",
-      "Arden started typing the card but could not confirm it. The tab now belongs to the user; ask them what it shows.",
-      { outcomeUnknown: true }
-    );
-  }
-  return { place };
+  const landed =
+    typed && (await typedIntoChecked(own.debuggerApi, again.session, again.focus.element, text));
+  if (!landed || !(await confirm())) throw unconfirmed();
+}
+
+/**
+ * After the handover: clicks the kept Pay button, with Arden's own debugger only, when it is
+ * still the same element and a click lands on it.
+ * @param {import("./browser-manager.cjs").BrowserTab} tab @param {PayButton} pay
+ */
+async function clickPay(tab, pay) {
+  const found = await findKept(tab, pay);
+  if (found === undefined || tab.ownership !== "agent" || !(await found.click()))
+    throw unconfirmed();
+}
+
+const unconfirmed = () =>
+  new BrowserToolHostError(
+    "browser_action_outcome_unknown",
+    "Arden started typing the card but could not confirm it. The tab now belongs to the user; ask them what it shows.",
+    { outcomeUnknown: true }
+  );
+
+/**
+ * What the focus is on: the top page's focused element, or, when that is a frame, the focused
+ * element inside that frame (through its own session for a frame from another site).
+ * @param {object} contents @param {import("./browser-field-check.cjs").Debugger} debuggerApi
+ * @returns {Promise<{ top: import("./browser-field-check.cjs").Focus, focus: import("./browser-field-check.cjs").Focus, frameId: string, session: string | undefined } | undefined>}
+ */
+async function focusedIn(contents, debuggerApi) {
+  const topFrame = await topFrameId(debuggerApi);
+  if (topFrame === undefined) return undefined;
+  const top = await checkFocus(debuggerApi, topFrame, undefined);
+  if (top.facts?.field !== "frame")
+    return { top, focus: top, frameId: topFrame, session: undefined };
+  const frameId = await frameOf(debuggerApi, top.element);
+  if (frameId === undefined) return undefined;
+  const session = await frameSession(contents, debuggerApi, frameId);
+  return { top, focus: await checkFocus(debuggerApi, frameId, session), frameId, session };
 }
 
 /**
@@ -257,21 +402,16 @@ async function locateCardField(contents, debuggerApi, shop, allowed) {
     kind: /** @type {const} */ ("refused"),
     error: refuse(reason)
   });
-  const topFrame = await topFrameId(debuggerApi);
-  if (topFrame === undefined) return refused("unavailable");
-  const top = await checkFocus(debuggerApi, topFrame, undefined);
+  const focused = await focusedIn(contents, debuggerApi);
+  if (focused === undefined) return refused("field");
+  const { top, focus, frameId, session } = focused;
   if (
     top.facts?.origin !== shop ||
     !Array.isArray(top.facts.ancestors) ||
     top.facts.ancestors.length !== 0
   )
     return refused("origin");
-  if (top.facts.field !== "frame")
-    return { kind: "ok", focus: top, place: shop, frameId: topFrame, session: undefined };
-  const frameId = await frameOf(debuggerApi, top.element);
-  if (frameId === undefined) return refused("field");
-  const session = await frameSession(contents, debuggerApi, frameId);
-  const focus = await checkFocus(debuggerApi, frameId, session);
+  if (top.facts.field !== "frame") return { kind: "ok", focus, place: shop, frameId, session };
   if (focus.facts?.field === "frame") return refused("nested");
   const decision = frameDecision({
     shop,
@@ -306,14 +446,16 @@ async function focusedCardFrameIs(tab, shop, frame) {
   return (
     located.kind === "ok" &&
     located.place === frame &&
-    located.frameId !== undefined &&
     located.focus.facts?.field === "input" &&
     typeof located.focus.facts.kind === "string"
   );
 }
 
 module.exports = {
+  clickPay,
   expiryTyped,
+  findCardFields,
+  findPayButton,
   focusedCardFrameIs,
   parseCardCheckout,
   typeCardField

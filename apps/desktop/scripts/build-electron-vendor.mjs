@@ -10,6 +10,7 @@ const STD_ENTRIES = [
   "count",
   "paths",
   "retry",
+  "sleep",
   "text",
   "url",
   "vault-card",

@@ -1,10 +1,11 @@
 const { execFile } = require("node:child_process");
 const fs = require("node:fs/promises");
+const os = require("node:os");
 const path = require("node:path");
 const { promisify } = require("node:util");
 const { createCdpBridge } = require("./browser-cdp-bridge.cjs");
 const { fieldOf, isRecord } = require("./unknown.cjs");
-const { cutText } = require("./vendor/std.cjs");
+const { cutText, sleep } = require("./vendor/std.cjs");
 
 /**
  * @typedef {Pick<InstanceType<typeof import("./browser-manager.cjs").BrowserManager>,
@@ -46,7 +47,16 @@ const LOCATOR_POLICY_ACTIONS = [
   "getbytext",
   "getbytitle"
 ];
-const INTERNAL_POLICY_ACTIONS = ["boundingbox", "launch", "url", "waitforloadstate", "waitforurl"];
+// "close" ends a tab's session process when the tab is handed over to the owner (`endSession`);
+// the agent cannot send it, since `execute` takes only ALLOWED_COMMANDS.
+const INTERNAL_POLICY_ACTIONS = [
+  "boundingbox",
+  "close",
+  "launch",
+  "url",
+  "waitforloadstate",
+  "waitforurl"
+];
 const ACTION_POLICY = Object.freeze({
   default: "deny",
   // These names are emitted internally by the CLI while attaching to Arden's
@@ -59,6 +69,43 @@ const ACTION_POLICY = Object.freeze({
   confirm: []
 });
 const DAEMON_STARTUP_FAILURE = "Daemon process exited during startup";
+
+/** The agent-browser session that drives one tab. */
+const sessionName = (/** @type {string} */ tabRef) =>
+  `arden-${tabRef.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+
+/**
+ * Where agent-browser keeps each session's socket, process id and files. Arden runs it without
+ * AGENT_BROWSER_SOCKET_DIR or AGENT_BROWSER_NAMESPACE (`daemonEnv`), so it is always this folder.
+ */
+const SESSION_FOLDER = path.join(os.homedir(), ".agent-browser");
+
+/** @param {Record<string, string>} settings */
+function daemonEnv(settings) {
+  const env = { ...process.env, ...settings };
+  delete env.AGENT_BROWSER_SOCKET_DIR;
+  delete env.AGENT_BROWSER_NAMESPACE;
+  return env;
+}
+
+/** @param {number} pid */
+function running(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return fieldOf(error, "code") === "EPERM";
+  }
+}
+
+/** @param {number} pid @param {number} ms */
+async function ended(pid, ms) {
+  for (const deadline = Date.now() + ms; Date.now() < deadline;) {
+    if (!running(pid)) return true;
+    await sleep(50);
+  }
+  return !running(pid);
+}
 
 /** @param {unknown} result */
 function isRecoverableConnectionResult(result) {
@@ -120,6 +167,7 @@ class AgentBrowserAdapter {
    *   userDataPath: string,
    *   bridge?: Pick<ReturnType<typeof createCdpBridge>, "issue">,
    *   execFileImpl?: ExecFile,
+   *   sessionFolder?: string,
    * }} options
    */
   constructor({
@@ -127,13 +175,15 @@ class AgentBrowserAdapter {
     browserManager,
     userDataPath,
     bridge = createCdpBridge(),
-    execFileImpl = execFileAsync
+    execFileImpl = execFileAsync,
+    sessionFolder = SESSION_FOLDER
   }) {
     this._binaryPath = binaryPath;
     this._browserManager = browserManager;
     this._userDataPath = userDataPath;
     this._bridge = bridge;
     this._execFile = execFileImpl;
+    this._sessionFolder = sessionFolder;
     /** @type {Map<string, import("./browser-cdp-bridge.cjs").CdpConnection>} */
     this._connections = new Map();
     /** @type {Map<string, AbortController>} */
@@ -211,7 +261,7 @@ class AgentBrowserAdapter {
    * @param {{ signal: AbortSignal | undefined, timeoutMs: number, maxOutputChars: number }} options
    */
   async _executeWithTab(tabRef, tab, command, args, { signal, timeoutMs, maxOutputChars }) {
-    const sessionRef = `arden-${tabRef.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+    const sessionRef = sessionName(tabRef);
     const controller = new AbortController();
     const abort = () => controller.abort(signal?.reason);
     signal?.addEventListener("abort", abort, { once: true });
@@ -243,12 +293,11 @@ class AgentBrowserAdapter {
           signal: controller.signal,
           timeout: Math.min(Math.max(timeoutMs, 100), 60_000) + 1_000,
           maxBuffer: 1_048_576,
-          env: {
-            ...process.env,
+          env: daemonEnv({
             AGENT_BROWSER_ACTION_POLICY: this._policyPath,
             AGENT_BROWSER_CONTENT_BOUNDARIES: "1",
             AGENT_BROWSER_MAX_OUTPUT: String(maxOutputChars)
-          }
+          })
         };
         if (connection.refreshFrames) {
           const refreshFrames = connection.refreshFrames;
@@ -339,6 +388,42 @@ class AgentBrowserAdapter {
     this.cancel(tabRef);
     this._connections.get(tabRef)?.close();
     this._connections.delete(tabRef);
+  }
+
+  /**
+   * Ends the agent-browser process that drives a tab, for a tab handed over to the owner: its
+   * connection to the tab is closed, the process is shut down with the CLI's own `close` (and
+   * killed if it lingers), and its files (socket, process id, stream port, the tab's last address)
+   * are removed. Resolves only once the process is confirmed gone; otherwise it throws.
+   * @param {string} tabRef
+   */
+  async endSession(tabRef) {
+    this.release(tabRef);
+    const session = sessionName(tabRef);
+    const folder = this._sessionFolder;
+    const pidText = await fs.readFile(path.join(folder, `${session}.pid`), "utf8").catch(() => "");
+    const pid = Number(pidText.trim());
+    if (Number.isInteger(pid) && pid > 0 && running(pid)) {
+      await this._execFile(this._binaryPath, ["--json", "--session", session, "close"], {
+        signal: AbortSignal.timeout(10_000),
+        timeout: 10_000,
+        maxBuffer: 1_048_576,
+        env: daemonEnv({ AGENT_BROWSER_ACTION_POLICY: this._policyPath })
+      }).catch(() => undefined);
+      if (!(await ended(pid, 3_000))) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {}
+      }
+      if (!(await ended(pid, 2_000)))
+        throw new Error("The browser tab's agent-browser process did not end");
+    }
+    const names = await fs.readdir(folder).catch(() => []);
+    await Promise.all(
+      names
+        .filter((name) => name.startsWith(`${session}.`))
+        .map((name) => fs.rm(path.join(folder, name), { force: true }))
+    );
   }
 
   dispose() {

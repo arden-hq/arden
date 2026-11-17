@@ -12,16 +12,10 @@ const { downloadStartedNote, waitForDownload } = require("./browser-downloads.cj
 const { wakeForTool } = require("./browser-residency.cjs");
 const { openForAgent } = require("./browser-tool-open.cjs");
 const { targetAnswerer, targetOperation } = require("./browser-target.cjs");
-const { parsePermissionOperation } = require("./browser-permissions.cjs");
+const { answerForAgent, parsePermissionOperation } = require("./browser-permissions.cjs");
 const { createSiteSecretTools } = require("./browser-secret-fill.cjs");
 const { parseCardCheckout } = require("./browser-card-fill.cjs");
-const {
-  ACTIONS,
-  OPERATION_TYPES,
-  isLoadState,
-  isWaitTime,
-  passCardTabGate
-} = require("./browser-card-gate.cjs");
+const { refuseHandedOver } = require("./browser-card-gate.cjs");
 const { createBrowserLearningCapture } = require("./browser-procedure-learning.cjs");
 const {
   agentData,
@@ -36,6 +30,21 @@ const NODE_REF = /^@e[1-9][0-9]*$/;
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const SECRET_NAME = /^[a-z][a-z0-9_]{0,47}$/;
 const MAX_UPLOAD_FILES = 10;
+const ACTIONS = new Set(
+  /** @type {const} */ ([
+    "click",
+    "dblclick",
+    "hover",
+    "focus",
+    "fill",
+    "type",
+    "press",
+    "select",
+    "check",
+    "uncheck",
+    "scroll"
+  ])
+);
 const TARGET_KINDS = new Set(
   /** @type {const} */ (["role", "text", "label", "placeholder", "alt", "title", "testid"])
 );
@@ -83,9 +92,9 @@ const WAIT_CONDITIONS = new Set(
 /** @typedef {import("./browser-manager.cjs").BrowserTab} BrowserTab */
 /**
  * @typedef {Pick<InstanceType<typeof import("./browser-manager.cjs").BrowserManager>,
- *   "listTabs" | "requireTab" | "navigate" | "selectTab" | "createTab" | "openLocalPage" | "closeTab" | "acquireAgentActivity" | "reportAgentPointer" | "noteAgentUse" | "downloads" | "wake" | "applyScope" | "hasSessionTab">} BrowserToolManager
+ *   "listTabs" | "requireTab" | "navigate" | "selectTab" | "createTab" | "openLocalPage" | "closeTab" | "acquireAgentActivity" | "reportAgentPointer" | "noteAgentUse" | "downloads" | "wake" | "applyScope" | "hasSessionTab" | "permissions">} BrowserToolManager
  */
-/** @typedef {Pick<InstanceType<typeof import("./agent-browser-adapter.cjs").AgentBrowserAdapter>, "execute" | "release">} BrowserToolAdapter */
+/** @typedef {Pick<InstanceType<typeof import("./agent-browser-adapter.cjs").AgentBrowserAdapter>, "execute" | "release" | "endSession">} BrowserToolAdapter */
 /** @typedef {Pick<ReturnType<typeof import("./site-secrets.cjs").createSiteSecrets>, "names" | "resolve" | "values" | "list">} BrowserSiteSecrets */
 /** @typedef {Pick<ReturnType<typeof import("./vault-card-pay.cjs").createCardPayments>, "grantFor" | "resolveCard">} BrowserCardPayments */
 
@@ -195,7 +204,7 @@ function writeTarget(input) {
 /** @param {unknown} value @returns {BrowserOperation} */
 function parseOperation(value) {
   const input = record(value);
-  if (!input || typeof input.type !== "string" || !OPERATION_TYPES.has(input.type)) {
+  if (!input || typeof input.type !== "string") {
     throw new BrowserToolHostError("invalid_browser_request", "Invalid browser operation");
   }
   if (input.type === "pointer") {
@@ -387,18 +396,13 @@ function parseOperation(value) {
     const tabRef = string(input.tabRef, "browser tab ref", { max: 128, pattern: TAB_REF });
     const timeoutMs = integer(input.timeoutMs, "browser wait timeout", 100, 60_000);
     if (condition === "download") return { type: "wait", tabRef, condition, timeoutMs };
-    const value = string(input.value, "browser wait value", { max: 4_096 });
-    // A time that is not a number would be read as a selector by the browser tool.
-    if (condition === "time" && !isWaitTime(value)) {
-      throw new BrowserToolHostError(
-        "invalid_browser_request",
-        "A wait for a time takes milliseconds as digits"
-      );
-    }
-    if (condition === "load" && !isLoadState(value)) {
-      throw new BrowserToolHostError("invalid_browser_request", "Invalid browser load state");
-    }
-    return { type: "wait", tabRef, condition, value, timeoutMs };
+    return {
+      type: "wait",
+      tabRef,
+      condition,
+      value: string(input.value, "browser wait value", { max: 4_096 }),
+      timeoutMs
+    };
   }
   if (input.type === "permission") return parsePermissionOperation(input);
   if (input.type === "site_secrets")
@@ -521,7 +525,6 @@ function createBrowserToolHost({
       operation: parseOperation(raw?.operation)
     };
     const operation = request.operation;
-    passCardTabGate(manager, operation);
     if (["open", "act", "pointer", "upload"].includes(operation.type)) {
       const tabRef = "tabRef" in operation ? operation.tabRef : undefined;
       if (tabRef !== undefined) requireSessionTab(manager, request.sessionId, tabRef);
@@ -583,7 +586,7 @@ function createBrowserToolHost({
       const tab = requireSessionTab(manager, request.sessionId, operation.tabRef);
       const guest = tab.guest;
       // A tab handed over to the owner keeps its address to itself.
-      const url = guest && !guest.isDestroyed() && !tab.cardTyped ? guest.getURL() : "";
+      const url = guest && !guest.isDestroyed() && tab.cardShop === null ? guest.getURL() : "";
       adapter.release(tab.id);
       manager.closeTab(tab.id);
       return {
@@ -875,6 +878,14 @@ function createBrowserToolHost({
   /** @param {unknown} rawRequest @param {{ signal?: AbortSignal }} [options] */
   const execute = async (rawRequest, options) => {
     const raw = record(rawRequest);
+    const sessionId = string(raw?.sessionId, "browser session id", { max: 128 });
+    const operation = parseOperation(raw?.operation);
+    // The one check for a tab handed over to the owner, before anything else runs.
+    refuseHandedOver(manager, operation);
+    if (operation.type === "permission") {
+      if (raw?.scope !== undefined) manager.applyScope(parseScopeSnapshot(raw.scope));
+      return answerForAgent(manager, { sessionId, operation });
+    }
     const tabRef = record(raw?.operation)?.tabRef;
     if (typeof tabRef === "string" && busyTabs.has(tabRef)) {
       throw new BrowserToolHostError(

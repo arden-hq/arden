@@ -1,4 +1,4 @@
-const { handedOverFrom } = require("./browser-card-gate.cjs");
+const { handOver } = require("./browser-cdp-bridge.cjs");
 const { noteBrowserUse } = require("./browser-downloads.cjs");
 const crypto = require("node:crypto");
 const path = require("node:path");
@@ -50,7 +50,6 @@ const { createBrowserScopes, parseScopeSnapshot } = require("./browser-scope.cjs
  *   loads: number,
  *   permissionRequest: import("./browser-permissions.cjs").PermissionRequest | null,
  *   onceGrant: import("./browser-permissions.cjs").PermissionTab["onceGrant"],
- *   cardTyped: boolean,
  *   cardShop: string | null,
  * }} BrowserTab
  */
@@ -326,9 +325,9 @@ class BrowserManager {
       loads: 0,
       permissionRequest: null,
       onceGrant: null,
-      // Set once a saved card is typed in this tab: from then on the tab belongs to the owner
-      // (browser-card-gate.cjs). A tab its page opens belongs to the owner too.
-      ...handedOverFrom(opener)
+      // Set by `handOverTab` (browser-card-gate.cjs); a tab the page of a handed-over tab opens is
+      // born handed over.
+      cardShop: opener?.cardShop ?? null
     };
     this._tabs.set(id, tab);
     this._mount(tab, adopted);
@@ -381,6 +380,8 @@ class BrowserManager {
   /** @param {BrowserTab} tab @param {WebContents} contents */
   _bindGuest(tab, contents) {
     tab.guest = contents;
+    // Every page a handed-over tab shows (after waking, or a page it opened) is handed over too.
+    if (tab.cardShop !== null) handOver(contents);
     const profile = this.ensureProfile(tab.profileId);
     contents.setUserAgent?.(profile.session.getUserAgent());
 
@@ -881,8 +882,7 @@ class BrowserManager {
   }
 
   dispose() {
-    if (this._residencyTimer) clearInterval(this._residencyTimer);
-    this._residencyTimer = null;
+    clearInterval(this._residencyTimer ?? undefined);
     for (const tab of this._tabs.values()) {
       if (tab.surface) this._unmount(tab);
       else if (tab.guest && !tab.guest.isDestroyed()) tab.guest.close();

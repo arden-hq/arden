@@ -70,6 +70,29 @@ function protocolError(id, message) {
   return JSON.stringify({ id, error: { code: -32000, message } });
 }
 
+/**
+ * The web contents handed over to the owner (a card is about to be typed in them), and the
+ * connections open to each web contents. This module is the only place a connection is made, so
+ * the check lives here: no connection is issued for a handed-over web contents, by any bridge or
+ * caller, and handing one over closes every connection it has.
+ * @type {WeakSet<object>}
+ */
+const handedOver = new WeakSet();
+/** @type {WeakMap<object, Set<() => void>>} */
+const live = new WeakMap();
+
+const HANDED_OVER = "This browser tab belongs to the user";
+
+/**
+ * Hands a web contents over to the owner: every connection to it closes now, and none is issued
+ * again. Idempotent.
+ * @param {object} webContents
+ */
+function handOver(webContents) {
+  handedOver.add(webContents);
+  for (const close of live.get(webContents) ?? []) close();
+}
+
 /** @param {{ ttlMs?: number, port?: number }} [options] */
 function createCdpBridge({ ttlMs = 30_000, port = 0 } = {}) {
   /**
@@ -79,6 +102,7 @@ function createCdpBridge({ ttlMs = 30_000, port = 0 } = {}) {
    */
   async function issue(webContents, { onInput, onClose, inputScale = () => 1 } = {}) {
     if (!webContents || webContents.isDestroyed()) throw new Error("browser tab is unavailable");
+    if (handedOver.has(webContents)) throw new Error(HANDED_OVER);
     const debuggerApi = webContents.debugger;
     let attachedHere = false;
     if (!debuggerApi.isAttached()) {
@@ -124,8 +148,10 @@ function createCdpBridge({ ttlMs = 30_000, port = 0 } = {}) {
     const close = () => {
       if (closed) return;
       closed = true;
+      live.get(webContents)?.delete(close);
       clearTimeout(expiry);
-      if (socket && socket.readyState < 2) socket.close(1000, "bridge closed");
+      // Cut at once: a closing handshake would leave the peer able to send until it answers.
+      socket?.terminate();
       wsServer.close();
       server.close();
       debuggerApi.off("message", onDebuggerMessage);
@@ -171,6 +197,7 @@ function createCdpBridge({ ttlMs = 30_000, port = 0 } = {}) {
     wsServer.on("connection", (connection) => {
       socket = connection;
       connection.on("message", async (raw) => {
+        if (closed) return;
         let message;
         try {
           message = JSON.parse(String(raw));
@@ -244,7 +271,7 @@ function createCdpBridge({ ttlMs = 30_000, port = 0 } = {}) {
         rawSocket.destroy();
         return;
       }
-      if (consumed || pathname !== `/cdp/${token}`) {
+      if (closed || consumed || pathname !== `/cdp/${token}`) {
         rawSocket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
         rawSocket.destroy();
         return;
@@ -266,6 +293,14 @@ function createCdpBridge({ ttlMs = 30_000, port = 0 } = {}) {
       if (!consumed) close();
     }, ttlMs);
     expiry.unref?.();
+    const connections = live.get(webContents) ?? new Set();
+    live.set(webContents, connections);
+    connections.add(close);
+    // Handed over while this connection was being made: it never leaves this function.
+    if (handedOver.has(webContents)) {
+      close();
+      throw new Error(HANDED_OVER);
+    }
 
     return {
       url: `ws://127.0.0.1:${address.port}/cdp/${token}`,
@@ -295,4 +330,4 @@ function createCdpBridge({ ttlMs = 30_000, port = 0 } = {}) {
   return { issue };
 }
 
-module.exports = { createCdpBridge };
+module.exports = { createCdpBridge, handOver };

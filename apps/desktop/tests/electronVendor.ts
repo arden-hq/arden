@@ -2,7 +2,7 @@
 // Tests that load a main-process module call this first, so the same names come from the source.
 import { plugin } from "bun";
 
-const STD_ENTRIES = ["atomic-file", "url", "vault-card", "vault-contact", "vault-key"];
+const STD_ENTRIES = ["atomic-file", "sleep", "url", "vault-card", "vault-contact", "vault-key"];
 
 export function useVendorSource(): void {
   plugin({

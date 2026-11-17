@@ -2,8 +2,15 @@ const { randomUUID } = require("node:crypto");
 const { BrowserToolHostError, safeDetail } = require("./browser-tool-errors.cjs");
 const { targetMiss } = require("./browser-targets.cjs");
 const { originMatches, redactSecrets } = require("./site-secrets.cjs");
-const { focusedCardFrameIs, typeCardField } = require("./browser-card-fill.cjs");
+const {
+  clickPay,
+  findCardFields,
+  findPayButton,
+  focusedCardFrameIs,
+  typeCardField
+} = require("./browser-card-fill.cjs");
 const { checkFocus, topFrameId, typedIntoChecked } = require("./browser-field-check.cjs");
+const { handOverTab } = require("./browser-card-gate.cjs");
 const { cardTitle } = require("./vendor/std.cjs");
 const { isRecord } = require("./unknown.cjs");
 
@@ -27,58 +34,19 @@ const SECRET_REFUSALS = {
 const TYPING_REFUSED =
   "Arden did not type this text, so nothing was changed. Take a fresh interactive snapshot, or ask the user to type it with Take control.";
 
-/** A digit as a page may write it: plain, or full width. */
-const anyDigit = (/** @type {string} */ digit) =>
-  `[${digit}${String.fromCharCode(0xff10 + Number(digit))}]`;
-
 /**
- * What may stand between two digits of a spaced number: up to three spacing characters, each one
- * character that is no letter or digit, or a URL escape such as %20.
+ * What a tool result must not show: the saved passwords typed into the tab's current page. A card
+ * is never matched against text: the tab it is typed in is handed over to the owner before the
+ * first character, and the agent gets nothing from it (`browser-card-gate.cjs`).
+ * @param {string} text @param {readonly string[]} values
  */
-const SPACING = "(?:[^0-9A-Za-z\\uFF10-\\uFF19]|%[0-9A-Fa-f]{2}){0,3}";
-
-/**
- * Hides a typed card number however a page or an address spaces or writes it: its digits in
- * order, plain or full width, with up to three spacing characters between any two (spaces of any
- * kind, dashes, dots, URL escapes such as %20), and no digit right before or after.
- * @param {string} text @param {readonly string[]} numbers
- */
-function redactNumbers(text, numbers) {
-  return numbers.reduce(
-    (current, number) =>
-      current.replace(
-        new RegExp(
-          `(?<![0-9\\uFF10-\\uFF19])${[...number].map(anyDigit).join(SPACING)}(?![0-9\\uFF10-\\uFF19])`,
-          "gu"
-        ),
-        "[saved secret]"
-      ),
-    text
-  );
-}
-
-/**
- * What a tool result must not show: the saved passwords typed into the tab's current page, and
- * the number of every card typed in this app session, in any tab. The security code is never
- * matched as text: at 3 or 4 digits that would tell the model which number it is; the tab it was
- * typed in belongs to the owner and is never read (`browser-card-gate.cjs`).
- * @typedef {{ values: readonly string[], numbers: readonly string[] }} Typed
- * @param {string} text @param {Typed} typed
- */
-const scrub = (text, typed) => redactNumbers(redactSecrets(text, typed.values), typed.numbers);
+const scrub = (text, values) => redactSecrets(text, values);
 
 const SCREENSHOT_REFUSED =
   "Arden typed a saved secret on this page, so it takes no screenshot of it until the page loads again. Use browser_snapshot instead.";
 
 const MARK_WORLD = 7_313;
 
-/** @type {Record<import("./browser-card-fill.cjs").CardFill["field"], string>} */
-const CARD_FIELD_WORDS = {
-  number: "number",
-  expiry: "expiry",
-  security_code: "security code",
-  name: "name on card"
-};
 const MARK_KEY = "__ardenSecretMark";
 
 /**
@@ -103,7 +71,7 @@ function readMark(contents) {
 
 /**
  * @param {unknown} value
- * @param {Typed} secrets
+ * @param {readonly string[]} secrets
  * @returns {unknown}
  */
 function redactValue(value, secrets) {
@@ -115,7 +83,7 @@ function redactValue(value, secrets) {
 
 /**
  * @param {Record<string, unknown>} input
- * @param {Typed} secrets
+ * @param {readonly string[]} secrets
  * @returns {Record<string, unknown>}
  */
 function redactRecord(input, secrets) {
@@ -236,9 +204,6 @@ function createSiteSecretTools({
   const marks = new WeakMap();
   /** @type {Set<string>} */
   const stopped = new Set();
-  /** The number of every card typed in this app session: scrubbed from every result. */
-  /** @type {Set<string>} */
-  const typedNumbers = new Set();
 
   /** @param {import("electron").WebContents} guest @param {Mark} current */
   const settle = async (guest, current) => {
@@ -262,12 +227,8 @@ function createSiteSecretTools({
     return existing?.token ?? randomUUID();
   };
 
-  /**
-   * @param {import("./browser-manager.cjs").BrowserTab} tab
-   * @param {{ values: readonly string[] }} typed
-   * @param {string} token
-   */
-  const mark = (tab, typed, token) => {
+  /** @param {import("./browser-manager.cjs").BrowserTab} tab @param {string} value @param {string} token */
+  const mark = (tab, value, token) => {
     const guest = tab.guest;
     if (!guest) return;
     let current = marks.get(guest);
@@ -278,20 +239,9 @@ function createSiteSecretTools({
       marks.set(guest, created);
       guest.on("did-navigate", () => void settle(guest, created));
     }
-    for (const value of typed.values) current.values.add(value);
+    current.values.add(value);
     current.epoch += 1;
     current.held = true;
-  };
-
-  /**
-   * From the first character of a card typed in a tab, the tab belongs to the owner for the rest
-   * of its life (`browser-card-gate.cjs`), and the card's number is scrubbed from every result.
-   * @param {import("./browser-manager.cjs").BrowserTab} tab @param {string} shop @param {string} number
-   */
-  const handOver = (tab, shop, number) => {
-    tab.cardTyped = true;
-    tab.cardShop = shop;
-    typedNumbers.add(number);
   };
 
   /** @param {import("./browser-manager.cjs").BrowserTab} tab @returns {string[]} */
@@ -300,21 +250,15 @@ function createSiteSecretTools({
     return current?.held ? [...current.values] : [];
   };
 
-  /** @param {unknown} sessionId @param {unknown} tabRef */
-  const tabOfRef = (sessionId, tabRef) => {
-    if (typeof sessionId !== "string" || typeof tabRef !== "string") return undefined;
+  /** @param {unknown} sessionId @param {unknown} tabRef @returns {string[]} */
+  const typedIntoRef = (sessionId, tabRef) => {
+    if (typeof sessionId !== "string" || typeof tabRef !== "string") return [];
     try {
-      return requireTab(sessionId, tabRef);
+      return typedInto(requireTab(sessionId, tabRef));
     } catch {
-      return undefined;
+      return [];
     }
   };
-
-  /** @param {import("./browser-manager.cjs").BrowserTab | undefined} tab @returns {Typed} */
-  const typedIn = (tab) =>
-    tab === undefined
-      ? { values: [], numbers: [...typedNumbers] }
-      : { values: typedInto(tab), numbers: [...typedNumbers] };
 
   /**
    * The tab an approved fill acts on: still on the snapshot's profile, site and revision.
@@ -341,11 +285,12 @@ function createSiteSecretTools({
   };
 
   /**
-   * The checkout with a saved card, in one call: Arden checks every card field (approval, place,
-   * frame, kind) before typing any, then types them and clicks the shop's Pay button, all by refs
-   * from the snapshot taken before. From the first character typed the tab belongs to the owner
-   * (`handOver`), also when the call fails half way: the agent can only close it. The values never
-   * leave this process.
+   * The checkout with a saved card, in one call. While the agent's connection is still there,
+   * Arden finds every card field and the Pay button by the agent's refs and checks each field
+   * (approval, place, frame, kind); nothing is typed. Then the tab is handed over to the owner:
+   * the agent's connection and its agent-browser process are gone, and none can be made again,
+   * before the first character of the card. Last, with its own debugger only, Arden types the
+   * fields and clicks Pay. The values never leave this process.
    * @param {string} sessionId
    * @param {import("./browser-card-fill.cjs").CardCheckout} operation
    * @param {AbortSignal | undefined} signal
@@ -371,30 +316,27 @@ function createSiteSecretTools({
       );
     }
     tab.revision += 1;
+    const fields = await findCardFields({
+      adapter,
+      tab,
+      shop: origin,
+      grant,
+      fields: operation.fields,
+      signal
+    });
+    const pay = await findPayButton({ adapter, tab, payRef: operation.payRef, signal });
+    // The handover, before the first character: from here the agent can only close the tab.
+    handOverTab(tab, origin);
+    try {
+      await adapter.endSession(tab.id);
+    } catch {
+      throw new BrowserToolHostError(
+        "browser_action_failed",
+        "Arden's browser connection is not ready, so nothing was typed. Take a fresh snapshot and retry."
+      );
+    }
     const token = tokenFor(tab);
-    /** @param {(typeof operation.fields)[number]} item @param {boolean} dryRun */
-    const typeOne = (item, dryRun) =>
-      typeCardField({
-        adapter,
-        tab,
-        shop: origin,
-        pageOrigin: () => tabOrigin(tab),
-        grant,
-        card: saved.card,
-        field: item.field,
-        nodeRef: item.nodeRef,
-        signal,
-        dryRun,
-        beforeTyping: () => plantMark(guest, token),
-        onTyped: () => handOver(tab, origin, saved.card.number),
-        confirm: () =>
-          readMark(guest).then(
-            (found) => found === token,
-            () => false
-          )
-      });
-    for (const item of operation.fields) await typeOne(item, true);
-    for (const item of operation.fields) {
+    for (const kept of fields) {
       // The approval is checked again right before each field: it may have run out meanwhile.
       if (approval() !== grant) {
         throw new BrowserToolHostError(
@@ -402,11 +344,22 @@ function createSiteSecretTools({
           "The payment's approval ended before Arden typed every card field. Ask the user whether to pay again."
         );
       }
-      await typeOne(item, false);
+      await typeCardField({
+        tab,
+        shop: origin,
+        pageOrigin: () => tabOrigin(tab),
+        grant,
+        card: saved.card,
+        kept,
+        beforeTyping: () => plantMark(guest, token),
+        confirm: () =>
+          readMark(guest).then(
+            (found) => found === token,
+            () => false
+          )
+      });
     }
-    await adapter
-      .execute(tab.id, "click", [operation.payRef], { signal, timeoutMs: 10_000 })
-      .catch(() => undefined);
+    await clickPay(tab, pay);
     // The owner sees the payment tab in the browser pane; this does not take focus from another app.
     try {
       manager.selectTab(tab.id);
@@ -447,7 +400,7 @@ function createSiteSecretTools({
       nodeRef: operation.target.nodeRef,
       signal,
       token,
-      onTyped: () => mark(tab, { values: [value] }, token)
+      onTyped: () => mark(tab, value, token)
     });
     const current = manager.listTabs(sessionId).find((item) => item.tab_ref === tab.id);
     return {
@@ -550,21 +503,14 @@ function createSiteSecretTools({
      * @returns {Promise<T>}
      */
     redact: async (sessionId, tabRef, run) => {
-      const tab = tabOfRef(sessionId, tabRef);
-      const before = typedIn(tab);
-      const secrets = () => {
-        const after = typedIn(tab ?? tabOfRef(sessionId, tabRef));
-        return {
-          values: [...before.values, ...after.values],
-          numbers: [...before.numbers, ...after.numbers]
-        };
-      };
+      const before = typedIntoRef(sessionId, tabRef);
+      const secrets = () => [...before, ...typedIntoRef(sessionId, tabRef)];
       let output;
       try {
         output = await run();
       } catch (cause) {
         const values = secrets();
-        if (values.values.length === 0 && values.numbers.length === 0) throw cause;
+        if (values.length === 0) throw cause;
         if (!(cause instanceof BrowserToolHostError)) {
           throw new BrowserToolHostError(
             "browser_internal_error",
@@ -576,7 +522,7 @@ function createSiteSecretTools({
         throw cause;
       }
       const values = secrets();
-      if (values.values.length === 0 && values.numbers.length === 0) return output;
+      if (values.length === 0) return output;
       return {
         ...output,
         result: scrub(output.result, values),
@@ -586,16 +532,13 @@ function createSiteSecretTools({
     },
     /**
      * Prepares a page read of a tab before it is cut to size, so a cut cannot leave part of a
-     * typed value behind: typed values scrubbed, and in a tab a card was typed in, for the tab's
-     * whole life, every text field's value left out, so the security code cannot be read back.
+     * typed password behind.
      * @param {import("./browser-manager.cjs").BrowserTab} tab
      * @param {unknown} page
      */
     scrubPage: (tab, page) => {
-      const typed = typedIn(tab);
-      return typed.values.length === 0 && typed.numbers.length === 0
-        ? page
-        : redactValue(page, typed);
+      const values = typedInto(tab);
+      return values.length === 0 ? page : redactValue(page, values);
     }
   });
 }
