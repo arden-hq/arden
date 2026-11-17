@@ -5,7 +5,9 @@ import { CardHead } from "@/components/ui/CardParts";
 import { InlineError } from "@/components/ui/InlineError";
 import { respondToApproval } from "@/actions/approvals";
 import {
+  AMOUNT_SOURCE,
   cardRefusalLine,
+  frameSource,
   NO_TOUCH_ID,
   type VaultCardApproval
 } from "@/domain/approval/vaultCardApproval";
@@ -72,7 +74,8 @@ const REFUSALS: ReadonlySet<string> = new Set<CardPaymentRefusal>([
   "shop",
   "amount",
   "cancelled",
-  "no_approval"
+  "no_approval",
+  "frame"
 ]);
 const isRefusal = (answer: string): answer is CardPaymentRefusal => REFUSALS.has(answer);
 
@@ -121,6 +124,7 @@ export function PayCard({ approval, card, live, onDismissWith }: CardProps<"pay"
           <ApprovalSections kind="secret">
             <div className="text-sm text-ink">{card.card}</div>
             {card.reason && <div className="text-sm text-muted">{card.reason}</div>}
+            <div className="text-sm text-muted">{AMOUNT_SOURCE}</div>
             {touchId === false && <div className="text-sm text-muted">{NO_TOUCH_ID}</div>}
             {step.refused && <InlineError>{step.refused}</InlineError>}
           </ApprovalSections>
@@ -153,7 +157,7 @@ export function FrameCard({ approval, card, live, onDismissWith }: CardProps<"fr
         disabled={!live || step.busy}
         context={
           <ApprovalSections kind="secret">
-            <div className="text-sm text-ink">{`${card.shopHost} uses it to take payments.`}</div>
+            <div className="text-sm text-ink">{frameSource(card)}</div>
             <div className="text-sm text-muted">Arden does not know this payment company.</div>
             {step.refused && <InlineError>{step.refused}</InlineError>}
           </ApprovalSections>

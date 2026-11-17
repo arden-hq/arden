@@ -404,7 +404,8 @@ interface SavedVaultContact extends VaultContactFields {
 }
 
 /** Why a payment step opened nothing: no Touch ID on this Mac, the card is gone, the tab is gone
- *  or not on the shop, the amount is unreadable, Touch ID did not confirm, no payment is open. */
+ *  or not on the shop, the amount is unreadable, Touch ID did not confirm, no payment is open,
+ *  or the focused card field is not in a frame from the address the card names. */
 type CardPaymentRefusal =
   | "no_touch_id"
   | "no_card"
@@ -412,7 +413,8 @@ type CardPaymentRefusal =
   | "shop"
   | "amount"
   | "cancelled"
-  | "no_approval";
+  | "no_approval"
+  | "frame";
 
 /** A saved card as the renderer sees it: `@arden-hq/std/vault-card`'s safe fields. */
 type SavedVaultCard = import("@arden-hq/std/vault-card").CardSafeFields & {

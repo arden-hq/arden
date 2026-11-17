@@ -86,8 +86,17 @@ export function cardRefusalLine(refusal: CardPaymentRefusal, shopHost: string): 
       return NO_TOUCH_ID;
     case "no_approval":
       return "The payment on this tab has ended. Deny, and ask again to pay.";
+    case "frame":
+      return "The card field is no longer in this frame. Deny, and ask again.";
   }
 }
+
+/** Where the amount on the pay card comes from: the page, as read for Arden, not checked by it. */
+export const AMOUNT_SOURCE = "Arden read the amount on the page.";
+
+/** What Arden checked before raising the frame card: where the shop's card fields come from. */
+export const frameSource = (card: { readonly shopHost: string; readonly frameHost: string }) =>
+  `The card fields on ${card.shopHost} come from ${card.frameHost}.`;
 
 /** Without Touch ID on this Mac, the pay card offers only Deny and says why. */
 export const NO_TOUCH_ID = "This Mac can’t ask for Touch ID, so Arden can’t use saved cards.";
