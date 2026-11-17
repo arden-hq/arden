@@ -156,7 +156,13 @@ interface ArdenDesktopSignatures {
       }
     ) => Promise<unknown>;
     clearProfile: (profileRef: string) => Promise<boolean>;
-    saveSiteSecret: (request: { origin: string; name: string; value: string }) => Promise<boolean>;
+    /** Saves a password; without `value` the saved one stays and only the user name changes. */
+    saveSiteSecret: (request: {
+      origin: string;
+      name: string;
+      value?: string;
+      userName?: string;
+    }) => Promise<boolean>;
     listSiteSecrets: () => Promise<SavedSiteSecret[]>;
     deleteSiteSecret: (request: { origin: string; name: string }) => Promise<boolean>;
     captureStill: (tabRef: string) => Promise<BrowserStill | null>;
@@ -322,6 +328,7 @@ type BrowserSitePermission = "camera" | "microphone" | "location";
 interface SavedSiteSecret {
   origin: string;
   name: string;
+  userName?: string;
   savedAt?: string;
 }
 

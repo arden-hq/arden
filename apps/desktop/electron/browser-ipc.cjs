@@ -251,7 +251,8 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
           await siteSecrets.save({
             origin: request?.origin,
             name: request?.name,
-            value: request?.value
+            value: request?.value,
+            userName: request?.userName
           });
           return true;
         },

@@ -8,6 +8,7 @@ const TARGET = Object.freeze({
 const FORMAT_VERSION = 1;
 const MAX_SECRETS = 64;
 const MAX_VALUE_LENGTH = 4_096;
+const MAX_USER_NAME_LENGTH = 256;
 const SECRET_NAME = /^[a-z][a-z0-9_]{0,47}$/;
 
 class SiteSecretError extends Error {
@@ -44,8 +45,8 @@ function isRecord(value) {
 }
 
 /**
- * @typedef {{ origin: string, name: string, value: string, savedAt?: string }} SiteSecret
- * @typedef {{ origin: string, name: string, savedAt?: string }} SiteSecretEntry
+ * @typedef {{ origin: string, name: string, value: string, userName?: string, savedAt?: string }} SiteSecret
+ * @typedef {{ origin: string, name: string, userName?: string, savedAt?: string }} SiteSecretEntry
  * @typedef {{
  *   readDocument(target: { documentKey: string, binding: string }): Promise<unknown>,
  *   writeDocument(target: { documentKey: string, binding: string }, value: unknown): Promise<void>,
@@ -65,6 +66,22 @@ function secretValue(value) {
     !value.includes("\0")
     ? value
     : undefined;
+}
+
+/**
+ * The sign-in name typed with a password. It is not secret, so the list returns it.
+ * Blank means none; anything else that is not one line of text is refused.
+ * @param {unknown} value
+ * @returns {string | undefined | null} the user name, undefined for none, null when not valid
+ */
+function userName(value) {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return undefined;
+  return trimmed.length <= MAX_USER_NAME_LENGTH && !/[\u0000-\u001f\u007f]/.test(trimmed)
+    ? trimmed
+    : null;
 }
 
 /**
@@ -95,9 +112,26 @@ function parseDocument(document) {
     const value = isRecord(entry) ? secretValue(entry.value) : undefined;
     if (origin === undefined || name === undefined || value === undefined)
       throw new SiteSecretError("Saved site secrets could not be read");
+    const user = isRecord(entry) ? userName(entry.userName) : undefined;
+    if (user === null) throw new SiteSecretError("Saved site secrets could not be read");
     const saved = isRecord(entry) ? savedAt(entry.savedAt) : undefined;
-    return saved === undefined ? { origin, name, value } : { origin, name, value, savedAt: saved };
+    return withOptional({ origin, name, value }, user, saved);
   });
+}
+
+/**
+ * @template {object} T
+ * @param {T} base
+ * @param {string | undefined} user
+ * @param {string | undefined} saved
+ * @returns {T & { userName?: string, savedAt?: string }}
+ */
+function withOptional(base, user, saved) {
+  return {
+    ...base,
+    ...(user === undefined ? {} : { userName: user }),
+    ...(saved === undefined ? {} : { savedAt: saved })
+  };
 }
 
 /**
@@ -125,24 +159,51 @@ function createSiteSecrets({ vault }) {
   }
 
   /**
-   * @param {{ origin: unknown, name: unknown, value: unknown }} input
+   * Saves a password, or changes a saved one. Without a value, the saved value stays as it is
+   * and only the user name changes; that needs a saved password to change. Without a user name
+   * the saved one stays; an empty one removes it.
+   * @param {{ origin: unknown, name: unknown, value?: unknown, userName?: unknown }} input
    */
   async function save(input) {
     const origin = siteOrigin(input?.origin);
     const name = secretName(input?.name);
-    const value = secretValue(input?.value);
+    const keepsValue = input?.value === undefined;
+    const value = keepsValue ? undefined : secretValue(input?.value);
+    const keepsUser = input?.userName === undefined;
+    const user = userName(input?.userName);
     if (origin === undefined) throw new SiteSecretError("The site for this secret is not valid");
     if (name === undefined) throw new SiteSecretError("The secret's name is not valid");
-    if (value === undefined)
+    if (!keepsValue && value === undefined)
       throw new SiteSecretError(`A secret is 1 to ${MAX_VALUE_LENGTH} characters`);
-    return exclusive(async () => {
-      const kept = (await read()).filter(
-        (secret) => !(secret.origin === origin && secret.name === name)
+    if (user === null)
+      throw new SiteSecretError(
+        `A user name is 1 line of up to ${MAX_USER_NAME_LENGTH} characters`
       );
+    return exclusive(async () => {
+      const secrets = await read();
+      const same = (/** @type {SiteSecret} */ secret) =>
+        secret.origin === origin && secret.name === name;
+      const current = secrets.find(same);
+      const kept = secrets.filter((secret) => !same(secret));
+      if (value === undefined && current === undefined)
+        throw new SiteSecretError("There is no saved secret to change");
       if (kept.length >= MAX_SECRETS)
         throw new SiteSecretError(`Arden keeps at most ${MAX_SECRETS} site secrets`);
-      const secrets = [...kept, { origin, name, value, savedAt: new Date().toISOString() }];
-      await vault.writeDocument(TARGET, { version: FORMAT_VERSION, secrets });
+      const nextUser = keepsUser ? current?.userName : user;
+      const next =
+        value === undefined && current !== undefined
+          ? withOptional({ origin, name, value: current.value }, nextUser, current.savedAt)
+          : withOptional(
+              { origin, name, value: /** @type {string} */ (value) },
+              nextUser,
+              new Date().toISOString()
+            );
+      // A changed password keeps its place in the list; a new one goes last.
+      const written =
+        current === undefined
+          ? [...kept, next]
+          : secrets.map((secret) => (same(secret) ? next : secret));
+      await vault.writeDocument(TARGET, { version: FORMAT_VERSION, secrets: written });
     });
   }
 
@@ -177,9 +238,7 @@ function createSiteSecrets({ vault }) {
   function list() {
     return exclusive(async () =>
       (await read()).map((secret) =>
-        secret.savedAt === undefined
-          ? { origin: secret.origin, name: secret.name }
-          : { origin: secret.origin, name: secret.name, savedAt: secret.savedAt }
+        withOptional({ origin: secret.origin, name: secret.name }, secret.userName, secret.savedAt)
       )
     );
   }
