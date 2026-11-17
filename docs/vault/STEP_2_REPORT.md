@@ -9,9 +9,9 @@ The owner's words: "why do you think we build VAULT???"; keys work "as something
 1. The user saves a key in Settings → Vault → Keys: a plain name ("Todoist"), the key, and "Send only to" (one or more hosts, or a local address with a port such as `localhost:11434`). It is stored in the main process's encrypted vault beside the saved passwords, in a document the engine's broker refuses to read or write.
 2. The agent calls `vault_list` (names, variables, addresses, user names; never values), then `vault_use_key` with a reason. The card "Use your Todoist key?" says where Arden sends it; Allow once allows it for this run, Always allow saves a `vault_key` rule for this key (by its id) in this Space only, Deny refuses. No approval mode allows a key by itself: without the owner's answer or such a rule, the card asks, and waits in the chat when nobody is there. A key that is missing is asked for with `vault_ask_key`: the "Add a Todoist key" card with a masked field and an editable "Send only to" field holding the agent's suggestion; only what the owner leaves there is saved, saving allows the key for this run only, and no rule is created.
 3. Every later `exec_command` of the run (access network or host) gets `TODOIST_API_KEY` holding a fake value, plus `HTTPS_PROXY`/`HTTP_PROXY` (and lower case), `NO_PROXY=""`, `NODE_USE_ENV_PROXY=1` and the certificate variables (`NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`, `GIT_SSL_CAINFO`). The engine asks the app for these over the broker (`key_environment`) and never receives a value.
-4. The key proxy in the Electron main process opens (with its own certificate authority, made in memory at launch) only connections to an address on one of the run's keys, swaps the fake for the real key in request headers, and swaps the real key back to the fake in the response's headers and body. Everything else is passed through untouched, so it carries only the fake. It refuses rather than sends when it cannot swap safely.
-5. Every tool result of a run's toolset (its text, preview, text blocks, and a failure's message) passes through one scrub before the model reads it (`createToolset`'s `scrub`, set in the registry from `vaultResultScrub`): the engine asks the app where saved keys and passwords of 8 or more characters appear (`find_secrets`, ranges only) and replaces them with "[saved secret]". If that check fails, the text is withheld.
-6. When a run's runner ends (done, failed, stopped, or paused for a card), the engine tells the app (`end_key_session`) and the run's proxy token and fakes stop working; a resumed run gets new ones. The proxy also ends a session after an hour unused or six hours in all.
+4. The key proxy in the Electron main process opens (with its own certificate authority, made in memory at launch) only connections to an address on one of the run's keys and swaps the fake for the real key in request headers. Everything else is passed through untouched, so it carries only the fake. It refuses rather than sends when it cannot swap safely. **The security boundary: the real key is only ever sent to the addresses the owner listed.** The proxy also swaps the real key back to the fake in a listed address's answer and refuses answers it cannot read (compressed, a transfer coding other than chunked, a partial answer), but that is a best-effort last guard, not a promise: a listed service that hands the key back to its caller in an encoded form (base64, a JSON escape) would reveal it. This weak point is recorded in `VAULT_RESEARCH.md`.
+5. Every tool result of a run's toolset (its text, preview, text blocks, and a failure's message) passes through one scrub before the model reads it (`createToolset`'s `scrub`, set in the registry from `vaultResultScrub`): the engine asks the app where saved keys of 8 or more characters appear (`find_secrets`, ranges only; never saved site passwords, so printed guesses cannot test a password) and replaces them with "[saved secret]". If that check fails, the text is withheld. Like the answer swap, this is a last guard, not the boundary.
+6. When a run ends (done, failed or stopped; not when it pauses for a card), the engine forgets its grants and tells the app (`end_key_session`): the run's proxy token and fakes stop working, and its open connections through the proxy are closed. Every request on a kept-alive connection checks that its session is still live. The proxy also ends a session after an hour unused or six hours in all.
 
 ## What changed
 
@@ -67,17 +67,17 @@ The owner's words: "why do you think we build VAULT???"; keys work "as something
 
 ```
 PASS the test key is saved through the Vault bridge: saved
-PASS the renderer's list has no value: [{"id":"8d01bc47c1d65cc8192e7c76","name":"Todoist","variable":"TODOIST_API_KEY","addresses":["localhost:54451","localhost:54452"],"savedAt":"2026-11-17T04:53:04.437Z"}]
+PASS the renderer's list has no value: [{"id":"4e11c80c040738a5368cb42e","name":"Todoist","variable":"TODOIST_API_KEY","addresses":["localhost:60533","localhost:60534"],"savedAt":"2026-11-17T05:28:10.219Z"}]
 PASS the run finished
 PASS a card asked to use the key: vault_use_key, exec_command
-PASS the listed server got the real test value: ["Bearer tdk_e2eTEST1794891184389abcdefXYZ"]
-PASS the other server got only a fake of the same shape: ["Bearer poc_p4oMVDH4113820899782aaunnbPPE"]
+PASS the listed server got the real test value: ["Bearer tdk_e2eTEST1794893290174abcdefXYZ"]
+PASS the other server got only a fake of the same shape: ["Bearer qfg_y6dAKJT6011234109269jzucyrOCN"]
 PASS the transcript never holds the real value
 PASS nothing sent to the model holds the real value
 PASS the command printed the fake variable
 PASS the listed server's echo came back as the fake
 PASS the file with the real value was scrubbed
-PASS a listed server answering gzip is refused, and was asked for identity with its own Host: [{"host":"localhost:54452","encoding":"identity"}]
+PASS a listed server answering gzip is refused, and was asked for identity with its own Host: [{"host":"localhost:60534","encoding":"identity"}]
 PASS a finished run's proxy token is refused: status 407
 PASS in Never ask with no rule, the key's card still asks: Use your Todoist key?
 14/14 passed; output in .local/demos/vault/e2e
@@ -114,7 +114,7 @@ bun run lint / format:check / knip / depcruise   # ok
 tsc -p apps/desktop/electron/tsconfig.json       # ok
 ```
 
-Engine (second round): `typecheck:libs`, `typecheck:server`, `typecheck:cli`, `check:tells`, `check:decision-words`, `lint`, `format:check`, `knip`, `depcruise`, `test:libs` (all pass; loop 129, std 29), `test:server` (195 files, 1211 tests, 0 failed), `startup-without-credential.test.ts` (1 passed). `test:cli`, `test:dist`, the relay tests and `just speed` were not run.
+Engine (second round): `typecheck:libs`, `typecheck:server`, `typecheck:cli`, `check:tells`, `check:decision-words`, `lint`, `format:check`, `knip`, `depcruise`, `test:libs` (all pass; loop 129, std 29), `test:server` (third round: 1213 tests passed, 0 failed); app tests 86 pass; `key-e2e.mjs` 14/14 on engine 60a67c9, `startup-without-credential.test.ts` (1 passed). `test:cli`, `test:dist`, the relay tests and `just speed` were not run.
 
 Screenshots: `.local/demos/vault/shots-step2/` (51 files, light and dark, re-shot after the review fixes and the card-edge rule; added c05 use card with a local address, c06 ask card with a local address, c06b address refused, c07 name taken, c08 password card, c09 automation card): k01 keys, k02 row hover, k03 empty, k04 loading, k05 could not read, k06 add, k06b key shown, k06c save failed, k06d address refused, k06e name taken, k06f after add, k07 edit, k07b after edit (light), k08 delete confirm, c01 use-a-key card, c02 ask card, c02b typed, c02c shown, c03 saving, c04 save failed. Rig: `.local/demos/vault/` (`main.tsx`, `capture-step2.mjs`, `daemonStub.ts`): the real components on the demo daemon, with in-memory key and password stores.
 
@@ -133,34 +133,59 @@ The independent security review found the first version not safe to merge. Each 
 
 ### Card edges (owner, item 9)
 
-The owner's rule, after his correction: text has one inset on both sides (the card's content inset); a boxed field hangs out by its own text inset on both sides; the buttons end on the card's box edge (the field's box edge when the card has a field, the text edge when it has none); and the last button is as far from the bottom edge as from the end edge. One implementation in `components/layout/card-layout.css`: the card publishes `--approval-field-hang` / `--approval-field-hang-sm` (one per field size), a card with a hung field publishes `--approval-box-inset` (the automation frame always, a card holding `.approval-secret-field` through one `:has()` on that field), and the shared action row reads it for its end and bottom padding, with the content inset as the fallback. Deleted: `--automation-body-inset`, the per-field calc on `.approval-secret-field`, the document's own bottom padding, and the end-only title padding. Found on the way: the automation sections' grid gap (12px) also applied between its columns, so its text started 12px off the text line; `column-gap: 0` fixes it. The mail document's `--mail-body-hang` hangs typed text inside its own well, a different pattern, and was left as it is apart from the shared bottom padding; RedirectCard holds no field. Measured with `docs/vault/card-edges.mjs` on the rig (x in CSS pixels; the card spans 320 to 880):
+The owner's rule, after his correction: text has one inset on both sides (the card's content inset); a boxed field hangs out by its own text inset on both sides; the buttons end on the card's box edge (the field's box edge when the card has a field, the text edge when it has none); and the last button is as far from the bottom edge as from the end edge. One implementation in `components/layout/card-layout.css`: the card publishes `--approval-field-hang-sm` (since the third round the only box inset; the default-size one is gone), a card with a hung field publishes `--approval-box-inset` (the automation frame always, a card holding `.approval-secret-field` through one `:has()` on that field), and the shared action row reads it for its end and bottom padding, with the content inset as the fallback. Deleted: `--automation-body-inset`, the per-field calc on `.approval-secret-field`, the document's own bottom padding, and the end-only title padding. Found on the way: the automation sections' grid gap (12px) also applied between its columns, so its text started 12px off the text line; `column-gap: 0` fixes it. The mail document's `--mail-body-hang` hangs typed text inside its own well, a different pattern, and was left as it is apart from the shared bottom padding; RedirectCard holds no field. Measured with `docs/vault/card-edges.mjs` on the rig after the third round (x in CSS pixels; an undocked card spans 320 to 880, a docked one 0 to 1200 in the rig):
 
-| Card | Theme | Title / sentence / typed / error start x | Box from card left | Box from card right | Field box end x | Last button end x | Text inset (no field) | Last button to card end | Buttons to card bottom | Result |
+| Card | Theme | Title / sentence / typed / error / fact label / row label start x | Box from card left | Box from card right | Field box end x | Last button end x | Text inset (no field) | Last button to card end | Buttons to card bottom | Result |
 |---|---|---|---|---|---|---|---|---|---|---|
-| password card | light | 336 / 336 / 336 / 336 / 336 | 7 / 7 | 7 / 7 | 873 / 873 | 873 | – | 7 | 7 | pass |
-| use a key | light | 336 / 336 / – / – | – | – | – | 864 | 16 | 16 | 16 | pass |
-| use a local key | light | 336 / 336 / – / – | – | – | – | 864 | 16 | 16 | 16 | pass |
-| add a key | light | 336 / 336 / 336 / 336 / 336 | 7 / 7 | 7 / 7 | 873 / 873 | 873 | – | 7 | 7 | pass |
-| add a local key | light | 336 / 336 / 336 / 336 / – | 7 / 7 | 7 / 7 | 873 / 873 | 873 | – | 7 | 7 | pass |
-| automation | light | 336 / 336 / 336 / 336 / – | 8 / 3 | 8 / 3 | 877 | 877 | – | 3 | 3 | pass |
-| password card | dark | 336 / 336 / 336 / 336 / 336 | 7 / 7 | 7 / 7 | 873 / 873 | 873 | – | 7 | 7 | pass |
-| use a key | dark | 336 / 336 / – / – | – | – | – | 864 | 16 | 16 | 16 | pass |
-| use a local key | dark | 336 / 336 / – / – | – | – | – | 864 | 16 | 16 | 16 | pass |
-| add a key | dark | 336 / 336 / 336 / 336 / 336 | 7 / 7 | 7 / 7 | 873 / 873 | 873 | – | 7 | 7 | pass |
-| add a local key | dark | 336 / 336 / 336 / 336 / – | 7 / 7 | 7 / 7 | 873 / 873 | 873 | – | 7 | 7 | pass |
-| automation | dark | 336 / 336 / 336 / 336 / – | 8 / 3 | 8 / 3 | 877 | 877 | – | 3 | 3 | pass |
+| password card | light | 336 / 336 / 336 / 336 / 336 / – / – | 7 / 7 | 7 / 7 | 873 / 873 | 873 | – | 7 | 7 | pass |
+| use a key | light | 336 / 336 / – / – / – / – | – | – | – | 864 | 16 | 16 | 16 | pass |
+| use a local key | light | 336 / 336 / – / – / – / – | – | – | – | 864 | 16 | 16 | 16 | pass |
+| add a key | light | 336 / 336 / 336 / 336 / 336 / – / – | 7 / 7 | 7 / 7 | 873 / 873 | 873 | – | 7 | 7 | pass |
+| add a local key | light | 336 / 336 / 336 / 336 / – / – / – | 7 / 7 | 7 / 7 | 873 / 873 | 873 | – | 7 | 7 | pass |
+| automation | light | 336 / 336 / 336 / 336 / – / 336 / 336 | 8 / 7 | 8 / 7 | 873 | 873 | – | 7 | 7 | pass |
+| use a key, docked | light | 16 / 16 / – / – / – / – | – | – | – | 1184 | 16 | 16 | 16 | pass |
+| add a key, docked | light | 16 / 16 / 16 / 16 / – / – / – | 7 / 7 | 7 / 7 | 1193 / 1193 | 1193 | – | 7 | 7 | pass |
+| automation, docked | light | 16 / 16 / 16 / 16 / – / 16 / 16 | 8 / 7 | 8 / 7 | 1193 | 1193 | – | 7 | 7 | pass |
+| password card | dark | 336 / 336 / 336 / 336 / 336 / – / – | 7 / 7 | 7 / 7 | 873 / 873 | 873 | – | 7 | 7 | pass |
+| use a key | dark | 336 / 336 / – / – / – / – | – | – | – | 864 | 16 | 16 | 16 | pass |
+| use a local key | dark | 336 / 336 / – / – / – / – | – | – | – | 864 | 16 | 16 | 16 | pass |
+| add a key | dark | 336 / 336 / 336 / 336 / 336 / – / – | 7 / 7 | 7 / 7 | 873 / 873 | 873 | – | 7 | 7 | pass |
+| add a local key | dark | 336 / 336 / 336 / 336 / – / – / – | 7 / 7 | 7 / 7 | 873 / 873 | 873 | – | 7 | 7 | pass |
+| automation | dark | 336 / 336 / 336 / 336 / – / 336 / 336 | 8 / 7 | 8 / 7 | 873 | 873 | – | 7 | 7 | pass |
+| use a key, docked | dark | 16 / 16 / – / – / – / – | – | – | – | 1184 | 16 | 16 | 16 | pass |
+| add a key, docked | dark | 16 / 16 / 16 / 16 / – / – / – | 7 / 7 | 7 / 7 | 1193 / 1193 | 1193 | – | 7 | 7 | pass |
+| automation, docked | dark | 16 / 16 / 16 / 16 / – / 16 / 16 | 8 / 7 | 8 / 7 | 1193 | 1193 | – | 7 | 7 | pass |
+
+## Third round
+
+### Card edges, again (lead, A to C)
+
+- **A. One box inset for every approval card.** Every field in an approval card now takes the small field padding: `foundation.css` sets `--field-pad-inline` to the small value for fields inside `.approval-card`, `.approval-frame` and `.site-secret-card` (field metrics stay in foundation, as the `css:tokens` guard asks). The automation frame's details, its grid columns (`--automation-field-interior`) and its disclosure row all derive from the small padding, so its box inset is 7px like the key cards'. `--approval-field-hang` (the default-size one) is deleted. Shot c09: the buttons sit 7px in from the end and the bottom, clear of the corner.
+- **B. The dock.** Measured before: the dock's bottom was its own number (`--ask-dock-foot-bottom`: 14px, 12px for a mail document) while the end gap was 7px or 16px. Now the dock card publishes the docked card's insets (`--approval-content-inset` from `--ask-dock-inset`, and the box inset through the same `:has()` as the cards) and `--ask-dock-foot-bottom` reads the box inset, so the pager and the buttons sit on one line and the two gaps are equal: 7px with a field, 16px without (rows "docked" in the table).
+- **C.** The proxy's pass-through takes an `openTunnel` function; the test gives it a lookup that answers 203.0.113.10 once and checks the tunnel goes to 203.0.113.10 with one lookup.
+
+### Second security review (items 1 to 8)
+
+The boundary is stated in the proxy's header, in "How it works" and in `VAULT_RESEARCH.md`: the real key is only ever sent to the addresses the owner listed; the answer swap and the output scrub are last guards. The reviewer's `poc2/poc.cjs`, run against this code: the kept-alive connection reaches the service once (`upstreamSaw: ["REAL"]` for the first request only; the request after `end()` and the one after six hours never arrive), a new connection gets 407, the `Transfer-Encoding: gzip, chunked` answer becomes a 502 with nothing to unzip, and the two Range halves come back as the whole answer with the fake (`joinedContainsReal: false`). Each attack is a test in `vaultKeyProxy.test.ts`.
+
+1. Fixed: `forward` checks on every request that the session is still the run's and in time; `end()` and expiry close the run's connections.
+2. Fixed: on a request a key covers, a transfer coding other than chunked is refused; `transfer-encoding` is never copied back and `content-length` is not copied back on such a request (the proxy frames the answer).
+3. Fixed: `range` and `if-range` are dropped on such a request and a 206 is refused.
+4. Fixed: `find_secrets` looks for saved keys only (8 characters or more), never site passwords; tests both ways (a key is found, a password is not). The browser's own scrub of a password it typed is unchanged.
+5. Fixed: `vault_ask_key` refuses more than 3 addresses or one longer than 80 characters with a clear error; the main process refuses the same from the card (`fromCard`), the renderer does not draw an ask card past the limit, and the card's "Send only to" is a text box that grows, so every address is visible (shot c10). One rule: `fitsCard` in `@arden-hq/std/vault-key`.
+6. Fixed: an IPv4-mapped or IPv4-compatible IPv6 address is checked as its IPv4 address (`[::ffff:127.0.0.1]`, `[::ffff:7f00:1]`, `[::ffff:0:0]`, `[::127.0.0.1]` all refused for a sandboxed command; test).
+7. Fixed: grants are stored by the key's id, and forgotten when the run ends (not when it pauses: the first attempt cleared them on pause, which the end-to-end run caught; fixed and tested in `endsKeySessions`).
+8. Checked in code: a helper agent's run is a chat run in an agent session, built by the same `makeBuiltInChatRunners` (`chat/runner/built-in.ts`, the `sessionType === "agent"` branch), so it goes through `endsKeySessions`. `codeMode.call` runs tools through `options.toolset()`, which is `bound` in `tools/registry.ts` (`withMiddleware(coreToolset, …)`), and `coreToolset` is the one created with `scrub`.
 
 ## Not done, and why
 
 - The engine commits are only on the local branch `tim/vault`; nothing was pushed or pinned (as asked). Until they land on the engine's GitHub `main` and `just engine pin` runs, `just check` fails on its first step.
-- The live output a running command streams to the owner's chat is not scrubbed, and the saved full-output artifact file on disk is not either; every tool result the model reads (including a later read of that artifact) is. Values shorter than 8 characters are not scrubbed by this scrub.
+- The live output a running command streams to the owner's chat is not scrubbed, and the saved full-output artifact file on disk is not either; every tool result the model reads (including a later read of that artifact) is scrubbed of saved keys. Saved site passwords and values shorter than 8 characters are not looked for by this scrub (on purpose: see the second review, item 4).
 - The proxy swaps keys in request headers only. A fake in the URL of a listed host is refused; a fake in a request body goes out as the fake.
 - A helper agent's run has its own run id, so it calls `vault_use_key` itself (a saved Always allow answers it without a card).
 - A sandboxed command without network gets no keys. A user's own upstream proxy is not chained while keys are active.
 - The certificate authority is new at each app launch: a command left running across a restart loses its proxy.
 - On Linux the "no local services" limit for sandboxed commands is held by the proxy only; bubblewrap shares the host's network.
 - The cards were captured in the rig and answered by request in the end-to-end run, not clicked in the live app.
-- A docked card (the ask dock) keeps the dock's own bottom padding (`--ask-dock-foot-bottom`: 14px, 12px for a mail document), so there the bottom gap is not equal to the end gap (7px with a key field, 16px without). The dock case was not measured in the rig.
-- In the automation card the rule puts the buttons 3px from the card's end and bottom edges, because its instructions field hangs out 13px from the text line; this follows the rule as given, and looks tight against the card's corner (shot c09). It may need the owner's eye.
 - The development ledger is in this worktree's `.local/ledgers/vault-step-2-keys`: writing into the main checkout's `.local` was refused by the tool's safety check.
 - The independent reviewer: the lead runs it.
