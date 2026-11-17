@@ -20,7 +20,9 @@ export function openWorkPeek({
   // `loadTurnWork` reads the current chat only, and it skips a turn it already holds or is loading.
   const missing =
     selectTurnWork(state, turnId).page === undefined && selectTurnSteps(state, turnId).length === 0;
-  if (missing && state.currentSessionId === sessionId) void loadTurnWork(turnId);
+  // A running turn is not stored yet (the route answers 404); its steps arrive live.
+  const running = state.currentTurnId === turnId;
+  if (missing && !running && state.currentSessionId === sessionId) void loadTurnWork(turnId);
 }
 
 export function closeWorkPeek(): void {
