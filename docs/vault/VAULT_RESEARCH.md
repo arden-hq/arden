@@ -135,6 +135,7 @@ The whole design was compared with Grok Bot, Muse, Claude and Codex, from local 
 - **Card fields inside payment frames.** Solved in the design on 2026-11-17, see "Payment frames: the fix" below. Owner: "we need to fix that".
 - **The shop page gets the real card**, as in any online purchase. A fake page that the owner approves gets it too. The shop's address on the approval card is the only guard.
 - **A listed service can hand a key back.** The guarantee for keys is that the real key is only ever sent to the addresses the owner listed on it. The proxy also swaps the key back to its stand-in in a listed service's answer and refuses answers it cannot read (compressed, encoded in transfer, sent in parts), but that is a best-effort last guard: a listed service that returns the key to its caller in an encoded form (base64, a JSON escape) would reveal it to the command and so to the agent. Decided 2026-11-17 after two review rounds found ways around the answer scrub.
+- **A local address gets the key, whoever listens there.** A key whose address is on this Mac (for example `localhost:11434`) goes to whatever program is listening on that address. A command the owner allowed to run with host access could start its own listener there while the real service is not running, and receive the key. A sandboxed command cannot: the sandbox refuses to bind a port. The key cards already say "Any program on this Mac that listens on localhost:11434 can receive it." Accepted on 2026-11-17 after the third security review.
 
 ## What Arden needs to build (2026-11-17)
 
