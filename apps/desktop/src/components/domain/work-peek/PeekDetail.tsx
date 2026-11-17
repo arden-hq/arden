@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { operationLabel } from "@/domain/activity/operationLabel";
 import { activityItemStatus } from "@/domain/activity/agent";
 import { isActiveAgentStatus } from "@/domain/run/agentStatus";
+import { hasStoredResult } from "@/domain/work/workPeek";
 import type { useHelperSteps } from "@/hooks/useHelperSteps";
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
 import type { ActivityItem, BackgroundAgent } from "@/stores/types";
@@ -110,7 +111,7 @@ export function StepBody({
           ))}
         </Card>
       )}
-      {finished && (held || address !== null) && (
+      {finished && hasStoredResult(item) && (held || address !== null) && (
         <FullResult
           key={item.id}
           text={held ? item.result : undefined}

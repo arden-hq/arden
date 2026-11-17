@@ -18,6 +18,12 @@ export function stepState(item: ActivityItem): StepState {
   return item.waiting === true || isAskCall(item.kind) ? "waiting" : "running";
 }
 
+/** False for a step the model provider ran itself (its web search): the engine keeps no result
+ *  text for it, so `/session/tool-call` answers 404. Its sources are all there is to show. */
+export function hasStoredResult(item: ActivityItem): boolean {
+  return item.toolExecution !== "provider";
+}
+
 /** True for a step the owner reads as work. `display` is the tool catalog lookup, passed in so
  *  this file stays free of the store and runs without a DOM. */
 export function isPeekStep(
@@ -36,7 +42,11 @@ export function foldTail<T>(
   items: readonly T[],
   cap: number,
   open: boolean
-): { readonly hidden: number; readonly shown: readonly T[]; readonly first: number } {
+): {
+  readonly hidden: number;
+  readonly shown: readonly T[];
+  readonly first: number;
+} {
   if (open || items.length <= cap) return { hidden: 0, shown: items, first: 0 };
   const first = items.length - cap;
   return { hidden: first, shown: items.slice(first), first };

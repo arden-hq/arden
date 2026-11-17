@@ -11,7 +11,7 @@ import { MessageBox } from "@/components/layout/MessageBox";
 import { ActionTime } from "@/components/layout/ActionTime";
 import { useStore, type State } from "@/stores";
 import { openWorkPeek } from "@/actions/workPeek";
-import { selectTurnSteps } from "@/stores/work-peek";
+import { selectTurnSpawnedChildIds, selectTurnSteps } from "@/stores/work-peek";
 import { selectTurnWork } from "@/stores/turn-work";
 import { hasVisibleTurnWork } from "@/domain/chat/turnWorkVisibility";
 import { turnAnswerId } from "@/features/chat/lib/phaseEntryOrder";
@@ -195,12 +195,19 @@ function answeredTurnWithSteps(state: State, id: string): string | undefined {
   // A turn that just ended can still carry the meta it started with (no work counted yet),
   // so steps already in the store count too.
   const counted = hasVisibleTurnWork({ turn: message?.turn ?? state.messages.get(turnId)?.turn });
-  const steps = selectTurnSteps(state, turnId).length;
-  // Work already loaded with no peek steps (plumbing only) has nothing to show.
+  // A helper started in the turn counts: a turn can hand all its work to one.
+  const steps =
+    selectTurnSteps(state, turnId).length + selectTurnSpawnedChildIds(state, turnId).length;
+  // Work already loaded with no peek steps and no helper (plumbing only) has nothing to show.
   const loaded = selectTurnWork(state, turnId).page !== undefined;
   if (steps === 0 && (!counted || loaded)) return undefined;
   const itemIds = state.order.filter((key) => state.messages.get(key)?.turnId === turnId);
-  return turnAnswerId(itemIds, (key) => state.messages.get(key)) === id ? turnId : undefined;
+  // A turn can end on a commentary line only (its answer comes in a later turn, after a helper
+  // reports), so its last assistant message carries the action then.
+  const carrier =
+    turnAnswerId(itemIds, (key) => state.messages.get(key)) ??
+    itemIds.findLast((key) => state.messages.get(key)?.role === "assistant");
+  return carrier === id ? turnId : undefined;
 }
 
 export function MessageTimestamp({ at, role = "assistant" }: { at: number; role?: MessageRole }) {
