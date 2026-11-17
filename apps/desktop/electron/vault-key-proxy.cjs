@@ -4,9 +4,13 @@
 // A connection to an address listed on one of the run's keys is opened here (with the proxy's
 // own certificate authority, `vault-key-certs.cjs`), and the fake value in a request header is
 // swapped for the real key as the request leaves. Every other connection is passed through
-// untouched, so it only ever carries the fake. Responses from a listed address have the real
-// key swapped back to the fake, so the command never reads it. Anything the proxy cannot do
-// safely is refused, never sent another way.
+// untouched, so it only ever carries the fake. Anything the proxy cannot do safely is refused,
+// never sent another way.
+//
+// The boundary: THE REAL KEY IS ONLY EVER SENT TO THE ADDRESSES THE OWNER LISTED. Swapping the
+// real key back to the fake in a listed address's answer (and refusing answers it cannot read:
+// compressed, encoded in transfer, in parts) is a best-effort last guard, not a promise: a listed
+// service that hands the key back in another form (base64, an escape) would reveal it.
 
 const crypto = require("node:crypto");
 const dns = require("node:dns/promises");
@@ -42,11 +46,14 @@ const HOP_BY_HOP = new Set([
  *   all: the command may reach this machine's own services anyway (host access).
  *   remote: a sandboxed command that may not; only a local address listed on its key is let through.
  * @typedef {{
+ *   runId: string,
  *   tokens: Partial<Record<ProxyReach, string>>,
  *   fakes: Map<string, string>,
  *   usedAt: number,
  *   createdAt: number,
- * }} RunKeys one run's fakes, and a proxy token for each reach its commands asked for
+ *   sockets: Set<import("node:stream").Duplex>,
+ * }} RunKeys one run's fakes, a proxy token for each reach its commands asked for, and the
+ *   connections opened with them (closed when the run's session ends)
  * @typedef {{ run: RunKeys, reach: ProxyReach }} Session what a token stands for
  * @typedef {{
  *   variables: Record<string, string>,
@@ -164,10 +171,12 @@ function createKeyProxy({
     prune(at);
     /** @type {RunKeys} */
     const current = sessions.get(runId) ?? {
+      runId,
       tokens: {},
       fakes: new Map(),
       usedAt: at,
-      createdAt: at
+      createdAt: at,
+      sockets: new Set()
     };
     current.usedAt = at;
     const token = current.tokens[reach] ?? crypto.randomBytes(24).toString("hex");
@@ -201,7 +210,32 @@ function createKeyProxy({
     if (held === undefined) return false;
     sessions.delete(runId);
     for (const token of Object.values(held.tokens)) if (token !== undefined) byToken.delete(token);
+    // A connection kept alive past the end must not carry the key again.
+    for (const socket of held.sockets) socket.destroy();
+    held.sockets.clear();
     return true;
+  }
+
+  /**
+   * Whether a session a connection was opened with is still the run's, and in time. Checked on
+   * every request, so a kept-alive connection stops with its run.
+   * @param {Session} held
+   */
+  function live(held) {
+    const at = now();
+    if (sessions.get(held.run.runId) !== held.run) return false;
+    if (expired(held.run, at)) {
+      prune(at);
+      return false;
+    }
+    held.run.usedAt = at;
+    return true;
+  }
+
+  /** @param {Session} held @param {import("node:stream").Duplex} socket */
+  function hold(held, socket) {
+    held.run.sockets.add(socket);
+    socket.once("close", () => held.run.sockets.delete(socket));
   }
 
   /** @param {number} at */
@@ -277,6 +311,7 @@ function createKeyProxy({
       return socket.end(
         statusLine(403, "A sandboxed command cannot reach this machine's services.")
       );
+    hold(held, socket);
     if (covered.length === 0) return tunnel(socket, head, { ...at, address: checked.address });
     socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
     if (head.length > 0) socket.unshift(head);
@@ -333,6 +368,11 @@ function createKeyProxy({
    */
   async function forward(request, response, target) {
     const held = target.session;
+    if (!live(held)) {
+      refuse(response, 407, "This run's keys have ended.");
+      request.socket.destroy();
+      return;
+    }
     let found;
     try {
       found = await keys.resolve([...held.run.fakes.keys()]);
@@ -389,8 +429,13 @@ function createKeyProxy({
       headers[header] = swapped(value, swaps, "fake");
     }
     headers.host = hostHeader(target);
-    // The answer is read for the key, so it must come uncompressed.
-    if (answered.length > 0) headers["accept-encoding"] = "identity";
+    if (answered.length > 0) {
+      // Best effort only: the boundary is that the key goes only to its listed addresses. The answer
+      // is still read for the key, so it must come whole and uncompressed.
+      headers["accept-encoding"] = "identity";
+      delete headers.range;
+      delete headers["if-range"];
+    }
     const options = {
       host: checked.address ?? target.host.replace(/^\[|\]$/g, ""),
       port: target.port,
@@ -406,6 +451,9 @@ function createKeyProxy({
       const encoding = String(incoming.headers["content-encoding"] ?? "identity")
         .trim()
         .toLowerCase();
+      const transfer = String(incoming.headers["transfer-encoding"] ?? "chunked")
+        .trim()
+        .toLowerCase();
       if (answered.length > 0 && encoding !== "identity" && encoding !== "") {
         incoming.destroy();
         return refuse(
@@ -414,10 +462,21 @@ function createKeyProxy({
           "The address answered compressed, so Arden could not check the answer for the key."
         );
       }
+      if (answered.length > 0 && (transfer !== "chunked" || incoming.statusCode === 206)) {
+        incoming.destroy();
+        return refuse(
+          response,
+          502,
+          "The address answered in a form Arden cannot check for the key (encoded or in parts)."
+        );
+      }
       /** @type {http.OutgoingHttpHeaders} */
       const back = {};
       for (const [header, value] of Object.entries(incoming.headers)) {
         if (value === undefined || header === "connection" || header === "keep-alive") continue;
+        // The proxy frames the answer itself: it may change as it is read.
+        if (header === "transfer-encoding") continue;
+        if (answered.length > 0 && header === "content-length") continue;
         back[header] = swapped(value, answered, "real");
       }
       response.writeHead(incoming.statusCode ?? 502, incoming.statusMessage, back);
@@ -535,8 +594,13 @@ function targetOf(authority, fallback) {
   };
 }
 
-/** @param {string} address an IP address */
-function isLocalAddress(address) {
+/**
+ * An address on this machine or no machine: loopback, unspecified, link-local, and the IPv6 forms
+ * that wrap them (an IPv4-mapped or IPv4-compatible address is checked as its IPv4 address).
+ * @param {string} input an IP address
+ */
+function isLocalAddress(input) {
+  const address = ipv4Inside(input) ?? input;
   const list = new net.BlockList();
   list.addSubnet("127.0.0.0", 8, "ipv4");
   list.addSubnet("0.0.0.0", 8, "ipv4");
@@ -544,8 +608,33 @@ function isLocalAddress(address) {
   list.addAddress("::1", "ipv6");
   list.addAddress("::", "ipv6");
   list.addSubnet("fe80::", 10, "ipv6");
-  const family = net.isIPv6(address) ? "ipv6" : "ipv4";
-  return list.check(address, family) || /^::ffff:127\./i.test(address);
+  return list.check(address, net.isIPv6(address) ? "ipv6" : "ipv4");
+}
+
+/**
+ * The IPv4 address inside an IPv4-mapped (::ffff:a.b.c.d) or IPv4-compatible (::a.b.c.d) IPv6
+ * address, in either spelling (dotted or hex groups); undefined for any other address.
+ * @param {string} address
+ * @returns {string | undefined}
+ */
+function ipv4Inside(address) {
+  if (!net.isIPv6(address)) return undefined;
+  const lower = address.toLowerCase();
+  const dotted = /^(?:0{0,4}:){0,5}(?:0{0,4}|ffff):((?:\d{1,3}\.){3}\d{1,3})$/.exec(
+    lower.replace(/^::/, "0::")
+  );
+  const [head = "", tail] = lower.split("::");
+  const left = head === "" ? [] : head.split(":");
+  const right = tail === undefined || tail === "" ? [] : tail.split(":");
+  if (right.some((group) => group.includes(".")) || left.some((group) => group.includes(".")))
+    return dotted?.[1];
+  const fill = tail === undefined ? [] : Array(8 - left.length - right.length).fill("0");
+  const groups = [...left, ...fill, ...right].map((group) => Number.parseInt(group, 16));
+  if (groups.length !== 8 || groups.slice(0, 5).some((group) => group !== 0)) return undefined;
+  if (groups[5] !== 0xffff && groups[5] !== 0) return undefined;
+  const high = groups[6] ?? 0;
+  const low = groups[7] ?? 0;
+  return [high >> 8, high & 0xff, low >> 8, low & 0xff].join(".");
 }
 
 /** @param {string} host */

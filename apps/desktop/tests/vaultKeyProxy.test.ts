@@ -5,6 +5,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { execFile } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import http from "node:http";
+import tls from "node:tls";
 import net from "node:net";
 import https from "node:https";
 import { tmpdir } from "node:os";
@@ -319,5 +320,158 @@ describe("the key proxy against a hostile command or service", () => {
     expect(status).toBe(200);
     expect(lookups).toEqual(["rebind.example"]);
     expect(connected).toEqual(["203.0.113.10"]);
+  });
+});
+
+// The second security review's proof (poc2/poc.cjs), as tests: a hand-written TLS service behind
+// the proxy, reached over one kept-alive connection, answering the way an attacker would.
+const upstreamAuthority = createCertificateAuthority();
+
+function tlsService(answer: (socket: tls.TLSSocket, request: { auth: string | undefined; head: string }) => void) {
+  const issued = upstreamAuthority.hostCertificate("localhost");
+  const seen: Array<string | undefined> = [];
+  const server = tls.createServer({ key: issued.key, cert: issued.cert }, (socket) => {
+    let buffer = "";
+    socket.on("data", (chunk: Buffer) => {
+      buffer += chunk.toString("latin1");
+      for (let end = buffer.indexOf("\r\n\r\n"); end >= 0; end = buffer.indexOf("\r\n\r\n")) {
+        const head = buffer.slice(0, end);
+        buffer = buffer.slice(end + 4);
+        const auth = /authorization: (.*)/i.exec(head)?.[1];
+        seen.push(auth);
+        answer(socket, { auth, head });
+      }
+    });
+    socket.on("error", () => undefined);
+  });
+  return new Promise<{ port: number; seen: Array<string | undefined>; close: () => void }>((resolve) =>
+    server.listen(0, "127.0.0.1", () => resolve({ port: portOf(server.address()), seen, close: () => server.close() }))
+  );
+}
+
+function tunnelThrough(proxyUrl: string, proxyCa: string, port: number): Promise<tls.TLSSocket> {
+  const proxy = new URL(proxyUrl);
+  return new Promise((resolve, reject) => {
+    const raw = net.connect(Number(proxy.port), "127.0.0.1", () =>
+      raw.write(
+        `CONNECT localhost:${port} HTTP/1.1\r\nHost: localhost:${port}\r\nProxy-Authorization: Basic ${Buffer.from(`arden:${proxy.password}`).toString("base64")}\r\n\r\n`
+      )
+    );
+    raw.once("data", (chunk: Buffer) => {
+      if (!/ 200 /.test(chunk.toString())) return reject(new Error(chunk.toString()));
+      const secure = tls.connect({ socket: raw, servername: "localhost", ca: [proxyCa] }, () => resolve(secure));
+      secure.on("error", reject);
+    });
+    raw.on("error", reject);
+  });
+}
+
+function sendOn(socket: tls.TLSSocket, path: string, fake: string, extra = ""): Promise<Buffer> {
+  return new Promise((resolve) => {
+    let out = Buffer.alloc(0);
+    const take = (chunk: Buffer) => {
+      out = Buffer.concat([out, chunk]);
+    };
+    socket.on("data", take);
+    if (!socket.destroyed)
+      socket.write(`GET ${path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer ${fake}\r\n${extra}\r\n`);
+    setTimeout(() => {
+      socket.off("data", take);
+      resolve(out);
+    }, 300);
+  });
+}
+
+describe("the key proxy against the second review's attacks", () => {
+  const proxyFor = async (port: number, now?: () => number) => {
+    const keys = { resolve: async () => [{ name: "Todoist", value: REAL, addresses: [`localhost:${port}`] }] };
+    const proxy = createKeyProxy({
+      keys,
+      directory: directory(),
+      upstreamCa: [upstreamAuthority.certificate],
+      ...(now === undefined ? {} : { now })
+    });
+    closers.push(proxy.close);
+    return proxy;
+  };
+
+  test("a kept-alive connection carries no key after the run ends, or after six hours", async () => {
+    const service = await tlsService((socket) => socket.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"));
+    closers.push(service.close);
+    let clock = 0;
+    const proxy = await proxyFor(service.port, () => clock);
+    const ended = await proxy.session({ runId: "run-keep", names: ["Todoist"], reach: "all" });
+    const socket = await tunnelThrough(ended.proxyUrl, proxy.certificate, service.port);
+    await sendOn(socket, "/1", ended.variables["Todoist"] ?? "");
+    proxy.end("run-keep");
+    await sendOn(socket, "/2", ended.variables["Todoist"] ?? "");
+    expect(service.seen).toEqual([`Bearer ${REAL}`]);
+
+    const aged = await proxy.session({ runId: "run-old", names: ["Todoist"], reach: "all" });
+    const kept = await tunnelThrough(aged.proxyUrl, proxy.certificate, service.port);
+    for (clock = 0; clock < 6 * 60 * 60 * 1000; clock += 30 * 60 * 1000) await sendOn(kept, "/", aged.variables["Todoist"] ?? "");
+    const seenBefore = service.seen.length;
+    await sendOn(kept, "/late", aged.variables["Todoist"] ?? "");
+    expect(service.seen).toHaveLength(seenBefore);
+  });
+
+  test("refuses an answer with a transfer coding other than chunked", async () => {
+    const service = await tlsService((socket, { auth }) => {
+      const body = zlib.gzipSync(Buffer.from(`you sent ${auth}`));
+      socket.write(`HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n${body.length.toString(16)}\r\n`);
+      socket.write(body);
+      socket.write("\r\n0\r\n\r\n");
+    });
+    closers.push(service.close);
+    const proxy = await proxyFor(service.port);
+    const session = await proxy.session({ runId: "run-te", names: ["Todoist"], reach: "all" });
+    const socket = await tunnelThrough(session.proxyUrl, proxy.certificate, service.port);
+    const out = await sendOn(socket, "/", session.variables["Todoist"] ?? "");
+    expect(out.toString("latin1").split("\r\n")[0]).toContain("502");
+    expect(out.toString("latin1")).not.toContain("gzip");
+    expect(out.includes(REAL)).toBe(false);
+  });
+
+  test("drops Range from a request that carries a key, and refuses a partial answer", async () => {
+    const service = await tlsService((socket, { auth, head }) => {
+      const full = Buffer.from(`you sent ${auth}`);
+      const range = /range: bytes=(\d+)-(\d*)/i.exec(head);
+      if (range === null) {
+        socket.write(`HTTP/1.1 200 OK\r\nContent-Length: ${full.length}\r\n\r\n`);
+        socket.write(full);
+        return;
+      }
+      const from = Number(range[1]);
+      const to = range[2] === "" ? full.length - 1 : Number(range[2]);
+      const part = full.subarray(from, to + 1);
+      socket.write(`HTTP/1.1 206 Partial Content\r\nContent-Range: bytes ${from}-${to}/${full.length}\r\nContent-Length: ${part.length}\r\n\r\n`);
+      socket.write(part);
+    });
+    closers.push(service.close);
+    const proxy = await proxyFor(service.port);
+    const session = await proxy.session({ runId: "run-range", names: ["Todoist"], reach: "all" });
+    const socket = await tunnelThrough(session.proxyUrl, proxy.certificate, service.port);
+    const fake = session.variables["Todoist"] ?? "";
+    const first = await sendOn(socket, "/", fake, "Range: bytes=0-29\r\n");
+    const second = await sendOn(socket, "/", fake, "Range: bytes=30-\r\n");
+    const joined = Buffer.concat([first, second]).toString("latin1");
+    expect(joined).not.toContain(REAL);
+    expect(joined).not.toContain(REAL.slice(0, 14));
+    expect(joined).not.toContain("206");
+  });
+
+  test("a sandboxed command cannot reach this Mac through an IPv4-mapped IPv6 address", async () => {
+    const seen: Seen[] = [];
+    const local = await echoServer(seen);
+    closers.push(local.close);
+    const keys = { resolve: async () => [{ name: "T", value: REAL, addresses: ["api.listed.example"] }] };
+    const proxy = createKeyProxy({ keys, directory: directory() });
+    closers.push(proxy.close);
+    const session = await proxy.session({ runId: "run-mapped", names: ["T"], reach: "remote" });
+    for (const host of ["[::ffff:127.0.0.1]", "[::ffff:7f00:1]", "[::ffff:0:0]", "[::127.0.0.1]"]) {
+      const answer = await rawRequest({ proxyUrl: session.proxyUrl, target: `http://${host}:${local.port}/`, headers: {} });
+      expect([host, answer.status]).toEqual([host, 403]);
+    }
+    expect(seen).toEqual([]);
   });
 });
