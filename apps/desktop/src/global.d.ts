@@ -140,7 +140,11 @@ interface ArdenDesktopSignatures {
         snapshot: import("@arden-hq/protocol/browser-scope").BrowserScopeSnapshot;
       } | null
     ) => Promise<boolean>;
-    open: (value: { url?: string; profile_ref?: string }) => Promise<BrowserTab>;
+    open: (value: {
+      url?: string;
+      profile_ref?: string;
+      from_tab_ref?: string;
+    }) => Promise<BrowserTab>;
     select: (tabRef: string) => Promise<BrowserTab>;
     close: (tabRef: string) => Promise<boolean>;
     command: (tabRef: string, command: "back" | "forward" | "reload") => Promise<BrowserTab>;

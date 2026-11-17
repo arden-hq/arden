@@ -3,6 +3,7 @@ const { BrowserToolHostError, safeDetail } = require("./browser-tool-errors.cjs"
 const { targetMiss } = require("./browser-targets.cjs");
 const { originMatches, redactSecrets } = require("./site-secrets.cjs");
 const {
+  afterHandover,
   clickPay,
   watchLeaving,
   findCardFields,
@@ -334,25 +335,13 @@ function createSiteSecretTools({
     const pay = await findPayButton({ adapter, tab, payRef: operation.payRef, signal });
     // The handover, before the first character: from here the agent can only close the tab.
     handOverTab(tab, origin);
-    try {
-      await adapter.endSession(tab.id);
-    } catch {
-      throw new BrowserToolHostError(
-        "browser_action_failed",
-        "Arden's browser connection is not ready, so nothing was typed. Take a fresh snapshot and retry."
-      );
-    }
     const token = tokenFor(tab);
+    let started = false;
     /** Types each kept field and clicks Pay, stopping before the next keystroke if the page leaves. */
     const typeAndPay = async (/** @type {() => boolean} */ left) => {
       for (const kept of fields) {
         // The approval is checked again right before each field: it may have run out meanwhile.
-        if (approval() !== grant) {
-          throw new BrowserToolHostError(
-            "browser_action_failed",
-            "The payment's approval ended before Arden typed every card field. Ask the user whether to pay again."
-          );
-        }
+        if (approval() !== grant) throw new Error("The payment's approval ended");
         await typeCardField({
           tab,
           shop: origin,
@@ -366,14 +355,20 @@ function createSiteSecretTools({
               (found) => found === token,
               () => false
             ),
-          left
+          left,
+          onKeystroke: () => {
+            started = true;
+          }
         });
       }
       await clickPay(tab, pay, left);
     };
     const leaving = watchLeaving(guest);
     try {
+      await adapter.endSession(tab.id);
       await typeAndPay(leaving.left);
+    } catch {
+      throw afterHandover(started);
     } finally {
       leaving.stop();
     }

@@ -391,7 +391,8 @@ function tabMenuEntries(tabs: readonly BrowserTab[], tabRef: string | undefined)
     {
       id: "duplicate",
       label: "Duplicate tab",
-      run: () => void browser.open({ url: tab.url, profile_ref: tab.profile_ref })
+      run: () =>
+        void browser.open({ url: tab.url, profile_ref: tab.profile_ref, from_tab_ref: tab.tab_ref })
     },
     { id: "reload", label: "Reload", run: () => void browser.command(tab.tab_ref, "reload") },
     { id: "sep", type: "separator" },

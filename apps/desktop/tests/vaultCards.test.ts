@@ -537,6 +537,13 @@ async function fillInto(page: ReturnType<typeof fakeTab>, requested: "number" | 
   return run([["@e3", requested]]);
 }
 
+/** After the handover with nothing typed: the tab is the user's now. */
+const UNTYPED =
+  "refused: Arden typed nothing of the card, but the tab now belongs to the user: Arden cannot read or use it any more. Ask the user to finish the payment in that tab, or open the checkout address in a new tab and ask with vault_pay again.";
+/** After the handover with typing started. */
+const UNCONFIRMED =
+  "refused: Arden started typing the card but could not confirm it. The tab now belongs to the user; ask them what it shows.";
+
 const PAID =
   "Arden typed the card and clicked Pay on booking.example. Arden cannot read or use that tab any more. The user sees it in the browser. Ask the user whether the payment went through, and what the shop says if it asks for anything more (for example a code from the bank).";
 
@@ -799,10 +806,30 @@ describe("the handover, before the first character of the card", () => {
         elements: { "@e3": inFrame(STRIPE, "number"), "@e4": inFrame(STRIPE, "number", 4), "@e9": PAY },
         ...change
       });
-      expect(await fillInto(page, "number")).toContain("changed while Arden was about to type");
+      expect(await fillInto(page, "number")).toBe(UNTYPED);
       expect(page.typed).toEqual([]);
       expect(page.tab.cardShop).toBe(SHOP);
     }
+  });
+
+  test("each way a checkout ends says what is true: before the handover the tab is still the agent's; after it, typed or not", async () => {
+    // Refused before the handover: nothing typed, the tab is still the agent's, take a fresh snapshot.
+    const before = fakeTab({ elements: { "@e3": onPage("csc"), "@e9": PAY } });
+    const refused = await fillInto(before, "number");
+    expect(refused).toContain("nothing was typed");
+    expect(before.tab.cardShop).toBeNull();
+    // Handed over, then nothing typed (the field changed): the tab is the user's.
+    const untyped = fakeTab({ elements: { "@e3": onPage("number"), "@e9": PAY }, gone: ["@e3"] });
+    expect(await fillInto(untyped, "number")).toBe(UNTYPED);
+    expect(untyped.typed).toEqual([]);
+    // Handed over, the first field typed, the second failed: typing started, and no "nothing was typed".
+    const half = fakeTab({ elements: { "@e3": onPage("number"), "@e4": onPage("csc", 4), "@e9": PAY }, gone: ["@e4"] });
+    const { run } = await paying(half);
+    expect(await run([["@e3", "number"], ["@e4", "security_code"]])).toBe(UNCONFIRMED);
+    expect(half.typed.map((typed) => typed.text)).toEqual([NUMBER]);
+    // Typed and Pay gone: unconfirmed too.
+    const unpaid = fakeTab({ elements: { "@e3": onPage("number"), "@e9": PAY }, gone: ["@e9"] });
+    expect(await fillInto(unpaid, "number")).toBe(UNCONFIRMED);
   });
 
   test("a navigation of the tab between two fields stops the typing before the next keystroke", async () => {
@@ -864,7 +891,7 @@ describe("the handover, before the first character of the card", () => {
         throw new Error("still running");
       }
     });
-    expect(await run([["@e3", "number"]])).toContain("nothing was typed");
+    expect(await run([["@e3", "number"]])).toBe(UNTYPED);
     expect(page.typed).toEqual([]);
     expect(page.tab.cardShop).toBe(SHOP);
   });
@@ -881,7 +908,7 @@ describe("the handover, before the first character of the card", () => {
     const grant = grantOf();
     let asked = 0;
     const { run } = await paying(page, grant, { grantFor: () => (asked++ === 0 ? grant : undefined) });
-    expect(await run([["@e3", "number"]])).toContain("approval ended");
+    expect(await run([["@e3", "number"]])).toBe(UNTYPED);
     expect(page.typed).toEqual([]);
   });
 
@@ -993,6 +1020,12 @@ describe("no connection to a handed-over tab", () => {
       await expect(bridgeModule.createCdpBridge().issue(stand(tab.guest))).rejects.toThrow("belongs to the user");
     const connection = await bridgeModule.createCdpBridge().issue(stand(before.guest));
     connection.close();
+    // The pane's Duplicate tab creates the copy from the tab (browser-ipc open, from_tab_ref).
+    const duplicate = await manager.createTab({ url: "about:blank", openerTabId: shop.id, select: false });
+    expect(duplicate.tab_ref).toBeString();
+    const copy = stand<{ cardShop: string | null; guest: unknown }>(manager.requireTab(duplicate.tab_ref));
+    expect(copy.cardShop).toBe(SHOP);
+    await expect(bridgeModule.createCdpBridge().issue(stand(copy.guest))).rejects.toThrow("belongs to the user");
     // A tab that sleeps and wakes gets a new web contents; it is handed over when it is bound.
     const woken = managed();
     stand<{ _bindGuest: (tab: unknown, page: unknown) => void }>(manager)._bindGuest(shop, woken);

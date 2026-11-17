@@ -210,10 +210,13 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
         },
         open: async (_event, value) => {
           if (!manager) throw new Error("Browser runtime is unavailable");
+          // A tab made from another one (Duplicate tab) is created from it, so a tab handed over
+          // to the owner for a card payment gives a handed-over tab (BrowserManager._registerTab).
           return manager.createTab({
             profile_ref: value?.profile_ref ?? "default",
             url: value?.url ?? "about:blank",
-            select: true
+            select: true,
+            ...(typeof value?.from_tab_ref === "string" ? { openerTabId: value.from_tab_ref } : {})
           });
         },
         select: (_event, tabRef) => manager?.selectTab(tabRef),

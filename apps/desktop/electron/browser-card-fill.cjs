@@ -300,6 +300,7 @@ async function findKept(tab, kept) {
  *   beforeTyping: () => Promise<void>,
  *   confirm: () => Promise<boolean>,
  *   left: () => boolean,
+ *   onKeystroke: () => void,
  * }} input
  */
 async function typeCardField({
@@ -311,7 +312,8 @@ async function typeCardField({
   kept,
   beforeTyping,
   confirm,
-  left
+  left,
+  onKeystroke
 }) {
   if (tab.ownership !== "agent") throw refuse("user");
   const found = await findKept(tab, kept);
@@ -350,6 +352,7 @@ async function typeCardField({
   const text = typedFor(card, kept.field, kept);
   // The tab's page started to go elsewhere: not one more keystroke.
   if (left()) throw unconfirmed();
+  onKeystroke();
   let typed = false;
   try {
     await own.debuggerApi.sendCommand("Input.insertText", { text }, again.session);
@@ -394,6 +397,21 @@ function watchLeaving(guest) {
     stop: () => void guest.off("did-start-navigation", onStart)
   };
 }
+
+/**
+ * What a checkout that fails after the handover tells the agent, decided here for every case:
+ * before any character of the card was sent, nothing was typed but the tab is the user's now;
+ * once one was, the typing could not be confirmed. (Before the handover, each refusal says
+ * nothing was typed and the tab is still the agent's.)
+ * @param {boolean} started whether a character of the card was sent to the page
+ */
+const afterHandover = (started) =>
+  started
+    ? unconfirmed()
+    : new BrowserToolHostError(
+        "browser_action_failed",
+        "Arden typed nothing of the card, but the tab now belongs to the user: Arden cannot read or use it any more. Ask the user to finish the payment in that tab, or open the checkout address in a new tab and ask with vault_pay again."
+      );
 
 const unconfirmed = () =>
   new BrowserToolHostError(
@@ -487,6 +505,7 @@ async function focusedCardFrameIs(tab, shop, frame) {
 }
 
 module.exports = {
+  afterHandover,
   watchLeaving,
   clickPay,
   expiryTyped,
