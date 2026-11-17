@@ -121,3 +121,6 @@ export { default as SquarePen } from "@hugeicons/core-free-icons/PencilEdit02Ico
 export { default as CloudIcon } from "@hugeicons/core-free-icons/CloudIcon";
 export { default as Download04Icon } from "@hugeicons/core-free-icons/Download04Icon";
 export { default as Flag01Icon } from "@hugeicons/core-free-icons/Flag01Icon";
+export { default as LockPasswordIcon } from "@hugeicons/core-free-icons/LockPasswordIcon";
+export { default as ViewIcon } from "@hugeicons/core-free-icons/ViewIcon";
+export { default as ViewOffSlashIcon } from "@hugeicons/core-free-icons/ViewOffSlashIcon";

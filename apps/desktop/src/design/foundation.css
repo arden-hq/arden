@@ -1462,7 +1462,7 @@ html[data-corners="square"] .switch-control-knob {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.arden-field-clear {
+.arden-field-action {
   width: var(--icon-size);
   height: var(--icon-size);
   display: grid;
@@ -1470,7 +1470,7 @@ html[data-corners="square"] .switch-control-knob {
   border-radius: var(--r-tag);
   color: inherit;
 }
-.arden-field-clear:hover {
+.arden-field-action:hover {
   color: var(--ink);
   background: var(--state-hover-bg);
 }

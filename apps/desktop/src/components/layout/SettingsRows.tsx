@@ -97,7 +97,8 @@ export function SettingsDataRow({
   wrap,
   muted,
   onContextMenu,
-  onKeyDown
+  onKeyDown,
+  onOpen
 }: {
   columns: DataColumns;
   lead?: ReactNode;
@@ -112,12 +113,17 @@ export function SettingsDataRow({
   muted?: boolean;
   onContextMenu?: ((event: MouseEvent<HTMLDivElement>) => void) | undefined;
   onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
+  /** The whole row is one button that opens the item (a dialog); the row then holds no other
+   *  control, so `end` stays empty. */
+  onOpen?: (() => void) | undefined;
 }) {
   const hasLead = columns === "connection" || columns === "archive" || columns === "rule";
   const hasCell = columns !== "skill" && columns !== "archive";
   const keepsEnd = columns !== "model" && columns !== "place" && columns !== "tool";
   return (
     <ListRow
+      as={onOpen === undefined ? "div" : "button"}
+      onClick={onOpen}
       data-settings-row="data"
       data-setting-columns={columns}
       data-muted={muted ? "" : undefined}

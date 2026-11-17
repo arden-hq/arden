@@ -1,6 +1,6 @@
-import type { InputHTMLAttributes, Ref, ReactNode } from "react";
+import { useState, type InputHTMLAttributes, type Ref, type ReactNode } from "react";
 import clsx from "clsx";
-import { X } from "@/components/icons";
+import { View, ViewOff, X } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
 import { FieldGroup } from "@/components/ui/FieldGroup";
 
@@ -21,6 +21,9 @@ interface InputField {
   clearable?: boolean;
   onClear?: () => void;
   clearLabel?: string;
+  /** A password field with an eye at its end that shows and hides what was typed. It shows only
+   *  the field's own value: a saved secret never comes back to the renderer to be shown. */
+  revealable?: boolean;
 }
 
 interface ContainedInput {
@@ -31,6 +34,7 @@ interface ContainedInput {
   clearable?: never;
   onClear?: never;
   clearLabel?: never;
+  revealable?: never;
 }
 
 interface SentenceInput {
@@ -41,6 +45,7 @@ interface SentenceInput {
   clearable?: never;
   onClear?: never;
   clearLabel?: never;
+  revealable?: never;
 }
 
 export function Input({
@@ -55,12 +60,15 @@ export function Input({
   clearable = false,
   onClear,
   clearLabel = "Clear",
+  revealable = false,
   id,
   className,
   "aria-describedby": describedBy,
   ...rest
 }: InputProps) {
-  const shelled = size === "command" || slotStart != null || slotEnd != null || clearable;
+  const [revealed, setRevealed] = useState(false);
+  const shelled =
+    size === "command" || slotStart != null || slotEnd != null || clearable || revealable;
   const hasValue = typeof rest.value === "string" ? rest.value !== "" : false;
   const showClear = clearable && hasValue && onClear !== undefined;
   return (
@@ -83,6 +91,7 @@ export function Input({
             data-size={shelled ? undefined : size}
             data-appearance={appearance}
             {...rest}
+            {...(revealable ? { type: revealed ? "text" : "password" } : {})}
           />
         );
         return shelled ? (
@@ -94,7 +103,7 @@ export function Input({
           >
             {slotStart}
             {input}
-            {(slotEnd != null || showClear) && (
+            {(slotEnd != null || showClear || revealable) && (
               <span className="arden-field-trailing">
                 {slotEnd != null && <span>{slotEnd}</span>}
                 {showClear && (
@@ -102,9 +111,22 @@ export function Input({
                     type="button"
                     onClick={onClear}
                     aria-label={clearLabel}
-                    className="arden-field-clear"
+                    className="arden-field-action"
                   >
                     <X size={ICON.MD} />
+                  </button>
+                )}
+                {revealable && (
+                  <button
+                    type="button"
+                    onClick={() => setRevealed(!revealed)}
+                    aria-label={revealed ? "Hide password" : "Show password"}
+                    aria-pressed={revealed}
+                    disabled={rest.disabled}
+                    tabIndex={rest.tabIndex}
+                    className="arden-field-action"
+                  >
+                    {revealed ? <ViewOff size={ICON.MD} /> : <View size={ICON.MD} />}
                   </button>
                 )}
               </span>
