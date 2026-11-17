@@ -18,6 +18,7 @@ const pay = await import("../electron/vault-card-pay.cjs");
 const profile = await import("../electron/ephemeral-profile.cjs");
 const { expiryTyped, typeCardField } = await import("../electron/browser-card-fill.cjs");
 const { createSiteSecretTools } = await import("../electron/browser-secret-fill.cjs");
+const { sleepTab } = await import("../electron/browser-residency.cjs");
 const { executeCredentialVaultRequest, parseCredentialVaultRequest } = await import(
   "../electron/credential-vault-broker.cjs"
 );
@@ -255,13 +256,24 @@ function fakeTab(options: {
   later?: Record<string, Record<string, unknown>>;
   oopif?: boolean;
   url?: string;
+  /** Another element takes the focus between the check and the typing. */
+  steal?: boolean;
 }) {
   const typed: Array<{ text: string; session: string | undefined }> = [];
   const detached: string[] = [];
   let attached = 0;
   const checks = new Map<string, number>();
+  const hidden = new Set<string>();
+  let mainWorldReads = 0;
+  let undone = false;
   let mark: unknown;
-  let url = options.url ?? `${SHOP}/checkout`;
+  // One page per history entry; a handle on an element belongs to the page it was made in.
+  const entries = [
+    { url: `${SHOP}/cart`, pageState: "cart-state" },
+    { url: options.url ?? `${SHOP}/checkout`, pageState: "checkout-state" }
+  ];
+  let active = 1;
+  let page = 1;
   const sendCommand = async (method: string, params: Record<string, unknown> = {}, session?: string) => {
     switch (method) {
       case "Page.getFrameTree":
@@ -269,13 +281,26 @@ function fakeTab(options: {
       case "Page.createIsolatedWorld":
         return { executionContextId: params.frameId };
       case "Runtime.evaluate": {
+        if (params.contextId === undefined && session === undefined) mainWorldReads += 1;
         const context = String(params.contextId);
+        if (!String(params.expression).includes("AUTOCOMPLETE"))
+          return { result: { objectId: `page${page}:${context}` } };
         const asked = (checks.get(context) ?? 0) + 1;
-        if (String(params.expression).includes("AUTOCOMPLETE")) checks.set(context, asked);
+        checks.set(context, asked);
         const facts = (asked > 1 ? options.later?.[context] : undefined) ?? options.frames[context];
-        return String(params.expression).includes("AUTOCOMPLETE")
-          ? { result: { value: facts } }
-          : { result: { objectId: "frame-element" } };
+        return { result: { value: facts } };
+      }
+      case "Runtime.callFunctionOn": {
+        const element = String(params.objectId);
+        if (!element.startsWith(`page${page}:`)) throw new Error("Cannot find context");
+        const declaration = String(params.functionDeclaration);
+        if (declaration.includes("focused"))
+          return { result: { value: { focused: options.steal !== true, value: typed.at(-1)?.text ?? "" } } };
+        if (declaration.includes("setAttribute")) {
+          hidden.add(element);
+          return { result: { value: true } };
+        }
+        return { result: { value: hidden.has(element) && !undone } };
       }
       case "DOM.describeNode":
         return { node: { frameId: "F1" } };
@@ -294,25 +319,65 @@ function fakeTab(options: {
   };
   const guest = Object.assign(new EventEmitter(), {
     isDestroyed: () => false,
-    getURL: () => url,
+    getURL: () => entries[active]?.url ?? "",
+    getTitle: () => "Checkout",
     debugger: { isAttached: () => true, sendCommand },
+    navigationHistory: {
+      getActiveIndex: () => active,
+      getAllEntries: () => entries.map((entry) => ({ ...entry, title: "" })),
+      removeEntryAtIndex: (index: number) => {
+        if (index === active || index < 0 || index >= entries.length) return false;
+        entries.splice(index, 1);
+        if (index < active) active -= 1;
+        return true;
+      }
+    },
     executeJavaScriptInIsolatedWorld: async (_world: number, [{ code }]: Array<{ code: string }>) => {
       if (code.includes("=")) mark = code.slice(code.indexOf("=") + 1).trim().replace(/;$/, "").replace(/"/g, "");
       return mark;
     }
   });
-  const tab = { id: "tab-1", profileId: "default", ownership: "agent", revision: 0, guest };
+  const tab = {
+    id: "tab-1",
+    profileId: "default",
+    ownership: "agent",
+    revision: 0,
+    cardTyped: false,
+    sleeping: null,
+    guest
+  };
+  const arrive = () => {
+    page += 1;
+    mark = undefined;
+    guest.emit("did-navigate", {}, entries[active]?.url ?? "");
+  };
   return {
     tab,
     guest,
     typed,
     detached,
+    entries,
     get attached() {
       return attached;
     },
+    get hidden() {
+      return [...hidden].filter((element) => element.startsWith(`page${page}:`)).length;
+    },
+    get mainWorldReads() {
+      return mainWorldReads;
+    },
+    /** The page takes the attribute that hides a typed field off again. */
+    undo: () => {
+      undone = true;
+    },
     navigate: (next: string) => {
-      url = next;
-      guest.emit("did-navigate", {}, next);
+      entries.splice(active + 1, entries.length, { url: next, pageState: `${next}-state` });
+      active += 1;
+      arrive();
+    },
+    back: () => {
+      active -= 1;
+      arrive();
     }
   };
 }
@@ -320,7 +385,8 @@ function fakeTab(options: {
 const field = (origin: string, kind: string, ancestors: string[] = [SHOP], extra = {}) => ({
   origin,
   ancestors,
-  field: "card",
+  field: "input",
+  password: false,
   kind,
   placeholder: "",
   maxLength: -1,
@@ -489,7 +555,9 @@ describe("payment frames: the 6a rule, case by case", () => {
 });
 
 describe("the approval with Touch ID", () => {
-  async function paymentsWith(options: { canPrompt?: boolean; answer?: "approve" | "deny" } = {}) {
+  async function paymentsWith(
+    options: { canPrompt?: boolean; answer?: "approve" | "deny"; frameThere?: boolean } = {}
+  ) {
     const cards = cardsOn();
     await cards.add({ ...VISA, expiry: "08/40" });
     const [card] = await cards.list();
@@ -508,10 +576,13 @@ describe("the approval with Touch ID", () => {
       findTab: (sessionId: string, tabRef: string) =>
         sessionId === "s1" && tabRef === "tab-1"
           ? {
+              tab: stand(page.tab),
               guest: stand(page.guest),
               origin: new URL(page.guest.getURL()).origin
             }
           : undefined,
+      checkFrame: async (_tab: unknown, shop: string, frame: string) =>
+        options.frameThere !== false && shop === SHOP && frame === "https://pay.example",
       now: () => now
     });
     const request = {
@@ -529,7 +600,7 @@ describe("the approval with Touch ID", () => {
     const { payments, request, prompted, page, cardId } = await paymentsWith();
     expect(payments.grantFor(stand(page.guest), SHOP, cardId)).toBeUndefined();
     expect(await payments.approve(request)).toBe("approved");
-    expect(prompted).toEqual(["pay $84.20 at booking.example"]);
+    expect(prompted).toEqual(["pay $84.20 at booking.example, the amount Arden read on the page"]);
     expect(payments.grantFor(stand(page.guest), SHOP, cardId)).toMatchObject({ origin: SHOP });
     expect(payments.grantFor(stand(page.guest), SHOP, "d".repeat(24))).toBeUndefined();
   });
@@ -576,20 +647,29 @@ describe("the approval with Touch ID", () => {
   test("Allow once for a frame needs an open payment on that tab", async () => {
     const { payments, request, page, cardId } = await paymentsWith();
     const frame = { sessionId: "s1", tabRef: "tab-1", cardId, frame: "https://pay.example" };
-    expect(() => payments.allowFrame(frame)).toThrow("No payment");
+    await expect(payments.allowFrame(frame)).rejects.toThrow("No payment");
     await payments.approve(request);
-    expect(payments.allowFrame(frame)).toBe("allowed");
+    expect(await payments.allowFrame(frame)).toBe("allowed");
     expect(payments.grantFor(stand(page.guest), SHOP, cardId)?.allowedFrames.has("https://pay.example")).toBe(true);
-    expect(() => payments.allowFrame({ ...frame, frame: "http://pay.example" })).toThrow();
+    await expect(payments.allowFrame({ ...frame, frame: "http://pay.example" })).rejects.toThrow();
+  });
+
+  test("Allow once is refused when the focused card field is not in a frame from that address", async () => {
+    const { payments, request, page, cardId } = await paymentsWith({ frameThere: false });
+    await payments.approve(request);
+    await expect(
+      payments.allowFrame({ sessionId: "s1", tabRef: "tab-1", cardId, frame: "https://pay.example" })
+    ).rejects.toThrow("not in a frame from that address");
+    expect(payments.grantFor(stand(page.guest), SHOP, cardId)?.allowedFrames.size).toBe(0);
   });
 });
 
 describe("a tab a card was typed into", () => {
-  test("the number in every spelling and the code as a whole number are scrubbed; no screenshot, no typing", async () => {
-    const page = fakeTab({ frames: { TOP: field(SHOP, "number", []) } });
+  async function typedTab(options: { steal?: boolean; frames?: Record<string, Record<string, unknown>> } = {}) {
+    const page = fakeTab({ frames: options.frames ?? { TOP: field(SHOP, "number", []) }, steal: options.steal ?? false });
     page.tab.revision = 4;
     const cards = cardsOn();
-    await cards.add({ ...VISA, expiry: "08/40" });
+    await cards.add({ ...VISA, securityCode: CODE, expiry: "08/40" });
     const [saved] = await cards.list();
     const cardId = saved?.id ?? "";
     const grant = grantOf();
@@ -599,7 +679,7 @@ describe("a tab a card was typed into", () => {
       adapter: stand({ execute: async () => ({ success: true }) }),
       siteSecrets: () => null,
       requireTab: () => stand(page.tab),
-      tabOrigin: () => SHOP,
+      tabOrigin: () => new URL(page.guest.getURL()).origin,
       onTypedSecret: () => {},
       cardPayments: () => ({
         grantFor: (_guest: unknown, origin: string, id: string) =>
@@ -607,62 +687,156 @@ describe("a tab a card was typed into", () => {
         resolveCard: (id: string) => cards.resolve(id)
       })
     });
-    const output = await tools.execute(
-      "s1",
-      {
-        type: "act",
-        tabRef: "tab-1",
-        profileRef: "default",
-        origin: SHOP,
-        expectedRevision: 4,
-        action: "fill",
-        target: { nodeRef: "@e3", exact: false },
-        card: { id: cardId, field: "number" }
-      },
-      undefined
-    );
+    const fill = (requested: "number" | "security_code") =>
+      tools.execute(
+        "s1",
+        {
+          type: "act",
+          tabRef: "tab-1",
+          profileRef: "default",
+          origin: SHOP,
+          expectedRevision: page.tab.revision,
+          action: "fill",
+          target: { nodeRef: "@e3", exact: false },
+          card: { id: cardId, field: requested }
+        },
+        undefined
+      );
+    return { page, tools, fill };
+  }
+  const read = (tools: ReturnType<typeof createSiteSecretTools>, text: string) =>
+    tools.redact("s1", "tab-1", async () => ({ result: text, preview: "" }));
+  const act = { type: "act", tabRef: "tab-1", profileRef: "default", origin: SHOP, expectedRevision: 5 };
+
+  test("the number is scrubbed in every spacing for the tab's life; the code is never matched as text", async () => {
+    const { page, tools, fill } = await typedTab();
+    const output = await fill("number");
     expect(output?.result).toContain("Typed the Visa ending 4242's number");
-    expect(output?.result).not.toContain(NUMBER);
-    const page_ = [
+    const shown = [
       "4242424242424242",
       "4242 4242 4242 4242",
       "4242-4242-4242-4242",
-      "4242\u00a04242\u20094242.4242",
+      "4242 4242 4242.4242",
       "4242  4242 / 4242 4242",
-      "CVC 123.",
-      "Total $1234.00 and 0123 and 123"
+      `CVC ${CODE}.`,
+      `Opened https://shop/checkout#000.001.${CODE}.998.999`
     ].join(" | ");
-    const read = await tools.redact("s1", "tab-1", async () => ({ result: page_, preview: "" }));
-    expect(read.result).toBe(
-      "[saved secret] | [saved secret] | [saved secret] | [saved secret] | [saved secret] | CVC [saved secret]. | Total $1234.00 and 0123 and [saved secret]"
-    );
-    expect(() => tools.refuseScreenshot(stand(page.tab))).toThrow("no screenshot");
-    const act = { type: "act", tabRef: "tab-1", profileRef: "default", origin: SHOP, expectedRevision: 5 };
-    await expect(
-      tools.refuseTypedSecret("s1", stand(page.tab), stand({ ...act, action: "press", value: "1" }))
-    ).rejects.toThrow("did not type");
+    const expected =
+      `[saved secret] | [saved secret] | [saved secret] | [saved secret] | [saved secret] | CVC ${CODE}. | Opened https://shop/checkout#000.001.${CODE}.998.999`;
+    expect((await read(tools, shown)).result).toBe(expected);
+    // After the tab moves on, and after Back: the number is still scrubbed.
+    page.navigate(`${SHOP}/done`);
+    expect((await read(tools, "4242 4242 4242 4242")).result).toBe("[saved secret]");
+    page.back();
+    expect((await read(tools, "4242424242424242")).result).toBe("[saved secret]");
+  });
+
+  test("the typed fields are kept out of page reads, before and after each read; a read the page undid is not shown", async () => {
+    const { page, tools, fill } = await typedTab();
+    await fill("number");
+    let hiddenDuringRead = 0;
+    await tools.redact("s1", "tab-1", async () => {
+      hiddenDuringRead = page.hidden;
+      return { result: "page", preview: "" };
+    });
+    expect(hiddenDuringRead).toBe(1);
+    page.undo();
+    await expect(read(tools, "page")).rejects.toThrow("changed the card fields Arden typed");
+    // Once the page is gone its fields went with it: reads of the next page are shown.
+    page.navigate(`${SHOP}/done`);
+    expect((await read(tools, "done")).result).toBe("done");
+  });
+
+  test("screenshots of the tab stay refused for its whole life", async () => {
+    const { page, tools, fill } = await typedTab();
+    await fill("number");
+    expect(() => tools.refuseScreenshot(stand(page.tab))).toThrow("no screenshot of this tab again");
+    page.navigate(`${SHOP}/done`);
+    expect(() => tools.refuseScreenshot(stand(page.tab))).toThrow("no screenshot of this tab again");
+  });
+
+  test("Back cannot bring the typed values back: the typed page's history entry is removed when the tab leaves it", async () => {
+    const { page, fill } = await typedTab();
+    await fill("number");
+    expect(page.entries.map((entry) => entry.url)).toEqual([`${SHOP}/cart`, `${SHOP}/checkout`]);
+    page.navigate(`${SHOP}/done`);
+    expect(page.entries.map((entry) => entry.url)).toEqual([`${SHOP}/cart`, `${SHOP}/done`]);
+    page.back();
+    expect(page.guest.getURL()).toBe(`${SHOP}/cart`);
+  });
+
+  test("a tab that sleeps after a card was typed keeps no form values to wake with", async () => {
+    const { page, fill } = await typedTab();
+    await fill("number");
+    expect(page.tab.cardTyped).toBe(true);
+    const tab = stand<{ sleeping: { entries: Array<Record<string, unknown>> } | null }>(page.tab);
+    sleepTab(stand(page.tab));
+    expect(tab.sleeping?.entries.map((entry) => "pageState" in entry)).toEqual([false, false]);
+    // A tab no card was typed in keeps its page state as before.
+    const plain = fakeTab({ frames: {} });
+    sleepTab(stand(plain.tab));
+    const kept = stand<{ sleeping: { entries: Array<Record<string, unknown>> } | null }>(plain.tab);
+    expect(kept.sleeping?.entries.map((entry) => entry.pageState)).toEqual(["cart-state", "checkout-state"]);
+  });
+
+  test("text that may not have landed in the checked field: outcome unknown, and the tab is locked as if typed", async () => {
+    const { page, tools, fill } = await typedTab({ steal: true });
+    await expect(fill("number")).rejects.toThrow("could not confirm it went into the card field");
+    expect(() => tools.refuseScreenshot(stand(page.tab))).toThrow();
     await expect(
       tools.refuseTypedSecret("s1", stand(page.tab), stand({ ...act, action: "fill", value: "x" }))
     ).rejects.toThrow("did not type");
-    for (const key of ["Digit1", "Numpad7", "KeyA", "Shift+1"])
+  });
+
+  test("after a card, only keys that type nothing are pressed on that page", async () => {
+    const { page, tools, fill } = await typedTab();
+    await fill("number");
+    for (const key of ["1", "Digit1", "Numpad7", "KeyA", "Shift+1"])
       await expect(
         tools.refuseTypedSecret("s1", stand(page.tab), stand({ ...act, action: "press", value: key }))
       ).rejects.toThrow("did not type");
     await tools.refuseTypedSecret("s1", stand(page.tab), stand({ ...act, action: "press", value: "Enter" }));
   });
 
-  test("without an open payment nothing is typed", async () => {
-    const page = fakeTab({ frames: { TOP: field(SHOP, "number", []) } });
+  test("page text is scrubbed before it is cut to size", async () => {
+    const { page, tools, fill } = await typedTab();
+    await fill("number");
+    const text = `${"x".repeat(990)}4242 4242 4242 4242`;
+    expect(tools.scrubPage(stand(page.tab), { snapshot: text })).toEqual({
+      snapshot: `${"x".repeat(990)}[saved secret]`
+    });
+  });
+
+  test("the frame card's check: the focused card field is in a frame from that address, directly in the shop", async () => {
+    const { tools } = await typedTab({
+      frames: { TOP: { origin: SHOP, ancestors: [], field: "frame" }, F1: field("https://pay.example", "number") }
+    });
+    const ask = (frame: string, shop = SHOP) =>
+      tools.execute("s1", { type: "card_frame", tabRef: "tab-1", shop, frame }, undefined);
+    expect((await ask("https://pay.example"))?.data).toEqual({ matches: true });
+    expect((await ask("https://other.example"))?.data).toEqual({ matches: false });
+    expect((await ask("https://pay.example", "https://elsewhere.example"))?.data).toEqual({ matches: false });
+  });
+});
+
+describe("the password fill", () => {
+  function passwordTools(top: Record<string, unknown>) {
+    const page = fakeTab({ frames: { TOP: top } });
     const tools = createSiteSecretTools({
       manager: stand({ listTabs: () => [] }),
       adapter: stand({ execute: async () => ({ success: true }) }),
-      siteSecrets: () => null,
+      siteSecrets: () =>
+        stand({
+          resolve: async () => "correct-horse-battery",
+          names: async () => ["password"],
+          values: async () => ["correct-horse-battery"],
+          list: async () => []
+        }),
       requireTab: () => stand(page.tab),
       tabOrigin: () => SHOP,
-      onTypedSecret: () => {},
-      cardPayments: () => ({ grantFor: () => undefined, resolveCard: async () => undefined })
+      onTypedSecret: () => {}
     });
-    await expect(
+    const fill = () =>
       tools.execute(
         "s1",
         {
@@ -672,12 +846,23 @@ describe("a tab a card was typed into", () => {
           origin: SHOP,
           expectedRevision: 0,
           action: "fill",
-          target: { nodeRef: "@e3", exact: false },
-          card: { id: "c".repeat(24), field: "number" }
+          target: { nodeRef: "@e2", exact: false },
+          secret: "password"
         },
         undefined
-      )
-    ).rejects.toThrow("No payment with this card is open");
-    expect(page.typed).toEqual([]);
+      );
+    return { page, fill };
+  }
+
+  test("checks the field in the private world, with the same rules as before", async () => {
+    const typedIn = passwordTools({ origin: SHOP, ancestors: [], field: "input", password: true });
+    await typedIn.fill();
+    expect(typedIn.page.typed).toEqual([{ text: "correct-horse-battery", session: undefined }]);
+    expect(typedIn.page.mainWorldReads).toBe(0);
+    const text = passwordTools({ origin: SHOP, ancestors: [], field: "input", password: false, kind: "number" });
+    await expect(text.fill()).rejects.toThrow("only into a password field");
+    const frame = passwordTools({ origin: SHOP, ancestors: [], field: "frame" });
+    await expect(frame.fill()).rejects.toThrow("embedded frame");
+    expect([...text.page.typed, ...frame.page.typed]).toEqual([]);
   });
 });

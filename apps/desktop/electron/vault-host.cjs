@@ -9,6 +9,7 @@ const { createVaultKeys } = require("./vault-keys.cjs");
 const { createVaultContacts } = require("./vault-contacts.cjs");
 const { createVaultCards } = require("./vault-cards.cjs");
 const { CardPaymentError, createCardPayments } = require("./vault-card-pay.cjs");
+const { focusedCardFrameIs } = require("./browser-card-fill.cjs");
 const { variableOf } = require("./vendor/std.cjs");
 
 /**
@@ -47,7 +48,7 @@ const NO_TOUCH_ID = {
  *   siteSecrets: ReturnType<typeof import("./site-secrets.cjs").createSiteSecrets>,
  *   tempDirectory: string,
  *   touchId?: import("./vault-card-pay.cjs").TouchId,
- *   findTab?: (sessionId: string, tabRef: string) => { guest: import("electron").WebContents, origin: string } | undefined,
+ *   findTab?: (sessionId: string, tabRef: string) => import("./vault-card-pay.cjs").AgentTab | undefined,
  * }} options
  */
 function createVaultHost({
@@ -60,7 +61,12 @@ function createVaultHost({
   const keys = createVaultKeys({ vault });
   const contacts = createVaultContacts({ vault });
   const cards = createVaultCards({ vault });
-  const payments = createCardPayments({ cards, touchId, findTab });
+  const payments = createCardPayments({
+    cards,
+    touchId,
+    findTab,
+    checkFrame: focusedCardFrameIs
+  });
   const proxy = createKeyProxy({
     keys,
     directory: path.join(tempDirectory, `arden-key-proxy-${process.pid}`)
@@ -175,7 +181,7 @@ function createVaultHost({
             })
           ),
         allowCardFrame: (_event, request) =>
-          answered(async () =>
+          answered(() =>
             payments.allowFrame({
               sessionId: request?.sessionId,
               tabRef: request?.tabRef,

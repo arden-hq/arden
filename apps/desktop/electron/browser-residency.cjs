@@ -74,6 +74,16 @@ function residentTabs(tabs, shown) {
 }
 
 /**
+ * A history entry without the page state Chromium keeps for it (form values, scroll).
+ * @param {import("electron").NavigationEntry} entry
+ * @returns {import("electron").NavigationEntry}
+ */
+function withoutPageState(entry) {
+  const { pageState: _pageState, ...kept } = entry;
+  return kept;
+}
+
+/**
  * @param {BrowserTab} tab
  * @returns {import("electron").WebContents | undefined} the page let go, or undefined when there is none or it cannot be kept
  */
@@ -82,7 +92,10 @@ function sleepTab(tab) {
   if (!guest || guest.isDestroyed()) return undefined;
   try {
     const history = guest.navigationHistory;
-    const entries = history.getAllEntries();
+    // A tab a card was typed in keeps no form values while it sleeps: waking would type them back.
+    const entries = history
+      .getAllEntries()
+      .map((entry) => (tab.cardTyped ? withoutPageState(entry) : entry));
     tab.sleeping = {
       url: guest.getURL() || "about:blank",
       title: guest.getTitle() || "New tab",

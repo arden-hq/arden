@@ -49,6 +49,7 @@ const { createBrowserScopes, parseScopeSnapshot } = require("./browser-scope.cjs
  *   loads: number,
  *   permissionRequest: import("./browser-permissions.cjs").PermissionRequest | null,
  *   onceGrant: import("./browser-permissions.cjs").PermissionTab["onceGrant"],
+ *   cardTyped: boolean,
  * }} BrowserTab
  */
 /** @typedef {ReturnType<typeof publicTab>} PublicTab */
@@ -322,7 +323,9 @@ class BrowserManager {
       lastUsedAt: Date.now(),
       loads: 0,
       permissionRequest: null,
-      onceGrant: null
+      onceGrant: null,
+      // Set once a saved card is typed in this tab: its history keeps no form values from then on.
+      cardTyped: false
     };
     this._tabs.set(id, tab);
     this._mount(tab, adopted);

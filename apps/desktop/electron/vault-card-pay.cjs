@@ -42,7 +42,8 @@ function secureOrigin(value) {
  * @typedef {"number" | "expiry" | "security_code" | "name"} CardFieldName
  * @typedef {{ cardId: string, origin: string, expiresAt: number, place: string | undefined, allowedFrames: Set<string>, title: string, amount: string }} CardGrant
  * @typedef {{ canPrompt(): boolean, prompt(reason: string): Promise<void> }} TouchId
- * @typedef {"no_touch_id" | "no_card" | "tab" | "shop" | "amount" | "cancelled" | "no_approval"} CardPaymentCode
+ * @typedef {"no_touch_id" | "no_card" | "tab" | "shop" | "amount" | "cancelled" | "no_approval" | "frame"} CardPaymentCode
+ * @typedef {{ tab: import("./browser-manager.cjs").BrowserTab, guest: import("electron").WebContents, origin: string }} AgentTab
  */
 
 /**
@@ -118,11 +119,18 @@ class CardPaymentError extends Error {
  * @param {{
  *   cards: Pick<ReturnType<typeof import("./vault-cards.cjs").createVaultCards>, "list" | "resolve">,
  *   touchId: TouchId,
- *   findTab: (sessionId: string, tabRef: string) => { guest: import("electron").WebContents, origin: string } | undefined,
+ *   findTab: (sessionId: string, tabRef: string) => AgentTab | undefined,
+ *   checkFrame?: (tab: import("./browser-manager.cjs").BrowserTab, shop: string, frame: string) => Promise<boolean>,
  *   now?: () => number,
  * }} options
  */
-function createCardPayments({ cards, touchId, findTab, now = Date.now }) {
+function createCardPayments({
+  cards,
+  touchId,
+  findTab,
+  checkFrame = async () => false,
+  now = Date.now
+}) {
   /** @type {WeakMap<import("electron").WebContents, CardGrant>} */
   const grants = new WeakMap();
   /** @type {WeakSet<import("electron").WebContents>} */
@@ -168,7 +176,7 @@ function createCardPayments({ cards, touchId, findTab, now = Date.now }) {
     if (tab.origin !== shop) throw new CardPaymentError("shop", "The tab is not on that shop");
     const site = new URL(shop).host;
     try {
-      await touchId.prompt(`pay ${amount.text} at ${site}`);
+      await touchId.prompt(`pay ${amount.text} at ${site}, the amount Arden read on the page`);
     } catch {
       throw new CardPaymentError("cancelled", "Touch ID did not confirm");
     }
@@ -206,11 +214,12 @@ function createCardPayments({ cards, touchId, findTab, now = Date.now }) {
 
   /**
    * The owner pressed "Allow once" on "Give your card to pay.example.com?": that frame address may
-   * get this card during the open approval only.
+   * get this card during the open approval only, and only when the focused card field of that
+   * tab really is in a frame from that address placed directly in the shop's page.
    * @param {{ sessionId: unknown, tabRef: unknown, cardId: unknown, frame: unknown }} request
-   * @returns {"allowed"}
+   * @returns {Promise<"allowed">}
    */
-  function allowFrame(request) {
+  async function allowFrame(request) {
     const frame = secureOrigin(request.frame);
     if (frame === undefined) throw new CardPaymentError("shop", "The frame's address is not https");
     const tab =
@@ -224,6 +233,8 @@ function createCardPayments({ cards, touchId, findTab, now = Date.now }) {
         : undefined;
     if (grant === undefined)
       throw new CardPaymentError("no_approval", "No payment with this card is open on that tab");
+    if (!(await checkFrame(tab.tab, grant.origin, frame).catch(() => false)))
+      throw new CardPaymentError("frame", "The card field is not in a frame from that address");
     grant.allowedFrames.add(frame);
     return "allowed";
   }

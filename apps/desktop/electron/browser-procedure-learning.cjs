@@ -136,7 +136,7 @@ function createBrowserLearningCapture(manager) {
     const after = await pageState(sessionId, tab?.tab_ref ?? operation.tabRef);
     const procedure_learning = captureMark(before, after, {
       acts: operation.type === "act",
-      secret: operation.secret !== undefined
+      secret: operation.secret !== undefined || operation.card !== undefined
     });
     return { ...output, data: { ...output.data, procedure_learning } };
   };

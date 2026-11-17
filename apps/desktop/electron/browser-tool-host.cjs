@@ -85,6 +85,7 @@ const WAIT_CONDITIONS = new Set(
  *   | { type: "wait", tabRef: string, condition: Exclude<WaitCondition, "download">, value: string, timeoutMs: number }
  *   | { type: "wait", tabRef: string, condition: "download", value?: undefined, timeoutMs: number }
  *   | { type: "site_secrets", origin: string }
+ *   | { type: "card_frame", tabRef: string, shop: string, frame: string }
  *   | ReturnType<typeof parsePermissionOperation>} BrowserOperation
  */
 /** @typedef {import("./browser-manager.cjs").BrowserTab} BrowserTab */
@@ -417,6 +418,13 @@ function parseOperation(value) {
   if (input.type === "permission") return parsePermissionOperation(input);
   if (input.type === "site_secrets")
     return { type: "site_secrets", origin: exactOrigin(input.origin) };
+  if (input.type === "card_frame")
+    return {
+      type: "card_frame",
+      tabRef: string(input.tabRef, "browser tab ref", { max: 128, pattern: TAB_REF }),
+      shop: exactOrigin(input.shop),
+      frame: exactOrigin(input.frame)
+    };
   throw new BrowserToolHostError("invalid_browser_request", "Unknown browser operation");
 }
 
@@ -615,7 +623,8 @@ function createBrowserToolHost({
             maxOutputChars: operation.maxChars
           })
         );
-        const result = boundPageData(page, operation.maxChars);
+        // Scrubbed before it is cut to size: a cut inside a typed value would leave part of it.
+        const result = boundPageData(secrets.scrubPage(tab, page), operation.maxChars);
         const current = requireSessionTab(manager, request.sessionId, tab.id);
         if (current !== tab || current.revision !== revision) {
           throw new BrowserToolHostError(

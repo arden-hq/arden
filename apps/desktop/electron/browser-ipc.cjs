@@ -311,6 +311,7 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
       const guest = tab.guest;
       if (!guest || guest.isDestroyed() || tab.ownership !== "agent") return undefined;
       return {
+        tab,
         guest,
         origin: URL.canParse(guest.getURL()) ? new URL(guest.getURL()).origin : "null"
       };

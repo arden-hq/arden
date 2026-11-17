@@ -2,6 +2,13 @@ const { BrowserToolHostError, safeDetail } = require("./browser-tool-errors.cjs"
 const { targetMiss } = require("./browser-targets.cjs");
 const { frameDecision, placeAllowed } = require("./vault-card-pay.cjs");
 const { isOneOf, isRecord } = require("./unknown.cjs");
+const {
+  checkFocus,
+  frameOf,
+  frameSession,
+  topFrameId,
+  typedIntoChecked
+} = require("./browser-field-check.cjs");
 
 /**
  * The guarded card fill: Arden types one field of a saved card, in the shop's own page or in a
@@ -17,43 +24,6 @@ const FIELD_KINDS = Object.freeze({
   security_code: ["csc"],
   name: ["name"]
 });
-
-const CARD_FIELD_CHECK = `(() => {
-  const AUTOCOMPLETE = { "cc-number": "number", "cc-exp": "exp", "cc-exp-month": "month", "cc-exp-year": "year", "cc-csc": "csc", "cc-name": "name" };
-  const NAMES = {
-    cardnumber: "number", ccnumber: "number", cardno: "number", creditcardnumber: "number",
-    cvc: "csc", cvv: "csc", csc: "csc", cvc2: "csc", cvv2: "csc", securitycode: "csc", cardcvc: "csc",
-    exp: "exp", expiry: "exp", expdate: "exp", expirationdate: "exp", ccexp: "exp", cardexpiry: "exp",
-    expmonth: "month", ccexpmonth: "month", expirymonth: "month",
-    expyear: "year", ccexpyear: "year", expiryyear: "year",
-    ccname: "name", cardname: "name", nameoncard: "name", cardholder: "name", cardholdername: "name"
-  };
-  let element = document.activeElement;
-  while (element && element.shadowRoot && element.shadowRoot.activeElement)
-    element = element.shadowRoot.activeElement;
-  const origin = location.origin;
-  const ancestors = Array.from(location.ancestorOrigins || []);
-  if (!element || element === document.body || element === document.documentElement)
-    return { origin, ancestors, field: "none" };
-  if (["IFRAME", "FRAME", "OBJECT", "EMBED"].includes(element.tagName))
-    return { origin, ancestors, field: "frame" };
-  const type = String(element.type).toLowerCase();
-  if (element.tagName !== "INPUT" || !["text", "tel", "number", "password", ""].includes(type) || element.disabled || element.readOnly)
-    return { origin, ancestors, field: "other" };
-  const tokens = String(element.getAttribute("autocomplete") || "").toLowerCase().split(/\\s+/).filter(Boolean);
-  const named = [element.getAttribute("name"), element.id].map((value) => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, ""));
-  const kind = AUTOCOMPLETE[tokens[tokens.length - 1] || ""] || named.map((name) => NAMES[name]).find(Boolean);
-  if (!kind) return { origin, ancestors, field: "other" };
-  try { element.select(); } catch {}
-  return { origin, ancestors, field: "card", kind, placeholder: String(element.placeholder || "").slice(0, 40), maxLength: element.maxLength };
-})()`;
-
-const FOCUSED_FRAME = `(() => {
-  let element = document.activeElement;
-  while (element && element.shadowRoot && element.shadowRoot.activeElement)
-    element = element.shadowRoot.activeElement;
-  return element && ["IFRAME", "FRAME"].includes(element.tagName) ? element : null;
-})()`;
 
 const CARD_ID = /^[0-9a-f]{24}$/;
 /** @type {ReadonlySet<"number" | "expiry" | "security_code" | "name">} */
@@ -86,8 +56,6 @@ function parseCardFill(value, act) {
     throw new BrowserToolHostError("invalid_browser_request", "Invalid saved card field");
   return { id: input.id, field };
 }
-
-const WORLD_NAME = "arden-card-check";
 
 const CARD_REFUSALS = {
   origin:
@@ -154,73 +122,6 @@ function typedFor(card, field, focused) {
 }
 
 /**
- * @typedef {{
- *   sendCommand: (method: string, params?: Record<string, unknown>, sessionId?: string) => Promise<any>,
- * }} Debugger
- */
-
-/**
- * Runs the field check in a private world of one frame.
- * @param {Debugger} debuggerApi @param {string} frameId @param {string | undefined} session
- * @param {string} expression @param {boolean} byValue
- */
-async function inPrivateWorld(debuggerApi, frameId, session, expression, byValue) {
-  const world = await debuggerApi.sendCommand(
-    "Page.createIsolatedWorld",
-    { frameId, worldName: WORLD_NAME },
-    session
-  );
-  const evaluated = await debuggerApi.sendCommand(
-    "Runtime.evaluate",
-    { expression, contextId: world?.executionContextId, returnByValue: byValue },
-    session
-  );
-  return evaluated?.result;
-}
-
-/**
- * Arden's own debugging session for each cross-site frame of a tab, kept while the frame lives.
- * Detaching it was found (live, Electron 43) to drop the browser daemon's view of that frame, so
- * a session is attached once per frame and reused; it ends with the frame.
- * @type {WeakMap<object, Map<string, string>>}
- */
-const frameSessions = new WeakMap();
-
-/**
- * The session to talk to a frame through: Arden's own for a frame from another site (its own
- * target), or undefined for a frame from the shop's own site, reached through the page.
- * @param {object} contents @param {Debugger} debuggerApi @param {string} frameId
- */
-async function frameSession(contents, debuggerApi, frameId) {
-  const known = frameSessions.get(contents) ?? new Map();
-  frameSessions.set(contents, known);
-  const kept = known.get(frameId);
-  if (kept !== undefined) {
-    const alive = await debuggerApi
-      .sendCommand("Runtime.evaluate", { expression: "1", returnByValue: true }, kept)
-      .then(
-        () => true,
-        () => false
-      );
-    if (alive) return kept;
-    known.delete(frameId);
-  }
-  const attached = await debuggerApi
-    .sendCommand("Target.attachToTarget", { targetId: frameId, flatten: true })
-    .catch(() => undefined);
-  if (typeof attached?.sessionId !== "string") return undefined;
-  known.set(frameId, attached.sessionId);
-  return attached.sessionId;
-}
-
-/** @param {unknown} value */
-const facts = (value) => {
-  const result = isRecord(value) ? value : null;
-  const read = result && isRecord(result.value) ? result.value : null;
-  return read;
-};
-
-/**
  * Types one field of a saved card into the focused field of the shop's tab. The caller has
  * checked the snapshot, the tab's profile and site and the open approval.
  * @param {{
@@ -234,7 +135,7 @@ const facts = (value) => {
  *   nodeRef: string,
  *   signal: AbortSignal | undefined,
  *   beforeTyping: () => Promise<void>,
- *   onTyped: () => void,
+ *   onTyped: (fields: import("./browser-field-check.cjs").HeldField[]) => void,
  *   confirm: () => Promise<boolean>,
  * }} input
  * @returns {Promise<{ place: string }>}
@@ -267,69 +168,15 @@ async function typeCardField({
   const debuggerApi = contents && !contents.isDestroyed() ? contents.debugger : null;
   if (!contents || !debuggerApi?.isAttached()) throw refuse("unavailable");
   if (tab.ownership !== "agent") throw refuse("user");
-
-  /** @type {string | undefined} */
-  let session;
-  /** Where the field was checked: the top page, or the frame and its session. */
-  /** @type {{ frameId: string, session: string | undefined }} */
-  let checkedIn;
-  const tree = await debuggerApi.sendCommand("Page.getFrameTree").catch(() => undefined);
-  const topFrame = tree?.frameTree?.frame?.id;
-  if (typeof topFrame !== "string") throw refuse("unavailable");
-  checkedIn = { frameId: topFrame, session: undefined };
-  const top = facts(
-    await inPrivateWorld(debuggerApi, topFrame, undefined, CARD_FIELD_CHECK, true).catch(
-      () => undefined
-    )
-  );
+  const located = await locateCardField(contents, debuggerApi, shop, grant.allowedFrames);
+  if (located.kind === "refused") throw located.error;
+  const { focus, place, frameId, session } = located;
+  const kind = focus.facts?.kind;
   if (
-    pageOrigin() !== shop ||
-    top?.origin !== shop ||
-    !Array.isArray(top.ancestors) ||
-    top.ancestors.length !== 0
+    focus.facts?.field !== "input" ||
+    typeof kind !== "string" ||
+    !FIELD_KINDS[field].includes(kind)
   )
-    throw refuse("origin");
-
-  /** @type {Record<string, unknown> | null} */
-  let focused = top;
-  let place = shop;
-  if (top.field === "frame") {
-    const element = await inPrivateWorld(
-      debuggerApi,
-      topFrame,
-      undefined,
-      FOCUSED_FRAME,
-      false
-    ).catch(() => undefined);
-    const objectId = isRecord(element) ? element.objectId : undefined;
-    const described =
-      typeof objectId === "string"
-        ? await debuggerApi.sendCommand("DOM.describeNode", { objectId }).catch(() => undefined)
-        : undefined;
-    const frameId = described?.node?.frameId;
-    if (typeof frameId !== "string") throw refuse("field");
-    session = await frameSession(contents, debuggerApi, frameId);
-    focused = facts(
-      await inPrivateWorld(debuggerApi, frameId, session, CARD_FIELD_CHECK, true).catch(
-        () => undefined
-      )
-    );
-    if (focused?.field === "frame") throw refuse("nested");
-    const decision = frameDecision({
-      shop,
-      frameOrigin: focused?.origin,
-      ancestors: focused?.ancestors,
-      allowed: grant.allowedFrames
-    });
-    if (decision.kind === "refused") {
-      if (decision.reason !== "unknown") throw refuse(decision.reason);
-      throw new BrowserToolHostError("browser_action_failed", unknownFrame(decision.origin));
-    }
-    place = decision.origin;
-    checkedIn = { frameId, session };
-  }
-  const kind = focused?.kind;
-  if (focused?.field !== "card" || typeof kind !== "string" || !FIELD_KINDS[field].includes(kind))
     throw refuse("field");
   if (!placeAllowed(grant, field, place)) throw refuse("place");
   if (tab.ownership !== "agent") throw refuse("user");
@@ -341,55 +188,110 @@ async function typeCardField({
   }
   // The page may have moved focus or sent the frame elsewhere while the mark was planted: check
   // again, right before typing, that the same field in the same place has the focus.
-  const again = facts(
-    await inPrivateWorld(
-      debuggerApi,
-      checkedIn.frameId,
-      checkedIn.session,
-      CARD_FIELD_CHECK,
-      true
-    ).catch(() => undefined)
-  );
-  const topAgain =
-    checkedIn.frameId === topFrame
-      ? again
-      : facts(
-          await inPrivateWorld(debuggerApi, topFrame, undefined, CARD_FIELD_CHECK, true).catch(
-            () => undefined
-          )
-        );
+  const again = await locateCardField(contents, debuggerApi, shop, grant.allowedFrames);
   if (
-    again?.origin !== focused?.origin ||
-    again?.field !== "card" ||
-    again?.kind !== kind ||
-    JSON.stringify(again?.ancestors) !== JSON.stringify(focused?.ancestors) ||
-    topAgain?.origin !== shop ||
-    (checkedIn.frameId !== topFrame && topAgain?.field !== "frame") ||
+    again.kind !== "ok" ||
+    again.frameId !== frameId ||
+    again.place !== place ||
+    again.focus.facts?.kind !== kind ||
     pageOrigin() !== shop
   )
     throw refuse("moved");
   // Recorded before typing, so a field whose typing cannot be confirmed still fixes the place.
   if (field !== "name" && grant.place === undefined) grant.place = place;
+  const text = typedFor(card, field, { ...focus.facts, kind });
   let typed = false;
   try {
-    await debuggerApi.sendCommand(
-      "Input.insertText",
-      { text: typedFor(card, field, { ...focused, kind }) },
-      session
-    );
+    await debuggerApi.sendCommand("Input.insertText", { text }, session);
     typed = true;
   } catch {
   } finally {
-    onTyped();
+    // Marked whatever happened: a card may have reached the page.
+    onTyped(again.focus.element === undefined ? [] : [{ session, element: again.focus.element }]);
   }
-  if (!typed || !(await confirm())) {
+  // The text must have gone into the very element checked (a frame or script could take the
+  // focus between the check and the typing), and the page must still be the one marked.
+  const landed = typed && (await typedIntoChecked(debuggerApi, session, again.focus.element, text));
+  if (!landed || !(await confirm())) {
     throw new BrowserToolHostError(
       "browser_action_outcome_unknown",
-      "Arden started typing the card but could not confirm it. Take a fresh interactive snapshot; do not repeat it blindly.",
+      "Arden started typing the card but could not confirm it went into the card field. Take a fresh interactive snapshot; do not repeat it blindly.",
       { outcomeUnknown: true }
     );
   }
   return { place };
 }
 
-module.exports = { expiryTyped, parseCardFill, typeCardField };
+/**
+ * Where the focused card field is: the shop's own page, or a frame placed directly in it that the
+ * 6a rule lets have the card (a payment company on the list, or one the owner allowed once).
+ * @param {object} contents
+ * @param {import("./browser-field-check.cjs").Debugger} debuggerApi
+ * @param {string} shop
+ * @param {ReadonlySet<string>} allowed
+ * @returns {Promise<
+ *   | { kind: "ok", focus: import("./browser-field-check.cjs").Focus, place: string, frameId: string, session: string | undefined }
+ *   | { kind: "refused", error: InstanceType<typeof BrowserToolHostError>, frame?: { origin: string, frameId: string } }
+ * >}
+ */
+async function locateCardField(contents, debuggerApi, shop, allowed) {
+  const refused = (/** @type {keyof typeof CARD_REFUSALS} */ reason) => ({
+    kind: /** @type {const} */ ("refused"),
+    error: refuse(reason)
+  });
+  const topFrame = await topFrameId(debuggerApi);
+  if (topFrame === undefined) return refused("unavailable");
+  const top = await checkFocus(debuggerApi, topFrame, undefined);
+  if (
+    top.facts?.origin !== shop ||
+    !Array.isArray(top.facts.ancestors) ||
+    top.facts.ancestors.length !== 0
+  )
+    return refused("origin");
+  if (top.facts.field !== "frame")
+    return { kind: "ok", focus: top, place: shop, frameId: topFrame, session: undefined };
+  const frameId = await frameOf(debuggerApi, top.element);
+  if (frameId === undefined) return refused("field");
+  const session = await frameSession(contents, debuggerApi, frameId);
+  const focus = await checkFocus(debuggerApi, frameId, session);
+  if (focus.facts?.field === "frame") return refused("nested");
+  const decision = frameDecision({
+    shop,
+    frameOrigin: focus.facts?.origin,
+    ancestors: focus.facts?.ancestors,
+    allowed
+  });
+  if (decision.kind === "refused") {
+    if (decision.reason !== "unknown") return refused(decision.reason);
+    return {
+      kind: "refused",
+      error: new BrowserToolHostError("browser_action_failed", unknownFrame(decision.origin)),
+      frame: { origin: decision.origin, frameId }
+    };
+  }
+  return { kind: "ok", focus, place: decision.origin, frameId, session };
+}
+
+/**
+ * Whether the focused field of the tab is a card field in a frame from `frame`, placed directly
+ * in the shop's page: what the "Give your card to …?" card says, checked before it is raised and
+ * again when the owner allows it.
+ * @param {import("./browser-manager.cjs").BrowserTab} tab
+ * @param {string} shop
+ * @param {string} frame
+ */
+async function focusedCardFrameIs(tab, shop, frame) {
+  const contents = tab.guest;
+  const debuggerApi = contents && !contents.isDestroyed() ? contents.debugger : null;
+  if (!contents || !debuggerApi?.isAttached()) return false;
+  const located = await locateCardField(contents, debuggerApi, shop, new Set([frame]));
+  return (
+    located.kind === "ok" &&
+    located.place === frame &&
+    located.frameId !== undefined &&
+    located.focus.facts?.field === "input" &&
+    typeof located.focus.facts.kind === "string"
+  );
+}
+
+module.exports = { expiryTyped, focusedCardFrameIs, parseCardFill, typeCardField };
