@@ -1,3 +1,4 @@
+const { agentManager } = require("./browser-card-gate.cjs");
 const path = require("node:path");
 const { BrowserManager } = require("./browser-manager.cjs");
 const {
@@ -153,7 +154,8 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
       adapter = agentAdapter;
       await agentAdapter.initialize();
       toolHost = createBrowserToolHost({
-        manager: browserManager,
+        // The agent sees a tab handed over to the owner only as a payment tab and its shop.
+        manager: agentManager(browserManager),
         adapter: agentAdapter,
         siteSecrets: () => siteSecrets,
         cardPayments: () => cardPayments,
@@ -189,7 +191,7 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
       operation.type === "permission"
         ? answerForAgent(manager, { sessionId, operation })
         : await toolHost.execute(request, { signal: request.signal });
-    return withPermissionRequests(output, manager.listTabs(sessionId));
+    return withPermissionRequests(output, agentManager(manager).listTabs(sessionId));
   }
 
   /** @param {import("electron").IpcMain} ipcMain @param {import("./ipc-contract-types.cjs").TrustPolicies<typeof ipc.browser>} trust */

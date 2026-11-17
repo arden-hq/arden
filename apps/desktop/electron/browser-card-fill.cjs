@@ -233,7 +233,7 @@ async function typeCardField({
   if (!landed || !(await confirm())) {
     throw new BrowserToolHostError(
       "browser_action_outcome_unknown",
-      "Arden started typing the card but could not confirm it went into the card field. Take a fresh interactive snapshot; do not repeat it blindly.",
+      "Arden started typing the card but could not confirm it. The tab now belongs to the user; ask them what it shows.",
       { outcomeUnknown: true }
     );
   }

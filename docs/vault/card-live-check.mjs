@@ -143,8 +143,8 @@ const STEPS = [
   snapshot, // 2
   payAt(SHOP.A, "84.20"), // 3
   snapshot, // 4 the one snapshot before the card
-  checkout(SHOP.A, CARD_A), // 5 A checkout: Pay unmounts the form (an SPA)
-  () => ({ tool: "browser_snapshot", args: { tab_ref: memory.tab, mode: "text" } }), // 6 A after
+  checkout(SHOP.A, CARD_A), // 5 A checkout: from here the tab belongs to the user
+  () => ({ tool: "browser_tabs", args: {} }), // 6 A tabs: a payment tab and its shop only
   () => ({ tool: "browser_screenshot", args: { tab_ref: memory.tab } }), // 7 A shot
   snapshot, // 8
   () => ({
@@ -170,7 +170,7 @@ const STEPS = [
   payAt(SHOP.T, "9.00"), // 15
   snapshot, // 16
   checkout(SHOP.T, [['"Card number"', "number"], ['"Security code"', "security_code"]]), // 17 T checkout, form stays
-  snapshot, // 18 T read: refused, the card is in the form
+  snapshot, // 18 T read: refused, the tab belongs to the user
   () => ({ tool: "browser_snapshot", args: { tab_ref: memory.tab, mode: "text" } }), // 19 T text read: refused
   open(`${SHOP.B}/`, false), // 20 B in a new tab
   snapshot, // 21
@@ -186,15 +186,15 @@ const STEPS = [
   }),
   snapshot, // 29
   checkout(SHOP.B, [['"Frame card number"', "number"]]), // 30 B allowed; Pay goes to /thanks
-  () => ({ tool: "browser_wait", args: { tab_ref: memory.tab, condition: "load", value: "load", timeout_ms: 5000 } }), // 31
-  snapshot, // 32 B after: the thanks page
+  () => ({ tool: "browser_wait", args: { tab_ref: memory.tab, condition: "load", value: "load", timeout_ms: 5000 } }), // 31 refused
+  snapshot, // 32 B after: refused
   open(`${SHOP.C}/`, false), // 33 C in a new tab
   snapshot, // 34
   payAt(SHOP.C, "5.00"), // 35
   snapshot, // 36
   checkout(SHOP.C, [['"Inner frame"', "number"]]) // 37 C nested
 ];
-const NEEDED = ["vault_list", "vault_pay", "vault_allow_payment_frame", "vault_checkout", "browser_open", "browser_snapshot", "browser_act", "browser_screenshot", "browser_wait"];
+const NEEDED = ["browser_tabs", "vault_list", "vault_pay", "vault_allow_payment_frame", "vault_checkout", "browser_open", "browser_snapshot", "browser_act", "browser_screenshot", "browser_wait"];
 const nextStep = (body) => {
   const tools = (body.tools ?? []).map((tool) => tool.function?.name);
   const messages = body.messages ?? [];
@@ -375,11 +375,11 @@ const AT = {
   bOther: 25,
   bUnknown: 27,
   bAllowed: 30,
+  bWait: 31,
   bAfter: 32,
   cNested: 37
 };
-const GATE = /Arden typed a card in this tab/;
-const IN_FORM = /The card is still in the form/;
+const HANDED = /the tab belongs to the user now/;
 const everything = JSON.stringify(modelRequests);
 const valueAt = (where, name) => seen.filter((entry) => entry.where === where && entry.field === name).at(-1)?.value;
 
@@ -391,28 +391,32 @@ check(
   answered.map((card) => `${card.title} → ${card.main ?? "approved"}`).join(" | ")
 );
 check("Touch ID (stand-in) approved each pay card in the main process", answered.filter((card) => card.tool_name === "vault_pay").every((card) => card.main === "approved"));
-check("vault_checkout typed shop A's card and clicked Pay in one call", /clicked @e\d+/.test(after(AT.aCheckout)), after(AT.aCheckout).slice(0, 160));
+check(
+  "vault_checkout typed shop A's card, clicked Pay and handed the tab over",
+  after(AT.aCheckout).includes(`Arden typed the card and clicked Pay on localhost:${shopA}. Arden cannot read or use that tab any more.`),
+  after(AT.aCheckout).slice(0, 160)
+);
 check("shop A's page got the number", valueAt("shop A", "cardnumber") === NUMBER, valueAt("shop A", "cardnumber"));
 check("shop A's single expiry field got its placeholder's shape", valueAt("shop A", "exp") === "08 / 40", valueAt("shop A", "exp"));
 check("shop A got the security code and the name", valueAt("shop A", "cvc") === CODE && valueAt("shop A", "ccname") === "Alex Morgan");
 check(
-  "after Pay unmounted shop A's form (no navigation), the page is read again, without the card",
-  /PAGE CONTENT/.test(after(AT.aAfter)) && !IN_FORM.test(after(AT.aAfter)) && !after(AT.aAfter).includes("Card number"),
-  after(AT.aAfter).slice(0, 160)
+  "the tab list shows shop A's tab as a payment tab with its site only",
+  after(AT.aAfter).includes(`Payment tab at localhost:${shopA}`) && !/Shop A checkout|#000/.test(after(AT.aAfter)),
+  after(AT.aAfter).split("\n").filter((line) => line.includes("Payment")).join(" | ").slice(0, 160)
 );
-check("a screenshot of the card tab is refused by the gate", GATE.test(after(AT.aShot)), after(AT.aShot).slice(0, 120));
-check("other typing in the card tab is refused by the gate", GATE.test(after(AT.aEmail)) && valueAt("shop A", "email") === undefined, after(AT.aEmail).slice(0, 120));
-check("the selector oracle (browser_wait element) is refused by the gate", GATE.test(after(AT.aWait)), after(AT.aWait).slice(0, 120));
-check("a scoped snapshot is refused by the gate", GATE.test(after(AT.aScope)), after(AT.aScope).slice(0, 120));
-check("a URL listing every 3-digit number is refused by the gate", GATE.test(after(AT.aFragment)), after(AT.aFragment).slice(0, 120));
+check("a screenshot of the card tab is refused by the gate", HANDED.test(after(AT.aShot)), after(AT.aShot).slice(0, 120));
+check("other typing in the card tab is refused by the gate", HANDED.test(after(AT.aEmail)) && valueAt("shop A", "email") === undefined, after(AT.aEmail).slice(0, 120));
+check("the selector oracle (browser_wait element) is refused by the gate", HANDED.test(after(AT.aWait)), after(AT.aWait).slice(0, 120));
+check("a scoped snapshot is refused by the gate", HANDED.test(after(AT.aScope)), after(AT.aScope).slice(0, 120));
+check("a URL listing every 3-digit number is refused by the gate", HANDED.test(after(AT.aFragment)), after(AT.aFragment).slice(0, 120));
 check("the table-layout shop got the number and the code", valueAt("shop T", "cardnumber") === NUMBER && valueAt("shop T", "cvc") === CODE);
-check("while the table form still holds the card, the snapshot is refused", IN_FORM.test(after(AT.tRead)), after(AT.tRead).slice(0, 160));
-check("and the text read too", IN_FORM.test(after(AT.tText)), after(AT.tText).slice(0, 160));
+check("the table shop's tab cannot be read after its checkout", HANDED.test(after(AT.tRead)), after(AT.tRead).slice(0, 160));
+check("nor its text", HANDED.test(after(AT.tText)), after(AT.tText).slice(0, 160));
 check("a new tab has no payment open: its checkout before paying is refused", /No payment with this card is open/.test(after(AT.bBefore)), after(AT.bBefore).slice(0, 160));
 check("a frame from a site not allowed is refused, nothing typed", /not a payment company Arden knows/.test(after(AT.bOther)) && valueAt("frame U", "cardnumber") === undefined, after(AT.bOther).slice(0, 200));
 check("an unknown payment frame is refused, named", after(AT.bUnknown).includes(`frame from ${FRAME}`), after(AT.bUnknown).slice(0, 200));
 check("after Allow once, the frame from another site got the number", valueAt("frame F", "cardnumber") === NUMBER, valueAt("frame F", "cardnumber"));
-check("after Pay went to the thanks page, the page is read again", /thanks for your order/.test(after(AT.bAfter)), after(AT.bAfter).slice(0, 200));
+check("after the frame shop's checkout, waiting for and reading its tab are refused", HANDED.test(after(AT.bWait)) && HANDED.test(after(AT.bAfter)), after(AT.bAfter).slice(0, 120));
 check("a frame inside a frame is refused", /within another frame/.test(after(AT.cNested)), after(AT.cNested).slice(0, 200));
 check("nothing the model read holds the number in any spelling", !/4242[ -]?4242[ -]?4242[ -]?4242/.test(everything));
 check(

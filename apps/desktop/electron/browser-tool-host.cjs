@@ -582,7 +582,8 @@ function createBrowserToolHost({
     if (operation.type === "close") {
       const tab = requireSessionTab(manager, request.sessionId, operation.tabRef);
       const guest = tab.guest;
-      const url = guest && !guest.isDestroyed() ? guest.getURL() : "";
+      // A tab handed over to the owner keeps its address to itself.
+      const url = guest && !guest.isDestroyed() && !tab.cardTyped ? guest.getURL() : "";
       adapter.release(tab.id);
       manager.closeTab(tab.id);
       return {
@@ -603,7 +604,6 @@ function createBrowserToolHost({
         if (operation.mode === "interactive" && operation.scope !== undefined) {
           args.push("-s", operation.scope);
         }
-        await secrets.refuseReadWhileCardInForm(tab);
         const page = agentData(
           await adapter.execute(tab.id, "snapshot", args, {
             signal,

@@ -1,18 +1,15 @@
-// Vault step 4, fourth security review: page reads of a card tab, through Arden's real tool host,
-// the shipped agent-browser and headless Chrome, on local pages with test values only.
+// Vault step 4, fifth security review: a tab Arden typed a card into belongs to the owner. Run
+// through Arden's real tool host, the shipped agent-browser and headless Chrome, on local pages
+// with test values only.
 //
 //   node docs/vault/card-read-check.mjs            (from the app repo root)
 //
-// The reviewer's probe found that Chrome puts a field's value into the accessible name of the
-// elements around it (a table cell, a link, a heading, an option, a role override,
-// aria-labelledby), so no filter of the snapshot text can hide it. The rule now is structural:
-// in a tab a card was typed into, a page read is given only when no form control anywhere in the
-// tab (every frame, every open shadow root) still holds the typed number or security code.
-//
-// This script types the card through the real checkout on a first page, then, for every page
-// shape of the probe and the frame, shadow, textarea, contenteditable and SPA cases, puts the code
-// into the control as the fill would, asks for a snapshot in both modes (each must be refused),
-// takes the form away, and asks again (each must be read, without the code).
+// The reviewer's probe read the card back through the tab list (a form without a method submits
+// with GET, so the address holds the number and the code), through a tab's address on an allowed
+// read, through a wait for the address, and through a shop's own "+" stepper. Now every operation
+// on the tab but closing it is refused before the browser is asked, and no address or title of the
+// tab leaves the main process. This script checks out on two such shops with the real checkout and
+// then tries each of those channels, and every other operation, against the real host.
 import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
@@ -24,15 +21,16 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const APP = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../apps/desktop");
 const { createBrowserToolHost } = require(`${APP}/electron/browser-tool-host.cjs`);
+const { agentManager } = require(`${APP}/electron/browser-card-gate.cjs`);
 const AB = fs
   .readdirSync(path.join(APP, ".cache/agent-browser"))
   .map((name) => path.join(APP, ".cache/agent-browser", name))
   .find((file) => /agent-browser-darwin/.test(file));
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const NUMBER = "4242424242424242";
-const CODE = "737";
+const CODE = "105";
 const CARD_ID = "c".repeat(24);
-const HELD = "The card is still in the form";
+const HANDED = "the tab belongs to the user now";
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "arden-card-read-"));
 const policy = path.join(work, "policy.json");
 fs.writeFileSync(
@@ -46,66 +44,23 @@ const check = (name, pass, detail = "") => {
   console.log(`${pass ? "PASS" : "FAIL"} ${name}${detail ? `: ${detail}` : ""}`);
 };
 
-// ---- the pages ---------------------------------------------------------------------------------
-const VARIANTS = {
-  plain: `<input autocomplete="cc-csc">`,
-  roleCell: `<table><tr><td><input autocomplete="cc-csc" role="gridcell"></td></tr></table>`,
-  roleOption: `<input autocomplete="cc-csc" role="option">`,
-  roleButton: `<input autocomplete="cc-csc" role="button">`,
-  roleSlider: `<input autocomplete="cc-csc" role="slider">`,
-  roleRadio: `<input autocomplete="cc-csc" role="radio">`,
-  roleLink: `<input autocomplete="cc-csc" role="link">`,
-  roleHeading: `<input autocomplete="cc-csc" role="heading">`,
-  roleTreeitem: `<input autocomplete="cc-csc" role="treeitem">`,
-  roleLabelled: `<span id=l>CVC</span><input autocomplete="cc-csc" aria-labelledby="l x"><span id=x></span>`,
-  labelledBySelf: `<input id=c autocomplete="cc-csc" aria-labelledby="c">`,
-  layoutTable: `<table><tr><td>CVC</td><td><input autocomplete="cc-csc"></td></tr></table>`,
-  dataTable: `<table><tr><th>Field</th><th>Value</th></tr><tr><td>CVC</td><td><input autocomplete="cc-csc"></td></tr></table>`,
-  inLink: `<a href="#x">CVC <input autocomplete="cc-csc"></a>`,
-  inSummary: `<details open><summary>CVC <input autocomplete="cc-csc"></summary></details>`,
-  inHeading: `<h3>CVC <input autocomplete="cc-csc"></h3>`,
-  inListOption: `<ul role="listbox"><li role="option">CVC <input autocomplete="cc-csc"></li></ul>`,
-  inTreeitem: `<ul role="tree"><li role="treeitem">CVC <input autocomplete="cc-csc"></li></ul>`,
-  inRadio: `<div role="radiogroup"><div role="radio" aria-checked="true">Card <input autocomplete="cc-csc"></div></div>`,
-  inDialog: `<div role="dialog" aria-labelledby="t"><p id="t">Enter CVC <input autocomplete="cc-csc"></p></div>`,
-  ariaRow: `<div role="grid"><div role="row"><div role="gridcell">CVC <input autocomplete="cc-csc"></div></div></div>`,
-  labelledByContainer: `<div id="t">CVC <input autocomplete="cc-csc"></div><button aria-labelledby="t">x</button>`,
-  inShadow: `<div id=h></div><script>document.getElementById('h').attachShadow({mode:'open'}).innerHTML='<input autocomplete="cc-csc">';</script>`,
-  textarea: `<textarea name="cvc"></textarea>`,
-  contenteditable: `<div contenteditable="true" aria-label="CVC"></div>`,
-  sameOriginFrame: `<iframe srcdoc='<input autocomplete="cc-csc">'></iframe>`,
-  crossOriginFrame: "CROSS",
-  paddedCode: `<input autocomplete="cc-csc" data-pad="1">`
-};
-const page = (body) => `<!doctype html><html><body><h1>Pay</h1><form id=f>${body}</form><button id=pay>Pay</button></body></html>`;
-const frameServer = http.createServer((_req, res) => {
-  res.writeHead(200, { "content-type": "text/html" });
-  res.end(`<!doctype html><input autocomplete="cc-csc" style="width:200px">`);
-});
-await new Promise((resolve) => frameServer.listen(0, "127.0.0.1", resolve));
-const framePort = frameServer.address().port;
+// ---- the shops ---------------------------------------------------------------------------------
+const CHECKOUT = (extra) =>
+  `<!doctype html><html><body><h1>Checkout</h1><div id=wrap><form id=f ${extra}><input name="cardnumber" aria-label="Card number" autocomplete="cc-number"><input name="cvc" aria-label="Security code" autocomplete="cc-csc"><button id=pay type=submit>Pay</button></form></div></body></html>`;
 const server = http.createServer((req, res) => {
   const key = req.url.slice(1).split("?")[0];
-  if (key !== "register" && key !== "stay" && !VARIANTS[key]) {
-    res.writeHead(404);
-    return res.end();
-  }
   res.writeHead(200, { "content-type": "text/html" });
-  if (key === "register")
+  if (key === "stepper")
     return res.end(
-      `<!doctype html><html><body><h1>Checkout</h1><form id=f><input aria-label="Card number" autocomplete="cc-number"><input aria-label="Security code" autocomplete="cc-csc"></form>` +
-        `<button id=pay onclick="document.getElementById('f').remove(); document.body.insertAdjacentHTML('beforeend','<p>Thanks for your order</p>')">Pay</button></body></html>`
+      CHECKOUT(
+        `onsubmit="event.preventDefault(); document.getElementById('wrap').innerHTML = '<p>Thanks for your order</p><label>Quantity <input id=q type=number value=1></label><button onclick=&quot;q.value = Number(q.value) + 1&quot;>Add one</button>'"`
+      )
     );
-  if (key === "stay")
-    return res.end(
-      `<!doctype html><html><body><h1>Checkout</h1><form><input aria-label="Card number" autocomplete="cc-number"><input aria-label="Security code" autocomplete="cc-csc"></form><button>Pay</button></body></html>`
-    );
-  if (key === "crossOriginFrame")
-    return res.end(page(`<iframe src="http://127.0.0.1:${framePort}/" style="width:300px;height:60px"></iframe>`));
-  res.end(page(VARIANTS[key]));
+  // A form without a method: Pay submits with GET, so the address holds the card.
+  if (key === "getform") return res.end(CHECKOUT(""));
+  res.end(`<!doctype html><title>Order 7 for Alex</title><p>Order received</p>`);
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-// The shop is on "localhost", the cross-origin frame on "127.0.0.1": another site.
 const SHOP = `http://localhost:${server.address().port}`;
 
 // ---- headless Chrome, and a debugger the way Electron hands one to Arden -------------------------
@@ -158,7 +113,8 @@ const guest = Object.assign(new EventEmitter(), {
   executeJavaScriptInIsolatedWorld: async (_world, [{ code }]) =>
     (await raw("Runtime.evaluate", { expression: code, returnByValue: true }, pageSession)).result.value
 });
-const tab = { id: "browser-tab-1", profileId: "default", ownership: "agent", revision: 1, cardTyped: false, sleeping: null, guest };
+const tab = { id: "browser-tab-1", profileId: "default", ownership: "agent", revision: 1, cardTyped: false, cardShop: null, sleeping: null, guest };
+const realUrl = async () => (await raw("Runtime.evaluate", { expression: "location.href", returnByValue: true }, pageSession)).result.value;
 const navigate = async (url) => {
   current = url;
   await raw("Page.navigate", { url }, pageSession);
@@ -169,17 +125,20 @@ const navigate = async (url) => {
 // ---- Arden's tool host, with the shipped agent-browser ------------------------------------------
 const grant = { cardId: CARD_ID, origin: SHOP, expiresAt: Number.POSITIVE_INFINITY, place: undefined, allowedFrames: new Set([SHOP]), title: "Visa ending 4242", amount: "$1.00" };
 const host = createBrowserToolHost({
-  manager: {
+  // The manager the agent's host gets in the app: tabs pass through agentManager.
+  manager: agentManager({
     requireTab: (ref) => {
       if (ref !== tab.id) throw new Error("no tab");
       return tab;
     },
     hasSessionTab: () => true,
-    listTabs: () => [],
+    listTabs: () => [{ tab_ref: tab.id, title: "Checkout for Alex", url: current, favicon_url: null, permission_request: null }],
+    selectTab: () => {},
+    closeTab: () => {},
     noteAgentUse: () => {},
     wake: () => undefined,
     applyScope: () => {}
-  },
+  }),
   adapter: {
     release: () => {},
     execute: async (_tab, command, args, options = {}) => {
@@ -211,7 +170,7 @@ const run = (operation) =>
     (output) => ({ ok: true, text: JSON.stringify(output) }),
     (error) => ({ ok: false, text: String(error.message) })
   );
-const snapshot = (mode) => run({ type: "snapshot", tabRef: tab.id, mode, maxChars: 20000 });
+const snapshot = () => run({ type: "snapshot", tabRef: tab.id, mode: "interactive", maxChars: 20000 });
 // The output comes back as JSON text: lines are "\\n" and quotes are \\" in it.
 const refOf = (text, label) =>
   /ref=(e\d+)/.exec(
@@ -220,15 +179,13 @@ const refOf = (text, label) =>
       .map((line) => line.replaceAll("\\", ""))
       .find((line) => line.includes(label)) ?? ""
   )?.[1];
-
-try {
-  // 1. The real checkout: the snapshot before the card, then the card and the Pay click in one call.
-  await navigate(`${SHOP}/register`);
-  const before = await snapshot("interactive");
-  const numberRef = refOf(before.text, '"Card number"');
-  const codeRef = refOf(before.text, '"Security code"');
-  const payRef = refOf(before.text, '"Pay"');
-  const paid = await run({
+const leaks = (text) => text.includes(NUMBER) || /cvc=|cardnumber=|Order 7|Checkout for Alex/.test(text) || text.includes(`=${CODE}`);
+const checkout = async (key) => {
+  tab.cardTyped = false;
+  tab.cardShop = null;
+  await navigate(`${SHOP}/${key}`);
+  const before = await snapshot();
+  return run({
     type: "card_checkout",
     tabRef: tab.id,
     profileRef: "default",
@@ -236,63 +193,47 @@ try {
     expectedRevision: tab.revision,
     card: CARD_ID,
     fields: [
-      { nodeRef: `@${numberRef}`, field: "number" },
-      { nodeRef: `@${codeRef}`, field: "security_code" }
+      { nodeRef: `@${refOf(before.text, '"Card number"')}`, field: "number" },
+      { nodeRef: `@${refOf(before.text, '"Security code"')}`, field: "security_code" }
     ],
-    payRef: `@${payRef}`
+    payRef: `@${refOf(before.text, '"Pay"')}`
   });
-  check("the checkout typed the card and clicked Pay in one call", paid.ok && /clicked @e/.test(paid.text), paid.text.slice(0, 200));
-  const after = await snapshot("text");
-  check(
-    "after Pay unmounted the form (an SPA, no navigation), the page is read, without the card",
-    after.ok && !after.text.includes("Card number") && !after.text.includes(CODE) && !after.text.includes(NUMBER),
-    after.text.slice(0, 160)
-  );
-  // 2. A shop that keeps the form after Pay: every read is refused.
-  await navigate(`${SHOP}/stay`);
-  const stayRefs = await snapshot("interactive");
-  await run({
-    type: "card_checkout",
-    tabRef: tab.id,
-    profileRef: "default",
-    origin: SHOP,
-    expectedRevision: tab.revision,
-    card: CARD_ID,
-    fields: [{ nodeRef: `@${refOf(stayRefs.text, '"Security code"')}`, field: "security_code" }],
-    payRef: `@${refOf(stayRefs.text, '"Pay"')}`
-  });
-  for (const mode of ["interactive", "text"]) {
-    const read = await snapshot(mode);
-    check(`a form that still holds the card refuses the ${mode} read`, !read.ok && read.text.includes(HELD), read.text.slice(0, 120));
+};
+
+try {
+  // 1. A form without a method: Pay puts the card into the tab's address.
+  const paid = await checkout("getform");
+  await sleep(700);
+  current = await realUrl();
+  check("the GET form put the card into the real address (the channel exists)", current.includes(`cvc=${CODE}`), current);
+  check("vault_checkout hands the tab over and says so", paid.ok && /Arden cannot read or use that tab any more/.test(paid.text) && !leaks(paid.text), paid.text.slice(0, 160));
+  const tabs = await run({ type: "tabs" });
+  check("the tab list shows a payment tab and its shop's site, no address or title", tabs.ok && tabs.text.includes(`Payment tab at localhost:`) && !leaks(tabs.text), tabs.text.slice(0, 200));
+  const asked = [];
+  const attempts = {
+    snapshot: { type: "snapshot", tabRef: tab.id, mode: "interactive", maxChars: 20000 },
+    text: { type: "snapshot", tabRef: tab.id, mode: "text", maxChars: 20000 },
+    waitUrl: { type: "wait", tabRef: tab.id, condition: "url", value: `**cvc=1*`, timeoutMs: 500 },
+    waitLoad: { type: "wait", tabRef: tab.id, condition: "load", value: "load", timeoutMs: 500 },
+    waitTime: { type: "wait", tabRef: tab.id, condition: "time", value: "100", timeoutMs: 500 },
+    click: { type: "act", tabRef: tab.id, profileRef: "default", origin: SHOP, expectedRevision: tab.revision, action: "click", target: { nodeRef: "@e1", exact: false } },
+    press: { type: "act", tabRef: tab.id, profileRef: "default", origin: SHOP, expectedRevision: tab.revision, action: "press", value: "Enter" },
+    screenshot: { type: "screenshot", tabRef: tab.id, annotated: false },
+    open: { type: "open", url: `${SHOP}/getform`, disposition: "current", tabRef: tab.id, profileRef: "default" }
+  };
+  for (const [name, operation] of Object.entries(attempts)) {
+    const answer = await run(operation);
+    asked.push(answer);
+    check(`${name} on the handed-over tab is refused`, !answer.ok && answer.text.includes(HANDED) && !leaks(answer.text), answer.text.slice(0, 120));
   }
-  // 3. Every page shape of the reviewer's probe, the frames, shadow DOM, textarea, contenteditable.
-  for (const key of Object.keys(VARIANTS)) {
-    await navigate(`${SHOP}/${key}`);
-    const typed = key === "paddedCode" ? `0${CODE} ` : CODE;
-    if (key === "crossOriginFrame") {
-      const frames = (await raw("Target.getTargets")).targetInfos.filter((info) => info.type === "iframe");
-      const frame = frames.find((info) => info.url.includes(`127.0.0.1:${framePort}`));
-      const { sessionId } = await raw("Target.attachToTarget", { targetId: frame.targetId, flatten: true });
-      await raw("Runtime.evaluate", { expression: "document.querySelector('input').focus()" }, sessionId);
-      await raw("Input.insertText", { text: typed }, sessionId);
-    } else {
-      await raw(
-        "Runtime.evaluate",
-        {
-          expression: `(() => { const f = document.querySelector('iframe'); const d = f ? f.contentDocument : document; const h = document.getElementById('h'); const e = h && h.shadowRoot ? h.shadowRoot.querySelector('input') : d.querySelector('input, textarea, [contenteditable]'); e.focus(); return true; })()`
-        },
-        pageSession
-      );
-      await raw("Input.insertText", { text: typed }, pageSession);
-    }
-    await sleep(150);
-    const held = [await snapshot("interactive"), await snapshot("text")];
-    check(`${key}: refused while the control holds the code`, held.every((read) => !read.ok && read.text.includes(HELD)), held.map((read) => read.text.slice(0, 60)).join(" | "));
-    await raw("Runtime.evaluate", { expression: "document.getElementById('f').remove(); document.body.insertAdjacentHTML('beforeend', '<p>Done</p>'); 1" }, pageSession);
-    await sleep(150);
-    const gone = [await snapshot("interactive"), await snapshot("text")];
-    check(`${key}: read once the form is gone, without the code`, gone.every((read) => read.ok && !read.text.includes(CODE)), gone.map((read) => read.text.slice(0, 60)).join(" | "));
-  }
+  const closed = await run({ type: "close", tabRef: tab.id });
+  check("closing it works, and carries no address", closed.ok && !leaks(closed.text) && !closed.text.includes(SHOP), closed.text.slice(0, 160));
+  // 2. A shop whose own "+" stepper would let clicks put digits into a control.
+  const stepped = await checkout("stepper");
+  check("the stepper shop's checkout hands the tab over", stepped.ok && tab.cardTyped);
+  const plus = await run({ type: "act", tabRef: tab.id, profileRef: "default", origin: SHOP, expectedRevision: tab.revision, action: "click", target: { nodeRef: "@e3", exact: false } });
+  const read = await snapshot();
+  check("its stepper cannot be clicked and its page cannot be read", !plus.ok && plus.text.includes(HANDED) && !read.ok && read.text.includes(HANDED), `${plus.text.slice(0, 60)} | ${read.text.slice(0, 60)}`);
 } finally {
   socket.close();
   try {
@@ -300,7 +241,6 @@ try {
   } catch {}
   chrome.kill("SIGTERM");
   server.close();
-  frameServer.close();
   await sleep(500);
   fs.rmSync(work, { recursive: true, force: true });
 }

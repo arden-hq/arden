@@ -1,3 +1,4 @@
+const { handedOverFrom } = require("./browser-card-gate.cjs");
 const { noteBrowserUse } = require("./browser-downloads.cjs");
 const crypto = require("node:crypto");
 const path = require("node:path");
@@ -50,6 +51,7 @@ const { createBrowserScopes, parseScopeSnapshot } = require("./browser-scope.cjs
  *   permissionRequest: import("./browser-permissions.cjs").PermissionRequest | null,
  *   onceGrant: import("./browser-permissions.cjs").PermissionTab["onceGrant"],
  *   cardTyped: boolean,
+ *   cardShop: string | null,
  * }} BrowserTab
  */
 /** @typedef {ReturnType<typeof publicTab>} PublicTab */
@@ -324,8 +326,9 @@ class BrowserManager {
       loads: 0,
       permissionRequest: null,
       onceGrant: null,
-      // Set once a saved card is typed in this tab: its history keeps no form values from then on.
-      cardTyped: false
+      // Set once a saved card is typed in this tab: from then on the tab belongs to the owner
+      // (browser-card-gate.cjs). A tab its page opens belongs to the owner too.
+      ...handedOverFrom(opener)
     };
     this._tabs.set(id, tab);
     this._mount(tab, adopted);
