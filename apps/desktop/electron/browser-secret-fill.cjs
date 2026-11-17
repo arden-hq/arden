@@ -3,7 +3,12 @@ const { BrowserToolHostError, safeDetail } = require("./browser-tool-errors.cjs"
 const { targetMiss } = require("./browser-targets.cjs");
 const { originMatches, redactSecrets } = require("./site-secrets.cjs");
 const { focusedCardFrameIs, typeCardField } = require("./browser-card-fill.cjs");
-const { checkFocus, topFrameId, typedIntoChecked } = require("./browser-field-check.cjs");
+const {
+  cardStillInForm,
+  checkFocus,
+  topFrameId,
+  typedIntoChecked
+} = require("./browser-field-check.cjs");
 const { cardTitle } = require("./vendor/std.cjs");
 const { isRecord } = require("./unknown.cjs");
 
@@ -23,6 +28,9 @@ const SECRET_REFUSALS = {
   unavailable:
     "Arden's browser connection is not ready, so nothing was typed. Take a fresh snapshot and retry."
 };
+
+const CARD_IN_FORM =
+  "The card is still in the form, so Arden can't read this page yet. Click Pay with the ref you have, or wait for the page to change.";
 
 const TYPING_REFUSED =
   "Arden did not type this text, so nothing was changed. Take a fresh interactive snapshot, or ask the user to type it with Take control.";
@@ -256,7 +264,7 @@ function createSiteSecretTools({
    * Forward, sleep and wake, since it hangs on the tab, not on a page): the numbers to scrub, and
    * the history entries of the pages the card was typed on, removed once the tab leaves them so
    * Back cannot bring the typed values back.
-   * @typedef {{ numbers: Set<string>, entries: Set<number>, onTypedPage: boolean, watched: WeakSet<import("electron").WebContents> }} CardHeld
+   * @typedef {{ numbers: Set<string>, codes: Set<string>, entries: Set<number>, onTypedPage: boolean, watched: WeakSet<import("electron").WebContents> }} CardHeld
    * @type {WeakMap<import("./browser-manager.cjs").BrowserTab, CardHeld>}
    */
   const cardTabs = new WeakMap();
@@ -338,14 +346,15 @@ function createSiteSecretTools({
 
   /**
    * @param {import("./browser-manager.cjs").BrowserTab} tab
-   * @param {string} number
+   * @param {string} number @param {string} code
    */
-  const holdCard = (tab, number) => {
+  const holdCard = (tab, number, code) => {
     const guest = tab.guest;
     let held = cardTabs.get(tab);
     if (!held) {
       held = {
         numbers: new Set(),
+        codes: new Set(),
         entries: new Set(),
         onTypedPage: false,
         watched: new WeakSet()
@@ -354,6 +363,7 @@ function createSiteSecretTools({
     }
     tab.cardTyped = true;
     held.numbers.add(number);
+    held.codes.add(code);
     if (!guest || guest.isDestroyed()) return;
     watchHistory(guest, held);
     held.onTypedPage = true;
@@ -407,27 +417,28 @@ function createSiteSecretTools({
   };
 
   /**
-   * Types one field of a saved card. Needs the owner's open approval for this card on this tab
-   * (Touch ID on the pay card); the value never leaves this process. Once it is typed, the page
-   * takes no other typing, the tab no screenshot for its whole life, the number is scrubbed from
-   * every result for the tab, and page reads of the tab show no text field's value.
+   * The checkout with a saved card, in one call: Arden types each named card field and then
+   * clicks the shop's Pay button, all by refs from the snapshot taken before the first card
+   * field. One call, because once a card field holds the card no page of the tab can be read
+   * (`refuseReadWhileCardInForm`), so there is no snapshot between the fields and the Pay click.
+   * Every field is checked (approval, place, frame, kind) before any is typed, so a refusal
+   * leaves the form without the card. The values never leave this process.
    * @param {string} sessionId
-   * @param {{ tabRef: string, profileRef: string, origin: string, expectedRevision: number, card: import("./browser-card-fill.cjs").CardFill, target: { nodeRef: string } }} operation
+   * @param {import("./browser-card-fill.cjs").CardCheckout} operation
    * @param {AbortSignal | undefined} signal
    */
-  const fillCard = async (sessionId, operation, signal) => {
+  const checkout = async (sessionId, operation, signal) => {
     const { tab, origin } = checkedTab(sessionId, operation);
     const payments = cardPayments();
     const guest = tab.guest;
-    const grant =
-      payments && guest ? payments.grantFor(guest, origin, operation.card.id) : undefined;
+    const grant = payments && guest ? payments.grantFor(guest, origin, operation.card) : undefined;
     if (!payments || !guest || grant === undefined) {
       throw new BrowserToolHostError(
         "browser_action_failed",
         "No payment with this card is open on this tab, so nothing was typed. Ask with vault_pay first; an approval lasts 10 minutes and ends when the tab leaves the shop."
       );
     }
-    const saved = await payments.resolveCard(operation.card.id).catch(() => undefined);
+    const saved = await payments.resolveCard(operation.card).catch(() => undefined);
     if (saved === undefined) {
       throw new BrowserToolHostError(
         "browser_action_failed",
@@ -436,32 +447,47 @@ function createSiteSecretTools({
     }
     tab.revision += 1;
     const token = tokenFor(tab);
-    await typeCardField({
-      adapter,
-      tab,
-      shop: origin,
-      pageOrigin: () => tabOrigin(tab),
-      grant,
-      card: saved.card,
-      field: operation.card.field,
-      nodeRef: operation.target.nodeRef,
-      signal,
-      beforeTyping: () => plantMark(guest, token),
-      // From the first card field typed, the card-tab gate holds the tab for its whole life.
-      onTyped: () => holdCard(tab, saved.card.number),
-      confirm: () =>
-        readMark(guest).then(
-          (found) => found === token,
-          () => false
-        )
-    });
-    const current = manager.listTabs(sessionId).find((item) => item.tab_ref === tab.id);
+    /** @param {(typeof operation.fields)[number]} item @param {boolean} dryRun */
+    const typeOne = (item, dryRun) =>
+      typeCardField({
+        adapter,
+        tab,
+        shop: origin,
+        pageOrigin: () => tabOrigin(tab),
+        grant,
+        card: saved.card,
+        field: item.field,
+        nodeRef: item.nodeRef,
+        signal,
+        dryRun,
+        beforeTyping: () => plantMark(guest, token),
+        // From the first card field typed, the card-tab gate holds the tab for its whole life.
+        onTyped: () => holdCard(tab, saved.card.number, saved.card.securityCode),
+        confirm: () =>
+          readMark(guest).then(
+            (found) => found === token,
+            () => false
+          )
+      });
+    for (const item of operation.fields) await typeOne(item, true);
+    for (const item of operation.fields) await typeOne(item, false);
+    const clicked = await adapter
+      .execute(tab.id, "click", [operation.payRef], { signal, timeoutMs: 10_000 })
+      .then(
+        (reply) => targetMiss(reply) === undefined,
+        () => false
+      );
     const title = cardTitle(saved.entry);
-    const what = CARD_FIELD_WORDS[operation.card.field];
+    const typed = operation.fields.map((item) => CARD_FIELD_WORDS[item.field]).join(", ");
+    const current = manager.listTabs(sessionId).find((item) => item.tab_ref === tab.id);
     return {
-      result: `Typed the ${title}'s ${what} into the card field. Nothing was submitted.\n\nTab: ${tab.id}`,
-      preview: "Browser fill",
-      data: { tab: current, card: title, field: operation.card.field }
+      result: [
+        `Typed the ${title}'s ${typed} into the card fields${clicked ? ` and clicked ${operation.payRef}` : `, but the click on ${operation.payRef} did not go through`}.`,
+        "This tab's pages cannot be read while a form still holds the card. Wait for the page with browser_wait (load, or the address of the confirmation page), then take a snapshot to see the result. If reads stay refused, the shop kept the form: stop and tell the user what you know.",
+        `Tab: ${tab.id}`
+      ].join("\n\n"),
+      preview: clicked ? "Card typed, Pay clicked" : "Card typed, Pay not clicked",
+      data: { tab: current, card: title, clicked }
     };
   };
 
@@ -556,11 +582,25 @@ function createSiteSecretTools({
       if (operation.type === "act" && operation.secret !== undefined) {
         return fill(sessionId, operation, signal);
       }
-      if (operation.type === "act" && operation.card !== undefined) {
-        return fillCard(sessionId, operation, signal);
-      }
+      if (operation.type === "card_checkout") return checkout(sessionId, operation, signal);
       if (operation.type === "card_frame") return cardFrame(sessionId, operation);
       return undefined;
+    },
+    /**
+     * In a tab a card was typed into, a page read is given only when no form control anywhere in
+     * the tab still holds the typed number or security code (checked in private worlds, in every
+     * frame; unsure is "holds"). That yes or no cannot be used to test guesses, because in a card
+     * tab the agent can put no text of its own into any form control: the card-tab gate refuses
+     * every typing, filling and selecting but the card checkout itself. If an operation the gate
+     * allows ever lets the agent place text in a control, this rule breaks.
+     * @param {import("./browser-manager.cjs").BrowserTab} tab
+     */
+    refuseReadWhileCardInForm: async (tab) => {
+      if (!tab.cardTyped && !cardTabs.has(tab)) return;
+      const held = cardTabs.get(tab);
+      const typed = { numbers: [...(held?.numbers ?? [])], codes: [...(held?.codes ?? [])] };
+      if (held === undefined || (await cardStillInForm(tab, typed)))
+        throw new BrowserToolHostError("browser_action_failed", CARD_IN_FORM);
     },
     /** @param {import("./browser-manager.cjs").BrowserTab} tab */
     refuseScreenshot: (tab) => {

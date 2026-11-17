@@ -172,18 +172,145 @@ async function frameSession(contents, debuggerApi, frameId) {
 
 /**
  * The frame the top page's focus is in, as the browser names it, or undefined.
- * @param {Debugger} debuggerApi @param {string | undefined} element the top page's focused element
+ * @param {Debugger} debuggerApi @param {string | undefined} element a frame element
+ * @param {string | undefined} [session] the session the element was found through
  */
-async function frameOf(debuggerApi, element) {
+async function frameOf(debuggerApi, element, session = undefined) {
   if (element === undefined) return undefined;
   const described = await debuggerApi
-    .sendCommand("DOM.describeNode", { objectId: element })
+    .sendCommand("DOM.describeNode", { objectId: element }, session)
     .catch(() => undefined);
   const frameId = described?.node?.frameId;
   return typeof frameId === "string" ? frameId : undefined;
 }
 
+/**
+ * What every form control of a frame holds, as digits only, and how many frames sit in it. Read
+ * in a private world: `input`, `textarea` and `select` values and the text of `contenteditable`
+ * elements, in the document and in every open shadow root. The digits go to the main process
+ * only, which compares them with the typed card; they never reach the engine.
+ */
+const CONTROL_DIGITS = `(() => {
+  const digits = [];
+  const frames = [];
+  const visit = (root) => {
+    for (const element of root.querySelectorAll("*")) {
+      const tag = element.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") digits.push(String(element.value ?? ""));
+      else if (element.isContentEditable && !(element.parentElement && element.parentElement.isContentEditable))
+        digits.push(String(element.textContent ?? ""));
+      if (tag === "IFRAME" || tag === "FRAME") frames.push(element);
+      if (element.shadowRoot) visit(element.shadowRoot);
+    }
+  };
+  visit(document);
+  globalThis.__ardenFrames = frames;
+  return {
+    digits: digits.map((value) => value.replace(/[^0-9]/g, "").slice(0, 512)).filter((value) => value.length >= 3),
+    frames: frames.length
+  };
+})()`;
+
+/** The deepest frames Arden looks into; a page nested deeper is not checked, so it holds. */
+const MAX_FRAME_DEPTH = 8;
+
+/**
+ * The digits every form control in the tab holds, in the top page and in every frame, however
+ * deep in shadow roots or frames, or undefined when any frame could not be checked (a frame
+ * Arden cannot reach, one that navigates during the check, any error): the caller treats that as
+ * "still holds the card".
+ * @param {object} contents @param {Debugger} debuggerApi
+ * @returns {Promise<string[] | undefined>}
+ */
+async function controlDigits(contents, debuggerApi) {
+  const top = await topFrameId(debuggerApi);
+  if (top === undefined) return undefined;
+  /** @type {string[]} */
+  const found = [];
+  /**
+   * @param {string} frameId @param {string | undefined} session
+   * @returns {Promise<{ digits: string[], frames: number, contextId: number } | undefined>}
+   */
+  const inspect = async (frameId, session) => {
+    try {
+      const world = await debuggerApi.sendCommand(
+        "Page.createIsolatedWorld",
+        { frameId, worldName: WORLD_NAME },
+        session
+      );
+      const contextId = world?.executionContextId;
+      const read = await debuggerApi.sendCommand(
+        "Runtime.evaluate",
+        { expression: CONTROL_DIGITS, contextId, returnByValue: true },
+        session
+      );
+      const value = read?.result?.value;
+      if (!isRecord(value) || !Array.isArray(value.digits) || typeof value.frames !== "number")
+        return undefined;
+      return {
+        digits: value.digits.filter((item) => typeof item === "string"),
+        frames: value.frames,
+        contextId
+      };
+    } catch {
+      return undefined;
+    }
+  };
+  /** @param {string} frameId @param {string | undefined} session @param {number} depth @returns {Promise<boolean>} */
+  const visit = async (frameId, session, depth) => {
+    if (depth > MAX_FRAME_DEPTH) return false;
+    let reach = session;
+    let here = await inspect(frameId, reach);
+    if (here === undefined && depth > 0) {
+      // A frame from another site is its own target.
+      reach = await frameSession(contents, debuggerApi, frameId);
+      here = reach === undefined ? undefined : await inspect(frameId, reach);
+    }
+    if (here === undefined) return false;
+    found.push(...here.digits);
+    for (let index = 0; index < here.frames; index += 1) {
+      const element = await debuggerApi
+        .sendCommand(
+          "Runtime.evaluate",
+          {
+            expression: `globalThis.__ardenFrames[${index}]`,
+            contextId: here.contextId,
+            returnByValue: false
+          },
+          reach
+        )
+        .catch(() => undefined);
+      const objectId = element?.result?.objectId;
+      const child = await frameOf(
+        debuggerApi,
+        typeof objectId === "string" ? objectId : undefined,
+        reach
+      );
+      if (child === undefined || !(await visit(child, reach, depth + 1))) return false;
+    }
+    return true;
+  };
+  return (await visit(top, undefined, 0)) ? found : undefined;
+}
+
+/**
+ * Whether any form control of the tab still holds a typed card: a control's digits contain a
+ * typed number, or contain a typed security code (so "737 " and "0737" count). Unsure is yes.
+ * @param {import("./browser-manager.cjs").BrowserTab} tab
+ * @param {{ numbers: readonly string[], codes: readonly string[] }} typed
+ */
+async function cardStillInForm(tab, typed) {
+  const contents = tab.guest;
+  const debuggerApi = contents && !contents.isDestroyed() ? contents.debugger : null;
+  if (!contents || !debuggerApi?.isAttached()) return true;
+  const digits = await controlDigits(contents, debuggerApi);
+  if (digits === undefined) return true;
+  const values = [...typed.numbers, ...typed.codes].filter((value) => value.length > 0);
+  return digits.some((held) => values.some((value) => held.includes(value)));
+}
+
 module.exports = {
+  cardStillInForm,
   checkFocus,
   frameOf,
   frameSession,

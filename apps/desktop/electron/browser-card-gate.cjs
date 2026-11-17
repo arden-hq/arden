@@ -11,7 +11,8 @@ const { BrowserToolHostError } = require("./browser-tool-errors.cjs");
  * - a snapshot of the whole page (no scope selector): text field values are left out and the
  *   number scrubbed before the model sees it;
  * - a click on an element by a ref from a snapshot, the keys Enter, Tab and Escape, a scroll;
- * - the fill of a saved card's field (the fill itself checks the open approval);
+ * - the card checkout (it checks the open approval itself), whose fields and Pay button come by
+ *   ref from the snapshot taken before the card was typed;
  * - a wait for a duration, for the page to load, or for its address;
  * - closing the tab, listing tabs, and the main process's own payment-frame check.
  */
@@ -44,8 +45,7 @@ const ACT_RULES = {
     operation.target?.nodeRef !== undefined && operation.target.kind === undefined,
   press: (operation) => typeof operation.value === "string" && ALLOWED_KEYS.has(operation.value),
   scroll: (operation) => operation.target === undefined && operation.value === undefined,
-  fill: (operation) =>
-    operation.card !== undefined && operation.value === undefined && operation.secret === undefined,
+  fill: () => false,
   dblclick: () => false,
   hover: () => false,
   focus: () => false,
@@ -63,6 +63,7 @@ const OPERATION_RULES = {
   tabs: () => true,
   close: () => true,
   card_frame: () => true,
+  card_checkout: () => true,
   site_secrets: () => true,
   snapshot: (operation) => operation.scope === undefined,
   act: (operation) => {
@@ -84,7 +85,7 @@ const OPERATION_RULES = {
 };
 
 const REFUSED =
-  "Arden typed a card in this tab, so in it Arden only takes whole-page snapshots, clicks elements by ref, presses Enter, Tab or Escape, scrolls, waits for the page, fills the card's own fields and closes the tab. Finish the payment with those, or tell the user what the shop still asks for.";
+  "Arden typed a card in this tab, so in it Arden only takes whole-page snapshots (once no form holds the card), clicks elements by ref, presses Enter, Tab or Escape, scrolls, waits for the page, runs vault_checkout and closes the tab. Finish the payment with those, or tell the user what the shop still asks for.";
 
 /** Every action of `browser_act` the host takes; the table above has an entry for each. */
 const ACTIONS = new Set(
@@ -117,7 +118,8 @@ const OPERATION_TYPES = new Set([
   "wait",
   "permission",
   "site_secrets",
-  "card_frame"
+  "card_frame",
+  "card_checkout"
 ]);
 
 /**

@@ -30,33 +30,46 @@ const CARD_ID = /^[0-9a-f]{24}$/;
 const CARD_FIELDS = new Set(["number", "expiry", "security_code", "name"]);
 
 /**
- * A saved card's field to type, named by the card's id and the field, never a value.
- * @typedef {{ id: string, field: "number" | "expiry" | "security_code" | "name" }} CardFill
- * Only a fill of one field by its node ref, with no value, secret or list beside it.
- * @param {unknown} value undefined when the request names no card
- * @param {{ action: string, alone: boolean, nodeRef: string | undefined }} act
- * @returns {CardFill | undefined}
+ * The checkout with a saved card: the card fields to type, by refs from the snapshot taken before
+ * the first card field, and the Pay button to click after them.
+ * @typedef {{ type: "card_checkout", tabRef: string, profileRef: string, origin: string, expectedRevision: number, card: string, fields: { nodeRef: string, field: CardFill["field"] }[], payRef: string }} CardCheckout
  */
-function parseCardFill(value, act) {
-  if (value === undefined) return undefined;
-  if (act.action !== "fill" || !act.alone || act.nodeRef === undefined)
-    throw new BrowserToolHostError(
-      "invalid_browser_request",
-      "A saved card fills one field by its node ref, with no value"
-    );
-  const input = isRecord(value) && !Array.isArray(value) ? value : null;
-  const field = input?.field;
-  if (
-    !input ||
-    Object.keys(input).some((key) => key !== "id" && key !== "field") ||
-    typeof input.id !== "string" ||
-    !CARD_ID.test(input.id) ||
-    typeof field !== "string" ||
-    !isOneOf(CARD_FIELDS, field)
-  )
-    throw new BrowserToolHostError("invalid_browser_request", "Invalid saved card field");
-  return { id: input.id, field };
+
+const NODE_REF = /^@e[1-9][0-9]{0,8}$/;
+
+/**
+ * @param {Record<string, unknown>} input
+ * @param {{ tabRef: string, profileRef: string, origin: string, expectedRevision: number }} common
+ * @returns {CardCheckout}
+ */
+function parseCardCheckout(input, common) {
+  const fields = input.fields;
+  const bad = () => new BrowserToolHostError("invalid_browser_request", "Invalid card checkout");
+  if (typeof input.card !== "string" || !CARD_ID.test(input.card)) throw bad();
+  if (typeof input.payRef !== "string" || !NODE_REF.test(input.payRef)) throw bad();
+  if (!Array.isArray(fields) || fields.length < 1 || fields.length > 6) throw bad();
+  return {
+    type: "card_checkout",
+    ...common,
+    card: input.card,
+    fields: fields.map((item) => {
+      const entry = isRecord(item) && !Array.isArray(item) ? item : null;
+      const field = entry?.field;
+      if (
+        !entry ||
+        typeof entry.nodeRef !== "string" ||
+        !NODE_REF.test(entry.nodeRef) ||
+        typeof field !== "string" ||
+        !isOneOf(CARD_FIELDS, field)
+      )
+        throw bad();
+      return { nodeRef: entry.nodeRef, field };
+    }),
+    payRef: input.payRef
+  };
 }
+
+/** @typedef {{ id: string, field: "number" | "expiry" | "security_code" | "name" }} CardFill */
 
 const CARD_REFUSALS = {
   origin:
@@ -80,7 +93,7 @@ const CARD_REFUSALS = {
 
 /** @param {string} origin */
 const unknownFrame = (origin) =>
-  `The card field is in a frame from ${origin}, which is not a payment company Arden knows, so nothing was typed. Ask the user with vault_allow_payment_frame (frame ${origin}), then fill again.`;
+  `The card field is in a frame from ${origin}, which is not a payment company Arden knows, so nothing was typed in any field. Ask the user with vault_allow_payment_frame (frame ${origin}), then call vault_checkout again.`;
 
 /** @param {keyof typeof CARD_REFUSALS} reason */
 const refuse = (reason) => new BrowserToolHostError("browser_action_failed", CARD_REFUSALS[reason]);
@@ -135,6 +148,7 @@ function typedFor(card, field, focused) {
  *   field: keyof typeof FIELD_KINDS,
  *   nodeRef: string,
  *   signal: AbortSignal | undefined,
+ *   dryRun?: boolean,
  *   beforeTyping: () => Promise<void>,
  *   onTyped: () => void,
  *   confirm: () => Promise<boolean>,
@@ -151,6 +165,7 @@ async function typeCardField({
   field,
   nodeRef,
   signal,
+  dryRun = false,
   beforeTyping,
   onTyped,
   confirm
@@ -182,6 +197,8 @@ async function typeCardField({
   if (!placeAllowed(grant, field, place)) throw refuse("place");
   if (tab.ownership !== "agent") throw refuse("user");
   if (pageOrigin() !== shop) throw refuse("origin");
+  // A dry run checks the field only: the checkout checks every field before it types any.
+  if (dryRun) return { place };
   try {
     await beforeTyping();
   } catch {
@@ -295,4 +312,9 @@ async function focusedCardFrameIs(tab, shop, frame) {
   );
 }
 
-module.exports = { expiryTyped, focusedCardFrameIs, parseCardFill, typeCardField };
+module.exports = {
+  expiryTyped,
+  focusedCardFrameIs,
+  parseCardCheckout,
+  typeCardField
+};

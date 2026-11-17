@@ -261,6 +261,13 @@ function fakeTab(options: {
   url?: string;
   /** Another element takes the focus between the check and the typing. */
   steal?: boolean;
+  /**
+   * What each frame's form controls hold (digits) and the frames inside it, for the check that
+   * no control still holds the card. A frame missing here cannot be checked.
+   */
+  controls?: Record<string, { digits: string[]; frames?: string[] }>;
+  /** Frames reachable only through a session of their own. */
+  ownTargets?: string[];
 }) {
   const typed: Array<{ text: string; session: string | undefined }> = [];
   const detached: string[] = [];
@@ -284,6 +291,16 @@ function fakeTab(options: {
       case "Runtime.evaluate": {
         if (params.contextId === undefined && session === undefined) mainWorldReads += 1;
         const context = String(params.contextId);
+        const expression = String(params.expression);
+        if (expression.includes("__ardenFrames = frames")) {
+          const reachable = session === undefined ? !(options.ownTargets ?? []).includes(context) : session === `S:${context}`;
+          const held = options.controls?.[context];
+          if (!reachable || !held) throw new Error("Cannot find context");
+          return { result: { value: { digits: held.digits, frames: (held.frames ?? []).length } } };
+        }
+        const child = /__ardenFrames\[(\d+)\]/.exec(expression);
+        if (child)
+          return { result: { objectId: `frame:${options.controls?.[context]?.frames?.[Number(child[1])] ?? ""}` } };
         if (!String(params.expression).includes("AUTOCOMPLETE"))
           return { result: { objectId: `page${page}:${context}` } };
         const asked = (checks.get(context) ?? 0) + 1;
@@ -299,9 +316,13 @@ function fakeTab(options: {
           return { result: { value: { focused: options.steal !== true, value: typed.at(-1)?.text ?? "" } } };
         throw new Error(`unexpected function ${declaration.slice(0, 40)}`);
       }
-      case "DOM.describeNode":
-        return { node: { frameId: "F1" } };
+      case "DOM.describeNode": {
+        const element = String(params.objectId);
+        return { node: { frameId: element.startsWith("frame:") ? element.slice(6) : "F1" } };
+      }
       case "Target.attachToTarget":
+        if ((options.ownTargets ?? []).includes(String(params.targetId)))
+          return { sessionId: `S:${String(params.targetId)}` };
         if (!options.oopif) throw new Error("No target with given id found");
         attached += 1;
         return { sessionId: "S1" };
@@ -654,46 +675,60 @@ describe("the approval with Touch ID", () => {
   });
 });
 
+/** A tab with a saved card, checked out through the real secret tools on a fake page. */
+async function typedTab(
+  options: {
+    steal?: boolean;
+    frames?: Record<string, Record<string, unknown>>;
+    controls?: Record<string, { digits: string[]; frames?: string[] }>;
+    ownTargets?: string[];
+  } = {}
+) {
+  const page = fakeTab({
+    frames: options.frames ?? { TOP: field(SHOP, "number", []) },
+    steal: options.steal ?? false,
+    ...(options.controls === undefined ? {} : { controls: options.controls }),
+    ...(options.ownTargets === undefined ? {} : { ownTargets: options.ownTargets })
+  });
+  page.tab.revision = 4;
+  const cards = cardsOn();
+  await cards.add({ ...VISA, securityCode: CODE, expiry: "08/40" });
+  const [saved] = await cards.list();
+  const cardId = saved?.id ?? "";
+  const grant = grantOf();
+  grant.cardId = cardId;
+  const tools = createSiteSecretTools({
+    manager: stand({ listTabs: () => [] }),
+    adapter: stand({ execute: async () => ({ success: true }) }),
+    siteSecrets: () => null,
+    requireTab: () => stand(page.tab),
+    tabOrigin: () => new URL(page.guest.getURL()).origin,
+    onTypedSecret: () => {},
+    cardPayments: () => ({
+      grantFor: (_guest: unknown, origin: string, id: string) =>
+        origin === SHOP && id === cardId ? grant : undefined,
+      resolveCard: (id: string) => cards.resolve(id)
+    })
+  });
+  const fill = (requested: "number" | "security_code") =>
+    tools.execute(
+      "s1",
+      {
+        type: "card_checkout",
+        tabRef: "tab-1",
+        profileRef: "default",
+        origin: SHOP,
+        expectedRevision: page.tab.revision,
+        card: cardId,
+        fields: [{ nodeRef: "@e3", field: requested }],
+        payRef: "@e9"
+      },
+      undefined
+    );
+  return { page, tools, fill };
+}
+
 describe("a tab a card was typed into", () => {
-  async function typedTab(options: { steal?: boolean; frames?: Record<string, Record<string, unknown>> } = {}) {
-    const page = fakeTab({ frames: options.frames ?? { TOP: field(SHOP, "number", []) }, steal: options.steal ?? false });
-    page.tab.revision = 4;
-    const cards = cardsOn();
-    await cards.add({ ...VISA, securityCode: CODE, expiry: "08/40" });
-    const [saved] = await cards.list();
-    const cardId = saved?.id ?? "";
-    const grant = grantOf();
-    grant.cardId = cardId;
-    const tools = createSiteSecretTools({
-      manager: stand({ listTabs: () => [] }),
-      adapter: stand({ execute: async () => ({ success: true }) }),
-      siteSecrets: () => null,
-      requireTab: () => stand(page.tab),
-      tabOrigin: () => new URL(page.guest.getURL()).origin,
-      onTypedSecret: () => {},
-      cardPayments: () => ({
-        grantFor: (_guest: unknown, origin: string, id: string) =>
-          origin === SHOP && id === cardId ? grant : undefined,
-        resolveCard: (id: string) => cards.resolve(id)
-      })
-    });
-    const fill = (requested: "number" | "security_code") =>
-      tools.execute(
-        "s1",
-        {
-          type: "act",
-          tabRef: "tab-1",
-          profileRef: "default",
-          origin: SHOP,
-          expectedRevision: page.tab.revision,
-          action: "fill",
-          target: { nodeRef: "@e3", exact: false },
-          card: { id: cardId, field: requested }
-        },
-        undefined
-      );
-    return { page, tools, fill };
-  }
   const read = (tools: ReturnType<typeof createSiteSecretTools>, text: string) =>
     tools.redact("s1", "tab-1", async () => ({ result: text, preview: "" }));
   const act = { type: "act", tabRef: "tab-1", profileRef: "default", origin: SHOP, expectedRevision: 5 };
@@ -797,6 +832,66 @@ describe("a tab a card was typed into", () => {
   });
 });
 
+describe("a page of a card tab is read only when no form control holds the card", () => {
+  async function typedWith(
+    controls: Record<string, { digits: string[]; frames?: string[] }>,
+    ownTargets: string[] = []
+  ) {
+    const typed = await typedTab({ controls, ownTargets });
+    await typed.fill("number");
+    const read = () =>
+      typed.tools.refuseReadWhileCardInForm(stand(typed.page.tab)).then(
+        () => "read",
+        (cause: unknown) => errorMessage(cause)
+      );
+    return { ...typed, read };
+  }
+  const HELD = "The card is still in the form";
+
+  test("a control holding the number, or the code alone or inside longer digits, refuses the read", async () => {
+    for (const digits of [[NUMBER], [`0${NUMBER}9`], [CODE], [`0${CODE}`], [`${CODE}4`]])
+      expect(await (await typedWith({ TOP: { digits } })).read()).toContain(HELD);
+    expect(await (await typedWith({ TOP: { digits: ["8420", "2026", "44207946"] } })).read()).toBe("read");
+  });
+
+  test("every frame is checked: one in the page's process, one with its own target, and one Arden cannot reach", async () => {
+    const holding = await typedWith({ TOP: { digits: [], frames: ["F2"] }, F2: { digits: [CODE] } });
+    expect(await holding.read()).toContain(HELD);
+    const clean = await typedWith({ TOP: { digits: [], frames: ["F2"] }, F2: { digits: [] } });
+    expect(await clean.read()).toBe("read");
+    const away = await typedWith({ TOP: { digits: [], frames: ["X"] }, X: { digits: [NUMBER] } }, ["X"]);
+    expect(await away.read()).toContain(HELD);
+    const awayClean = await typedWith({ TOP: { digits: [], frames: ["X"] }, X: { digits: [] } }, ["X"]);
+    expect(await awayClean.read()).toBe("read");
+    const unreachable = await typedWith({ TOP: { digits: [], frames: ["U"] } });
+    expect(await unreachable.read()).toContain(HELD);
+  });
+
+  test("a form that unmounts without navigating lets the read through, as does a page that moved on", async () => {
+    const controls: Record<string, { digits: string[]; frames?: string[] }> = { TOP: { digits: [NUMBER, CODE] } };
+    const typed = await typedWith(controls);
+    expect(await typed.read()).toContain(HELD);
+    controls["TOP"] = { digits: [] };
+    expect(await typed.read()).toBe("read");
+  });
+
+  test("a tab with no debugger to check is refused; a tab no card was typed in is read without a check", async () => {
+    const typed = await typedWith({ TOP: { digits: [] } });
+    Object.assign(typed.page.guest, { debugger: { isAttached: () => false, sendCommand: async () => ({}) } });
+    expect(await typed.read()).toContain(HELD);
+    const plain = fakeTab({ frames: {} });
+    const tools = createSiteSecretTools({
+      manager: stand({ listTabs: () => [] }),
+      adapter: stand({ execute: async () => ({ success: true }) }),
+      siteSecrets: () => null,
+      requireTab: () => stand(plain.tab),
+      tabOrigin: () => SHOP,
+      onTypedSecret: () => {}
+    });
+    await tools.refuseReadWhileCardInForm(stand(plain.tab));
+  });
+});
+
 describe("the password fill", () => {
   function passwordTools(top: Record<string, unknown>) {
     const page = fakeTab({ frames: { TOP: top } });
@@ -861,7 +956,7 @@ describe("the card-tab gate: default deny, one table", () => {
     { type: "act", ...base, action: "press", value: "Tab" },
     { type: "act", ...base, action: "press", value: "Escape" },
     { type: "act", ...base, action: "scroll", direction: "down" },
-    { type: "act", ...base, action: "fill", target: { nodeRef: "@e6", exact: false }, card: { id: "c".repeat(24), field: "security_code" } },
+    { type: "card_checkout", ...base, card: "c".repeat(24), fields: [{ nodeRef: "@e6", field: "security_code" }], payRef: "@e9" },
     { type: "wait", tabRef: TAB, condition: "time", value: "500", timeoutMs: 1_000 },
     { type: "wait", tabRef: TAB, condition: "load", value: "load", timeoutMs: 1_000 },
     { type: "wait", tabRef: TAB, condition: "url", value: "**/thanks", timeoutMs: 1_000 },
