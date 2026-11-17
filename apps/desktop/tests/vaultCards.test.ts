@@ -263,9 +263,7 @@ function fakeTab(options: {
   const detached: string[] = [];
   let attached = 0;
   const checks = new Map<string, number>();
-  const hidden = new Set<string>();
   let mainWorldReads = 0;
-  let undone = false;
   let mark: unknown;
   // One page per history entry; a handle on an element belongs to the page it was made in.
   const entries = [
@@ -296,11 +294,7 @@ function fakeTab(options: {
         const declaration = String(params.functionDeclaration);
         if (declaration.includes("focused"))
           return { result: { value: { focused: options.steal !== true, value: typed.at(-1)?.text ?? "" } } };
-        if (declaration.includes("setAttribute")) {
-          hidden.add(element);
-          return { result: { value: true } };
-        }
-        return { result: { value: hidden.has(element) && !undone } };
+        throw new Error(`unexpected function ${declaration.slice(0, 40)}`);
       }
       case "DOM.describeNode":
         return { node: { frameId: "F1" } };
@@ -360,15 +354,8 @@ function fakeTab(options: {
     get attached() {
       return attached;
     },
-    get hidden() {
-      return [...hidden].filter((element) => element.startsWith(`page${page}:`)).length;
-    },
     get mainWorldReads() {
       return mainWorldReads;
-    },
-    /** The page takes the attribute that hides a typed field off again. */
-    undo: () => {
-      undone = true;
     },
     navigate: (next: string) => {
       entries.splice(active + 1, entries.length, { url: next, pageState: `${next}-state` });
