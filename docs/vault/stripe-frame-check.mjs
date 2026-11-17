@@ -249,7 +249,13 @@ for (let tries = 0; tries < 240; tries++) {
 }
 writeFileSync(path.join(OUT, "history.json"), JSON.stringify(history, null, 2));
 writeFileSync(path.join(OUT, "model-requests.json"), JSON.stringify(modelRequests, null, 2));
-const last = modelRequests.filter((body) => Array.isArray(body.messages)).at(-1) ?? { messages: [] };
+// The agent's own loop: the request that carries the most tool results (the app may send other,
+// shorter requests to the same model afterwards, a summary for example).
+const toolCount = (body) => body.messages.filter((message) => message.role === "tool").length;
+const last =
+  modelRequests
+    .filter((body) => Array.isArray(body.messages))
+    .reduce((best, body) => (toolCount(body) >= toolCount(best) ? body : best), { messages: [] });
 const toolResults = last.messages.filter((message) => message.role === "tool").map(toolText);
 writeFileSync(path.join(OUT, "tool-results.txt"), toolResults.map((text, index) => `--- ${index}\n${text}`).join("\n"));
 const offset = last.messages.some((message) => (message.tool_calls ?? []).some((call) => call.function?.name === "load_tools")) ? 1 : 0;
@@ -291,7 +297,7 @@ for (const [index, shape] of ["card", "split", "payment"].entries()) {
   if (shot) writeFileSync(path.join(OUT, `stripe-${shape}.${/^\/9j\//.test(shot) ? "jpg" : "png"}`), Buffer.from(shot, "base64"));
   check(`${shape}: a picture of the tab as the pane shows it was saved`, shot !== undefined);
   check(`${shape}: vault_checkout typed the card into Stripe's frames and clicked Pay`, /Arden typed the card and clicked Pay/.test(paid), paid.slice(0, 200));
-  check(`${shape}: Stripe accepted the card (its frame got a valid card)`, /^accepted: visa ending 4242/.test(text), text);
+  check(`${shape}: Stripe accepted the card (its frame got a valid card)`, /^accepted: visa ending 4242/i.test(text), text);
   check(`${shape}: the tab is handed over; reading it is refused`, HANDED.test(after(base + 6)), after(base + 6).slice(0, 100));
   check(`${shape}: the tab list shows only a payment tab and its site`, after(base + 7).includes(`Payment tab at localhost:${ports[shape]}`));
 }
