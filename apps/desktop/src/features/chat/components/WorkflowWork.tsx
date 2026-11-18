@@ -1,9 +1,5 @@
-import { useState } from "react";
-import { workflowRunState } from "@/domain/activity/workflow-execution";
 import { useCachedRead } from "@/hooks/useCachedRead";
 import { openWorkflowReference } from "@/actions/workflows";
-import { cancelWorkflow } from "@/actions/workflows";
-import { Button } from "@/components/ui/Button";
 import { InlineError } from "@/components/ui/InlineError";
 import { Spinner } from "@/components/ui/Spinner";
 import { useMemo } from "react";
@@ -21,7 +17,6 @@ export function WorkflowWork({
   sessionId: string | null;
   messageId?: string | undefined;
 }) {
-  const [failure, setFailure] = useState<string>();
   const run = useMemo(() => workflowRunFromItem(item), [item]);
   const { read, retry } = useReconciledWorkflowTrace(run, sessionId);
   const detail = read.detail;
@@ -30,40 +25,13 @@ export function WorkflowWork({
       ? detail
       : undefined;
   const trace = currentDetail && run ? settledTrace(currentDetail, run) : undefined;
-  const status = run ? workflowRunState(currentDetail?.script.status ?? run.status) : undefined;
   const controls = [
-    status &&
-      (status.label === "Running" ||
-        status.label === "Queued" ||
-        status.label === "Waiting for input") && (
-        <p key="status" className="m-0 text-sm text-muted">
-          {status.label}
-        </p>
-      ),
-    failure && <InlineError key="command-failure">{failure}</InlineError>,
     run && read.kind === "loading" && <Spinner key="loading" label="Loading result" />,
     read.kind === "error" && (
       <InlineError key="read-failure" onRetry={retry}>
         Couldn’t load the result.
       </InlineError>
-    ),
-    run &&
-      sessionId &&
-      (status?.label === "Running" ||
-        status?.label === "Queued" ||
-        status?.label === "Waiting for input") && (
-        <Button
-          key="stop"
-          variant="quiet"
-          onClick={() =>
-            void cancelWorkflow({ sessionId, workflowRef: run.workflowRef }).catch(() =>
-              setFailure("Could not stop this work. Try again.")
-            )
-          }
-        >
-          Stop
-        </Button>
-      )
+    )
   ];
   return (
     <WorkResults

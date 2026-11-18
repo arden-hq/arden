@@ -2,12 +2,7 @@ import type { ScriptCallItem } from "@/stores/types";
 import { useStore } from "@/stores";
 import { settledTrace, workflowRunsFromMessages } from "@/stores/workflow-trace";
 import { moduleState } from "@/lib/data/moduleState";
-import {
-  cancelScriptApi,
-  getScriptApi,
-  type ScriptDetail,
-  type ScriptSummary
-} from "@/api/workflows";
+import { getScriptApi, type ScriptDetail } from "@/api/workflows";
 
 interface ScriptTarget {
   readonly workflowRef: string;
@@ -41,10 +36,6 @@ export function reconcileWorkflowDetail({
   if (!run) return;
   const codeModeTrace = settledTrace(detail, run);
   if (codeModeTrace) state.patchLocalActivityItem(itemId, { codeModeTrace });
-}
-
-export function cancelWorkflow(target: ScriptTarget): Promise<ScriptSummary> {
-  return cancelScriptApi(target);
 }
 
 export async function openWorkflowReference({
