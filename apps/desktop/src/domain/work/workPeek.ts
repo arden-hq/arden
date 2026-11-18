@@ -24,17 +24,26 @@ export function hasStoredResult(item: ActivityItem): boolean {
   return item.toolExecution !== "provider";
 }
 
-/** True for a step the owner reads as work. `display` is the tool catalog lookup, passed in so
- *  this file stays free of the store and runs without a DOM. */
+/** True for a tool whose calls the owner reads as work, told by its name alone. `display` is
+ *  the tool catalog lookup, passed in so this file stays free of the store and runs without a DOM. */
+export function isPeekTool(
+  name: string,
+  display: (name: string) => { trail?: string; row?: string },
+  presentation?: ActivityItem["presentation"]
+): boolean {
+  if (!isPublicActivityTool({ name, presentation })) return false;
+  const shown = display(name.toLowerCase());
+  // Skill loads are 9% of calls in owner-started chats and say nothing to the owner (D-07).
+  return shown.trail === undefined && shown.row !== "skill";
+}
+
+/** True for a step the owner reads as work. */
 export function isPeekStep(
   item: ActivityItem,
   display: (name: string) => { trail?: string; row?: string }
 ): boolean {
   if (isAgent(item) || isConversationItem(item)) return false;
-  if (!isPublicActivityTool({ name: item.kind, presentation: item.presentation })) return false;
-  const shown = display(item.kind.toLowerCase());
-  // Skill loads are 9% of calls in owner-started chats and say nothing to the owner (D-07).
-  return shown.trail === undefined && shown.row !== "skill";
+  return isPeekTool(item.kind, display, item.presentation);
 }
 
 /** True for a helper a workflow step started. The engine names such a helper's parent call

@@ -6,22 +6,22 @@ import { selectTurnWork } from "@/stores/turn-work";
 import { selectPeekTurnIds, selectRunSteps } from "@/stores/work-peek";
 import type { WorkPeekState } from "@/stores/types";
 
-export function openWorkPeek({ sessionId, turnId, whole = false }: WorkPeekState): void {
+export function openWorkPeek(peek: WorkPeekState): void {
   const state = getState();
   // One right-hand peek at a time; the other two open actions close this one the same way.
   state.setAgentChatPeek(null);
   closeTaskPeek();
-  state.setWorkPeek({ sessionId, turnId, whole });
+  state.setWorkPeek(peek);
   // `loadTurnWork` reads the current chat only, and it skips a run it already holds or is loading.
-  if (state.currentSessionId !== sessionId) return;
-  for (const id of selectPeekTurnIds(state, turnId, whole)) {
+  if (state.currentSessionId !== peek.sessionId) return;
+  for (const id of selectPeekTurnIds(state, peek)) {
     // A running run is not stored yet (the route answers 404); its steps arrive live.
     if (id === state.currentTurnId) continue;
     // A finished run's work is not in the store until it is paged in; a live run's is.
     const held =
       selectTurnWork(state, id).page !== undefined || selectRunSteps(state, id).length > 0;
-    // The run that was asked for is always read. Another run is read only when it worked.
-    const wanted = id === turnId || hasVisibleTurnWork({ turn: state.messages.get(id)?.turn });
+    // The run the peek was opened in is always read. Another run is read only when it worked.
+    const wanted = id === peek.turnId || hasVisibleTurnWork({ turn: state.messages.get(id)?.turn });
     if (!held && wanted) void loadTurnWork(id);
   }
 }
@@ -31,7 +31,7 @@ export function retryWorkPeek(): void {
   const state = getState();
   const peek = state.workPeek;
   if (peek === null) return;
-  for (const id of selectPeekTurnIds(state, peek.turnId, peek.whole)) void retryTurnWork(id);
+  for (const id of selectPeekTurnIds(state, peek)) void retryTurnWork(id);
 }
 
 export function closeWorkPeek(): void {
@@ -48,8 +48,8 @@ export function toggleWorkPeek(input: {
   const open = state.workPeek;
   const same =
     open?.sessionId === input.sessionId &&
-    open.whole === true &&
-    selectPeekTurnIds(state, open.turnId, true).includes(input.turnId);
+    open.replyId === undefined &&
+    selectPeekTurnIds(state, open).includes(input.turnId);
   if (same) closeWorkPeek();
-  else openWorkPeek({ ...input, whole: true });
+  else openWorkPeek(input);
 }

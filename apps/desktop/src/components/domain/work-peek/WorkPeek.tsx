@@ -18,7 +18,7 @@ import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores";
 import { selectAgentActivityRows } from "@/stores/background-agent-domain";
 import {
-  selectIsLatestTurn,
+  selectIsLatestRequest,
   selectPeekLoad,
   selectPeekRunning,
   selectPeekTurn,
@@ -47,7 +47,7 @@ export function WorkPeek() {
   // After navigating away the peek stays for its exit, but its selectors would read the new chat.
   return shown && shown.sessionId === currentSessionId ? (
     <PeekTurn
-      key={`${shown.sessionId}:${shown.turnId}:${shown.whole === true}`}
+      key={`${shown.sessionId}:${shown.turnId}:${shown.replyId ?? ""}`}
       peek={shown}
       open={peek !== null}
       onExited={onExited}
@@ -64,14 +64,14 @@ function PeekTurn({
   readonly open: boolean;
   readonly onExited: () => void;
 }) {
-  const { sessionId, turnId, whole } = peek;
+  const { sessionId, turnId } = peek;
   const [view, setView] = useState<View>(FIRST);
-  const steps = useStore(useShallow((state) => selectTurnSteps(state, turnId, whole)));
-  const turn = useStore(useShallow((state) => selectPeekTurn(state, turnId, whole)));
-  const load = useStore((state) => selectPeekLoad(state, turnId, whole));
+  const steps = useStore(useShallow((state) => selectTurnSteps(state, peek)));
+  const turn = useStore(useShallow((state) => selectPeekTurn(state, peek)));
+  const load = useStore((state) => selectPeekLoad(state, peek));
   const rows = useStore(selectAgentActivityRows);
-  const spawned = useStore(useShallow((state) => selectTurnSpawnedChildIds(state, turnId, whole)));
-  const latest = useStore((state) => selectIsLatestTurn(state, turnId, whole));
+  const spawned = useStore(useShallow((state) => selectTurnSpawnedChildIds(state, peek)));
+  const latest = useStore((state) => selectIsLatestRequest(state, peek));
   const helpers = peekHelpers({
     rows,
     sessionId,
@@ -80,7 +80,7 @@ function PeekTurn({
   });
   // The chat's live line, while this turn runs and neither a step nor a helper of its own is
   // working: the model is thinking, so the first view says what the chat says, not nothing.
-  const running = useStore((state) => selectPeekRunning(state, turnId, whole));
+  const running = useStore((state) => selectPeekRunning(state, peek));
   const runId = useStore((state) => state.currentRunId);
   const said = useWorkingStripText({ sessionId, runId });
   const stepLive = steps.some((item) => {

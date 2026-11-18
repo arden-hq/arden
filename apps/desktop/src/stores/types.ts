@@ -508,10 +508,11 @@ export type CachedSessionState = SessionScoped & { sessionView: SessionViewState
 /** The chat-scoped peek on one turn's work: the steps and helpers of that turn. */
 export interface WorkPeekState {
   readonly sessionId: string;
+  /** A run of the request the peek was opened in. */
   readonly turnId: string;
-  /** Opened from the live line: the peek covers the whole request `turnId` is part of.
-   *  Without it, the work behind that turn's reply (`selectPeekTurnIds`). */
-  readonly whole?: boolean | undefined;
+  /** The reply the peek was opened from: it then covers the work since the reply before it.
+   *  Absent when it was opened from the live line: it covers the whole request. */
+  readonly replyId?: string | undefined;
 }
 
 export interface AgentChatPeekState {

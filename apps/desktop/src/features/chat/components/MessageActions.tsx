@@ -9,12 +9,9 @@ import { createPortal } from "react-dom";
 import { LeftToRightListBullet, PencilEdit02, Reply } from "@/components/icons";
 import { MessageBox } from "@/components/layout/MessageBox";
 import { ActionTime } from "@/components/layout/ActionTime";
-import { useStore, type State } from "@/stores";
+import { useStore } from "@/stores";
 import { openWorkPeek } from "@/actions/workPeek";
-import { selectPeekTurnIds, selectTurnSpawnedChildIds, selectTurnSteps } from "@/stores/work-peek";
-import { selectTurnWork } from "@/stores/turn-work";
-import { hasVisibleTurnWork } from "@/domain/chat/turnWorkVisibility";
-import { turnAnswerId } from "@/features/chat/lib/phaseEntryOrder";
+import { selectReplyHasWork } from "@/stores/work-peek";
 import { editMessage, replyToMessage } from "@/features/chat/lib/messageActions";
 import { ICON } from "@/lib/theme/icons";
 import { Button } from "@/components/ui/Button";
@@ -132,9 +129,8 @@ function MessageActionButtons({ id, role }: { id: string; role: MessageRole }) {
     );
   });
 
-  const stepsTurnId = useStore((s) =>
-    role === "assistant" ? answeredTurnWithSteps(s, id) : undefined
-  );
+  // Any reply with work behind it shows its steps: what Arden did since the reply before it.
+  const hasWork = useStore((s) => role === "assistant" && selectReplyHasWork(s, id));
 
   return (
     <>
@@ -168,14 +164,16 @@ function MessageActionButtons({ id, role }: { id: string; role: MessageRole }) {
           <PencilEdit02 size={ICON.SM} />
         </Button>
       )}
-      {stepsTurnId !== undefined && (
+      {hasWork && (
         <Button
           iconOnly
           size="sm"
           iconTone="faint"
           onClick={() => {
-            const sessionId = useStore.getState().currentSessionId;
-            if (sessionId !== null) openWorkPeek({ sessionId, turnId: stepsTurnId });
+            const state = useStore.getState();
+            const turnId = state.messages.get(id)?.turnId;
+            if (state.currentSessionId !== null && turnId !== undefined)
+              openWorkPeek({ sessionId: state.currentSessionId, turnId, replyId: id });
           }}
           title="Show steps"
         >
@@ -185,35 +183,6 @@ function MessageActionButtons({ id, role }: { id: string; role: MessageRole }) {
       {startedAt !== undefined && <MessageTimestamp at={startedAt} role={role} />}
     </>
   );
-}
-
-/** The turn this message answers when there is work behind it worth showing. The work is the
- *  turn's own and that of the runs before it that left no reply (`selectPeekTurnIds`). */
-function answeredTurnWithSteps(state: State, id: string): string | undefined {
-  const message = state.messages.get(id);
-  const turnId = message?.turnId;
-  if (turnId === undefined) return undefined;
-  // A helper counts: a turn can hand all its work to one, or answer what earlier ones found.
-  const steps =
-    selectTurnSteps(state, turnId).length + selectTurnSpawnedChildIds(state, turnId).length;
-  // A turn that just ended can still carry the meta it started with (no work counted yet), so
-  // steps already in the store count too. A run whose counted work is not paged in yet may
-  // hold steps; one that is paged in with none (plumbing only) has nothing to show.
-  const unread = selectPeekTurnIds(state, turnId).some((run) => {
-    const own = run === turnId ? message?.turn : undefined;
-    return (
-      hasVisibleTurnWork({ turn: own ?? state.messages.get(run)?.turn }) &&
-      selectTurnWork(state, run).page === undefined
-    );
-  });
-  if (steps === 0 && !unread) return undefined;
-  const itemIds = state.order.filter((key) => state.messages.get(key)?.turnId === turnId);
-  // A turn can end on a commentary line only (its answer comes in a later turn, after a helper
-  // reports), so its last assistant message carries the action then.
-  const carrier =
-    turnAnswerId(itemIds, (key) => state.messages.get(key)) ??
-    itemIds.findLast((key) => state.messages.get(key)?.role === "assistant");
-  return carrier === id ? turnId : undefined;
 }
 
 export function MessageTimestamp({ at, role = "assistant" }: { at: number; role?: MessageRole }) {
