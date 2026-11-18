@@ -252,7 +252,7 @@ export function selectStepTurnId(state: State, itemId: string): string | undefin
 }
 
 /** The turn the chat's newest row belongs to. */
-function latestTurnId(state: State): string | null {
+export function selectLatestTurnId(state: State): string | null {
   for (let index = state.order.length - 1; index >= 0; index -= 1) {
     const id = state.order[index];
     const turnId = id === undefined ? undefined : state.messages.get(id)?.turnId;
@@ -264,5 +264,7 @@ function latestTurnId(state: State): string | null {
 /** True for a request's peek when that request is the chat's newest: every helper still at
  *  work under the chat then belongs in it. */
 export function selectIsLatestRequest(state: State, peek: PeekTarget): boolean {
-  return peek.replyId === undefined && spanOf(state, peek).turnIds.at(-1) === latestTurnId(state);
+  return (
+    peek.replyId === undefined && spanOf(state, peek).turnIds.at(-1) === selectLatestTurnId(state)
+  );
 }
