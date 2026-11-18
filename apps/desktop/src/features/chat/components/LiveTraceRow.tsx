@@ -14,10 +14,7 @@ import {
   selectForegroundThinking
 } from "@/features/chat/lib/foregroundRunStatus";
 import { ongoingForegroundCall } from "@/features/chat/lib/workingLabel";
-import {
-  usePublishWorkingStripText,
-  type WorkingStripTarget
-} from "@/features/chat/lib/workingStripText";
+import { usePublishWorkingStripText, type WorkingStripTarget } from "@/stores/working-strip-text";
 import { operationLabel, waitingCallVerb } from "@/domain/activity/operationLabel";
 import { CallObject } from "@/components/domain/ActivityRows";
 import { ReviewJump } from "@/components/domain/ApprovalRows";

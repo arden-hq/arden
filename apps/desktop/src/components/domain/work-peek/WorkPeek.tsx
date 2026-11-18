@@ -2,8 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { formatDuration } from "@arden-hq/std/time";
 import { openAgentChat } from "@/actions/agentChat";
-import { retryTurnWork } from "@/actions/turnWork";
-import { closeWorkPeek } from "@/actions/workPeek";
+import { closeWorkPeek, retryWorkPeek } from "@/actions/workPeek";
 import { ChevronLeft } from "@/components/icons";
 import { ListState } from "@/components/layout/ListState";
 import { SectionGroup, SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
@@ -17,9 +16,17 @@ import { useHelperSteps } from "@/hooks/useHelperSteps";
 import { elapsedSince, useTimeTicker } from "@/hooks/useTimeTicker";
 import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores";
-import { selectTurnWork } from "@/stores/turn-work";
 import { selectAgentActivityRows } from "@/stores/background-agent-domain";
-import { selectIsLatestTurn, selectTurnSpawnedChildIds, selectTurnSteps } from "@/stores/work-peek";
+import {
+  selectIsLatestTurn,
+  selectPeekLoad,
+  selectPeekRunning,
+  selectPeekTurn,
+  selectStepTurnId,
+  selectTurnSpawnedChildIds,
+  selectTurnSteps
+} from "@/stores/work-peek";
+import { useWorkingStripText } from "@/stores/working-strip-text";
 import type { ActivityItem, TurnMeta, WorkPeekState } from "@/stores/types";
 import { HelperBody, StepBody, type ResultAddress } from "./PeekDetail";
 import { HelperRows, StepRows } from "./PeekRows";
@@ -40,7 +47,7 @@ export function WorkPeek() {
   // After navigating away the peek stays for its exit, but its selectors would read the new chat.
   return shown && shown.sessionId === currentSessionId ? (
     <PeekTurn
-      key={`${shown.sessionId}:${shown.turnId}`}
+      key={`${shown.sessionId}:${shown.turnId}:${shown.whole === true}`}
       peek={shown}
       open={peek !== null}
       onExited={onExited}
@@ -57,21 +64,36 @@ function PeekTurn({
   readonly open: boolean;
   readonly onExited: () => void;
 }) {
-  const { sessionId, turnId } = peek;
+  const { sessionId, turnId, whole } = peek;
   const [view, setView] = useState<View>(FIRST);
-  const steps = useStore(useShallow((state) => selectTurnSteps(state, turnId)));
-  const turn = useStore((state) => state.messages.get(turnId)?.turn);
-  const request = useStore((state) => selectTurnWork(state, turnId).request);
+  const steps = useStore(useShallow((state) => selectTurnSteps(state, turnId, whole)));
+  const turn = useStore(useShallow((state) => selectPeekTurn(state, turnId, whole)));
+  const load = useStore((state) => selectPeekLoad(state, turnId, whole));
   const rows = useStore(selectAgentActivityRows);
-  const spawned = useStore(useShallow((state) => selectTurnSpawnedChildIds(state, turnId)));
-  const latest = useStore((state) => selectIsLatestTurn(state, turnId));
+  const spawned = useStore(useShallow((state) => selectTurnSpawnedChildIds(state, turnId, whole)));
+  const latest = useStore((state) => selectIsLatestTurn(state, turnId, whole));
   const helpers = peekHelpers({
     rows,
     sessionId,
     spawnedChildIds: spawned,
     latestTurn: latest
   });
+  // The chat's live line, while this turn runs and neither a step nor a helper of its own is
+  // working: the model is thinking, so the first view says what the chat says, not nothing.
+  const running = useStore((state) => selectPeekRunning(state, turnId, whole));
+  const runId = useStore((state) => state.currentRunId);
+  const said = useWorkingStripText({ sessionId, runId });
+  const stepLive = steps.some((item) => {
+    const state = stepState(item);
+    return state === "running" || state === "waiting";
+  });
+  const live = running && !stepLive && helpers.working.length === 0 ? (said ?? null) : null;
   const child = view.kind === "first" ? null : view.child;
+  // A peek can hold steps of several runs; a step's stored result is read from its own run.
+  const ownStep = view.kind === "step" && view.child === null ? view.id : null;
+  const stepTurnId = useStore((state) =>
+    ownStep === null ? undefined : selectStepTurnId(state, ownStep)
+  );
   const agent = Object.values(rows).find((row) => child !== null && row.childSessionId === child);
   const helper = useHelperSteps({
     childSessionId: child,
@@ -105,7 +127,7 @@ function PeekTurn({
         onClose={closeWorkPeek}
       />
     );
-    let origin: ResultAddress | null = { sessionId, turnId };
+    let origin: ResultAddress | null = { sessionId, turnId: stepTurnId ?? turnId };
     if (from !== null)
       origin = helper.turnId === null ? null : { sessionId: from, turnId: helper.turnId };
     body = <StepBody key={found.id} item={found} origin={origin} />;
@@ -133,20 +155,23 @@ function PeekTurn({
     head = <FirstHead turn={turn} waiting={steps.some((item) => stepState(item) === "waiting")} />;
     body = (
       <SectionGroup>
-        {steps.length === 0 && request?.phase === "loading" && (
+        {steps.length === 0 && load === "loading" && (
           <ListState>
             <Skeleton height="6rem" />
           </ListState>
         )}
-        {steps.length === 0 && request?.phase === "failed" && (
+        {steps.length === 0 && load === "failed" && (
           <ListState>
-            <InlineError onRetry={() => void retryTurnWork(turnId)}>
-              Couldn’t load the steps.
-            </InlineError>
+            <InlineError onRetry={retryWorkPeek}>Couldn’t load the steps.</InlineError>
           </ListState>
         )}
-        {steps.length > 0 && (
-          <StepRows steps={steps} cap={WORK_PEEK_SHOWN} onOpen={(item) => openStep(item, null)} />
+        {(steps.length > 0 || live !== null) && (
+          <StepRows
+            steps={steps}
+            cap={WORK_PEEK_SHOWN}
+            live={live}
+            onOpen={(item) => openStep(item, null)}
+          />
         )}
         <HelperRows
           working={helpers.working}

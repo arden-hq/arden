@@ -1,3 +1,4 @@
+import { countOf } from "@arden-hq/std/count";
 import { clipLine } from "@arden-hq/std/text";
 import type { ActivityItem } from "@/stores";
 import { activityItemStatus, isCodeMode } from "@/domain/activity/agent";
@@ -75,10 +76,11 @@ export function operationLabel(item: ActivityItem): OperationLabel {
   const title = callTitle(item);
   const script = isCodeMode(item);
   const summary = script ? codeModeCallSummary(item.codeModeCalls, "done") : undefined;
-  const moved =
-    isCodeMode(item) && item.codeModeTrace?.detached !== undefined
-      ? "moved to the background"
-      : undefined;
+  // A workflow that went on in the background: say who did the work, when that is known.
+  const agents = script ? (item.codeModeTrace?.agents.length ?? 0) : 0;
+  let moved: string | undefined;
+  if (script && item.codeModeTrace?.detached !== undefined)
+    moved = agents > 0 ? `with ${countOf(agents, "agent")}` : "moved to the background";
   if (item.computerStep !== undefined) {
     return {
       verb: title ?? item.computerStep.title,

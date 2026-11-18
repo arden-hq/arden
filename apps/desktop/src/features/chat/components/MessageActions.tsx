@@ -11,7 +11,7 @@ import { MessageBox } from "@/components/layout/MessageBox";
 import { ActionTime } from "@/components/layout/ActionTime";
 import { useStore, type State } from "@/stores";
 import { openWorkPeek } from "@/actions/workPeek";
-import { selectTurnSpawnedChildIds, selectTurnSteps } from "@/stores/work-peek";
+import { selectPeekTurnIds, selectTurnSpawnedChildIds, selectTurnSteps } from "@/stores/work-peek";
 import { selectTurnWork } from "@/stores/turn-work";
 import { hasVisibleTurnWork } from "@/domain/chat/turnWorkVisibility";
 import { turnAnswerId } from "@/features/chat/lib/phaseEntryOrder";
@@ -187,20 +187,26 @@ function MessageActionButtons({ id, role }: { id: string; role: MessageRole }) {
   );
 }
 
-/** The turn this message answers when that turn has steps worth showing. */
+/** The turn this message answers when there is work behind it worth showing. The work is the
+ *  turn's own and that of the runs before it that left no reply (`selectPeekTurnIds`). */
 function answeredTurnWithSteps(state: State, id: string): string | undefined {
   const message = state.messages.get(id);
   const turnId = message?.turnId;
   if (turnId === undefined) return undefined;
-  // A turn that just ended can still carry the meta it started with (no work counted yet),
-  // so steps already in the store count too.
-  const counted = hasVisibleTurnWork({ turn: message?.turn ?? state.messages.get(turnId)?.turn });
-  // A helper started in the turn counts: a turn can hand all its work to one.
+  // A helper counts: a turn can hand all its work to one, or answer what earlier ones found.
   const steps =
     selectTurnSteps(state, turnId).length + selectTurnSpawnedChildIds(state, turnId).length;
-  // Work already loaded with no peek steps and no helper (plumbing only) has nothing to show.
-  const loaded = selectTurnWork(state, turnId).page !== undefined;
-  if (steps === 0 && (!counted || loaded)) return undefined;
+  // A turn that just ended can still carry the meta it started with (no work counted yet), so
+  // steps already in the store count too. A run whose counted work is not paged in yet may
+  // hold steps; one that is paged in with none (plumbing only) has nothing to show.
+  const unread = selectPeekTurnIds(state, turnId).some((run) => {
+    const own = run === turnId ? message?.turn : undefined;
+    return (
+      hasVisibleTurnWork({ turn: own ?? state.messages.get(run)?.turn }) &&
+      selectTurnWork(state, run).page === undefined
+    );
+  });
+  if (steps === 0 && !unread) return undefined;
   const itemIds = state.order.filter((key) => state.messages.get(key)?.turnId === turnId);
   // A turn can end on a commentary line only (its answer comes in a later turn, after a helper
   // reports), so its last assistant message carries the action then.

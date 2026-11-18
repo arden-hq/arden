@@ -1,5 +1,5 @@
 import { BlurSwap } from "@/components/ui/BlurSwap";
-import { useWorkingStripText } from "@/features/chat/lib/workingStripText";
+import { useWorkingStripText } from "@/stores/working-strip-text";
 import type { SpaceItem } from "@/features/sessions/lib/useSpaces";
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
 

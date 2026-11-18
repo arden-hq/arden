@@ -253,6 +253,147 @@ describe("turn selectors read the store", () => {
     expect(selectIsLatestTurn(state, "t1")).toBe(false);
   });
 
+  test("a workflow step's agents are helpers of its turn", async () => {
+    const { useStore } = await import("@/stores");
+    const { selectTurnSpawnedChildIds } = await import("@/stores/work-peek");
+    // The ids have the shape the engine stores: the step's call id, then the agent's place.
+    const workflow = call({
+      id: "call_s2SAOK",
+      kind: "code_mode",
+      semanticKind: "code",
+    });
+    const rowsInOrder = [activity("m1", "t1", workflow)];
+    const agents = [
+      helper({
+        taskId: "a",
+        childSessionId: "child-a",
+        parentToolCallId: "call_s2SAOK:workflow:f399c10dbaa285268cf0:0:0",
+        status: "completed",
+      }),
+      helper({
+        taskId: "b",
+        childSessionId: "child-b",
+        parentToolCallId: "call_s2SAOKx:workflow:1eba040aa8071482a5c4:0:0",
+        status: "completed",
+      }),
+      helper({ taskId: "c", childSessionId: "child-c" }),
+    ];
+    useStore.setState({
+      messages: new Map(rowsInOrder.map((row) => [row.id, row] as const)),
+      order: rowsInOrder.map((row) => row.id),
+      backgroundAgents: {
+        ...useStore.getState().backgroundAgents,
+        rows: Object.fromEntries(
+          agents.map((agent) => [`${agent.sessionId}:${agent.taskId}`, agent]),
+        ),
+      },
+    });
+    expect(selectTurnSpawnedChildIds(useStore.getState(), "t1")).toEqual([
+      "child-a",
+    ]);
+  });
+
+  // One request that took three runs: the owner asked (run a, which replied and started a
+  // helper), the helper reported (run b, no reply), and Arden answered (run c).
+  const requestRows = (): UiMessage[] => [
+    { id: "a", turnId: "a", role: "user", content: "research this", turn: { startedAt: 1_000, endedAt: 2_000, durationMs: 1_000 } },
+    activity("a-work", "a", call({ id: "a-step" })),
+    { id: "a-reply", turnId: "a", role: "assistant", content: "Agents are on it." },
+    { id: "b", turnId: "b", role: "user", isMeta: true, content: "", turn: { startedAt: 5_000, endedAt: 6_000, durationMs: 1_000 } },
+    activity("b-work", "b", call({ id: "b-step" })),
+    { id: "c", turnId: "c", role: "user", isMeta: true, content: "", turn: { startedAt: 8_000, endedAt: 9_000, durationMs: 1_000 } },
+    { id: "c-reply", turnId: "c", role: "assistant", content: "Here is what they found." },
+  ];
+  const load = async (rows: UiMessage[], more: Record<string, unknown> = {}) => {
+    const { useStore } = await import("@/stores");
+    useStore.setState({
+      messages: new Map(rows.map((row) => [row.id, row] as const)),
+      order: rows.map((row) => row.id),
+      currentSessionId: "chat",
+      running: false,
+      currentTurnId: null,
+      turnWork: new Map(),
+      ...more,
+    });
+    return useStore.getState();
+  };
+
+  test("a finished reply's peek covers its run and the runs before it that left no reply", async () => {
+    const { selectPeekTurnIds, selectTurnSteps, selectPeekTurn } =
+      await import("@/stores/work-peek");
+    const state = await load(requestRows());
+    expect(selectPeekTurnIds(state, "a")).toEqual(["a"]);
+    expect(selectPeekTurnIds(state, "c")).toEqual(["b", "c"]);
+    expect(selectTurnSteps(state, "c").map((item) => item.id)).toEqual([
+      "b-step",
+    ]);
+    // From the first covered run's start to the last one's end.
+    expect(selectPeekTurn(state, "c")).toEqual({
+      startedAt: 5_000,
+      endedAt: 9_000,
+      durationMs: 4_000,
+    });
+    expect(selectPeekTurn(state, "a")?.durationMs).toBe(1_000);
+  });
+
+  test("a peek opened from the live line covers the whole request, whichever of its runs it was opened in", async () => {
+    const { selectPeekTurnIds, selectTurnSteps, selectPeekRunning } =
+      await import("@/stores/work-peek");
+    const earlier: UiMessage[] = [
+      { id: "z", turnId: "z", role: "user", content: "an older request" },
+      activity("z-work", "z", call({ id: "z-step" })),
+      { id: "z-reply", turnId: "z", role: "assistant", content: "Done." },
+    ];
+    const state = await load([...earlier, ...requestRows().slice(0, -1)], {
+      running: true,
+      currentTurnId: "c",
+    });
+    // Opened in run a, before the helper reported: runs b and c joined the request later.
+    expect(selectPeekTurnIds(state, "a", true)).toEqual(["a", "b", "c"]);
+    expect(selectPeekTurnIds(state, "c", true)).toEqual(["a", "b", "c"]);
+    expect(selectTurnSteps(state, "a", true).map((item) => item.id)).toEqual([
+      "a-step",
+      "b-step",
+    ]);
+    expect(selectPeekRunning(state, "a", true)).toBe(true);
+    // The older request is not part of it, and its own peek does not reach forward.
+    expect(selectPeekTurnIds(state, "z", true)).toEqual(["z"]);
+    expect(selectPeekRunning(state, "z", true)).toBe(false);
+  });
+
+  test("a message the owner just sent, with no run id yet, still ends the request before it", async () => {
+    const { selectPeekTurnIds } = await import("@/stores/work-peek");
+    const state = await load([
+      { id: "z", turnId: "z", role: "user", content: "an older request" },
+      { id: "z-reply", turnId: "z", role: "assistant", content: "Done." },
+      { id: "local", role: "user", content: "a new request" },
+      activity("n-work", "n", call({ id: "n-step" })),
+    ]);
+    expect(selectPeekTurnIds(state, "n", true)).toEqual(["n"]);
+  });
+
+  test("a helper at work during a reply's runs is behind that reply; an older or foreign one is not", async () => {
+    const { selectTurnSpawnedChildIds } = await import("@/stores/work-peek");
+    const agents = [
+      // Started in run a, finished before run c began: it reported into run b.
+      helper({ taskId: "during", childSessionId: "child-during", createdAt: 1_500, updatedAt: 5_500, status: "completed" }),
+      helper({ taskId: "before", childSessionId: "child-before", createdAt: 100, updatedAt: 900, status: "completed" }),
+      helper({ taskId: "foreign", sessionId: "elsewhere", childSessionId: "child-foreign", createdAt: 1_500, updatedAt: 5_500 }),
+    ];
+    const { useStore } = await import("@/stores");
+    const state = await load(requestRows(), {
+      backgroundAgents: {
+        ...useStore.getState().backgroundAgents,
+        rows: Object.fromEntries(
+          agents.map((agent) => [`${agent.sessionId}:${agent.taskId}`, agent]),
+        ),
+      },
+    });
+    expect(selectTurnSpawnedChildIds(state, "c")).toEqual(["child-during"]);
+    // One run on its own lists only the helpers it started.
+    expect(selectTurnSpawnedChildIds(state, "a")).toEqual([]);
+  });
+
   test("a finished turn's paged-in work is read although it is outside the transcript window", async () => {
     const { useStore } = await import("@/stores");
     const { selectTurnSteps } = await import("@/stores/work-peek");

@@ -509,6 +509,9 @@ export type CachedSessionState = SessionScoped & { sessionView: SessionViewState
 export interface WorkPeekState {
   readonly sessionId: string;
   readonly turnId: string;
+  /** Opened from the live line: the peek covers the whole request `turnId` is part of.
+   *  Without it, the work behind that turn's reply (`selectPeekTurnIds`). */
+  readonly whole?: boolean | undefined;
 }
 
 export interface AgentChatPeekState {

@@ -37,6 +37,15 @@ export function isPeekStep(
   return shown.trail === undefined && shown.row !== "skill";
 }
 
+/** True for a helper a workflow step started. The engine names such a helper's parent call
+ *  after the step's own call id, followed by `:` and the helper's place in the workflow. */
+export function startedByStep(
+  agent: Pick<BackgroundAgent, "parentToolCallId">,
+  step: Pick<ActivityItem, "id" | "toolCallId">
+): boolean {
+  return agent.parentToolCallId?.startsWith(`${step.toolCallId ?? step.id}:`) === true;
+}
+
 /** The newest `cap` items stay; `first` is the index of the first one shown. */
 export function foldTail<T>(
   items: readonly T[],
