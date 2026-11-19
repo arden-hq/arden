@@ -80,7 +80,8 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }) {
   const cardSession = content.kind === "card" ? content.place.sessionId : undefined;
   const reads = useLatest({
     extra: [...(cardSession === undefined ? [] : [cardSession]), ...sent.map((m) => m.sessionId)],
-    list: panel.kind === "list"
+    list: panel.kind === "list",
+    shown: panel.kind === "card" ? cardSession : undefined
   });
   const latest = useLatest(snapshot);
   const watcher = useRef<ReturnType<typeof watchNotchWork>>(undefined);
@@ -216,30 +217,31 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }) {
   else if (tintPlace?.spaceKey !== undefined)
     tint = spaceTint(tintPlace.spaceKey, looks.get(tintPlace.spaceKey)?.colour ?? null);
 
+  // On a card the way to every Space is always there, and the working ones follow it.
   let tabs: ReactNode;
-  if (content.kind === "card" && view.working.length > 1)
-    tabs = view.working.map((place) => (
-      <NotchTab
-        key={place.key}
-        name={place.name}
-        current={place.key === content.place.key}
-        onPick={() => {
-          if (place.key !== content.place.key)
-            move(place.key, false, () => dispatch({ type: "focus", place: place.key }));
-        }}
-      >
-        <NotchHome place={place.key} size="tab">
-          <PlaceFace place={place} state="working" />
-        </NotchHome>
-      </NotchTab>
-    ));
-  else if (content.kind === "card" && !content.place.working)
-    tabs = (
+  if (content.kind === "card")
+    tabs = [
       <NotchBack
+        key="back"
         label="Spaces"
         onBack={() => move(undefined, false, () => dispatch({ type: "back" }))}
-      />
-    );
+      />,
+      ...(view.working.length > 1 ? view.working : []).map((place) => (
+        <NotchTab
+          key={place.key}
+          name={place.name}
+          current={place.key === content.place.key}
+          onPick={() => {
+            if (place.key !== content.place.key)
+              move(place.key, false, () => dispatch({ type: "focus", place: place.key }));
+          }}
+        >
+          <NotchHome place={place.key} size="tab">
+            <PlaceFace place={place} state="working" />
+          </NotchHome>
+        </NotchTab>
+      ))
+    ];
 
   let trail: ReactNode;
   if (peek !== undefined)
