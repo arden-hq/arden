@@ -20,7 +20,13 @@ bun run typecheck
 | `api/`, `lib/` | Vercel functions: `download`, `feedback`, `admin-feedback`, `bug-agent` |
 | `public/demo/` | Packed demo data: frames, the app CSS, loader sprites, icons, screenshots |
 | `supabase/` | SQL and notes for the feedback receiver. See `supabase/README.md` |
-| `vercel.json` | Rewrites and the build skip rule |
+| `vercel.json` | Rewrites and headers |
+
+## Deploying
+
+A push to `main` that changes `landing/` deploys to fromarden.com. The job is `.github/workflows/landing-deploy.yml`; it can also be started by hand from the Actions tab.
+
+GitHub builds the site and uploads the result to the `arden-website` project in Vercel. Vercel's own Git link is not used: the Vercel team is on Hobby, and Hobby cannot deploy from a private repository in a GitHub organization. The job needs one repository secret, `VERCEL_TOKEN`.
 
 ## The demos
 

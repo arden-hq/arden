@@ -1,5 +1,4 @@
 {
-  "ignoreCommand": "prev=\"${VERCEL_GIT_PREVIOUS_SHA:-}\"; if [ -n \"$prev\" ] && git cat-file -e \"$prev^{commit}\" 2>/dev/null; then git diff --quiet \"$prev\" HEAD -- .; else exit 1; fi",
   "rewrites": [
     {
       "source": "/download",
