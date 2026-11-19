@@ -29,7 +29,11 @@ export function PlaceCard({
   const now = chatNow(conversation);
   return (
     <>
-      <NotchInfo name={place.name} line={now.doing} bar={!chat && now.doing !== undefined} />
+      <NotchInfo
+        name={place.name}
+        line={now.doing}
+        bar={!chat && (now.doing !== undefined || place.working)}
+      />
       {chat ? (
         // The conversation arrives after the chat opens: its lines are then all old ones.
         <NotchTalk

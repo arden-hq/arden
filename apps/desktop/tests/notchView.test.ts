@@ -16,6 +16,7 @@ import {
 import {
   chatNow,
   finishedOfEvent,
+  runningChatsOf,
   notchSessions,
   notchView,
   placeOfSession,
@@ -150,6 +151,26 @@ test("the list: every Space, and no chat on no Space", () => {
   expect(keys(shown.listed)).toEqual(["space:a", "space:b"]);
   // A chat on no Space that works still has its tile and its tab.
   expect(keys(shown.working)).toEqual(["space:b", "chat:c7"]);
+});
+
+test("a working Space opens on the chat that runs in it, not on its own conversation", () => {
+  const chats: Parameters<typeof runningChatsOf>[0] = [
+    { session_id: "quiet", space_id: "b", run_status: "completed", presentation: null },
+    { session_id: "system", space_id: "b", run_status: "running", presentation: { kind: "execution", label: "System" } },
+    { session_id: "side", space_id: "b", run_status: "running", presentation: null },
+    { session_id: "older", space_id: "b", run_status: "running", presentation: null },
+    { session_id: "loose", space_id: null, run_status: "running", presentation: null }
+  ];
+  const running = runningChatsOf(chats);
+  expect([...running]).toEqual([["b", "side"]]);
+  const shown = notchView({
+    home: home(),
+    spaces: spaces([space("a", "quiet"), space("b", "working")]),
+    running: new Map([...running, ["a", "ignored"]])
+  });
+  // The quiet Space keeps its own conversation; the working one opens where the work is.
+  expect(shown.places.map((place) => place.sessionId)).toEqual(["a-home", "side"]);
+  expect(notchSessions({ home: home(), spaces: spaces([space("b", "working")]), running }, { extra: [], list: false }).ids).toEqual(["side"]);
 });
 
 test("a Space that asks does not count as working", () => {
@@ -432,15 +453,27 @@ test("an answer given here closes the card at once; a sent approval leaves the c
   expect(run([{ type: "settled", key: "a", peek: undefined }], asked).peek).toBeUndefined();
 });
 
-test("finished and failed work never open the notch: they are a signal on the closed one, for a moment", () => {
+test("ended work opens its place's short card for a moment, like a notification, with the signal", () => {
   const peek = { id: "k", place: "space:a", failed: false };
   const done = run([{ type: "finished", peek, opens: true }]);
-  expect(done.panel).toEqual({ kind: "closed" });
+  expect(done.panel).toEqual({ kind: "card", place: "space:a", chat: false, notice: true });
   expect(done.peek).toEqual(peek);
-  expect(run([{ type: "peek-elapsed", id: "other" }], done).peek).toEqual(peek);
-  expect(run([{ type: "peek-elapsed", id: "k" }], done).peek).toBeUndefined();
+  // The pointer is not on it: it does not wait for the pointer to leave, it closes on its own.
+  expect(run([{ type: "lingered" }], done).panel).toEqual(done.panel);
+  expect(run([{ type: "notice-elapsed" }], done).panel).toEqual({ kind: "closed" });
+  // The pointer came on it: a card like any other, which closes when the pointer leaves.
+  const met = run([over], done);
+  expect(met.panel).toEqual({ kind: "card", place: "space:a", chat: false });
+  expect(run([{ type: "notice-elapsed" }], met).panel).toEqual(met.panel);
+  expect(run([away, { type: "lingered" }], met).panel).toEqual({ kind: "closed" });
+  // While the owner types elsewhere it stays a signal.
+  const typing = { ...NOTCH_PANEL_START, typing: true };
+  expect(run([{ type: "finished", peek, opens: true }], typing).panel).toEqual({ kind: "closed" });
+  const signal = run([{ type: "finished", peek, opens: true }, { type: "close" }]);
+  expect(run([{ type: "peek-elapsed", id: "other" }], signal).peek).toEqual(peek);
+  expect(run([{ type: "peek-elapsed", id: "k" }], signal).peek).toBeUndefined();
   // Opening the notch puts the signal away.
-  expect(run([over, open("space:a")], done).peek).toBeUndefined();
+  expect(run([over, open("space:a")], signal).peek).toBeUndefined();
   // Not for news the engine would not tell, and not over an open card.
   expect(run([{ type: "finished", peek, opens: false }]).peek).toBeUndefined();
   expect(run([over, open("space:a"), { type: "finished", peek, opens: true }]).peek).toBeUndefined();

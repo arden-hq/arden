@@ -7,6 +7,9 @@ import type {
   MobileSpaces
 } from "@arden-hq/protocol/mobile";
 import { noticeOfEvent, noticeTier, notifyOwner } from "@arden-hq/protocol/notifications";
+import { isActiveRunStatus } from "@arden-hq/protocol/runs";
+import type { SessionListItem } from "@arden-hq/protocol/sessions";
+import { isSystemRun } from "@arden-hq/protocol/views";
 
 /** What the engine's phone views say now. */
 export interface NotchSnapshot {
@@ -14,6 +17,28 @@ export interface NotchSnapshot {
   readonly spaces: MobileSpaces;
   /** The conversations the notch has read, by chat. */
   readonly conversations: ReadonlyMap<string, MobileConversation>;
+  /**
+   * The chat that runs in each working Space, by Space id. The engine calls a Space working
+   * when any chat in it runs, which is often not the Space's own conversation; the notch
+   * shows the one that runs, so its card says what Arden is doing.
+   */
+  readonly running: ReadonlyMap<string, string>;
+}
+
+/** The chat that runs in each Space, by Space id: the most recent one, as the engine lists them. */
+export function runningChatsOf(
+  sessions: ReadonlyArray<
+    Pick<SessionListItem, "session_id" | "space_id" | "run_status" | "presentation">
+  >
+): Map<string, string> {
+  const running = new Map<string, string>();
+  for (const session of sessions) {
+    const space = session.space_id;
+    if (space == null || running.has(space)) continue;
+    if (!isSystemRun(session) && isActiveRunStatus(session.run_status))
+      running.set(space, session.session_id);
+  }
+  return running;
 }
 
 /** A Space, or a chat on no Space: what a tile, a tab and a list row stand for. */
@@ -49,7 +74,8 @@ export interface NotchView {
 export const EMPTY_NOTCH_SNAPSHOT: NotchSnapshot = {
   home: { asks: [], letter: null, next_at: null, cursor: 0 },
   spaces: { spaces: [], loose: [], cursor: 0 },
-  conversations: new Map()
+  conversations: new Map(),
+  running: new Map()
 };
 
 const spaceKey = (id: string): string => `space:${id}`;
@@ -58,13 +84,21 @@ const chatKey = (sessionId: string): string => `chat:${sessionId}`;
 const askKey = (ask: MobileAsk): string =>
   ask.kind === "question" ? `question:${ask.question_id}` : `approval:${ask.run_id}:${ask.tool_id}`;
 
-export function notchView({ home, spaces }: Pick<NotchSnapshot, "home" | "spaces">): NotchView {
+export function notchView({
+  home,
+  spaces,
+  running = new Map()
+}: Pick<NotchSnapshot, "home" | "spaces"> & Partial<Pick<NotchSnapshot, "running">>): NotchView {
   const places: NotchPlace[] = [
     ...spaces.spaces.map((space) => ({
       key: spaceKey(space.id),
       name: space.name,
       spaceKey: space.id,
-      sessionId: space.conversation_session_id ?? undefined,
+      // A working Space opens on the chat that runs in it.
+      sessionId:
+        (space.state_line.tone === "working" ? running.get(space.id) : undefined) ??
+        space.conversation_session_id ??
+        undefined,
       working: space.state_line.tone === "working"
     })),
     ...spaces.loose.map((chat) => ({
@@ -118,14 +152,18 @@ const QUIET_READ = 8;
  * works, so the views are read often.
  */
 export function notchSessions(
-  { home, spaces }: Pick<NotchSnapshot, "home" | "spaces">,
+  {
+    home,
+    spaces,
+    running = new Map()
+  }: Pick<NotchSnapshot, "home" | "spaces"> & Partial<Pick<NotchSnapshot, "running">>,
   { extra, list }: { readonly extra: readonly string[]; readonly list: boolean }
 ): { readonly ids: string[]; readonly busy: boolean } {
   const active = [
     ...home.asks.map((ask) => ask.session_id),
     ...spaces.spaces
       .filter((space) => space.state_line.tone !== "quiet")
-      .flatMap((space) => space.conversation_session_id ?? []),
+      .flatMap((space) => running.get(space.id) ?? space.conversation_session_id ?? []),
     ...spaces.loose.filter((chat) => chat.working).map((chat) => chat.session_id)
   ];
   const known = new Set([...active, ...extra]);

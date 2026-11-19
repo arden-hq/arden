@@ -19,6 +19,7 @@ import { useStore } from "@/stores";
 import {
   LINGER_MS,
   NOTCH_PANEL_START,
+  NOTICE_MS,
   PEEK_MS,
   REST_MS,
   notchPanelReducer,
@@ -125,6 +126,13 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }) {
     const timer = window.setTimeout(() => dispatch({ type: "peek-elapsed", id: peekId }), PEEK_MS);
     return () => window.clearTimeout(timer);
   }, [peekId]);
+  // A card that opened for ended work closes by itself, unless the pointer came on it.
+  const notice = panel.kind === "card" && panel.notice === true;
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => dispatch({ type: "notice-elapsed" }), NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   // With nothing to list and nothing asked the notch stays shut and lets clicks through.
   const empty = view.listed.length === 0 && view.working.length === 0 && view.asks.length === 0;
   const open = panel.kind !== "closed" && !(content.kind === "list" && view.listed.length === 0);

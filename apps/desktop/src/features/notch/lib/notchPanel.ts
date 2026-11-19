@@ -3,8 +3,16 @@ export type NotchPanel =
   | { readonly kind: "closed" }
   /** Nothing runs: every place, by name. */
   | { readonly kind: "list" }
-  /** One place: the short card, or its whole chat. */
-  | { readonly kind: "card"; readonly place: string; readonly chat: boolean }
+  /**
+   * One place: the short card, or its whole chat. `notice`: it opened by itself because work
+   * there ended, like a notification; it closes after `NOTICE_MS` unless the pointer comes on it.
+   */
+  | {
+      readonly kind: "card";
+      readonly place: string;
+      readonly chat: boolean;
+      readonly notice?: true;
+    }
   /**
    * `met`: the pointer has been on the card, so it closes when the pointer leaves, as any
    * card does. A card that opened by itself and was never touched stays.
@@ -51,6 +59,8 @@ export type NotchPanelEvent =
   | { readonly type: "finished"; readonly peek: NotchPeek; readonly opens: boolean }
   /** `PEEK_MS` after a peek began. */
   | { readonly type: "peek-elapsed"; readonly id: string }
+  /** `NOTICE_MS` after a card opened by itself for ended work. */
+  | { readonly type: "notice-elapsed" }
   /** A tab: that working place becomes the card. */
   | { readonly type: "focus"; readonly place: string }
   /** A list row: that place's whole chat. */
@@ -85,6 +95,8 @@ export const REST_MS = 300;
 export const LINGER_MS = 140;
 /** How long the closed notch shows that work ended. */
 export const PEEK_MS = 3200;
+/** How long the card that opened for ended work stays when the pointer never comes on it. */
+export const NOTICE_MS = 4500;
 /** How long a picked answer stays on the card before it closes. */
 export const SETTLE_MS = 420;
 
@@ -92,12 +104,13 @@ const CLOSED = { kind: "closed" } as const;
 const LIST = { kind: "list" } as const;
 
 /**
- * The notch opens by itself for one thing only, a new ask, and never for progress. An ask
+ * The notch opens by itself for a new ask, and for work that ended, which the engine would
+ * tell the owner (`opens`): then the place's short card shows Arden's last line for a
+ * moment, like a notification, and closes by itself. Never for progress. An ask
  * stays until it is answered or gone, or until the owner puts it away: with Escape, or by
  * bringing the pointer onto the card and away again (the notch window never has the
  * keyboard unless a field in it is typed in, so the pointer is the one way that always
- * works). While an ask waits, opening the notch shows it. Finished and failed work never open it: they are a signal on the closed
- * notch.
+ * works). While an ask waits, opening the notch shows it.
  */
 export function notchPanelReducer(state: NotchPanelState, event: NotchPanelEvent): NotchPanelState {
   const { panel } = state;
@@ -105,6 +118,13 @@ export function notchPanelReducer(state: NotchPanelState, event: NotchPanelEvent
     case "pointer": {
       if (!event.over) return { ...state, over: false, resting: false };
       if (panel.kind === "ask") return { ...state, over: true, panel: { ...panel, met: true } };
+      // The pointer met a card that opened by itself: it is now a card like any other.
+      if (panel.kind === "card" && panel.notice === true)
+        return {
+          ...state,
+          over: true,
+          panel: { kind: "card", place: panel.place, chat: panel.chat }
+        };
       if (panel.kind !== "closed") return { ...state, over: true };
       // On a closed notch with nothing to list the pointer finds nothing.
       return event.empty ? state : { ...state, over: true, resting: true };
@@ -147,8 +167,21 @@ export function notchPanelReducer(state: NotchPanelState, event: NotchPanelEvent
         panel: askOf(fresh, state.over)
       };
     }
-    case "finished":
-      return event.opens && panel.kind === "closed" ? { ...state, peek: event.peek } : state;
+    case "finished": {
+      if (!event.opens || panel.kind !== "closed") return state;
+      const { place } = event.peek;
+      // While the owner types somewhere it stays a signal on the closed notch.
+      if (place === undefined || state.typing) return { ...state, peek: event.peek };
+      return {
+        ...state,
+        peek: event.peek,
+        panel: { kind: "card", place, chat: false, notice: true }
+      };
+    }
+    case "notice-elapsed":
+      return panel.kind === "card" && panel.notice === true && !state.over && !state.typing
+        ? { ...state, panel: CLOSED }
+        : state;
     case "peek-elapsed":
       return state.peek?.id === event.id ? { ...state, peek: undefined } : state;
     case "focus":
@@ -186,7 +219,9 @@ const askOf = (key: string, met: boolean): NotchPanel => ({ kind: "ask", key, me
 
 /** A card the owner opened or touched closes when the pointer leaves it. */
 const leavesWithPointer = (panel: NotchPanel): boolean =>
-  panel.kind === "list" || panel.kind === "card" || (panel.kind === "ask" && panel.met);
+  panel.kind === "list" ||
+  (panel.kind === "card" && panel.notice !== true) ||
+  (panel.kind === "ask" && panel.met);
 
 const seenWith = (seen: readonly string[], key: string): readonly string[] =>
   seen.includes(key) ? seen : [...seen, key];

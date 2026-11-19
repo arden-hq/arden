@@ -2,7 +2,16 @@ import type { RecordToldEvent } from "@arden-hq/protocol";
 import { decodeAutomationEvent } from "@/api/automationEvents";
 import { daemonClient } from "@/api/daemon";
 import { fetchMobileConversation, fetchMobileHome, fetchMobileSpaces } from "@/api/mobile";
-import { EMPTY_NOTCH_SNAPSHOT, notchSessions, type NotchSnapshot } from "./notchView";
+import { listRecentPrimarySessionsApi } from "@/api/sessions";
+import {
+  EMPTY_NOTCH_SNAPSHOT,
+  notchSessions,
+  runningChatsOf,
+  type NotchSnapshot
+} from "./notchView";
+
+/** How many recent chats are read to find the one that runs in each Space. */
+const RECENT_CHATS = 64;
 
 const BUSY_MS = 3_000;
 const IDLE_MS = 15_000;
@@ -44,15 +53,22 @@ export function watchNotchWork({
     window.clearTimeout(timer);
     let busy = true;
     try {
-      const [home, spaces] = await Promise.all([fetchMobileHome(), fetchMobileSpaces()]);
+      const [home, spaces, sessions] = await Promise.all([
+        fetchMobileHome(),
+        fetchMobileSpaces(),
+        // Without the list a working Space still shows, on its own conversation.
+        listRecentPrimarySessionsApi(RECENT_CHATS).catch(() => [])
+      ]);
+      const running = runningChatsOf(sessions);
       const asked = reads();
-      const { ids, busy: active } = notchSessions({ home, spaces }, asked);
+      const { ids, busy: active } = notchSessions({ home, spaces, running }, asked);
       // A chat that cannot be read (deleted meanwhile) only loses its words.
       const read = await Promise.allSettled(ids.map((id) => fetchMobileConversation(id)));
       if (stopped) return;
       onSnapshot({
         home,
         spaces,
+        running,
         conversations: new Map(
           read.flatMap((result, index) => {
             const id = ids[index];
