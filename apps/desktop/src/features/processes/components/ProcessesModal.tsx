@@ -148,7 +148,7 @@ function ProcessesBody(): React.JSX.Element {
   const summary = (() => {
     if (state.kind === "loading") return "Reading processes…";
     if (!available) return "Metrics unavailable";
-    return `${percent(totals.cpu)} CPU · ${memory(totals.memory)}`;
+    return `${percent(totals.cpu)} CPU, ${memory(totals.memory)}`;
   })();
   return (
     <ProcessTable
@@ -204,7 +204,7 @@ function ProcessesBody(): React.JSX.Element {
           <span>
             {snapshot === undefined
               ? ""
-              : `${snapshot.processes.length} processes · CPU of total machine capacity`}
+              : `${snapshot.processes.length} processes, CPU of total machine capacity`}
           </span>
           <span>{snapshot?.host ?? ""}</span>
         </>

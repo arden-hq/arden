@@ -36,7 +36,6 @@ export function ModelsStep() {
   return (
     <>
       <h1 className="first-run__title">Add models to this Mac</h1>
-      <p className="first-run__line">Arden can run small models on this Mac.</p>
       <div className="first-run__models">
         {search && (
           <div className="first-run__model">

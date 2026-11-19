@@ -130,7 +130,7 @@ export function HistoryRow({
       label={actor}
       before={[time]}
       meta={stat}
-      tooltip={`${time} — show diff`}
+      tooltip={`${time}, show diff`}
       onClick={(event) => {
         if (event.currentTarget instanceof HTMLButtonElement) onOpen(event.currentTarget);
       }}

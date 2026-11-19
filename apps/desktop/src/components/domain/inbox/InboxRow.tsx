@@ -200,7 +200,7 @@ export function InboxRow({
         <span className="inbox-row__copy">
           <span className="inbox-row__line">
             <span className="inbox-row__title">
-              {item.unread && <span className="sr-only">Unread — </span>}
+              {item.unread && <span className="sr-only">Unread, </span>}
               <InlineMarkup text={rowTitle(item)} />
             </span>
           </span>

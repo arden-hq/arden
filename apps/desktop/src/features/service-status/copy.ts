@@ -31,7 +31,7 @@ export function cantStartCopy(
       return {
         title: "Arden couldn’t open your data",
         lead: undefined,
-        what: "Something in Arden’s data on this Mac stopped it from starting. Your chats and files are still there. Try again — if it keeps happening, send us a report.",
+        what: "Something in Arden’s data on this Mac stopped it from starting. Your chats and files are still there. Try again. If it keeps happening, send us a report.",
         primary: retry
       };
     case "crashed":
@@ -45,14 +45,14 @@ export function cantStartCopy(
       return {
         title: "Arden is taking too long to start",
         lead: undefined,
-        what: "It didn’t answer within a minute. Your Mac may be busy — try again in a moment.",
+        what: "It didn’t answer within a minute. Your Mac may be busy. Try again in a moment.",
         primary: retry
       };
     case "start_failed":
       return {
         title: "Arden couldn’t start",
         lead: undefined,
-        what: "It didn’t open. Try again — if it keeps happening, send us a report.",
+        what: "It didn’t open. Try again. If it keeps happening, send us a report.",
         primary: retry
       };
     case "data_newer": {
@@ -75,14 +75,14 @@ export function cantStartCopy(
       return {
         title: "Arden couldn’t update your data",
         lead: undefined,
-        what: "Your data is unchanged — the update rolled back. Try again, or send us a report and we’ll fix it.",
+        what: "The update rolled back and your data is unchanged. Try again, or send us a report and we’ll fix it.",
         primary: retry
       };
     case "incompatible_daemon":
       return {
         title: "This copy of Arden is incomplete",
         lead: undefined,
-        what: "Two parts of the app don’t match — usually a half-finished update. Download Arden again and replace this copy. Your data stays as it is.",
+        what: "Two parts of the app don’t match, usually after a half-finished update. Download Arden again and replace this copy. Your data stays as it is.",
         primary: { label: "Download Arden", action: "download" }
       };
   }
@@ -111,7 +111,7 @@ export function failureDetails(
     `time     ${failureTime(failure.at)}`,
     supervisorRetries(failure.reason)
       ? `tries    ${failure.restartAttempt} of ${RESTART_ATTEMPTS} (250 / 1000 / 3000 ms)`
-      : "tries    none — this one doesn’t retry"
+      : "tries    none, this one doesn’t retry"
   ].join("\n");
 }
 

@@ -89,7 +89,7 @@ export function FocusAsk({
                   void navigateToAppDestinationRef({ kind: "session", session_ref: openedRef })
                 }
               >
-                Open it →
+                Open it
               </button>
             </p>
           ) : null

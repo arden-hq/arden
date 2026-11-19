@@ -10,7 +10,7 @@ export function EmptyMessage({
 }: {
   kind: "automation" | "memory" | "process";
   title: ReactNode;
-  detail: ReactNode;
+  detail?: ReactNode;
   illustration?: ReactNode;
   actions?: ReactNode;
 }): ReactElement {
@@ -20,7 +20,7 @@ export function EmptyMessage({
       {illustration}
       <div className="empty-message-layout__copy">
         <Heading>{title}</Heading>
-        <p>{detail}</p>
+        {detail !== undefined && <p>{detail}</p>}
       </div>
       {actions && <div className="empty-message-layout__actions">{actions}</div>}
     </div>

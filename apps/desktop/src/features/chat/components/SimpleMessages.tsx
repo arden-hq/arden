@@ -5,7 +5,6 @@ import { Marker, MarkerContent } from "@/components/ui/Marker";
 import { Button } from "@/components/ui/Button";
 import { CodeWell } from "@/components/ui/CodeWell";
 import { Collapse } from "@/components/ui/Collapse";
-import { Flag } from "@/components/icons";
 import { openProblemReport } from "@/lib/desktop/serviceScreen";
 import { retryFailedTurn, useCanRetryFailedTurn } from "@/features/chat/lib/failedTurnRetry";
 import {
@@ -95,7 +94,6 @@ export const ErrorMessage = memo(function ErrorMessage({ id }: { id: string }) {
               <Button
                 variant="ghost"
                 size="sm"
-                leadingIcon={Flag}
                 onClick={() => openProblemReport({ reason: "run_failed", detail })}
               >
                 Report problem

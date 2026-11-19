@@ -7,7 +7,7 @@ import { useMemo, useRef, useState, type ReactElement } from "react";
 
 import { deleteRecipe, editRecipe, saveRecipe, setRecipeEnabled } from "@/actions/skills";
 import { listSkills } from "@/api/skills";
-import { MoreHorizontal, Plus } from "@/components/icons";
+import { MoreHorizontal } from "@/components/icons";
 import { AnimatedValue } from "@/components/ui/AnimatedValue";
 import { Button } from "@/components/ui/Button";
 import { ConfirmAction } from "@/components/ui/ConfirmAction";
@@ -87,7 +87,7 @@ export function RecipesTab(): ReactElement {
           placeholder="Search recipes"
           ariaLabel="Search recipes"
           trailing={
-            loaded ? (
+            loaded && count > 0 ? (
               <AnimatedValue>{count === 1 ? "1 recipe" : `${count} recipes`}</AnimatedValue>
             ) : undefined
           }
@@ -95,7 +95,6 @@ export function RecipesTab(): ReactElement {
         />
         <Button
           variant="primary"
-          leadingIcon={Plus}
           onClick={() => setEditing({ heading: "New recipe", recipe: EMPTY_RECIPE })}
         >
           New recipe
@@ -112,20 +111,8 @@ export function RecipesTab(): ReactElement {
       {loadError === null && !loaded && <LoadingRecipes />}
       {loaded && (
         <>
-          <Section label="Yours" meta={`${yours.length}`}>
-            {!hasYours && (
-              <SettingsEmpty
-                title="No recipes yet"
-                action={
-                  <Button
-                    size="sm"
-                    onClick={() => setEditing({ heading: "New recipe", recipe: EMPTY_RECIPE })}
-                  >
-                    New recipe
-                  </Button>
-                }
-              />
-            )}
+          <Section label="Yours" meta={hasYours ? `${yours.length}` : undefined}>
+            {!hasYours && <SettingsEmpty title="No recipes yet" />}
             {hasYours && yours.length === 0 && (
               <SettingsEmpty title={`No recipes match ${quoted(query)}`} />
             )}

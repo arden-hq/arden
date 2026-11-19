@@ -79,7 +79,6 @@ export function BrowserProcedures({ onClose }: { onClose: () => void }): ReactEl
           <div className="flex flex-col gap-4">
             <ListRow
               label="Learn and reuse browser steps automatically"
-              detail="Arden learns from completed browser tasks and checks each procedure before reuse."
               wrap
               end={{
                 kind: "switch",

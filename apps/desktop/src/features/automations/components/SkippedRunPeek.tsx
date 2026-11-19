@@ -1,7 +1,7 @@
 import { type JSX } from "react";
 import { useMutationState } from "@/hooks/useMutationState";
 import type { AutomationRunSkip } from "@arden-hq/protocol/automations";
-import { ArrowUpRight, Play } from "@/components/icons";
+import { ArrowUpRight } from "@/components/icons";
 import { Button } from "@/components/ui/Button";
 import { useLocalModels } from "@/hooks/useModelReads";
 import { linksBridge } from "@/lib/desktop/bridge";
@@ -61,7 +61,6 @@ export function SkippedRunPeekBody({
                   key={action}
                   size="sm"
                   variant="secondary"
-                  leadingIcon={Play}
                   disabled={busy}
                   onClick={() => void runWith()}
                 >

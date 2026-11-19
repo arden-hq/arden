@@ -478,7 +478,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
   const childChat = sideSource !== undefined;
   const forkParentId = peekSession?.parent_session_id;
   const readOnly = peekSession !== undefined && isRunCopy(peekSession);
-  const stripPreview = rootPreview || `Started an agent — ${paneTitle}`;
+  const stripPreview = rootPreview || `Started an agent, ${paneTitle}`;
 
   const runDetails = (
     <>

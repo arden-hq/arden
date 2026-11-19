@@ -20,14 +20,16 @@ export function ComposerPickerSection({
   title,
   children
 }: {
-  title: string;
+  title?: string;
   children: ReactNode;
 }): JSX.Element {
   return (
     <div className="composer-picker-section">
-      <Caption as="div" className="composer-picker-caption">
-        {title}
-      </Caption>
+      {title !== undefined && (
+        <Caption as="div" className="composer-picker-caption">
+          {title}
+        </Caption>
+      )}
       {children}
     </div>
   );

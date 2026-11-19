@@ -74,7 +74,6 @@ export function ToolsSection({ sources }: { sources: ReadonlyArray<string> }): J
         {loadError === null && tools !== null && filtered.length === 0 && (
           <SettingsEmpty
             title={query.trim() ? `No tools match ${quoted(query)}` : "No tools yet"}
-            detail={query.trim() ? undefined : "Tools appear here once the connection is ready."}
           />
         )}
         {loadError === null && tools !== null && filtered.length > 0 && (

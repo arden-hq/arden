@@ -58,7 +58,7 @@ export function MemoryEditor({
         className="mw-scroller scroll-thin h-full"
       >
         <p role="status" aria-live="polite" className="sr-only">
-          {saving ? `Reviewing ${path}` : `Editing ${path}${dirty ? " — unsaved draft" : ""}`}
+          {saving ? `Reviewing ${path}` : `Editing ${path}${dirty ? ", unsaved draft" : ""}`}
         </p>
         <p id={hintId} className="sr-only">
           Cmd/Ctrl+S to review changes, Escape to close

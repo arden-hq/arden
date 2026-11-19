@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { MoreRow } from "@/components/ui/PanelRows";
 import { Toolbar } from "@/components/ui/Toolbar";
 import { archivedSpacesRemote, archivedSessionsRemote } from "@/stores/server-lists";
-import { ArchiveRestore, Check } from "@/components/icons";
+import { Check } from "@/components/icons";
 import { useStore } from "@/stores";
 import { fetchArchivedSpaces } from "@/actions/spaces/records";
 import {
@@ -339,13 +339,7 @@ function ArchivedRow({
         onContextMenu={menuTriggers.onContextMenu}
         end={
           <SettingsRowActions>
-            <Button
-              size="sm"
-              variant="quiet"
-              leadingIcon={ArchiveRestore}
-              disabled={busy || disabled}
-              onClick={restore}
-            >
+            <Button size="sm" variant="quiet" disabled={busy || disabled} onClick={restore}>
               Restore
             </Button>
             {remove && (

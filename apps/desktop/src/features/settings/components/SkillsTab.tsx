@@ -307,7 +307,7 @@ function InstalledSkills({
   return (
     <>
       {(yours.length > 0 || !query) && (
-        <Section label="Yours" meta={`${yours.length}`}>
+        <Section label="Yours" meta={yours.length > 0 ? `${yours.length}` : undefined}>
           {yours.length === 0 ? (
             <SettingsEmpty
               title="No skills yet"

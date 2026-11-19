@@ -281,9 +281,7 @@ function DayLetters({ letters, lead }: { letters: Letters; lead: ReactNode }) {
   return (
     <div className="mission-control__day-letters">
       {lead}
-      {letters.length === 0 && !lead && (
-        <p className="mission-control__quiet">No letter yet today.</p>
-      )}
+      {letters.length === 0 && !lead && <p className="mission-control__quiet">No letter yet.</p>}
       <AnimatePresence initial={false}>
         {letters.map((letter) => (
           <motion.div

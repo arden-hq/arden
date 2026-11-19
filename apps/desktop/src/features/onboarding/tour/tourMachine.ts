@@ -36,11 +36,7 @@ const TOUR_GROUPS: readonly GroupDef[] = [
     id: "getting_around",
     name: "Getting around",
     stops: [
-      stop(
-        "spaces",
-        "Spaces",
-        "Your Spaces, and the chats that aren't in one yet. This list is it."
-      ),
+      stop("spaces", "Spaces", "Your Spaces, and the chats that aren't in one yet."),
       stop(
         "automations",
         "Automations",
@@ -51,7 +47,7 @@ const TOUR_GROUPS: readonly GroupDef[] = [
         "Memory",
         "In the Arden menu. What I know about you. Edit or archive any of it."
       ),
-      stop("create", "New Space", "Starts a new Space: one place, one conversation."),
+      stop("create", "New Space", "Starts a new Space, one place for one conversation."),
       stop("home", "Home", "What happened while you were away, and what Arden asks.")
     ]
   },

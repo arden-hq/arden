@@ -39,7 +39,7 @@ export function ServiceUpdating({ screen }: { readonly screen: ServiceScreen }):
             </span>
             <h1>Updating Arden’s data…</h1>
             <p className="service-fail__what">
-              This happens once after an update. Your chats and files are safe — Arden opens when
+              This happens once after an update. Your chats and files are safe. Arden opens when
               it’s done.
             </p>
             <div className="service-updating__progress">

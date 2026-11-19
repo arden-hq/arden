@@ -7,7 +7,6 @@ import type {
 } from "@arden-hq/protocol/permissions";
 import { LOCKED_CATEGORIES, RULE_DECISION_WORD } from "@arden-hq/protocol/permissions";
 import { listRules } from "@/api/permissions";
-import { Plus } from "@/components/icons";
 import { AddRule } from "@/components/domain/rules/AddRule";
 import {
   LockedRuleRow,
@@ -99,7 +98,6 @@ export function PermissionsTab() {
           <SettingsPageAction>
             <Button
               size="md"
-              leadingIcon={Plus}
               aria-haspopup="menu"
               aria-expanded={expanded}
               disabled={disabled}

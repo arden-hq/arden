@@ -118,7 +118,7 @@ function SourceRow({
   let name = host ?? `${label} unavailable`;
   if (source.status === "resolved") {
     name = source.title;
-    if (source.at !== undefined) name += ` · ${formatMessageTime(Date.parse(source.at))}`;
+    if (source.at !== undefined) name += `, ${formatMessageTime(Date.parse(source.at))}`;
   }
   const detail = source.status === "unavailable" ? unavailableReason(source.reason) : undefined;
   const evidence = (

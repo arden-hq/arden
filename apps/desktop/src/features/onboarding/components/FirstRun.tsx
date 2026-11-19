@@ -48,7 +48,6 @@ function PrivacyStep() {
   return (
     <>
       <h1 className="first-run__title">Arden keeps your thread.</h1>
-      <p className="first-run__line">Before we start, here is where your things go.</p>
       <ul className="first-run__facts">
         <Fact icon={<Monitor size={ICON.MD} />}>
           Your chats, memory and tasks stay on this Mac.

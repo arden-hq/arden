@@ -197,14 +197,13 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
     () => automations?.find((automation) => automation.task_id === selectedId) ?? null,
     [automations, selectedId]
   );
-  const emptyState = useMemo(() => {
-    if (!automations) return null;
-    const groups = groupAutomations(automations);
-    if (groups.user.length > 0) return null;
-    return {
-      detail: "Choose a template or write instructions."
-    };
-  }, [automations]);
+  const emptyState = useMemo(
+    () =>
+      automations !== null &&
+      automations !== undefined &&
+      groupAutomations(automations).user.length === 0,
+    [automations]
+  );
   const selectedSeed: DetailSeed | null = selected
     ? { kind: "existing", automation: selected }
     : null;
@@ -437,7 +436,6 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
         kind="automation"
         illustration={<TimeSchedule size={ICON.HERO} aria-hidden="true" />}
         title="No automations yet"
-        detail={emptyState.detail}
         actions={
           <>
             <Button onClick={() => setNewOpen(true)}>Browse templates</Button>

@@ -20,7 +20,6 @@ import {
   tidyStorageApi,
   updateStorageSettingsApi
 } from "@/api/storage";
-import { RefreshCw } from "@/components/icons";
 import { Button } from "@/components/ui/Button";
 import { ConfirmAction } from "@/components/ui/ConfirmAction";
 import { Input } from "@/components/ui/Input";
@@ -278,7 +277,6 @@ export function StorageTab() {
         <Button
           size="md"
           variant="quiet"
-          leadingIcon={RefreshCw}
           disabled={measuring}
           onClick={() => {
             setPlan(null);

@@ -1,7 +1,7 @@
 import { Kbd } from "@/components/ui/Kbd";
 import { useEffect, useRef, useState, type JSX } from "react";
 import { EmptyLine } from "@/components/ui/EmptyLine";
-import { ChevronDown, Pencil } from "@/components/icons";
+import { ChevronDown } from "@/components/icons";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useClampedText } from "@/components/ui/useClampedText";
@@ -53,7 +53,6 @@ export function AutomationInstructions({
                   <Button
                     ref={editRef}
                     size="sm"
-                    leadingIcon={Pencil}
                     aria-haspopup="dialog"
                     onClick={() => setEditing({ draft: null })}
                   >

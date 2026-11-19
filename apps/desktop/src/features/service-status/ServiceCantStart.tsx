@@ -5,7 +5,7 @@ import { openProblemReport, type ServiceScreen } from "@/lib/desktop/serviceScre
 import { useServiceAbout } from "@/lib/desktop/serviceAbout";
 import { Button } from "@/components/ui/Button";
 import { Disclosure } from "@/components/ui/Disclosure";
-import { Copy, Download, Flag, RefreshCw, Sparkles } from "@/components/icons";
+import { Sparkles } from "@/components/icons";
 import { attemptLabel, cantStartCopy, failureDetails } from "./copy";
 import "./serviceStatus.css";
 import { ServiceColumn } from "@/components/layout/StatusLayout";
@@ -43,24 +43,14 @@ export function ServiceCantStart({
               Trying again…
             </Button>
           ) : (
-            <Button
-              variant="primary"
-              size="md"
-              leadingIcon={copy.primary.action === "download" ? Download : RefreshCw}
-              onClick={act}
-            >
+            <Button variant="primary" size="md" onClick={act}>
               {copy.primary.label}
             </Button>
           )}
-          <Button variant="quiet" size="md" leadingIcon={Flag} onClick={() => openProblemReport()}>
+          <Button variant="quiet" size="md" onClick={() => openProblemReport()}>
             Report problem
           </Button>
-          <Button
-            variant="ghost"
-            size="md"
-            leadingIcon={Copy}
-            onClick={() => void copyDetails(details)}
-          >
+          <Button variant="ghost" size="md" onClick={() => void copyDetails(details)}>
             {copied ? "Details copied" : "Copy details"}
           </Button>
         </div>

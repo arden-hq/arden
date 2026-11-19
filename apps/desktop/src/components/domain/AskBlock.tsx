@@ -630,7 +630,7 @@ function continuationStatus(question: Question): { key: string; line: ReactNode 
           className="ask-block__run"
           onClick={() => void navigateToRun(continuation.run_id)}
         >
-          View progress →
+          View progress
         </button>
       </p>
     )

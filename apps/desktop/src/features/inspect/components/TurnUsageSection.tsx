@@ -481,7 +481,7 @@ function ContextTiming({ run }: { run: ContextRun | undefined }) {
               <FactList>
                 {phases.map((phase, i) => (
                   <Fact key={i} label={phase.phase}>
-                    {formatDurationFine(phase.durationMs)} · {phase.outcome}
+                    {formatDurationFine(phase.durationMs)}, {phase.outcome}
                   </Fact>
                 ))}
               </FactList>
@@ -497,7 +497,7 @@ function ContextTiming({ run }: { run: ContextRun | undefined }) {
             let value = "Off";
             if (run.selection[part.key]) {
               value = stages.length === 0 ? "Pending" : formatDurationFine(duration);
-              if (stages.some((stage) => stage.outcome === "failed")) value += " · failed";
+              if (stages.some((stage) => stage.outcome === "failed")) value += ", failed";
             }
             return (
               <Fact key={part.key} label={part.label}>

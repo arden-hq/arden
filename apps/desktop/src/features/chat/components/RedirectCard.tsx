@@ -73,12 +73,6 @@ function OfferCard({
         <span className="grid h-4 w-4 place-items-center rounded-icon bg-surface-soft text-muted">
           <Icon size={ICON.XS} aria-hidden />
         </span>
-        <div className="flex items-baseline gap-2">
-          <span className="text-2xs font-medium leading-4 tracking-[var(--tracking-title)] text-muted">
-            Worth a look
-          </span>
-        </div>
-
         <span className="chat-card-title col-start-2 min-w-0 break-words">{request.label}</span>
 
         {error && (

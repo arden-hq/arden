@@ -12,7 +12,7 @@ import {
   type AutomationEventCatalogField,
   type AutomationEventType
 } from "@arden-hq/protocol/automations";
-import { Plus, X } from "@/components/icons";
+import { X } from "@/components/icons";
 import { Button } from "@/components/ui/Button";
 import { EndSlot } from "@/components/ui/EndSlot";
 import { endMarks, type LineEnd } from "@/components/ui/lineEnd";
@@ -209,7 +209,6 @@ function RunOnlyIfField({
             variant="ghost"
             size="xs"
             textRole="add"
-            leadingIcon={<Plus size={ICON.SM} aria-hidden />}
             onClick={() => {
               setOpen(true);
               setAdded(true);
@@ -430,7 +429,6 @@ function ConditionRows({
         variant="ghost"
         size="sm"
         textRole="add"
-        leadingIcon={<Plus size={ICON.SM} aria-hidden />}
         onClick={() => onChange([...rows, blankRow()])}
       >
         Add a condition

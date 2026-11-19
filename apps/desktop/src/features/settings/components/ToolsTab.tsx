@@ -89,7 +89,6 @@ export function ToolsTab() {
       {loadError === null && tools !== null && groups.length === 0 && (
         <SettingsEmpty
           title={trimmedQuery ? `No tools match ${quoted(trimmedQuery)}` : "No tools yet"}
-          detail={trimmedQuery ? undefined : "Tools appear here when Arden starts."}
         />
       )}
       {groups.map(([source, items]) => (

@@ -134,7 +134,7 @@ export function spaceFacts(detail: SpaceDetail): readonly SpaceFact[] {
 }
 
 const KEEP_ONE = "Keep at least one Space.";
-const STALE = "This Space didn’t refresh — try again first.";
+const STALE = "This Space didn’t refresh. Try again first.";
 const AVAILABLE: SpaceActionAvailability = { state: "available" };
 
 const ARCHIVE_UNDO: SpaceActionUndo = { label: "Undo", reverses: "archive" };

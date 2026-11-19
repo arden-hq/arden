@@ -611,7 +611,7 @@ export function Messages() {
             transition={POPOVER_ENTER_TRANSITION}
             aria-label={
               unreadCount > 0
-                ? `${countOf(unreadCount, "new message")} — jump to latest`
+                ? `${countOf(unreadCount, "new message")}, jump to latest`
                 : "Scroll to bottom"
             }
             style={{ bottom: "calc(var(--chat-bottom-h, 96px) + 12px)" }}

@@ -131,7 +131,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
   const clearPendingImages = useStore((s) => s.clearPendingImages);
   const outage = useServiceOutage();
   const idlePlaceholder = useStore(selectComposerPlaceholder);
-  const placeholder = outage ? "Message Arden — sends when it’s back" : idlePlaceholder;
+  const placeholder = outage ? "Message Arden. It sends when it’s back." : idlePlaceholder;
   const queuedCount = useStore((s) => s.queuedMessages.length);
   const answer = useComposerAnswer(sessionId);
   const inputPlaceholder = answer.active ? "Write your answer" : placeholder;

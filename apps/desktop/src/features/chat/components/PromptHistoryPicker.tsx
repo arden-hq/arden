@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { History } from "@/components/icons";
+import { ICON } from "@/lib/theme/icons";
 import {
   ComposerPickerLayout,
   ComposerPickerSection
@@ -7,7 +8,6 @@ import {
 import { PickerRow } from "@/components/ui/PickerRow";
 import { PickerFooter } from "@/features/chat/components/CommandPicker";
 import { useOverlayFootprint } from "@/lib/dom/overlayStack";
-import { ICON } from "@/lib/theme/icons";
 
 export function PromptHistoryPicker({
   prompts,
@@ -24,7 +24,7 @@ export function PromptHistoryPicker({
   useOverlayFootprint(rootRef, true);
   return (
     <ComposerPickerLayout ref={rootRef}>
-      <ComposerPickerSection title="Recent">
+      <ComposerPickerSection>
         {prompts.map((prompt, i) => (
           <PickerRow
             key={prompt}

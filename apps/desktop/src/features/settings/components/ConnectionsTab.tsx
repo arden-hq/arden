@@ -23,7 +23,6 @@ import { moduleState } from "@/lib/data/moduleState";
 import { createRateLimit } from "@/lib/data/rateLimit";
 import { useCachedRead } from "@/hooks/useCachedRead";
 import { BrandMark } from "@/components/brand/BrandMark";
-import { Plus } from "@/components/icons";
 import { Button } from "@/components/ui/Button";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { TabPanels } from "@/components/ui/TabPanels";
@@ -380,12 +379,7 @@ export function ConnectionsTab() {
     return (
       <div className="settings-subview">
         <SettingsPageAction>
-          <Button
-            size="md"
-            variant="quiet"
-            leadingIcon={Plus}
-            onClick={() => setView({ kind: "add" })}
-          >
+          <Button size="md" variant="quiet" onClick={() => setView({ kind: "add" })}>
             Add a connection
           </Button>
         </SettingsPageAction>

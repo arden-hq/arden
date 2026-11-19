@@ -11,7 +11,6 @@ import {
 import { Button } from "@/components/ui/Button";
 import { PresenceRise } from "@/components/ui/PresenceRise";
 import { POSE_PORTALED_POPOVER_IN, POSE_PORTALED_POPOVER_OUT } from "@/lib/motion/tokens";
-import { Flag, RefreshCw } from "@/components/icons";
 import { attemptLabel } from "./copy";
 import "./serviceStatus.css";
 import { StatusMark } from "@/components/ui/StatusMark";
@@ -60,17 +59,12 @@ function BannerBody({
       </>
     );
   const restart = (label: string) => (
-    <Button
-      variant="primary"
-      size="sm"
-      leadingIcon={RefreshCw}
-      onClick={() => void serviceBridge().restart()}
-    >
+    <Button variant="primary" size="sm" onClick={() => void serviceBridge().restart()}>
       {label}
     </Button>
   );
   const report = (
-    <Button variant="ghost" size="sm" leadingIcon={Flag} onClick={() => openProblemReport()}>
+    <Button variant="ghost" size="sm" onClick={() => openProblemReport()}>
       Report
     </Button>
   );

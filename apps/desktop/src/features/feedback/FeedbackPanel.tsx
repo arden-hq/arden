@@ -388,7 +388,7 @@ export function FeedbackPanel(): React.JSX.Element | null {
                   <p role="status">
                     {phase === "sent"
                       ? "Thanks, it’s with us."
-                      : "Saved — we’ll send it when you’re online."}
+                      : "Saved. We’ll send it when you’re online."}
                   </p>
                   <Button size="sm" variant="ghost" onClick={() => void takeCapture()}>
                     Leave another

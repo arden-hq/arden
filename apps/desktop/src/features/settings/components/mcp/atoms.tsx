@@ -1,10 +1,10 @@
-import { Plus, Trash2 } from "@/components/icons";
+import { Trash2 } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
 import { Button } from "@/components/ui/Button";
 
 export function AddBtn({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <Button variant="ghost" leadingIcon={Plus} onClick={onClick}>
+    <Button variant="ghost" onClick={onClick}>
       {label}
     </Button>
   );

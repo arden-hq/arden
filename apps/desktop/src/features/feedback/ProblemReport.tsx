@@ -167,8 +167,8 @@ export function ProblemReport(): React.JSX.Element | null {
               <div className="problem-sheet__ok" role="status">
                 {view === "sent" ? <Check size={ICON.MD} /> : <Cloud size={ICON.MD} />}
                 {view === "sent"
-                  ? "Thanks — we got it."
-                  : "Saved — we’ll send it when you’re online."}
+                  ? "Thanks, we got it."
+                  : "Saved. We’ll send it when you’re online."}
               </div>
               <p>{doneNote(view, email.trim())}</p>
               <div className="problem-sheet__foot">
@@ -335,7 +335,7 @@ function screenshotNote(shot: string | undefined, ticked: boolean): string {
   if (shot === undefined) return "Couldn’t capture this window";
   return ticked
     ? "This window as it was when you opened the report"
-    : "Off — the window only shows this error";
+    : "Off. The window only shows this error.";
 }
 
 function LogLine({ line }: { readonly line: string }): React.JSX.Element {

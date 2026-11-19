@@ -101,8 +101,6 @@ export function CapabilityCard({
     <section className="board-capability" {...CORNER.shell} aria-label="Connection required">
       <div>
         <CardHead
-          lead={<Plug size={ICON.SM} aria-hidden />}
-          source="Input needed"
           title={
             <div className="board-capability__copy">
               <strong>Choose a connection</strong>
