@@ -4,7 +4,8 @@
   --chat-group-gap: calc(var(--space-1) * var(--reading-scale, 1));
   --chat-block-gap: calc(var(--space-4) * var(--reading-scale, 1));
   --chat-turn-gap: calc(var(--space-6) * var(--reading-scale, 1));
-  --trail-inset: 0px;
+  /* The live line starts on the message text line: a message's own inset (data-column="card"). */
+  --trail-inset: var(--space-4);
   --trail-row-gap: 0px;
 }
 
