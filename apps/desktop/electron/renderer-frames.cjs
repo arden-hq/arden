@@ -50,7 +50,5 @@ function ardenWindowArguments(surface) {
 
 module.exports = {
   ardenWindowArguments,
-  keepHiddenRenderersLive,
-  HIDDEN_RENDERER_SWITCHES,
-  HIDDEN_RENDERER_DISABLED_FEATURES
+  keepHiddenRenderersLive
 };
