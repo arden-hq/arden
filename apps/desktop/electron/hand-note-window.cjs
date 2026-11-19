@@ -1,5 +1,6 @@
 const path = require("node:path");
-const { ipcContract: ipc, surfaceArgument, defineHandlers } = require("./ipc-contract.cjs");
+const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
+const { ardenWindowArguments } = require("./renderer-frames.cjs");
 
 const NOTE_WIDTH = 380;
 const NOTE_HEIGHT = 380;
@@ -60,7 +61,7 @@ function createHandNoteWindow({
       backgroundColor: "#00000000",
       webPreferences: {
         preload: path.join(__dirname, "preload.cjs"),
-        additionalArguments: [surfaceArgument("ardenDesktop")],
+        additionalArguments: ardenWindowArguments("ardenDesktop"),
         nodeIntegration: false,
         contextIsolation: true,
         sandbox: true,

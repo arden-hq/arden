@@ -69,7 +69,8 @@ const { registerMcpClientIpc } = require("./mcp-client-ipc.cjs");
 const { loadGoogleOAuthClient } = require("./google-oauth-client.cjs");
 const { installDeveloperMenu } = require("./developer-menu.cjs");
 const { createContextMenus } = require("./context-menu.cjs");
-const { ipcContract: ipc, surfaceArgument } = require("./ipc-contract.cjs");
+const { ipcContract: ipc } = require("./ipc-contract.cjs");
+const { ardenWindowArguments, keepHiddenRenderersLive } = require("./renderer-frames.cjs");
 const { createLocalService, serviceResources } = require("./local-service.cjs");
 const { createDesktopBrowser } = require("./browser-ipc.cjs");
 const { createLinkRouter } = require("./links-ipc.cjs");
@@ -182,6 +183,7 @@ function describeHandCapture(result) {
 }
 /** @type {ReturnType<typeof createAutoUpdater> | null} */
 let updateController = null;
+keepHiddenRenderersLive(app);
 const isPrimaryInstance = app.requestSingleInstanceLock();
 if (!isPrimaryInstance) app.quit();
 registerRendererScheme(protocol);
@@ -451,16 +453,13 @@ function createWindow({ show }) {
     trafficLightPosition: TRAFFIC_LIGHT_INSET,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
-      additionalArguments: [surfaceArgument("ardenDesktop")],
+      additionalArguments: ardenWindowArguments("ardenDesktop"),
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
-      // arden streams agent activity the user watches from OTHER windows. With
-      // the default (true), Chromium throttles/pauses rAF + timers when this
-      // window is backgrounded or occluded, freezing the SSE-driven UI until
-      // refocus. Keep the renderer live in the background — the whole point of
-      // a personal agent dashboard is updates you don't have to babysit.
-      backgroundThrottling: false,
+      // Keep Electron's default background throttling. The page must really
+      // hide when covered or minimized: that is what resets Chromium's frame
+      // bookkeeping. Timers stay live through keepHiddenRenderersLive.
       webviewTag: false,
       zoomFactor: interfaceZoom.factor()
     }

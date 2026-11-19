@@ -4,7 +4,8 @@ const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { createInterface } = require("node:readline");
 const { pathToFileURL } = require("node:url");
-const { ipcContract, surfaceArgument, defineHandlers } = require("./ipc-contract.cjs");
+const { ipcContract, defineHandlers } = require("./ipc-contract.cjs");
+const { ardenWindowArguments } = require("./renderer-frames.cjs");
 const { isWithin } = require("./vendor/std.cjs");
 const { fieldOf, isRecord } = require("./unknown.cjs");
 const { nativeHelper } = require("./native-helpers.cjs");
@@ -429,7 +430,7 @@ function createSystemPermissions({
       backgroundColor: helperBackground(),
       webPreferences: {
         preload: path.join(__dirname, "preload.cjs"),
-        additionalArguments: [surfaceArgument("permissionHelper")],
+        additionalArguments: ardenWindowArguments("permissionHelper"),
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true
