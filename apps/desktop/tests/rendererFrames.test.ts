@@ -6,8 +6,10 @@ import path from "node:path";
 const { ardenWindowArguments, keepHiddenRenderersLive } =
   await import("../electron/renderer-frames.cjs");
 const folder = path.join(import.meta.dir, "../electron");
+// Sorted: the disk's own order differs between macOS and Linux, and the tests compare lists.
 const sources = readdirSync(folder, { recursive: true, encoding: "utf8" })
   .filter((name) => /\.c?js$/u.test(name) && !name.startsWith("vendor/"))
+  .toSorted()
   .map((name) => ({ name, text: readFileSync(path.join(folder, name), "utf8") }));
 
 test("no Arden window turns off background throttling on its own page", () => {
