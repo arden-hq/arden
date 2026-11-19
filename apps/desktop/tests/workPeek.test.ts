@@ -93,6 +93,22 @@ describe("isPeekStep", () => {
   });
 });
 
+describe("stepLabel", () => {
+  const titled = { id: "s", kind: "web_search", displayTitle: "Checking the weather", args: JSON.stringify({ query: "Oslo weather" }) };
+
+  test("a running step reads its title", async () => {
+    const { stepLabel } = await import("@/components/domain/work-peek/stepLabel");
+    expect(stepLabel(call({ ...titled, status: "ongoing" }))).toBe("Checking the weather");
+  });
+
+  test("a finished step reads what it did, not the title it had while running", async () => {
+    const { stepLabel } = await import("@/components/domain/work-peek/stepLabel");
+    const words = stepLabel(call({ ...titled, status: "done" }));
+    expect(words).not.toContain("Checking");
+    expect(words).toContain("Oslo weather");
+  });
+});
+
 describe("foldTail", () => {
   const items = [1, 2, 3, 4, 5];
   test.each([
