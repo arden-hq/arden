@@ -44,7 +44,6 @@ import { TurnBoundary } from "@/features/chat/components/TurnBoundary";
 import { ChatRow } from "@/features/chat/components/ChatRow";
 import { ICON } from "@/lib/theme/icons";
 import { useChatWindow } from "@/features/chat/hooks/useChatWindow";
-import { transcriptDisplayMeta } from "@/stores/transcript-display";
 import { useScrollEngine } from "@/hooks/useScrollEngine";
 import { shouldLoadOlderPage } from "@/features/chat/lib/chatPaging";
 
@@ -167,19 +166,6 @@ export function Messages() {
   }, []);
 
   const transcriptDisplay = useStore((s) => s.transcriptDisplay);
-  const undisplayedMessages = useStore(
-    useShallow((s) =>
-      order.map((id) => (s.transcriptDisplay.has(id) ? undefined : s.messages.get(id)))
-    )
-  );
-  const automationContentFlags = useStore(
-    useShallow((s) =>
-      order.map((id) => {
-        const message = s.messages.get(id);
-        return message?.role === "automation" && message.content.trim().length > 0;
-      })
-    )
-  );
   const {
     roles,
     durableTurnIds,
@@ -198,17 +184,13 @@ export function Messages() {
     const arrivalFlags: boolean[] = [];
     const contentFlags: string[] = [];
     const correspondenceFlags: boolean[] = [];
-    for (const [index, id] of order.entries()) {
-      const message = undisplayedMessages[index];
-      const meta =
-        transcriptDisplay.get(id) ?? (message ? transcriptDisplayMeta(message) : undefined);
+    for (const id of order) {
+      const meta = transcriptDisplay.get(id);
       roles.push(meta?.role ?? null);
       durableTurnIds.push(meta?.turnId ?? null);
       metaFlags.push(meta?.isMeta ?? false);
       startsTurnFlags.push(meta?.startsTurn ?? true);
-      automationPromptFlags.push(
-        meta?.role === "automation" && automationContentFlags[index] === true
-      );
+      automationPromptFlags.push(meta?.hasAutomationPrompt ?? false);
       arrivalFlags.push(meta?.isArrival ?? false);
       contentFlags.push(meta?.hasAssistantText ? "x" : "");
       correspondenceFlags.push(meta?.isCorrespondence ?? false);
@@ -223,7 +205,7 @@ export function Messages() {
       contentFlags,
       correspondenceFlags
     };
-  }, [order, transcriptDisplay, undisplayedMessages, automationContentFlags]);
+  }, [order, transcriptDisplay]);
   const visibleOrder = useMemo(
     () =>
       visibleMessageIds({
@@ -308,11 +290,6 @@ export function Messages() {
         };
   }, [running, currentTurnId, segments, transcriptDisplay]);
 
-  const reportOwners = useStore(
-    useShallow((state) =>
-      displaySegments.map((segment) => state.messages.get(segment.userId ?? segment.turnId ?? ""))
-    )
-  );
   const firstSourceFocusId = useMemo(
     () => firstMessageIdInSourceFocus(order, transcriptDisplay, sourceFocus, currentSessionId),
     [currentSessionId, order, sourceFocus, transcriptDisplay]
@@ -367,7 +344,6 @@ export function Messages() {
   const rows = useSegmentRhythm({
     runs,
     displaySegments,
-    reportOwners,
     hostingTurns,
     running,
     currentTurnId,

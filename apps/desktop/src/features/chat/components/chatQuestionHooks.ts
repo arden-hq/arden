@@ -44,8 +44,7 @@ export function useChatWork<T>(select: (work: ChatWorkState | null) => T): T {
   return useStoreApi(useContext(ChatWork) ?? NO_WORK, select);
 }
 
-export const NO_IDS: readonly string[] = [];
-
+const NO_IDS: readonly string[] = [];
 export function approvalsDestinedHere<
   Approval extends Pick<RunApproval, "destination_session_id" | "session_id">
 >(sessionId: string, approvals: readonly Approval[]): readonly Approval[] {

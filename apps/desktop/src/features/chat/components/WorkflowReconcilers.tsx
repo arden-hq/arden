@@ -1,6 +1,6 @@
+import { useDenseArray } from "@/lib/react/useDenseArray";
 import { useMemo } from "react";
 import { useStore } from "@/stores";
-import { useShallow } from "zustand/react/shallow";
 import {
   isLiveWorkflowRun,
   workflowRunsFromMessages,
@@ -10,7 +10,7 @@ import { useReconciledWorkflowTrace } from "@/hooks/useDurableWorkflow";
 
 export function WorkflowReconcilers() {
   const sessionId = useStore((s) => s.currentSessionId);
-  const workflowRuns = useStore(useShallow((s) => workflowRunsFromMessages(s.messages)));
+  const workflowRuns = useStore(useDenseArray((s) => workflowRunsFromMessages(s.messages)));
   const liveRuns = useMemo(() => workflowRuns.filter(isLiveWorkflowRun), [workflowRuns]);
   if (sessionId === null) return null;
   return liveRuns.map((run) => (

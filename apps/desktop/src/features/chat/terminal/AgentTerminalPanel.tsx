@@ -37,9 +37,8 @@ export function AgentTerminalPanel({
       role="tabpanel"
       aria-label="History"
     >
-      {entries.length === 0 ? (
-        <EmptyLine>No commands in this chat yet.</EmptyLine>
-      ) : (
+      {visible && entries.length === 0 && <EmptyLine>No commands in this chat yet.</EmptyLine>}
+      {visible && entries.length > 0 && (
         <>
           <EdgeScroll
             ref={attachScroller}

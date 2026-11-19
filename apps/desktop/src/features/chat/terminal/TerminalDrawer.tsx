@@ -16,7 +16,7 @@ import { useStore } from "@/stores/index";
 import type { UserTerminalBridge, UserTerminalSnapshot } from "@/lib/desktop/userTerminal";
 import type { UiMessage } from "@/stores/types";
 import { AgentTerminalPanel } from "./AgentTerminalPanel";
-import { useAgentTerminalEntries } from "./useAgentTerminalEntries";
+import { useAgentTerminalEntries, useAgentTerminalCount } from "./useAgentTerminalEntries";
 import { TerminalSurface } from "./TerminalSurface";
 import { ArdenTerminalSurface } from "./ArdenTerminalSurface";
 import { closeTerminalApi, stopTerminalApi, type SessionTerminal } from "@/api/terminals";
@@ -99,7 +99,7 @@ function ConnectedTerminalDrawer({
     (item) => item.state === "running" || (selected.kind === "arden" && selected.id === item.id)
   );
   const selectTitles = useMemo(() => titlesSelector(allArdenTerminals), [allArdenTerminals]);
-  const titles = useStore(useShallow(selectTitles));
+  const titles = useStore(useShallow((store) => (visible ? selectTitles(store) : NO_TITLES)));
   const ardenWorking = useStore(
     (store) => store.currentSessionId === sessionId && store.currentRunId !== null
   );
@@ -116,7 +116,11 @@ function ConnectedTerminalDrawer({
     }
     await refreshArdenTerminals(sessionId);
   };
-  const history = useAgentTerminalEntries(sessionId);
+  const historyVisible =
+    visible &&
+    (selected.kind === "agent" || (selected.kind === "arden" && ardenActive === undefined));
+  const history = useAgentTerminalEntries(sessionId, historyVisible);
+  const historyCount = useAgentTerminalCount(sessionId, visible);
   const { busy, error, run, fail: setError } = useMutationState();
   const [revision, setRevision] = useState(0);
   const [tabMenu, setTabMenu] = useState<(ContextMenuPosition & { id: string }) | null>(null);
@@ -237,9 +241,9 @@ function ConnectedTerminalDrawer({
               panelId: "agent-terminal-panel",
               lead: <Terminal size={ICON.SM} aria-hidden />,
               trail:
-                history.length > 0 ? (
+                historyCount > 0 ? (
                   <StatusMark kind="word" tone="quiet">
-                    {history.length}
+                    {historyCount}
                   </StatusMark>
                 ) : undefined
             },
@@ -352,13 +356,7 @@ function ConnectedTerminalDrawer({
         </EmptyLine>
       )}
       <div className="chat-terminal__content">
-        <AgentTerminalPanel
-          entries={history}
-          visible={
-            visible &&
-            (selected.kind === "agent" || (selected.kind === "arden" && ardenActive === undefined))
-          }
-        />
+        <AgentTerminalPanel entries={history} visible={historyVisible} />
         {ardenTerminals.map((terminal) => (
           <ArdenTerminalSurface
             key={`arden-${terminal.id}`}
@@ -382,6 +380,7 @@ function ConnectedTerminalDrawer({
   );
 }
 
+const NO_TITLES: Readonly<Record<string, string>> = {};
 const NO_TERMINALS: ReadonlyArray<SessionTerminal> = [];
 
 function titlesSelector(

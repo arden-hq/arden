@@ -28,7 +28,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   const streamingTurn = useStore((s) => (s.running ? s.currentTurnId : null));
   const currentSessionId = useStore((s) => s.currentSessionId);
   const continues = useStore((s) =>
-    message?.turnId ? turnsContinuingWork(s.order, s.messages).has(message.turnId) : false
+    message?.turnId ? turnsContinuingWork(s.order, s.transcriptDisplay).has(message.turnId) : false
   );
   const isStreaming = Boolean(
     message &&

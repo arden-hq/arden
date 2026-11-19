@@ -23,7 +23,7 @@ export interface LoadedTurns {
 }
 export function loadedTurns(
   order: readonly string[],
-  messages: ReadonlyMap<string, { readonly turnId?: string | undefined }>
+  messages: ReadonlyMap<string, { readonly turnId?: string | null | undefined }>
 ): LoadedTurns {
   const turns = new Set<string>();
   const requests = new Set<string>();

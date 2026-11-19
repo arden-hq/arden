@@ -1,19 +1,16 @@
 import type { MessageSegment } from "@/domain/chat/messageSegments";
-import { hasSenderRow } from "@/domain/chat/senders";
-import type { UiMessage } from "@/stores/types";
+import type { TranscriptDisplayMeta } from "@/stores/transcript-display";
 
-function isReportMessage(message: UiMessage | undefined): boolean {
-  return hasSenderRow(message);
-}
+type ReportOwner = Pick<TranscriptDisplayMeta, "role" | "hasSenderRow">;
 
 export function reportSegmentStarts(
   segment: MessageSegment | undefined,
-  owner: UiMessage | undefined
+  owner: ReportOwner | undefined
 ): boolean {
   if (segment === undefined) return false;
   if (segment.userId === null && segment.childIds.length > 0 && owner?.role !== "automation")
     return false;
-  return isReportMessage(owner);
+  return owner?.hasSenderRow ?? false;
 }
 
 export function reportSegmentOnly({
@@ -23,7 +20,7 @@ export function reportSegmentOnly({
   liveTurnId
 }: {
   segment: MessageSegment | undefined;
-  owner: UiMessage | undefined;
+  owner: ReportOwner | undefined;
   hostingTurns: ReadonlySet<string>;
   liveTurnId: string | null;
 }): boolean {

@@ -19,7 +19,6 @@ import {
   asksUnderTurn,
   chatBlocks,
   drawnQuestions,
-  loadedTurns,
   placeChatBlocks,
   usePublishChatLanding,
   type ChatTranscript,
@@ -33,15 +32,14 @@ import { AnsweredFold } from "./AnsweredFold";
 import { useProposalRows, useSpaceProposals, type ProposalRowState } from "@/stores/proposals";
 import {
   placeProposals,
-  turnStarts,
   type PlacedProposals,
   type ProposalPlace
 } from "@/domain/chat/proposalPlacement";
+import { useTranscriptTurnPlacement } from "@/features/chat/hooks/useTranscriptTurnPlacement";
 import { useSpaceContinuity } from "@/stores/continuity";
 import {
   ChatWork,
   NO_HELD,
-  NO_IDS,
   useChatWork,
   useHeldApart,
   type ChatLoadFailure,
@@ -55,18 +53,16 @@ const NO_FAILURES: readonly ChatLoadFailure[] = [];
 const unnamed = (): undefined => undefined;
 
 function useAnchoredQuestionIds(): ReadonlySet<string> {
-  const ids = useStore(
-    useShallow((state) => {
-      const found: string[] = [];
-      for (const id of state.order) {
-        const message = state.messages.get(id);
-        if (message?.role === "user" && message.questionAnswerId !== undefined)
-          found.push(message.questionAnswerId);
-      }
-      return found.length === 0 ? NO_IDS : found;
-    })
-  );
-  return useMemo(() => new Set(ids), [ids]);
+  const order = useStore((state) => state.order);
+  const display = useStore((state) => state.transcriptDisplay);
+  return useMemo(() => {
+    const ids = new Set<string>();
+    for (const id of order) {
+      const questionId = display.get(id)?.questionAnswerId;
+      if (questionId !== undefined) ids.add(questionId);
+    }
+    return ids;
+  }, [order, display]);
 }
 
 export function ChatQuestions({ sessionId, children }: { sessionId: string; children: ReactNode }) {
@@ -89,38 +85,7 @@ export function ChatQuestions({ sessionId, children }: { sessionId: string; chil
     retry: retryQuestions
   });
   const tasksHeld = useHeldForOutage({ failed: phase === "error", retry });
-  const rows = useStore(
-    useShallow((state) => state.order.map((id) => `${id}\n${state.messages.get(id)?.turnId ?? ""}`))
-  );
-  const loaded = useMemo(() => {
-    const entries = rows.map((row) => {
-      const cut = row.indexOf("\n");
-      return [row.slice(0, cut), { turnId: row.slice(cut + 1) || undefined }] as const;
-    });
-    return loadedTurns(
-      entries.map(([id]) => id),
-      new Map(entries)
-    );
-  }, [rows]);
-  const starts = useStore(
-    useShallow((state) =>
-      state.order.map((id) => {
-        const message = state.messages.get(id);
-        return `${message?.turnId ?? ""}\n${message?.turn?.startedAt ?? ""}`;
-      })
-    )
-  );
-  const turns = useMemo(
-    () =>
-      turnStarts(
-        starts.map((row) => {
-          const cut = row.indexOf("\n");
-          const at = row.slice(cut + 1);
-          return { turnId: row.slice(0, cut) || undefined, at: at === "" ? undefined : Number(at) };
-        })
-      ),
-    [starts]
-  );
+  const { loaded, turns } = useTranscriptTurnPlacement();
   const { entry: proposalEntry, initialRead: proposalsRead } = useSpaceProposals(spaceScope);
   const proposals = useMemo(() => {
     if (!proposalEntry) return NO_PROPOSALS;

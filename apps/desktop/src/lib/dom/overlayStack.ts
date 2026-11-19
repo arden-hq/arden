@@ -230,11 +230,15 @@ function subscribeAreas(listener: () => void): () => void {
   };
 }
 
+const subscribeNoAreas = (): (() => void) => () => {};
+const readNoAreas = () => NO_AREAS;
+const readAreas = () => areas;
+
 export function useOverlapsRect(rect: OverlayRect | null): boolean {
   const current = useSyncExternalStore(
-    subscribeAreas,
-    () => areas,
-    () => NO_AREAS
+    rect === null ? subscribeNoAreas : subscribeAreas,
+    rect === null ? readNoAreas : readAreas,
+    readNoAreas
   );
   return rect !== null && overlapsRect(current, rect);
 }

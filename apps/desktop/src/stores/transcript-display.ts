@@ -1,3 +1,4 @@
+import { isShellCommandTool } from "@/domain/approval/approvalCommand";
 import { equalChatGroupMarks, type ChatGroupMark } from "@/domain/chat/chatGroups";
 import { handoffSource } from "@/domain/chat/handoff";
 import { hasSenderRow, isRoutineCompletion } from "@/domain/chat/senders";
@@ -24,10 +25,16 @@ export interface TranscriptDisplayMeta {
   isCorrespondence: boolean;
   isArrival: boolean;
   askOnly: boolean;
+  hasAutomationPrompt: boolean;
+  hasSenderRow: boolean;
+  continuityEnvelope: Extract<UiMessage, { role: "user" }>["communication"];
+  questionAnswerId: string | undefined;
+  agentTerminalCount: number;
 }
 
 export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta {
   const prompt = message.role === "user" || message.role === "automation" ? message : undefined;
+  const sender = hasSenderRow(message);
   const isMeta = isHiddenUserRow(message);
   const activity = message.role === "activity" ? message.activity : undefined;
   const hasWorkItems =
@@ -63,8 +70,7 @@ export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta
       message.role === "error" ||
       message.role === "status" ||
       (activity?.items.some((item) => item.presentation === "conversation") ?? false),
-    hasTraceContent:
-      !correspondence && (hasWorkItems || (isMeta && hasSenderRow(message)) || hasPagedToolWork),
+    hasTraceContent: !correspondence && (hasWorkItems || (isMeta && sender) || hasPagedToolWork),
     phaseRole,
     assistantPhase: message.role === "assistant" ? message.assistantPhase : undefined,
     userContent: userContentOf(message),
@@ -72,7 +78,16 @@ export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta
     sourceMessageId: message.sourceMessageId,
     isCorrespondence: correspondence,
     isArrival: !correspondence && message.role === "user" && message.communication !== undefined,
-    askOnly
+    askOnly,
+    hasAutomationPrompt: message.role === "automation" && message.content.trim().length > 0,
+    hasSenderRow: sender,
+    continuityEnvelope:
+      message.role === "user" && !correspondence ? message.communication : undefined,
+    questionAnswerId: message.role === "user" ? message.questionAnswerId : undefined,
+    agentTerminalCount:
+      activity?.items.filter(
+        (item) => isShellCommandTool(item.kind) && item.toolExecution !== "provider"
+      ).length ?? 0
   };
 }
 
@@ -141,7 +156,12 @@ function sameTranscriptDisplayMeta(
     left.sourceMessageId === right.sourceMessageId &&
     left.isCorrespondence === right.isCorrespondence &&
     left.isArrival === right.isArrival &&
-    left.askOnly === right.askOnly
+    left.askOnly === right.askOnly &&
+    left.hasAutomationPrompt === right.hasAutomationPrompt &&
+    left.hasSenderRow === right.hasSenderRow &&
+    left.continuityEnvelope === right.continuityEnvelope &&
+    left.questionAnswerId === right.questionAnswerId &&
+    left.agentTerminalCount === right.agentTerminalCount
   );
 }
 
@@ -205,20 +225,22 @@ function userContentOf(message: UiMessage): string | null {
 
 const workTurns = new WeakMap<
   readonly string[],
-  { readonly messages: ReadonlyMap<string, UiMessage>; readonly found: ReadonlySet<string> }
+  {
+    readonly display: ReadonlyMap<string, TranscriptDisplayMeta>;
+    readonly found: ReadonlySet<string>;
+  }
 >();
 export function turnsContinuingWork(
   order: readonly string[],
-  messages: ReadonlyMap<string, UiMessage>
+  display: ReadonlyMap<string, TranscriptDisplayMeta>
 ): ReadonlySet<string> {
   const known = workTurns.get(order);
-  if (known !== undefined && known.messages === messages) return known.found;
+  if (known?.display === display) return known.found;
   const found = new Set<string>();
   for (const id of order) {
-    const message = messages.get(id);
-    if (message?.role === "user" && message.continuesWork === true && message.turnId)
-      found.add(message.turnId);
+    const row = display.get(id);
+    if (row?.groupMark.continues === true && row.turnId) found.add(row.turnId);
   }
-  workTurns.set(order, { messages, found });
+  workTurns.set(order, { display, found });
   return found;
 }

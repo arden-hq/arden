@@ -1,4 +1,3 @@
-import { isInternalWorkMessage } from "@arden-hq/protocol/views";
 import type { CommunicationEnvelope } from "@arden-hq/protocol/chat";
 import type {
   SpaceContinuityStateResponse,
@@ -6,7 +5,6 @@ import type {
 } from "@arden-hq/protocol/spaces/continuity";
 import { settledQuestionDrawn, type RunQuestion } from "@arden-hq/protocol/runs";
 import type { DrawnPlace, DrawnQuestion } from "@/lib/navigation/chatLanding";
-import type { UiMessage } from "@/stores/types";
 import { formatClock, formatDayClock } from "@arden-hq/std/time";
 import type {
   FocusChoice,
@@ -136,12 +134,6 @@ export interface LaneRecord {
   readonly key: string;
   readonly record: RenderedContinuityRecord;
 }
-
-export const laneTurnId = (message: UiMessage | undefined): string | undefined | null =>
-  message === undefined ? null : message.turnId;
-
-export const laneEnvelope = (message: UiMessage | undefined): CommunicationEnvelope | undefined =>
-  message?.role === "user" && !isInternalWorkMessage(message) ? message.communication : undefined;
 
 export function continuityLane(
   order: readonly string[],

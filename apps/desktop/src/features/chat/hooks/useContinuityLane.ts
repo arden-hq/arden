@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { sessionById } from "@/stores/session-sets";
 import { backoffDelayMs } from "@arden-hq/std/retry";
-import { useShallow } from "zustand/react/shallow";
 import { useStore } from "@/stores";
 import { isSpaceConversation } from "@/domain/chat/sessionPresentation";
 import {
@@ -13,8 +12,6 @@ import { useQuestionScopeRecords, useQuestionStore } from "@/stores/questions";
 import type { SpaceContinuityStateResponse } from "@arden-hq/protocol/spaces/continuity";
 import {
   continuityLane,
-  laneEnvelope,
-  laneTurnId,
   laneIdentity,
   newLineLabel,
   seenPrefix,
@@ -22,8 +19,8 @@ import {
   type LanePlace,
   type LaneRecord
 } from "@/domain/chat/continuity";
-import { drawnQuestions, loadedTurns } from "@/lib/navigation/chatLanding";
-import { turnStarts } from "@/domain/chat/proposalPlacement";
+import { drawnQuestions } from "@/lib/navigation/chatLanding";
+import { useTranscriptTurnPlacement } from "@/features/chat/hooks/useTranscriptTurnPlacement";
 import { useHeldApart, useSettledSeenThrough } from "@/features/chat/components/chatQuestionHooks";
 import { mutationTouches } from "@/lib/dom/mutationTouches";
 
@@ -55,27 +52,14 @@ export function useContinuityLane(sessionId: string | null): ContinuityLane {
   });
   const entry = useSpaceContinuity(spaceId);
   const state = entry?.value ?? null;
-  const turnIds = useStore(useShallow((s) => s.order.map((id) => laneTurnId(s.messages.get(id)))));
-  const envelopes = useStore(
-    useShallow((s) => s.order.map((id) => laneEnvelope(s.messages.get(id))))
-  );
+  const { order, display, loaded, turns } = useTranscriptTurnPlacement();
   const questions = useQuestionScopeRecords(
     spaceId === null ? null : { space_id: spaceId, state: "all" }
   );
-  const order = useStore((s) => s.order);
   const settledSeenThrough = useSettledSeenThrough();
   const seenOpen = useHeldApart();
-  const drawTurnIds = useStore(useShallow((s) => s.order.map((id) => s.messages.get(id)?.turnId)));
-  const drawStartedAts = useStore(
-    useShallow((s) => s.order.map((id) => s.messages.get(id)?.turn?.startedAt))
-  );
   const drawn = useMemo(() => {
     if (sessionId === null) return NO_DRAWN;
-    const messages = new Map(order.map((id, index) => [id, { turnId: drawTurnIds[index] }]));
-    const loaded = loadedTurns(order, messages);
-    const turns = turnStarts(
-      order.map((_, index) => ({ turnId: drawTurnIds[index], at: drawStartedAts[index] }))
-    );
     return drawnQuestions({
       sessionId,
       questions,
@@ -84,13 +68,24 @@ export function useContinuityLane(sessionId: string | null): ContinuityLane {
       settledSeenThrough,
       seenOpen
     });
-  }, [sessionId, questions, order, drawTurnIds, drawStartedAts, settledSeenThrough, seenOpen]);
+  }, [sessionId, questions, loaded, turns, settledSeenThrough, seenOpen]);
   const ownFocusOutcomes = useQuestionStore((state) => state.ownFocusOutcomes);
   const lane = useMemo(
-    () => continuityLane(order, turnIds, envelopes, state, drawn, ownFocusOutcomes),
-    [order, turnIds, envelopes, state, drawn, ownFocusOutcomes]
+    () =>
+      continuityLane(
+        order,
+        order.map((id) => {
+          const row = display.get(id);
+          return row === undefined ? null : (row.turnId ?? undefined);
+        }),
+        order.map((id) => display.get(id)?.continuityEnvelope),
+        state,
+        drawn,
+        ownFocusOutcomes
+      ),
+    [order, display, state, drawn, ownFocusOutcomes]
   );
-  const rowSignature = lane.rows.map((row) => row.key).join("\n");
+  const rowSignature = useMemo(() => lane.rows.map((row) => row.key).join("\n"), [lane]);
   const firstSignature = useRef<string | null>(null);
   useEffect(() => {
     if (spaceId === null || state === null) return;

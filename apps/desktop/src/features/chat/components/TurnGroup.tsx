@@ -1,3 +1,4 @@
+import { useDenseArray } from "@/lib/react/useDenseArray";
 import { memo, useEffect, useMemo, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { loadTurnWork, retryTurnWork } from "@/actions/turnWork";
@@ -104,7 +105,7 @@ export const TurnGroup = memo(function TurnGroup({
     fallbackWorkPhaseKey ?? phases.find((phase) => phase.workIds.length > 0)?.key;
 
   const activities = useStore(
-    useShallow((state) => turnItemIds.map((id) => activityOf(state.messages.get(id))))
+    useDenseArray((state) => turnItemIds.map((id) => activityOf(state.messages.get(id))))
   );
   const selectCards = useMemo(() => createKeyedSelector<readonly TurnCard[], CardsByMessage>(), []);
   const continuedIn = useContinuedTargets(turnId, userId);
