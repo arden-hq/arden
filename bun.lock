@@ -19,7 +19,7 @@
     },
     "apps/desktop": {
       "name": "arden-desktop",
-      "version": "2.2.1",
+      "version": "2.2.2",
       "dependencies": {
         "@arden-hq/protocol": "link:../../.engine/libs/protocol",
         "effect": "catalog:",
