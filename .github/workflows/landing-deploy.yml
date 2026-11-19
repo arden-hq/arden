@@ -55,3 +55,8 @@ jobs:
 
       - name: Deploy to fromarden.com
         run: bunx "$VERCEL_CLI" deploy --prebuilt --prod --token "$VERCEL_TOKEN"
+
+      # Vercel's refusal for a paused database reaches this log as a bare exit code.
+      - name: Say where to look when the deploy fails
+        if: failure()
+        run: echo "::error::If the deployment in Vercel says 'Resource provisioning failed', the Supabase project is paused. See landing/README.md."
