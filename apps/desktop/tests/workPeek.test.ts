@@ -430,24 +430,33 @@ describe("what a peek covers", () => {
     expect(selectReplyHasWork(state, "reply-1")).toBe(false);
   });
 
-  test("a helper still at work is behind the reply it started before, not every later reply", async () => {
-    const { selectTurnSpawnedChildIds } = await import("@/stores/work-peek");
-    // Started after reply-1 and still working long after the answer.
-    const agents = [
-      helper({ taskId: "long", childSessionId: "child-long", createdAt: 2_000, updatedAt: 20_000, status: "running" }),
-    ];
+  test("a reply's peek holds no helper that still runs; a finished one is behind the reply it began before", async () => {
+    const { selectTurnSpawnedChildIds, selectReplyHasWork } = await import("@/stores/work-peek");
     const { useStore } = await import("@/stores");
-    const state = await load(request().filter((row) => row.role !== "activity"), {
-      backgroundAgents: {
-        ...useStore.getState().backgroundAgents,
-        rows: Object.fromEntries(agents.map((agent) => [`${agent.sessionId}:${agent.taskId}`, agent])),
-      },
-    });
-    expect(selectTurnSpawnedChildIds(state, { turnId: "a", replyId: "reply-1" })).toEqual([]);
-    expect(selectTurnSpawnedChildIds(state, { turnId: "a", replyId: "reply-2" })).toEqual(["child-long"]);
-    expect(selectTurnSpawnedChildIds(state, { turnId: "c", replyId: "answer" })).toEqual([]);
-    // The request's own peek (the live line) still holds it.
-    expect(selectTurnSpawnedChildIds(state, { turnId: "c" })).toEqual(["child-long"]);
+    // Started after reply-1 and still working long after the answer.
+    const seed = (status: BackgroundAgent["status"]) =>
+      load(request().filter((row) => row.role !== "activity"), {
+        backgroundAgents: {
+          ...useStore.getState().backgroundAgents,
+          rows: {
+            "chat:long": helper({ taskId: "long", childSessionId: "child-long", createdAt: 2_000, updatedAt: 20_000, status }),
+          },
+        },
+      });
+    const running = await seed("running");
+    for (const replyId of ["reply-1", "reply-2", "answer"]) {
+      const turnId = replyId === "answer" ? "c" : "a";
+      expect(selectTurnSpawnedChildIds(running, { turnId, replyId })).toEqual([]);
+    }
+    // No steps action for a reply whose only work still runs: its peek would be empty.
+    expect(selectReplyHasWork(running, "reply-2")).toBe(false);
+    // The request's own peek (the live line) holds it.
+    expect(selectTurnSpawnedChildIds(running, { turnId: "c" })).toEqual(["child-long"]);
+
+    const done = await seed("completed");
+    expect(selectTurnSpawnedChildIds(done, { turnId: "a", replyId: "reply-1" })).toEqual([]);
+    expect(selectTurnSpawnedChildIds(done, { turnId: "a", replyId: "reply-2" })).toEqual(["child-long"]);
+    expect(selectTurnSpawnedChildIds(done, { turnId: "c", replyId: "answer" })).toEqual([]);
   });
 
   test("a workflow step's agents are helpers of its peek", async () => {

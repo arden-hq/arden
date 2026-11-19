@@ -152,7 +152,13 @@ function PeekTurn({
         <HelperBody agent={agent} steps={helper} onOpen={(item) => openStep(item, from)} />
       );
   } else {
-    head = <FirstHead turn={turn} waiting={steps.some((item) => stepState(item) === "waiting")} />;
+    head = (
+      <FirstHead
+        turn={turn}
+        waiting={steps.some((item) => stepState(item) === "waiting")}
+        active={running || stepLive || helpers.working.length > 0}
+      />
+    );
     body = (
       <SectionGroup>
         {steps.length === 0 && load === "loading" && (
@@ -212,13 +218,17 @@ function BackButton({ onBack }: { readonly onBack: () => void }) {
 /** The state word and the running time, so the head reads the same whatever the steps are. */
 function FirstHead({
   turn,
-  waiting
+  waiting,
+  active
 }: {
   readonly turn: TurnMeta | undefined;
   readonly waiting: boolean;
+  /** Something in the peek still runs: a step, or a helper after Arden's own run ended. */
+  readonly active: boolean;
 }) {
   const endedAt = turn?.endedAt ?? null;
-  const finished = turn !== undefined && endedAt !== null;
+  // "Worked for" is said only when nothing below it still runs.
+  const finished = turn !== undefined && endedAt !== null && !active;
   const now = useTimeTicker(finished ? null : 1_000);
   let time: string | undefined;
   if (turn !== undefined) {
