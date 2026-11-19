@@ -145,27 +145,7 @@ export function overlayLocalRows(
     ]),
     ...unplaced
   ];
-  const openedTurns = new Map(local.openedTurns);
-  for (const [id, opened] of openedTurns) {
-    const row = rows.get(id);
-    if (row === undefined) {
-      openedTurns.delete(id);
-      continue;
-    }
-    if (opened.runId !== activeRunId) {
-      openedTurns.delete(id);
-      continue;
-    }
-    rows.set(id, {
-      ...row,
-      turn: {
-        ...row.turn,
-        startedAt: row.turn?.startedAt ?? opened.startedAt,
-        endedAt: null,
-        durationMs: null
-      }
-    });
-  }
+  const { openedTurns } = applyOpenedTurns(local, rows, activeRunId);
   const itemPatches = new Map(local.itemPatches);
   if (itemPatches.size > 0) {
     const itemOwners = new Map<string, string>();
@@ -202,6 +182,37 @@ export function overlayLocalRows(
     rows,
     order: visibleOrder.filter((id) => rows.has(id))
   };
+}
+
+/** Applies the local open-turn timing to an owned row map. */
+export function applyOpenedTurns(
+  local: LocalTranscript,
+  rows: Map<string, UiMessage>,
+  activeRunId: string | null,
+  changed?: Set<string>
+): LocalTranscript {
+  let remaining: Map<string, { readonly runId: string; readonly startedAt: number }> | undefined;
+  for (const [id, opened] of local.openedTurns) {
+    const row = rows.get(id);
+    if (row === undefined || opened.runId !== activeRunId) {
+      remaining ??= new Map(local.openedTurns);
+      remaining.delete(id);
+      continue;
+    }
+    const turn = row.turn;
+    if (turn?.startedAt != null && turn.endedAt === null && turn.durationMs === null) continue;
+    rows.set(id, {
+      ...row,
+      turn: {
+        ...turn,
+        startedAt: turn?.startedAt ?? opened.startedAt,
+        endedAt: null,
+        durationMs: null
+      }
+    });
+    changed?.add(id);
+  }
+  return remaining === undefined ? local : { ...local, openedTurns: remaining };
 }
 
 export function fencedCanonicalOrder(local: LocalTranscript, order: readonly string[]): string[] {

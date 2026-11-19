@@ -14,7 +14,7 @@ import {
 } from "@/session-sync/uiProjection";
 import type { SessionSyncRuntimeTransition } from "@/session-sync/runtime";
 import type { SessionRunState, SessionSyncState } from "@/session-sync/stateMachine";
-import { getState, setState } from "@/stores";
+import { getState, setState, type UiMessage } from "@/stores";
 import {
   applyAcceptedServerEvent,
   LIVE_WORK_TAIL_ITEMS,
@@ -35,7 +35,7 @@ import { clearRetainedHistoryContext } from "@/stores/retained-history";
 import { isStreamedDelta, queueStreamedDelta } from "@/session-sync/streamedDeltas";
 import { holdsLiveEvent, redrawsForRetry, type AnswerRetry } from "@/session-sync/answerRetry";
 import { commitTranscript } from "@/stores/transcript-commit";
-import { overlayLocalRows } from "@/stores/local-transcript";
+import { applyOpenedTurns, overlayLocalRows } from "@/stores/local-transcript";
 
 type RendererSyncState = SessionSyncState<SessionDocumentContent, ServerEvent>;
 type RendererSyncTransition = SessionSyncRuntimeTransition<SessionDocumentContent, ServerEvent>;
@@ -296,6 +296,36 @@ function commitProjectedRows(state: RendererSyncState): void {
       );
       return activeActivityId === current.activeActivityId ? {} : { activeActivityId };
     }
+    const local = current.localTranscript;
+    const hasStructuralOverlay =
+      local.rows.size > 0 || local.itemPatches.size > 0 || local.hiddenAfter !== undefined;
+
+    if (
+      !hasStructuralOverlay &&
+      local.openedTurns.size > 0 &&
+      changes.removed.size === 0 &&
+      changes.inserted.length === 0 &&
+      current.messages.size === current.order.length
+    ) {
+      // Match the full overlay's transcript order without rebuilding placement for unchanged rows.
+      const messages = new Map<string, UiMessage>();
+      const changed = new Set<string>();
+      for (const id of current.order) {
+        const previous = current.messages.get(id);
+        if (previous === undefined) continue;
+        const row = changes.changed.get(id) ?? previous;
+        messages.set(id, row);
+        if (row !== previous) changed.add(id);
+      }
+      if (messages.size === current.messages.size) {
+        const localTranscript = applyOpenedTurns(local, messages, current.currentRunId, changed);
+        return {
+          localTranscript,
+          activeActivityId: projectedActiveActivityId(changes, current.activeActivityId, messages),
+          ...commitTranscript(current, { messages, changed })
+        };
+      }
+    }
     const messages = new Map(current.messages);
     const insertedIds = new Set(changes.inserted.map((entry) => entry.id));
     const visibleChanged: string[] = [];
@@ -317,13 +347,7 @@ function commitProjectedRows(state: RendererSyncState): void {
       if (at < 0) order.push(insertion.id);
       else order.splice(at, 0, insertion.id);
     }
-    const local = current.localTranscript;
-    const hasLocalOverlay =
-      local.rows.size > 0 ||
-      local.itemPatches.size > 0 ||
-      local.openedTurns.size > 0 ||
-      local.hiddenAfter !== undefined;
-    if (hasLocalOverlay) {
+    if (hasStructuralOverlay || local.openedTurns.size > 0) {
       for (const id of local.rows.keys()) {
         if (!changes.changed.has(id)) messages.delete(id);
       }

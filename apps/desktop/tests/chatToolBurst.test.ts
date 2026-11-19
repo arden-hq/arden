@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { ServerEvent } from "@arden-hq/protocol";
 import type { HistoryResponse } from "@arden-hq/protocol/chat";
 import {
@@ -16,7 +17,8 @@ import {
   withTranscriptDisplayRows
 } from "@/stores/transcript-display";
 
-test("tool output batches by frame, flushes before completion, and stays in its chat", () => {
+test("tool output batches by frame, flushes before completion, and stays in its chat", async () => {
+  GlobalRegistrator.register({ url: "http://localhost" });
   const saved = getState();
   const savedRequest = globalThis.requestAnimationFrame;
   const savedCancel = globalThis.cancelAnimationFrame;
@@ -111,9 +113,21 @@ test("tool output batches by frame, flushes before completion, and stays in its 
       previous: opened,
       current: state
     });
+    getState().setHistory([
+      { id: "earlier", role: "assistant", content: "Earlier answer" },
+      {
+        id: "turn",
+        turnId: "turn",
+        role: "user",
+        content: "Continue",
+        turn: { startedAt: 1, endedAt: 2, durationMs: 1 }
+      }
+    ]);
     send({ type: "RUN_STARTED", run_id: "run", turn_id: "turn", timestamp: 1 });
     send({ type: "TOOL_CALL_START", tool_call_id: "tool", tool_call_name: "exec_command" });
-    const display = getState().transcriptDisplay;
+    const { transcriptDisplay: display, localTranscript, order, messages } = getState();
+    expect(localTranscript.openedTurns.get("turn")).toEqual({ runId: "run", startedAt: 1 });
+    expect(messages.get("turn")?.turn).toEqual({ startedAt: 1, endedAt: null, durationMs: null });
     const activityId = getState().activityItemIndex.get("tool");
     expect(display.get(activityId ?? "")?.agentTerminalCount).toBe(1);
     transcriptWrites = 0;
@@ -131,13 +145,21 @@ test("tool output batches by frame, flushes before completion, and stays in its 
     expect(tool()?.liveOutput).toBe("first-second\n[stderr]\nerror-last");
     expect(transcriptWrites).toBe(1);
     expect(getState().transcriptDisplay).toBe(display);
+    expect(getState().order).toBe(order);
+    expect([...getState().messages.keys()]).toEqual(order);
+    expect(getState().localTranscript).toBe(localTranscript);
+    expect(getState().messages.get("turn")).toBe(messages.get("turn"));
 
     output("-before-result", "stdout");
     send({ type: "TOOL_CALL_RESULT", tool_call_id: "tool", name: "exec_command", content: "final" });
     expect(tool()?.result).toBe("final");
     expect(tool()?.liveOutput).toBeUndefined();
     expect(frames.size).toBe(0);
+    send({ type: "RUN_FINISHED", run_id: "run", turn_id: "turn", timestamp: 4 });
+    expect(getState().localTranscript.openedTurns.size).toBe(0);
+    expect(getState().messages.get("turn")?.turn).toMatchObject({ endedAt: 4, durationMs: 3 });
 
+    send({ type: "RUN_STARTED", run_id: "another-run", turn_id: "another-turn", timestamp: 5 });
     send({ type: "TOOL_CALL_START", tool_call_id: "other-tool", tool_call_name: "exec_command" });
     send({
       type: "TOOL_CALL_OUTPUT_DELTA",
@@ -161,6 +183,7 @@ test("tool output batches by frame, flushes before completion, and stays in its 
       requestAnimationFrame: savedRequest,
       cancelAnimationFrame: savedCancel
     });
+    await GlobalRegistrator.unregister();
   }
 });
 
