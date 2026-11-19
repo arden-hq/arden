@@ -370,6 +370,16 @@ export class Daemon {
         }
       },
       go: { setSpaces: () => undefined, onNavigate: () => () => undefined },
+      notch: {
+        setHit: () => undefined,
+        tick: () => undefined,
+        setTyping: async () => undefined,
+        inFront: async () => false,
+        setShown: async () => undefined,
+        openChat: async () => undefined,
+        onGeometry: () => () => undefined,
+        onCancel: () => () => undefined
+      },
       handNote: {
         onPresent: (listener) => {
           this.presentListeners.add(listener);

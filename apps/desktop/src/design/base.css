@@ -39,6 +39,10 @@
   --line-strong: light-dark(rgb(0 0 0 / 12%), rgb(255 255 255 / 15%));
   --edge: var(--line);
   --edge-strong: var(--line-strong);
+  /* The notch window's shape. It must match the hardware notch, so it is pure black in both themes. */
+  --notch-fill: #000;
+  /* What is written on it: white, as on every notch app. The softer inks and fills are mixed from it. */
+  --notch-ink: #fff;
   --ink: light-dark(#171717, #ededed);
   --ink-soft: light-dark(#3f3f3f, #c9c9c9);
   --muted: light-dark(#676767, #b3b3b3);

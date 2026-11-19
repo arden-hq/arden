@@ -120,7 +120,8 @@ export function AppearanceTab() {
     linkOpenBehavior,
     notificationLevel,
     dictationEngine,
-    automaticUpdates
+    automaticUpdates,
+    showInNotch
   } = prefs;
   const setPref = useStore((s) => s.setPref);
   const interfaceZoom = useInterfaceZoom();
@@ -317,6 +318,16 @@ export function AppearanceTab() {
                   </DictationTabs.Tab>
                 ))}
               </DictationTabs.Tabs>
+            }
+          />
+          <SettingsSettingRow
+            title="Show Arden in the notch"
+            control={
+              <SwitchControl
+                checked={showInNotch}
+                onChange={(next) => setPref("showInNotch", next)}
+                aria-label="Show Arden in the notch"
+              />
             }
           />
         </SettingsRows>

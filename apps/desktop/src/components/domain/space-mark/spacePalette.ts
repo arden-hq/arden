@@ -62,3 +62,9 @@ export function spaceHue(key: string): PastelPair {
   assigned.set(key, hue);
   return hue;
 }
+
+/** A Space's own colour as it reads on a dark ground, for words and marks drawn beside its mark. */
+export function spaceTint(key: string, colour: SpaceMarkColour | null): string {
+  const [r, g, b] = (colour === null ? spaceHue(key) : colourPair(colour)).dark;
+  return `rgb(${Math.round(r * 255)} ${Math.round(g * 255)} ${Math.round(b * 255)})`;
+}

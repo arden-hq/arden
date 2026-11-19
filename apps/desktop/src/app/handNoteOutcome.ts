@@ -1,5 +1,5 @@
-import { markdownWords, type HistoryMessage } from "@arden-hq/protocol/chat";
-import { cutText } from "@arden-hq/std/text";
+import type { HistoryMessage } from "@arden-hq/protocol/chat";
+import { firstSentence } from "@/domain/chat/firstSentence";
 
 export interface CaptureForward {
   readonly sessionId: string;
@@ -16,8 +16,6 @@ export type CaptureOutcome =
       readonly line: string;
       readonly forwarded: CaptureForward | undefined;
     };
-
-const LINE_MAX = 180;
 
 function field(value: unknown, key: string): unknown {
   return typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
@@ -43,12 +41,6 @@ function forwardOf(message: HistoryMessage): CaptureForward | undefined {
   };
 }
 
-function firstLine(content: string): string {
-  const plain = markdownWords(content);
-  const sentence = plain.match(/^.+?[.!?](\s|$)/)?.[0]?.trim() ?? plain;
-  return cutText(sentence, LINE_MAX);
-}
-
 export function captureOutcome(
   messages: ReadonlyArray<HistoryMessage>,
   runtime: { readonly runOpen: boolean; readonly approvals: number }
@@ -61,5 +53,5 @@ export function captureOutcome(
   );
   if (reply === undefined) return { kind: "stalled" };
   const forwarded = messages.map(forwardOf).findLast((value) => value !== undefined);
-  return { kind: "answered", line: firstLine(reply.content), forwarded };
+  return { kind: "answered", line: firstSentence(reply.content), forwarded };
 }

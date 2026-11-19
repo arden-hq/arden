@@ -15,6 +15,13 @@ export const quickCaptureBridge = (): Bridge["quickCapture"] => window.ardenDesk
 export const handCaptureBridge = (): Bridge["handCapture"] | undefined =>
   window.ardenDesktop?.handCapture;
 export const handNoteBridge = (): Bridge["handNote"] => window.ardenDesktop.handNote;
+export const notchBridge = (): Bridge["notch"] => window.ardenDesktop.notch;
+/** Undefined while the main process is one started before the notch's tick existed. */
+export const notchTickBridge = (): Bridge["notch"]["tick"] | undefined =>
+  window.ardenDesktop?.notch?.tick;
+/** Undefined while the main process is one started before the notch setting existed. */
+export const notchShownBridge = (): Bridge["notch"]["setShown"] | undefined =>
+  window.ardenDesktop?.notch?.setShown;
 export const notificationsBridge = (): Bridge["notifications"] | undefined =>
   window.ardenDesktop?.notifications;
 export const dockBridge = (): Bridge["dock"] | undefined => window.ardenDesktop?.dock;

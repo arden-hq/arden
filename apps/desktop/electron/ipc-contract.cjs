@@ -217,6 +217,22 @@ const ipcContract = {
     /** Main → note window: Esc, which AppKit never lets reach a panel's page. */
     onCancel: event("hand:cancel")
   },
+  notch: {
+    /** Page → main: the pointer is over the drawn shape, so the window takes clicks. */
+    setHit: send("notch:set-hit", 1),
+    /** Page → main: a field in the notch has the keys, so the window may take focus. */
+    /** Page → main: the owner opened the notch with the pointer; one trackpad tick. */
+    tick: send("notch:tick", 0),
+    setTyping: invoke("notch:set-typing", 1),
+    inFront: invoke("notch:in-front", 0),
+    /** Main window → main: the owner's setting, whether Arden shows in the notch at all. */
+    setShown: invoke("notch:set-shown", 1, "main-window"),
+    openChat: invoke("notch:open-chat", 1),
+    /** Main → page: the hardware notch to draw around, `{ notchWidth, notchHeight }`. */
+    onGeometry: event("notch:geometry"),
+    /** Main → page: Esc, which AppKit never lets reach a panel's page. */
+    onCancel: event("notch:cancel")
+  },
   notifications: {
     show: invoke("notify:show", 1, "main-window"),
     onOpen: event("notify:open")

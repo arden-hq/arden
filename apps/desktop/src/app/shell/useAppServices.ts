@@ -8,7 +8,12 @@ import { useAutomationEvents } from "@/features/automations";
 import { useActiveRuns } from "@/features/background-agents";
 import { prefetchMemoryWhenIdle } from "@/features/memory";
 import { useTaskResultToasts } from "@/hooks/useTaskResultToasts";
-import { handCaptureBridge, quickCaptureBridge, updateBridge } from "@/lib/desktop/bridge";
+import {
+  handCaptureBridge,
+  notchShownBridge,
+  quickCaptureBridge,
+  updateBridge
+} from "@/lib/desktop/bridge";
 import { useUpdateNotices } from "@/lib/desktop/appUpdate";
 import { useStore } from "@/stores";
 import { startPlanLimitsPolling } from "@/stores/plan-limits";
@@ -58,5 +63,9 @@ export function useAppServices(hash: string): { readonly retryLiveUpdates: () =>
   useEffect(() => {
     void updateBridge()?.setAutomatic(automaticUpdates);
   }, [automaticUpdates]);
+  const showInNotch = useStore((s) => s.prefs.showInNotch);
+  useEffect(() => {
+    void notchShownBridge()?.(showInNotch);
+  }, [showInNotch]);
   return { retryLiveUpdates };
 }

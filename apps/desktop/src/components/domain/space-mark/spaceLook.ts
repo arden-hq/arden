@@ -35,3 +35,14 @@ export function sameLook(a: SpaceMarkLook, b: SpaceMarkLook): boolean {
     a.focus === b.focus
   );
 }
+
+/** Each Space's saved look by its key; a Space with none keeps the default. */
+export function spaceLooksOf(
+  spaces: ReadonlyArray<{ readonly key: string; readonly mark: SpaceMarkLook | null }>
+): ReadonlyMap<string, SpaceMarkLook> {
+  return new Map(
+    spaces.flatMap((space): [string, SpaceMarkLook][] =>
+      space.mark === null ? [] : [[space.key, space.mark]]
+    )
+  );
+}

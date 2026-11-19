@@ -93,6 +93,7 @@ export default defineConfig({
         main: fileURLToPath(new URL("./src/index.html", import.meta.url)),
         quickCapture: fileURLToPath(new URL("./src/quick-capture.html", import.meta.url)),
         handNote: fileURLToPath(new URL("./src/hand-note.html", import.meta.url)),
+        notch: fileURLToPath(new URL("./src/notch.html", import.meta.url)),
       },
     },
   },

@@ -2340,7 +2340,8 @@ html[data-corners="square"] .switch-control-knob {
 :root[data-presented="false"] .icon-spin,
 :root[data-presented="false"] .status-mark[data-kind="dot"][data-live],
 :root[data-presented="false"] .browser-preview-glow__light[data-active],
-:root[data-presented="false"] .hand-note__looking::after {
+:root[data-presented="false"] .hand-note__looking::after,
+:root[data-presented="false"] .notch-bar > i {
   animation-play-state: paused !important;
 }
 

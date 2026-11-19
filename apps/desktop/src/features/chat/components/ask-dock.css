@@ -65,15 +65,7 @@
 .ask-dock__card:has(.approval-document) {
   --ask-dock-inset: var(--space-5);
 }
-.ask-dock__pager {
-  display: flex;
-  align-items: center;
-  min-height: var(--control-size-sm);
-  color: var(--muted);
-  font: var(--type-meta);
-  font-variant-numeric: tabular-nums;
-}
-.ask-dock__card > .ask-dock__pager {
+.ask-dock__card > .pager {
   position: absolute;
   z-index: 1;
   left: calc(var(--ask-dock-inset) - var(--space-2));

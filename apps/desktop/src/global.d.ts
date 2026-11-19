@@ -268,6 +268,16 @@ interface ArdenDesktopSignatures {
     onPresent: (callback: (value: unknown) => void) => () => void;
     onCancel: (callback: () => void) => () => void;
   };
+  notch: {
+    setHit: (overShape: boolean) => void;
+    tick: () => void;
+    setTyping: (typing: boolean) => Promise<void>;
+    inFront: () => Promise<boolean>;
+    setShown: (shown: boolean) => Promise<void>;
+    openChat: (sessionId: string) => Promise<void>;
+    onGeometry: (callback: (value: unknown) => void) => () => void;
+    onCancel: (callback: () => void) => () => void;
+  };
   notifications: {
     show: (notification: { id: string; title: string; body: string }) => Promise<boolean>;
     onOpen: (callback: (id: unknown) => void) => () => void;

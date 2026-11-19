@@ -217,6 +217,16 @@ export interface DesktopContract {
     readonly onPresent: Push;
     readonly onCancel: Push;
   };
+  readonly notch: {
+    readonly setHit: Send<1>;
+    readonly tick: Send<0>;
+    readonly setTyping: Invoke<1>;
+    readonly inFront: Invoke<0>;
+    readonly setShown: Invoke<1, "main-window">;
+    readonly openChat: Invoke<1>;
+    readonly onGeometry: Push;
+    readonly onCancel: Push;
+  };
   readonly notifications: {
     readonly show: Invoke<1, "main-window">;
     readonly onOpen: Push;

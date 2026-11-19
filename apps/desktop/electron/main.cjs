@@ -37,6 +37,7 @@ const { allowsAppMicrophone } = require("./app-media-permission.cjs");
 const { createSpeechToText } = require("./speech-to-text.cjs");
 const { nativeHelper } = require("./native-helpers.cjs");
 const { createHandNoteWindow } = require("./hand-note-window.cjs");
+const { createNotchWindow } = require("./notch-window.cjs");
 const { createNotifications } = require("./notifications.cjs");
 const {
   createNotificationAccess,
@@ -204,11 +205,12 @@ function isTrustedSender(event) {
   return isTrustedRendererUrl(frameUrl);
 }
 
+const APP_PAGES = ["index.html", "quick-capture.html", "hand-note.html", "notch.html"];
+
 /** @param {string} frameUrl */
 function isTrustedRendererUrl(frameUrl) {
   if (isDev) return originOf(frameUrl) === originOf(devServerUrl);
-  const file = rendererPathOf(frameUrl);
-  return file === "index.html" || file === "quick-capture.html" || file === "hand-note.html";
+  return APP_PAGES.includes(rendererPathOf(frameUrl) ?? "");
 }
 
 /** @param {string} url */
@@ -307,13 +309,15 @@ const contextMenus = createContextMenus({
   openLink: links.open,
   browserAvailable: () => browser.ready() && Boolean(browser.manager())
 });
+/** @param {string} file */
+const pageUrl = (file) => (isDev ? new URL(file, devServerUrl).toString() : rendererUrl(file));
+/** @param {string} sessionId */
+const openChat = (sessionId) => dockMenu.openChat(sessionId);
 const quickCapture = createQuickWindow({
   BrowserWindow,
   globalShortcut,
   screen,
-  url: isDev
-    ? new URL("quick-capture.html", devServerUrl).toString()
-    : rendererUrl("quick-capture.html"),
+  url: pageUrl("quick-capture.html"),
   getMainWindow,
   contextMenus,
   openLink: links.open
@@ -323,10 +327,12 @@ const handNote = createHandNoteWindow({
   BrowserWindow,
   globalShortcut,
   screen,
-  url: isDev ? new URL("hand-note.html", devServerUrl).toString() : rendererUrl("hand-note.html"),
-  openChat: (sessionId) => dockMenu.openChat(sessionId),
+  url: pageUrl("hand-note.html"),
+  openChat,
   guideScreenRecording: async () => systemPermissions?.guide("screenRecording")
 });
+
+const notch = createNotchWindow({ BrowserWindow, screen, url: pageUrl("notch.html"), openChat });
 
 function showMainWindow() {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -757,6 +763,7 @@ async function startApp() {
   contextMenus.registerIpc(ipcMain, trust);
   quickCapture.registerIpc(ipcMain, trust);
   handNote.registerIpc(ipcMain, trust);
+  notch.registerIpc(ipcMain, trust);
   handCapture?.registerIpc(ipcMain, trust);
   createSpeechToText({
     binary: nativeHelper("speech-to-text", { packaged: app.isPackaged })

@@ -332,7 +332,7 @@ export default [
       "src/components/layout/Layout.tsx",
       "src/components/ui/Disclosure.tsx",
       "src/components/ui/MenuItem.tsx",
-      "src/features/chat/components/DockPager.tsx",
+      "src/components/ui/Pager.tsx",
       "src/components/ui/ImageViewer.tsx",
       "src/components/ui/MarkdownTable.tsx",
       "src/features/command-palette/components/Row.tsx",

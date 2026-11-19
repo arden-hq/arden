@@ -127,6 +127,8 @@ export interface Prefs {
   quickCaptureShortcut: string;
   handCaptureShortcut: string;
   automaticUpdates: boolean;
+  /** Arden shows in the notch; off, it is only the chat app and no notch window exists. */
+  showInNotch: boolean;
   onboarding: OnboardingStep;
   approveChordHint: ApproveChordHint;
   imageSites: ReadonlyArray<ImageSite>;

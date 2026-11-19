@@ -28,7 +28,7 @@ import { useChatWork } from "./chatQuestionHooks";
 import { useWaitingPages, type DockPage } from "./dockPages";
 import { ForeignSource } from "./ChatQuestions";
 import { ApprovalBanner } from "./ApprovalBanner";
-import { DockPager } from "./DockPager";
+import { Pager } from "@/components/ui/Pager";
 import "@/features/chat/components/ask-dock.css";
 
 const NO_PROPOSALS: readonly PlacedProposals[] = [];
@@ -96,7 +96,7 @@ export function QuestionDock({
     const at = (index + step + total) % total;
     setPlace({ key: pages[at]?.key, index: at, focus: focusedApproval });
   };
-  const pager = total > 1 ? <DockPager index={index} total={total} onTurn={turn} /> : undefined;
+  const pager = total > 1 ? <Pager index={index} total={total} onTurn={turn} /> : undefined;
 
   return (
     <DockCard

@@ -59,6 +59,7 @@ export const DEFAULT_PREFS: Prefs = {
   quickCaptureShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT,
   handCaptureShortcut: HAND_CAPTURE_BOTH_COMMAND,
   automaticUpdates: true,
+  showInNotch: false,
   notificationLevel: "needs_you",
   dictationEngine: "chatgpt",
   onboarding: "done",
@@ -124,6 +125,7 @@ function decodePrefs(value: unknown): Prefs | undefined {
         ? value.handCaptureShortcut
         : HAND_CAPTURE_BOTH_COMMAND,
     automaticUpdates: value.automaticUpdates !== false,
+    showInNotch: value.showInNotch === true,
     notificationLevel: isNotificationLevel(value.notificationLevel)
       ? value.notificationLevel
       : "needs_you",

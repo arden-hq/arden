@@ -12,6 +12,7 @@
       "entry": [
         "src/app/quick-capture-main.tsx!",
         "src/app/hand-note-main.tsx!",
+        "src/app/notch-main.tsx!",
         "src/dev/*.tsx",
         "src/global.d.ts!",
         "src/lib/shell/browserChords.ts!",

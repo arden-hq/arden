@@ -1,0 +1,551 @@
+/* The notch window. Its numbers are the approved demo's (research/aside/notch-demo), which
+   takes them from shipping notch apps: a plain black shape, colour only in what it holds. */
+.notch-stage {
+  /* The softer inks and fills on black, mixed from the one ink. */
+  --notch-ink-read: color-mix(in oklab, var(--notch-ink) 90%, transparent);
+  --notch-ink-said: color-mix(in oklab, var(--notch-ink) 85%, transparent);
+  --notch-ink-quiet: color-mix(in oklab, var(--notch-ink) 55%, transparent);
+  --notch-fill-picked: color-mix(in oklab, var(--notch-ink) 15%, transparent);
+  --notch-fill-track: color-mix(in oklab, var(--notch-ink) 14%, transparent);
+  --notch-fill-soft: color-mix(in oklab, var(--notch-ink) 12%, transparent);
+  --notch-fill-hover: color-mix(in oklab, var(--notch-ink) 10%, transparent);
+  /* The ground a focus ring stands off from is the shape's own black. */
+  --paper: var(--notch-fill);
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  color: var(--notch-ink);
+}
+.notch-shape {
+  position: absolute;
+  inset: 0;
+}
+/* The only edge the shape has: a soft shadow under the body while it is open. It is a box
+   of its own, sized and faded by the component, so the stage is never run through a filter. */
+.notch-shape__shadow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-shadow: 0 10px 18px rgb(from var(--notch-fill) r g b / 0.55);
+  opacity: 0;
+  pointer-events: none;
+}
+/* Work failed: one small shake. */
+.notch-shape[data-shake] {
+  animation: notch-shake var(--motion-notch-shake) ease-out;
+}
+@keyframes notch-shake {
+  20% {
+    translate: -5px 0;
+  }
+  45% {
+    translate: 4px 0;
+  }
+  70% {
+    translate: -2px 0;
+  }
+}
+/* While open, an unseen margin around the body still counts as on it. The component sizes it. */
+.notch-shape__halo {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+/* The painted body: the whole stage in black, clipped by the component to the one outline. */
+.notch-shape__fill {
+  position: absolute;
+  inset: 0;
+  background: var(--notch-fill);
+  pointer-events: auto;
+}
+
+/* Tiles: every place's mark at tile size, laid out once and moved by the component. */
+.notch-tile {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--notch-tile);
+  height: var(--notch-tile);
+  overflow: hidden;
+  transform-origin: 0 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.notch-tile > .notch-face {
+  animation: notch-mark-in var(--motion-notch-message) ease-out;
+}
+@keyframes notch-mark-in {
+  from {
+    opacity: 0;
+    scale: 0.9;
+  }
+}
+/* A flex box centres a mark that is larger than the face; a grid track would grow to hold it. */
+.notch-face {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--notch-tile);
+  height: var(--notch-tile);
+}
+.notch-face[data-soft] {
+  background: var(--notch-fill-soft);
+}
+/* A small mark is the tile's face, scaled: the tile grows out of it and lands back on it. */
+.notch-home {
+  display: block;
+  flex: none;
+  width: var(--notch-home-size);
+  height: var(--notch-home-size);
+  overflow: hidden;
+  border-radius: 50%;
+}
+.notch-home[data-size="row"] {
+  border-radius: 8px;
+}
+.notch-home > .notch-face {
+  transform: scale(var(--notch-home-scale));
+  transform-origin: 0 0;
+}
+/* The press on the open card's tile. The component lays it over the tile. */
+.notch-press {
+  all: unset;
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+.notch-tile[data-lead] {
+  transition: filter var(--motion-snap) ease-out;
+}
+.notch-shape__fill:has(.notch-press:hover) .notch-tile[data-lead] {
+  filter: brightness(1.12);
+}
+.notch-shape__fill:has(.notch-press:active) .notch-tile[data-lead] {
+  filter: brightness(0.92);
+}
+.notch-trail {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+}
+.notch-glyph {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke-width: 3.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.notch-glyph[data-kind="done"] {
+  stroke: var(--success);
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: notch-draw var(--motion-notch-draw) var(--motion-notch-draw-delay) ease-out forwards;
+}
+.notch-glyph[data-kind="failed"] {
+  stroke: var(--danger);
+}
+@keyframes notch-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* The row at the open card's top left: the working places, or the way back to the list. */
+.notch-tabs {
+  position: absolute;
+  top: calc((var(--notch-height) - 20px) / 2);
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 20px;
+}
+.notch-tab,
+.notch-round,
+.notch-choice,
+.notch-row {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+.notch-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  /* The other working places stand back. On black, darker is the same as fainter. */
+  filter: brightness(0.55);
+  transition:
+    filter var(--motion-snap) ease-out,
+    transform var(--motion-snap) ease-out;
+}
+.notch-tab:is([aria-current="true"], :hover) {
+  filter: none;
+}
+.notch-tab--back {
+  width: 22px;
+  height: 20px;
+  filter: brightness(0.7);
+}
+:is(.notch-tab, .notch-round):active {
+  transform: scale(0.94);
+}
+:is(.notch-tab, .notch-round, .notch-choice, .notch-row, .notch-press):focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+/* The card. The whole chat is wider than the short card; the width changes while the card
+   is faded out between the two. It keeps its final width and stays centred on the notch; the fill clips it, so
+   nothing inside reflows while the shape moves. The component scales it from the notch and
+   stages its words: the title first (--notch-o1), the rest a beat later (--notch-o2). */
+.notch-card {
+  position: absolute;
+  top: var(--notch-height);
+  left: calc(50% - var(--notch-open-width) / 2);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  width: var(--notch-open-width);
+  padding-block: 6px 16px;
+  transform-origin: top center;
+}
+/* The card places its blocks: words and fills stand one inset in, rows a little further out. */
+.notch-card > * {
+  margin-inline: var(--notch-inset);
+  opacity: var(--notch-o2, 1);
+  translate: 0 calc((1 - var(--notch-o2, 1)) * -6px);
+}
+.notch-card > .notch-info {
+  min-height: var(--notch-tile);
+  margin-inline-start: calc(var(--notch-inset) + var(--notch-tile) + 14px);
+  opacity: var(--notch-o1, 1);
+  translate: none;
+}
+.notch-card[data-chat] > .notch-info {
+  min-height: var(--notch-small-tile);
+  margin-inline-start: calc(var(--notch-inset) + var(--notch-small-tile) + 14px);
+}
+.notch-card > .notch-rows {
+  margin-inline: 8px;
+}
+.notch-card > .notch-choices {
+  margin-block-start: -2px;
+  margin-inline: 6px;
+}
+.notch-info {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+}
+.notch-info__name,
+.notch-info__line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notch-info__name {
+  font-size: 16px;
+  font-weight: var(--weight-bold);
+  line-height: 20px;
+  letter-spacing: -0.015em;
+}
+.notch-info__line {
+  color: var(--notch-tint, var(--notch-ink-said));
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+  line-height: 18px;
+}
+.notch-info__question {
+  font-size: var(--text-lede);
+  font-weight: var(--weight-semibold);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.notch-bar {
+  height: 4px;
+  margin-block-start: 8px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--notch-fill-track);
+}
+.notch-bar > i {
+  display: block;
+  width: 38%;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--notch-tint, var(--notch-ink-said));
+  animation: notch-bar-run var(--motion-notch-bar) var(--ease-move) infinite;
+}
+@keyframes notch-bar-run {
+  0% {
+    translate: -105% 0;
+  }
+  100% {
+    translate: 270% 0;
+  }
+}
+.notch-said,
+.notch-payload {
+  margin-block: 0;
+  color: var(--notch-ink-said);
+  font-size: var(--text-body);
+  font-weight: var(--weight-medium);
+  line-height: 20px;
+  letter-spacing: -0.005em;
+  overflow-wrap: anywhere;
+}
+.notch-said {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.notch-said[data-quiet] {
+  color: var(--notch-ink-quiet);
+}
+.notch-payload {
+  max-height: 120px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  white-space: pre-wrap;
+}
+.notch-payload[data-mono] {
+  font: var(--type-code);
+}
+
+/* The conversation. */
+.notch-talk {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 216px;
+  padding-block-start: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  font-size: var(--text-body);
+  font-weight: var(--weight-medium);
+  line-height: 20px;
+}
+.notch-talk > p {
+  margin-block: 0;
+  color: var(--notch-ink-read);
+  overflow-wrap: anywhere;
+}
+.notch-talk > p[data-kind="note"] {
+  color: var(--notch-ink-quiet);
+}
+.notch-talk > p[data-kind="me"] {
+  align-self: flex-end;
+  max-width: 82%;
+  padding: 6px 12px;
+  border-radius: 14px;
+  background: var(--notch-fill-soft);
+  color: var(--notch-ink);
+}
+/* Only a line that arrives later moves. */
+.notch-talk > p[data-fresh] {
+  animation: notch-line-in var(--motion-notch-message) var(--smooth-out);
+}
+@keyframes notch-line-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+    scale: 0.96;
+  }
+}
+
+/* The composer: the holder paints the pill, the house's bare field sits in it. */
+.notch-reply {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding-inline: 14px;
+  border-radius: 18px;
+  background: var(--notch-fill-hover);
+  font-size: var(--text-body);
+  font-weight: var(--weight-medium);
+}
+.notch-reply[data-live] {
+  padding-inline-end: 40px;
+}
+.notch-reply:has(:focus-visible) {
+  box-shadow: var(--focus-ring);
+}
+.notch-reply:has([aria-invalid="true"]) {
+  background: var(--danger-bg);
+}
+.notch-round {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: var(--notch-ink);
+  transition:
+    background var(--motion-snap) ease-out,
+    transform var(--motion-snap) ease-out;
+}
+.notch-round:hover {
+  background: var(--notch-fill-soft);
+}
+.notch-round[data-kind="deny"] {
+  background: var(--notch-fill-soft);
+}
+.notch-round[data-kind="deny"]:hover {
+  background: var(--notch-fill-picked);
+}
+.notch-round[data-kind="send"] {
+  background: var(--notch-ink);
+  color: var(--notch-fill);
+}
+.notch-round[data-kind="send"]:hover {
+  background: var(--notch-ink-said);
+}
+.notch-reply__stop {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 28px;
+  height: 28px;
+}
+/* The stop glyph is a solid square, as on every player. */
+.notch-reply__stop > svg {
+  fill: currentColor;
+}
+:is(.notch-round, .notch-choice, .notch-row):disabled {
+  cursor: default;
+}
+/* A place with no chat to open, a button not ready yet. An answered question's rows stay
+   as they were: the picked one says it. */
+:is(.notch-round, .notch-row):disabled {
+  opacity: var(--opacity-disabled);
+}
+
+/* The list of places. */
+.notch-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 262px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.notch-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 46px;
+  padding-inline: 8px;
+  border-radius: 12px;
+  font-size: var(--text-lede);
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.01em;
+  transition:
+    background var(--motion-snap) ease-out,
+    transform var(--motion-snap) ease-out;
+}
+.notch-row__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:is(.notch-row, .notch-choice):hover:not(:disabled) {
+  background: var(--notch-fill-hover);
+}
+:is(.notch-row, .notch-choice):active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* A question's choices. */
+.notch-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 200px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.notch-choice {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 38px;
+  padding-inline: 10px;
+  border-radius: 10px;
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  transition:
+    background var(--motion-snap) ease-out,
+    transform var(--motion-snap) ease-out;
+}
+.notch-choice > small {
+  flex: none;
+  color: var(--notch-ink-quiet);
+  font-size: var(--text-label);
+  font-weight: var(--weight-medium);
+}
+.notch-choice[aria-pressed="true"] {
+  background: var(--notch-fill-picked);
+}
+.notch-choice__check {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--success);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.notch-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+/* An answer or a send that did not go through: one shake, no text. */
+:is(.notch-reply, .notch-foot, .notch-choices)[data-failed] {
+  animation: notch-shake var(--motion-notch-shake) ease-out;
+}
+
+/* Reduce motion: nothing loops, shakes or rises; the springs are cut by the component. */
+:where(:root[data-reduce-motion="true"])
+  :is(
+    .notch-bar > i,
+    .notch-shape[data-shake],
+    .notch-tile > .notch-face,
+    .notch-talk > p[data-fresh],
+    .notch-reply[data-failed],
+    .notch-foot[data-failed],
+    .notch-choices[data-failed]
+  ) {
+  animation: none;
+}
+:where(:root[data-reduce-motion="true"]) .notch-glyph[data-kind="done"] {
+  stroke-dashoffset: 0;
+  animation: none;
+}

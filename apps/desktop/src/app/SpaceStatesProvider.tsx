@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import type { SpaceMarkLook } from "@arden-hq/protocol/spaces";
 import { warmMarks, type SpaceMarkState } from "@/components/domain/space-mark/causticRenderer";
 import { SpaceLooks, SpaceStates } from "@/components/domain/space-mark/spaceStates";
-import { sameLook } from "@/components/domain/space-mark/spaceLook";
+import { sameLook, spaceLooksOf } from "@/components/domain/space-mark/spaceLook";
 import { useSpaces } from "@/features/sessions";
 
 export function SpaceStatesProvider({ children }: { readonly children: ReactNode }) {
@@ -13,15 +12,7 @@ export function SpaceStatesProvider({ children }: { readonly children: ReactNode
     sameState
   );
   const looks = useSettledMap(
-    useMemo(
-      () =>
-        new Map(
-          spaces.flatMap((space): [string, SpaceMarkLook][] =>
-            space.space.mark === null ? [] : [[space.space.key, space.space.mark]]
-          )
-        ),
-      [spaces]
-    ),
+    useMemo(() => spaceLooksOf(spaces.map((space) => space.space)), [spaces]),
     sameLook
   );
   return (

@@ -48,7 +48,7 @@ import { useCardChord } from "@/features/chat/hooks/useCardChord";
 import { approvalDocumentKind } from "@/domain/approval/approvalDecision";
 import { ApprovalMailEditor } from "./ApprovalMailEditor";
 import "@/components/ui/approval-document.css";
-import { DockPager } from "./DockPager";
+import { Pager } from "@/components/ui/Pager";
 
 export function ApprovalBanner({
   docked
@@ -118,7 +118,7 @@ export function ApprovalBanner({
   if (selected === undefined) return null;
   const pager =
     docked === undefined && approvals.length > 1 ? (
-      <DockPager
+      <Pager
         index={copyIndex}
         total={approvals.length}
         onTurn={(step) =>
