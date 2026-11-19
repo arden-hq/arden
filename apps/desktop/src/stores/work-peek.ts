@@ -1,4 +1,5 @@
 import { isAgent, isCodeMode } from "@/domain/activity/agent";
+import { isTerminalAgentStatus } from "@/domain/run/agentStatus";
 import { isPeekStep, isPeekTool, startedByStep } from "@/domain/work/workPeek";
 import { toolDisplay } from "@/domain/tool-display";
 import { activityItemsOf } from "@/stores/activity-item";
@@ -187,8 +188,9 @@ export function selectPeekRunning(state: State, peek: PeekTarget): boolean {
   );
 }
 
-/** The helpers behind the peek's work: started by its agent calls or its workflow steps, or at
- *  work for this chat during it (a helper started before one reply reports before the next). */
+/** The helpers behind the peek's work: started by its agent calls or its workflow steps, or
+ *  begun or reported for this chat during it (a helper started before one reply reports before
+ *  a later one). */
 export function selectTurnSpawnedChildIds(state: State, peek: PeekTarget): readonly string[] {
   const items = spanItems(state, peek);
   const workflows = items.filter(isCodeMode);
@@ -196,12 +198,17 @@ export function selectTurnSpawnedChildIds(state: State, peek: PeekTarget): reado
   const fromRows = Object.values(selectAgentActivityRows(state)).flatMap((agent) => {
     if (agent.childSessionId === undefined) return [];
     const started = workflows.some((item) => startedByStep(agent, item));
-    const during =
+    // A helper is behind the work it began in and the work it reported into, and nothing
+    // between: one still at work has not reported, so it is not behind every later reply.
+    const end = time?.endedAt ?? Infinity;
+    const began = time !== undefined && agent.createdAt >= time.startedAt && agent.createdAt < end;
+    const reported =
       time !== undefined &&
-      agent.sessionId === state.currentSessionId &&
-      agent.createdAt < (time.endedAt ?? Infinity) &&
-      agent.updatedAt > time.startedAt;
-    return started || during ? [agent.childSessionId] : [];
+      isTerminalAgentStatus(agent.status) &&
+      agent.updatedAt > time.startedAt &&
+      agent.updatedAt <= end;
+    const here = agent.sessionId === state.currentSessionId && (began || reported);
+    return started || here ? [agent.childSessionId] : [];
   });
   return [
     ...new Set([
