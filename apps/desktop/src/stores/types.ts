@@ -407,8 +407,19 @@ interface PromptRowFields {
   startsTurn?: boolean | undefined;
 }
 
+export const UI_ROLE = {
+  user: "user",
+  automation: "automation",
+  assistant: "assistant",
+  reasoning: "reasoning",
+  activity: "activity",
+  todo: "todo",
+  status: "status",
+  error: "error"
+} as const;
+
 interface UserMessage extends UiMessageBase, PromptRowFields {
-  role: "user";
+  role: typeof UI_ROLE.user;
   agentResult?: NonNullable<HistoryMessage["agent_result"]> | undefined;
   communication?: CommunicationEnvelope | undefined;
   update?: ChatUpdate | undefined;
@@ -424,7 +435,7 @@ interface UserMessage extends UiMessageBase, PromptRowFields {
 }
 
 interface AutomationMessage extends UiMessageBase, PromptRowFields {
-  role: "automation";
+  role: typeof UI_ROLE.automation;
   automation: {
     taskId: string;
     name: string;
@@ -434,31 +445,31 @@ interface AutomationMessage extends UiMessageBase, PromptRowFields {
 }
 
 export interface AssistantMessage extends UiMessageBase {
-  role: "assistant";
+  role: typeof UI_ROLE.assistant;
   assistantPhase?: "commentary" | "final_answer" | undefined;
 }
 
 export interface ReasoningMessage extends UiMessageBase {
-  role: "reasoning";
+  role: typeof UI_ROLE.reasoning;
   title?: string | undefined;
 }
 
 export interface ActivityMessage extends UiMessageBase {
-  role: "activity";
+  role: typeof UI_ROLE.activity;
   activity: ActivityState;
 }
 
 export interface TodoMessage extends UiMessageBase {
-  role: "todo";
+  role: typeof UI_ROLE.todo;
   todo: TodoListState;
 }
 
 interface StatusMessage extends UiMessageBase {
-  role: "status";
+  role: typeof UI_ROLE.status;
 }
 
 interface ErrorMessage extends UiMessageBase {
-  role: "error";
+  role: typeof UI_ROLE.error;
   detail?: string | undefined;
 }
 

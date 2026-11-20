@@ -1,3 +1,4 @@
+import { ROLE } from "@arden-hq/std/message-vocabulary";
 import type { HistoryMessage, HistoryResponse } from "@/api/chat";
 import { getState } from "@/stores";
 import { activityItemsOf } from "@/stores/activity-item";
@@ -21,7 +22,7 @@ function applyHistoryToolResults(messages: ReadonlyArray<HistoryMessage>): void 
     }
   }
   for (const msg of messages) {
-    if (msg.role !== "tool" || !msg.tool_call_id) continue;
+    if (msg.role !== ROLE.tool || !msg.tool_call_id) continue;
     if (todoToolCallIds.has(msg.tool_call_id)) continue;
     const item = activityItemForToolCall(state, msg.tool_call_id);
     if (item === undefined) continue;

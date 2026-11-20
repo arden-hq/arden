@@ -37,6 +37,9 @@ const startsWithCall = "CallExpression[callee.property.name='startsWith']"
 const replaceCall = "CallExpression[callee.property.name=/^replace(All)?$/]"
 const sepNode = ":matches(Identifier[name='sep'], MemberExpression[property.name='sep'])"
 /** @type {OwnedBehavior[]} */
+const ROLE_WORD =
+  "/^(system|developer|user|interaction|assistant|tool|automation|reasoning|activity|todo|status|error|agent|work|workflow)$/"
+const SENDER = "/^(from|to)$/"
 const ownedBehaviors = [
   {
     selector: [
@@ -385,6 +388,20 @@ const ownedBehaviors = [
     ].join(", "),
     message:
       "Permission decisions read Allow / Ask / Deny (Allow once, Always allow, Allowed, Denied): take them, and a rule's action sentence, from DECISION_WORD, RULE_DECISION_WORD, RULE_ACTION and PATH_ACTION in @arden-hq/protocol/permissions.",
+    owners: [],
+    exemptDirs: [electronDir]
+  },
+  {
+    selector: [
+      `BinaryExpression[operator=/^[!=]==$/][left.property.name='role'] > Literal.right[value=${ROLE_WORD}]`,
+      `BinaryExpression[operator=/^[!=]==$/][right.property.name='role'] > Literal.left[value=${ROLE_WORD}]`,
+      `SwitchStatement[discriminant.property.name='role'] SwitchCase > Literal.test[value=${ROLE_WORD}]`,
+      `Property[key.name='role'] > Literal.value[value=${ROLE_WORD}]`,
+      `TSPropertySignature[key.name='role'] TSLiteralType > Literal[value=${ROLE_WORD}]:not([value='status'])`,
+      `BinaryExpression[operator=/^[!=]==$/][left.property.name='source']:matches([left.object.name=${SENDER}], [left.object.property.name=${SENDER}]) > Literal.right`
+    ].join(", "),
+    message:
+      "Roles are named constants: UI_ROLE (@/stores/types) for chat messages, CHAT_ROLE (@/domain/chat/chatRole) for chat rows, and ROLE and INTERACTION_SOURCE from @arden-hq/std/message-vocabulary for stored messages.",
     owners: [],
     exemptDirs: [electronDir]
   }

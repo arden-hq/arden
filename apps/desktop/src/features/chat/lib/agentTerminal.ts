@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { agentTaskStatus } from "@/domain/activity/agent";
 import { isShellCommandTool } from "@/domain/approval/approvalCommand";
 import type { ActivityItem, ApprovalState, UiMessage } from "@/stores/types";
@@ -44,7 +45,7 @@ export function projectAgentTerminals({
   terminalRunIds?: ReadonlySet<string>;
 }): AgentTerminalEntry[] {
   return messages.flatMap((message) => {
-    if (message.role !== "activity") return [];
+    if (message.role !== UI_ROLE.activity) return [];
     const turnId = message.turnId;
     const activity = message.activity;
     return activity.items.flatMap((item) => {

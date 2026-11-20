@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { isAgent, isCodeMode } from "@/domain/activity/agent";
 import { isActiveAgentStatus, isTerminalAgentStatus } from "@/domain/run/agentStatus";
 import { isPeekStep, isPeekTool, startedByStep } from "@/domain/work/workPeek";
@@ -24,7 +25,7 @@ export type PeekTarget = Pick<WorkPeekState, "turnId" | "replyId">;
 
 /** A row that is a reply the owner can read. */
 function isReply(row: UiMessage): boolean {
-  return row.role === "assistant" && row.content.trim() !== "";
+  return row.role === UI_ROLE.assistant && row.content.trim() !== "";
 }
 
 /** The runs of the request `turnId` is part of, oldest first: from the run the owner's (or an
@@ -39,8 +40,8 @@ function requestTurnIds(state: State, turnId: string): readonly string[] {
     if (row === undefined) continue;
     // A message sent while Arden works steers the run it lands in; it opens no request.
     const asks =
-      row.role === "automation" ||
-      (row.role === "user" && !isHiddenUserRow(row) && row.startsTurn !== false);
+      row.role === UI_ROLE.automation ||
+      (row.role === UI_ROLE.user && !isHiddenUserRow(row) && row.startsTurn !== false);
     if (row.turnId === undefined) {
       asked ||= asks;
       continue;

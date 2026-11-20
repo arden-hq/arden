@@ -1,3 +1,5 @@
+import { ROLE } from "@arden-hq/std/message-vocabulary";
+import { UI_ROLE } from "@/stores/types";
 import type { ServerEvent } from "@arden-hq/protocol";
 import type { GmailSendReceipt, HistoryMessage, HistoryToolCall } from "@arden-hq/protocol/chat";
 import { normalizeSourceRefs, sourceRefsFromToolResultData } from "@/stores/sourceRefs";
@@ -39,7 +41,7 @@ export function applyTranscriptUiEvent(
           typeof event.tool_call_id === "string" && event.tool_call_id.length > 0
             ? `todo:${event.tool_call_id}`
             : `todo-${event.run_id}`,
-        role: "todo",
+        role: UI_ROLE.todo,
         content: "",
         todo: {
           items: normalizeTodoItems(event.items),
@@ -125,7 +127,7 @@ export function historyCallResultEvent({
   result
 }: {
   readonly call: HistoryToolCall;
-  readonly result: Extract<HistoryMessage, { role: "tool" }> | undefined;
+  readonly result: Extract<HistoryMessage, { role: typeof ROLE.tool }> | undefined;
 }): ToolResultEvent | undefined {
   const row = call.execution === "provider" ? undefined : result;
   const content = call.result ?? row?.content;

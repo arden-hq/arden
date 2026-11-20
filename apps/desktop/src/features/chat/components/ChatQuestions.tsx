@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ChatGroupMark } from "@/domain/chat/chatGroups";
 import { sessionById } from "@/stores/session-sets";
@@ -314,7 +315,7 @@ function AskTimeline({
 export function AnsweredAsk({ id }: { id: string }) {
   const questionId = useStore((state) => {
     const message = state.messages.get(id);
-    return message?.role === "user" ? message.questionAnswerId : undefined;
+    return message?.role === UI_ROLE.user ? message.questionAnswerId : undefined;
   });
   const drawn = useChatWork((work) =>
     questionId === undefined

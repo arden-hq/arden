@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { withKeptCallFacts } from "@/stores/code-mode";
 import { replaceEqualDeep } from "@/lib/data/structuralSharing";
 import { mergeSourceRefs } from "@/stores/sourceRefs";
@@ -13,7 +14,7 @@ export function withAppendedActivityItem(
   message: UiMessage,
   item: ActivityItem
 ): UiMessage | undefined {
-  if (message.role !== "activity") return undefined;
+  if (message.role !== UI_ROLE.activity) return undefined;
   const nextItem = item.status ? item : { ...item, status: "ongoing" as const };
   return {
     ...message,
@@ -31,7 +32,7 @@ export function withMergedActivityItem(
   itemId: string,
   patch: ActivityItemPatch
 ): UiMessage | undefined {
-  if (message.role !== "activity") return undefined;
+  if (message.role !== UI_ROLE.activity) return undefined;
   const index = message.activity.items.findIndex((item) => item.id === itemId);
   const existing = message.activity.items[index];
   if (existing === undefined) return undefined;
@@ -60,7 +61,7 @@ export function withFinalizedActivity(
   label: ActivityLabel,
   options: { readonly interrupted?: boolean }
 ): UiMessage | undefined {
-  if (message.role !== "activity") return undefined;
+  if (message.role !== UI_ROLE.activity) return undefined;
   return {
     ...message,
     activity: {
@@ -80,7 +81,7 @@ export function withActivityClosedBy(
   open: UiMessage | undefined,
   appended: UiMessage
 ): UiMessage | undefined {
-  if (open?.role !== "activity" || open.activity.done) return undefined;
+  if (open?.role !== UI_ROLE.activity || open.activity.done) return undefined;
   if (isActivityContinuationMessage(appended)) return undefined;
   return { ...open, activity: { ...open.activity, done: true, label: "Called" } };
 }
@@ -101,7 +102,7 @@ export function withoutDiscarded(
       touched = true;
       continue;
     }
-    if (message.role !== "activity") continue;
+    if (message.role !== UI_ROLE.activity) continue;
     const items = message.activity.items.filter((item) => !discardedItems.has(item.id));
     if (items.length === message.activity.items.length) continue;
     touched = true;

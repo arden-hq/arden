@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { SEMANTIC_KIND_AGENT, SEMANTIC_KIND_CODE } from "@/domain/activity/agent";
 import type {
   ActivityItem,
@@ -35,11 +36,11 @@ export function activityItemOf(fields: ActivityItemFields): ActivityItem {
 const NO_ITEMS: readonly ActivityItem[] = [];
 
 export function activityItemsOf(message: UiMessage | undefined): readonly ActivityItem[] {
-  return message?.role === "activity" ? message.activity.items : NO_ITEMS;
+  return message?.role === UI_ROLE.activity ? message.activity.items : NO_ITEMS;
 }
 
 export function activityOf(
   message: UiMessage | undefined
 ): ActivityMessage["activity"] | undefined {
-  return message?.role === "activity" ? message.activity : undefined;
+  return message?.role === UI_ROLE.activity ? message.activity : undefined;
 }

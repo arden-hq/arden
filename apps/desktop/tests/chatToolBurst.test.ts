@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { ServerEvent } from "@arden-hq/protocol";
@@ -93,7 +94,7 @@ test("tool output batches by frame, flushes before completion, and stays in its 
     const store = getState();
     const id = store.activityItemIndex.get("tool");
     const row = id === undefined ? undefined : store.messages.get(id);
-    return row?.role === "activity"
+    return row?.role === UI_ROLE.activity
       ? row.activity.items.find((item) => item.id === "tool")
       : undefined;
   };
@@ -114,11 +115,11 @@ test("tool output batches by frame, flushes before completion, and stays in its 
       current: state
     });
     getState().setHistory([
-      { id: "earlier", role: "assistant", content: "Earlier answer" },
+      { id: "earlier", role: UI_ROLE.assistant, content: "Earlier answer" },
       {
         id: "turn",
         turnId: "turn",
-        role: "user",
+        role: UI_ROLE.user,
         content: "Continue",
         turn: { startedAt: 1, endedAt: 2, durationMs: 1 }
       }
@@ -189,12 +190,12 @@ test("tool output batches by frame, flushes before completion, and stays in its 
 
 test("transcript metadata advances for prompt and question changes", () => {
   const automation: UiMessage = {
-    role: "automation",
+    role: UI_ROLE.automation,
     id: "automation",
     content: "",
     automation: { taskId: "task", name: "Automation", prompt: "Check", contextMode: "continue" }
   };
-  const user: UiMessage = { role: "user", id: "request", turnId: "turn", content: "Follow up" };
+  const user: UiMessage = { role: UI_ROLE.user, id: "request", turnId: "turn", content: "Follow up" };
   const order = [automation.id, user.id];
   const display = buildTranscriptDisplay(
     new Map([

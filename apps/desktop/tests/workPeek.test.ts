@@ -1,3 +1,5 @@
+import { INTERACTION_SOURCE } from "@arden-hq/std/message-vocabulary";
+import { UI_ROLE } from "@/stores/types";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
@@ -236,7 +238,7 @@ describe("what a peek covers", () => {
     id,
     turnId,
     sourceIndex,
-    role: "activity",
+    role: UI_ROLE.activity,
     content: "",
     activity: { items, label: "Called", done: true },
   });
@@ -249,7 +251,7 @@ describe("what a peek covers", () => {
     id,
     turnId,
     sourceIndex,
-    role: "assistant",
+    role: UI_ROLE.assistant,
     content: `reply ${id}`,
     turn: { startedAt: at, endedAt: at, durationMs: null },
   });
@@ -262,8 +264,8 @@ describe("what a peek covers", () => {
     id,
     turnId: id,
     sourceIndex,
-    role: "user",
-    sender: { from: { source: "harness", id: "notice" }, kind: "event" },
+    role: UI_ROLE.user,
+    sender: { from: { source: INTERACTION_SOURCE.harness, id: "notice" }, kind: "event" },
     content: "",
     turn: {
       startedAt,
@@ -279,7 +281,7 @@ describe("what a peek covers", () => {
       id: "a",
       turnId: "a",
       sourceIndex: 10,
-      role: "user",
+      role: UI_ROLE.user,
       content: "research this",
       turn: { startedAt: 1_000, endedAt: 3_000, durationMs: 2_000 },
     },
@@ -329,7 +331,7 @@ describe("what a peek covers", () => {
     const { selectPeekTurnIds, selectTurnSteps, selectPeekRunning, selectPeekTurn } =
       await import("@/stores/work-peek");
     const earlier: UiMessage[] = [
-      { id: "z", turnId: "z", sourceIndex: 1, role: "user", content: "an older request" },
+      { id: "z", turnId: "z", sourceIndex: 1, role: UI_ROLE.user, content: "an older request" },
       activity("z-work", "z", 2, call({ id: "z-step" })),
       says("z-reply", "z", 3, 500),
     ];
@@ -349,7 +351,7 @@ describe("what a peek covers", () => {
   test("a message sent while Arden works does not split the request", async () => {
     const { selectPeekTurnIds } = await import("@/stores/work-peek");
     const rows = request();
-    rows.splice(7, 0, { id: "steer", turnId: "b", role: "user", startsTurn: false, content: "also check prices" });
+    rows.splice(7, 0, { id: "steer", turnId: "b", role: UI_ROLE.user, startsTurn: false, content: "also check prices" });
     const state = await load(rows);
     expect(selectPeekTurnIds(state, { turnId: "a" })).toEqual(["a", "b", "c"]);
   });
@@ -358,7 +360,7 @@ describe("what a peek covers", () => {
     const { selectTurnSteps } = await import("@/stores/work-peek");
     // Run b's work is paged in; run c is live, so its rows carry no stored position yet.
     const rows = request().filter((row) => row.id !== "c" && row.id !== "answer");
-    const live: UiMessage = { id: "c-work", turnId: "c", role: "activity", content: "", activity: { items: [call({ id: "step-4" })], label: "Called", done: false } };
+    const live: UiMessage = { id: "c-work", turnId: "c", role: UI_ROLE.activity, content: "", activity: { items: [call({ id: "step-4" })], label: "Called", done: false } };
     const windowed = rows.filter((row) => row.id !== "b-work");
     const state = await load([...windowed, live], {
       messages: new Map([...rows, live].map((row) => [row.id, row] as const)),
@@ -372,9 +374,9 @@ describe("what a peek covers", () => {
   test("a message the owner just sent, with no run id yet, still ends the request before it", async () => {
     const { selectPeekTurnIds } = await import("@/stores/work-peek");
     const state = await load([
-      { id: "z", turnId: "z", role: "user", content: "an older request" },
+      { id: "z", turnId: "z", role: UI_ROLE.user, content: "an older request" },
       says("z-reply", "z", 3, 500),
-      { id: "local", role: "user", content: "a new request" },
+      { id: "local", role: UI_ROLE.user, content: "a new request" },
       activity("n-work", "n", 9, call({ id: "n-step" })),
     ]);
     expect(selectPeekTurnIds(state, { turnId: "n" })).toEqual(["n"]);
@@ -385,7 +387,7 @@ describe("what a peek covers", () => {
     // As after a reload: the window holds the owner's message and the replies; the work rows
     // are outside it, read on demand and listed in `turnWork`.
     const rows = request();
-    const windowed = rows.filter((row) => row.role !== "activity");
+    const windowed = rows.filter((row) => row.role !== UI_ROLE.activity);
     const { useStore } = await import("@/stores");
     const state = await load(windowed, {
       messages: new Map(rows.map((row) => [row.id, row] as const)),
@@ -410,7 +412,7 @@ describe("what a peek covers", () => {
       b: { name: "skill", seqs: [21] },
     };
     const rows = request()
-      .filter((row) => row.role !== "activity")
+      .filter((row) => row.role !== UI_ROLE.activity)
       .map((row): UiMessage => {
         const call = calls[row.id];
         if (call === undefined || row.turn === undefined) return row;
@@ -433,7 +435,7 @@ describe("what a peek covers", () => {
       helper({ taskId: "foreign", sessionId: "elsewhere", childSessionId: "child-foreign", createdAt: 2_000, updatedAt: 5_500 }),
     ];
     const { useStore } = await import("@/stores");
-    const state = await load(request().filter((row) => row.role !== "activity"), {
+    const state = await load(request().filter((row) => row.role !== UI_ROLE.activity), {
       backgroundAgents: {
         ...useStore.getState().backgroundAgents,
         rows: Object.fromEntries(agents.map((agent) => [`${agent.sessionId}:${agent.taskId}`, agent])),
@@ -451,7 +453,7 @@ describe("what a peek covers", () => {
     const { useStore } = await import("@/stores");
     // Started after reply-1 and still working long after the answer.
     const seed = (status: BackgroundAgent["status"]) =>
-      load(request().filter((row) => row.role !== "activity"), {
+      load(request().filter((row) => row.role !== UI_ROLE.activity), {
         backgroundAgents: {
           ...useStore.getState().backgroundAgents,
           rows: {

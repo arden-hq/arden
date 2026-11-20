@@ -1,7 +1,7 @@
 import { memo } from "react";
 import clsx from "clsx";
 import { chatGroupAttributes } from "@/domain/chat/chatGroups";
-import { chatRole } from "@/domain/chat/chatRole";
+import { CHAT_ROLE, chatRole } from "@/domain/chat/chatRole";
 import { useStore } from "@/stores";
 import { turnsContinuingWork } from "@/stores/transcript-display";
 import { messageChatGroupMark } from "@/stores/transcript-display";
@@ -50,7 +50,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       )}
       data-id={id}
       data-reveal-scope
-      {...chatRole("agent")}
+      {...chatRole(CHAT_ROLE.agent)}
       {...chatGroupAttributes(messageChatGroupMark(message, { continues }))}
       data-phase={"assistantPhase" in message ? message.assistantPhase : undefined}
       data-source-focus={sourceFocused ? "true" : undefined}

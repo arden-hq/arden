@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import type { ConnectionArrival } from "@arden-hq/protocol/chat";
 import { mcpServersRemote } from "@/stores/server-lists";
 import { useEffect, useState } from "react";
@@ -11,7 +12,7 @@ function answersIn(messages: ReadonlyMap<string, UiMessage>): Map<string, Connec
   if (cached !== undefined) return cached;
   const index = new Map<string, ConnectionArrival>();
   for (const message of messages.values()) {
-    if (message.role === "user" && message.connection !== undefined)
+    if (message.role === UI_ROLE.user && message.connection !== undefined)
       index.set(message.connection.tool_call_id, message.connection);
   }
   INDEXES.set(messages, index);

@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { type AgentTerminalEntry, projectAgentTerminals } from "@/features/chat/lib/agentTerminal";
 import { useStore } from "@/stores/index";
 import { useDenseArray } from "@/lib/react/useDenseArray";
@@ -15,7 +16,7 @@ export function useAgentTerminalEntries(
         ? []
         : state.order.flatMap((id) => {
             const message = state.messages.get(id);
-            return message?.role === "activity" &&
+            return message?.role === UI_ROLE.activity &&
               (state.transcriptDisplay.get(id)?.agentTerminalCount ?? 0) > 0
               ? [message]
               : [];

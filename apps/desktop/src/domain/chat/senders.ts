@@ -1,3 +1,5 @@
+import { UI_ROLE } from "@/stores/types";
+import { INTERACTION_SOURCE, ROLE } from "@arden-hq/std/message-vocabulary";
 import { handoffSource } from "@/domain/chat/handoff";
 import {
   previewMarkup,
@@ -41,7 +43,7 @@ const LABEL: Record<SenderKind, string> = {
 
 function arrivalKind(sender: InteractionSender): SenderKind {
   if (isCommandArrival(sender)) return "command";
-  return sender.from.source === "workflow" ? "workflow" : "agent";
+  return sender.from.source === INTERACTION_SOURCE.workflow ? "workflow" : "agent";
 }
 
 /** Whether a row the person did not write draws in the chat, by who sent it:
@@ -51,22 +53,22 @@ function arrivalKind(sender: InteractionSender): SenderKind {
  *  report, a handoff, a connection) are decided by the caller. */
 export function senderDrawsRow(sender: InteractionSender): boolean {
   switch (sender.from.source) {
-    case "agent":
+    case INTERACTION_SOURCE.agent:
       return true;
-    case "workflow":
-    case "tool":
+    case INTERACTION_SOURCE.workflow:
+    case INTERACTION_SOURCE.tool:
       return sender.kind !== "assignment";
-    case "automation":
-    case "harness":
+    case INTERACTION_SOURCE.automation:
+    case INTERACTION_SOURCE.harness:
       return false;
   }
 }
 
 /** Work input kept for the main agent and never drawn as a row of its own. */
 export function isInternalWork(message: UiMessage | undefined): boolean {
-  if (message?.role !== "user" || message.sender === undefined) return false;
+  if (message?.role !== UI_ROLE.user || message.sender === undefined) return false;
   return isInternalWorkMessage({
-    role: "interaction",
+    role: ROLE.interaction,
     sender: message.sender,
     communication: message.communication,
     update: message.update,
@@ -116,9 +118,9 @@ function senderPreviewLine(text: string): string {
 }
 
 export function senderRowModel(message: UiMessage | undefined): SenderRowModel | null {
-  if (message?.role !== "user" && message?.role !== "automation") return null;
+  if (message?.role !== UI_ROLE.user && message?.role !== UI_ROLE.automation) return null;
   if (
-    message.role === "user" &&
+    message.role === UI_ROLE.user &&
     (message.forwardedFrom !== undefined ||
       handoffSource(message) !== null ||
       isInternalWork(message))
@@ -127,7 +129,7 @@ export function senderRowModel(message: UiMessage | undefined): SenderRowModel |
   const sender = message.sender;
   const outcome = outcomeOf(sender);
 
-  if (message.role === "automation") {
+  if (message.role === UI_ROLE.automation) {
     const automation = message.automation;
     return {
       kind: "automation",
@@ -168,7 +170,7 @@ export function senderRowModel(message: UiMessage | undefined): SenderRowModel |
 
 export function isRoutineCompletion(message: UiMessage | undefined): boolean {
   if (
-    message?.role !== "user" ||
+    message?.role !== UI_ROLE.user ||
     message.forwardedFrom !== undefined ||
     handoffSource(message) !== null ||
     isInternalWork(message)
@@ -183,9 +185,9 @@ export function isRoutineCompletion(message: UiMessage | undefined): boolean {
 }
 
 export function hasSenderRow(message: UiMessage | undefined): boolean {
-  if (message?.role === "automation") return true;
+  if (message?.role === UI_ROLE.automation) return true;
   if (
-    message?.role !== "user" ||
+    message?.role !== UI_ROLE.user ||
     message.forwardedFrom !== undefined ||
     handoffSource(message) !== null ||
     isInternalWork(message)

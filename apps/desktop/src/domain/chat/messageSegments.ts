@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { replaceEqualDeep } from "@/lib/data/structuralSharing";
 import type { TranscriptDisplayMeta } from "@/stores/transcript-display";
 import type { Role } from "@/stores";
@@ -119,7 +120,11 @@ export function messageSegments({
       if (!visible.has(id) && !traceFlags[i]) continue;
       if (id === durableTurnId && !visible.has(id)) continue;
 
-      if (!correspondence && (role === "user" || role === "automation") && id === durableTurnId) {
+      if (
+        !correspondence &&
+        (role === UI_ROLE.user || role === UI_ROLE.automation) &&
+        id === durableTurnId
+      ) {
         target.userId = id;
       } else {
         target.childIds.push(id);
@@ -127,7 +132,7 @@ export function messageSegments({
       continue;
     }
 
-    if (role === "user" && traceFlags[i] === true && !visible.has(id)) {
+    if (role === UI_ROLE.user && traceFlags[i] === true && !visible.has(id)) {
       flush();
       out.push({ turnId: null, userId: id, childIds: [] });
       continue;
@@ -145,13 +150,13 @@ export function messageSegments({
         turnId: id,
         userId: null,
         childIds: [],
-        showWhenEmpty: role === "automation" && automationPromptFlags[i] === true
+        showWhenEmpty: role === UI_ROLE.automation && automationPromptFlags[i] === true
       };
       continue;
     }
     if (!visible.has(id)) continue;
 
-    if (role === "user" || role === "automation") {
+    if (role === UI_ROLE.user || role === UI_ROLE.automation) {
       flush();
       current = {
         turnId: id,
@@ -160,13 +165,13 @@ export function messageSegments({
         showWhenEmpty: false
       };
     } else if (
-      (role === "status" || role === "error") &&
+      (role === UI_ROLE.status || role === UI_ROLE.error) &&
       current !== null &&
       current.turnId !== null &&
       current.turnId === nextDurableTurnIds[i]
     ) {
       current.childIds.push(id);
-    } else if (role === "status" || role === "error") {
+    } else if (role === UI_ROLE.status || role === UI_ROLE.error) {
       flush();
       out.push({ turnId: null, userId: null, childIds: [id] });
     } else {

@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { buildActivityItemIndex } from "@/stores/transcript-commit";
 import type { TranscriptProjectionTarget } from "@/stores/transcript-projection-types";
 import {
@@ -122,8 +123,8 @@ export function createTranscriptTarget(initial: ReadonlyArray<UiMessage> = []): 
   };
   for (const message of initial) insert(message);
   target.activeActivityId =
-    initial.findLast((message) => message.role === "activity" && !message.activity.done)?.id ??
-    null;
+    initial.findLast((message) => message.role === UI_ROLE.activity && !message.activity.done)
+      ?.id ?? null;
   return {
     target,
     source: (next) => {

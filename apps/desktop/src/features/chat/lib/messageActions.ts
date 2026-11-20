@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { quoteInReply } from "@/features/chat/lib/replyQuotes";
 import { useStore } from "@/stores";
 import type { QueuedMessage, State } from "@/stores/types";
@@ -14,7 +15,7 @@ export function editMessage(id: string): void {
   useStore.getState().setReplyTo(null);
   const draft = draftOfMessage(
     message.content,
-    message.role === "user" ? (message.images ?? []) : []
+    message.role === UI_ROLE.user ? (message.images ?? []) : []
   );
   const state = useStore.getState();
   state.patchComposerDraft(composerDraftKey(state.currentSessionId), {
@@ -35,7 +36,7 @@ function lastSentMessageId(
 ): string | undefined {
   return state.order.findLast((id) => {
     const message = state.messages.get(id);
-    if (message?.role !== "user") return false;
+    if (message?.role !== UI_ROLE.user) return false;
     const words = state.transcriptDisplay.get(id)?.userContent;
     return words != null && (words !== "" || (message.images?.length ?? 0) > 0);
   });
@@ -54,7 +55,10 @@ export function previousComposerEdit(state: State): ComposerEdit | undefined {
   return id === undefined ? undefined : { kind: "sent", id };
 }
 
-export function replyToMessage(id: string, role: "user" | "assistant"): void {
+export function replyToMessage(
+  id: string,
+  role: typeof UI_ROLE.user | typeof UI_ROLE.assistant
+): void {
   const message = useStore.getState().messages.get(id);
   if (!message || !message.content.trim()) return;
   quoteInReply({

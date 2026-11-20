@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { useStore, type UiMessage } from "@/stores";
 import type { UiMessageOf } from "@/stores/types";
 import { sendMessage } from "@/actions/messages";
@@ -11,23 +12,27 @@ interface TranscriptView {
 }
 
 const opensTurn = (message: UiMessage): boolean =>
-  (message.role === "user" && !isHiddenUserRow(message)) || message.role === "automation";
+  (message.role === UI_ROLE.user && !isHiddenUserRow(message)) ||
+  message.role === UI_ROLE.automation;
 
-function failedTurnPrompt(view: TranscriptView, errorId: string): UiMessageOf<"user"> | undefined {
+function failedTurnPrompt(
+  view: TranscriptView,
+  errorId: string
+): UiMessageOf<typeof UI_ROLE.user> | undefined {
   if (view.running) return undefined;
   const error = view.messages.get(errorId);
-  if (error?.role !== "error" || error.turnId === undefined) return undefined;
+  if (error?.role !== UI_ROLE.error || error.turnId === undefined) return undefined;
   const at = view.order.lastIndexOf(errorId);
   if (at < 0) return undefined;
   for (const id of view.order.slice(at + 1)) {
     const later = view.messages.get(id);
-    if (later !== undefined && (opensTurn(later) || later.role === "error")) return undefined;
+    if (later !== undefined && (opensTurn(later) || later.role === UI_ROLE.error)) return undefined;
   }
-  let prompt: UiMessageOf<"user"> | undefined;
+  let prompt: UiMessageOf<typeof UI_ROLE.user> | undefined;
   for (const id of view.order.slice(0, at)) {
     const message = view.messages.get(id);
     if (
-      message?.role === "user" &&
+      message?.role === UI_ROLE.user &&
       message.turnId === error.turnId &&
       message.turnShell !== true &&
       message.sender === undefined &&

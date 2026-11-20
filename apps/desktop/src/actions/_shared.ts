@@ -1,9 +1,10 @@
+import { UI_ROLE } from "@/stores/types";
 import { getState } from "@/stores";
 
 export function appendStatus(content: string): void {
   getState().appendLocalMessage({
     id: crypto.randomUUID(),
-    role: "status",
+    role: UI_ROLE.status,
     content
   });
 }
@@ -11,7 +12,7 @@ export function appendStatus(content: string): void {
 export function appendError(content: string): void {
   getState().appendLocalMessage({
     id: crypto.randomUUID(),
-    role: "error",
+    role: UI_ROLE.error,
     content
   });
 }

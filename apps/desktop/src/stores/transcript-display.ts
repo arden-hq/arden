@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { isShellCommandTool } from "@/domain/approval/approvalCommand";
 import { equalChatGroupMarks, type ChatGroupMark } from "@/domain/chat/chatGroups";
 import { handoffSource } from "@/domain/chat/handoff";
@@ -33,16 +34,17 @@ export interface TranscriptDisplayMeta {
   askOnly: boolean;
   hasAutomationPrompt: boolean;
   hasSenderRow: boolean;
-  continuityEnvelope: Extract<UiMessage, { role: "user" }>["communication"];
+  continuityEnvelope: Extract<UiMessage, { role: typeof UI_ROLE.user }>["communication"];
   questionAnswerId: string | undefined;
   agentTerminalCount: number;
 }
 
 export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta {
-  const prompt = message.role === "user" || message.role === "automation" ? message : undefined;
+  const prompt =
+    message.role === UI_ROLE.user || message.role === UI_ROLE.automation ? message : undefined;
   const sender = hasSenderRow(message);
   const hiddenPrompt = isHiddenUserRow(message);
-  const activity = message.role === "activity" ? message.activity : undefined;
+  const activity = message.role === UI_ROLE.activity ? message.activity : undefined;
   const hasWorkItems =
     activity?.items.some(
       (item) =>
@@ -68,29 +70,30 @@ export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta
     turnId: message.turnId ?? null,
     hiddenPrompt,
     startsTurn: prompt?.startsTurn !== false,
-    hasAssistantText: message.role === "assistant" && message.content.trim().length > 0,
+    hasAssistantText: message.role === UI_ROLE.assistant && message.content.trim().length > 0,
     hasConversationContent:
-      (message.role === "user" && !hiddenPrompt && !correspondence) ||
-      message.role === "automation" ||
-      (message.role === "assistant" && message.content.trim().length > 0) ||
-      message.role === "error" ||
-      message.role === "status" ||
+      (message.role === UI_ROLE.user && !hiddenPrompt && !correspondence) ||
+      message.role === UI_ROLE.automation ||
+      (message.role === UI_ROLE.assistant && message.content.trim().length > 0) ||
+      message.role === UI_ROLE.error ||
+      message.role === UI_ROLE.status ||
       (activity?.items.some((item) => item.presentation === "conversation") ?? false),
     hasTraceContent:
       !correspondence && (hasWorkItems || (hiddenPrompt && sender) || hasPagedToolWork),
     phaseRole,
-    assistantPhase: message.role === "assistant" ? message.assistantPhase : undefined,
+    assistantPhase: message.role === UI_ROLE.assistant ? message.assistantPhase : undefined,
     userContent: userContentOf(message),
     sourceIndex: message.sourceIndex,
     sourceMessageId: message.sourceMessageId,
     isCorrespondence: correspondence,
-    isArrival: !correspondence && message.role === "user" && message.communication !== undefined,
+    isArrival:
+      !correspondence && message.role === UI_ROLE.user && message.communication !== undefined,
     askOnly,
-    hasAutomationPrompt: message.role === "automation" && message.content.trim().length > 0,
+    hasAutomationPrompt: message.role === UI_ROLE.automation && message.content.trim().length > 0,
     hasSenderRow: sender,
     continuityEnvelope:
-      message.role === "user" && !correspondence ? message.communication : undefined,
-    questionAnswerId: message.role === "user" ? steeredAnswerId(message) : undefined,
+      message.role === UI_ROLE.user && !correspondence ? message.communication : undefined,
+    questionAnswerId: message.role === UI_ROLE.user ? steeredAnswerId(message) : undefined,
     agentTerminalCount:
       activity?.items.filter(
         (item) => isShellCommandTool(item.kind) && item.toolExecution !== "provider"
@@ -101,7 +104,7 @@ export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta
 export function messageChatGroupMark(
   message: UiMessage,
   {
-    continues = message.role === "user" && message.continuesWork === true
+    continues = message.role === UI_ROLE.user && message.continuesWork === true
   }: {
     readonly continues?: boolean;
   } = {}
@@ -110,7 +113,7 @@ export function messageChatGroupMark(
     turnId: message.turnId ?? null,
     at: message.turn?.startedAt ?? null,
     until:
-      message.role === "assistant" && message.assistantPhase !== "commentary"
+      message.role === UI_ROLE.assistant && message.assistantPhase !== "commentary"
         ? (message.turn?.endedAt ?? null)
         : null,
     continues
@@ -120,14 +123,14 @@ export function messageChatGroupMark(
 /** A prompt row that draws nothing in the chat: one that brings nothing to
  *  draw, or work input kept for the main agent. */
 export function isHiddenUserRow(message: UiMessage): boolean {
-  return message.role === "user" && (isInternalWork(message) || bringsNothingToDraw(message));
+  return message.role === UI_ROLE.user && (isInternalWork(message) || bringsNothingToDraw(message));
 }
 
 /** A prompt row with nothing of its own to draw: a notice (a letter or an
  *  update), a turn's stand-in, an answer that opened its own turn, or a row the
  *  person did not write whose payload and sender have no row. The person's own
  *  words always draw. */
-export function bringsNothingToDraw(message: UiMessageOf<"user">): boolean {
+export function bringsNothingToDraw(message: UiMessageOf<typeof UI_ROLE.user>): boolean {
   if (message.communication !== undefined || message.update !== undefined) return true;
   const sender = message.sender;
   if (sender === undefined)
@@ -146,7 +149,7 @@ export function bringsNothingToDraw(message: UiMessageOf<"user">): boolean {
 
 /** The question an answer taken into a running turn settles: it draws as that
  *  question's answered card. */
-export function steeredAnswerId(message: UiMessageOf<"user">): string | undefined {
+export function steeredAnswerId(message: UiMessageOf<typeof UI_ROLE.user>): string | undefined {
   return message.startsTurn === false ? message.questionAnswerId : undefined;
 }
 
@@ -160,8 +163,8 @@ function phaseRoleOf(
 ): TranscriptPhaseRole {
   if (correspondence || askOnly) return "card";
   if (report) return "report";
-  if (role === "activity" || role === "reasoning") return "work";
-  if (role === "user" || role === "automation") return "input";
+  if (role === UI_ROLE.activity || role === UI_ROLE.reasoning) return "work";
+  if (role === UI_ROLE.user || role === UI_ROLE.automation) return "input";
   return "message";
 }
 
@@ -243,8 +246,8 @@ export function createTurnDisplaySelector(ids: readonly string[]) {
 }
 
 function userContentOf(message: UiMessage): string | null {
-  if (message.role === "automation") return `Automation: ${message.automation.name}`;
-  return message.role === "user" &&
+  if (message.role === UI_ROLE.automation) return `Automation: ${message.automation.name}`;
+  return message.role === UI_ROLE.user &&
     !isHiddenUserRow(message) &&
     message.questionAnswerId === undefined &&
     handoffSource(message) === null &&

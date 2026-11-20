@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { isAgentInstruction } from "@arden-hq/protocol/views";
 import type { UiMessage } from "@/stores/types";
 import { appDestinationHref } from "@/lib/navigation/appDestination";
@@ -8,7 +9,7 @@ export interface HandoffSource {
 }
 
 export function handoffSource(message: UiMessage | undefined): HandoffSource | null {
-  if (message?.role !== "user" || message.forwardedFrom !== undefined) return null;
+  if (message?.role !== UI_ROLE.user || message.forwardedFrom !== undefined) return null;
   if (message.fromChat !== undefined) return message.fromChat;
   const sender = message.sender;
   if (sender === undefined || !isAgentInstruction(sender)) return null;

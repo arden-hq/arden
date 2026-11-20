@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import type {
   Actions,
   ActivityMessage,
@@ -176,7 +177,7 @@ export function normalizeActivityGroups(
     const message = sourceMessages.get(id);
     if (!message) continue;
 
-    if (message.role === "activity") {
+    if (message.role === UI_ROLE.activity) {
       if (messages.has(id)) continue;
       if (openActivityId) {
         mergeActivity(messages, openActivityId, message);
@@ -208,7 +209,7 @@ function mergeActivity(
   source: ActivityMessage
 ): void {
   const target = messages.get(targetId);
-  if (target?.role !== "activity") return;
+  if (target?.role !== UI_ROLE.activity) return;
   const done = target.activity.done && source.activity.done;
   const items = target.activity.items.slice();
   const indexById = new Map(items.map((item, index) => [item.id, index] as const));

@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { formatClock, formatDayClock } from "@arden-hq/std/time";
 import { useRef, useState } from "react";
 import type { HomeEvidence, HomeLetter as Letter } from "@arden-hq/protocol/runs";
@@ -39,7 +40,7 @@ const clock = (at: string) => formatDayClock(new Date(at), new Date());
 
 function askAbout(source: HomeEvidence): void {
   useStore.getState().patchComposerDraft(NEW_CHAT_DRAFT_KEY, {
-    replyTo: [{ messageId: source.id, role: "assistant", content: evidenceText(source) }]
+    replyTo: [{ messageId: source.id, role: UI_ROLE.assistant, content: evidenceText(source) }]
   });
   void navigateNewChat().then(() =>
     requestAnimationFrame(() =>

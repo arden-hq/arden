@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { selectSettledSession } from "@/stores/session-sets";
 import { approvalFromEvent } from "@/domain/approval/approvalSnapshot";
 import { pendingConnectionFromSnapshot } from "@/domain/approval/connectionSnapshot";
@@ -224,7 +225,7 @@ export function applyAcceptedServerEvent(event: ServerEvent): readonly ServerEve
       const held = s.messages.get(event.client_id);
       if (
         appliedAt !== undefined &&
-        held?.role === "user" &&
+        held?.role === UI_ROLE.user &&
         held.turn &&
         held.startsTurn === false
       ) {
@@ -239,7 +240,7 @@ export function applyAcceptedServerEvent(event: ServerEvent): readonly ServerEve
       if (!s.messages.has(event.client_id)) {
         s.appendLocalMessage({
           id: event.client_id,
-          role: "user",
+          role: UI_ROLE.user,
           ...(s.currentTurnId === null ? {} : { turnId: s.currentTurnId }),
           sourceMessageId: event.client_id,
           content: queued.text,

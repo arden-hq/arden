@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { quoted } from "@arden-hq/std/count";
 import type { SkillRecipe } from "@arden-hq/protocol/skills";
 import {
@@ -34,7 +35,7 @@ export async function viewSkill(name: string): Promise<void> {
   } catch (error) {
     s.appendLocalMessage({
       id: crypto.randomUUID(),
-      role: "error",
+      role: UI_ROLE.error,
       content: userErrorText(error)
     });
   }

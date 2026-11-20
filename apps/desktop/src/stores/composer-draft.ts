@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import type { ChatReplyContext } from "@arden-hq/protocol/chat";
 import { isRecord } from "@arden-hq/std/json";
 import type { StoreApi } from "zustand";
@@ -198,7 +199,7 @@ function decodeReplyQuote(value: unknown): ChatReplyContext | null {
   if (!isRecord(value)) return null;
   const { messageId, role, content } = value;
   if (typeof messageId !== "string" || typeof content !== "string") return null;
-  if (role !== "user" && role !== "assistant") return null;
+  if (role !== UI_ROLE.user && role !== UI_ROLE.assistant) return null;
   return { messageId, role, content };
 }
 

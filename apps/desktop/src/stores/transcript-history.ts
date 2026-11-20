@@ -1,3 +1,5 @@
+import { UI_ROLE } from "@/stores/types";
+import { ROLE } from "@arden-hq/std/message-vocabulary";
 import { continuesArdenWork } from "@/domain/chat/chatGroups";
 import type { ServerEvent } from "@arden-hq/protocol";
 import type { HistoryMessage, HistoryToolCall, InteractionSender } from "@arden-hq/protocol/chat";
@@ -27,9 +29,9 @@ export function rebuildTranscriptFromHistory(
   } = {}
 ): UiMessage[] {
   const callSources = new Map<string, CallSource>();
-  const resultsById = new Map<string, Extract<HistoryMessage, { role: "tool" }>>();
+  const resultsById = new Map<string, Extract<HistoryMessage, { role: typeof ROLE.tool }>>();
   for (const message of messages) {
-    if (message.role === "tool" && message.tool_call_id)
+    if (message.role === ROLE.tool && message.tool_call_id)
       resultsById.set(message.tool_call_id, message);
   }
 
@@ -55,12 +57,12 @@ export function rebuildTranscriptFromHistory(
     const turnIdentity = { turnId };
     draft.source({ ...source, ...turnIdentity, suppressEntryMotion: true });
 
-    if (msg.role === "assistant" && msg.automation) {
+    if (msg.role === ROLE.assistant && msg.automation) {
       endActivity(target);
       projection.activeAssistantMessageId = null;
       const boundary: UiMessage = {
         id: `automation:${stableId}`,
-        role: "automation",
+        role: UI_ROLE.automation,
         ...turnIdentity,
         ...source,
         suppressEntryMotion: true,
@@ -78,8 +80,8 @@ export function rebuildTranscriptFromHistory(
     }
 
     if (
-      msg.role !== "user" &&
-      msg.role !== "interaction" &&
+      msg.role !== ROLE.user &&
+      msg.role !== ROLE.interaction &&
       turnOwner?.turn &&
       turnOwner.turnId === turnId &&
       stampedAt > turnOwner.turn.startedAt
@@ -91,14 +93,15 @@ export function rebuildTranscriptFromHistory(
       };
     }
 
-    if (msg.role === "user" || msg.role === "interaction") {
+    if (msg.role === ROLE.user || msg.role === ROLE.interaction) {
       const startsDurableTurn = msg.turn_id === msg.message_id;
-      const sender = msg.role === "interaction" ? senderOf(msg) : undefined;
-      const questionAnswerId = msg.role === "user" ? msg.question_answer?.question_id : undefined;
+      const sender = msg.role === ROLE.interaction ? senderOf(msg) : undefined;
+      const questionAnswerId =
+        msg.role === ROLE.user ? msg.question_answer?.question_id : undefined;
       // The person's words always open a display turn; a row they did not
       // write opens one only when it starts its turn or draws as a handoff.
       const opensDisplayTurn =
-        msg.role === "user" ||
+        msg.role === ROLE.user ||
         startsDurableTurn ||
         msg.from_chat !== undefined ||
         msg.forwarded_from !== undefined ||
@@ -125,7 +128,7 @@ export function rebuildTranscriptFromHistory(
             }),
         ...steerPhase({ startsDurableTurn, stampedAt, appliedAt }),
         ...(startsDurableTurn ? {} : { startsTurn: false }),
-        ...(msg.role !== "user" || msg.images === undefined
+        ...(msg.role !== ROLE.user || msg.images === undefined
           ? {}
           : {
               images: msg.images.map((image) => ({
@@ -139,7 +142,7 @@ export function rebuildTranscriptFromHistory(
         msg.automation
           ? {
               ...prompt,
-              role: "automation",
+              role: UI_ROLE.automation,
               content: msg.automation.prompt,
               automation: {
                 taskId: msg.automation.task_id,
@@ -150,7 +153,7 @@ export function rebuildTranscriptFromHistory(
             }
           : {
               ...prompt,
-              role: "user",
+              role: UI_ROLE.user,
               content: msg.content,
               ...(questionAnswerId === undefined ? {} : { questionAnswerId }),
               ...(startsDurableTurn &&
@@ -188,7 +191,7 @@ export function rebuildTranscriptFromHistory(
       return;
     }
 
-    if (msg.role === "tool") return;
+    if (msg.role === ROLE.tool) return;
 
     let reasoningPartCount = 0;
     let textPartCount = 0;
@@ -370,7 +373,7 @@ function splitAtBoundaries(
 ): UiMessage[] {
   if (boundaries.length === 0) return items;
   return items.flatMap((message) => {
-    if (message.role !== "activity") return [message];
+    if (message.role !== UI_ROLE.activity) return [message];
     const groups: { source: CallSource | undefined; items: ActivityItem[] }[] = [];
     let last: SourcePosition | undefined;
     for (const item of message.activity.items) {
@@ -411,7 +414,9 @@ function isBetween(row: SourcePosition, after: SourcePosition, before: SourcePos
 }
 
 /** The sender fields of an `interaction` row, without the row around them. */
-function senderOf(row: Extract<HistoryMessage, { role: "interaction" }>): InteractionSender {
+function senderOf(
+  row: Extract<HistoryMessage, { role: typeof ROLE.interaction }>
+): InteractionSender {
   const parties = {
     from: row.from,
     ...(row.to === undefined ? {} : { to: row.to }),

@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import type { Role } from "@/stores/types";
 
 type MessageVisibilityInput = {
@@ -16,15 +17,15 @@ type MessageDisplayPolicy = {
 };
 
 function messageDisplayPolicy(message: MessageVisibilityInput): MessageDisplayPolicy {
-  const isReasoning = message.role === "reasoning";
+  const isReasoning = message.role === UI_ROLE.reasoning;
   const isEmptyAssistant =
-    message.role === "assistant" && (message.content ?? "").trim().length === 0;
-  const isHiddenUser = message.role === "user" && message.hiddenPrompt === true;
-  const isAutomation = message.role === "automation";
+    message.role === UI_ROLE.assistant && (message.content ?? "").trim().length === 0;
+  const isHiddenUser = message.role === UI_ROLE.user && message.hiddenPrompt === true;
+  const isAutomation = message.role === UI_ROLE.automation;
   const isHiddenPrompt = isHiddenUser || isAutomation;
   const isHiddenPromptBoundary = isHiddenPrompt && message.startsTurn !== false;
   const isHiddenPromptContinuation = isHiddenPrompt && message.startsTurn === false;
-  const isTodoState = message.role === "todo";
+  const isTodoState = message.role === UI_ROLE.todo;
   const isHiddenContinuation = isReasoning || isEmptyAssistant || isTodoState;
   const keepsActivityOpen = isEmptyAssistant || isTodoState || isHiddenPromptContinuation;
 
@@ -65,7 +66,7 @@ export function visibleMessageIds({
   return ids.filter((id, index) => {
     const role = roles[index];
     if (role === null || role === undefined) return false;
-    const assumed = role === "assistant" ? "visible" : "";
+    const assumed = role === UI_ROLE.assistant ? "visible" : "";
     const content = contents ? (contents[index] ?? "") : assumed;
     return !isHiddenTranscriptMessage({
       id,

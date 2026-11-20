@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import type { State, UiMessage } from "@/stores";
 
 export function selectForegroundApprovalCount(state: State): number {
@@ -13,8 +14,8 @@ export function selectForegroundThinking(state: State): boolean {
   for (let index = state.order.length - 1; index >= 0; index -= 1) {
     const message = state.messages.get(state.order[index] ?? "");
     if (message === undefined || message.turnId !== state.currentTurnId) return false;
-    if (message.role === "assistant" && message.content.trim().length === 0) continue;
-    return message.role === "reasoning";
+    if (message.role === UI_ROLE.assistant && message.content.trim().length === 0) continue;
+    return message.role === UI_ROLE.reasoning;
   }
   return false;
 }
@@ -29,7 +30,7 @@ export function selectForegroundConnectionLabel(state: State): string | null {
 
 export function isAnsweringMessage(message: UiMessage | undefined): boolean {
   return (
-    message?.role === "assistant" &&
+    message?.role === UI_ROLE.assistant &&
     message.content.trim().length > 0 &&
     message.assistantPhase !== "commentary" &&
     (message.turn?.endedAt == null || message.assistantPhase === "final_answer")

@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { SECTION_ORDER, type CommandEntry } from "@/lib/menu/commandEntries/types";
 
 export function lastAssistantId(
@@ -6,7 +7,7 @@ export function lastAssistantId(
 ): string | null {
   for (let i = order.length - 1; i >= 0; i--) {
     const id = order[i];
-    if (id !== undefined && messages.get(id)?.role === "assistant") return id;
+    if (id !== undefined && messages.get(id)?.role === UI_ROLE.assistant) return id;
   }
   return null;
 }

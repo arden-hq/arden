@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { useMemo } from "react";
 import { messageSegmentRelation, type MessageSegment } from "@/domain/chat/messageSegments";
 import { reportSegmentOnly, reportSegmentStarts } from "@/domain/chat/reportSegments";
@@ -46,7 +47,7 @@ export function useSegmentRhythm({
       if (relation === "same-turn") return "continuation";
       if (first.turnId === null) return undefined;
       const promptShown =
-        first.userId != null || transcriptDisplay.get(first.turnId)?.role === "automation";
+        first.userId != null || transcriptDisplay.get(first.turnId)?.role === UI_ROLE.automation;
       return promptShown ? "prompt" : "hidden";
     };
     const startsReportAt = (at: number) => {

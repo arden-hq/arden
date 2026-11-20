@@ -1,3 +1,4 @@
+import { CHAT_ROLE } from "@/domain/chat/chatRole";
 import {
   equalChatGroupMarks,
   readChatGroupMark,
@@ -141,8 +142,8 @@ function nothingBeside(row: HTMLElement, surface: HTMLElement, side: "before" | 
 
 function edgeOf(element: HTMLElement): ChatRowEdge {
   const role = element.dataset["chatRole"];
-  if (role === "user") return "user";
-  return role === "system" ? "card" : "bubble";
+  if (role === CHAT_ROLE.user) return "user";
+  return role === CHAT_ROLE.system ? "card" : "bubble";
 }
 
 export function sameChatRowEdges(a: ChatRowEdges | undefined, b: ChatRowEdges): boolean {

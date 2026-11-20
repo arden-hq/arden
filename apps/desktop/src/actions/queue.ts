@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { QUEUE_CAP } from "@/stores/queue-cap";
 import { listQueuedMessagesApi, reorderQueuedMessagesApi } from "@/api/chat";
 import { getState, setState } from "@/stores";
@@ -80,7 +81,7 @@ export function persistQueuedMove(clientId: string, toIndex: number): void {
       if (getState().currentSessionId === sessionId)
         getState().appendLocalMessage({
           id: crypto.randomUUID(),
-          role: "error",
+          role: UI_ROLE.error,
           content: userErrorText(error, "Could not save queue order")
         });
     } finally {

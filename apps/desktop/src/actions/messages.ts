@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { QUEUE_CAP } from "@/stores/queue-cap";
 import {
   persistQueuedMove,
@@ -343,7 +344,7 @@ export async function sendMessage(
       if (getState().currentSessionId === sendSessionId) {
         s.appendLocalMessage({
           id: crypto.randomUUID(),
-          role: "error",
+          role: UI_ROLE.error,
           content: userErrorText(error)
         });
       }
@@ -372,7 +373,7 @@ export async function sendMessage(
   if (isForeground) {
     s.appendLocalMessage({
       id: userMessageId,
-      role: "user",
+      role: UI_ROLE.user,
       turnId: userMessageId,
       sourceMessageId: userMessageId,
       content: messageText,
@@ -418,7 +419,7 @@ export async function sendMessage(
       }
       s.appendLocalMessage({
         id: crypto.randomUUID(),
-        role: "error",
+        role: UI_ROLE.error,
         content: userErrorText(error)
       });
     }
@@ -495,7 +496,7 @@ export async function enqueueMessage(
     if (getState().currentSessionId !== sessionId) return;
     getState().appendLocalMessage({
       id: crypto.randomUUID(),
-      role: "error",
+      role: UI_ROLE.error,
       content: userErrorText(error)
     });
   }
@@ -519,7 +520,7 @@ export async function steerMessage(
   if (!canAddPendingSteer(s.pendingSteers, { sessionId, clientId })) {
     s.appendLocalMessage({
       id: crypto.randomUUID(),
-      role: "error",
+      role: UI_ROLE.error,
       content: "Too many messages are waiting to sync. Reconnect to Arden and try again."
     });
     return false;
@@ -527,7 +528,7 @@ export async function steerMessage(
   const turnId = s.currentTurnId;
   const message = {
     id: clientId,
-    role: "user",
+    role: UI_ROLE.user,
     ...(turnId === null ? {} : { turnId }),
     sourceMessageId: clientId,
     content: trimmed,
@@ -546,7 +547,7 @@ export async function steerMessage(
   ) {
     s.appendLocalMessage({
       id: crypto.randomUUID(),
-      role: "error",
+      role: UI_ROLE.error,
       content:
         "Couldn’t send this message because Arden couldn’t save it for reload recovery. Try a smaller attachment or restart Arden."
     });
@@ -596,7 +597,7 @@ export async function steerMessage(
     if (latest.currentSessionId !== sessionId) return false;
     latest.appendLocalMessage({
       id: crypto.randomUUID(),
-      role: "error",
+      role: UI_ROLE.error,
       content: userErrorText(error)
     });
     return false;
@@ -745,7 +746,7 @@ export async function stopRun(): Promise<void> {
     if (getState().currentSessionId === sessionId) {
       s.appendLocalMessage({
         id: crypto.randomUUID(),
-        role: "error",
+        role: UI_ROLE.error,
         content: message
       });
     }

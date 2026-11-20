@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { NoticeSlot } from "@/components/layout/NoticeSlot";
 import { useRefReader } from "@/hooks/useRefReader";
 import type { MenuEntry } from "@/lib/menu/model";
@@ -405,7 +406,7 @@ function callTitles(
   const wanted = new Set(terminals.map((item) => item.tool_call_id));
   const titles: Record<string, string> = {};
   for (const message of messages.values()) {
-    if (message.role !== "activity") continue;
+    if (message.role !== UI_ROLE.activity) continue;
     for (const item of message.activity.items) {
       const title = item.displayTitle?.trim();
       if (item.toolCallId !== undefined && title && wanted.has(item.toolCallId))

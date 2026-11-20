@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import {
   useEffect,
   useState,
@@ -20,7 +21,7 @@ import { HoverActions } from "@/components/ui/ExpandSheet";
 import { messageCopyText } from "@/features/chat/answer-ui/blockValues";
 import { formatMessageTime } from "@/lib/format/format";
 
-type MessageRole = "user" | "assistant";
+type MessageRole = typeof UI_ROLE.user | typeof UI_ROLE.assistant;
 
 export function MessageFrame({
   id,
@@ -39,7 +40,7 @@ export function MessageFrame({
     <MessageBox kind={kind}>
       {actions && (
         <MessageActionTray
-          side={role === "user" ? "start" : "end"}
+          side={role === UI_ROLE.user ? "start" : "end"}
           data-message-actions-for={id}
           data-message-actions-role={role}
         />
@@ -82,7 +83,7 @@ const slotIn = (target: EventTarget | null): HostedRow | undefined => {
   if (message === null || id === undefined) return undefined;
   const slot = message.querySelector<HTMLElement>(`[data-message-actions-for="${CSS.escape(id)}"]`);
   const role = slot?.dataset.messageActionsRole;
-  if (!slot || (role !== "user" && role !== "assistant")) return undefined;
+  if (!slot || (role !== UI_ROLE.user && role !== UI_ROLE.assistant)) return undefined;
   return { slot, id, role };
 };
 
@@ -130,14 +131,14 @@ function MessageActionButtons({ id, role }: { id: string; role: MessageRole }) {
   });
 
   // Any reply with work behind it shows its steps: what Arden did since the reply before it.
-  const hasWork = useStore((s) => role === "assistant" && selectReplyHasWork(s, id));
+  const hasWork = useStore((s) => role === UI_ROLE.assistant && selectReplyHasWork(s, id));
 
   return (
     <>
       <CopyButton
         size="sm"
         tone="faint"
-        label={role === "user" ? "Copy message" : "Copy"}
+        label={role === UI_ROLE.user ? "Copy message" : "Copy"}
         text={async () => {
           const message = useStore.getState().messages.get(id);
           if (!message) return "";
@@ -153,7 +154,7 @@ function MessageActionButtons({ id, role }: { id: string; role: MessageRole }) {
       >
         <Reply size={ICON.SM} />
       </Button>
-      {role === "user" && (
+      {role === UI_ROLE.user && (
         <Button
           iconOnly
           size="sm"
@@ -187,5 +188,7 @@ function MessageActionButtons({ id, role }: { id: string; role: MessageRole }) {
 
 export function MessageTimestamp({ at, role = "assistant" }: { at: number; role?: MessageRole }) {
   if (!Number.isFinite(at) || at <= 0) return null;
-  return <ActionTime side={role === "user" ? "start" : "end"}>{formatMessageTime(at)}</ActionTime>;
+  return (
+    <ActionTime side={role === UI_ROLE.user ? "start" : "end"}>{formatMessageTime(at)}</ActionTime>
+  );
 }

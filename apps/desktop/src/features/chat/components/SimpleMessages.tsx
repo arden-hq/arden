@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import "@/components/layout/transcript.css";
 import { memo, useState } from "react";
 import clsx from "clsx";
@@ -38,7 +39,7 @@ export const StatusMessage = memo(function StatusMessage({ id }: { id: string })
 });
 
 export const ErrorMessage = memo(function ErrorMessage({ id }: { id: string }) {
-  const message = useRoleMessage(id, "error");
+  const message = useRoleMessage(id, UI_ROLE.error);
   const sourceFocused = useSourceFocused(id);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const canRetry = useCanRetryFailedTurn(id);

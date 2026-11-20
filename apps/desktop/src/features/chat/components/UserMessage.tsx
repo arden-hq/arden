@@ -1,8 +1,9 @@
+import { UI_ROLE } from "@/stores/types";
 import { prefetchSession } from "@/actions/prefetch";
 import { Bubble, BubbleLabel, MessageContent } from "@/components/layout/MessageContent";
 import { chatGroupAttributes } from "@/domain/chat/chatGroups";
 import { messageChatGroupMark } from "@/stores/transcript-display";
-import { chatRole } from "@/domain/chat/chatRole";
+import { CHAT_ROLE, chatRole } from "@/domain/chat/chatRole";
 import { sessionByRef } from "@/stores/session-sets";
 import { SEPARATOR } from "@/lib/menu/model";
 import { copyEntry } from "@/lib/menu/menuEntries";
@@ -173,7 +174,7 @@ const USER_MESSAGE_LINES = 20;
 const NO_SESSIONS: SessionListItem[] = [];
 
 export const UserMessage = memo(function UserMessage({ id }: { id: string }) {
-  const message = useRoleMessage(id, "user");
+  const message = useRoleMessage(id, UI_ROLE.user);
   const skills = useStore((s) => s.skills);
   const sourceFocused = useSourceFocused(id);
   const foldKey = `message:${id}`;
@@ -218,7 +219,7 @@ export const UserMessage = memo(function UserMessage({ id }: { id: string }) {
         entryAnimation(message, "board-arrive"),
         sourceFocused && SOURCE_FOCUS_SCROLL_CLASS
       )}
-      {...chatRole("user")}
+      {...chatRole(CHAT_ROLE.user)}
       {...chatGroupAttributes(messageChatGroupMark(message))}
       data-id={id}
       data-reveal-scope

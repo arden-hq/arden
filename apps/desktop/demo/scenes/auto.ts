@@ -1,3 +1,4 @@
+import { INTERACTION_KIND, INTERACTION_SOURCE, ROLE } from "@arden-hq/std/message-vocabulary";
 import { automationRecord } from "../setup/fixtures";
 import type { Stage } from "../builder/stage";
 import { spaceTask } from "../builder/world";
@@ -31,14 +32,14 @@ export async function auto(s: Stage): Promise<void> {
   const arrival = "arrival:bills-1004";
   const report = s.admit("life-space", {
     message_id: arrival, client_id: arrival, content: "",
-    role: "interaction", kind: "event", from: { source: "harness", id: "communication" },
+    role: ROLE.interaction, kind: INTERACTION_KIND.event, from: { source: INTERACTION_SOURCE.harness, id: "communication" },
     communication: { kind: "arrival", arrival: {
       event: "finished", arrival_id: "bills-1004", occurrence_key: "bills-watch:2026-10-04", source_run_id: "run-bills", source_session_ref: "bills-run~ref",
       destination_space_id: "life", destination_session_ref: "life-space~ref", source_sequence: 1, occurred_at: doneAt,
       payload_hash: "5f3c1b9e0a7d4c2e8b6f1a3d5c7e9b0a2c4e6f8a1b3d5c7e9f0a2b4c6d8e0f1a", line: LINE,
       door: { kind: "automation_run", label: "Bills watch", automation_ref: "bills-watch", run_id: "run-bills", session_ref: "bills-run~ref", href: "arden:session/bills-run~ref" }
     } }
-  }, { run: { is_meta_run: true, interaction: { kind: "event", from: { source: "harness", id: "communication" }, content: "" } } });
+  }, { run: { is_meta_run: true, interaction: { kind: INTERACTION_KIND.event, from: { source: INTERACTION_SOURCE.harness, id: "communication" }, content: "" } } });
   s.daemon.emitGlobal(
     { type: "task_visibility_changed", space_id: "life", item_id: "t-water" },
     { type: "work_changed", space_id: "life", item_id: "t-water", change: "status" },

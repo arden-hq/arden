@@ -1,3 +1,4 @@
+import { ROLE } from "@arden-hq/std/message-vocabulary";
 import { historyCallResultEvent } from "@/stores/transcript-ui-event";
 import type { HistoryMessage, HistoryToolCall } from "@arden-hq/protocol/chat";
 import type { ToolResultEvent } from "@/stores/tool-result-extensions";
@@ -84,9 +85,9 @@ export function rebaseRetainedHistoryResults({
     history === undefined
       ? []
       : [...history.messages, ...(history.active_work_tail?.messages ?? [])];
-  const rows = new Map<string, Extract<HistoryMessage, { role: "tool" }>>();
+  const rows = new Map<string, Extract<HistoryMessage, { role: typeof ROLE.tool }>>();
   for (const message of messages) {
-    if (message.role === "tool" && message.tool_call_id !== undefined) {
+    if (message.role === ROLE.tool && message.tool_call_id !== undefined) {
       rows.set(message.tool_call_id, message);
       results.set(message.tool_call_id, payload(message));
     }
@@ -113,7 +114,7 @@ export function rebaseRetainedHistoryResults({
       history: {
         ...page.history,
         messages: page.history.messages.map((message): HistoryMessage => {
-          if (message.role === "tool" && message.tool_call_id !== undefined) {
+          if (message.role === ROLE.tool && message.tool_call_id !== undefined) {
             const result = results.get(message.tool_call_id);
             if (result === undefined) return message;
             const {

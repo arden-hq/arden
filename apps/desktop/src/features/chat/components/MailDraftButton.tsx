@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { GooglePermissionIssue } from "@/domain/approval/googleConsent";
 import { useEffect, useRef, useState } from "react";
 import { allowDrafts } from "@/actions/gmailDrafts";
@@ -44,7 +45,7 @@ export function MailDraftButton({
         if (error instanceof GooglePermissionIssue) return;
         getState().appendLocalMessage({
           id: crypto.randomUUID(),
-          role: "error",
+          role: UI_ROLE.error,
           content: reportActionFailure("save mail draft", error)
         });
       }

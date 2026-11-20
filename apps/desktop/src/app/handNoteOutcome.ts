@@ -1,3 +1,4 @@
+import { ROLE } from "@arden-hq/std/message-vocabulary";
 import type { HistoryMessage } from "@arden-hq/protocol/chat";
 import { firstSentence } from "@/domain/chat/firstSentence";
 
@@ -22,7 +23,7 @@ function field(value: unknown, key: string): unknown {
 }
 
 function forwardOf(message: HistoryMessage): CaptureForward | undefined {
-  if (message.role !== "tool") return undefined;
+  if (message.role !== ROLE.tool) return undefined;
   const forwarded = field(message.data, "forwarded");
   const sessionId = field(forwarded, "session_id");
   const name = field(forwarded, "name");
@@ -48,7 +49,7 @@ export function captureOutcome(
   if (runtime.approvals > 0) return { kind: "waiting" };
   if (runtime.runOpen) return { kind: "pending" };
   const reply = messages.findLast(
-    (message) => message.role === "assistant" && message.content.trim() !== ""
+    (message) => message.role === ROLE.assistant && message.content.trim() !== ""
   );
   if (reply === undefined) return { kind: "stalled" };
   const forwarded = messages.map(forwardOf).findLast((value) => value !== undefined);

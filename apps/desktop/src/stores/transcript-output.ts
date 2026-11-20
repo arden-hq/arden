@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import type { ServerEvent } from "@arden-hq/protocol";
 import type {
   ActivityItem,
@@ -46,7 +47,7 @@ function insertReasoningMessage(context: ProjectionContext, message: ReasoningMe
   const assistantId = context.state.activeAssistantMessageId;
   const beforeId =
     assistantId &&
-    state.messages.get(assistantId)?.role === "assistant" &&
+    state.messages.get(assistantId)?.role === UI_ROLE.assistant &&
     state.messages.get(assistantId)?.content.trim().length === 0 &&
     onCurrentPhase(context, assistantId)
       ? assistantId
@@ -133,7 +134,7 @@ export function applyTranscriptOutput(
 
     case "TEXT_MESSAGE_PHASE": {
       const message = s.messages.get(assistantIdFrom(event));
-      if (message?.role === "assistant")
+      if (message?.role === UI_ROLE.assistant)
         s.appendMessage({ ...message, assistantPhase: event.phase });
       break;
     }
@@ -151,7 +152,7 @@ export function applyTranscriptOutput(
         context.update({ ...context.state, reasoningMessageIds });
         insertReasoningMessage(context, {
           id: messageId,
-          role: "reasoning",
+          role: UI_ROLE.reasoning,
           title: "Reasoning",
           content: event.content,
           suppressEntryMotion
@@ -195,7 +196,7 @@ export function applyTranscriptOutput(
       context.update({ ...context.state, reasoningMessageIds });
       insertReasoningMessage(context, {
         id: messageId,
-        role: "reasoning",
+        role: UI_ROLE.reasoning,
         title: "Reasoning",
         content: "",
         suppressEntryMotion
@@ -217,7 +218,7 @@ export function applyTranscriptOutput(
         context.update({ ...context.state, reasoningMessageIds });
         insertReasoningMessage(context, {
           id: messageId,
-          role: "reasoning",
+          role: UI_ROLE.reasoning,
           title: "Reasoning",
           content: event.delta,
           suppressEntryMotion

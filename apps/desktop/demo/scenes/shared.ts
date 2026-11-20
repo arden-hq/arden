@@ -1,3 +1,4 @@
+import { ROLE } from "@arden-hq/std/message-vocabulary";
 import type { Stage } from "../builder/stage";
 
 export function seedExchange(s: Stage, sessionId: string, user: string, reply: string, at: string): void {
@@ -5,8 +6,8 @@ export function seedExchange(s: Stage, sessionId: string, user: string, reply: s
   const turn = `u-${sessionId}`;
   const later = new Date(Date.parse(at) + 9000).toISOString();
   log.committed.push(
-    { message_id: turn, role: "user", content: user, turn_id: turn, seq: log.committed.length + 1, created_at: at },
-    { message_id: `a-${sessionId}`, role: "assistant", content: reply, turn_id: turn, seq: log.committed.length + 2, created_at: later, output_parts: [{ type: "text", text: reply, phase: "final_answer", source_index: 0 }] }
+    { message_id: turn, role: ROLE.user, content: user, turn_id: turn, seq: log.committed.length + 1, created_at: at },
+    { message_id: `a-${sessionId}`, role: ROLE.assistant, content: reply, turn_id: turn, seq: log.committed.length + 2, created_at: later, output_parts: [{ type: "text", text: reply, phase: "final_answer", source_index: 0 }] }
   );
 }
 

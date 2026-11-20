@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { runFailureText } from "@arden-hq/protocol/chat";
 import { LIVE_WORK_TAIL_ITEMS } from "@/stores/transcript-projection-types";
 import { isActivityContinuationMessage } from "@/domain/chat/messageVisibility";
@@ -31,7 +32,7 @@ export function turnErrorRow(
   const { text, detail } = runFailureText(failure.code, failure.message);
   return {
     id: `error:${turnId}`,
-    role: "error",
+    role: UI_ROLE.error,
     turnId,
     content: text,
     ...(detail === undefined ? {} : { detail })
@@ -49,7 +50,7 @@ export function reopenNewestHistoryActivity(
   const item = newestHistoryActivity(items, turnId);
   if (turnId !== null) {
     for (const each of items) {
-      if (each === item || each.role !== "activity" || each.turnId !== turnId) continue;
+      if (each === item || each.role !== UI_ROLE.activity || each.turnId !== turnId) continue;
       if (each.activity.items.every((activityItem) => activityItem.result != null)) continue;
       each.activity = {
         ...each.activity,
@@ -85,8 +86,8 @@ function newestHistoryActivity(items: UiMessage[], turnId: string | null): Activ
     if (item === undefined) continue;
     if (turnId !== null && item.turnId !== turnId) continue;
     if (isActivityContinuationMessage(item)) continue;
-    if (item.role === "user" && transcriptDisplayMeta(item).isCorrespondence) continue;
-    return item.role === "activity" ? item : null;
+    if (item.role === UI_ROLE.user && transcriptDisplayMeta(item).isCorrespondence) continue;
+    return item.role === UI_ROLE.activity ? item : null;
   }
   return null;
 }
@@ -153,7 +154,7 @@ export function ensureAssistantMessage(
   const state = context.getTarget();
   setActiveAssistantMessageId(context, id);
   const existing = state.messages.get(id);
-  if (existing?.role === "assistant") {
+  if (existing?.role === UI_ROLE.assistant) {
     if (
       !existing.sourceMessageId ||
       (!existing.turnId && state.currentTurnId) ||
@@ -170,7 +171,7 @@ export function ensureAssistantMessage(
 
   state.appendMessage({
     id,
-    role: "assistant",
+    role: UI_ROLE.assistant,
     ...(state.currentTurnId === null ? {} : { turnId: state.currentTurnId }),
     sourceMessageId: id,
     content: "",
@@ -189,7 +190,7 @@ export function appendAssistantDelta(
   const state = context.getTarget();
   setActiveAssistantMessageId(context, id);
   const existing = state.messages.get(id);
-  if (existing?.role === "assistant") {
+  if (existing?.role === UI_ROLE.assistant) {
     if (existing.content.trim().length === 0 && delta.trim().length > 0) {
       endActivity(state);
     }
@@ -207,7 +208,7 @@ export function appendAssistantDelta(
   endActivity(state);
   state.appendMessage({
     id,
-    role: "assistant",
+    role: UI_ROLE.assistant,
     ...(state.currentTurnId === null ? {} : { turnId: state.currentTurnId }),
     sourceMessageId: id,
     content: delta,
@@ -226,7 +227,7 @@ export function reconcileAssistantContent(
   const state = context.getTarget();
   setActiveAssistantMessageId(context, id);
   const existing = state.messages.get(id);
-  if (existing?.role === "assistant") {
+  if (existing?.role === UI_ROLE.assistant) {
     if (existing.content.trim().length === 0 && content.trim().length > 0) {
       endActivity(state);
     }
@@ -248,7 +249,7 @@ export function reconcileAssistantContent(
   endActivity(state);
   state.appendMessage({
     id,
-    role: "assistant",
+    role: UI_ROLE.assistant,
     ...(state.currentTurnId === null ? {} : { turnId: state.currentTurnId }),
     sourceMessageId: id,
     content,
@@ -270,20 +271,20 @@ export function conversationPresentation(
 export function activityInsertAnchor(context: ProjectionContext): string | null {
   const state = context.getTarget();
   let assistantId = context.state.activeAssistantMessageId;
-  if (!assistantId || state.messages.get(assistantId)?.role !== "assistant") {
+  if (!assistantId || state.messages.get(assistantId)?.role !== UI_ROLE.assistant) {
     assistantId = null;
     for (let i = state.order.length - 1; i >= 0; i--) {
       const id = state.order[i];
       if (id === undefined) continue;
       const message = state.messages.get(id);
-      if (message?.role !== "assistant") continue;
+      if (message?.role !== UI_ROLE.assistant) continue;
       assistantId = id;
       break;
     }
   }
   if (!assistantId) return null;
   const message = state.messages.get(assistantId);
-  if (message?.role !== "assistant") return null;
+  if (message?.role !== UI_ROLE.assistant) return null;
   if (message.content.trim().length !== 0) return null;
   if (!onCurrentPhase(context, assistantId)) return null;
   setActiveAssistantMessageId(context, assistantId);
@@ -298,7 +299,10 @@ export function onCurrentPhase(context: ProjectionContext, id: string): boolean 
     const id = state.order[i];
     const message = id === undefined ? undefined : state.messages.get(id);
     if (!message) continue;
-    if ((message.role === "user" && !isHiddenUserRow(message)) || message.role === "automation") {
+    if (
+      (message.role === UI_ROLE.user && !isHiddenUserRow(message)) ||
+      message.role === UI_ROLE.automation
+    ) {
       return false;
     }
   }
@@ -377,7 +381,7 @@ export function appendActivityItemImmediately(
     state.insertMessageBefore(
       {
         id: newId,
-        role: "activity",
+        role: UI_ROLE.activity,
         ...(state.currentTurnId === null ? {} : { turnId: state.currentTurnId }),
         ...(context.state.activeAssistantMessageId
           ? { sourceMessageId: context.state.activeAssistantMessageId }
@@ -402,7 +406,7 @@ function activeActivityIdForToolAppend(
 ): string | null {
   const state = context.getTarget();
   const active = activeActivityId ? state.messages.get(activeActivityId) : null;
-  if (active?.role === "activity") {
+  if (active?.role === UI_ROLE.activity) {
     return activeActivityId;
   }
 
@@ -410,7 +414,7 @@ function activeActivityIdForToolAppend(
     const id = state.order[i];
     const message = id === undefined ? undefined : state.messages.get(id);
     if (!message) continue;
-    if (message.role === "activity") {
+    if (message.role === UI_ROLE.activity) {
       return message.id;
     }
     if (isActivityContinuationMessage(message)) continue;
@@ -480,13 +484,16 @@ export function endTurn(
   if (input.turnId === null) return;
   const hasWorkRows = s.order.some((id) => {
     const row = s.messages.get(id);
-    return row?.turnId === input.turnId && (row.role === "activity" || row.role === "reasoning");
+    return (
+      row?.turnId === input.turnId &&
+      (row.role === UI_ROLE.activity || row.role === UI_ROLE.reasoning)
+    );
   });
   for (let i = s.order.length - 1; i >= 0; i--) {
     const id = s.order[i];
     if (id === undefined) continue;
     const msg = s.messages.get(id);
-    if (msg?.role !== "user" && msg?.role !== "automation") continue;
+    if (msg?.role !== UI_ROLE.user && msg?.role !== UI_ROLE.automation) continue;
     if (msg.turnId !== input.turnId) continue;
     if (!msg.turn) continue;
     const settled =

@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import type { SessionTriageDecision } from "@arden-hq/protocol/sessions";
 import { fetchSpacesOverview, refreshOpenSpaceDetail } from "@/actions/spaces/records";
 import { refreshSessions } from "@/actions/sessions";
@@ -25,7 +26,7 @@ export async function maybeTriageChat(sessionId: string): Promise<void> {
   const session = findSession(sessionId);
   if (session === undefined || !isLooseChat(session)) return;
   const hasAssistantReply = state.order.some(
-    (messageId) => state.messages.get(messageId)?.role === "assistant"
+    (messageId) => state.messages.get(messageId)?.role === UI_ROLE.assistant
   );
   if (!hasAssistantReply) return;
   await triageChat(sessionId);

@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import type { Role } from "@/stores";
 import type { AssistantMessage } from "@/stores/types";
 
@@ -15,7 +16,7 @@ export function turnAnswerId(
   return (
     itemIds.findLast((id) => {
       const row = rowOf(id);
-      return row?.role === "assistant" && row.assistantPhase !== "commentary";
+      return row?.role === UI_ROLE.assistant && row.assistantPhase !== "commentary";
     }) ?? null
   );
 }

@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { useStore } from "@/stores";
 import { UserMessage } from "@/features/chat/components/UserMessage";
 import { AssistantMessage } from "@/features/chat/components/AssistantMessage";
@@ -20,12 +21,12 @@ export function Message({ id, isFinal = true }: { id: string; isFinal?: boolean 
   });
   const answered = useStore((s) => {
     const message = s.messages.get(id);
-    return message?.role === "user" && steeredAnswerId(message) !== undefined;
+    return message?.role === UI_ROLE.user && steeredAnswerId(message) !== undefined;
   });
   const handoff = useStore((s) => handoffSource(s.messages.get(id)) !== null);
   const connection = useStore((s) => {
     const message = s.messages.get(id);
-    return message?.role === "user" && message.connection !== undefined;
+    return message?.role === UI_ROLE.user && message.connection !== undefined;
   });
   if (internal) return null;
   if (connection) return <ConnectionRow id={id} />;
@@ -34,21 +35,21 @@ export function Message({ id, isFinal = true }: { id: string; isFinal?: boolean 
   if (sender) return <SenderRow id={id} />;
   if (!role) return null;
   switch (role) {
-    case "user":
+    case UI_ROLE.user:
       return <UserMessage id={id} />;
-    case "automation":
+    case UI_ROLE.automation:
       return <SenderRow id={id} />;
-    case "assistant":
+    case UI_ROLE.assistant:
       return <AssistantMessage id={id} isFinal={isFinal} />;
-    case "reasoning":
+    case UI_ROLE.reasoning:
       return null;
-    case "activity":
+    case UI_ROLE.activity:
       return <ActivityMessage id={id} />;
-    case "todo":
+    case UI_ROLE.todo:
       return null;
-    case "error":
+    case UI_ROLE.error:
       return <ErrorMessage id={id} />;
-    case "status":
+    case UI_ROLE.status:
       return <StatusMessage id={id} />;
   }
 }

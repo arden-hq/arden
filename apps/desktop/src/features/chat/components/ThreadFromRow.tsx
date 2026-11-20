@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { Reply } from "@/components/icons";
 import { selectSettledSession, sessionById } from "@/stores/session-sets";
 import { DestinationLink } from "@/components/domain/DestinationLink";
@@ -17,7 +18,7 @@ export function ThreadFromRow() {
     if (sourceId === undefined) return false;
     return s.order.some((id) => {
       const message = s.messages.get(id);
-      return message?.role === "user" && message.forwardedFrom?.sessionId === sourceId;
+      return message?.role === UI_ROLE.user && message.forwardedFrom?.sessionId === sourceId;
     });
   });
   const source = session?.thread_source;

@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { useStore } from "@/stores";
 import { quoteInReply } from "@/features/chat/lib/replyQuotes";
 
@@ -31,7 +32,7 @@ export function replyToSelection(target: SelectionReplyTarget | null): void {
   if (!message || text.length === 0) return;
   quoteInReply({
     messageId: message.sourceMessageId ?? message.id,
-    role: "assistant",
+    role: UI_ROLE.assistant,
     content: text
   });
   requestAnimationFrame(() =>

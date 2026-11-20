@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { GooglePermissionIssue } from "@/domain/approval/googleConsent";
 import type { JsonValue } from "@arden-hq/protocol";
 import { getChatHistoryApi, submitToolResult } from "@/api/chat";
@@ -250,7 +251,7 @@ function reportApprovalFailure(error: unknown): void {
   if (error instanceof GooglePermissionIssue) return;
   getState().appendLocalMessage({
     id: crypto.randomUUID(),
-    role: "error",
+    role: UI_ROLE.error,
     content: userErrorText(error)
   });
 }

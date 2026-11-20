@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { selectSessionSpaceKey } from "@/stores/session-space";
 import type { StoreApi } from "zustand";
 import { isActivityContinuationMessage } from "@/domain/chat/messageVisibility";
@@ -49,7 +50,7 @@ import {
 type StoreSet = StoreApi<State & Actions>["setState"];
 
 function mergePagedHistoryMessage(existing: UiMessage | undefined, incoming: UiMessage): UiMessage {
-  if (existing?.role !== "activity" || incoming.role !== "activity") return incoming;
+  if (existing?.role !== UI_ROLE.activity || incoming.role !== UI_ROLE.activity) return incoming;
   return {
     ...incoming,
     activity: {
@@ -118,7 +119,7 @@ function activeActivityIdFromMessages(messages: UiMessage[]): string | null {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const message = messages[i];
     if (message === undefined || isActivityContinuationMessage(message)) continue;
-    return message.role === "activity" && !message.activity.done ? message.id : null;
+    return message.role === UI_ROLE.activity && !message.activity.done ? message.id : null;
   }
   return null;
 }
@@ -251,7 +252,7 @@ function pagedWindow(
   const replacedShells = new Set<string>();
   for (const message of messages) {
     const existing = map.get(message.id);
-    if (mode.kind === "prepend" && existing?.role === "user" && existing.turnShell) {
+    if (mode.kind === "prepend" && existing?.role === UI_ROLE.user && existing.turnShell) {
       map.set(message.id, message);
       replacedShells.add(message.id);
       ids.push(message.id);
@@ -535,11 +536,11 @@ export function createConversationActions(set: StoreSet): ConversationActions {
             continue;
           }
           reachedTurn = true;
-          if (message.role === "reasoning") {
+          if (message.role === UI_ROLE.reasoning) {
             work.push({ id, count: 1 });
             continue;
           }
-          if (message.role === "activity")
+          if (message.role === UI_ROLE.activity)
             work.push({
               id,
               count: message.activity.items.filter(
@@ -556,7 +557,7 @@ export function createConversationActions(set: StoreSet): ConversationActions {
           if (excess <= 0) break;
           const message = messages.get(row.id);
           if (message === undefined) continue;
-          if (message.role === "activity") {
+          if (message.role === UI_ROLE.activity) {
             const items = message.activity.items.filter((item) => {
               if (
                 excess <= 0 ||

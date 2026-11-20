@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import type { HistoryPage } from "@/api/chat";
 import type { State, TurnWorkRequestState, TurnWorkState, UiMessage } from "@/stores/types";
 
@@ -52,7 +53,7 @@ export function appendTurnWorkPage(
   authorityBefore: string | null | undefined
 ): { work: TurnWorkState; evictedIds: string[] } {
   const ids = loaded.items.flatMap((item) =>
-    item.role === "activity" || item.role === "reasoning" ? [item.id] : []
+    item.role === UI_ROLE.activity || item.role === UI_ROLE.reasoning ? [item.id] : []
   );
   const held = new Set(ids);
   return {

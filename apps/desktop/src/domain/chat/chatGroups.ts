@@ -1,3 +1,4 @@
+import { INTERACTION_SOURCE } from "@arden-hq/std/message-vocabulary";
 import type { InteractionSender } from "@arden-hq/protocol/chat";
 
 const CHAT_GROUP_WINDOW_MS = 5 * 60_000;
@@ -94,6 +95,6 @@ export function continuesArdenWork(opener: {
   return (
     opener.question_answer !== undefined ||
     opener.agent_result !== undefined ||
-    opener.sender?.from.source === "agent"
+    opener.sender?.from.source === INTERACTION_SOURCE.agent
   );
 }

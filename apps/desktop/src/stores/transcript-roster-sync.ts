@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { isTerminalAgentStatus, type TerminalAgentStatus } from "@/domain/run/agentStatus";
 import { isAgent } from "@/domain/activity/agent";
 import { findBackgroundAgentForActivityItem } from "@/stores/background-agent-domain";
@@ -17,7 +18,7 @@ export function syncTranscriptAgentsFromRoster(
   let next: Map<string, UiMessage> | null = null;
   const changed: string[] = [];
   for (const [messageId, message] of messages) {
-    if (message.role !== "activity") continue;
+    if (message.role !== UI_ROLE.activity) continue;
     let items: ActivityItem[] | null = null;
     for (const [index, item] of message.activity.items.entries()) {
       if (!isAgent(item)) continue;

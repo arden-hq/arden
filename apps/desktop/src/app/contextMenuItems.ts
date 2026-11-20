@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { SEPARATOR } from "@/lib/menu/model";
 import { selectSettledSession } from "@/stores/session-sets";
 import { copyEntry } from "@/lib/menu/menuEntries";
@@ -137,12 +138,12 @@ const chatMessage: NativeMenuResolver = (target) => {
   if (!article || !id || !message?.content.trim()) return null;
   const role = article.classList.contains("board-user") ? "user" : "assistant";
   const prose = article.querySelector(
-    role === "user" ? ".board-user__bubble" : ".board-assistant__prose"
+    role === UI_ROLE.user ? ".board-user__bubble" : ".board-assistant__prose"
   );
   const href = messageHref(id);
   return [
     { id: "reply", label: "Reply", run: () => replyToMessage(id, role) },
-    ...(role === "user"
+    ...(role === UI_ROLE.user
       ? [{ id: "edit", label: "Edit and resend", run: () => editMessage(id) }]
       : []),
     SEPARATOR,

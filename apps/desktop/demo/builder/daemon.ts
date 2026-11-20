@@ -1,3 +1,4 @@
+import { ROLE } from "@arden-hq/std/message-vocabulary";
 import { decodeSourceTitle, type SourceMetadata } from "@arden-hq/protocol/source-titles";
 import { decodeServerEvent } from "@arden-hq/protocol";
 import { automationDecoders } from "@arden-hq/protocol/automations";
@@ -211,7 +212,7 @@ export class Daemon {
   admit(sid: string, runId: string, assistantId: string, user: Json, opts: { announce?: boolean; run?: Json } = {}): string {
     const log = this.log(sid);
     const turnId = String(user.message_id);
-    log.committed.push({ role: "user", ...user, turn_id: turnId, seq: log.committed.length + 1, created_at: this.iso() });
+    log.committed.push({ role: ROLE.user, ...user, turn_id: turnId, seq: log.committed.length + 1, created_at: this.iso() });
     log.run = { run_id: runId, turn_id: turnId, started_at: this.iso() };
     this.emit(
       sid,
@@ -421,7 +422,7 @@ export class Daemon {
   }
 
   private workCalls(row: Json): Json[] {
-    if (row.role !== "assistant" || !Array.isArray(row.tool_calls)) return [];
+    if (row.role !== ROLE.assistant || !Array.isArray(row.tool_calls)) return [];
     return row.tool_calls.filter(isRecord).filter((call) => !isConversationCall(call));
   }
 
@@ -431,8 +432,8 @@ export class Daemon {
       rows.flatMap((row) => this.workCalls(row).map((call) => String(call.id)))
     );
     const messages = rows.flatMap((row): Json[] => {
-      if (row.role === "tool") return workCallIds.has(String(row.tool_call_id)) ? [row] : [];
-      if (row.role !== "assistant") return [];
+      if (row.role === ROLE.tool) return workCallIds.has(String(row.tool_call_id)) ? [row] : [];
+      if (row.role !== ROLE.assistant) return [];
       const calls = this.workCalls(row);
       const parts = Array.isArray(row.output_parts)
         ? row.output_parts
@@ -457,12 +458,12 @@ export class Daemon {
     const rows = this.log(id).committed;
     const results = new Map(
       rows
-        .filter((row) => row.role === "tool" && typeof row.tool_call_id === "string")
+        .filter((row) => row.role === ROLE.tool && typeof row.tool_call_id === "string")
         .map((row) => [String(row.tool_call_id), row] as const)
     );
     return rows.flatMap((row): Json[] => {
-      if (row.role === "tool") return [];
-      if (row.role !== "assistant") return [row];
+      if (row.role === ROLE.tool) return [];
+      if (row.role !== ROLE.assistant) return [row];
       const calls = Array.isArray(row.tool_calls)
         ? row.tool_calls
             .filter(isRecord)
@@ -606,7 +607,7 @@ export class Daemon {
       serve: (p) => {
         const q = query(p);
         const turnId = q.get("turn_id") ?? "";
-        const messages = this.log(q.get("session_id") ?? "").committed.filter((message) => message.turn_id === turnId && message.role !== "user");
+        const messages = this.log(q.get("session_id") ?? "").committed.filter((message) => message.turn_id === turnId && message.role !== ROLE.user);
         return { turn_id: turnId, messages, complete: true };
       }
     },

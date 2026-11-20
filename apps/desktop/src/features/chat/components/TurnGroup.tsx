@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { useDenseArray } from "@/lib/react/useDenseArray";
 import { memo, useEffect, useMemo, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
@@ -65,7 +66,11 @@ export const TurnGroup = memo(function TurnGroup({
     useShallow((state) =>
       candidateIds.flatMap((id) => {
         const message = state.messages.get(id);
-        return [message?.role === "reasoning", message?.sourceIndex, message?.sourcePartIndex];
+        return [
+          message?.role === UI_ROLE.reasoning,
+          message?.sourceIndex,
+          message?.sourcePartIndex
+        ];
       })
     )
   );
@@ -92,8 +97,8 @@ export const TurnGroup = memo(function TurnGroup({
     phases.some((phase) =>
       phase.workIds.some((id) => {
         const message = state.messages.get(id);
-        if (!message || message.role === "user") return false;
-        if (message.role !== "activity") return true;
+        if (!message || message.role === UI_ROLE.user) return false;
+        if (message.role !== UI_ROLE.activity) return true;
         return (message.activity?.items ?? []).some((item) => !isConversationItem(item));
       })
     )

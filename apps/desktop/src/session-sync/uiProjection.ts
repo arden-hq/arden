@@ -1,3 +1,5 @@
+import { INTERACTION_SOURCE } from "@arden-hq/std/message-vocabulary";
+import { UI_ROLE } from "@/stores/types";
 import { continuesArdenWork } from "@/domain/chat/chatGroups";
 import type { ServerEvent } from "@arden-hq/protocol";
 import {
@@ -189,7 +191,7 @@ function buildSessionSelectionUi(
     const sentBack = new Set(selection.answerRetry.messageIds);
     for (const message of draft.items()) {
       if (
-        message.role === "assistant" &&
+        message.role === UI_ROLE.assistant &&
         (sentBack.has(message.id) ||
           (message.sourceMessageId !== undefined && sentBack.has(message.sourceMessageId)))
       ) {
@@ -275,7 +277,7 @@ function applySemanticRowEvent(
       const awaitingInput =
         event.agent_result === undefined &&
         sender?.kind === "message" &&
-        sender.from.source === "agent";
+        sender.from.source === INTERACTION_SOURCE.agent;
       const arrival = isSenderArrival(sender);
       const opened = {
         id: event.turn_id,
@@ -288,7 +290,7 @@ function applySemanticRowEvent(
         event.automation_task_id
           ? {
               ...opened,
-              role: "automation",
+              role: UI_ROLE.automation,
               content: event.automation_prompt ?? "",
               automation: {
                 taskId: event.automation_task_id,
@@ -299,7 +301,7 @@ function applySemanticRowEvent(
             }
           : {
               ...opened,
-              role: "user",
+              role: UI_ROLE.user,
               ...(continuesArdenWork({
                 question_answer: event.question_answer,
                 agent_result: event.agent_result,

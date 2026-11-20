@@ -1,3 +1,4 @@
+import { INTERACTION_KIND, INTERACTION_SOURCE, ROLE } from "@arden-hq/std/message-vocabulary";
 import { setSystemTime } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { act, type ReactNode } from "react";
@@ -34,11 +35,11 @@ export function toolCallRow(id: string, name: ToolName, args: Json, ms: number, 
   };
 }
 export const assistantStep = (id: string, call: ToolCallRow, at: number): Json => ({
-  message_id: id, role: "assistant", content: "", created_at: new Date(at).toISOString(), tool_calls: [call],
+  message_id: id, role: ROLE.assistant, content: "", created_at: new Date(at).toISOString(), tool_calls: [call],
   output_parts: [{ type: "tool_call", tool_call_id: call.id, execution: call.execution, source_index: 0 }]
 });
 export const toolRow = (id: string, at: number, content = "ok", data?: Json): Json => ({
-  message_id: `tool-${id}`, role: "tool", content, tool_call_id: id, created_at: new Date(at).toISOString(), ...(data === undefined ? {} : { data })
+  message_id: `tool-${id}`, role: ROLE.tool, content, tool_call_id: id, created_at: new Date(at).toISOString(), ...(data === undefined ? {} : { data })
 });
 const textRow = (id: string, text: string, at: string): Json => ({ message_id: id, role: "assistant", content: text, created_at: at, output_parts: [{ type: "text", text, phase: "final_answer", source_index: 0 }] });
 
@@ -472,8 +473,8 @@ export class Run {
     const parent = String(row?.parent_session_id);
     const result = { session_id: this.sessionId, name: String(row?.name), content: text, preview: text };
     const delivery = `arrival:del-${this.sessionId}`;
-    const sender = { from: { source: "agent", id: String(row?.public_ref ?? this.sessionId), name: String(row?.name) }, kind: "completion", outcome: "completed" };
-    return this.stage.admit(parent, { message_id: delivery, client_id: delivery, role: "interaction", ...sender, content: "", agent_result: result }, { run: { is_meta_run: true, agent_result: result, interaction: { ...sender, content: "" } } });
+    const sender = { from: { source: INTERACTION_SOURCE.agent, id: String(row?.public_ref ?? this.sessionId), name: String(row?.name) }, kind: INTERACTION_KIND.completion, outcome: "completed" };
+    return this.stage.admit(parent, { message_id: delivery, client_id: delivery, role: ROLE.interaction, ...sender, content: "", agent_result: result }, { run: { is_meta_run: true, agent_result: result, interaction: { ...sender, content: "" } } });
   }
 
   offerChat(target: { readonly id: string; readonly name: string; readonly purpose: string; readonly startsWith: readonly string[]; readonly prompt: string }): ChatOffer {
@@ -519,8 +520,8 @@ export class Run {
         const kickoff = "Start this chat from the thread it continues.";
         offer.opened(stage.admit(target.id, {
           message_id: `thread:${target.id}`, client_id: `thread:${target.id}`, content: kickoff,
-          role: "interaction", kind: "instruction", from: { source: "harness", id: "thread" }, to: { source: "agent", id: target.id }
-        }, { run: { interaction: { kind: "instruction", from: { source: "harness", id: "thread" }, to: { source: "agent", id: target.id }, content: kickoff } } }));
+          role: ROLE.interaction, kind: INTERACTION_KIND.instruction, from: { source: INTERACTION_SOURCE.harness, id: "thread" }, to: { source: INTERACTION_SOURCE.agent, id: target.id }
+        }, { run: { interaction: { kind: INTERACTION_KIND.instruction, from: { source: INTERACTION_SOURCE.harness, id: "thread" }, to: { source: INTERACTION_SOURCE.agent, id: target.id }, content: kickoff } } }));
       }, 0);
       return { choice: settled, session_ref: ref, created: true };
     };

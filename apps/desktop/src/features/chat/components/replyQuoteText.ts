@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import {
   attachedFileNames,
   markdownWords,
@@ -6,7 +7,7 @@ import {
 } from "@arden-hq/protocol/chat";
 
 export function replyAuthor(replyTo: ChatReplyContext): string {
-  return replyTo.role === "assistant" ? "Arden" : "You";
+  return replyTo.role === UI_ROLE.assistant ? "Arden" : "You";
 }
 
 export function replyExcerpt(replyTo: ChatReplyContext): string {

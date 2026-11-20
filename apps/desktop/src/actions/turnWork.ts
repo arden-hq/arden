@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { getTurnWorkApi, type HistoryPage } from "@/api/chat";
 import { historyMessagesToUi, turnBoundaries } from "@/stores/history-response";
 import { getState, type UiMessage } from "@/stores";
@@ -55,7 +56,7 @@ function withHistoryAddress(
   turnId: string
 ): UiMessage[] {
   return items.map((item): UiMessage =>
-    item.role === "activity"
+    item.role === UI_ROLE.activity
       ? {
           ...item,
           activity: {

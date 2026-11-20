@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { isApprovalMode } from "@arden-hq/protocol/permissions";
 import type { PendingSteer, UiMessage, UiMessageImage } from "@/stores/types";
 import type { ChatApprovalMode, ChatReplyContext, ChatSentFrom } from "@arden-hq/protocol/chat";
@@ -209,7 +210,7 @@ function decodeStoredPendingSteer(value: unknown): PendingSteer | undefined {
     ...(isApprovalMode(value.approvalMode) ? { approvalMode: value.approvalMode } : {}),
     message: {
       id: value.clientId,
-      role: "user",
+      role: UI_ROLE.user,
       ...(typeof value.turnId === "string" ? { turnId: value.turnId } : {}),
       sourceMessageId: value.clientId,
       content: value.content,
@@ -238,7 +239,7 @@ function decodeReplyContext(value: unknown): ChatReplyContext | undefined {
     !isRecord(value) ||
     typeof value.messageId !== "string" ||
     value.messageId.length === 0 ||
-    (value.role !== "user" && value.role !== "assistant") ||
+    (value.role !== UI_ROLE.user && value.role !== UI_ROLE.assistant) ||
     typeof value.content !== "string"
   ) {
     return undefined;

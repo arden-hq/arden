@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import type { ActivityItemPatch, UiMessage } from "@/stores/types";
 import { withMergedActivityItem } from "@/stores/transcript-rows";
 import { activityItemsOf } from "@/stores/activity-item";
@@ -52,7 +53,9 @@ export function withLocalRow(local: LocalTranscript, row: UiMessage): LocalTrans
     rows,
     order: local.rows.has(row.id) ? local.order : [...local.order, row.id],
     replacementId:
-      local.hiddenAfter !== undefined && local.replacementId === undefined && row.role === "user"
+      local.hiddenAfter !== undefined &&
+      local.replacementId === undefined &&
+      row.role === UI_ROLE.user
         ? row.id
         : local.replacementId
   };
@@ -90,7 +93,7 @@ export function overlayLocalRows(
 } {
   const confirmsMessage = (id: string): boolean => {
     const row = canonical.get(id);
-    return row !== undefined && !(row.role === "user" && row.turnShell === true);
+    return row !== undefined && !(row.role === UI_ROLE.user && row.turnShell === true);
   };
   const replacementAccepted =
     local.replacementId !== undefined && confirmsMessage(local.replacementId);

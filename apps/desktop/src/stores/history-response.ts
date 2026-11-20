@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import { approvalFromSnapshot } from "@/domain/approval/approvalSnapshot";
 import { pendingConnectionFromSnapshot } from "@/domain/approval/connectionSnapshot";
 import type {
@@ -173,7 +174,7 @@ function turnShellOwner(
   const endedAt = Date.parse(shell.ended_at);
   return {
     id: shell.turn_id,
-    role: "user",
+    role: UI_ROLE.user,
     turnId: shell.turn_id,
     turnShell: true,
     suppressEntryMotion: true,
@@ -335,8 +336,8 @@ export function turnBoundaries(rows: Iterable<UiMessage>, turnId: string): Sourc
   const positions: SourcePosition[] = [];
   for (const row of rows) {
     if (row.turnId !== turnId || row.sourceIndex === undefined) continue;
-    if (row.role === "activity" || row.role === "reasoning") continue;
-    if (row.role === "user" && bringsNothingToDraw(row)) continue;
+    if (row.role === UI_ROLE.activity || row.role === UI_ROLE.reasoning) continue;
+    if (row.role === UI_ROLE.user && bringsNothingToDraw(row)) continue;
     positions.push({ sourceIndex: row.sourceIndex, sourcePartIndex: row.sourcePartIndex });
   }
   return positions;

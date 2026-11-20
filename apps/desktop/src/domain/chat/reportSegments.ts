@@ -1,3 +1,4 @@
+import { UI_ROLE } from "@/stores/types";
 import type { MessageSegment } from "@/domain/chat/messageSegments";
 import type { TranscriptDisplayMeta } from "@/stores/transcript-display";
 
@@ -8,7 +9,7 @@ export function reportSegmentStarts(
   owner: ReportOwner | undefined
 ): boolean {
   if (segment === undefined) return false;
-  if (segment.userId === null && segment.childIds.length > 0 && owner?.role !== "automation")
+  if (segment.userId === null && segment.childIds.length > 0 && owner?.role !== UI_ROLE.automation)
     return false;
   return owner?.hasSenderRow ?? false;
 }

@@ -1,3 +1,5 @@
+import { INTERACTION_SOURCE, ROLE } from "@arden-hq/std/message-vocabulary";
+import { UI_ROLE } from "@/stores/types";
 import { CONTENT_LINE } from "@/components/ui/ListRow";
 import { SurfaceHead } from "@/components/layout/Layout";
 import { ActivityLane } from "@/features/chat/components/ActivityLane";
@@ -68,18 +70,25 @@ import { Badge } from "@/components/ui/Badge";
 import { WorkflowDelivery } from "@/features/chat/components/WorkflowWork";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
 
+const PEEK_ROLE = {
+  user: UI_ROLE.user,
+  assistant: UI_ROLE.assistant,
+  error: UI_ROLE.error,
+  workflow: "workflow"
+} as const;
+
 type AgentChatReply =
   | AgentChatTextReply
   | {
       id: string;
-      role: "workflow";
+      role: typeof PEEK_ROLE.workflow;
       content: "";
       workflowRef: string;
     };
 
 interface AgentChatTextReply {
   id: string;
-  role: "user" | "assistant" | "error";
+  role: typeof PEEK_ROLE.user | typeof PEEK_ROLE.assistant | typeof PEEK_ROLE.error;
   content: string;
   streaming?: boolean;
   trace?: ActivityItem[] | undefined;
@@ -111,7 +120,7 @@ function agentChatTranscript(
     const firstId = pendingTrace[0]?.id ?? "unknown";
     out.push({
       id: `trace-only:${firstId}`,
-      role: "assistant",
+      role: PEEK_ROLE.assistant,
       content: "",
       trace: pendingTrace
     });
@@ -120,25 +129,25 @@ function agentChatTranscript(
   for (const item of items) {
     const display = transcriptDisplayMeta(item);
     if (display.isCorrespondence) continue;
-    if (item.role === "user" && item.sender?.from.source === "workflow") {
+    if (item.role === UI_ROLE.user && item.sender?.from.source === INTERACTION_SOURCE.workflow) {
       flushPendingTrace();
       out.push({
         id: item.id,
-        role: "workflow",
+        role: PEEK_ROLE.workflow,
         content: "",
         workflowRef: item.sender.from.id
       });
       continue;
     }
-    if (item.role === "error") {
+    if (item.role === UI_ROLE.error) {
       flushPendingTrace();
       out.push({ id: item.id, role: item.role, content: item.content });
       continue;
     }
-    if (item.role === "activity") {
+    if (item.role === UI_ROLE.activity) {
       pendingTrace.push(...item.activity.items);
     }
-    if (item.role !== "user" && item.role !== "assistant") continue;
+    if (item.role !== UI_ROLE.user && item.role !== UI_ROLE.assistant) continue;
     if (
       isHiddenTranscriptMessage({
         role: item.role,
@@ -149,7 +158,7 @@ function agentChatTranscript(
       continue;
     }
     if (!item.content.trim()) continue;
-    if (item.role === "user") {
+    if (item.role === UI_ROLE.user) {
       flushPendingTrace();
       out.push({
         id: item.id,
@@ -175,21 +184,26 @@ function agentChatTranscript(
   }
   flushPendingTrace();
   for (const turnId of savedTurns)
-    out.push({ id: `saved-work:${turnId}`, role: "assistant", content: "", savedTurnId: turnId });
+    out.push({
+      id: `saved-work:${turnId}`,
+      role: PEEK_ROLE.assistant,
+      content: "",
+      savedTurnId: turnId
+    });
   const current = items.findLast(
     (item) =>
       selection.run.kind === "running" &&
       item.turnId === selection.run.turnId &&
-      (item.role === "assistant" ||
-        item.role === "activity" ||
-        item.role === "reasoning" ||
-        item.role === "user" ||
-        item.role === "automation")
+      (item.role === UI_ROLE.assistant ||
+        item.role === UI_ROLE.activity ||
+        item.role === UI_ROLE.reasoning ||
+        item.role === UI_ROLE.user ||
+        item.role === UI_ROLE.automation)
   );
   return {
     replies: out,
     answering: isAnsweringMessage(current),
-    reasoning: current?.role === "reasoning" ? current : undefined
+    reasoning: current?.role === UI_ROLE.reasoning ? current : undefined
   };
 }
 
@@ -320,7 +334,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
       sessionView.kind !== "failed");
   const liveStands = firstSendPending || sending || running;
   const liveSegment =
-    liveStands && lastReply?.role === "assistant" && !lastReply.content.trim()
+    liveStands && lastReply?.role === PEEK_ROLE.assistant && !lastReply.content.trim()
       ? lastReply
       : undefined;
   const liveSteps = useMemo(() => liveSegment?.trace ?? [], [liveSegment]);
@@ -413,7 +427,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
   };
 
   const spawnItem = useMemo(() => {
-    if (root?.role !== "activity" || !sessionId) return null;
+    if (root?.role !== UI_ROLE.activity || !sessionId) return null;
     return (
       root.activity.items
         .filter(isAgent)
@@ -430,7 +444,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
   const loadedSkills = useMemo(
     () =>
       loadedSkillNames(
-        replies.flatMap((reply) => (reply.role === "assistant" ? (reply.trace ?? []) : []))
+        replies.flatMap((reply) => (reply.role === PEEK_ROLE.assistant ? (reply.trace ?? []) : []))
       ),
     [replies]
   );
@@ -443,7 +457,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
     !spawnPrompt &&
     sessionView.kind === "ready" &&
     replies.length > 0 &&
-    replies[0]?.role !== "user";
+    replies[0]?.role !== PEEK_ROLE.user;
   useEffect(() => {
     if (!needsFetchedPrompt || sessionId === null) return;
     if (fetchedPrompt?.sessionId === sessionId) return;
@@ -453,7 +467,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
         if (!active) return;
         const first = history.messages.find(
           (message) =>
-            message.role === "interaction" &&
+            message.role === ROLE.interaction &&
             message.kind === "assignment" &&
             message.content.trim()
         );
@@ -614,13 +628,13 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
                 <PeekUserContent content={submitted} />
               </div>
             )}
-            {pinnedPrompt && replies[0]?.role !== "user" && (
+            {pinnedPrompt && replies[0]?.role !== PEEK_ROLE.user && (
               <div className="board-user agent-chat-peek__reply" data-role="user">
                 <PeekUserContent content={pinnedPrompt} kind="brief" />
               </div>
             )}
             {shownReplies.map((reply) => {
-              if (reply.role === "workflow")
+              if (reply.role === PEEK_ROLE.workflow)
                 return sessionId !== null && reply.workflowRef ? (
                   <WorkflowDelivery
                     key={`${sessionId}:${reply.id}`}
@@ -628,9 +642,9 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
                     sessionId={sessionId}
                   />
                 ) : null;
-              if (reply.role === "error")
+              if (reply.role === PEEK_ROLE.error)
                 return <InlineError key={reply.id}>{reply.content}</InlineError>;
-              return reply.role === "assistant" ? (
+              return reply.role === UI_ROLE.assistant ? (
                 <div
                   key={reply.id}
                   data-scroll-key={reply.id}
