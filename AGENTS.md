@@ -187,6 +187,12 @@ every PR description in this shape
 </details>
 ```
 
+A PR that changes `apps/` needs exactly one release label, or the Release label
+check fails. Add it when you open the PR, for example
+`gh pr create --label "release: patch"`: `major`, `minor` or `patch` for a
+change people see in the app, `none` for one they do not. `just release` reads
+these labels to pick the next version (`docs/releasing.md`).
+
 # Engine
 
 The engine (server, protocol, libraries) is the public repo `arden-engine`. It is a
