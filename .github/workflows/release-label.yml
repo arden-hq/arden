@@ -11,6 +11,7 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  issues: read
 
 jobs:
   release-label:
@@ -21,16 +22,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
           files="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')"
           if ! grep -qE '^apps/' <<<"$files"; then
             echo "No change under apps/: no release label needed."
             exit 0
           fi
-          count="$(jq -r '.[]' <<<"$LABELS" | grep -cxE 'release: (major|minor|patch|none)' || true)"
+          labels="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name')"
+          count="$(grep -cxE 'release: (major|minor|patch|none)' <<<"$labels" || true)"
           if [ "$count" != 1 ]; then
             echo "::error::Changes apps/: add exactly one label: release: major, release: minor, release: patch or release: none (has $count)."
             exit 1
           fi
-          echo "Release label: $(jq -r '.[]' <<<"$LABELS" | grep -xE 'release: .*')"
+          echo "Release label: $(grep -xE 'release: .*' <<<"$labels")"

@@ -85,6 +85,13 @@ export async function renameSessionApi(sessionId: string, name: string): Promise
   });
 }
 
+export async function setSessionModelApi(sessionId: string, model: string | null): Promise<void> {
+  await apiDecoded(sessionRoutes.model(sessionId), sessionDecoders.modelResponse, {
+    method: "PUT",
+    body: sessionRequests.setModel(model)
+  });
+}
+
 export async function clearSessionApi(sessionId: string): Promise<void> {
   await apiDecoded(sessionRoutes.clear, sessionDecoders.clearResponse, {
     method: "POST",

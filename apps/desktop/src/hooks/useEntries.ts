@@ -41,7 +41,8 @@ import {
   archiveSession,
   askToRenameChat,
   branchAtMessage,
-  confirmArchiveChat
+  confirmArchiveChat,
+  setChatModel
 } from "@/actions/sessions";
 import { confirmWithOwner } from "@/lib/desktop/ask";
 import { createSpace } from "@/actions/spaces/effects";
@@ -61,7 +62,7 @@ import { compactSessionApi } from "@/api/core";
 import { formatRelativePast } from "@/lib/format/format";
 import { copyText } from "@/lib/desktop/clipboard";
 import { lastAssistantId } from "@/lib/menu/commandEntries/filter";
-import { buildProviderView, buildThemeView } from "@/lib/menu/commandEntries/views";
+import { buildProviderView, buildThemeView, modelLabel } from "@/lib/menu/commandEntries/views";
 import { updateModelSettingsOptimistic } from "@/actions/server";
 import type { CommandEntry } from "@/lib/menu/commandEntries/types";
 import type { ThemeChoice } from "@/stores/types";
@@ -89,10 +90,32 @@ export function useEntries(): CommandEntry[] {
   const chatPermission = useChatPermission(currentSessionId);
   const { mode: approvalMode, lock: permissionLock } = chatPermission;
   const { setMode: setApprovalMode } = chatPermission;
-  const currentChatModel = serverConfig?.models.chat.modelId ?? undefined;
+  const defaultChatModel = serverConfig?.models.chat.modelId ?? undefined;
+  const sessionChatModel = useStore((s) =>
+    s.currentSessionId ? sessionById(s.sessions, s.currentSessionId)?.chat_model : undefined
+  );
+  const currentChatModel = sessionChatModel ?? defaultChatModel;
 
   return useMemo(() => {
     const entries: CommandEntry[] = [];
+
+    if (serverModels && serverModels.providers.length > 0) {
+      const providers = serverModels.providers;
+      entries.push({
+        id: "suggested:model",
+        section: "suggested",
+        label: "Model",
+        hint: currentChatModel ? modelLabel(providers, currentChatModel) : undefined,
+        icon: Bot,
+        children: () =>
+          buildProviderView(providers, currentChatModel, (model) =>
+            currentSessionId
+              ? setChatModel(currentSessionId, model)
+              : updateModelSettingsOptimistic({ chatModelId: model })
+          ),
+        search: "model switch chat provider anthropic openai gpt claude gemini"
+      });
+    }
 
     entries.push({
       id: "suggested:new-session",
@@ -283,21 +306,6 @@ export function useEntries(): CommandEntry[] {
       run: openProcesses,
       search: "processes activity monitor cpu memory resources commands"
     });
-
-    if (serverModels && serverModels.providers.length > 0) {
-      entries.push({
-        id: "open:switch-model",
-        section: "open",
-        label: "Switch model",
-        hint: currentChatModel,
-        icon: Bot,
-        children: () =>
-          buildProviderView(serverModels.providers, currentChatModel, (model) =>
-            updateModelSettingsOptimistic({ chatModelId: model })
-          ),
-        search: "switch model chat provider anthropic openai"
-      });
-    }
 
     for (const space of spacesOverview?.spaces ?? []) {
       entries.push({

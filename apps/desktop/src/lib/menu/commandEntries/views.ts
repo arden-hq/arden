@@ -2,10 +2,18 @@ import { countOf } from "@arden-hq/std/count";
 import type { ModelOption, ModelProvider } from "@arden-hq/protocol/models";
 import { Bot, Layers, Monitor, Moon, Sun, type ArdenIcon } from "@/components/icons";
 import type { ThemeChoice } from "@/stores";
-import { modelName, providerName } from "@/lib/models/modelNames";
+import { modelName, prettyModelName, providerName } from "@/lib/models/modelNames";
 import type { CommandView } from "@/lib/menu/commandEntries/types";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { showNotice } from "@/lib/toast/toast";
+
+export function modelLabel(providers: ReadonlyArray<ModelProvider>, model: string): string {
+  for (const provider of providers) {
+    const option = provider.models.find((candidate) => candidate.id === model);
+    if (option) return modelName(option);
+  }
+  return prettyModelName(model);
+}
 
 export function buildProviderView(
   providers: ReadonlyArray<ModelProvider>,
@@ -51,7 +59,7 @@ function buildModelView(
             showNotice(
               {
                 title: "Couldn’t switch the model",
-                detail: reportActionFailure("switch default chat model", error, {
+                detail: reportActionFailure("switch chat model", error, {
                   context: { model }
                 }),
                 status: { word: "failed", tone: "danger" }

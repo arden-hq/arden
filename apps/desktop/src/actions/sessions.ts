@@ -20,6 +20,7 @@ import {
   listSessionsPageApi,
   permanentlyDeleteSessionApi,
   renameSessionApi,
+  setSessionModelApi,
   splitSessionCollections,
   restoreSessionApi,
   runningWorkOf,
@@ -414,6 +415,21 @@ export async function renameSession(sessionId: string, name: string): Promise<vo
     void refreshOpenSpaceDetail();
     void refreshQuestions();
     invalidateHomeLetter();
+  } catch (error) {
+    void refreshSessions();
+    throw error;
+  }
+}
+
+export async function setChatModel(sessionId: string, model: string): Promise<void> {
+  const s = getState();
+  s.setSessions(
+    s.sessions.map((sess) =>
+      sess.session_id === sessionId ? { ...sess, chat_model: model } : sess
+    )
+  );
+  try {
+    await setSessionModelApi(sessionId, model);
   } catch (error) {
     void refreshSessions();
     throw error;
