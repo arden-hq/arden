@@ -132,8 +132,7 @@ export const NOTCH = {
   swapIn: 0.2,
   message: 0.22,
   bar: 1.9,
-  draw: 0.35,
-  drawDelay: 0.15,
+  glow: 1.6,
   shake: 0.42
 } as const;
 

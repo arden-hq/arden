@@ -30,6 +30,35 @@
   opacity: 0;
   pointer-events: none;
 }
+/* Work ended well: green light round the body's edge rises once and fades. The box is
+   sized like the shadow; the light is its own layer so only its opacity animates. */
+.notch-shape__glow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+.notch-shape__glow::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    0 0 4px 1px var(--success),
+    0 0 14px 3px rgb(from var(--success) r g b / 0.8),
+    0 4px 36px 10px rgb(from var(--success) r g b / 0.45);
+  opacity: 0;
+  /* It only fades, with no movement, so it keeps its time when motion is reduced. */
+  --motion-reduced: var(--motion-notch-glow);
+}
+.notch-shape__glow[data-glow]::after {
+  animation: notch-glow var(--motion-notch-glow) ease-out;
+}
+@keyframes notch-glow {
+  18% {
+    opacity: 1;
+  }
+}
 /* Work failed: one small shake. */
 .notch-shape[data-shake] {
   animation: notch-shake var(--motion-notch-shake) ease-out;
@@ -143,20 +172,7 @@
   stroke-width: 3.6;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-.notch-glyph[data-kind="done"] {
-  stroke: var(--success);
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: notch-draw var(--motion-notch-draw) var(--motion-notch-draw-delay) ease-out forwards;
-}
-.notch-glyph[data-kind="failed"] {
   stroke: var(--danger);
-}
-@keyframes notch-draw {
-  to {
-    stroke-dashoffset: 0;
-  }
 }
 
 /* The row at the open card's top left: the working places, or the way back to the list. */
@@ -543,9 +559,5 @@
     .notch-foot[data-failed],
     .notch-choices[data-failed]
   ) {
-  animation: none;
-}
-:where(:root[data-reduce-motion="true"]) .notch-glyph[data-kind="done"] {
-  stroke-dashoffset: 0;
   animation: none;
 }

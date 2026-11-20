@@ -131,6 +131,7 @@ export function NotchShape({
   active,
   nudge,
   shake,
+  glow,
   tiles,
   lead,
   press,
@@ -153,6 +154,8 @@ export function NotchShape({
   readonly nudge: boolean;
   /** Each new name shakes the body once: work that failed. */
   readonly shake: string | undefined;
+  /** Each new name makes the body's edge glow green once: work that ended well. */
+  readonly glow: string | undefined;
   readonly tiles: readonly NotchTile[];
   /** The tile that is the mark beside the camera and the open card's tile. */
   readonly lead: string | undefined;
@@ -175,6 +178,7 @@ export function NotchShape({
   const shape = useRef<HTMLDivElement>(null);
   const halo = useRef<HTMLDivElement>(null);
   const shadow = useRef<HTMLDivElement>(null);
+  const light = useRef<HTMLDivElement>(null);
   const fill = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const tabsBox = useRef<HTMLDivElement>(null);
@@ -264,14 +268,14 @@ export function NotchShape({
       tabsRow.style.opacity = String(smooth(0.6, 1, e));
       tabsRow.style.pointerEvents = reach ? "auto" : "none";
     }
-    const cast = shadow.current;
-    if (cast !== null) {
-      cast.style.transform = `translateX(${centre - width / 2}px)`;
-      cast.style.width = `${width}px`;
-      cast.style.height = `${height}px`;
-      cast.style.borderRadius = `0 0 ${rb.get()}px ${rb.get()}px`;
-      cast.style.opacity = String(e);
+    for (const box of [shadow.current, light.current]) {
+      if (box === null) continue;
+      box.style.transform = `translateX(${centre - width / 2}px)`;
+      box.style.width = `${width}px`;
+      box.style.height = `${height}px`;
+      box.style.borderRadius = `0 0 ${rb.get()}px ${rb.get()}px`;
     }
+    if (shadow.current !== null) shadow.current.style.opacity = String(e);
     const margin = halo.current;
     if (margin !== null) {
       const pad = isOpen ? HALO : 0;
@@ -368,6 +372,14 @@ export function NotchShape({
     void body.offsetWidth;
     body.setAttribute("data-shake", "");
   }, [shake]);
+
+  useEffect(() => {
+    const box = light.current;
+    if (glow === undefined || box === null) return;
+    box.removeAttribute("data-glow");
+    void box.offsetWidth;
+    box.setAttribute("data-glow", "");
+  }, [glow]);
 
   useImperativeHandle(ref, () => {
     const boxOf = (home: HTMLElement): Box => {
@@ -566,6 +578,7 @@ export function NotchShape({
       >
         <div ref={halo} className="notch-shape__halo" />
         <div ref={shadow} className="notch-shape__shadow" />
+        <div ref={light} className="notch-shape__glow" />
         <div
           ref={fill}
           className="notch-shape__fill"

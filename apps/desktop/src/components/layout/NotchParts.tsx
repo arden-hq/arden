@@ -114,20 +114,20 @@ export function NotchBack({
 
 /**
  * The signal on the right of the camera: an amber dot while Arden waits on the owner, a
- * green check that draws itself when work ends, a red exclamation mark when it fails. It
- * never says so in words; `label` is its accessible name.
+ * red exclamation mark when work fails. Work that ends well has no mark: the body glows
+ * (`NotchShape`'s `glow`). It never says so in words; `label` is its accessible name.
  */
 export function NotchSignal({
   kind,
   label
 }: {
-  readonly kind: "asks" | "done" | "failed";
+  readonly kind: "asks" | "failed";
   readonly label: string;
 }): ReactElement {
   if (kind === "asks") return <StatusMark kind="dot" tone="warn" label={label} />;
   return (
-    <svg className="notch-glyph" data-kind={kind} viewBox="0 0 24 24" role="img" aria-label={label}>
-      {kind === "done" ? <path d={TICK_PATH} pathLength={1} /> : <path d="M12 5v8.5M12 18.6v.4" />}
+    <svg className="notch-glyph" viewBox="0 0 24 24" role="img" aria-label={label}>
+      <path d="M12 5v8.5M12 18.6v.4" />
     </svg>
   );
 }

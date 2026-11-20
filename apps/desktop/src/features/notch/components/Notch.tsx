@@ -252,11 +252,13 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }) {
     ];
 
   let trail: ReactNode;
-  if (peek !== undefined)
-    trail = peek.failed ? (
-      <NotchSignal key={peek.id} kind="failed" label="Failed" />
-    ) : (
-      <NotchSignal key={peek.id} kind="done" label="Done" />
+  if (peek?.failed === true) trail = <NotchSignal key={peek.id} kind="failed" label="Failed" />;
+  // Work that ended well has no mark, only the glow: a screen reader still hears it.
+  else if (peek !== undefined)
+    trail = (
+      <span key={peek.id} className="sr-only" role="status">
+        Done
+      </span>
     );
   else if (view.asks.length > 0) trail = <NotchSignal kind="asks" label="Waiting for you" />;
 
@@ -288,6 +290,7 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }) {
         active={closedLead !== undefined || peek !== undefined}
         nudge={resting || (peek !== undefined && !open)}
         shake={peek?.failed === true ? peek.id : undefined}
+        glow={peek?.failed === false ? peek.id : undefined}
         tiles={tiles}
         lead={lead}
         press={open ? press : undefined}
