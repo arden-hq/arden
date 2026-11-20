@@ -41,7 +41,8 @@ export function SpaceMark({
       key: spaceKey,
       state: "idle",
       look: DEFAULT_LOOK,
-      contrast
+      contrast,
+      surface: element.closest('[data-surface="inverse"]') ? "inverse" : "page"
     };
     entry.current = made;
     return registerMark(made);

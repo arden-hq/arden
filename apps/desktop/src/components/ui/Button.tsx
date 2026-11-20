@@ -148,6 +148,7 @@ export function Button({
       type={type ?? "button"}
       data-text-role={textRole}
       data-variant={variant}
+      data-surface={variant === "primary" ? "inverse" : undefined}
       data-tone={tone}
       data-size={size}
       data-active={pressed}

@@ -5,6 +5,7 @@ import {
   type RenderedContinuityRecord
 } from "@/api/continuity";
 import { isApiStatus } from "@/api/core";
+import { reportActionFailure } from "@/lib/format/actionFailure";
 import { createRemoteCollection, type RemoteEntry } from "@/lib/data/remoteCollection";
 
 export type SpaceContinuityEntry = RemoteEntry<SpaceContinuityStateResponse | null>;
@@ -45,10 +46,8 @@ export async function acknowledgeContinuity(
     await refreshSpaceContinuity(spaceId);
     return true;
   } catch (error) {
-    if (isApiStatus(error, 409)) {
-      await refreshSpaceContinuity(spaceId);
-      return true;
-    }
+    reportActionFailure("Seen state save", error, { context: { spaceId } });
+    if (isApiStatus(error, 409)) await refreshSpaceContinuity(spaceId);
     return false;
   } finally {
     if (acknowledging.get(spaceId) === signature) acknowledging.delete(spaceId);

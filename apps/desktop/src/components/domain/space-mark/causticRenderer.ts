@@ -89,7 +89,10 @@ export interface MarkEntry {
   state: SpaceMarkState;
   look: SpaceMarkLook;
   contrast: boolean;
+  readonly surface: MarkSurface;
 }
+
+type MarkSurface = "page" | "inverse";
 
 interface Appearance {
   readonly still: boolean;
@@ -379,9 +382,10 @@ function draw(
   entry: MarkEntry,
   live: Live,
   elapsed: number,
-  { still, dark, density }: Appearance,
+  { still, dark: pageDark, density }: Appearance,
   first: boolean
 ): MarkFrame | undefined {
+  const dark = pageDark !== (entry.surface === "inverse");
   if (live.width < 2 || !entry.canvas.isConnected) return undefined;
   const slot = SLOT[entry.state];
   const dt = elapsed;

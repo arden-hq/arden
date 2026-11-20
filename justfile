@@ -32,6 +32,7 @@ check:
     bun run check:ios
     bun run css:spin
     bun run css:loops
+    bun run css:overflow
     bun run css:layers
     bun run --cwd apps/desktop check:compiler
     bun run lint

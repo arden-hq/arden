@@ -4,7 +4,7 @@
   border-radius: var(--r-control);
   overflow: hidden;
 }
-.split-action > .arden-button {
+.split-action > :is(.arden-button, .arden-icon-button) {
   border-radius: 0;
 }
 .split-action > .arden-button:first-child {

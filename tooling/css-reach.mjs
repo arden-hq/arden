@@ -34,7 +34,7 @@ const parentPlacement = new Map([
     ['[data-selection-track="instruments"] :is([data-selection-value], .arden-icon-button[data-icon-footprint="padded"])', ["padding"]]
   ])],
   ["split-action.css", new Map([
-    [".split-action > .arden-button", ["border-radius"]]
+    [".split-action > :is(.arden-button, .arden-icon-button)", ["border-radius"]]
   ])]
 ])
 const placementProperties = (name, selector) => {
