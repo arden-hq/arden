@@ -1,10 +1,15 @@
 import { isShellCommandTool } from "@/domain/approval/approvalCommand";
 import { equalChatGroupMarks, type ChatGroupMark } from "@/domain/chat/chatGroups";
 import { handoffSource } from "@/domain/chat/handoff";
-import { hasSenderRow, isRoutineCompletion } from "@/domain/chat/senders";
+import {
+  hasSenderRow,
+  isInternalWork,
+  isRoutineCompletion,
+  senderDrawsRow
+} from "@/domain/chat/senders";
 import { hasVisibleTurnWork } from "@/domain/chat/turnWorkVisibility";
-import { isAskCall, isInternalWorkMessage } from "@arden-hq/protocol/views";
-import type { AssistantMessage, Role, UiMessage } from "@/stores/types";
+import { isAskCall } from "@arden-hq/protocol/views";
+import type { AssistantMessage, Role, UiMessage, UiMessageOf } from "@/stores/types";
 
 type TranscriptPhaseRole = "card" | "input" | "work" | "report" | "message";
 
@@ -12,7 +17,8 @@ export interface TranscriptDisplayMeta {
   groupMark: ChatGroupMark;
   role: Role;
   turnId: string | null;
-  isMeta: boolean;
+  /** A prompt row that draws nothing (see `isHiddenUserRow`). */
+  hiddenPrompt: boolean;
   startsTurn: boolean;
   hasAssistantText: boolean;
   hasConversationContent: boolean;
@@ -35,7 +41,7 @@ export interface TranscriptDisplayMeta {
 export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta {
   const prompt = message.role === "user" || message.role === "automation" ? message : undefined;
   const sender = hasSenderRow(message);
-  const isMeta = isHiddenUserRow(message);
+  const hiddenPrompt = isHiddenUserRow(message);
   const activity = message.role === "activity" ? message.activity : undefined;
   const hasWorkItems =
     activity?.items.some(
@@ -44,7 +50,7 @@ export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta
         item.presentation !== "status" &&
         !isAskCall(item.kind)
     ) ?? false;
-  const correspondence = isInternalWorkMessage(message);
+  const correspondence = isInternalWork(message);
   const askOnly =
     activity !== undefined &&
     activity.items.length > 0 &&
@@ -60,17 +66,18 @@ export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta
     groupMark: messageChatGroupMark(message),
     role: message.role,
     turnId: message.turnId ?? null,
-    isMeta,
+    hiddenPrompt,
     startsTurn: prompt?.startsTurn !== false,
     hasAssistantText: message.role === "assistant" && message.content.trim().length > 0,
     hasConversationContent:
-      (message.role === "user" && !isMeta && !correspondence) ||
+      (message.role === "user" && !hiddenPrompt && !correspondence) ||
       message.role === "automation" ||
       (message.role === "assistant" && message.content.trim().length > 0) ||
       message.role === "error" ||
       message.role === "status" ||
       (activity?.items.some((item) => item.presentation === "conversation") ?? false),
-    hasTraceContent: !correspondence && (hasWorkItems || (isMeta && sender) || hasPagedToolWork),
+    hasTraceContent:
+      !correspondence && (hasWorkItems || (hiddenPrompt && sender) || hasPagedToolWork),
     phaseRole,
     assistantPhase: message.role === "assistant" ? message.assistantPhase : undefined,
     userContent: userContentOf(message),
@@ -83,7 +90,7 @@ export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta
     hasSenderRow: sender,
     continuityEnvelope:
       message.role === "user" && !correspondence ? message.communication : undefined,
-    questionAnswerId: message.role === "user" ? message.questionAnswerId : undefined,
+    questionAnswerId: message.role === "user" ? steeredAnswerId(message) : undefined,
     agentTerminalCount:
       activity?.items.filter(
         (item) => isShellCommandTool(item.kind) && item.toolExecution !== "provider"
@@ -110,14 +117,37 @@ export function messageChatGroupMark(
   };
 }
 
+/** A prompt row that draws nothing in the chat: one that brings nothing to
+ *  draw, or work input kept for the main agent. */
 export function isHiddenUserRow(message: UiMessage): boolean {
-  if (message.role !== "user") return false;
-  return (
-    isInternalWorkMessage(message) ||
-    (message.isMeta === true &&
-      handoffSource(message) === null &&
-      message.forwardedFrom === undefined)
+  return message.role === "user" && (isInternalWork(message) || bringsNothingToDraw(message));
+}
+
+/** A prompt row with nothing of its own to draw: a notice (a letter or an
+ *  update), a turn's stand-in, an answer that opened its own turn, or a row the
+ *  person did not write whose payload and sender have no row. The person's own
+ *  words always draw. */
+export function bringsNothingToDraw(message: UiMessageOf<"user">): boolean {
+  if (message.communication !== undefined || message.update !== undefined) return true;
+  const sender = message.sender;
+  if (sender === undefined)
+    return (
+      message.turnShell === true ||
+      (message.questionAnswerId !== undefined && steeredAnswerId(message) === undefined)
+    );
+  return !(
+    message.agentResult !== undefined ||
+    message.fromChat !== undefined ||
+    message.forwardedFrom !== undefined ||
+    message.connection !== undefined ||
+    senderDrawsRow(sender)
   );
+}
+
+/** The question an answer taken into a running turn settles: it draws as that
+ *  question's answered card. */
+export function steeredAnswerId(message: UiMessageOf<"user">): string | undefined {
+  return message.startsTurn === false ? message.questionAnswerId : undefined;
 }
 
 function phaseRoleOf(
@@ -144,7 +174,7 @@ function sameTranscriptDisplayMeta(
     equalChatGroupMarks(left.groupMark, right.groupMark) &&
     left.role === right.role &&
     left.turnId === right.turnId &&
-    left.isMeta === right.isMeta &&
+    left.hiddenPrompt === right.hiddenPrompt &&
     left.startsTurn === right.startsTurn &&
     left.hasAssistantText === right.hasAssistantText &&
     left.hasConversationContent === right.hasConversationContent &&
@@ -215,10 +245,10 @@ export function createTurnDisplaySelector(ids: readonly string[]) {
 function userContentOf(message: UiMessage): string | null {
   if (message.role === "automation") return `Automation: ${message.automation.name}`;
   return message.role === "user" &&
-    !message.isMeta &&
+    !isHiddenUserRow(message) &&
     message.questionAnswerId === undefined &&
     handoffSource(message) === null &&
-    !isInternalWorkMessage(message)
+    !isInternalWork(message)
     ? message.content.trim()
     : null;
 }

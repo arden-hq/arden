@@ -29,9 +29,8 @@ function failedTurnPrompt(view: TranscriptView, errorId: string): UiMessageOf<"u
     if (
       message?.role === "user" &&
       message.turnId === error.turnId &&
-      message.isMeta !== true &&
       message.turnShell !== true &&
-      message.interaction === undefined &&
+      message.sender === undefined &&
       message.questionAnswerId === undefined &&
       message.connection === undefined &&
       (message.content.trim() !== "" || (message.images?.length ?? 0) > 0)

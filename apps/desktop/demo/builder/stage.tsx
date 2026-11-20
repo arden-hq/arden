@@ -472,7 +472,8 @@ export class Run {
     const parent = String(row?.parent_session_id);
     const result = { session_id: this.sessionId, name: String(row?.name), content: text, preview: text };
     const delivery = `arrival:del-${this.sessionId}`;
-    return this.stage.admit(parent, { message_id: delivery, client_id: delivery, content: "", is_meta: true, agent_result: result }, { run: { is_meta_run: true, agent_result: result } });
+    const sender = { from: { source: "agent", id: String(row?.public_ref ?? this.sessionId), name: String(row?.name) }, kind: "completion", outcome: "completed" };
+    return this.stage.admit(parent, { message_id: delivery, client_id: delivery, role: "interaction", ...sender, content: "", agent_result: result }, { run: { is_meta_run: true, agent_result: result, interaction: { ...sender, content: "" } } });
   }
 
   offerChat(target: { readonly id: string; readonly name: string; readonly purpose: string; readonly startsWith: readonly string[]; readonly prompt: string }): ChatOffer {
@@ -517,9 +518,9 @@ export class Run {
         this.daemon.emitGlobal(...changed(2, "settled"));
         const kickoff = "Start this chat from the thread it continues.";
         offer.opened(stage.admit(target.id, {
-          message_id: `thread:${target.id}`, client_id: `thread:${target.id}`, content: kickoff, is_meta: true,
-          interaction: { kind: "instruction", from: { type: "harness", id: "thread" }, to: { type: "agent", id: target.id }, content: kickoff }
-        }));
+          message_id: `thread:${target.id}`, client_id: `thread:${target.id}`, content: kickoff,
+          role: "interaction", kind: "instruction", from: { source: "harness", id: "thread" }, to: { source: "agent", id: target.id }
+        }, { run: { interaction: { kind: "instruction", from: { source: "harness", id: "thread" }, to: { source: "agent", id: target.id }, content: kickoff } } }));
       }, 0);
       return { choice: settled, session_ref: ref, created: true };
     };

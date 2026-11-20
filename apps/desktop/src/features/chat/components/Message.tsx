@@ -6,21 +6,21 @@ import { ActivityMessage } from "@/features/chat/components/ActivityMessage";
 import { SenderRow } from "@/features/chat/components/SenderRow";
 import { ConnectionRow } from "@/features/chat/components/ConnectionRow";
 import { AnsweredAsk } from "@/features/chat/components/ChatQuestions";
-import { hasSenderRow } from "@/domain/chat/senders";
-import { isInternalWorkMessage } from "@arden-hq/protocol/views";
+import { hasSenderRow, isInternalWork } from "@/domain/chat/senders";
 import { handoffSource } from "@/domain/chat/handoff";
 import { HandoffMessage } from "@/features/chat/components/HandoffMessage";
+import { steeredAnswerId } from "@/stores/transcript-display";
 
 export function Message({ id, isFinal = true }: { id: string; isFinal?: boolean }) {
   const role = useStore((s) => s.messages.get(id)?.role);
   const sender = useStore((s) => hasSenderRow(s.messages.get(id)));
   const internal = useStore((s) => {
     const message = s.messages.get(id);
-    return message !== undefined && isInternalWorkMessage(message);
+    return isInternalWork(message);
   });
   const answered = useStore((s) => {
     const message = s.messages.get(id);
-    return message?.role === "user" && message.questionAnswerId !== undefined;
+    return message?.role === "user" && steeredAnswerId(message) !== undefined;
   });
   const handoff = useStore((s) => handoffSource(s.messages.get(id)) !== null);
   const connection = useStore((s) => {

@@ -120,13 +120,13 @@ function agentChatTranscript(
   for (const item of items) {
     const display = transcriptDisplayMeta(item);
     if (display.isCorrespondence) continue;
-    if (item.role === "user" && item.interaction?.from.type === "workflow") {
+    if (item.role === "user" && item.sender?.from.source === "workflow") {
       flushPendingTrace();
       out.push({
         id: item.id,
         role: "workflow",
         content: "",
-        workflowRef: item.interaction.from.id
+        workflowRef: item.sender.from.id
       });
       continue;
     }
@@ -143,7 +143,7 @@ function agentChatTranscript(
       isHiddenTranscriptMessage({
         role: item.role,
         content: item.content,
-        isMeta: display.isMeta
+        hiddenPrompt: display.hiddenPrompt
       })
     ) {
       continue;
@@ -453,8 +453,8 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
         if (!active) return;
         const first = history.messages.find(
           (message) =>
-            message.role === "user" &&
-            message.interaction?.kind === "assignment" &&
+            message.role === "interaction" &&
+            message.kind === "assignment" &&
             message.content.trim()
         );
         setFetchedPrompt({ sessionId, prompt: first?.content ?? null });

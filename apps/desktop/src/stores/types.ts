@@ -18,7 +18,12 @@ import type {
 import type { RuleSavedIn, RunApprovalWork } from "@arden-hq/protocol/runs";
 import type { Skill, SkillRecipe } from "@arden-hq/protocol/skills";
 import type { HistoryPage } from "@/api/chat";
-import type { ChatSentFrom, ConnectionArrival, TurnToolCallCount } from "@arden-hq/protocol/chat";
+import type {
+  ChatSentFrom,
+  ConnectionArrival,
+  InteractionSender,
+  TurnToolCallCount
+} from "@arden-hq/protocol/chat";
 import type { SpaceDetail, SpacesOverview } from "@/api/spaces";
 import type { InboxView } from "@/api/inbox";
 import type { Space, SessionListItem, TodoListItem } from "@/api/types";
@@ -147,7 +152,6 @@ export interface QueuedMessage {
   clientId: string;
   text: string;
   images?: UiMessageImage[] | undefined;
-  meta?: boolean | undefined;
   sentFrom?: ChatSentFrom | undefined;
   status: QueuedMessageStatus;
   failedReason?: string | undefined;
@@ -397,7 +401,9 @@ interface PromptRowFields {
   recipe?: string | undefined;
   sentFrom?: ChatSentFrom | undefined;
   images?: UiMessageImage[] | undefined;
-  interaction?: NonNullable<HistoryMessage["interaction"]> | undefined;
+  /** Who sent a row the person did not write (a history `interaction` row).
+   *  Absent on the person's own words. */
+  sender?: InteractionSender | undefined;
   startsTurn?: boolean | undefined;
 }
 
@@ -406,12 +412,14 @@ interface UserMessage extends UiMessageBase, PromptRowFields {
   agentResult?: NonNullable<HistoryMessage["agent_result"]> | undefined;
   communication?: CommunicationEnvelope | undefined;
   update?: ChatUpdate | undefined;
+  /** The question this answer from the person settles. An answer taken into a
+   *  running turn (`startsTurn: false`) draws as the answered question card; one
+   *  that opened its own turn draws nothing. */
   questionAnswerId?: string | undefined;
   continuesWork?: boolean | undefined;
   connection?: ConnectionArrival | undefined;
   fromChat?: { sessionId: string; sessionRef: string } | undefined;
   forwardedFrom?: { sessionId: string; sessionRef: string; messageId: string } | undefined;
-  isMeta?: boolean | undefined;
   turnShell?: true | undefined;
 }
 

@@ -208,7 +208,7 @@ test("transcript metadata advances for prompt and question changes", () => {
 
   const updated = withTranscriptDisplayRows(display, [
     { ...automation, content: "Run now" },
-    { ...user, questionAnswerId: "question", continuesWork: true }
+    { ...user, questionAnswerId: "question", startsTurn: false, continuesWork: true }
   ]);
   expect(updated.get(automation.id)?.hasAutomationPrompt).toBe(true);
   expect(updated.get(user.id)?.questionAnswerId).toBe("question");

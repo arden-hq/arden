@@ -263,7 +263,7 @@ describe("what a peek covers", () => {
     turnId: id,
     sourceIndex,
     role: "user",
-    isMeta: true,
+    sender: { from: { source: "harness", id: "notice" }, kind: "event" },
     content: "",
     turn: {
       startedAt,

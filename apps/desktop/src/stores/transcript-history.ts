@@ -1,6 +1,6 @@
 import { continuesArdenWork } from "@/domain/chat/chatGroups";
 import type { ServerEvent } from "@arden-hq/protocol";
-import type { HistoryMessage, HistoryToolCall } from "@arden-hq/protocol/chat";
+import type { HistoryMessage, HistoryToolCall, InteractionSender } from "@arden-hq/protocol/chat";
 import type { ActivityItem, UiMessage } from "@/stores/types";
 import { createTranscriptTarget } from "@/stores/transcript-target";
 import { applyTranscriptOutput } from "@/stores/transcript-output";
@@ -13,7 +13,7 @@ import {
   todoStateFromArgs
 } from "@/stores/transcript-projection-helpers";
 import { historyCallResultEvent } from "@/stores/transcript-ui-event";
-import { isAgentInstruction, isSenderArrival } from "@arden-hq/protocol/views";
+import { isAgentInstruction } from "@arden-hq/protocol/views";
 import { toolDisplay } from "@/domain/tool-display";
 
 export function rebuildTranscriptFromHistory(
@@ -79,6 +79,7 @@ export function rebuildTranscriptFromHistory(
 
     if (
       msg.role !== "user" &&
+      msg.role !== "interaction" &&
       turnOwner?.turn &&
       turnOwner.turnId === turnId &&
       stampedAt > turnOwner.turn.startedAt
@@ -90,20 +91,19 @@ export function rebuildTranscriptFromHistory(
       };
     }
 
-    if (msg.role === "user") {
+    if (msg.role === "user" || msg.role === "interaction") {
       const startsDurableTurn = msg.turn_id === msg.message_id;
-      const steeredAnswer =
-        msg.question_answer === undefined || startsDurableTurn
-          ? undefined
-          : msg.question_answer.question_id;
+      const sender = msg.role === "interaction" ? senderOf(msg) : undefined;
+      const questionAnswerId = msg.role === "user" ? msg.question_answer?.question_id : undefined;
+      // The person's words always open a display turn; a row they did not
+      // write opens one only when it starts its turn or draws as a handoff.
       const opensDisplayTurn =
+        msg.role === "user" ||
         startsDurableTurn ||
-        msg.is_meta !== true ||
         msg.from_chat !== undefined ||
         msg.forwarded_from !== undefined ||
         msg.connection !== undefined ||
-        isAgentInstruction(msg.interaction) ||
-        steeredAnswer !== undefined;
+        isAgentInstruction(sender);
       if (opensDisplayTurn) {
         endActivity(target);
         projection.activeAssistantMessageId = null;
@@ -125,7 +125,7 @@ export function rebuildTranscriptFromHistory(
             }),
         ...steerPhase({ startsDurableTurn, stampedAt, appliedAt }),
         ...(startsDurableTurn ? {} : { startsTurn: false }),
-        ...(msg.images === undefined
+        ...(msg.role !== "user" || msg.images === undefined
           ? {}
           : {
               images: msg.images.map((image) => ({
@@ -133,9 +133,7 @@ export function rebuildTranscriptFromHistory(
                 data: image.data
               }))
             }),
-        ...(msg.interaction === undefined || msg.update !== undefined
-          ? {}
-          : { interaction: msg.interaction })
+        ...(sender === undefined ? {} : { sender })
       };
       target.appendMessage(
         msg.automation
@@ -154,19 +152,15 @@ export function rebuildTranscriptFromHistory(
               ...prompt,
               role: "user",
               content: msg.content,
-              isMeta:
-                msg.communication !== undefined ||
-                msg.update !== undefined ||
-                (msg.agent_result === undefined &&
-                  !isSenderArrival(msg.interaction) &&
-                  !isAgentInstruction(msg.interaction) &&
-                  msg.from_chat === undefined &&
-                  msg.forwarded_from === undefined &&
-                  msg.connection === undefined &&
-                  steeredAnswer === undefined &&
-                  msg.is_meta),
-              ...(steeredAnswer === undefined ? {} : { questionAnswerId: steeredAnswer }),
-              ...(startsDurableTurn && continuesArdenWork(msg) ? { continuesWork: true } : {}),
+              ...(questionAnswerId === undefined ? {} : { questionAnswerId }),
+              ...(startsDurableTurn &&
+              continuesArdenWork({
+                question_answer: msg.question_answer,
+                agent_result: msg.agent_result,
+                sender
+              })
+                ? { continuesWork: true }
+                : {}),
               ...(msg.connection === undefined ? {} : { connection: msg.connection }),
               ...(msg.forwarded_from === undefined
                 ? {}
@@ -414,6 +408,19 @@ function comparePositions(left: SourcePosition, right: SourcePosition): number {
 
 function isBetween(row: SourcePosition, after: SourcePosition, before: SourcePosition): boolean {
   return comparePositions(after, row) < 0 && comparePositions(row, before) < 0;
+}
+
+/** The sender fields of an `interaction` row, without the row around them. */
+function senderOf(row: Extract<HistoryMessage, { role: "interaction" }>): InteractionSender {
+  const parties = {
+    from: row.from,
+    ...(row.to === undefined ? {} : { to: row.to }),
+    ...(row.preview === undefined ? {} : { preview: row.preview }),
+    ...(row.caused_by === undefined ? {} : { caused_by: row.caused_by })
+  };
+  return row.kind === "completion"
+    ? { ...parties, kind: row.kind, outcome: row.outcome }
+    : { ...parties, kind: row.kind };
 }
 
 function steerPhase({

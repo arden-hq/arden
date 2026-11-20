@@ -169,7 +169,7 @@ export function Messages() {
   const {
     roles,
     durableTurnIds,
-    metaFlags,
+    hiddenPromptFlags,
     startsTurnFlags,
     automationPromptFlags,
     arrivalFlags,
@@ -178,7 +178,7 @@ export function Messages() {
   } = useMemo(() => {
     const roles: Array<Role | null> = [];
     const durableTurnIds: Array<string | null> = [];
-    const metaFlags: boolean[] = [];
+    const hiddenPromptFlags: boolean[] = [];
     const startsTurnFlags: boolean[] = [];
     const automationPromptFlags: boolean[] = [];
     const arrivalFlags: boolean[] = [];
@@ -188,7 +188,7 @@ export function Messages() {
       const meta = transcriptDisplay.get(id);
       roles.push(meta?.role ?? null);
       durableTurnIds.push(meta?.turnId ?? null);
-      metaFlags.push(meta?.isMeta ?? false);
+      hiddenPromptFlags.push(meta?.hiddenPrompt ?? false);
       startsTurnFlags.push(meta?.startsTurn ?? true);
       automationPromptFlags.push(meta?.hasAutomationPrompt ?? false);
       arrivalFlags.push(meta?.isArrival ?? false);
@@ -198,7 +198,7 @@ export function Messages() {
     return {
       roles,
       durableTurnIds,
-      metaFlags,
+      hiddenPromptFlags,
       startsTurnFlags,
       automationPromptFlags,
       arrivalFlags,
@@ -211,12 +211,12 @@ export function Messages() {
       visibleMessageIds({
         ids: order,
         roles,
-        metaFlags,
+        hiddenPromptFlags,
         startsTurnFlags,
         contents: contentFlags,
         correspondenceFlags
       }),
-    [order, roles, metaFlags, startsTurnFlags, contentFlags, correspondenceFlags]
+    [order, roles, hiddenPromptFlags, startsTurnFlags, contentFlags, correspondenceFlags]
   );
 
   const hostingTurns = useTurnsHostingBlocks();
@@ -235,7 +235,7 @@ export function Messages() {
           ids: order,
           roles,
           turnIds: durableTurnIds,
-          metaFlags,
+          hiddenPromptFlags,
           startsTurnFlags,
           automationPromptFlags,
           arrivalFlags,
@@ -256,7 +256,7 @@ export function Messages() {
       order,
       roles,
       durableTurnIds,
-      metaFlags,
+      hiddenPromptFlags,
       startsTurnFlags,
       automationPromptFlags,
       arrivalFlags,

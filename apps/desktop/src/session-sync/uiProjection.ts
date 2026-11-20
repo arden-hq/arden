@@ -1,6 +1,11 @@
 import { continuesArdenWork } from "@/domain/chat/chatGroups";
 import type { ServerEvent } from "@arden-hq/protocol";
-import { isRunTerminalEvent, type HistoryMessage } from "@arden-hq/protocol/chat";
+import {
+  isRunTerminalEvent,
+  type HistoryMessage,
+  type Interaction,
+  type InteractionSender
+} from "@arden-hq/protocol/chat";
 import type {
   SessionDocumentContent,
   SessionDocumentSelection,
@@ -231,6 +236,13 @@ function buildSessionSelectionUi(
   };
 }
 
+/** Who sent the row that started a run, without its text. */
+function senderOfRun(interaction: Interaction | undefined): InteractionSender | undefined {
+  if (interaction === undefined) return undefined;
+  const { content: _content, ...sender } = interaction;
+  return sender;
+}
+
 function applySemanticRowEvent(
   draft: ReturnType<typeof createTranscriptTarget>,
   event: ServerEvent,
@@ -244,7 +256,13 @@ function applySemanticRowEvent(
     const startedAt = event.timestamp ?? 0;
     if (existing !== undefined) {
       draft.target.mutateMessage(event.turn_id, {
-        ...(continuesArdenWork(event) ? { continuesWork: true } : {}),
+        ...(continuesArdenWork({
+          question_answer: event.question_answer,
+          agent_result: event.agent_result,
+          sender: senderOfRun(event.interaction)
+        })
+          ? { continuesWork: true }
+          : {}),
         turn: {
           ...existing.turn,
           startedAt: existing.turn?.startedAt ?? startedAt,
@@ -253,18 +271,18 @@ function applySemanticRowEvent(
         }
       });
     } else {
+      const sender = senderOfRun(event.interaction);
       const awaitingInput =
         event.agent_result === undefined &&
-        event.interaction?.kind === "message" &&
-        event.interaction.from.type === "agent";
+        sender?.kind === "message" &&
+        sender.from.source === "agent";
+      const arrival = isSenderArrival(sender);
       const opened = {
         id: event.turn_id,
         turnId: event.turn_id,
         turn: { startedAt, endedAt: null, durationMs: null },
         suppressEntryMotion: replay,
-        ...(event.interaction === undefined || awaitingInput || event.update !== undefined
-          ? {}
-          : { interaction: event.interaction })
+        ...(sender === undefined || awaitingInput ? {} : { sender })
       };
       draft.target.appendMessage(
         event.automation_task_id
@@ -282,22 +300,23 @@ function applySemanticRowEvent(
           : {
               ...opened,
               role: "user",
-              ...(continuesArdenWork(event) ? { continuesWork: true } : {}),
+              ...(continuesArdenWork({
+                question_answer: event.question_answer,
+                agent_result: event.agent_result,
+                sender
+              })
+                ? { continuesWork: true }
+                : {}),
               content: awaitingInput
                 ? ""
                 : (event.agent_result?.content ??
                   event.update?.line ??
-                  (isSenderArrival(event.interaction) ? (event.interaction?.content ?? "") : "")),
+                  (arrival ? (event.interaction?.content ?? "") : "")),
+              // The row that started the run is not loaded yet: this one stands in.
               ...(awaitingInput ||
-              (event.agent_result === undefined &&
-                event.update === undefined &&
-                !isSenderArrival(event.interaction))
+              (event.agent_result === undefined && event.update === undefined && !arrival)
                 ? { turnShell: true }
                 : {}),
-              isMeta:
-                awaitingInput ||
-                event.update !== undefined ||
-                (event.agent_result === undefined && !isSenderArrival(event.interaction)),
               ...(event.agent_result === undefined ? {} : { agentResult: event.agent_result }),
               ...(event.update === undefined ? {} : { update: event.update })
             }

@@ -1,5 +1,9 @@
 import { handoffSource } from "@/domain/chat/handoff";
-import { previewMarkup, type Interaction, type InteractionOutcome } from "@arden-hq/protocol/chat";
+import {
+  previewMarkup,
+  type InteractionOutcome,
+  type InteractionSender
+} from "@arden-hq/protocol/chat";
 import { isCommandArrival, isInternalWorkMessage, isSenderArrival } from "@arden-hq/protocol/views";
 import { endKindOf, isQuietEnd } from "@arden-hq/protocol/runs";
 import type { UiMessage } from "@/stores/types";
@@ -35,9 +39,41 @@ const LABEL: Record<SenderKind, string> = {
   command: "Command"
 };
 
-function arrivalKind(interaction: Interaction): SenderKind {
-  if (isCommandArrival(interaction)) return "command";
-  return interaction.from.type === "workflow" ? "workflow" : "agent";
+function arrivalKind(sender: InteractionSender): SenderKind {
+  if (isCommandArrival(sender)) return "command";
+  return sender.from.source === "workflow" ? "workflow" : "agent";
+}
+
+/** Whether a row the person did not write draws in the chat, by who sent it:
+ *  an agent's message, report or assignment (the handoff), a Workflow's or a
+ *  command's arrival. An automation's prompt draws as its own automation row;
+ *  the harness's notices draw nothing. Payloads that draw on their own (a
+ *  report, a handoff, a connection) are decided by the caller. */
+export function senderDrawsRow(sender: InteractionSender): boolean {
+  switch (sender.from.source) {
+    case "agent":
+      return true;
+    case "workflow":
+    case "tool":
+      return sender.kind !== "assignment";
+    case "automation":
+    case "harness":
+      return false;
+  }
+}
+
+/** Work input kept for the main agent and never drawn as a row of its own. */
+export function isInternalWork(message: UiMessage | undefined): boolean {
+  if (message?.role !== "user" || message.sender === undefined) return false;
+  return isInternalWorkMessage({
+    role: "interaction",
+    sender: message.sender,
+    communication: message.communication,
+    update: message.update,
+    agentResult: message.agentResult,
+    fromChat: message.fromChat,
+    forwardedFrom: message.forwardedFrom
+  });
 }
 
 export function agentVerb(
@@ -70,9 +106,9 @@ export function senderTone(outcome: InteractionOutcome | null): "danger" | undef
   return outcome === null || isQuietEnd(endKindOf(outcome)) ? undefined : "danger";
 }
 
-function outcomeOf(interaction: Interaction | undefined): InteractionOutcome | null {
-  if (interaction?.kind !== "completion") return null;
-  return interaction.outcome === "completed" ? null : interaction.outcome;
+function outcomeOf(sender: InteractionSender | undefined): InteractionOutcome | null {
+  if (sender?.kind !== "completion") return null;
+  return sender.outcome === "completed" ? null : sender.outcome;
 }
 
 function senderPreviewLine(text: string): string {
@@ -85,11 +121,11 @@ export function senderRowModel(message: UiMessage | undefined): SenderRowModel |
     message.role === "user" &&
     (message.forwardedFrom !== undefined ||
       handoffSource(message) !== null ||
-      isInternalWorkMessage(message))
+      isInternalWork(message))
   )
     return null;
-  const interaction = message.interaction;
-  const outcome = outcomeOf(interaction);
+  const sender = message.sender;
+  const outcome = outcomeOf(sender);
 
   if (message.role === "automation") {
     const automation = message.automation;
@@ -110,24 +146,23 @@ export function senderRowModel(message: UiMessage | undefined): SenderRowModel |
     };
   }
 
-  if (!isSenderArrival(interaction) || !interaction) return null;
-  const kind = arrivalKind(interaction);
-  const raw = interaction.content.trim() || message.content;
-  const body = raw;
+  if (sender === undefined || !isSenderArrival(sender)) return null;
+  const kind = arrivalKind(sender);
+  const body = message.content;
   return {
     kind,
     label: LABEL[kind],
-    name: kind === "workflow" ? "" : interaction.from.display_name?.trim() || interaction.from.id,
-    isReport: interaction.kind === "completion",
-    isProgress: interaction.kind === "message" && interaction.causedBy?.type === "run",
-    preview: senderPreviewLine(interaction.preview?.trim() || body),
+    name: kind === "workflow" ? "" : sender.from.name?.trim() || sender.from.id,
+    isReport: sender.kind === "completion",
+    isProgress: sender.kind === "message" && sender.caused_by?.type === "run",
+    preview: senderPreviewLine(sender.preview?.trim() || body),
     body,
     outcome,
     sessionId: null,
-    sessionRef: kind === "agent" ? interaction.from.id : null,
+    sessionRef: kind === "agent" ? sender.from.id : null,
     taskId: null,
     contextLabel: null,
-    workflowRef: kind === "workflow" ? interaction.from.id : null
+    workflowRef: kind === "workflow" ? sender.from.id : null
   };
 }
 
@@ -136,14 +171,14 @@ export function isRoutineCompletion(message: UiMessage | undefined): boolean {
     message?.role !== "user" ||
     message.forwardedFrom !== undefined ||
     handoffSource(message) !== null ||
-    isInternalWorkMessage(message)
+    isInternalWork(message)
   )
     return false;
-  const interaction = message.interaction;
+  const sender = message.sender;
   return (
-    isSenderArrival(interaction) &&
-    interaction?.kind === "completion" &&
-    senderTone(outcomeOf(interaction)) === undefined
+    isSenderArrival(sender) &&
+    sender?.kind === "completion" &&
+    senderTone(outcomeOf(sender)) === undefined
   );
 }
 
@@ -153,8 +188,8 @@ export function hasSenderRow(message: UiMessage | undefined): boolean {
     message?.role !== "user" ||
     message.forwardedFrom !== undefined ||
     handoffSource(message) !== null ||
-    isInternalWorkMessage(message)
+    isInternalWork(message)
   )
     return false;
-  return message.agentResult !== undefined || isSenderArrival(message.interaction);
+  return message.agentResult !== undefined || isSenderArrival(message.sender);
 }

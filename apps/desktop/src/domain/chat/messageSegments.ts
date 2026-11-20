@@ -43,7 +43,7 @@ export function messageSegments({
   ids,
   roles,
   turnIds = [],
-  metaFlags = [],
+  hiddenPromptFlags = [],
   startsTurnFlags = [],
   automationPromptFlags = [],
   arrivalFlags = [],
@@ -54,7 +54,7 @@ export function messageSegments({
   ids: string[];
   roles: (Role | null)[];
   turnIds?: Array<string | null | undefined>;
-  metaFlags?: boolean[];
+  hiddenPromptFlags?: boolean[];
   startsTurnFlags?: boolean[];
   automationPromptFlags?: boolean[];
   arrivalFlags?: boolean[];
@@ -136,7 +136,7 @@ export function messageSegments({
     if (
       isHiddenTurnBoundary({
         role,
-        isMeta: metaFlags[i],
+        hiddenPrompt: hiddenPromptFlags[i],
         startsTurn: startsTurnFlags[i] ?? true
       })
     ) {

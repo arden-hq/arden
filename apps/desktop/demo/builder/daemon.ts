@@ -211,7 +211,7 @@ export class Daemon {
   admit(sid: string, runId: string, assistantId: string, user: Json, opts: { announce?: boolean; run?: Json } = {}): string {
     const log = this.log(sid);
     const turnId = String(user.message_id);
-    log.committed.push({ ...user, role: "user", turn_id: turnId, seq: log.committed.length + 1, created_at: this.iso() });
+    log.committed.push({ role: "user", ...user, turn_id: turnId, seq: log.committed.length + 1, created_at: this.iso() });
     log.run = { run_id: runId, turn_id: turnId, started_at: this.iso() };
     this.emit(
       sid,

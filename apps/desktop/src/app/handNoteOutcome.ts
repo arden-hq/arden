@@ -48,8 +48,7 @@ export function captureOutcome(
   if (runtime.approvals > 0) return { kind: "waiting" };
   if (runtime.runOpen) return { kind: "pending" };
   const reply = messages.findLast(
-    (message) =>
-      message.role === "assistant" && message.is_meta !== true && message.content.trim() !== ""
+    (message) => message.role === "assistant" && message.content.trim() !== ""
   );
   if (reply === undefined) return { kind: "stalled" };
   const forwarded = messages.map(forwardOf).findLast((value) => value !== undefined);

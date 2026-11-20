@@ -10,11 +10,11 @@ export interface HandoffSource {
 export function handoffSource(message: UiMessage | undefined): HandoffSource | null {
   if (message?.role !== "user" || message.forwardedFrom !== undefined) return null;
   if (message.fromChat !== undefined) return message.fromChat;
-  const interaction = message.interaction;
-  if (!isAgentInstruction(interaction) || interaction === undefined) return null;
+  const sender = message.sender;
+  if (sender === undefined || !isAgentInstruction(sender)) return null;
   return {
-    sessionRef: interaction.from.id,
-    displayName: interaction.from.display_name ?? undefined
+    sessionRef: sender.from.id,
+    displayName: sender.from.name ?? undefined
   };
 }
 

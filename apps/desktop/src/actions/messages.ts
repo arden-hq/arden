@@ -61,7 +61,6 @@ import {
 
 interface SendMessageOptions {
   editDraft?: ComposerDraft | undefined;
-  meta?: boolean | undefined;
   clientId?: string | undefined;
   fromQueue?: boolean | undefined;
   images?: ReadonlyArray<UiMessageImage> | undefined;
@@ -364,14 +363,13 @@ export async function sendMessage(
     }
   }
 
-  const terminalNote =
-    options.meta || options.fromQueue ? undefined : takeTypedTerminalNote(sendSessionId);
+  const terminalNote = options.fromQueue ? undefined : takeTypedTerminalNote(sendSessionId);
   const messageText =
     terminalNote === undefined ? trimmedText : `${trimmedText}\n\n${terminalNote}`;
 
   const userMessageId = options.clientId ?? crypto.randomUUID();
   const isForeground = getState().currentSessionId === sendSessionId;
-  if (isForeground && !options.meta) {
+  if (isForeground) {
     s.appendLocalMessage({
       id: userMessageId,
       role: "user",
@@ -385,10 +383,10 @@ export async function sendMessage(
     });
   }
   if (isForeground) jumpToLatest("glide");
-  const optimisticTurnId = options.meta ? null : userMessageId;
+  const optimisticTurnId = userMessageId;
   markMessageRunStarted(sendSessionId, null, optimisticTurnId);
 
-  const sendClientId = options.meta ? `focus:${Date.now()}` : userMessageId;
+  const sendClientId = userMessageId;
   try {
     const response = await sendChatMessageApi({
       message: messageText,
@@ -412,7 +410,7 @@ export async function sendMessage(
     markMessageRunFailed(sendSessionId);
     if (editing) restoreEditDraft(sendSessionId, options.editDraft, text, images);
     if (getState().currentSessionId === sendSessionId) {
-      if ((options.fromQueue || editing) && !options.meta) {
+      if (options.fromQueue || editing) {
         getState().removeLocalMessage(userMessageId);
       }
       if (editing) {
@@ -458,7 +456,6 @@ function restoreEditDraft(
 }
 
 interface EnqueueMessageOptions {
-  meta?: boolean | undefined;
   sentFrom?: ChatSentFrom | undefined;
   images?: ReadonlyArray<UiMessageImage> | undefined;
 }
@@ -478,7 +475,6 @@ export async function enqueueMessage(
     clientId,
     text: trimmed,
     ...(images.length === 0 ? {} : { images: [...images] }),
-    meta: options.meta,
     sentFrom: options.sentFrom,
     status: "pending",
     enqueuedAt: Date.now()
@@ -519,8 +515,8 @@ export async function steerMessage(
   const trimmed = text.trim();
   const images = options.images ?? [];
   if (!trimmed && images.length === 0) return false;
-  const clientId = options.clientId ?? (options.meta ? `focus:${Date.now()}` : crypto.randomUUID());
-  if (!options.meta && !canAddPendingSteer(s.pendingSteers, { sessionId, clientId })) {
+  const clientId = options.clientId ?? crypto.randomUUID();
+  if (!canAddPendingSteer(s.pendingSteers, { sessionId, clientId })) {
     s.appendLocalMessage({
       id: crypto.randomUUID(),
       role: "error",
@@ -528,38 +524,36 @@ export async function steerMessage(
     });
     return false;
   }
-  if (!options.meta) {
-    const turnId = s.currentTurnId;
-    const message = {
-      id: clientId,
-      role: "user",
-      ...(turnId === null ? {} : { turnId }),
-      sourceMessageId: clientId,
-      content: trimmed,
-      startsTurn: false,
-      turn: { startedAt: Date.now(), endedAt: null, durationMs: null },
-      ...(images.length === 0 ? {} : { images: [...images] }),
-      ...(options.replyTo === undefined ? {} : { replyTo: options.replyTo }),
-      ...(options.sentFrom === undefined ? {} : { sentFrom: options.sentFrom })
-    } satisfies UiMessage;
-    if (
-      !s.addPendingSteer({
-        sessionId,
-        message,
-        ...(options.approvalReply === undefined ? {} : { approvalReply: options.approvalReply })
-      })
-    ) {
-      s.appendLocalMessage({
-        id: crypto.randomUUID(),
-        role: "error",
-        content:
-          "Couldn’t send this message because Arden couldn’t save it for reload recovery. Try a smaller attachment or restart Arden."
-      });
-      return false;
-    }
-    s.appendLocalMessage(message);
-    jumpToLatest("glide");
+  const turnId = s.currentTurnId;
+  const message = {
+    id: clientId,
+    role: "user",
+    ...(turnId === null ? {} : { turnId }),
+    sourceMessageId: clientId,
+    content: trimmed,
+    startsTurn: false,
+    turn: { startedAt: Date.now(), endedAt: null, durationMs: null },
+    ...(images.length === 0 ? {} : { images: [...images] }),
+    ...(options.replyTo === undefined ? {} : { replyTo: options.replyTo }),
+    ...(options.sentFrom === undefined ? {} : { sentFrom: options.sentFrom })
+  } satisfies UiMessage;
+  if (
+    !s.addPendingSteer({
+      sessionId,
+      message,
+      ...(options.approvalReply === undefined ? {} : { approvalReply: options.approvalReply })
+    })
+  ) {
+    s.appendLocalMessage({
+      id: crypto.randomUUID(),
+      role: "error",
+      content:
+        "Couldn’t send this message because Arden couldn’t save it for reload recovery. Try a smaller attachment or restart Arden."
+    });
+    return false;
   }
+  s.appendLocalMessage(message);
+  jumpToLatest("glide");
   try {
     const response = await sendChatMessageApi({
       message: trimmed,
@@ -571,37 +565,33 @@ export async function steerMessage(
       ...(options.sentFrom === undefined ? {} : { sentFrom: options.sentFrom })
     });
     if (response.status === "queued") {
-      if (!options.meta) steerRecovery().retries.settled({ sessionId, clientId });
+      steerRecovery().retries.settled({ sessionId, clientId });
       return true;
     }
-    if (!options.meta) {
-      settlePendingSteer(
-        { sessionId, clientId },
-        {
-          removeTracking: true,
-          discardBubble: false,
-          refreshHistory: false
-        }
-      );
-    }
+    settlePendingSteer(
+      { sessionId, clientId },
+      {
+        removeTracking: true,
+        discardBubble: false,
+        refreshHistory: false
+      }
+    );
     refreshSessionSync({ sessionId });
     return true;
   } catch (error) {
     const latest = getState();
-    if (!options.meta) {
-      if (isApiRejection(error)) {
-        settlePendingSteer(
-          { sessionId, clientId },
-          {
-            removeTracking: true,
-            discardBubble: true,
-            refreshHistory: true
-          }
-        );
-      } else {
-        steerRecovery().retries.ambiguous({ sessionId, clientId });
-        if (options.approvalReply !== undefined) return true;
-      }
+    if (isApiRejection(error)) {
+      settlePendingSteer(
+        { sessionId, clientId },
+        {
+          removeTracking: true,
+          discardBubble: true,
+          refreshHistory: true
+        }
+      );
+    } else {
+      steerRecovery().retries.ambiguous({ sessionId, clientId });
+      if (options.approvalReply !== undefined) return true;
     }
     if (latest.currentSessionId !== sessionId) return false;
     latest.appendLocalMessage({
@@ -697,7 +687,6 @@ export async function sendQueuedMessageNow(clientId: string): Promise<void> {
   const send = state.running ? steerMessage : sendMessage;
   const accepted = await send(message.text, {
     clientId,
-    meta: message.meta,
     fromQueue: true,
     sentFrom: message.sentFrom,
     ...(message.images === undefined ? {} : { images: message.images })

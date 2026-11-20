@@ -12,6 +12,7 @@ import { rebuildTranscriptFromHistory } from "@/stores/transcript-history";
 import { overlayLocalRows } from "@/stores/local-transcript";
 import type { SourcePosition } from "@/stores/transcript-history";
 import { turnErrorRow } from "@/stores/transcript-projection-helpers";
+import { bringsNothingToDraw } from "@/stores/transcript-display";
 import {
   blankSessionView,
   normalizeActivityGroups,
@@ -174,7 +175,6 @@ function turnShellOwner(
     id: shell.turn_id,
     role: "user",
     turnId: shell.turn_id,
-    isMeta: true,
     turnShell: true,
     suppressEntryMotion: true,
     content: "",
@@ -336,7 +336,7 @@ export function turnBoundaries(rows: Iterable<UiMessage>, turnId: string): Sourc
   for (const row of rows) {
     if (row.turnId !== turnId || row.sourceIndex === undefined) continue;
     if (row.role === "activity" || row.role === "reasoning") continue;
-    if ("isMeta" in row && row.isMeta === true) continue;
+    if (row.role === "user" && bringsNothingToDraw(row)) continue;
     positions.push({ sourceIndex: row.sourceIndex, sourcePartIndex: row.sourcePartIndex });
   }
   return positions;

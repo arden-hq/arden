@@ -4,7 +4,7 @@ type MessageVisibilityInput = {
   id?: string | undefined;
   role: Role | null;
   content?: string | undefined;
-  isMeta?: boolean | undefined;
+  hiddenPrompt?: boolean | undefined;
   startsTurn?: boolean | undefined;
   isCorrespondence?: boolean | undefined;
 };
@@ -19,10 +19,9 @@ function messageDisplayPolicy(message: MessageVisibilityInput): MessageDisplayPo
   const isReasoning = message.role === "reasoning";
   const isEmptyAssistant =
     message.role === "assistant" && (message.content ?? "").trim().length === 0;
-  const isMetaUser = message.role === "user" && message.isMeta === true;
-  const isMetaAssistant = message.role === "assistant" && message.isMeta === true;
+  const isHiddenUser = message.role === "user" && message.hiddenPrompt === true;
   const isAutomation = message.role === "automation";
-  const isHiddenPrompt = isMetaUser || isAutomation;
+  const isHiddenPrompt = isHiddenUser || isAutomation;
   const isHiddenPromptBoundary = isHiddenPrompt && message.startsTurn !== false;
   const isHiddenPromptContinuation = isHiddenPrompt && message.startsTurn === false;
   const isTodoState = message.role === "todo";
@@ -30,11 +29,7 @@ function messageDisplayPolicy(message: MessageVisibilityInput): MessageDisplayPo
   const keepsActivityOpen = isEmptyAssistant || isTodoState || isHiddenPromptContinuation;
 
   return {
-    hiddenInTranscript:
-      isHiddenContinuation ||
-      isHiddenPrompt ||
-      isMetaAssistant ||
-      message.isCorrespondence === true,
+    hiddenInTranscript: isHiddenContinuation || isHiddenPrompt || message.isCorrespondence === true,
     breaksTurn: isHiddenPromptBoundary,
     breaksActivity: isHiddenPromptBoundary || !keepsActivityOpen
   };
@@ -55,14 +50,14 @@ export function isHiddenTurnBoundary(message: MessageVisibilityInput): boolean {
 export function visibleMessageIds({
   ids,
   roles,
-  metaFlags,
+  hiddenPromptFlags,
   startsTurnFlags,
   contents,
   correspondenceFlags
 }: {
   ids: string[];
   roles: (Role | null)[];
-  metaFlags?: boolean[] | undefined;
+  hiddenPromptFlags?: boolean[] | undefined;
   startsTurnFlags?: boolean[] | undefined;
   contents?: string[] | undefined;
   correspondenceFlags?: boolean[] | undefined;
@@ -76,7 +71,7 @@ export function visibleMessageIds({
       id,
       role,
       content,
-      isMeta: metaFlags?.[index] ?? false,
+      hiddenPrompt: hiddenPromptFlags?.[index] ?? false,
       startsTurn: startsTurnFlags?.[index] ?? true,
       isCorrespondence: correspondenceFlags?.[index] ?? false
     });

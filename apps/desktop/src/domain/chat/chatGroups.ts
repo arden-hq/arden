@@ -1,3 +1,5 @@
+import type { InteractionSender } from "@arden-hq/protocol/chat";
+
 const CHAT_GROUP_WINDOW_MS = 5 * 60_000;
 // How long after a turn ends a turn that continues its work still joins it.
 const CHAT_CONTINUES_WINDOW_MS = 15 * 60_000;
@@ -83,14 +85,15 @@ export function readChatGroupMark(element: Element): ChatGroupMark | null {
   };
 }
 
+/** A turn Arden opened to go on with work: an answer, a report, or an agent's message. */
 export function continuesArdenWork(opener: {
   readonly question_answer?: unknown;
   readonly agent_result?: unknown;
-  readonly interaction?: { readonly from: { readonly type: string } } | undefined;
+  readonly sender?: InteractionSender | undefined;
 }): boolean {
   return (
     opener.question_answer !== undefined ||
     opener.agent_result !== undefined ||
-    opener.interaction?.from.type === "agent"
+    opener.sender?.from.source === "agent"
   );
 }
