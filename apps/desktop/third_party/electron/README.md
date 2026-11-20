@@ -62,6 +62,6 @@ recording a trace. Keep the trace, build log, and runtime hash with the
 result. [Arden performance recording](../../README.md#agent-recording)
 
 To test the packaged renderer, build a local directory with
-`bun run dist:mac:arm64 --dir --publish never --config.electronDist=/absolute/path/to/output`
+`bun run build && bunx electron-builder --mac dir --arm64 --publish never --config.electronDist=/absolute/path/to/output`
 from `apps/desktop`. Use the directory containing the unpacked runtime or its
 matching Electron distribution archive. [electron-builder configuration](https://www.electron.build/v26/docs/api/electron-builder.interface.configuration/#electrondist)

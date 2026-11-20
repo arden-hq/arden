@@ -157,6 +157,13 @@ holds it). Demos in `.local/demos` use the same class, so the demo shows the
 fade the app will. A long payload in a card (a command, a body) scrolls inside
 its own capped box; the card's title and buttons do not scroll away.
 
+# Running and driving the app
+
+Start a worktree with `just new <name>` and run the app with `just app`. To check a
+change in the real app, start `just app test --drive` (an empty profile, hidden
+window, never your data) and act on it with `just drive` (`apps/desktop/README.md`,
+"Driving the app"). Quit it with `just drive stop`. After a merge, `just done`.
+
 # Desktop performance diagnostics
 
 For UI delays, record a trace with the running desktop's recorder before

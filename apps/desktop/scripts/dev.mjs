@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -19,6 +20,9 @@ const DEFAULT_PORT = 5175;
 const PACKAGE_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 const children = new Set();
 const EPHEMERAL_PREFIX = "arden-ephemeral-dev-";
+const REPO_ROOT = dirname(dirname(PACKAGE_DIR));
+const DRIVE_FILE = join(REPO_ROOT, ".local", "drive.json");
+const driven = process.argv.includes("--drive");
 
 const keptProfileRoot = process.argv
   .find((arg) => arg.startsWith("--profile="))
@@ -175,6 +179,50 @@ async function pickPort() {
   throw new Error(`No free port from ${DEFAULT_PORT} to ${DEFAULT_PORT + 49}`);
 }
 
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+async function driveArgs() {
+  const given = process.argv.filter((arg) => arg.startsWith("--remote-debugging-port="));
+  if (!driven || given.length > 0) return given;
+  return [`--remote-debugging-port=${await freePort()}`];
+}
+
+function driveMode() {
+  if (ephemeral === undefined) return "dev";
+  return ephemeral.kept ? "profile" : "test";
+}
+
+function writeDriveFile(debugArgs) {
+  if (!driven) return;
+  mkdirSync(dirname(DRIVE_FILE), { recursive: true });
+  writeFileSync(
+    DRIVE_FILE,
+    JSON.stringify({
+      port: Number(debugArgs[0].slice("--remote-debugging-port=".length)),
+      pid: process.pid,
+      mode: driveMode(),
+      renderer: process.argv.includes("--built") ? "built" : "dev",
+      cwd: REPO_ROOT,
+      dataDir: ephemeral?.env.ARDEN_DIR ?? process.env.ARDEN_DIR ?? join(homedir(), ".arden")
+    })
+  );
+}
+
+function removeDriveFile() {
+  try {
+    if (JSON.parse(readFileSync(DRIVE_FILE, "utf8")).pid === process.pid) rmSync(DRIVE_FILE);
+  } catch {}
+}
+
 function isPortFree(port) {
   return new Promise((resolve) => {
     const server = createServer();
@@ -296,6 +344,7 @@ async function stopAll(code) {
     killGroup(electron, "SIGKILL");
     await Promise.race([settled, new Promise((resolve) => setTimeout(resolve, 3_000))]);
   }
+  removeDriveFile();
   try {
     if (ephemeral && !ephemeral.kept) await removeProfile(ephemeral.root);
   } finally {
@@ -354,8 +403,9 @@ try {
   });
   const rendererEnv = await startRenderer();
   const relayEnv = await startRelay();
-  const debugArgs = process.argv.filter((arg) => arg.startsWith("--remote-debugging-port="));
-  electron = run("electron", [".", ...debugArgs], {
+  const debugArgs = await driveArgs();
+  const background = driven || process.argv.includes("--background") ? ["--background"] : [];
+  electron = run("electron", [".", ...debugArgs, ...background], {
     detached: process.platform !== "win32",
     env: {
       ...process.env,
@@ -364,6 +414,7 @@ try {
       ...relayEnv
     }
   });
+  writeDriveFile(debugArgs);
   electron.on("exit", (code) => {
     void shutdown(code ?? 0);
   });

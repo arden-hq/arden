@@ -6,17 +6,30 @@ default:
 
 # Check out and build the pinned engine, then install the app and landing dependencies.
 install:
-    node tooling/engine-source.mjs sync
-    bun install --frozen-lockfile
-    cd landing && bun install --frozen-lockfile
+    node tooling/install.mjs
 
 # Choose the engine the desktop uses: `sync` (the commit in .engine-pin), `local` (your ../engine checkout), `pin [ref]` (write ../engine's HEAD or a ref to .engine-pin; the commit must be on GitHub), or `check` (fail unless the engine in use is the pinned commit).
 engine mode *args:
     node tooling/engine-source.mjs {{mode}} {{args}}
 
-# Run the bundled Desktop app in development.
-desktop:
-    bun run --cwd apps/desktop dev
+# Run the desktop app: `dev` (your data), `built` (the production renderer) or `test` (an empty profile, deleted on exit). Installs first when .engine-pin or bun.lock changed. Flags go to scripts/dev.mjs: --drive, --profile=<dir>, --local-relay, --remote-debugging-port=<n>.
+[positional-arguments]
+app mode="dev" *flags:
+    @node tooling/app.mjs "$@"
+
+# Drive an app started with `--drive`: status, stop, go, run, click, hover, type, key, tree, text, shot, film, measure, theme, size, console, trace, eval (`just drive help`).
+[positional-arguments]
+drive *args:
+    @node tooling/drive.mjs "$@"
+
+# New worktree ../app-<name> on tim/<name> from origin/main, with the engine and dependencies installed.
+new name:
+    @node tooling/worktree.mjs new {{name}}
+
+# Remove worktrees whose PR merged (or only app-<name>), with their local branches. Keeps any with changes, a lock, a running process or commits not in the PR. `--dry-run` only reports.
+[positional-arguments]
+done *args:
+    @node tooling/worktree.mjs done "$@"
 
 # Typecheck and unit-test the desktop, typecheck and unit-test the landing, run the CSS, iPhone layout and compiler checks, lint, check formatting, dead code and import rules.
 check:
@@ -51,7 +64,7 @@ build:
     bun run --cwd apps/desktop build
 
 # Build a local macOS ARM64 app directory, signed ad hoc. Without a signature macOS kills it at launch ("Code Signature Invalid"): the builder edits the Electron binary after its linker signature.
-package-mac-arm64:
+package:
     bun run --cwd apps/desktop build
     cd apps/desktop && bunx electron-builder --mac dir --arm64 -c.mac.identity=null -c.mac.forceCodeSigning=false -c.mac.notarize=false
     codesign --force --deep --sign - apps/desktop/release/mac-arm64/Arden.app

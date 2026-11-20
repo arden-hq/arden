@@ -7,11 +7,15 @@ The Arden app for macOS. It is an Electron client. It starts the Arden server (`
 You need Node.js 26 or later and Bun 1.4.4 or later. `just install` builds the engine at the commit in `.engine-pin`. To run against your own engine checkout, see `just engine local` in the root `AGENTS.md`.
 
 ```bash
-just install                                                # from the app root
-just desktop                                                # same as: bun run --cwd apps/desktop dev
+just install          # from the app root
+just app              # your data in ~/.arden, live refresh
+just app built        # the production renderer, no dev server
+just app test         # an empty profile, deleted on exit
 ```
 
-`dev` builds the server bundle from the engine package, then starts Electron and Vite. It refreshes when app source changes. While agents rebuild the repository, run a production renderer instead: `bun run build`, then `bun run start`.
+`just app` installs again first when `.engine-pin` or `bun.lock` changed, and stops at once, naming the folder, when a process already holds port 5175. It builds the server bundle from the engine package, then starts Electron and Vite. Flags after the mode go to `scripts/dev.mjs`: `--background`, `--drive`, `--profile=<dir>`, `--local-relay`, `--remote-debugging-port=<n>`.
+
+`--background` starts Arden with its server and no window, the way it is after you close the window: the Dock icon and menu bar item stay, and opening Arden shows the window. The installed app takes it as `open -g -a Arden --args --background`, when Arden is not running: `open` on a running Arden reopens it, which shows the window. A second instance started with `--background` quits and leaves the running one as it is.
 
 Electron starts the server on a free loopback port. The server has a capability for each launch. The renderer never gets the address or the capability. Chat needs a configured model provider. Storage and read APIs work without one.
 
@@ -23,10 +27,8 @@ Electron starts the server on a free loopback port. The server has a capability 
 | `bun run build` | Build the server bundle and the renderer |
 | `bun run typecheck` | Typecheck |
 | `bun run check:compiler` | Check that the React Compiler handles every component |
-| `bun run native:build` | Build the Swift helpers in `native/` |
-| `bun run browser:install` | Install the agent-browser engine for development |
-| `bun run dist:mac` | Build a macOS app (also `dist:mac:arm64`, `dist:mac:x64`) |
-| `bun run dist:win`, `dist:linux` | Build for Windows or Linux |
+
+`just package` builds a local macOS app directory, signed ad hoc.
 
 Releases are made from the app root with `just release`. See `scripts/release/README.md`.
 
@@ -69,4 +71,24 @@ An agent can control the same recorder without a save dialog. The app opens a lo
 | `POST /stop` | Stop a recording |
 | `POST /export` | Save the trace and return its absolute path |
 
-Requests take no body. The endpoint cannot run JavaScript and cannot write to other paths. An agent cannot stop a recording that the person started. The 60-second limit also ends an agent recording. Export after it.
+Requests take no body. The endpoint cannot run JavaScript and cannot write to other paths. An agent cannot stop a recording that the person started. The 60-second limit also ends an agent recording. Export after it. `just drive trace start|stop` uses this endpoint.
+
+### Driving the app
+
+`just app test --drive` starts the app on an empty profile in the background (no window, never takes focus) with a debug port, and writes the port to `.local/drive.json`. `just drive <command>` then acts on the main window through the Chrome DevTools Protocol and prints a short result. Pictures and frames go to `.local/drive/`. Use `test` for anything that clicks; `just app dev --drive` drives your real data.
+
+| Command | What it does |
+| --- | --- |
+| `status`, `stop` | Is a driven app running; quit it |
+| `go home`, `go space <name>`, `go settings [page]` | Navigate the way a person does |
+| `run "<label>"` | Run a ⌘K palette command by its label |
+| `tree` | Clickable things with refs (`e1`, `e2`…) |
+| `click <text or ref>`, `hover <text or ref>`, `type <text>`, `key <combo>` | Act on the page, for example `key cmd+shift+h` |
+| `text` | Visible text |
+| `shot [name]` | Screenshot |
+| `film <seconds> [name]` | Frames named by paint time |
+| `measure <selector>` | Box and overflow for every match |
+| `theme light\|dark`, `size <w>x<h>` | Theme and window size |
+| `console` | Errors and warnings since the last call |
+| `trace start\|stop` | The performance recorder; `stop` prints the trace path |
+| `eval <js>` | Run JavaScript and print the result |

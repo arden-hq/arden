@@ -6,22 +6,12 @@
   "main": "electron/main.cjs",
   "type": "module",
   "scripts": {
-    "check:node": "node scripts/check-node.mjs",
     "build:server": "node scripts/build-server.mjs",
     "dev": "node scripts/check-node.mjs && node scripts/prepare-terminal-native.cjs && node scripts/build-native-helpers.cjs && node scripts/sign-dev-electron.cjs && bun run build:server && node scripts/agent-browser-builder.cjs --install-dev && node scripts/dev.mjs",
     "build": "node scripts/check-node.mjs && node scripts/build-server.mjs --release && node scripts/build-electron-vendor.mjs && node scripts/minify-electron.mjs && vite build",
     "check:compiler": "node scripts/check-compiler.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/apps-desktop.tsbuildinfo",
-    "test": "node scripts/build-electron-vendor.mjs && bun test tests",
-    "start": "node scripts/build-electron-vendor.mjs && node scripts/prepare-terminal-native.cjs && node scripts/build-native-helpers.cjs && node scripts/sign-dev-electron.cjs && bun run build:server && node scripts/agent-browser-builder.cjs --install-dev && electron .",
-    "native:build": "node scripts/build-native-helpers.cjs",
-    "browser:install": "node scripts/agent-browser-builder.cjs --install-dev",
-    "dist": "node scripts/prepare-terminal-native.cjs && bun run build && node scripts/check-google-oauth.mjs && electron-builder",
-    "dist:mac": "node scripts/prepare-terminal-native.cjs && bun run build && node scripts/check-google-oauth.mjs && electron-builder --mac",
-    "dist:mac:arm64": "node scripts/prepare-terminal-native.cjs && bun run build && node scripts/check-google-oauth.mjs && electron-builder --mac --arm64",
-    "dist:mac:x64": "node scripts/prepare-terminal-native.cjs && bun run build && node scripts/check-google-oauth.mjs && electron-builder --mac --x64",
-    "dist:win": "node scripts/prepare-terminal-native.cjs && bun run build && node scripts/check-google-oauth.mjs && electron-builder --win",
-    "dist:linux": "node scripts/prepare-terminal-native.cjs && bun run build && node scripts/check-google-oauth.mjs && electron-builder --linux"
+    "test": "node scripts/build-electron-vendor.mjs && bun test tests"
   },
   "packageManager": "bun@1.4.4",
   "engines": {
@@ -189,7 +179,8 @@
         "NSSpeechRecognitionUsageDescription": "Arden turns your dictated message into text on this Mac.",
         "NSCalendarsFullAccessUsageDescription": "Arden reads and changes your calendar events when you ask it to.",
         "NSRemindersFullAccessUsageDescription": "Arden reads and changes your reminders when you ask it to.",
-        "NSContactsUsageDescription": "Arden looks up your contacts when you ask it to."
+        "NSContactsUsageDescription": "Arden looks up your contacts when you ask it to.",
+        "ArdenBackgroundLaunch": 1
       }
     },
     "dmg": {

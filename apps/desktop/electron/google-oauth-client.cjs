@@ -108,4 +108,4 @@ async function importGoogleOAuthClient({ chooseFile, decodeClient, configure }) 
   }
 }
 
-module.exports = { decodeGoogleOAuthClient, loadGoogleOAuthClient, importGoogleOAuthClient };
+module.exports = { loadGoogleOAuthClient, importGoogleOAuthClient };

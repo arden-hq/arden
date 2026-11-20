@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Installs the app `just package-mac-arm64` built and checks that it starts: its server reports
+// Installs the app `just package` built and checks that it starts: its server reports
 // ready for this version, and the app is still running 20 seconds later. It then quits the app.
 // The update smoke tests a published build at release time; this one tests what main would
 // package today (the Packaged launch workflow, nightly). It needs a Mac with no Arden data, so it
@@ -43,8 +43,7 @@ async function waitFor(what, timeoutMs, probe) {
 
 async function main() {
   if (process.platform !== "darwin") throw new Error("The launch smoke runs on macOS only");
-  if (!existsSync(built))
-    throw new Error(`No app at ${built}: run \`just package-mac-arm64\` first`);
+  if (!existsSync(built)) throw new Error(`No app at ${built}: run \`just package\` first`);
   if (existsSync(app) || existsSync(dataRoot) || appRunning())
     throw new Error(
       `${app} or ${dataRoot} exists, or Arden is running: this smoke needs a clean Mac`

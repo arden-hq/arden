@@ -97,6 +97,8 @@ const modulesLoadedMs = performance.now();
 const mainProcessFetch = createMainProcessFetch(net);
 
 const devServerUrl = process.env.ARDEN_DESKTOP_DEV_SERVER_URL;
+const BACKGROUND_FLAG = "--background";
+const startsInBackground = process.argv.includes(BACKGROUND_FLAG);
 const isDev = Boolean(devServerUrl);
 const build = buildLabel({
   version: app.getVersion(),
@@ -437,14 +439,8 @@ function createTray() {
   updateTrayMenu();
 }
 
-app.on("second-instance", () => {
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    createWindow({ show: true });
-    return;
-  }
-  if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.show();
-  mainWindow.focus();
+app.on("second-instance", (_event, argv) => {
+  if (!argv.includes(BACKGROUND_FLAG)) showMainWindow();
 });
 
 /** @param {{ show: boolean }} options */
@@ -797,7 +793,7 @@ async function startApp() {
     }
   }
   browser.create();
-  createWindow({ show: true });
+  createWindow({ show: !startsInBackground });
   startupFailure.windowShown();
   desktopRecords.start();
   void browser.initialize();

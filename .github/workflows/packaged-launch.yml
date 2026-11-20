@@ -1,6 +1,6 @@
 name: Packaged launch
 
-# Packages the macOS app from main the way `just package-mac-arm64` does (no
+# Packages the macOS app from main the way `just package` does (no
 # release signature), launches it on a clean Mac and waits for its server to
 # report ready. CI on a push builds the app but never runs the package; a
 # release finds a package that does not start only at its update smoke. This
@@ -56,7 +56,7 @@ jobs:
 
       - name: Package the app
         if: steps.fresh.outputs.run == 'true'
-        run: just package-mac-arm64
+        run: just package
 
       - name: Launch it and wait for its server
         if: steps.fresh.outputs.run == 'true'

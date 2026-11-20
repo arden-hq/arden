@@ -30,6 +30,7 @@
       "ignoreDependencies": [
         "@arden-hq/server",
         "@arden-hq/sqlite-thread",
+        "electron-builder",
         "@happy-dom/global-registrator",
         "bun-types",
         "happy-dom"

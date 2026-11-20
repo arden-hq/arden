@@ -32,4 +32,4 @@ The script checks the source commit, applies the patch and runs the upstream tes
 
 Other platforms keep their upstream revisions until someone builds and checks them.
 
-For development, `bun run browser:install` in `apps/desktop` installs the engine.
+For development, `just app` installs the engine (`node scripts/agent-browser-builder.cjs --install-dev`).
