@@ -1,7 +1,25 @@
 import { useState } from "react";
 import { Card } from "@/components/layout/Layout";
 import { StepGlyph } from "@/components/domain/ActivityRows";
-import { AlertCircle, CheckCircle2, ChevronDown, ChevronUp } from "@/components/icons";
+import {
+  AlertCircle,
+  CalendarDays,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  File01,
+  FilePlus2,
+  FileText,
+  Mail,
+  Sparkles,
+  type ArdenIcon
+} from "@/components/icons";
+import { navigateToAppDestinationRef } from "@/actions/navigation";
+import { DESTINATION_ICONS } from "@/components/domain/DestinationLink";
+import { useLocalFileOpener } from "@/components/domain/localFileOpener";
+import { PermissionRecovery } from "@/components/permissions/PermissionRecovery";
+import type { ChangeOpen, ChangedDomain, PeekChange } from "@/domain/work/peekChanges";
+import { linksBridge } from "@/lib/desktop/bridge";
 import { ListRow } from "@/components/ui/ListRow";
 import { MotionMark } from "@/components/ui/MotionMark";
 import { operationLabel } from "@/domain/activity/operationLabel";
@@ -195,6 +213,76 @@ export function HelperRows({
           onToggle={() => setOpen(!open)}
         />
       )}
+    </Card>
+  );
+}
+
+const CHANGE_ICONS: Readonly<Record<Exclude<ChangedDomain, "file">, ArdenIcon>> = {
+  memory: DESTINATION_ICONS.memory,
+  automation: DESTINATION_ICONS.automation,
+  task: DESTINATION_ICONS.task,
+  space: DESTINATION_ICONS.space,
+  email: Mail,
+  calendar: CalendarDays,
+  document: File01,
+  proposal: Sparkles,
+  other: File01
+};
+
+function ChangeGlyph({ change }: { readonly change: PeekChange }) {
+  let Icon = change.made === "created" ? FilePlus2 : FileText;
+  if (change.domain !== "file") Icon = CHANGE_ICONS[change.domain];
+  return <Icon size={ICON.XS} />;
+}
+
+function openChange(open: Exclude<ChangeOpen, { readonly kind: "file" }>): void {
+  if (open.kind === "app") void navigateToAppDestinationRef(open.destination);
+  else void linksBridge().openExternal(open.url);
+}
+
+function FileChangeRow({ change, path }: { readonly change: PeekChange; readonly path: string }) {
+  const { recovering, retry, open, dismiss } = useLocalFileOpener(path, change.name);
+  return (
+    <>
+      <ChangeRow change={change} onOpen={open} />
+      {recovering && <PermissionRecovery onRetry={retry} onDismiss={dismiss} />}
+    </>
+  );
+}
+
+function ChangeRow({
+  change,
+  onOpen
+}: {
+  readonly change: PeekChange;
+  readonly onOpen: (() => void) | undefined;
+}) {
+  return (
+    <ListRow
+      as={onOpen === undefined ? "div" : "button"}
+      lead={<ChangeGlyph change={change} />}
+      label={change.name}
+      tag={change.detail === null ? undefined : <span className="text-muted">{change.detail}</span>}
+      onClick={onOpen}
+    />
+  );
+}
+
+export function ChangeRows({ changes }: { readonly changes: readonly PeekChange[] }) {
+  return (
+    <Card kind="rows">
+      {changes.map((change) => {
+        const { open } = change;
+        if (open?.kind === "file")
+          return <FileChangeRow key={change.ref} change={change} path={open.path} />;
+        return (
+          <ChangeRow
+            key={change.ref}
+            change={change}
+            onOpen={open === null ? undefined : () => openChange(open)}
+          />
+        );
+      })}
     </Card>
   );
 }

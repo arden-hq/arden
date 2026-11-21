@@ -106,3 +106,7 @@ export function peekHelpers({
     .sort((a, b) => b.updatedAt - a.updatedAt);
   return { working, finished };
 }
+
+export function helperRefreshKey(agent: BackgroundAgent): string {
+  return `${agent.updatedAt}:${agent.latestEventSequence ?? ""}`;
+}

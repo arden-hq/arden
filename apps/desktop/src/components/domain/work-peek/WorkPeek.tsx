@@ -5,14 +5,15 @@ import { openAgentChat } from "@/actions/agentChat";
 import { closeWorkPeek, retryWorkPeek } from "@/actions/workPeek";
 import { ChevronLeft } from "@/components/icons";
 import { ListState } from "@/components/layout/ListState";
-import { SectionGroup, SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
+import { Section, SectionGroup, SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
 import { Button } from "@/components/ui/Button";
 import { InlineError } from "@/components/ui/InlineError";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { PeekSurface } from "@/components/workspace/PeekSurface";
 import { useRetainedPeek } from "@/components/workspace/useRetainedPeek";
-import { WORK_PEEK_SHOWN, peekHelpers, stepState } from "@/domain/work/workPeek";
-import { useHelperSteps } from "@/hooks/useHelperSteps";
+import { peekChanges } from "@/domain/work/peekChanges";
+import { WORK_PEEK_SHOWN, helperRefreshKey, peekHelpers, stepState } from "@/domain/work/workPeek";
+import { useHelperSteps, useHelpersSteps } from "@/hooks/useHelperSteps";
 import { elapsedSince, useTimeTicker } from "@/hooks/useTimeTicker";
 import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores";
@@ -29,7 +30,7 @@ import {
 import { useWorkingStripText } from "@/stores/working-strip-text";
 import type { ActivityItem, TurnMeta, WorkPeekState } from "@/stores/types";
 import { HelperBody, StepBody, type ResultAddress } from "./PeekDetail";
-import { HelperRows, StepRows } from "./PeekRows";
+import { ChangeRows, HelperRows, StepRows } from "./PeekRows";
 import { stepLabel } from "./stepLabel";
 
 /** The first view, a helper's steps, or one step. A step opened from a helper names that helper. */
@@ -97,8 +98,16 @@ function PeekTurn({
   const agent = Object.values(rows).find((row) => child !== null && row.childSessionId === child);
   const helper = useHelperSteps({
     childSessionId: child,
-    refreshKey: agent === undefined ? "" : `${agent.updatedAt}:${agent.latestEventSequence ?? ""}`
+    refreshKey: agent === undefined ? "" : helperRefreshKey(agent)
   });
+  const helperSteps = useHelpersSteps(
+    [...helpers.working, ...helpers.finished].flatMap((row) =>
+      row.childSessionId === undefined
+        ? []
+        : [{ childSessionId: row.childSessionId, refreshKey: helperRefreshKey(row) }]
+    )
+  );
+  const changes = peekChanges([...steps, ...helperSteps]);
 
   const found =
     view.kind === "step"
@@ -159,8 +168,8 @@ function PeekTurn({
         active={running || stepLive || helpers.working.length > 0}
       />
     );
-    body = (
-      <SectionGroup>
+    const work = (
+      <>
         {steps.length === 0 && load === "loading" && (
           <ListState>
             <Skeleton height="6rem" />
@@ -187,6 +196,20 @@ function PeekTurn({
               setView({ kind: "helper", child: row.childSessionId });
           }}
         />
+      </>
+    );
+    body = (
+      <SectionGroup>
+        {changes.length > 0 ? (
+          <>
+            <Section label="Changed">
+              <ChangeRows changes={changes} />
+            </Section>
+            <Section label="Steps">{work}</Section>
+          </>
+        ) : (
+          work
+        )}
       </SectionGroup>
     );
   }

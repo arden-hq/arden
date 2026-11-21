@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getChatHistoryApi } from "@/api/chat";
 import { loadTurnWorkPage } from "@/actions/turnWork";
 import { isPeekStep } from "@/domain/work/workPeek";
@@ -106,6 +106,35 @@ export function useHelperSteps({
     loadEarlier,
     retry
   };
+}
+
+export interface HelperRead {
+  readonly childSessionId: string;
+  readonly refreshKey: string;
+}
+
+export function useHelpersSteps(helpers: readonly HelperRead[]): readonly ActivityItem[] {
+  const [held, setHeld] = useState<ReadonlyMap<string, readonly ActivityItem[]>>(() => new Map());
+  const asked = useRef(new Map<string, string>());
+  useEffect(() => {
+    for (const { childSessionId, refreshKey } of helpers) {
+      if (asked.current.get(childSessionId) === refreshKey) continue;
+      asked.current.set(childSessionId, refreshKey);
+      void readNewest(childSessionId).then(
+        (read) => {
+          if (asked.current.get(childSessionId) !== refreshKey) return;
+          setHeld((previous) => new Map(previous).set(childSessionId, read.items));
+        },
+        () => {
+          if (asked.current.get(childSessionId) === refreshKey)
+            asked.current.delete(childSessionId);
+        }
+      );
+    }
+  }, [helpers]);
+  return helpers.flatMap((helper) =>
+    (held.get(helper.childSessionId) ?? []).filter((item) => isPeekStep(item, toolDisplay))
+  );
 }
 
 function empty(childSessionId: string): Loaded {
