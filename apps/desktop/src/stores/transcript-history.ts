@@ -116,7 +116,6 @@ export function rebuildTranscriptFromHistory(
         ...turnIdentity,
         ...source,
         suppressEntryMotion: true,
-        ...(msg.recipe === undefined ? {} : { recipe: msg.recipe }),
         ...(msg.reply_to === undefined
           ? {}
           : {

@@ -47,7 +47,6 @@ export const permissionsBridge = (): Bridge["permissions"] | undefined =>
 export const developerBridge = (): Bridge["developer"] | undefined =>
   window.ardenDesktop?.developer;
 export const feedbackBridge = (): Bridge["feedback"] | undefined => window.ardenDesktop?.feedback;
-export const identityBridge = (): Bridge["identity"] | undefined => window.ardenDesktop?.identity;
 export const terminalBridge = (): Bridge["terminal"] | undefined => window.ardenDesktop?.terminal;
 export const faviconsBridge = (): Bridge["favicons"] | undefined =>
   typeof window === "undefined" ? undefined : window.ardenDesktop?.favicons;

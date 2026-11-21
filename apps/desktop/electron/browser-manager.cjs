@@ -120,19 +120,6 @@ function publicTab(tab) {
 }
 
 class BrowserManager {
-  processes() {
-    return [...this._tabs.values()].flatMap((tab) => {
-      if (!tab.guest || tab.guest.isDestroyed()) return [];
-      return [
-        {
-          pid: tab.guest.getOSProcessId(),
-          sessionId: tab.sessionId,
-          title: tab.guest.getTitle() || "Browser page"
-        }
-      ];
-    });
-  }
-
   /**
    * @param {{
    *   session?: typeof import("electron").session,

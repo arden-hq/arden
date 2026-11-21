@@ -54,11 +54,6 @@ const ipcContract = {
     capture: invoke("feedback:capture", 1, "main-frame"),
     problemLog: invoke("feedback:problem-log", 0, "main-frame")
   },
-  identity: {
-    status: invoke("identity:status", 0, "main-frame"),
-    create: invoke("identity:create", 0, "main-frame"),
-    remove: invoke("identity:remove", 0, "main-frame")
-  },
   app: {
     reload: invoke("app:reload", 0),
     quit: invoke("app:quit", 0),
@@ -80,7 +75,6 @@ const ipcContract = {
     onDragFailed: event("permissions:drag-failed")
   },
   service: {
-    processes: invoke("service:processes", 0, "main-window"),
     state: invoke("service:state", 0),
     onState: event("service:state"),
     onProviderChange: event("service:provider-changed"),

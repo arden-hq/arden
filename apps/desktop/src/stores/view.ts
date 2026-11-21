@@ -1,11 +1,10 @@
 import { create } from "zustand";
-import type { MarkdownViewState, RecipeEditorState } from "@/stores/types";
+import type { MarkdownViewState } from "@/stores/types";
 
 interface ViewState {
   commandPickerOpen: boolean;
   commandPickerIndex: number;
   viewingMarkdown: MarkdownViewState | null;
-  recipeEditor: RecipeEditorState | null;
   paletteOpen: boolean;
   /** The find across all chats, with the text it opened with; null while closed. */
   chatSearch: { readonly query: string } | null;
@@ -18,7 +17,6 @@ interface ViewActions {
   setCommandPickerOpen: (open: boolean) => void;
   setCommandPickerIndex: (index: number) => void;
   setViewingMarkdown: (view: MarkdownViewState | null) => void;
-  openRecipeEditor: (editor: RecipeEditorState | null) => void;
   setNewAutomationRequested: (requested: boolean) => void;
   setModalOrigin: (origin: { x: number; y: number } | null) => void;
   toggleShortcuts: () => void;
@@ -34,7 +32,6 @@ export const useViewStore = create<ViewState & ViewActions>((set) => ({
   commandPickerOpen: false,
   commandPickerIndex: 0,
   viewingMarkdown: null,
-  recipeEditor: null,
   paletteOpen: false,
   chatSearch: null,
   newAutomationRequested: false,
@@ -43,7 +40,6 @@ export const useViewStore = create<ViewState & ViewActions>((set) => ({
   setCommandPickerOpen: (commandPickerOpen) => set({ commandPickerOpen, commandPickerIndex: 0 }),
   setCommandPickerIndex: (commandPickerIndex) => set({ commandPickerIndex }),
   setViewingMarkdown: (viewingMarkdown) => set({ viewingMarkdown }),
-  openRecipeEditor: (recipeEditor) => set({ recipeEditor }),
   setNewAutomationRequested: (newAutomationRequested) => set({ newAutomationRequested }),
   setModalOrigin: (modalOrigin) => set({ modalOrigin }),
   toggleShortcuts: () => set((s) => ({ shortcutsOpen: !s.shortcutsOpen })),

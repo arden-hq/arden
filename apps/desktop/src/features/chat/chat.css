@@ -225,45 +225,6 @@
 .board-user[data-source-focus="true"] > .board-message:not(:has(.board-user__bubble)) {
   background-color: var(--source-focus-tint);
 }
-.recipe-editor {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  padding: 0 var(--space-5) var(--space-5);
-}
-.recipe-editor__label {
-  color: var(--ink-soft);
-  font-size: var(--text-label);
-  font-weight: var(--weight-medium);
-  letter-spacing: var(--tracking-title);
-}
-.recipe-editor__hint {
-  margin: 0 0 0 auto;
-  color: var(--muted);
-  font: var(--type-meta);
-}
-.recipe-editor__where {
-  display: grid;
-  gap: var(--space-1-5);
-}
-.recipe-editor__where-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-.recipe-editor__where-row .recipe-editor__hint {
-  margin-left: 0;
-}
-.recipe-editor__select {
-  width: auto;
-  min-width: 10rem;
-}
-.recipe-editor__foot {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-
 @property --chat-bottom-h {
   syntax: "<length>";
   inherits: false;
@@ -645,14 +606,6 @@
     outline-color var(--motion-snap) var(--smooth-out);
 }
 
-.board-composer[data-thinking-intensity="subtle"] {
-  --strip-rim-strength: 26%;
-}
-
-.board-composer[data-thinking-intensity="strong"] {
-  --strip-rim-strength: 62%;
-}
-
 .board-composer:focus-within {
   box-shadow: var(--composer-lift), var(--focus-ring);
 }
@@ -723,16 +676,6 @@
   max-height: calc(7 * var(--text-body) * var(--leading-body));
   --scroll-edge-start: var(--space-3);
   --scroll-edge-end: var(--space-3);
-}
-
-.composer-blank {
-  padding: 1px var(--space-1);
-  margin-inline: 1px;
-  border-radius: var(--r-mark);
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
 }
 
 .composer-mention {

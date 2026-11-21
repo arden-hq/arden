@@ -136,7 +136,6 @@ export const Folder = defineIcon(Hugeicons.Folder, "Folder");
 export const FolderPlus = defineIcon(Hugeicons.FolderPlus, "FolderPlus");
 export const GitBranch = defineIcon(Hugeicons.GitBranch, "GitBranch");
 export const GitPullRequest = defineIcon(Hugeicons.GitPullRequest, "GitPullRequest");
-export const FingerPrint = defineIcon(Hugeicons.FingerPrintIcon, "FingerPrint");
 export const Globe = defineIcon(Hugeicons.Globe, "Globe");
 export const Globe02 = defineIcon(Hugeicons.Globe02Icon, "Globe02");
 export const Hash = defineIcon(Hugeicons.Hash, "Hash");

@@ -19,7 +19,6 @@ export interface ComposerDraft {
   readonly images: UiMessageImage[];
   readonly files: ReadonlyArray<AttachedFile>;
   readonly replyTo: ReplyQuotes | null;
-  readonly recipe: string | null;
   readonly answerText: string | null;
   /** When the draft last changed, in ms. Retention reads it. */
   readonly editedAt: number;
@@ -50,7 +49,6 @@ export const EMPTY_COMPOSER_DRAFT: ComposerDraft = Object.freeze({
   images: [] as UiMessageImage[],
   files: [],
   replyTo: null,
-  recipe: null,
   answerText: null,
   editedAt: 0
 });
@@ -99,12 +97,6 @@ export function selectPendingFiles(
 ): ReadonlyArray<AttachedFile> {
   const files = selectComposerDraft(state).files;
   return files.length === 0 ? NO_FILES : files;
-}
-
-export function selectDraftRecipe(
-  state: Pick<State, "currentSessionId" | "composers">
-): string | null {
-  return selectComposerDraft(state).recipe;
 }
 
 export function selectAnswerSentFrom(
@@ -228,14 +220,12 @@ function decodeComposerDraft(value: unknown, now: number): ComposerDraft | undef
         : [];
     }
   );
-  const recipe = value["recipe"];
   const answerText = value["answerText"];
   return {
     text,
     images,
     files,
     replyTo,
-    recipe: typeof recipe === "string" ? recipe : null,
     answerText: typeof answerText === "string" ? answerText : null,
     editedAt: typeof value["editedAt"] === "number" ? value["editedAt"] : now
   };
@@ -251,7 +241,6 @@ function reduceComposerDraft(
   const edited = merged.answerText !== null && merged.text.trim() !== merged.answerText.trim();
   const next = {
     ...merged,
-    ...(emptied ? { recipe: null } : {}),
     ...(emptied || edited ? { answerText: null } : {})
   };
   const nextComposers = new Map(composers);

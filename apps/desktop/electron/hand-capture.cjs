@@ -193,7 +193,6 @@ function createHandCapture({ binary, systemPreferences, onPressed, globalShortcu
 
   return {
     start: watch,
-    processId: () => watcher?.pid,
     capture,
     screenAccess,
     requestScreenAccess,

@@ -17,8 +17,7 @@ import {
   type Prefs,
   type ReadingTextSize,
   type ReduceMotion,
-  type ThemeChoice,
-  type ThinkingIntensity
+  type ThemeChoice
 } from "@/stores";
 import { READING_WIDTHS } from "@/hooks/useReadingWidthEffect";
 import { READING_TEXT_SIZES } from "@/hooks/useReadingTextSizeEffect";
@@ -30,7 +29,6 @@ import { SwitchControl } from "@/components/ui/SwitchControl";
 import { Swatches, type SwatchOption } from "@/components/ui/Swatches";
 import { createTabs } from "@/components/ui/Tabs";
 import { ACCENT_PALETTES } from "@/lib/theme/palettes";
-import { THINKING_INTENSITIES } from "@/lib/theme/thinkingIndicator";
 import { RestoreDefaults } from "@/features/settings/components/RestoreDefaults";
 import { Section } from "@/components/layout/Layout";
 import {
@@ -45,7 +43,6 @@ const APPEARANCE_KEYS = [
   "readingWidth",
   "readingTextSize",
   "reduceMotion",
-  "thinkingIntensity",
   "linkOpenBehavior",
   "quickCaptureShortcut",
   "handCaptureShortcut",
@@ -105,7 +102,6 @@ const MOTION_CHOICES: { id: ReduceMotion; label: string }[] = [
   { id: "reduce", label: "Reduce" }
 ];
 const LinkOpenTabs = createTabs<LinkOpenBehavior>();
-const IntensityTabs = createTabs<ThinkingIntensity>();
 
 export function AppearanceTab() {
   const prefs = useStore((s) => s.prefs);
@@ -113,7 +109,6 @@ export function AppearanceTab() {
     theme,
     accent,
     cornerProfile,
-    thinkingIntensity,
     readingWidth,
     readingTextSize,
     reduceMotion,
@@ -266,24 +261,6 @@ export function AppearanceTab() {
 
       <Section label="While Arden works">
         <SettingsRows>
-          <SettingsSettingRow
-            title="Working glow"
-            control={
-              <IntensityTabs.Tabs
-                variant="segmented"
-                size="sm"
-                label="Working glow"
-                value={thinkingIntensity}
-                onChange={(value) => setPref("thinkingIntensity", value)}
-              >
-                {THINKING_INTENSITIES.map((intensity) => (
-                  <IntensityTabs.Tab key={intensity.id} value={intensity.id}>
-                    {intensity.label}
-                  </IntensityTabs.Tab>
-                ))}
-              </IntensityTabs.Tabs>
-            }
-          />
           <SettingsSettingRow
             title="Notifications"
             control={

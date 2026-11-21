@@ -80,7 +80,6 @@ const { watchWindowPresentation } = require("./window-presentation.cjs");
 const { registerHostIpc } = require("./host-ipc.cjs");
 const { createInterfaceZoom } = require("./interface-zoom.cjs");
 const { registerTerminalIpc } = require("./terminal-ipc.cjs");
-const { createProcessMonitor } = require("./process-monitor.cjs");
 const { registerGoogleIpc } = require("./google-ipc.cjs");
 const { publishCodexStatus, registerCodexIpc } = require("./codex-ipc.cjs");
 const { publishUpdateStatus, registerUpdateIpc, sendUpdateNotice } = require("./update-ipc.cjs");
@@ -712,14 +711,6 @@ async function startApp() {
   });
   registerTerminalIpc({ ipcMain, trust, app, terminals: userTerminals, getWindow: getMainWindow });
   localService.registerIpc(ipcMain, trust, {
-    processes: createProcessMonitor({
-      app,
-      request: localService.request,
-      tabs: () => browser.manager()?.processes() ?? [],
-      windows: () => BrowserWindow.getAllWindows(),
-      quickWindow: quickCapture.current,
-      capture: () => handCapture?.processId()
-    }),
     version: build.label,
     system: systemName,
     openDownload: () => shell.openExternal(downloadUrl(app.getVersion()))

@@ -9,13 +9,12 @@ import { WorkPeek } from "@/components/domain/work-peek/WorkPeek";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { ModalScrim } from "@/components/ui/ModalScrim";
 import { Toaster } from "@/components/ui/Toaster";
-import { AgentChatPeek, ChatSearchPalette, RecipeEditorHost } from "@/features/chat";
+import { AgentChatPeek, ChatSearchPalette } from "@/features/chat";
 import { CommandPalette } from "@/features/command-palette";
 import { FeedbackPanel, ProblemReport } from "@/features/feedback";
 import { DeveloperPanel } from "@/features/inspect";
 import { TourHost } from "@/features/onboarding";
 import { FirstSpaceGate } from "@/features/sessions";
-import { ProcessesModal } from "@/features/processes";
 import { TaskPeek } from "@/features/work";
 import { SpacePanelHost } from "@/features/spaces";
 import { SettingsModal } from "@/app/shell/settingsModal";
@@ -40,13 +39,11 @@ export function ShellOverlays({
           <SettingsModal />
         </Suspense>
       </ErrorBoundary>
-      <ProcessesModal />
       <CommandPalette />
       <ChatSearchPalette />
       <ModalScrim />
       <MarkdownViewer />
       <ShortcutsSheet />
-      <RecipeEditorHost />
       <AskHost />
       <Toaster />
       <NativePreview native={native} />

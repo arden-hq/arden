@@ -14,7 +14,7 @@ import { memo, useCallback, useMemo } from "react";
 import type { Skill } from "@arden-hq/protocol/skills";
 import { splitAttachedFiles } from "@arden-hq/protocol/chat";
 import { SentFileChip } from "@/features/chat/components/AttachedFileChip";
-import { Box, MessageCircle, Notebook01, Target, Reply } from "@/components/icons";
+import { Box, MessageCircle, Target, Reply } from "@/components/icons";
 import clsx from "clsx";
 import { useShallow } from "zustand/react/shallow";
 import { useStore } from "@/stores";
@@ -263,7 +263,6 @@ export const UserMessage = memo(function UserMessage({ id }: { id: string }) {
                   {message.replyTo?.map((quoted) => (
                     <ReplyQuote key={`${quoted.messageId}:${quoted.content}`} replyTo={quoted} />
                   ))}
-                  {message.recipe && <RecipeLine name={message.recipe} />}
                   <ClampedText lines={USER_MESSAGE_LINES} held={held}>
                     {mentionSegments ? (
                       <div className="whitespace-pre-wrap">
@@ -315,15 +314,5 @@ function ForwardedOrigin({ source }: { source: { sessionRef: string } }) {
         {title || "another chat"}
       </DestinationLink>
     </div>
-  );
-}
-
-function RecipeLine({ name }: { name: string }) {
-  const title = useStore((s) => s.skills.find((skill) => skill.name === name)?.recipe?.title);
-  return (
-    <BubbleLabel kind="recipe">
-      <Notebook01 size={ICON.XS} aria-hidden />
-      {title ?? name}
-    </BubbleLabel>
   );
 }

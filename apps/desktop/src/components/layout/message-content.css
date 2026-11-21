@@ -48,9 +48,6 @@
 .layout-message-bubble > .layout-quote + * {
   margin-block-start: var(--space-1-5);
 }
-.layout-message-bubble > [data-bubble-label="recipe"] + * {
-  margin-block-start: var(--space-0-5);
-}
 .layout-message-bubble > [data-bubble-label="task"] + * {
   margin-block-start: var(--space-1);
 }
@@ -58,10 +55,6 @@
   display: flex;
   align-items: center;
   color: var(--muted);
-}
-.layout-message-bubble > [data-bubble-label="recipe"] {
-  gap: var(--space-1);
-  font: var(--type-meta);
 }
 .layout-message-bubble > [data-bubble-label="task"] {
   gap: var(--space-1-5);

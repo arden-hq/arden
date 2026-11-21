@@ -22,11 +22,6 @@ interface Window {
 
 interface ArdenDesktopSignatures {
   feedback: import("@/features/feedback/model").FeedbackBridge;
-  identity: {
-    status: () => Promise<{ publicKey: string; createdAt: string } | null>;
-    create: () => Promise<{ publicKey: string; createdAt: string }>;
-    remove: () => Promise<null>;
-  };
   developer: {
     state: () => Promise<import("@/features/inspect/lib/developer").DeveloperState>;
     command: (
@@ -45,7 +40,6 @@ interface ArdenDesktopSignatures {
   };
   permissions: import("@/lib/desktop/systemPermissions").SystemPermissionsBridge;
   service: {
-    processes: () => Promise<import("@arden-hq/protocol/processes").ProcessSnapshot>;
     state: () => Promise<import("@/lib/desktop/serviceLifecycle").ServiceLifecycleState>;
     onState: (
       listener: (state: import("@/lib/desktop/serviceLifecycle").ServiceLifecycleState) => void

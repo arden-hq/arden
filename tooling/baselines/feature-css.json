@@ -9,8 +9,8 @@
   "apps/desktop/src/features/chat/browser/pages-control.css": 61,
   "apps/desktop/src/features/chat/chat-reading.css": 38,
   "apps/desktop/src/features/chat/chat-reports.css": 59,
-  "apps/desktop/src/features/chat/chat.css": 772,
-  "apps/desktop/src/features/chat/components/ask-dock.css": 59,
+  "apps/desktop/src/features/chat/chat.css": 741,
+  "apps/desktop/src/features/chat/components/ask-dock.css": 53,
   "apps/desktop/src/features/chat/components/dictation.css": 23,
   "apps/desktop/src/features/chat/components/inline-figures.css": 72,
   "apps/desktop/src/features/chat/components/inline-rows.css": 22,
@@ -23,11 +23,9 @@
   "apps/desktop/src/features/inspect/components/developer-panel.css": 60,
   "apps/desktop/src/features/memory/memory.css": 282,
   "apps/desktop/src/features/onboarding/onboarding.css": 56,
-  "apps/desktop/src/features/processes/components/processes.css": 67,
   "apps/desktop/src/features/service-status/serviceStatus.css": 73,
   "apps/desktop/src/features/sessions/components/space-look-picker.css": 24,
   "apps/desktop/src/features/settings/settings.css": 184,
   "apps/desktop/src/features/settings/usage.css": 31,
-  "apps/desktop/src/features/work/task-chat.css": 219,
-  "apps/desktop/src/features/work/work-results.css": 9
+  "apps/desktop/src/features/work/task-chat.css": 206
 }

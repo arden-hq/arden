@@ -10,7 +10,6 @@ import {
   HelpCircle,
   Layers,
   MessageCircle,
-  Notebook01,
   RotateCcw,
   Sparkles,
   Target,
@@ -26,7 +25,6 @@ import {
   useCommandList,
   type CommandEntry
 } from "@/features/chat/lib/commands";
-import type { RecipeSkill } from "@/lib/recipes/blanks";
 import { PickerRow } from "@/components/ui/PickerRow";
 import {
   ComposerPickerFooter,
@@ -56,7 +54,6 @@ function iconFor(entry: CommandEntry): ArdenIcon {
     ];
   if (entry.kind === "builtin") return BUILTIN_ICONS[entry.name] ?? HelpCircle;
   if (entry.kind === "chat") return MessageCircle;
-  if (entry.kind === "recipe") return Notebook01;
   return Sparkles;
 }
 
@@ -110,7 +107,6 @@ export function CommandPicker({
             cut("Chats", (entry) => entry.kind === "chat")
           ]
         : [
-            cut("Recipes", (entry) => entry.kind === "recipe"),
             cut("Commands", (entry) => entry.kind === "builtin"),
             cut("Skills", (entry) => entry.kind === "skill")
           ];
@@ -194,25 +190,6 @@ function Section({
         const idx = startIndex + i;
         const Icon = iconFor(entry);
         const active = idx === activeIndex;
-        if (entry.recipe) {
-          return (
-            <PickerRow
-              key={`recipe:${entry.name}`}
-              active={active}
-              data-cmd-idx={idx}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                onSelect(entry);
-              }}
-              onMouseMove={() => setIndex(idx)}
-              density="tall"
-              lead={<Icon size={ICON.XS} />}
-              label={entry.recipe.recipe.title}
-              detail={<span title={entry.description}>{entry.description}</span>}
-              meta={recipeSource(entry.recipe)}
-            />
-          );
-        }
         return (
           <PickerRow
             key={entryKey(entry)}
@@ -244,11 +221,6 @@ function Section({
   );
 }
 
-function recipeSource(recipe: RecipeSkill): string {
-  if (recipe.builtin) return "Built in";
-  return recipe.recipe.space_id === null ? "Saved" : "Saved here";
-}
-
 function Footer({ active, trigger }: { active?: CommandEntry | undefined; trigger: "/" | "@" }) {
   if (!active) return null;
   return <PickerFooter action={footerAction(active, trigger)} />;
@@ -274,6 +246,5 @@ function entryKey(entry: CommandEntry): string | undefined {
 
 function footerAction(active: CommandEntry, trigger: "/" | "@"): string {
   if (trigger === "@") return `reference ${quoted(active.name)}`;
-  if (active.recipe) return `use ${quoted(active.recipe.recipe.title)}`;
   return `run /${active.name}`;
 }

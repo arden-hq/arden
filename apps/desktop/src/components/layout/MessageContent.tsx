@@ -44,7 +44,7 @@ export function BubbleLabel({
   kind,
   children
 }: {
-  readonly kind: "recipe" | "task";
+  readonly kind: "task";
   readonly children: ReactNode;
 }): ReactNode {
   return <div data-bubble-label={kind}>{children}</div>;

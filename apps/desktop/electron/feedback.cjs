@@ -4,7 +4,6 @@ const { backoffDelayMs, resolveArdenDir, writeAtomic } = require("./vendor/std.c
 const { ipcContract, defineHandlers, mainFrameTrust } = require("./ipc-contract.cjs");
 const { withPane } = require("./image-composite.cjs");
 const { errorCode, isRecord } = require("./unknown.cjs");
-const { registerIdentity } = require("./identity.cjs");
 const {
   mergeProblemLogs,
   normalizeProblem,
@@ -137,16 +136,9 @@ function normalizeReport(value, options) {
  *   home: string,
  *   fetch?: FetchLike,
  *   diagnostics: () => unknown,
- *   sign?: (body: string) => Promise<Record<string, string>>,
  * }} options
  */
-function createFeedback({
-  directory,
-  home,
-  fetch: send = fetch,
-  diagnostics,
-  sign = async () => ({})
-}) {
+function createFeedback({ directory, home, fetch: send = fetch, diagnostics }) {
   const file = path.join(directory, "feedback-outbox.json");
   /** @type {Promise<unknown>} */
   let serial = Promise.resolve();
@@ -231,7 +223,7 @@ function createFeedback({
         const body = JSON.stringify(entry.payload);
         const response = await send(ENDPOINT, {
           method: "POST",
-          headers: { "Content-Type": "application/json", ...(await sign(body)) },
+          headers: { "Content-Type": "application/json" },
           body,
           signal: AbortSignal.timeout(20000),
           redirect: "error"
@@ -387,16 +379,10 @@ function registerFeedback({
   capturePane = async () => null
 }) {
   const home = app.getPath("home");
-  const identity = registerIdentity({
-    ipcMain,
-    isTrustedSender,
-    directory: path.join(resolveArdenDir(), "identity")
-  });
   const feedback = createFeedback({
     directory: app.getPath("userData"),
     home,
     fetch,
-    sign: identity.sign,
     diagnostics: () => ({
       appVersion: buildLabel,
       electron: process.versions.electron,

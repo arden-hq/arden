@@ -1,6 +1,5 @@
 import { attempt } from "@arden-hq/std/attempt";
 import { requestTerminalToggle } from "@/stores/terminal-input";
-import { openProcesses } from "@/stores/processes";
 import { viewState } from "@/stores/view";
 import { shortcutLabel } from "@/lib/shell/shortcuts";
 import { automationsRemote, serverConfigRemote, serverModelsRemote } from "@/stores/server-lists";
@@ -297,14 +296,6 @@ export function useEntries(): CommandEntry[] {
       shortcut: shortcutLabel("toggleTerminal"),
       run: requestTerminalToggle,
       search: "terminal shell command line console"
-    });
-    entries.push({
-      id: "open:processes",
-      section: "open",
-      label: "Processes",
-      icon: Monitor,
-      run: openProcesses,
-      search: "processes activity monitor cpu memory resources commands"
     });
 
     for (const space of spacesOverview?.spaces ?? []) {

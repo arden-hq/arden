@@ -110,7 +110,6 @@ for (const path of css) {
       forbidden.push(`${where(rule.index)}  Compact icon-lane geometry has one owner, control-metrics.css.`)
     const rowRoleGeometry = /(?:^|[;\s])(?:display|grid(?:-[\w-]+)?|flex(?:-[\w-]+)?|align(?:-[\w-]+)?|justify(?:-[\w-]+)?|padding(?:-[\w-]+)?|margin(?:-[\w-]+)?|gap|row-gap|column-gap|(?:min-|max-)?(?:width|height))\s*:/
     const rowRoleOwners = [
-      ["apps/desktop/src/components/layout/process-table.css", /\.(?:process-table(?:__[\w-]+)?|processes-(?:row(?:--[\w-]+)?|name|detail-header|empty))(?![\w-])/],
       ["apps/desktop/src/components/layout/reference-list.css", /\.(?:reference-(?:list|row|group)(?:__[\w-]+)?|history-(?:rows|row)(?:__[\w-]+)?)(?![\w-])/],
       ["apps/desktop/src/components/layout/setup-rows.css", /\.automation-setup(?:[\w-]*|__[\w-]+)(?![\w-])/],
       ["apps/desktop/src/components/layout/work-list.css", /\.(?:work-list|work-table__(?:row|cell-main|main|cell-state))(?![\w-])/],
@@ -120,8 +119,8 @@ for (const path of css) {
       if (name !== owner && rowRoleGeometry.test(rule.declarations) && selectorSubjects(rule.selector).some((subject) => role.test(subject)))
         forbidden.push(`${where(rule.index)}  Collection tracks and row geometry belong to ${owner}; keep host paint and payload typography separate.`)
     forbidden.push(...rowReachProblems(name, rule, where(rule.index), selectorSubjects(rule.selector)), ...popoverRecipeProblems(name, rule, where(rule.index), selectorSubjects(rule.selector)))
-    if (/\.(?:mw-lk-(?:row|body|title|sub|summary)|mw-bl-(?:group|title)|mw-rec(?:s(?:-more)?)?|processes-(?:modal|columns|scroll|footer)|automation-setup-add__label)(?![\w-])/.test(rule.selector))
-      forbidden.push(`${where(rule.index)}  Retired raw collection recipes use ReferenceList, HistoryRows, ProcessTable or SetupRows.`)
+    if (/\.(?:mw-lk-(?:row|body|title|sub|summary)|mw-bl-(?:group|title)|mw-rec(?:s(?:-more)?)?|automation-setup-add__label)(?![\w-])/.test(rule.selector))
+      forbidden.push(`${where(rule.index)}  Retired raw collection recipes use ReferenceList, HistoryRows or SetupRows.`)
     if (/\.(?:settings-(?:setting-row|sub-row|sub-hint|drow|thead|archive-actions|event-automations|recipe--off)|model-(?:pair|reindex(?:-bar)?)|task-peek__(?:agents-title|file(?:-row|-name)?))(?![\w-])/.test(rule.selector))
       forbidden.push(`${where(rule.index)}  Retired Settings/Panel row anatomy belongs to SettingsRows and PanelRows; use their closed slots.`)
     if (!name.includes("components/layout/") && /(?:\.(?:panel-list(?:__[\w-]+)?|panel-rows|setting-row(?:-(?:hint|actions)|__progress)|setting-data-head)(?![\w-])|\[data-settings-row)/.test(rule.selector) && surfaceGeometry.test(rule.declarations))
@@ -258,8 +257,6 @@ for (const path of css) {
 const COMPOSER_LAYOUT_OWNER = "apps/desktop/src/components/layout/composer-layout.css"
 const COMPOSER_CONTROL_OWNER = "apps/desktop/src/components/layout/composer-controls.css"
 const COMPOSER_PICKER_OWNER = "apps/desktop/src/components/layout/composer-picker.css"
-const RECIPE_MESSAGE_OWNER = "apps/desktop/src/components/layout/recipe-message.css"
-const RICH_FIELD_LAYOUT_OWNER = "apps/desktop/src/components/layout/rich-text-field.css"
 const COMPOSER_GEOMETRY = /(?<![-\w])(?:padding|margin|inset|gap|row-gap|column-gap)(?:-[a-z]+)*\s*:|--composer-(?:text-inset|overlay|controls|part-gap)[\w-]*\s*:/
 for (const path of css) {
   const name = relative(root, path)
@@ -273,12 +270,6 @@ for (const path of css) {
       forbidden.push(`${name}  The dictation overlay consumes its composer parent's control inset.`)
     if (name !== COMPOSER_PICKER_OWNER && subjects.some((subject) => /\.(?:command-picker|composer-picker-[\w-]+)(?![\w-])/.test(subject)) && COMPOSER_GEOMETRY.test(rule.declarations))
       forbidden.push(`${name}  ComposerPickerLayout owns its composer-relative frame and section, word, status and footer tracks.`)
-    if (name !== RECIPE_MESSAGE_OWNER && subjects.some((subject) => /\.recipe-editor__(?:message|label-row|field|preview(?:-body)?|tools)(?![\w-])/.test(subject)) && /(?<![-\w])(?:padding|margin|gap|row-gap|column-gap|min-height|max-height)(?:-[a-z]+)*\s*:/.test(rule.declarations))
-      forbidden.push(`${name}  RecipeMessage owns one field-aware edit/preview content track and tool-row placement.`)
-    if (name !== RICH_FIELD_LAYOUT_OWNER && name !== RECIPE_MESSAGE_OWNER && subjects.some((subject) => /\.rich-text-field(?:-frame|__body)(?![\w-])/.test(subject)) && /(?<![-\w])(?:padding|margin|min-height|max-height)(?:-[a-z]+)*\s*:/.test(rule.declarations))
-      forbidden.push(`${name}  The shared rich-field layout separates its painted frame and editable scroller; parent caps use its published variables.`)
-    if (name !== "apps/desktop/src/design/foundation.css" && subjects.some((subject) => /\.rich-text-field-frame(?![\w-])/.test(subject)) && /(?:border-color|box-shadow)\s*:/.test(rule.declarations))
-      forbidden.push(`${name}  Boxed editor focus and invalid paint share the canonical arden-field owner in foundation.css.`)
     if (name === "apps/desktop/src/components/layout/field-controls.css" && /\.arden-field.*(?:focus|aria-invalid)/.test(rule.selector) && /(?:border-color|box-shadow)\s*:/.test(rule.declarations))
       forbidden.push(`${name}  Sentence fields select resting/hover border tokens; foundation.css owns their focus and invalid state paint.`)
     if (/\.agent-chat-peek__(?:foot|attachments)(?![\w-])/.test(rule.selector))

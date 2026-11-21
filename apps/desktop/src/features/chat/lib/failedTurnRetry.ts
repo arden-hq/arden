@@ -57,8 +57,7 @@ export async function retryFailedTurn(errorId: string): Promise<boolean> {
   state.setEditingId(prompt.id);
   const sent = await sendMessage(prompt.content, {
     ...(prompt.images === undefined ? {} : { images: prompt.images }),
-    ...(prompt.replyTo === undefined ? {} : { replyTo: prompt.replyTo }),
-    ...(prompt.recipe === undefined ? {} : { recipe: prompt.recipe })
+    ...(prompt.replyTo === undefined ? {} : { replyTo: prompt.replyTo })
   });
   const after = useStore.getState();
   if (!sent && after.editingId === prompt.id) {

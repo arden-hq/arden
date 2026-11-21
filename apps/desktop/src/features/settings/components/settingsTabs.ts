@@ -5,10 +5,8 @@ import {
   Plug02,
   Wrench,
   BookOpen01,
-  Notebook01,
   Key01,
   LockPassword,
-  FingerPrint,
   Smartphone,
   Activity01,
   Database,
@@ -19,11 +17,9 @@ import { AdvancedTab } from "@/features/settings/components/AdvancedTab";
 import { AppearanceTab } from "@/features/settings/components/AppearanceTab";
 import { ArchiveTab } from "@/features/settings/components/ArchiveTab";
 import { ConnectionsTab } from "@/features/settings/components/ConnectionsTab";
-import { IdentityTab } from "@/features/settings/components/IdentityTab";
 import { IphoneTab } from "@/features/settings/components/IphoneTab";
 import { ModelsTab } from "@/features/settings/components/ModelsTab";
 import { PermissionsTab } from "@/features/settings/components/PermissionsTab";
-import { RecipesTab } from "@/features/settings/components/RecipesTab";
 import { SkillsTab } from "@/features/settings/components/SkillsTab";
 import { StorageTab } from "@/features/settings/components/StorageTab";
 import { ToolsTab } from "@/features/settings/components/ToolsTab";
@@ -57,12 +53,6 @@ export const SETTINGS_TABS: Record<TabId, SettingsTab> = {
     icon: PaintBoard,
     Panel: AppearanceTab
   },
-  identity: {
-    group: "general",
-    label: "Identity",
-    icon: FingerPrint,
-    Panel: IdentityTab
-  },
   models: {
     group: "intelligence",
     label: "Models",
@@ -92,12 +82,6 @@ export const SETTINGS_TABS: Record<TabId, SettingsTab> = {
     label: "Skills",
     icon: BookOpen01,
     Panel: SkillsTab
-  },
-  recipes: {
-    group: "capabilities",
-    label: "Recipes",
-    icon: Notebook01,
-    Panel: RecipesTab
   },
   permissions: {
     group: "capabilities",

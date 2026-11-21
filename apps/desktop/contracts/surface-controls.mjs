@@ -35,7 +35,6 @@ export default [
       "src/components/ui/CodeWell.tsx",
       "src/components/ui/CodeBlock.tsx",
       "src/features/chat/terminal/AgentTerminalPanel.tsx",
-      "src/features/processes/components/ProcessesModal.tsx",
       "src/features/settings/components/mcp/McpClientSetup.tsx",
       "src/features/chat/answer-ui/AnswerBlock.tsx",
       "src/components/ui/ErrorBoundary.tsx"
@@ -340,7 +339,6 @@ export default [
       "src/features/memory/components/MemoryInstruments.tsx",
       "src/features/automations/components/AutomationRail.tsx",
       "src/features/memory/components/NotebookRail.tsx",
-      "src/features/processes/components/ProcessesModal.tsx",
       "src/features/chat/components/CapabilityCard.tsx",
       "src/features/settings/components/mcp/connectionStatus.tsx"
     ],

@@ -19,7 +19,6 @@ const seed: Detail[] = [
     created_at: ago(0.4),
     status: "open",
     images: [home, memory],
-    signer: { key: "q3Vb7Nw2kXo9Lr4TzPcY8eHs1MdA6uFgJiW0nKpRtE5", name: null, runsAgent: false },
     body: {
       email: "",
       category: "general",
@@ -127,14 +126,6 @@ const page = 3
 export async function preview(query: string, method: string, body?: unknown): Promise<unknown> {
   await new Promise((resolve) => setTimeout(resolve, 180))
   const parameters = new URLSearchParams(query.startsWith("?") ? query.slice(1) : query)
-  if (method === "PATCH" && body && typeof body === "object" && ("trust" in body || "untrust" in body)) {
-    const change = body as { trust?: { key: string; name: string; runsAgent?: boolean }; untrust?: string }
-    const key = change.trust?.key ?? change.untrust ?? ""
-    const name = change.trust?.name ?? null
-    const runsAgent = change.trust?.runsAgent === true
-    for (const report of state) if (report.signer?.key === key) report.signer = { key, name, runsAgent }
-    return { key, name, runsAgent }
-  }
   if (method === "PATCH") {
     const change = body as { id: string; status: "open" | "resolved" }
     const report = state.find((item) => item.id === change.id)

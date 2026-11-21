@@ -7,6 +7,7 @@ import {
   type StorageCleanupPlan,
   type StorageCleanupRun,
   type StorageOverview,
+  type StorageSettings,
   type StorageSettingsPatch
 } from "@arden-hq/protocol/storage";
 
@@ -14,6 +15,9 @@ import { apiDecoded } from "@/api/core";
 
 export const getStorageOverviewApi = (): Promise<StorageOverview> =>
   apiDecoded(storageRoutes.overview, storageDecoders.overview);
+
+export const getStorageSettingsApi = (): Promise<StorageSettings> =>
+  apiDecoded(storageRoutes.settings, storageDecoders.settings);
 
 export const updateStorageSettingsApi = (patch: StorageSettingsPatch): Promise<StorageOverview> =>
   apiDecoded(storageRoutes.settings, storageDecoders.overview, {

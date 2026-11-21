@@ -166,19 +166,13 @@ function createLocalService({
   /**
    * @param {import("electron").IpcMain} ipcMain
    * @param {import("./ipc-contract-types.cjs").TrustPolicies<typeof ipc.service>} trust
-   * @param {{ version: string, system: () => string, openDownload: () => Promise<void>, processes: (snapshot: import("@arden-hq/protocol/processes").ProcessSnapshot) => Promise<import("@arden-hq/protocol/processes").ProcessSnapshot> }} host
+   * @param {{ version: string, system: () => string, openDownload: () => Promise<void> }} host
    */
   function registerIpc(ipcMain, trust, host) {
     defineHandlers(
       ipcMain,
       ipc.service,
       {
-        processes: async () => {
-          const { processDecoders, processRoutes } = await import("@arden-hq/protocol/processes");
-          const response = await request({ path: processRoutes.snapshot, timeout: 5000 });
-          if (!response.ok) throw new Error("Process metrics are unavailable.");
-          return host.processes(processDecoders.snapshot(response.data));
-        },
         state: () => lifecycle.getState(),
         restart: async () => {
           try {

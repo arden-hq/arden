@@ -16,7 +16,7 @@ import type {
   HistoryMessage
 } from "@arden-hq/protocol/chat";
 import type { RuleSavedIn, RunApprovalWork } from "@arden-hq/protocol/runs";
-import type { Skill, SkillRecipe } from "@arden-hq/protocol/skills";
+import type { Skill } from "@arden-hq/protocol/skills";
 import type { HistoryPage } from "@/api/chat";
 import type {
   ChatSentFrom,
@@ -59,7 +59,7 @@ export interface SequencedMemoryVaultChange extends MemoryVaultChange {
   seq: number;
 }
 
-export type SettingsTabId = AppSettingsTabId | "advanced" | "identity" | "vault";
+export type SettingsTabId = AppSettingsTabId | "advanced" | "vault";
 
 export type ThemeChoice = "light" | "dark" | "system";
 export type LinkOpenBehavior = "system" | "arden";
@@ -83,13 +83,6 @@ export type ReadingTextSize = (typeof READING_TEXT_SIZE_IDS)[number];
 export function isReadingTextSize(value: unknown): value is ReadingTextSize {
   return typeof value === "string" && (READING_TEXT_SIZE_IDS as readonly string[]).includes(value);
 }
-export const THINKING_INTENSITY_IDS = ["subtle", "normal", "strong"] as const;
-export type ThinkingIntensity = (typeof THINKING_INTENSITY_IDS)[number];
-
-export function isThinkingIntensity(value: unknown): value is ThinkingIntensity {
-  return typeof value === "string" && (THINKING_INTENSITY_IDS as readonly string[]).includes(value);
-}
-
 const REDUCE_MOTION_IDS = ["system", "reduce"] as const;
 export type ReduceMotion = (typeof REDUCE_MOTION_IDS)[number];
 
@@ -113,7 +106,6 @@ export interface Prefs {
   theme: ThemeChoice;
   accent: string;
   cornerProfile: CornerProfile;
-  thinkingIntensity: ThinkingIntensity;
   readingWidth: ReadingWidth;
   reduceMotion: ReduceMotion;
   readingTextSize: ReadingTextSize;
@@ -398,7 +390,6 @@ export type UiMessagePatch = Partial<
 
 interface PromptRowFields {
   replyTo?: ReadonlyArray<ChatReplyContext> | undefined;
-  recipe?: string | undefined;
   sentFrom?: ChatSentFrom | undefined;
   images?: UiMessageImage[] | undefined;
   /** Who sent a row the person did not write (a history `interaction` row).
@@ -508,12 +499,6 @@ export interface SessionUsage {
   totalCost: number;
   messageCount: number | null;
   contextBudget: SessionContextBudget | null;
-}
-
-export interface RecipeEditorState {
-  readonly heading: string;
-  readonly recipe: SkillRecipe;
-  readonly name?: string | undefined;
 }
 
 export interface MarkdownViewState {

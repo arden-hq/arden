@@ -9,12 +9,10 @@ import {
 import { useMergedRef } from "@/hooks/useMergedRef";
 import { useScrollFade } from "@/components/ui/scrollFade";
 import "@/components/ui/rich-text-field.css";
-import "@/components/layout/rich-text-field.css";
 import { isImeKey } from "@/lib/dom/keyboard";
 
 export function RichTextField({
   ref,
-  appearance = "bare",
   empty = false,
   placeholder,
   completion,
@@ -27,7 +25,6 @@ export function RichTextField({
   "role" | "contentEditable" | "suppressContentEditableWarning"
 > & {
   ref?: Ref<HTMLDivElement> | undefined;
-  appearance?: "bare" | "field";
   empty?: boolean;
   placeholder?: string | undefined;
   /** Muted text shown after the last character: the rest of a suggestion. */
@@ -38,7 +35,7 @@ export function RichTextField({
   const editorRef = useRef<HTMLDivElement>(null);
   const setRef = useMergedRef(editorRef, ref);
   useScrollFade(editorRef, true);
-  const editor = (
+  return (
     <div
       {...rest}
       ref={setRef}
@@ -49,11 +46,7 @@ export function RichTextField({
       data-empty={empty ? "true" : undefined}
       data-placeholder={placeholder}
       data-completion={completion}
-      className={clsx(
-        "rich-text-field",
-        appearance === "field" && "rich-text-field__body",
-        className
-      )}
+      className={clsx("rich-text-field", className)}
       onKeyDown={(event) => {
         if (isImeKey(event)) return;
         onKeyDown?.(event);
@@ -65,19 +58,5 @@ export function RichTextField({
         document.execCommand("insertText", false, event.clipboardData.getData("text/plain"));
       }}
     />
-  );
-  return appearance === "field" ? (
-    <div
-      className="rich-text-field-frame arden-field scroll-frame"
-      onPointerDown={(event) => {
-        if (event.target !== event.currentTarget) return;
-        event.preventDefault();
-        editorRef.current?.focus();
-      }}
-    >
-      {editor}
-    </div>
-  ) : (
-    editor
   );
 }

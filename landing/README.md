@@ -17,7 +17,7 @@ bun run typecheck
 | `src/` | The site (`App.tsx` is the one-screen home page; FAQ, legal pages, `admin/` feedback inbox) |
 | `src/demo/` | The demo stage and the Mac around the app window |
 | `demo/window.html`, `src/demo/player/` | The Arden window page and the player that plays the steps |
-| `api/`, `lib/` | Vercel functions: `download`, `feedback`, `admin-feedback`, `bug-agent`, `health` |
+| `api/`, `lib/` | Vercel functions: `download`, `feedback`, `admin-feedback`, `health` |
 | `test/` | Tests for the functions (`bun run test`) |
 | `public/demo/` | Packed demo data: frames, the app CSS, loader sprites, icons, screenshots |
 | `supabase/` | SQL and notes for the feedback receiver. See `supabase/README.md` |

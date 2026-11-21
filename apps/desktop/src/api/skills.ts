@@ -2,8 +2,6 @@ import {
   type MarketplaceSkill,
   type Skill,
   type SkillContent,
-  type SkillRecipe,
-  type SkillRecipeDraft,
   skillDecoders,
   skillRequests,
   skillRoutes
@@ -43,25 +41,4 @@ export async function setSkillEnabled(name: string, enabled: boolean): Promise<v
 
 export async function removeSkill(name: string): Promise<void> {
   await apiDecoded(skillRoutes.item(name), skillDecoders.removed, { method: "DELETE" });
-}
-
-export async function createRecipe(recipe: SkillRecipe): Promise<Skill> {
-  return apiDecoded(skillRoutes.recipes, skillDecoders.skill, {
-    method: "POST",
-    body: skillRequests.recipe(recipe)
-  });
-}
-
-export async function updateRecipe(name: string, recipe: SkillRecipe): Promise<Skill> {
-  return apiDecoded(skillRoutes.recipe(name), skillDecoders.skill, {
-    method: "PUT",
-    body: skillRequests.recipe(recipe)
-  });
-}
-
-export async function draftRecipe(text: string): Promise<SkillRecipeDraft> {
-  return apiDecoded(skillRoutes.recipeDraft, skillDecoders.recipeDraft, {
-    method: "POST",
-    body: skillRequests.recipeDraft({ text })
-  });
 }

@@ -9,4 +9,3 @@ export { addToMessage, composer } from "./lib/composerInsert";
 export { requestDictation } from "./lib/dictationRequest";
 export { editMessage, replyToMessage } from "./lib/messageActions";
 export { replyToSelection, selectionReplyTarget } from "./lib/selectionReply";
-export { RecipeEditorHost } from "./recipes/RecipeEditor";

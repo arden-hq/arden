@@ -113,14 +113,14 @@ enum Wire {
     }
 
     enum Item: Decodable {
-        case user(id: String, text: String, photos: Int, quote: Quote?, recipe: String?, files: [String])
+        case user(id: String, text: String, photos: Int, quote: Quote?, files: [String])
         case reply(id: String, markdown: String)
         case handoff(id: String, fromSessionId: String?, fromTitle: String?, markdown: String, at: String)
         case sender(id: String, sender: String, name: String?, preview: String, body: String, failed: Bool, sessionId: String?, at: String)
         case sent(id: String, sessionId: String?, title: String)
 
         enum Keys: String, CodingKey {
-            case kind, id, client_id, text, photos, files, reply_to, recipe, markdown
+            case kind, id, client_id, text, photos, files, reply_to, markdown
             case from_session_id, from_title, at, sender, name, preview, body, failed, session_id
             case title
         }
@@ -136,7 +136,6 @@ enum Wire {
                     text: try c.decode(String.self, forKey: .text),
                     photos: try c.decodeIfPresent(Int.self, forKey: .photos) ?? 0,
                     quote: reply.map { Quote(fromArden: $0.role == "assistant", text: $0.text) },
-                    recipe: try c.decodeIfPresent(String.self, forKey: .recipe),
                     files: try c.decodeIfPresent([String].self, forKey: .files) ?? []
                 )
             case "reply": self = .reply(id: try c.decode(String.self, forKey: .id), markdown: try c.decode(String.self, forKey: .markdown))
@@ -253,7 +252,7 @@ enum Wire {
             spaceId: conversation.space_id,
             items: conversation.items.compactMap { item -> TranscriptItem? in
                 switch item {
-                case .user(let id, let text, let photos, let quote, let recipe, let files): .user(id: id, text: text, photos: photos, quote: quote, recipe: recipe, files: files)
+                case .user(let id, let text, let photos, let quote, let files): .user(id: id, text: text, photos: photos, quote: quote, files: files)
                 case .reply(let id, let markdown): .reply(id: id, markdown: markdown)
                 case .handoff(let id, let from, let title, let markdown, let at):
                     .handoff(id: id, fromSessionId: from, fromTitle: title, markdown: markdown, at: date(at))

@@ -95,7 +95,7 @@ export function SkillsTab(): ReactElement {
   const needle = query.trim().toLowerCase();
   const marketplaceQuery = query.trim();
   const installed = useMemo(() => {
-    const all = (skills ?? []).filter((skill) => skill.recipe === null);
+    const all = skills ?? [];
     if (!needle) return all;
     return all.filter((skill) =>
       `${skill.name} ${skill.description}`.toLowerCase().includes(needle)

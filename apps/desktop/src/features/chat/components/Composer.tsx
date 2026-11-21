@@ -20,7 +20,6 @@ import {
   selectAnswerSentFrom,
   selectDraft,
   selectDraftAt,
-  selectDraftRecipe,
   selectPendingFiles,
   selectPendingImages,
   selectReplyTo
@@ -83,7 +82,6 @@ import {
 } from "@/features/chat/lib/mentionEditor";
 import { placeCaretAtEnd } from "@/lib/dom/caret";
 import { editMessage, previousComposerEdit } from "@/features/chat/lib/messageActions";
-import { holdForBlank, jumpToBlank, selectFirstBlank } from "@/features/chat/lib/recipeBlanks";
 import { QUEUE_CAP } from "@/stores/queue-cap";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
 import {
@@ -110,7 +108,6 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
   const { draft, typeDraft, writeDraft: setDraft, flushDraft } = useComposerDraft(sessionId);
   const running = useStore((s) => s.running);
   const connected = useStore((s) => s.connected);
-  const thinkingIntensity = useStore((s) => s.prefs.thinkingIntensity);
   const editingId = useStore((s) => s.editingId);
   const setEditingId = useStore((s) => s.setEditingId);
   const replyTo = useStore(selectReplyTo);
@@ -147,9 +144,6 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
   const pendingSubmitRef = useRef<"queue" | "steer" | null>(null);
   const [attachmentPendingCount, setAttachmentPendingCount] = useState(0);
   const { error: attachmentError, fail: setAttachmentError } = useMutationState();
-
-  const heldBlankRef = useRef<HTMLElement | undefined>(undefined);
-  const draftRecipe = useStore(selectDraftRecipe);
 
   const [caret, setCaret] = useState(0);
   const mention = useMemo(() => mentionQueryAt(draft, caret), [draft, caret]);
@@ -228,12 +222,12 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
     const el = inputRef.current;
     if (!el) return;
     if (serializeEditor(el) === draft) return;
-    renderDraft(el, draft, skills, sessions, draftRecipe === null ? "none" : "recipe");
+    renderDraft(el, draft, skills, sessions);
     if (document.activeElement === el) placeCaretAtEnd(el);
-  }, [draft, draftRecipe, skills, sessions]);
+  }, [draft, skills, sessions]);
 
   const measureLayout = useComposerLayout({ bodyRef });
-  useLayoutEffect(measureLayout, [measureLayout, draft, draftRecipe, skills, sessions]);
+  useLayoutEffect(measureLayout, [measureLayout, draft, skills, sessions]);
 
   useEffect(() => {
     const handler = () => {
@@ -247,18 +241,6 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
 
   const [dragOver, setDragOver] = useState(false);
 
-  function applyRecipe(name: string, prompt: string) {
-    setDraft(prompt);
-    patchComposerDraft(composerDraftKey(sessionId), { recipe: name });
-    requestAnimationFrame(() => {
-      const el = inputRef.current;
-      if (!el) return;
-      el.focus({ preventScroll: true });
-      selectFirstBlank(el);
-      setCaret(caretOffset(el));
-    });
-  }
-
   function applyPickerSelection(entry: CommandEntry) {
     setPickerOpen(false);
     const el = inputRef.current;
@@ -266,10 +248,6 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
     if (entry.kind === "builtin") {
       setDraft("");
       void runBuiltinCommand(entry.name, "");
-      return;
-    }
-    if (entry.kind === "recipe") {
-      if (entry.recipe) applyRecipe(entry.recipe.name, entry.recipe.recipe.prompt);
       return;
     }
 
@@ -318,7 +296,6 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
     }
     const images = selectPendingImages(snapshot);
     const replyTo = selectReplyTo(snapshot);
-    const recipe = selectDraftRecipe(snapshot);
     const attached = files.length > 0 || images.length > 0 || replyTo !== null;
     const sent = { images, sentFrom: selectAnswerSentFrom(snapshot, attached) };
     if (!text.trim() && images.length === 0) return;
@@ -387,8 +364,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
     } else {
       void sendMessage(text, {
         ...sent,
-        ...(replyTo === null ? {} : { replyTo }),
-        ...(recipe === null ? {} : { recipe })
+        ...(replyTo === null ? {} : { replyTo })
       });
     }
   }
@@ -562,7 +538,6 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
             dragOver && "is-drop-target"
           )}
           data-tour="composer"
-          data-thinking-intensity={thinkingIntensity}
           data-thinking-state={showWorking ? "waiting" : "idle"}
         >
           <ComposerLayout role="full">
@@ -751,18 +726,6 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
                         }
                       }
                       if (
-                        e.key === "Tab" &&
-                        !e.altKey &&
-                        !e.metaKey &&
-                        !e.ctrlKey &&
-                        inputRef.current &&
-                        jumpToBlank(inputRef.current, e.shiftKey ? "previous" : "next")
-                      ) {
-                        e.preventDefault();
-                        setCaret(caretOffset(inputRef.current));
-                        return;
-                      }
-                      if (
                         !pickerOpen &&
                         e.key === "ArrowUp" &&
                         !e.shiftKey &&
@@ -784,14 +747,6 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
                       }
                       if (e.key === "Enter" && !e.shiftKey) {
                         e.preventDefault();
-                        const el = inputRef.current;
-                        heldBlankRef.current = el
-                          ? holdForBlank(el, heldBlankRef.current)
-                          : undefined;
-                        if (el && heldBlankRef.current) {
-                          setCaret(caretOffset(el));
-                          return;
-                        }
                         submit((e.metaKey || e.ctrlKey) && running ? "steer" : "queue");
                       }
                     }}

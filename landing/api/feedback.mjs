@@ -1,6 +1,5 @@
 import { createHash, createHmac } from "node:crypto"
 import { reportId as uuid } from "../lib/feedback-attachments.mjs"
-import { signerOf } from "../lib/identity.mjs"
 function parseAnnotations(value, screenshots) {
   if (!Array.isArray(value) || value.length > 50) throw new Error("Invalid annotations")
   return value.map((note) => {
@@ -152,17 +151,10 @@ export function createHandler({ url, key, fetch: request = fetch }) {
     if (Number(req.headers["content-length"]) > 4100000)
       return res.status(413).json({ error: "size" })
     let report
-    let signedKey = null
     try {
       const value = typeof req.body === "string" ? JSON.parse(req.body) : req.body
       if (JSON.stringify(value)?.length > 4100000) return res.status(413).json({ error: "size" })
       report = parseReport(value)
-      signedKey = signerOf({
-        key: req.headers["x-arden-key"],
-        signature: req.headers["x-arden-signature"],
-        body: typeof req.body === "string" ? req.body : JSON.stringify(value),
-        purpose: "feedback"
-      })
     } catch {
       return res.status(400).json({ error: "invalid_report" })
     }
@@ -217,10 +209,7 @@ export function createHandler({ url, key, fetch: request = fetch }) {
         }
         const complete = await call(`/rest/v1/feedback_reports?id=eq.${report.id}`, {
           method: "PATCH",
-          body: JSON.stringify({
-            delivery: "received",
-            ...(signedKey === null ? {} : { signed_key: signedKey })
-          })
+          body: JSON.stringify({ delivery: "received" })
         })
         if (!complete.ok) return res.status(503).json({ error: "unavailable" })
       }

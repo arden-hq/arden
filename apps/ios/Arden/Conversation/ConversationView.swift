@@ -197,13 +197,8 @@ private struct TranscriptRow: View, Equatable {
 
     var body: some View {
         switch item {
-        case .user(_, let text, let photos, let quote, let recipe, let files):
+        case .user(_, let text, let photos, let quote, let files):
             VStack(alignment: .leading, spacing: Metrics.sm) {
-                if let recipe {
-                    Label(recipe, systemImage: "book.closed")
-                        .font(.footnote)
-                        .foregroundStyle(Palette.muted)
-                }
                 if let quote {
                     QuoteLine(quote: quote)
                 }

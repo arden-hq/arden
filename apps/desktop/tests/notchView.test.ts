@@ -104,7 +104,6 @@ const said = (id: string, text: string, clientId: string | null = null) =>
     photos: 0,
     files: [],
     reply_to: null,
-    recipe: null,
     sent_from: null
   }) as const;
 

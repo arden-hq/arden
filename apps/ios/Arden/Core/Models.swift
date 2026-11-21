@@ -223,7 +223,7 @@ struct ReplyTarget: Equatable, Sendable {
 }
 
 enum TranscriptItem: Identifiable, Equatable, Sendable, Codable {
-    case user(id: String, text: String, photos: Int = 0, quote: Quote? = nil, recipe: String? = nil, files: [String] = [])
+    case user(id: String, text: String, photos: Int = 0, quote: Quote? = nil, files: [String] = [])
     case reply(id: String, markdown: String)
     case handoff(id: String, fromSessionId: String?, fromTitle: String?, markdown: String, at: Date)
     case sender(id: String, row: SenderRow)
@@ -232,7 +232,7 @@ enum TranscriptItem: Identifiable, Equatable, Sendable, Codable {
 
     var id: String {
         switch self {
-        case .user(let id, _, _, _, _, _): "user:\(id)"
+        case .user(let id, _, _, _, _): "user:\(id)"
         case .reply(let id, _): "reply:\(id)"
         case .handoff(let id, _, _, _, _): "handoff:\(id)"
         case .sender(let id, _): "sender:\(id)"
@@ -243,7 +243,7 @@ enum TranscriptItem: Identifiable, Equatable, Sendable, Codable {
 
     var isVisible: Bool {
         switch self {
-        case .user(_, let text, let photos, _, _, let files): photos > 0 || !files.isEmpty || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .user(_, let text, let photos, _, let files): photos > 0 || !files.isEmpty || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .reply(_, let markdown): !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .handoff, .sender, .sent, .file: true
         }

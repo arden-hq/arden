@@ -25,7 +25,7 @@ export function rememberPrompt(history: ReadonlyArray<string>, sent: string): st
   return next;
 }
 
-/** A draft holding a mention, a reference or a recipe blank is not plain text. */
+/** A draft holding a mention or a reference is not plain text. */
 const TOKEN = /(^|\s)[/@]|[{[]/;
 
 /** The rest of the newest past prompt that starts with what is typed. */

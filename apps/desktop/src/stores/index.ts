@@ -91,7 +91,6 @@ export type {
   Role,
   State,
   ThemeChoice,
-  ThinkingIntensity,
   UiMessage,
   UiMessageImage
 } from "@/stores/types";

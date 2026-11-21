@@ -8,7 +8,7 @@ export function EmptyMessage({
   illustration,
   actions
 }: {
-  kind: "automation" | "memory" | "process";
+  kind: "automation" | "memory";
   title: ReactNode;
   detail?: ReactNode;
   illustration?: ReactNode;

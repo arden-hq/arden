@@ -1,4 +1,3 @@
-import { openProcesses } from "@/stores/processes";
 import { useRef, useState } from "react";
 import { openFeedback } from "@/actions/feedback";
 import { navigateToPanel } from "@/actions/navigation";
@@ -9,7 +8,6 @@ import {
   BookOpen01,
   Check,
   MessageSquare,
-  Monitor,
   Moon02,
   RefreshCw,
   Settings as SettingsIcon,
@@ -200,17 +198,6 @@ export function AppMenu({ compact = false }: { readonly compact?: boolean } = {}
             Memory
           </ContextMenuItem>
           <div className="arden-context-menu__separator" role="separator" />
-          <ContextMenuItem
-            role="menuitem"
-            tabIndex={-1}
-            leading={<Monitor size={ICON.SM} aria-hidden />}
-            onClick={() => {
-              setOpen(false);
-              openProcesses();
-            }}
-          >
-            Processes
-          </ContextMenuItem>
           <AppMenuPlan
             onOpen={() => {
               setOpen(false);

@@ -2,7 +2,12 @@ import type { Space } from "@arden-hq/protocol/spaces";
 
 import type { SessionListItem } from "@/api/types";
 import type { State } from "@/stores/types";
-import { selectComposerSpaceId } from "@/features/chat/lib/recipes";
+import { selectSettledSession } from "@/stores/session-sets";
+
+function selectComposerSpaceId(state: State): string | null {
+  if (state.currentSessionId === null) return state.pendingNewChatSpaceId ?? null;
+  return selectSettledSession(state)?.space_id ?? null;
+}
 
 function isNewSpace(space: Space, sessions: readonly SessionListItem[]): boolean {
   return (

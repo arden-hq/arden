@@ -71,11 +71,6 @@ export interface DesktopContract {
     readonly payWithCard: Invoke<1, "main-window">;
     readonly allowCardFrame: Invoke<1, "main-window">;
   };
-  readonly identity: {
-    readonly status: Invoke<0, "main-frame">;
-    readonly create: Invoke<0, "main-frame">;
-    readonly remove: Invoke<0, "main-frame">;
-  };
   readonly app: {
     readonly reload: Invoke<0>;
     readonly quit: Invoke<0>;
@@ -97,7 +92,6 @@ export interface DesktopContract {
     readonly onDragFailed: Push;
   };
   readonly service: {
-    readonly processes: Invoke<0, "main-window">;
     readonly state: Invoke<0>;
     readonly onState: Push;
     readonly onProviderChange: Push;

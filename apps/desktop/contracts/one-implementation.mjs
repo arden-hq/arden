@@ -182,9 +182,9 @@ export default [
     files: SOURCE,
     ignores: TESTS,
     forbid:
-      "JSXOpeningElement[name.name=/^(ComposerLayout|ComposerInputRow|ComposerPrelude|ComposerFoot|ComposerAttachments|ComposerStack|ComposerWrap|ComposerPickerLayout|ComposerPickerSection|ComposerPickerStatus|ComposerPickerFooter|ComposerPickerHint|RecipeMessage)$/] > :matches(JSXAttribute[name.name=/^(className|style)$/], JSXSpreadAttribute)",
+      "JSXOpeningElement[name.name=/^(ComposerLayout|ComposerInputRow|ComposerPrelude|ComposerFoot|ComposerAttachments|ComposerStack|ComposerWrap|ComposerPickerLayout|ComposerPickerSection|ComposerPickerStatus|ComposerPickerFooter|ComposerPickerHint)$/] > :matches(JSXAttribute[name.name=/^(className|style)$/], JSXSpreadAttribute)",
     message:
-      "Composer, picker and Recipe parents have closed roles; their shared owner places children without a class/style escape."
+      "Composer and picker parents have closed roles; their shared owner places children without a class/style escape."
   },
   {
     files: SOURCE,
@@ -399,7 +399,7 @@ export default [
     files: SOURCE,
     ignores: [...TESTS, "src/components/layout/**"],
     forbid:
-      "JSXOpeningElement[name.name=/^(ProcessTable|ProcessRowGroup|ReferenceList|ReferenceRow|ReferenceGroup|HistoryRows|HistoryRow|SetupRows|SetupRow|SetupGroupFrame|SetupTriggerFrame|SetupChildren|SetupReset|SetupLabel|SetupValue|SetupRowContent|WorkList|WorkListRow|TaskState|ListState)$/] > JSXAttribute[name.name=/^(className|style|[A-Za-z]*ClassName)$/]",
+      "JSXOpeningElement[name.name=/^(ReferenceList|ReferenceRow|ReferenceGroup|HistoryRows|HistoryRow|SetupRows|SetupRow|SetupGroupFrame|SetupTriggerFrame|SetupChildren|SetupReset|SetupLabel|SetupValue|SetupRowContent|WorkList|WorkListRow|TaskState|ListState)$/] > JSXAttribute[name.name=/^(className|style|[A-Za-z]*ClassName)$/]",
     message:
       "Collection parents own tracks and sibling geometry. Pass content, semantic roles and interaction handlers without style overrides."
   },

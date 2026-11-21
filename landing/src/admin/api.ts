@@ -5,9 +5,7 @@ export interface Report {
   created_at: string
   status: "open" | "resolved"
   body: { annotations?: Annotation[]; comment: string; email: string; category: string; diagnostics: Record<string, string> | null; screenshots: string[] }
-  signer?: Signer | null
 }
-export interface Signer { key: string; name: string | null; runsAgent: boolean }
 export interface Detail extends Report { images: string[] }
 export class InboxError extends Error {
   constructor(message: string, readonly status: number) { super(message) }
@@ -28,8 +26,6 @@ function isAnnotation(value: unknown): value is Annotation {
 }
 export function isReport(value: unknown): value is Report {
   if (!record(value) || typeof value.id !== "string" || typeof value.created_at !== "string" || !["open", "resolved"].includes(String(value.status)) || !record(value.body)) return false
-  const signer = value.signer
-  if (signer !== undefined && signer !== null && !(record(signer) && typeof signer.key === "string" && (signer.name === null || typeof signer.name === "string") && typeof signer.runsAgent === "boolean")) return false
   const body = value.body
   if (body.annotations !== undefined && (!Array.isArray(body.annotations) || !body.annotations.every(isAnnotation))) return false
   return typeof body.comment === "string" && typeof body.email === "string" && typeof body.category === "string" && strings(body.screenshots) && (body.diagnostics === null || (record(body.diagnostics) && Object.values(body.diagnostics).every((item) => typeof item === "string")))

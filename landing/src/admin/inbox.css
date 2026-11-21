@@ -518,29 +518,3 @@ body { background: #fafafa; }
   .inbox-report { padding-top: var(--space-3); }
 }
 
-.inbox-trust {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin: 0 0 16px;
-  color: var(--muted);
-  font-size: 13px;
-}
-.inbox-trust form {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.inbox-trust .arden-field {
-  width: 160px;
-}
-.inbox-trust code {
-  font-size: 12px;
-}
-.inbox-trust-agent {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}

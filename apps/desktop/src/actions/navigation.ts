@@ -354,8 +354,7 @@ export function askArden(context: AskArdenContext): Promise<void> {
     getState().patchComposerDraft(composerDraftKey(session.session_id), {
       text: askArdenPrompt(context),
       images: [],
-      replyTo: null,
-      recipe: null
+      replyTo: null
     });
     if (!intent.aborted) {
       await switchSession(session.session_id);

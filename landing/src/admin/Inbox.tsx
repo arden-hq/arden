@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
-import { InboxError, isReport, record, request, strings, type Detail, type Report, type Signer } from "./api"
+import { InboxError, isReport, record, request, strings, type Detail, type Report } from "./api"
 import { ArrowLeft, Check, ChevronRight, Mail, PanelLeft, Refresh } from "./icons"
 import { ReportView } from "./ReportView"
-import { TrustKey } from "./TrustKey"
 import "@fontsource-variable/geist"
 import "./inbox.css"
 
@@ -35,7 +34,7 @@ function exactly(value: string): string {
   return new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
 }
 const message = (error: unknown): string => (error instanceof Error ? error.message : "Something went wrong. Try again.")
-const sender = (report: Report): string => report.signer?.name ?? (report.body.email || "Anonymous")
+const sender = (report: Report): string => report.body.email || "Anonymous"
 function summarize(report: Report): string {
   return report.body.comment.trim() || (report.body.annotations ?? []).map((note) => note.comment).filter(Boolean).join(" · ")
 }
@@ -131,11 +130,6 @@ export default function Inbox(): React.JSX.Element {
     }
     finally { setSaving(false) }
   }
-  function trusted(next: Signer): void {
-    const apply = <T extends Report>(report: T): T => report.signer?.key === next.key ? { ...report, signer: next } : report
-    setDetail((value) => value && apply(value))
-    setReports((rows) => rows.map(apply))
-  }
   async function logout(): Promise<void> {
     try { await request("", "DELETE", {}); generation.current++; setAccess("signed-out"); setReports([]); setSelected(undefined); setDetail(undefined); setError("") }
     catch (cause) { setError(message(cause)) }
@@ -200,7 +194,6 @@ export default function Inbox(): React.JSX.Element {
               {saving ? "Saving…" : detail.status === "open" ? "Resolve" : "Reopen"}
             </button>
           </div>
-          {detail.signer && <TrustKey signer={detail.signer} onChange={trusted} />}
           <ReportView key={detail.id} report={detail} />
           <details className="inbox-context">
             <summary><ChevronRight size={13} />Technical details</summary>

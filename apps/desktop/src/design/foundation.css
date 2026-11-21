@@ -1263,7 +1263,6 @@ span.arden-button__icon {
   background: var(--panel-strong);
 }
 .arden-field:focus-visible,
-.arden-field:has(> .rich-text-field:focus-visible),
 .arden-field-host[data-editing]:focus-within {
   outline: 0;
   border-color: var(--field-ring-focus);
@@ -1271,7 +1270,6 @@ span.arden-button__icon {
 }
 .arden-field-host[data-editing]:has([aria-invalid="true"]),
 .arden-field[aria-invalid="true"],
-.arden-field:has(> .rich-text-field[aria-invalid="true"]),
 :where(.arden-field-shell):has(> .arden-field-input[aria-invalid="true"]) {
   border-color: var(--field-ring-invalid);
 }

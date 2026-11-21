@@ -66,7 +66,6 @@ interface SendMessageOptions {
   fromQueue?: boolean | undefined;
   images?: ReadonlyArray<UiMessageImage> | undefined;
   replyTo?: ReadonlyArray<ChatReplyContext> | undefined;
-  recipe?: string | undefined;
   sentFrom?: ChatSentFrom | undefined;
 }
 
@@ -379,7 +378,6 @@ export async function sendMessage(
       content: messageText,
       ...(images.length === 0 ? {} : { images: [...images] }),
       ...(options.replyTo === undefined ? {} : { replyTo: options.replyTo }),
-      ...(options.recipe === undefined ? {} : { recipe: options.recipe }),
       turn: { startedAt: Date.now(), endedAt: null, durationMs: null }
     });
   }
@@ -395,7 +393,6 @@ export async function sendMessage(
       clientId: sendClientId,
       ...(images.length === 0 ? {} : { images }),
       ...(options.replyTo === undefined ? {} : { replyTo: options.replyTo }),
-      ...(options.recipe === undefined ? {} : { recipe: options.recipe }),
       ...(options.sentFrom === undefined ? {} : { sentFrom: options.sentFrom })
     });
     markMessageRunStarted(sendSessionId, response.runId, optimisticTurnId);
@@ -441,8 +438,7 @@ function restoreEditDraft(
     text: [restored.text, current.text].filter(Boolean).join("\n\n"),
     images: [...restored.images, ...current.images],
     files: withAddedFiles(restored.files, current.files),
-    replyTo: current.replyTo ?? restored.replyTo,
-    recipe: current.recipe ?? restored.recipe
+    replyTo: current.replyTo ?? restored.replyTo
   });
   if (state.currentSessionId !== sessionId) {
     showNotice(

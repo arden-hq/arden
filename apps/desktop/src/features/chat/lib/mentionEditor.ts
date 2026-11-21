@@ -15,7 +15,6 @@ import {
 import type { Skill } from "@arden-hq/protocol/skills";
 import type { SessionListItem } from "@/api/types";
 import { splitMentions } from "@/features/chat/lib/chatMentions";
-import { recipeBlanks } from "@/lib/recipes/blanks";
 
 const BOX_ICON_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">' +
@@ -54,37 +53,6 @@ function chatMentionHtml(session: SessionListItem): string {
   );
 }
 
-function blankHtml(name: string): string {
-  return `<span class="composer-blank" data-blank="${escapeHtml(name)}">${escapeHtml(name)}</span>`;
-}
-
-export function insertBlank(root: HTMLElement, name: string): void {
-  root.focus();
-  document.execCommand("insertHTML", false, blankHtml(name));
-  const blank = [...root.querySelectorAll<HTMLElement>("[data-blank]")].find(
-    (node) => node.dataset.blank === name && node.textContent === name
-  );
-  if (!blank) return;
-  const range = document.createRange();
-  range.selectNodeContents(blank);
-  const sel = window.getSelection();
-  sel?.removeAllRanges();
-  sel?.addRange(range);
-}
-
-export function renameBlanks(root: HTMLElement): void {
-  for (const blank of root.querySelectorAll<HTMLElement>("[data-blank]")) {
-    const text = blank.textContent;
-    if (text === "") blank.remove();
-    else if (blank.dataset.blank !== text) blank.dataset.blank = text;
-  }
-}
-
-function unfilledBlank(node: HTMLElement): string | undefined {
-  const blank = node.dataset.blank;
-  return blank !== undefined && node.textContent === blank ? blank : undefined;
-}
-
 function atomicTokenLength(node: HTMLElement): number | undefined {
   const { mention, chatRef, reference } = node.dataset;
   if (!(mention || chatRef || reference)) return undefined;
@@ -115,12 +83,6 @@ export function serializeEditor(root: HTMLElement | DocumentFragment): string {
     }
     if (node instanceof HTMLElement && node.dataset.chatRef) {
       out += `@${node.dataset.chatRef}`;
-      lastWasBr = false;
-      return;
-    }
-    const blank = node instanceof HTMLElement ? unfilledBlank(node) : undefined;
-    if (blank !== undefined) {
-      out += `{${blank}}`;
       lastWasBr = false;
       return;
     }
@@ -163,16 +125,6 @@ function domPosition(root: HTMLElement, target: number): { node: Node; offset: n
       const len = node.nodeValue?.length ?? 0;
       if (acc + len >= target) {
         found = { node, offset: target - acc };
-        return true;
-      }
-      acc += len;
-      return false;
-    }
-    const blank = node instanceof HTMLElement ? unfilledBlank(node) : undefined;
-    if (blank !== undefined) {
-      const len = blank.length + 2;
-      if (acc + len >= target) {
-        found = boundaryAfter(node, target > acc);
         return true;
       }
       acc += len;
@@ -241,25 +193,13 @@ export function renderDraft(
   root: HTMLElement,
   draft: string,
   skills: Skill[],
-  sessions: SessionListItem[],
-  blanks: "recipe" | "none" = "none"
+  sessions: SessionListItem[]
 ): void {
   const refs = inlineReferences(draft);
-  const renderPlain = (text: string) => {
-    if (blanks === "none") return escapeHtml(text);
-    let cursor = 0;
-    let html = "";
-    for (const blank of recipeBlanks(text)) {
-      html += escapeHtml(text.slice(cursor, blank.start));
-      html += blankHtml(text.slice(blank.start + 1, blank.end - 1));
-      cursor = blank.end;
-    }
-    return html + escapeHtml(text.slice(cursor));
-  };
   const renderText = (text: string) =>
     (splitMentions(text, skills, sessions) ?? [text])
       .map((segment) => {
-        if (typeof segment === "string") return renderPlain(segment);
+        if (typeof segment === "string") return escapeHtml(segment);
         return segment.kind === "skill"
           ? mentionHtml(segment.skill)
           : chatMentionHtml(segment.session);

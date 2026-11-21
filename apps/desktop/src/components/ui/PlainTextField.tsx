@@ -12,7 +12,7 @@ export function PlainTextField({
   onInput,
   onBeforeInput,
   ...rest
-}: Omit<ComponentProps<typeof RichTextField>, "empty" | "appearance" | "children"> & {
+}: Omit<ComponentProps<typeof RichTextField>, "empty" | "children"> & {
   value: string;
   onValueChange: (value: string) => void;
   readOnly?: boolean;

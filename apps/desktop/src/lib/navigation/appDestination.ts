@@ -19,7 +19,6 @@ const LINKABLE_SETTINGS_TABS: Record<AppSettingsTabId, true> = {
   usage: true,
   tools: true,
   skills: true,
-  recipes: true,
   permissions: true,
   appearance: true,
   storage: true,

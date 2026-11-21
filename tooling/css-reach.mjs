@@ -27,9 +27,6 @@ const parentPlacement = new Map([
   ["rail-list.css", new Map([
     ['.rail-content[data-kind="state"] > .arden-callout', ["--callout-inset"]]
   ])],
-  ["rich-text-field.css", new Map([
-    [".rich-text-field-frame.arden-field", ["padding"]]
-  ])],
   ["selection-track.css", new Map([
     ['[data-selection-track="instruments"] :is([data-selection-value], .arden-icon-button[data-icon-footprint="padded"])', ["padding"]]
   ])],

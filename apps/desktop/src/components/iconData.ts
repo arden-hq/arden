@@ -38,7 +38,6 @@ export { default as DashedLineCircleIcon } from "@hugeicons/core-free-icons/Dash
 export { default as Clock } from "@hugeicons/core-free-icons/Clock01Icon";
 export { default as Copy } from "@hugeicons/core-free-icons/Copy01Icon";
 export { default as CornerDownLeft } from "@hugeicons/core-free-icons/ArrowTurnDownIcon";
-export { default as FingerPrintIcon } from "@hugeicons/core-free-icons/FingerPrintIcon";
 export { default as Reply } from "@hugeicons/core-free-icons/ArrowTurnBackwardIcon";
 export { default as Database } from "@hugeicons/core-free-icons/DatabaseIcon";
 export { default as DollarSign } from "@hugeicons/core-free-icons/Dollar01Icon";

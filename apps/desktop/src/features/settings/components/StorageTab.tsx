@@ -8,7 +8,6 @@ import type {
   StorageSettings
 } from "@arden-hq/protocol/storage";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { attempt } from "@arden-hq/std/attempt";
 import { SegmentedMeter } from "@/components/ui/Meter";
 import { useBackfillLine } from "./useBackfillLine";
 
@@ -16,6 +15,7 @@ import { fetchArchivedSessions, refreshSessions } from "@/actions/sessions";
 import {
   executeStorageCleanupApi,
   getStorageOverviewApi,
+  getStorageSettingsApi,
   previewStorageCleanupApi,
   tidyStorageApi,
   updateStorageSettingsApi
@@ -41,6 +41,7 @@ import { createReadCache } from "@/lib/data/readCache";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { showNotice } from "@/lib/toast/toast";
 import { useMutationState } from "@/hooks/useMutationState";
+import { useCachedRead } from "@/hooks/useCachedRead";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
 import { useStore } from "@/stores";
 
@@ -88,11 +89,12 @@ export function StorageTab() {
   const [filesOpen, setFilesOpen] = useState(false);
   const currentSessionId = useStore((state) => state.currentSessionId);
   const pinnedSessionIds = useStore((state) => state.prefs.pinnedSessionIds);
-  const [overview, setOverviewState] = useState<StorageOverview | undefined>(() =>
-    storageCache.get()
-  );
-  const [measuring, setMeasuring] = useState(true);
-  const { error: measureError, fail: setMeasureError } = useMutationState();
+  const reading = useCachedRead("storage", () => getStorageOverviewApi(), {
+    cache: storageCache
+  });
+  const overview = reading.value;
+  const measuring = reading.loading;
+  const measureError = reading.error === null ? null : userErrorText(reading.error);
   const now = useNow();
   const [maxSpaceText, setMaxSpaceText] = useState<string | null>(null);
   const [maxSpaceIssue, setMaxSpaceIssue] = useState<string | null>(null);
@@ -101,28 +103,17 @@ export function StorageTab() {
   const { busy: cleanupBusy, error: cleanupError } = cleanup;
   const tidyMutation = useMutationState();
 
-  const setOverview = useCallback((next: StorageOverview) => {
-    storageCache.set(next);
-    setOverviewState(next);
-  }, []);
-
-  const measure = useCallback(async (): Promise<StorageOverview> => {
-    setMeasuring(true);
-    setMeasureError(null);
-    return attempt(() => getStorageOverviewApi())
-      .then((next) => {
-        setOverview(next);
-        return next;
-      })
-      .catch((cause: unknown) => {
-        setMeasureError(userErrorText(cause));
-        throw cause;
-      })
-      .finally(() => setMeasuring(false));
-  }, [setOverview, setMeasureError]);
+  const { mutate: mutateOverview, refresh: measure } = reading;
+  const setOverview = useCallback(
+    (next: StorageOverview) => {
+      storageCache.set(next);
+      mutateOverview(() => next);
+    },
+    [mutateOverview]
+  );
 
   const policy = useAutosave<StorageSettings>({
-    load: async () => (await measure()).settings,
+    load: getStorageSettingsApi,
     save: async (patch, stored) => {
       const next = await updateStorageSettingsApi({ ...stored, ...patch });
       setOverview(next);
@@ -267,8 +258,7 @@ export function StorageTab() {
   };
 
   const retryMeasure = () => {
-    if (policy.status.kind === "unavailable") policy.reload();
-    else void measure().catch(() => undefined);
+    void measure();
   };
 
   return (

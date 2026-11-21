@@ -6,7 +6,6 @@ import {
   isReduceMotion,
   isReadingWidth,
   isSidebarDock,
-  isThinkingIntensity,
   type ImageSite,
   type DictationEngine,
   type NotificationLevel,
@@ -42,7 +41,6 @@ export const DEFAULT_PREFS: Prefs = {
   theme: "system",
   accent: DEFAULT_ACCENT,
   cornerProfile: "round",
-  thinkingIntensity: "normal",
   readingWidth: "default",
   readingTextSize: "default",
   reduceMotion: "system",
@@ -86,7 +84,6 @@ function decodePrefs(value: unknown): Prefs | undefined {
     !["light", "dark", "system"].includes(String(value.theme)) ||
     typeof value.accent !== "string" ||
     !isCornerProfile(cornerProfile) ||
-    !isThinkingIntensity(value.thinkingIntensity) ||
     !isReadingWidth(value.readingWidth) ||
     !Array.isArray(value.pinnedSessionIds) ||
     !value.pinnedSessionIds.every((id) => typeof id === "string") ||
@@ -103,7 +100,6 @@ function decodePrefs(value: unknown): Prefs | undefined {
     theme: value.theme === "light" || value.theme === "dark" ? value.theme : "system",
     accent: value.accent,
     cornerProfile,
-    thinkingIntensity: value.thinkingIntensity,
     readingWidth: value.readingWidth,
     readingTextSize: isReadingTextSize(value.readingTextSize) ? value.readingTextSize : "default",
     reduceMotion: isReduceMotion(value.reduceMotion) ? value.reduceMotion : "system",
@@ -162,7 +158,6 @@ function isBrowserPreviewPosition(value: unknown): value is { x: number; y: numb
 }
 
 export function isValidPrefValue(key: keyof Prefs, value: unknown): boolean {
-  if (key === "thinkingIntensity") return isThinkingIntensity(value);
   if (key === "readingWidth") return isReadingWidth(value);
   if (key === "readingTextSize") return isReadingTextSize(value);
   if (key === "reduceMotion") return isReduceMotion(value);
