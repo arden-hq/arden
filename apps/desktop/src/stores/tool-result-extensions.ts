@@ -6,10 +6,6 @@ import {
 } from "@arden-hq/protocol/chat";
 import { isComputerStep, type ComputerStep } from "@arden-hq/protocol/computer";
 import { SEMANTIC_KIND_AGENT } from "@/domain/activity/agent";
-import {
-  appliedFileEditFromToolResultData,
-  type AppliedFileEdit
-} from "@/stores/applied-file-edit";
 import { approvalFactFromToolResultData, type ToolApprovalFact } from "@/stores/approval-fact";
 import {
   automationCreatedFromToolResultData,
@@ -51,7 +47,6 @@ export interface CallExtensionMap extends ConversationExtensionMap {
   mailSent: MailSendProof;
   mailDraft: MailDraftSaved;
   computerStep: ComputerStep;
-  appliedFileEdit: AppliedFileEdit;
   automationCreated: AutomationCreated;
   cardPayment: CardPayment;
   codeModeCalls: ReadonlyArray<string>;
@@ -114,12 +109,6 @@ const TOOL_RESULT_EXTENSIONS: ExtensionTable = {
   cardPayment: { decode: cardPaymentFromToolResult },
   codeModeCalls: { decode: (event) => codeModeCallsFromToolResultData(event.data) },
   codeModeTrace: { decode: (event) => codeModeTraceFromData(event.data) },
-  appliedFileEdit: {
-    decode: (event) =>
-      toolDisplay(event.name).result === "applied_edit"
-        ? appliedFileEditFromToolResultData(event.data)
-        : undefined
-  },
   automationCreated: {
     decode: (event) =>
       toolDisplay(event.name).result === "automation_created" && event.is_error !== true

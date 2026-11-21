@@ -3,7 +3,6 @@ import { DoneActionCards } from "@/components/domain/DoneActionCards";
 import { InlineError } from "@/components/ui/InlineError";
 import { doneActionOf } from "@/domain/approval/doneAction";
 import type { ActivityItem } from "@/stores";
-import { FileEditResult } from "@/features/chat/components/FileEditResult";
 
 export function WorkResults({
   items,
@@ -19,11 +18,6 @@ export function WorkResults({
     children,
     items.some(resultMissing) && (
       <InlineError key="failure">Some steps didn't finish. Completed results are kept.</InlineError>
-    ),
-    ...items.map((item) =>
-      item.appliedFileEdit ? (
-        <FileEditResult key={`edit:${item.id}`} change={item.appliedFileEdit} />
-      ) : null
     )
   ]);
   const outcome =
