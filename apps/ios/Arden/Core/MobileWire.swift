@@ -1,3 +1,4 @@
+import ArdenKit
 import Foundation
 
 enum Wire {
@@ -202,7 +203,8 @@ enum Wire {
             ))
         case .approval(let toolId, let runId, let sessionId, let place, let askedAt, let title, let change):
             .approval(Approval(
-                id: toolId, runId: runId, sessionId: sessionId, place: place, askedAt: date(askedAt), title: title,
+                id: toolId, runId: runId, sessionId: sessionId, place: place, askedAt: date(askedAt),
+                askedAtStamp: askedAt, title: title,
                 change: map(change)
             ))
         }

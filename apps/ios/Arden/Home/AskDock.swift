@@ -1,3 +1,4 @@
+import ArdenKit
 import SwiftUI
 
 struct AskDock: View {
@@ -7,7 +8,7 @@ struct AskDock: View {
     var body: some View {
         VStack(spacing: Metrics.gap) {
             ForEach(asks) { ask in
-                let settling = model.settling.contains(ask.id) || model.isQueued(ask.id)
+                let settling = model.isPending(ask.id)
                 Group {
                     switch ask {
                     case .question(let question):
@@ -77,9 +78,8 @@ struct QuestionChoices: View {
     }
 
     private func send(_ options: [Question.Option]) {
-        Haptics.success()
         let text = options.map(\.label).joined(separator: ", ")
-        Task { await model.answer(question, with: text, options: options) }
+        Task { if await model.answer(question, with: text, options: options) { Haptics.success() } }
     }
 }
 

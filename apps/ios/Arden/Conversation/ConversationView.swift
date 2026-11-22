@@ -1,3 +1,4 @@
+import ArdenKit
 import PhotosUI
 import SwiftUI
 
@@ -435,7 +436,13 @@ private struct ComposerBar: View {
             working: model.conversation?.live != nil,
             stopping: model.stopping,
             send: { text, photos in
-                if let question { await app.answer(question, with: text, options: []) } else { try await model.send(text, photos: photos) }
+                if let question { return await app.answer(question, with: text) }
+                do {
+                    try await model.send(text, photos: photos)
+                    return true
+                } catch {
+                    return false
+                }
             },
             stop: { await model.stop() },
             replyingTo: model.replyingTo,
@@ -455,14 +462,14 @@ struct Composer: View, Equatable {
     let placeholder: String
     let working: Bool
     let stopping: Bool
-    let send: (String, [Photo]) async throws -> Void
+    let send: (String, [Photo]) async -> Bool
     let stop: () async -> Void
 
-    @State private var text = ""
-    @State private var photos: [Photo] = []
+    @State private var draft = ComposerDraft<Photo>()
     @State private var picked: [PhotosPickerItem] = []
     @State private var choosingPhotos = false
     @State private var takingPhoto = false
+    @State private var cameraHolds = false
     @State private var sending = false
     @FocusState private var focused: Bool
 
@@ -490,22 +497,32 @@ struct Composer: View, Equatable {
                 .padding(.leading, Metrics.sm)
                 .transition(.arriving)
             }
-            if !photos.isEmpty {
+            if !draft.attachments.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Metrics.gap) {
-                        ForEach(photos) { photo in
-                            PhotoThumb(photo: photo) { photos.removeAll { $0.id == photo.id } }
+                        ForEach(draft.attachments) { photo in
+                            PhotoThumb(photo: photo) { draft.removeAll { $0.id == photo.id } }
                         }
                     }
                     .padding(.top, Metrics.xs)
                 }
                 .transition(.arriving)
+                if draft.overLimit {
+                    Text("Remove a photo to send. Up to \(ComposerDraft<Photo>.limit) at a time.")
+                        .font(.footnote)
+                        .foregroundStyle(Palette.muted)
+                }
             }
             HStack(alignment: .bottom, spacing: Metrics.gap) {
                 Menu {
-                    Button("Take Photo", systemImage: "camera") { takingPhoto = true }
-                        .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
+                    Button("Take Photo", systemImage: "camera") {
+                        draft.reserve(1)
+                        cameraHolds = true
+                        takingPhoto = true
+                    }
+                        .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera) || draft.room == 0)
                     Button("Photo Library", systemImage: "photo") { choosingPhotos = true }
+                        .disabled(draft.room == 0)
                 } label: {
                     Image(systemName: "plus")
                         .font(.body)
@@ -513,14 +530,14 @@ struct Composer: View, Equatable {
                         .frame(width: Metrics.leadSlot, height: Metrics.fieldLine)
                 }
                 .accessibilityLabel("Add photos")
-                .photosPicker(isPresented: $choosingPhotos, selection: $picked, maxSelectionCount: 4, matching: .images)
-                .fullScreenCover(isPresented: $takingPhoto) {
+                .photosPicker(isPresented: $choosingPhotos, selection: $picked, maxSelectionCount: max(1, draft.room), matching: .images)
+                .fullScreenCover(isPresented: $takingPhoto, onDismiss: { fillCamera([]) }) {
                     CameraPicker { data in
-                        if let photo = Photo(from: data) { photos = Array((photos + [photo]).prefix(4)) }
+                        fillCamera(Photo(from: data).map { [$0] } ?? [])
                     }
                     .ignoresSafeArea()
                 }
-                TextField(placeholder, text: $text, axis: .vertical)
+                TextField(placeholder, text: $draft.text, axis: .vertical)
                     .lineLimit(1...6)
                     .focused($focused)
                     .autocorrectionDisabled(false)
@@ -530,13 +547,14 @@ struct Composer: View, Equatable {
         }
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
+            picked = []
+            draft.reserve(items.count)
             Task {
                 var ready: [Photo] = []
                 for item in items {
                     if let data = try? await item.loadTransferable(type: Data.self), let photo = Photo(from: data) { ready.append(photo) }
                 }
-                withAnimation(Motion.arrive) { photos = Array((photos + ready).prefix(4)) }
-                picked = []
+                withAnimation(Motion.arrive) { draft.fill(items.count, with: ready) }
             }
         }
         .padding(.leading, Metrics.md)
@@ -552,7 +570,7 @@ struct Composer: View, Equatable {
     @ViewBuilder private var action: some View {
         if hasText {
             RoundAction(title: "Send", symbol: "arrow.up") { submit() }
-                .disabled(sending)
+                .disabled(sending || !draft.canSend)
                 .transition(.scale.combined(with: .opacity))
         } else if working {
             RoundAction(title: stopping ? "Stopping" : "Stop", symbol: "stop.fill") { Task { await stop() } }
@@ -562,23 +580,22 @@ struct Composer: View, Equatable {
         }
     }
 
-    private var hasText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !photos.isEmpty }
+    private var hasText: Bool { draft.hasContent }
+
+    private func fillCamera(_ photos: [Photo]) {
+        guard cameraHolds else { return }
+        draft.fill(1, with: photos)
+        cameraHolds = false
+    }
 
     private func submit() {
-        let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let attached = photos
-        guard !message.isEmpty || !attached.isEmpty else { return }
+        guard let sent = draft.take() else { return }
         sending = true
-        text = ""
-        photos = []
         Haptics.sent()
         Task {
-            do {
-                try await send(message, attached)
-            } catch {
+            if await !send(sent.text, sent.attachments) {
                 Haptics.failed()
-                text = message
-                photos = attached
+                draft.putBack(sent)
             }
             sending = false
         }

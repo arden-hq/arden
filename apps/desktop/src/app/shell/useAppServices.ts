@@ -4,6 +4,7 @@ import { prefetchSettingsWhenIdle } from "@/app/shell/settingsModal";
 import { useDockMenu } from "@/app/dockMenu";
 import { useGoMenu } from "@/app/goMenu";
 import { useNativeNotifications } from "@/app/nativeNotifications";
+import { useNotchDecisions } from "@/app/notchDecisions";
 import { useAutomationEvents } from "@/features/automations";
 import { useActiveRuns } from "@/features/background-agents";
 import { prefetchMemoryWhenIdle } from "@/features/memory";
@@ -50,6 +51,7 @@ export function useAppServices(hash: string): { readonly retryLiveUpdates: () =>
   useUpdateNotices();
   useDockMenu();
   useGoMenu();
+  useNotchDecisions();
 
   const quickCaptureShortcut = useStore((s) => s.prefs.quickCaptureShortcut);
   useEffect(() => {

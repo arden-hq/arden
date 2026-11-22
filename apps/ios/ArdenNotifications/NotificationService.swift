@@ -22,15 +22,12 @@ final class NotificationService: UNNotificationServiceExtension {
         content.title = push.title
         content.body = push.body
         content.threadIdentifier = push.session_id
-        content.categoryIdentifier = switch push.kind {
-        case "approval": "arden.approval"
-        case "question": "arden.question"
-        default: ""
-        }
+        content.categoryIdentifier = push.category
         var info = content.userInfo
         info["session_id"] = push.session_id
         if let askId = push.ask_id { info["ask_id"] = askId }
         if let runId = push.run_id { info["run_id"] = runId }
+        if let askedAt = push.asked_at { info["asked_at"] = askedAt }
         info["kind"] = push.kind
         info.removeValue(forKey: "e")
         content.userInfo = info

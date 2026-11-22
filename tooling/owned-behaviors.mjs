@@ -137,6 +137,42 @@ const ownedBehaviors = [
   },
   {
     selector:
+      "CallExpression[callee.name=/^(submitToolResult|submitConnectionResultApi|resumeConnectionsApi)$/]",
+    message:
+      "Answer an approval or connection request through withDecision (stores/decision-receipts.ts): chat, Inbox and tasks through actions/approvals.ts, connections and sign-in resume through actions/connections.ts, the notch through its AskCard. The chat then knows the card was answered.",
+    owners: [
+      "apps/desktop/src/actions/approvals.ts",
+      "apps/desktop/src/actions/connections.ts",
+      "apps/desktop/src/features/notch/components/AskCard.tsx"
+    ],
+    rendererOnly: true
+  },
+  {
+    selector: [
+      "CallExpression[callee.property.name=/^(addPendingApproval|addPendingConnection|resolvePendingApproval|resolvePendingConnection)$/]",
+      "CallExpression:matches([callee.name='setState'], [callee.property.name='setState']) Property[key.name=/^pending(Approvals|Connections)$/]"
+    ].join(", "),
+    message:
+      "A chat's cards change through the decision owner (stores/run-lifecycle.ts): stream events in stores/chat-stream.ts, snapshots in session-sync/materializer.ts, and a history read through freshRead in actions/run-approvals.ts, so a late read never undoes a newer answer or ask.",
+    owners: [
+      "apps/desktop/src/stores/chat-stream.ts",
+      "apps/desktop/src/session-sync/materializer.ts"
+    ],
+    exemptDirs: ["apps/desktop/src/stores/"],
+    rendererOnly: true
+  },
+  {
+    selector: "MemberExpression[property.name='decision_route']",
+    message:
+      "Read an ask's route through approvalFromEvent / pendingConnectionFromEvent (domain/approval): the card's chat is the route's source chat. A card ends only by the server's close (approval_resolved, connection_resolved) or a snapshot that no longer lists it, never by a run's start or end.",
+    owners: [
+      "apps/desktop/src/domain/approval/approvalSnapshot.ts",
+      "apps/desktop/src/domain/approval/connectionSnapshot.ts"
+    ],
+    rendererOnly: true
+  },
+  {
+    selector:
       "CallExpression[callee.name='setInterval'], CallExpression[callee.object.name=/^(window|globalThis)$/][callee.property.name='setInterval']",
     message:
       "Poll through startVisiblePoll (lib/dom/visiblePoll.ts); it pauses while the window is hidden. A clock that must tick hidden says why in an oxlint-disable comment.",

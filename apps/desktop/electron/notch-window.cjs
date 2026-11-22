@@ -4,10 +4,8 @@ const { app, globalShortcut } = require("electron");
 const { nativeHelper } = require("./native-helpers.cjs");
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
 const { ardenWindowArguments } = require("./renderer-frames.cjs");
+const { notchDecisionHandlers } = require("./notch-decisions.cjs");
 
-// The page draws the black shape inside this box; the rest stays transparent
-// and lets clicks through.
-// Wide enough for the widest card (the chat, 480) with its corners and its unseen margin.
 const WINDOW_WIDTH = 600;
 const WINDOW_HEIGHT = 440;
 const NOTCH_WIDTH = 185;
@@ -38,16 +36,6 @@ function notchPlacement({ bounds, workArea }) {
 }
 
 /**
- * @param {{
- *   BrowserWindow: typeof import("electron").BrowserWindow,
- *   screen: import("electron").Screen,
- *   url: string,
- *   openChat: (sessionId: string) => void,
- * }} options
- */
-/**
- * What to do with the notch window for the owner's setting: with the setting off there is
- * no window at all.
  * @param {{ shown: boolean, exists: boolean }} state
  * @returns {"create" | "destroy" | "keep"}
  */
@@ -56,7 +44,16 @@ function notchWindowStep({ shown, exists }) {
   return shown ? "create" : "destroy";
 }
 
-function createNotchWindow({ BrowserWindow, screen, url, openChat }) {
+/**
+ * @param {{
+ *   BrowserWindow: typeof import("electron").BrowserWindow,
+ *   screen: import("electron").Screen,
+ *   url: string,
+ *   openChat: (sessionId: string) => void,
+ *   getMainWindow: () => import("electron").BrowserWindow | null,
+ * }} options
+ */
+function createNotchWindow({ BrowserWindow, screen, url, openChat, getMainWindow }) {
   /** @type {import("electron").BrowserWindow | null} */
   let notchWindow = null;
   let escapeClaimed = false;
@@ -180,6 +177,11 @@ function createNotchWindow({ BrowserWindow, screen, url, openChat }) {
     void win.loadURL(url);
   }
 
+  const decisions = notchDecisionHandlers({
+    notchContents: () => notchWindow?.webContents,
+    getMainWindow
+  });
+
   /** @param {import("electron").IpcMain} ipcMain @param {import("./ipc-contract-types.cjs").TrustPolicies<typeof ipc.notch>} trust */
   function registerIpc(ipcMain, trust) {
     defineHandlers(
@@ -204,13 +206,13 @@ function createNotchWindow({ BrowserWindow, screen, url, openChat }) {
         setTyping: (event, typing) => {
           if (event.sender === notchWindow?.webContents) setTyping(typing === true);
         },
-        // Another Arden window has the keyboard: the app already shows the news itself.
         inFront: () =>
           BrowserWindow.getAllWindows().some((win) => win !== notchWindow && win.isFocused()),
         openChat: (_event, sessionId) => {
           if (typeof sessionId !== "string" || sessionId.length === 0) return;
           openChat(sessionId);
-        }
+        },
+        ...decisions
       },
       trust
     );

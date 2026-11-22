@@ -1,3 +1,4 @@
+import ArdenKit
 import Foundation
 import Combine
 import SwiftUI
@@ -11,12 +12,8 @@ final class AppModel: ObservableObject {
         didSet { OrbPalette.assign(spaces.spaces.map(\.id)) }
     }
     @Published private(set) var looks = SpaceLookStore.load()
-    @Published private(set) var outbox: [OutboxItem] = [] {
-        didSet { persist() }
-    }
     @Published private(set) var homeLoaded = false
     @Published private(set) var spacesLoaded = false
-    @Published private(set) var settling: Set<String> = []
     @Published var notice: String?
     var onRevoked: (() -> Void)?
 
@@ -26,13 +23,29 @@ final class AppModel: ObservableObject {
 
     private let store: SnapshotStore?
 
+    private lazy var queue = OutboxQueue(
+        send: { [unowned self] in try await self.deliver($0) },
+        persist: { [unowned self] in try self.saveNow($0) },
+        isUnreachable: { if case BackendError.macUnreachable? = $0 as? BackendError { true } else { false } },
+        willChange: { [unowned self] in self.objectWillChange.send() },
+        failed: { [unowned self] in self.notice = $0.localizedDescription }
+    )
+
+    var outbox: [OutboxItem] { queue.queued }
+
     init(backend: Backend, store: SnapshotStore? = nil) {
         self.backend = backend
         self.store = store
         if let cached = store?.load() {
             if let home = cached.home { self.home = home; homeLoaded = true }
             if let spaces = cached.spaces { self.spaces = spaces; spacesLoaded = true }
-            outbox = cached.outbox
+            do {
+                if try queue.restore(cached.queue) {
+                    notice = BackendError.unsentOlderDecision.errorDescription
+                }
+            } catch {
+                notice = error.localizedDescription
+            }
         }
     }
 
@@ -41,8 +54,20 @@ final class AppModel: ObservableObject {
         SpaceLookStore.save(looks)
     }
 
+    private func cache(_ queue: SavedQueue) -> SnapshotStore.Cached {
+        .init(home: homeLoaded ? home : nil, spaces: spacesLoaded ? spaces : nil, queue: queue)
+    }
+
     private func persist() {
-        store?.save(.init(home: homeLoaded ? home : nil, spaces: spacesLoaded ? spaces : nil, outbox: outbox))
+        store?.save(cache(queue.saved))
+    }
+
+    private func saveNow(_ queue: SavedQueue) throws {
+        do {
+            try store?.saveNow(cache(queue))
+        } catch {
+            throw BackendError.notSaved
+        }
     }
 
     func cachedConversation(_ id: String) -> Conversation? {
@@ -147,7 +172,8 @@ final class AppModel: ObservableObject {
     }
 
 
-    func answer(_ question: Question, with text: String, options: [Question.Option] = []) async {
+    @discardableResult
+    func answer(_ question: Question, with text: String, options: [Question.Option] = []) async -> Bool {
         if question.multiple == true {
             await perform(.answer(questionId: question.id, text: text, optionId: nil, optionIds: options.isEmpty ? nil : options.map(\.id)))
         } else {
@@ -167,19 +193,21 @@ final class AppModel: ObservableObject {
         if approve {
             guard await Self.confirmOwner(reason: approval.title) else { return false }
         }
-        await perform(.decide(approvalId: approval.id, runId: approval.runId, approve: approve))
-        return true
+        return await decideConfirmed(approval, approve: approve)
     }
 
-    func decideConfirmed(_ approval: Approval, approve: Bool) async {
-        await perform(.decide(approvalId: approval.id, runId: approval.runId, approve: approve))
+    @discardableResult
+    func decideConfirmed(_ approval: Approval, approve: Bool) async -> Bool {
+        await decide(approvalId: approval.id, runId: approval.runId, askedAt: approval.askedAtStamp, approve: approve)
     }
 
-    func decide(approvalId: String, runId: String, approve: Bool) async {
-        await perform(.decide(approvalId: approvalId, runId: runId, approve: approve))
+    @discardableResult
+    func decide(approvalId: String, runId: String, askedAt: String, approve: Bool) async -> Bool {
+        await perform(.decide(approvalId: approvalId, runId: runId, approve: approve, askedAt: askedAt))
     }
 
-    func answer(questionId: String, text: String) async {
+    @discardableResult
+    func answer(questionId: String, text: String) async -> Bool {
         await perform(.answer(questionId: questionId, text: text, optionId: nil, optionIds: nil))
     }
 
@@ -190,7 +218,9 @@ final class AppModel: ObservableObject {
     func send(_ text: String, photos: [Photo] = [], replyTo: ReplyTarget? = nil, in sessionId: String, clientId: String = newId()) async throws {
         if presence?.isReachable == false, !photos.isEmpty { throw BackendError.macUnreachable }
         if presence?.isReachable == false {
-            outbox.append(OutboxItem(id: clientId, kind: .send(sessionId: sessionId, text: text), createdAt: .now))
+            guard await queue.submit(.send(sessionId: sessionId, text: text), id: clientId, reachable: false) else {
+                throw BackendError.notSaved
+            }
             return
         }
         try await backend.send(sessionId: sessionId, text: text, photos: photos, replyTo: replyTo, clientId: clientId)
@@ -200,12 +230,15 @@ final class AppModel: ObservableObject {
         try await backend.stop(sessionId: sessionId, clientId: Self.newId())
     }
 
-    func capture(_ text: String, target: CaptureTarget, photos: [Photo] = []) async {
+    @discardableResult
+    func capture(_ text: String, target: CaptureTarget, photos: [Photo] = []) async -> Bool {
         guard !photos.isEmpty else { return await perform(.capture(text: text, target: target)) }
         do {
             try await backend.capture(text: text, target: target, photos: photos, clientId: Self.newId())
+            return true
         } catch {
             notice = error.localizedDescription
+            return false
         }
     }
 
@@ -213,14 +246,14 @@ final class AppModel: ObservableObject {
         try await backend.startChat(text: text, spaceId: spaceId, photos: photos, clientId: Self.newId())
     }
 
-    func isQueued(_ askId: String) -> Bool {
-        outbox.contains { $0.askId == askId }
+    func isPending(_ key: AskKey) -> Bool {
+        queue.isPending(key)
     }
 
-    func queuedLine(_ askId: String) -> String? {
-        guard let item = outbox.first(where: { $0.askId == askId }) else { return nil }
+    func queuedLine(_ key: AskKey) -> String? {
+        guard let item = outbox.first(where: { $0.askKey == key }) else { return nil }
         switch item.kind {
-        case .decide(_, _, let approve): return "\(approve ? "Allowed" : "Denied"). Sends when the Mac wakes."
+        case .decide(_, _, let approve, _): return "You chose \(approve ? "Allow" : "Deny"). Sends when the Mac wakes."
         case .answer(let questionId, let text, let optionId, let optionIds):
             let picked = optionIds ?? optionId.map { [$0] } ?? []
             let labels: [String] = home.asks.compactMap { ask -> [String]? in
@@ -232,22 +265,9 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func perform(_ kind: OutboxItem.Kind) async {
-        let item = OutboxItem(id: Self.newId(), kind: kind, createdAt: .now)
-        guard presence?.isReachable != false else {
-            outbox.append(item)
-            return
-        }
-        if let askId = item.askId { settling.insert(askId) }
-        do {
-            try await deliver(item)
-        } catch BackendError.macUnreachable {
-            if let askId = item.askId { settling.remove(askId) }
-            outbox.append(item)
-        } catch {
-            if let askId = item.askId { settling.remove(askId) }
-            notice = error.localizedDescription
-        }
+    @discardableResult
+    private func perform(_ kind: OutboxItem.Kind) async -> Bool {
+        await queue.submit(kind, id: Self.newId(), reachable: presence?.isReachable != false)
     }
 
     private func deliver(_ item: OutboxItem) async throws {
@@ -258,8 +278,8 @@ final class AppModel: ObservableObject {
             try await backend.send(sessionId: sessionId, text: text, photos: [], replyTo: nil, clientId: item.id)
         case .answer(let questionId, let text, let optionId, let optionIds):
             try await backend.answer(questionId: questionId, text: text, optionId: optionId, optionIds: optionIds, clientId: item.id)
-        case .decide(let approvalId, let runId, let approve):
-            try await backend.decide(approvalId: approvalId, runId: runId, approve: approve, clientId: item.id)
+        case .decide(let approvalId, let runId, let approve, let askedAt):
+            try await backend.decide(approvalId: approvalId, runId: runId, approve: approve, askedAt: askedAt, clientId: item.id)
         }
     }
 
@@ -267,11 +287,9 @@ final class AppModel: ObservableObject {
     private func apply(_ update: BackendUpdate) {
         switch update {
         case .presence(let presence):
-            let cameBack = self.presence?.isReachable == false && presence.isReachable
             let revoked = self.presence?.state != .revoked && presence.state == .revoked
             self.presence = presence
             if revoked { onRevoked?() }
-            if cameBack { Task { await flushOutbox() } }
             if presence.isReachable {
                 sendPushToken()
                 sendKeepAwakeChoice()
@@ -280,7 +298,6 @@ final class AppModel: ObservableObject {
             self.home = home
             homeLoaded = true
             persist()
-            settling.formIntersection(home.asks.map(\.id))
             syncActivity()
         case .spaces(let spaces):
             self.spaces = spaces
@@ -291,27 +308,14 @@ final class AppModel: ObservableObject {
             conversations[conversation.id]?.receive(conversation)
         case .draft(let sessionId, let messageId, let text):
             conversations[sessionId]?.draft(messageId, text)
+        case .ready:
+            Task { await queue.drain() }
         }
     }
 
     private func syncActivity() {
         guard homeLoaded, spacesLoaded else { return }
         activity.sync(macName: presence?.name ?? "Mac", home: home, spaces: spaces)
-    }
-
-    private func flushOutbox() async {
-        for item in outbox {
-            do {
-                try await deliver(item)
-                outbox.removeAll { $0.id == item.id }
-            } catch BackendError.macUnreachable {
-                return
-            } catch {
-                outbox.removeAll { $0.id == item.id }
-                if let askId = item.askId { settling.remove(askId) }
-                notice = error.localizedDescription
-            }
-        }
     }
 
     static func newId() -> String { UUID().uuidString.lowercased() }

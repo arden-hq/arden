@@ -781,8 +781,7 @@ async function cancelActiveRunForEdit(sessionId: string): Promise<void> {
     reduceRunCompleted(current, {
       runId,
       turnId: latest.currentSessionId === sessionId ? latest.currentTurnId : null,
-      sessionId,
-      clearApprovals: true
+      sessionId
     })
   );
 }

@@ -2,6 +2,7 @@ const { BrowserToolHostError, safeDetail } = require("./browser-tool-errors.cjs"
 const { targetMiss } = require("./browser-targets.cjs");
 const { cardPlaces, frameDecision } = require("./vault-card-pay.cjs");
 const { isOneOf, isRecord } = require("./unknown.cjs");
+const { onLeavingPage } = require("./leaving-page.cjs");
 const {
   checkFocus,
   clickElement,
@@ -379,24 +380,14 @@ async function clickPay(tab, pay, left) {
 }
 
 /**
- * Watches the tab's page from the handover to the Pay click: once its main frame starts to go to
- * another document (a link, a script, another tab that holds a handle on it), `left` is true for
- * good, and Arden types and clicks nothing more. Checked right before each keystroke and the click.
  * @param {import("electron").WebContents} guest
  */
 function watchLeaving(guest) {
   let left = false;
-  /** @param {{ isMainFrame?: boolean, isSameDocument?: boolean } | undefined} event @param {unknown[]} legacy */
-  const onStart = (event, ...legacy) => {
-    const mainFrame = event?.isMainFrame ?? legacy[2] === true;
-    const sameDocument = event?.isSameDocument ?? legacy[1] === true;
-    if (mainFrame && !sameDocument) left = true;
-  };
-  guest.on("did-start-navigation", onStart);
-  return {
-    left: () => left || guest.isDestroyed(),
-    stop: () => void guest.off("did-start-navigation", onStart)
-  };
+  const stop = onLeavingPage(guest, () => {
+    left = true;
+  });
+  return { left: () => left || guest.isDestroyed(), stop };
 }
 
 /**

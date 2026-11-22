@@ -92,8 +92,9 @@ final class RelayBackend: Backend {
         scheduleRefresh()
     }
 
-    func decide(approvalId: String, runId: String, approve: Bool, clientId: String) async throws {
-        try await command("decide", clientId, ["run_id": runId, "tool_id": approvalId, "approve": approve])
+    func decide(approvalId: String, runId: String, approve: Bool, askedAt: String?, clientId: String) async throws {
+        let args = try BackendError.decideArgs(approvalId: approvalId, runId: runId, approve: approve, askedAt: askedAt)
+        try await command("decide", clientId, args)
         scheduleRefresh()
     }
 
@@ -198,6 +199,8 @@ final class RelayBackend: Backend {
                 scheduleRefresh()
                 for following in openConversations.values { following.page.poke() }
             }
+        case .ready:
+            onUpdate?(.ready)
         }
     }
 
@@ -226,9 +229,14 @@ final class RelayBackend: Backend {
 
     @discardableResult
     private func command(_ kind: String, _ id: String, _ args: [String: Any]) async throws -> Data? {
+        try await command(kind, id, try JSONSerialization.data(withJSONObject: args))
+    }
+
+    @discardableResult
+    private func command(_ kind: String, _ id: String, _ args: Data) async throws -> Data? {
         let ack: RelayClient.CommandAck
         do {
-            ack = try await client.command(kind, id: id, args: try JSONSerialization.data(withJSONObject: args))
+            ack = try await client.command(kind, id: id, args: args)
         } catch let failure as RelayClient.Failure {
             throw Self.backendError(failure)
         }

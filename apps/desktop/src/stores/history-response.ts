@@ -375,24 +375,23 @@ function pendingApprovalsFromRuntime(runtime: SessionRuntimeSnapshot | undefined
   return runtime.pending_approvals.map(approvalFromSnapshot);
 }
 
-function pendingConnectionsFromRuntime(
-  runtime: SessionRuntimeSnapshot | undefined,
-  hasForegroundRun: boolean
-) {
+function pendingConnectionsFromRuntime(runtime: SessionRuntimeSnapshot | undefined) {
   if (!runtime) return [];
-  return runtime.pending_connections
-    .filter(
-      (connection) =>
-        hasForegroundRun ||
-        (connection.session_id !== undefined && connection.session_id !== runtime.session_id)
-    )
-    .map(pendingConnectionFromSnapshot);
+  return runtime.pending_connections.map(pendingConnectionFromSnapshot);
+}
+
+export function asksFromRuntime(
+  runtime: SessionRuntimeSnapshot
+): Pick<SessionScoped, "pendingApprovals" | "pendingConnections"> {
+  return {
+    pendingApprovals: pendingApprovalsFromRuntime(runtime),
+    pendingConnections: pendingConnectionsFromRuntime(runtime)
+  };
 }
 
 export function sessionStateFromSnapshot(input: {
   readonly history: Pick<HistoryResponse, "runtime" | "context_budget">;
   readonly usage: SessionUsage;
-  readonly hasForegroundRun: boolean;
   readonly compacting: boolean;
 }): Pick<
   SessionScoped,
@@ -412,7 +411,7 @@ export function sessionStateFromSnapshot(input: {
     }),
     blockingWork: runtime?.blocking_work ?? false,
     pendingApprovals: pendingApprovalsFromRuntime(runtime),
-    pendingConnections: pendingConnectionsFromRuntime(runtime, input.hasForegroundRun),
+    pendingConnections: pendingConnectionsFromRuntime(runtime),
     focusedApproval: null,
     compacting: input.compacting
   };
@@ -463,7 +462,6 @@ export function cachedSessionFromHistory(
     ...sessionStateFromSnapshot({
       history,
       usage: base.usage,
-      hasForegroundRun: view.hasForegroundRun,
       compacting: false
     })
   };

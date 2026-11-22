@@ -2,6 +2,7 @@ import { UI_ROLE } from "@/stores/types";
 import { GooglePermissionIssue } from "@/domain/approval/googleConsent";
 import type { JsonValue } from "@arden-hq/protocol";
 import { getChatHistoryApi, submitToolResult } from "@/api/chat";
+import { answerHere } from "@/actions/decisions";
 import { ApiError } from "@/api/core";
 import { refreshSpaces } from "@/actions/spaces/records";
 import { fetchInbox } from "@/actions/inbox-view";
@@ -83,37 +84,45 @@ async function submitApprovalResolution(
       approval.toolId === address.toolId &&
       (approval.runId === undefined || approval.runId === address.runId)
   );
+  const decision = {
+    address: {
+      kind: "approval",
+      runId: address.runId,
+      toolId: address.toolId,
+      ...(pending?.askedAt === undefined ? {} : { askedAt: pending.askedAt })
+    },
+    sessionId: pending?.sessionId,
+    attempt: crypto.randomUUID()
+  } as const;
   try {
-    try {
-      await submitToolResult({
-        run_id: address.runId,
-        tool_id: address.toolId,
-        result: resolution.feedback,
-        approved: resolution.approved,
-        grant_standing: resolution.standing !== "none",
-        ...(resolution.standing === "everywhere" ? { grant_list: "global" as const } : {}),
-        ...(resolution.attachFolderToSpace ? { attach_folder_to_space: true } : {}),
-        ...(resolution.editedArguments === undefined
-          ? {}
-          : { edited_arguments: resolution.editedArguments }),
-        ...(resolution.alternative === undefined ? {} : { alternative: resolution.alternative })
-      });
-    } catch (error) {
-      if (!(error instanceof ApiError) || !pending?.sessionId) throw error;
-      const { runtime } = await getChatHistoryApi({ sessionId: pending.sessionId, limit: 1 });
-      if (
-        runtime.pending_approvals.some(
-          (item) => item.run_id === address.runId && item.tool_id === address.toolId
+    await answerHere(decision, async () => {
+      try {
+        await submitToolResult({
+          run_id: address.runId,
+          tool_id: address.toolId,
+          result: resolution.feedback,
+          approved: resolution.approved,
+          grant_standing: resolution.standing !== "none",
+          ...(resolution.standing === "everywhere" ? { grant_list: "global" as const } : {}),
+          ...(resolution.attachFolderToSpace ? { attach_folder_to_space: true } : {}),
+          ...(resolution.editedArguments === undefined
+            ? {}
+            : { edited_arguments: resolution.editedArguments }),
+          ...(resolution.alternative === undefined ? {} : { alternative: resolution.alternative })
+        });
+      } catch (error) {
+        if (!(error instanceof ApiError) || !pending?.sessionId) throw error;
+        const { runtime } = await getChatHistoryApi({ sessionId: pending.sessionId, limit: 1 });
+        if (
+          runtime.pending_approvals.some(
+            (item) => item.run_id === address.runId && item.tool_id === address.toolId
+          )
         )
-      )
-        throw error;
-    }
-
-    const state = getState();
-    if (state.pendingApprovals.some((approval) => approvalAnsweredBy(approval, address))) {
-      clearApprovalEditsDraft(address.toolId);
-      state.resolvePendingApproval(address);
-    }
+          throw error;
+      }
+      if (getState().pendingApprovals.some((approval) => approvalAnsweredBy(approval, address)))
+        clearApprovalEditsDraft(address.toolId);
+    });
     if (resolution.attachFolderToSpace) {
       void refreshSpaces().catch(() => undefined);
     }

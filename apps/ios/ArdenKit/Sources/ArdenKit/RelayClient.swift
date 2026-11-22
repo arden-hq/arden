@@ -5,6 +5,7 @@ public actor RelayClient {
     public enum Event: Sendable {
         case macPresence(state: MacState, lastSeen: Date?)
         case link(Link)
+        case ready
     }
 
     public enum Link: Sendable {
@@ -456,6 +457,7 @@ public actor RelayClient {
         let waiters = readyWaiters
         readyWaiters = [:]
         for waiter in waiters.values { waiter.resume() }
+        eventContinuation?.yield(.ready)
     }
 
     private func waitUntilReady() async throws {

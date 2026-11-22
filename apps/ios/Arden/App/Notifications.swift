@@ -1,3 +1,4 @@
+import ArdenKit
 import Foundation
 import UserNotifications
 
@@ -5,15 +6,11 @@ import UserNotifications
 final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationRouter()
 
-    enum Category {
-        static let approval = "arden.approval"
-        static let question = "arden.question"
-    }
-
     enum Action {
         static let approve = "approve"
         static let deny = "deny"
         static let reply = "reply"
+        static let open = "open"
     }
 
     func register() {
@@ -31,6 +28,12 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
             options: [.destructive],
             icon: UNNotificationActionIcon(systemImageName: "xmark")
         )
+        let open = UNNotificationAction(
+            identifier: Action.open,
+            title: "Open in Arden",
+            options: [.foreground],
+            icon: UNNotificationActionIcon(systemImageName: "arrow.up.forward.app")
+        )
         let reply = UNTextInputNotificationAction(
             identifier: Action.reply,
             title: "Reply",
@@ -40,8 +43,9 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
             textInputPlaceholder: "Reply to Arden"
         )
         center.setNotificationCategories([
-            UNNotificationCategory(identifier: Category.approval, actions: [approve, deny], intentIdentifiers: [], hiddenPreviewsBodyPlaceholder: "An approval request"),
-            UNNotificationCategory(identifier: Category.question, actions: [reply], intentIdentifiers: [], hiddenPreviewsBodyPlaceholder: "A question from Arden"),
+            UNNotificationCategory(identifier: PushCategory.approval, actions: [approve, deny], intentIdentifiers: [], hiddenPreviewsBodyPlaceholder: "An approval request"),
+            UNNotificationCategory(identifier: PushCategory.olderApproval, actions: [open], intentIdentifiers: [], hiddenPreviewsBodyPlaceholder: "An approval request"),
+            UNNotificationCategory(identifier: PushCategory.question, actions: [reply], intentIdentifiers: [], hiddenPreviewsBodyPlaceholder: "A question from Arden"),
         ])
     }
 
@@ -49,7 +53,8 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
-        let info = response.notification.request.content.userInfo
+        let content = response.notification.request.content
+        let info = content.userInfo
         let action = response.actionIdentifier
         let text = (response as? UNTextInputNotificationResponse)?.userText
         await handle(
@@ -57,7 +62,8 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
                 kind: info["kind"] as? String,
                 sessionId: info["session_id"] as? String,
                 askId: info["ask_id"] as? String,
-                runId: info["run_id"] as? String
+                asking: PushedAsking(userInfo: info),
+                title: content.title
             ),
             action: action,
             text: text
@@ -68,7 +74,8 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
         let kind: String?
         let sessionId: String?
         let askId: String?
-        let runId: String?
+        let asking: PushedAsking?
+        let title: String
     }
 
     nonisolated func userNotificationCenter(
@@ -79,14 +86,23 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private func handle(_ push: Push, action: String, text: String?) async {
-        guard let model = AppSession.shared.runningModel else { return }
+        let model = AppSession.shared.runningModel
         let reply = text.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        let decides = action == Action.approve || action == Action.deny
+        if (decides && push.asking == nil) || (model == nil && (decides || action == Action.reply)) {
+            if await !askToOpen(push, reply: reply) {
+                model?.notice = "This notification can't be answered from here. Answer the card in Arden."
+            }
+            if let sessionId = push.sessionId { model?.opening = .session(id: sessionId) }
+            return
+        }
+        guard let model else { return }
         switch action {
-        case UNNotificationDefaultActionIdentifier:
+        case UNNotificationDefaultActionIdentifier, Action.open:
             if let sessionId = push.sessionId { model.opening = .session(id: sessionId) }
         case Action.approve, Action.deny:
-            guard let askId = push.askId, let runId = await runId(for: push, model: model) else { return }
-            await model.decide(approvalId: askId, runId: runId, approve: action == Action.approve)
+            guard let asking = push.asking else { return }
+            await model.decide(approvalId: asking.toolId, runId: asking.runId, askedAt: asking.askedAt, approve: action == Action.approve)
         case Action.reply:
             guard let reply, push.kind == "question", let askId = push.askId else { return }
             await model.answer(questionId: askId, text: reply)
@@ -95,12 +111,19 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    private func runId(for push: Push, model: AppModel) async -> String? {
-        if let runId = push.runId { return runId }
-        for _ in 0..<40 {
-            if case .approval(let approval)? = model.home.asks.first(where: { $0.id == push.askId }) { return approval.runId }
-            try? await Task.sleep(for: .milliseconds(250))
+    private func askToOpen(_ push: Push, reply: String?) async -> Bool {
+        let content = UNMutableNotificationContent()
+        content.title = "Open Arden to answer"
+        content.body = reply.map { "Not sent: “\($0)”" } ?? push.title
+        if let sessionId = push.sessionId {
+            content.userInfo = ["session_id": sessionId]
+            content.threadIdentifier = sessionId
         }
-        return nil
+        do {
+            try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+            return true
+        } catch {
+            return false
+        }
     }
 }

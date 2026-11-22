@@ -333,7 +333,8 @@ const handNote = createHandNoteWindow({
   guideScreenRecording: async () => systemPermissions?.guide("screenRecording")
 });
 
-const notch = createNotchWindow({ BrowserWindow, screen, url: pageUrl("notch.html"), openChat });
+const notchUrl = pageUrl("notch.html");
+const notch = createNotchWindow({ BrowserWindow, screen, url: notchUrl, openChat, getMainWindow });
 
 function showMainWindow() {
   if (mainWindow && !mainWindow.isDestroyed()) {

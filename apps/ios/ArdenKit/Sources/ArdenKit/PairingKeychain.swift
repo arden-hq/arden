@@ -67,6 +67,15 @@ public struct PushContent: Codable, Equatable, Sendable {
     public let session_id: String
     public let ask_id: String?
     public let run_id: String?
+    public let asked_at: String?
+
+    public var category: String {
+        switch kind {
+        case "approval" where PushedAsking(toolId: ask_id, runId: run_id, askedAt: asked_at) != nil: PushCategory.approval
+        case "question": PushCategory.question
+        default: ""
+        }
+    }
 
     public static func open(_ sealed: String, paired: PairedMac) throws -> PushContent {
         guard let body = Base64URL.decode(sealed) else { throw E2E.Failure.badEnvelope }
@@ -77,5 +86,28 @@ public struct PushContent: Codable, Equatable, Sendable {
             phoneStatic: .init(rawRepresentation: paired.macAgreementKey)
         )
         return try JSONDecoder().decode(PushContent.self, from: plaintext)
+    }
+}
+
+public enum PushCategory {
+    public static let approval = "arden.approval.asking"
+    public static let olderApproval = "arden.approval"
+    public static let question = "arden.question"
+}
+
+public struct PushedAsking: Equatable, Sendable {
+    public let toolId: String
+    public let runId: String
+    public let askedAt: String
+
+    public init?(toolId: String?, runId: String?, askedAt: String?) {
+        guard let toolId, let runId, let askedAt else { return nil }
+        self.toolId = toolId
+        self.runId = runId
+        self.askedAt = askedAt
+    }
+
+    public init?(userInfo: [AnyHashable: Any]) {
+        self.init(toolId: userInfo["ask_id"] as? String, runId: userInfo["run_id"] as? String, askedAt: userInfo["asked_at"] as? String)
     }
 }

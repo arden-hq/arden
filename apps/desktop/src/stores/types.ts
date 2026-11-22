@@ -28,6 +28,14 @@ import type { SpaceDetail, SpacesOverview } from "@/api/spaces";
 import type { InboxView } from "@/api/inbox";
 import type { Space, SessionListItem, TodoListItem } from "@/api/types";
 import type { ApprovalAddress } from "@/domain/approval/approvalSnapshot";
+import type {
+  DecisionAddress,
+  DecisionAttempt,
+  DecisionRead,
+  DecisionReceipt,
+  FreshAsks,
+  FreshRead
+} from "@/stores/decision-receipts";
 import type { MessageSourceFocus } from "@/domain/chat/messageSourceFocus";
 import type { AutomationStreamDomainState } from "@/stores/automation-domain";
 import type { AgentExtensionMap, CallExtensionMap } from "@/stores/tool-result-extensions";
@@ -288,6 +296,7 @@ export interface ApprovalState {
   preview?: string | undefined;
   status: "pending";
   source?: "run" | "deferred" | undefined;
+  askedAt?: string | undefined;
   runId?: string | undefined;
   sessionId?: string | undefined;
   action?: string | undefined;
@@ -610,6 +619,7 @@ export interface State {
   memoryVaultChanges: readonly SequencedMemoryVaultChange[];
   sourceFocus: MessageSourceFocus | null;
   pendingApprovals: ApprovalState[];
+  decisionReceipts: readonly DecisionReceipt[];
   pendingConnections: PendingConnection[];
   focusedApproval: { runId: string; toolId: string } | null;
   visibleApproval: { sessionId: string; runId: string; toolId: string } | null;
@@ -725,10 +735,20 @@ export interface Actions {
     label?: ActivityLabel,
     options?: { readonly interrupted?: boolean }
   ) => void;
-  addPendingApproval: (approval: ApprovalState) => void;
+  addPendingApproval: (approval: ApprovalState, options?: { readonly replay?: boolean }) => void;
   resolvePendingApproval: (address: ApprovalAddress) => void;
-  addPendingConnection: (connection: PendingConnection) => void;
+  addPendingConnection: (
+    connection: PendingConnection,
+    options?: { readonly replay?: boolean }
+  ) => void;
   resolvePendingConnection: (runId: string, toolId: string, connectionId: string) => void;
+  startDecision: (attempt: DecisionAttempt) => void;
+  failDecision: (attempt: DecisionAttempt) => void;
+  answerDecision: (attempt: DecisionAttempt) => void;
+  forgetAnsweredDecisions: (sessionId: string, fresh: FreshAsks) => void;
+  hearAsk: (address: DecisionAddress | undefined) => void;
+  startRead: (read: DecisionRead) => void;
+  settleRead: (read: string, fresh: FreshRead | undefined) => void;
   focusApproval: (address: { runId: string; toolId: string } | null) => void;
   addQueuedMessage: (message: QueuedMessage) => void;
   hydrateQueuedMessages: (messages: QueuedMessage[]) => void;

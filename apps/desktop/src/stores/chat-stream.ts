@@ -1,7 +1,7 @@
 import { UI_ROLE } from "@/stores/types";
 import { selectSettledSession } from "@/stores/session-sets";
 import { approvalFromEvent } from "@/domain/approval/approvalSnapshot";
-import { pendingConnectionFromSnapshot } from "@/domain/approval/connectionSnapshot";
+import { pendingConnectionFromEvent } from "@/domain/approval/connectionSnapshot";
 import { childAgentFromToolResultData } from "@/stores/child-agent-metadata";
 import { activityItemsOf } from "@/stores/activity-item";
 import { LIVE_WORK_TAIL_ITEMS } from "@/stores/transcript-projection-types";
@@ -200,19 +200,13 @@ export function applyAcceptedServerEvent(event: ServerEvent): readonly ServerEve
       return noEffects;
     }
     case "approval_needed":
-      s.addPendingApproval(approvalFromEvent(event));
+      s.addPendingApproval(approvalFromEvent(event), { replay: event.replay === true });
       return noEffects;
     case "approval_resolved":
       s.resolvePendingApproval({ runId: event.run_id, toolId: event.tool_id });
       return noEffects;
     case "connection_needed":
-      s.addPendingConnection(
-        pendingConnectionFromSnapshot({
-          ...event,
-          decision_delivery:
-            event.decision_route?.source_kind === "deferred" ? "deferred" : "blocking"
-        })
-      );
+      s.addPendingConnection(pendingConnectionFromEvent(event), { replay: event.replay === true });
       return noEffects;
     case "connection_resolved":
       s.resolvePendingConnection(event.run_id, event.tool_id, event.connection_id);
@@ -299,8 +293,7 @@ export function applyAcceptedServerEvent(event: ServerEvent): readonly ServerEve
           reduceRunCompleted(state, {
             runId: event.run_id,
             turnId: event.turn_id,
-            sessionId: event.session_id,
-            clearApprovals: true
+            sessionId: event.session_id
           })
         );
       return acceptedEffects(event);

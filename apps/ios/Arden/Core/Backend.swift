@@ -1,3 +1,4 @@
+import ArdenKit
 import Foundation
 
 enum BackendUpdate: Sendable {
@@ -6,6 +7,7 @@ enum BackendUpdate: Sendable {
     case spaces(SpacesSnapshot)
     case conversation(Conversation)
     case draft(sessionId: String, messageId: String, text: String)
+    case ready
 }
 
 @MainActor
@@ -19,7 +21,7 @@ protocol Backend: AnyObject {
     func closeConversation(id: String)
     func send(sessionId: String, text: String, photos: [Photo], replyTo: ReplyTarget?, clientId: String) async throws
     func answer(questionId: String, text: String, optionId: String?, optionIds: [String]?, clientId: String) async throws
-    func decide(approvalId: String, runId: String, approve: Bool, clientId: String) async throws
+    func decide(approvalId: String, runId: String, approve: Bool, askedAt: String?, clientId: String) async throws
     func openSpace(id: String) async throws -> String
     func stop(sessionId: String, clientId: String) async throws
     func capture(text: String, target: CaptureTarget, photos: [Photo], clientId: String) async throws
@@ -36,6 +38,20 @@ enum BackendError: LocalizedError {
         switch self {
         case .macUnreachable: "Can't reach the Mac. Try again when it's awake."
         case .rejected(let reason): reason
+        }
+    }
+
+    static let unsentOlderDecision = BackendError.rejected(
+        "An answer saved by an older version of Arden wasn't sent. Answer the card again."
+    )
+
+    static let notSaved = BackendError.rejected("Arden couldn't save to this iPhone. Free up some space.")
+
+    static func decideArgs(approvalId: String, runId: String, approve: Bool, askedAt: String?) throws -> Data {
+        do {
+            return try DecideCommand.args(approvalId: approvalId, runId: runId, approve: approve, askedAt: askedAt)
+        } catch is DecideCommand.UnknownAsking {
+            throw unsentOlderDecision
         }
     }
 }

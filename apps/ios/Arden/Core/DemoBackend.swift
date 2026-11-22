@@ -1,3 +1,4 @@
+import ArdenKit
 import Foundation
 
 @MainActor
@@ -75,8 +76,8 @@ final class DemoBackend: Backend {
     func answer(questionId: String, text: String, optionId: String?, optionIds: [String]?, clientId: String) async throws {
         try requireMac()
         try await Task.sleep(for: .milliseconds(400))
-        guard let ask = home.asks.first(where: { $0.id == questionId }) else { return }
-        home.asks.removeAll { $0.id == questionId }
+        guard let ask = home.asks.first(where: { $0.id == .question(id: questionId) }) else { return }
+        home.asks.removeAll { $0.id == ask.id }
         mutate(ask.sessionId) { $0.items.append(.user(id: clientId, text: text)) }
         setSpaceState(sessionId: ask.sessionId, .working)
         onUpdate?(.home(home))
@@ -87,11 +88,13 @@ final class DemoBackend: Backend {
         )
     }
 
-    func decide(approvalId: String, runId: String, approve: Bool, clientId: String) async throws {
+    func decide(approvalId: String, runId: String, approve: Bool, askedAt: String?, clientId: String) async throws {
         try requireMac()
+        _ = try BackendError.decideArgs(approvalId: approvalId, runId: runId, approve: approve, askedAt: askedAt)
         try await Task.sleep(for: .milliseconds(450))
-        guard let ask = home.asks.first(where: { $0.id == approvalId }) else { return }
-        home.asks.removeAll { $0.id == approvalId }
+        let key = OutboxItem.Kind.decide(approvalId: approvalId, runId: runId, approve: approve, askedAt: askedAt).askKey
+        guard let ask = home.asks.first(where: { $0.id == key }) else { return }
+        home.asks.removeAll { $0.id == ask.id }
         onUpdate?(.home(home))
         if approve {
             setSpaceState(sessionId: ask.sessionId, .working)
@@ -213,6 +216,7 @@ enum DemoData {
                 .approval(Approval(
                     id: "a-prices", runId: "run-website", sessionId: "website", place: "Website",
                     askedAt: now.addingTimeInterval(-60),
+                    askedAtStamp: now.addingTimeInterval(-60).ISO8601Format(),
                     title: "Push the new prices to the site?",
                     change: .diff([.init(file: "site/pricing.md", lines: [
                         DiffLine(id: 0, kind: .removed, text: "Personal · $12 a month"),

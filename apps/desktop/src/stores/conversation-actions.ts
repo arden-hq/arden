@@ -1,5 +1,6 @@
 import { UI_ROLE } from "@/stores/types";
 import { selectSessionSpaceKey } from "@/stores/session-space";
+import { approvalsStillAsked, connectionsStillAsked } from "@/stores/decision-receipts";
 import type { StoreApi } from "zustand";
 import { isActivityContinuationMessage } from "@/domain/chat/messageVisibility";
 import { isActiveRunStatus } from "@arden-hq/protocol/runs";
@@ -424,6 +425,11 @@ export function createConversationActions(set: StoreSet): ConversationActions {
           pendingNewChatSpaceId: currentSessionId ? null : state.pendingNewChatSpaceId,
           sessionCache: cache,
           ...pickSessionScoped(view),
+          pendingApprovals: approvalsStillAsked(view.pendingApprovals, state.decisionReceipts),
+          pendingConnections: connectionsStillAsked(
+            view.pendingConnections,
+            state.decisionReceipts
+          ),
           sourceFocus: null,
           ...commitTranscript(state, { messages: overlaid.messages, order: overlaid.order }),
           turnWork: new Map(),

@@ -7,9 +7,11 @@ import {
   startMcpOAuth
 } from "@/api/mcp";
 import { resumeConnectionsApi, submitConnectionResultApi } from "@/api/chat";
+import { answerHere, tellDecision } from "@/actions/decisions";
 import { startVisiblePoll } from "@/lib/dom/visiblePoll";
 import { openAuthorization } from "@/lib/desktop/openAuthorization";
 import { getState, type PendingConnection } from "@/stores";
+import { connectionAddress, connectionsStillAsked, sameDecision } from "@/stores/decision-receipts";
 import { serverForUrl } from "@/stores/mcp-connections";
 import { mcpServersRemote } from "@/stores/server-lists";
 
@@ -17,23 +19,63 @@ export async function resolveConnection(
   connection: PendingConnection,
   approved: boolean
 ): Promise<void> {
-  await submitConnectionResultApi({
-    runId: connection.runId,
-    toolId: connection.toolId,
-    connectionId: connection.connectionId,
-    approved,
-    ...(connection.decisionDelivery === "deferred"
-      ? {}
-      : { result: approved ? "connected" : "not now" })
-  });
-  getState().resolvePendingConnection(connection.runId, connection.toolId, connection.connectionId);
+  const decision = {
+    address: connectionAddress(connection),
+    sessionId: connection.sessionId,
+    attempt: crypto.randomUUID()
+  };
+  await answerHere(decision, () =>
+    submitConnectionResultApi({
+      runId: connection.runId,
+      toolId: connection.toolId,
+      connectionId: connection.connectionId,
+      approved,
+      ...(connection.decisionDelivery === "deferred"
+        ? {}
+        : { result: approved ? "connected" : "not now" })
+    })
+  );
 }
 
 export async function resumePausedConnections(): Promise<void> {
-  const { resumed } = await resumeConnectionsApi();
   const state = getState();
-  for (const call of resumed)
-    state.resolvePendingConnection(call.run_id, call.tool_id, call.connection_id);
+  const attempt = crypto.randomUUID();
+  const asked = connectionsStillAsked(
+    [
+      state.pendingConnections,
+      ...[...state.sessionCache.values()].map((view) => view.pendingConnections)
+    ].flat(),
+    state.decisionReceipts
+  )
+    .map((connection) => ({
+      address: connectionAddress(connection),
+      sessionId: connection.sessionId,
+      attempt
+    }))
+    .filter(
+      (decision, index, all) =>
+        all.findIndex((other) => sameDecision(other.address, decision.address)) === index
+    );
+  for (const decision of asked) tellDecision("start", decision);
+  const resumed = await resumeConnectionsApi().then(
+    (reply) =>
+      reply.resumed.map((call) =>
+        connectionAddress({
+          runId: call.run_id,
+          toolId: call.tool_id,
+          connectionId: call.connection_id
+        })
+      ),
+    (error: unknown) => {
+      for (const decision of asked) tellDecision("failed", decision);
+      throw error;
+    }
+  );
+  for (const decision of asked)
+    tellDecision(
+      resumed.some((address) => sameDecision(address, decision.address)) ? "answered" : "failed",
+      decision
+    );
 }
 
 export async function loadMcpServers(): Promise<void> {

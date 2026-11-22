@@ -1,3 +1,4 @@
+import ArdenKit
 import Foundation
 
 struct MacPresence: Equatable, Sendable {
@@ -39,109 +40,6 @@ struct MacPresence: Equatable, Sendable {
     }
 
     var isReachable: Bool { state == .online }
-}
-
-enum Ask: Identifiable, Equatable, Sendable, Codable {
-    case question(Question)
-    case approval(Approval)
-
-    var id: String {
-        switch self {
-        case .question(let question): question.id
-        case .approval(let approval): approval.id
-        }
-    }
-
-    var place: String {
-        switch self {
-        case .question(let question): question.place
-        case .approval(let approval): approval.place
-        }
-    }
-
-    var askedAt: Date {
-        switch self {
-        case .question(let question): question.askedAt
-        case .approval(let approval): approval.askedAt
-        }
-    }
-
-    var sessionId: String {
-        switch self {
-        case .question(let question): question.sessionId
-        case .approval(let approval): approval.sessionId
-        }
-    }
-}
-
-struct Question: Identifiable, Equatable, Sendable, Codable {
-    struct Option: Identifiable, Equatable, Sendable, Codable {
-        let id: String
-        let label: String
-        var detail: String? = nil
-    }
-
-    let id: String
-    let sessionId: String
-    let place: String
-    let askedAt: Date
-    let text: String
-    let options: [Option]
-    var detail: String? = nil
-    var multiple: Bool? = nil
-}
-
-struct Approval: Identifiable, Equatable, Sendable, Codable {
-    let id: String
-    let runId: String
-    let sessionId: String
-    let place: String
-    let askedAt: Date
-    let title: String
-    let change: ChangePreview
-    var actionLabel: String? = nil
-}
-
-enum ChangePreview: Equatable, Sendable, Codable {
-    struct File: Equatable, Sendable, Codable, Identifiable {
-        let file: String
-        let lines: [DiffLine]
-        var id: String { file }
-    }
-
-    case diff([File])
-    case command(String)
-    case summary(String)
-}
-
-struct DiffLine: Equatable, Sendable, Codable, Identifiable {
-    enum Kind: Equatable, Sendable, Codable { case context, added, removed }
-    let id: Int
-    let kind: Kind
-    let text: String
-}
-
-enum Destination: Hashable, Sendable, Codable {
-    case home
-    case space(id: String)
-    case session(id: String)
-    case web(URL)
-}
-
-struct Letter: Equatable, Sendable, Codable {
-    struct Segment: Equatable, Sendable, Codable {
-        let text: String
-        let destination: Destination?
-    }
-
-    let paragraphs: [[Segment]]
-    let writtenAt: Date
-}
-
-struct HomeSnapshot: Equatable, Sendable, Codable {
-    var asks: [Ask]
-    var letter: Letter?
-    var nextLetterAt: Date?
 }
 
 struct SpaceSummary: Identifiable, Equatable, Sendable, Codable {
@@ -276,45 +174,6 @@ extension Conversation {
         live = try c.decodeIfPresent(LiveRow.self, forKey: .live)
         chats = try c.decode([ChatRef].self, forKey: .chats)
         before = try c.decodeIfPresent(String.self, forKey: .before)
-    }
-}
-
-enum CaptureTarget: Hashable, Sendable, Codable {
-    case arden
-    case space(id: String, name: String)
-
-    var label: String {
-        switch self {
-        case .arden: "Arden picks"
-        case .space(_, let name): name
-        }
-    }
-}
-
-struct OutboxItem: Identifiable, Equatable, Sendable, Codable {
-    enum Kind: Equatable, Sendable, Codable {
-        case capture(text: String, target: CaptureTarget)
-        case send(sessionId: String, text: String)
-        case answer(questionId: String, text: String, optionId: String?, optionIds: [String]?)
-        case decide(approvalId: String, runId: String, approve: Bool)
-    }
-
-    let id: String
-    let kind: Kind
-    let createdAt: Date
-
-    var askId: String? {
-        switch kind {
-        case .answer(let id, _, _, _), .decide(let id, _, _): id
-        case .capture, .send: nil
-        }
-    }
-
-    var listedText: String? {
-        switch kind {
-        case .capture(let text, _), .send(_, let text): text
-        case .answer, .decide: nil
-        }
     }
 }
 

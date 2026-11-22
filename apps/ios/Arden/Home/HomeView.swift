@@ -1,8 +1,9 @@
+import ArdenKit
 import SwiftUI
 
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var reviewing: Approval?
+    @State private var reviewing: Ask?
 
     var body: some View {
         List {
@@ -17,15 +18,15 @@ struct HomeView: View {
         .navigationTitle("Arden")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.refresh() }
-        .sheet(item: $reviewing) { approval in
-            ApprovalSheet(approval: approval)
+        .sheet(item: $reviewing) { ask in
+            if case .approval(let approval) = ask { ApprovalSheet(approval: approval) }
         }
     }
 
     @ViewBuilder private var content: some View {
         ForEach(model.home.asks) { ask in
             Section {
-                AskCard(ask: ask, review: { reviewing = $0 })
+                AskCard(ask: ask, review: { reviewing = .approval($0) })
                     .hidesRowSeparators()
             }
         }

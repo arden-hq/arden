@@ -14,6 +14,8 @@ import {
   NotchSaid
 } from "@/components/layout/NotchParts";
 import { useMutationState } from "@/hooks/useMutationState";
+import { notchDecideBridge } from "@/lib/desktop/bridge";
+import { withDecision, type DecisionPhase } from "@/stores/decision-receipts";
 import { SETTLE_MS } from "../lib/notchPanel";
 import type { NotchAsk } from "../lib/notchView";
 import { Composer } from "./Composer";
@@ -55,11 +57,25 @@ export function AskCard({
     return ok;
   };
   if (ask.kind === "approval") {
-    const decide = (approved: boolean) =>
+    const decide = (approved: boolean) => {
+      const attempt = crypto.randomUUID();
+      const tell = (phase: DecisionPhase) =>
+        void notchDecideBridge()?.({
+          phase,
+          attempt,
+          runId: ask.run_id,
+          toolId: ask.tool_id,
+          sessionId: ask.session_id,
+          askedAt: ask.asked_at
+        })?.catch(() => undefined);
       void settle(
-        () => submitToolResult({ run_id: ask.run_id, tool_id: ask.tool_id, result: "", approved }),
+        () =>
+          withDecision(tell, () =>
+            submitToolResult({ run_id: ask.run_id, tool_id: ask.tool_id, result: "", approved })
+          ),
         approved
       );
+    };
     const change = changeText(ask);
     return (
       <>

@@ -1,3 +1,4 @@
+import type { ConnectionNeededEvent } from "@arden-hq/protocol";
 import type { RuntimeConnectionSnapshot } from "@arden-hq/protocol/chat";
 import type { PendingConnection } from "@/stores/types";
 
@@ -23,6 +24,15 @@ export function pendingConnectionFromSnapshot(
     source: connection.source,
     accountRef: connection.account_ref ?? undefined
   };
+}
+
+export function pendingConnectionFromEvent(event: ConnectionNeededEvent): PendingConnection {
+  const session = event.decision_route?.source_session_id ?? event.session_id;
+  return pendingConnectionFromSnapshot({
+    ...event,
+    ...(session == null ? {} : { session_id: session }),
+    decision_delivery: event.decision_route?.source_kind === "deferred" ? "deferred" : "blocking"
+  });
 }
 
 export const connectionTitle = (connection: PendingConnection): string =>

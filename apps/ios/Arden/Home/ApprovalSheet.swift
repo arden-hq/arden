@@ -1,3 +1,4 @@
+import ArdenKit
 import SwiftUI
 
 struct ApprovalSheet: View {
@@ -24,7 +25,7 @@ struct ApprovalSheet: View {
             ApprovalActions(approval: approval, decided: { dismiss() })
                 .padding(.horizontal, Metrics.inset)
                 .padding(.vertical, Metrics.md)
-                .disabled(model.settling.contains(approval.id))
+                .disabled(model.isPending(approval.key))
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)

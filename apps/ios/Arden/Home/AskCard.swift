@@ -1,3 +1,4 @@
+import ArdenKit
 import SwiftUI
 
 struct AskCard: View {
@@ -29,7 +30,7 @@ struct AskCard: View {
         .animation(Motion.arrive, value: settling)
     }
 
-    private var settling: Bool { model.settling.contains(ask.id) || model.isQueued(ask.id) }
+    private var settling: Bool { model.isPending(ask.id) }
 }
 
 struct AskHeader: View {
@@ -113,8 +114,7 @@ private struct QuestionBody: View {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !options.isEmpty else { return }
         replying = false
-        Haptics.success()
-        Task { await model.answer(question, with: text, options: options) }
+        Task { if await model.answer(question, with: text, options: options) { Haptics.success() } }
     }
 }
 

@@ -2,10 +2,16 @@ import type { RunApproval } from "@arden-hq/protocol/runs";
 import { getChatHistoryApi } from "@/api/chat";
 import { respondToApprovalAt, respondToApprovalForSpaceAt } from "@/actions/approvals";
 import { navigateToSession } from "@/actions/navigation";
-import { getState, setState } from "@/stores";
+import { getState } from "@/stores";
 import { resolveConnection } from "@/actions/connections";
 import { pendingConnectionFromSnapshot } from "@/domain/approval/connectionSnapshot";
 import { approvalFromRun, approvalFromSnapshot } from "@/domain/approval/approvalSnapshot";
+import {
+  approvalAddress,
+  connectionAddress,
+  type DecisionAddress,
+  type FreshRead
+} from "@/stores/decision-receipts";
 import {
   approvalDecisionChoices,
   standingGrantOf,
@@ -67,52 +73,17 @@ export async function openRunApprovalAt(
   if (getState().currentSessionId !== displaySessionId) {
     throw new Error("Couldn’t open the approval’s Chat.");
   }
-  const { runtime } = await getChatHistoryApi({ sessionId: target.session_id, limit: 1 });
-  const state = getState();
-  if (state.currentSessionId !== displaySessionId) {
-    throw new Error("The Chat changed while opening this approval.");
-  }
-  const approval = runtime.pending_approvals.find(
-    (candidate) =>
-      candidate.session_id === target.session_id &&
-      candidate.run_id === target.run_id &&
-      candidate.tool_id === target.tool_call_id
-  );
-  if (approval) {
-    state.addPendingApproval(approvalFromSnapshot(approval));
-    state.focusApproval({ runId: target.run_id, toolId: target.tool_call_id });
+  const call = { kind: "approval", runId: target.run_id, toolId: target.tool_call_id } as const;
+  const fresh = await freshRead(target.session_id, [call]);
+  if (fresh === undefined) throw new Error("The Chat changed while opening this approval.");
+  const asksHere = (card: { readonly runId?: string | undefined; readonly toolId: string }) =>
+    card.runId === target.run_id && card.toolId === target.tool_call_id;
+  const shown = getState();
+  if (shown.pendingApprovals.some(asksHere)) {
+    shown.focusApproval({ runId: target.run_id, toolId: target.tool_call_id });
     return "chat";
   }
-  const connection = runtime.pending_connections.find(
-    (candidate) =>
-      candidate.session_id === target.session_id &&
-      candidate.run_id === target.run_id &&
-      candidate.tool_id === target.tool_call_id
-  );
-  if (connection) {
-    const focused = pendingConnectionFromSnapshot(connection);
-    setState((current) => ({
-      pendingConnections: [
-        focused,
-        ...current.pendingConnections.filter(
-          (candidate) =>
-            candidate.runId !== focused.runId ||
-            candidate.toolId !== focused.toolId ||
-            candidate.connectionId !== focused.connectionId
-        )
-      ]
-    }));
-    return "connection";
-  }
-  state.resolvePendingApproval({ runId: target.run_id, toolId: target.tool_call_id });
-  setState((current) => ({
-    pendingConnections: current.pendingConnections.filter(
-      (candidate) =>
-        candidate.runId !== target.run_id ||
-        candidate.toolId !== target.tool_call_id ||
-        candidate.sessionId !== target.session_id
-    )
-  }));
+  if (shown.pendingConnections.some(asksHere)) return "connection";
   showNotice(
     { title: "Approval no longer waiting", detail: "Opened its Chat." },
     `approval-resolved:${target.run_id}:${target.tool_call_id}`
@@ -166,58 +137,39 @@ export function reconcileVisibleDecisions(sessionId: string): Promise<void> {
   }
   return decisionRefreshes.invalidate(sessionId, async () => {
     const before = getState();
-    const currentSessionId = before.currentSessionId;
-    const approvals = before.pendingApprovals.flatMap((approval) =>
-      approval.sessionId === sessionId && approval.runId
-        ? [{ runId: approval.runId, toolId: approval.toolId }]
-        : []
-    );
-    const connections = before.pendingConnections
-      .filter((connection) => connection.sessionId === sessionId)
-      .map(({ runId, toolId, connectionId }) => ({ runId, toolId, connectionId }));
-    const { runtime } = await getChatHistoryApi({ sessionId, limit: 1 });
-    const fresh = getState();
-    if (fresh.currentSessionId !== currentSessionId) return;
-    for (const approval of approvals) {
-      if (
-        !fresh.pendingApprovals.some(
-          (candidate) =>
-            candidate.sessionId === sessionId &&
-            candidate.runId === approval.runId &&
-            candidate.toolId === approval.toolId
-        )
-      )
-        continue;
-      if (
-        runtime.pending_approvals.some(
-          (candidate) =>
-            candidate.run_id === approval.runId && candidate.tool_id === approval.toolId
-        )
-      )
-        continue;
-      fresh.resolvePendingApproval(approval);
-    }
-    for (const connection of connections) {
-      if (
-        !fresh.pendingConnections.some(
-          (candidate) =>
-            candidate.sessionId === sessionId &&
-            candidate.runId === connection.runId &&
-            candidate.toolId === connection.toolId &&
-            candidate.connectionId === connection.connectionId
-        )
-      )
-        continue;
-      if (
-        runtime.pending_connections.some(
-          (candidate) =>
-            candidate.run_id === connection.runId &&
-            candidate.tool_id === connection.toolId &&
-            candidate.connection_id === connection.connectionId
-        )
-      )
-        continue;
-      fresh.resolvePendingConnection(connection.runId, connection.toolId, connection.connectionId);
-    }
+    const calls = [
+      ...before.pendingApprovals.flatMap((approval) => {
+        const address = approval.sessionId === sessionId ? approvalAddress(approval) : undefined;
+        return address === undefined ? [] : [address];
+      }),
+      ...before.pendingConnections
+        .filter((connection) => connection.sessionId === sessionId)
+        .map(connectionAddress)
+    ];
+    await freshRead(sessionId, calls);
   });
+}
+
+async function freshRead(
+  sessionId: string,
+  calls: readonly DecisionAddress[]
+): Promise<FreshRead | undefined> {
+  const read = crypto.randomUUID();
+  const projection = getState().currentSessionId;
+  getState().startRead({ read, projection: projection ?? undefined, calls });
+  try {
+    const { runtime } = await getChatHistoryApi({ sessionId, limit: 1 });
+    const fresh =
+      getState().currentSessionId === projection
+        ? {
+            pendingApprovals: runtime.pending_approvals.map(approvalFromSnapshot),
+            pendingConnections: runtime.pending_connections.map(pendingConnectionFromSnapshot)
+          }
+        : undefined;
+    getState().settleRead(read, fresh);
+    return fresh;
+  } catch (error) {
+    getState().settleRead(read, undefined);
+    throw error;
+  }
 }

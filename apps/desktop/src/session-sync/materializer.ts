@@ -13,14 +13,20 @@ import {
   type SessionUiCursor
 } from "@/session-sync/uiProjection";
 import type { SessionSyncRuntimeTransition } from "@/session-sync/runtime";
-import type { SessionRunState, SessionSyncState } from "@/session-sync/stateMachine";
+import type { SessionSyncState } from "@/session-sync/stateMachine";
 import { getState, setState, type UiMessage } from "@/stores";
 import {
   applyAcceptedServerEvent,
   LIVE_WORK_TAIL_ITEMS,
   type ServerEventEffect
 } from "@/stores/chat-stream";
-import { runtimeView, sessionStateFromSnapshot } from "@/stores/history-response";
+import { asksFromRuntime, runtimeView, sessionStateFromSnapshot } from "@/stores/history-response";
+import {
+  approvalsStillAsked,
+  connectionsStillAsked,
+  listedDecisions,
+  liveAskOf
+} from "@/stores/decision-receipts";
 import {
   reduceCompacting,
   reduceForegroundRunCleared,
@@ -69,6 +75,15 @@ class SessionSyncMaterializer {
 
   readonly transition = (transition: RendererSyncTransition): void => {
     if (transition.current === transition.previous) return;
+    if (transition.frame.type === "snapshot") {
+      const { runtime } = transition.frame.snapshot.document.content.history;
+      getState().forgetAnsweredDecisions(transition.sessionId, {
+        ...asksFromRuntime(runtime),
+        listed: listedDecisions(runtime)
+      });
+    }
+    if (transition.frame.type === "event")
+      getState().hearAsk(liveAskOf(transition.frame.event.payload));
     if (
       transition.frame.type === "snapshot" ||
       (transition.frame.type === "event" &&
@@ -533,7 +548,6 @@ function installSelectedSession(state: RendererSyncState, liveEvent?: ServerEven
     const snapshot = sessionStateFromSnapshot({
       history,
       usage: held.usage,
-      hasForegroundRun: selection.run.kind === "running",
       compacting: snapshotCompacting(selection, activeRunId)
     });
     const current = {
@@ -551,27 +565,23 @@ function installSelectedSession(state: RendererSyncState, liveEvent?: ServerEven
         : reduceForegroundRunCleared(current, {
             runId: view.activeRunId ?? current.currentRunId,
             turnId: view.activeTurnId ?? current.currentTurnId,
-            sessionId: selection.sessionId,
-            clearApprovals: true
+            sessionId: selection.sessionId
           })),
       ...snapshot,
+      pendingApprovals: approvalsStillAsked(snapshot.pendingApprovals, held.decisionReceipts),
+      pendingConnections: connectionsStillAsked(snapshot.pendingConnections, held.decisionReceipts),
       ...reduceCompacting(current, snapshot.compacting)
     };
   });
 
   for (const event of selection.semanticEvents) {
-    applySnapshotSemanticEvent(event, selection.run);
+    applySnapshotSemanticEvent(event);
   }
 }
 
-function applySnapshotSemanticEvent(event: SessionSemanticEvent, run: SessionRunState): void {
+function applySnapshotSemanticEvent(event: SessionSemanticEvent): void {
   if (event.type === "RUN_STARTED") return;
   if (event.type === "compaction_started" || event.type === "compaction_finished") return;
-  if (
-    (event.type === "approval_needed" || event.type === "connection_needed") &&
-    (run.kind !== "running" || event.run_id !== run.runId)
-  )
-    return;
   applyAcceptedEffects({ ...event, replay: true });
 }
 

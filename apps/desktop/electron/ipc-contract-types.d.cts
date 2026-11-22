@@ -218,6 +218,9 @@ export interface DesktopContract {
     readonly inFront: Invoke<0>;
     readonly setShown: Invoke<1, "main-window">;
     readonly openChat: Invoke<1>;
+    readonly decide: Invoke<1>;
+    readonly listening: Send<0, "main-window">;
+    readonly onDecision: Push;
     readonly onGeometry: Push;
     readonly onCancel: Push;
   };

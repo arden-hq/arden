@@ -61,14 +61,24 @@ import {
   reduceTriageFiling
 } from "@/stores/triage-domain";
 import {
+  reduceAnsweredForgotten,
+  reduceAskHeard,
+  reduceReadSettled,
+  reduceReadStarted,
   reduceApprovalRequested,
   reduceApprovalResolved,
+  reduceConnectionRequested,
+  reduceConnectionResolved,
+  reduceDecisionAnswered,
+  reduceDecisionFailed,
+  reduceDecisionStarted,
   reduceCompacting,
   reduceQueuedMessageAdded,
   reduceQueuedMessageRemoved,
   reduceQueuedMessageStatus,
   reduceQueuedMessagesHydrated
 } from "@/stores/run-lifecycle";
+import { connectionAddress } from "@/stores/decision-receipts";
 import { loadPendingSteers } from "@/stores/pending-steers";
 import { loadChildChatDraft } from "@/stores/child-chat-draft";
 import { viewState } from "@/stores/view";
@@ -154,6 +164,7 @@ export const useStore = create<State & Actions>((set, get) => ({
   compactingSince: null,
   sourceFocus: null,
   pendingApprovals: [],
+  decisionReceipts: [],
   pendingConnections: [],
   focusedApproval: null,
   visibleApproval: null,
@@ -229,27 +240,21 @@ export const useStore = create<State & Actions>((set, get) => ({
       return commitTranscript(s, { messages, changed: [activityId] });
     }),
 
-  addPendingApproval: (approval) => set((s) => reduceApprovalRequested(s, approval)),
+  addPendingApproval: (approval, options) =>
+    set((s) => reduceApprovalRequested(s, approval, options)),
   resolvePendingApproval: (address) => set((s) => reduceApprovalResolved(s, address)),
-  addPendingConnection: (connection) =>
-    set((s) => ({
-      pendingConnections: [
-        ...s.pendingConnections.filter(
-          (item) =>
-            item.runId !== connection.runId ||
-            item.toolId !== connection.toolId ||
-            item.connectionId !== connection.connectionId
-        ),
-        connection
-      ]
-    })),
+  addPendingConnection: (connection, options) =>
+    set((s) => reduceConnectionRequested(s, connection, options)),
   resolvePendingConnection: (runId, toolId, connectionId) =>
-    set((s) => ({
-      pendingConnections: s.pendingConnections.filter(
-        (item) =>
-          item.runId !== runId || item.toolId !== toolId || item.connectionId !== connectionId
-      )
-    })),
+    set((s) => reduceConnectionResolved(s, connectionAddress({ runId, toolId, connectionId }))),
+  startDecision: (attempt) => set((s) => reduceDecisionStarted(s, attempt)),
+  failDecision: (attempt) => set((s) => reduceDecisionFailed(s, attempt)),
+  answerDecision: (attempt) => set((s) => reduceDecisionAnswered(s, attempt)),
+  forgetAnsweredDecisions: (sessionId, fresh) =>
+    set((s) => reduceAnsweredForgotten(s, sessionId, fresh)),
+  hearAsk: (address) => set((s) => reduceAskHeard(s, address)),
+  startRead: (read) => set((s) => reduceReadStarted(s, read)),
+  settleRead: (read, fresh) => set((s) => reduceReadSettled(s, read, fresh)),
   focusApproval: (address) => set({ focusedApproval: address }),
 
   addQueuedMessage: (message) => set((s) => reduceQueuedMessageAdded(s, message)),
