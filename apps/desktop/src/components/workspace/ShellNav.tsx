@@ -12,6 +12,7 @@ import {
   subscribeToHistory
 } from "@/actions/navigation";
 import { useStore } from "@/stores";
+import { selectAtMainChat } from "@/stores/session-space";
 import { ICON } from "@/lib/theme/icons";
 import { DISTANCE, EASE_OUT, MOTION } from "@/lib/motion/tokens";
 
@@ -23,12 +24,8 @@ function useHistoryAvailability() {
 
 export function ShellNav() {
   const { canBack, canForward } = useHistoryAvailability();
-  const atHome = useStore(
-    (s) =>
-      (s.workspace === null || s.workspace.panel === "settings") &&
-      !s.newChatOpen &&
-      !s.spaces.openSpaceKey &&
-      s.currentSessionId === null
+  const atMain = useStore(
+    (s) => (s.workspace === null || s.workspace.panel === "settings") && selectAtMainChat(s)
   );
   const reducedMotion = useReducedMotionConfig() ?? false;
 
@@ -72,11 +69,10 @@ export function ShellNav() {
         shape="circle"
         className="shell-control"
         onClick={() => void navigateHome()}
-        disabled={atHome}
-        aria-label="Home"
-        title="Home"
+        disabled={atMain}
+        aria-label="Main"
+        title="Main"
         shortcut={shortcutCaps("goHome")}
-        data-tour="home"
       >
         <House size={ICON.MD} />
       </Button>

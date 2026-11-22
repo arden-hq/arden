@@ -14,7 +14,6 @@ export interface PageModalProps extends Pick<
   | "children"
   | "fullHeight"
   | "disableEscape"
-  | "required"
   | "elevated"
   | "dismissTransientsOnOpen"
   | "ariaLabel"

@@ -3,12 +3,7 @@ import { join, relative, resolve } from "node:path";
 
 const src = resolve(import.meta.dirname, "../src");
 
-const IGNORES = new Map([
-  [
-    "mission-control__track",
-    "Home's day track snaps a letter to the centre and frames it with a fixed fade at both ends, at rest as well as while scrolling."
-  ]
-]);
+const IGNORES = new Map();
 
 const FOREIGN = new Set(["features/chat/lib/visualization.css"]);
 

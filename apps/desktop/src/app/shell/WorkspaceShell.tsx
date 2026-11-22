@@ -14,8 +14,7 @@ import { WorkspaceStage } from "@/components/workspace/WorkspaceStage";
 import { LiveUpdatesStatus } from "@/features/automations";
 import { BrowserBackgroundPreview, BrowserPane, BrowserViewPlacer } from "@/features/browser";
 import { Chat } from "@/features/chat";
-import { SpaceRoom } from "@/features/spaces";
-import { Home } from "@/features/home";
+import { MainLanding, SpaceRoom } from "@/features/spaces";
 import { ServiceBanner, ServiceUpdating } from "@/features/service-status";
 import { BrowserProcedures } from "@/features/browser-procedures";
 import { SessionSyncMirror } from "@/hooks/useEvents";
@@ -31,7 +30,7 @@ function workspacePage(route: Route): ReactNode {
   if (route.workspace === "space" && route.spaceKey) {
     return <SpaceRoom spaceKey={route.spaceKey} renderChat={(props) => <Chat {...props} />} />;
   }
-  return route.workspace === "home" ? <Home /> : <Chat />;
+  return route.workspace === "home" ? <MainLanding /> : <Chat />;
 }
 
 export function WorkspaceShell({

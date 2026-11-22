@@ -6,7 +6,7 @@ import { getState, useStore } from "@/stores";
 import { isPrimarySessionSuppressed } from "@/stores/suppressed-sessions";
 import { userErrorText } from "@/lib/format/userErrorText";
 
-export type SessionPageKey = "recent" | "inbox" | `space:${string}`;
+export type SessionPageKey = "recent" | `space:${string}`;
 type PageStatus = { kind: "idle" | "loading" | "ready" } | { kind: "error"; message: string };
 export interface SessionPageSnapshot {
   readonly status: PageStatus;
@@ -61,7 +61,6 @@ class SessionPages {
       scope: "primary",
       limit: 64,
       sort: "activity",
-      ...(key === "inbox" ? { inbox: true } : {}),
       ...(key.startsWith("space:") ? { spaceId: key.slice(5) } : {}),
       ...(cursor ? { cursor } : {})
     };

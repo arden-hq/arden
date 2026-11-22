@@ -45,9 +45,6 @@
   --typeset-ink: var(--muted);
   color: var(--muted);
 }
-.layout-message-bubble > .layout-quote + * {
-  margin-block-start: var(--space-1-5);
-}
 .layout-message-bubble > [data-bubble-label="task"] + * {
   margin-block-start: var(--space-1);
 }

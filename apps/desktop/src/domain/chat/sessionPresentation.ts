@@ -15,8 +15,14 @@ export function isMentionableChat(session: SessionListItem): boolean {
   return isConversationSession(session) && Boolean(session.public_ref);
 }
 
-export function isLooseChat(session: SessionListItem): boolean {
-  return isConversationSession(session) && session.session_type !== "channel" && !session.space_id;
+export function isMainChat(session: SessionListItem, mainId: string | null): boolean {
+  return (
+    mainId !== null &&
+    session.space_id === mainId &&
+    isConversationSession(session) &&
+    session.session_type !== "channel" &&
+    !isSpaceConversation(session)
+  );
 }
 
 export function isAgentSession(session: SessionListItem | undefined): boolean {

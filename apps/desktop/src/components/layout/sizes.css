@@ -89,7 +89,3 @@
 [data-column="sheet"] {
   --column-room: var(--text-inset);
 }
-
-:root {
-  --quote-measure: 16rem;
-}

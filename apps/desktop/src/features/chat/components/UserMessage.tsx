@@ -28,7 +28,6 @@ import { navigateToSession } from "@/actions/navigation";
 import { chatRefsIn, splitMentions } from "@/features/chat/lib/chatMentions";
 import { ICON } from "@/lib/theme/icons";
 import { MessageFrame } from "@/features/chat/components/MessageActions";
-import { ReplyQuote } from "@/features/chat/components/ReplyQuote";
 import { useNativeMenu } from "@/lib/menu/nativeContextMenu";
 import { copy } from "@/lib/menu/fileMenuItems";
 import { addToMessage } from "@/features/chat/lib/composerInsert";
@@ -228,20 +227,8 @@ export const UserMessage = memo(function UserMessage({ id }: { id: string }) {
     >
       {message.forwardedFrom && <ForwardedOrigin source={message.forwardedFrom} />}
       {hasContent && (
-        <MessageFrame
-          id={id}
-          role="user"
-          kind={message.replyTo && showBubble && !taskRequest ? "reply" : "plain"}
-        >
+        <MessageFrame id={id} role="user">
           <MessageContent>
-            {!showBubble &&
-              message.replyTo?.map((quoted) => (
-                <ReplyQuote
-                  key={`${quoted.messageId}:${quoted.content}`}
-                  replyTo={quoted}
-                  placement="standalone"
-                />
-              ))}
             {images.length > 0 && <UserMessageImages images={images} />}
             {files.length > 0 && (
               <div className="board-user__files">
@@ -260,9 +247,6 @@ export const UserMessage = memo(function UserMessage({ id }: { id: string }) {
             ) : (
               showBubble && (
                 <Bubble kind="user">
-                  {message.replyTo?.map((quoted) => (
-                    <ReplyQuote key={`${quoted.messageId}:${quoted.content}`} replyTo={quoted} />
-                  ))}
                   <ClampedText lines={USER_MESSAGE_LINES} held={held}>
                     {mentionSegments ? (
                       <div className="whitespace-pre-wrap">

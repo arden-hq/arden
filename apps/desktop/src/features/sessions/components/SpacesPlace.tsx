@@ -33,7 +33,7 @@ import { spaceActionTarget } from "@/domain/space/spaceActions";
 import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores";
 import { viewState } from "@/stores/view";
-import { selectAtSpaceHome, selectSpaceWritable, selectOnlySpace } from "@/stores/session-space";
+import { selectAtSpaceHome, selectSpaceWritable } from "@/stores/session-space";
 import { NewSpaceModal } from "@/features/sessions/components/NewSpaceModal";
 import { SpaceLookPicker } from "@/features/sessions/components/SpaceLookPicker";
 import { useSpaces, type SpaceItem } from "@/features/sessions/lib/useSpaces";
@@ -63,18 +63,16 @@ export function SpacesPlace() {
   const menuWritable = useStore(
     (s) => spaceMenu === null || selectSpaceWritable(s, spaceMenu.space.key)
   );
-  const onlySpace = useStore(selectOnlySpace);
   const spaceMenuList = useMemo(() => {
     if (!spaceMenu) return [];
-    const space = spaceActionTarget(
-      spaces.find((row) => row.space.key === spaceMenu.space.key)?.space ?? spaceMenu.space
-    );
+    const listed =
+      spaces.find((row) => row.space.key === spaceMenu.space.key)?.space ?? spaceMenu.space;
+    const space = spaceActionTarget(listed, listed.kind);
     return spaceMenuEntries(
       {
         space,
         reach: "aimed",
         mutable: menuWritable,
-        onlySpace,
         panels: ["mark"],
         atSpaceHome: selectAtSpaceHome(
           { sessions, currentSessionId: settledSessionId, pendingSessionId },
@@ -84,16 +82,7 @@ export function SpacesPlace() {
       },
       () => setLookPicker({ space: spaceMenu.space, anchor: spaceMenu.trigger })
     );
-  }, [
-    spaceMenu,
-    spaces,
-    menuDetail,
-    menuWritable,
-    onlySpace,
-    pendingSessionId,
-    sessions,
-    settledSessionId
-  ]);
+  }, [spaceMenu, spaces, menuDetail, menuWritable, pendingSessionId, sessions, settledSessionId]);
 
   const sensors = useReorderSensors();
   const pinned = useMemo(() => spaces.filter((space) => space.space.pinned), [spaces]);
@@ -186,9 +175,21 @@ export function SpacesPlace() {
         />
         <EdgeScroll className={`sidebar-place__scroll workspace-rail__scroll ${ROW_REACH}`}>
           <SpaceList>
-            {rest.map((space) => (
-              <SpaceRow key={space.space.key} space={space} onContextMenu={openMenu(space.space)} />
-            ))}
+            {rest.map((space) =>
+              space.space.kind === "main" ? (
+                <SpaceRow
+                  key={space.space.key}
+                  space={space}
+                  onContextMenu={openMenu(space.space)}
+                />
+              ) : (
+                <DraggableSpaceRow
+                  key={space.space.key}
+                  space={space}
+                  onContextMenu={openMenu(space.space)}
+                />
+              )
+            )}
           </SpaceList>
         </EdgeScroll>
         <DragOverlay dropAnimation={null} modifiers={[onTheCursor]}>
@@ -328,15 +329,32 @@ function SpaceList({ children }: { children: ReactNode }) {
   );
 }
 
-function SpaceRow({
-  space: item,
+type SpaceRowDrag = Pick<
+  ReturnType<typeof useDraggable>,
+  "attributes" | "listeners" | "setNodeRef" | "isDragging"
+>;
+
+function DraggableSpaceRow({
+  space,
   onContextMenu
 }: {
   space: SpaceItem;
   onContextMenu: (event: MouseEvent<HTMLElement>) => void;
 }) {
+  const drag = useDraggable({ id: space.space.key });
+  return <SpaceRow space={space} onContextMenu={onContextMenu} drag={drag} />;
+}
+
+function SpaceRow({
+  space: item,
+  onContextMenu,
+  drag
+}: {
+  space: SpaceItem;
+  onContextMenu: (event: MouseEvent<HTMLElement>) => void;
+  drag?: SpaceRowDrag;
+}) {
   const { space, ask, state, active, unread } = item;
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: space.key });
   const blocked = state === "blocked";
   const working = state === "working" || blocked;
   let detailTone = ask ? "need" : undefined;
@@ -345,12 +363,12 @@ function SpaceRow({
   if (blocked) dot = "blocked";
   return (
     <RailRow
-      ref={setNodeRef}
-      {...attributes}
-      {...listeners}
+      ref={drag?.setNodeRef}
+      {...drag?.attributes}
+      {...drag?.listeners}
       density="space"
       className="spaces__row"
-      data-dragging={isDragging || undefined}
+      data-dragging={drag?.isDragging || undefined}
       data-space-key={space.key}
       data-tour={`space:${space.key}`}
       data-tour-name={space.title}

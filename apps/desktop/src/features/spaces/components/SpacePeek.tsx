@@ -102,7 +102,7 @@ export function SpacePeek({
                 />
               ) : (
                 <SurfaceBody>
-                  <SpaceLoadState spaceKey={spaceKey} failed={failed} />
+                  <SpaceLoadState spaceKey={spaceKey} failed={failed} frame="inline" />
                 </SurfaceBody>
               )}
             </>

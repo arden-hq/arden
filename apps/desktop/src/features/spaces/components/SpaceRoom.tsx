@@ -48,13 +48,7 @@ export function SpaceRoom({
   }, [spaceKey]);
 
   if (!spaceSessionReady) {
-    return (
-      <div className="board-space board-space--loading">
-        <div className="board-space-loading">
-          <SpaceLoadState spaceKey={spaceKey} failed={detailFailed} fill />
-        </div>
-      </div>
-    );
+    return <SpaceLoadState spaceKey={spaceKey} failed={detailFailed} frame="page" />;
   }
 
   const refreshFailed = phase !== "ready" && failedRefreshSpace === spaceKey;

@@ -5,21 +5,28 @@ import { Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { LoadingMark } from "@/components/domain/LoadingMark";
 import { useLoadingSlot } from "@/components/ui/useLoadingSlot";
+import "@/features/spaces/space.css";
 
 export function SpaceLoadState({
   spaceKey,
   failed,
-  fill = false
+  frame,
+  onRetry
 }: {
-  spaceKey: string;
+  spaceKey: string | null;
   failed: boolean;
-  fill?: boolean;
+  frame: "page" | "inline";
+  onRetry?: () => void;
 }) {
-  const retry = useCallback(() => void fetchSpaceDetail(spaceKey), [spaceKey]);
+  const retry = useCallback(() => {
+    if (onRetry) onRetry();
+    else if (spaceKey !== null) void fetchSpaceDetail(spaceKey);
+  }, [onRetry, spaceKey]);
   const held = useHeldForOutage({ failed, retry });
   const slot = useLoadingSlot(!failed || held);
-  if (failed && !held)
-    return (
+  const fill = frame === "page";
+  const state =
+    failed && !held ? (
       <Callout
         tone="bad"
         title="Couldn’t load this Space"
@@ -29,14 +36,19 @@ export function SpaceLoadState({
           </Button>
         }
       />
+    ) : (
+      <LoadingMark
+        shown={slot.shown}
+        label="Loading the Space…"
+        spaceKey={spaceKey}
+        fill={fill}
+        block={!fill}
+      />
     );
+  if (!fill) return state;
   return (
-    <LoadingMark
-      shown={slot.shown}
-      label="Loading the Space…"
-      spaceKey={spaceKey}
-      fill={fill}
-      block={!fill}
-    />
+    <div className="board-space board-space--loading">
+      <div className="board-space-loading">{state}</div>
+    </div>
   );
 }

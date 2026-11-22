@@ -61,9 +61,7 @@ export interface NotchAsk {
 }
 
 export interface NotchView {
-  /** Every Space, then every chat on no Space, in the engine's order. */
   readonly places: readonly NotchPlace[];
-  /** The rows of the list: every Space. A chat on no Space is not listed (owner, 2026-11-20). */
   readonly listed: readonly NotchPlace[];
   /** The places that work now. */
   readonly working: readonly NotchPlace[];
@@ -100,13 +98,6 @@ export function notchView({
         space.conversation_session_id ??
         undefined,
       working: space.state_line.tone === "working"
-    })),
-    ...spaces.loose.map((chat) => ({
-      key: chatKey(chat.session_id),
-      name: chat.title,
-      spaceKey: undefined,
-      sessionId: chat.session_id,
-      working: chat.working
     }))
   ];
   const asks = home.asks.map((ask) => {
@@ -125,7 +116,7 @@ export function notchView({
   });
   return {
     places,
-    listed: places.slice(0, spaces.spaces.length),
+    listed: places,
     working: places.filter((place) => place.working),
     asks
   };
@@ -141,6 +132,13 @@ export function placeOfSession(
     spaces.spaces.find((candidate) => candidate.conversation_session_id === sessionId) ??
     spaces.spaces.find((candidate) => candidate.id === filedOn);
   return space === undefined ? chatKey(sessionId) : spaceKey(space.id);
+}
+
+export function noticePlace(
+  snapshot: Pick<NotchSnapshot, "spaces" | "conversations">,
+  notice: { readonly place: string | undefined; readonly session?: string | undefined }
+): string | undefined {
+  return notice.session === undefined ? notice.place : placeOfSession(snapshot, notice.session);
 }
 
 /** How many quiet chats are read ahead while the list is open, so a row opens onto a ready chat. */
@@ -163,8 +161,7 @@ export function notchSessions(
     ...home.asks.map((ask) => ask.session_id),
     ...spaces.spaces
       .filter((space) => space.state_line.tone !== "quiet")
-      .flatMap((space) => running.get(space.id) ?? space.conversation_session_id ?? []),
-    ...spaces.loose.filter((chat) => chat.working).map((chat) => chat.session_id)
+      .flatMap((space) => running.get(space.id) ?? space.conversation_session_id ?? [])
   ];
   const known = new Set([...active, ...extra]);
   const quiet = list
@@ -177,11 +174,8 @@ export function notchSessions(
   return { ids: [...known, ...quiet], busy: active.length > 0 };
 }
 
-/**
- * A `record_told` event as the notch's news: undefined when it is not a run that
- * finished or failed in a chat. `opens` is the engine's rule for the app's own
- * notifications (`notifyOwner`), so the notch and a notification agree.
- */
+const NEEDS_YOU_NEWS: ReadonlySet<RecordToldEvent["status"]> = new Set(["failed", "posted"]);
+
 export function finishedOfEvent(
   event: RecordToldEvent,
   { inFront }: { readonly inFront: boolean }
@@ -197,7 +191,8 @@ export function finishedOfEvent(
   if (event.replay === true || sessionId == null) return undefined;
   const record = noticeOfEvent(event);
   const tier = noticeTier(record);
-  if (tier === undefined || (tier === "needs_you" && event.status !== "failed")) return undefined;
+  if (tier === undefined || (tier === "needs_you" && !NEEDS_YOU_NEWS.has(event.status)))
+    return undefined;
   return {
     id: event.key,
     sessionId,

@@ -5,7 +5,6 @@ import { fetchInbox } from "@/actions/inbox-view";
 import { invalidateSessionCollectionsRefreshes, refreshSessions } from "@/actions/sessions";
 import { announcePermissionsChanged } from "@/api/permissions";
 import { coalesce } from "@/lib/data/coalesce";
-import { invalidateHomeLetter } from "@/lib/data/homeChanges";
 import { resyncMountedWorkCollections } from "@/lib/data/workResync";
 import { useStore } from "@/stores";
 import { resyncProposals } from "@/stores/proposals";
@@ -32,7 +31,6 @@ const rereads: Record<EntityKind, (id: string | null) => void> = {
   automation: () => coalesce("entity:automations", fetchAutomations),
   permission: () => announcePermissionsChanged(),
   task: () => {
-    invalidateHomeLetter("refresh");
     coalesce("entity:tasks", () =>
       Promise.all([resyncTaskScopes(), resyncMountedWorkCollections()])
     );

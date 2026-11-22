@@ -55,6 +55,11 @@ export function rebuildTranscriptFromHistory(
     const appliedAt = msg.applied_at ? Date.parse(msg.applied_at) : undefined;
     const turnId = msg.turn_id;
     const turnIdentity = { turnId };
+    const replyTo = msg.reply_to?.map((quoted) => ({
+      messageId: quoted.message_id,
+      role: quoted.role,
+      content: quoted.content
+    }));
     draft.source({ ...source, ...turnIdentity, suppressEntryMotion: true });
 
     if (msg.role === ROLE.assistant && msg.automation) {
@@ -116,15 +121,7 @@ export function rebuildTranscriptFromHistory(
         ...turnIdentity,
         ...source,
         suppressEntryMotion: true,
-        ...(msg.reply_to === undefined
-          ? {}
-          : {
-              replyTo: msg.reply_to.map((quoted) => ({
-                messageId: quoted.message_id,
-                role: quoted.role,
-                content: quoted.content
-              }))
-            }),
+        ...(replyTo === undefined ? {} : { replyTo }),
         ...steerPhase({ startsDurableTurn, stampedAt, appliedAt }),
         ...(startsDurableTurn ? {} : { startsTurn: false }),
         ...(msg.role !== ROLE.user || msg.images === undefined
@@ -228,10 +225,14 @@ export function rebuildTranscriptFromHistory(
       textPartCount += 1;
       partSource(sourcePartIndex);
       const id = ownsStableId ? stableId : `${stableId}-text-${textPartCount}`;
+      const quoted = ownsStableId ? replyTo : undefined;
       apply({ type: "TEXT_MESSAGE_END", message_id: id, content: text, timestamp: stampedAt });
       if (phase !== undefined) apply({ type: "TEXT_MESSAGE_PHASE", message_id: id, phase });
       target.mutateMessage(id, {
-        turn: stampedAt ? { startedAt: stampedAt, endedAt: stampedAt, durationMs: null } : undefined
+        turn: stampedAt
+          ? { startedAt: stampedAt, endedAt: stampedAt, durationMs: null }
+          : undefined,
+        ...(quoted === undefined ? {} : { replyTo: quoted })
       });
     };
     const appendToolCall = (call: HistoryToolCall, sourcePartIndex?: number): void => {

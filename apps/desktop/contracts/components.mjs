@@ -189,8 +189,7 @@ export default [
     files: [
       "src/components/workspace/WorkspaceRouteHost.tsx",
       "src/features/automations/components/AutomationsModal.tsx",
-      "src/features/memory/components/MemorySurface.tsx",
-      "src/features/home/components/Home.tsx"
+      "src/features/memory/components/MemorySurface.tsx"
     ],
     forbid:
       "JSXIdentifier[name='PageEntrance'], Identifier[name=/^(PageEntrance|RISE_IN|CONTENT_SWAP_VARIANTS)$/]",

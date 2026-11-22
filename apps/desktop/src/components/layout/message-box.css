@@ -2,11 +2,22 @@
   inline-size: fit-content;
   max-inline-size: 100%;
 }
-.layout-message-box[data-kind="reply"] {
-  min-inline-size: min(var(--quote-measure), 100%);
+.layout-message-box__above {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  contain: inline-size;
+  margin-block-end: var(--space-1-5);
 }
-.layout-message-box[data-kind="reply"] > :last-child > [data-column="card"] {
-  min-inline-size: 100%;
+.layout-message-box__below {
+  display: flex;
+  justify-content: flex-start;
+}
+.layout-message-box__below:not(:empty) {
+  margin-block-start: var(--space-1-5);
+}
+.layout-message-box__below:has(> [data-side="end"]) {
+  justify-content: flex-end;
 }
 
 .board-user > .board-message {

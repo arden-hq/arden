@@ -35,7 +35,7 @@ import type { ServiceLifecycleState } from "@/lib/desktop/serviceLifecycle";
 import { reply, type DaemonStreamPayload, type TestDesktop } from "../setup/desktop";
 import { spaceDetail, spaceRecord, spaceSummary } from "../setup/fixtures";
 import type { SpaceTask } from "@arden-hq/protocol/spaces/work";
-import { CHATS, SPACE, iso, type Json, LETTER, MODEL, TASKS } from "./world";
+import { CHATS, MAIN, SPACE, iso, type Json, MODEL, TASKS } from "./world";
 
 export interface World {
   readonly liveSpaces: Set<string>;
@@ -45,8 +45,6 @@ export interface World {
   spaceInstructions: string | null;
   tasks: SpaceTask[];
   readonly rows: Map<string, Json>;
-  letter: Json;
-  homeProposals: Json[];
   spaceProposals: Json[];
   questions: Json[];
   automations: Json[];
@@ -103,14 +101,12 @@ export class Daemon {
   readonly problems: string[] = [];
   readonly world: World = {
     liveSpaces: new Set(),
-    extraSpaces: [{ key: "home", title: "Home" }, { key: "work", title: "Work" }, { key: "health", title: "Health" }],
+    extraSpaces: [{ key: "work", title: "Work" }, { key: "health", title: "Health" }],
     pinnedSpaces: [],
     spaceMarks: new Map(),
     spaceInstructions: SPACE.instructions,
     tasks: TASKS.map((task) => ({ ...task })),
     rows: new Map(CHATS.map((row) => [String(row.session_id), { ...row }])),
-    letter: { ...LETTER },
-    homeProposals: [],
     spaceProposals: [],
     questions: [],
     automations: [],
@@ -226,18 +222,23 @@ export class Daemon {
   }
 
   private spacesOverview(): SpacesOverview {
+    const main = spaceSummary({ key: MAIN.key, title: MAIN.title, kind: "main", live: this.world.liveSpaces.has(MAIN.key), mark: this.world.spaceMarks.get(MAIN.key) ?? null, updated_at: this.iso() });
     const all = [SPACE, ...this.world.extraSpaces].map((space) =>
       spaceSummary({ key: space.key, title: space.title, live: this.world.liveSpaces.has(space.key), mark: this.world.spaceMarks.get(space.key) ?? null, updated_at: this.iso() })
     );
     const pinned = this.world.pinnedSpaces.flatMap((key) => all.filter((space) => space.key === key));
     const rest = all.filter((space) => !this.world.pinnedSpaces.includes(space.key));
-    return { spaces: [...pinned.map((space) => ({ ...space, pinned: true })), ...rest], unseen: [], brief: { done: [], in_progress: [] } };
+    return { spaces: [main, ...pinned.map((space) => ({ ...space, pinned: true })), ...rest], unseen: [], brief: { done: [], in_progress: [] } };
+  }
+  private spaceRecordOf(key: string): Space {
+    if (key === MAIN.key) return spaceRecord({ space_id: MAIN.key, name: MAIN.title, kind: "main", instructions: "Everything that has no Space of its own.", created_at: iso(0), updated_at: iso(0) });
+    if (key === SPACE.key) return spaceRecord({ space_id: SPACE.key, name: SPACE.title, instructions: this.world.spaceInstructions, instructions_source: "manual", created_at: iso(0), updated_at: iso(0) });
+    return spaceRecord({ space_id: key, name: this.world.extraSpaces.find((space) => space.key === key)?.title ?? key, created_at: iso(0), updated_at: iso(0) });
   }
   private patchSpace(key: string, body: Json): Space {
-    const title = [SPACE, ...this.world.extraSpaces].find((space) => space.key === key)?.title ?? key;
     const sent = isRecord(body) && Object.hasOwn(body, "mark");
     const mark = sent ? (body["mark"] ?? null) : (this.world.spaceMarks.get(key) ?? null);
-    const space = spaceDecoders.space({ ...spaceRecord({ space_id: key, name: title, updated_at: this.iso() }), mark });
+    const space = spaceDecoders.space({ ...this.spaceRecordOf(key), updated_at: this.iso(), mark });
     if (space.mark === null) this.world.spaceMarks.delete(key);
     else this.world.spaceMarks.set(key, space.mark);
     return space;
@@ -620,10 +621,10 @@ export class Daemon {
     { method: "GET", path: /^\/spaces\/overview$/, serve: () => this.spacesOverview(), decode: spaceDecoders.overview },
     { method: "PUT", path: /^\/spaces\/pinned$/, serve: (_p, body) => { this.world.pinnedSpaces = pinnedIds(body); return this.spacesOverview(); }, decode: spaceDecoders.overview },
     { method: "PATCH", path: /^\/spaces\/[^/]+$/, serve: (p, body) => this.patchSpace(part(p, 2), body), decode: spaceDecoders.space },
-    { method: "GET", path: /^\/spaces$/, serve: () => ({ spaces: [spaceRecord({ space_id: SPACE.key, name: SPACE.title, instructions: this.world.spaceInstructions, instructions_source: "manual", created_at: iso(0), updated_at: iso(0) })] }), decode: spaceDecoders.list },
+    { method: "GET", path: /^\/spaces$/, serve: () => ({ spaces: [this.spaceRecordOf(MAIN.key), this.spaceRecordOf(SPACE.key)] }), decode: spaceDecoders.list },
     {
       method: "GET", path: /^\/spaces\/[^/]+$/, decode: spaceDecoders.detail,
-      serve: (p) => part(p, 2) !== SPACE.key ? spaceDetail({ key: part(p, 2), title: this.world.extraSpaces.find((space) => space.key === part(p, 2))?.title ?? part(p, 2) }) : spaceDetail({
+      serve: (p) => part(p, 2) === MAIN.key ? spaceDetail({ key: MAIN.key, title: MAIN.title, conversation_session_id: MAIN.conversation }) : part(p, 2) !== SPACE.key ? spaceDetail({ key: part(p, 2), title: this.world.extraSpaces.find((space) => space.key === part(p, 2))?.title ?? part(p, 2) }) : spaceDetail({
         key: SPACE.key, title: SPACE.title, instructions: this.world.spaceInstructions, conversation_session_id: SPACE.conversation,
         sessions: this.spaceChats().map((row) => ({ session_id: String(row.session_id), name: typeof row.name === "string" ? row.name : null, last_activity: String(row.last_activity), summary: typeof row.summary === "string" ? row.summary : null })),
         work: { results: [], work_items: this.world.tasks.filter((task) => task.space_id === SPACE.key), events: [], comments: [], attachments: [] }
@@ -631,7 +632,7 @@ export class Daemon {
     },
     {
       method: "GET", path: /^\/proposals\?/, decode: taskProposalDecoders.list,
-      serve: (p) => ({ proposals: query(p).get("place") === "home" ? this.world.homeProposals : this.world.spaceProposals.filter((proposal) => proposal.space_id === query(p).get("space_id")) })
+      serve: (p) => ({ proposals: this.world.spaceProposals.filter((proposal) => proposal.space_id === query(p).get("space_id")) })
     },
     { method: "GET", path: /^\/spaces\/[^/]+\/focus-choices\/[^/]+$/, serve: (p) => this.world.focusChoices.get(part(p, 4)), decode: focusChoiceDecoders.choice },
     { method: "POST", path: /^\/spaces\/[^/]+\/focus-choices\/[^/]+\/resolve$/, serve: (p, body) => this.world.onFocusResolve(part(p, 4), body), decode: focusChoiceDecoders.resolve },
@@ -664,7 +665,6 @@ export class Daemon {
         return { ...EMPTY_WORK, items, results: pick(work.results), events: pick(work.events), runs: pick(work.runs), attachments: pick(work.attachments) };
       }
     },
-    { method: "GET", path: /^\/home\/letter$/, serve: () => this.world.letter, decode: runDecoders.homeLetter },
     { method: "GET", path: /^\/automations$/, serve: () => ({ automations: this.world.automations }), decode: automationDecoders.list },
     { method: "GET", path: /^\/automations\/event-catalog$/, serve: () => ({ events: [] }), decode: automationDecoders.eventCatalog },
     { method: "GET", path: /^\/automations\/[^/]+\/runs/, serve: () => ({ runs: this.world.automationRuns }), decode: automationDecoders.runs },
@@ -701,7 +701,6 @@ export class Daemon {
       method: "GET", path: /^\/sessions\?/, decode: sessionDecoders.listResponse,
       serve: (p) => {
         const q = query(p);
-        if (q.get("inbox") === "true") return { sessions: [], next_cursor: null };
         const ids = q.get("session_ids")?.split(",");
         const parents = q.get("parent_session_ids")?.split(",");
         const ref = q.get("session_ref");

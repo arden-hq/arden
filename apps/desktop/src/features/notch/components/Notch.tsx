@@ -29,6 +29,7 @@ import {
   EMPTY_NOTCH_SNAPSHOT,
   finishedOfEvent,
   notchView,
+  noticePlace,
   placeOfSession,
   unlisted,
   type NotchAsk,
@@ -63,7 +64,7 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }) {
   // What the card held stays drawn while it leaves.
   const [held, setHeld] = useState<NotchPanel>(panel);
   if (panel.kind !== "closed" && panel !== held) setHeld(panel);
-  const content = contentOf(panel.kind === "closed" ? held : panel, view);
+  const content = contentOf(panel.kind === "closed" ? held : panel, view, snapshot);
   const places = useMemo(
     () => new Map([...view.asks.map((item) => item.place), ...view.places].map((p) => [p.key, p])),
     [view]
@@ -99,6 +100,7 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }) {
         peek: {
           id: news.id,
           place: placeOfSession(latest.current, news.sessionId),
+          session: news.sessionId,
           failed: news.failed
         }
       });
@@ -191,7 +193,8 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }) {
   // The mark beside the camera: work that just ended, then who waits, then who works.
   const focused =
     state.focus !== undefined && working.includes(state.focus) ? state.focus : working[0];
-  const closedLead = peek?.place ?? view.asks[0]?.place.key ?? focused;
+  const peekPlace = peek === undefined ? undefined : noticePlace(snapshot, peek);
+  const closedLead = peekPlace ?? view.asks[0]?.place.key ?? focused;
   const leadOf = (shown: Content): string | undefined => {
     if (shown.kind === "ask") return shown.ask.place.key;
     return shown.kind === "card" ? shown.place.key : undefined;
@@ -210,7 +213,7 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }) {
     ...view.asks.map((item) => item.place.key),
     ...(content.kind === "list" && open ? view.listed.map((place) => place.key) : []),
     ...(lead === undefined ? [] : [lead]),
-    ...(peek?.place === undefined ? [] : [peek.place])
+    ...(peekPlace === undefined ? [] : [peekPlace])
   ]);
   const tiles = [...tileKeys].flatMap((key): NotchTile[] => {
     const place = places.get(key);
@@ -360,16 +363,26 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }) {
 }
 
 /** A panel against the view: a place or an ask that is gone falls back to the list. */
-function contentOf(panel: NotchPanel, view: ReturnType<typeof notchView>): Content {
+function contentOf(
+  panel: NotchPanel,
+  view: ReturnType<typeof notchView>,
+  snapshot: Pick<NotchSnapshot, "spaces" | "conversations">
+): Content {
   if (panel.kind === "ask") {
     const ask = view.asks.find((item) => item.key === panel.key);
     if (ask !== undefined) return { kind: "ask", ask };
   }
   if (panel.kind === "card") {
+    const key = noticePlace(snapshot, panel) ?? panel.place;
     const place =
-      view.places.find((item) => item.key === panel.place) ??
-      view.asks.find((item) => item.place.key === panel.place)?.place;
-    if (place !== undefined) return { kind: "card", place, chat: panel.chat };
+      view.places.find((item) => item.key === key) ??
+      view.asks.find((item) => item.place.key === key)?.place;
+    if (place !== undefined)
+      return {
+        kind: "card",
+        place: { ...place, sessionId: panel.session ?? place.sessionId },
+        chat: panel.chat
+      };
   }
   return { kind: "list" };
 }

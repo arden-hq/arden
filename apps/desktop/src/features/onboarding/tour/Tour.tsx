@@ -38,7 +38,6 @@ const RINGED_ON_END: ReadonlySet<TourAnchor> = new Set([
   "automations",
   "memory",
   "create",
-  "home",
   "settings"
 ]);
 

@@ -5,7 +5,6 @@ export type TourAnchor =
   | "automations"
   | "memory"
   | "create"
-  | "home"
   | "space"
   | "composer"
   | "prompts"
@@ -47,8 +46,7 @@ const TOUR_GROUPS: readonly GroupDef[] = [
         "Memory",
         "In the Arden menu. What I know about you. Edit or archive any of it."
       ),
-      stop("create", "New Space", "Starts a new Space, one place for one conversation."),
-      stop("home", "Home", "What happened while you were away, and what Arden asks.")
+      stop("create", "New Space", "Starts a new Space, one place for one conversation.")
     ]
   },
   {

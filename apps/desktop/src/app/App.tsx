@@ -13,7 +13,7 @@ import { WorkspaceShell } from "@/app/shell/WorkspaceShell";
 import { MotionPolicy } from "@/components/MotionPolicy";
 import { ModalScrim } from "@/components/ui/ModalScrim";
 import { Toaster } from "@/components/ui/Toaster";
-import { FirstRun } from "@/features/onboarding";
+import { FirstRun, useOnboardingKickoff } from "@/features/onboarding";
 import { ProblemReport } from "@/features/feedback";
 import { ServiceCantStart, ServiceUpdating } from "@/features/service-status";
 import { useServiceScreen } from "@/lib/desktop/serviceScreen";
@@ -38,6 +38,7 @@ function AppScreens() {
   const serviceScreen = useServiceScreen();
   const shell = useShellState();
   const native = useNativePreview();
+  useOnboardingKickoff();
 
   if (serviceScreen.kind === "cant-start") {
     return (
@@ -52,7 +53,7 @@ function AppScreens() {
     );
   }
 
-  if (onboarding !== "done" && onboarding !== "space") {
+  if (onboarding !== "done" && onboarding !== "kickoff") {
     return (
       <>
         <div className="window-drag-region" aria-hidden />

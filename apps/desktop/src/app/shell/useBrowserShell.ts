@@ -7,6 +7,7 @@ import { useRunEngaged, useTrackRunEngagement } from "@/hooks/useRunEngagement";
 import { browserBridge } from "@/lib/desktop/bridge";
 import type { ShellWorkspace } from "@/lib/shell/shellOwnership";
 import { useStore } from "@/stores";
+import { selectMainSpaceId } from "@/stores/session-space";
 
 export function useBrowserShell({
   workspace,
@@ -18,6 +19,7 @@ export function useBrowserShell({
   readonly settingsOpen: boolean;
 }) {
   const currentSessionId = useStore((s) => s.currentSessionId);
+  const fallbackSpaceId = useStore((s) => s.pendingNewChatSpaceId ?? selectMainSpaceId(s));
   const connected = useStore((s) => s.connected);
   const membership = useStore((s) =>
     JSON.stringify([
@@ -55,8 +57,8 @@ export function useBrowserShell({
   const engaged = useRunEngaged("browser");
 
   const input = useMemo(
-    () => browserScopeInput(currentSessionId, workspace, spaceKey),
-    [currentSessionId, workspace, spaceKey]
+    () => browserScopeInput(currentSessionId, workspace, spaceKey, fallbackSpaceId),
+    [currentSessionId, workspace, spaceKey, fallbackSpaceId]
   );
   const scopeKey = JSON.stringify(input);
   const [scope, setScope] = useState({ key: scopeKey, connected, generation: 0 });
@@ -69,6 +71,7 @@ export function useBrowserShell({
   useEffect(() => {
     const controller = new AbortController();
     const browser = browserBridge();
+    const scoped = connected ? input : null;
     const refresh = async (): Promise<void> => {
       if (controller.signal.aborted) return;
       const reset = !connected || requestedScope.current !== scope.generation;
@@ -77,9 +80,9 @@ export function useBrowserShell({
           requestedScope.current = scope.generation;
           await browser.setContext(null);
         }
-        if (!connected) return;
+        if (scoped === null) return;
         if (controller.signal.aborted) return;
-        const snapshot = await fetchBrowserScope(input, controller.signal);
+        const snapshot = await fetchBrowserScope(scoped, controller.signal);
         if (controller.signal.aborted) return;
         await browser.setContext({ sessionId: currentSessionId, snapshot });
         if (!controller.signal.aborted) setReadyScope(scope.generation);
@@ -123,12 +126,13 @@ export function useBrowserShell({
   };
 }
 
-function browserScopeInput(
+export function browserScopeInput(
   sessionId: string | null,
   workspace: ShellWorkspace,
-  spaceKey: string | null
-): BrowserScopeInput {
+  spaceKey: string | null,
+  fallbackSpaceId: string | null
+): BrowserScopeInput | null {
   if (sessionId !== null) return { kind: "session", sessionId };
-  if (workspace === "space" && spaceKey !== null) return { kind: "space", spaceId: spaceKey };
-  return { kind: "home" };
+  const spaceId = workspace === "space" && spaceKey !== null ? spaceKey : fallbackSpaceId;
+  return spaceId === null ? null : { kind: "space", spaceId };
 }

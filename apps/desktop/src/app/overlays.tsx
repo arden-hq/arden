@@ -14,7 +14,6 @@ import { CommandPalette } from "@/features/command-palette";
 import { FeedbackPanel, ProblemReport } from "@/features/feedback";
 import { DeveloperPanel } from "@/features/inspect";
 import { TourHost } from "@/features/onboarding";
-import { FirstSpaceGate } from "@/features/sessions";
 import { TaskPeek } from "@/features/work";
 import { SpacePanelHost } from "@/features/spaces";
 import { SettingsModal } from "@/app/shell/settingsModal";
@@ -51,7 +50,6 @@ export function ShellOverlays({
       <ProblemReport />
       <DeveloperPanel />
       <TourHost />
-      <FirstSpaceGate />
     </>
   );
 }

@@ -16,6 +16,21 @@ function sameDestination(left: AppDestination, right: AppDestination): boolean {
   return true;
 }
 
+export function replacesHistoryEntry(
+  current: AppDestination,
+  next: AppDestination,
+  spaceOf: (sessionId: string) => string | null | undefined
+): boolean {
+  if (current.kind === "home") return current.newChatSpaceId === undefined;
+  if (current.kind === "space" && next.kind === "session")
+    return spaceOf(next.session_id) === current.space_id;
+  if (current.kind !== next.kind) return false;
+  if (current.kind === "memory" && next.kind === "memory") return (current.path ?? null) === null;
+  if (current.kind === "automation" && next.kind === "automation")
+    return (current.task_id ?? null) === null;
+  return false;
+}
+
 export const appHistory = new NavigationHistory<AppDestination>(sameDestination);
 
 export { sameDestination };

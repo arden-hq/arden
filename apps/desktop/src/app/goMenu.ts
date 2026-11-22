@@ -1,11 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import {
-  goBack,
-  goForward,
-  navigateHome,
-  navigateToSpace,
-  navigateToPanel
-} from "@/actions/navigation";
+import { goBack, goForward, navigateToSpace, navigateToPanel } from "@/actions/navigation";
 import { goBridge } from "@/lib/desktop/bridge";
 import { hasBlockingOverlay } from "@/lib/dom/overlayStack";
 import { useStore } from "@/stores";
@@ -36,9 +30,6 @@ export function useGoMenu(): void {
 function go(action: unknown): void {
   if (typeof action !== "object" || action === null || !("kind" in action)) return;
   switch (action.kind) {
-    case "home":
-      void navigateHome();
-      return;
     case "space":
       if ("key" in action && typeof action.key === "string") void navigateToSpace(action.key);
       return;

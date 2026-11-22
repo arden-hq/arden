@@ -1,8 +1,8 @@
+import { closeReplies } from "@/stores/reply-index";
 import { EMPTY_COMPOSER_DRAFT, composerDraftKey } from "@/stores/composer-draft";
 import { listWords } from "@arden-hq/std/count";
 import { refreshQuestions } from "@/stores/questions";
 import { viewState } from "@/stores/view";
-import { invalidateHomeLetter } from "@/lib/data/homeChanges";
 import { abandonMessageJump, focusMessageInChat, readyMessageJump } from "@/actions/messageJump";
 import { beginNavigation } from "@/lib/navigation/navigationIntent";
 import type {
@@ -104,6 +104,7 @@ export async function switchSession(
   viewState().closePalette();
   getState().setAgentChatPeek(null);
   getState().setWorkPeek(null);
+  if (s.currentSessionId !== sessionId) closeReplies();
   getState().setCurrentSession(sessionId);
   materializeSessionSyncState(lease.sync.getSnapshot());
   const focus = historyOptions.focusMessageId
@@ -178,6 +179,7 @@ export function goToNewSessionHome(spaceId: string | null = null): void {
   const s = getState();
   setState({ workspace: null });
   viewState().closePalette();
+  closeReplies();
   s.setCurrentSession(null);
   holdSessionLease(null);
   s.beginNewChatDraft(spaceId);
@@ -414,7 +416,6 @@ export async function renameSession(sessionId: string, name: string): Promise<vo
     await renameSessionApi(sessionId, trimmed);
     void refreshOpenSpaceDetail();
     void refreshQuestions();
-    invalidateHomeLetter();
   } catch (error) {
     void refreshSessions();
     throw error;
@@ -487,7 +488,6 @@ export async function archiveSession(sessionId: string): Promise<void> {
     }
     void refreshOpenSpaceDetail();
     void refreshQuestions();
-    invalidateHomeLetter();
     if (deleted.length > 0) void fetchAutomations();
   } catch (error) {
     releasePrimarySession(sessionId);
@@ -545,7 +545,6 @@ async function takeSessionBack(sessionId: string): Promise<void> {
   await restoreSessionApi(sessionId);
   void refreshOpenSpaceDetail();
   void refreshQuestions();
-  invalidateHomeLetter();
   releasePrimarySession(sessionId);
   dropArchivedSession(sessionId);
 }

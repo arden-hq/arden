@@ -7,6 +7,7 @@ import type { SpaceTask } from "@arden-hq/protocol/spaces/work";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useStore } from "@/stores";
+import { selectMainSpaceId } from "@/stores/session-space";
 import { moveTaskToChat } from "@/stores/tasks";
 import { sessionPages, useSessionPage, type SessionPageKey } from "@/stores/session-pages";
 import { isListedChat } from "@/domain/chat/sessionPresentation";
@@ -25,6 +26,8 @@ export function TaskMoveChat({
   onClose: () => void;
 }) {
   const { busy: pending, error, run } = useMutationState();
+  const mainId = useStore(selectMainSpaceId);
+  const spaceId = task.space_id ?? mainId;
   const move = async (sessionId: string) => {
     if (!mutable || pending) return;
     await run(
@@ -41,12 +44,17 @@ export function TaskMoveChat({
   if (!choosing) return null;
   return (
     <Section label="Move to chat" fold>
-      <ChatPicker
-        task={task}
-        disabled={!mutable || pending}
-        onChoose={(sessionId) => void move(sessionId)}
-        onClose={onClose}
-      />
+      {spaceId === null ? (
+        <Skeleton height="2rem" />
+      ) : (
+        <ChatPicker
+          task={task}
+          pageKey={`space:${spaceId}`}
+          disabled={!mutable || pending}
+          onChoose={(sessionId) => void move(sessionId)}
+          onClose={onClose}
+        />
+      )}
       {error && <InlineError>{error}</InlineError>}
     </Section>
   );
@@ -54,11 +62,13 @@ export function TaskMoveChat({
 
 function ChatPicker({
   task,
+  pageKey,
   disabled,
   onChoose,
   onClose
 }: {
   task: SpaceTask;
+  pageKey: SessionPageKey;
   disabled: boolean;
   onChoose: (sessionId: string) => void;
   onClose: () => void;
@@ -67,7 +77,6 @@ function ChatPicker({
   const options = useRef<HTMLUListElement>(null);
   useScrollFade(options, true);
   const sessions = useStore((state) => state.sessions);
-  const pageKey: SessionPageKey = task.space_id === null ? "inbox" : `space:${task.space_id}`;
   const page = useSessionPage(pageKey, 11);
   const chats = sessions.filter(isListedChat);
   const available = chats.filter(
@@ -75,10 +84,6 @@ function ChatPicker({
       session.session_id !== task.home_session_id &&
       (session.name || "Untitled Chat").toLocaleLowerCase().includes(query.toLocaleLowerCase())
   );
-  const unavailableMessage =
-    task.space_id === null
-      ? "Start a Chat outside a Space, then move it there."
-      : "Create a Chat in this Space, then move it there.";
   return (
     <div className="task-peek__chat-picker">
       <p className="task-peek__muted">
@@ -113,7 +118,9 @@ function ChatPicker({
       )}
       {page.status.kind === "ready" && available.length === 0 && (
         <p className="task-peek__muted">
-          {query ? "No matching Chats in this list." : unavailableMessage}
+          {query
+            ? "No matching Chats in this list."
+            : "Create a Chat in this Space, then move it there."}
         </p>
       )}
       <div className="task-peek__chat-picker-actions">

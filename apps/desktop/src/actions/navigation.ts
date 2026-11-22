@@ -1,4 +1,4 @@
-import { sessionByRef } from "@/stores/session-sets";
+import { sessionById, sessionByRef } from "@/stores/session-sets";
 import { focusMessageInChat, jumpToLatest } from "@/actions/messageJump";
 import { askArdenPrompt, askArdenTitle, type AskArdenContext } from "@/domain/work/askArden";
 import type { RunQuestion } from "@arden-hq/protocol/runs";
@@ -20,14 +20,14 @@ import {
   resolveSessionRef,
   switchSession
 } from "@/actions/sessions";
-import { appHistory, sameDestination } from "@/lib/navigation/appHistory";
-import { rememberReloadPlace, takeReloadPlace } from "@/lib/navigation/reloadPlace";
+import { appHistory, replacesHistoryEntry, sameDestination } from "@/lib/navigation/appHistory";
+import { rememberReloadPlace } from "@/lib/navigation/reloadPlace";
 import { withNavigationGuard } from "@/lib/navigation/navigationGuard";
 import { getState, setState } from "@/stores";
 import { automationsRemote } from "@/stores/server-lists";
 import { composerDraftKey } from "@/stores/composer-draft";
 import type { State } from "@/stores/types";
-import { openSpace } from "@/actions/spaces/detail";
+import { openMainSpace, openSpace, type SpaceOpening } from "@/actions/spaces/detail";
 import { landOnChatKey } from "@/lib/navigation/chatLanding";
 import { showToast } from "@/lib/toast/toast";
 import { reportActionFailure } from "@/lib/format/actionFailure";
@@ -201,13 +201,20 @@ export async function applyAppDestination(
   }
 }
 
+export function arrivalOf(opening: SpaceOpening): AppNavigationResult {
+  return opening === "failed"
+    ? { ok: false, error: "That space did not open.", reason: "resolve_failed" }
+    : { ok: true };
+}
+
 async function applyDestination(destination: AppDestination): Promise<AppNavigationResult> {
   const intent = beginNavigation();
   const state = getState();
   switch (destination.kind) {
     case "home":
-      goToNewSessionHome(destination.newChatSpaceId ?? null);
-      if (destination.newChatSpaceId !== undefined) setState({ newChatOpen: true });
+      if (destination.newChatSpaceId === undefined) return arrivalOf(await openMainSpace());
+      goToNewSessionHome(destination.newChatSpaceId);
+      setState({ newChatOpen: true });
       return { ok: true };
     case "session":
       if (!isKnownSessionId(destination.session_id)) {
@@ -257,8 +264,7 @@ async function applyDestination(destination: AppDestination): Promise<AppNavigat
       if (!state.spaces.recordsById[destination.space_id]) {
         return { ok: false, error: "That space is no longer available.", reason: "unavailable" };
       }
-      await openSpace(destination.space_id);
-      return { ok: true };
+      return arrivalOf(await openSpace(destination.space_id));
   }
 }
 
@@ -273,26 +279,22 @@ function isKnownSessionId(sessionId: string): boolean {
   return knownSessionIdIn(getState(), sessionId);
 }
 
+function spaceOfSession(sessionId: string): string | null | undefined {
+  return sessionById(getState().sessions, sessionId)?.space_id;
+}
+
 export function recordCurrentDestination(): void {
   const now = currentDestination();
   rememberReloadPlace(now.kind === "session" ? now.session_id : undefined);
   const current = appHistory.current;
   if (current && sameDestination(current, now)) return;
-  if (current && resolves(current, now)) {
+  if (current && replacesHistoryEntry(current, now, spaceOfSession)) {
     appHistory.replaceCurrent(now);
     publishHistory();
     return;
   }
   appHistory.push(now);
   publishHistory();
-}
-
-function resolves(current: AppDestination, next: AppDestination): boolean {
-  if (current.kind !== next.kind) return false;
-  if (current.kind === "memory" && next.kind === "memory") return (current.path ?? null) === null;
-  if (current.kind === "automation" && next.kind === "automation")
-    return (current.task_id ?? null) === null;
-  return false;
 }
 
 async function step(movement: "back" | "forward"): Promise<void> {
@@ -373,8 +375,8 @@ export function navigateNewChat(spaceId: string | null = null): Promise<void> {
   });
 }
 
-export function navigateHome(spaceId: string | null = null): Promise<void> {
-  return guarded(() => goToNewSessionHome(spaceId));
+export function navigateHome(): Promise<void> {
+  return guarded(() => openMainSpace());
 }
 
 export function navigateToSession(
@@ -384,14 +386,18 @@ export function navigateToSession(
   return guarded(() => switchSession(sessionId, historyOptions));
 }
 
-export function navigateToMessage(sessionId: string, messageId: string): Promise<void> {
+export function navigateToMessage(
+  sessionId: string,
+  messageId: string,
+  rowId?: string
+): Promise<void> {
   return guarded(() => {
     const state = getState();
     const loaded =
       state.currentSessionId === sessionId &&
       state.order.some((id) => (state.messages.get(id)?.sourceMessageId ?? id) === messageId);
     if (loaded) {
-      focusMessageInChat(sessionId, messageId);
+      focusMessageInChat(sessionId, messageId, { rowId });
       return;
     }
     return switchSession(sessionId, { around: messageId, focusMessageId: messageId });
@@ -513,14 +519,6 @@ export function navigateToMemory(path?: string, anchor?: string): Promise<void> 
 
 export function navigateToPanel(panel: RoutePanel): Promise<void> {
   return guarded(() => enterPanel(WORKSPACE_ROUTES[panel].home));
-}
-
-export async function restoreReloadPlace(): Promise<void> {
-  const sessionId = takeReloadPlace();
-  if (sessionId === undefined) return;
-  if (currentDestination().kind !== "home") return;
-  const result = await navigateToDestination({ kind: "session", session_id: sessionId });
-  if (!result.ok) console.warn("[arden] chat after reload unavailable", result.error);
 }
 
 export async function navigateToDestination(

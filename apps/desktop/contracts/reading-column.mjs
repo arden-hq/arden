@@ -2,7 +2,6 @@ const READING_COLUMN_SURFACES = [
   ["src/features/chat/components/Messages.tsx", "board-chat__lane"],
   ["src/components/layout/ComposerLayout.tsx", "board-composer-wrap"],
   ["src/features/chat/components/ApprovalBanner.tsx", "board-approval-stack__lane"],
-  ["src/features/home/components/Home.tsx", "mission-control__top"],
   ["src/components/layout/Layout.tsx", "surface-page"],
   ["src/features/memory/components/MemoryNote.tsx", "mw-page"],
   ["src/features/automations/components/AutomationsModal.tsx", "automation-workspace__empty"]

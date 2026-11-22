@@ -235,7 +235,6 @@
   --modal-scrim-bg: color-mix(in oklab, var(--ink) 9%, transparent);
   --modal-scrim-media-bg: rgb(0 0 0 / 0.62);
   --modal-scrim-blur: 2px;
-  --home-compact-top-inset: 5.75rem;
   --popover-offset: var(--motion-distance-popover);
   --popover-offset-above: calc(-1 * var(--popover-offset));
   --popover-blur: var(--motion-blur-subtle);

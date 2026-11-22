@@ -2,15 +2,22 @@ import type { ReactNode } from "react";
 import "./message-box.css";
 
 export function MessageBox({
-  kind = "plain",
+  tray,
+  above,
+  below,
   children
 }: {
-  readonly kind?: "plain" | "reply";
+  readonly tray?: ReactNode;
+  readonly above?: ReactNode;
+  readonly below?: ReactNode;
   readonly children: ReactNode;
 }): ReactNode {
   return (
-    <div className="board-message layout-message-box" data-kind={kind}>
+    <div className="board-message layout-message-box">
+      {tray}
+      {above && <div className="layout-message-box__above">{above}</div>}
       {children}
+      <div className="layout-message-box__below">{below}</div>
     </div>
   );
 }

@@ -37,8 +37,6 @@ function goMenuItems(spaces) {
   /** @type {(label: string, accelerator: string | undefined, action: GoAction) => GoMenuItem} */
   const item = (label, accelerator, action) => ({ type: "item", label, accelerator, action });
   return [
-    item("Home", "Shift+CommandOrControl+H", { kind: "home" }),
-    ...(spaces.length === 0 ? [] : [separator]),
     ...spaces.map((space, index) =>
       item(
         shortTitle(space.title),

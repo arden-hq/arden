@@ -6,6 +6,7 @@ import { Collapse } from "@/components/ui/Collapse";
 import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores";
 import { triageSuggestion } from "@/stores/triage-domain";
+import { selectMainSpaceId } from "@/stores/session-space";
 
 export function TriageChip() {
   const sessionId = useStore((state) => state.currentSessionId);
@@ -13,7 +14,8 @@ export function TriageChip() {
     state.currentSessionId ? state.triage.filedBySession[state.currentSessionId] : undefined
   );
   const session = useStore((state) => selectSettledSession(state));
-  const suggestion = session === undefined ? undefined : triageSuggestion(session);
+  const mainId = useStore(selectMainSpaceId);
+  const suggestion = session === undefined ? undefined : triageSuggestion(session, mainId);
   const show = sessionId !== null && (filed !== undefined || suggestion !== undefined);
 
   return (

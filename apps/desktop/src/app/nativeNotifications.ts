@@ -86,6 +86,8 @@ function wording(event: RecordToldEvent): { title: string; body: string } | unde
         title: `${name || "An automation"} paused`,
         body: inlineLabel(firstLine(event.text))
       };
+    case "posted":
+      return { title: name, body: inlineLabel(event.text) };
     case "cancelled":
     case "silent":
     case "waiting":

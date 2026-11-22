@@ -49,10 +49,9 @@ export const SHORTCUTS = [
   },
   {
     id: "goHome",
-    label: "Home",
+    label: "Main",
     group: "Navigate",
     scope: "app",
-    inGoMenu: true,
     fromBrowserPage: true,
     bindings: [mod("h", "shift")]
   },

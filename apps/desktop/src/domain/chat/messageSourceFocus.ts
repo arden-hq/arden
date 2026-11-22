@@ -5,6 +5,7 @@ export interface MessageSourceFocus {
   messageEnd?: number;
   messageStartId?: string;
   messageEndId?: string;
+  rowId?: string;
   nonce: number;
 }
 
@@ -14,11 +15,13 @@ export interface SourceIndexedMessage {
 }
 
 export function messageInSourceFocus(
+  id: string,
   message: SourceIndexedMessage | null | undefined,
   focus: MessageSourceFocus | null | undefined,
   currentSessionId: string | null | undefined
 ): boolean {
   if (!message || !focus || currentSessionId !== focus.sessionId) return false;
+  if (focus.rowId !== undefined) return id === focus.rowId;
   if (focus.messageStartId && message.sourceMessageId) {
     if (message.sourceMessageId === focus.messageStartId) return true;
     if (focus.messageEndId && message.sourceMessageId === focus.messageEndId) return true;
@@ -35,13 +38,14 @@ export function firstMessageIdInSourceFocus<T extends SourceIndexedMessage>(
   currentSessionId: string | null | undefined
 ): string | null {
   if (!focus || currentSessionId !== focus.sessionId) return null;
+  if (focus.rowId !== undefined && order.includes(focus.rowId)) return focus.rowId;
   if (focus.messageStartId) {
     for (const id of order) {
       if (messages.get(id)?.sourceMessageId === focus.messageStartId) return id;
     }
   }
   for (const id of order) {
-    if (messageInSourceFocus(messages.get(id), focus, currentSessionId)) return id;
+    if (messageInSourceFocus(id, messages.get(id), focus, currentSessionId)) return id;
   }
   return null;
 }

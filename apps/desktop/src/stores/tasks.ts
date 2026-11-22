@@ -1,6 +1,5 @@
 import { countOf } from "@arden-hq/std/count";
 import { retryWhenServiceReady, serviceNotReady } from "@/lib/desktop/serviceLifecycle";
-import { invalidateHomeLetter } from "@/lib/data/homeChanges";
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
@@ -353,7 +352,6 @@ export async function stopTask(item: SpaceTask): Promise<StopSpaceTaskResponse |
     ingest([response.task], ++requestSequence);
     const failed = response.runs.filter((run) => run.outcome === "failed").length;
     setStop(item.item_id, stopAfterReceipt(response.state, failed));
-    invalidateHomeLetter();
     return response;
   } catch (error) {
     console.warn("[arden] Task stop failed", { itemId: item.item_id, error });
@@ -377,7 +375,6 @@ async function mutateTask(
   try {
     const task = await write(useTaskStore.getState().tasks.get(item.item_id) ?? item);
     ingest([task], ++requestSequence);
-    invalidateHomeLetter();
   } finally {
     useTaskStore.setState((state) => {
       const busy = new Set(state.busy);

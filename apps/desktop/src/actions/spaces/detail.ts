@@ -1,5 +1,6 @@
 import { sleep } from "@arden-hq/std/sleep";
 import { beginNavigation } from "@/lib/navigation/navigationIntent";
+import { navigationYields, type NavigationMode } from "@/actions/navigationMode";
 import {
   createSpaceConversation,
   createSpaceMemoryPage as createSpaceMemoryPageApi,
@@ -11,7 +12,12 @@ import type { SpaceDetail } from "@/api/spaces";
 import { getState } from "@/stores";
 import { refreshSessions, switchSession } from "@/actions/sessions";
 import { isSpaceConversation } from "@/domain/chat/sessionPresentation";
-import { fetchSpaceDetail, fetchSpacesOverview } from "@/actions/spaces/records";
+import {
+  fetchSpaceDetail,
+  fetchSpacesOverview,
+  refreshSpaceRecords
+} from "@/actions/spaces/records";
+import { selectMainSpaceId } from "@/stores/session-space";
 import { showToast } from "@/lib/toast/toast";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 
@@ -43,9 +49,20 @@ async function spaceConversationId(detail: SpaceDetail): Promise<string> {
   return session_id;
 }
 
-export async function openSpace(key: string): Promise<void> {
+export type SpaceOpening = "opened" | "yielded" | "failed";
+
+export async function openSpace(
+  key: string,
+  mode: NavigationMode = "person"
+): Promise<SpaceOpening> {
   const intent = beginNavigation();
   const previousSpace = getState().spaces.openSpaceKey;
+  const yielded = (): SpaceOpening => {
+    if (!intent.aborted && getState().spaces.openSpaceKey === key)
+      getState().openSpace(previousSpace);
+    return "yielded";
+  };
+  if (navigationYields(intent, mode)) return "yielded";
   if (!getState().spaces.detailByKey[key]) {
     getState().openSpace(key);
     const listed = getState().sessions.find(
@@ -54,19 +71,19 @@ export async function openSpace(key: string): Promise<void> {
     if (listed) {
       void fetchSpaceDetail(key);
       await switchSession(listed.session_id);
-      return;
+      return "opened";
     }
     if (!(await fetchSpaceDetail(key))) {
       if (!intent.aborted) getState().openSpace(previousSpace);
       throw new Error("Could not load that Space");
     }
-    if (intent.aborted) return;
+    if (navigationYields(intent, mode)) return yielded();
   }
   if (previousSpace !== key) {
     getState().openSpace(key);
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     await sleep(0);
-    if (intent.aborted) return;
+    if (navigationYields(intent, mode)) return yielded();
   }
   const detail = getState().spaces.detailByKey[key];
   if (detail === undefined) throw new Error("Could not load that Space");
@@ -74,7 +91,7 @@ export async function openSpace(key: string): Promise<void> {
   try {
     conversationId = await spaceConversationId(detail);
   } catch (error) {
-    if (intent.aborted) return;
+    if (navigationYields(intent, mode)) return yielded();
     getState().openSpace(previousSpace);
     showToast({
       id: `space-open-fail:${key}`,
@@ -83,10 +100,29 @@ export async function openSpace(key: string): Promise<void> {
       detail: reportActionFailure("open Space", error, { context: { spaceKey: key } }),
       target: { kind: "destination", destination: { kind: "space", space_id: key } }
     });
-    return;
+    return "failed";
   }
-  if (intent.aborted) return;
+  if (navigationYields(intent, mode)) return yielded();
   await switchSession(conversationId);
   if (getState().currentSessionId === conversationId && getState().spaces.openSpaceKey !== key)
     getState().openSpace(key);
+  return "opened";
+}
+
+export async function openMainSpace(mode: NavigationMode = "person"): Promise<SpaceOpening> {
+  const intent = beginNavigation();
+  if (selectMainSpaceId(getState()) === null) await refreshSpaceRecords(true);
+  if (navigationYields(intent, mode)) return "yielded";
+  const mainId = selectMainSpaceId(getState());
+  if (mainId === null) throw new Error("Could not load Main");
+  return openSpace(mainId, mode);
+}
+
+export async function mainConversationId(): Promise<string> {
+  if (selectMainSpaceId(getState()) === null) await refreshSpaceRecords(true);
+  const mainId = selectMainSpaceId(getState());
+  if (mainId === null || !(await fetchSpaceDetail(mainId))) throw new Error("Could not load Main");
+  const detail = getState().spaces.detailByKey[mainId];
+  if (detail === undefined) throw new Error("Could not load Main");
+  return spaceConversationId(detail);
 }

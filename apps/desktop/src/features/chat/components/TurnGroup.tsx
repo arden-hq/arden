@@ -12,7 +12,7 @@ import { compareProjectedItems } from "@/stores/history-response";
 import { recordRender } from "@/lib/dom/devRenderCounts";
 import { TurnPhaseView, type WorkPagingProps } from "@/features/chat/components/TurnPhase";
 import { buildTurnPhases, turnEnded, turnQuestionsPlace } from "@/features/chat/lib/turnPhases";
-import { turnAnswerId } from "@/features/chat/lib/phaseEntryOrder";
+import { turnAnswerId } from "@/domain/chat/turnAnswer";
 import {
   type ConversationCard,
   conversationCardsOf

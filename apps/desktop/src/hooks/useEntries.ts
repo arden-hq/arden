@@ -18,7 +18,6 @@ import {
   FolderPlus,
   GitBranch,
   Hash,
-  House,
   MessageSquare,
   Monitor,
   Moon,
@@ -46,7 +45,6 @@ import {
 import { confirmWithOwner } from "@/lib/desktop/ask";
 import { createSpace } from "@/actions/spaces/effects";
 import {
-  navigateHome,
   navigateNewChat,
   navigateToAutomations,
   navigateToSpace,
@@ -237,15 +235,6 @@ export function useEntries(): CommandEntry[] {
       }
     }
 
-    entries.push({
-      id: "open:home",
-      section: "open",
-      label: "Home",
-      icon: House,
-      shortcut: shortcutLabel("goHome"),
-      run: () => void navigateHome(),
-      search: "home mission control space overview"
-    });
     entries.push({
       id: "open:memory",
       section: "open",

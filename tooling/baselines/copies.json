@@ -10,7 +10,6 @@
   "card|apps/desktop/src/features/chat/terminal/terminal.css": 3,
   "card|apps/desktop/src/features/feedback/feedback.css": 1,
   "card|apps/desktop/src/features/feedback/problemReport.css": 1,
-  "card|apps/desktop/src/features/home/components/Home.css": 2,
   "card|apps/desktop/src/features/memory/memory.css": 2,
   "card|apps/desktop/src/features/service-status/serviceStatus.css": 3,
   "card|apps/desktop/src/features/sessions/components/space-look-picker.css": 1,
@@ -58,7 +57,6 @@
   "row|apps/desktop/src/features/chat/chat.css": 4,
   "row|apps/desktop/src/features/chat/terminal/terminal.css": 2,
   "row|apps/desktop/src/features/feedback/feedback.css": 1,
-  "row|apps/desktop/src/features/home/components/Home.css": 1,
   "row|apps/desktop/src/features/memory/memory.css": 5,
   "row|apps/desktop/src/features/settings/settings.css": 1
 }

@@ -1,5 +1,4 @@
 import { spaceDecoders } from "@arden-hq/protocol/spaces";
-import { runDecoders, type HomeLetterResponse } from "@arden-hq/protocol/runs";
 import { sessionDecoders } from "@arden-hq/protocol/sessions";
 import { SESSION_FIRST_PAGE_SIZE } from "@/api/sessions";
 import { readStored, writeStored } from "@/lib/data/storage";
@@ -7,18 +6,16 @@ import { getState, useStore } from "@/stores";
 
 const KEYS = {
   sessions: "arden.boot.sessions.v1",
-  overview: "arden.boot.spacesOverview.v2",
-  letter: "arden.boot.homeLetter.v1"
+  overview: "arden.boot.spacesOverview.v2"
 } as const;
 const WRITE_DELAY_MS = 1_000;
 
-export function paintBootCache(): { letter: HomeLetterResponse | undefined } {
+export function paintBootCache(): void {
   const state = getState();
   const sessions = readStored(KEYS.sessions, sessionDecoders.listResponse);
   if (sessions && state.sessions.length === 0) state.setSessions([...sessions.sessions]);
   const overview = readStored(KEYS.overview, spaceDecoders.overview);
   if (overview && !state.spaces.overview) state.spacesOverviewLoaded(overview);
-  return { letter: readStored(KEYS.letter, runDecoders.homeLetter) };
 }
 
 export function persistBootCache(): () => void {
@@ -40,10 +37,6 @@ export function persistBootCache(): () => void {
     clearTimeout(timer);
     unsubscribe();
   };
-}
-
-export function persistBootLetter(letter: HomeLetterResponse): void {
-  write(KEYS.letter, letter);
 }
 
 function write(key: string, value: unknown): void {

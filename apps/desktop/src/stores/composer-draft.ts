@@ -42,7 +42,7 @@ export function buttonDraftPatch(
     : { text: `${current.replace(/\s+$/, "")}\n\n${buttonText}`, answerText: null };
 }
 
-export const NEW_CHAT_DRAFT_KEY = "new-chat";
+const NEW_CHAT_DRAFT_KEY = "new-chat";
 
 export const EMPTY_COMPOSER_DRAFT: ComposerDraft = Object.freeze({
   text: "",

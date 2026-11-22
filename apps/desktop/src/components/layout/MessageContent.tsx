@@ -20,10 +20,16 @@ export function Bubble({
   kind,
   children
 }: {
-  readonly kind: "user" | "assistant" | "task-request" | "peek-steer" | "peek-brief";
+  readonly kind:
+    | "user"
+    | "assistant"
+    | "task-request"
+    | "peek-steer"
+    | "peek-brief"
+    | "peek-answer";
   readonly children: ReactNode;
 }): ReactNode {
-  const compact = kind === "peek-steer" || kind === "peek-brief";
+  const compact = kind === "peek-steer" || kind === "peek-brief" || kind === "peek-answer";
   return (
     <div
       data-column="card"
@@ -31,7 +37,9 @@ export function Bubble({
       className={clsx(
         "layout-message-bubble",
         !compact && "surface-panel text-left break-words",
-        kind === "assistant" ? "board-assistant__bubble" : "board-user__bubble",
+        kind === "assistant" || kind === "peek-answer"
+          ? "board-assistant__bubble"
+          : "board-user__bubble",
         !compact && kind !== "assistant" && "text-ink"
       )}
     >

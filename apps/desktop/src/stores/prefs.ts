@@ -74,10 +74,15 @@ const isOnboardingStep = (value: unknown): value is OnboardingStep =>
   value === "privacy" ||
   value === "chatgpt" ||
   value === "models" ||
-  value === "space" ||
+  value === "kickoff" ||
   value === "done";
 
-function decodePrefs(value: unknown): Prefs | undefined {
+function onboardingStepOf(value: unknown): OnboardingStep {
+  if (value === "space") return "kickoff";
+  return isOnboardingStep(value) ? value : "done";
+}
+
+export function decodePrefs(value: unknown): Prefs | undefined {
   if (!isRecord(value) || value.prefsVersion !== PREFS_VERSION) return undefined;
   const cornerProfile = value.cornerProfile === "squircle" ? "round" : value.cornerProfile;
   if (
@@ -126,7 +131,7 @@ function decodePrefs(value: unknown): Prefs | undefined {
       ? value.notificationLevel
       : "needs_you",
     dictationEngine: isDictationEngine(value.dictationEngine) ? value.dictationEngine : "chatgpt",
-    onboarding: isOnboardingStep(value.onboarding) ? value.onboarding : "done",
+    onboarding: onboardingStepOf(value.onboarding),
     approveChordHint: isApproveChordHint(value.approveChordHint)
       ? value.approveChordHint
       : INITIAL_APPROVE_CHORD_HINT,

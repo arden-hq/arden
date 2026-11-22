@@ -1,0 +1,38 @@
+.layout-replies {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+  min-block-size: 0;
+}
+.layout-replies__rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+  min-block-size: 0;
+  overflow-y: auto;
+}
+.layout-replies__origin {
+  flex: none;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: var(--type-meta);
+  color: var(--whisper);
+}
+.layout-replies__item {
+  display: flex;
+  justify-content: flex-start;
+  min-inline-size: 0;
+  text-align: start;
+  cursor: pointer;
+}
+.layout-replies__item[data-side="end"] {
+  justify-content: flex-end;
+}
+.layout-replies__text {
+  display: block;
+}
+[data-paged] [data-column].layout-replies {
+  padding-block-end: calc(var(--ask-dock-foot-bottom) + var(--control-size-sm) + var(--space-2));
+}

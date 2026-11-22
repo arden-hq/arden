@@ -3,8 +3,7 @@ import { useMutationState } from "@/hooks/useMutationState";
 import { createSpaceApi } from "@/api/sessions";
 import { fetchSpacesOverview } from "@/actions/spaces/records";
 import { navigateToSpace } from "@/actions/navigation";
-import { startOnboardingChat } from "@/actions/onboarding";
-import { getState, useStore } from "@/stores";
+import { useStore } from "@/stores";
 import { Stack } from "@/components/layout/Layout";
 import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
@@ -13,15 +12,7 @@ import { Button } from "@/components/ui/Button";
 import { showToast } from "@/lib/toast/toast";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 
-export function NewSpaceModal({
-  open,
-  onClose,
-  first = false
-}: {
-  open: boolean;
-  onClose: () => void;
-  first?: boolean;
-}) {
+export function NewSpaceModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const upsertSpaceRecord = useStore((s) => s.upsertSpaceRecord);
   const formId = useId();
   const [name, setName] = useState("");
@@ -38,7 +29,6 @@ export function NewSpaceModal({
   const hire = async () => {
     const trimmed = name.trim();
     if (!trimmed || busy) return;
-    const firstRun = first && getState().prefs.onboarding === "space";
     const instructions = about.trim() || null;
     await run(
       async () => {
@@ -48,8 +38,7 @@ export function NewSpaceModal({
         setName("");
         setAbout("");
         onClose();
-        if (firstRun) await startOnboardingChat(space.space_id);
-        else await navigateToSpace(space.space_id);
+        await navigateToSpace(space.space_id);
       },
       {
         describe: (error) =>
@@ -73,16 +62,13 @@ export function NewSpaceModal({
     <Dialog
       open={open}
       onClose={close}
-      header={{ title: first ? "Your first Space" : "New Space" }}
+      header={{ title: "New Space" }}
       size="sm"
-      required={first}
       footer={
         <>
-          {!first && (
-            <Button variant="quiet" onClick={close} disabled={busy}>
-              Cancel
-            </Button>
-          )}
+          <Button variant="quiet" onClick={close} disabled={busy}>
+            Cancel
+          </Button>
           <Button type="submit" form={formId} variant="primary" disabled={busy || !name.trim()}>
             Create space
           </Button>

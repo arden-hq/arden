@@ -1,4 +1,4 @@
-import type { SpaceMarkLook, SpaceMarkMedium } from "@arden-hq/protocol/spaces";
+import type { SpaceKind, SpaceMarkLook, SpaceMarkMedium } from "@arden-hq/protocol/spaces";
 
 export const DEFAULT_LOOK: SpaceMarkLook = {
   colour: null,
@@ -7,6 +7,12 @@ export const DEFAULT_LOOK: SpaceMarkLook = {
   aberration: 0.27,
   focus: 0.42
 };
+
+const MAIN_LOOK: SpaceMarkLook = { ...DEFAULT_LOOK, colour: "mono" };
+
+export function defaultLook(kind: SpaceKind): SpaceMarkLook {
+  return kind === "main" ? MAIN_LOOK : DEFAULT_LOOK;
+}
 
 export const MEDIUM_SLOT: Record<SpaceMarkMedium, number> = { pool: 0, swell: 1 };
 
@@ -36,13 +42,17 @@ export function sameLook(a: SpaceMarkLook, b: SpaceMarkLook): boolean {
   );
 }
 
-/** Each Space's saved look by its key; a Space with none keeps the default. */
 export function spaceLooksOf(
-  spaces: ReadonlyArray<{ readonly key: string; readonly mark: SpaceMarkLook | null }>
+  spaces: ReadonlyArray<{
+    readonly key: string;
+    readonly kind: SpaceKind;
+    readonly mark: SpaceMarkLook | null;
+  }>
 ): ReadonlyMap<string, SpaceMarkLook> {
   return new Map(
-    spaces.flatMap((space): [string, SpaceMarkLook][] =>
-      space.mark === null ? [] : [[space.key, space.mark]]
-    )
+    spaces.map((space): [string, SpaceMarkLook] => [
+      space.key,
+      space.mark ?? defaultLook(space.kind)
+    ])
   );
 }

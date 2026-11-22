@@ -10,13 +10,22 @@ let lastNonce = 0;
 export function focusMessageInChat(
   sessionId: string,
   messageId: string,
-  { phase = "ready" }: { readonly phase?: "loading" | "ready" } = {}
+  {
+    phase = "ready",
+    rowId
+  }: { readonly phase?: "loading" | "ready"; readonly rowId?: string | undefined } = {}
 ): MessageSourceFocus {
   if (wash) window.clearTimeout(wash.timer);
   wash = undefined;
   const nonce = Math.max(Date.now(), lastNonce + 1);
   lastNonce = nonce;
-  const focus = { sessionId, messageStartId: messageId, nonce, phase };
+  const focus = {
+    sessionId,
+    messageStartId: messageId,
+    nonce,
+    phase,
+    ...(rowId === undefined ? {} : { rowId })
+  };
   useStore.getState().setSourceFocus(focus);
   return focus;
 }

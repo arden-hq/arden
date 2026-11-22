@@ -11,7 +11,6 @@ import { ICON_STROKE, IconContext } from "@/components/iconContext";
 import { installMarkdownPerformanceConsole } from "@/lib/markdown/markdownPerformance";
 import { installMainThreadPerformanceConsole } from "@/lib/dom/mainThreadPerformance";
 import { paintBootCache, persistBootCache } from "@/actions/bootCache";
-import { seedHomeLetter } from "@/features/home";
 import { reportFirstPaint } from "@/lib/desktop/bootMarks";
 
 const root = document.querySelector<HTMLDivElement>("#app");
@@ -23,8 +22,7 @@ installMainThreadPerformanceConsole();
 installWindowPresentation();
 reportFirstPaint();
 
-const { letter } = paintBootCache();
-if (letter) seedHomeLetter(letter);
+paintBootCache();
 persistBootCache();
 
 createRoot(root).render(

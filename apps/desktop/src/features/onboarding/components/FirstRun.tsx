@@ -10,7 +10,7 @@ import { ChatGptStep } from "@/features/onboarding/components/ChatGptStep";
 import { ModelsStep } from "@/features/onboarding/components/ModelsStep";
 import { PrimaryAction } from "@/features/onboarding/components/FirstRunParts";
 
-type FirstRunStep = Exclude<OnboardingStep, "space" | "done">;
+type FirstRunStep = Exclude<OnboardingStep, "kickoff" | "done">;
 
 const PRIVACY_POLICY_URL = "https://fromarden.com/privacy";
 

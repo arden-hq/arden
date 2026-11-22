@@ -1,5 +1,5 @@
 import { buildTurnPhases } from "@/features/chat/lib/turnPhases";
-import { turnAnswerId } from "@/features/chat/lib/phaseEntryOrder";
+import { turnAnswerId } from "@/domain/chat/turnAnswer";
 import { ActivityLane } from "@/features/chat/components/ActivityLane";
 import { chatTurnRows } from "@/features/chat/lib/chatVirtualizer";
 import { useChatEntryDestination } from "@/features/chat/hooks/useChatEntryDestination";
@@ -48,6 +48,7 @@ import { useScrollEngine } from "@/hooks/useScrollEngine";
 import { shouldLoadOlderPage } from "@/features/chat/lib/chatPaging";
 
 import { selectChatEmpty } from "@/features/chat/lib/emptyChat";
+import { selectAtMainChat } from "@/stores/session-space";
 import { ChatHeadAsks, ChatLanding, ChatProposals } from "./ChatQuestions";
 import { useChatWork, useTurnsHostingBlocks } from "@/features/chat/components/chatQuestionHooks";
 import { ContinuityMark } from "@/features/chat/lib/continuityMark";
@@ -96,6 +97,7 @@ export function Messages() {
     currentSessionId === null ||
     (historyLoadedFor === currentSessionId && (!canonicalHistoryRequired || syncFailed));
   const empty = useStore(selectChatEmpty);
+  const centred = useStore((s) => !selectAtMainChat(s));
   const { engine, view, scrollRef, attachScroller } = useScrollEngine();
   const { attachContent } = engine;
   const { following, nearTail: isNearBottom } = view;
@@ -593,7 +595,7 @@ export function Messages() {
                 )}
               </div>
             )}
-            {empty && <div className="chat-empty" aria-hidden />}
+            {empty && centred && <div className="chat-empty" aria-hidden />}
           </ContinuityMark>
         </ActivityLane>
       </EdgeScroll>

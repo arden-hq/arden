@@ -12,7 +12,6 @@ import {
   type TaskProposal,
   type TaskProposalScope
 } from "@/api/taskProposals";
-import { invalidateHomeLetter } from "@/lib/data/homeChanges";
 import {
   createRemoteCollection,
   createRemoteDecisions,
@@ -139,6 +138,7 @@ function updateReviewPolling(proposalId: string, review: TaskProposalReview | nu
 
 function landReviewedProposal(proposal: TaskProposal): void {
   const key = keyOfProposal(proposal);
+  if (key === null) return;
   const held = proposalLists.get(key);
   const current = held?.value.find((row) => row.proposal_id === proposal.proposal_id);
   const staleOrSettled =
@@ -203,33 +203,32 @@ function reconcileProposalConflicts(proposals: readonly TaskProposal[]): void {
   });
 }
 
-const HOME = "home";
+type ProposalScope = Exclude<TaskProposalScope, { readonly place: "home" }>;
+type ProposalListKey = `space:${string}` | `chat:${string}`;
 
-function listKey(scope: TaskProposalScope): string {
+function listKey(scope: ProposalScope): ProposalListKey {
   switch (scope.place) {
     case "space":
       return `space:${scope.spaceId}`;
     case "chat":
       return `chat:${scope.sessionId}`;
-    case "home":
-      return HOME;
   }
 }
 
-function scopeOfKey(key: string): TaskProposalScope {
-  if (key.startsWith("space:")) return { place: "space", spaceId: key.slice("space:".length) };
-  if (key.startsWith("chat:")) return { place: "chat", sessionId: key.slice("chat:".length) };
-  return { place: "home" };
+function scopeOfKey(key: ProposalListKey): ProposalScope {
+  return key.startsWith("space:")
+    ? { place: "space", spaceId: key.slice("space:".length) }
+    : { place: "chat", sessionId: key.slice("chat:".length) };
 }
 
-function keyOfProposal(proposal: TaskProposal): string {
+function keyOfProposal(proposal: TaskProposal): ProposalListKey | null {
   if (proposal.space_id !== null) return listKey({ place: "space", spaceId: proposal.space_id });
   if (proposal.chat_session_id !== null)
     return listKey({ place: "chat", sessionId: proposal.chat_session_id });
-  return HOME;
+  return null;
 }
 
-const proposalLists = createRemoteCollection<string, readonly TaskProposal[]>({
+const proposalLists = createRemoteCollection<ProposalListKey, readonly TaskProposal[]>({
   name: "proposals",
   keyOf: (key) => key,
   read: async (key) => {
@@ -247,10 +246,6 @@ export function refreshSpaceProposals(spaceId: string): Promise<void> {
   return proposalLists.refresh(listKey({ place: "space", spaceId }));
 }
 
-export function refreshHomeProposals(): Promise<void> {
-  return proposalLists.refresh(HOME);
-}
-
 export function resyncProposals(): Promise<boolean> {
   return proposalLists.resync();
 }
@@ -259,12 +254,6 @@ export function useSpaceProposals(spaceId: string | null): RemoteRead<readonly T
   return proposalLists.useVisitEntry(
     spaceId === null ? null : listKey({ place: "space", spaceId })
   );
-}
-
-const NO_PROPOSALS: readonly TaskProposal[] = [];
-
-export function useHomeProposals(): readonly TaskProposal[] {
-  return proposalLists.useStore((state) => state.entries.get(HOME)?.value ?? NO_PROPOSALS);
 }
 
 export function useProposalReview(proposalId: string | null): ProposalReviewEntry | null {
@@ -331,7 +320,8 @@ export function recheckProposal(proposal: TaskProposal): Promise<TaskProposalRev
           conflicts: new Map(state.conflicts).set(id, { revision: proposal.revision, conflict }),
           failed: without(state.failed, id)
         }));
-        await proposalLists.refresh(keyOfProposal(proposal));
+        const key = keyOfProposal(proposal);
+        if (key !== null) await proposalLists.refresh(key);
       } else {
         useProposalStore.setState((state) => ({ failed: new Set(state.failed).add(id) }));
       }
@@ -368,16 +358,16 @@ export async function resolveProposal(
         ...(options.sessionId ? { session_id: options.sessionId } : {}),
         ...(options.spaceId === undefined ? {} : { space_id: options.spaceId })
       });
-      proposalLists.land(
-        key,
-        (held) =>
-          held && {
-            ...held,
-            value: held.value.map((row) => (row.proposal_id === id ? receipt.proposal : row))
-          }
-      );
+      if (key !== null)
+        proposalLists.land(
+          key,
+          (held) =>
+            held && {
+              ...held,
+              value: held.value.map((row) => (row.proposal_id === id ? receipt.proposal : row))
+            }
+        );
       if (receipt.task !== null) void refreshTasks({ itemId: receipt.task.item_id });
-      if (proposal.place === "home") invalidateHomeLetter();
       return receipt.proposal;
     } catch (error) {
       const conflict = taskProposalConflictOf(error);
@@ -386,7 +376,7 @@ export async function resolveProposal(
           conflicts: new Map(state.conflicts).set(id, { revision: proposal.revision, conflict }),
           failed: without(state.failed, id)
         }));
-        await proposalLists.refresh(key);
+        if (key !== null) await proposalLists.refresh(key);
       } else {
         useProposalStore.setState((state) => ({ failed: new Set(state.failed).add(id) }));
       }
@@ -403,7 +393,6 @@ function withoutMap<K, V>(map: ReadonlyMap<K, V>, key: K): ReadonlyMap<K, V> {
 }
 
 export type ProposalRowState =
-  | "held"
   | "offered"
   | "starting"
   | "later"
@@ -426,24 +415,15 @@ function proposalRowState(
   },
   now: number
 ): ProposalRowState {
-  switch (proposal.status) {
-    case "held":
-      return "held";
-    case "accepted":
-      return "started";
-    case "retired":
-      return "retired";
-    case "rejected":
-      return "skipped";
-    case "expired":
-      return "expired";
-    case "offered":
-      if (local.skipping.has(proposal.proposal_id)) return "skipping";
-      if (local.settling === "reject") return "skipped";
-      if (local.settling === "accept") return "starting";
-      if (local.settling === "later") return "later";
-      return putOffUntil(proposal) > now ? "later" : "offered";
-  }
+  if (proposal.status === "accepted") return "started";
+  if (proposal.status === "retired") return "retired";
+  if (proposal.status === "rejected") return "skipped";
+  if (proposal.status === "expired") return "expired";
+  if (local.skipping.has(proposal.proposal_id)) return "skipping";
+  if (local.settling === "reject") return "skipped";
+  if (local.settling === "accept") return "starting";
+  if (local.settling === "later") return "later";
+  return putOffUntil(proposal) > now ? "later" : "offered";
 }
 
 function putOffUntil(proposal: TaskProposal): number {

@@ -15,28 +15,33 @@ export default [
       "MessageFrame composes the shared MessageBox. That parent owns message and reply measures."
   },
   {
-    files: ["src/components/layout/Quote.tsx"],
+    files: ["src/components/layout/ReplyLine.tsx", "src/components/layout/RepliesPanel.tsx"],
     require:
       "JSXOpeningElement[name.name='button']:has(JSXAttribute[name.name='type'][value.value='button'])",
     message:
-      "Quote is the closed two-line source-navigation primitive. Its button never submits the composer."
+      "ReplyLine, ReplyCount and the replies panel items are closed buttons. They never submit the composer."
   },
   {
-    files: ["src/components/layout/Quote.tsx", "src/components/layout/MessageBox.tsx"],
+    files: [
+      "src/components/layout/ReplyLine.tsx",
+      "src/components/layout/RepliesPanel.tsx",
+      "src/components/layout/MessageBox.tsx"
+    ],
     forbid: "JSXSpreadAttribute, TSPropertySignature[key.name=/^(className|style)$/]",
     message:
-      "Quote and MessageBox have closed role props, without a per-site style or attribute spread."
+      "ReplyLine, RepliesPanel and MessageBox have closed role props, without a per-site style or attribute spread."
   },
   {
-    files: ["src/features/chat/components/ReplyQuote.tsx"],
-    require: "JSXOpeningElement[name.name='Quote']",
+    files: ["src/features/chat/components/MessageReplies.tsx"],
+    require: "JSXOpeningElement[name.name='ReplyLine']",
     message:
-      "ReplyQuote keeps source actions in the shared Quote. Geometry belongs to Quote and its parent column."
+      "MessageReplies keeps source actions in the shared ReplyLine. Geometry belongs to ReplyLine and MessageBox."
   },
   {
-    files: ["src/features/chat/components/ReplyQuote.tsx"],
+    files: ["src/features/chat/components/MessageReplies.tsx"],
     forbid: "JSXOpeningElement[name.name='button'], JSXAttribute[name.name=/^(className|style)$/]",
-    message: "ReplyQuote has no layout override or local quote markup. Use the shared Quote."
+    message:
+      "MessageReplies has no layout override or local reply markup. Use ReplyLine, ReplyCount and RepliesPanel."
   },
   {
     files: ["src/features/chat/components/MessageActions.tsx"],

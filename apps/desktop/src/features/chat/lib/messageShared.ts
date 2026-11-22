@@ -18,7 +18,7 @@ export function useRoleMessage<R extends Role>(id: string, role: R): UiMessageOf
 
 export function useSourceFocused(id: string): boolean {
   return useStore((s) =>
-    messageInSourceFocus(s.messages.get(id), s.sourceFocus, s.currentSessionId)
+    messageInSourceFocus(id, s.messages.get(id), s.sourceFocus, s.currentSessionId)
   );
 }
 

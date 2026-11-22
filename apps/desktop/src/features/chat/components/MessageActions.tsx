@@ -9,6 +9,8 @@ import {
 import { createPortal } from "react-dom";
 import { LeftToRightListBullet, PencilEdit02, Reply } from "@/components/icons";
 import { MessageBox } from "@/components/layout/MessageBox";
+import { RepliesCount, ReplyLines } from "@/features/chat/components/MessageReplies";
+import { selectReplyIndex } from "@/stores/reply-index";
 import { ActionTime } from "@/components/layout/ActionTime";
 import { useStore } from "@/stores";
 import { openWorkPeek } from "@/actions/workPeek";
@@ -27,24 +29,33 @@ export function MessageFrame({
   id,
   role,
   actions = true,
-  kind = "plain",
   children
 }: {
   readonly id: string;
   readonly role: MessageRole;
   readonly actions?: boolean;
-  readonly kind?: "plain" | "reply";
   readonly children: ReactNode;
 }) {
+  const side = role === UI_ROLE.user ? "end" : "start";
+  const replyTo = useStore((s) => selectReplyIndex(s).quotes.get(id));
   return (
-    <MessageBox kind={kind}>
-      {actions && (
-        <MessageActionTray
-          side={role === UI_ROLE.user ? "start" : "end"}
-          data-message-actions-for={id}
-          data-message-actions-role={role}
-        />
-      )}
+    <MessageBox
+      above={
+        replyTo !== undefined && replyTo.length > 0 ? (
+          <ReplyLines replyTo={replyTo} side={side} />
+        ) : undefined
+      }
+      below={<RepliesCount id={id} side={side} />}
+      tray={
+        actions && (
+          <MessageActionTray
+            side={role === UI_ROLE.user ? "start" : "end"}
+            data-message-actions-for={id}
+            data-message-actions-role={role}
+          />
+        )
+      }
+    >
       {children}
     </MessageBox>
   );

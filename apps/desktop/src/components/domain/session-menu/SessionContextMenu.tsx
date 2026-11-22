@@ -19,7 +19,7 @@ export interface SessionMenuHandlers {
   readonly newChatInSpace: (spaceId: string) => void;
   readonly rename: () => void;
   readonly togglePin: () => void;
-  readonly move: (spaceId: string | null) => void;
+  readonly move: (spaceId: string) => void;
   readonly export: (format: SessionExportFormat) => void;
   readonly archive: () => void;
 }
@@ -39,26 +39,14 @@ export function sessionMenuEntries({
   const write = (run: () => void) => () => {
     if (mutable) run();
   };
-  const targets: MenuAction[] = [
-    ...(spaceId !== null
-      ? [
-          {
-            id: "move:inbox",
-            label: "Chats (no Space)",
-            disabled: !mutable,
-            run: write(() => handlers.move(null))
-          }
-        ]
-      : []),
-    ...spaces
-      .filter((space) => space.space_id !== spaceId)
-      .map((space) => ({
-        id: `move:${space.space_id}`,
-        label: space.name,
-        disabled: !mutable,
-        run: write(() => handlers.move(space.space_id))
-      }))
-  ];
+  const targets: MenuAction[] = spaces
+    .filter((space) => space.space_id !== spaceId)
+    .map((space) => ({
+      id: `move:${space.space_id}`,
+      label: space.name,
+      disabled: !mutable,
+      run: write(() => handlers.move(space.space_id))
+    }));
 
   return [
     { id: "open", label: "Open chat", run: handlers.open },

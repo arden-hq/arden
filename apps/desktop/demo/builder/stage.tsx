@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { sendMessage } from "@/actions/messages";
-import { navigateHome, navigateToSpace, navigateToSession } from "@/actions/navigation";
+import { navigateToSpace, navigateToSession } from "@/actions/navigation";
 import { App } from "@/app/App";
 import { HandNote } from "@/app/HandNote";
 import { ICON_STROKE, IconContext } from "@/components/iconContext";
@@ -94,11 +94,6 @@ export class Stage {
   }
   async openSpace(): Promise<void> {
     await act(async () => void navigateToSpace(SPACE.key));
-    await sleep(1500);
-  }
-  async openHome(): Promise<void> {
-    await act(async () => void navigateHome());
-    await this.refocus();
     await sleep(1500);
   }
   async refocus(): Promise<void> {

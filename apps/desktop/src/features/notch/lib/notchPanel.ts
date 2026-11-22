@@ -12,6 +12,7 @@ export type NotchPanel =
       readonly place: string;
       readonly chat: boolean;
       readonly notice?: true;
+      readonly session?: string;
     }
   /**
    * `met`: the pointer has been on the card, so it closes when the pointer leaves, as any
@@ -23,6 +24,7 @@ export type NotchPanel =
 interface NotchPeek {
   readonly id: string;
   readonly place: string | undefined;
+  readonly session?: string;
   readonly failed: boolean;
 }
 
@@ -123,7 +125,12 @@ export function notchPanelReducer(state: NotchPanelState, event: NotchPanelEvent
         return {
           ...state,
           over: true,
-          panel: { kind: "card", place: panel.place, chat: panel.chat }
+          panel: {
+            kind: "card",
+            place: panel.place,
+            chat: panel.chat,
+            ...(panel.session === undefined ? {} : { session: panel.session })
+          }
         };
       if (panel.kind !== "closed") return { ...state, over: true };
       // On a closed notch with nothing to list the pointer finds nothing.
@@ -175,7 +182,13 @@ export function notchPanelReducer(state: NotchPanelState, event: NotchPanelEvent
       return {
         ...state,
         peek: event.peek,
-        panel: { kind: "card", place, chat: false, notice: true }
+        panel: {
+          kind: "card",
+          place,
+          chat: false,
+          notice: true,
+          ...(event.peek.session === undefined ? {} : { session: event.peek.session })
+        }
       };
     }
     case "notice-elapsed":

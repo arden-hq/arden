@@ -1,3 +1,4 @@
+import { isMainChat } from "@/domain/chat/sessionPresentation";
 import type { SessionListItem } from "@/api/types";
 
 export type TriageSuggestion =
@@ -24,9 +25,12 @@ export function createTriageDomainState(): TriageDomainState {
   return { filing: new Set(), filedBySession: {} };
 }
 
-export function triageSuggestion(session: SessionListItem): TriageSuggestion | undefined {
+export function triageSuggestion(
+  session: SessionListItem,
+  mainId: string | null
+): TriageSuggestion | undefined {
   const triage = session.triage;
-  if (triage == null || session.space_id != null || session.is_active) return undefined;
+  if (triage == null || !isMainChat(session, mainId) || session.is_active) return undefined;
   switch (triage.decision) {
     case "move":
       return {

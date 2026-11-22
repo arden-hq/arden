@@ -96,7 +96,6 @@
   "apps/desktop/src/features/spaces/space.css": 2,
   "apps/desktop/src/features/feedback/feedback.css": 12,
   "apps/desktop/src/features/feedback/problemReport.css": 5,
-  "apps/desktop/src/features/home/components/Home.css": 24,
   "apps/desktop/src/features/inspect/components/developer-panel.css": 6,
   "apps/desktop/src/features/memory/components/MemoryEditReview.tsx": 3,
   "apps/desktop/src/features/memory/components/MemoryNote.tsx": 3,

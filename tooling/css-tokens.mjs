@@ -538,7 +538,7 @@ for (const path of css) {
   }
 }
 
-const QUOTE_OWNER = "apps/desktop/src/components/layout/quote.css"
+const QUOTE_OWNER = "apps/desktop/src/components/layout/reply-line.css"
 const MESSAGE_BOX_OWNER = "apps/desktop/src/components/layout/message-box.css"
 const QUOTE_GEOMETRY = /(?<![-\w])(?:display|font(?:-[a-z]+)*|line-height|flex(?:-[a-z]+)*|contain|(?:min-|max-)?(?:inline-size|block-size|width|height)|padding(?:-[a-z]+)*|margin(?:-[a-z]+)*|gap|row-gap|column-gap)\s*:/
 for (const path of css) {
@@ -554,10 +554,10 @@ for (const path of css) {
       forbidden.push(`${name}  message measure belongs to components/layout/message-box.css; use MessageBox.`)
     if (
       name !== QUOTE_OWNER &&
-      selectorSubjects(rule.selector).some((subject) => /\.(?:layout-quote|board-user__quote)(?:__[\w-]+)?(?![\w-])/.test(subject)) &&
+      selectorSubjects(rule.selector).some((subject) => /\.(?:layout-reply-line|layout-reply-count)(?:__[\w-]+)?(?![\w-])/.test(subject)) &&
       QUOTE_GEOMETRY.test(rule.declarations)
     )
-      forbidden.push(`${name}  quote layout belongs to components/layout/quote.css; use Quote and let its parent place it.`)
+      forbidden.push(`${name}  reply line layout belongs to components/layout/reply-line.css; use ReplyLine and let MessageBox place it.`)
   }
 }
 
@@ -580,7 +580,7 @@ for (const path of css) {
     if (name !== TRANSCRIPT_LAYOUT_OWNER && subjects.some((subject) => /\.ask-stack(?![\w-])/.test(subject)) && /(?<![-\w])margin(?:-[a-z]+)*\s*:/.test(rule.declarations))
       forbidden.push(`${name}  AskStack has no outside margin; the actual timeline, phase or history parent places it.`)
     if (name === QUOTE_OWNER && /(?<![-\w])margin(?:-[a-z]+)*\s*:\s*(?!0(?:px)?\s*;)/.test(rule.declarations))
-      forbidden.push(`${name}  Quote owns divider padding only; MessageContent/Bubble own its sibling spacing.`)
+      forbidden.push(`${name}  ReplyLine owns its inset only; MessageBox places it above and below the message.`)
     if (name !== AUTHORED_ROWS_OWNER && subjects.some((subject) => /\.inline-rows(?![\w-])/.test(subject)) && QUOTE_GEOMETRY.test(rule.declarations))
       forbidden.push(`${name}  Authored row frame geometry belongs to layout/authored-rows.css; prose and structured parents own surrounding flow.`)
     if (/\.(?:board-report-run|board-user__content--end|agent-chat-peek__bubble)(?![\w-])|\[data-brief(?:[=\]])/.test(rule.selector))

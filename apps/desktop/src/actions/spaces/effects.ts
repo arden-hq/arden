@@ -17,7 +17,6 @@ import { restoreSpace } from "@/api/spaces";
 import { isApiStatus } from "@/api/core";
 import type { Space } from "@/api/types";
 import { refreshQuestions } from "@/stores/questions";
-import { invalidateHomeLetter } from "@/lib/data/homeChanges";
 import { showNotice } from "@/lib/toast/toast";
 import {
   navigateHome,
@@ -259,7 +258,7 @@ export async function restoreArchivedSpaces(spaceIds: ReadonlyArray<string>): Pr
   }
 }
 
-export async function moveSessionToSpace(sessionId: string, spaceId: string | null): Promise<void> {
+export async function moveSessionToSpace(sessionId: string, spaceId: string): Promise<void> {
   const s = getState();
   const from = sessionById(s.sessions, sessionId)?.space_id ?? null;
   s.setSessions(
@@ -272,15 +271,11 @@ export async function moveSessionToSpace(sessionId: string, spaceId: string | nu
   }
   try {
     await moveSessionToSpaceApi(sessionId, spaceId);
-    const spaceName =
-      spaceId === null ? null : (getState().spaces.recordsById[spaceId]?.name ?? "the Space");
+    const spaceName = getState().spaces.recordsById[spaceId]?.name ?? "the Space";
     showNotice({
-      title: spaceName === null ? "Moved to Chats" : `Filed under ${spaceName}`,
-      detail:
-        spaceName === null
-          ? "Space local folder access was removed for this Chat and its automations."
-          : "This Chat and its automations now use this Space’s local folders.",
-      ...(from === spaceId
+      title: `Filed under ${spaceName}`,
+      detail: "This Chat and its automations now use this Space’s local folders.",
+      ...(from === null || from === spaceId
         ? {}
         : {
             action: {
@@ -292,7 +287,6 @@ export async function moveSessionToSpace(sessionId: string, spaceId: string | nu
     });
     void refreshOpenSpaceDetail();
     void refreshQuestions();
-    invalidateHomeLetter();
   } catch (error) {
     void refreshSessions();
     throw error;

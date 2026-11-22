@@ -11,7 +11,6 @@ import { getState } from "@/stores";
 import { fetchAutomations } from "@/actions/automations";
 import { recoverPendingSteers } from "@/actions/messages";
 import { refreshSessions } from "@/actions/sessions";
-import { restoreReloadPlace } from "@/actions/navigation";
 import { fetchSkills } from "@/actions/skills";
 import { fetchServerConfig } from "@/actions/server";
 import { readToolCatalog } from "@/domain/tool-display";
@@ -96,7 +95,6 @@ export async function bootstrap(): Promise<void> {
   const startedAt = performance.now();
   await measureAsyncPhase("boot:service-ready", () => serviceBridge().ready());
   const serviceReadyAt = performance.now();
-  void restoreReloadPlace();
   void Promise.all([refreshSessions({ agentRoster: "background" }), sessionPages.refreshObserved()])
     .then(() => {
       console.info("[arden] initial chats", {

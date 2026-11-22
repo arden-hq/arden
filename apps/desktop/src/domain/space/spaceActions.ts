@@ -10,7 +10,8 @@ import {
 } from "@/components/icons";
 import { formatRelativePastAgo } from "@/lib/format/format";
 import { formatClock } from "@arden-hq/std/time";
-import type { SpaceDetail, SpaceSummary } from "@/api/spaces";
+import type { SpaceDetail } from "@/api/spaces";
+import type { SpaceKind } from "@arden-hq/protocol/spaces";
 
 function clock(value: string): string {
   return formatClock(new Date(value));
@@ -78,6 +79,7 @@ export type SpaceEffectAction = Extract<SpaceOfferedAction, { kind: "destination
 
 export interface SpaceActionTarget {
   readonly key: string;
+  readonly kind: SpaceKind;
   readonly title: string;
   readonly page_path: string | null;
 }
@@ -88,15 +90,17 @@ export interface SpaceActionContext {
   readonly mutable?: boolean | undefined;
   readonly panels?: readonly SpacePanel[] | undefined;
   readonly atSpaceHome?: boolean | undefined;
-  readonly onlySpace?: boolean | undefined;
 }
 
 function spaceCheckFailure(detail: SpaceDetail): string | null {
   return detail.agent?.running_since ? null : (detail.agent?.last_error ?? null);
 }
 
-export function spaceActionTarget(space: SpaceDetail | SpaceSummary): SpaceActionTarget {
-  return { key: space.key, title: space.title, page_path: space.page_path };
+export function spaceActionTarget(
+  space: Pick<SpaceDetail, "key" | "title" | "page_path">,
+  kind: SpaceKind
+): SpaceActionTarget {
+  return { key: space.key, kind, title: space.title, page_path: space.page_path };
 }
 
 export type SpaceFactMark = "working" | "failed" | "scheduled";
@@ -133,21 +137,13 @@ export function spaceFacts(detail: SpaceDetail): readonly SpaceFact[] {
   return facts;
 }
 
-const KEEP_ONE = "Keep at least one Space.";
 const STALE = "This Space didn’t refresh. Try again first.";
 const AVAILABLE: SpaceActionAvailability = { state: "available" };
 
 const ARCHIVE_UNDO: SpaceActionUndo = { label: "Undo", reverses: "archive" };
 
 function spaceActions(context: SpaceActionContext): readonly SpaceAction[] {
-  const {
-    space,
-    reach,
-    mutable = true,
-    panels = [],
-    atSpaceHome = false,
-    onlySpace = false
-  } = context;
+  const { space, reach, mutable = true, panels = [], atSpaceHome = false } = context;
   const writable: SpaceActionAvailability = mutable
     ? AVAILABLE
     : { state: "disabled", reason: STALE };
@@ -230,9 +226,8 @@ function spaceActions(context: SpaceActionContext): readonly SpaceAction[] {
     keywords: ["chats", "conversations"]
   });
 
-  let archiveAvailability: SpaceActionAvailability = writable;
-  if (reach === "typed") archiveAvailability = { state: "absent" };
-  else if (onlySpace) archiveAvailability = { state: "disabled", reason: KEEP_ONE };
+  const archiveAvailability: SpaceActionAvailability =
+    reach === "typed" || space.kind === "main" ? { state: "absent" } : writable;
   actions.push({
     kind: "async",
     id: "archive",

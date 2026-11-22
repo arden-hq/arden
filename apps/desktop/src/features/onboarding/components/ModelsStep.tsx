@@ -15,7 +15,7 @@ import { formatBytes } from "@arden-hq/std/count";
 export function ModelsStep() {
   const { state } = useLocalModels();
   const setPref = useStore((s) => s.setPref);
-  const next = () => setPref("onboarding", "space");
+  const next = () => setPref("onboarding", "kickoff");
   const [choice, setChoice] = useState({ search: true, decision: false });
   const status = state.kind === "ready" ? state.value : undefined;
   const search = status?.models.find((model) => model.kind === "embedding");

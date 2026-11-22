@@ -6,7 +6,7 @@ import { ContextMenu } from "@/components/ui/ContextMenu";
 import { menuUnder, type MenuAt } from "@/components/ui/menuAt";
 import { ICON } from "@/lib/theme/icons";
 
-export const PROPOSAL_SPACE_MENU_GROUP = "proposal-space";
+const PROPOSAL_SPACE_MENU_GROUP = "proposal-space";
 
 export function SpacePill({
   options,

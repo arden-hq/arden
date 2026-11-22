@@ -19,7 +19,7 @@ import { Swatches, type SwatchOption } from "@/components/ui/Swatches";
 import { createTabs } from "@/components/ui/Tabs";
 import type { SpaceMarkState } from "@/components/domain/space-mark/causticRenderer";
 import { SPACE_ROW_MARK_SIZE, SpaceMark } from "@/components/domain/space-mark/SpaceMark";
-import { DEFAULT_LOOK, sameLook } from "@/components/domain/space-mark/spaceLook";
+import { defaultLook, sameLook } from "@/components/domain/space-mark/spaceLook";
 import { colourPair, type Rgb } from "@/components/domain/space-mark/spacePalette";
 import { useSpaceLook } from "@/components/domain/space-mark/spaceStates";
 import { reportActionFailure } from "@/lib/format/actionFailure";
@@ -95,7 +95,7 @@ export function SpaceLookPicker({
   }, [attached, onClose]);
   const edit = (patch: Partial<SpaceMarkLook>) => setDraft((look) => ({ ...look, ...patch }));
   const save = async () => {
-    const mark = sameLook(draft, DEFAULT_LOOK) ? null : draft;
+    const mark = sameLook(draft, defaultLook(space.kind)) ? null : draft;
     await run(
       async () => {
         await updateSpaceSettings(space.key, { mark });
@@ -209,7 +209,7 @@ export function SpaceLookPicker({
             </Button>
           }
         >
-          <Button variant="secondary" size="sm" onClick={() => setDraft(DEFAULT_LOOK)}>
+          <Button variant="secondary" size="sm" onClick={() => setDraft(defaultLook(space.kind))}>
             Use default
           </Button>
           <Button variant="secondary" size="sm" onClick={() => setDraft(randomLook())}>

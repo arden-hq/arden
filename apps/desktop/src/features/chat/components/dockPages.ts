@@ -16,7 +16,8 @@ export type DockPage =
       readonly key: string;
       readonly proposal: TaskProposal;
       readonly state: "offered" | "starting";
-    };
+    }
+  | { readonly kind: "replies"; readonly key: string; readonly messageId: string };
 
 const NO_OPEN: readonly DrawnQuestion[] = [];
 const NO_TASK_APPROVALS: readonly TaskRunApproval[] = [];

@@ -412,7 +412,6 @@ export function ChatProposals({ at }: { at: ProposalPlace }) {
 
 function settledState(state: ProposalRowState): SettledProposalState | undefined {
   switch (state) {
-    case "held":
     case "offered":
     case "starting":
       return undefined;

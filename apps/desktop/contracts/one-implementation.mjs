@@ -52,7 +52,7 @@ export default [
     files: SOURCE,
     ignores: TESTS,
     forbid:
-      "JSXOpeningElement[name.name=/^(FeedbackBody|NoteCard|NoteContent|HandNoteHost|ServiceColumn|RecoveryPanel|FirstRunPage|FirstRunColumn|TourPanel|TourText|ProblemReportLayout|HomeRoom|HomeOfferLayout|EmptyMessage|NoticeSlot|ToastLayout|SplitAction)$/] > :matches(JSXAttribute[name.name=/^(className|style)$/], JSXSpreadAttribute)",
+      "JSXOpeningElement[name.name=/^(FeedbackBody|NoteCard|NoteContent|HandNoteHost|ServiceColumn|RecoveryPanel|FirstRunPage|FirstRunColumn|TourPanel|TourText|ProblemReportLayout|EmptyMessage|NoticeSlot|ToastLayout)$/] > :matches(JSXAttribute[name.name=/^(className|style)$/], JSXSpreadAttribute)",
     message:
       "Feedback, note, onboarding, service, toast, empty and notice parents have closed roles; they own spacing and control interiors."
   },
@@ -533,7 +533,7 @@ export default [
     ],
     forbid: "MemberExpression[property.name='session_type']",
     message:
-      "Ask domain/chat/sessionPresentation.ts (isConversationSession, isLooseChat, isRunCopy, isAgentSession) what kind of session this is; only it and api/ read `session_type`."
+      "Ask domain/chat/sessionPresentation.ts (isConversationSession, isMainChat, isRunCopy, isAgentSession) what kind of session this is; only it and api/ read `session_type`."
   },
   {
     files: SOURCE,
@@ -541,7 +541,7 @@ export default [
     forbid:
       "LogicalExpression[operator='&&']:has(CallExpression[callee.name='isConversationSession']):has(:matches(UnaryExpression[operator='!'] > MemberExpression[property.name='space_id'], BinaryExpression[operator=/^[!=]==?$/][left.property.name='space_id'][right.raw='null'], BinaryExpression[operator=/^[!=]==?$/][left.property.name='space_id'][right.type='Identifier'][right.name='undefined']))",
     message:
-      "A chat in no Space is isLooseChat (domain/chat/sessionPresentation.ts): it also leaves channels out. Never pair isConversationSession with a space_id check by hand."
+      "A chat filed in Main is isMainChat (domain/chat/sessionPresentation.ts): it also leaves channels and Main's own chat out. Never pair isConversationSession with a space_id check by hand."
   },
   {
     files: SOURCE,

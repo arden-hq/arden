@@ -1,5 +1,5 @@
 import { UI_ROLE } from "@/stores/types";
-import type { Role } from "@/stores";
+import type { Role } from "@/stores/types";
 import type { AssistantMessage } from "@/stores/types";
 
 interface AnswerRow {

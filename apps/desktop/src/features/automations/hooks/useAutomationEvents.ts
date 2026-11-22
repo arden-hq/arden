@@ -2,7 +2,6 @@ import { sessionById } from "@/stores/session-sets";
 import { daemonClient } from "@/api/daemon";
 import { serviceBridge } from "@/lib/desktop/bridge";
 import { serviceLifecycle } from "@/lib/desktop/serviceLifecycle";
-import { invalidateHomeLetter } from "@/lib/data/homeChanges";
 import { publishWorkChange } from "@/lib/data/workChanges";
 import { sessionPages } from "@/stores/session-pages";
 import { applyTaskWorkChanged, refreshTasks, resyncTaskScopes, useTaskStore } from "@/stores/tasks";
@@ -216,15 +215,6 @@ function handleAutomationEvent(
   if (event.type === "chat_input_committed") return undefined;
   publishAutomationEvent(event);
   const store = () => useStore.getState();
-  if (event.type === "work_changed") invalidateHomeLetter({ kind: "task", itemId: event.item_id });
-  else if (event.type === "question_changed")
-    invalidateHomeLetter({ kind: "question", questionId: event.question_id });
-  else if (
-    ["automation_finished", "session_activity", "session_blocking_work", "stream_reset"].includes(
-      event.type
-    )
-  )
-    invalidateHomeLetter("refresh");
   if (event.type === "automation_progress") {
     store().automationProgress(event.task_id, event.status);
     // oxlint-disable-next-line arden/source-contracts -- the status value the server sends, not a shown word

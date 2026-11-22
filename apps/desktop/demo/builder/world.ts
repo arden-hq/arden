@@ -4,6 +4,7 @@ import type { SessionListItem } from "@arden-hq/protocol/sessions";
 export type Json = Record<string, unknown>;
 
 export const MODEL = "gpt-6.1-sol";
+export const MAIN = { key: "main", title: "Main", conversation: "main-space" } as const;
 export const SPACE = { key: "life", title: "Life", instructions: "Bills, accounts and subscriptions.", conversation: "life-space" } as const;
 const EPOCH = Date.UTC(2026, 9, 3, 18, 0);
 
@@ -49,7 +50,8 @@ export const CHATS: readonly Json[] = [
   chatRow("life-cloud", "Cloud bill", 30),
   chatRow("life-subs", "Subscriptions", 40),
   chatRow("life-taxes", "Taxes 2026", 50),
-  chatRow(SPACE.conversation, SPACE.title, 6000, { presentation: { kind: "conversation", role: "space" } })
+  chatRow(SPACE.conversation, SPACE.title, 6000, { presentation: { kind: "conversation", role: "space" } }),
+  chatRow(MAIN.conversation, MAIN.title, 7000, { space_id: MAIN.key, presentation: { kind: "conversation", role: "space" } })
 ];
 
 export function spaceTask(id: string, text: string, extra: Partial<SpaceTask> = {}): SpaceTask {
@@ -70,23 +72,6 @@ export const TASKS: readonly SpaceTask[] = [
   spaceTask("t-cloud", "Top up the cloud account before data is deleted", { owner: "user" }),
   spaceTask("t-renewal", "Cancel the photo app renewal", { owner: "user" })
 ];
-
-const seg = (text: string, href: string | null = null) => ({ text, source_id: null, href });
-export const LETTER: Json = {
-  generation: "idle",
-  window: { id: "w1", since: "2026-10-04T08:00:00.000Z" },
-  headline: "Since your last visit",
-  next_at: "2026-10-04T18:00:00.000Z",
-  letters: [
-    { run_id: "L1", generated_at: "2026-10-04T08:00:00.000Z", window: { since: "2026-10-03T18:00:00.000Z", through: "2026-10-04T08:00:00.000Z" }, sources: [], body: { paragraphs: [
-      [seg("Your "), seg("September card statement", "arden:task/t-statement"), seg(" is in; two charges are new.")],
-      [seg("A new Mac signed in to your account last night. If it wasn’t you, the steps are in "), seg("the sign-in alert", "arden:task/t-signin"), seg(".")]
-    ] } },
-    { run_id: "L0", generated_at: "2026-10-03T18:00:00.000Z", window: { since: "2026-10-03T08:00:00.000Z", through: "2026-10-03T18:00:00.000Z" }, sources: [], body: { paragraphs: [
-      [seg("The "), seg("cloud account", "arden:task/t-cloud"), seg(" is low; its stored data is deleted in 3 days unless it’s topped up.")]
-    ] } }
-  ]
-};
 
 export const TOOLS = {
   wiki_search: { display_name: "Search Wiki", kind: "tool", source: "_wiki", execution: "runtime" },

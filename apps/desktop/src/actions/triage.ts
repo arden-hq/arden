@@ -5,14 +5,14 @@ import { refreshSessions } from "@/actions/sessions";
 import { isApiStatus } from "@/api/core";
 import { settleTriageApi, triageSessionApi } from "@/api/sessions";
 import type { SessionListItem } from "@/api/types";
-import { chatName, isLooseChat } from "@/domain/chat/sessionPresentation";
-import { invalidateHomeLetter } from "@/lib/data/homeChanges";
+import { chatName, isMainChat } from "@/domain/chat/sessionPresentation";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { hideToast, showNotice, showToast } from "@/lib/toast/toast";
 import { getState } from "@/stores";
 import { refreshQuestions } from "@/stores/questions";
 import { triageSuggestion, type TriageFiling } from "@/stores/triage-domain";
 import { sessionById } from "@/stores/session-sets";
+import { selectMainSpaceId } from "@/stores/session-space";
 
 const NO_SUGGESTION: SessionTriageDecision = {
   decision: "none",
@@ -24,7 +24,7 @@ const NO_SUGGESTION: SessionTriageDecision = {
 export async function maybeTriageChat(sessionId: string): Promise<void> {
   const state = getState();
   const session = findSession(sessionId);
-  if (session === undefined || !isLooseChat(session)) return;
+  if (session === undefined || !isMainChat(session, selectMainSpaceId(state))) return;
   const hasAssistantReply = state.order.some(
     (messageId) => state.messages.get(messageId)?.role === UI_ROLE.assistant
   );
@@ -44,14 +44,15 @@ async function triageChat(sessionId: string): Promise<void> {
       return;
     }
     const session = findSession(sessionId);
-    if (session === undefined || session.space_id != null) return;
+    if (session === undefined || !isMainChat(session, selectMainSpaceId(getState()))) return;
     patchSession(sessionId, { triage: decision });
   } catch {}
 }
 
 export async function acceptTriage(sessionId: string): Promise<void> {
   const session = findSession(sessionId);
-  const suggestion = session === undefined ? undefined : triageSuggestion(session);
+  const suggestion =
+    session === undefined ? undefined : triageSuggestion(session, selectMainSpaceId(getState()));
   if (suggestion === undefined) return;
   const state = getState();
   state.setTriageFiling(sessionId, true);
@@ -67,10 +68,8 @@ export async function acceptTriage(sessionId: string): Promise<void> {
   } catch (error) {
     const reason = reportActionFailure("file chat", error, { context: { sessionId, suggestion } });
     const refused = isApiStatus(error, 409);
-    patchSession(
-      sessionId,
-      refused ? { space_id: null, triage: NO_SUGGESTION } : { space_id: null }
-    );
+    const space_id = selectMainSpaceId(getState());
+    patchSession(sessionId, refused ? { space_id, triage: NO_SUGGESTION } : { space_id });
     getState().setTriageFiling(sessionId, false);
     resync();
     showToast({
@@ -87,7 +86,7 @@ export async function undoTriage(sessionId: string): Promise<void> {
   const filed = getState().triage.filedBySession[sessionId];
   getState().setTriageFiled(sessionId, undefined);
   hideToast(receiptId(sessionId));
-  patchSession(sessionId, { space_id: null, triage: NO_SUGGESTION });
+  patchSession(sessionId, { space_id: selectMainSpaceId(getState()), triage: NO_SUGGESTION });
   try {
     await settleTriageApi(sessionId, "undo");
     afterFiling({ created: filed?.created === true });
@@ -137,7 +136,6 @@ function afterFiling({ created }: { readonly created: boolean }): void {
   void fetchSpacesOverview();
   void refreshOpenSpaceDetail();
   void refreshQuestions();
-  invalidateHomeLetter();
   if (created) resync();
 }
 

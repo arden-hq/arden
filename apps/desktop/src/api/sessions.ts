@@ -27,7 +27,8 @@ import {
   type SessionListCursor,
   type SessionListOptions,
   type SessionExportFormat,
-  type SessionExportResponse
+  type SessionExportResponse,
+  type StartOnboardingResponse
 } from "@arden-hq/protocol/sessions";
 import { apiDecoded, isApiStatus } from "@/api/core";
 import type { Space, SessionListItem } from "@/api/types";
@@ -150,6 +151,12 @@ export async function moveSessionToSpaceApi(
   await apiDecoded(sessionRoutes.moveToSpace(sessionId), sessionDecoders.moved, {
     method: "POST",
     body: sessionRequests.moveToSpace(spaceId)
+  });
+}
+
+export function startOnboardingApi(sessionId: string): Promise<StartOnboardingResponse> {
+  return apiDecoded(sessionRoutes.onboarding(sessionId), sessionDecoders.onboardingResponse, {
+    method: "POST"
   });
 }
 

@@ -45,7 +45,6 @@ export interface ServiceState {
 
 /** Where a Go menu item goes. */
 export type GoAction =
-  | { readonly kind: "home" }
   | { readonly kind: "space"; readonly key: string }
   | { readonly kind: "place"; readonly place: "automations" | "memory" }
   | { readonly kind: "back" }

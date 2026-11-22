@@ -39,6 +39,7 @@ export function automationRecord(overrides: Partial<Automation> = {}): Automatio
 export function spaceRecord(record: Pick<Space, "space_id" | "name"> & Partial<Space>): Space {
   return {
     inference: { enabled: false },
+    kind: "ordinary",
     instructions: null,
     instructions_source: null,
     page_path: null,
@@ -55,6 +56,7 @@ export function spaceSummary(
 ): SpaceSummary {
   return {
     updated_at: "2026-01-01T00:00:00Z",
+    kind: "ordinary",
     page_path: null,
     live: false,
     pinned: false,

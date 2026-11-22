@@ -136,7 +136,7 @@ export interface ImageSite {
   readonly addedAt: string;
 }
 
-export type OnboardingStep = "privacy" | "chatgpt" | "models" | "space" | "done";
+export type OnboardingStep = "privacy" | "chatgpt" | "models" | "kickoff" | "done";
 
 export type QueuedMessageStatus = "pending" | "sending" | "failed";
 
@@ -381,15 +381,19 @@ export type UiMessageSource = Partial<
   >
 >;
 
+interface ReplyFields {
+  replyTo?: ReadonlyArray<ChatReplyContext> | undefined;
+}
+
 export type UiMessagePatch = Partial<
   Pick<
     UiMessageBase,
     "content" | "turn" | "turnId" | "sourceMessageId" | "replacesAnswer" | "beingFixed"
   >
->;
+> &
+  ReplyFields;
 
-interface PromptRowFields {
-  replyTo?: ReadonlyArray<ChatReplyContext> | undefined;
+interface PromptRowFields extends ReplyFields {
   sentFrom?: ChatSentFrom | undefined;
   images?: UiMessageImage[] | undefined;
   /** Who sent a row the person did not write (a history `interaction` row).
@@ -435,7 +439,7 @@ interface AutomationMessage extends UiMessageBase, PromptRowFields {
   };
 }
 
-export interface AssistantMessage extends UiMessageBase {
+export interface AssistantMessage extends UiMessageBase, ReplyFields {
   role: typeof UI_ROLE.assistant;
   assistantPhase?: "commentary" | "final_answer" | undefined;
 }

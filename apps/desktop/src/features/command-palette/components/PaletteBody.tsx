@@ -22,6 +22,7 @@ import { spaceListedChats } from "@/domain/chat/sessionPresentation";
 import {
   selectSessionSpaceKey,
   selectAtSpaceHome,
+  selectSpaceKind,
   selectSpaceWritable
 } from "@/stores/session-space";
 import type { SessionListItem } from "@/api/types";
@@ -142,13 +143,14 @@ function useSpacePaletteEntry(): CommandEntry | null {
   const sessions = useStore((s) => s.sessions);
   const key = sessionSpaceKey ?? openSpaceKey;
   const writable = useStore((s) => !key || selectSpaceWritable(s, key));
+  const kind = useStore((s) => (key ? selectSpaceKind(s, key) : "ordinary"));
   return useMemo(() => {
     if (!key) return null;
     const detail = detailByKey[key];
     const source = detail ?? overview?.spaces.find((row) => row.key === key);
     if (!source) return null;
     const context: SpaceActionContext = {
-      space: spaceActionTarget(source),
+      space: spaceActionTarget(source, kind),
       reach: "typed",
       mutable: writable,
       panels: ["chats"],
@@ -159,7 +161,7 @@ function useSpacePaletteEntry(): CommandEntry | null {
       )
     };
     return spacePaletteEntry(context, spaceListedChats(sessions, key));
-  }, [key, currentSessionId, pendingSessionId, detailByKey, writable, overview, sessions]);
+  }, [key, kind, currentSessionId, pendingSessionId, detailByKey, writable, overview, sessions]);
 }
 
 export function PaletteBody({

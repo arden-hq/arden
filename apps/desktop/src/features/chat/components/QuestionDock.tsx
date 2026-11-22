@@ -29,6 +29,8 @@ import { useWaitingPages, type DockPage } from "./dockPages";
 import { ForeignSource } from "./ChatQuestions";
 import { ApprovalBanner } from "./ApprovalBanner";
 import { Pager } from "@/components/ui/Pager";
+import { useOpenRepliesIn } from "@/stores/reply-index";
+import { RepliesDock } from "./MessageReplies";
 import "@/features/chat/components/ask-dock.css";
 
 const NO_PROPOSALS: readonly PlacedProposals[] = [];
@@ -44,14 +46,25 @@ export function QuestionDock({
   const focusedApproval = useStore((s) => s.focusedApproval);
   const loaded = useChatWork((work) => work?.questionsLoaded ?? false);
   const offers = useWaitingOffers();
+  const repliesId = useOpenRepliesIn(sessionId);
   const reducedMotion = useReducedMotionConfig() ?? false;
-  const pages = waiting.length > 0 ? waiting : offers;
+  const repliesKey = repliesId === null ? undefined : `replies:${repliesId}`;
+  const replies: DockPage[] =
+    repliesId === null || repliesKey === undefined
+      ? []
+      : [{ kind: "replies", key: repliesKey, messageId: repliesId }];
+  const pages = [...replies, ...(waiting.length > 0 ? waiting : offers)];
 
   const [place, setPlace] = useState<{
     key: string | undefined;
     index: number;
     focus: typeof focusedApproval;
   }>({ key: undefined, index: 0, focus: focusedApproval });
+  const [shownReplies, setShownReplies] = useState(repliesKey);
+  if (shownReplies !== repliesKey) {
+    setShownReplies(repliesKey);
+    if (repliesKey !== undefined) setPlace({ key: repliesKey, index: 0, focus: focusedApproval });
+  }
   if (place.focus !== focusedApproval) {
     setPlace({
       key:
@@ -144,11 +157,15 @@ function DockedPage({
       return <DockedAsk item={page.item} sessionId={sessionId} live={live} />;
     case "offer":
       return <DockedOffer proposal={page.proposal} state={page.state} sessionId={sessionId} />;
+    case "replies":
+      return <RepliesDock messageId={page.messageId} />;
   }
 }
 
 function dockLabel(page: DockPage): string {
   switch (page.kind) {
+    case "replies":
+      return "Replies";
     case "offer":
       return "Suggested task";
     case "approval":

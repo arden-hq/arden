@@ -16,6 +16,7 @@ import {
 import {
   chatNow,
   finishedOfEvent,
+  noticePlace,
   runningChatsOf,
   notchSessions,
   notchView,
@@ -126,7 +127,7 @@ const view = (input: { asks?: MobileAsk[]; spaces?: Space[]; loose?: LooseChat[]
 
 const keys = (places: ReadonlyArray<{ readonly key: string }>) => places.map((place) => place.key);
 
-test("places: every Space, then every chat on no Space, in the engine's order", () => {
+test("places: every Space in the engine's order; Main's chats are Main's row, not places of their own", () => {
   const shown = view({
     spaces: [space("a", "quiet"), space("b", "working"), space("c", "quiet", "", null)],
     loose: [loose("x", true), loose("y", false)]
@@ -134,22 +135,11 @@ test("places: every Space, then every chat on no Space, in the engine's order", 
   expect(shown.places).toEqual([
     { key: "space:a", name: "Space a", spaceKey: "a", sessionId: "a-home", working: false },
     { key: "space:b", name: "Space b", spaceKey: "b", sessionId: "b-home", working: true },
-    { key: "space:c", name: "Space c", spaceKey: "c", sessionId: undefined, working: false },
-    { key: "chat:x", name: "Chat x", spaceKey: undefined, sessionId: "x", working: true },
-    { key: "chat:y", name: "Chat y", spaceKey: undefined, sessionId: "y", working: false }
+    { key: "space:c", name: "Space c", spaceKey: "c", sessionId: undefined, working: false }
   ]);
-  expect(keys(shown.working)).toEqual(["space:b", "chat:x"]);
+  expect(keys(shown.listed)).toEqual(["space:a", "space:b", "space:c"]);
+  expect(keys(shown.working)).toEqual(["space:b"]);
   expect(shown.asks).toEqual([]);
-});
-
-test("the list: every Space, and no chat on no Space", () => {
-  const shown = view({
-    spaces: [space("a", "quiet"), space("b", "working")],
-    loose: Array.from({ length: 8 }, (_, index) => loose(`c${index}`, index === 7))
-  });
-  expect(keys(shown.listed)).toEqual(["space:a", "space:b"]);
-  // A chat on no Space that works still has its tile and its tab.
-  expect(keys(shown.working)).toEqual(["space:b", "chat:c7"]);
 });
 
 test("a working Space opens on the chat that runs in it, not on its own conversation", () => {
@@ -221,12 +211,12 @@ test("the notch reads every waiting or working chat and the one it shows; the qu
       [loose("x", true), loose("y", false)]
     )
   };
-  expect(notchSessions(snapshot, { extra: ["shown", "x"], list: false })).toEqual({
-    ids: ["asker", "w-home", "x", "shown"],
+  expect(notchSessions(snapshot, { extra: ["shown"], list: false })).toEqual({
+    ids: ["asker", "w-home", "shown"],
     busy: true
   });
   const listed = notchSessions(snapshot, { extra: [], list: true });
-  expect(listed.ids).toEqual(["asker", "w-home", "x", ...Array.from({ length: 8 }, (_, i) => `q${i}-home`)]);
+  expect(listed.ids).toEqual(["asker", "w-home", ...Array.from({ length: 8 }, (_, i) => `q${i}-home`)]);
   expect(notchSessions({ home: home(), spaces: spaces([space("q", "quiet")]) }, { extra: [], list: false })).toEqual({
     ids: [],
     busy: false
@@ -328,6 +318,13 @@ test("finished and failed mean what they mean for the app's notifications", () =
   expect(finishedOfEvent(told({ status: "waiting" }), at)).toBeUndefined();
   expect(finishedOfEvent(told({ chat_session_id: null }), at)).toBeUndefined();
   expect(finishedOfEvent(told({ replay: true }), at)).toBeUndefined();
+});
+
+test("a post shows in the notch as news that opens its chat", () => {
+  const at = { inFront: false };
+  const post = told({ key: "post:p1", record: "entity", status: "posted", title: "Work" });
+  expect(finishedOfEvent(post, at)).toEqual({ id: "post:p1", sessionId: "t", failed: false, opens: true });
+  expect(finishedOfEvent(told({ record: "entity", status: "paused" }), at)).toBeUndefined();
 });
 
 const run = (events: NotchPanelEvent[], from: NotchPanelState = NOTCH_PANEL_START) =>
@@ -494,4 +491,28 @@ test("the window sits at the top centre of the display and reads the menu bar's 
       workArea: { x: 1512, y: 0, width: 1920, height: 1080 }
     }).geometry
   ).toEqual({ notchWidth: 185, notchHeight: 33 });
+});
+
+test("a post's notice card shows the post's chat, not the chat that runs in its Space", () => {
+  const notice = run([
+    {
+      type: "finished",
+      opens: true,
+      peek: { id: "post:p1", place: "space:a", session: "a-home", failed: false }
+    }
+  ]);
+  expect(notice.panel).toEqual({ kind: "card", place: "space:a", chat: false, notice: true, session: "a-home" });
+  const met = run([{ type: "pointer", over: true, empty: false }], notice);
+  expect(met.panel).toEqual({ kind: "card", place: "space:a", chat: false, session: "a-home" });
+});
+
+test("a post's notice finds its Space once the snapshot lists the Space's new chat", () => {
+  const notice = { place: "chat:fresh", session: "fresh" };
+  const before = { spaces: spaces([space("a", "quiet")]), conversations: new Map() };
+  expect(noticePlace(before, notice)).toBe("chat:fresh");
+  const after = {
+    spaces: spaces([{ ...space("a", "quiet"), conversation_session_id: "fresh" }]),
+    conversations: new Map()
+  };
+  expect(noticePlace(after, notice)).toBe("space:a");
 });

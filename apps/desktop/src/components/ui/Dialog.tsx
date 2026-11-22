@@ -51,7 +51,6 @@ export interface DialogProps {
   scroll?: boolean;
   body?: "content" | "review";
   disableEscape?: boolean;
-  required?: boolean;
   elevated?: boolean;
   dismissTransientsOnOpen?: boolean;
   ariaLabel?: string;
@@ -88,7 +87,6 @@ export function Dialog({
   scroll = true,
   body = "content",
   disableEscape,
-  required = false,
   elevated = false,
   dismissTransientsOnOpen = true,
   ariaLabel,
@@ -107,7 +105,7 @@ export function Dialog({
   );
   const overlayLayer = useOverlayLayer(layerRef, present, onClose, {
     dismissTransientsOnOpen,
-    dismissDisabled: disableEscape || required,
+    dismissDisabled: disableEscape,
     sharedScrim: true,
     sharedScrimOpen: open,
     scrimTone
@@ -186,7 +184,7 @@ export function Dialog({
                     status={header.status}
                     statusTone={header.statusTone && statusToneOf(header.statusTone)}
                     actions={header.actions}
-                    onClose={required ? undefined : onClose}
+                    onClose={onClose}
                     closeLabel={header.closeLabel}
                   />
                 )}
