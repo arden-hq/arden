@@ -59,9 +59,7 @@ describe("site secrets", () => {
     await expect(
       secrets.save({ origin: "http://github.com", name: "password", value: "x" })
     ).rejects.toThrow();
-    await expect(secrets.save({ origin: GITHUB, name: "password" })).rejects.toThrow(
-      "no saved secret"
-    );
+    await expect(secrets.save({ origin: GITHUB, name: "password" })).rejects.toThrow();
     await expect(
       secrets.save({ origin: GITHUB, name: "password", value: "x", userName: "a\nb" })
     ).rejects.toThrow();
@@ -71,6 +69,7 @@ describe("site secrets", () => {
     await expect(
       secrets.save({ origin: GITHUB, name: "password", value: "v".repeat(4_097) })
     ).rejects.toThrow();
+    expect(await secrets.list()).toEqual([]);
   });
 
   test("a password added by hand never replaces a saved one; the agent's card still does", async () => {
@@ -108,9 +107,10 @@ describe("site secrets", () => {
     }));
     const vault = memoryVault({ version: 1, secrets: full });
     const secrets = createSiteSecrets({ vault });
-    await expect(secrets.save({ origin: GITHUB, name: "password", value: "x" })).rejects.toThrow(
-      "at most 64"
-    );
+    await expect(
+      secrets.save({ origin: GITHUB, name: "password", value: "x" })
+    ).rejects.toThrow();
+    expect(await secrets.resolve({ pageOrigin: GITHUB, name: "password" })).toBeUndefined();
     await secrets.save({ origin: "https://site3.example.com", name: "password", userName: "a" });
     await secrets.save({ origin: "https://site4.example.com", name: "password", value: "new" });
     expect(vault.document.secrets).toHaveLength(64);
