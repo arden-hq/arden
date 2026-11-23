@@ -58,7 +58,7 @@
   "apps/desktop/src/features/automations/components/LiveUpdatesStatus.tsx": 4,
   "apps/desktop/src/features/automations/components/NewAutomationMenu.tsx": 2,
   "apps/desktop/src/features/automations/components/automations-home.css": 38,
-  "apps/desktop/src/features/automations/components/automations-workspace.css": 35,
+  "apps/desktop/src/features/automations/components/automations-workspace.css": 34,
   "apps/desktop/src/features/browser-procedures/components/BrowserProcedures.tsx": 3,
   "apps/desktop/src/features/browser/browser.css": 48,
   "apps/desktop/src/features/browser/components/SitePermissionPrompt.tsx": 1,

@@ -446,6 +446,22 @@ shrinkOnly(
     `${name}  ${now} negative inline margins (baseline ${was}): a piece never moves itself out of its box. It states how far in what is seen of it stands (--hang-start / --hang-end) and its container places it (components/layout/layout.css, Hangs, from the container).`
 )
 
+const ZERO_INLINE = /(?<![-\w])margin(?:-inline(?:-start|-end)?|-left|-right)?\s*:\s*0(?:px)?(?:\s+0(?:px)?){0,3}\s*(?:!important\s*)?(?=[;}])/g
+const ZERO_INLINE_TW = /(?<![\w[-])m[xlrse]?-0(?![-\w.])/g
+const zeroCounts = {}
+for (const path of [...css, ...ts]) {
+  const name = relative(root, path)
+  const found = text(path).match(path.endsWith(".css") ? ZERO_INLINE : ZERO_INLINE_TW) ?? []
+  if (found.length > 0) zeroCounts[name] = found.length
+}
+shrinkOnly(
+  { root, forbidden },
+  "zero-margins",
+  zeroCounts,
+  (name, now, was) =>
+    `${name}  ${now} zeroed inline margins (baseline ${was}): the base reset already zeroes margins, and the container's text line (components/layout/layout.css, .content-line) places each piece. Zeroing one pulls its text off that line; set only the block side if one is needed.`
+)
+
 const ROW_SCALE_OWNER = "apps/desktop/src/components/layout/row-list.css"
 const PANEL_ROWS_OWNER = "apps/desktop/src/components/layout/panel-rows.css"
 const ROW_SCALE = /--row-(gap|column-gap|lead-size)\s*:\s*([^;]+);/g
