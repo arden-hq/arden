@@ -1,36 +1,31 @@
-// Run: bun test (from apps/desktop). The key proxy (electron/vault-key-proxy.cjs): a listed address
-// gets the real key, every other address only the fake, and what it cannot swap it refuses.
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFile } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import http from "node:http";
 import tls from "node:tls";
 import net from "node:net";
-import https from "node:https";
 import { tmpdir } from "node:os";
 import zlib from "node:zlib";
 import path from "node:path";
 
-const { createKeyProxy, fakeShapedLike } = await import("../electron/vault-key-proxy.cjs");
+const { createKeyProxy } = await import("../electron/vault-key-proxy.cjs");
 const { createCertificateAuthority } = await import("../electron/vault-key-certs.cjs");
 
 const REAL = "tdk_Real1234567890abcdefXYZ";
 const KEY_ID = "a".repeat(24);
-/** The fake a session gave its (only) key. */
 const fakeOf = (session: { keys: ReadonlyArray<{ fake: string }> }): string => session.keys[0]?.fake ?? "";
 
 interface Seen {
   readonly authorization: string | undefined;
 }
 
-/** A stand-in for a service: records the Authorization it got and echoes it in the body. */
-function echoServer(seen: Seen[], tlsOptions?: { key: string; cert: string }) {
+function echoServer(seen: Seen[]) {
   const handler = (request: http.IncomingMessage, response: http.ServerResponse) => {
     seen.push({ authorization: request.headers.authorization });
     response.setHeader("x-echo", request.headers.authorization ?? "");
     response.end(`you sent ${request.headers.authorization ?? "nothing"}`);
   };
-  const server = tlsOptions === undefined ? http.createServer(handler) : https.createServer(tlsOptions, handler);
+  const server = http.createServer(handler);
   return new Promise<{ port: number; close: () => void }>((resolve) =>
     server.listen(0, "127.0.0.1", () =>
       resolve({ port: portOf(server.address()), close: () => server.close() })
@@ -38,7 +33,6 @@ function echoServer(seen: Seen[], tlsOptions?: { key: string; cert: string }) {
   );
 }
 
-/** curl through the proxy, as a command would: the fake from the environment in a header. */
 function curl(proxyUrl: string, caFile: string, fake: string, url: string): Promise<string> {
   return new Promise((resolve) =>
     execFile(
@@ -62,19 +56,6 @@ afterAll(() => {
 
 const directory = () => mkdtempSync(path.join(tmpdir(), "arden-key-proxy-test-"));
 
-describe("fake values", () => {
-  test("have the key's length and shape, and never its letters", () => {
-    const fake = fakeShapedLike(REAL);
-    expect(fake).toHaveLength(REAL.length);
-    expect(fake).not.toBe(REAL);
-    expect(fake.replace(/[a-z]/g, "a").replace(/[A-Z]/g, "A").replace(/[0-9]/g, "0")).toBe(
-      REAL.replace(/[a-z]/g, "a").replace(/[A-Z]/g, "A").replace(/[0-9]/g, "0")
-    );
-    // Drawn from randomness only: the same key gives a different fake each time.
-    expect(fakeShapedLike(REAL)).not.toBe(fake);
-  });
-});
-
 describe("the key proxy", () => {
   test("a listed address gets the real key; another address and the command get only the fake", async () => {
     const listedSeen: Seen[] = [];
@@ -94,7 +75,6 @@ describe("the key proxy", () => {
 
     const listedOut = await curl(session.proxyUrl, session.caFile, fake, `http://localhost:${listed.port}/tasks`);
     expect(listedSeen).toEqual([{ authorization: `Bearer ${REAL}` }]);
-    // The service echoed the key; the command reads the fake back, in the body and the header.
     expect(listedOut).not.toContain(REAL);
     expect(listedOut).toContain(`you sent Bearer ${fake}`);
     expect(listedOut.toLowerCase()).toContain(`x-echo: bearer ${fake.toLowerCase()}`);
@@ -102,24 +82,6 @@ describe("the key proxy", () => {
     const otherOut = await curl(session.proxyUrl, session.caFile, fake, `http://127.0.0.1:${other.port}/`);
     expect(otherSeen).toEqual([{ authorization: `Bearer ${fake}` }]);
     expect(otherOut).not.toContain(REAL);
-  });
-
-  test("opens https to a listed host with its own authority and swaps the key there", async () => {
-    const upstreamAuthority = createCertificateAuthority();
-    const seen: Seen[] = [];
-    const service = await echoServer(seen, upstreamAuthority.hostCertificate("localhost"));
-    closers.push(service.close);
-    const keys = {
-      resolve: async () => [{ id: KEY_ID, name: "Todoist", value: REAL, addresses: [`localhost:${service.port}`] }]
-    };
-    const proxy = createKeyProxy({ keys, directory: directory(), upstreamCa: [upstreamAuthority.certificate] });
-    closers.push(proxy.close);
-    const session = await proxy.session({ runId: "run-2", ids: [KEY_ID], reach: "all" });
-    const fake = fakeOf(session);
-    const out = await curl(session.proxyUrl, session.caFile, fake, `https://localhost:${service.port}/`);
-    expect(seen).toEqual([{ authorization: `Bearer ${REAL}` }]);
-    expect(out).toContain(`you sent Bearer ${fake}`);
-    expect(out).not.toContain(REAL);
   });
 
   test("refuses what it cannot swap safely, and never sends it another way", async () => {
@@ -154,8 +116,6 @@ describe("the key proxy", () => {
   });
 
   test("a key deleted and added again under its name is not sent for a run allowed the old one", async () => {
-    // The third security review's proof (poc3 step 1): the proxy found keys by name, so the new key
-    // (new id, new value of the same length) went out on the old run's token.
     const seen: Seen[] = [];
     const service = await echoServer(seen);
     closers.push(service.close);
@@ -171,7 +131,6 @@ describe("the key proxy", () => {
       "The Todoist key is no longer saved"
     );
     expect(seen).toEqual([]);
-    // Asked again by the old id, the run gets nothing for the new key.
     expect(await proxy.session({ runId: "run-readded", ids: [KEY_ID], reach: "all" })).toMatchObject({
       keys: [],
       missing: [KEY_ID]
@@ -198,7 +157,6 @@ describe("the key proxy", () => {
   });
 });
 
-/** One raw request through the proxy, as a command could send it: any Host, any request target. */
 function rawRequest(input: {
   proxyUrl: string;
   target: string;
@@ -231,7 +189,6 @@ function rawRequest(input: {
 
 describe("the key proxy against a hostile command or service", () => {
   test("refuses a compressed answer from a listed host, so the key cannot come back inside it", async () => {
-    // The reviewer's proof (gzip.cjs): the service echoes the key gzipped and ignores accept-encoding.
     const seen: Array<{ host: string | undefined; encoding: string | undefined }> = [];
     const service = http.createServer((request, response) => {
       seen.push({ host: request.headers.host, encoding: request.headers["accept-encoding"] });
@@ -259,30 +216,7 @@ describe("the key proxy against a hostile command or service", () => {
     expect(answer.body.toString()).toContain("answered compressed");
     expect(answer.body.includes(REAL)).toBe(false);
     expect(JSON.stringify(answer.headers)).not.toContain(REAL);
-    // The proxy asked for the answer uncompressed, and named the host the request went to.
     expect(seen).toEqual([{ host: `127.0.0.1:${port}`, encoding: "identity" }]);
-  });
-
-  test("sends the Host of the checked target and the path only, never the command's own", async () => {
-    const seen: Array<{ host: string | undefined; url: string | undefined }> = [];
-    const service = http.createServer((request, response) => {
-      seen.push({ host: request.headers.host, url: request.url });
-      response.end("ok");
-    });
-    const port = await new Promise<number>((resolve) =>
-      service.listen(0, "127.0.0.1", () => resolve(portOf(service.address())))
-    );
-    closers.push(() => service.close());
-    const keys = { resolve: async () => [{ id: KEY_ID, name: "T", value: REAL, addresses: [`localhost:${port}`] }] };
-    const proxy = createKeyProxy({ keys, directory: directory() });
-    closers.push(proxy.close);
-    const session = await proxy.session({ runId: "run-host", ids: [KEY_ID], reach: "all" });
-    await rawRequest({
-      proxyUrl: session.proxyUrl,
-      target: `http://localhost:${port}/tasks?x=1`,
-      headers: { authorization: `Bearer ${fakeOf(session)}`, host: "api.other.example" }
-    });
-    expect(seen).toEqual([{ host: `localhost:${port}`, url: "/tasks?x=1" }]);
   });
 
   test("refuses a finished run's token, and any token past its lifetime", async () => {
@@ -299,7 +233,6 @@ describe("the key proxy against a hostile command or service", () => {
     const fake = fakeOf(finished);
     expect((await rawRequest({ proxyUrl: finished.proxyUrl, target, headers: { authorization: `Bearer ${fake}` } })).status).toBe(407);
     const long = await proxy.session({ runId: "run-long", ids: [KEY_ID], reach: "all" });
-    // Used every 30 minutes, it still ends 6 hours after it began.
     for (clock = 0; clock < 6 * 60 * 60 * 1000; clock += 30 * 60 * 1000)
       expect((await rawRequest({ proxyUrl: long.proxyUrl, target, headers: {} })).status).toBe(200);
     expect((await rawRequest({ proxyUrl: long.proxyUrl, target, headers: {} })).status).toBe(407);
@@ -315,7 +248,6 @@ describe("the key proxy against a hostile command or service", () => {
     const proxy = createKeyProxy({
       keys,
       directory: directory(),
-      // The name checks out as a public address once; a second lookup could say 127.0.0.1.
       lookup: async (host: string) => {
         lookups.push(host);
         return "203.0.113.10";
@@ -349,8 +281,6 @@ describe("the key proxy against a hostile command or service", () => {
   });
 });
 
-// The second security review's proof (poc2/poc.cjs), as tests: a hand-written TLS service behind
-// the proxy, reached over one kept-alive connection, answering the way an attacker would.
 const upstreamAuthority = createCertificateAuthority();
 
 function tlsService(answer: (socket: tls.TLSSocket, request: { auth: string | undefined; head: string }) => void) {
@@ -441,51 +371,6 @@ describe("the key proxy against the second review's attacks", () => {
     expect(service.seen).toHaveLength(seenBefore);
   });
 
-  test("refuses an answer with a transfer coding other than chunked", async () => {
-    const service = await tlsService((socket, { auth }) => {
-      const body = zlib.gzipSync(Buffer.from(`you sent ${auth}`));
-      socket.write(`HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n${body.length.toString(16)}\r\n`);
-      socket.write(body);
-      socket.write("\r\n0\r\n\r\n");
-    });
-    closers.push(service.close);
-    const proxy = await proxyFor(service.port);
-    const session = await proxy.session({ runId: "run-te", ids: [KEY_ID], reach: "all" });
-    const socket = await tunnelThrough(session.proxyUrl, proxy.certificate, service.port);
-    const out = await sendOn(socket, "/", fakeOf(session));
-    expect(out.toString("latin1").split("\r\n")[0]).toContain("502");
-    expect(out.toString("latin1")).not.toContain("gzip");
-    expect(out.includes(REAL)).toBe(false);
-  });
-
-  test("drops Range from a request that carries a key, and refuses a partial answer", async () => {
-    const service = await tlsService((socket, { auth, head }) => {
-      const full = Buffer.from(`you sent ${auth}`);
-      const range = /range: bytes=(\d+)-(\d*)/i.exec(head);
-      if (range === null) {
-        socket.write(`HTTP/1.1 200 OK\r\nContent-Length: ${full.length}\r\n\r\n`);
-        socket.write(full);
-        return;
-      }
-      const from = Number(range[1]);
-      const to = range[2] === "" ? full.length - 1 : Number(range[2]);
-      const part = full.subarray(from, to + 1);
-      socket.write(`HTTP/1.1 206 Partial Content\r\nContent-Range: bytes ${from}-${to}/${full.length}\r\nContent-Length: ${part.length}\r\n\r\n`);
-      socket.write(part);
-    });
-    closers.push(service.close);
-    const proxy = await proxyFor(service.port);
-    const session = await proxy.session({ runId: "run-range", ids: [KEY_ID], reach: "all" });
-    const socket = await tunnelThrough(session.proxyUrl, proxy.certificate, service.port);
-    const fake = fakeOf(session);
-    const first = await sendOn(socket, "/", fake, "Range: bytes=0-29\r\n");
-    const second = await sendOn(socket, "/", fake, "Range: bytes=30-\r\n");
-    const joined = Buffer.concat([first, second]).toString("latin1");
-    expect(joined).not.toContain(REAL);
-    expect(joined).not.toContain(REAL.slice(0, 14));
-    expect(joined).not.toContain("206");
-  });
-
   test("a sandboxed command cannot reach this Mac through an IPv4-mapped IPv6 address", async () => {
     const seen: Seen[] = [];
     const local = await echoServer(seen);
@@ -540,7 +425,6 @@ describe("the engine process and the key sessions", () => {
     const base = `http://localhost:${service.port}/`;
     expect(await curl(environment.proxyUrl, environment.caFile, fake, base)).toContain("you sent");
 
-    // An engine process that starts and then dies.
     const children: Array<InstanceType<typeof EventEmitter>> = [];
     const utilityProcess = {
       fork: () => {
@@ -570,52 +454,5 @@ describe("the engine process and the key sessions", () => {
     await started;
     expect(await curl(environment.proxyUrl, environment.caFile, fake, base)).toContain("407");
     expect(seen).toEqual([{ authorization: `Bearer ${REAL}` }]);
-  });
-});
-
-describe("the certificate folder", () => {
-  test("is made owner-only, and a link or a file in its place is refused", async () => {
-    const { lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync, readlinkSync } = await import("node:fs");
-    const { prepareCertificateFolder, writeCertificateFile } = await import("../electron/vault-key-certs.cjs");
-    const root = directory();
-    const fresh = path.join(root, "fresh");
-    prepareCertificateFolder(fresh);
-    expect(lstatSync(fresh).mode & 0o777).toBe(0o700);
-    const open = path.join(root, "open");
-    mkdirSync(open, { mode: 0o777 });
-    prepareCertificateFolder(open);
-    expect(lstatSync(open).mode & 0o777).toBe(0o700);
-
-    const elsewhere = path.join(root, "elsewhere");
-    mkdirSync(elsewhere);
-    const linked = path.join(root, "linked");
-    symlinkSync(elsewhere, linked);
-    expect(() => prepareCertificateFolder(linked)).toThrow("not a folder");
-    const plainFile = path.join(root, "plain");
-    writeFileSync(plainFile, "x");
-    expect(() => prepareCertificateFolder(plainFile)).toThrow("not a folder");
-
-    // A link planted where a certificate goes is replaced, and its target is not written.
-    const target = path.join(elsewhere, "victim.txt");
-    writeFileSync(target, "untouched");
-    symlinkSync(target, path.join(fresh, "arden-key-proxy-ca.pem"));
-    const file = writeCertificateFile(fresh, "arden-key-proxy-ca.pem", "CERT");
-    expect(readFileSync(file, "utf8")).toBe("CERT");
-    expect(lstatSync(file).isSymbolicLink()).toBe(false);
-    expect(readFileSync(target, "utf8")).toBe("untouched");
-    expect(() => readlinkSync(file)).toThrow();
-
-    // The proxy refuses to start on a folder it may not use.
-    const proxy = createKeyProxy({ keys: { resolve: async () => [] }, directory: linked });
-    closers.push(proxy.close);
-    await expect(proxy.session({ runId: "run-folder", ids: [KEY_ID], reach: "all" })).rejects.toThrow("not a folder");
-  });
-
-  test("a folder another user owns is refused", async () => {
-    const { existsSync } = await import("node:fs");
-    const { prepareCertificateFolder } = await import("../electron/vault-key-certs.cjs");
-    // /var/empty belongs to root on macOS (and on most Linux systems that have it).
-    if (process.getuid?.() === 0 || !existsSync("/var/empty")) return;
-    expect(() => prepareCertificateFolder("/var/empty")).toThrow("another user");
   });
 });

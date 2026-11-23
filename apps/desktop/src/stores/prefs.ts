@@ -82,7 +82,7 @@ function onboardingStepOf(value: unknown): OnboardingStep {
   return isOnboardingStep(value) ? value : "done";
 }
 
-export function decodePrefs(value: unknown): Prefs | undefined {
+function decodePrefs(value: unknown): Prefs | undefined {
   if (!isRecord(value) || value.prefsVersion !== PREFS_VERSION) return undefined;
   const cornerProfile = value.cornerProfile === "squircle" ? "round" : value.cornerProfile;
   if (

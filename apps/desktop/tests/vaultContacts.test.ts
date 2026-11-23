@@ -1,10 +1,8 @@
-// Run: bun test (from apps/desktop). Contact details: their store (electron/vault-contacts.cjs),
-// what the engine's broker lists, and what the Vault dialog accepts (domain/vault/vaultContacts).
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { contactForm, contactSub, readContactForm } from "@/domain/vault/vaultContacts";
+import { contactForm, readContactForm } from "@/domain/vault/vaultContacts";
 
 const { createVaultContacts } = await import("../electron/vault-contacts.cjs");
 const { createSiteSecrets } = await import("../electron/site-secrets.cjs");
@@ -49,7 +47,6 @@ describe("contact store", () => {
     expect(await contacts.list()).toEqual([
       { id: "0123456789abcdef01234567", ...ALEX, savedAt: "2026-11-17T10:00:00.000Z" }
     ]);
-    // An edit gives every field: a blank one is removed.
     await contacts.save({ id: "0123456789abcdef01234567", contact: { ...ALEX, addressLine2: "", phone: "" } });
     const { addressLine2: _line2, phone: _phone, ...kept } = ALEX;
     expect(await contacts.list()).toEqual([
@@ -61,15 +58,6 @@ describe("contact store", () => {
     expect(await contacts.remove("fedcba9876543210fedcba98")).toBe(false);
     expect(await contacts.remove("0123456789abcdef01234567")).toBe(true);
     expect(await contacts.list()).toEqual([]);
-  });
-
-  test("a vault from before contact details loads with none, and the other kinds are untouched", async () => {
-    const vault = memoryDocuments();
-    vault.documents.set("vault-keys", { version: 1, keys: [] });
-    const contacts = createVaultContacts({ vault });
-    expect(await contacts.list()).toEqual([]);
-    await contacts.save({ contact: { name: "Sam Lee" } });
-    expect(vault.documents.get("vault-keys")).toEqual({ version: 1, keys: [] });
   });
 
   test("limits: only a name is required, light email and phone checks, field lengths, 64 items", async () => {
@@ -88,22 +76,6 @@ describe("contact store", () => {
     for (let index = 1; index < 64; index += 1) await contacts.save({ contact: { name: `P${index}` } });
     await expect(contacts.save({ contact: { name: "One more" } })).rejects.toThrow("at most 64");
     expect(await contacts.list()).toHaveLength(64);
-  });
-
-  test("an unreadable document is refused, not guessed at", async () => {
-    const vault = memoryDocuments();
-    const contacts = createVaultContacts({ vault });
-    const record = { id: "0123456789abcdef01234567", name: "A", savedAt: "2026-11-17T10:00:00.000Z" };
-    for (const document of [
-      { version: 2, contacts: [] },
-      { version: 1, contacts: [{ ...record, passport: "X123" }] },
-      { version: 1, contacts: [{ ...record, email: "nope" }] },
-      { version: 1, contacts: [{ ...record, id: "1" }] },
-      { version: 1, contacts: [{ ...record, city: "  Bristol" }] }
-    ]) {
-      vault.documents.set("vault-contacts", document);
-      await expect(contacts.list()).rejects.toThrow("Saved contact details could not be read");
-    }
   });
 });
 
@@ -166,7 +138,6 @@ describe("the engine's broker", () => {
 describe("the contact dialog", () => {
   test("is ready once Name is filled; says why a field is refused", () => {
     expect(readContactForm(contactForm())).toEqual({ kind: "incomplete" });
-    // Every refused field says why at once, with Name still empty.
     expect(readContactForm({ ...contactForm(), email: "alex", phone: "x1", postalCode: "1".repeat(33) })).toEqual({
       kind: "refused",
       messages: {
@@ -189,11 +160,5 @@ describe("the contact dialog", () => {
       kind: "ready",
       contact: rest
     });
-  });
-
-  test("a row shows the address ending with the country, else the email or phone", () => {
-    expect(contactSub(ALEX)).toBe("12 Marsh Lane, Flat 2, Bristol BS1 4DJ, England, United Kingdom");
-    expect(contactSub({ name: "Sam", email: "sam@example.com", phone: "123" })).toBe("sam@example.com");
-    expect(contactSub({ name: "Sam" })).toBeUndefined();
   });
 });

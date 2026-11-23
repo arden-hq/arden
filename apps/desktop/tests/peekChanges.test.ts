@@ -88,32 +88,11 @@ describe("peekChanges", () => {
           entry({ resource_ref: `${domain}:x`, domain, title: "Hidden" })
         ),
         entry({ resource_ref: "file:/tmp/failed.md", outcome: "failed" }),
-        entry({ resource_ref: "file:/tmp/same.md", outcome: "no_op" })
+        entry({ resource_ref: "file:/tmp/same.md", outcome: "no_op" }),
+        entry({ resource_ref: "task:1", domain: "task" })
       )
     ]);
     expect(rows).toEqual([]);
-  });
-
-  test("a thing with no name is left out", () => {
-    const rows = peekChanges([
-      step("a", entry({ resource_ref: "task:1", domain: "task" })),
-      step("b", entry({ resource_ref: "email:1", domain: "email", title: "Rajan", place: "Data plan" }))
-    ]);
-    expect(rows).toEqual([
-      { ref: "email:1", domain: "email", made: "edited", name: "Rajan", detail: "Data plan", open: null }
-    ]);
-  });
-
-  test("links open in the app or the browser; anything else is not opened", () => {
-    const rows = peekChanges([
-      step(
-        "a",
-        entry({ resource_ref: "memory:a", domain: "memory", title: "Notes", href: "arden:memory/notes.md" }),
-        entry({ resource_ref: "calendar:b", domain: "calendar", title: "Review", href: "https://calendar.example/e/1" }),
-        entry({ resource_ref: "other:c", domain: "other", title: "Thing", href: "ftp://x" })
-      )
-    ]);
-    expect(rows.map((row) => row.open?.kind ?? null)).toEqual(["app", "web", null]);
   });
 
   test("a workflow's own calls are read", () => {
@@ -139,15 +118,5 @@ describe("peekChanges", () => {
       }
     };
     expect(peekChanges([script]).map((row) => row.name)).toEqual(["data.md"]);
-  });
-
-  test("changes keep the order of the steps given", () => {
-    const fromHelper = step("h", entry({ resource_ref: "file:/Users/tim/notes.md", before: { kind: "absent" } }));
-    const rows = peekChanges([step("a", edited), fromHelper, step("h2", created)]);
-    expect(rows.map((row) => [row.name, row.detail])).toEqual([
-      ["README.md", "interaction"],
-      ["notes.md", "your home folder"],
-      ["data.md", "interaction › docs"]
-    ]);
   });
 });

@@ -163,7 +163,7 @@ export function serverFormWords(
 }
 
 /** Every check result as its sentence. `host`: the address's host, which unreachable names. */
-export function checkWords(check: ChatEndpointCheck, host: string): CheckWords {
+function checkWords(check: ChatEndpointCheck, host: string): CheckWords {
   switch (check.result) {
     case "works":
       return hintWords(`Works. ${modelCount(check.models.length)}.`);

@@ -500,7 +500,6 @@ module.exports = {
   afterHandover,
   watchLeaving,
   clickPay,
-  expiryTyped,
   findCardFields,
   findPayButton,
   focusedCardFrameIs,

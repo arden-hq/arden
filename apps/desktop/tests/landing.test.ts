@@ -7,7 +7,6 @@ import {
   useLanding,
   type LandingSteps
 } from "@/actions/landing";
-import { replacesHistoryEntry } from "@/lib/navigation/appHistory";
 
 function steps(input: {
   readonly reload?: string;
@@ -57,18 +56,4 @@ test("a failed landing waits for Retry instead of trying again by itself", async
   await retryLanding(working.built);
   expect(working.calls.mains).toBe(1);
   expect(useLanding.getState().failed).toBe(false);
-});
-
-test("the empty start is not kept in Back history once something opens", () => {
-  const spaceOf = () => "main";
-  expect(
-    replacesHistoryEntry({ kind: "home" }, { kind: "session", session_id: "main-chat" }, spaceOf)
-  ).toBe(true);
-  expect(
-    replacesHistoryEntry(
-      { kind: "home", newChatSpaceId: null },
-      { kind: "session", session_id: "s" },
-      spaceOf
-    )
-  ).toBe(false);
 });

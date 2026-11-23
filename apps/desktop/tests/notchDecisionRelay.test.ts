@@ -106,6 +106,7 @@ test("only the notch can answer, and only the main page can listen", () => {
   const page = new Page();
   const stranger = new Page();
   relay.open(page);
+  expect(ipc.notch.listening.trust).toBe("main-window");
   relay.listening(stranger);
   relay.decide(start, stranger);
   relay.listening(page);

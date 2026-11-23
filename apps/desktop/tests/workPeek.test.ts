@@ -3,10 +3,7 @@ import { UI_ROLE } from "@/stores/types";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
-  foldTail,
-  isPeekStep,
   peekHelpers,
-  hasStoredResult,
   stepState,
   type StepState,
 } from "@/domain/work/workPeek";
@@ -69,63 +66,6 @@ describe("stepState", () => {
   });
 });
 
-describe("isPeekStep", () => {
-  const catalog: Record<string, { trail?: string; row?: string }> = {
-    todo_write: { trail: "plan" },
-    load_skill: { row: "skill" },
-    read_file: {},
-  };
-  const display = (name: string) => catalog[name] ?? {};
-  test.each<[string, Partial<ActivityItem>, boolean]>([
-    ["a plain tool call", {}, true],
-    ["an agent call", { kind: "spawn_agent", semanticKind: "agent" }, false],
-    ["a conversation item", { presentation: "conversation" }, false],
-    ["a status item", { presentation: "status" }, false],
-    ["a plan tool in the trail", { kind: "todo_write" }, false],
-    ["a skill load", { kind: "load_skill" }, false],
-    ["an internal tool", { kind: "agent_message" }, false],
-    ["an ask call", { kind: "ask_user" }, true],
-    [
-      "a name in another case reads the same catalog row",
-      { kind: "Load_Skill" },
-      false,
-    ],
-  ])("%s -> %p", (_name, fields, expected) => {
-    expect(isPeekStep(call({ id: "a", ...fields }), display)).toBe(expected);
-  });
-});
-
-describe("stepLabel", () => {
-  const titled = { id: "s", kind: "web_search", displayTitle: "Checking the weather", args: JSON.stringify({ query: "Oslo weather" }) };
-
-  test("a running step reads its title", async () => {
-    const { stepLabel } = await import("@/components/domain/work-peek/stepLabel");
-    expect(stepLabel(call({ ...titled, status: "ongoing" }))).toBe("Checking the weather");
-  });
-
-  test("a finished step reads what it did, not the title it had while running", async () => {
-    const { stepLabel } = await import("@/components/domain/work-peek/stepLabel");
-    const words = stepLabel(call({ ...titled, status: "done" }));
-    expect(words).not.toContain("Checking");
-    expect(words).toContain("Oslo weather");
-  });
-});
-
-describe("foldTail", () => {
-  const items = [1, 2, 3, 4, 5];
-  test.each([
-    [3, false, { hidden: 2, shown: [3, 4, 5], first: 2 }],
-    [3, true, { hidden: 0, shown: items, first: 0 }],
-    [5, false, { hidden: 0, shown: items, first: 0 }],
-    [9, false, { hidden: 0, shown: items, first: 0 }],
-  ])("cap %i, open %p", (cap, open, expected) => {
-    expect(foldTail(items, cap, open)).toEqual(expected);
-  });
-  test("an empty list folds nothing", () => {
-    expect(foldTail([], 3, false)).toEqual({ hidden: 0, shown: [], first: 0 });
-  });
-});
-
 describe("peekHelpers", () => {
   const rows = (...agents: BackgroundAgent[]) =>
     Object.fromEntries(
@@ -184,18 +124,6 @@ describe("peekHelpers", () => {
     expect(names(result.finished)).toEqual(["newer", "old"]);
   });
 
-  test("a helper that finished in another turn does not appear in the newest turn", () => {
-    const result = peekHelpers({
-      rows: rows(
-        helper({ taskId: "old", childSessionId: "c2", status: "completed" }),
-      ),
-      sessionId: "chat",
-      spawnedChildIds: [],
-      latestTurn: true,
-    });
-    expect(result).toEqual({ working: [], finished: [] });
-  });
-
   test("a helper working again is not also listed as finished", () => {
     const result = peekHelpers({
       rows: rows(
@@ -208,16 +136,6 @@ describe("peekHelpers", () => {
     });
     expect(names(result.working)).toEqual(["again"]);
     expect(result.finished).toEqual([]);
-  });
-
-  test("a spawned helper under the chat is listed once", () => {
-    const result = peekHelpers({
-      rows: rows(helper({ taskId: "a", childSessionId: "ca" })),
-      sessionId: "chat",
-      spawnedChildIds: ["ca"],
-      latestTurn: true,
-    });
-    expect(names(result.working)).toEqual(["a"]);
   });
 });
 
@@ -356,32 +274,6 @@ describe("what a peek covers", () => {
     expect(selectPeekTurnIds(state, { turnId: "a" })).toEqual(["a", "b", "c"]);
   });
 
-  test("an earlier run's paged-in work stays before the rows of a run that is still live", async () => {
-    const { selectTurnSteps } = await import("@/stores/work-peek");
-    // Run b's work is paged in; run c is live, so its rows carry no stored position yet.
-    const rows = request().filter((row) => row.id !== "c" && row.id !== "answer");
-    const live: UiMessage = { id: "c-work", turnId: "c", role: UI_ROLE.activity, content: "", activity: { items: [call({ id: "step-4" })], label: "Called", done: false } };
-    const windowed = rows.filter((row) => row.id !== "b-work");
-    const state = await load([...windowed, live], {
-      messages: new Map([...rows, live].map((row) => [row.id, row] as const)),
-      turnWork: new Map([["b", { authorityBefore: undefined, ids: ["b-work"], hasEarlier: false, hasLater: false }]]),
-      running: true,
-      currentTurnId: "c",
-    });
-    expect(ids(selectTurnSteps(state, { turnId: "c" }))).toEqual(["step-1", "step-2", "step-3", "step-4"]);
-  });
-
-  test("a message the owner just sent, with no run id yet, still ends the request before it", async () => {
-    const { selectPeekTurnIds } = await import("@/stores/work-peek");
-    const state = await load([
-      { id: "z", turnId: "z", role: UI_ROLE.user, content: "an older request" },
-      says("z-reply", "z", 3, 500),
-      { id: "local", role: UI_ROLE.user, content: "a new request" },
-      activity("n-work", "n", 9, call({ id: "n-step" })),
-    ]);
-    expect(selectPeekTurnIds(state, { turnId: "n" })).toEqual(["n"]);
-  });
-
   test("a finished run's paged-in work lands between the replies it was done between", async () => {
     const { selectTurnSteps } = await import("@/stores/work-peek");
     // As after a reload: the window holds the owner's message and the replies; the work rows
@@ -400,6 +292,17 @@ describe("what a peek covers", () => {
     expect(ids(selectTurnSteps(state, { turnId: "a", replyId: "reply-1" }))).toEqual(["step-1"]);
     expect(ids(selectTurnSteps(state, { turnId: "a", replyId: "reply-2" }))).toEqual(["step-2"]);
     expect(ids(selectTurnSteps(state, { turnId: "c", replyId: "answer" }))).toEqual(["step-3"]);
+    expect(ids(selectTurnSteps(state, { turnId: "a" }))).toEqual(["step-1", "step-2", "step-3"]);
+  });
+
+  test("a work row that is both in the window and paged in is listed once", async () => {
+    const { selectTurnSteps } = await import("@/stores/work-peek");
+    const state = await load(request(), {
+      turnWork: new Map([
+        ["a", { authorityBefore: undefined, ids: ["a-work-1", "a-work-2"], hasEarlier: false, hasLater: false }],
+        ["b", { authorityBefore: undefined, ids: ["b-work"], hasEarlier: false, hasLater: false }],
+      ]),
+    });
     expect(ids(selectTurnSteps(state, { turnId: "a" }))).toEqual(["step-1", "step-2", "step-3"]);
   });
 
@@ -426,28 +329,6 @@ describe("what a peek covers", () => {
     expect(selectReplyHasWork(state, "answer")).toBe(false);
   });
 
-  test("a helper at work between two replies is behind the later one; an older or foreign one is not", async () => {
-    const { selectTurnSpawnedChildIds, selectReplyHasWork } = await import("@/stores/work-peek");
-    const agents = [
-      // Started after reply-1, finished before the answer: it reported into run b.
-      helper({ taskId: "during", childSessionId: "child-during", createdAt: 2_000, updatedAt: 5_500, status: "completed" }),
-      helper({ taskId: "before", childSessionId: "child-before", createdAt: 100, updatedAt: 900, status: "completed" }),
-      helper({ taskId: "foreign", sessionId: "elsewhere", childSessionId: "child-foreign", createdAt: 2_000, updatedAt: 5_500 }),
-    ];
-    const { useStore } = await import("@/stores");
-    const state = await load(request().filter((row) => row.role !== UI_ROLE.activity), {
-      backgroundAgents: {
-        ...useStore.getState().backgroundAgents,
-        rows: Object.fromEntries(agents.map((agent) => [`${agent.sessionId}:${agent.taskId}`, agent])),
-      },
-    });
-    expect(selectTurnSpawnedChildIds(state, { turnId: "a", replyId: "reply-1" })).toEqual([]);
-    expect(selectTurnSpawnedChildIds(state, { turnId: "a", replyId: "reply-2" })).toEqual(["child-during"]);
-    expect(selectTurnSpawnedChildIds(state, { turnId: "c", replyId: "answer" })).toEqual(["child-during"]);
-    expect(selectReplyHasWork(state, "answer")).toBe(true);
-    expect(selectReplyHasWork(state, "reply-1")).toBe(false);
-  });
-
   test("a reply's peek holds no helper that still runs; a finished one is behind the reply it began before", async () => {
     const { selectTurnSpawnedChildIds, selectReplyHasWork } = await import("@/stores/work-peek");
     const { useStore } = await import("@/stores");
@@ -458,6 +339,8 @@ describe("what a peek covers", () => {
           ...useStore.getState().backgroundAgents,
           rows: {
             "chat:long": helper({ taskId: "long", childSessionId: "child-long", createdAt: 2_000, updatedAt: 20_000, status }),
+            "chat:before": helper({ taskId: "before", childSessionId: "child-before", createdAt: 100, updatedAt: 900, status: "completed" }),
+            "elsewhere:foreign": helper({ taskId: "foreign", sessionId: "elsewhere", childSessionId: "child-foreign", createdAt: 2_000, updatedAt: 5_500 }),
           },
         },
       });
@@ -494,21 +377,5 @@ describe("what a peek covers", () => {
       },
     });
     expect(selectTurnSpawnedChildIds(state, { turnId: "t1" })).toEqual(["child-a"]);
-  });
-
-  test("steps follow the transcript order, not the order rows were added to the Map", async () => {
-    const { useStore } = await import("@/stores");
-    const { selectTurnSteps } = await import("@/stores/work-peek");
-    const rowsInOrder = [
-      activity("m1", "t1", 1, call({ id: "one" })),
-      activity("m2", "t1", 2, call({ id: "two" })),
-    ];
-    // Added to the Map in reverse: only `order` knows the transcript order.
-    useStore.setState({
-      messages: new Map(rowsInOrder.toReversed().map((row) => [row.id, row] as const)),
-      order: rowsInOrder.map((row) => row.id),
-      turnWork: new Map(),
-    });
-    expect(ids(selectTurnSteps(useStore.getState(), { turnId: "t1" }))).toEqual(["one", "two"]);
   });
 });

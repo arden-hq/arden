@@ -671,4 +671,4 @@ function refuse(response, status, message) {
   response.end(`${message}\n`);
 }
 
-module.exports = { createKeyProxy, fakeShapedLike };
+module.exports = { createKeyProxy };

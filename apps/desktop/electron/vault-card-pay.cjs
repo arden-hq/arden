@@ -269,7 +269,6 @@ function createCardPayments({
 }
 
 module.exports = {
-  APPROVAL_WINDOW_MS,
   CardPaymentError,
   createCardPayments,
   cardPlaces,

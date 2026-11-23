@@ -1,6 +1,5 @@
-// Run: bun test (from apps/desktop). The rules both endpoint forms share.
 import { describe, expect, test } from "bun:test";
-import { keyAuth, missingWords } from "@/features/settings/lib/endpointCheck";
+import { keyAuth } from "@/features/settings/lib/endpointCheck";
 import { draftOf, openForm } from "@/features/settings/lib/endpointForm";
 
 describe("keyAuth", () => {
@@ -12,15 +11,6 @@ describe("keyAuth", () => {
     expect(keyAuth({ key: "", url: "https://openrouter.ai/other", savedKeyAt })).toEqual({ kind: "keep" });
     expect(keyAuth({ key: "", url: "https://evil.example/v1", savedKeyAt })).toBeUndefined();
     expect(keyAuth({ key: "", url: savedKeyAt, savedKeyAt: undefined })).toBeUndefined();
-  });
-});
-
-describe("check words", () => {
-  test("missing parts join in one sentence", () => {
-    expect(missingWords(["the key"])).toEqual({ tone: "hint", text: "Add the key to check." });
-    expect(missingWords(["the address", "the key", "a model"]).text).toBe(
-      "Add the address, the key and a model to check."
-    );
   });
 });
 

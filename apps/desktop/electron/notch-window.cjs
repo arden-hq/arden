@@ -221,4 +221,4 @@ function createNotchWindow({ BrowserWindow, screen, url, openChat, getMainWindow
   return { current: () => notchWindow, registerIpc };
 }
 
-module.exports = { createNotchWindow, notchPlacement, notchWindowStep };
+module.exports = { createNotchWindow };

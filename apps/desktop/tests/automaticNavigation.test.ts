@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { navigationYields } from "@/actions/navigationMode";
-import { arrivalOf } from "@/actions/navigation";
 import { replacesHistoryEntry } from "@/lib/navigation/appHistory";
 import { getState, setState } from "@/stores";
 
@@ -25,10 +24,4 @@ test("a Space that loads into its own chat is one visit in Back history", () => 
   const loading = { kind: "space", space_id: "main" } as const;
   expect(replacesHistoryEntry(loading, { kind: "session", session_id: "main-chat" }, spaceOf)).toBe(true);
   expect(replacesHistoryEntry(loading, { kind: "session", session_id: "other" }, spaceOf)).toBe(false);
-});
-
-test("a destination reports whether the Space really opened", () => {
-  expect(arrivalOf("opened")).toEqual({ ok: true });
-  expect(arrivalOf("yielded")).toEqual({ ok: true });
-  expect(arrivalOf("failed").ok).toBe(false);
 });

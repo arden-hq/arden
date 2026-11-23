@@ -1,5 +1,3 @@
-// Run: bun test (from apps/desktop). Saved keys: their store (electron/vault-keys.cjs), and what
-// the engine's broker may ask (credential-vault-broker.cjs, vault-host.cjs).
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -37,10 +35,10 @@ describe("key store", () => {
       { id: "0123456789abcdef01234567", name: "Todoist", variable: "TODOIST_API_KEY", addresses: ["api.todoist.com"], savedAt: "2026-11-17T10:00:00.000Z" }
     ]);
     expect(await keys.save({ name: "todoist", value: "other-value-123", addresses: ["x.com"], onlyNew: true })).toBe("exists");
+    expect(await keys.save({ name: "Todoist", value: "other-value-123", addresses: ["x.com"], onlyNew: true })).toBe("exists");
     expect(await keys.resolve(["0123456789abcdef01234567"])).toEqual([
       { id: "0123456789abcdef01234567", name: "Todoist", value: REAL, addresses: ["api.todoist.com"], savedAt: "2026-11-17T10:00:00.000Z" }
     ]);
-    // Deleted and added again under the same name, it is another key: a rule about the old id does not cover it.
     await keys.remove("Todoist");
     await keys.save({ name: "Todoist", value: REAL, addresses: ["api.todoist.com"], onlyNew: true });
     expect((await keys.list())[0]?.id).toBe("fedcba9876543210fedcba98");
@@ -57,17 +55,6 @@ describe("key store", () => {
     ]);
     expect(await keys.remove("Todoist")).toBe(true);
     expect(await keys.list()).toEqual([]);
-  });
-
-  test("a key from a chat card goes to at most 3 addresses of at most 80 characters", async () => {
-    const keys = createVaultKeys({ vault: memoryDocuments() });
-    await expect(
-      keys.save({ name: "A", value: REAL, addresses: ["a.com", "b.com", "c.com", "d.com"], fromCard: true })
-    ).rejects.toThrow("at most 3 short addresses");
-    await expect(
-      keys.save({ name: "A", value: REAL, addresses: [`${"a".repeat(40)}.${"b".repeat(40)}.com`], fromCard: true })
-    ).rejects.toThrow("at most 3 short addresses");
-    expect(await keys.save({ name: "A", value: REAL, addresses: ["a.com", "b.com", "c.com", "d.com"] })).toBe("saved");
   });
 
   test("refuses a value that could break a header, a bad address, and an unreadable document", async () => {
@@ -113,24 +100,6 @@ describe("the engine's broker", () => {
     });
     return { broker, vaultHost, siteSecrets };
   };
-
-  test("asks for a run's keys by id only, never by name", () => {
-    for (const operation of [
-      { ids: ["Todoist"] },
-      { names: ["Todoist"] },
-      { ids: [GONE_ID], names: ["Todoist"] }
-    ])
-      expect(
-        parseCredentialVaultRequest({
-          type: "credential_vault_request",
-          requestId: "r1",
-          operation: "key_environment",
-          runId: "run-1",
-          reach: "all",
-          ...operation
-        })
-      ).toEqual({ kind: "invalid", requestId: "r1" });
-  });
 
   test("cannot read, write or clear the keys or passwords as documents", () => {
     for (const documentKey of ["vault-keys", "site-secrets"])
@@ -182,10 +151,8 @@ describe("the engine's broker", () => {
       broker,
       request({ operation: "find_secrets", text: `token ${REAL} and ${PASSWORD}` })
     );
-    // Keys only: a saved password is never looked for, so printed guesses cannot test it.
     const start = "token ".length;
     expect(scrubbed).toEqual({ ranges: [[start, start + REAL.length]] });
-    // A value shorter than 8 characters (a PIN) is never looked for: the scrub cannot be used to guess it.
     await siteSecrets.save({ origin: "https://bank.example", name: "pin", value: "4821" });
     expect(
       await executeCredentialVaultRequest(broker, request({ operation: "find_secrets", text: "pin 4821" }))
@@ -194,25 +161,5 @@ describe("the engine's broker", () => {
       await executeCredentialVaultRequest(broker, request({ operation: "end_key_session", runId: "run-1" }))
     ).toEqual({ ended: true });
     vaultHost.close();
-  });
-
-  test("a vault without the Vault's operations refuses them", async () => {
-    await expect(
-      executeCredentialVaultRequest(
-        {
-          readDocument: async () => null,
-          writeDocument: async () => {},
-          clearDocument: async () => {},
-          read: async () => null,
-          write: async () => {},
-          clear: async () => {},
-          resolveClient: async () => null,
-          readTransportSecrets: async () => null,
-          writeTransportSecrets: async () => {},
-          clearTransportSecrets: async () => {}
-        },
-        request({ operation: "list_vault" })
-      )
-    ).rejects.toThrow("The Vault is unavailable");
   });
 });

@@ -62,6 +62,11 @@ test("a server error or lost connection retries, a busy chat retries later, a mi
   expect(await startOnboardingInMain(failing(new TypeError("Failed to fetch")))).toBe("retry");
   expect(await startOnboardingInMain(failing(new ApiError({ status: 409 })))).toBe("later");
   expect(await startOnboardingInMain(failing(new ApiError({ status: 404 })))).toBe("stop");
-  const missing = recorder(() => Promise.reject(new ApiError({ status: 404 })));
+  let reads = 0;
+  const missing = recorder(() => {
+    reads += 1;
+    return Promise.reject(new ApiError({ status: 404 }));
+  });
   expect(await kickoffWithRetry(new AbortController().signal, missing.steps, [0, 0])).toBe(false);
+  expect(reads).toBe(1);
 });

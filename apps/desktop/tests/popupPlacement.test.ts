@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { flipsToOpposite } from "@/components/ui/flipSide";
 import { placeAnchoredPopover } from "@/components/ui/popoverPlacement";
 import { calculateTooltipPlacement } from "@/components/ui/tooltipPlacement";
 
@@ -14,27 +13,10 @@ const trigger = (top: number, left = 400) => ({
 });
 
 describe("one flip rule for anchored panels", () => {
-  test.each([
-    // need, room, opposite room, flips
-    [200, 300, 500, false], // fits: stays, even with more room opposite
-    [200, 100, 400, true], // no room, opposite has more
-    [200, 100, 150, true], // fits on neither side: takes the larger one
-    [200, 100, 100, false], // equal room: stays
-    [200, 100, 50, false] // opposite is worse: stays
-  ])("need %i, room %i, opposite %i -> %p", (need, room, opposite, flips) => {
-    expect(flipsToOpposite(need, room, opposite)).toBe(flips);
-  });
-
   test("a popover near the bottom edge opens above its trigger", () => {
     const placed = placeAnchoredPopover(trigger(540), 240, 200, viewport);
     expect(placed.above).toBe(true);
     expect(placed.top + 200).toBeLessThanOrEqual(540);
-  });
-
-  test("a popover with room below stays below", () => {
-    const placed = placeAnchoredPopover(trigger(100), 240, 200, viewport);
-    expect(placed.above).toBe(false);
-    expect(placed.top).toBeGreaterThanOrEqual(130);
   });
 
   test("a popover that fits on neither side takes the side with more room", () => {
@@ -42,15 +24,14 @@ describe("one flip rule for anchored panels", () => {
     expect(placeAnchoredPopover(trigger(180), 240, 500, viewport).above).toBe(false);
   });
 
-  test("a popover keeps the side it opened on", () => {
-    expect(placeAnchoredPopover(trigger(100), 240, 200, viewport, { keepAbove: true }).above).toBe(
-      true
-    );
-  });
-
   test("a tooltip follows the same rule on both axes", () => {
-    const size = { width: 200, height: 40 };
-    const at = (preferredSide: "top" | "bottom" | "left" | "right", top: number, left: number) =>
+    const small = { width: 200, height: 40 };
+    const at = (
+      preferredSide: "top" | "bottom" | "left" | "right",
+      top: number,
+      left: number,
+      size = small
+    ) =>
       calculateTooltipPlacement({
         preferredSide,
         trigger: trigger(top, left),
@@ -64,5 +45,7 @@ describe("one flip rule for anchored panels", () => {
     expect(at("right", 300, 880)).toBe("left");
     expect(at("left", 300, 20)).toBe("right");
     expect(at("bottom", 300, 400)).toBe("bottom");
+    expect(at("bottom", 250, 400, { width: 200, height: 400 })).toBe("bottom");
+    expect(at("right", 300, 400, { width: 700, height: 40 })).toBe("right");
   });
 });

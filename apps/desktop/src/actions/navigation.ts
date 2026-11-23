@@ -201,7 +201,7 @@ export async function applyAppDestination(
   }
 }
 
-export function arrivalOf(opening: SpaceOpening): AppNavigationResult {
+function arrivalOf(opening: SpaceOpening): AppNavigationResult {
   return opening === "failed"
     ? { ok: false, error: "That space did not open.", reason: "resolve_failed" }
     : { ok: true };
