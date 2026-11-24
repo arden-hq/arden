@@ -13,7 +13,7 @@ import {
   type NotchShapeHandle,
   type NotchTile
 } from "@/components/layout/NotchShape";
-import { notchBridge, notchTickBridge } from "@/lib/desktop/bridge";
+import { hapticTickBridge, notchBridge } from "@/lib/desktop/bridge";
 import { useLatest } from "@/lib/react/useLatest";
 import { useStore } from "@/stores";
 import {
@@ -153,7 +153,7 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }) {
     if (!resting) return;
     const timer = window.setTimeout(() => {
       // The owner opened it with the pointer: one trackpad tick, as boring.notch gives.
-      notchTickBridge()?.();
+      hapticTickBridge()?.();
       dispatch({ type: "open", working: workingNow.current });
     }, REST_MS);
     return () => window.clearTimeout(timer);
@@ -304,7 +304,7 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }) {
           dispatch(over ? { type: "pointer", over, empty } : { type: "pointer", over })
         }
         onPress={() => {
-          if (resting) notchTickBridge()?.();
+          if (resting) hapticTickBridge()?.();
           dispatch({ type: "open", working });
         }}
         onEscape={close}

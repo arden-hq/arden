@@ -37,6 +37,7 @@ import { useLoadingSlot } from "@/components/ui/useLoadingSlot";
 import { selectSessionSpaceKey } from "@/stores/session-space";
 import { LoadingOrb } from "@/components/domain/space-mark/LoadingOrb";
 import { MessageActionsHost } from "@/features/chat/components/MessageActions";
+import { useSwipeReply } from "@/features/chat/lib/useSwipeReply";
 import { TranscriptRun } from "@/features/chat/components/TranscriptRun";
 import { LiveTraceRow } from "@/features/chat/components/LiveTraceRow";
 import { DelegatedWorkRow } from "@/features/chat/components/DelegatedWorkRow";
@@ -99,6 +100,7 @@ export function Messages() {
   const empty = useStore(selectChatEmpty);
   const centred = useStore((s) => !selectAtMainChat(s));
   const { engine, view, scrollRef, attachScroller } = useScrollEngine();
+  useSwipeReply(scrollRef);
   const { attachContent } = engine;
   const { following, nearTail: isNearBottom } = view;
   const isNearBottomRef = useLatest(isNearBottom);

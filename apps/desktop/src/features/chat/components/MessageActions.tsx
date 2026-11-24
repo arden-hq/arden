@@ -22,8 +22,7 @@ import { CopyButton } from "@/components/ui/CopyButton";
 import { HoverActions } from "@/components/ui/ExpandSheet";
 import { messageCopyText } from "@/features/chat/answer-ui/blockValues";
 import { formatMessageTime } from "@/lib/format/format";
-
-type MessageRole = typeof UI_ROLE.user | typeof UI_ROLE.assistant;
+import { slotIn, type HostedRow, type MessageRole } from "@/features/chat/lib/messageRow";
 
 export function MessageFrame({
   id,
@@ -48,11 +47,16 @@ export function MessageFrame({
       below={<RepliesCount id={id} side={side} />}
       tray={
         actions && (
-          <MessageActionTray
-            side={role === UI_ROLE.user ? "start" : "end"}
-            data-message-actions-for={id}
-            data-message-actions-role={role}
-          />
+          <>
+            <MessageActionTray
+              side={role === UI_ROLE.user ? "start" : "end"}
+              data-message-actions-for={id}
+              data-message-actions-role={role}
+            />
+            <span className="layout-message-box__swipe-cue" aria-hidden>
+              <Reply size={ICON.SM} />
+            </span>
+          </>
         )
       }
     >
@@ -80,23 +84,6 @@ export function MessageActionTray({
     </HoverActions>
   );
 }
-
-interface HostedRow {
-  readonly slot: HTMLElement;
-  readonly id: string;
-  readonly role: MessageRole;
-}
-
-const slotIn = (target: EventTarget | null): HostedRow | undefined => {
-  if (!(target instanceof Element)) return undefined;
-  const message = target.closest<HTMLElement>(".board-assistant, .board-user");
-  const id = message?.dataset.id;
-  if (message === null || id === undefined) return undefined;
-  const slot = message.querySelector<HTMLElement>(`[data-message-actions-for="${CSS.escape(id)}"]`);
-  const role = slot?.dataset.messageActionsRole;
-  if (!slot || (role !== UI_ROLE.user && role !== UI_ROLE.assistant)) return undefined;
-  return { slot, id, role };
-};
 
 export function MessageActionsHost({ scrollRef }: { scrollRef: RefObject<HTMLElement | null> }) {
   const [row, setRow] = useState<HostedRow | undefined>(undefined);

@@ -7,6 +7,7 @@ export type ArdenDesktopAgrees = ArdenDesktopBridge<ArdenDesktopSignatures>;
 
 export const appBridge = (): Bridge["app"] => window.ardenDesktop.app;
 export const windowBridge = (): Bridge["window"] => window.ardenDesktop.window;
+export const optionalWindowBridge = (): Bridge["window"] | undefined => window.ardenDesktop?.window;
 export const serviceBridge = (): Bridge["service"] => window.ardenDesktop.service;
 export const browserBridge = (): Bridge["browser"] => window.ardenDesktop.browser;
 export const vaultBridge = (): Bridge["vault"] => window.ardenDesktop.vault;
@@ -22,8 +23,8 @@ export const notchDecisionsBridge = (): Bridge["notch"]["onDecision"] | undefine
   window.ardenDesktop?.notch?.onDecision;
 export const notchListeningBridge = (): Bridge["notch"]["listening"] | undefined =>
   window.ardenDesktop?.notch?.listening;
-export const notchTickBridge = (): Bridge["notch"]["tick"] | undefined =>
-  window.ardenDesktop?.notch?.tick;
+export const hapticTickBridge = (): Bridge["haptic"]["tick"] | undefined =>
+  window.ardenDesktop?.haptic?.tick;
 export const notchShownBridge = (): Bridge["notch"]["setShown"] | undefined =>
   window.ardenDesktop?.notch?.setShown;
 export const notificationsBridge = (): Bridge["notifications"] | undefined =>

@@ -112,7 +112,9 @@ const ipcContract = {
     isFullScreen: invoke("window:isFullScreen", 0),
     onFullScreenChange: event("window:fullscreen-changed"),
     syncZoom: invoke("window:sync-zoom", 0),
-    setZoomLevel: invoke("window:set-zoom-level", 1)
+    setZoomLevel: invoke("window:set-zoom-level", 1),
+    onTrackpadScrollBegin: event("window:trackpad-scroll-begin"),
+    onTrackpadScrollEnd: event("window:trackpad-scroll-end")
   },
   dialog: {
     pickDirectory: invoke("dialog:pick-directory", 0)
@@ -211,9 +213,11 @@ const ipcContract = {
     /** Main → note window: Esc, which AppKit never lets reach a panel's page. */
     onCancel: event("hand:cancel")
   },
+  haptic: {
+    tick: send("haptic:tick", 0)
+  },
   notch: {
     setHit: send("notch:set-hit", 1),
-    tick: send("notch:tick", 0),
     setTyping: invoke("notch:set-typing", 1),
     inFront: invoke("notch:in-front", 0),
     setShown: invoke("notch:set-shown", 1, "main-window"),

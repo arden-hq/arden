@@ -84,6 +84,8 @@ interface ArdenDesktopSignatures {
     onPresentationChange: (callback: (presented: boolean) => void) => () => void;
     isFullScreen: () => Promise<boolean>;
     onFullScreenChange: (callback: (isFullScreen: boolean) => void) => () => void;
+    onTrackpadScrollBegin: (callback: () => void) => () => void;
+    onTrackpadScrollEnd: (callback: () => void) => () => void;
     syncZoom: () => Promise<number>;
     setZoomLevel: (level: number) => Promise<number>;
   };
@@ -262,9 +264,11 @@ interface ArdenDesktopSignatures {
     onPresent: (callback: (value: unknown) => void) => () => void;
     onCancel: (callback: () => void) => () => void;
   };
+  haptic: {
+    tick: () => void;
+  };
   notch: {
     setHit: (overShape: boolean) => void;
-    tick: () => void;
     setTyping: (typing: boolean) => Promise<void>;
     inFront: () => Promise<boolean>;
     setShown: (shown: boolean) => Promise<void>;

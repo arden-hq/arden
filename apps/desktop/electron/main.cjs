@@ -38,6 +38,7 @@ const { createSpeechToText } = require("./speech-to-text.cjs");
 const { nativeHelper } = require("./native-helpers.cjs");
 const { createHandNoteWindow } = require("./hand-note-window.cjs");
 const { createNotchWindow } = require("./notch-window.cjs");
+const { createHaptic } = require("./haptic.cjs");
 const { createNotifications } = require("./notifications.cjs");
 const {
   createNotificationAccess,
@@ -334,6 +335,7 @@ const handNote = createHandNoteWindow({
 });
 
 const notchUrl = pageUrl("notch.html");
+const haptic = createHaptic();
 const notch = createNotchWindow({ BrowserWindow, screen, url: notchUrl, openChat, getMainWindow });
 
 function showMainWindow() {
@@ -479,6 +481,12 @@ function createWindow({ show }) {
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     void links.open(url);
     return { action: "deny" };
+  });
+  mainWindow.webContents.on("input-event", (_event, input) => {
+    if (input.type === "gestureScrollBegin")
+      terminalWebContents.send(ipc.window.onTrackpadScrollBegin.channel);
+    else if (input.type === "gestureScrollEnd")
+      terminalWebContents.send(ipc.window.onTrackpadScrollEnd.channel);
   });
   mainWindow.webContents.on("will-navigate", (event, url) => {
     if (!isTrustedRendererUrl(url)) event.preventDefault();
@@ -752,6 +760,7 @@ async function startApp() {
   quickCapture.registerIpc(ipcMain, trust);
   handNote.registerIpc(ipcMain, trust);
   notch.registerIpc(ipcMain, trust);
+  haptic.registerIpc(ipcMain, trust);
   handCapture?.registerIpc(ipcMain, trust);
   createSpeechToText({
     binary: nativeHelper("speech-to-text", { packaged: app.isPackaged })
@@ -877,6 +886,7 @@ app.on("will-quit", () => {
   handCapture?.dispose();
   browser.dispose();
   vaultHost?.close();
+  haptic.stop();
 });
 
 app.on("window-all-closed", () => {

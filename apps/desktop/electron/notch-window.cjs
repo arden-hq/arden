@@ -1,7 +1,5 @@
 const path = require("node:path");
-const { spawn } = require("node:child_process");
 const { app, globalShortcut } = require("electron");
-const { nativeHelper } = require("./native-helpers.cjs");
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
 const { ardenWindowArguments } = require("./renderer-frames.cjs");
 const { notchDecisionHandlers } = require("./notch-decisions.cjs");
@@ -57,30 +55,6 @@ function createNotchWindow({ BrowserWindow, screen, url, openChat, getMainWindow
   /** @type {import("electron").BrowserWindow | null} */
   let notchWindow = null;
   let escapeClaimed = false;
-  /** The helper that ticks the trackpad; it runs while the notch window exists. */
-  /** @type {import("node:child_process").ChildProcess | undefined} */
-  let haptic;
-
-  const startHaptic = () => {
-    if (process.platform !== "darwin" || haptic) return;
-    const child = spawn(nativeHelper("notch-haptic", { packaged: app.isPackaged }), [], {
-      stdio: ["pipe", "ignore", "ignore"]
-    });
-    haptic = child;
-    // A missing helper or one that dies only loses the tick.
-    child.on("error", () => {
-      if (haptic === child) haptic = undefined;
-    });
-    child.on("exit", () => {
-      if (haptic === child) haptic = undefined;
-    });
-    child.stdin?.on("error", () => undefined);
-  };
-  const stopHaptic = () => {
-    haptic?.stdin?.end();
-    haptic = undefined;
-  };
-
   const releaseEscape = () => {
     if (!escapeClaimed) return;
     globalShortcut.unregister("Escape");
@@ -165,9 +139,7 @@ function createNotchWindow({ BrowserWindow, screen, url, openChat, getMainWindow
     screen.on("display-metrics-changed", place);
     screen.on("display-added", place);
     screen.on("display-removed", place);
-    startHaptic();
     win.on("closed", () => {
-      stopHaptic();
       releaseEscape();
       notchWindow = null;
       screen.removeListener("display-metrics-changed", place);
@@ -199,9 +171,6 @@ function createNotchWindow({ BrowserWindow, screen, url, openChat, getMainWindow
           if (event.sender !== notchWindow.webContents) return;
           if (overShape === true) notchWindow.setIgnoreMouseEvents(false);
           else notchWindow.setIgnoreMouseEvents(true, { forward: true });
-        },
-        tick: (event) => {
-          if (event.sender === notchWindow?.webContents) haptic?.stdin?.write("tick\n");
         },
         setTyping: (event, typing) => {
           if (event.sender === notchWindow?.webContents) setTyping(typing === true);

@@ -128,6 +128,8 @@ export interface DesktopContract {
     readonly onPresentationChange: Push;
     readonly isFullScreen: Invoke<0>;
     readonly onFullScreenChange: Push;
+    readonly onTrackpadScrollBegin: Push;
+    readonly onTrackpadScrollEnd: Push;
     readonly syncZoom: Invoke<0>;
     readonly setZoomLevel: Invoke<1>;
   };
@@ -211,9 +213,11 @@ export interface DesktopContract {
     readonly onPresent: Push;
     readonly onCancel: Push;
   };
+  readonly haptic: {
+    readonly tick: Send<0>;
+  };
   readonly notch: {
     readonly setHit: Send<1>;
-    readonly tick: Send<0>;
     readonly setTyping: Invoke<1>;
     readonly inFront: Invoke<0>;
     readonly setShown: Invoke<1, "main-window">;
