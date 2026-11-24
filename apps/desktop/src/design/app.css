@@ -164,7 +164,7 @@ body.quick-capture-mode .window-drag-region {
   top: calc(var(--shell-light-center-y) - var(--shell-toggle-size) / 2);
   z-index: var(--z-shell-toggle);
 }
-html[data-desktop="true"]:not([data-fullscreen="true"]) {
+html:not([data-fullscreen="true"]) {
   --chrome-sidebar-toggle-resolved-left: var(--chrome-sidebar-toggle-left);
 }
 .sidebar-toggle {

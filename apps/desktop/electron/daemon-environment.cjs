@@ -20,12 +20,12 @@ function desktopProfile() {
 
 /**
  * The program the engine's Calendar, Reminders and Contacts tools run (native/AppleApps.swift).
- * macOS only; none outside Electron.
- * @param {{ platform: string, packaged: boolean | undefined }} options
+ * None outside Electron.
+ * @param {{ packaged: boolean | undefined }} options
  * @returns {Record<string, string>}
  */
-function appleAppsHelper({ platform, packaged }) {
-  if (platform !== "darwin" || packaged === undefined) return {};
+function appleAppsHelper({ packaged }) {
+  if (packaged === undefined) return {};
   return { ARDEN_APPLE_APPS_HELPER: nativeHelper("arden-apple", { packaged }) };
 }
 
@@ -44,7 +44,7 @@ function daemonEnvironment() {
   return {
     NODE_USE_SYSTEM_CA: "1",
     ...process.env,
-    ...appleAppsHelper({ platform: process.platform, packaged: appPackaged() }),
+    ...appleAppsHelper({ packaged: appPackaged() }),
     ...desktopProfile(),
     ARDEN_DESKTOP_PROCESS_PID: String(process.pid),
     NODE_ENV: process.env.NODE_ENV ?? "production",

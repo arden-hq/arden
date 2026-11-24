@@ -119,7 +119,7 @@ function touchIdFor({ systemPreferences, throwaway, env, log = () => {} }) {
     };
   }
   return {
-    canPrompt: () => process.platform === "darwin" && systemPreferences.canPromptTouchID(),
+    canPrompt: () => systemPreferences.canPromptTouchID(),
     prompt: (reason) => systemPreferences.promptTouchID(reason)
   };
 }

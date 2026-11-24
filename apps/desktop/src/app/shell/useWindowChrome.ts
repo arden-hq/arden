@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 import { linksBridge, windowBridge } from "@/lib/desktop/bridge";
-import { IS_DESKTOP_MAC } from "@/lib/dom/platform";
 import { installNativeContextMenu } from "@/lib/menu/nativeContextMenu";
 import { APP_CONTEXT_MENU } from "@/app/contextMenuItems";
 import { useStore } from "@/stores";
@@ -17,7 +16,6 @@ function useNativeContextMenu(): void {
 function useFullscreenClass(): void {
   useEffect(() => {
     const root = document.documentElement;
-    root.dataset.desktop = IS_DESKTOP_MAC ? "true" : "false";
     const setFullscreen = (isFullScreen: boolean) => {
       root.dataset.fullscreen = isFullScreen ? "true" : "false";
     };
@@ -39,7 +37,6 @@ function useFullscreenClass(): void {
       root.style.removeProperty("--window-zoom");
       unsubscribe?.();
       delete root.dataset.fullscreen;
-      delete root.dataset.desktop;
     };
   }, []);
 }

@@ -72,7 +72,6 @@ const warn = (message) => console.warn(`[arden hand-capture] ${message}`);
  * }} options
  */
 function createHandCapture({ binary, systemPreferences, onPressed, globalShortcut }) {
-  const supported = process.platform === "darwin";
   /** @type {import("node:child_process").ChildProcess | undefined} */
   let watcher;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -83,11 +82,10 @@ function createHandCapture({ binary, systemPreferences, onPressed, globalShortcu
   let registeredAccelerator = null;
 
   /** @returns {ScreenAccess} */
-  const screenAccess = () =>
-    supported ? screenAccessOf(systemPreferences.getMediaAccessStatus("screen")) : "unavailable";
+  const screenAccess = () => screenAccessOf(systemPreferences.getMediaAccessStatus("screen"));
 
   const watch = () => {
-    if (!supported || disposed || watcher || shortcut !== BOTH_COMMAND_SHORTCUT) return;
+    if (disposed || watcher || shortcut !== BOTH_COMMAND_SHORTCUT) return;
     const child = spawn(binary, ["--watch"], { stdio: ["pipe", "pipe", "ignore"] });
     watcher = child;
     let ready = false;
@@ -131,7 +129,7 @@ function createHandCapture({ binary, systemPreferences, onPressed, globalShortcu
       watch();
       return true;
     }
-    if (!supported || !globalShortcut) return false;
+    if (!globalShortcut) return false;
     try {
       if (!globalShortcut.register(next, onPressed)) return false;
     } catch (error) {
@@ -144,7 +142,6 @@ function createHandCapture({ binary, systemPreferences, onPressed, globalShortcu
 
   /** @returns {Promise<ScreenAccess>} */
   const requestScreenAccess = async () => {
-    if (!supported) return "unavailable";
     try {
       await run(binary, ["--request-screen-access"]);
     } catch (error) {
@@ -155,7 +152,6 @@ function createHandCapture({ binary, systemPreferences, onPressed, globalShortcu
 
   /** @returns {Promise<HandCaptureResult>} */
   const capture = async () => {
-    if (!supported) return { kind: "failed", reason: "macOS only" };
     const access = screenAccess();
     if (access !== "granted") {
       if (access === "notDetermined") await requestScreenAccess();

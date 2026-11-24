@@ -199,19 +199,6 @@
           "path": "/Applications"
         }
       ]
-    },
-    "win": {
-      "icon": "electron/icons/arden-icon-composer-1024.png",
-      "target": [
-        "nsis"
-      ]
-    },
-    "linux": {
-      "icon": "electron/icons/arden-icon-composer-1024.png",
-      "target": [
-        "AppImage"
-      ],
-      "category": "Office"
     }
   }
 }

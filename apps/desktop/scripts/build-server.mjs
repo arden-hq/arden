@@ -25,8 +25,7 @@ function run(command, args, cwd = repositoryRoot) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       cwd,
-      stdio: "inherit",
-      shell: process.platform === "win32"
+      stdio: "inherit"
     });
     child.once("error", reject);
     child.once("exit", (code) => {
@@ -80,14 +79,10 @@ if (release) {
 await copyFile(quickJsWasmSource, quickJsWasmOutput);
 await cp(authoredPromptsSource, authoredPromptsOutput, { recursive: true });
 const { rgPath } = serverRequire("@vscode/ripgrep");
-const ripgrepOutput = path.join(
-  outputDirectory,
-  "bin",
-  process.platform === "win32" ? "rg.exe" : "rg"
-);
+const ripgrepOutput = path.join(outputDirectory, "bin", "rg");
 await mkdir(path.dirname(ripgrepOutput), { recursive: true });
 await copyFile(rgPath, ripgrepOutput);
-if (process.platform !== "win32") await chmod(ripgrepOutput, 0o755);
+await chmod(ripgrepOutput, 0o755);
 await run("node", [path.join(desktopRoot, "scripts", "stage-llama.mjs")]);
 await run("node", [path.join(desktopRoot, "scripts", "stage-google-oauth.mjs")]);
 await run("node", [path.join(desktopRoot, "scripts", "stage-slack-oauth.mjs")]);

@@ -90,7 +90,6 @@ export function SystemPermissionsSection() {
     };
   }, [bridge]);
   if (!bridge) return null;
-  if (state.kind === "ready" && state.value.platform !== "macos") return null;
 
   const perform = async (id: Busy, action: () => Promise<unknown>) => {
     await mutation.runAs(

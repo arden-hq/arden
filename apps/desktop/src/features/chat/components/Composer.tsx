@@ -54,7 +54,6 @@ import { ComposerToolbar, type ComposerAction } from "@/features/chat/components
 import { ComposerDictation } from "@/features/chat/components/ComposerDictation";
 import { useDictation } from "@/features/chat/hooks/useDictation";
 import { speechBridge } from "@/lib/desktop/bridge";
-import { IS_DESKTOP_MAC } from "@/lib/dom/platform";
 import { useListNav } from "@/hooks/useListNav";
 import {
   filterCommands,
@@ -136,7 +135,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
   const queueFull = queuedCount >= QUEUE_CAP;
   const inputRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const canDictate = IS_DESKTOP_MAC && speechBridge() !== undefined;
+  const canDictate = speechBridge() !== undefined;
   const dictation = useDictation(inputRef, { enabled: canDictate });
   const fileInputRef = useRef<HTMLInputElement>(null);
   const attachmentTasksRef = useRef(0);

@@ -48,9 +48,9 @@ function createAppLifecycle({ stop, quit, relaunch, onError = () => {} }) {
       event.preventDefault();
       void requestQuit();
     },
-    /** @param {{ event: { preventDefault(): void }, window: { hide(): void }, platform: string }} close */
-    closeWindow: ({ event, window, platform }) => {
-      if (platform !== "darwin" || phase !== "open") return;
+    /** @param {{ event: { preventDefault(): void }, window: { hide(): void } }} close */
+    closeWindow: ({ event, window }) => {
+      if (phase !== "open") return;
       event.preventDefault();
       window.hide();
     }

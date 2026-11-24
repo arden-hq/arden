@@ -93,7 +93,7 @@ function createNotchWindow({ BrowserWindow, screen, url, openChat, getMainWindow
   function start() {
     if (notchWindow && !notchWindow.isDestroyed()) return;
     const win = new BrowserWindow({
-      ...(process.platform === "darwin" ? { type: "panel" } : {}),
+      type: "panel",
       width: WINDOW_WIDTH,
       height: WINDOW_HEIGHT,
       frame: false,

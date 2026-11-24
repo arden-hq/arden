@@ -7,7 +7,7 @@ const { fieldOf } = require("./unknown.cjs");
 
 /**
  * @typedef {{ kind: "offer" }
- *   | { kind: "skip", reason: "not-mac" | "development" | "not-release" | "in-applications" | "declined" | "installed-copy" }} MoveOffer
+ *   | { kind: "skip", reason: "development" | "not-release" | "in-applications" | "declined" | "installed-copy" }} MoveOffer
  */
 
 /**
@@ -22,7 +22,6 @@ function releaseKey(version) {
 
 /**
  * @param {{
- *   platform: string,
  *   packaged: boolean,
  *   version: string,
  *   inApplications: boolean,
@@ -31,8 +30,7 @@ function releaseKey(version) {
  * }} options
  * @returns {MoveOffer}
  */
-function moveOffer({ platform, packaged, version, inApplications, declined, installed }) {
-  if (platform !== "darwin") return { kind: "skip", reason: "not-mac" };
+function moveOffer({ packaged, version, inApplications, declined, installed }) {
   if (!packaged) return { kind: "skip", reason: "development" };
   const current = releaseKey(version);
   if (current === undefined) return { kind: "skip", reason: "not-release" };
@@ -87,10 +85,9 @@ async function offerMoveToApplications({ app, dialog, bundleName, choiceFile }) 
     declined = fieldOf(JSON.parse(fs.readFileSync(choiceFile, "utf8")), "declined") === true;
   } catch {}
   const offer = moveOffer({
-    platform: process.platform,
     packaged: app.isPackaged,
     version: app.getVersion(),
-    inApplications: process.platform === "darwin" && app.isInApplicationsFolder(),
+    inApplications: app.isInApplicationsFolder(),
     declined,
     installed: installedVersion(path.join("/Applications", bundleName))
   });

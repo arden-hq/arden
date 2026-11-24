@@ -38,11 +38,10 @@ export function hideSurface(
   return placements.map((item) => (item.surface === surface ? { ...item, visible: false } : item));
 }
 
-export function chordEvent(chord: BrowserChord, { mac }: { mac: boolean }): KeyboardEvent {
+export function chordEvent(chord: BrowserChord): KeyboardEvent {
   return new KeyboardEvent("keydown", {
     key: chord.shift ? chord.key.toUpperCase() : chord.key,
-    metaKey: mac,
-    ctrlKey: !mac,
+    metaKey: true,
     shiftKey: chord.shift,
     bubbles: true,
     cancelable: true

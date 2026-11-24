@@ -46,7 +46,7 @@ function createHandNoteWindow({
   function create() {
     if (noteWindow && !noteWindow.isDestroyed()) return noteWindow;
     const win = new BrowserWindow({
-      ...(process.platform === "darwin" ? { type: "panel" } : {}),
+      type: "panel",
       width: NOTE_WIDTH,
       height: NOTE_HEIGHT,
       frame: false,

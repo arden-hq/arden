@@ -16,26 +16,11 @@ const ASSETS = Object.freeze({
     name: "agent-browser-darwin-x64",
     sha256: "9187f885f7da0a6d880ff6d2e7dea58e17bea490a1fec85bbb6a36067272ea8e",
     size: 17_378_184
-  },
-  "linux-arm64": {
-    name: "agent-browser-linux-arm64",
-    sha256: "937b315ee0761e8a62f7950ddcfef9b3d3d8e8d5eb9c9d2bf9e23e5725664511",
-    size: 15_832_320
-  },
-  "linux-x64": {
-    name: "agent-browser-linux-x64",
-    sha256: "5100149a1903211c889de4e545bf36d90803740cea4f99aa22651649f9205ea1",
-    size: 18_247_376
-  },
-  "win32-x64": {
-    name: "agent-browser-win32-x64.exe",
-    sha256: "70bd758b2a5a72b18055f60ff877d2297d036c4104e3bc94af6f7c1ceb941408",
-    size: 17_868_288
   }
 });
 
-function assetFor(platform = process.platform, arch = process.arch) {
-  const key = `${platform}-${arch}`;
+function assetFor(arch = process.arch) {
+  const key = `darwin-${arch}`;
   const asset = ASSETS[key];
   if (!asset) {
     const supported = Object.keys(ASSETS).join(", ");

@@ -99,12 +99,6 @@ function createCredentialVault(options) {
     try {
       if (typeof storage.isEncryptionAvailable !== "function" || !storage.isEncryptionAvailable())
         return false;
-      if (
-        process.platform === "linux" &&
-        typeof storage.getSelectedStorageBackend === "function" &&
-        storage.getSelectedStorageBackend() === "basic_text"
-      )
-        return false;
       return true;
     } catch {
       return false;
@@ -152,7 +146,7 @@ function createCredentialVault(options) {
     const directory = path.dirname(encryptedPath);
     try {
       await fs.mkdir(directory, { recursive: true, mode: 0o700 });
-      if (process.platform !== "win32") await fs.chmod(directory, 0o700);
+      await fs.chmod(directory, 0o700);
       const encrypted = storage.encryptString(plaintext);
       if (!Buffer.isBuffer(encrypted) || encrypted.byteLength > MAX_ENCRYPTED_BYTES) {
         throw new CredentialVaultError("unavailable");

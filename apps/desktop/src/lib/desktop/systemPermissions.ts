@@ -39,7 +39,6 @@ const PERMISSION_STATUSES: ReadonlySet<unknown> = new Set(Object.keys(PERMISSION
 const FOLDER_IDS: ReadonlySet<unknown> = new Set(Object.keys(FOLDER_ID_LIST));
 const FOLDER_STATUSES: ReadonlySet<unknown> = new Set(Object.keys(FOLDER_STATUS_LIST));
 export type SystemPermissionSnapshot = {
-  platform: "macos" | "other";
   owner:
     | { kind: "packaged" | "development"; name: string; bundlePath: string }
     | { kind: "unavailable"; name: string };
@@ -68,7 +67,6 @@ function record(value: unknown): value is Record<string, unknown> {
 export function parseSystemPermissions(value: unknown): SystemPermissionSnapshot {
   if (
     !record(value) ||
-    (value.platform !== "macos" && value.platform !== "other") ||
     !record(value.owner) ||
     typeof value.owner.name !== "string" ||
     !["closed", "positioned", "following"].includes(String(value.helper)) ||

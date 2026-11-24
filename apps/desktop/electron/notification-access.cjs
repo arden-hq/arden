@@ -20,7 +20,6 @@ function createNotificationSettingsQuery({ packaged }) {
     return status;
   };
   return async () => {
-    if (process.platform !== "darwin") return "unavailable";
     const file = nativeHelper("notification-access.node", { packaged });
     /** @type {unknown} */
     let native;

@@ -141,7 +141,7 @@ const DARK_DOCK_ICON_PATH = path.join(ICON_DIR, "arden-dock-dark-1024.png");
 const TRAY_ICON_PATH = path.join(ICON_DIR, "trayTemplate.png");
 
 function updateDockIcon() {
-  if (process.platform !== "darwin" || !app.dock) return;
+  if (!app.dock) return;
   app.dock.setIcon(nativeTheme.shouldUseDarkColors ? DARK_DOCK_ICON_PATH : DOCK_ICON_PATH);
 }
 
@@ -431,11 +431,8 @@ function updateTrayMenu() {
 }
 
 function createTray() {
-  const image =
-    process.platform === "darwin"
-      ? nativeImage.createFromPath(TRAY_ICON_PATH)
-      : nativeImage.createFromPath(APP_ICON_PATH).resize({ height: 18 });
-  image.setTemplateImage(process.platform === "darwin");
+  const image = nativeImage.createFromPath(TRAY_ICON_PATH);
+  image.setTemplateImage(true);
   tray = new Tray(image);
   tray.setToolTip("Arden");
   updateTrayMenu();
@@ -519,7 +516,7 @@ function createWindow({ show }) {
   });
 
   mainWindow.on("close", (event) => {
-    appLifecycle.closeWindow({ event, window, platform: process.platform });
+    appLifecycle.closeWindow({ event, window });
   });
   mainWindow.on("closed", () => {
     browser.manager()?.hidePlacements();
@@ -803,11 +800,7 @@ async function startApp() {
   createTray();
   dockMenu.reset();
   goMenu.reset();
-  if (
-    app.isPackaged &&
-    process.platform === "darwin" &&
-    releaseChannel(app.getVersion()) !== undefined
-  ) {
+  if (app.isPackaged && releaseChannel(app.getVersion()) !== undefined) {
     const { autoUpdater } = require("electron-updater");
     const publishUpdate = publishUpdateStatus(getMainWindow);
     const feedUrl = localUpdateFeed({ env: process.env, packaged: app.isPackaged });
@@ -834,13 +827,12 @@ async function startApp() {
     app.on("activate", () => updateController?.cameToFront());
     updateTrayMenu();
   }
-  if (process.platform === "darwin")
-    appMenuUpdateItem = installAppMenuUpdateItem({
-      Menu,
-      MenuItem,
-      getItem: () => updateMenuItem(updateController?.getState()),
-      act: (action) => void runUpdateAction(action, "notice")
-    });
+  appMenuUpdateItem = installAppMenuUpdateItem({
+    Menu,
+    MenuItem,
+    getItem: () => updateMenuItem(updateController?.getState()),
+    act: (action) => void runUpdateAction(action, "notice")
+  });
   quickCapture.warm();
   handCapture?.start();
 
@@ -889,9 +881,7 @@ app.on("will-quit", () => {
   haptic.stop();
 });
 
-app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
-});
+app.on("window-all-closed", () => undefined);
 
 // In dev mode the parent script (scripts/dev.mjs) sends SIGTERM/SIGINT to
 // kill the Electron child during reloads. Without an explicit handler, the

@@ -197,7 +197,6 @@ function normalizeProblem(value, options) {
 }
 
 function systemName() {
-  if (process.platform !== "darwin") return `${os.type()} ${os.release()} (${process.arch})`;
   const version = /** @type {{ getSystemVersion?: () => string }} */ (process).getSystemVersion?.();
   const chip = os.cpus()[0]?.model ?? process.arch;
   return `macOS ${(version ?? os.release()).replace(/\.0$/, "")} (${chip})`;

@@ -8,7 +8,6 @@ function createHaptic() {
   let helper;
 
   const start = () => {
-    if (process.platform !== "darwin") return undefined;
     if (helper) return helper;
     const child = spawn(nativeHelper("haptic", { packaged: app.isPackaged }), [], {
       stdio: ["pipe", "ignore", "ignore"]

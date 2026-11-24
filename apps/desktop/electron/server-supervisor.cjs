@@ -109,9 +109,7 @@ async function prepareDatabaseFile(databasePath) {
   await fs.mkdir(directory, { recursive: true, mode: 0o700 });
   const file = await fs.open(databasePath, "a", 0o600);
   await file.close();
-  if (process.platform !== "win32") {
-    await fs.chmod(databasePath, 0o600);
-  }
+  await fs.chmod(databasePath, 0o600);
 }
 
 /** @param {ServerSupervisorOptions} [options] */

@@ -104,10 +104,7 @@ function createUserTerminalRegistry({ send }) {
       throw new Error("Close a terminal before opening another.");
     }
 
-    const shell =
-      process.platform === "win32"
-        ? process.env.ComSpec || "C:\\Windows\\System32\\cmd.exe"
-        : process.env.SHELL || "/bin/sh";
+    const shell = process.env.SHELL || "/bin/sh";
     const env = {
       ...process.env,
       ...(loginPath === null ? {} : { PATH: loginPath }),

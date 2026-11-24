@@ -68,11 +68,10 @@ function appItems(items, command, depth = 0) {
 /**
  * @param {import("electron").ContextMenuParams} params
  * @param {ContextMenuActions} actions
- * @param {{ platform: string, items?: unknown, browserAvailable?: boolean }} context
+ * @param {{ items?: unknown, browserAvailable?: boolean }} context
  * @returns {MenuEntry[]}
  */
-function contextMenuTemplate(params, actions, { platform, items = [], browserAvailable = false }) {
-  const mac = platform === "darwin";
+function contextMenuTemplate(params, actions, { items = [], browserAvailable = false }) {
   const flags = params.editFlags ?? {};
   const selection = params.selectionText?.trim() ?? "";
   const link = params.linkURL ?? "";
@@ -126,7 +125,7 @@ function contextMenuTemplate(params, actions, { platform, items = [], browserAva
             : [])
         ]
       },
-      ...(mac ? [{ role: /** @type {const} */ ("shareMenu"), sharingItem: { urls: [link] } }] : [])
+      { role: /** @type {const} */ ("shareMenu"), sharingItem: { urls: [link] } }
     ]);
   } else if (MAIL_LINK.test(link)) {
     groups.push([
@@ -151,14 +150,10 @@ function contextMenuTemplate(params, actions, { platform, items = [], browserAva
 
   if (selection) {
     groups.push([
-      ...(mac
-        ? [
-            {
-              label: `Look Up ${quoted(selection, LOOK_UP_MAX, { atWord: true })}`,
-              click: () => actions.lookUp()
-            }
-          ]
-        : []),
+      {
+        label: `Look Up ${quoted(selection, LOOK_UP_MAX, { atWord: true })}`,
+        click: () => actions.lookUp()
+      },
       {
         label: "Search with Google",
         click: () =>
@@ -181,7 +176,7 @@ function contextMenuTemplate(params, actions, { platform, items = [], browserAva
     groups.push([{ role: "copy" }]);
   }
 
-  if (selection && mac) {
+  if (selection) {
     groups.push([
       ...(webLink
         ? []
@@ -227,7 +222,7 @@ function createContextMenus({ Menu, clipboard, openLink, browserAvailable }) {
           learnSpelling: (word) => webContents.session.addWordToSpellCheckerDictionary(word),
           command: (command) => webContents.send(ipcContract.contextMenu.onCommand.channel, command)
         },
-        { platform: process.platform, items, browserAvailable: browserAvailable() }
+        { items, browserAvailable: browserAvailable() }
       );
       if (template.length === 0) return;
       Menu.buildFromTemplate(template).popup();

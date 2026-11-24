@@ -89,7 +89,7 @@ for (const name of SCENES) {
 
 const window = JSON.parse(readFileSync(join(capture, "window.json"), "utf8"));
 const { "data-theme": _theme, ...captured } = window.attrs;
-const attrs = { ...captured, "data-desktop": "true", style: (captured.style ?? "").replace(/--window-zoom:[^;]*;?/, "--window-zoom: 1;") };
+const attrs = { ...captured, style: (captured.style ?? "").replace(/--window-zoom:[^;]*;?/, "--window-zoom: 1;") };
 
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, "frames.json"), JSON.stringify({ attrs, scenes }));

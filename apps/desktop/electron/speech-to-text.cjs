@@ -68,20 +68,13 @@ function createSpeechToText({ binary }) {
         resolve(String(stdout))
       );
     });
-  const unavailable = /** @type {SpeechResult} */ ({
-    kind: "unavailable",
-    message: "Speech recognition needs macOS."
-  });
-
   /** @returns {Promise<SpeechResult>} */
   const prepare = async () => {
-    if (process.platform !== "darwin") return unavailable;
     return parseSpeechOutput(await run(binary, ["--prepare"], PREPARE_TIMEOUT_MS), "prepare");
   };
 
   /** @param {unknown} value @returns {Promise<SpeechResult>} */
   const transcribe = async (value) => {
-    if (process.platform !== "darwin") return unavailable;
     const bytes = wavBytes(value);
     if (bytes === undefined) return { kind: "failed", message: "The recording is not a WAV file." };
     const file = path.join(os.tmpdir(), `arden-dictation-${randomUUID()}.wav`);

@@ -29,7 +29,7 @@ function pageKeys(shift: boolean): ReadonlySet<string> {
 const PLAIN_KEYS = pageKeys(false);
 const SHIFT_KEYS = pageKeys(true);
 
-export function appChord(input: ChordInput, platform: string): AppChord | undefined {
+export function appChord(input: ChordInput): AppChord | undefined {
   if (
     (input.type !== "keyDown" && input.type !== "rawKeyDown") ||
     input.alt ||
@@ -37,8 +37,7 @@ export function appChord(input: ChordInput, platform: string): AppChord | undefi
   ) {
     return undefined;
   }
-  const command = platform === "darwin" ? input.meta && !input.control : input.control;
-  if (!command) return undefined;
+  if (!input.meta || input.control) return undefined;
   const key = input.key.toLowerCase();
   const keys = input.shift ? SHIFT_KEYS : PLAIN_KEYS;
   return keys.has(key) ? { key, shift: input.shift } : undefined;

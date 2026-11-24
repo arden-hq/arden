@@ -341,7 +341,7 @@ class BrowserManager {
     // the page.
     surface.contents.on("before-input-event", (event, input) => {
       if (agentOwnsKeyboard(tab)) return;
-      const chord = appChord(input, process.platform);
+      const chord = appChord(input);
       if (!chord) return;
       event.preventDefault();
       this._onAppChord(chord);

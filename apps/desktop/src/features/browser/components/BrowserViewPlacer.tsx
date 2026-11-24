@@ -6,8 +6,6 @@ import { usePaneFrozen } from "../lib/paneFreeze";
 import { chordEvent, hideSurface, toBrowserPlacements } from "../lib/placements";
 import { useViewportPlacements } from "../lib/viewportRect";
 
-const MAC = navigator.userAgent.includes("Macintosh");
-
 /**
  * Tells main where each browser page goes. The pages are native views that
  * main owns, one per live tab; they sit above all page DOM and keep their own
@@ -86,7 +84,7 @@ export function BrowserViewPlacer({ autoScale }: { autoScale: boolean }) {
   useEffect(
     () =>
       browserBridge().onChord((chord) => {
-        (document.activeElement ?? document.body).dispatchEvent(chordEvent(chord, { mac: MAC }));
+        (document.activeElement ?? document.body).dispatchEvent(chordEvent(chord));
       }),
     []
   );

@@ -386,7 +386,7 @@ function registerFeedback({
     diagnostics: () => ({
       appVersion: buildLabel,
       electron: process.versions.electron,
-      platform: process.platform,
+      platform: "darwin",
       architecture: process.arch,
       osVersion: systemName()
     })

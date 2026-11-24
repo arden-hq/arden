@@ -237,7 +237,7 @@ function installDeveloperMenu({ getWindow, assertTrustedSender }) {
   const menu =
     Menu.getApplicationMenu() ??
     Menu.buildFromTemplate([
-      ...(process.platform === "darwin" ? [{ role: /** @type {const} */ ("appMenu") }] : []),
+      { role: "appMenu" },
       { role: "fileMenu" },
       { role: "editMenu" },
       { role: "viewMenu" },
@@ -254,7 +254,6 @@ function installDeveloperMenu({ getWindow, assertTrustedSender }) {
       if (item.submenu) clearDefaultDevToolsShortcut(item.submenu);
     }
   }
-  // Electron assigns Ctrl+Shift+I to DevTools on Windows/Linux; guides own it here.
   clearDefaultDevToolsShortcut(menu);
   // Preserve Electron's default app/edit/window commands and their native behavior.
   const developerItem = new MenuItem({ label: "Developer", submenu });

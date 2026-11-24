@@ -233,41 +233,36 @@ function createSystemPermissions({
     return following ? "following" : "positioned";
   };
   const snapshot = () => {
-    const mac = process.platform === "darwin";
-    const screenStatus = mac ? screenAccess() : "unavailable";
+    const screenStatus = screenAccess();
     const granted = {
       fullDiskAccess: fullDisk === "granted",
       screenRecording: screenStatus === "granted"
     };
     return {
-      platform: mac ? "macos" : "other",
       owner,
       permissions: [
-        { id: "files", status: mac ? "unknown" : "unavailable" },
-        { id: "fullDiskAccess", status: mac ? fullDisk : "unavailable" },
+        { id: "files", status: "unknown" },
+        { id: "fullDiskAccess", status: fullDisk },
         { id: "screenRecording", status: screenStatus },
-        { id: "notifications", status: mac ? notificationAccess() : "unavailable" },
+        { id: "notifications", status: notificationAccess() },
         // Electron reports no Location state, and asking for one would prompt.
-        { id: "location", status: mac ? "unknown" : "unavailable" },
-        { id: "microphone", status: mac ? microphoneAccess() : "unavailable" }
+        { id: "location", status: "unknown" },
+        { id: "microphone", status: microphoneAccess() }
       ],
-      folders: mac
-        ? Object.entries(FOLDERS).map(([key, name]) => {
-            const id = folderId(key);
-            return {
-              id,
-              path: path.join(os.homedir(), name),
-              status: asking === id ? "asking" : folders[id]
-            };
-          })
-        : [],
+      folders: Object.entries(FOLDERS).map(([key, name]) => {
+        const id = folderId(key);
+        return {
+          id,
+          path: path.join(os.homedir(), name),
+          status: asking === id ? "asking" : folders[id]
+        };
+      }),
       reopen: [...reopen].filter((id) => !granted[id]),
       helper: helperState(),
       guide: { id: guiding, ...GUIDES[guiding] }
     };
   };
   const refresh = async () => {
-    if (process.platform !== "darwin") return;
     const notification = refreshNotificationAccess();
     const checks = [...answered].map(async (id) => {
       const result = await probe(path.join(os.homedir(), FOLDERS[id]));
@@ -381,8 +376,7 @@ function createSystemPermissions({
   /** @param {unknown} id */
   const open = async (id) => {
     const permission = permissionId(id);
-    if (disposed || process.platform !== "darwin")
-      throw new Error("macOS permissions are unavailable");
+    if (disposed) throw new Error("macOS permissions are unavailable");
     if (permission === "screenRecording" && screenAccess() === "notDetermined") {
       await requestScreenAccess();
       return broadcast();
@@ -462,8 +456,7 @@ function createSystemPermissions({
   /** @param {unknown} value */
   const ask = async (value) => {
     const id = folderId(value);
-    if (disposed || process.platform !== "darwin")
-      throw new Error("macOS permissions are unavailable");
+    if (disposed) throw new Error("macOS permissions are unavailable");
     if (asking) throw new Error("macOS is already asking");
     asking = id;
     broadcast();

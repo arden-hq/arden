@@ -55,7 +55,7 @@ function createQuickWindow({
       // menu bar stays up, and dismissal hands focus straight back. This is
       // what lets dismiss be a plain hide() instead of the old app.hide()
       // hack that vanished the main window along with the panel.
-      ...(process.platform === "darwin" ? { type: "panel" } : {}),
+      type: "panel",
       width: QUICK_WIDTH,
       height: QUICK_HEIGHT,
       frame: false,

@@ -1,4 +1,3 @@
-import { IS_DESKTOP_MAC } from "@/lib/dom/platform";
 import {
   SHORTCUTS,
   type ShortcutBinding,
@@ -16,27 +15,19 @@ function shortcutEntry(id: ShortcutId): ShortcutEntry {
   return entry;
 }
 
-const MAC_KEYS: Readonly<Record<string, string>> = { enter: "↩" };
-const OTHER_KEYS: Readonly<Record<string, string>> = { enter: "Enter" };
+const NAMED_KEYS: Readonly<Record<string, string>> = { enter: "↩" };
 
 function bindingKeys(binding: ShortcutBinding): string[] {
   const keys: string[] = [];
-  if (IS_DESKTOP_MAC) {
-    if (binding.mods.includes("alt")) keys.push("⌥");
-    if (binding.mods.includes("shift")) keys.push("⇧");
-    if (binding.mods.includes("mod")) keys.push("⌘");
-  } else {
-    if (binding.mods.includes("mod")) keys.push("Ctrl");
-    if (binding.mods.includes("alt")) keys.push("Alt");
-    if (binding.mods.includes("shift")) keys.push("Shift");
-  }
-  const named = (IS_DESKTOP_MAC ? MAC_KEYS : OTHER_KEYS)[binding.key.toLowerCase()];
+  if (binding.mods.includes("alt")) keys.push("⌥");
+  if (binding.mods.includes("shift")) keys.push("⇧");
+  if (binding.mods.includes("mod")) keys.push("⌘");
+  const named = NAMED_KEYS[binding.key.toLowerCase()];
   keys.push(named ?? binding.key.toUpperCase());
   return keys;
 }
 
-const chord = (binding: ShortcutBinding): string =>
-  bindingKeys(binding).join(IS_DESKTOP_MAC ? "" : "+");
+const chord = (binding: ShortcutBinding): string => bindingKeys(binding).join("");
 
 export function shortcutLabel(id: ShortcutId, index?: number): string {
   const { bindings } = shortcutEntry(id);
@@ -51,7 +42,7 @@ export function shortcutLabel(id: ShortcutId, index?: number): string {
   return bindings.map(chord).join(" / ");
 }
 
-export const ENTER_KEY = IS_DESKTOP_MAC ? "↩" : "Enter";
+export const ENTER_KEY = "↩";
 export const ESCAPE_KEY = "Esc";
 
 export function shortcutKeyList(id: ShortcutId): string[] {

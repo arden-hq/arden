@@ -76,7 +76,7 @@ function registerHostIpc({
         const zoom = event.sender.getZoomFactor();
         const titlebarHeight = (trafficLights.inset.y + trafficLights.size / 2) * 2;
         const win = BrowserWindow.fromWebContents(event.sender);
-        if (win && process.platform === "darwin") {
+        if (win) {
           win.setWindowButtonPosition({
             x: trafficLights.inset.x,
             y: Math.round((titlebarHeight * zoom - trafficLights.size) / 2)
@@ -161,7 +161,7 @@ function registerHostIpc({
         } catch (error) {
           const code = errorCode(error);
           const missing = code === "ENOENT";
-          if (process.platform === "darwin" && (code === "EACCES" || code === "EPERM")) {
+          if (code === "EACCES" || code === "EPERM") {
             return {
               kind: "error",
               reason: "permission",

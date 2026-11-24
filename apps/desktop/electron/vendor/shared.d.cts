@@ -3,18 +3,15 @@ export interface AppChord {
   shift: boolean;
 }
 
-export function appChord(
-  input: {
-    type: string;
-    key: string;
-    shift: boolean;
-    alt: boolean;
-    control: boolean;
-    meta: boolean;
-    isAutoRepeat?: boolean;
-  },
-  platform: NodeJS.Platform
-): AppChord | undefined;
+export function appChord(input: {
+  type: string;
+  key: string;
+  shift: boolean;
+  alt: boolean;
+  control: boolean;
+  meta: boolean;
+  isAutoRepeat?: boolean;
+}): AppChord | undefined;
 
 export const CURSOR_MOTION_SOURCE: string;
 

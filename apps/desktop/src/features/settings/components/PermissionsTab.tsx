@@ -20,7 +20,6 @@ import { createTabs } from "@/components/ui/Tabs";
 import { APPROVAL_MODES } from "@/domain/approval/approvalModes";
 import { useDefaultApprovalMode } from "@/hooks/useDefaultApprovalMode";
 import { ComputerControlSection } from "./ComputerControlSection";
-import { CommandSandboxSection } from "./CommandSandboxSection";
 import { ImageSitesSection } from "./ImageSitesSection";
 import { Section } from "@/components/layout/Layout";
 import {
@@ -185,7 +184,6 @@ export function PermissionsTab() {
 
       <SystemPermissionsSection />
       <ComputerControlSection />
-      <CommandSandboxSection />
       <ImageSitesSection />
     </>
   );

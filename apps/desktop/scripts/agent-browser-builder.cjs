@@ -36,8 +36,8 @@ async function downloadVerified(asset, cachePath) {
   return cachePath;
 }
 
-async function installForTarget(projectDir, platform, arch, destination) {
-  const asset = assetFor(platform, arch);
+async function installForTarget(projectDir, arch, destination) {
+  const asset = assetFor(arch);
   const cachePath = path.join(projectDir, ".cache", "agent-browser", asset.name);
   await downloadVerified(asset, cachePath);
   await fs.mkdir(path.dirname(destination), { recursive: true });
@@ -47,14 +47,12 @@ async function installForTarget(projectDir, platform, arch, destination) {
 }
 
 function resourcesDirForPack(context) {
-  return context.electronPlatformName === "darwin"
-    ? path.join(
-        context.appOutDir,
-        `${context.packager.appInfo.productFilename}.app`,
-        "Contents",
-        "Resources"
-      )
-    : path.join(context.appOutDir, "resources");
+  return path.join(
+    context.appOutDir,
+    `${context.packager.appInfo.productFilename}.app`,
+    "Contents",
+    "Resources"
+  );
 }
 
 const ELECTRON_ARCH = Object.freeze({
@@ -75,12 +73,10 @@ async function verifyRipgrepTarget(context, resourcesDir) {
       `cross-target package ${platform}-${arch} cannot reuse host ripgrep ${process.platform}-${process.arch}`
     );
   }
-  const executable = platform === "win32" ? "rg.exe" : "rg";
-  await fs.access(path.join(resourcesDir, "server", "bin", executable));
+  await fs.access(path.join(resourcesDir, "server", "bin", "rg"));
 }
 
-async function verifyLlamaTarget(context, resourcesDir, arch) {
-  if (context.electronPlatformName !== "darwin") return;
+async function verifyLlamaTarget(resourcesDir, arch) {
   const binary = path.join(resourcesDir, "server", "llama", "llama-server");
   const archs = execFileSync("lipo", ["-archs", binary], { encoding: "utf8" }).trim().split(/\s+/);
   const expected = arch === "x64" ? "x86_64" : arch;
@@ -90,27 +86,18 @@ async function verifyLlamaTarget(context, resourcesDir, arch) {
 }
 
 async function afterPack(context) {
-  const platform = context.electronPlatformName;
   const arch = ELECTRON_ARCH[context.arch];
   if (arch === undefined || arch === "universal") {
     throw new Error(`unsupported Electron target architecture: ${context.arch}`);
   }
-  const executable = platform === "win32" ? "agent-browser.exe" : "agent-browser";
   const resourcesDir = resourcesDirForPack(context);
   await verifyRipgrepTarget(context, resourcesDir);
   await verifyTerminalNative(context, resourcesDir, arch);
-  await verifyLlamaTarget(context, resourcesDir, arch);
-  if (platform === "darwin") {
-    const { buildNativeHelpers } = require("./build-native-helpers.cjs");
-    buildNativeHelpers({ directory: path.join(resourcesDir, "native"), arch });
-  }
-  const destination = path.join(resourcesDir, "agent-browser", "bin", executable);
-  const installed = await installForTarget(
-    context.packager.projectDir,
-    platform,
-    arch,
-    destination
-  );
+  await verifyLlamaTarget(resourcesDir, arch);
+  const { buildNativeHelpers } = require("./build-native-helpers.cjs");
+  buildNativeHelpers({ directory: path.join(resourcesDir, "native"), arch });
+  const destination = path.join(resourcesDir, "agent-browser", "bin", "agent-browser");
+  const installed = await installForTarget(context.packager.projectDir, arch, destination);
   for (const name of ["LICENSE", "NOTICE"]) {
     await fs.copyFile(
       path.join(context.packager.projectDir, "third_party", "agent-browser", name),
@@ -131,11 +118,9 @@ async function verifyTerminalNative(context, resourcesDir, arch) {
   for (const directory of candidates) {
     try {
       await fs.access(path.join(directory, "pty.node"));
-      if (context.electronPlatformName !== "win32") {
-        const helper = path.join(directory, "spawn-helper");
-        await fs.access(helper);
-        await fs.chmod(helper, (await fs.stat(helper)).mode | 0o111);
-      }
+      const helper = path.join(directory, "spawn-helper");
+      await fs.access(helper);
+      await fs.chmod(helper, (await fs.stat(helper)).mode | 0o111);
       return;
     } catch {}
   }

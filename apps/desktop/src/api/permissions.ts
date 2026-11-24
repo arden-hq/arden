@@ -2,7 +2,6 @@ import {
   type ApprovalMode,
   permissionDecoders,
   permissionRoutes,
-  type CommandSandboxStatus,
   type NewPermissionRule,
   type PermissionRuleDecision,
   type PermissionRuleItem,
@@ -102,12 +101,4 @@ export function decideRule(
 
 export function removeRule(id: string): Promise<PermissionRuleItem[]> {
   return writeRules(permissionRoutes.rule(id), { method: "DELETE" });
-}
-
-export async function getCommandSandbox(): Promise<CommandSandboxStatus["status"]> {
-  const response = await apiDecoded(
-    permissionRoutes.commandSandbox,
-    permissionDecoders.commandSandbox
-  );
-  return response.status;
 }

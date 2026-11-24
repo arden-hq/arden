@@ -28,7 +28,7 @@ const PROMPT_REASON = "sign in to $1";
  */
 function enablePasskeys(app) {
   const { resourcesPath } = process;
-  if (process.platform !== "darwin" || !resourcesPath) return false;
+  if (!resourcesPath) return false;
   if (!fs.existsSync(path.join(resourcesPath, "..", "embedded.provisionprofile"))) return false;
   app.configureWebAuthn({
     touchID: { keychainAccessGroup: KEYCHAIN_ACCESS_GROUP, promptReason: PROMPT_REASON }

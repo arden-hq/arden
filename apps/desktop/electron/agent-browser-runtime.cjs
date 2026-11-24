@@ -29,7 +29,7 @@ function hasValidMacSignature(filePath) {
 /** @param {{ packaged: boolean }} options */
 async function resolveAgentBrowserBinary({ packaged }) {
   const asset = assetFor();
-  const executable = process.platform === "win32" ? "agent-browser.exe" : "agent-browser";
+  const executable = "agent-browser";
   const filePath = packaged
     ? path.join(process.resourcesPath, "agent-browser", "bin", executable)
     : path.join(__dirname, "..", ".cache", "agent-browser", asset.name);
@@ -42,10 +42,9 @@ async function resolveAgentBrowserBinary({ packaged }) {
   const isRegularFile = stat.isFile() && !stat.isSymbolicLink();
   const isPinnedRelease =
     isRegularFile && stat.size === asset.size && (await sha256(filePath)) === asset.sha256;
-  const valid =
-    packaged && process.platform === "darwin"
-      ? isPinnedRelease || (isRegularFile && (await hasValidMacSignature(filePath)))
-      : isPinnedRelease;
+  const valid = packaged
+    ? isPinnedRelease || (isRegularFile && (await hasValidMacSignature(filePath)))
+    : isPinnedRelease;
   if (!valid) {
     throw new Error(`agent-browser ${asset.version} failed its integrity check at ${filePath}`);
   }

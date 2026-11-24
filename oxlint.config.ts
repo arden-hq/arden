@@ -268,7 +268,25 @@ export default defineConfig({
             object,
             property: "ardenDesktop",
             message: "Reach the Electron bridge through the getters in @/lib/desktop/bridge."
+          })),
+          ...["platform", "userAgent", "userAgentData"].map((property) => ({
+            object: "navigator",
+            property,
+            message: "The app runs on macOS only: write the macOS behavior with no platform check."
           }))
+        ]
+      }
+    },
+    {
+      files: ["apps/desktop/electron/**/*.{cjs,js,mjs}"],
+      rules: {
+        "no-restricted-properties": [
+          "error",
+          {
+            object: "process",
+            property: "platform",
+            message: "The app runs on macOS only: write the macOS behavior with no platform check."
+          }
         ]
       }
     },

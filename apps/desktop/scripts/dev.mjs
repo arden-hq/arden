@@ -151,9 +151,8 @@ function isAlive(pid) {
 }
 
 function packageBin(command) {
-  const name = process.platform === "win32" ? `${command}.cmd` : command;
   for (let dir = PACKAGE_DIR; ; dir = dirname(dir)) {
-    const candidate = join(dir, "node_modules", ".bin", name);
+    const candidate = join(dir, "node_modules", ".bin", command);
     if (existsSync(candidate)) return candidate;
     if (dirname(dir) === dir) return command;
   }
@@ -163,7 +162,6 @@ function run(command, args, options = {}) {
   const child = spawn(packageBin(command), args, {
     cwd: PACKAGE_DIR,
     stdio: "inherit",
-    shell: process.platform === "win32",
     ...options
   });
   children.add(child);
@@ -406,7 +404,7 @@ try {
   const debugArgs = await driveArgs();
   const background = driven || process.argv.includes("--background") ? ["--background"] : [];
   electron = run("electron", [".", ...debugArgs, ...background], {
-    detached: process.platform !== "win32",
+    detached: true,
     env: {
       ...process.env,
       ...ephemeral?.env,
