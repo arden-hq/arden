@@ -9,18 +9,19 @@ import { useOnMount } from "@/lib/react/useOnMount";
 const DRAFT_PHASE = { idle: "idle", saving: "saving", consent: "consent" } as const;
 type DraftPhase = (typeof DRAFT_PHASE)[keyof typeof DRAFT_PHASE];
 
-const DRAFT_LABEL: Record<DraftPhase, string> = {
-  idle: "Save draft",
+const DRAFT_BUSY_LABEL: Record<Exclude<DraftPhase, typeof DRAFT_PHASE.idle>, string> = {
   saving: "Saving…",
   consent: "Waiting for Google…"
 };
 
 export function MailDraftButton({
+  label,
   account,
   tabIndex,
   disabled,
   onSave
 }: {
+  label: string;
   account: string;
   tabIndex: number;
   disabled: boolean;
@@ -57,7 +58,7 @@ export function MailDraftButton({
       disabled={disabled || phase !== DRAFT_PHASE.idle}
       onClick={save}
     >
-      {DRAFT_LABEL[phase]}
+      {phase === DRAFT_PHASE.idle ? label : DRAFT_BUSY_LABEL[phase]}
     </Button>
   );
 }

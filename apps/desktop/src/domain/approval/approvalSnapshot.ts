@@ -58,7 +58,8 @@ export function approvalFromEvent(event: ApprovalNeededEvent): ApprovalState {
     sessionId: event.decision_route.source_session_id,
     action: event.action,
     rulePlaces: event.rule_places,
-    canAttachFolderToSpace: event.can_attach_folder_to_space
+    canAttachFolderToSpace: event.can_attach_folder_to_space,
+    actions: event.actions
   };
 }
 
@@ -80,7 +81,8 @@ export function approvalFromSnapshot(approval: RuntimeApprovalSnapshot): Approva
     sessionId: approval.session_id,
     action: approval.action,
     rulePlaces: approval.rule_places,
-    canAttachFolderToSpace: approval.can_attach_folder_to_space
+    canAttachFolderToSpace: approval.can_attach_folder_to_space,
+    actions: approval.actions
   };
 }
 
@@ -108,7 +110,8 @@ export function approvalFromRun(approval: RunApproval): ApprovalState {
         ? RUN_APPROVAL_ACTION.verifyOutcome
         : approval.action,
     rulePlaces: approval.rule_places,
-    canAttachFolderToSpace: approval.can_attach_folder_to_space
+    canAttachFolderToSpace: approval.can_attach_folder_to_space,
+    actions: approval.actions
   };
 }
 

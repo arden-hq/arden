@@ -15,7 +15,6 @@ export type ToolFacts = {
 };
 
 interface ToolCatalogFacts {
-  readonly titles: ReadonlyMap<string, string>;
   readonly displays: ReadonlyMap<string, ToolFacts>;
 }
 
@@ -41,25 +40,12 @@ const catalog = moduleState<{
   facts: ToolCatalogFacts | undefined;
   read: Promise<void> | undefined;
   again: boolean;
-  readonly listeners: Set<() => void>;
-}>(() => ({ facts: undefined, read: undefined, again: false, listeners: new Set() }));
+}>(() => ({ facts: undefined, read: undefined, again: false }));
 
 export function toolDisplay(name: string): ToolFacts {
   const facts = catalog().facts;
   if (facts === undefined) return LEGACY_FACTS.get(name) ?? NO_FACTS;
   return facts.displays.get(name) ?? NO_FACTS;
-}
-
-export function toolCatalogTitles(): ReadonlyMap<string, string> | undefined {
-  return catalog().facts?.titles;
-}
-
-export function subscribeToolCatalog(listener: () => void): () => void {
-  const listeners = catalog().listeners;
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
 }
 
 export function readToolCatalog(): Promise<void> {
@@ -83,7 +69,6 @@ export function readToolCatalog(): Promise<void> {
 function holdToolCatalog(response: ToolCatalogResponse): void {
   const state = catalog();
   state.facts = {
-    titles: new Map(response.tools.map((tool) => [tool.name, tool.displayName])),
     displays: new Map([
       ...Object.entries(response.unlisted).map(
         ([name, display]) => [name, toolFacts(display)] as const
@@ -91,5 +76,4 @@ function holdToolCatalog(response: ToolCatalogResponse): void {
       ...response.tools.map((tool) => [tool.name, toolFacts(tool.display)] as const)
     ])
   };
-  for (const listener of state.listeners) listener();
 }

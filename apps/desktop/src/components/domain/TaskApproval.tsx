@@ -1,15 +1,12 @@
-import { APPROVAL_PREVIEW } from "@arden-hq/protocol/chat";
 import {
   presentationBody,
   presentationText,
   runApprovalConnection,
-  runApprovalPresentation,
-  runApprovalText
+  runApprovalPresentation
 } from "@/domain/approval/approvalFields";
 import { Button } from "@/components/ui/Button";
 import { useMutationState } from "@/hooks/useMutationState";
 import { AnimatePresence } from "motion/react";
-import { RUN_APPROVAL_KIND } from "@/lib/protocolValues/runs";
 import type { RunApproval } from "@arden-hq/protocol/runs";
 import {
   openRunApproval,
@@ -22,7 +19,6 @@ import { CardHead } from "@/components/ui/CardParts";
 import { ConnectionRequest } from "@/components/domain/ConnectionRequest";
 import { Reveal } from "@/components/ui/Reveal";
 import { iconKeyForToolName } from "@arden-hq/protocol/views";
-import { useToolTitle } from "@/hooks/useToolTitle";
 import { approvalHeadline } from "@/domain/approval/approvalVerbs";
 import {
   connectionTitle,
@@ -41,7 +37,6 @@ export function TaskApproval({
   mutable: boolean;
 }): React.JSX.Element {
   const { error, fail: setError } = useMutationState();
-  const toolLabel = useToolTitle(approval.tool_name);
   const resolve = (item: RunApproval, decision: RunApprovalDecision) =>
     resolveRunApproval(item, decision);
   const snapshot = runApprovalConnection(approval);
@@ -75,16 +70,7 @@ export function TaskApproval({
         )
       );
   };
-  const what = approvalHeadline({
-    verifiesOutcome: approval.kind === RUN_APPROVAL_KIND.toolOutcome,
-    fileChange: null,
-    title:
-      presentation?.title ??
-      (approval.preview.kind === APPROVAL_PREVIEW.preview ? approval.preview.text : undefined) ??
-      runApprovalText(approval.description) ??
-      null,
-    toolLabel
-  });
+  const what = approvalHeadline(approval);
   const body = presentation ? (presentationBody(presentation.body) ?? null) : null;
   const actionable = mutable;
 

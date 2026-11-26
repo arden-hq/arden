@@ -55,6 +55,16 @@ const route = {
   basis: "automation_creator_v1"
 } satisfies ApprovalNeededEvent["decision_route"];
 
+const defaultActions = {
+  kind: "permission" as const,
+  headline: "Allow “Write file”?",
+  primary: { label: "Allow once", decision: "approve" as const },
+  reject: { label: "Deny", decision: "reject" as const },
+  standing: [],
+  alternative: { kind: "none" as const },
+  editable: false
+};
+
 const deferredCard: RuntimeApprovalSnapshot = {
   tool_id: "write",
   source: "deferred",
@@ -70,7 +80,8 @@ const deferredCard: RuntimeApprovalSnapshot = {
   can_attach_folder_to_space: false,
   grant_folder: { kind: "none" },
   card: { kind: "plain" },
-  asker: { kind: "chat" }
+  asker: { kind: "chat" },
+  actions: defaultActions
 };
 
 function history(
@@ -219,6 +230,7 @@ const approvalAsk = (
   card: { kind: "plain" },
   decision_route: { source_kind: "run", source_session_id: sessionId, basis: "source_v1" },
   asker: { kind: "chat" },
+  actions: defaultActions,
   ...fields
 });
 

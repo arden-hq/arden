@@ -11,8 +11,3 @@ export function savedPlace(savedIn: RuleSavedIn): string {
       return "everywhere";
   }
 }
-
-export function savedPlaceLabel(savedIn: RuleSavedIn): string {
-  const words = savedPlace(savedIn);
-  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
-}
