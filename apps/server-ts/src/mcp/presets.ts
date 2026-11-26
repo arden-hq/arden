@@ -10,7 +10,6 @@ import {
   type McpPreset,
   type McpPresetId
 } from "@arden-hq/protocol/mcp"
-import type { ToolDefaultApproval } from "@arden-hq/protocol/tools"
 
 interface McpOAuthMetadata {
   readonly credentialKey: string
@@ -40,7 +39,6 @@ export interface McpPresetServerDefinition {
   readonly name: string
   readonly title: string
   readonly url: string
-  readonly toolApprovals: Readonly<Record<string, ToolDefaultApproval>>
 }
 
 export interface McpPresetDefinition {
@@ -95,8 +93,7 @@ export const MCP_PRESETS = {
       {
         name: "github",
         title: "GitHub",
-        url: "https://api.githubcopilot.com/mcp",
-        toolApprovals: {}
+        url: "https://api.githubcopilot.com/mcp"
       }
     ],
     auth: { type: "token" }
@@ -109,8 +106,7 @@ export const MCP_PRESETS = {
       {
         name: "linear",
         title: "Linear",
-        url: "https://mcp.linear.app/mcp",
-        toolApprovals: {}
+        url: "https://mcp.linear.app/mcp"
       }
     ],
     auth: {
@@ -128,8 +124,7 @@ export const MCP_PRESETS = {
       {
         name: "notion",
         title: "Notion",
-        url: "https://mcp.notion.com/mcp",
-        toolApprovals: {}
+        url: "https://mcp.notion.com/mcp"
       }
     ],
     auth: {
@@ -147,8 +142,7 @@ export const MCP_PRESETS = {
       {
         name: "slack",
         title: "Slack",
-        url: "https://mcp.slack.com/mcp",
-        toolApprovals: {}
+        url: "https://mcp.slack.com/mcp"
       }
     ],
     auth: {
@@ -168,8 +162,7 @@ export const MCP_PRESETS = {
       {
         name: "vercel",
         title: "Vercel",
-        url: "https://mcp.vercel.com",
-        toolApprovals: {}
+        url: "https://mcp.vercel.com"
       }
     ],
     auth: {
@@ -227,8 +220,3 @@ export const resolveMcpPresetServer = (
     (server) => server.name === candidate.name && server.url === url
   )
 }
-
-export const mcpToolApproval = (
-  candidate: PresetCandidate,
-  remoteName: string
-): ToolDefaultApproval => resolveMcpPresetServer(candidate)?.toolApprovals[remoteName] ?? "ask"

@@ -62,7 +62,6 @@ type ScriptAgentChildReference = {
 
 type ScriptAgentChildAttemptBase = {
   readonly attempt: number
-  readonly schemaAttempt: number
   readonly restartAttempt: number
   readonly parentRunId: string
   readonly parentToolCallId: string

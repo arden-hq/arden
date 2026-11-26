@@ -50,7 +50,6 @@ console.log(result.text, result.stop_reason)
 - **Structured output.** Pass `output: { schema, toJsonSchema }` to `run` or `stream`. The loop validates the last text. It makes one correction retry, then fails with `StructuredOutputError`.
 - **Budgets.** `makeAgent` config accepts `maxIterations`, `maxToolCalls`, `maxWallTimeMs`, `maxCost`, `maxNoProgressSteps` and `maxToolConcurrency` (default 6). Each limit sets a `Result.stop_reason`. `makeRunBudget` builds a token budget that runs can share.
 - **Errors.** All errors extend `LoopError` and carry a `_tag`. An abort is a plain `AbortError`, never a `LoopError`.
-- **Output size.** `truncate` on `createToolset` cuts long tool results. It keeps the head and the tail.
 
 ## Durability
 
