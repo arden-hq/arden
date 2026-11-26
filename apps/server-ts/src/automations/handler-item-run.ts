@@ -1,7 +1,10 @@
-import { OBSERVED_RUN } from "../persistence/automations/queue.js"
+import {
+  OBSERVED_RUN,
+  type AutomationBlockedReport,
+  type TerminalAutomationChatRun
+} from "../persistence/automations/queue.js"
 import { Effect } from "effect"
 import type { ChatMessage } from "../chat/message.js"
-import type { TerminalAutomationChatRun } from "../persistence/automations/queue.js"
 import type { AutomationJobLease } from "../persistence/automations/store.js"
 import type { AutomationHandlerItems } from "../persistence/automations/handler-items.js"
 import {
@@ -13,10 +16,25 @@ import { handlerItemPrompt } from "./system.js"
 import { retried } from "./job-run.js"
 import { startAutomationRun, type AwaitAutomationRun } from "./runner.js"
 
-interface HandlerItemOutcome {
+type DescribedHandlerOutcome =
+  | {
+      readonly state: typeof HANDLER_OUTCOME.done | typeof HANDLER_OUTCOME.nothingToDo
+      readonly detail: null
+      readonly blocked: null
+    }
+  | {
+      readonly state: typeof HANDLER_OUTCOME.cancelled | typeof HANDLER_OUTCOME.failed
+      readonly detail: string | null
+      readonly blocked: null
+    }
+  | {
+      readonly state: typeof HANDLER_OUTCOME.blocked
+      readonly detail: string
+      readonly blocked: AutomationBlockedReport
+    }
+
+type HandlerItemOutcome = DescribedHandlerOutcome & {
   readonly item: HandlerItem & { readonly runId: string }
-  readonly state: (typeof HANDLER_OUTCOME)[keyof typeof HANDLER_OUTCOME]
-  readonly detail: string | null
   readonly result: string | null
 }
 export type HandlerItemRunner = (
@@ -25,7 +43,7 @@ export type HandlerItemRunner = (
 ) => Effect.Effect<HandlerItemOutcome, Error>
 
 export const makeHandlerItemRunner = (services: {
-  readonly chat: ChatMessage["Service"]
+  readonly chat: Pick<ChatMessage["Service"], "startAutomation">
   readonly handlerItems: Pick<AutomationHandlerItems["Service"], "retryHandlerItem">
   readonly awaitRun: AwaitAutomationRun
 }): HandlerItemRunner =>
@@ -64,17 +82,20 @@ export const makeHandlerItemRunner = (services: {
     }
   })
 
-const describeOutcome = (
-  observed: TerminalAutomationChatRun
-): Pick<HandlerItemOutcome, "state" | "detail"> => {
+const describeOutcome = (observed: TerminalAutomationChatRun): DescribedHandlerOutcome => {
   if (observed.status === OBSERVED_RUN.cancelled)
-    return { state: HANDLER_OUTCOME.cancelled, detail: observed.error }
+    return { state: HANDLER_OUTCOME.cancelled, detail: observed.error, blocked: null }
   if (observed.status === OBSERVED_RUN.failed)
-    return { state: HANDLER_OUTCOME.failed, detail: observed.error }
+    return { state: HANDLER_OUTCOME.failed, detail: observed.error, blocked: null }
   if (observed.blocked !== null)
-    return { state: HANDLER_OUTCOME.blocked, detail: observed.blocked.reason }
+    return {
+      state: HANDLER_OUTCOME.blocked,
+      detail: observed.blocked.reason,
+      blocked: observed.blocked
+    }
   return {
     state: observed.wrote ? HANDLER_OUTCOME.done : HANDLER_OUTCOME.nothingToDo,
-    detail: null
+    detail: null,
+    blocked: null
   }
 }
