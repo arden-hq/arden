@@ -93,13 +93,16 @@ export const threadDeliveryOwner = Effect.fn("WorkDeliveries.threadOwner")(funct
     readonly target_ref: string
   }>`SELECT source.public_ref AS source_ref, source.name AS source_name,
       target.public_ref AS target_ref
-    FROM focus_choices AS choice
-    JOIN sessions AS source ON source.session_id = choice.source_session_id
-    JOIN sessions AS target ON target.session_id = choice.result_session_id
-    WHERE choice.question_id = ${payload.questionId}
-      AND choice.decision = 'open_target'
-      AND choice.result_session_id = ${payload.sessionId}
-      AND choice.revision = ${payload.revision}`
+    FROM run_questions AS question
+    JOIN sessions AS source
+      ON source.session_id = json_extract(question.focus_choice_json, '$.source_session_id')
+    JOIN sessions AS target
+      ON target.session_id = json_extract(question.focus_choice_json, '$.result_session_id')
+    WHERE question.question_id = ${payload.questionId}
+      AND question.focus_choice_json IS NOT NULL
+      AND json_extract(question.focus_choice_json, '$.decision') = 'open_target'
+      AND json_extract(question.focus_choice_json, '$.result_session_id') = ${payload.sessionId}
+      AND json_extract(question.focus_choice_json, '$.revision') = ${payload.revision}`
   const owner = rows[0]
   if (owner === undefined)
     return yield* workError("conflict", "The thread no longer lives in this chat")

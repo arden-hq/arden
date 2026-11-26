@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite"
 import type { Migration } from "./index.js"
 
-export const AUTOMATION_PERMISSION_RULES_TABLE = `CREATE TABLE permission_rules (
+const AUTOMATION_PERMISSION_RULES_TABLE = `CREATE TABLE permission_rules (
       rule_id TEXT PRIMARY KEY CHECK(length(rule_id) > 0),
       list_kind TEXT NOT NULL CHECK(list_kind IN ('global', 'space', 'system', 'automation')),
       space_id TEXT REFERENCES spaces(space_id) ON DELETE CASCADE,
@@ -52,7 +52,7 @@ export const AUTOMATION_PERMISSION_RULES_IDENTITY = `CREATE UNIQUE INDEX idx_per
       COALESCE(argument_prefix_json, ''), COALESCE(words, ''), COALESCE(origin, ''),
       COALESCE(path, ''), COALESCE(access, ''), COALESCE(key_id, ''))`
 
-export const AUTOMATION_PERMISSION_RULES_TRIGGERS: readonly [string, string, string] = [
+const AUTOMATION_PERMISSION_RULES_TRIGGERS: readonly [string, string, string] = [
   `CREATE TRIGGER permission_rule_saved AFTER INSERT ON permission_rules BEGIN
       INSERT INTO permission_changes (
         permission_kind, permission_id, action, principal, subject_kind, server_name, tool_name,

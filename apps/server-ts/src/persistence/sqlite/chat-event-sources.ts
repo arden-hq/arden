@@ -174,7 +174,7 @@ export const answers = Effect.fn("SqliteChatEvents.answers")(function* (
     WHERE question.resolution IS NOT NULL
       AND json_extract(question.resolution, '$.resolved_at') > ${options.since}
       AND run.session_id <> ${options.sessionId}
-      AND NOT EXISTS (SELECT 1 FROM focus_choices WHERE question_id = question.question_id)`
+      AND question.focus_choice_json IS NULL`
   return rows.flatMap((row): ReadonlyArray<ChatEvent> => {
     if (
       row.destination_session_id !== options.sessionId &&
@@ -237,12 +237,19 @@ export const focusChoices = Effect.fn("SqliteChatEvents.focusChoices")(function*
     readonly result_session_id: string
     readonly name: string | null
     readonly public_ref: string
-  }>`SELECT choice.choice_id, choice.decision, choice.settled_at, choice.result_session_id,
+  }>`SELECT
+      json_extract(q.focus_choice_json, '$.choice_id') AS choice_id,
+      json_extract(q.focus_choice_json, '$.decision') AS decision,
+      json_extract(q.focus_choice_json, '$.settled_at') AS settled_at,
+      json_extract(q.focus_choice_json, '$.result_session_id') AS result_session_id,
       target.name, target.public_ref
-    FROM focus_choices AS choice
-    JOIN sessions AS target ON target.session_id = choice.result_session_id
-    WHERE choice.status = 'settled' AND choice.source_session_id = ${options.sessionId}
-      AND choice.settled_at > ${options.since}`
+    FROM run_questions AS q
+    JOIN sessions AS target
+      ON target.session_id = json_extract(q.focus_choice_json, '$.result_session_id')
+    WHERE q.focus_choice_json IS NOT NULL
+      AND json_extract(q.focus_choice_json, '$.status') = 'settled'
+      AND json_extract(q.focus_choice_json, '$.source_session_id') = ${options.sessionId}
+      AND json_extract(q.focus_choice_json, '$.settled_at') > ${options.since}`
   return rows.map((row): ChatEvent => ({
     kind: "focus",
     key: `focus:${row.choice_id}`,

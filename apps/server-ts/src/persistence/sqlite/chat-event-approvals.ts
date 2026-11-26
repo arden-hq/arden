@@ -59,7 +59,7 @@ export const waiting = Effect.fn("SqliteChatEvents.waiting")(function* (
       AND question.created_at > ${options.since}
       AND run.session_id <> ${options.sessionId}
       AND COALESCE(job.purpose, '') <> 'system'
-      AND NOT EXISTS (SELECT 1 FROM focus_choices WHERE question_id = question.question_id)`
+      AND question.focus_choice_json IS NULL`
   const approvalRows = yield* sql<{
     readonly run_id: string
     readonly tool_call_id: string

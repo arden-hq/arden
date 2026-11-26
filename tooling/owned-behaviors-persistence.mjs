@@ -69,13 +69,19 @@ export const persistenceBehaviors = [
       "work_changed",
       "task_visibility_changed",
       "task_proposal_changed",
-      "focus_choice_changed",
       "session_updated",
       "automation_changed"
     ]),
     message:
       "A row's change is told at commit by the tell registry (persistence/sqlite/tells): change the data, and register a new table in tells/tables.ts; do not build this event at the write site.",
     owners: ["apps/server-ts/src/persistence/sqlite/tells/tell.ts"],
+    serverOnly: true
+  },
+  {
+    selector: toldEventSelector(["focus_choice_changed"]),
+    message:
+      "Focus choice changes live on run_questions.focus_choice_json and are announced directly by persistence/sqlite/focus-choices.ts.",
+    owners: ["apps/server-ts/src/persistence/sqlite/focus-choices.ts"],
     serverOnly: true
   },
   {

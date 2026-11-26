@@ -206,6 +206,7 @@ import { pendingApprovals } from "./0205_pending_approvals.js"
 import { dropRehydrationAndMaintenance } from "./0206_drop_rehydration_and_maintenance.js"
 import { retireSpaceReview } from "./0207_retire_space_review.js"
 import { dropRunTellsAndEntityRunId } from "./0208_drop_run_tells_and_entity_run_id.js"
+import { collapseAskSideTables } from "./0209_collapse_ask_side_tables.js"
 
 export const FOREIGN_KEY_CHECK = {
   enforced: "enforced",
@@ -434,7 +435,8 @@ export const migrations: ReadonlyArray<Migration> = [
   pendingApprovals,
   dropRehydrationAndMaintenance,
   retireSpaceReview,
-  dropRunTellsAndEntityRunId
+  dropRunTellsAndEntityRunId,
+  collapseAskSideTables
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

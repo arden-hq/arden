@@ -292,14 +292,15 @@ export const makePermissionStore = ({
             AND approval.delivery_mode = 'pause' AND approval.kind = 'tool_approval'
             AND approval.status = 'approved') AS approvals,
         (SELECT CASE
-            WHEN offer.decision = 'no' THEN 'declined'
-            WHEN offer.decision IS NOT NULL THEN 'saved'
-            WHEN question.question_id IS NULL OR question.closed_at IS NOT NULL THEN 'none'
+            WHEN json_extract(question.permission_offer_json, '$.decision') = 'no' THEN 'declined'
+            WHEN json_extract(question.permission_offer_json, '$.decision') IS NOT NULL THEN 'saved'
+            WHEN question.closed_at IS NOT NULL THEN 'none'
             ELSE 'open' END
-          FROM permission_offers AS offer
-          LEFT JOIN run_questions AS question ON question.question_id = offer.question_id
-          WHERE offer.session_id = run.session_id AND offer.change_json = ${changeJson(change)}
-          ORDER BY offer.created_at DESC LIMIT 1) AS offer
+          FROM run_questions AS question
+          WHERE question.permission_offer_json IS NOT NULL
+            AND json_extract(question.permission_offer_json, '$.session_id') = run.session_id
+            AND json_extract(question.permission_offer_json, '$.change') = ${changeJson(change)}
+          ORDER BY question.created_at DESC LIMIT 1) AS offer
       FROM chat_runs AS run WHERE run.run_id = ${runId}
     `.pipe(Effect.mapError(storage("offers", "Could not read the chat's approvals")))
     return { approvals: rows[0]?.approvals ?? 0, offer: rows[0]?.offer ?? "none" }

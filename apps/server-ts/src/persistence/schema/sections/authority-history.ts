@@ -1,5 +1,5 @@
-import { AUTOMATION_PERMISSION_RULES_TRIGGERS } from "../../migrations/0204_automation_permission_rules.js"
 import { PENDING_APPROVAL_DECISION_TRIGGERS } from "../../migrations/0205_pending_approvals.js"
+import { ASK_PERMISSION_RULES_TRIGGERS } from "../../migrations/0209_collapse_ask_side_tables.js"
 import type { OperationalSchemaSection } from "../section.js"
 
 export const authorityHistorySchemaSection = {
@@ -53,7 +53,7 @@ export const authorityHistorySchemaSection = {
     )`,
     `CREATE INDEX idx_permission_changes_permission
       ON permission_changes(permission_kind, permission_id, change_id)`,
-    ...AUTOMATION_PERMISSION_RULES_TRIGGERS,
+    ...ASK_PERMISSION_RULES_TRIGGERS,
     `CREATE TABLE question_decisions (
       decision_id INTEGER PRIMARY KEY AUTOINCREMENT,
       question_id TEXT NOT NULL,

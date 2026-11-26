@@ -19,8 +19,7 @@ import { holdQuestionTask } from "./work-holds.js"
 import { readOpenTaskQuestionIds } from "./question-events.js"
 import { journalAskChange } from "./ask-changes.js"
 import { makeEnsureSpaceConversation } from "./space-conversation.js"
-import { recordFocusChoiceInTransaction } from "./focus-choices.js"
-import { matchesRecordedFocusTarget } from "./focus-choice-rows.js"
+import { matchesRecordedFocusTarget, recordFocusChoiceInTransaction } from "./focus-choices.js"
 import { offerAnswerMisfit, recordPermissionOfferInTransaction } from "./permission-offers.js"
 import {
   contractAnswerMisfit,
@@ -209,11 +208,12 @@ export const makeWorkQuestionSql = (options: {
             readonly target_json: string | null
             readonly seconds: number | null
             readonly fallback_choice_id: string | null
-          }>`SELECT question.content, choice.target_json, timer.seconds, timer.fallback_choice_id
-        FROM run_questions AS question
-        LEFT JOIN focus_choices AS choice ON choice.question_id = question.question_id
-        LEFT JOIN run_question_timers AS timer ON timer.question_id = question.question_id
-        WHERE question.question_id = ${questionId}`
+          }>`SELECT question.content,
+              json_extract(question.focus_choice_json, '$.target') AS target_json,
+              timer.seconds, timer.fallback_choice_id
+            FROM run_questions AS question
+            LEFT JOIN run_question_timers AS timer ON timer.question_id = question.question_id
+            WHERE question.question_id = ${questionId}`
           if (prior[0]) {
             const sameTarget = yield* matchesRecordedFocusTarget(
               prior[0].target_json,
@@ -256,8 +256,7 @@ export const makeWorkQuestionSql = (options: {
               sql,
               questionId,
               runId: request.runId,
-              offer: request.permissionOffer,
-              now
+              offer: request.permissionOffer
             })
           if (request.contractProposal !== undefined)
             yield* recordContractProposalInTransaction({
@@ -272,6 +271,7 @@ export const makeWorkQuestionSql = (options: {
               ? null
               : yield* recordFocusChoiceInTransaction({
                   sql,
+                  sessionEvents,
                   questionId,
                   runId: request.runId,
                   target: request.focusTarget,

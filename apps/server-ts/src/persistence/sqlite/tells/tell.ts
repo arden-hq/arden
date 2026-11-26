@@ -124,25 +124,6 @@ const tellProposal = Effect.fn("Tells.proposal")(function* (context: TellContext
   })
 })
 
-const tellFocusChoice = Effect.fn("Tells.focusChoice")(function* (
-  context: TellContext,
-  questionId: string
-) {
-  const [choice] = yield* context.sql<{
-    readonly space_id: string
-    readonly revision: number
-    readonly status: "offered" | "settled"
-  }>`SELECT space_id, revision, status FROM focus_choices WHERE question_id = ${questionId}`
-  if (choice === undefined) return
-  yield* context.sessionEvents.appendEventInTransaction({
-    type: "focus_choice_changed",
-    space_id: choice.space_id,
-    question_id: questionId,
-    revision: choice.revision,
-    status: choice.status
-  })
-})
-
 const tellVisibility = Effect.fn("Tells.visibility")(function* (
   context: TellContext,
   itemId: string
@@ -181,10 +162,6 @@ const tellers: Record<
   proposal: (context, rows) =>
     rowsOrList(context, "proposal", rows, (row) => [
       { what: `proposal ${row.id}`, tell: tellProposal(context, row.id) }
-    ]),
-  focus_choice: (context, rows) =>
-    rowsOrList(context, "space", rows, (row) => [
-      { what: `focus choice ${row.id}`, tell: tellFocusChoice(context, row.id) }
     ]),
   task_visibility: (context, rows) =>
     rowsOrList(context, "task", rows, (row) => [

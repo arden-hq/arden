@@ -1,7 +1,5 @@
-import {
-  AUTOMATION_PERMISSION_RULES_IDENTITY,
-  AUTOMATION_PERMISSION_RULES_TABLE
-} from "../../migrations/0204_automation_permission_rules.js"
+import { AUTOMATION_PERMISSION_RULES_IDENTITY } from "../../migrations/0204_automation_permission_rules.js"
+import { ASK_PERMISSION_RULES_TABLE } from "../../migrations/0209_collapse_ask_side_tables.js"
 import type { OperationalSchemaSection } from "../section.js"
 
 export const capabilitiesSchemaSection = {
@@ -33,7 +31,7 @@ export const capabilitiesSchemaSection = {
         CHECK(json_valid(transport_json) AND json_type(transport_json) = 'object'),
       updated_at TEXT NOT NULL
     )`,
-    AUTOMATION_PERMISSION_RULES_TABLE,
+    ASK_PERMISSION_RULES_TABLE,
     AUTOMATION_PERMISSION_RULES_IDENTITY,
     `CREATE TRIGGER space_archive_drops_rules AFTER UPDATE OF archived_at ON spaces
       WHEN OLD.archived_at IS NULL AND NEW.archived_at IS NOT NULL BEGIN
