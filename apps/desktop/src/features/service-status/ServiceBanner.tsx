@@ -11,10 +11,8 @@ import {
   SERVICE_OUTAGE_PHASE
 } from "@/lib/desktop/serviceScreen";
 import { Button } from "@/components/ui/Button";
-import { PresenceRise } from "@/components/ui/PresenceRise";
-import { POSE_PORTALED_POPOVER_IN, POSE_PORTALED_POPOVER_OUT } from "@/lib/motion/tokens";
+import { BannerText, TopBanner } from "@/components/layout/TopBanner";
 import { attemptLabel } from "./copy";
-import "@/features/service-status/serviceStatus.css";
 import { StatusMark } from "@/components/ui/StatusMark";
 
 const BACK_NOTE_MS = 2_000;
@@ -32,16 +30,12 @@ export function ServiceBanner({
   return (
     <AnimatePresence>
       {(screen.kind === SERVICE_SCREEN_KIND.outage || screen.kind === SERVICE_SCREEN_KIND.back) && (
-        <PresenceRise
+        <TopBanner
           key={screen.kind === SERVICE_SCREEN_KIND.outage ? screen.phase : "back"}
-          from={POSE_PORTALED_POPOVER_IN}
-          to={POSE_PORTALED_POPOVER_OUT}
-          className="service-banner"
-          data-sidebar-hidden={sidebarHidden ? "true" : "false"}
-          role="status"
+          sidebarHidden={sidebarHidden}
         >
           <BannerBody screen={screen} />
-        </PresenceRise>
+        </TopBanner>
       )}
     </AnimatePresence>
   );
@@ -56,7 +50,7 @@ function BannerBody({
     return (
       <>
         <StatusMark kind="dot" tone="ok" />
-        <span className="service-banner__text">Running again.</span>
+        <BannerText>Running again.</BannerText>
       </>
     );
   const restart = (label: string) => (
@@ -74,9 +68,9 @@ function BannerBody({
       return (
         <>
           <StatusMark kind="dot" tone="warn" />
-          <span className="service-banner__text">
+          <BannerText>
             Arden stopped working. <span>Your chats are saved.</span>
-          </span>
+          </BannerText>
           {report}
           {restart("Restart")}
         </>
@@ -86,9 +80,9 @@ function BannerBody({
       return (
         <>
           <Spinner delay={false} />
-          <span className="service-banner__text">
+          <BannerText>
             Arden is restarting… {attempt !== undefined && <span>{attempt}</span>}
-          </span>
+          </BannerText>
         </>
       );
     }
@@ -96,9 +90,9 @@ function BannerBody({
       return (
         <>
           <StatusMark kind="dot" tone="warn" />
-          <span className="service-banner__text">
+          <BannerText>
             Arden couldn’t restart. <span>It stopped {Math.max(screen.attempt, 1)} times.</span>
-          </span>
+          </BannerText>
           {report}
           {restart("Try again")}
         </>

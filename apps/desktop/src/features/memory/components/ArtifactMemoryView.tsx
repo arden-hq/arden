@@ -1,3 +1,4 @@
+import { ViewFill } from "@/components/layout/ViewFill";
 import { NoticeSlot } from "@/components/layout/NoticeSlot";
 import { useShortcut } from "@/lib/shell/shortcutLayer";
 import { useRefReader } from "@/hooks/useRefReader";
@@ -329,7 +330,7 @@ export function ArtifactMemoryView(): React.JSX.Element {
               </div>
             </SidebarPlacePortal>
 
-            <div data-memory-zone="workspace" className="mw-doc">
+            <ViewFill place="column" memoryZone="workspace">
               {archiveError && (
                 <NoticeSlot kind="memory-review">
                   <InlineError>{archiveError}</InlineError>
@@ -413,7 +414,7 @@ export function ArtifactMemoryView(): React.JSX.Element {
                   }
                 }}
               />
-            </div>
+            </ViewFill>
 
             <MemoryInspectorPlane
               open={inspectorOpen}

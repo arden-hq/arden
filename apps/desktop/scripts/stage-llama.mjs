@@ -7,11 +7,11 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
+import { readJsonFile } from "../../../tooling/json-edge.mjs";
+import { PLATFORM } from "../../../tooling/node-values.mjs";
 
 const desktopRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const manifest = JSON.parse(
-  await readFile(path.join(desktopRoot, "resources", "llama", "manifest.json"), "utf8")
-);
+const manifest = await readJsonFile(path.join(desktopRoot, "resources", "llama", "manifest.json"));
 const outputRoot = path.join(desktopRoot, "dist", "server", "llama");
 const cacheRoot = process.env.ARDEN_LLAMA_CACHE ?? path.join(homedir(), ".cache", "arden", "llama");
 
@@ -69,7 +69,7 @@ const closure = (folder) => {
   return [...wanted].sort();
 };
 
-if (process.platform !== "darwin") {
+if (process.platform !== PLATFORM.darwin) {
   console.log("[llama] skipped: local models ship on macOS only");
   process.exit(0);
 }

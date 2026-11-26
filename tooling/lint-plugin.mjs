@@ -1,9 +1,12 @@
-import { readFileSync } from "node:fs"
 import { relative, resolve } from "node:path"
 import { contractsFor } from "../apps/desktop/lint.contracts.mjs"
+import { readJsonFileSync } from "./json-edge.mjs"
+import { ENV_FLAG } from "./node-values.mjs"
+import { MEMBER_NAME, OBJECT_NAME, OPERATOR, AST_NODE_TYPE, allowedComment, allowsUndefined, bundlerHooks, cleansCharacters, compareOperators, cutsToLength, idMethods, idName, isFunction, isMadeUpDefault, isStringLiteral, isTimingCall, isTypeof, memberName, objectName, optionalSchemas, sources, testEscapes, testFiles, testRoot, timingCalls, unwrap } from "./lint-ast.mjs"
 
 const repoRoot = resolve(import.meta.dirname, "..")
-const countAll = process.env.ARDEN_CONTRACT_COUNT === "1"
+
+const countAll = process.env.ARDEN_CONTRACT_COUNT === ENV_FLAG.on
 
 const listenersFor = (pairs, context) => {
   const listeners = {}
@@ -23,9 +26,10 @@ const listenersFor = (pairs, context) => {
 }
 
 const stringText = (node) =>
-  node.type === "TemplateLiteral"
+  node.type === AST_NODE_TYPE.templateLiteral
     ? node.quasis.map((quasi) => quasi.value.raw).join("${}")
     : node.value
+
 const textListeners = (pattern, message) => {
   const regex = new RegExp(pattern, "i")
   const matches = (node) => regex.test(stringText(node))
@@ -71,125 +75,18 @@ const sourceContracts = {
   create: (context) => listenersFor(contractsFor(context.filename), context)
 }
 
-const scriptFile = /\.(?:js|mjs|cjs)$/
-const typeTag = /^@(?:type|typedef|param|returns?|template|satisfies|import|property|prop|callback|overload|this|enum|extends|implements)\b/
-const citesSource = /https?:\/\/(?!localhost|127\.0\.0\.1|\[::1\])\S+|\b[\w.-]+\/[\w.-]+#\d+\b|\bcrbug\s+\d+|\bRFC\s?\d+\b/
-const licenseHeader = /^(?:\*\s*)?(?:@license|SPDX-License-Identifier:|Copyright\b)/
-const formatterIgnore = /^(?:prettier|oxfmt)-ignore\b/
-
-const allowedComment = (comment, filename) => {
-  const text = comment.value.trim()
-  if (citesSource.test(text) || licenseHeader.test(text) || formatterIgnore.test(text)) return true
-  if (/^(?:oxlint|eslint)-(?:disable|enable)\S*\s.*\s--\s+\S/.test(text)) return true
-  if (/^@ts-expect-error\s+\S/.test(text)) return true
-  if (comment.type === "Line" && /^\/\s*<reference(?:\s+(?:types|path|lib|no-default-lib|preserve|resolution-mode)=(["'])[^"']*\1)+\s*\/>\s*$/.test(comment.value)) return true
-  if (comment.type !== "Block" || !comment.value.startsWith("*") || !scriptFile.test(filename)) return false
-  const lines = comment.value
-    .split("\n")
-    .map((line) => line.replace(/^\s*\*?\s?/, "").trim())
-    .filter((line) => line !== "")
-  let depth = 0
-  for (const line of lines) {
-    if (depth === 0 && !typeTag.test(line)) return false
-    depth += (line.match(/\{/g)?.length ?? 0) - (line.match(/\}/g)?.length ?? 0)
-  }
-  return lines.length > 0
-}
-
 const noCommentsMessage =
   "No comments in code: put the reason in the commit message or the PR. Allowed: a comment that cites its source (an issue, RFC or vendor link) for a constraint code cannot express, a license header, `prettier-ignore`, `oxlint-disable… -- reason`, `@ts-expect-error reason`, and JSDoc type tags in .js/.mjs/.cjs files"
+
 const noStringCompareMessage =
   "Compare with a named constant from the value's owner (an `as const` list or object, or its type guard), not a bare string"
 
-const unwrap = (node) =>
-  ["TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression", "TSTypeAssertion", "ParenthesizedExpression"].includes(node.type)
-    ? unwrap(node.expression)
-    : node
-const isStringLiteral = (wrapped) => {
-  const node = unwrap(wrapped)
-  return (
-    (node.type === "Literal" && typeof node.value === "string" && node.value !== "") ||
-    (node.type === "TemplateLiteral" && node.expressions.length === 0 && node.quasis[0].value.cooked !== "")
-  )
-}
-const isTypeof = (wrapped) => {
-  const node = unwrap(wrapped)
-  return node.type === "UnaryExpression" && node.operator === "typeof"
-}
-const compareOperators = new Set(["===", "!==", "==", "!="])
-const timingCalls = new Set(["useEffect", "useLayoutEffect", "setTimeout", "setInterval", "requestAnimationFrame", "requestIdleCallback"])
-const timingHosts = new Set(["window", "globalThis", "self", "React"])
-const memberName = (member) => {
-  if (!member.computed) return member.property.name
-  const property = unwrap(member.property)
-  return property.type === "Literal" && typeof property.value === "string" ? property.value : undefined
-}
-const isTimingCall = (callee, aliases) =>
-  (callee.type === "Identifier" && (timingCalls.has(callee.name) || aliases.has(callee.name))) ||
-  (callee.type === "MemberExpression" &&
-    callee.object.type === "Identifier" &&
-    timingHosts.has(callee.object.name) &&
-    timingCalls.has(memberName(callee)))
-const sources = "{js,jsx,mjs,cjs,ts,tsx,mts,cts}"
-const testFiles = [`**/{test,tests}/**/*.${sources}`, `**/*.test.${sources}`]
-
-const idName = /(^id$|Id$|_id$|^ref$|Ref$)/
-const idLikeName = /(^id$|Id$|_id$|^ref$|Ref$|^key$|Key$|^index$|Index$)/
-const objectName = (node) => {
-  const target = unwrap(node)
-  if (target.type === "Identifier") return target.name
-  if (target.type === "MemberExpression" && !target.computed) return target.property.name
-  return undefined
-}
-const isNumberLiteral = (wrapped) => {
-  const node = unwrap(wrapped)
-  return node.type === "Literal" && typeof node.value === "number"
-}
-const cutsToLength = (method, args) =>
-  ["slice", "substring", "substr"].includes(method) &&
-  args.length === 2 &&
-  isNumberLiteral(args[0]) &&
-  unwrap(args[0]).value === 0 &&
-  isNumberLiteral(args[1])
-const cleansCharacters = (method, args) => {
-  const pattern = args.length === 2 ? unwrap(args[0]) : undefined
-  return method === "replace" && pattern?.type === "Literal" && pattern.regex?.flags.includes("g") === true
-}
-const idMethods = new Set(["startsWith", "endsWith", "split", "slice", "substring", "substr", "indexOf", "lastIndexOf", "match", "replace"])
-const isMadeUpDefault = (node) => {
-  const right = unwrap(node.right)
-  const name = objectName(node.left)
-  if (name === undefined || !idLikeName.test(name)) return false
-  return (
-    (right.type === "Literal" && (right.value === "" || right.value === 0)) ||
-    (right.type === "TemplateLiteral" && right.expressions.length === 0 && right.quasis[0].value.cooked === "") ||
-    (right.type === "UnaryExpression" && right.operator === "-" && right.argument.type === "Literal" && right.argument.value === 1)
-  )
-}
-const isFunction = (node) => node !== null && (node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression")
-const testEscapes = new Set(["only", "skip", "todo", "skipIf", "runIf", "fails", "failing", "if"])
-const testNames = new Set(["it", "test", "describe", "suite", "bench"])
-const testRoot = (node) => {
-  const target = unwrap(node)
-  if (target.type === "Identifier") return testNames.has(target.name)
-  if (target.type === "MemberExpression") return testRoot(target.object)
-  if (target.type === "CallExpression") return testRoot(target.callee)
-  return false
-}
 const longFileLines = 500
-const allowsUndefined = (node) => {
-  const annotation = node.typeAnnotation?.typeAnnotation
-  return (
-    annotation?.type === "TSUnionType" &&
-    annotation.types.some((member) => member.type === "TSUndefinedKeyword")
-  )
-}
-const optionalSchemas = new Set(["optional", "optionalKey", "optionalWith", "NullOr", "UndefinedOr"])
 
 export const baselinedRules = [
   {
     rule: "no-orphan-table",
-    files: ["apps/desktop/src/**/*.{ts,tsx}"],
+    files: ["**/*.{ts,tsx,mts,cts}"],
     ignores: ["apps/desktop/src/lib/protocolValues/**"],
     baseline: "tooling/baselines/orphan-tables.json",
     message: "A table of string values owns a type: derive it in the same file with `type Name = (typeof TABLE)[keyof typeof TABLE]` and type the fields that hold the value with it",
@@ -198,15 +95,15 @@ export const baselinedRules = [
       "Program:exit": (program) => {
         const text = context.sourceCode.getText()
         for (const statement of program.body) {
-          const declaration = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement
-          if (declaration?.type !== "VariableDeclaration") continue
+          const declaration = statement.type === AST_NODE_TYPE.exportNamedDeclaration ? statement.declaration : statement
+          if (declaration?.type !== AST_NODE_TYPE.variableDeclaration) continue
           for (const item of declaration.declarations) {
-            if (item.id.type !== "Identifier" || item.init === null) continue
-            const wrapped = item.init.type === "TSSatisfiesExpression" ? item.init.expression : item.init
-            if (wrapped.type !== "TSAsExpression") continue
+            if (item.id.type !== AST_NODE_TYPE.identifier || item.init === null) continue
+            const wrapped = item.init.type === AST_NODE_TYPE.tsSatisfiesExpression ? item.init.expression : item.init
+            if (wrapped.type !== AST_NODE_TYPE.tsAsExpression) continue
             const init = unwrap(item.init)
-            if (init.type !== "ObjectExpression" || init.properties.length === 0) continue
-            if (!init.properties.every((property) => property.type === "Property" && isStringLiteral(property.value))) continue
+            if (init.type !== AST_NODE_TYPE.objectExpression || init.properties.length === 0) continue
+            if (!init.properties.every((property) => property.type === AST_NODE_TYPE.property && isStringLiteral(property.value))) continue
             if (!new RegExp(`typeof ${item.id.name}\\b`).test(text)) found.push({ node: item })
           }
         }
@@ -230,7 +127,7 @@ export const baselinedRules = [
   },
   {
     rule: "no-string-compare",
-    files: [`apps/desktop/{src,electron}/**/*.${sources}`],
+    files: [`**/*.${sources}`],
     ignores: [],
     baseline: "tooling/baselines/string-compares.json",
     message: noStringCompareMessage,
@@ -258,7 +155,7 @@ export const baselinedRules = [
       const aliases = new Set()
       return {
         ImportSpecifier: (node) => {
-          const imported = node.imported.type === "Identifier" ? node.imported.name : node.imported.value
+          const imported = node.imported.type === AST_NODE_TYPE.identifier ? node.imported.name : node.imported.value
           if (timingCalls.has(imported)) aliases.add(node.local.name)
         },
         CallExpression: (node) => {
@@ -269,11 +166,12 @@ export const baselinedRules = [
   },
   {
     rule: "no-raw-json",
-    files: [`apps/desktop/{src,electron}/**/*.${sources}`],
+    files: [`**/*.${sources}`],
     ignores: [
       "apps/desktop/src/api/core.ts",
       "apps/desktop/electron/api-response.cjs",
       "apps/desktop/electron/preload.cjs",
+      "tooling/json-edge.mjs",
       "apps/desktop/src/public/theme-boot.js",
       "apps/desktop/src/features/chat/lib/visualization-tip.js"
     ],
@@ -283,40 +181,47 @@ export const baselinedRules = [
     collect: (_context, found) => ({
       CallExpression: (node) => {
         const callee = node.callee
-        if (callee.type !== "MemberExpression") return
-        const isParse = objectName(callee.object) === "JSON" && memberName(callee) === "parse"
-        const isBodyJson = memberName(callee) === "json" && node.arguments.length === 0
+        if (callee.type !== AST_NODE_TYPE.memberExpression) return
+        const isParse = objectName(callee.object) === OBJECT_NAME.json && memberName(callee) === MEMBER_NAME.parse
+        const isBodyJson = memberName(callee) === MEMBER_NAME.json && node.arguments.length === 0
         if (isParse || isBodyJson) found.push({ node })
       }
     })
   },
   {
     rule: "no-id-parsing",
-    files: [`apps/desktop/{src,electron}/**/*.${sources}`],
+    files: [`**/*.${sources}`],
     ignores: [],
     baseline: "tooling/baselines/id-parsing.json",
     message: "Ids carry no meaning: never read a prefix or a part out of an id or ref. Keep the fact in its own typed field",
     description: "No reading parts out of ids.",
-    collect: (_context, found) => ({
-      CallExpression: (node) => {
-        const callee = node.callee
-        if (callee.type !== "MemberExpression" || callee.computed || !idMethods.has(callee.property.name)) return
-        if (cutsToLength(callee.property.name, node.arguments) || cleansCharacters(callee.property.name, node.arguments)) return
-        const name = objectName(callee.object)
-        if (name !== undefined && idName.test(name)) found.push({ node })
+    collect: (_context, found) => {
+      const moduleFileParameters = new Set()
+      return {
+        Property: (node) => {
+          if (node.key.type !== AST_NODE_TYPE.identifier || !bundlerHooks.has(node.key.name) || !isFunction(node.value)) return
+          for (const parameter of node.value.params) if (parameter.type === AST_NODE_TYPE.identifier) moduleFileParameters.add(parameter.name)
+        },
+        CallExpression: (node) => {
+          const callee = node.callee
+          if (callee.type !== AST_NODE_TYPE.memberExpression || callee.computed || !idMethods.has(callee.property.name)) return
+          if (cutsToLength(callee.property.name, node.arguments) || cleansCharacters(callee.property.name, node.arguments)) return
+          const name = objectName(callee.object)
+          if (name !== undefined && idName.test(name) && !moduleFileParameters.has(name)) found.push({ node })
+        }
       }
-    })
+    }
   },
   {
     rule: "no-made-up-default",
-    files: [`apps/desktop/{src,electron}/**/*.${sources}`],
+    files: [`**/*.${sources}`],
     ignores: [],
     baseline: "tooling/baselines/made-up-defaults.json",
     message: "Don't invent an id, key or index for missing data (`id ?? ''`, `index ?? -1`): handle the missing case, or make the field required",
     description: "No invented fallbacks.",
     collect: (_context, found) => ({
       LogicalExpression: (node) => {
-        if ((node.operator === "??" || node.operator === "||") && isMadeUpDefault(node)) found.push({ node })
+        if ((node.operator === OPERATOR.questionQuestion || node.operator === OPERATOR.pipePipe) && isMadeUpDefault(node)) found.push({ node })
       }
     })
   },
@@ -355,14 +260,14 @@ export const baselinedRules = [
         },
         CallExpression: (node) => {
           const callee = node.callee
-          if (exported > 0 && callee.type === "MemberExpression" && objectName(callee.object) === "Schema" && optionalSchemas.has(memberName(callee))) found.push({ node })
+          if (exported > 0 && callee.type === AST_NODE_TYPE.memberExpression && objectName(callee.object) === OBJECT_NAME.schema && optionalSchemas.has(memberName(callee))) found.push({ node })
         }
       }
     }
   },
   {
     rule: "no-import-star",
-    files: [`apps/desktop/{src,electron}/**/*.${sources}`],
+    files: [`**/*.${sources}`],
     ignores: [],
     baseline: "tooling/baselines/import-star.json",
     message: "Import the names you use, not the whole module (`import * as`)",
@@ -375,7 +280,7 @@ export const baselinedRules = [
   },
   {
     rule: "no-untyped-export",
-    files: [`apps/desktop/src/**/*.{ts,tsx,mts,cts}`],
+    files: [`**/*.{ts,tsx,mts,cts}`],
     ignores: [],
     baseline: "tooling/baselines/untyped-exports.json",
     message: "An exported function states its return type",
@@ -383,13 +288,13 @@ export const baselinedRules = [
     collect: (_context, found) => ({
       ExportDefaultDeclaration: (node) => {
         const declaration = node.declaration
-        if ((declaration.type === "FunctionDeclaration" || isFunction(declaration)) && declaration.returnType == null) found.push({ node: declaration })
+        if ((declaration.type === AST_NODE_TYPE.functionDeclaration || isFunction(declaration)) && declaration.returnType == null) found.push({ node: declaration })
       },
       ExportNamedDeclaration: (node) => {
         const declaration = node.declaration
         if (declaration === null) return
-        if (declaration.type === "FunctionDeclaration" && declaration.returnType == null) found.push({ node: declaration.id ?? declaration })
-        if (declaration.type !== "VariableDeclaration") return
+        if (declaration.type === AST_NODE_TYPE.functionDeclaration && declaration.returnType == null) found.push({ node: declaration.id ?? declaration })
+        if (declaration.type !== AST_NODE_TYPE.variableDeclaration) return
         for (const declarator of declaration.declarations)
           if (isFunction(declarator.init) && declarator.init.returnType == null && declarator.id.typeAnnotation == null) found.push({ node: declarator.id })
       }
@@ -397,7 +302,7 @@ export const baselinedRules = [
   },
   {
     rule: "no-long-file",
-    files: [`apps/desktop/{src,electron}/**/*.${sources}`],
+    files: [`**/*.${sources}`],
     ignores: [],
     baseline: "tooling/baselines/long-files.json",
     message: `A file stays under ${longFileLines} non-blank lines, one report per extra line: split it by responsibility (the hard limit is 800)`,
@@ -411,7 +316,7 @@ export const baselinedRules = [
   },
   {
     rule: "no-test-escape",
-    files: [`apps/desktop/tests/**/*.${sources}`, `apps/desktop/**/*.test.${sources}`],
+    files: testFiles,
     ignores: [],
     baseline: "tooling/baselines/test-escapes.json",
     message: "No skipped, focused or retried tests: fix the cause, or delete the test and say why in the commit",
@@ -423,9 +328,9 @@ export const baselinedRules = [
       CallExpression: (node) => {
         if (!testRoot(node.callee)) return
         for (const argument of node.arguments)
-          if (argument.type === "ObjectExpression")
+          if (argument.type === AST_NODE_TYPE.objectExpression)
             for (const property of argument.properties)
-              if (property.type === "Property" && ["retry", "repeats"].includes(property.key.type === "Identifier" ? property.key.name : property.key.value)) found.push({ node: property })
+              if (property.type === AST_NODE_TYPE.property && ["retry", "repeats"].includes(property.key.type === AST_NODE_TYPE.identifier ? property.key.name : property.key.value)) found.push({ node: property })
       }
     })
   }
@@ -437,7 +342,7 @@ export const baselinedOverrides = baselinedRules.flatMap(({ rule, files, ignores
 ])
 
 const baselinedRule = ({ baseline, message, description, collect }) => {
-  const counts = JSON.parse(readFileSync(resolve(repoRoot, baseline), "utf8"))
+  const counts = readJsonFileSync(resolve(repoRoot, baseline))
   return {
     meta: { type: "suggestion", docs: { description: `${description} Old cases stay in ${baseline} until removed.` } },
     create: (context) => {

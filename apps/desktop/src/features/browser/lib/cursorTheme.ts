@@ -1,6 +1,10 @@
 export function readCursorTheme(): BrowserCursorTheme {
   const probe = document.createElement("span");
-  probe.className = "browser-cursor__tag";
+  probe.className = "badge";
+  probe.dataset["tone"] = "accent";
+  probe.dataset["size"] = "xs";
+  probe.dataset["shape"] = "pill";
+  probe.dataset["variant"] = "filled";
   probe.style.visibility = "hidden";
   document.body.append(probe);
   const tag = getComputedStyle(probe);

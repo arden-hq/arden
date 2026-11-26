@@ -49,13 +49,7 @@ export function MemoryMain({
             exit={reduce ? { opacity: 0, transition: { duration: MOTION.reduced } } : "exit"}
           >
             {workspaceEmpty ? (
-              <div className="mw-empty-workspace reading-column">
-                <EmptyMessage
-                  kind="memory"
-                  title="No page open"
-                  detail="Choose a page from Files."
-                />
-              </div>
+              <EmptyMessage kind="memory" title="No page open" detail="Choose a page from Files." />
             ) : (
               <MemoryNote {...note} />
             )}

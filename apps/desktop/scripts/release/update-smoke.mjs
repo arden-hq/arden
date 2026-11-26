@@ -6,160 +6,66 @@ import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { parse } from "yaml";
+import { readJsonFile } from "../../../../tooling/json-edge.mjs";
+import { PLATFORM } from "../../../../tooling/node-values.mjs";
+import {
+  DOWNLOAD_STATE,
+  VERSION_PARTS,
+  daemonReady,
+  feedRelease,
+  pendingDownload,
+  renderSummary,
+  smokePlan,
+  stagedFrom,
+  updaterPendingDir
+} from "./update-smoke-plan.mjs";
+
+const UPDATE_SMOKE_COMMAND = Object.freeze({
+  plan: "plan",
+  planStaged: "plan-staged",
+  install: "install",
+  awaitDownload: "await-download",
+  quitInstall: "quit-install",
+  relaunch: "relaunch",
+  collect: "collect",
+  summary: "summary"
+});
 
 const require = createRequire(import.meta.url);
+
 const {
   releaseChannel,
   releaseFeedUrl,
   stagingFeedUrl
 } = require("../../electron/release-channel.cjs");
+
 const { errorText } = require("../../electron/unknown.cjs");
 
 const APP = "/Applications/Arden.app";
+
 const PROCESS_NAME = "Arden";
+
 const BUNDLE_ID = "com.arden.desktop";
-
-const VERSION_PARTS = /^(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/;
-
-export function compareVersions(left, right) {
-  const parts = (version) => {
-    const match = releaseChannel(version) === undefined ? null : VERSION_PARTS.exec(version);
-    if (match === null) throw new Error(`Not an Arden release version: ${JSON.stringify(version)}`);
-    const beta = match[4] === undefined ? Number.POSITIVE_INFINITY : Number(match[4]);
-    return [Number(match[1]), Number(match[2]), Number(match[3]), beta];
-  };
-  const a = parts(left);
-  const b = parts(right);
-  for (let index = 0; index < a.length; index += 1) {
-    if (a[index] !== b[index]) return a[index] < b[index] ? -1 : 1;
-  }
-  return 0;
-}
-
-/** @param {string} text */
-export function feedRelease(text) {
-  const document = parse(text);
-  const version = document?.version;
-  if (typeof version !== "string" || releaseChannel(version) === undefined) {
-    throw new Error(`The channel file has no release version (got ${JSON.stringify(version)})`);
-  }
-  const files = Array.isArray(document.files) ? document.files : [];
-  const zip = files.find(
-    (file) =>
-      typeof file?.url === "string" && file.url.endsWith(".zip") && file.url.includes("arm64")
-  );
-  if (zip === undefined || !Number.isSafeInteger(zip.size) || typeof zip.sha512 !== "string") {
-    throw new Error(`The channel file for ${version} lists no arm64 zip with a size and sha512`);
-  }
-  return { version, zip: { name: path.basename(zip.url), size: zip.size, sha512: zip.sha512 } };
-}
-
-/**
- * @param {{ from: string, feedText: string, updateFeed?: string }} input
- */
-export function smokePlan({ from, feedText, updateFeed }) {
-  const channel = releaseChannel(from);
-  if (channel === undefined) {
-    throw new Error(`smoke-v${from}: FROM must be X.Y.Z or X.Y.Z-beta.N`);
-  }
-  const { version: to, zip } = feedRelease(feedText);
-  const order = compareVersions(to, from);
-  if (order === 0) {
-    throw new Error(
-      `The ${channel} feed still offers ${from}, the version this smoke starts from: publish a newer version first`
-    );
-  }
-  if (order < 0) {
-    throw new Error(`The ${channel} feed offers ${to}, older than ${from}: nothing to update to`);
-  }
-  return { from, to, channel, feedUrl: releaseFeedUrl(channel), updateFeed, zip };
-}
-
-/**
- * @param {{ to: string, live: { latest: string | undefined, beta: string | undefined } }} input
- */
-export function stagedFrom({ to, live }) {
-  if (releaseChannel(to) === "beta") return live.beta;
-  if (live.latest !== undefined) return live.latest;
-  return live.beta !== undefined && compareVersions(live.beta, to) < 0 ? live.beta : undefined;
-}
-
-/** @param {{ home: string, appUpdateYml: string }} input */
-export function updaterPendingDir({ home, appUpdateYml }) {
-  const name = parse(appUpdateYml)?.updaterCacheDirName;
-  if (typeof name !== "string" || name === "" || name.includes("/") || name.startsWith(".")) {
-    throw new Error(
-      `app-update.yml has no usable updaterCacheDirName (got ${JSON.stringify(name)})`
-    );
-  }
-  return path.join(home, "Library", "Caches", name, "pending");
-}
-
-/**
- * @param {{ entries: ReadonlyArray<{ name: string, size: number }>, zip: { name: string, size: number } }} input
- * @returns {{ state: "none" | "downloading" | "complete" | "wrong-size", bytes: number }}
- */
-export function pendingDownload({ entries, zip }) {
-  const done = entries.find((entry) => entry.name === zip.name);
-  const info = entries.some((entry) => entry.name === "update-info.json");
-  if (done !== undefined && info) {
-    return { state: done.size === zip.size ? "complete" : "wrong-size", bytes: done.size };
-  }
-  const partial = entries.find((entry) => entry.name === `temp-${zip.name}`) ?? done;
-  return partial === undefined
-    ? { state: "none", bytes: 0 }
-    : { state: "downloading", bytes: partial.size };
-}
-
-/**
- * @param {{ logText: string, version: string, since: string }} input
- */
-export function daemonReady({ logText, version, since }) {
-  const after = Date.parse(since);
-  return logText.split("\n").some((line) => {
-    if (!line.trim().startsWith("{")) return false;
-    try {
-      const record = JSON.parse(line);
-      return (
-        record.source === "supervisor" &&
-        record.event === "ready" &&
-        record.appVersion === version &&
-        Date.parse(record.timestamp) >= after
-      );
-    } catch {
-      return false;
-    }
-  });
-}
-
-/** @param {{ plan: { from: string, to: string } | null, stages: ReadonlyArray<{ name: string, ok: boolean, detail: string }> }} input */
-function renderSummary({ plan, stages }) {
-  const lines = [
-    `## Update smoke: ${plan === null ? "no plan" : `${plan.from} → ${plan.to}`}`,
-    "",
-    "| Stage | Result | Detail |",
-    "| --- | --- | --- |"
-  ];
-  for (const stage of stages) {
-    const detail = stage.detail.replaceAll("|", "\\|").replaceAll("\n", " ");
-    lines.push(`| ${stage.name} | ${stage.ok ? "pass" : "FAIL"} | ${detail} |`);
-  }
-  if (stages.length === 0) lines.push("| (none) | FAIL | no stage ran |");
-  return `${lines.join("\n")}\n`;
-}
 
 const smokeDir =
   process.env.SMOKE_DIR ?? path.join(process.env.RUNNER_TEMP ?? tmpdir(), "update-smoke");
+
 const planFile = path.join(smokeDir, "plan.json");
+
 const stagesFile = path.join(smokeDir, "stages.json");
+
 const logsDir = path.join(smokeDir, "logs");
+
 const screensDir = path.join(smokeDir, "screens");
-const home = homedir();
+
+export const home = homedir();
+
 const dataRoot = path.join(home, ".arden");
+
 const serverLog = path.join(dataRoot, "logs", "server.jsonl");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 const log = (message) =>
   console.log(`[update-smoke ${new Date().toISOString().slice(11, 19)}] ${message}`);
 
@@ -169,24 +75,26 @@ function capture(command, args) {
     stdio: ["ignore", "pipe", "pipe"]
   }).trim();
 }
+
 function attempt(command, args, options) {
   return spawnSync(command, args, options);
 }
+
 function run(command, args) {
   execFileSync(command, args, { stdio: "inherit" });
 }
 
 async function readPlan() {
-  return JSON.parse(await readFile(planFile, "utf8"));
+  return await readJsonFile(planFile);
 }
 
 async function recordStage(name, ok, detail) {
-  const stages = existsSync(stagesFile) ? JSON.parse(await readFile(stagesFile, "utf8")) : [];
+  const stages = existsSync(stagesFile) ? await readJsonFile(stagesFile) : [];
   stages.push({ name, ok, detail });
   await writeFile(stagesFile, `${JSON.stringify(stages, null, 2)}\n`);
 }
 
-async function stage(name, body) {
+export async function stage(name, body) {
   await mkdir(smokeDir, { recursive: true });
   try {
     const detail = await body();
@@ -232,6 +140,7 @@ function verifyApp(app, version) {
 function appRunning() {
   return attempt("pgrep", ["-x", PROCESS_NAME], { stdio: "ignore" }).status === 0;
 }
+
 function shipItRunning() {
   return attempt("pgrep", ["-x", "ShipIt"], { stdio: "ignore" }).status === 0;
 }
@@ -279,7 +188,7 @@ async function pendingDir() {
   return updaterPendingDir({ home, appUpdateYml });
 }
 
-async function sha512(file) {
+export async function sha512(file) {
   const hash = createHash("sha512");
   for await (const chunk of createReadStream(file)) hash.update(chunk);
   return hash.digest("base64");
@@ -393,9 +302,9 @@ async function awaitDownloadCommand() {
         log(`${now.state}: ${now.bytes} / ${plan.zip.size} bytes`);
         last = now.bytes;
       }
-      if (now.state === "wrong-size")
+      if (now.state === DOWNLOAD_STATE.wrongSize)
         throw new Error(`${plan.zip.name} is ${now.bytes} bytes, the feed says ${plan.zip.size}`);
-      return now.state === "complete" ? now : null;
+      return now.state === DOWNLOAD_STATE.complete ? now : null;
     });
     const digest = await sha512(path.join(pending, plan.zip.name));
     if (digest !== plan.zip.sha512)
@@ -442,7 +351,7 @@ async function relaunchCommand() {
     await waitForDaemon(plan.to, since, 3 * 60_000);
     await sleep(40_000);
     if (!appRunning()) throw new Error("Arden exited after its server started");
-    const record = JSON.parse(await readFile(path.join(dataRoot, "app-version.json"), "utf8"));
+    const record = await readJsonFile(path.join(dataRoot, "app-version.json"));
     if (record.version !== plan.to) {
       throw new Error(`app-version.json records ${record.version}, expected ${plan.to}`);
     }
@@ -496,7 +405,7 @@ async function collectCommand() {
 
 async function summaryCommand() {
   const plan = existsSync(planFile) ? await readPlan() : null;
-  const stages = existsSync(stagesFile) ? JSON.parse(await readFile(stagesFile, "utf8")) : [];
+  const stages = existsSync(stagesFile) ? await readJsonFile(stagesFile) : [];
   const markdown = renderSummary({ plan, stages });
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, markdown);
   console.log(markdown);
@@ -505,21 +414,21 @@ async function summaryCommand() {
 async function main(args) {
   const [command, value] = args;
   switch (command) {
-    case "plan":
+    case UPDATE_SMOKE_COMMAND.plan:
       return planCommand(value);
-    case "plan-staged":
+    case UPDATE_SMOKE_COMMAND.planStaged:
       return planStagedCommand(value);
-    case "install":
+    case UPDATE_SMOKE_COMMAND.install:
       return installCommand();
-    case "await-download":
+    case UPDATE_SMOKE_COMMAND.awaitDownload:
       return awaitDownloadCommand();
-    case "quit-install":
+    case UPDATE_SMOKE_COMMAND.quitInstall:
       return quitInstallCommand();
-    case "relaunch":
+    case UPDATE_SMOKE_COMMAND.relaunch:
       return relaunchCommand();
-    case "collect":
+    case UPDATE_SMOKE_COMMAND.collect:
       return collectCommand();
-    case "summary":
+    case UPDATE_SMOKE_COMMAND.summary:
       return summaryCommand();
     default:
       console.error(
@@ -530,7 +439,7 @@ async function main(args) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  if (process.platform !== "darwin") {
+  if (process.platform !== PLATFORM.darwin) {
     console.error("The update smoke runs on macOS only");
     process.exit(1);
   }

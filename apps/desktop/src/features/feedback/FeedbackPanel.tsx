@@ -10,18 +10,12 @@ import { Portal } from "@/components/ui/Portal";
 import { AnimatePresence, useReducedMotionConfig } from "motion/react";
 import { useExitDeadline } from "@/lib/motion/presence";
 import { Button } from "@/components/ui/Button";
+import { CloseButton } from "@/components/ui/CloseButton";
 import { InlineError } from "@/components/ui/InlineError";
 import { CardHead } from "@/components/ui/CardParts";
-import { PopoverPanel } from "@/components/ui/PopoverPanel";
-import { Reveal } from "@/components/ui/Reveal";
-import { ArrowLeft, Check, X } from "@/components/icons";
+import { ArrowLeft, Check } from "@/components/icons";
 import { useHasBlockingOverlay, OverlayLayerScope, useOverlayLayer } from "@/lib/dom/overlayStack";
-import {
-  ROUTE_FADE_TRANSITION,
-  POPOVER_ENTER_TRANSITION,
-  POSE_PORTALED_POPOVER_IN,
-  POSE_PORTALED_POPOVER_VISIBLE
-} from "@/lib/motion/tokens";
+import { ROUTE_FADE_TRANSITION } from "@/lib/motion/tokens";
 import { prepareCapture, settledScreen } from "./capture";
 import { FeedbackCanvas } from "./FeedbackCanvas";
 import { ScreenshotEditor } from "./ScreenshotEditor";
@@ -35,10 +29,14 @@ import {
   type FeedbackDraft,
   type Region
 } from "./model";
-import "@/features/feedback/feedback.css";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { ICON } from "@/lib/theme/icons";
-import { FeedbackBody } from "@/components/layout/FeedbackLayout";
+import {
+  FeedbackBody,
+  FeedbackSheet,
+  FeedbackSheetTitle,
+  FeedbackSuccess
+} from "@/components/layout/FeedbackLayout";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
@@ -302,23 +300,17 @@ export function FeedbackPanel(): React.JSX.Element | null {
         />
       )}
       <OverlayLayerScope layer={overlayLayer}>
-        <PopoverPanel
+        <FeedbackSheet
           ref={panel}
-          className="surface-panel surface-popover feedback-panel scroll-frame"
-          data-phase={shown}
-          data-overlay-depth={nested ? "nested" : "page"}
-          data-feedback-ui
-          dialog
-          aria-label="Feedback"
-          initial={reducedMotion ? false : POSE_PORTALED_POPOVER_IN}
-          animate={POSE_PORTALED_POPOVER_VISIBLE}
-          transition={POPOVER_ENTER_TRANSITION}
+          confirmed={shown === PHASE.sent || shown === PHASE.queued}
+          nested={nested}
+          reducedMotion={Boolean(reducedMotion)}
         >
           <FeedbackBody ref={body} compact={shown === PHASE.sent || shown === PHASE.queued}>
             {shown !== PHASE.sent && shown !== PHASE.queued && (
               <CardHead
                 title={
-                  <h2 className="feedback-panel__title chat-card-title">
+                  <FeedbackSheetTitle>
                     {shown === PHASE.editing && (
                       <Button
                         iconOnly
@@ -330,12 +322,16 @@ export function FeedbackPanel(): React.JSX.Element | null {
                       </Button>
                     )}
                     {shown === PHASE.editing ? "Screenshot" : "Feedback"}
-                  </h2>
+                  </FeedbackSheetTitle>
                 }
                 trail={
-                  <Button iconOnly size="xs" aria-label="Close feedback" onClick={close}>
-                    <X size={ICON.SM} />
-                  </Button>
+                  <CloseButton
+                    glyph="sm"
+                    iconOnly
+                    size="xs"
+                    label="Close feedback"
+                    onClick={close}
+                  />
                 }
               />
             )}
@@ -347,7 +343,7 @@ export function FeedbackPanel(): React.JSX.Element | null {
               onExitComplete={bodyExit.onExitComplete}
             >
               {(phase === PHASE.sent || phase === PHASE.queued) && (
-                <Reveal key="success" className="feedback-success">
+                <FeedbackSuccess key="success">
                   <Check size={ICON.SM} />
                   <p role="status">
                     {phase === PHASE.sent
@@ -357,10 +353,14 @@ export function FeedbackPanel(): React.JSX.Element | null {
                   <Button size="sm" variant="ghost" onClick={() => void takeCapture()}>
                     Leave another
                   </Button>
-                  <Button iconOnly size="xs" aria-label="Close feedback" onClick={close}>
-                    <X size={ICON.SM} />
-                  </Button>
-                </Reveal>
+                  <CloseButton
+                    glyph="sm"
+                    iconOnly
+                    size="xs"
+                    label="Close feedback"
+                    onClick={close}
+                  />
+                </FeedbackSuccess>
               )}
               {phase === PHASE.editing && image && (
                 <SwapBranch key="editing">
@@ -424,7 +424,7 @@ export function FeedbackPanel(): React.JSX.Element | null {
               <InlineError>{operation.message}</InlineError>
             )}
           </FeedbackBody>
-        </PopoverPanel>
+        </FeedbackSheet>
       </OverlayLayerScope>
     </Portal>
   );

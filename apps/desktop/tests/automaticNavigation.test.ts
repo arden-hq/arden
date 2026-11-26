@@ -3,6 +3,9 @@ import { navigationYields } from "@/actions/navigationMode";
 import { replacesHistoryEntry } from "@/lib/navigation/appHistory";
 import { getState, setState } from "@/stores";
 
+const MAIN_CHAT_SESSION_ID = "main-chat";
+
+
 test("automatic navigation yields to an open panel, Settings included; the person's does not", () => {
   const intent = new AbortController().signal;
   setState({ workspace: null });
@@ -20,7 +23,7 @@ test("automatic navigation yields to any newer intent", () => {
 });
 
 test("a Space that loads into its own chat is one visit in Back history", () => {
-  const spaceOf = (sessionId: string) => (sessionId === "main-chat" ? "main" : "work");
+  const spaceOf = (sessionId: string) => (sessionId === MAIN_CHAT_SESSION_ID ? "main" : "work");
   const loading = { kind: "space", space_id: "main" } as const;
   expect(replacesHistoryEntry(loading, { kind: "session", session_id: "main-chat" }, spaceOf)).toBe(true);
   expect(replacesHistoryEntry(loading, { kind: "session", session_id: "other" }, spaceOf)).toBe(false);

@@ -1,4 +1,4 @@
-import { CardBlock } from "@/components/layout/Layout";
+import { CardBlock, Stack } from "@/components/layout/Layout";
 import { useMutationState } from "@/hooks/useMutationState";
 import { googleBridge } from "@/lib/desktop/bridge";
 import { Button } from "@/components/ui/Button";
@@ -41,7 +41,7 @@ export function GoogleClientSetup({
         in to Google afterward.
       </p>
       {error !== null && <SettingsError title="Setup needs attention" message={error} />}
-      <div className="flex flex-wrap gap-2">
+      <Stack row>
         <Button
           size="sm"
           variant="quiet"
@@ -64,7 +64,7 @@ export function GoogleClientSetup({
         >
           {busy ? "Importing…" : "Import client file"}
         </Button>
-      </div>
+      </Stack>
     </CardBlock>
   );
 }

@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { releaseNotesRefusal } from "./release.mjs";
+import { parseJson } from "../../../../tooling/json-edge.mjs";
 
 const require = createRequire(import.meta.url);
 const { releaseChannel } = require("../../electron/release-channel.cjs");
@@ -34,7 +35,7 @@ if (notesProblem !== undefined) {
   process.exit(1);
 }
 const pkg = await readFile(packageFile, "utf8");
-const current = JSON.parse(pkg).version;
+const current = parseJson(pkg).version;
 if (current === version) {
   console.error(`apps/desktop is already ${version}`);
   process.exit(1);

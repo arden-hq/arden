@@ -1,3 +1,4 @@
+import "@/components/layout/hit-reach.css";
 import type { Ref } from "react";
 import clsx from "clsx";
 
@@ -25,6 +26,8 @@ export function SwitchControl({
       ref={ref}
       type="button"
       role="switch"
+      data-hit="24"
+      data-hit-reach="switch"
       aria-checked={checked}
       aria-label={ariaLabel}
       aria-labelledby={labelledBy}

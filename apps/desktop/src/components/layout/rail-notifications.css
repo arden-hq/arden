@@ -173,12 +173,6 @@
   place-items: center;
 }
 
-.inbox-row__dismiss::after {
-  content: "";
-  position: absolute;
-  inset: -0.5rem;
-}
-
 .inbox-row__slot[data-state="a"] .inbox-row__dismiss {
   pointer-events: none;
 }

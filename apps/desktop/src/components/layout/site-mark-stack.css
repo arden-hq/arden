@@ -1,0 +1,16 @@
+.site-mark-stack {
+  --mark-size: 0.8125rem;
+  --mark-overlap: 4px;
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc(var(--mark-size) - var(--mark-overlap));
+  padding-inline-end: var(--mark-overlap);
+}
+.site-mark-stack > :not(:last-child) {
+  mask: radial-gradient(
+    circle calc(var(--mark-size) / 2 + 1.5px) at calc(var(--mark-size) * 1.5 - var(--mark-overlap))
+      50%,
+    transparent 98%,
+    black 100%
+  );
+}

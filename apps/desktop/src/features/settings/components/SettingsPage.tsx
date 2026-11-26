@@ -1,19 +1,11 @@
-import "@/components/layout/table-layout.css";
-import { DECISION_WORD } from "@arden-hq/protocol/permissions";
 import "@/components/ui/setting-text.css";
-import {
-  createContext,
-  use,
-  useCallback,
-  useId,
-  useState,
-  type ComponentPropsWithoutRef,
-  type ReactNode
-} from "react";
-import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { DECISION_WORD } from "@arden-hq/protocol/permissions";
+import { createContext, use, useId, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
-import { Card, SurfaceBody, SurfaceHead, SurfacePage } from "@/components/layout/Layout";
+import { Card, Stack, SurfaceBody, SurfaceHead, SurfacePage } from "@/components/layout/Layout";
+import { MetricGrid, MetricTile } from "@/components/layout/MetricTile";
+import { Text } from "@/components/layout/Text";
 import { StatusMark } from "@/components/ui/StatusMark";
 import { Skeleton, SkeletonGroup } from "@/components/ui/Skeleton";
 import { useLatest } from "@/lib/react/useLatest";
@@ -120,7 +112,7 @@ export {
 
 export function SettingsSkeleton({ width }: { width: number }): React.JSX.Element {
   return (
-    <SkeletonGroup className="settings-skeleton">
+    <SkeletonGroup inline>
       <Skeleton width={width} height={10} radius={5} />
     </SkeletonGroup>
   );
@@ -156,35 +148,6 @@ export function SettingsStatus({
   );
 }
 
-export function SettingsTable({
-  children,
-  ...props
-}: Omit<ComponentPropsWithoutRef<"table">, "className">): React.JSX.Element {
-  const [focused, setFocused] = useState<HTMLElement>();
-  const protect = useCallback(() => focused, [focused]);
-  return (
-    <EdgeScroll
-      horizontal
-      data-row-group=""
-      protect={protect}
-      onFocus={(event) => {
-        setFocused(event.target);
-        const reveal: ScrollIntoViewOptions & { container: "nearest" } = {
-          block: "nearest",
-          inline: "nearest",
-          container: "nearest"
-        };
-        (event.target.closest("td, th") ?? event.target).scrollIntoView(reveal);
-      }}
-      onBlur={() => setFocused(undefined)}
-    >
-      <table className="settings-table" {...props}>
-        {children}
-      </table>
-    </EdgeScroll>
-  );
-}
-
 export function SettingsFigures({
   figures
 }: {
@@ -196,15 +159,16 @@ export function SettingsFigures({
 }): React.JSX.Element {
   return (
     <Card>
-      <div className="settings-figures">
+      <MetricGrid ruled>
         {figures.map((figure) => (
-          <div key={figure.label} className="settings-figure">
-            <div className="settings-figure-label">{figure.label}</div>
-            <div className="settings-figure-value">{figure.value}</div>
-            <div className="settings-figure-sub">{figure.sub}</div>
-          </div>
+          <MetricTile
+            key={figure.label}
+            label={figure.label}
+            value={figure.value}
+            detail={figure.sub}
+          />
         ))}
-      </div>
+      </MetricGrid>
     </Card>
   );
 }
@@ -217,7 +181,7 @@ export function SettingsLink({
   onClick: () => void;
 }): React.JSX.Element {
   return (
-    <Button variant="bare" className="settings-link" onClick={onClick}>
+    <Button variant="bare" textRole="link" onClick={onClick}>
       {children}
     </Button>
   );
@@ -234,15 +198,19 @@ export function SettingsEmpty({
 }): React.JSX.Element {
   return (
     <Card>
-      <div className="settings-empty">
-        <div className="settings-setting-title">{title}</div>
-        {present(detail) && <div className="settings-setting-detail">{detail}</div>}
-        {action && (
-          <div className="settings-empty-action" data-line="">
-            {action}
-          </div>
-        )}
-      </div>
+      <Stack gap="md">
+        <Stack gap="xs">
+          <Text as="div" size="body" tone="muted">
+            {title}
+          </Text>
+          {present(detail) && (
+            <Text as="div" size="detail" tone="muted">
+              {detail}
+            </Text>
+          )}
+        </Stack>
+        {present(action) && <Stack row>{action}</Stack>}
+      </Stack>
     </Card>
   );
 }

@@ -1,3 +1,5 @@
+import { DataCell, DataLine, DataTable } from "@/components/layout/DataTable";
+import { Text } from "@/components/layout/Text";
 import { SettingsRows } from "@/components/layout/SettingsRows";
 import type {
   StorageCategory,
@@ -10,7 +12,6 @@ import { Button } from "@/components/ui/Button";
 import { ConfirmAction } from "@/components/ui/ConfirmAction";
 import {
   SettingsDataRow,
-  SettingsTable,
   SettingsSettingRow,
   SettingsSkeleton
 } from "@/features/settings/components/SettingsPage";
@@ -20,6 +21,14 @@ import { StatusMark } from "@/components/ui/StatusMark";
 import { formatBytes } from "@arden-hq/std/count";
 import { CardBlock } from "@/components/layout/Layout";
 import { actionLine } from "@/features/settings/lib/storageUsage";
+
+const STORAGE_COLUMNS = [
+  { label: "What", kind: "text" },
+  { label: "", kind: "text" },
+  { label: "Size", kind: "number" },
+  { label: "Share", kind: "number" },
+  { label: "", kind: "action" }
+] as const;
 
 export function CleanupPlan({
   plan,
@@ -101,23 +110,23 @@ export function SpaceUsed({
         <CardBlock kind="meter">
           <SegmentedMeter segments={[]} loading />
         </CardBlock>
-        <SettingsTable>
-          <tbody>
-            {[0, 1, 2, 3].map((index) => (
-              <tr key={index}>
-                <td>
-                  <SettingsSkeleton width={110} />
-                </td>
-                <td>
-                  <SettingsSkeleton width={90} />
-                </td>
-                <td className="settings-num">
-                  <SettingsSkeleton width={48} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </SettingsTable>
+        <DataTable ruled label="Storage by kind" columns={STORAGE_COLUMNS}>
+          {[0, 1, 2, 3].map((index) => (
+            <DataLine key={index}>
+              <DataCell>
+                <SettingsSkeleton width={110} />
+              </DataCell>
+              <DataCell>
+                <SettingsSkeleton width={90} />
+              </DataCell>
+              <DataCell kind="number">
+                <SettingsSkeleton width={48} />
+              </DataCell>
+              <DataCell kind="number" />
+              <DataCell kind="action" />
+            </DataLine>
+          ))}
+        </DataTable>
       </SettingsRows>
     );
   }
@@ -129,7 +138,9 @@ export function SpaceUsed({
   return (
     <SettingsRows>
       <CardBlock kind="summary">
-        <span className="settings-space-total">{formatBytes(total)}</span>
+        <Text as="span" size="figure" tone="ink">
+          {formatBytes(total)}
+        </Text>
         {backfill !== undefined && (
           <StatusMark kind="word" live>
             {backfill}
@@ -152,30 +163,21 @@ export function SpaceUsed({
           }))}
         />
       </CardBlock>
-      <SettingsTable data-stale={stale || undefined}>
-        <thead>
-          <tr>
-            <th>What</th>
-            <th />
-            <th className="settings-num">Size</th>
-            <th className="settings-num">Share</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {categories.map((category, index) => (
-            <tr key={category.id}>
-              <td title={category.description}>
+      <DataTable ruled stale={stale} label="Storage by kind" columns={STORAGE_COLUMNS}>
+        {categories.map((category, index) => (
+          <DataLine key={category.id}>
+            <DataCell>
+              <span title={category.description}>
                 <ChartKey color={seriesColor(index)}>{category.label}</ChartKey>
-              </td>
-              <td className="settings-detail">{category.detail}</td>
-              <td className="settings-num">{formatBytes(category.totalBytes)}</td>
-              <td className="settings-num settings-share">{share(category.totalBytes)}</td>
-              <td className="settings-table-action">{action(category.id)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </SettingsTable>
+              </span>
+            </DataCell>
+            <DataCell kind="detail">{category.detail}</DataCell>
+            <DataCell kind="number">{formatBytes(category.totalBytes)}</DataCell>
+            <DataCell kind="share">{share(category.totalBytes)}</DataCell>
+            <DataCell kind="action">{action(category.id)}</DataCell>
+          </DataLine>
+        ))}
+      </DataTable>
     </SettingsRows>
   );
 }

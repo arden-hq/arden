@@ -148,7 +148,6 @@
   --text-subsection: 18px;
   --text-section: 20px;
   --text-title: 24px;
-  --text-3xl: 28px;
   --text-display-title: 30px;
 
   --weight-regular: 425;
@@ -365,7 +364,6 @@ html[data-corners="square"] {
 
 :root {
   --shade-20: rgb(0 0 0 / 20%);
-  --shade-24: rgb(0 0 0 / 24%);
   --shade-30: rgb(0 0 0 / 30%);
   --shade-35: rgb(0 0 0 / 35%);
   --shade-38: rgb(0 0 0 / 38%);
@@ -373,8 +371,10 @@ html[data-corners="square"] {
   --shade-45: rgb(0 0 0 / 45%);
   --shade-50: rgb(0 0 0 / 50%);
   --shade-60: rgb(0 0 0 / 60%);
-  --media-ground: #0d0d0d;
+  --media-background: #0d0d0d;
+  --media-foreground: white;
   --media-scrim-ground: rgb(13 13 13 / 58%);
+  --media-scrim: var(--media-scrim-ground);
   --annotation-ink: #5b55ee;
 }
 

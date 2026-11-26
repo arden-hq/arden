@@ -143,7 +143,7 @@ export function ServerForm({
   }
 
   return (
-    <div className="settings-subview">
+    <Stack gap="view">
       <SettingsSubPage
         title={mode === DIALOG_MODE.add ? "Add a connection" : (server?.name ?? "Connection")}
         backLabel="Connections"
@@ -226,7 +226,7 @@ export function ServerForm({
 
       {error && <SettingsError title="Couldn’t update connection" message={error} />}
 
-      <div className="flex items-center justify-end gap-3 pt-1">
+      <Stack row nowrap end gap="md">
         <SaveStatus busy={busy} saved={saved} />
         {mode === DIALOG_MODE.edit && (
           <Button size="md" onClick={() => void reconnect()} disabled={busy}>
@@ -236,7 +236,7 @@ export function ServerForm({
         <Button variant="primary" size="md" onClick={() => void save()} disabled={!valid || busy}>
           Save
         </Button>
-      </div>
-    </div>
+      </Stack>
+    </Stack>
   );
 }

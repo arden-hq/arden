@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { Text } from "@/components/layout/Text";
 import type { ChatModelEndpoint } from "@arden-hq/protocol/model-endpoints";
 import { getModelEndpointsApi } from "@/api/modelEndpoints";
 import { Section } from "@/components/layout/Layout";
@@ -118,9 +119,9 @@ function rowDetail(server: ChatModelEndpoint, health: ServerHealth): ReactNode {
       return "The server could not be reached. Its models fail until it answers.";
     case SERVER_HEALTH.keyRefused:
       return (
-        <span className="model-bad">
+        <Text as="span" size="label" tone="bad">
           The service refused the key. Its models fail until you fix it.
-        </span>
+        </Text>
       );
   }
 }

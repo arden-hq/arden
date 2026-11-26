@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { contactForm, readContactForm } from "@/domain/vault/vaultContacts";
 
+import { BROKER_KIND } from "./brokerValues";
+
+
 const { createVaultContacts } = await import("../electron/vault-contacts.cjs");
 const { createSiteSecrets } = await import("../electron/site-secrets.cjs");
 const { createVaultHost } = await import("../electron/vault-host.cjs");
@@ -106,7 +109,7 @@ describe("the engine's broker", () => {
       requestId: "r1",
       operation: "list_vault"
     });
-    if (parsed?.kind !== "request") throw new Error("refused");
+    if (parsed?.kind !== BROKER_KIND.request) throw new Error("refused");
     expect(await executeCredentialVaultRequest(broker, parsed.request)).toEqual({
       keys: [],
       passwords: [],

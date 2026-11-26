@@ -44,3 +44,32 @@
   gap: var(--space-1-5);
   padding-block: var(--space-2);
 }
+
+.menu-row-close {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-1);
+}
+.menu-row-close > .menu-row {
+  flex: 1;
+  min-width: 0;
+}
+.menu-row__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menu-row__detail {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--text-metadata);
+}
+
+.arden-context-menu__sub-glyph,
+.arden-context-menu__shortcut,
+.arden-context-menu__value {
+  margin-inline-start: auto;
+}

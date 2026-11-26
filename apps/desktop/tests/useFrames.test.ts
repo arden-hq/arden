@@ -4,6 +4,9 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { FrameBatch } from "@/lib/dom/schedule";
 
+const SECOND_LABEL = "b";
+
+
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost" });
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -117,7 +120,7 @@ test("usePresentedPaint paints each frame, switches to its interval when still a
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 35));
   });
-  expect(painted.filter((label) => label === "b").length).toBeGreaterThanOrEqual(3);
+  expect(painted.filter((label) => label === SECOND_LABEL).length).toBeGreaterThanOrEqual(3);
   await unmount();
   const settled = painted.length;
   await act(async () => {

@@ -24,13 +24,7 @@
   font-size: var(--text-base);
   line-height: var(--leading-body);
   max-height: 10.5rem;
-  padding: var(--space-2) calc(var(--space-3) - var(--mail-body-hang, 0px));
-  border-radius: var(--r-house);
-  background: var(--well);
   color: var(--ink);
-}
-.approval-mail__body:has(textarea) {
-  --mail-body-hang: var(--field-inline-pad-inline);
 }
 .approval-document--editor .approval-mail__body {
   max-height: 20rem;

@@ -1,6 +1,10 @@
-import type { HTMLAttributes, ReactElement, ReactNode, Ref } from "react";
+import type { DragEvent, HTMLAttributes, ReactElement, ReactNode, Ref } from "react";
+import { DragDropVertical } from "@/components/icons";
+import { Button } from "@/components/ui/Button";
+import { CORNER } from "@/components/layout/corners";
 import { LIST_ROW } from "@/components/ui/ListRow";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import "./authored-rows.css";
 import "./work-list.css";
 
 export type WorkMainTrigger = Pick<
@@ -98,4 +102,44 @@ export function WorkListRow({
       {children}
     </div>
   );
+}
+
+export function WorkListFrame({
+  dragLabel,
+  onDragStart,
+  children
+}: {
+  dragLabel: string;
+  onDragStart: (event: DragEvent) => void;
+  children: ReactNode;
+}): ReactElement {
+  return (
+    <div className="inline-rows" {...CORNER.menu} data-reveal-scope>
+      <Button
+        variant="bare"
+        className="inline-rows__grip"
+        data-reveal
+        aria-label={dragLabel}
+        draggable
+        onDragStart={onDragStart}
+      >
+        <DragDropVertical aria-hidden />
+      </Button>
+      {children}
+    </div>
+  );
+}
+
+export function WorkListPlaceholder({ rows }: { rows: number }): ReactElement {
+  return (
+    <div className="inline-rows" {...CORNER.menu} aria-hidden>
+      {Array.from({ length: rows }, (_, index) => (
+        <WorkListSkeletonRow key={index} />
+      ))}
+    </div>
+  );
+}
+
+export function WorkListSkeletonRow(): ReactElement {
+  return <div className="inline-rows__skeleton" {...CORNER.fill} aria-hidden />;
 }

@@ -1,4 +1,7 @@
 import { writeFileSync } from "node:fs";
+import { parseJson, responseJson } from "../../tooling/json-edge.mjs"
+import { EVALUATE_RESULT, INPUT_TYPE } from "./check-values.mjs"
+import { CDP_TARGET_TYPE } from "../../tooling/cdp-values.mjs"
 
 const PORT = Number(process.argv[2] ?? 9341);
 const OUT = process.argv[3] ?? ".";
@@ -8,18 +11,18 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const START_THE_APP_FIRST =
   "start the dev app first: cd apps/desktop && ARDEN_TOUCH_ID_STANDIN=approve bun run dev --ephemeral --remote-debugging-port=9341, then node docs/vault/show-saved-live-check.mjs 9341 <folder for screenshots>";
 const targets = await fetch(`http://127.0.0.1:${PORT}/json/list`)
-  .then((response) => response.json())
+  .then((response) => responseJson(response))
   .catch(() => {
     throw new Error(START_THE_APP_FIRST);
   });
-const page = targets.find((t) => t.type === "page" && t.url.endsWith("/"));
+const page = targets.find((t) => t.type === CDP_TARGET_TYPE.page && t.url.endsWith("/"));
 if (!page) throw new Error(`no page target; ${START_THE_APP_FIRST}`);
 const socket = new WebSocket(page.webSocketDebuggerUrl);
 await new Promise((resolve, reject) => ((socket.onopen = resolve), (socket.onerror = reject)));
 let nextId = 1;
 const pending = new Map();
 socket.onmessage = (message) => {
-  const data = JSON.parse(message.data);
+  const data = parseJson(message.data);
   const waiter = pending.get(data.id);
   if (!waiter) return;
   pending.delete(data.id);
@@ -73,7 +76,7 @@ const check = (name, ok, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? `: ${detail}` : ""}`);
 };
 
-if ((await evaluate(`(JSON.parse(localStorage.getItem("arden.desktop.prefs") ?? "{}").onboarding ?? "privacy")`)) !== "done") {
+if ((await evaluate(`(JSON.parse(localStorage.getItem("arden.desktop.prefs") ?? "{}").onboarding ?? "privacy")`)) !== EVALUATE_RESULT.done) {
   await evaluate(`(() => { const raw = localStorage.getItem("arden.desktop.prefs"); const prefs = raw ? JSON.parse(raw) : {}; prefs.onboarding = "done"; localStorage.setItem("arden.desktop.prefs", JSON.stringify(prefs)); return true; })()`);
   await send("Page.reload");
   await sleep(4000);
@@ -102,16 +105,16 @@ for (const [row, value, name] of [["Runpod", KEY, "key"], ["news.example.com", P
   await sleep(900);
   const before = await itemDialogLayoutAndSecret();
   check(`${name}: title, labels on one line`, before !== null && before.labels.every((x) => x === before.title), JSON.stringify(before));
-  check(`${name}: nothing shown before the eye`, before?.secret === "" && before?.type === "password");
+  check(`${name}: nothing shown before the eye`, before?.secret === "" && before?.type === INPUT_TYPE.password);
   await click("Show password");
   await sleep(900);
   const shown = await itemDialogLayoutAndSecret();
-  check(`${name}: the eye shows the saved value, focused, selected, read-only`, shown?.secret === value && shown?.type === "text" && shown?.selected === value.length && shown?.focused === true && shown?.readOnly === true, JSON.stringify({ ...shown, secret: shown?.secret === value ? "(the saved value)" : shown?.secret }));
+  check(`${name}: the eye shows the saved value, focused, selected, read-only`, shown?.secret === value && shown?.type === INPUT_TYPE.text && shown?.selected === value.length && shown?.focused === true && shown?.readOnly === true, JSON.stringify({ ...shown, secret: shown?.secret === value ? "(the saved value)" : shown?.secret }));
   await shot(`${name}-shown`);
   await click("Hide password");
   await sleep(400);
   const hidden = await itemDialogLayoutAndSecret();
-  check(`${name}: the eye hides it again`, hidden?.secret === "" && hidden?.type === "password");
+  check(`${name}: the eye hides it again`, hidden?.secret === "" && hidden?.type === INPUT_TYPE.password);
   await click("Cancel");
   await sleep(700);
 }

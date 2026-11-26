@@ -3,6 +3,10 @@ import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { engineRoot, isLocalEngine } from "../apps/desktop/scripts/engine.mjs"
+import { readJsonFileSync } from "./json-edge.mjs"
+
+const PINNED_ENGINE = "pinned"
+
 
 const root = path.resolve(import.meta.dirname, "..")
 const stampPath = path.join(root, "node_modules/.cache/arden-install.json")
@@ -30,7 +34,7 @@ const engineHead = () => {
 
 const savedLockHash = () => {
   try {
-    return JSON.parse(readFileSync(stampPath, "utf8")).lock
+    return readJsonFileSync(stampPath).lock
   } catch {
     return undefined
   }
@@ -45,7 +49,7 @@ export const staleReason = () => {
 
 export const install = (engine) => {
   const run = (cwd, command, ...args) => execFileSync(command, args, { cwd, stdio: "inherit" })
-  if (engine === "pinned") run(root, process.execPath, "tooling/engine-source.mjs", "sync")
+  if (engine === PINNED_ENGINE) run(root, process.execPath, "tooling/engine-source.mjs", "sync")
   run(root, "bun", "install", "--frozen-lockfile")
   run(path.join(root, "landing"), "bun", "install", "--frozen-lockfile")
   mkdirSync(path.dirname(stampPath), { recursive: true })

@@ -5,7 +5,8 @@ const ERRNO = Object.freeze({
   enoent: "ENOENT",
   enotdir: "ENOTDIR",
   eacces: "EACCES",
-  eperm: "EPERM"
+  eperm: "EPERM",
+  eaddrinuse: "EADDRINUSE"
 });
 
 /** @param {unknown} error @returns {boolean} */

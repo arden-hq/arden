@@ -1,15 +1,21 @@
 import { focusHolds } from "@/lib/dom/panelFocus";
 import { useFrameRetry } from "@/lib/react/useFrames";
 import { HandNoteHost, NoteCard, NoteContent } from "@/components/layout/FeedbackLayout";
-import { Button } from "@/components/ui/Button";
+import { CardHead } from "@/components/ui/CardParts";
+import { Countdown } from "@/components/layout/Countdown";
+import { FloatingCard } from "@/components/layout/FloatingCard";
+import { MetaPair } from "@/components/ui/MetaPair";
+import { PendingText } from "@/components/ui/PendingText";
+import { ShotImage } from "@/components/layout/ShotImage";
+import { ArdenMark } from "@/components/brand/ArdenMark";
 import { ICON } from "@/lib/theme/icons";
+import { Button } from "@/components/ui/Button";
 import { sleep } from "@arden-hq/std/sleep";
 import { useCallback, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence } from "motion/react";
 import { useExitDeadline } from "@/lib/motion/presence";
 import { EXIT_FAST } from "@/lib/motion/tokens";
 import { handNoteBridge } from "@/lib/desktop/bridge";
-import { ArdenMark } from "@/components/brand/ArdenMark";
 import { NoteInput } from "@/components/ui/NoteField";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import { useLatest } from "@/lib/react/useLatest";
@@ -311,18 +317,13 @@ export function HandNote(): React.JSX.Element {
   if (note.kind === NOTE_KIND.permission)
     return presence(
       <HandNoteHost key="permission">
-        <section className="hand-note__card hand-note__answer" data-plain="true">
+        <FloatingCard>
           <NoteCard kind="permission">
             <NoteContent
               head={<NoteHead where="Screen Recording" />}
-              body={
-                <p className="hand-note__body">
-                  Allow Screen Recording so Arden can take one picture of the front window when you
-                  press ⇧ and both ⌘.
-                </p>
-              }
+              body="Allow Screen Recording so Arden can take one picture of the front window when you press ⇧ and both ⌘."
               actions={
-                <div className="hand-note__actions">
+                <>
                   <Button
                     size="2xs"
                     textRole="inline"
@@ -335,11 +336,11 @@ export function HandNote(): React.JSX.Element {
                   <Button size="2xs" textRole="inline" variant="ghost" onClick={close}>
                     Not now
                   </Button>
-                </div>
+                </>
               }
             />
           </NoteCard>
-        </section>
+        </FloatingCard>
       </HandNoteHost>
     );
 
@@ -348,12 +349,12 @@ export function HandNote(): React.JSX.Element {
   if (note.kind === NOTE_KIND.field)
     return presence(
       <HandNoteHost key="field">
-        <img
-          className="hand-note__shot"
+        <ShotImage
+          size="frame"
           src={src}
           alt={`Screenshot of ${note.capture.appName || "the front window"}`}
         />
-        <section className="hand-note__card hand-note__field">
+        <FloatingCard>
           <NoteCard kind="field">
             <NoteInput
               ref={inputRef}
@@ -365,17 +366,10 @@ export function HandNote(): React.JSX.Element {
                 if (event.key === KEY.enter) void send(note.capture, text);
               }}
             />
-            {deadline && (
-              <div className="hand-note__clock" aria-hidden="true">
-                <i key={deadline.at} style={{ animationDuration: `${deadline.ms}ms` }} />
-              </div>
-            )}
-            <div className="hand-note__meta">
-              <span>{deadline ? "Sends by itself" : "Enter sends"}</span>
-              <span>Esc cancels</span>
-            </div>
+            {deadline && <Countdown at={deadline.at} ms={deadline.ms} />}
+            <MetaPair start={deadline ? "Sends by itself" : "Enter sends"} end="Esc cancels" />
           </NoteCard>
-        </section>
+        </FloatingCard>
       </HandNoteHost>
     );
 
@@ -383,30 +377,24 @@ export function HandNote(): React.JSX.Element {
     note.kind === NOTE_KIND.answered && !note.stopped ? destination(note.forwarded) : undefined;
   return presence(
     <HandNoteHost key="answer">
-      <section
-        className="hand-note__card hand-note__answer"
-        onPointerEnter={() => setHovered(true)}
-        onPointerLeave={() => setHovered(false)}
-      >
+      <FloatingCard onHover={setHovered}>
         <NoteCard kind="answer">
-          <img className="hand-note__thumb" src={src} alt="" />
+          <ShotImage size="thumb" src={src} alt="" />
           <NoteContent
             head={<NoteHead where={where} />}
             body={
-              <div className="hand-note__body">
-                <BlurSwap variant="block" swapKey={note.kind}>
-                  <NoteBody
-                    note={note}
-                    onRetry={() =>
-                      void send(note.capture, note.kind === NOTE_KIND.failed ? note.message : "")
-                    }
-                  />
-                </BlurSwap>
-              </div>
+              <BlurSwap variant="block" swapKey={note.kind}>
+                <NoteBody
+                  note={note}
+                  onRetry={() =>
+                    void send(note.capture, note.kind === NOTE_KIND.failed ? note.message : "")
+                  }
+                />
+              </BlurSwap>
             }
             actions={
               note.kind === NOTE_KIND.answered && (
-                <div className="hand-note__actions">
+                <>
                   <Button
                     size="2xs"
                     textRole="inline"
@@ -427,12 +415,12 @@ export function HandNote(): React.JSX.Element {
                   >
                     Undo
                   </Button>
-                </div>
+                </>
               )
             }
           />
         </NoteCard>
-      </section>
+      </FloatingCard>
     </HandNoteHost>
   );
 }
@@ -443,10 +431,11 @@ function destination(forwarded: CaptureForward | undefined): string {
 
 function NoteHead({ where }: { where?: ReactNode }) {
   return (
-    <div className="hand-note__head">
-      <ArdenMark size={ICON.XS} />
-      <span>{where ? <>Arden, {where}</> : "Arden"}</span>
-    </div>
+    <CardHead
+      tight
+      lead={<ArdenMark size={ICON.XS} />}
+      source={where ? `Arden, ${where}` : "Arden"}
+    />
   );
 }
 
@@ -463,7 +452,7 @@ function NoteBody({
   switch (note.kind) {
     case NOTE_KIND.sending:
     case NOTE_KIND.looking:
-      return <span className="hand-note__looking">Looking</span>;
+      return <PendingText>Looking</PendingText>;
     case NOTE_KIND.answered:
       return <span>{note.line}</span>;
     case NOTE_KIND.failed:

@@ -1,3 +1,4 @@
+import "@/components/layout/review-jump.css";
 import { after, afterFrames } from "@/lib/dom/schedule";
 import { ArrowDown02 } from "@/components/icons";
 import { getState } from "@/stores";

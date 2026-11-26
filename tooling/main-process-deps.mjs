@@ -1,15 +1,16 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
+import { readJsonFileSync } from "./json-edge.mjs"
 
 const desktop = path.resolve(import.meta.dirname, "../apps/desktop");
 const shipped = new Set(
-  Object.keys(JSON.parse(readFileSync(path.join(desktop, "package.json"), "utf8")).dependencies)
+  Object.keys(readJsonFileSync(path.join(desktop, "package.json")).dependencies)
 );
 const PROVIDED_BY_ELECTRON = new Set(["electron"]);
 
 const requiredPeersOf = (name) => {
   const file = path.join(desktop, "node_modules", name, "package.json");
-  const pkg = JSON.parse(readFileSync(file, "utf8"));
+  const pkg = readJsonFileSync(file);
   return Object.keys(pkg.peerDependencies ?? {}).filter(
     (peer) => pkg.peerDependenciesMeta?.[peer]?.optional !== true
   );

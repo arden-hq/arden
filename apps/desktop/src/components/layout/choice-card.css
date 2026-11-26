@@ -1,0 +1,201 @@
+.choice-card-group {
+  --choice-card-inset: var(--space-3-5);
+  --choice-card-inset-block: var(--space-3);
+}
+
+.choice-card-group:not([data-choice-presentation="checklist"]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(var(--choice-card-min), 1fr));
+  gap: var(--choice-card-gap);
+}
+.choice-card-group[data-choice-presentation="visual"] {
+  --choice-card-min: 11rem;
+  --choice-card-gap: var(--space-3);
+}
+.choice-card-group[data-choice-presentation="option"] {
+  --choice-card-min: 10rem;
+  --choice-card-gap: var(--space-2-5);
+}
+
+.choice-card {
+  margin-block: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+.choice-card:not([data-choice-presentation="checklist"]) {
+  appearance: none;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  transition:
+    box-shadow var(--motion-snap) var(--smooth-out),
+    transform var(--motion-snap) var(--smooth-out);
+}
+.choice-card:not([data-choice-presentation="checklist"]):active {
+  transform: scale(var(--press-scale-subtle));
+}
+.choice-card:not([data-choice-presentation="checklist"])[aria-checked="true"] {
+  box-shadow:
+    var(--surface-depth),
+    0 0 0 1.5px var(--accent);
+}
+
+.choice-card__title {
+  font: var(--type-label);
+  color: var(--ink);
+}
+.choice-card:not([data-choice-presentation="checklist"]) .choice-card__title {
+  font-weight: var(--weight-semibold);
+}
+.choice-card__detail {
+  font: var(--type-meta);
+  color: var(--muted);
+}
+
+.choice-card[data-choice-presentation="visual"] {
+  padding: 0;
+  overflow: hidden;
+}
+.choice-card__media {
+  display: block;
+  aspect-ratio: 4 / 3;
+  background: var(--image-slot);
+  overflow: hidden;
+}
+.choice-card__media img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  border-radius: 0;
+  box-shadow: none;
+  object-fit: cover;
+  transition: transform var(--motion-slow) var(--smooth-out);
+}
+.choice-card:hover .choice-card__media img {
+  transform: scale(1.03);
+}
+
+.choice-card__body,
+.choice-card[data-choice-presentation="option"] {
+  display: flex;
+  flex-direction: column;
+}
+.choice-card[data-choice-presentation="visual"] > .choice-card__body,
+.choice-card[data-choice-presentation="option"] {
+  gap: var(--space-1);
+  padding: var(--choice-card-inset-block) var(--choice-card-inset);
+}
+.choice-card[data-choice-presentation="visual"] > .choice-card__body > .badge {
+  align-self: flex-start;
+}
+
+.choice-card[data-choice-presentation="option"] {
+  align-items: flex-start;
+}
+.choice-card[data-choice-presentation="option"] > :is(.layout-stack:first-child + *, .badge) {
+  margin-block-start: var(--space-1);
+}
+.choice-card__icon {
+  display: grid;
+  place-items: center;
+  width: var(--control-size-sm);
+  height: var(--control-size-sm);
+  border-radius: var(--r-control);
+  color: var(--ink-soft);
+  background: var(--state-hover-bg);
+}
+
+.choice-card__mark {
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+  transition:
+    box-shadow var(--motion-snap) var(--smooth-out),
+    background-color var(--motion-snap) var(--smooth-out);
+}
+.choice-card[aria-checked="true"] .choice-card__mark {
+  background: var(--accent);
+}
+.choice-card[data-choice-presentation="option"] .choice-card__mark {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--r-circle);
+}
+.choice-card[data-choice-presentation="option"][aria-checked="true"] .choice-card__mark {
+  box-shadow:
+    inset 0 0 0 4px var(--panel),
+    0 0 0 1.5px var(--accent);
+}
+
+.choice-card-group[data-choice-presentation="checklist"] {
+  --row-pad-inline: 0px;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-1) var(--choice-card-inset) var(--space-1-5);
+}
+.choice-card-group__summary {
+  padding: var(--space-2) 0 var(--space-1-5);
+  border-bottom: var(--border-width) solid var(--line);
+}
+.choice-card-group__title {
+  font: var(--type-label);
+  font-weight: var(--weight-semibold);
+  color: var(--ink);
+}
+.choice-card-group__count,
+.choice-card__time {
+  font: var(--type-meta-strong);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.choice-card[data-choice-presentation="checklist"] {
+  padding: var(--space-2-5) 0;
+  display: grid;
+  grid-template-columns: 18px 3.5rem minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-3);
+}
+.choice-card[data-choice-presentation="checklist"] .choice-card__body {
+  grid-column: 3;
+  min-width: 0;
+}
+.choice-card[data-choice-presentation="checklist"] .choice-card__title {
+  transition: color var(--motion-snap) var(--smooth-out);
+}
+.choice-card[data-choice-presentation="checklist"][aria-checked="true"] .choice-card__title {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--muted);
+}
+.choice-card[data-choice-presentation="checklist"] .choice-card__mark {
+  transition-property: background-color, box-shadow;
+  margin-top: var(--space-0-5);
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-tag);
+  display: grid;
+  place-items: center;
+}
+.choice-card[data-choice-presentation="checklist"][aria-checked="true"] .choice-card__mark {
+  box-shadow: none;
+}
+.choice-card[data-choice-presentation="checklist"][aria-checked="true"] .choice-card__mark::after {
+  content: "";
+  width: 100%;
+  height: 100%;
+  background: var(--on-accent);
+  mask: var(--tick-mask) center / contain no-repeat;
+  animation: choice-card-check var(--motion-snap) var(--smooth-out) both;
+}
+.choice-card__time {
+  padding-top: var(--space-0-5);
+}
+
+@keyframes choice-card-check {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}

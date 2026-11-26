@@ -47,7 +47,9 @@ export function HoverActions({
       }
       className={clsx(
         "absolute z-10 arden-icon-row rounded-control bg-[var(--card)] p-0.5 shadow-[var(--control-shadow)] empty:p-0 empty:shadow-none",
-        placement === HOVER_ACTIONS_PLACEMENT.inset ? "top-1.5" : "-top-3.5",
+        placement === HOVER_ACTIONS_PLACEMENT.inset
+          ? "top-1.5"
+          : "-top-3.5 min-h-[calc(var(--space-6)+var(--space-1))] whitespace-nowrap [--control-size-sm:var(--space-6)] [--icon-size:var(--trail-glyph)] [font:var(--type-trail)]",
         side === PLACEMENT.end ? "end-2" : "start-2",
         placement === HOVER_ACTIONS_PLACEMENT.edge &&
           (side === PLACEMENT.end

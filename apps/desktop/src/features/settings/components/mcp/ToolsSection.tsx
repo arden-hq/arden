@@ -61,7 +61,7 @@ export function ToolsSection({ sources }: { sources: ReadonlyArray<string> }): J
             trailing={
               filtered.length === tools.length ? undefined : formatToolCount(filtered.length)
             }
-            className="settings-list-search"
+            fill
           />
         )}
         {loadError !== null && (

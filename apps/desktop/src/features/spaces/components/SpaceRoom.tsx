@@ -2,14 +2,13 @@ import { useState, type ReactNode } from "react";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { useTimeout } from "@/lib/react/useTimeout";
 import { selectSettledSession } from "@/stores/session-sets";
-import clsx from "clsx";
 import { useStore } from "@/stores";
 import { selectSessionSpaceKey } from "@/stores/session-space";
 import { isAtSpaceHome } from "@/domain/chat/sessionPresentation";
 import { fetchSpaceDetail } from "@/actions/spaces/records";
 import { SpaceHomeStatus } from "./SpaceActions";
 import { SpaceLoadState } from "./SpaceLoadState";
-import "@/features/spaces/space.css";
+import { ViewFill, ViewFillMain } from "@/components/layout/ViewFill";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
@@ -57,11 +56,8 @@ export function SpaceRoom({
   const refreshFailed = phase !== LOAD_PHASE.ready && failedRefreshSpace === spaceKey;
   const retry = () => void fetchSpaceDetail(spaceKey);
   return (
-    <section
-      className={clsx("space-room", atHome && "space-home")}
-      aria-label={detail ? `${detail.title} space` : "Space"}
-    >
-      <div className="space-room__main">
+    <ViewFill as="section" place="column" label={detail ? `${detail.title} space` : "Space"}>
+      <ViewFillMain>
         {renderChat(
           atHome
             ? {
@@ -78,7 +74,7 @@ export function SpaceRoom({
               }
             : {}
         )}
-      </div>
-    </section>
+      </ViewFillMain>
+    </ViewFill>
   );
 }

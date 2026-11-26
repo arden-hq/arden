@@ -1,7 +1,12 @@
 import { Button } from "@/components/ui/Button";
 import { after } from "@/lib/dom/schedule";
 import { usePreviewPosition, type PreviewPosition } from "@/hooks/usePreviewPosition";
-import { ActivityPreviewGlow, ActivityPreviewShell } from "@/components/ui/ActivityPreviewShell";
+import {
+  ActivityPreviewGlow,
+  ActivityPreviewShell,
+  ActivityPreviewTray,
+  ActivityPreviewWaiting
+} from "@/components/ui/ActivityPreviewShell";
 import { ActivityPreviewChip } from "@/components/ui/ActivityPreviewChip";
 import { PREVIEW_CARD, PREVIEW_EXIT_DELAY_MS } from "@/lib/shell/previewCard";
 import { isWindowPresented, subscribeWindowPresentation } from "@/lib/dom/windowPresentation";
@@ -21,8 +26,6 @@ import {
   EMPTY_PREVIEW_SELECTION
 } from "../lib/previewSelection";
 import { AnimatePresence } from "motion/react";
-import { X } from "@/components/icons";
-import { ICON } from "@/lib/theme/icons";
 import { SiteMark } from "@/components/ui/SiteMark";
 import { AgentCursor } from "@/components/ui/AgentCursor";
 import { useBrowserPreview, previewOwnerPresent } from "@/hooks/useBrowserPreview";
@@ -105,7 +108,7 @@ export function BrowserBackgroundPreview({
     };
   }, []);
   const [dismissedActivity, setDismissedActivity] = useState<string | null>(null);
-  const { currentPosition, dragging, settling, handlers } = usePreviewPosition({
+  const { currentPosition, dragging, handlers } = usePreviewPosition({
     position,
     onPositionChange,
     width: PREVIEW_WIDTH,
@@ -188,7 +191,6 @@ export function BrowserBackgroundPreview({
               key="browser-glow"
               src={permittedGlow.image}
               active={working}
-              settling={settling}
               style={{
                 left: currentPosition.x,
                 top: currentPosition.y,
@@ -212,12 +214,16 @@ export function BrowserBackgroundPreview({
             }}
             active={working}
             dragging={dragging}
-            settling={settling}
             dragHandlers={handlers}
             owner={tab.ownership}
           >
             {orderedGroups.length > 1 && (
-              <div ref={taskStrip} className="browser-preview__tasks">
+              <div
+                ref={taskStrip}
+                className="browser-preview__tasks"
+                data-plate="tray"
+                data-tone="floating"
+              >
                 <EdgeScroll horizontal look={EDGE_SCROLL_LOOK.tabStrip}>
                   <TaskTabs
                     label="Browser tasks"
@@ -262,8 +268,14 @@ export function BrowserBackgroundPreview({
               )}
             </div>
 
-            <div className="browser-preview__tray-row">
-              <div className="browser-preview__tray">
+            <ActivityPreviewTray
+              dismissLabel="Hide the preview"
+              onDismiss={() => {
+                setDismissedActivity(activityKey);
+                setVisible(false);
+              }}
+            >
+              <div className="browser-preview__tray" data-plate="tray" data-tone="glass">
                 <EdgeScroll
                   horizontal
                   look={EDGE_SCROLL_LOOK.tabStrip}
@@ -304,23 +316,9 @@ export function BrowserBackgroundPreview({
                   })}
                 </EdgeScroll>
               </div>
-              <Button
-                variant="bare"
-                className="browser-preview__act"
-                title="Hide the preview"
-                aria-label="Hide the preview"
-                onClick={() => {
-                  setDismissedActivity(activityKey);
-                  setVisible(false);
-                }}
-              >
-                <X aria-hidden size={ICON.XS} />
-              </Button>
-            </div>
+            </ActivityPreviewTray>
 
-            {frame === undefined && (
-              <span className="browser-preview__first">Preparing preview…</span>
-            )}
+            {frame === undefined && <ActivityPreviewWaiting />}
 
             <ActivityPreviewChip
               mark={<SiteMark url={tab.url} favicon={tab.favicon_url} />}

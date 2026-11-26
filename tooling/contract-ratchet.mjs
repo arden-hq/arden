@@ -3,6 +3,10 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { relative, resolve } from "node:path"
 import { baselinedContracts, contractBaselinePath } from "../apps/desktop/lint.contracts.mjs"
 import { baselinedOverrides, baselinedRules } from "./lint-plugin.mjs"
+import { parseJson, readJsonFileSync } from "./json-edge.mjs"
+
+const SOURCE_CONTRACTS_RULE = "arden/source-contracts"
+
 
 const root = resolve(import.meta.dirname, "..")
 const desktop = resolve(root, "apps/desktop")
@@ -17,7 +21,7 @@ const configFor = (rule) => {
       plugins: [],
       jsPlugins: [resolve(root, "tooling/lint-plugin.mjs")],
       ignorePatterns: ["landing/**", "apps/desktop/demo/**"],
-      ...(rule === "arden/source-contracts"
+      ...(rule === SOURCE_CONTRACTS_RULE
         ? { rules: { [rule]: "error" } }
         : { overrides: baselinedOverrides.filter((override) => Object.hasOwn(override.rules, rule)) })
     })
@@ -49,7 +53,7 @@ const run = (rule, paths) => {
 }
 
 const scan = (rule, paths) => {
-  const report = JSON.parse(run(rule, paths))
+  const report = parseJson(run(rule, paths))
   if (report.number_of_files === 0) throw new Error(`ratchet: oxlint read no files for ${rule}; no baseline was written.`)
   for (const diagnostic of report.diagnostics)
     if (diagnostic.code !== rule.replace(/^arden\/(.*)$/, "arden($1)"))
@@ -65,7 +69,7 @@ for (const diagnostic of scan("arden/source-contracts", ["apps/desktop"])) {
   counts[row.baseline][file] = (counts[row.baseline][file] ?? 0) + 1
 }
 
-const baseline = JSON.parse(readFileSync(contractBaselinePath, "utf8"))
+const baseline = readJsonFileSync(contractBaselinePath)
 const next = {}
 for (const [name, was] of Object.entries(baseline)) {
   const now = counts[name] ?? {}
@@ -86,7 +90,7 @@ const results = baselinedRules.map(({ rule, baseline: path }) => {
     const name = relative(root, resolve(root, diagnostic.filename))
     now[name] = (now[name] ?? 0) + 1
   }
-  const was = JSON.parse(readFileSync(resolve(root, path), "utf8"))
+  const was = readJsonFileSync(resolve(root, path))
   const kept = (seed ? Object.entries(now) : Object.entries(was).map(([name, count]) => [name, Math.min(count, now[name] ?? 0)]))
     .filter(([, count]) => count > 0)
     .sort(([a], [b]) => a.localeCompare(b))

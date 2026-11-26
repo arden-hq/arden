@@ -1,0 +1,6 @@
+.redacted-text {
+  padding: 0 var(--space-1);
+  border-radius: var(--r-mark);
+  background: var(--panel-strong);
+  color: var(--muted);
+}

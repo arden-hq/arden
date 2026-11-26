@@ -8,8 +8,11 @@ import { useLoadingSlot } from "@/components/ui/useLoadingSlot";
 import { Disclosure } from "@/components/ui/Disclosure";
 import { LOADER_EXIT_TRANSITION, MOTION, ROUTE_FADE_TRANSITION } from "@/lib/motion/tokens";
 import { migrationDetails } from "./copy";
-import "@/features/service-status/serviceStatus.css";
 import { ServiceColumn } from "@/components/layout/StatusLayout";
+import { CodeWell } from "@/components/ui/CodeWell";
+import { IconTile } from "@/components/layout/IconTile";
+import { Text } from "@/components/layout/Text";
+import { ViewFill } from "@/components/layout/ViewFill";
 
 export function ServiceUpdating({ screen }: { readonly screen: ServiceScreen }): React.JSX.Element {
   const updating = screen.kind === SERVICE_SCREEN_KIND.updating ? screen.migration : undefined;
@@ -22,7 +25,6 @@ export function ServiceUpdating({ screen }: { readonly screen: ServiceScreen }):
       {shown && last !== undefined && (
         <motion.div
           key="updating"
-          className="service-fail service-updating"
           role="status"
           aria-live="polite"
           initial={{ opacity: 0 }}
@@ -33,31 +35,35 @@ export function ServiceUpdating({ screen }: { readonly screen: ServiceScreen }):
           }}
           transition={reduced ? { duration: MOTION.reduced } : ROUTE_FADE_TRANSITION}
         >
-          <ServiceColumn>
-            <span className="service-fail__mark" aria-hidden>
-              <LoadingOrb />
-            </span>
-            <h1>Updating Arden’s data…</h1>
-            <p className="service-fail__what">
-              This happens once after an update. Your chats and files are safe. Arden opens when
-              it’s done.
-            </p>
-            <div className="service-updating__progress">
-              <MeterField readout={`Step ${last.step} of ${last.total}`}>
-                <Meter
-                  value={last.step - 1}
-                  max={last.total}
-                  tone="ink"
-                  label="Updating Arden’s data"
-                />
-              </MeterField>
-            </div>
-            <div className="service-fail__details">
-              <Disclosure label="Technical details" align="center">
-                <div className="service-fail__tech">{migrationDetails(last)}</div>
-              </Disclosure>
-            </div>
-          </ServiceColumn>
+          <ViewFill place="cover">
+            <ServiceColumn>
+              <IconTile>
+                <LoadingOrb />
+              </IconTile>
+              <Text as="h1" size="display" tone="ink" wrap="balance">
+                Updating Arden’s data…
+              </Text>
+              <Text size="note" tone="muted" wrap="balance">
+                This happens once after an update. Your chats and files are safe. Arden opens when
+                it’s done.
+              </Text>
+              <div className="service-updating__progress">
+                <MeterField readout={`Step ${last.step} of ${last.total}`}>
+                  <Meter
+                    value={last.step - 1}
+                    max={last.total}
+                    tone="ink"
+                    label="Updating Arden’s data"
+                  />
+                </MeterField>
+              </div>
+              <div className="service-fail__details">
+                <Disclosure label="Technical details" align="center">
+                  <CodeWell>{migrationDetails(last)}</CodeWell>
+                </Disclosure>
+              </div>
+            </ServiceColumn>
+          </ViewFill>
         </motion.div>
       )}
     </AnimatePresence>

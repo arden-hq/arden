@@ -1,0 +1,99 @@
+.ask-dock {
+  --ask-dock-cap: calc(var(--chat-stage-h, 100vh) * 0.4);
+  position: relative;
+  z-index: 1;
+  transition: height var(--motion-sheet) var(--smooth-out);
+}
+.ask-dock:not([data-open]) {
+  transition-duration: var(--motion-base);
+}
+.ask-dock[data-snap],
+.ask-dock[data-snap] .ask-dock__card,
+.ask-dock[data-settled][data-open],
+.ask-dock[data-settled][data-open] .ask-dock__card {
+  transition: none;
+}
+:where(:root[data-reduce-motion="true"]) {
+  .ask-dock,
+  .ask-dock__card {
+    transition: none;
+  }
+}
+
+.ask-dock__card {
+  --ask-dock-pager-room: 6.5rem;
+  --approval-nested-payload-cap: none;
+  --ask-dock-inset: var(--chat-line);
+  --approval-called-placement: inset;
+  --approval-called-base: 0 0 transparent;
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: var(--ask-dock-cap);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  border-radius: var(--r-panel);
+  outline: none;
+}
+.ask-dock__card:has(.board-approval-stack) {
+  --ask-dock-cap: calc(var(--chat-stage-h, 100vh) * 0.64);
+}
+.ask-dock__card:has(.approval-document) {
+  --ask-dock-inset: var(--space-5);
+}
+.ask-dock__card > .pager {
+  position: absolute;
+  z-index: 1;
+  left: calc(var(--ask-dock-inset) - var(--space-2));
+  bottom: var(--ask-dock-foot-bottom);
+}
+.ask-dock__card[data-paged] [data-card-actions] {
+  padding-inline-start: calc(var(--ask-dock-inset) + var(--ask-dock-pager-room));
+}
+.ask-dock__card .board-approval-card {
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+}
+
+.ask-dock__page {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+.ask-dock__page:has(.board-approval-stack, > .ask-block, .proposal-offer, > .layout-replies) {
+  overflow-y: hidden;
+}
+.ask-dock__page > :is(.ask-block, .task-peek__approval, .ask-dock__offer, .layout-replies) {
+  padding: var(--space-3) var(--dock-page-inline, var(--space-4)) var(--space-3-5);
+}
+.ask-dock__page > :is(.ask-block, .ask-dock__offer) {
+  --dock-page-inline: 0px;
+}
+
+.ask-dock__defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+.ask-dock__layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+.ask-dock__layer > div {
+  position: absolute;
+  top: 0;
+  border-radius: var(--r-panel);
+}
+.ask-dock__layer--shadow > div {
+  box-shadow: var(--shadow-3);
+}
+.ask-dock__layer--goo > div {
+  background: var(--card);
+}

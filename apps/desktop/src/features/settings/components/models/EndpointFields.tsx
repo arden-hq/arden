@@ -1,4 +1,5 @@
 import type { ChangeEvent, ReactNode } from "react";
+import { Text } from "@/components/layout/Text";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import { Input } from "@/components/ui/Input";
 import { LabeledField } from "@/components/ui/LabeledField";
@@ -74,11 +75,11 @@ function keyPlaceholder({ keeps, optional }: { keeps: boolean; optional: boolean
 
 export function CheckLine({ words }: { words: CheckWords | undefined }): React.JSX.Element {
   return (
-    <div className="model-check-line">
+    <Text as="div" size="label" tone="muted" fill>
       <BlurSwap swapKey={words === undefined ? "" : `${words.tone}${words.text}`}>
         {checkText(words)}
       </BlurSwap>
-    </div>
+    </Text>
   );
 }
 
@@ -90,6 +91,10 @@ function checkText(words: CheckWords | undefined): ReactNode {
     case CHECK_WORDS_TONE.running:
       return <span className="dp-running-text">{words.text}</span>;
     case CHECK_WORDS_TONE.bad:
-      return <span className="model-bad">{words.text}</span>;
+      return (
+        <Text as="span" size="label" tone="bad">
+          {words.text}
+        </Text>
+      );
   }
 }

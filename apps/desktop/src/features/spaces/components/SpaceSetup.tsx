@@ -13,8 +13,6 @@ import { Plus } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
 import { useDefaultApprovalMode } from "@/hooks/useDefaultApprovalMode";
 
-import "@/features/spaces/space.css";
-
 export function SpaceRules({ spaceKey }: { spaceKey: string }): React.JSX.Element {
   const mutable = useSpaceMutable();
   const { mode } = useDefaultApprovalMode();

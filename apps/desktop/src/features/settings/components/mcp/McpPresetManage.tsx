@@ -13,7 +13,7 @@ import { connectionFailure } from "./connectionFailure";
 import { ToolsSection } from "@/features/settings/components/mcp/ToolsSection";
 import { EventsSection } from "@/features/settings/components/mcp/EventsSection";
 import { mcpToolSource } from "@/features/settings/components/mcp/toolSource";
-import { Section } from "@/components/layout/Layout";
+import { Section, Stack } from "@/components/layout/Layout";
 import {
   SettingsDataRow,
   SettingsError,
@@ -112,7 +112,7 @@ export function McpPresetManage({
   );
 
   return (
-    <div className="settings-subview">
+    <Stack gap="view">
       <SettingsSubPage title={preset.title} backLabel="Connections" onBack={onClose} />
       {preset.id === MCP_PRESET_ID.slack ? (
         <McpClientSetup preset={preset} hasAccount={server !== undefined} onChanged={onChanged}>
@@ -129,6 +129,6 @@ export function McpPresetManage({
         <ToolsSection sources={servers.map((candidate) => mcpToolSource(candidate.name))} />
       )}
       {server !== undefined && <EventsSection server={server.name} />}
-    </div>
+    </Stack>
   );
 }

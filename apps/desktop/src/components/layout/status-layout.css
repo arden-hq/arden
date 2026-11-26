@@ -4,11 +4,11 @@
   justify-items: center;
   text-align: center;
 }
-.service-status-column > h1 {
+.service-status-column > [data-text="display"] {
   margin-block: 0;
   padding-block-start: var(--space-5);
 }
-.service-status-column > .service-fail__what {
+.service-status-column > [data-text="note"] {
   margin-block: 0;
   padding-block-start: var(--space-2);
 }
@@ -22,11 +22,22 @@
   justify-content: center;
   gap: var(--space-2);
 }
-.service-status-column > .service-fail__retrying {
+.service-status-column > [data-text="meta"] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 18px;
   margin-block-start: var(--space-2-5);
 }
-.service-status-column .service-fail__details .disclosure__body > .service-fail__tech {
+.service-status-column .service-fail__details {
+  width: 100%;
+  text-align: left;
+}
+.service-status-column .service-fail__details .disclosure__body > .arden-code-well {
   margin-block-start: var(--space-2-5);
+}
+.service-status-column > .service-updating__progress {
+  width: min(100%, 16rem);
 }
 .recovery-place {
   position: absolute;

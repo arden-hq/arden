@@ -1,4 +1,5 @@
 import { SettingsRows } from "@/components/layout/SettingsRows";
+import { Text } from "@/components/layout/Text";
 import { Button } from "@/components/ui/Button";
 import { formatRelativePastAgo } from "@/lib/format/format";
 import { useStore } from "@/stores";
@@ -20,9 +21,9 @@ export function ImageSitesSection(): React.JSX.Element {
               columns="recipe"
               title={site.host}
               cell={
-                <span className="settings-recipe-where">
+                <Text as="span" size="label" tone="muted" wrap="clip">
                   {`Added ${formatRelativePastAgo(site.addedAt)}`}
-                </span>
+                </Text>
               }
               end={
                 <Button

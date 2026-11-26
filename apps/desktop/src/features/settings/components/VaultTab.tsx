@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { Text } from "@/components/layout/Text";
 import { Section, Stack } from "@/components/layout/Layout";
 import { SettingsRows } from "@/components/layout/SettingsRows";
 import { Button } from "@/components/ui/Button";
@@ -89,7 +90,9 @@ function VaultSection({
 
 const savedCell = (savedAt: string | undefined) =>
   savedAt === undefined ? null : (
-    <span className="settings-recipe-where">{`Saved ${formatRelativePastAgo(savedAt)}`}</span>
+    <Text as="span" size="label" tone="muted" wrap="clip">
+      {`Saved ${formatRelativePastAgo(savedAt)}`}
+    </Text>
   );
 
 type ItemDialogTarget<Saved> =

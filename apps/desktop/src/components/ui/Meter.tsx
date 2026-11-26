@@ -1,4 +1,5 @@
 import clsx from "clsx";
+import { Stack } from "@/components/layout/Layout";
 import type { ReactNode } from "react";
 import type { StatusTone } from "@/lib/theme/statusTone";
 
@@ -91,19 +92,31 @@ export function MeterField({
   label,
   readout,
   children,
-  className
+  className,
+  bar = false,
+  compact = false
 }: {
   label?: ReactNode;
   readout?: ReactNode;
   children: ReactNode;
   className?: string;
+  bar?: boolean;
+  compact?: boolean;
 }): React.JSX.Element {
   return (
-    <span className={clsx("arden-meter-field", className)}>
+    <span
+      className={clsx("arden-meter-field", className)}
+      data-bar={bar || undefined}
+      data-compact={compact || undefined}
+    >
       {(label !== undefined || readout !== undefined) && (
         <span className="arden-meter-field__head">
           {label !== undefined && <span>{label}</span>}
-          {readout !== undefined && <span className="arden-meter-field__readout">{readout}</span>}
+          {readout !== undefined && (
+            <Stack row nowrap push>
+              <span className="arden-meter-field__readout">{readout}</span>
+            </Stack>
+          )}
         </span>
       )}
       {children}

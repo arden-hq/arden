@@ -1,0 +1,10 @@
+.ended-slider {
+  --bar-width: 100%;
+}
+
+.ended-slider__ends {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--text-metadata);
+  color: var(--muted);
+}

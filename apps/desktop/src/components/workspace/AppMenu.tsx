@@ -1,3 +1,4 @@
+import "@/components/layout/app-menu.css";
 import { useRef, useState } from "react";
 import { openFeedback } from "@/actions/feedback";
 import { navigateToPanel } from "@/actions/navigation";

@@ -44,7 +44,7 @@ export function RecordingLine({
     { everyMs: reduced ? 1_000 : null, restartOn: [readLevel, reduced] }
   );
 
-  return <canvas ref={canvas} className="composer-dictation__line" aria-hidden />;
+  return <canvas ref={canvas} aria-hidden />;
 }
 
 function draw(

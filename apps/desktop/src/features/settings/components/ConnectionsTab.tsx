@@ -40,7 +40,7 @@ import { McpServerRow } from "@/features/settings/components/mcp/McpServerRow";
 import { McpPresetRow } from "@/features/settings/components/mcp/McpPresetRow";
 import { McpPresetManage } from "@/features/settings/components/mcp/McpPresetManage";
 import { ServerForm } from "@/features/settings/components/mcp/ServerForm";
-import { Section } from "@/components/layout/Layout";
+import { Section, Stack } from "@/components/layout/Layout";
 import {
   SettingsDataRow,
   SettingsEmpty,
@@ -393,7 +393,7 @@ export function ConnectionsTab(): React.JSX.Element {
       );
     }
     return (
-      <div className="settings-subview">
+      <Stack gap="view">
         <SettingsPageAction>
           <Button size="md" variant="quiet" onClick={() => setView({ kind: "add" })}>
             Add a connection
@@ -409,11 +409,11 @@ export function ConnectionsTab(): React.JSX.Element {
                 ? `${visibleCount} ${visibleCount === 1 ? "connection" : "connections"}`
                 : undefined
             }
-            className="settings-list-search"
+            fill
           />
         </Toolbar>
         {renderList()}
-      </div>
+      </Stack>
     );
   };
 

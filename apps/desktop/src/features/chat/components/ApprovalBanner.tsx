@@ -344,7 +344,10 @@ function ApprovalCard({
         )}
         {!presentation && fileChange && <ApprovalFileChangeDetails change={fileChange} />}
         {previewLine && (
-          <p className="approval-card__preview font-mono text-sm text-ink-soft whitespace-pre-wrap [overflow-wrap:anywhere]">
+          <p
+            data-plate="well"
+            className="approval-card__preview font-mono text-sm text-ink-soft whitespace-pre-wrap [overflow-wrap:anywhere]"
+          >
             {previewLine}
           </p>
         )}

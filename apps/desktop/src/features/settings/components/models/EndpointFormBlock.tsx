@@ -1,4 +1,4 @@
-import { CardBlock } from "@/components/layout/Layout";
+import { CardBlock, FieldPair, Stack } from "@/components/layout/Layout";
 import type { ModelEndpoint, ModelEndpointKind } from "@arden-hq/protocol/model-endpoints";
 import { saveModelEndpointApi } from "@/api/modelEndpoints";
 import { Button } from "@/components/ui/Button";
@@ -157,7 +157,7 @@ export function EndpointFormBlock({
       )}
       {form.header ? (
         <LabeledField label="Header">
-          <span className="model-header">
+          <FieldPair split="wide-end">
             <Input
               size="sm"
               placeholder="Name"
@@ -174,7 +174,7 @@ export function EndpointFormBlock({
               value={form.headerValue}
               onChange={(e) => edit({ headerValue: e.currentTarget.value })}
             />
-          </span>
+          </FieldPair>
         </LabeledField>
       ) : (
         <KeyField
@@ -191,7 +191,7 @@ export function EndpointFormBlock({
         value={form.model}
         onChange={(e) => edit({ model: e.currentTarget.value })}
       />
-      <div className="model-form-foot">
+      <Stack row nowrap gap="md">
         <CheckLine words={checkLine(kind, form, filled)} />
         <SettingsLink onClick={() => edit({ header: !form.header })}>
           {form.header ? "Use a key" : "Use a header"}
@@ -203,7 +203,7 @@ export function EndpointFormBlock({
         >
           Check
         </Button>
-      </div>
+      </Stack>
     </CardBlock>
   );
 }

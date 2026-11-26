@@ -1,9 +1,8 @@
 :where(
   .row-list--hairlines > * + *,
-  .settings-figures > * + *,
+  .metric-grid[data-ruled] > * + *,
   .checkbox-rows > :is(.checkbox-row, .checkbox-rows__preview) + .checkbox-row,
-  .au-block .au-row + .au-row,
-  .au-block .au-check + .au-check,
+  .choice-card-group[data-choice-presentation="checklist"] > .choice-card + .choice-card,
   .settled-card > * + *,
   .approval-mail > .approval-mail__attachments,
   .approval-sections[data-kind="details"] > * + *,
@@ -15,10 +14,9 @@
 }
 :where(
   .row-list--hairlines > * + *,
-  .settings-figures > * + *,
+  .metric-grid[data-ruled] > * + *,
   .checkbox-rows > :is(.checkbox-row, .checkbox-rows__preview) + .checkbox-row,
-  .au-block .au-row + .au-row,
-  .au-block .au-check + .au-check,
+  .choice-card-group[data-choice-presentation="checklist"] > .choice-card + .choice-card,
   .settled-card > * + *,
   .approval-mail > .approval-mail__attachments,
   .approval-sections[data-kind="details"] > * + *,

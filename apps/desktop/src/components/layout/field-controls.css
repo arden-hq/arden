@@ -39,3 +39,12 @@
 button.arden-field[data-appearance="sentence-word"] {
   gap: var(--space-1);
 }
+.arden-field[data-width="narrow"] {
+  width: 5.25rem;
+  text-align: right;
+}
+.arden-field-fill {
+  width: 100%;
+  min-width: 0;
+  flex: 1;
+}

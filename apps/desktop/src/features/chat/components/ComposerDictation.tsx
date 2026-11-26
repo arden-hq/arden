@@ -1,13 +1,11 @@
 import { useState } from "react";
 import { shortcutCaps } from "@/lib/shell/shortcuts";
-import { Tooltip } from "@/components/ui/Tooltip";
-import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import clsx from "clsx";
 import Mic01Icon from "@hugeicons/core-free-icons/Mic01Icon";
-import { Check, Icon, RotateCcw, X } from "@/components/icons";
+import { Icon, RotateCcw } from "@/components/icons";
 import { Button } from "@/components/ui/Button";
 import { ICON } from "@/lib/theme/icons";
-import { BLUR, EASE_OUT, MOTION } from "@/lib/motion/tokens";
+import { ComposerDictationBar } from "@/components/layout/ComposerLayout";
 import type { Dictation } from "@/features/chat/hooks/useDictation";
 import {
   type DictationState,
@@ -15,7 +13,6 @@ import {
   DICTATION_STATE_KIND
 } from "@/features/chat/lib/dictation";
 import { RecordingLine } from "@/features/chat/components/RecordingLine";
-import "@/features/chat/components/dictation.css";
 import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
 
 function micTitle(state: DictationState): string {
@@ -43,7 +40,6 @@ function micTitle(state: DictationState): string {
 
 export function ComposerDictation({ dictation }: { dictation: Dictation }): React.JSX.Element {
   const { state } = dictation;
-  const reduced = useReducedMotionConfig() === true;
   const transcriptionLabel = dictation.preparing ? "Getting speech ready" : "Transcribing";
   const active =
     state.kind === DICTATION_STATE_KIND.recording ||
@@ -79,64 +75,25 @@ export function ComposerDictation({ dictation }: { dictation: Dictation }): Reac
           <Icon icon={Mic01Icon} size={ICON.LG} />
         )}
       </Button>
-      <AnimatePresence initial={false}>
-        {active && (
-          <motion.div
-            key="recording"
-            role="status"
-            aria-label={
-              state.kind === DICTATION_STATE_KIND.transcribing ? transcriptionLabel : "Recording"
-            }
-            className="composer-dictation"
-            initial={reduced ? { opacity: 0 } : { opacity: 0, filter: `blur(${BLUR.dissolve}px)` }}
-            animate={{ opacity: 1, filter: "blur(0px)" }}
-            exit={reduced ? { opacity: 0 } : { opacity: 0, filter: `blur(${BLUR.dissolve}px)` }}
-            transition={{
-              duration: reduced ? MOTION.reduced : MOTION.base,
-              ease: EASE_OUT
-            }}
-          >
-            <Recording
-              dictation={dictation}
-              busy={state.kind === DICTATION_STATE_KIND.transcribing}
-            />
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <ComposerDictationBar
+        shown={active}
+        busy={state.kind === DICTATION_STATE_KIND.transcribing}
+        label={state.kind === DICTATION_STATE_KIND.transcribing ? transcriptionLabel : "Recording"}
+        stamp={<Elapsed state={state} />}
+        onCancel={dictation.cancel}
+        onStop={dictation.press}
+      >
+        <RecordingLine
+          readLevel={dictation.readLevel}
+          busy={state.kind === DICTATION_STATE_KIND.transcribing}
+        />
+      </ComposerDictationBar>
     </>
   );
 }
 
-function Recording({ dictation, busy }: { dictation: Dictation; busy: boolean }) {
-  const seconds = useSeconds(dictation.state);
-  return (
-    <>
-      <Button
-        iconOnly
-        shape="circle"
-        className="composer-tool-button composer-toolbar-control"
-        aria-label={busy ? "Cancel transcription" : "Cancel recording"}
-        title="Cancel"
-        shortcut="Esc"
-        onClick={dictation.cancel}
-      >
-        <X size={ICON.LG} />
-      </Button>
-      <RecordingLine readLevel={dictation.readLevel} busy={busy} />
-      <span className="composer-dictation__stamp">{clock(seconds)}</span>
-      <Tooltip label="Stop and add the text" shortcut={shortcutCaps("dictate")}>
-        <Button
-          variant="bare"
-          onClick={dictation.press}
-          disabled={busy}
-          aria-label="Stop and add the text"
-          className="board-composer__send hover:opacity-90 active:scale-[0.97]"
-        >
-          <Check size={ICON.LG} />
-        </Button>
-      </Tooltip>
-    </>
-  );
+function Elapsed({ state }: { state: DictationState }): React.JSX.Element {
+  return <>{clock(useSeconds(state))}</>;
 }
 
 function useSeconds(state: DictationState): number {

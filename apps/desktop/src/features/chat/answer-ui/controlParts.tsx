@@ -2,11 +2,14 @@ import { Button } from "@/components/ui/Button";
 import { useStateField, type ComponentRenderer } from "@openuidev/react-lang";
 import { useControlsOff } from "@/features/chat/answer-ui/blockHost";
 import type { PartProps } from "@arden-hq/answer-ui";
-import { ChoiceCard } from "@/components/ui/ChoiceCard";
-import { CHOICE_KIND } from "@/components/ui/ChoiceCardValues";
+import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/ChoiceCard";
 import { Slider } from "@/components/ui/Slider";
 import { SLIDER_UNIT, type SliderUnit } from "@/components/ui/sliderGeometry";
 import { SwitchControl } from "@/components/ui/SwitchControl";
+import { ListRow } from "@/components/ui/ListRow";
+import { Card } from "@/components/layout/Layout";
+import { RowList, type RowListColumn } from "@/components/layout/RowList";
+import { Text } from "@/components/layout/Text";
 import { createTabs } from "@/components/ui/Tabs";
 import { BlockStack, Figure } from "@/features/chat/answer-ui/partKit";
 import { asNumber } from "@/features/chat/answer-ui/rows";
@@ -118,7 +121,7 @@ export const StepperPart: ComponentRenderer<PartProps<"Stepper">> = ({ props }) 
   return (
     <div className="au-field">
       <span className="au-field__label">{props.label}</span>
-      <span className="au-stepper">
+      <span className="au-stepper" data-plate="tray" data-tone="tint">
         <Button
           variant="bare"
           className="au-stepper__btn"
@@ -148,30 +151,55 @@ export const RowPart: ComponentRenderer<PartProps<"Row">> = ({ props }) => {
   const off = useControlsOff();
   const kept = field.isReactive ? field.value === true : undefined;
   return (
-    <div className="au-row" data-off={kept === false ? "" : undefined}>
-      <span className="au-row__text">
-        <span className="au-row__title">{props.title}</span>
-        {props.detail ? <span className="au-row__detail">{props.detail}</span> : null}
-      </span>
-      {typeof props.amount === "number" ? (
-        <span className="au-row__amount">
-          <Figure value={props.amount} format="usd" />
-        </span>
-      ) : null}
-      {kept === undefined ? null : (
-        <SwitchControl
-          checked={kept}
-          disabled={off}
-          aria-label={`Keep ${props.title}`}
-          onChange={(next) => field.setValue(next)}
-        />
-      )}
-    </div>
+    <ListRow
+      label={
+        kept === false ? (
+          <Text as="span" size="label" tone="muted">
+            <s>{props.title}</s>
+          </Text>
+        ) : (
+          props.title
+        )
+      }
+      detail={props.detail}
+      cell={
+        typeof props.amount === "number" ? (
+          <Text as="span" size="meta" tone={kept === false ? "muted" : "soft"}>
+            <Figure value={props.amount} format="usd" />
+          </Text>
+        ) : null
+      }
+      end={
+        kept === undefined
+          ? undefined
+          : {
+              kind: "switch",
+              node: (
+                <SwitchControl
+                  checked={kept}
+                  disabled={off}
+                  aria-label={`Keep ${props.title}`}
+                  onChange={(next) => field.setValue(next)}
+                />
+              )
+            }
+      }
+    />
   );
 };
 
+const ANSWER_ROW_COLUMNS: readonly RowListColumn[] = [
+  { slot: "body", size: "fill" },
+  { slot: "cell", size: "content" },
+  { slot: "end", size: "content" }
+];
+
 export const ListPart: ComponentRenderer<PartProps<"List">> = ({ props, renderNode }) => (
-  <div className="au-list">{renderNode(props.rows)}</div>
+  <Card kind="rows">
+    <RowList columns={ANSWER_ROW_COLUMNS} ruled>
+      {renderNode(props.rows)}
+    </RowList>
+  </Card>
 );
 
 export const ChecklistPart: ComponentRenderer<PartProps<"Checklist">> = ({ props }) => {
@@ -182,33 +210,24 @@ export const ChecklistPart: ComponentRenderer<PartProps<"Checklist">> = ({ props
   const toggle = (id: string) =>
     field.setValue(done.includes(id) ? done.filter((d) => d !== id) : [...done, id]);
   return (
-    <div className="au-checklist">
-      <div className="au-checklist__head">
-        <span className="au-checklist__title">{props.title ?? ""}</span>
-        <span className="au-checklist__count">
-          {done.length} of {items.length}
-        </span>
-      </div>
-      {items.map((i) => {
-        const on = done.includes(i.value);
-        return (
-          <ChoiceCard
-            key={i.value}
-            kind={CHOICE_KIND.checkbox}
-            checked={on}
-            className="au-check"
-            disabled={off}
-            onClick={() => toggle(i.value)}
-          >
-            <span className="au-check__box" aria-hidden />
-            {i.time ? <span className="au-check__time">{i.time}</span> : null}
-            <span className="au-check__text">
-              <span className="au-check__title">{i.title}</span>
-              {i.body ? <span className="au-check__body">{i.body}</span> : null}
-            </span>
-          </ChoiceCard>
-        );
-      })}
-    </div>
+    <ChoiceCardGroup
+      presentation="checklist"
+      title={props.title ?? ""}
+      checkedCount={done.length}
+      totalCount={items.length}
+    >
+      {items.map((i) => (
+        <ChoiceCard
+          key={i.value}
+          presentation="checklist"
+          checked={done.includes(i.value)}
+          disabled={off}
+          title={i.title}
+          detail={i.body}
+          time={i.time}
+          onClick={() => toggle(i.value)}
+        />
+      ))}
+    </ChoiceCardGroup>
   );
 };

@@ -28,6 +28,7 @@ export function Toaster(): React.ReactPortal | null {
   return createPortal(
     <SonnerToaster
       position="bottom-right"
+      expand
       visibleToasts={TOAST_VISIBLE}
       duration={TOAST_LIFETIME_MS}
       gap={10}

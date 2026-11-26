@@ -1,3 +1,8 @@
-export const CHOICE_KIND = { radio: "radio", checkbox: "checkbox" } as const;
+export const CHOICE_CARD_PRESENTATION = {
+  visual: "visual",
+  option: "option",
+  checklist: "checklist"
+} as const;
 
-export type ChoiceKind = (typeof CHOICE_KIND)[keyof typeof CHOICE_KIND];
+export type CardPresentation =
+  (typeof CHOICE_CARD_PRESENTATION)[keyof typeof CHOICE_CARD_PRESENTATION];

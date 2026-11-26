@@ -62,7 +62,7 @@ export function AutomationDetailActions({
       </Button>
       <Button
         size="md"
-        className="automation-detail__pause"
+        steady="compact"
         onClick={onToggle}
         disabled={pauseDisabled}
         aria-describedby="automation-timing-status"

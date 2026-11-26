@@ -40,6 +40,7 @@ import { StorageFilesSection } from "./StorageFilesSection";
 import { StorageRetentionSettings } from "./StorageRetentionSettings";
 import { formatBytes } from "@arden-hq/std/count";
 import { Stack, Section } from "@/components/layout/Layout";
+import { Text } from "@/components/layout/Text";
 import { CleanupPlan, SpaceUsed } from "@/features/settings/components/StorageParts";
 import { measuredLine, useNow } from "@/features/settings/lib/storageUsage";
 import { STORAGE_CATEGORY_ID } from "@/lib/protocolValues/storage";
@@ -296,8 +297,7 @@ export function StorageTab(): React.JSX.Element {
                   <>
                     <Input
                       aria-label="Cleanup space limit in GB"
-                      className="settings-field"
-                      data-width="narrow"
+                      width="narrow"
                       inputMode="decimal"
                       value={
                         maxSpaceText ??
@@ -306,7 +306,9 @@ export function StorageTab(): React.JSX.Element {
                       error={maxSpaceIssue}
                       onChange={(event) => editMaxSpace(event.target.value)}
                     />
-                    <span className="settings-unit">GB</span>
+                    <Text as="span" size="detail" tone="muted">
+                      GB
+                    </Text>
                   </>
                 )
               }

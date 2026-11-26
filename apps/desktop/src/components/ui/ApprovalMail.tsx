@@ -67,7 +67,7 @@ export function ApprovalMailDetails({
           ))}
       </FactList>
       <h3 className="approval-mail__subject">{subjectField}</h3>
-      <div className="approval-mail__body scroll-frame">
+      <div className="approval-mail__body scroll-frame" data-plate="well">
         <EdgeScroll
           className="scroll-frame__body approval-document__payload"
           tabIndex={edits?.tabIndex ?? 0}

@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs"
 import { join, relative, resolve } from "node:path"
+import { PUNCTUATION } from "./node-values.mjs"
 
 const root = resolve(import.meta.dirname, "..")
 const src = join(root, "apps/desktop/src")
@@ -20,8 +21,8 @@ const blank = (text) => text.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.r
 function block(text, open) {
   let depth = 0
   for (let index = open; index < text.length; index += 1) {
-    if (text[index] === "{") depth += 1
-    else if (text[index] === "}") {
+    if (text[index] === PUNCTUATION.openBrace) depth += 1
+    else if (text[index] === PUNCTUATION.closeBrace) {
       depth -= 1
       if (depth === 0) return text.slice(open + 1, index)
     }
@@ -34,17 +35,17 @@ function* rules(text) {
   let start = 0
   for (let index = 0; index < text.length; index += 1) {
     const char = text[index]
-    if (char === "{") {
+    if (char === PUNCTUATION.openBrace) {
       stack.push({ head: text.slice(start, index).trim(), at: index })
       start = index + 1
-    } else if (char === "}") {
+    } else if (char === PUNCTUATION.closeBrace) {
       const open = stack.pop()
       if (open && !open.head.startsWith("@")) {
         const inner = text.slice(open.at + 1, index)
         if (!inner.includes("{")) yield { selector: open.head, declarations: inner, offset: open.at }
       }
       start = index + 1
-    } else if (char === ";") start = index + 1
+    } else if (char === PUNCTUATION.semicolon) start = index + 1
   }
 }
 

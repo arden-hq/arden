@@ -1,3 +1,4 @@
+import "@/components/layout/overhang.css";
 import type { ReactNode } from "react";
 import clsx from "clsx";
 import type { StatusTone } from "@/lib/theme/statusTone";
@@ -12,6 +13,7 @@ interface DotProps {
   kind: typeof STATUS_MARK_KIND.dot;
   tone?: StatusTone | undefined;
   ringed?: boolean;
+  corner?: boolean;
   live?: boolean;
   label?: string;
   className?: string;
@@ -30,6 +32,7 @@ interface GlyphProps {
   kind: typeof STATUS_MARK_KIND.glyph;
   tone?: StatusTone | undefined;
   children: ReactNode;
+  label?: string;
   className?: string;
 }
 
@@ -44,6 +47,7 @@ export function StatusMark(props: StatusMarkProps): React.JSX.Element {
         data-kind="dot"
         data-tone={tone}
         data-ringed={props.ringed || undefined}
+        data-overhang={props.corner ? "corner" : undefined}
         data-live={props.live || undefined}
         role={props.label === undefined ? undefined : "img"}
         aria-label={props.label}
@@ -70,7 +74,10 @@ export function StatusMark(props: StatusMarkProps): React.JSX.Element {
       className={clsx("status-mark", props.className)}
       data-kind="glyph"
       data-tone={tone}
-      aria-hidden
+      role={props.label === undefined ? undefined : "img"}
+      aria-label={props.label}
+      title={props.label}
+      aria-hidden={props.label === undefined || undefined}
     >
       {props.children}
     </span>

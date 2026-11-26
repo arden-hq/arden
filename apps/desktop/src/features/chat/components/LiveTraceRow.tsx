@@ -130,6 +130,7 @@ export function LiveTraceRowView({
       title={onOpen === undefined ? (shown.title ?? undefined) : "Show steps"}
       data-active={visible ? "true" : undefined}
       className="board-live-row"
+      data-inset="live-row"
     >
       {visible && (
         <span className="board-live-row__glyph">
@@ -158,7 +159,7 @@ function LiveNeedRow({ item, mirror }: { item: ActivityItem; mirror: WorkingStri
   const label = detail ? `${future}, ${detail}` : future;
   usePublishWorkingStripText(mirror, label);
   return (
-    <div className="board-live-row board-live-row--need" data-active="true">
+    <div className="board-live-row board-live-row--need" data-inset="live-row" data-active="true">
       <Button variant="bare" className="board-live-row__toggle" disabled aria-label={label}>
         <span className="board-live-row__glyph">
           <Clock size={ICON.SM} className="text-warn" />

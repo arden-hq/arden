@@ -1,4 +1,10 @@
+import {
+  AnnotationCanvas,
+  AnnotationEditorFrame,
+  AnnotationSelection
+} from "@/components/layout/Annotation";
 import { useRef, useState } from "react";
+import { Stack } from "@/components/layout/Layout";
 import { Portal } from "@/components/ui/Portal";
 import { Button } from "@/components/ui/Button";
 import { useOverlayFootprint } from "@/lib/dom/overlayFootprint";
@@ -37,10 +43,9 @@ export function ScreenshotEditor({
   return (
     <>
       <Portal>
-        <div ref={canvas} className="feedback-canvas" data-feedback-ui>
-          <div
-            className="feedback-frame feedback-editor"
-            data-mode={mode}
+        <AnnotationCanvas ref={canvas}>
+          <AnnotationEditorFrame
+            mode={mode}
             onPointerDown={(event) => {
               if (mode === SCREENSHOT_EDITOR_MODE.preview) return;
               event.preventDefault();
@@ -83,20 +88,19 @@ export function ScreenshotEditor({
           >
             <img ref={picture} src={image} draggable={false} alt="The screenshot being edited" />
             {selection && (
-              <div
-                className="feedback-editor-selection"
-                style={{
-                  left: `${Math.min(selection.start.x, selection.end.x) * 100}%`,
-                  top: `${Math.min(selection.start.y, selection.end.y) * 100}%`,
-                  width: `${Math.abs(selection.end.x - selection.start.x) * 100}%`,
-                  height: `${Math.abs(selection.end.y - selection.start.y) * 100}%`
+              <AnnotationSelection
+                box={{
+                  x: Math.min(selection.start.x, selection.end.x),
+                  y: Math.min(selection.start.y, selection.end.y),
+                  width: Math.abs(selection.end.x - selection.start.x),
+                  height: Math.abs(selection.end.y - selection.start.y)
                 }}
               />
             )}
-          </div>
-        </div>
+          </AnnotationEditorFrame>
+        </AnnotationCanvas>
       </Portal>
-      <div className="feedback-editor-actions">
+      <Stack row nowrap gap="xs">
         <Button
           size="sm"
           variant="ghost"
@@ -130,10 +134,12 @@ export function ScreenshotEditor({
             Reset
           </Button>
         )}
-        <Button size="sm" onClick={onDone}>
-          Save edits
-        </Button>
-      </div>
+        <Stack row nowrap push>
+          <Button size="sm" onClick={onDone}>
+            Save edits
+          </Button>
+        </Stack>
+      </Stack>
     </>
   );
 }

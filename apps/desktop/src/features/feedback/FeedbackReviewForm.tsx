@@ -4,10 +4,10 @@ import { Collapse } from "@/components/ui/Collapse";
 import { CardFoot } from "@/components/ui/CardParts";
 import { AttachedImageThumb } from "@/components/ui/AttachedImageThumb";
 import { NoteTextarea } from "@/components/ui/NoteField";
+import { FeedbackReply } from "@/components/layout/FeedbackLayout";
 import { Input } from "@/components/ui/Input";
 import { Edit3, Image } from "@/components/icons";
 import { MAX_CAPTURES, type FeedbackDraft } from "./model";
-import "@/features/feedback/feedback.css";
 import { ICON } from "@/lib/theme/icons";
 
 export function FeedbackReviewForm({
@@ -67,8 +67,7 @@ export function FeedbackReviewForm({
       )}
       <fieldset disabled={busy}>
         <Collapse open={replyOpen}>
-          <label className="feedback-reply">
-            <span>Your email, if you want a reply</span>
+          <FeedbackReply label="Your email, if you want a reply">
             <Input
               ref={emailField}
               disabled={busy}
@@ -78,7 +77,7 @@ export function FeedbackReviewForm({
               value={draft.email}
               onChange={(event) => change({ email: event.target.value })}
             />
-          </label>
+          </FeedbackReply>
         </Collapse>
         <NoteTextarea
           disabled={busy}

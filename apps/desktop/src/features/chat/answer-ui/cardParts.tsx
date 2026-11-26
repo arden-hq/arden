@@ -17,7 +17,6 @@ import { AnswerBlockHostContext, useControlsOff } from "@/features/chat/answer-u
 import { buttonMessage } from "@/features/chat/answer-ui/buttonMessage";
 import { BlockStack, Choice, Glyph } from "@/features/chat/answer-ui/partKit";
 import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/ChoiceCard";
-import { CHOICE_KIND } from "@/components/ui/ChoiceCardValues";
 import { Badge } from "@/components/ui/Badge";
 
 function useImageGate(addresses: readonly (string | undefined)[]) {
@@ -47,27 +46,23 @@ export const VisualCardsPart: ComponentRenderer<PartProps<"VisualCards">> = ({ p
         name={props.name}
         value={props.value}
         render={(current, pick, off) => (
-          <ChoiceCardGroup className="au-choice-grid" data-choice-grid="visual" label={props.name}>
+          <ChoiceCardGroup presentation="visual" label={props.name}>
             {cards.map((c) => (
               <ChoiceCard
                 key={c.value}
-                kind={CHOICE_KIND.radio}
+                presentation="visual"
                 checked={current === c.value}
                 disabled={off}
-                className="au-vcard"
+                title={c.title}
+                detail={c.body}
+                badge={c.tag ? <Badge icon={<Glyph name={c.icon} />}>{c.tag}</Badge> : null}
                 onClick={() => pick(c.value)}
-              >
-                <span className="au-vcard__media">
-                  {gate.shows(c.image) ? (
+                media={
+                  gate.shows(c.image) ? (
                     <img src={c.image} alt="" referrerPolicy="no-referrer" decoding="async" />
-                  ) : null}
-                </span>
-                <span className="au-vcard__body">
-                  {c.tag ? <Badge icon={<Glyph name={c.icon} />}>{c.tag}</Badge> : null}
-                  <span className="au-vcard__title">{c.title}</span>
-                  {c.body ? <span className="au-vcard__text">{c.body}</span> : null}
-                </span>
-              </ChoiceCard>
+                  ) : null
+                }
+              />
             ))}
           </ChoiceCardGroup>
         )}
@@ -81,28 +76,21 @@ export const OptionCardsPart: ComponentRenderer<PartProps<"OptionCards">> = ({ p
     name={props.name}
     value={props.value}
     render={(current, pick, off) => (
-      <ChoiceCardGroup className="au-choice-grid" data-choice-grid="option" label={props.name}>
+      <ChoiceCardGroup presentation="option" label={props.name}>
         {props.options
           .map((o) => o.props)
           .map((c) => (
             <ChoiceCard
               key={c.value}
-              kind={CHOICE_KIND.radio}
+              presentation="option"
               checked={current === c.value}
               disabled={off}
-              className="au-option"
+              title={c.title}
+              detail={c.body}
+              icon={<Glyph name={c.icon} />}
+              badge={c.tag ? <Badge>{c.tag}</Badge> : null}
               onClick={() => pick(c.value)}
-            >
-              <span className="au-option__head">
-                <span className="au-option__icon">
-                  <Glyph name={c.icon} />
-                </span>
-                <span className="au-option__mark" aria-hidden />
-              </span>
-              <span className="au-option__title">{c.title}</span>
-              {c.body ? <span className="au-option__text">{c.body}</span> : null}
-              {c.tag ? <Badge>{c.tag}</Badge> : null}
-            </ChoiceCard>
+            />
           ))}
       </ChoiceCardGroup>
     )}
@@ -185,7 +173,9 @@ function GalleryPhoto({
       <img src={src} alt={caption ?? ""} referrerPolicy="no-referrer" decoding="async" />
       {caption ? (
         <span className="au-gallery__caption" data-reveal>
-          {caption}
+          <Badge onMedia truncate>
+            {caption}
+          </Badge>
         </span>
       ) : null}
     </Button>

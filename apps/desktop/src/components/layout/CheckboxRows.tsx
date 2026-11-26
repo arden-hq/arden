@@ -1,5 +1,6 @@
 import { cloneElement, useId, type ComponentProps, type ReactElement, type ReactNode } from "react";
 import type { Checkbox } from "@/components/ui/Checkbox";
+import { Button } from "@/components/ui/Button";
 import "./checkbox-rows.css";
 
 export function CheckboxRows({ children }: { children: ReactNode }): ReactElement {
@@ -66,5 +67,26 @@ export function CheckboxRow({
       </div>
       {end != null && <span className="checkbox-row__end">{end}</span>}
     </div>
+  );
+}
+
+export function CheckboxRowAction({
+  onClick,
+  children
+}: {
+  onClick: () => void;
+  children: ReactNode;
+}): ReactElement {
+  return (
+    <Button
+      variant="bare"
+      className="checkbox-row__action"
+      onClick={(event) => {
+        event.preventDefault();
+        onClick();
+      }}
+    >
+      {children}
+    </Button>
   );
 }

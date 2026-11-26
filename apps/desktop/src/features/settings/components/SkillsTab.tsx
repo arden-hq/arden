@@ -188,7 +188,7 @@ export function SkillsTab(): ReactElement {
           ariaLabel={view === VIEW.installed ? "Search installed skills" : "Search skills.sh"}
           busy={view === VIEW.browse && marketplace.kind === MARKETPLACE_STATE_KIND.loading}
           trailing={count === undefined ? undefined : <AnimatedValue>{count}</AnimatedValue>}
-          className="settings-list-search"
+          fill
         />
       </Toolbar>
 
@@ -364,9 +364,9 @@ function SkillName({ skill }: { readonly skill: Skill }): ReactElement {
   return (
     <Button
       variant="bare"
+      textRole="name"
       onClick={() => void viewSkill(skill.name)}
       title={skill.path ?? skill.name}
-      className="settings-skill-name"
     >
       {skill.name}
     </Button>

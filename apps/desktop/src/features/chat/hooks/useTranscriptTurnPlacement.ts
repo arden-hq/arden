@@ -12,7 +12,10 @@ const placements = new WeakMap<
   }
 >();
 
-function selectTranscriptTurnPlacement({ order, transcriptDisplay: display }: State) {
+export function selectTranscriptTurnPlacement({
+  order,
+  transcriptDisplay: display
+}: State): UseTranscriptTurnPlacementResult {
   const held = placements.get(order);
   if (held?.display === display) return held;
   const next = {

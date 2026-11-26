@@ -1,7 +1,11 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { readJsonFile } from "../../../tooling/json-edge.mjs";
+import errno from "../electron/errno-values.cjs";
+
+const { isMissingFile } = errno;
 
 const desktopRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const output = path.join(desktopRoot, "dist", "google-oauth-client.json");
@@ -17,14 +21,13 @@ const exact = (value, name) => {
 };
 
 const readLocalClientSecret = async () => {
-  let raw;
+  let value;
   try {
-    raw = await readFile(localClientPath, "utf8");
+    value = await readJsonFile(localClientPath);
   } catch (error) {
-    if (error?.code === "ENOENT") return undefined;
+    if (isMissingFile(error)) return undefined;
     throw error;
   }
-  const value = JSON.parse(raw);
   if (
     value?.version !== 1 ||
     value?.client?.clientId !== clientId ||

@@ -1,13 +1,16 @@
 import { useRef, type ReactNode } from "react";
 import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
+import "@/components/layout/height-glide.css";
 
 export function HeightGlide({
   snap,
   pin,
+  motion = "base",
   children
 }: {
   snap: boolean;
   pin: "start" | "end";
+  motion?: "base" | "fast";
   children: ReactNode;
 }): React.JSX.Element {
   const outerRef = useRef<HTMLDivElement>(null);
@@ -38,7 +41,13 @@ export function HeightGlide({
   );
 
   return (
-    <div ref={outerRef} className="height-glide" data-pin={pin} data-snap={snap ? "" : undefined}>
+    <div
+      ref={outerRef}
+      className="height-glide"
+      data-pin={pin}
+      data-motion={motion}
+      data-snap={snap ? "" : undefined}
+    >
       <div ref={innerRef} className="height-glide__content">
         {children}
       </div>

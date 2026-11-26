@@ -5,6 +5,7 @@ import { SCROLL_FADE, watchFade } from "@/components/ui/scrollFade";
 import { EDGE_SCROLL_LOOK, type EdgeScrollLook } from "@/components/ui/EdgeScrollValues";
 import { CHAT_BOTTOM_READER } from "@/components/ui/chatBottomReader";
 import { ROW_REACH } from "@/components/ui/ListRow";
+import "@/components/layout/edge-scroll-looks.css";
 
 const LOOK_CLASS: Record<EdgeScrollLook, string | undefined> = {
   plain: undefined,
@@ -14,13 +15,13 @@ const LOOK_CLASS: Record<EdgeScrollLook, string | undefined> = {
   terminalHistory: "chat-agent-terminal__scroll",
   note: "mw-scroller scroll-thin min-w-0",
   conflict: "memory-edit-review__conflict grid min-w-0 flex-1 overflow-auto lg:grid-cols-2",
-  navigation: "settings-nav-scroll scroll-thin",
+  navigation: "edge-scroll-navigation scroll-thin",
   rail: `sidebar-place__scroll workspace-rail__scroll ${ROW_REACH}`,
   memoryRail: `sidebar-place__scroll workspace-rail__scroll memory-place__scroll ${ROW_REACH}`,
-  logBody: "problem-sheet__log-body scroll-frame__body",
-  events: "developer-events",
+  logBody: "edge-scroll-log scroll-frame__body",
+  events: "edge-scroll-events",
   dockPage: "ask-dock__page",
-  instructionsPreview: "automation-instructions-editor__preview",
+  instructionsPreview: "edge-scroll-prose-preview",
   tabStrip: "browser-preview__tabs"
 };
 

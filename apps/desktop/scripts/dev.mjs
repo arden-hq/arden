@@ -7,6 +7,7 @@ import {
   readFileSync,
   readlinkSync,
   rmSync,
+  renameSync,
   writeFileSync
 } from "node:fs";
 import { get } from "node:http";
@@ -15,14 +16,18 @@ import { homedir, networkInterfaces, tmpdir } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { engineRoot } from "./engine.mjs";
+import { EPHEMERAL_PREFIX } from "./ephemeral-profile.mjs";
+import { startFakeModel } from "./seed/fake-model.mjs";
+import { readJsonFileSync } from "../../../tooling/json-edge.mjs";
+import { ERRNO, NETWORK_FAMILY } from "../../../tooling/node-values.mjs";
 
 const DEFAULT_PORT = 5175;
 const PACKAGE_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 const children = new Set();
-const EPHEMERAL_PREFIX = "arden-ephemeral-dev-";
 const REPO_ROOT = dirname(dirname(PACKAGE_DIR));
-const DRIVE_FILE = join(REPO_ROOT, ".local", "drive.json");
+const DRIVE_FILE = join(REPO_ROOT, ".local", "drive-apps", `${process.pid}.json`);
 const driven = process.argv.includes("--drive");
+const seeded = process.argv.includes("--seed");
 
 const keptProfileRoot = process.argv
   .find((arg) => arg.startsWith("--profile="))
@@ -138,7 +143,7 @@ function isAlive(pid) {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    return error.code === "EPERM";
+    return error.code === ERRNO.eperm;
   }
 }
 
@@ -191,25 +196,31 @@ function driveMode() {
   return ephemeral.kept ? "profile" : "test";
 }
 
-function writeDriveFile(debugArgs) {
+function writeDriveFile(debugArgs, rendererUrl) {
   if (!driven) return;
   mkdirSync(dirname(DRIVE_FILE), { recursive: true });
+  const pending = `${DRIVE_FILE}.tmp`;
   writeFileSync(
-    DRIVE_FILE,
+    pending,
     JSON.stringify({
       port: Number(debugArgs[0].slice("--remote-debugging-port=".length)),
       pid: process.pid,
       mode: driveMode(),
       renderer: process.argv.includes("--built") ? "built" : "dev",
+      rendererUrl: rendererUrl ?? null,
+      args: process.argv.slice(2),
+      launchId: process.env.ARDEN_DRIVE_LAUNCH ?? null,
+      modelOrigin: fakeModel?.origin ?? null,
       cwd: REPO_ROOT,
       dataDir: ephemeral?.env.ARDEN_DIR ?? process.env.ARDEN_DIR ?? join(homedir(), ".arden")
     })
   );
+  renameSync(pending, DRIVE_FILE);
 }
 
 function removeDriveFile() {
   try {
-    if (JSON.parse(readFileSync(DRIVE_FILE, "utf8")).pid === process.pid) rmSync(DRIVE_FILE);
+    if (readJsonFileSync(DRIVE_FILE).pid === process.pid) rmSync(DRIVE_FILE);
   } catch {}
 }
 
@@ -228,7 +239,7 @@ const APNS_TEAM_ID = "95656N7448";
 function lanAddress() {
   for (const addresses of Object.values(networkInterfaces())) {
     for (const address of addresses ?? []) {
-      if (address.family === "IPv4" && !address.internal) return address.address;
+      if (address.family === NETWORK_FAMILY.ipv4 && !address.internal) return address.address;
     }
   }
   return undefined;
@@ -329,6 +340,7 @@ async function stopAll(code) {
     await Promise.race([settled, new Promise((resolve) => setTimeout(resolve, 3_000))]);
   }
   removeDriveFile();
+  fakeModel?.close();
   try {
     if (ephemeral && !ephemeral.kept) await removeProfileOnceReleased(ephemeral.root);
   } finally {
@@ -381,10 +393,29 @@ async function startRenderer() {
   return { ARDEN_DESKTOP_DEV_SERVER_URL: devUrl };
 }
 
+let fakeModel;
+
+async function seedProfileData() {
+  if (!seeded) return;
+  if (ephemeral === undefined || ephemeral.kept) {
+    throw new Error("--seed fills a throwaway profile: use it with --ephemeral");
+  }
+  console.log("[arden] seeding the throwaway profile with fake data");
+  fakeModel = await startFakeModel();
+  execFileSync(
+    process.execPath,
+    [join(PACKAGE_DIR, "scripts", "seed-profile.mjs"), ephemeral.env.ARDEN_DIR, fakeModel.origin],
+    {
+      stdio: ["ignore", "ignore", "inherit"]
+    }
+  );
+}
+
 try {
   execFileSync(process.execPath, [join(PACKAGE_DIR, "scripts", "build-electron-vendor.mjs")], {
     stdio: "inherit"
   });
+  await seedProfileData();
   const rendererEnv = await startRenderer();
   const relayEnv = await startRelay();
   const debugArgs = await driveArgs();
@@ -398,7 +429,7 @@ try {
       ...relayEnv
     }
   });
-  writeDriveFile(debugArgs);
+  writeDriveFile(debugArgs, rendererEnv.ARDEN_DESKTOP_DEV_SERVER_URL);
   electron.on("exit", (code) => {
     void shutdown(code ?? 0);
   });

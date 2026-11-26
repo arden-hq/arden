@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { LoadingMark } from "@/components/domain/LoadingMark";
 import { useLoadingSlot } from "@/components/ui/useLoadingSlot";
-import "@/features/spaces/space.css";
+import { ViewFill } from "@/components/layout/ViewFill";
 
 export function SpaceLoadState({
   spaceKey,
@@ -46,11 +46,7 @@ export function SpaceLoadState({
       />
     );
   if (!fill) return state;
-  return (
-    <div className="board-space board-space--loading">
-      <div className="board-space-loading">{state}</div>
-    </div>
-  );
+  return <ViewFill place="notice">{state}</ViewFill>;
 }
 
 const SPACE_LOAD_STATE_FRAME = { page: "page", inline: "inline" } as const;

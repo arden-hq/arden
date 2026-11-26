@@ -101,7 +101,8 @@ export function BlockStack({
     group.controls ? (
       <div
         key={group.key}
-        className="au-controls"
+        className="au-controls surface-panel"
+        data-surface-level="2"
         data-row={direction === BLOCK_STACK_DIRECTION.row || undefined}
       >
         {renderNode(group.nodes)}

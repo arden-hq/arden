@@ -6,14 +6,16 @@ const InGroup = createContext(false);
 export function SkeletonGroup({
   children,
   label = "Loading",
-  className
+  className,
+  inline = false
 }: {
   readonly children: ReactNode;
   readonly label?: string;
   readonly className?: string;
+  readonly inline?: boolean;
 }): React.JSX.Element {
   return (
-    <div role="status" className={className}>
+    <div role="status" className={className} data-inline={inline || undefined}>
       <span className="sr-only">{label}</span>
       <InGroup value>{children}</InGroup>
     </div>

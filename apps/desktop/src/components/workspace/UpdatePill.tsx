@@ -1,3 +1,4 @@
+import "@/components/layout/app-menu.css";
 import { Spinner } from "@/components/ui/Spinner";
 import { ICON } from "@/lib/theme/icons";
 import { RefreshCw } from "@/components/icons";

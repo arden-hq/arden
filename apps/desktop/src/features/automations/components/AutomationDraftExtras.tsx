@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/Button";
-import { SurfaceFoot } from "@/components/layout/Layout";
+import { SurfaceFoot } from "@/components/layout/SurfaceFoot";
+import { Stack } from "@/components/layout/Layout";
 import { TEMPLATES } from "@/features/automations/lib/templates";
 
 export function AutomationTemplates({
@@ -10,9 +11,11 @@ export function AutomationTemplates({
   onPick: (template: (typeof TEMPLATES)[number]) => void;
 }): React.JSX.Element {
   return (
-    <div className="automation-detail__templates">
-      <span>Start with a template</span>
-      <div>
+    <Stack>
+      <span className="text-[length:var(--text-metadata)] font-semibold text-muted">
+        Start with a template
+      </span>
+      <Stack row>
         {templates.map((template) => (
           <Button
             key={template.id}
@@ -23,8 +26,8 @@ export function AutomationTemplates({
             {template.name}
           </Button>
         ))}
-      </div>
-    </div>
+      </Stack>
+    </Stack>
   );
 }
 

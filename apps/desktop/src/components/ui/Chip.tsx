@@ -1,5 +1,7 @@
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import clsx from "clsx";
+import { X } from "@/components/icons";
+import { ICON } from "@/lib/theme/icons";
 import { CHIP_SIZE, type ChipSize } from "@/components/ui/ChipValues";
 
 const CHIP_VARIANT = {
@@ -20,6 +22,7 @@ interface ChipProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "child
   size?: ChipSize;
   leading?: ReactNode;
   trailing?: ReactNode;
+  removable?: boolean;
   ref?: Ref<HTMLButtonElement>;
 }
 
@@ -58,12 +61,14 @@ export function Chip({
   tone = "neutral",
   size = CHIP_SIZE.sm,
   leading,
-  trailing,
+  trailing: trailingNode,
+  removable = false,
   disabled,
   className,
   ref,
   ...rest
 }: ChipProps): React.JSX.Element {
+  const trailing = removable ? <X size={ICON.XS} aria-hidden /> : trailingNode;
   const ariaPressed = rest["aria-pressed"] ?? active;
   return (
     <button

@@ -1,3 +1,4 @@
+import { AnnotationNote, AnnotationNoteRead } from "@/components/layout/Annotation";
 import { ICON } from "@/lib/theme/icons";
 import { useRef } from "react";
 import { NoteCard } from "@/components/layout/FeedbackLayout";
@@ -36,15 +37,7 @@ export function FeedbackNoteCard({
   });
   const place = placementOf(note.region);
   return (
-    <div
-      className="feedback-note"
-      data-feedback-ui
-      data-active={active || undefined}
-      data-place={place.where}
-      data-escape-scope
-      style={{ left: `${place.x * 100}%`, top: `${place.y * 100}%` }}
-      onPointerDown={(event) => event.stopPropagation()}
-    >
+    <AnnotationNote place={place} active={active}>
       <NoteCard
         kind="pinned"
         body={
@@ -77,9 +70,7 @@ export function FeedbackNoteCard({
               }}
             />
           ) : (
-            <Button variant="bare" className="feedback-note-read" onClick={onActivate}>
-              {note.comment.trim() || <span className="feedback-note-empty">Add a comment</span>}
-            </Button>
+            <AnnotationNoteRead comment={note.comment} onActivate={onActivate} />
           )
         }
         actions={
@@ -109,6 +100,6 @@ export function FeedbackNoteCard({
           )
         }
       />
-    </div>
+    </AnnotationNote>
   );
 }

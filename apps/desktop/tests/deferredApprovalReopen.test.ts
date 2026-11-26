@@ -45,7 +45,7 @@ const route = {
   source_kind: "deferred",
   source_session_id: "automation-chat",
   basis: "automation_creator_v1"
-} as const;
+} satisfies NonNullable<RuntimeApprovalSnapshot["decision_route"]>;
 
 const deferredCard: RuntimeApprovalSnapshot = {
   tool_id: "write",
@@ -398,7 +398,7 @@ const nestedRoute = {
   source_kind: "run",
   source_session_id: "child-chat",
   basis: "agent_delegation_v1"
-} as const;
+} satisfies NonNullable<RuntimeApprovalSnapshot["decision_route"]>;
 const nestedShown = () =>
   getState().pendingApprovals.map((card) => [card.runId, card.action, card.sessionId]);
 

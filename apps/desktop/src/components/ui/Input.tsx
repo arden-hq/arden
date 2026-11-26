@@ -6,8 +6,9 @@ import { FieldGroup } from "@/components/ui/FieldGroup";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
 import { INPUT_APPEARANCE, INPUT_SIZE, type InputSize } from "@/components/ui/InputValues";
 
-interface InputBaseProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "size"> {
+interface InputBaseProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "size" | "width"> {
   ref?: Ref<HTMLInputElement>;
+  width?: "narrow";
   label?: ReactNode;
   help?: ReactNode;
   error?: ReactNode;
@@ -59,6 +60,7 @@ export function Input({
   error,
   size = INPUT_SIZE.md,
   appearance = INPUT_APPEARANCE.field,
+  width,
   slotStart,
   slotEnd,
   clearable = false,
@@ -113,6 +115,7 @@ export function Input({
             className={shelled ? "arden-field-input" : clsx("arden-field", className)}
             data-size={shelled ? undefined : size}
             data-appearance={appearance}
+            data-width={width}
             {...rest}
             {...(revealable ? { type: shown ? "text" : PASSWORD_INPUT_TYPE } : {})}
             {...(savedShown ? { value: saved } : {})}

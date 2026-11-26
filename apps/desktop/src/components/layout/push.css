@@ -1,0 +1,3 @@
+:is(.layout-stack, button)[data-push] {
+  margin-inline-start: auto;
+}

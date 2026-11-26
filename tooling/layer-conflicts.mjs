@@ -2,6 +2,15 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import ts from "typescript";
 import { familyOfProperty, utilityFamilies } from "./tailwind-families.mjs";
+import { PUNCTUATION } from "./node-values.mjs";
+
+const ATTRIBUTE_PREFIX = Object.freeze({ data: "data", aria: "aria" });
+
+const BUTTON_TAG = "Button";
+const JSX_ATTRIBUTE = Object.freeze({
+  iconOnly: "iconOnly",
+  className: "className"
+})
 
 const root = resolve(import.meta.dirname, "..");
 const src = join(root, "apps/desktop/src");
@@ -25,11 +34,11 @@ function* rules(text) {
   let line = 1;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
-    if (ch === "\n") line++;
-    if (ch === "{") {
+    if (ch === PUNCTUATION.newline) line++;
+    if (ch === PUNCTUATION.openBrace) {
       stack.push(current.trim());
       current = "";
-    } else if (ch === "}") {
+    } else if (ch === PUNCTUATION.closeBrace) {
       const selector = stack.pop() ?? "";
       if (!selector.startsWith("@") && selector !== "") yield { selector, body: current, line, at: stack.filter((s) => s.startsWith("@")).join(" ") };
       current = "";
@@ -50,7 +59,7 @@ for (const path of cssFiles) {
       if (/::/.test(compound)) continue;
       const states = [
         ...[...compound.matchAll(/:(hover|focus-visible|focus-within|focus|active|disabled|checked|first-child|last-child)\b/g)].map((m) => m[1]),
-        ...[...compound.matchAll(/\[(data|aria)-([\w-]+)/g)].map((m) => (m[1] === "data" ? `data-[${m[2]}]` : `aria-${m[2]}`))
+        ...[...compound.matchAll(/\[(data|aria)-([\w-]+)/g)].map((m) => (m[1] === ATTRIBUTE_PREFIX.data ? `data-[${m[2]}]` : `aria-${m[2]}`))
       ];
       const conditional = /[:[]/.test(compound.replace(/:(?:where|is)\(([^)]*)\)/g, (all, inner) => (/[:[]/.test(inner) ? all : "")));
       const classes = [...compound.matchAll(/\.([\w-]+)/g)].map((m) => m[1]);
@@ -74,11 +83,11 @@ function* classNames(code) {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
       const tag = node.tagName.getText(source);
       let classes = IMPLIED[tag] ?? [];
-      if (tag === "Button") {
+      if (tag === BUTTON_TAG) {
         classes = ["arden-button"];
         for (const attribute of node.attributes.properties) {
           if (ts.isJsxSpreadAttribute(attribute)) classes = [];
-          else if (attribute.name.getText(source) === "iconOnly") {
+          else if (attribute.name.getText(source) === JSX_ATTRIBUTE.iconOnly) {
             const value = attribute.initializer;
             if (value === undefined || (ts.isJsxExpression(value) && value.expression?.kind === ts.SyntaxKind.TrueKeyword)) classes = ["arden-icon-button"];
             else if (ts.isJsxExpression(value) && value.expression?.kind === ts.SyntaxKind.FalseKeyword) classes = ["arden-button"];
@@ -87,7 +96,7 @@ function* classNames(code) {
         }
       }
       for (const attribute of node.attributes.properties) {
-        if (ts.isJsxAttribute(attribute) && attribute.name.getText(source) === "className") implied.set(attribute.getStart(source), classes);
+        if (ts.isJsxAttribute(attribute) && attribute.name.getText(source) === JSX_ATTRIBUTE.className) implied.set(attribute.getStart(source), classes);
       }
     }
     ts.forEachChild(node, visit);
@@ -96,15 +105,15 @@ function* classNames(code) {
   for (const match of code.matchAll(/\bclassName\s*=\s*/g)) {
     let i = match.index + match[0].length;
     let expression = "";
-    if (code[i] === '"' || code[i] === "'") {
+    if (code[i] === PUNCTUATION.doubleQuote || code[i] === PUNCTUATION.singleQuote) {
       const end = code.indexOf(code[i], i + 1);
       expression = code.slice(i, end + 1);
-    } else if (code[i] === "{") {
+    } else if (code[i] === PUNCTUATION.openBrace) {
       let depth = 0;
       let j = i;
       for (; j < code.length && j - i < 4000; j++) {
-        if (code[j] === "{") depth++;
-        else if (code[j] === "}" && --depth === 0) break;
+        if (code[j] === PUNCTUATION.openBrace) depth++;
+        else if (code[j] === PUNCTUATION.closeBrace && --depth === 0) break;
       }
       expression = code.slice(i + 1, j);
     }
@@ -123,7 +132,7 @@ function* classNames(code) {
           previous = "lit";
           continue;
         }
-        const branch = previous === "?" || previous === ":" ? stack.at(-1) : undefined;
+        const branch = previous === PUNCTUATION.question || previous === PUNCTUATION.colon ? stack.at(-1) : undefined;
         const group = branch ? `${branch.id}:${branch.side}` : undefined;
         for (const token of m[2].replace(/\$\{[^}]*\}/g, " ").split(/\s+/).filter(Boolean)) tokens.push({ token, group });
         previous = "lit";
@@ -137,9 +146,9 @@ function* classNames(code) {
           previous = ":";
         } else previous = "";
       } else if (m[6]) {
-        if (m[6] === "(") depth++;
-        else if (m[6] === ")") depth--;
-        while (stack.length > 0 && (stack.at(-1).depth > depth || (m[6] === "," && stack.at(-1).depth === depth && stack.at(-1).side === 1))) stack.pop();
+        if (m[6] === PUNCTUATION.openParen) depth++;
+        else if (m[6] === PUNCTUATION.closeParen) depth--;
+        while (stack.length > 0 && (stack.at(-1).depth > depth || (m[6] === PUNCTUATION.comma && stack.at(-1).depth === depth && stack.at(-1).side === 1))) stack.pop();
         previous = "";
       } else previous = "";
     }

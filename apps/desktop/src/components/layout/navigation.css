@@ -6,6 +6,21 @@
   width: 100%;
   height: 100%;
 }
+:is([data-tab-panel-kind="terminal"], [data-tab-panel-kind="agentTerminal"]) {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+:is([data-tab-panel-kind="terminal"], [data-tab-panel-kind="agentTerminal"])[hidden] {
+  display: none;
+}
+[data-tab-panel-kind="terminal"] {
+  padding: 0 var(--space-4) var(--space-2-5);
+}
+[data-tab-panel-kind="agentTerminal"] {
+  min-height: 0;
+}
 .arden-tabs[data-tabs-overflow="scroll-capped"] {
   flex-shrink: 0;
 }
@@ -24,6 +39,9 @@
   flex-shrink: 0;
 }
 @media (max-width: 600px) {
+  [data-tab-panel-kind="terminal"] {
+    padding-inline: var(--space-2);
+  }
   .toolbar[data-chrome="terminal"] {
     padding-inline: var(--space-2);
   }

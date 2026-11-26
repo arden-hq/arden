@@ -1,4 +1,5 @@
-import { Button } from "@/components/ui/Button";
+import { TableSortButton } from "@/components/ui/TableSortButton";
+import { MetricGrid, MetricTile } from "@/components/layout/MetricTile";
 import "@/components/layout/table-layout.css";
 import { useRef, useState } from "react";
 import { useIsStreaming, type ComponentRenderer } from "@openuidev/react-lang";
@@ -24,17 +25,15 @@ export const HeaderPart: ComponentRenderer<PartProps<"Header">> = ({ props }) =>
 );
 
 export const MetricPart: ComponentRenderer<PartProps<"Metric">> = ({ props }) => (
-  <div className="inline-summary__cell au-metric">
-    <div className="inline-summary__label">{props.label}</div>
-    <div className="inline-summary__value">
-      <Figure value={props.value} format={props.format ?? "number"} />
-    </div>
-    {props.hint ? <div className="au-metric__hint">{props.hint}</div> : null}
-  </div>
+  <MetricTile
+    label={props.label}
+    value={<Figure value={props.value} format={props.format ?? "number"} />}
+    detail={props.hint}
+  />
 );
 
 export const SummaryPart: ComponentRenderer<PartProps<"Summary">> = ({ props, renderNode }) => (
-  <div className="inline-summary au-summary">{renderNode(props.metrics)}</div>
+  <MetricGrid>{renderNode(props.metrics)}</MetricGrid>
 );
 
 export const BarChartPart: ComponentRenderer<PartProps<"BarChart">> = ({ props }) => {
@@ -45,7 +44,7 @@ export const BarChartPart: ComponentRenderer<PartProps<"BarChart">> = ({ props }
   const rowMotion = useRowMotion(keys);
   const peak = Math.max(...values, 0) || 1;
   return (
-    <div className="au-bars-panel">
+    <div className="au-bars-panel surface-panel" data-surface-level="2">
       <div className="au-bars">
         <AnimatePresence key={rowMotion.presence} initial={false}>
           {props.labels.map((label, i) => {
@@ -143,7 +142,7 @@ export const TablePart: ComponentRenderer<PartProps<"Table">> = ({ props }) => {
     keys.join("\u0000")
   );
   return (
-    <div className="au-table" role="table">
+    <div className="au-table surface-panel" data-surface-level="2" role="table">
       <EdgeScroll horizontal>
         <div ref={grid} className="au-table__grid">
           {head ? (
@@ -161,17 +160,12 @@ export const TablePart: ComponentRenderer<PartProps<"Table">> = ({ props }) => {
                     data-whole={isWholeToken(c.label) ? "" : undefined}
                   >
                     {sortable && c.label !== "" ? (
-                      <Button
-                        variant="bare"
-                        className="au-table__sort"
-                        onClick={() => setSort((current) => nextSort(current, i))}
+                      <TableSortButton
+                        numeric={numeric[i] ?? false}
+                        onSort={() => setSort((current) => nextSort(current, i))}
                       >
-                        {numeric[i] ? null : c.label}
-                        <span className="au-table__arrow" aria-hidden>
-                          {direction === SORT_DIRECTION.descending ? "↓" : "↑"}
-                        </span>
-                        {numeric[i] ? c.label : null}
-                      </Button>
+                        {c.label}
+                      </TableSortButton>
                     ) : (
                       c.label
                     )}
@@ -217,14 +211,14 @@ export const TablePart: ComponentRenderer<PartProps<"Table">> = ({ props }) => {
 };
 
 export const CalloutPart: ComponentRenderer<PartProps<"Callout">> = ({ props }) => (
-  <div className="au-callout" data-tone={props.tone ?? "info"}>
+  <div className="au-callout surface-panel" data-surface-level="2" data-tone={props.tone ?? "info"}>
     <div className="au-callout__title">{props.title}</div>
     {props.text ? <div className="au-callout__text">{props.text}</div> : null}
   </div>
 );
 
 export const TilePart: ComponentRenderer<PartProps<"Tile">> = ({ props }) => (
-  <div className="au-tile">
+  <div className="au-tile surface-panel" data-surface-level="2">
     <span className="au-tile__icon">
       <Glyph name={props.icon} />
     </span>
@@ -242,7 +236,7 @@ export const TilesPart: ComponentRenderer<PartProps<"Tiles">> = ({ props, render
 );
 
 export const StepPart: ComponentRenderer<PartProps<"Step">> = ({ props }) => (
-  <li className="au-step">
+  <li className="au-step" data-inset="step">
     <span className="au-step__title">{props.title}</span>
     {props.body ? <span className="au-step__text">{props.body}</span> : null}
   </li>

@@ -1,3 +1,4 @@
+import "@/components/layout/sidebar-card.css";
 import { afterFrames } from "@/lib/dom/schedule";
 import { useRef, useState, type ReactNode } from "react";
 import { useReducedMotionConfig } from "motion/react";

@@ -1,5 +1,9 @@
 import { readFileSync, readdirSync } from "node:fs"
 import { join, relative, resolve } from "node:path"
+import { PUNCTUATION } from "./node-values.mjs"
+import { CSS_SRC_FILE } from "./css-token-values.mjs"
+
+const BASE_ROOT_OWNER = "design/base.css:::root"
 
 const root = resolve(import.meta.dirname, "..")
 const src = join(root, "apps/desktop/src")
@@ -21,10 +25,10 @@ function* rules(text) {
   let start = 0
   for (let index = 0; index < body.length; index += 1) {
     const char = body[index]
-    if (char === "{") {
+    if (char === PUNCTUATION.openBrace) {
       stack.push({ head: body.slice(start, index).trim(), at: index })
       start = index + 1
-    } else if (char === "}") {
+    } else if (char === PUNCTUATION.closeBrace) {
       const open = stack.pop()
       if (open && !open.head.startsWith("@")) {
         const inner = body.slice(open.at + 1, index)
@@ -42,9 +46,9 @@ function selectors(head) {
   let depth = 0
   let current = ""
   for (const char of head) {
-    if (char === "(" || char === "[") depth += 1
-    if (char === ")" || char === "]") depth -= 1
-    if (char === "," && depth === 0) {
+    if (char === PUNCTUATION.openParen || char === PUNCTUATION.openBracket) depth += 1
+    if (char === PUNCTUATION.closeParen || char === PUNCTUATION.closeBracket) depth -= 1
+    if (char === PUNCTUATION.comma && depth === 0) {
       parts.push(current.trim())
       current = ""
     } else current += char
@@ -61,7 +65,7 @@ const found = new Map()
 const seen = new Set()
 for (const path of walk(src).filter((file) => file.endsWith(".css"))) {
   const rel = relative(src, path)
-  if (rel === "components/layout/row-list.css") continue
+  if (rel === CSS_SRC_FILE.rowList) continue
   const text = readFileSync(path, "utf8")
   for (const rule of rules(text)) {
     if (!/(?:^|[;\s])background(?:-color)?\s*:/.test(rule.declarations)) continue
@@ -82,7 +86,7 @@ const ACTIVITY_CHASSIS = /(?:\.automation-detail__run(?:-ledger|-fold(?:-body|-i
 const CHASSIS_DECLARATION = /(?:^|[;\s])(?:display|grid[^:]*|(?:min-|max-)?(?:width|height|inline-size|block-size)|padding[^:]*|margin[^:]*|gap|(?:row|column)-gap|background(?:-color)?|border(?:-radius)?|transition|visibility|opacity)\s*:/
 for (const path of walk(src).filter((file) => file.endsWith(".css"))) {
   const rel = relative(src, path)
-  if (rel === "components/layout/row-list.css") continue
+  if (rel === CSS_SRC_FILE.rowList) continue
   const text = readFileSync(path, "utf8")
   for (const rule of rules(text)) {
     if (!selectors(rule.selector).some((selector) => ACTIVITY_CHASSIS.test(subject(selector)))) continue
@@ -121,7 +125,7 @@ const LINE_IGNORES = new Map([
     "Sections of the Task peek's tab: headings and prose, no row fill beside the rule."
   ],
   [
-    "app/shell/sidebar.css::.sidebar-card__sep",
+    "components/layout/sidebar-card.css::.sidebar-card__sep",
     "An 18px dash between the collapsed sidebar card's app marks: a mark group break, not a line between rows."
   ],
   [
@@ -139,8 +143,8 @@ for (const rule of rules(rowStackOwner)) {
     let depth = 0
     let descendant = false
     for (const char of selector) {
-      if (char === "(" || char === "[") depth += 1
-      if (char === ")" || char === "]") depth -= 1
+      if (char === PUNCTUATION.openParen || char === PUNCTUATION.openBracket) depth += 1
+      if (char === PUNCTUATION.closeParen || char === PUNCTUATION.closeBracket) depth -= 1
       if (depth === 0 && /\s/.test(char)) descendant = true
     }
     if (descendant && !/^:where\(\.layout-card\[data-kind=["']rows["']\]\)/.test(selector))
@@ -196,21 +200,19 @@ const boxes = (declarations) =>
   (/border\s*:\s*1px solid var\(--(?:edge|edge-strong|line|line-strong)\)/.test(declarations) &&
     /border-radius/.test(declarations))
 const BOX_IGNORES = new Map([
-  ["app/hand-note.css::.hand-note__card", "A floating note over the window, not a group of rows."],
-  ["app/shell/shell.css::.update-notes-card", "A tooltip card of release notes, floating."],
-  ["app/shell/sidebar.css::.sidebar-card", "The sidebar's own shell."],
+  ["components/layout/floating-card.css::.floating-card", "A floating note over the window, not a group of rows."],
+  ["components/layout/app-menu.css::.update-notes-card", "A tooltip card of release notes, floating."],
+  ["components/layout/sidebar-card.css::.sidebar-card", "The sidebar's own shell."],
   ["components/layout/card-layout.css::.settled-card", "A chat card: an answered question in the transcript."],
   ["design/app.css::.quick-capture-card", "A floating capture window."],
   ["design/app.css::.surface-panel", "Popover furniture, floating."],
   ["design/foundation.css::.surface-panel", "A context menu, floating."],
-  ["features/chat/answer-ui/answer-ui.css::.au-list", "A chat answer card."],
-  ["features/chat/chat.css::.board-approval-card", "A chat approval card."],
   ["features/memory/memory.css::.mw-instrument-surface", "Memory's floating context plane shell."]
 ])
 const boxesSeen = new Set()
 for (const path of walk(src).filter((file) => file.endsWith(".css"))) {
   const rel = relative(src, path)
-  if (rel === "components/layout/row-list.css" || rel === "components/layout/layout.css") continue
+  if (rel === CSS_SRC_FILE.rowList || rel === CSS_SRC_FILE.layout) continue
   const text = readFileSync(path, "utf8")
   for (const rule of rules(text)) {
     if (!boxes(rule.declarations)) continue
@@ -252,7 +254,7 @@ const CORNER_IGNORES = new Map([
   ['design/foundation.css::html[data-corners="square"] .switch-control-knob', "A switch knob follows its explicit small control track, independent of Card nesting."],
   ["design/typeset.css::.md.typeset :where(kbd)", "A key chip's own corner, in em against the prose radius; nothing nests in it."],
   ["design/typeset.css::.md.typeset :where(:not(pre) > code)", "An inline code chip's own corner, in em; nothing nests in it."],
-  ["app/shell/sidebar.css::.sidebar-card", "The collapsed sidebar card's outer corner, built outward from the controls it holds."],
+  ["components/layout/sidebar-card.css::.sidebar-card", "The collapsed sidebar card's outer corner, built outward from the controls it holds."],
 ])
 const cornersSeen = new Set()
 for (const path of walk(src).filter((file) => file.endsWith(".css"))) {
@@ -261,7 +263,7 @@ for (const path of walk(src).filter((file) => file.endsWith(".css"))) {
   for (const rule of rules(text)) {
     const where = `${rel}:${lineOf(text, rule.offset)}  ${rule.selector.replace(/\s+/g, " ")}`
     const owner = `${rel}::${rule.selector.replace(/\s+/g, " ").trim()}`
-    if (rel === "design/foundation.css" && PROFILE_CONTROL_CORNERS.has(rule.selector.trim())) {
+    if (rel === CSS_SRC_FILE.foundation && PROFILE_CONTROL_CORNERS.has(rule.selector.trim())) {
       const radius = rule.declarations.match(/(?:^|[;\s{])border-radius\s*:\s*([^;]+)/)?.[1].trim()
       if (radius !== PROFILE_CONTROL_CORNERS.get(rule.selector.trim()))
         lines.push(`${where}\n  this compact control keeps its profile corner, independent of ancestor fills.`)
@@ -279,7 +281,7 @@ for (const path of walk(src).filter((file) => file.endsWith(".css"))) {
         lines.push(`${where}\n  --end-control-radius belongs only to the shared attached-close EndSlot.`)
       controlCornersSeen.add(owner)
     }
-    if (/(?:^|[;\s{])--r-inner\s*:/.test(rule.declarations) && owner !== "design/base.css:::root") {
+    if (/(?:^|[;\s{])--r-inner\s*:/.test(rule.declarations) && owner !== BASE_ROOT_OWNER) {
       lines.push(`${where}\n  --r-inner belongs to the one nested-corner rule (components/layout/corners.css): state --surface-radius and --surface-inset and join its list.`)
       continue
     }

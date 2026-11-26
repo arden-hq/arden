@@ -1,4 +1,4 @@
-import { useRef, type ReactElement, type ReactNode, type Ref } from "react";
+import { useRef, type ReactElement, type ReactNode } from "react";
 import { useScrollFade } from "@/components/ui/scrollFade";
 import { motion } from "motion/react";
 import { DISTANCE, EASE_OUT, MOTION } from "@/lib/motion/tokens";
@@ -14,44 +14,6 @@ export function FirstRunColumn({ children }: { children: ReactNode }): ReactElem
     >
       {children}
     </motion.div>
-  );
-}
-
-export function TourPanel({
-  ref,
-  leaving,
-  children
-}: {
-  ref: Ref<HTMLDivElement>;
-  leaving: boolean;
-  children: ReactNode;
-}): ReactElement {
-  return (
-    <div
-      ref={ref}
-      className="tour__pop tour-panel-layout surface-panel surface-popover"
-      data-column="pop"
-      role="dialog"
-      aria-labelledby="tour-title"
-      aria-describedby="tour-body"
-      inert={leaving}
-    >
-      {children}
-    </div>
-  );
-}
-
-export function TourText({
-  ref,
-  children
-}: {
-  ref: Ref<HTMLDivElement>;
-  children: ReactNode;
-}): ReactElement {
-  return (
-    <div ref={ref} className="tour-text-layout">
-      {children}
-    </div>
   );
 }
 

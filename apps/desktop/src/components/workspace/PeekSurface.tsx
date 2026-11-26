@@ -70,6 +70,11 @@ type PeekSurfaceProps = {
 
 const PEEK_SURFACE_PROPS_FLOW = { stack: "stack", grid: "grid", plane: "plane" } as const;
 type PeekSurfacePropsFlow = (typeof PEEK_SURFACE_PROPS_FLOW)[keyof typeof PEEK_SURFACE_PROPS_FLOW];
+const PEEK_FLOW_CLASS: Record<PeekSurfacePropsFlow, string> = {
+  stack: "flex flex-col overflow-hidden",
+  grid: "grid grid-rows-[auto_minmax(0,1fr)] overflow-hidden",
+  plane: ""
+};
 
 const PEEK_SURFACE_PROPS_MOTION_PRESET = {
   peek: "peek",
@@ -303,11 +308,7 @@ function PeekSurfaceLayer({
         ...style,
         ...(isPresent ? {} : { pointerEvents: "none" as const })
       }}
-      className={clsx(
-        "surface-peek z-[var(--z-peek)]",
-        flow === PEEK_SURFACE_PROPS_FLOW.stack && "flex flex-col overflow-hidden",
-        className
-      )}
+      className={clsx("surface-peek z-[var(--z-peek)]", PEEK_FLOW_CLASS[flow], className)}
     >
       <OverlayLayerScope layer={self}>
         <SurfaceKindScope kind="peek">{children}</SurfaceKindScope>

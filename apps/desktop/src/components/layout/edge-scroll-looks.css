@@ -1,0 +1,52 @@
+.agent-chat-peek__scroll {
+  overflow-x: clip;
+}
+.edge-scroll-log {
+  padding: var(--space-2-5) var(--space-3);
+  overflow-x: auto;
+  font: 11.5px/1.55 var(--mono);
+  color: var(--ink-soft);
+  white-space: pre;
+  user-select: text;
+}
+.edge-scroll-events {
+  display: flex;
+  flex-direction: column;
+  max-height: 240px;
+  overflow-y: auto;
+  --list-row-height: 1.25rem;
+  --row-font-size: var(--text-metadata);
+}
+.edge-scroll-navigation {
+  flex: 1;
+  padding-block: var(--space-2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.edge-scroll-navigation::-webkit-scrollbar {
+  display: none;
+}
+.chat-agent-terminal__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-0-5) var(--space-4) var(--space-4);
+}
+@media (max-width: 600px) {
+  .chat-agent-terminal__scroll {
+    padding-inline: var(--space-2);
+  }
+}
+.memory-edit-review__conflict {
+  min-height: 0;
+}
+
+.edge-scroll-prose-preview {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding: var(--space-4) var(--space-5) var(--space-8);
+}

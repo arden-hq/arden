@@ -12,7 +12,10 @@ import { ChevronRight } from "@/components/icons";
 import { ChoiceCheck } from "@/components/ui/ChoiceCheck";
 import { ICON } from "@/lib/theme/icons";
 import { MenuShortcut } from "@/components/ui/Kbd";
+import { KEY } from "@/lib/dom/keys";
 import { LIST_ROW } from "@/components/ui/ListRow";
+import { Button } from "@/components/ui/Button";
+import { X } from "@/components/icons";
 
 const MenuAppearanceContext = createContext<"rail" | undefined>(undefined);
 
@@ -127,6 +130,57 @@ export function MenuFieldRow({
       {children}
       {shortcut !== undefined && <MenuShortcut keys={shortcut} rich />}
       <span className="arden-context-menu__sub-glyph" data-empty="" aria-hidden="true" />
+    </div>
+  );
+}
+
+export function MenuItemTitle({ children }: { children: ReactNode }): JSX.Element {
+  return <span className="menu-row__title">{children}</span>;
+}
+
+export function MenuItemDetail({ children }: { children: ReactNode }): JSX.Element {
+  return <span className="menu-row__detail">{children}</span>;
+}
+
+export function MenuRowWithClose({
+  closeLabel,
+  onClose,
+  onKeyDown,
+  ...rest
+}: Omit<MenuItemProps, "leading" | "trailing"> & {
+  closeLabel: string;
+  onClose: () => void;
+}): JSX.Element {
+  return (
+    <div className="menu-row-close" role="none" data-reveal-scope>
+      <ContextMenuItem
+        rich
+        tabIndex={-1}
+        aria-keyshortcuts="Delete"
+        {...rest}
+        onKeyDown={(event) => {
+          onKeyDown?.(event);
+          if (event.defaultPrevented) return;
+          if (event.key !== KEY.delete && event.key !== KEY.backspace) return;
+          event.preventDefault();
+          const row = event.currentTarget.parentElement;
+          const next = row?.nextElementSibling ?? row?.previousElementSibling;
+          next?.querySelector<HTMLElement>(".menu-row")?.focus();
+          onClose();
+        }}
+      />
+      <Button
+        iconOnly
+        size="2xs"
+        iconTone="faint"
+        data-reveal
+        tabIndex={-1}
+        aria-label={closeLabel}
+        title={closeLabel}
+        onClick={onClose}
+      >
+        <X size={ICON.XS} aria-hidden />
+      </Button>
     </div>
   );
 }

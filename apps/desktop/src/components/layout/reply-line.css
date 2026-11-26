@@ -1,8 +1,11 @@
 .layout-reply-line {
   display: flex;
+  align-self: flex-start;
   align-items: center;
   gap: var(--space-1-5);
+  inline-size: max-content;
   min-inline-size: 0;
+  max-inline-size: max(100%, 24ch);
   padding-inline: var(--chat-line);
   font: var(--type-meta);
   color: var(--whisper);
@@ -11,6 +14,7 @@
   transition: color var(--motion-base) var(--smooth-out);
 }
 .layout-reply-line[data-side="end"] {
+  align-self: flex-end;
   justify-content: flex-end;
 }
 .layout-reply-line:hover {

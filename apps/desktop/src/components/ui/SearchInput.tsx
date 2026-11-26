@@ -1,3 +1,4 @@
+import clsx from "clsx";
 import type { InputHTMLAttributes, ReactNode, Ref } from "react";
 import { Search } from "@/components/icons";
 import { Input } from "@/components/ui/Input";
@@ -17,11 +18,12 @@ interface SearchInputProps {
   inputRef?: Ref<HTMLInputElement>;
   trailing?: ReactNode;
   className?: string;
+  fill?: boolean;
   size?: SearchInputPropsSize;
   onClose?: () => void;
   inputProps?: Omit<
     InputHTMLAttributes<HTMLInputElement>,
-    "value" | "onChange" | "type" | "size" | "placeholder"
+    "value" | "onChange" | "type" | "size" | "placeholder" | "width"
   >;
 }
 
@@ -43,6 +45,7 @@ export function SearchInput({
   inputRef,
   trailing,
   className,
+  fill = false,
   size = "default",
   onClose,
   inputProps
@@ -69,7 +72,7 @@ export function SearchInput({
       autoFocus={autoFocus}
       spellCheck={false}
       size={size === SEARCH_INPUT_PROPS_SIZE.default ? "md" : size}
-      className={className}
+      className={clsx(className, fill && "arden-field-fill")}
       slotStart={
         command ? undefined : (
           <DynamicIconSwap

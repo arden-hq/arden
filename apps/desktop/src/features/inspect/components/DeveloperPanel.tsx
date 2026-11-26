@@ -9,12 +9,12 @@ import { InlineError } from "@/components/ui/InlineError";
 import { useShortcut } from "@/lib/shell/shortcutLayer";
 import { useOverlayFootprint } from "@/lib/dom/overlayFootprint";
 import { developerBridge } from "@/lib/desktop/bridge";
-import { NonModalDialog } from "@/components/ui/NonModalDialog";
+import { ToolPanel } from "@/components/layout/ToolPanel";
+import { Text } from "@/components/layout/Text";
 import { Portal } from "@/components/ui/Portal";
 import { PORTAL_TARGET } from "@/components/ui/PortalValues";
 import { Button } from "@/components/ui/Button";
 import { SurfaceBody, SurfaceHead, SurfaceNav, Section, Stack } from "@/components/layout/Layout";
-import { CORNER } from "@/components/layout/corners";
 import { SurfaceKindScope } from "@/components/layout/SurfaceKind";
 import { Inspect } from "@/features/inspect/components/Inspect";
 import { TurnUsageSection } from "@/features/inspect/components/TurnUsageSection";
@@ -25,7 +25,6 @@ import {
   DEVELOPER_VIEW
 } from "@/features/inspect/lib/developer";
 import { userErrorText } from "@/lib/format/userErrorText";
-import "@/features/inspect/components/developer-panel.css";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
@@ -91,14 +90,11 @@ export function DeveloperPanel(): React.JSX.Element | null {
 
   return (
     <Portal into={PORTAL_TARGET.app}>
-      <NonModalDialog
+      <ToolPanel
         ref={panel}
         hidden={!open}
-        className="developer-panel surface-peek scroll-frame"
-        {...CORNER.shell}
-        data-developer-panel
-        data-inspect-ui
-        aria-label="Developer tools"
+        label="Developer tools"
+        data={{ "data-developer-panel": "", "data-inspect-ui": "" }}
       >
         <SurfaceKindScope kind="peek">
           <SurfaceHead
@@ -127,7 +123,7 @@ export function DeveloperPanel(): React.JSX.Element | null {
             />
           </SurfaceBody>
         </SurfaceKindScope>
-      </NonModalDialog>
+      </ToolPanel>
     </Portal>
   );
 }
@@ -230,13 +226,15 @@ function DeveloperControls({ visible }: { visible: boolean }) {
             </Button>
           )}
         </Toolbar>
-        <span className="developer-hint" role="status">
+        <Text as="span" size="meta" tone="soft" status>
           {state?.recording ? "Recording, stops after 60 seconds" : "Up to 60 seconds"}
-        </span>
+        </Text>
       </Stack>
 
       {!bridge && (
-        <p className="developer-hint">FPS, recording, and DevTools require the desktop app.</p>
+        <Text size="meta" tone="soft">
+          FPS, recording, and DevTools require the desktop app.
+        </Text>
       )}
       {error && <InlineError>{error}</InlineError>}
     </>

@@ -1,3 +1,4 @@
+import { Card } from "@/components/layout/Layout";
 import { useMemo } from "react";
 import clsx from "clsx";
 import { useShallow } from "zustand/react/shallow";
@@ -53,19 +54,21 @@ export function HandoffMessage({ id }: { id: string }): React.JSX.Element | null
       data-id={id}
       data-source-index={message.sourceIndex}
     >
-      <div className="chat-relation" role="note">
-        <Reply size={ICON.XS} aria-hidden />
-        <span>From</span>
-        <DestinationLink
-          destinationRef={{ kind: "session", session_ref: source.sessionRef }}
-          href={`arden:session/${source.sessionRef}`}
-          className="chat-relation__name"
-        >
-          {sourceName}
-        </DestinationLink>
-        {at !== undefined && <span>{formatMessageTime(at)}</span>}
-      </div>
-      <ClampedBrief content={linked} />
+      <Card>
+        <div className="chat-relation" role="note">
+          <Reply size={ICON.XS} aria-hidden />
+          <span>From</span>
+          <DestinationLink
+            destinationRef={{ kind: "session", session_ref: source.sessionRef }}
+            href={`arden:session/${source.sessionRef}`}
+            className="chat-relation__name"
+          >
+            {sourceName}
+          </DestinationLink>
+          {at !== undefined && <span>{formatMessageTime(at)}</span>}
+        </div>
+        <ClampedBrief content={linked} />
+      </Card>
     </article>
   );
 }

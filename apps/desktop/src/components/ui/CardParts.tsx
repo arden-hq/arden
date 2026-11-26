@@ -2,6 +2,7 @@ import clsx from "clsx";
 import type { FormEvent, ReactElement, ReactNode } from "react";
 import "@/components/ui/card-parts.css";
 import "@/components/layout/card-layout.css";
+import { Stack } from "@/components/layout/Layout";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
 
 export function CardHead({
@@ -10,6 +11,7 @@ export function CardHead({
   when,
   trail,
   title,
+  tight = false,
   className
 }: {
   lead?: ReactNode | undefined;
@@ -17,6 +19,7 @@ export function CardHead({
   when?: ReactNode | undefined;
   trail?: ReactNode | undefined;
   title?: ReactNode | undefined;
+  tight?: boolean | undefined;
   className?: string | undefined;
 }): React.ReactNode {
   if (!said(source) && !said(when)) {
@@ -25,13 +28,15 @@ export function CardHead({
       return (
         <div className={clsx("card-head-row", className)} data-line="">
           {title}
-          <span className="card-head__trail">{trail}</span>
+          <Stack row nowrap baseline push>
+            <span className="card-head__trail">{trail}</span>
+          </Stack>
         </div>
       );
   }
   return (
     <>
-      <p className={clsx("card-head", className)}>
+      <p className={clsx("card-head", className)} data-tight={tight || undefined}>
         {lead}
         <span className="card-head__source">{source}</span>
         {said(when) && <span className="card-head__when">{when}</span>}
@@ -57,21 +62,25 @@ export function CardFoot({
   onSubmit?: ((event: FormEvent<HTMLFormElement>) => void) | undefined;
   lifted?: boolean | undefined;
 }): React.JSX.Element {
-  const className = lifted ? "space-look__foot" : undefined;
   const parts = (
     <>
       {children}
-      {end !== undefined && <span className="card-foot__end">{end}</span>}
+      {end !== undefined && (
+        <Stack row end push>
+          {end}
+        </Stack>
+      )}
     </>
   );
   return onSubmit === undefined ? (
-    <div className={clsx("card-foot", className)} data-line="">
+    <div className="card-foot" data-line="" data-lifted={lifted || undefined}>
       {parts}
     </div>
   ) : (
     <form
-      className={clsx("card-foot", className)}
+      className="card-foot"
       data-line=""
+      data-lifted={lifted || undefined}
       data-escape-scope
       onSubmit={onSubmit}
     >

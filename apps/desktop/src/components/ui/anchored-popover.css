@@ -1,3 +1,7 @@
+.anchored-popover-menu-min {
+  min-width: 12rem;
+}
+
 .surface-popover[data-popover-size] {
   width: var(--popover-card-width);
   max-width: calc(100vw - 2rem);

@@ -25,6 +25,7 @@ export function NoticeSlot({
 const NOTICE_SLOT_KIND = {
   terminal: "terminal",
   terminalFill: "terminal-fill",
+  activity: "activity",
   memoryReview: "memory-review",
   memoryEditor: "memory-editor",
   permissionList: "permission-list"

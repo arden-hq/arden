@@ -79,7 +79,7 @@ export function AutomationRunPeek({
       <SurfaceBody kind="peek">
         {skip === null ? (
           <WikiLinks>
-            <Markdown content={content} />
+            <Markdown content={content} className="typeset-compact" />
           </WikiLinks>
         ) : (
           <SkippedRunPeekBody

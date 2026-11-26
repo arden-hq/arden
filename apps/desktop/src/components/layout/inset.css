@@ -1,0 +1,19 @@
+[data-inset="review"] {
+  padding: var(--space-4) var(--memory-review-inline);
+}
+[data-inset="home-page"] {
+  padding: var(--space-6) var(--space-8) var(--space-5);
+}
+[data-inset="home-tile"] {
+  padding: var(--tile-pad-block) var(--tile-pad-inline) var(--tile-pad-block-end);
+}
+[data-inset="step"] {
+  padding: 0 0 0 calc(var(--control-size-sm) + var(--space-2-5));
+}
+[data-inset="lane"] {
+  padding-top: var(--chat-banner-room, 0px);
+  padding-bottom: var(--space-5);
+}
+[data-inset="live-row"] {
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--trail-inset);
+}

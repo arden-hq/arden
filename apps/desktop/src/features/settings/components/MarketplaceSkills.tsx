@@ -1,4 +1,5 @@
 import { SettingsRows } from "@/components/layout/SettingsRows";
+import { StatusMark } from "@/components/ui/StatusMark";
 import type { MarketplaceSkill } from "@arden-hq/protocol/skills";
 import { type ReactElement } from "react";
 import { Check } from "@/components/icons";
@@ -68,21 +69,17 @@ export function MarketplaceSkills({
                 key={skill.id}
                 columns="skill"
                 title={
-                  <ExternalLink href={skill.url} className="settings-skill-name">
+                  <ExternalLink href={skill.url} name>
                     {skill.name}
                   </ExternalLink>
                 }
                 sub={`by ${skill.author}, ${skill.source}, ${compactCount(skill.installs)} installs`}
+                endKind={skill.installed ? "icon" : "value"}
                 end={
                   skill.installed ? (
-                    <span
-                      className="settings-installed-mark"
-                      role="img"
-                      aria-label="Installed"
-                      title="Installed"
-                    >
+                    <StatusMark kind="glyph" label="Installed">
                       <Check size={ICON.SM} />
-                    </span>
+                    </StatusMark>
                   ) : (
                     <Button size="sm" disabled={mutationBusy} onClick={() => onInstall(skill)}>
                       Install

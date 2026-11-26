@@ -15,7 +15,6 @@ import {
   Plus,
   RefreshCw,
   UserAdd01,
-  X,
   Zap
 } from "@/components/icons";
 import { ContextMenu, type ContextMenuPosition } from "@/components/ui/ContextMenu";
@@ -24,6 +23,7 @@ import { copyText } from "@/lib/desktop/clipboard";
 import { DocumentTabs } from "@/components/ui/DocumentTabs";
 import { StatusMark } from "@/components/ui/StatusMark";
 import { Button } from "@/components/ui/Button";
+import { CloseButton } from "@/components/ui/CloseButton";
 import { IconSwap } from "@/components/ui/IconSwap";
 import { RightPanelResizeHandle } from "@/components/workspace/RightPanelResizeHandle";
 import { publishViewportRect } from "../lib/viewportRect";
@@ -196,7 +196,7 @@ export function BrowserPane({
         data-ownership={tab.ownership}
       >
         <Toolbar label="Browser" chrome={TOOLBAR_CHROME.browser} arrows>
-          <div className="browser-pane__nav arden-icon-row">
+          <div className="arden-icon-row flex-none">
             <Button
               iconOnly
               size="xs"
@@ -269,7 +269,7 @@ export function BrowserPane({
               }
             />
           </div>
-          <div className="browser-pane__actions arden-icon-row">
+          <div className="arden-icon-row flex-none">
             <Button
               variant="ghost"
               size="sm"
@@ -282,12 +282,11 @@ export function BrowserPane({
             >
               {takeoverLabel}
             </Button>
-            <div className="browser-pane__secondary arden-icon-row">
+            <div className="browser-pane__secondary arden-icon-row flex-none">
               <Button
                 iconOnly
                 size="2xs"
                 iconTone="faint"
-                className="browser-pane__auto-scale"
                 title="Fit page to pane"
                 aria-pressed={autoScale}
                 onClick={fitPage}
@@ -319,15 +318,13 @@ export function BrowserPane({
                   iconB={<Minimize2 size={ICON.XS} />}
                 />
               </Button>
-              <Button
+              <CloseButton
                 iconOnly
                 size="2xs"
                 iconTone="faint"
                 title="Hide browser pane"
                 onClick={onClose}
-              >
-                <X aria-hidden size={ICON.XS} />
-              </Button>
+              />
             </div>
             <Button
               iconOnly
@@ -359,7 +356,7 @@ export function BrowserPane({
 
         {proceduresOpen && renderProcedures({ onClose: () => setProceduresOpen(false) })}
 
-        <div className="browser-pane__viewport" aria-hidden>
+        <div className="browser-pane__viewport" data-plate="stage" aria-hidden>
           <div ref={pageRef} className="browser-pane__page">
             {still !== null && (
               <img className="browser-pane__still" src={still} alt="" draggable={false} />

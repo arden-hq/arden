@@ -43,7 +43,7 @@ const CDP_MOUSE_EVENT = Object.freeze({
   mouseWheel: "mouseWheel"
 });
 const CDP_MOUSE_BUTTON = Object.freeze({ none: "none", left: "left" });
-const CDP_TARGET_TYPE = Object.freeze({ iframe: "iframe" });
+const CDP_TARGET_TYPE = Object.freeze({ page: "page", iframe: "iframe" });
 
 module.exports = {
   CDP_METHOD,

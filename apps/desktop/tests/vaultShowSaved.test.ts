@@ -3,6 +3,9 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { TOUCH_ANSWER } from "./brokerValues";
+
+
 const { createSiteSecrets } = await import("../electron/site-secrets.cjs");
 const { createVaultHost } = await import("../electron/vault-host.cjs");
 
@@ -31,7 +34,7 @@ async function hostWith(touch: { canPrompt?: boolean; answer?: "approve" | "deny
             canPrompt: () => touch.canPrompt ?? true,
             prompt: async (reason: string) => {
               prompted.push(reason);
-              if (touch.answer === "deny") throw new Error("cancelled");
+              if (touch.answer === TOUCH_ANSWER.deny) throw new Error("cancelled");
             }
           }
         })

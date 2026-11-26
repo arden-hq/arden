@@ -31,7 +31,6 @@ import {
   SettingsSkeleton
 } from "./SettingsPage";
 import { SystemPermissionsSection } from "./SystemPermissionsSection";
-import "@/features/settings/settings.css";
 
 const { Tabs, Tab } = createTabs<ChatApprovalMode>();
 

@@ -1,0 +1,57 @@
+.stacked-columns svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.stacked-columns text {
+  font: var(--type-meta);
+  fill: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.stacked-columns .stacked-columns__grid {
+  stroke: var(--chart-grid);
+  stroke-width: 1;
+}
+.stacked-columns .stacked-columns__axis {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+
+.stacked-columns g.stacked-columns__col .stacked-columns__marks {
+  transition: opacity var(--motion-snap) var(--smooth-out);
+}
+
+.stacked-columns[data-hover-day]
+  g.stacked-columns__col:not([data-hot="true"])
+  .stacked-columns__marks,
+.stacked-columns[data-focus="true"]
+  g.stacked-columns__col:not([data-pressed="true"])
+  .stacked-columns__marks {
+  opacity: 0.45;
+}
+
+.stacked-columns .stacked-columns__marks > * {
+  transition: opacity var(--motion-snap) var(--smooth-out);
+}
+
+.stacked-columns[data-picked] .stacked-columns__marks > *:not([data-picked="true"]) {
+  opacity: 0.22;
+}
+
+.stacked-columns g.stacked-columns__col .stacked-columns__band {
+  fill: transparent;
+  transition: fill var(--motion-snap) var(--smooth-out);
+}
+.stacked-columns g.stacked-columns__col[data-hot="true"] .stacked-columns__band {
+  fill: var(--state-hover-bg);
+}
+.stacked-columns g.stacked-columns__col[data-pressed="true"] .stacked-columns__band {
+  fill: var(--state-selected-bg);
+}
+
+.stacked-columns g.stacked-columns__col:focus-visible .stacked-columns__band {
+  stroke: var(--ink);
+  stroke-width: 2;
+}

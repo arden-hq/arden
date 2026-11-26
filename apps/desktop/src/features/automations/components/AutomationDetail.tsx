@@ -1,4 +1,11 @@
 import { useMemo, useState } from "react";
+import {
+  DetailCrumb,
+  DetailIntro,
+  DetailNote,
+  DetailSummary,
+  MetaText
+} from "@/components/layout/DetailText";
 import { useMirror } from "@/lib/react/useMirror";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { AnimatePresence } from "motion/react";
@@ -295,7 +302,7 @@ export function AutomationDetail({
   return (
     <SurfacePage kind="editor" labelledBy="automation-detail-title">
       <SurfaceHead
-        back={<div className="automation-detail__crumb">{groupLabel(automation)}</div>}
+        back={<DetailCrumb>{groupLabel(automation)}</DetailCrumb>}
         title={
           <EditableTitle
             id="automation-detail-title"
@@ -342,16 +349,16 @@ export function AutomationDetail({
       />
 
       <SurfaceBody>
-        <div className="automation-detail__intro">
+        <DetailIntro>
           <BlurSwap variant="block" swapKey={summaryText}>
-            <p className="automation-detail__summary">{summaryText}</p>
+            <DetailSummary>{summaryText}</DetailSummary>
           </BlurSwap>
           {timing !== null && (
-            <p id="automation-timing-status" className="automation-detail__next-run">
+            <MetaText as="p" id="automation-timing-status">
               <BlurSwap swapKey={timing}>{timing}</BlurSwap>
-            </p>
+            </MetaText>
           )}
-        </div>
+        </DetailIntro>
         {pendingApprovals && <AutomationApprovalCallout pending={pendingApprovals} />}
         {(system === null || system.settable.includes("prompt")) && (
           <AutomationInstructions
@@ -365,9 +372,7 @@ export function AutomationDetail({
               : {})}
           />
         )}
-        {system !== null && (
-          <p className="automation-detail__read-only-note">{systemNote(system)}</p>
-        )}
+        {system !== null && <DetailNote>{systemNote(system)}</DetailNote>}
         {seed.kind === DETAIL_SEED_KIND.draft && !form.prompt.trim() && (
           <AutomationTemplates
             templates={templates}

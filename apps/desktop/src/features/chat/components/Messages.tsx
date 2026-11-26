@@ -416,6 +416,7 @@ export function Messages(): React.JSX.Element {
         <ActivityLane
           ref={attachContent}
           className="board-chat__lane reading-column min-w-0 flex flex-col"
+          data-inset="lane"
           activity={
             sessionReady &&
             (running || compacting ? (

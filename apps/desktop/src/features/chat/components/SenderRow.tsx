@@ -1,9 +1,9 @@
 import { useSenderRow } from "@/features/chat/hooks/useSenderRow";
 import { WorkflowDelivery } from "@/features/chat/components/WorkflowWork";
 import { useState } from "react";
-import clsx from "clsx";
 import { CalendarClock, Layers, Terminal } from "@/components/icons";
-import { ReportSentence } from "@/features/chat/components/ReportPresentation";
+import { EventLine } from "@/components/layout/EventLine";
+import { ICON } from "@/lib/theme/icons";
 import { reportSentenceText, senderReportSentence } from "@/domain/chat/reportPresentation";
 import { SenderPeek } from "@/features/chat/components/SenderPeek";
 import { entryAnimation, useMessage } from "@/features/chat/lib/messageShared";
@@ -11,7 +11,6 @@ import { senderTone, SENDER_KIND } from "@/domain/chat/senders";
 import { useStore } from "@/stores";
 import { workflowTitle } from "@/stores/workflow-trace";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
-import { PressTarget } from "@/components/ui/PressTarget";
 
 const GLYPH = {
   automation: CalendarClock,
@@ -54,18 +53,19 @@ export function SenderRow({ id }: { id: string }): React.JSX.Element | null {
 
   return (
     <>
-      <PressTarget
-        onPress={reveal}
-        data-id={id}
-        data-outcome={sender.outcome ?? undefined}
-        data-tone={senderTone(sender.outcome)}
-        className={clsx("board-event board-sender-line", entryAnimation(message, "board-arrive"))}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        title={title}
-      >
-        <ReportSentence Glyph={Glyph} {...sentence} />
-      </PressTarget>
+      <div className={entryAnimation(message, "board-arrive")}>
+        <EventLine
+          lead={<Glyph size={ICON.SM} aria-hidden />}
+          name={sentence.name}
+          verb={sentence.verb}
+          detail={sentence.why}
+          tone={senderTone(sender.outcome)}
+          title={title}
+          expanded={open}
+          messageId={id}
+          onPress={reveal}
+        />
+      </div>
       <SenderPeek sender={sender} open={open} onClose={() => setOpen(false)} />
     </>
   );

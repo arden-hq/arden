@@ -1,0 +1,39 @@
+[data-plate="well"] {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--r-house);
+  background: var(--well);
+}
+[data-plate="well"]:has(textarea) {
+  padding-inline: calc(var(--space-3) - var(--field-inline-pad-inline));
+}
+[data-plate="cell"] {
+  padding: var(--space-3) var(--space-3-5) var(--space-3);
+  border: 0;
+  border-radius: var(--r-shell-square);
+  background: color-mix(in oklab, var(--surface-muted) 55%, transparent);
+}
+[data-plate="tray"] {
+  padding: var(--space-1);
+  border-radius: var(--r-control);
+}
+[data-plate="tray"][data-tone="glass"] {
+  background: var(--media-scrim);
+  backdrop-filter: blur(6px);
+}
+[data-plate="tray"][data-tone="tint"] {
+  background: color-mix(in oklab, var(--ink) 6%, transparent);
+}
+[data-plate="tray"][data-tone="floating"] {
+  background: var(--floating);
+  box-shadow: var(--shadow-3);
+}
+[data-plate="queued"] {
+  height: var(--queue-item-height);
+  padding: 0 var(--space-1-5) 0 var(--space-3-5);
+  border-radius: var(--r-panel);
+  background: var(--card);
+  box-shadow: var(--shadow-3);
+}
+[data-plate="stage"] {
+  background: var(--panel-soft);
+}

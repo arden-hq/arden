@@ -3,6 +3,9 @@ import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { serveShops } from "./stripe-shop.mjs";
+import { parseJson, responseJson } from "../../tooling/json-edge.mjs"
+import { TOOL_NAME, CHAT_ROLE, SAVE_RESULT, SERVICE_STATUS, DECISION_ANSWER } from "./check-values.mjs"
+import { CDP_TARGET_TYPE } from "../../tooling/cdp-values.mjs"
 
 const PORT = Number(process.argv[2] ?? 9336);
 const OUT = path.resolve(process.argv[3] ?? mkdtempSync(path.join(tmpdir(), "arden-stripe-")));
@@ -87,8 +90,8 @@ const nextStep = (body) => {
   const called = messages.flatMap((message) => (message.tool_calls ?? []).map((call) => call.function?.name));
   if (NEEDED.some((name) => !tools.includes(name)) && tools.includes("load_tools") && !called.includes("load_tools"))
     return { tool: "load_tools", args: { names: NEEDED } };
-  const done = called.filter((name) => name !== "load_tools").length;
-  const toolMessages = messages.filter((message) => message.role === "tool");
+  const done = called.filter((name) => name !== TOOL_NAME.loadTools).length;
+  const toolMessages = messages.filter((message) => message.role === CHAT_ROLE.tool);
   memory.last = toolText(toolMessages.at(-1) ?? {});
   for (const message of toolMessages) remember(toolText(message));
   remember(memory.last);
@@ -100,13 +103,13 @@ const modelRequests = [];
 const model = http.createServer(async (request, response) => {
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
-  const body = chunks.length === 0 ? {} : JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  const body = chunks.length === 0 ? {} : parseJson(Buffer.concat(chunks).toString("utf8"));
   modelRequests.push(body);
   if (!request.url?.endsWith("/chat/completions")) {
     response.writeHead(404).end();
     return;
   }
-  const step = body.tools?.some((tool) => tool.function?.name === "noop") ? { text: "OK" } : nextStep(body);
+  const step = body.tools?.some((tool) => tool.function?.name === TOOL_NAME.noop) ? { text: "OK" } : nextStep(body);
   const base = { id: `c${modelRequests.length}`, object: "chat.completion.chunk", created: 0, model: body.model };
   const delta =
     "text" in step
@@ -142,18 +145,18 @@ const model = http.createServer(async (request, response) => {
 const modelPort = await new Promise((resolve) => model.listen(0, "127.0.0.1", () => resolve(model.address().port)));
 
 const targets = await fetch(`http://127.0.0.1:${PORT}/json/list`)
-  .then((response) => response.json())
+  .then((response) => responseJson(response))
   .catch(() => {
     throw new Error(START_THE_APP_FIRST);
   });
-const appWindowNotShopTab = targets.find((target) => target.type === "page" && target.url.endsWith("/") && !target.url.startsWith("http://localhost"));
+const appWindowNotShopTab = targets.find((target) => target.type === CDP_TARGET_TYPE.page && target.url.endsWith("/") && !target.url.startsWith("http://localhost"));
 if (!appWindowNotShopTab) throw new Error("no app page on the debugging port");
 const socket = new WebSocket(appWindowNotShopTab.webSocketDebuggerUrl);
 await new Promise((resolve, reject) => ((socket.onopen = resolve), (socket.onerror = reject)));
 let nextId = 1;
 const pending = new Map();
 socket.onmessage = (message) => {
-  const data = JSON.parse(message.data);
+  const data = parseJson(message.data);
   const waiter = pending.get(data.id);
   if (!waiter) return;
   pending.delete(data.id);
@@ -175,7 +178,7 @@ const vault = (call) => evaluate(`window.ardenDesktop.vault.${call}`);
 const added = await vault(
   `addCard(${JSON.stringify({ number: "4242 4242 4242 4242", expiry: "08/40", securityCode: CODE, nameOnCard: "Alex Morgan", billingContactId: "" })})`
 );
-check("the test card is saved through the Vault bridge", added === "saved" || added === "exists", String(added));
+check("the test card is saved through the Vault bridge", added === SAVE_RESULT.saved || added === SAVE_RESULT.exists, String(added));
 const cards = await vault("listCards()");
 cardId = cards[0]?.id ?? "";
 check(
@@ -186,7 +189,7 @@ check(
 check("this Mac (or the stand-in) can ask for Touch ID", (await vault("canPayWithCard()")) === true);
 
 const access = await evaluate("window.ardenDesktop.service.access()");
-if (access?.status !== "ready") throw new Error(`the local service is not ready: ${JSON.stringify(access)}`);
+if (access?.status !== SERVICE_STATUS.ready) throw new Error(`the local service is not ready: ${JSON.stringify(access)}`);
 const api = async (method, route, body) => {
   const response = await fetch(new URL(route, access.serverUrl), {
     method,
@@ -195,7 +198,7 @@ const api = async (method, route, body) => {
   });
   const text = await response.text();
   if (!response.ok) throw new Error(`${method} ${route}: ${response.status} ${text.slice(0, 400)}`);
-  return text.length === 0 ? null : JSON.parse(text);
+  return text.length === 0 ? null : parseJson(text);
 };
 await api("POST", "/model-endpoints/chat", {
   service: "custom",
@@ -216,11 +219,11 @@ for (let tries = 0; tries < 240; tries++) {
   for (const approval of history.runtime?.pending_approvals ?? []) {
     if (answered.some((card) => card.tool_id === approval.tool_id)) continue;
     let mainProcessAnswer;
-    if (approval.tool_name === "vault_pay") {
+    if (approval.tool_name === TOOL_NAME.vaultPay) {
       const [amount, currency] = String(shown(approval, "Amount")).split(" ");
       const request = { sessionId, tabRef: shown(approval, "Tab"), cardId: shown(approval, "Card id"), shop: shown(approval, "Shop"), amount, currency };
       mainProcessAnswer = await vault(`payWithCard(${JSON.stringify(request)})`);
-    } else if (approval.tool_name === "vault_allow_payment_frame") {
+    } else if (approval.tool_name === TOOL_NAME.vaultAllowPaymentFrame) {
       const request = { sessionId, tabRef: shown(approval, "Tab"), cardId: shown(approval, "Card id"), frame: shown(approval, "Frame") };
       mainProcessAnswer = await vault(`allowCardFrame(${JSON.stringify(request)})`);
     }
@@ -230,32 +233,32 @@ for (let tries = 0; tries < 240; tries++) {
       run_id: approval.run_id,
       tool_id: approval.tool_id,
       result: "",
-      approved: mainProcessAnswer === undefined || mainProcessAnswer === "approved" || mainProcessAnswer === "allowed"
+      approved: mainProcessAnswer === undefined || mainProcessAnswer === DECISION_ANSWER.approved || mainProcessAnswer === DECISION_ANSWER.allowed
     });
   }
   if (JSON.stringify(history).includes('"Done."') && (history.runtime?.pending_approvals ?? []).length === 0) break;
 }
 writeFileSync(path.join(OUT, "history.json"), JSON.stringify(history, null, 2));
 writeFileSync(path.join(OUT, "model-requests.json"), JSON.stringify(modelRequests, null, 2));
-const toolCount = (body) => body.messages.filter((message) => message.role === "tool").length;
+const toolCount = (body) => body.messages.filter((message) => message.role === CHAT_ROLE.tool).length;
 const agentLoopRequest =
   modelRequests
     .filter((body) => Array.isArray(body.messages))
     .reduce((best, body) => (toolCount(body) >= toolCount(best) ? body : best), { messages: [] });
-const toolResults = agentLoopRequest.messages.filter((message) => message.role === "tool").map(toolText);
+const toolResults = agentLoopRequest.messages.filter((message) => message.role === CHAT_ROLE.tool).map(toolText);
 writeFileSync(path.join(OUT, "tool-results.txt"), toolResults.map((text, index) => `--- ${index}\n${text}`).join("\n"));
-const offset = agentLoopRequest.messages.some((message) => (message.tool_calls ?? []).some((call) => call.function?.name === "load_tools")) ? 1 : 0;
+const offset = agentLoopRequest.messages.some((message) => (message.tool_calls ?? []).some((call) => call.function?.name === TOOL_NAME.loadTools)) ? 1 : 0;
 const after = (index) => toolResults[index + offset] ?? "";
 
 const stripeAnswerAndPaneStill = async (shop) => {
-  const target = (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).find((item) => item.type === "page" && item.url.startsWith(shop));
+  const target = (await responseJson((await fetch(`http://127.0.0.1:${PORT}/json/list`)))).find((item) => item.type === CDP_TARGET_TYPE.page && item.url.startsWith(shop));
   if (!target) return { text: "(tab not found)" };
   const tab = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => ((tab.onopen = resolve), (tab.onerror = reject)));
   let id = 0;
   const waiting = new Map();
   tab.onmessage = (message) => {
-    const data = JSON.parse(message.data);
+    const data = parseJson(message.data);
     waiting.get(data.id)?.(data.result);
   };
   const ask = (method, params = {}) =>

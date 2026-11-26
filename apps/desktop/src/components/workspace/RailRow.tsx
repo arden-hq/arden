@@ -1,3 +1,4 @@
+import "@/components/layout/rail-list.css";
 import { EndSlot } from "@/components/ui/EndSlot";
 import { endMarks } from "@/components/ui/lineEnd";
 import { createElement, type HTMLAttributes, type ReactNode } from "react";
@@ -10,14 +11,48 @@ import { ELEMENT_NAME, type ElementName } from "@/lib/dom/htmlTags";
 
 const RAIL_ROW_LOOK = {
   update: "sidebar-update",
-  automation: "sidebar-update automation-rail__row",
-  automationResult: "automation-rail__row automation-rail__result",
   memoryResult: "memory-search__row",
   space: "spaces__row"
 } as const;
 type RailRowLook = keyof typeof RAIL_ROW_LOOK;
 
 type DataAttributes = { readonly [name: `data-${string}`]: string | undefined };
+
+export function RailSearchLabel({
+  text,
+  normalizedText,
+  query
+}: {
+  text: string;
+  normalizedText: string;
+  query: string | undefined;
+}): ReactNode {
+  if (!query) return text;
+  const start = normalizedText.indexOf(query);
+  if (start < 0) return text;
+  const end = start + query.length;
+  return (
+    <>
+      {text.slice(0, start)}
+      <b className="rail-search__hit">{text.slice(start, end)}</b>
+      {text.slice(end)}
+    </>
+  );
+}
+
+export function RailSearchMeta({
+  format = "compact",
+  children
+}: {
+  format?: "compact" | "tabular";
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <span className="rail-search__meta" data-format={format}>
+      {children}
+    </span>
+  );
+}
 
 export function RailRow({
   kind = "session",
@@ -27,6 +62,7 @@ export function RailRow({
   as = "button",
   mark,
   markData,
+  muted = false,
   label,
   detail,
   detailTone,
@@ -48,6 +84,7 @@ export function RailRow({
     as?: ElementName;
     mark?: ReactNode;
     markData?: DataAttributes | undefined;
+    muted?: boolean | undefined;
     pressable?: boolean | undefined;
     label?: ReactNode;
     detail?: ReactNode;
@@ -112,6 +149,7 @@ export function RailRow({
       ...endMarks(trailing === undefined ? undefined : { kind: "value", node: trailing }),
       "data-rail-density": density,
       "data-rail-mark": mark !== undefined ? "" : undefined,
+      "data-rail-muted": muted || undefined,
       "data-rail-dot": markData?.["data-lane"] === RAIL_LANE.dot ? "" : undefined,
       "data-rail-end": trailing !== undefined || shortcut !== undefined ? "" : undefined,
       className: rowClassName

@@ -54,3 +54,14 @@
   border-radius: var(--r-tag);
   background: var(--panel);
 }
+.checkbox-row__action {
+  font: var(--type-meta);
+  color: var(--ink-soft);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+.checkbox-row__detail code {
+  font: 12px/var(--leading-body) var(--mono);
+  color: var(--ink-soft);
+}

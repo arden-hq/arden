@@ -2,20 +2,14 @@ const CHART_PART_PROP = Object.freeze({ className: "className" });
 
 function chartPart(part, tag = "div") {
   const element = document.createElement(tag);
-  const attributes = chartPartAttributes({
-    part,
-    stack: stackAttributes,
-    hairlines: chartHairlines
-  });
-  for (const [name, value] of Object.entries(attributes)) {
-    if (value !== undefined)
-      element.setAttribute(name === CHART_PART_PROP.className ? "class" : name, String(value));
+  for (const [name, value] of Object.entries(chartParts[part])) {
+    element.setAttribute(name === CHART_PART_PROP.className ? "class" : name, String(value));
   }
   return element;
 }
 
 function chartTooltipShell(element, chart = true) {
-  for (const [name, value] of Object.entries(chartTipShellAttributes())) {
+  for (const [name, value] of Object.entries(chartTipShell)) {
     if (name === CHART_PART_PROP.className) {
       for (const className of value.split(" ")) element.classList.toggle(className, chart);
     } else if (chart) element.setAttribute(name, value);

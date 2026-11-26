@@ -1,3 +1,5 @@
+import { Stack } from "@/components/layout/Layout";
+import { Text } from "@/components/layout/Text";
 import { SettingsRows } from "@/components/layout/SettingsRows";
 import type { ToolAction, ToolCatalogEntry } from "@arden-hq/protocol/tools";
 import { BookOpen01, Pencil, SquarePen, Zap } from "@/components/icons";
@@ -22,10 +24,12 @@ function ToolSettingRow({ tool }: { tool: ToolCatalogEntry }) {
       title={toolDisplayName(tool.displayName)}
       sub={tool.description ? <ToolDescription text={tool.description} /> : undefined}
       cell={
-        <span className="settings-tool-access" data-access={tool.effectivePolicy.action}>
-          <access.Icon size={ICON.XS} aria-hidden="true" />
-          {access.label}
-        </span>
+        <Text as="div" size="body" tone="muted">
+          <Stack row nowrap gap="snug">
+            <access.Icon size={ICON.XS} aria-hidden="true" />
+            {access.label}
+          </Stack>
+        </Text>
       }
     />
   );

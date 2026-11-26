@@ -63,7 +63,7 @@ export function ToolsTab(): React.JSX.Element {
               ? undefined
               : formatToolCount(filtered.length)
           }
-          className="settings-list-search"
+          fill
         />
       </Toolbar>
 

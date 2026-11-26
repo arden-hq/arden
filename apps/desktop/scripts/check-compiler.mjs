@@ -4,6 +4,12 @@ import { availableParallelism } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 import { transformSync } from "@babel/core";
+import { readJsonFileSync } from "../../../tooling/json-edge.mjs";
+
+const COMPILER_EVENT_KIND = Object.freeze({
+  compileError: "CompileError",
+  pipelineError: "PipelineError"
+});
 
 const src = join(import.meta.dirname, "../src");
 const REACT_COMPILER_PRESET_FILTER = /forwardRef|memo|\b(?:[A-Z]|use[A-Z0-9])/;
@@ -25,7 +31,11 @@ const bailoutsIn = (path, code) => {
           panicThreshold: "none",
           logger: {
             logEvent(_filename, event) {
-              if (event.kind !== "CompileError" && event.kind !== "PipelineError") return;
+              if (
+                event.kind !== COMPILER_EVENT_KIND.compileError &&
+                event.kind !== COMPILER_EVENT_KIND.pipelineError
+              )
+                return;
               const detail = event.detail?.options ?? event.detail ?? {};
               if (detail.category === REF_DECISION) return;
               const line = detail.loc?.start?.line ?? event.fnLoc?.start?.line ?? 0;
@@ -61,7 +71,7 @@ if (!isMainThread) {
   const noCache = { key: "", clean: [] };
   const readCache = () => {
     try {
-      return JSON.parse(readFileSync(cachePath, "utf8"));
+      return readJsonFileSync(cachePath);
     } catch {
       return noCache;
     }

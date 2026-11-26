@@ -8,7 +8,8 @@ import type {
   UpdateSpaceTaskPatch
 } from "@arden-hq/protocol/spaces/work";
 import { iconKeyForText } from "@arden-hq/protocol/views";
-import { Card, SurfaceBody } from "@/components/layout/Layout";
+import { SurfaceBody } from "@/components/layout/Layout";
+import { TaskMeaning } from "@/components/layout/TaskMeaning";
 import { Links } from "@/components/layout/Links";
 import { History, MessageSquare } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
@@ -54,7 +55,6 @@ import "@/features/work/task-chat.css";
 import { parseTaskNote, unrepeatedRunWords } from "@/features/work/lib/taskNote";
 import { type TaskHistoryRow, taskHistoryRows } from "./taskPeekText";
 import type { TaskEvidenceHandle } from "./TaskEvidence";
-import { TaskPeekRule } from "./TaskPeekParts";
 import {
   recordNextMeaning,
   taskFacts,
@@ -222,26 +222,17 @@ export function TaskPeekContent({
   const chrome = pending.length > 0 || questionPhase === LOAD_PHASE.error;
   return (
     <>
-      <div className={`task-peek__meaning-region ${CONTENT_LINE}`}>
-        <Card label="Task meaning">
-          <div className="task-peek__meaning">
-            {meaningContext && (
-              <div className="task-peek__meaning-context">
-                <span className="task-peek__meaning-label">Context</span>
-                <WikiLinks>
-                  <Markdown content={meaningContext} className="typeset-compact" />
-                </WikiLinks>
-              </div>
-            )}
-            <p className="task-peek__meaning-next">
-              <span className="task-peek__meaning-label">Next</span>
-              <span>
-                {meaning.actor && <strong className="mr-1.5">{meaning.actor}</strong>}
-                {meaning.action}
-              </span>
-            </p>
-          </div>
-        </Card>
+      <TaskMeaning
+        context={
+          meaningContext && (
+            <WikiLinks>
+              <Markdown content={meaningContext} className="typeset-compact" />
+            </WikiLinks>
+          )
+        }
+        actor={meaning.actor}
+        action={meaning.action}
+      >
         <Links
           links={[
             ...(origin
@@ -266,7 +257,7 @@ export function TaskPeekContent({
               : [])
           ]}
         />
-      </div>
+      </TaskMeaning>
       {taskFacts({
         item,
         home,
@@ -307,15 +298,17 @@ export function TaskPeekContent({
           evidenceHandle()?.pick();
         }}
         invalidWake={() => setError("Choose a future wake date.")}
+        live={
+          state === WORK_STATE.working &&
+          !progress.terminal &&
+          run &&
+          !asking &&
+          (progress.line !== null || progressIcon) &&
+          taskLiveLine({ progress, progressIcon, openRun })
+        }
+        rule={chrome}
       />
-      {state === WORK_STATE.working &&
-        !progress.terminal &&
-        run &&
-        !asking &&
-        (progress.line !== null || progressIcon) &&
-        taskLiveLine({ progress, progressIcon, openRun })}
       <AnimatePresence initial={false}>
-        {chrome && <TaskPeekRule key="rule" />}
         {chrome && (
           <PresenceRise
             key="asks"

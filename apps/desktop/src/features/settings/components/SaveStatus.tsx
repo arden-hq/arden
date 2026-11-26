@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
+import { Stack } from "@/components/layout/Layout";
 import { Check } from "@/components/icons";
 import { Spinner } from "@/components/ui/Spinner";
 import clsx from "clsx";
@@ -13,15 +14,15 @@ const WIDTH_SIZER_STATES: readonly ShownSaveState[] = [SAVE_STATE.saving, SAVE_S
 
 const label = (state: ShownSaveState) =>
   state === SAVE_STATE.saving ? (
-    <>
+    <Stack row nowrap gap="xs">
       <Spinner size={ICON.XS} />
       Saving…
-    </>
+    </Stack>
   ) : (
-    <>
+    <Stack row nowrap gap="xs">
       <Check size={ICON.XS} className="text-ok" />
       Saved
-    </>
+    </Stack>
   );
 
 export function SaveStatus({
@@ -35,7 +36,7 @@ export function SaveStatus({
 }): React.JSX.Element {
   const settledState: SaveState = saved ? SAVE_STATE.saved : SAVE_STATE.idle;
   const state: SaveState = busy ? SAVE_STATE.saving : settledState;
-  const CELL = "col-start-1 row-start-1 inline-flex items-center gap-1 whitespace-nowrap";
+  const CELL = "col-start-1 row-start-1 inline-flex items-center whitespace-nowrap";
   return (
     <div
       aria-live="polite"

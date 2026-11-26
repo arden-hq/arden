@@ -9,6 +9,7 @@ import { PrimaryAction } from "@/features/onboarding/components/FirstRunParts";
 import { LicenseLink } from "@/components/domain/LicenseLink";
 import { useStore } from "@/stores";
 import { useLocalModels } from "@/hooks/useModelReads";
+import { Text } from "@/components/layout/Text";
 import { Badge } from "@/components/ui/Badge";
 import { formatBytes } from "@arden-hq/std/count";
 import { LOCAL_MODEL_INFO_KIND } from "@/lib/protocolValues/local-models";
@@ -37,7 +38,9 @@ export function ModelsStep(): React.JSX.Element {
 
   return (
     <>
-      <h1 className="first-run__title">Add models to this Mac</h1>
+      <Text as="h1" size="display" tone="ink" wrap="balance">
+        Add models to this Mac
+      </Text>
       <div className="first-run__models">
         {search && (
           <div className="first-run__model">
@@ -93,9 +96,9 @@ export function ModelsStep(): React.JSX.Element {
             </Button>
           )}
         </div>
-        <p className="first-run__wait">
+        <Text size="label" tone="muted">
           Downloads and indexing continue in the background. Settings → Models shows the progress.
-        </p>
+        </Text>
       </div>
     </>
   );

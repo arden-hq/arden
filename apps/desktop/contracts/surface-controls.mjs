@@ -329,13 +329,12 @@ export default [
       "src/components/ui/MenuItem.tsx",
       "src/components/ui/Pager.tsx",
       "src/components/ui/ImageViewer.tsx",
-      "src/components/ui/MarkdownTable.tsx",
+      "src/components/ui/TableSortButton.tsx",
       "src/features/command-palette/components/Row.tsx",
       "src/features/command-palette/components/Breadcrumbs.tsx",
       "src/features/memory/components/MemoryInstruments.tsx",
       "src/features/automations/components/AutomationRail.tsx",
       "src/features/memory/components/NotebookRail.tsx",
-      "src/features/chat/components/CapabilityCard.tsx",
       "src/features/settings/components/mcp/connectionStatus.tsx"
     ],
     forbid:
@@ -350,7 +349,6 @@ export default [
       "src/components/ui/PanelRows.tsx",
       "src/components/ui/useFold.ts",
       "src/components/ui/ClampedText.tsx",
-      "src/features/automations/components/AutomationInstructions.tsx",
       "src/features/chat/terminal/AgentTerminalPanel.tsx",
       "src/features/automations/components/AutomationDetail.tsx"
     ],

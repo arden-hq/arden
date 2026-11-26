@@ -3,6 +3,10 @@ import { getContextExperiments } from "@/api/contextExperiments";
 import { SectionGroup, Section, Stack, FactSummary } from "@/components/layout/Layout";
 import { Disclosure } from "@/components/ui/Disclosure";
 import { Fact, FactList } from "@/components/ui/FactList";
+import { Text } from "@/components/layout/Text";
+import { DataRow, DataTable } from "@/components/layout/DataTable";
+import { IdLine } from "@/components/layout/IdLine";
+import { LogRow } from "@/components/layout/LogRow";
 import { CodeWell } from "@/components/ui/CodeWell";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { InlineError } from "@/components/ui/InlineError";
@@ -67,7 +71,11 @@ export function TurnUsageSection({
       {read.error !== null && <InlineError>{read.error.message}</InlineError>}
       <SectionGroup hidden={view !== DEVELOPER_VIEW.controls}>
         {controls}
-        {sessionId === null && <p className="developer-hint">Open a chat for context controls.</p>}
+        {sessionId === null && (
+          <Text size="meta" tone="soft">
+            Open a chat for context controls.
+          </Text>
+        )}
         {experiments && (
           <ContextControls
             key={experiments.sessionId}
@@ -94,9 +102,15 @@ export function TurnUsageSection({
             )
           }}
         >
-          {sessionId === null && <p className="developer-hint">Open a chat to see its turns.</p>}
+          {sessionId === null && (
+            <Text size="meta" tone="soft">
+              Open a chat to see its turns.
+            </Text>
+          )}
           {report !== undefined && turns.length === 0 && (
-            <p className="developer-hint">This chat has no turns yet.</p>
+            <Text size="meta" tone="soft">
+              This chat has no turns yet.
+            </Text>
           )}
           {turns.map((turn, index) => (
             <TurnBlock
@@ -154,16 +168,16 @@ function TurnBlock({
             <Fact label="Elapsed">{duration}</Fact>
           </FactSummary>
           {turn.modelId !== undefined && (
-            <p className="developer-hint developer-line">
+            <Text size="meta" tone="soft" wrap="clip">
               {turn.effort === undefined
                 ? turn.modelId
                 : `${turn.modelId} at ${turn.effort} effort`}
-            </p>
+            </Text>
           )}
           {turn.toolMs !== undefined && turn.steps !== undefined && (
-            <p className="developer-hint developer-line">
+            <Text size="meta" tone="soft" wrap="clip">
               {`${formatDurationFine(turn.toolMs)} in tools over ${turn.steps} ${turn.steps === 1 ? "step" : "steps"}`}
-            </p>
+            </Text>
           )}
         </Stack>
         <FactSummary kind="summary">
@@ -182,24 +196,15 @@ function TurnBlock({
           />
         ))}
         <Disclosure label="Model calls" defaultOpen>
-          <table className="developer-calls" aria-label="Model calls">
-            <thead>
-              <tr>
-                <th>Call</th>
-                <th className="developer-num">In</th>
-                <th className="developer-num">Cached</th>
-                <th className="developer-num">Out</th>
-                <th className="developer-num">Time</th>
-              </tr>
-            </thead>
-            <tbody>
-              {turn.calls.map((call, index) => (
-                <CallRow key={index} label={`${index + 1}`} call={call} />
-              ))}
-              {turn.calls.length > 1 && <TotalRow tokens={turn.tokens} />}
-            </tbody>
-          </table>
-          <p className="developer-hint">Call time runs from admission to response.</p>
+          <DataTable label="Model calls" head={["Call", "In", "Cached", "Out", "Time"]}>
+            {turn.calls.map((call, index) => (
+              <CallRow key={index} label={`${index + 1}`} call={call} />
+            ))}
+            {turn.calls.length > 1 && <TotalRow tokens={turn.tokens} />}
+          </DataTable>
+          <Text size="meta" tone="soft">
+            Call time runs from admission to response.
+          </Text>
           <FactList>
             {turn.calls.map((call, index) =>
               call.state === TURN_CALL_STATE.answered && call.contextWindow !== undefined ? (
@@ -225,59 +230,60 @@ function TurnBlock({
 function CallRow({ label, call }: { label: string; call: TurnCall }) {
   if (call.state !== TURN_CALL_STATE.answered) {
     return (
-      <tr>
-        <td>{label}</td>
-        <td className="developer-num" colSpan={4}>
-          {call.state === TURN_CALL_STATE.waiting ? "Waiting" : "No response"}
-        </td>
-      </tr>
+      <DataRow
+        label={label}
+        note={call.state === TURN_CALL_STATE.waiting ? "Waiting" : "No response"}
+      />
     );
   }
   return (
-    <tr>
-      <td>{label}</td>
-      <td className="developer-num">{compactCount(call.input)}</td>
-      <td className="developer-num">{compactCount(call.cached)}</td>
-      <td className="developer-num">{compactCount(call.output)}</td>
-      <td className="developer-num">
-        {call.durationMs === undefined ? "" : formatDurationFine(call.durationMs)}
-      </td>
-    </tr>
+    <DataRow
+      label={label}
+      values={[
+        compactCount(call.input),
+        compactCount(call.cached),
+        compactCount(call.output),
+        call.durationMs === undefined ? "" : formatDurationFine(call.durationMs)
+      ]}
+    />
   );
 }
 
 function TotalRow({ tokens }: { tokens: TurnUsage["tokens"] }) {
   return (
-    <tr className="developer-calls-total">
-      <td>Total</td>
-      <td className="developer-num">{compactCount(tokens.input)}</td>
-      <td className="developer-num">{compactCount(tokens.cached)}</td>
-      <td className="developer-num">{compactCount(tokens.output)}</td>
-      <td />
-    </tr>
+    <DataRow
+      total
+      label="Total"
+      values={[
+        compactCount(tokens.input),
+        compactCount(tokens.cached),
+        compactCount(tokens.output),
+        ""
+      ]}
+    />
   );
 }
 
 function IdRow({ label, id, copyLabel }: { label: string; id: string; copyLabel: string }) {
   return (
-    <div className="developer-id">
-      <span>{label}</span>
-      <code title={id}>{id}</code>
-      <CopyButton size="2xs" label={copyLabel} text={id} glyphSize={ICON.XS} />
-    </div>
+    <IdLine
+      label={label}
+      id={id}
+      action={<CopyButton size="2xs" label={copyLabel} text={id} glyphSize={ICON.XS} />}
+    />
   );
 }
 
 function RunRow({ runId, startedAt }: { runId: string; startedAt: string }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="developer-run">
-      <div className="developer-run-head">
+    <div>
+      <Stack row nowrap>
         <IdRow label="Run" id={runId} copyLabel="Copy run ID" />
         <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? "Hide events" : "Events"}
         </Button>
-      </div>
+      </Stack>
       {open && <RunEvents runId={runId} startedAt={startedAt} />}
     </div>
   );
@@ -334,28 +340,27 @@ function RunEvents({ runId, startedAt }: { runId: string; startedAt: string }) {
         <InlineError>{moreError ?? first.error?.message}</InlineError>
       )}
       {page !== undefined && page.trace_removed_at !== null && (
-        <p className="developer-hint">This run&apos;s events were removed.</p>
+        <Text size="meta" tone="soft">
+          This run&apos;s events were removed.
+        </Text>
       )}
       {page !== undefined && page.trace_removed_at === null && rows.length === 0 && (
-        <p className="developer-hint">This run has no events.</p>
+        <Text size="meta" tone="soft">
+          This run has no events.
+        </Text>
       )}
       {rows.map((row) => (
         <div key={row.firstSequence}>
-          <Button
-            variant="bare"
-            className="developer-event"
-            aria-expanded={expanded === row.firstSequence}
-            onClick={() =>
+          <LogRow
+            ordinal={row.firstSequence}
+            name={row.tool === undefined ? row.type : `${row.type} ${row.tool}`}
+            count={row.count}
+            time={formatDurationFine(row.offsetMs)}
+            expanded={expanded === row.firstSequence}
+            onToggle={() =>
               setExpanded(expanded === row.firstSequence ? undefined : row.firstSequence)
             }
-          >
-            <span className="developer-num">{row.firstSequence}</span>
-            <span className="developer-event-type">
-              {row.tool === undefined ? row.type : `${row.type} ${row.tool}`}
-            </span>
-            {row.count > 1 && <span className="developer-num">{`×${row.count}`}</span>}
-            <span className="developer-num">{formatDurationFine(row.offsetMs)}</span>
-          </Button>
+          />
           {expanded === row.firstSequence && (
             <CodeWell padded={false}>{JSON.stringify(row.first, null, 2)}</CodeWell>
           )}

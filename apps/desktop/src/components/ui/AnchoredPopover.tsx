@@ -45,6 +45,7 @@ import { useEventListener } from "@/lib/react/useEventListener";
 import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
 import { KEY } from "@/lib/dom/keys";
+import "@/components/layout/menu-list.css";
 
 const CONTEXT_MENU_EDGE = 8;
 
@@ -92,9 +93,9 @@ type AnchoredPopoverPropsRole =
   (typeof ANCHORED_POPOVER_PROPS_ROLE)[keyof typeof ANCHORED_POPOVER_PROPS_ROLE];
 
 const MENU_SIZE_CLASS = {
-  min: "automation-detail__more-menu",
+  min: "anchored-popover-menu-min",
   narrow: "mw-tab-menu",
-  wide: "chat-pages-menu",
+  wide: "menu-wide",
   broad: "w-80 max-w-[calc(100vw-2rem)] !bg-[var(--floating)] !shadow-[var(--shadow-3)]"
 } as const;
 

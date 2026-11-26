@@ -6,7 +6,6 @@ import { useSubscription } from "@/lib/react/useSubscription";
 import { useMutationState } from "@/hooks/useMutationState";
 import { InlineError } from "@/components/ui/InlineError";
 import { handCaptureBridge, quickCaptureBridge } from "@/lib/desktop/bridge";
-import clsx from "clsx";
 import {
   DEFAULT_PREFS,
   HAND_CAPTURE_BOTH_COMMAND,
@@ -31,7 +30,7 @@ import { Swatches, type SwatchOption } from "@/components/ui/Swatches";
 import { createTabs } from "@/components/ui/Tabs";
 import { ACCENT_PALETTES } from "@/lib/theme/palettes";
 import { RestoreDefaults } from "@/features/settings/components/RestoreDefaults";
-import { Section } from "@/components/layout/Layout";
+import { Section, Stack } from "@/components/layout/Layout";
 import {
   SettingsPageAction,
   SettingsSettingRow
@@ -430,11 +429,13 @@ function ShortcutRecorder({
   }, [recording]);
 
   return (
-    <div className="flex flex-col items-end gap-1">
+    <Stack end gap="xs">
       <Button
         ref={ref}
         onClick={() => setRecording((r) => !r)}
-        className={clsx("settings-shortcut-record", recording && "is-recording")}
+        steady
+        active={recording}
+        tone={recording ? "accent" : undefined}
       >
         <BlurSwap swapKey={recording ? "recording" : value || "disabled"}>
           {recording ? "Press a shortcut…" : <ShortcutKeys accelerator={value} />}
@@ -445,7 +446,7 @@ function ShortcutRecorder({
           {error}
         </InlineError>
       )}
-    </div>
+    </Stack>
   );
 }
 
@@ -478,7 +479,7 @@ function HandCaptureShortcut() {
   };
 
   return (
-    <div className="flex flex-col items-end gap-2">
+    <Stack end gap="sm">
       <HandShortcutTabs.Tabs
         variant="segmented"
         size="sm"
@@ -507,7 +508,7 @@ function HandCaptureShortcut() {
           {error}
         </InlineError>
       )}
-    </div>
+    </Stack>
   );
 }
 
@@ -519,9 +520,5 @@ const ACCENT_SWATCHES: readonly SwatchOption<string>[] = ACCENT_PALETTES.map((p)
 
 function ShortcutKeys({ accelerator }: { accelerator: string }) {
   if (!accelerator) return "Disabled";
-  return (
-    <span className="settings-shortcut-keys" aria-label={formatAccelerator(accelerator)}>
-      <Kbd keys={formatAccelerator(accelerator)} />
-    </span>
-  );
+  return <Kbd keys={formatAccelerator(accelerator)} aria-label={formatAccelerator(accelerator)} />;
 }

@@ -199,22 +199,6 @@
 .dp-peek-section + .dp-peek-section {
   margin-top: 22px;
 }
-.dp-peek-section-head {
-  min-height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: var(--ink-soft);
-  font-size: var(--text-label);
-  font-weight: var(--weight-semibold);
-}
-.dp-peek-section-head span {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: var(--text-metadata);
-  font-weight: var(--weight-medium);
-  font-variant-numeric: tabular-nums;
-}
 
 .permission-recovery {
   display: inline-flex;

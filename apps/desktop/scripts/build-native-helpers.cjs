@@ -2,6 +2,7 @@ const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
+const { PLATFORM, ARCH } = require("../../../tooling/node-values.mjs");
 
 const NATIVE_HELPERS = Object.freeze([
   { name: "settings-window-tracker", source: "SettingsWindowTracker.swift" },
@@ -13,7 +14,8 @@ const NATIVE_HELPERS = Object.freeze([
 
 /** @param {{ source: string, destination: string, arch?: string }} options */
 function buildNativeHelper({ source, destination, arch = process.arch }) {
-  if (process.platform !== "darwin") throw new Error("Native helpers require a macOS builder");
+  if (process.platform !== PLATFORM.darwin)
+    throw new Error("Native helpers require a macOS builder");
   /** @type {Record<string, string>} */
   const targets = { arm64: "arm64-apple-macos13.0", x64: "x86_64-apple-macos13.0" };
   const target = targets[arch];
@@ -45,8 +47,8 @@ function buildNativeHelper({ source, destination, arch = process.arch }) {
  * @param {{ directory: string, arch: string }} options
  */
 function buildNotificationAccess({ directory, arch }) {
-  const target = arch === "arm64" ? "arm64-apple-macos13.0" : "x86_64-apple-macos13.0";
-  if (arch !== "arm64" && arch !== "x64")
+  const target = arch === ARCH.arm64 ? "arm64-apple-macos13.0" : "x86_64-apple-macos13.0";
+  if (arch !== ARCH.arm64 && arch !== ARCH.x64)
     throw new Error(`Unsupported addon architecture: ${arch}`);
   const cache = fs.mkdtempSync(path.join(os.tmpdir(), "arden-swift-addon-"));
   try {
@@ -94,7 +96,7 @@ function buildNativeHelpers({ directory, arch }) {
     });
 }
 
-if (require.main === module && process.platform === "darwin") {
+if (require.main === module && process.platform === PLATFORM.darwin) {
   const directory = path.join(__dirname, "../.cache/native");
   const addon = fs.statSync(path.join(directory, "notification-access.node"), {
     throwIfNoEntry: false

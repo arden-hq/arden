@@ -1,3 +1,4 @@
+import { ViewFill } from "@/components/layout/ViewFill";
 import type { ValueTable } from "@/lib/valueTable";
 import { EmptyMessage } from "@/components/layout/EmptyMessage";
 import { useMutationState } from "@/hooks/useMutationState";
@@ -107,14 +108,12 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
   const clearPanelTarget = useStore((state) => state.clearPanelTarget);
 
   const headRef = useRef<HTMLDivElement>(null);
-  const workspaceRef = useRef<HTMLElement>(null);
   const draftSequence = useRef(0);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [newOpen, setNewOpen] = useState(false);
   const [search, setSearch] = useState<string | undefined>(undefined);
-  const [compactDetail, setCompactDetail] = useState(false);
   const [detailDirty, setDetailDirty] = useState(false);
   const detailDirtyRef = useLatest(detailDirty);
   const [pendingIntent, setPendingIntent] = useState<Intent | null>(null);
@@ -147,10 +146,7 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
       setPendingIntent(null);
       setRunPeek(null);
 
-      if (intent.kind === INTENT_KIND.back) {
-        setCompactDetail(false);
-        return;
-      }
+      if (intent.kind === INTENT_KIND.back) return;
       setDetailDirty(false);
       if (intent.kind === INTENT_KIND.close) {
         void goBack();
@@ -168,7 +164,6 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
         setDetailAxis("y");
         setDetailDirection(1);
         setDraft(null);
-        setCompactDetail(false);
         return;
       }
       if (intent.kind === INTENT_KIND.overview) {
@@ -176,7 +171,6 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
         setDetailDirection(-1);
         setDraft(null);
         setSelectedId(null);
-        setCompactDetail(false);
         return;
       }
       if (intent.kind === INTENT_KIND.select) {
@@ -188,7 +182,6 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
         setDetailDirection(currentIndex >= 0 && nextIndex < currentIndex ? -1 : 1);
         setDraft(null);
         setSelectedId(intent.taskId);
-        setCompactDetail(true);
         return;
       }
 
@@ -196,7 +189,6 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
       setDetailAxis("x");
       setDetailDirection(1);
       setDraft({ key: draftSequence.current, preset: intent.preset });
-      setCompactDetail(true);
     },
     [automations, selectedId]
   );
@@ -323,7 +315,6 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
         if (selectedId === automation.task_id) {
           setSelectedId(null);
           setDetailDirty(false);
-          setCompactDetail(false);
         }
       },
       { onError: (_message, error) => reportAutomationActionFailure("delete", automation, error) }
@@ -344,7 +335,6 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
     setDetailAxis("y");
     setDetailDirection(1);
     setSelectedId(target.id);
-    setCompactDetail(true);
     setOpenLatestRun(target.run === AUTOMATION_TARGET_RUN.latest);
     clearPanelTarget("automations");
   }, [automations, clearPanelTarget, target]);
@@ -365,33 +355,27 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
     />
   ) : null;
   const idlePane = emptyState ? (
-    <section className="automation-workspace__empty reading-column">
-      <EmptyMessage
-        kind="automation"
-        illustration={<TimeSchedule size={ICON.HERO} aria-hidden="true" />}
-        title="No automations yet"
-        actions={
-          <>
-            <Button onClick={() => setNewOpen(true)}>Browse templates</Button>
-            <Button variant="quiet" onClick={() => requestIntent({ kind: "new", preset: null })}>
-              Start from scratch
-            </Button>
-          </>
-        }
-      />
-    </section>
+    <EmptyMessage
+      kind="automation"
+      illustration={<TimeSchedule size={ICON.HERO} aria-hidden="true" />}
+      title="No automations yet"
+      actions={
+        <>
+          <Button onClick={() => setNewOpen(true)}>Browse templates</Button>
+          <Button variant="quiet" onClick={() => requestIntent({ kind: "new", preset: null })}>
+            Start from scratch
+          </Button>
+        </>
+      }
+    />
   ) : (
     homePane
   );
 
   return (
-    <section
-      aria-label="Automations"
-      ref={workspaceRef}
-      className={`automation-workspace${compactDetail ? " automation-workspace--detail" : ""}`}
-    >
+    <ViewFill as="section" place="pane" label="Automations">
       <SidebarPlacePortal>
-        <div className="automations-place">
+        <div>
           <AutomationsPlaceHead
             ref={headRef}
             automations={automations}
@@ -418,7 +402,7 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
         </div>
       </SidebarPlacePortal>
 
-      <main className="automation-workspace__main">
+      <ViewFill as="main" place="pane">
         <Button
           className="automation-workspace__back"
           variant="quiet"
@@ -441,7 +425,6 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
               onDeleted={() => {
                 setSelectedId(null);
                 setDetailDirty(false);
-                setCompactDetail(false);
               }}
               onDirtyChange={setDetailDirty}
               onOpenChannel={(sessionId) => requestIntent({ kind: "channel", sessionId })}
@@ -461,7 +444,7 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
             idlePane
           )}
         </TabPanels>
-      </main>
+      </ViewFill>
 
       <NewAutomationMenu
         open={newOpen || newAutomationRequested}
@@ -503,6 +486,6 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
           if (pendingIntent) executeIntent(pendingIntent);
         }}
       />
-    </section>
+    </ViewFill>
   );
 }

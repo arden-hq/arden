@@ -1,3 +1,4 @@
+import "@/components/layout/app-menu.css";
 import type { JSX } from "react";
 import { Meter, MeterField } from "@/components/ui/Meter";
 import { ContextMenuItem } from "@/components/ui/MenuItem";

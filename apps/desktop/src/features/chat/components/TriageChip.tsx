@@ -1,10 +1,9 @@
 import { Button } from "@/components/ui/Button";
+import { CloseButton } from "@/components/ui/CloseButton";
 import { acceptTriage, closeTriageReceipt, dismissTriage, undoTriage } from "@/actions/triage";
 import { selectSettledSession } from "@/stores/session-sets";
-import { X } from "@/components/icons";
 import { SpaceName } from "@/components/domain/space-mark/SpaceName";
 import { Collapse } from "@/components/ui/Collapse";
-import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores";
 import { triageSuggestion, TRIAGE_SUGGESTION_KIND } from "@/stores/triage-domain";
 import { selectMainSpaceId } from "@/stores/session-space";
@@ -70,7 +69,7 @@ export function TriageChip(): React.JSX.Element {
                 </Button>
               )
             )}
-            <Button
+            <CloseButton
               variant="bare"
               onClick={() =>
                 filed !== undefined ? closeTriageReceipt(sessionId) : dismissTriage(sessionId)
@@ -78,9 +77,7 @@ export function TriageChip(): React.JSX.Element {
               aria-label={filed !== undefined ? "Close" : "Dismiss suggestion"}
               data-hit="24"
               className="triage-chip__dismiss"
-            >
-              <X size={ICON.XS} />
-            </Button>
+            ></CloseButton>
           </div>
         )}
       </div>

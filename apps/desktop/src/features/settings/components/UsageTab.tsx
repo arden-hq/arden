@@ -1,3 +1,4 @@
+import { DataCell, DataLine, DataTable } from "@/components/layout/DataTable";
 import type { SessionType } from "@arden-hq/protocol";
 import { SettingsRows } from "@/components/layout/SettingsRows";
 import type { UsageDailyCell, UsageReport } from "@arden-hq/protocol/runs";
@@ -11,12 +12,10 @@ import { getUsageReportApi } from "@/api/usage";
 import { useCachedRead } from "@/hooks/useCachedRead";
 import { createReadCache } from "@/lib/data/readCache";
 import { Button } from "@/components/ui/Button";
-import { PressTarget } from "@/components/ui/PressTarget";
 import { createTabs } from "@/components/ui/Tabs";
 import { Section, Stack } from "@/components/layout/Layout";
 import {
   SettingsError,
-  SettingsTable,
   SettingsFigures,
   SettingsSettingRow,
   SettingsSkeleton
@@ -37,7 +36,6 @@ import {
 } from "@/features/settings/lib/usageSeries";
 import { CompositionBar, StackedChart } from "./UsageCharts";
 import { compactCount, groupedCount } from "@arden-hq/std/count";
-import "@/features/settings/usage.css";
 import { MODEL_CALL_KIND, USAGE_DAILY_CELL_ORIGIN } from "@/lib/protocolValues/runs";
 
 const RANGES: ReadonlyArray<{ days: RangeDays; label: string }> = [
@@ -218,159 +216,154 @@ export function UsageTab(): React.JSX.Element {
               onToggleFocus={(day) => setFocusDay((current) => (current === day ? null : day))}
             />
           )}
-          <SettingsTable aria-label="Usage by day">
-            <thead>
-              <tr>
-                <th>{GROUPS.find((entry) => entry.id === groupBy)?.label}</th>
-                <th className="settings-num">Tokens</th>
-                <th className="settings-num">Share</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading &&
-                [0, 1, 2].map((index) => (
-                  <tr key={index}>
-                    <td>
-                      <SettingsSkeleton width={140} />
-                    </td>
-                    <td className="settings-num">
-                      <SettingsSkeleton width={40} />
-                    </td>
-                    <td className="settings-num" />
-                  </tr>
-                ))}
-              {series.map((entry, index) => {
-                const value = metricOf(scopedRow(entry, focusDay), "total");
-                const picked = pickedKey === entry.key;
-                const toggle = () =>
-                  setPickedKey((current) => (current === entry.key ? null : entry.key));
-                return (
-                  <PressTarget
-                    as="tr"
-                    key={entry.key}
-                    pressed={picked}
-                    aria-label={`Show only ${entry.label}`}
-                    onPress={toggle}
-                  >
-                    <td>
-                      <ChartKey color={seriesColor(index)}>{entry.label}</ChartKey>
-                    </td>
-                    <td className="settings-num">{compactCount(value)}</td>
-                    <td className="settings-num settings-share">{share(value, scopedTotal)}</td>
-                  </PressTarget>
-                );
-              })}
-            </tbody>
-          </SettingsTable>
+          <DataTable
+            ruled
+            label="Usage by day"
+            columns={[
+              { label: GROUPS.find((entry) => entry.id === groupBy)?.label ?? "", kind: "text" },
+              { label: "Tokens", kind: "number" },
+              { label: "Share", kind: "number" }
+            ]}
+          >
+            {loading &&
+              [0, 1, 2].map((index) => (
+                <DataLine key={index}>
+                  <DataCell>
+                    <SettingsSkeleton width={140} />
+                  </DataCell>
+                  <DataCell kind="number">
+                    <SettingsSkeleton width={40} />
+                  </DataCell>
+                  <DataCell kind="number" />
+                </DataLine>
+              ))}
+            {series.map((entry, index) => {
+              const value = metricOf(scopedRow(entry, focusDay), "total");
+              const picked = pickedKey === entry.key;
+              const toggle = () =>
+                setPickedKey((current) => (current === entry.key ? null : entry.key));
+              return (
+                <DataLine
+                  key={entry.key}
+                  pressed={picked}
+                  label={`Show only ${entry.label}`}
+                  onPress={toggle}
+                >
+                  <DataCell>
+                    <ChartKey color={seriesColor(index)}>{entry.label}</ChartKey>
+                  </DataCell>
+                  <DataCell kind="number">{compactCount(value)}</DataCell>
+                  <DataCell kind="share">{share(value, scopedTotal)}</DataCell>
+                </DataLine>
+              );
+            })}
+          </DataTable>
         </SettingsRows>
       </Section>
 
       <Section label="Top chats">
         <SettingsRows>
-          <SettingsTable aria-label="Top chats by usage">
-            <thead>
-              <tr>
-                <th>Chat</th>
-                <th>Where</th>
-                <th className="settings-num">Tokens</th>
-                <th className="settings-num">Runs</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading && (
-                <tr>
-                  <td>
-                    <SettingsSkeleton width={140} />
-                  </td>
-                  <td />
-                  <td className="settings-num">
-                    <SettingsSkeleton width={40} />
-                  </td>
-                  <td className="settings-num" />
-                </tr>
-              )}
-              {!loading && report.top_sessions.length === 0 && (
-                <tr>
-                  <td colSpan={4}>No chats used tokens in this period.</td>
-                </tr>
-              )}
-              {report?.top_sessions.map((row) => {
-                const open = () => {
-                  closePanel("settings");
-                  void navigateToSession(row.session_id);
-                };
-                return (
-                  <PressTarget
-                    as="tr"
-                    key={row.session_id}
-                    aria-label={`Open ${row.name ?? "Untitled"}`}
-                    onPress={open}
-                  >
-                    <td>{row.name ?? "Untitled"}</td>
-                    <td>
-                      {row.space_name !== null && row.space_id !== null ? (
-                        <SpaceName spaceKey={row.space_id}>{row.space_name}</SpaceName>
-                      ) : (
-                        (row.space_name ?? SESSION_TYPE_LABEL[row.session_type])
-                      )}
-                    </td>
-                    <td className="settings-num">{compactCount(row.total)}</td>
-                    <td className="settings-num">{groupedCount(row.runs)}</td>
-                  </PressTarget>
-                );
-              })}
-            </tbody>
-          </SettingsTable>
+          <DataTable
+            ruled
+            label="Top chats by usage"
+            columns={[
+              { label: "Chat", kind: "text" },
+              { label: "Where", kind: "text" },
+              { label: "Tokens", kind: "number" },
+              { label: "Runs", kind: "number" }
+            ]}
+          >
+            {loading && (
+              <DataLine>
+                <DataCell>
+                  <SettingsSkeleton width={140} />
+                </DataCell>
+                <DataCell />
+                <DataCell kind="number">
+                  <SettingsSkeleton width={40} />
+                </DataCell>
+                <DataCell kind="number" />
+              </DataLine>
+            )}
+            {!loading && report.top_sessions.length === 0 && (
+              <DataLine>
+                <DataCell span={4}>No chats used tokens in this period.</DataCell>
+              </DataLine>
+            )}
+            {report?.top_sessions.map((row) => {
+              const open = () => {
+                closePanel("settings");
+                void navigateToSession(row.session_id);
+              };
+              return (
+                <DataLine
+                  key={row.session_id}
+                  label={`Open ${row.name ?? "Untitled"}`}
+                  onPress={open}
+                >
+                  <DataCell>{row.name ?? "Untitled"}</DataCell>
+                  <DataCell>
+                    {row.space_name !== null && row.space_id !== null ? (
+                      <SpaceName spaceKey={row.space_id}>{row.space_name}</SpaceName>
+                    ) : (
+                      (row.space_name ?? SESSION_TYPE_LABEL[row.session_type])
+                    )}
+                  </DataCell>
+                  <DataCell kind="number">{compactCount(row.total)}</DataCell>
+                  <DataCell kind="number">{groupedCount(row.runs)}</DataCell>
+                </DataLine>
+              );
+            })}
+          </DataTable>
         </SettingsRows>
       </Section>
 
       <Section label="Background work">
         <SettingsRows>
-          <SettingsTable aria-label="Background work usage">
-            <thead>
-              <tr>
-                <th>Where it reports</th>
-                <th className="settings-num">Tokens</th>
-                <th className="settings-num">Runs</th>
-                <th className="settings-num">Per run</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading && (
-                <tr>
-                  <td>
-                    <SettingsSkeleton width={140} />
-                  </td>
-                  <td className="settings-num">
-                    <SettingsSkeleton width={40} />
-                  </td>
-                  <td className="settings-num" />
-                  <td className="settings-num" />
-                </tr>
-              )}
-              {!loading && background.length === 0 && (
-                <tr>
-                  <td colSpan={4}>No background work recorded for this period.</td>
-                </tr>
-              )}
-              {background.map((row) => (
-                <tr key={row.name}>
-                  <td>
-                    {row.spaceId === null ? (
-                      row.name
-                    ) : (
-                      <SpaceName spaceKey={row.spaceId}>{row.name}</SpaceName>
-                    )}
-                  </td>
-                  <td className="settings-num">{compactCount(row.total)}</td>
-                  <td className="settings-num">{groupedCount(row.runs)}</td>
-                  <td className="settings-num">
-                    {row.runs === 0 ? "—" : compactCount(Math.round(row.total / row.runs))}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </SettingsTable>
+          <DataTable
+            ruled
+            label="Background work usage"
+            columns={[
+              { label: "Where it reports", kind: "text" },
+              { label: "Tokens", kind: "number" },
+              { label: "Runs", kind: "number" },
+              { label: "Per run", kind: "number" }
+            ]}
+          >
+            {loading && (
+              <DataLine>
+                <DataCell>
+                  <SettingsSkeleton width={140} />
+                </DataCell>
+                <DataCell kind="number">
+                  <SettingsSkeleton width={40} />
+                </DataCell>
+                <DataCell kind="number" />
+                <DataCell kind="number" />
+              </DataLine>
+            )}
+            {!loading && background.length === 0 && (
+              <DataLine>
+                <DataCell span={4}>No background work recorded for this period.</DataCell>
+              </DataLine>
+            )}
+            {background.map((row) => (
+              <DataLine key={row.name}>
+                <DataCell>
+                  {row.spaceId === null ? (
+                    row.name
+                  ) : (
+                    <SpaceName spaceKey={row.spaceId}>{row.name}</SpaceName>
+                  )}
+                </DataCell>
+                <DataCell kind="number">{compactCount(row.total)}</DataCell>
+                <DataCell kind="number">{groupedCount(row.runs)}</DataCell>
+                <DataCell kind="number">
+                  {row.runs === 0 ? "—" : compactCount(Math.round(row.total / row.runs))}
+                </DataCell>
+              </DataLine>
+            ))}
+          </DataTable>
         </SettingsRows>
       </Section>
 

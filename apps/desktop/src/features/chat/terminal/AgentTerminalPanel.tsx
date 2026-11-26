@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/Button";
+import { Stack } from "@/components/layout/Layout";
 import { TabPanel } from "@/components/ui/TabPanels";
 import { TAB_PANEL_KIND } from "@/components/ui/TabPanelsValues";
 import { useCopy } from "@/hooks/useCopy";
@@ -56,7 +57,6 @@ export function AgentTerminalPanel({
                 const meta = entryMeta(entry);
                 return (
                   <section
-                    className="chat-agent-terminal__command"
                     data-reveal-scope
                     key={entry.key}
                     data-scroll-key={entry.key}
@@ -75,14 +75,16 @@ export function AgentTerminalPanel({
                             ? "Receiving command…"
                             : "Command unavailable.")}
                       </span>
-                      <span className="chat-agent-terminal__meta" data-tone={meta.tone}>
-                        <span className="chat-agent-terminal__actions" data-reveal>
-                          <CopyLink
-                            text={[entry.command, entry.output].filter(Boolean).join("\n\n")}
-                          />
+                      <Stack row nowrap push>
+                        <span className="chat-agent-terminal__meta" data-tone={meta.tone}>
+                          <span className="chat-agent-terminal__actions" data-reveal>
+                            <CopyLink
+                              text={[entry.command, entry.output].filter(Boolean).join("\n\n")}
+                            />
+                          </span>
+                          {meta.text}
                         </span>
-                        {meta.text}
-                      </span>
+                      </Stack>
                     </div>
                     {lines.length > 0 && (
                       <pre className="chat-agent-terminal__output" data-folded={folded}>
@@ -93,6 +95,7 @@ export function AgentTerminalPanel({
                       <Button
                         variant="bare"
                         className="chat-agent-terminal__more"
+                        aria-expanded={!folded}
                         onClick={() => toggle(entry.key)}
                       >
                         {folded ? `Show ${lines.length - FOLDED_LINES} more lines` : "Show less"}

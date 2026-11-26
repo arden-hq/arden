@@ -952,10 +952,9 @@ label:has(> input:is([type="checkbox"], [type="radio"])) {
 
 .chart-frame {
   fill: none;
-  stroke: var(--border);
-  stroke-width: 1;
 }
 
+.chart-frame,
 .chart-grid {
   stroke: var(--border);
   stroke-width: 1;

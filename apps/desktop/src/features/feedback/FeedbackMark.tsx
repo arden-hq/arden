@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/Button";
+import { AnnotationMark } from "@/components/layout/Annotation";
 import type { ValueTable } from "@/lib/valueTable";
 import { useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { moveRegion, resizeRegion, type Frame, type Handle } from "./capture";
@@ -68,28 +68,23 @@ export function FeedbackMark({
     drag.current = undefined;
     if (latest.current !== region) onCommit(latest.current);
   }
-  const style =
+  const box =
     region.kind === REGION_KIND.area
-      ? {
-          left: `${region.x * 100}%`,
-          top: `${region.y * 100}%`,
-          width: `${region.width * 100}%`,
-          height: `${region.height * 100}%`
-        }
-      : { left: `${region.x * 100}%`, top: `${region.y * 100}%` };
+      ? { x: region.x, y: region.y, width: region.width, height: region.height }
+      : { x: region.x, y: region.y };
   return (
-    <Button
-      variant="bare"
-      data-feedback-ui
-      data-active={active || undefined}
-      className={
-        region.kind === REGION_KIND.area
-          ? "feedback-mark feedback-mark-area"
-          : "feedback-mark feedback-mark-point"
-      }
-      style={style}
-      tabIndex={disabled ? -1 : 0}
-      aria-label={`Comment ${number}. Drag to move, arrow keys to adjust.`}
+    <AnnotationMark
+      box={box}
+      number={number}
+      active={active}
+      disabled={disabled}
+      label={`Comment ${number}. Drag to move, arrow keys to adjust.`}
+      grip={(handle) => ({
+        onPointerDown: (event) => start(event, handle),
+        onPointerMove: move,
+        onPointerUp: finish,
+        onPointerCancel: finish
+      })}
       onPointerDown={(event) => start(event, "move")}
       onPointerMove={move}
       onPointerUp={finish}
@@ -109,23 +104,7 @@ export function FeedbackMark({
         onChange(next);
         onCommit(next);
       }}
-    >
-      <span className="feedback-mark-number">{number}</span>
-      {region.kind === REGION_KIND.area &&
-        active &&
-        (["nw", "ne", "sw", "se"] as const).map((handle) => (
-          <span
-            key={handle}
-            className="feedback-mark-grip"
-            data-handle={handle}
-            // oxlint-disable-next-line react-hooks-js/refs -- the handle's callback touches refs; no render read happens
-            onPointerDown={(event) => start(event, handle)}
-            onPointerMove={move}
-            onPointerUp={finish}
-            onPointerCancel={finish}
-          />
-        ))}
-    </Button>
+    />
   );
 }
 

@@ -1,6 +1,7 @@
 const { execFileSync } = require("node:child_process");
 const path = require("node:path");
 const { errorMessage } = require("../electron/unknown.cjs");
+const { ENV_FLAG, PLATFORM } = require("../../../tooling/node-values.mjs");
 
 /** @param {string} file @param {string[]} args */
 const run = (file, args) =>
@@ -20,7 +21,8 @@ function teamSigned(app) {
 }
 
 function main() {
-  if (process.platform !== "darwin" || process.env.ARDEN_SKIP_DEV_SIGN === "1") return;
+  if (process.platform !== PLATFORM.darwin || process.env.ARDEN_SKIP_DEV_SIGN === ENV_FLAG.on)
+    return;
   /** @type {string} */
   const executable = require("electron");
   const app = executable.slice(0, executable.indexOf(".app/") + ".app".length);

@@ -70,10 +70,10 @@
   display: grid;
   padding: var(--space-2) var(--space-2-5) var(--space-2-5);
 }
-.note-card-layout[data-note-kind="field"] > .hand-note__clock {
+.note-card-layout[data-note-kind="field"] > .countdown {
   margin-block-start: var(--space-1-5);
 }
-.note-card-layout[data-note-kind="field"] > .hand-note__meta {
+.note-card-layout[data-note-kind="field"] > .meta-pair {
   display: flex;
   justify-content: space-between;
   margin-block-start: var(--space-2);
@@ -84,7 +84,7 @@
   gap: var(--space-2-5);
   padding: var(--space-2-5) var(--space-3) var(--space-2-5) var(--space-2-5);
 }
-.note-card-layout[data-note-kind="answer"] > .hand-note__thumb {
+.note-card-layout[data-note-kind="answer"] > .shot-image {
   margin-block-start: var(--space-0-5);
 }
 .note-card-layout[data-note-kind="permission"] {
@@ -101,22 +101,61 @@
 .note-content-layout > .note-content-layout__actions {
   padding-block-start: var(--space-1-5);
 }
-.note-content-layout .hand-note__body {
-  margin-block: 0;
+.note-content-layout__body {
+  font: var(--type-body);
+  color: var(--ink);
 }
-.note-content-layout .hand-note__actions {
+.note-content-layout__actions {
   display: flex;
   gap: var(--space-3-5);
 }
 
 .hand-note {
+  position: fixed;
+  top: 16px;
+  right: 20px;
+  width: 340px;
   display: grid;
   gap: var(--space-2);
   justify-items: end;
 }
-.note-content-layout .hand-note__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  min-height: 18px;
+
+.feedback-panel {
+  position: fixed;
+  z-index: var(--z-nested);
+  right: 0;
+  bottom: var(--space-5);
+  left: 0;
+  width: min(34rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 4rem);
+  margin-inline: auto;
+  color: var(--ink);
+}
+
+.feedback-panel__title {
+  color: var(--ink);
+}
+
+.feedback-reply > span {
+  color: var(--muted);
+  font: var(--type-meta);
+}
+
+.feedback-panel textarea {
+  min-height: 3rem;
+  max-height: 11rem;
+}
+
+.feedback-panel[data-confirmed] {
+  width: fit-content;
+  max-width: min(34rem, calc(100vw - 2rem));
+  border-radius: var(--r-shell-square);
+}
+
+.feedback-success > svg {
+  color: var(--success);
+}
+
+.feedback-success p {
+  font: var(--type-control);
 }

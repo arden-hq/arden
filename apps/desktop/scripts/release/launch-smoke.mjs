@@ -3,7 +3,9 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { daemonReady } from "./update-smoke.mjs";
+import { daemonReady } from "./update-smoke-plan.mjs";
+import { readJsonFileSync } from "../../../../tooling/json-edge.mjs";
+import { PLATFORM } from "../../../../tooling/node-values.mjs";
 
 const { errorText } = createRequire(import.meta.url)("../../electron/unknown.cjs");
 
@@ -14,7 +16,7 @@ const app = "/Applications/Arden.app";
 const dataRoot = path.join(homedir(), ".arden");
 const serverLog = path.join(dataRoot, "logs", "server.jsonl");
 const logsDir = path.join(process.env.RUNNER_TEMP ?? tmpdir(), "launch-smoke", "logs");
-const { version } = JSON.parse(readFileSync(path.join(desktop, "package.json"), "utf8"));
+const { version } = readJsonFileSync(path.join(desktop, "package.json"));
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const log = (message) =>
@@ -33,7 +35,7 @@ async function waitFor(what, timeoutMs, probe) {
 }
 
 async function main() {
-  if (process.platform !== "darwin") throw new Error("The launch smoke runs on macOS only");
+  if (process.platform !== PLATFORM.darwin) throw new Error("The launch smoke runs on macOS only");
   if (!existsSync(built)) throw new Error(`No app at ${built}: run \`just package\` first`);
   if (existsSync(app) || existsSync(dataRoot) || appRunning())
     throw new Error(

@@ -1,6 +1,13 @@
 import type { ReactElement, ReactNode, Ref } from "react";
+import { PopoverPanel } from "@/components/ui/PopoverPanel";
+import { Reveal } from "@/components/ui/Reveal";
 import { PresenceRise } from "@/components/ui/PresenceRise";
-import { DISTANCE, POSE_PORTALED_POPOVER_IN } from "@/lib/motion/tokens";
+import {
+  DISTANCE,
+  POPOVER_ENTER_TRANSITION,
+  POSE_PORTALED_POPOVER_IN,
+  POSE_PORTALED_POPOVER_VISIBLE
+} from "@/lib/motion/tokens";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import "./feedback-layout.css";
 
@@ -68,7 +75,7 @@ export function NoteContent({
   return (
     <div className="note-content-layout">
       <div>{head}</div>
-      <div>{body}</div>
+      <div className="note-content-layout__body">{body}</div>
       {actions && <div className="note-content-layout__actions">{actions}</div>}
     </div>
   );
@@ -81,5 +88,59 @@ export function HandNoteHost({ children }: { children: ReactNode }): ReactElemen
     <PresenceRise className="hand-note" from={HAND_NOTE_POSE} to={HAND_NOTE_POSE}>
       {children}
     </PresenceRise>
+  );
+}
+
+export function FeedbackSheet({
+  ref,
+  confirmed,
+  nested,
+  reducedMotion,
+  children
+}: {
+  readonly ref: Ref<HTMLDivElement>;
+  readonly confirmed: boolean;
+  readonly nested: boolean;
+  readonly reducedMotion: boolean;
+  readonly children: ReactNode;
+}): ReactElement {
+  return (
+    <PopoverPanel
+      ref={ref}
+      className="surface-panel surface-popover feedback-panel scroll-frame"
+      data-confirmed={confirmed || undefined}
+      data-overlay-depth={nested ? "nested" : "page"}
+      data-feedback-ui
+      dialog
+      aria-label="Feedback"
+      initial={reducedMotion ? false : POSE_PORTALED_POPOVER_IN}
+      animate={POSE_PORTALED_POPOVER_VISIBLE}
+      transition={POPOVER_ENTER_TRANSITION}
+    >
+      {children}
+    </PopoverPanel>
+  );
+}
+
+export function FeedbackSheetTitle({ children }: { readonly children: ReactNode }): ReactElement {
+  return <h2 className="feedback-panel__title chat-card-title">{children}</h2>;
+}
+
+export function FeedbackSuccess({ children }: { readonly children: ReactNode }): ReactElement {
+  return <Reveal className="feedback-success">{children}</Reveal>;
+}
+
+export function FeedbackReply({
+  label,
+  children
+}: {
+  readonly label: string;
+  readonly children: ReactNode;
+}): ReactElement {
+  return (
+    <label className="feedback-reply">
+      <span>{label}</span>
+      {children}
+    </label>
   );
 }

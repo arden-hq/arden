@@ -125,7 +125,8 @@ function SpecFrame({
   const waiting = !drawn && problem === undefined;
   return (
     <div
-      className="au-frame"
+      className="au-frame surface-panel"
+      data-surface-level="2"
       data-kind={kind}
       style={
         waiting ? { minHeight: `calc(${RESERVED_HEIGHT[kind]}px + 2 * var(--space-3))` } : undefined
@@ -189,7 +190,12 @@ export const AppPart: ComponentRenderer<PartProps<"App">> = ({ props }) => {
     srcdoc === "" || height === null ? (reserved ?? 0) : Math.min(height, APP_MAX_HEIGHT);
   const placed = usePlaced(srcdoc !== "" && height !== null, height);
   return (
-    <div className="au-frame" data-reveal-scope data-kind="app">
+    <div
+      className="au-frame surface-panel"
+      data-surface-level="2"
+      data-reveal-scope
+      data-kind="app"
+    >
       {srcdoc !== "" ? (
         <HoverActions>
           <Button

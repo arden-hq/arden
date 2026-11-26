@@ -12,13 +12,13 @@ import { fetchServerConfig } from "@/actions/server";
 import { SettingsPage } from "@/features/settings/components/SettingsPage";
 import { ICON } from "@/lib/theme/icons";
 import { SurfaceHead } from "@/components/layout/Layout";
+import { PaneSplit } from "@/components/layout/PaneSplit";
 import { PageModal } from "@/components/ui/PageModal";
 import { createTabs } from "@/components/ui/Tabs";
 import { TabsGroup } from "@/components/ui/TabsGroup";
 import { TabPanels } from "@/components/ui/TabPanels";
 import { useTabDirection } from "@/components/ui/useTabDirection";
 import { ContextMenu, type ContextMenuPosition } from "@/components/ui/ContextMenu";
-import "@/features/settings/settings.css";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import {
@@ -84,39 +84,43 @@ export function SettingsModal(): React.JSX.Element {
 
   return (
     <PageModal open={open} onClose={closeSettings} ariaLabel="Settings" size="xxl" fullHeight>
-      <div className="board-settings">
-        <aside className="settings-nav flex flex-col overflow-hidden">
-          <SurfaceHead title="Settings" row />
-          <EdgeScroll look={EDGE_SCROLL_LOOK.navigation} data-surface-line="surface">
-            <Tabs
-              value={active}
-              onChange={selectSection}
-              variant="sidebar"
-              orientation="vertical"
-              label="Settings sections"
-            >
-              {SETTINGS_NAV_GROUPS.map((group) => (
-                <TabsGroup key={group.id} label={group.label}>
-                  {group.tabs.map((tab) => {
-                    const Icon = tab.icon;
-                    return (
-                      <TabItem
-                        key={tab.id}
-                        value={tab.id}
-                        onMenu={(at) => openNavContextMenu(tab.id, at)}
-                      >
-                        <span className="grid h-4 w-4 shrink-0 place-items-center">
-                          <Icon size={ICON.LG} />
-                        </span>
-                        <span className="truncate">{tab.label}</span>
-                      </TabItem>
-                    );
-                  })}
-                </TabsGroup>
-              ))}
-            </Tabs>
-          </EdgeScroll>
-        </aside>
+      <PaneSplit
+        contentRef={contentRef}
+        nav={
+          <>
+            <SurfaceHead title="Settings" row />
+            <EdgeScroll look={EDGE_SCROLL_LOOK.navigation} data-surface-line="surface">
+              <Tabs
+                value={active}
+                onChange={selectSection}
+                variant="sidebar"
+                orientation="vertical"
+                label="Settings sections"
+              >
+                {SETTINGS_NAV_GROUPS.map((group) => (
+                  <TabsGroup key={group.id} label={group.label}>
+                    {group.tabs.map((tab) => {
+                      const Icon = tab.icon;
+                      return (
+                        <TabItem
+                          key={tab.id}
+                          value={tab.id}
+                          onMenu={(at) => openNavContextMenu(tab.id, at)}
+                        >
+                          <span className="grid h-4 w-4 shrink-0 place-items-center">
+                            <Icon size={ICON.LG} />
+                          </span>
+                          <span className="truncate">{tab.label}</span>
+                        </TabItem>
+                      );
+                    })}
+                  </TabsGroup>
+                ))}
+              </Tabs>
+            </EdgeScroll>
+          </>
+        }
+      >
         <ContextMenu
           state={navContextMenu}
           onClose={() => setNavContextMenu(null)}
@@ -140,19 +144,12 @@ export function SettingsModal(): React.JSX.Element {
           }
         />
 
-        <main
-          ref={contentRef}
-          className="board-settings-content focus-visible:outline-none"
-          tabIndex={-1}
-          autoFocus
-        >
-          <TabPanels value={active} direction={direction} axis="y" size="height">
-            <SettingsPage title={activeTab.label} onClose={closeSettings}>
-              <ActivePanel />
-            </SettingsPage>
-          </TabPanels>
-        </main>
-      </div>
+        <TabPanels value={active} direction={direction} axis="y" size="height">
+          <SettingsPage title={activeTab.label} onClose={closeSettings}>
+            <ActivePanel />
+          </SettingsPage>
+        </TabPanels>
+      </PaneSplit>
     </PageModal>
   );
 }

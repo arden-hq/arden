@@ -57,12 +57,6 @@
   cursor: grab;
 }
 
-.automation-trigger-editor__strip-window[data-part]::before {
-  content: "";
-  position: absolute;
-  inset: -5px 0;
-}
-
 .automation-trigger-editor__strip-handle {
   position: absolute;
   top: 0;
@@ -184,9 +178,5 @@
 }
 
 .automation-trigger-editor__only-when > .arden-button {
-  justify-self: start;
-}
-.automation-trigger-editor__only-if > .arden-button {
-  grid-column: 2 / -1;
   justify-self: start;
 }

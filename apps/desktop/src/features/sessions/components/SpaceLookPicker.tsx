@@ -1,4 +1,3 @@
-import "@/features/sessions/components/space-look-picker.css";
 import { useMutationState } from "@/hooks/useMutationState";
 import { useState } from "react";
 import { useMirror } from "@/lib/react/useMirror";
@@ -12,7 +11,9 @@ import {
 import type { SpaceSummary } from "@/api/spaces";
 import { updateSpaceSettings } from "@/actions/spaces/detail";
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
-import { Section } from "@/components/layout/Layout";
+import { Section, Stack } from "@/components/layout/Layout";
+import { EndedSlider } from "@/components/layout/EndedSlider";
+import { NamePlate } from "@/components/layout/NamePlate";
 import { Button } from "@/components/ui/Button";
 import { CardFoot } from "@/components/ui/CardParts";
 import { Slider } from "@/components/ui/Slider";
@@ -134,25 +135,30 @@ export function SpaceLookPicker({
       ariaLabel={`${space.title} orb`}
       cap="min(40rem, calc(100vh - 24px))"
     >
-      <form
-        className="space-look"
+      <Stack
+        as="form"
+        id="space-look-form"
+        gap="md"
         onSubmit={(event) => {
           event.preventDefault();
           if (changed && !busy) void save();
         }}
       >
-        <div className="space-look__preview">
+        <Stack row nowrap gap="md">
           <SpaceMark spaceKey={space.key} state={preview} size={PREVIEW_MARK_SIZE} look={draft} />
-          <div className="space-look__row">
-            <SpaceMark
-              spaceKey={space.key}
-              state={preview}
-              size={SPACE_ROW_MARK_SIZE}
-              look={draft}
-            />
-            <span className="space-look__name">{space.title}</span>
-          </div>
-        </div>
+          <NamePlate
+            lead={
+              <SpaceMark
+                spaceKey={space.key}
+                state={preview}
+                size={SPACE_ROW_MARK_SIZE}
+                look={draft}
+              />
+            }
+          >
+            {space.title}
+          </NamePlate>
+        </Stack>
         <section aria-label="Preview">
           <PreviewTabs variant="pill" label="Preview" value={preview} onChange={setPreview}>
             <PreviewTab value="idle">Idle</PreviewTab>
@@ -189,7 +195,7 @@ export function SpaceLookPicker({
         </Section>
         {LENSES.map((lens) => (
           <Section key={lens.key} label={lens.name} variant="compact-picker">
-            <div className="space-look__lens">
+            <EndedSlider ends={lens.ends}>
               <Slider
                 label={lens.name}
                 min={0}
@@ -200,11 +206,7 @@ export function SpaceLookPicker({
                 onChange={(value) => edit({ [lens.key]: value / 100 })}
                 onPreview={(value) => edit({ [lens.key]: value / 100 })}
               />
-              <span className="space-look__ends">
-                <span>{lens.ends[0]}</span>
-                <span>{lens.ends[1]}</span>
-              </span>
-            </div>
+            </EndedSlider>
           </Section>
         ))}
         <CardFoot
@@ -222,7 +224,7 @@ export function SpaceLookPicker({
             Randomize
           </Button>
         </CardFoot>
-      </form>
+      </Stack>
     </AnchoredPopover>
   );
 }

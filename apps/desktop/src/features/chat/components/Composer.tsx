@@ -314,7 +314,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
                 event.target.value = "";
               }}
             />
-            <HeightGlide snap={false} pin="start">
+            <HeightGlide snap={false} pin="start" motion="fast">
               <div ref={bodyRef} className="board-composer__body">
                 <ComposerInputRow>
                   <RichTextField

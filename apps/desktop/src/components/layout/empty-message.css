@@ -1,3 +1,33 @@
+.empty-message-host[data-empty-kind="automation"] {
+  height: 100%;
+}
+.empty-message-host[data-empty-kind="memory"] {
+  min-height: 100%;
+  color: var(--ink-soft);
+}
+.empty-message-host[data-empty-kind="automation"] svg {
+  color: var(--muted);
+}
+.empty-message-layout__copy > :is(h1, h2) {
+  color: var(--ink);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-heading);
+}
+.empty-message-layout__copy > h2 {
+  font-size: var(--text-subsection);
+}
+.empty-message-layout__copy > h1 {
+  font-size: var(--text-section);
+  text-wrap: balance;
+}
+.empty-message-layout__copy > p {
+  color: var(--muted);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+}
+.empty-message-layout[data-empty-kind="automation"] .empty-message-layout__copy > p {
+  max-width: 42ch;
+}
 .empty-message-layout {
   display: grid;
   min-width: 0;

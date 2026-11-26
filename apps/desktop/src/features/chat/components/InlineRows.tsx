@@ -1,8 +1,13 @@
-import { Button } from "@/components/ui/Button";
 import { prefetchSession } from "@/actions/prefetch";
 import { useRowMenu } from "@/components/ui/rowMenu";
 import { SpaceName } from "@/components/domain/space-mark/SpaceName";
-import { WorkList, WorkListRow } from "@/components/layout/WorkList";
+import {
+  WorkList,
+  WorkListFrame,
+  WorkListPlaceholder,
+  WorkListRow,
+  WorkListSkeletonRow
+} from "@/components/layout/WorkList";
 import { sessionByRef } from "@/stores/session-sets";
 import type { MenuEntry } from "@/lib/menu/model";
 import { createContext, memo, use, useCallback, useRef, useState } from "react";
@@ -36,13 +41,9 @@ import { showNotice } from "@/lib/toast/toast";
 import { switchSession } from "@/actions/sessions";
 import { formatRelativePast } from "@/lib/format/format";
 import { setDragPayload, type DragPayload } from "@/lib/dom/drag";
-import { DragDropVertical } from "@/components/icons";
 import "@/components/ui/work-rows.css";
-import "@/components/layout/authored-rows.css";
-import "@/features/chat/components/inline-rows.css";
 import { useLatest } from "@/lib/react/useLatest";
 import { reportActionFailure } from "@/lib/format/actionFailure";
-import { CORNER } from "@/components/layout/corners";
 import { useMirror } from "@/lib/react/useMirror";
 import { SPACE_TASK_SOURCE_KIND } from "@/lib/protocolValues/spaces";
 import {
@@ -78,13 +79,7 @@ function rowDrag(item: DragPayload, label: string) {
 
 export function InlineRowsPlaceholder({ body }: { readonly body: string }): React.JSX.Element {
   const lines = body.split("\n").filter((line) => line.trim().length > 0).length;
-  return (
-    <div className="inline-rows" {...CORNER.menu} aria-hidden>
-      {Array.from({ length: Math.min(Math.max(lines, 1), INLINE_ROWS_MAX_LINES) }, (_, index) => (
-        <div key={index} className="inline-rows__skeleton" {...CORNER.fill} />
-      ))}
-    </div>
-  );
+  return <WorkListPlaceholder rows={Math.min(Math.max(lines, 1), INLINE_ROWS_MAX_LINES)} />;
 }
 
 export const InlineRows = memo(function InlineRows({ body }: { readonly body: string }) {
@@ -119,37 +114,30 @@ export const InlineRows = memo(function InlineRows({ body }: { readonly body: st
   const shown = refs.slice(0, count);
   return (
     <RowNames value={report}>
-      <div className="inline-rows" {...CORNER.menu} data-reveal-scope>
-        <Button
-          variant="bare"
-          className="inline-rows__grip"
-          data-reveal
-          aria-label={`Drag all ${refs.length} rows`}
-          draggable
-          onDragStart={(event) => {
-            const sessions = useStore.getState().sessions;
-            const carried = refs.flatMap(
-              (ref): { readonly item: DragPayload; readonly label: string }[] => {
-                if (ref.kind !== INLINE_ROW_REF_KIND.ref) return [];
-                const destination = ref.destination;
-                const label = names.current.get(ref.href) ?? ref.href;
-                if (destination.kind !== APP_DESTINATION_REF_KIND.session)
-                  return [{ item: { kind: "ref", label, href: ref.href }, label }];
-                const session = sessionByRef(sessions, destination.session_ref);
-                return session
-                  ? [{ item: { kind: "chat", session_id: session.session_id }, label }]
-                  : [];
-              }
-            );
-            setDragPayload(
-              event.dataTransfer,
-              carried.map((row) => row.item),
-              carried.map((row) => row.label).join("\n")
-            );
-          }}
-        >
-          <DragDropVertical aria-hidden />
-        </Button>
+      <WorkListFrame
+        dragLabel={`Drag all ${refs.length} rows`}
+        onDragStart={(event) => {
+          const sessions = useStore.getState().sessions;
+          const carried = refs.flatMap(
+            (ref): { readonly item: DragPayload; readonly label: string }[] => {
+              if (ref.kind !== INLINE_ROW_REF_KIND.ref) return [];
+              const destination = ref.destination;
+              const label = names.current.get(ref.href) ?? ref.href;
+              if (destination.kind !== APP_DESTINATION_REF_KIND.session)
+                return [{ item: { kind: "ref", label, href: ref.href }, label }];
+              const session = sessionByRef(sessions, destination.session_ref);
+              return session
+                ? [{ item: { kind: "chat", session_id: session.session_id }, label }]
+                : [];
+            }
+          );
+          setDragPayload(
+            event.dataTransfer,
+            carried.map((row) => row.item),
+            carried.map((row) => row.label).join("\n")
+          );
+        }}
+      >
         <WorkList ref={scroller}>
           {shown.map((ref, index) => (
             <InlineRow
@@ -158,7 +146,7 @@ export const InlineRows = memo(function InlineRows({ body }: { readonly body: st
             />
           ))}
         </WorkList>
-      </div>
+      </WorkListFrame>
     </RowNames>
   );
 });
@@ -239,7 +227,7 @@ function InlineWorkRow({ itemId }: { readonly itemId: string }) {
   useRowName(entityHref("task", itemId), item?.text);
   if (item === undefined) {
     return phase === LOAD_PHASE.loading ? (
-      <div className="inline-rows__skeleton" {...CORNER.fill} aria-hidden />
+      <WorkListSkeletonRow />
     ) : (
       <UnresolvedRow label="A Task" state="Archived" />
     );

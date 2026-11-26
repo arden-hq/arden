@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Stack } from "@/components/layout/Layout";
 
 export function BlockHeader({
   title,
@@ -8,9 +9,9 @@ export function BlockHeader({
   readonly subtitle?: ReactNode;
 }): React.JSX.Element {
   return (
-    <div className="au-header">
+    <Stack gap="hair">
       <div className="au-header__title">{title}</div>
       {subtitle ? <div className="au-header__sub">{subtitle}</div> : null}
-    </div>
+    </Stack>
   );
 }

@@ -2,6 +2,7 @@ import { upperFirst } from "@arden-hq/std/text";
 import { type ReactNode } from "react";
 import type { Automation } from "@/api/types";
 import { Button } from "@/components/ui/Button";
+import { GlanceActions, GlanceExtra, GlanceSub } from "@/components/layout/GlanceBoard";
 import { InlineMarkup } from "@/components/ui/InlineMarkup";
 import {
   dueLine,
@@ -14,7 +15,6 @@ import {
 import { lastCompletedLine } from "@/domain/automation/agentRun";
 import { headline } from "@/domain/automation/automationOutcome";
 import { formatRelativeFromNow } from "@/lib/format/format";
-import "@/features/automations/components/automations-home.css";
 import { HOME_TAG, isBlocked, latestFailed } from "@/features/automations/lib/home";
 
 const WAITING_ON_CONNECTION = "connection";
@@ -45,34 +45,30 @@ export function TileSub({
       const request =
         a.waiting_on === WAITING_ON_CONNECTION ? "connection required" : "approval required";
       return (
-        <span className="automation-home__sub">
+        <GlanceSub>
           {chat ? link(a, request, () => onOpenChannel(chat.session_id)) : "open to continue"}
-        </span>
+        </GlanceSub>
       );
     }
     case HOME_TAG.failing:
       return (
-        <span className="automation-home__sub">
+        <GlanceSub>
           {link(a, isBlocked(a) ? "the reason" : "the error", () => onOpenLatestRun(a.task_id))}
           {`, ${lastCompletedLine(a) ?? "no success yet"}`}
-        </span>
+        </GlanceSub>
       );
     case HOME_TAG.next:
-      return (
-        <span className="automation-home__sub" title={triggerLine(a)}>
-          {dueLine(a.next_run_at as string, now)}
-        </span>
-      );
+      return <GlanceSub title={triggerLine(a)}>{dueLine(a.next_run_at as string, now)}</GlanceSub>;
     case HOME_TAG.now:
       return (
-        <span className="automation-home__sub">
+        <GlanceSub>
           {chat && a.system === null
             ? link(a, runningFor(a, now), () => onOpenChannel(chat.session_id))
             : runningFor(a, now)}
-        </span>
+        </GlanceSub>
       );
     case HOME_TAG.still:
-      return <span className="automation-home__sub">never run</span>;
+      return <GlanceSub>never run</GlanceSub>;
     case HOME_TAG.new:
       return null;
   }
@@ -84,7 +80,7 @@ export function TileExtra({ tile, cols }: { tile: HomeTile; cols: number }): Rea
     case HOME_TAG.failing:
       if (cols < 8) return null;
       return (
-        <span className="automation-home__extra">
+        <GlanceExtra>
           {a.recent_statuses.length ? <span>Last runs: {runsLine(a.recent_statuses)}</span> : null}
           {a.last_result ? (
             <span>
@@ -93,12 +89,12 @@ export function TileExtra({ tile, cols }: { tile: HomeTile; cols: number }): Rea
             </span>
           ) : null}
           <span>{triggerLine(a)}</span>
-        </span>
+        </GlanceExtra>
       );
     case HOME_TAG.next:
       if (cols < 6) return null;
       return (
-        <span className="automation-home__extra">
+        <GlanceExtra>
           {a.last_run_at ? (
             <span>
               {upperFirst(lastCompletedLine(a) ?? "")}
@@ -121,27 +117,27 @@ export function TileExtra({ tile, cols }: { tile: HomeTile; cols: number }): Rea
               ) : null}
             </span>
           ) : null}
-        </span>
+        </GlanceExtra>
       );
     case HOME_TAG.still:
       if (cols < 6) return null;
       return (
-        <span className="automation-home__extra">
+        <GlanceExtra>
           <span>
             made {formatRelativeFromNow(a.created_at)}, {triggerLine(a)}
             {a.next_run_at ? `, due ${formatRelativeFromNow(a.next_run_at)}` : ""}
           </span>
-        </span>
+        </GlanceExtra>
       );
     case HOME_TAG.now:
       if (cols < 6) return null;
       return (
-        <span className="automation-home__extra">
+        <GlanceExtra>
           <span>
             {triggerLine(a)}
             {a.last_run_at ? `, ${lastCompletedLine(a)}` : ""}
           </span>
-        </span>
+        </GlanceExtra>
       );
     case HOME_TAG.needs:
     case HOME_TAG.new:
@@ -162,7 +158,7 @@ export function TileActions({
   switch (tile.tag) {
     case HOME_TAG.failing:
       return (
-        <span className="automation-home__actions" data-tile-actions>
+        <GlanceActions>
           {a.manual_run && (
             <Button variant="primary" size="sm" onClick={() => onRunNow(a)}>
               Run now
@@ -171,17 +167,17 @@ export function TileActions({
           <Button size="sm" onClick={() => onToggle(a)}>
             {a.enabled ? "Pause automation" : "Resume automation"}
           </Button>
-        </span>
+        </GlanceActions>
       );
     case HOME_TAG.next:
     case HOME_TAG.still:
       if (!a.manual_run) return null;
       return (
-        <span className="automation-home__actions" data-tile-actions>
+        <GlanceActions>
           <Button size="sm" onClick={() => onRunNow(a)}>
             Run now
           </Button>
-        </span>
+        </GlanceActions>
       );
     case HOME_TAG.needs:
     case HOME_TAG.new:

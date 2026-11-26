@@ -1,3 +1,5 @@
+import "@/components/layout/overhang.css";
+import "@/components/layout/resize-separator.css";
 import { useRef } from "react";
 import { useAfterLayout } from "@/lib/react/observeLayout";
 import { KEY } from "@/lib/dom/keys";
@@ -10,7 +12,6 @@ export function ResizeSeparator({
   min,
   max,
   reset,
-  className,
   onResize
 }: {
   label: string;
@@ -18,7 +19,6 @@ export function ResizeSeparator({
   min: number;
   max: () => number;
   reset: number;
-  className?: string;
   onResize: (next: number) => void;
 }): React.JSX.Element {
   const separator = useRef<HTMLDivElement>(null);
@@ -29,13 +29,14 @@ export function ResizeSeparator({
   return (
     <div
       role="separator"
+      data-overhang="strip"
       aria-orientation="horizontal"
       aria-label={label}
       tabIndex={0}
       ref={separator}
       aria-valuemin={min}
       aria-valuenow={value}
-      className={className}
+      className="resize-separator"
       onPointerDown={(event) => {
         drag.current = { y: event.clientY, value };
         event.currentTarget.setPointerCapture(event.pointerId);

@@ -10,6 +10,7 @@ import {
   type PartProps
 } from "@arden-hq/answer-ui";
 import { AnswerBlockSnapContext } from "@/features/chat/answer-ui/blockHost";
+import { MetricTile } from "@/components/layout/MetricTile";
 import { LinePlot } from "@/components/ui/charts/LinePlot";
 import { Figure } from "@/features/chat/answer-ui/partKit";
 import { FORMULA_VALUE_KIND } from "@/lib/protocolValues/answer-ui-formula";
@@ -18,22 +19,20 @@ import { PLOT_DATA_KIND } from "@/lib/protocolValues/answer-ui-plot";
 export const FormulaPart: ComponentRenderer<PartProps<"Formula">> = ({ props }) => {
   const value = formulaValue(props.fn, props.vars ?? {});
   return (
-    <div className="inline-summary__cell au-metric">
-      <div className="inline-summary__label">{props.label}</div>
-      <div
-        className="inline-summary__value"
-        title={
-          value.kind === FORMULA_VALUE_KIND.invalid ? `Can’t compute: ${value.reason}` : undefined
-        }
-      >
-        {value.kind === FORMULA_VALUE_KIND.value ? (
+    <MetricTile
+      label={props.label}
+      value={
+        value.kind === FORMULA_VALUE_KIND.value ? (
           <Figure value={value.value} format={props.format ?? "number"} />
         ) : (
           "—"
-        )}
-      </div>
-      {props.hint ? <div className="au-metric__hint">{props.hint}</div> : null}
-    </div>
+        )
+      }
+      valueTitle={
+        value.kind === FORMULA_VALUE_KIND.invalid ? `Can’t compute: ${value.reason}` : undefined
+      }
+      detail={props.hint}
+    />
   );
 };
 

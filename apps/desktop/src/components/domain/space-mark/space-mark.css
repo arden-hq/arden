@@ -7,10 +7,6 @@
 }
 
 .space-mark__pool {
-  position: absolute;
-  inset: -20%;
-  width: 140%;
-  height: 140%;
   pointer-events: none;
 }
 

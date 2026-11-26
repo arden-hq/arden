@@ -7,8 +7,11 @@ import { Button } from "@/components/ui/Button";
 import { Disclosure } from "@/components/ui/Disclosure";
 import { Sparkles } from "@/components/icons";
 import { attemptLabel, cantStartCopy, failureDetails } from "./copy";
-import "@/features/service-status/serviceStatus.css";
 import { ServiceColumn } from "@/components/layout/StatusLayout";
+import { CodeWell } from "@/components/ui/CodeWell";
+import { IconTile } from "@/components/layout/IconTile";
+import { Text } from "@/components/layout/Text";
+import { ViewFill } from "@/components/layout/ViewFill";
 import { ICON } from "@/lib/theme/icons";
 import { CANT_START_ACTION } from "@/features/service-status/copy";
 
@@ -27,16 +30,18 @@ export function ServiceCantStart({
     else void serviceBridge().restart();
   };
   return (
-    <div className="service-fail" role="alert">
+    <ViewFill place="screen" announce="alert">
       <ServiceColumn entrance>
-        <span className="service-fail__mark" aria-hidden>
+        <IconTile>
           <Sparkles size={ICON.XL} />
-        </span>
-        <h1>{copy.title}</h1>
-        <p className="service-fail__what">
+        </IconTile>
+        <Text as="h1" size="display" tone="ink" wrap="balance">
+          {copy.title}
+        </Text>
+        <Text size="note" tone="muted" wrap="balance">
           {copy.lead !== undefined && <b>{copy.lead}</b>}
           {copy.what}
-        </p>
+        </Text>
         <div className="service-fail__acts">
           {screen.retrying ? (
             <Button variant="primary" size="md" disabled>
@@ -55,15 +60,15 @@ export function ServiceCantStart({
             {copied ? "Details copied" : "Copy details"}
           </Button>
         </div>
-        <span className="service-fail__retrying" aria-live="polite">
+        <Text as="span" size="meta" tone="muted" live>
           {attempt === undefined ? "" : attempt.charAt(0).toUpperCase() + attempt.slice(1)}
-        </span>
+        </Text>
         <div className="service-fail__details">
           <Disclosure label="Details" align="center">
-            <div className="service-fail__tech">{details}</div>
+            <CodeWell>{details}</CodeWell>
           </Disclosure>
         </div>
       </ServiceColumn>
-    </div>
+    </ViewFill>
   );
 }

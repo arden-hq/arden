@@ -8,6 +8,14 @@
 }
 .ask-block {
   min-width: 0;
+  font-size: var(--text-body);
+}
+.ask-block :is(.ask-block__choice-label, .ask-block__other-form, .ask-block__status) {
+  font-size: var(--text-body);
+  line-height: var(--leading-reading);
+}
+.ask-block[data-state="open"] {
+  background: var(--card);
 }
 .ask-stack > .ask-block {
   --column-room: calc(var(--chat-line) - var(--border-width));
@@ -18,9 +26,6 @@
 }
 .ask-stack:has(> .ask-block[data-state="open"]) {
   border-color: var(--line-strong);
-}
-.ask-stack > .ask-block[data-state="open"] {
-  background: var(--card);
 }
 .ask-block[data-state="open"] .ask-block__heading {
   font-weight: var(--weight-medium);
@@ -59,7 +64,7 @@
 }
 
 .ask-block__detail {
-  --typeset-size: var(--text-label);
+  --typeset-size: var(--text-body);
   --typeset-leading: var(--leading-reading);
   --typeset-ink: var(--muted);
   margin-block: 0;
@@ -140,7 +145,8 @@
 }
 .ask-block__choice-detail {
   color: var(--muted);
-  font-size: var(--text-metadata);
+  font-size: var(--text-body);
+  line-height: var(--leading-reading);
   text-wrap: pretty;
 }
 .ask-block__choice-label--other {

@@ -91,7 +91,6 @@ export function ChatTerminalLayout({
             min={160}
             max={maximum}
             reset={280}
-            className="chat-terminal-resize"
             onResize={resize}
           />
           <Suspense

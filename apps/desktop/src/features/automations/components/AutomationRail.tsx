@@ -24,7 +24,7 @@ import { automationState } from "@arden-hq/protocol/automations";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
 import { groupAutomations } from "@/features/automations/components/automationGroups";
 import { outcomeLabel } from "@/domain/automation/automationOutcome";
-import { RailRow } from "@/components/workspace/RailRow";
+import { RailRow, RailSearchLabel, RailSearchMeta } from "@/components/workspace/RailRow";
 import { RailList } from "@/components/layout/RailList";
 import { Section } from "@/components/layout/Layout";
 import { AUTOMATION_STATE } from "@/lib/protocolValues/automations";
@@ -111,9 +111,9 @@ function AutomationRow({
       as="div"
       bind={rowHandlers(automation, onSelect, onMenu)}
       active={selected}
-      data-paused={automation.enabled ? undefined : "true"}
+      muted={!automation.enabled}
       title={automationScheduleLabel(automation)}
-      look="automation"
+      look="update"
       mark={<Zap size={ICON.SM} />}
       markData={{ "data-running": automation.running_since != null ? "true" : undefined }}
       label={nameOf(automation)}
@@ -131,18 +131,6 @@ function AutomationRow({
       }
       trailing={<span />}
     />
-  );
-}
-
-function Highlighted({ text, word }: { text: string; word: string }) {
-  const at = word ? text.toLocaleLowerCase().indexOf(word) : -1;
-  if (at < 0) return <>{text}</>;
-  return (
-    <>
-      {text.slice(0, at)}
-      <b className="automation-rail__hit">{text.slice(at, at + word.length)}</b>
-      {text.slice(at + word.length)}
-    </>
   );
 }
 
@@ -166,13 +154,12 @@ function ResultRow({
       bind={rowHandlers(automation, onSelect, onMenu)}
       active={selected}
       title={name}
-      look="automationResult"
       mark={<Zap size={ICON.SM} />}
-      label={<Highlighted text={name} word={word} />}
+      label={<RailSearchLabel text={name} normalizedText={name.toLocaleLowerCase()} query={word} />}
       trailing={
-        <span className="automation-rail__where">
+        <RailSearchMeta format="tabular">
           <InlineMarkup text={outcomeLabel(automation)} />
-        </span>
+        </RailSearchMeta>
       }
     />
   );

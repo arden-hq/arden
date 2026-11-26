@@ -75,11 +75,17 @@ Requests take no body. The endpoint cannot run JavaScript and cannot write to ot
 
 ### Driving the app
 
-`just app test --drive` starts the app on an empty profile in the background (no window, never takes focus) with a debug port, and writes the port to `.local/drive.json`. `just drive <command>` then acts on the main window through the Chrome DevTools Protocol and prints a short result. Pictures and frames go to `.local/drive/`. Use `test` for anything that clicks; `just app dev --drive` drives your real data.
+`just app test --drive` starts the app on an empty profile in the background (no window, never takes focus) with a debug port, and writes its port, flags and renderer URL to `.local/drive-apps/<pid>.json` (a stale entry never reaches another app). Several apps can run side by side: `just drive --app <pid> <command>` picks one, and with exactly one running it is used. `just drive <command>` then acts on the main window through the Chrome DevTools Protocol and prints a short result. Pictures and frames go to `.local/drive/`. Use `test` for anything that clicks; `just app dev --drive` drives your real data.
 
 | Command | What it does |
 | --- | --- |
 | `status`, `stop` | Is a driven app running; quit it |
+| `live browser\|terminal` | On a `--seed` app: send a scripted message through the fake model server and wait for the state: the live browser tab open in its pane, or a running terminal with its drawer open and Stop visible. The agent cursor tag lives in a native view that a hidden window never paints, so it cannot be captured |
+| `open chat\|task\|automation "<title>"` | Open one by its title through the app's own navigation and wait until it has rendered (a chat waits for its transcript, queued messages and approvals) |
+| `touch on\|off` | Touch mode (no hover, coarse pointer, touch points) through the debug port; a background holder keeps it on across commands until `touch off` |
+| `wait [gone] "<selector>"` | Wait for a visible match (or for none to be visible); fails after 30 s (60 s for `gone`) |
+| `reseed` | Restart a `--seed` app on a fresh seeded profile (queued messages, approvals and questions back, touch off) and wait for them; the pid changes |
+| `feedback` | Open the feedback canvas over a capture and draw two marks (a point, and an area left selected with its handles) |
 | `setup` | On a `test` app: skip the welcome screens and sign-in, and open the Main Space |
 | `go main`, `go space <name>`, `go settings [page]` | Navigate the way a person does |
 | `run "<label>"` | Run a ⌘K palette command by its label |

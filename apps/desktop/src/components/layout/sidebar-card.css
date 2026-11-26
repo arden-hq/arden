@@ -1,0 +1,75 @@
+.sidebar-card {
+  position: fixed;
+  left: var(--space-2);
+  z-index: var(--z-shell-rail);
+  display: flex;
+  --rail-space-height: var(--control-size-lg);
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-0-5);
+  padding: var(--space-1);
+  border: 1px solid var(--edge);
+  border-radius: calc(min(var(--r-control), 0.9375rem) + var(--space-1));
+  background: var(--panel);
+  box-shadow: var(--shadow-5);
+  cursor: grab;
+  touch-action: none;
+  transform-origin: left top;
+  opacity: 0;
+  transform: scale(var(--motion-scale-sidebar-card));
+  visibility: hidden;
+  transition:
+    opacity var(--motion-snap) var(--smooth-out),
+    transform var(--motion-snap) var(--smooth-out),
+    visibility 0s linear var(--motion-snap);
+}
+.sidebar-card[data-open="true"] {
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+  transition:
+    opacity var(--motion-base) var(--smooth-out) var(--motion-snap),
+    transform var(--motion-base) var(--ease-snap) var(--motion-snap),
+    visibility 0s;
+}
+.sidebar-card[data-side="right"] {
+  right: var(--space-2);
+  left: auto;
+  transform-origin: right top;
+}
+.sidebar-card[data-dragging="true"] {
+  cursor: grabbing;
+  box-shadow:
+    var(--shadow-5),
+    0 1.125rem 2.5rem -0.75rem var(--shade-45);
+  transition: none;
+}
+.sidebar-card .sidebar-card__button {
+  position: relative;
+  display: grid;
+  width: var(--control-size-lg);
+  height: var(--control-size-lg);
+  flex: none;
+  place-items: center;
+  border-radius: var(--r-icon);
+  color: var(--muted);
+  cursor: inherit;
+}
+.sidebar-card .sidebar-card__button:hover {
+  color: var(--ink);
+  background: var(--state-hover-bg);
+}
+.sidebar-card__sep {
+  width: 1.125rem;
+  flex: none;
+  margin: var(--space-0-5) 0;
+  border-top: 1px solid var(--edge);
+}
+.sidebar-card__app {
+  display: contents;
+}
+
+:where(:root[data-reduce-motion="true"]) :is(.sidebar-card, .sidebar-card[data-open="true"]) {
+  transition-duration: 1ms;
+  transition-delay: 0ms;
+}

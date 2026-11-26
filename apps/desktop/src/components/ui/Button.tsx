@@ -1,3 +1,4 @@
+import "@/components/layout/push.css";
 import {
   createElement,
   useImperativeHandle,
@@ -23,6 +24,7 @@ const BUTTON_VARIANT = {
   secondary: "secondary",
   ghost: "ghost",
   quiet: "quiet",
+  outline: "outline",
   danger: "danger",
   bare: "bare"
 } as const;
@@ -41,6 +43,8 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   leadingIcon?: ButtonIcon | undefined;
   trailingIcon?: ButtonIcon | undefined;
   active?: boolean | undefined;
+  steady?: boolean | "compact" | undefined;
+  push?: boolean | undefined;
   children?: ReactNode | undefined;
   iconOnly?: boolean | undefined;
   iconFootprint?: ButtonPropsIconFootprint | undefined;
@@ -66,7 +70,9 @@ const BUTTON_PROPS_TEXT_ROLE = {
   metadata: "metadata",
   inline: "inline",
   add: "add",
-  toolbar: "toolbar"
+  toolbar: "toolbar",
+  link: "link",
+  name: "name"
 } as const;
 type ButtonPropsTextRole = (typeof BUTTON_PROPS_TEXT_ROLE)[keyof typeof BUTTON_PROPS_TEXT_ROLE];
 
@@ -91,6 +97,8 @@ export function Button({
   leadingIcon: Leading,
   trailingIcon: Trailing,
   active = false,
+  steady = false,
+  push = false,
   iconOnly = false,
   iconTone = "muted",
   iconFootprint,
@@ -140,6 +148,7 @@ export function Button({
         ref={widthRef}
         type={type ?? "button"}
         className={className}
+        data-push={push || undefined}
         onClick={onClick}
         {...rest}
       >
@@ -176,6 +185,7 @@ export function Button({
           : undefined
       }
       data-danger={danger ? "true" : undefined}
+      data-push={push || undefined}
       className={clsx("arden-icon-button", className)}
       onClick={press}
       {...rest}
@@ -192,6 +202,8 @@ export function Button({
       data-tone={tone}
       data-size={size}
       data-active={pressed}
+      data-steady={steady || undefined}
+      data-push={push || undefined}
       data-leading={Leading ? "true" : undefined}
       data-trailing={Trailing ? "true" : undefined}
       aria-busy={busy || undefined}

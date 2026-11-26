@@ -1,4 +1,4 @@
-import { SettingsRows } from "@/components/layout/SettingsRows";
+import { SettingsRows, SettingsValue } from "@/components/layout/SettingsRows";
 import { upperFirst } from "@arden-hq/std/text";
 import type { JSX } from "react";
 import type { PlanWindow } from "@arden-hq/protocol/runs";
@@ -36,7 +36,7 @@ function WindowRow({ window, now }: { window: PlanWindow; now: number }): JSX.El
         <>
           Resets {resetPhrase(window.resets_at, now)}
           {reach !== null && (
-            <span className="usage-plan-warn">
+            <span className="text-warn">
               , at this pace, reaches your {window.pace.limit_percent}% limit{" "}
               {resetPhrase(reach, now)}
             </span>
@@ -44,10 +44,7 @@ function WindowRow({ window, now }: { window: PlanWindow; now: number }): JSX.El
         </>
       }
       control={
-        <MeterField
-          className="usage-plan-level"
-          readout={used >= 100 ? "Used up" : `${used}% used`}
-        >
+        <MeterField bar readout={used >= 100 ? "Used up" : `${used}% used`}>
           <Meter
             value={used}
             tone="level"
@@ -96,9 +93,9 @@ export function PlanLimitsSection(): JSX.Element | null {
           <SettingsSettingRow
             title="Codex credits"
             control={
-              <span className="usage-plan-value">
+              <SettingsValue>
                 {plan.credits === null ? "Not reported" : creditBalance(plan.credits)}
-              </span>
+              </SettingsValue>
             }
           />
         )}

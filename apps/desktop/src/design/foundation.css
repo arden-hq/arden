@@ -315,7 +315,6 @@ button.arden-slider__value {
 }
 .arden-context-menu__sub-glyph {
   width: var(--menu-act-lane);
-  margin-left: auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -495,7 +494,6 @@ button.arden-slider__value {
 }
 
 .arden-context-menu__shortcut {
-  margin-left: auto;
   padding-left: var(--space-3);
   display: inline-flex;
   align-items: center;
@@ -519,7 +517,6 @@ button.arden-slider__value {
   min-width: calc(10rem - 2 * var(--row-inset));
 }
 .arden-context-menu__value {
-  margin-left: auto;
   padding-left: var(--space-3);
   flex: none;
   color: var(--muted);
@@ -947,6 +944,11 @@ button.arden-slider__value {
 .arden-resize-handle {
   outline: none;
 }
+.arden-resize-handle[data-place="rail"] {
+  top: 4.5rem;
+  bottom: 3.625rem;
+  z-index: var(--z-peek);
+}
 .arden-resize-handle:hover::after,
 .arden-resize-handle[data-dragging]::after {
   opacity: 1;
@@ -1074,6 +1076,21 @@ span.arden-button__icon {
 .arden-button[data-variant="quiet"]:hover:where(:not([aria-disabled="true"], [aria-busy="true"])) {
   color: var(--ink);
 }
+.arden-button[data-variant="outline"] {
+  --r-control: var(--r-pill);
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 var(--border-width) var(--line-strong);
+  --button-pad-start: var(--space-2-5);
+  --button-pad-end: var(--space-2-5);
+  font-size: var(--text-metadata);
+  font-weight: var(--weight-medium);
+}
+.arden-button[data-variant="outline"]:hover:where(
+    :not([aria-disabled="true"], [aria-busy="true"])
+  ) {
+  background: color-mix(in oklab, var(--ink) 6%, var(--paper));
+}
 .arden-button[data-variant="danger"] {
   color: var(--danger);
   background: transparent;
@@ -1137,6 +1154,62 @@ span.arden-button__icon {
 
 .arden-button[data-text-role="inline"] {
   font: var(--weight-medium) var(--text-label) / 1.2 var(--sans);
+}
+.arden-button[data-text-role="link"] {
+  --button-pad-start: 0px;
+  --button-pad-end: 0px;
+  min-height: 0;
+  border: 0;
+  color: var(--muted);
+  background: none;
+  box-shadow: none;
+  font: var(--type-label);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.arden-button[data-text-role="link"]:hover:where(:not([aria-disabled="true"], [aria-busy="true"])) {
+  color: var(--ink);
+  background: none;
+  box-shadow: none;
+}
+.arden-button[data-text-role="name"] {
+  --button-pad-start: 0px;
+  --button-pad-end: 0px;
+  min-height: 0;
+  min-inline-size: 0;
+  overflow: hidden;
+  border: 0;
+  color: inherit;
+  background: none;
+  box-shadow: none;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.arden-button[data-text-role="name"]:hover:where(:not([aria-disabled="true"], [aria-busy="true"])) {
+  color: inherit;
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.arden-button[data-steady] {
+  min-inline-size: var(--button-steady-min, 7.3125rem);
+}
+.arden-button[data-steady="true"] {
+  font-variant-numeric: tabular-nums;
+}
+.arden-button[data-steady="compact"] {
+  --button-steady-min: 4.5rem;
+}
+.arden-button[data-tone="accent"][data-active="true"] {
+  background: var(--accent-soft);
+  box-shadow:
+    var(--shadow-2),
+    inset 0 0 0 1px color-mix(in oklab, var(--accent) 50%, transparent);
 }
 .arden-button[data-tone="accent"][data-variant] {
   color: var(--accent-ink);
@@ -1342,11 +1415,6 @@ textarea.arden-field {
   appearance: none;
   -webkit-appearance: none;
   transition: background var(--motion-snap) var(--smooth-out);
-}
-.switch-control::before {
-  content: "";
-  position: absolute;
-  inset: -0.25rem -0.1875rem;
 }
 .switch-control:disabled {
   cursor: not-allowed;
@@ -1646,11 +1714,6 @@ html[data-corners="square"] .switch-control-knob {
   transition:
     color var(--motion-snap) var(--smooth-out),
     background var(--motion-snap) var(--smooth-out);
-}
-.badge__remove::before {
-  content: "";
-  position: absolute;
-  inset: -6px;
 }
 .badge__remove:hover {
   color: var(--ink);
@@ -2028,6 +2091,9 @@ html[data-corners="square"] .switch-control-knob {
   gap: var(--space-1-5);
   min-width: 0;
 }
+.arden-meter-field[data-compact] {
+  width: 8rem;
+}
 .arden-meter-field__head {
   display: flex;
   gap: var(--space-2);
@@ -2036,7 +2102,6 @@ html[data-corners="square"] .switch-control-knob {
   white-space: nowrap;
 }
 .arden-meter-field__readout {
-  margin-left: auto;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -2338,7 +2403,7 @@ html[data-corners="square"] .switch-control-knob {
 :root[data-presented="false"] .icon-spin,
 :root[data-presented="false"] .status-mark[data-kind="dot"][data-live],
 :root[data-presented="false"] .browser-preview-glow__light[data-active],
-:root[data-presented="false"] .hand-note__looking::after,
+:root[data-presented="false"] .pending-text::after,
 :root[data-presented="false"] .notch-bar > i {
   animation-play-state: paused !important;
 }

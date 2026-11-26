@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/Button";
+import { CloseButton } from "@/components/ui/CloseButton";
 import { withFileNames } from "@arden-hq/protocol/chat";
 import { isImeKey } from "@/lib/dom/keyboard";
 import { shortcutCaps } from "@/lib/shell/shortcuts";
@@ -7,7 +8,7 @@ import { memo, useRef, useState, type ComponentProps } from "react";
 import { AnimatePresence, motion, useAnimationControls, useIsPresent } from "motion/react";
 import { usePresenceInert } from "@/lib/motion/presence";
 import { useShallow } from "zustand/react/shallow";
-import { ArrowTurnForward, ChevronDown, PencilEdit02, X } from "@/components/icons";
+import { ArrowTurnForward, ChevronDown, PencilEdit02 } from "@/components/icons";
 import {
   cancelQueuedMessageUndoable,
   moveQueuedMessage,
@@ -40,6 +41,8 @@ import { useEventListener } from "@/lib/react/useEventListener";
 import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
 import { useMirror } from "@/lib/react/useMirror";
 import { KEY } from "@/lib/dom/keys";
+import { withCssVars } from "@/lib/dom/cssVars";
+import "@/components/layout/lead.css";
 
 interface QueueCardProps {
   onEdit: (message: QueuedMessage) => void;
@@ -174,9 +177,10 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
         className="board-queue-stack"
         role="list"
         aria-label="Queued messages"
-        initial={{ opacity: 0 }}
+        initial={{ opacity: 0, "--queue-item-height": `${QUEUE_ITEM_HEIGHT_PX}px` }}
         animate={{
           opacity: 1,
+          "--queue-item-height": `${QUEUE_ITEM_HEIGHT_PX}px`,
           height: stackExpanded ? expandedStackHeight : collapsedStackHeight
         }}
         exit={{ opacity: 0, transition: EXIT_FAST }}
@@ -193,6 +197,8 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
             <Button
               variant="bare"
               className="board-queue-stack__gutter board-queue-stack__collapse"
+              data-lead="row"
+              style={withCssVars({ "--lead-height": "var(--queue-item-height)" })}
               onPointerDown={(event) => event.stopPropagation()}
               onClick={(event) => {
                 event.stopPropagation();
@@ -229,6 +235,7 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
                   key={message.clientId}
                   role="listitem"
                   className="board-queue-stack__item"
+                  data-plate="queued"
                   data-status={message.status}
                   tabIndex={0}
                   onKeyDown={(event) => {
@@ -323,7 +330,8 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
                     >
                       <PencilEdit02 size={ICON.SM} />
                     </Button>
-                    <Button
+                    <CloseButton
+                      glyph="sm"
                       variant="bare"
                       onPointerDown={(event) => event.stopPropagation()}
                       onClick={(event) => {
@@ -334,9 +342,7 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
                       }}
                       aria-label="Remove queued message"
                       title="Remove from queue"
-                    >
-                      <X size={ICON.SM} />
-                    </Button>
+                    />
                   </span>
                 </QueuePresenceArticle>
               );

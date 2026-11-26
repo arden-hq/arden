@@ -209,3 +209,18 @@
     pointer-events: auto;
   }
 }
+
+.arden-meter-field[data-bar] {
+  width: var(--bar-width);
+  max-width: 100%;
+}
+.settings-value {
+  color: var(--ink-soft);
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+[data-settings-row="data"] .list-row__detail b {
+  color: var(--ink-soft);
+  font-weight: var(--weight-medium);
+}

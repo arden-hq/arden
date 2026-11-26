@@ -8,7 +8,7 @@ import { DetailPlaceholder } from "@/components/ui/EmptyState";
 import { ListError } from "@/components/ui/ListColumn";
 import { WikiLinkContext, type WikiLinkHandlers } from "@/lib/markdown/wikilink";
 import { MemoryFindBar } from "@/features/memory/components/MemoryFindBar";
-import { ReadingDocument } from "@/components/layout/ReadingDocument";
+import { ReadingPage } from "@/components/layout/ReadingDocument";
 import { Properties } from "@/components/ui/Properties";
 import type { Frontmatter } from "@/lib/markdown/frontmatter";
 import { stripCites } from "@/features/memory/lib/format";
@@ -99,49 +99,46 @@ export function MemoryNote({
     >
       <MemoryFindBar scrollerRef={scrollerRef} />
       <EdgeScroll ref={scrollerRef} data-memory-note-scroll look={EDGE_SCROLL_LOOK.note}>
-        <div className="mw-page reading-column">
-          <div className="mw-note-crumb" data-memory-note-crumb>
-            {crumbOf(summary.path)}
-          </div>
-          <ReadingDocument
-            heading={<h1 className="mw-note-title">{title}</h1>}
-            properties={
-              detail && (
-                <Properties
-                  frontmatter={detail.frontmatter}
-                  hidden={SYSTEM_PROPS}
-                  editable={onFrontmatterChange != null}
-                  onChange={onFrontmatterChange}
+        <ReadingPage
+          kind="read"
+          title={title}
+          crumb={crumbOf(summary.path)}
+          properties={
+            detail && (
+              <Properties
+                frontmatter={detail.frontmatter}
+                hidden={SYSTEM_PROPS}
+                editable={onFrontmatterChange != null}
+                onChange={onFrontmatterChange}
+              />
+            )
+          }
+          notice={
+            contentNotice && (
+              <div className="rounded-card bg-surface-soft px-3 py-2 text-sm text-muted">
+                {contentNotice}
+              </div>
+            )
+          }
+        >
+          {noteView === LOAD_PHASE.error && contentError && (
+            <ListError title="Couldn’t load this note" message={contentError} onRetry={onRetry} />
+          )}
+          {noteView === LOAD_PHASE.loading && (
+            <LoadingMark shown={noteSlot.shown} label="Loading the note…" block />
+          )}
+          {noteView === LOAD_PHASE.ready && (
+            <>
+              <WikiLinkContext.Provider value={wikiHandlers}>
+                <Markdown
+                  content={withoutTitleHeading(stripCites(content), title)}
+                  className="max-w-none"
+                  externalLinkFavicons
                 />
-              )
-            }
-            notice={
-              contentNotice && (
-                <div className="rounded-card bg-surface-soft px-3 py-2 text-sm text-muted">
-                  {contentNotice}
-                </div>
-              )
-            }
-          >
-            {noteView === LOAD_PHASE.error && contentError && (
-              <ListError title="Couldn’t load this note" message={contentError} onRetry={onRetry} />
-            )}
-            {noteView === LOAD_PHASE.loading && (
-              <LoadingMark shown={noteSlot.shown} label="Loading the note…" block />
-            )}
-            {noteView === LOAD_PHASE.ready && (
-              <>
-                <WikiLinkContext.Provider value={wikiHandlers}>
-                  <Markdown
-                    content={withoutTitleHeading(stripCites(content), title)}
-                    className="max-w-none"
-                    externalLinkFavicons
-                  />
-                </WikiLinkContext.Provider>
-              </>
-            )}
-          </ReadingDocument>
-        </div>
+              </WikiLinkContext.Provider>
+            </>
+          )}
+        </ReadingPage>
       </EdgeScroll>
     </article>
   );

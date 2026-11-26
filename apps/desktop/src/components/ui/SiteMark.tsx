@@ -1,7 +1,9 @@
+import type { ReactNode } from "react";
 import { File01 } from "@/components/icons";
 import { StatusMark } from "@/components/ui/StatusMark";
 import { ICON } from "@/lib/theme/icons";
 import { URL_PROTOCOL } from "@/lib/dom/urlProtocol";
+import "@/components/layout/site-mark-stack.css";
 
 export function SiteMark({
   url,
@@ -21,6 +23,7 @@ export function SiteMark({
         kind="dot"
         tone="accent"
         ringed
+        corner
         className="browser-mark-slot__agent"
         label="Arden is using this tab"
       />
@@ -53,4 +56,8 @@ function SiteGlyph({ url, favicon }: { url: string; favicon: string | null }) {
       {(host[0] ?? "?").toUpperCase()}
     </span>
   );
+}
+
+export function SiteMarkStack({ children }: { children: ReactNode }): React.JSX.Element {
+  return <span className="site-mark-stack">{children}</span>;
 }

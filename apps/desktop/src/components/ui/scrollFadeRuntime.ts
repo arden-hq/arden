@@ -8,6 +8,11 @@ interface FadeReach {
 }
 
 export const SCROLL_FADE = "scroll-fade";
+export const SCROLL_FADE_OPTIONS = {
+  className: SCROLL_FADE,
+  columnReverse: CSS_FLEX_DIRECTION.columnReverse,
+  childListType: MUTATION_RECORD_TYPE.childList
+} as const;
 
 interface ScrollFadeRuntime {
   readonly watchFade: (scroller: HTMLElement, reach?: FadeReach) => () => void;
@@ -15,10 +20,10 @@ interface ScrollFadeRuntime {
 }
 
 export function createScrollFadeRuntime({
-  className
-}: {
-  readonly className: string;
-}): ScrollFadeRuntime {
+  className,
+  columnReverse,
+  childListType
+}: typeof SCROLL_FADE_OPTIONS): ScrollFadeRuntime {
   function fadeReach(
     scrollTop: number,
     scrollHeight: number,
@@ -89,7 +94,7 @@ export function createScrollFadeRuntime({
       const styles = getComputedStyle(scroller);
       start = parseFloat(styles.getPropertyValue("--scroll-edge-start")) || 0;
       end = parseFloat(styles.getPropertyValue("--scroll-edge-end")) || 0;
-      reversed = styles.flexDirection === CSS_FLEX_DIRECTION.columnReverse;
+      reversed = styles.flexDirection === columnReverse;
       write();
     };
     const resize = new ResizeObserver(measure);
@@ -99,11 +104,7 @@ export function createScrollFadeRuntime({
       for (const child of scroller.children) resize.observe(child);
     };
     const rows = new MutationObserver((records) => {
-      if (
-        records.some(
-          (record) => record.type === MUTATION_RECORD_TYPE.childList && record.target === scroller
-        )
-      )
+      if (records.some((record) => record.type === childListType && record.target === scroller))
         watch();
       measure();
     });

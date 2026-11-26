@@ -6,6 +6,7 @@ import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 import { LAYER_ORDER, isEntrySheet, layerOf } from "./css-layers.mjs";
 import { sharedRendererDependencies } from "./scripts/engine.mjs";
+import { readJsonFileSync } from "../../tooling/json-edge.mjs"
 
 const devInlineScriptCsp: Plugin = {
   name: "dev-inline-script-csp",
@@ -29,9 +30,7 @@ const cssLayers: Plugin = {
 
 const pollingWatchWhileNativeWatcherIsDead = { usePolling: true, interval: 300 };
 
-const APP_VERSION = JSON.parse(
-  readFileSync(fileURLToPath(new URL("./package.json", import.meta.url)), "utf8"),
-).version as string;
+const APP_VERSION = readJsonFileSync(fileURLToPath(new URL("./package.json", import.meta.url))).version as string;
 
 const fileProtocolRelativeBase = "./";
 

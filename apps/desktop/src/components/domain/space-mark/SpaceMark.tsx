@@ -1,3 +1,4 @@
+import "@/components/layout/overhang.css";
 import "@/components/domain/space-mark/space-mark.css";
 import { useRef } from "react";
 import { useSubscription } from "@/lib/react/useSubscription";
@@ -70,7 +71,7 @@ export function SpaceMark({
       data-state={state}
       style={withCssVars({ "--space-mark-size": `${size}px` })}
     >
-      <canvas ref={canvas} className="space-mark__pool" />
+      <canvas ref={canvas} className="space-mark__pool" data-overhang="bleed" />
     </span>
   );
 }

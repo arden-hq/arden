@@ -1,5 +1,9 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { join, relative } from "node:path"
+import { readJsonFileSync } from "./json-edge.mjs"
+import { PUNCTUATION } from "./node-values.mjs"
+
+const MOTION_TOKEN_SOURCE = "motion"
 
 export const LAYOUT_FOREIGN = /visualization\.css$/
 export const FEATURE_CSS = /^apps\/desktop\/src\/(?:features|app)\//
@@ -22,7 +26,7 @@ const EXTERNAL = new Map([
 export async function reportTokenReferences({ css, ts, text, lineOf, src, root }) {
   const { MOTION_CSS_VARIABLES } = await import(join(src, "lib/motion/tokens.ts"))
 
-  const declared = new Map(Object.keys(MOTION_CSS_VARIABLES).map((name) => [name, "motion"]))
+  const declared = new Map(Object.keys(MOTION_CSS_VARIABLES).map((name) => [name, MOTION_TOKEN_SOURCE]))
   const read = new Map()
   const note = (map, name, where) => map.has(name) || map.set(name, where)
 
@@ -32,8 +36,8 @@ export async function reportTokenReferences({ css, ts, text, lineOf, src, root }
       let depth = 1
       let at = match.index + match[0].length
       while (depth > 0 && at < body.length) {
-        if (body[at] === "{") depth++
-        else if (body[at] === "}") depth--
+        if (body[at] === PUNCTUATION.openBrace) depth++
+        else if (body[at] === PUNCTUATION.closeBrace) depth--
         at++
       }
       spans.push([match.index, at])
@@ -72,7 +76,7 @@ export async function reportTokenReferences({ css, ts, text, lineOf, src, root }
     ([name]) => !declared.has(name) && !EXTERNAL.has(name) && !inFamily(name) && !name.endsWith("-")
   )
   const unread = [...declared].filter(
-    ([name, where]) => where !== "motion" && !read.has(name) && !inFamily(name)
+    ([name, where]) => where !== MOTION_TOKEN_SOURCE && !read.has(name) && !inFamily(name)
   )
 
   for (const [name, where] of undeclared)
@@ -95,9 +99,9 @@ export const selectorsOf = (list) => {
   let start = 0
   for (let i = 0; i < list.length; i++) {
     const c = list[i]
-    if (c === "(" || c === "[") depth++
-    else if (c === ")" || c === "]") depth--
-    else if (c === "," && depth === 0) {
+    if (c === PUNCTUATION.openParen || c === PUNCTUATION.openBracket) depth++
+    else if (c === PUNCTUATION.closeParen || c === PUNCTUATION.closeBracket) depth--
+    else if (c === PUNCTUATION.comma && depth === 0) {
       out.push(list.slice(start, i))
       start = i + 1
     }
@@ -111,8 +115,8 @@ export const subjectOf = (selector, { conditions = false } = {}) => {
   const s = selector.trim()
   for (let i = 0; i < s.length; i++) {
     const c = s[i]
-    if (c === "(" || c === "[") depth++
-    else if (c === ")" || c === "]") depth--
+    if (c === PUNCTUATION.openParen || c === PUNCTUATION.openBracket) depth++
+    else if (c === PUNCTUATION.closeParen || c === PUNCTUATION.closeBracket) depth--
     else if (depth === 0 && /[\s>+~]/.test(c)) start = i + 1
   }
   let subject = s.slice(start)
@@ -120,8 +124,8 @@ export const subjectOf = (selector, { conditions = false } = {}) => {
   for (let at = subject.search(/:(?:has|not)\(/); at !== -1; at = subject.search(/:(?:has|not)\(/)) {
     let end = at + 5
     for (let level = 1; end < subject.length && level > 0; end++) {
-      if (subject[end] === "(") level++
-      else if (subject[end] === ")") level--
+      if (subject[end] === PUNCTUATION.openParen) level++
+      else if (subject[end] === PUNCTUATION.closeParen) level--
     }
     subject = subject.slice(0, at) + subject.slice(end)
   }
@@ -130,7 +134,7 @@ export const subjectOf = (selector, { conditions = false } = {}) => {
 
 export const shrinkOnly = ({ root, forbidden }, name, counts, over) => {
   const path = join(root, `tooling/baselines/${name}.json`)
-  const baseline = JSON.parse(readFileSync(path, "utf8"))
+  const baseline = readJsonFileSync(path)
   if (process.argv.includes(`--reseed=${name}`))
     writeFileSync(path, `${JSON.stringify(Object.fromEntries(Object.entries(counts).sort()), null, 2)}\n`)
   else if (process.argv.includes("--update")) {

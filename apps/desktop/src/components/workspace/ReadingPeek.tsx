@@ -1,5 +1,6 @@
 import { createPortal } from "react-dom";
-import { SurfaceBody, SurfaceFoot, SurfaceHead, SurfaceNav } from "@/components/layout/Layout";
+import { SurfaceBody, SurfaceHead, SurfaceNav } from "@/components/layout/Layout";
+import { SurfaceFoot } from "@/components/layout/SurfaceFoot";
 import type { ReactNode } from "react";
 import { PeekSurface } from "@/components/workspace/PeekSurface";
 

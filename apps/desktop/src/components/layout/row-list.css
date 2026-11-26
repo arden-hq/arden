@@ -97,7 +97,7 @@
     :disabled,
     [aria-disabled="true"]
   ) {
-  color: var(--ink);
+  color: var(--row-selected-ink, var(--ink));
   background: var(--state-selected-bg);
 }
 .list-row:is([aria-selected="true"], [aria-checked="true"]) {

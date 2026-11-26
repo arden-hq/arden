@@ -31,7 +31,6 @@ import { ChatFindBar } from "@/features/chat/components/ChatFindBar";
 import { isRunCopy } from "@/domain/chat/sessionPresentation";
 import { SpacePill } from "@/features/chat/components/SpacePill";
 import "@/features/chat/chat-reading.css";
-import "@/features/chat/chat-reports.css";
 import { bindChatInset } from "@/lib/navigation/chatLanding";
 import {
   CHAT_BOTTOM_READER,
@@ -210,7 +209,7 @@ export function Chat({
           <div className="relative z-[var(--z-sticky)] flex-none">
             <ChatHeader
               actions={
-                <div className="board-chat__actions arden-icon-row">
+                <div className="arden-icon-row">
                   <BrowserPagesControl sessionId={sessionId} />
                 </div>
               }

@@ -3,7 +3,6 @@ import { useMutationState } from "@/hooks/useMutationState";
 import { Spinner } from "@/components/ui/Spinner";
 import { ICON } from "@/lib/theme/icons";
 import { useCallback, useRef, useState } from "react";
-import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import { Dialog } from "@/components/ui/Dialog";
 import { feedbackBridge, serviceBridge } from "@/lib/desktop/bridge";
 import { useServiceAbout } from "@/lib/desktop/serviceAbout";
@@ -15,18 +14,24 @@ import {
   SERVICE_SCREEN_KIND
 } from "@/lib/desktop/serviceScreen";
 import { isRecord } from "@arden-hq/std/json";
-import { MOTION, ROUTE_FADE_TRANSITION } from "@/lib/motion/tokens";
 import { Button } from "@/components/ui/Button";
 import { Check, Cloud } from "@/components/icons";
 import { prepareCapture, settledScreen } from "./capture";
 import type { Report } from "./model";
-import "@/features/feedback/problemReport.css";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { Checkbox } from "@/components/ui/Checkbox";
-import { CheckboxRow, CheckboxRows, CheckboxPreview } from "@/components/layout/CheckboxRows";
+import {
+  CheckboxPreview,
+  CheckboxRow,
+  CheckboxRowAction,
+  CheckboxRows
+} from "@/components/layout/CheckboxRows";
 import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Textarea";
-import { ProblemReportLayout } from "@/components/layout/ProblemReportLayout";
+import { Outcome } from "@/components/layout/Outcome";
+import { Stack } from "@/components/layout/Layout";
+import { Caption } from "@/components/ui/Caption";
+import { RedactedText } from "@/components/layout/RedactedText";
 import { InlineError } from "@/components/ui/InlineError";
 import { cutText } from "@arden-hq/std/text";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
@@ -34,6 +39,8 @@ import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { FEEDBACK_RECEIPT_STATUS } from "@/features/feedback/model";
+
+const FORM_ID = "problem-report-form";
 
 const PHASE = {
   closed: "closed",
@@ -65,7 +72,6 @@ export function ProblemReport(): React.JSX.Element | null {
   const [shot, setShot] = useState<string | undefined>();
   const [preview, setPreview] = useState(false);
   const { error, fail: setError } = useMutationState();
-  const reducedMotion = useReducedMotionConfig() ?? false;
 
   const attemptRef = useRef(0);
   const close = useCallback(() => {
@@ -160,159 +166,163 @@ export function ProblemReport(): React.JSX.Element | null {
     setItems((current) => ({ ...current, [item]: checked }));
   const shortDetail = cutText(detail, 70);
 
-  const swap = {
-    initial: { opacity: 0 },
-    animate: { opacity: 1 },
-    transition: reducedMotion ? { duration: MOTION.reduced } : ROUTE_FADE_TRANSITION
-  };
+  const sent = view === PHASE.sent || view === PHASE.queued;
 
   return (
-    <Dialog open={shown} onClose={close} size="md" ariaLabel="Report a problem">
-      <ProblemReportLayout>
-        <AnimatePresence initial={false}>
-          {view === PHASE.sent || view === PHASE.queued ? (
-            <motion.div className="problem-sheet__done" key="done" {...swap}>
-              <div className="problem-sheet__ok" role="status">
-                {view === PHASE.sent ? <Check size={ICON.MD} /> : <Cloud size={ICON.MD} />}
-                {view === PHASE.sent
-                  ? "Thanks, we got it."
-                  : "Saved. We’ll send it when you’re online."}
-              </div>
-              <p>{doneNote(view, email.trim())}</p>
-              <div className="problem-sheet__foot">
-                <span className="problem-sheet__left" />
-                <Button variant="primary" size="md" onClick={close}>
-                  Done
-                </Button>
-              </div>
-            </motion.div>
-          ) : (
-            <motion.form
-              key="form"
-              {...swap}
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (!busy && sendable) void send();
-              }}
+    <Dialog
+      open={shown}
+      onClose={close}
+      size="md"
+      ariaLabel="Report a problem"
+      swapKey={sent ? "done" : "form"}
+      header={
+        sent
+          ? undefined
+          : {
+              title: "Report a problem",
+              meta: "Goes to the Arden team. Everything that’s sent is listed below.",
+              stacked: true,
+              closable: false
+            }
+      }
+      footerNote={sent ? undefined : "Also in Send feedback"}
+      footer={
+        sent ? (
+          <Button variant="primary" size="md" onClick={close}>
+            Done
+          </Button>
+        ) : (
+          <>
+            <Button variant="ghost" size="md" disabled={busy} onClick={close}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form={FORM_ID}
+              variant="primary"
+              size="md"
+              disabled={busy || !sendable}
             >
-              <h4>Report a problem</h4>
-              <p className="problem-sheet__sub">
-                Goes to the Arden team. Everything that’s sent is listed below.
-              </p>
-              <Textarea
-                rows={3}
-                placeholder="What were you doing? (optional)"
-                aria-label="What were you doing?"
-                maxLength={4000}
-                value={comment}
-                disabled={busy}
-                onChange={(event) => setComment(event.target.value)}
+              {busy ? (
+                <>
+                  <Spinner tone="current" delay={false} />
+                  Sending…
+                </>
+              ) : (
+                "Send"
+              )}
+            </Button>
+          </>
+        )
+      }
+    >
+      {sent ? (
+        <Outcome
+          icon={view === PHASE.sent ? <Check size={ICON.MD} /> : <Cloud size={ICON.MD} />}
+          title={
+            view === PHASE.sent ? "Thanks, we got it." : "Saved. We’ll send it when you’re online."
+          }
+          note={doneNote(view, email.trim())}
+        />
+      ) : (
+        <Stack
+          as="form"
+          id={FORM_ID}
+          gap="md"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!busy && sendable) void send();
+          }}
+        >
+          <Textarea
+            rows={3}
+            placeholder="What were you doing? (optional)"
+            aria-label="What were you doing?"
+            maxLength={4000}
+            value={comment}
+            disabled={busy}
+            onChange={(event) => setComment(event.target.value)}
+          />
+          <Stack gap="xs">
+            <Caption as="div">Sent with it</Caption>
+            <CheckboxRows>
+              <CheckboxRow
+                muted={!items.what}
+                checkbox={
+                  <Checkbox checked={items.what} disabled={busy} onChange={toggle("what")} />
+                }
+                label="What went wrong"
+                detail={
+                  <>
+                    <code>{reason}</code>
+                    {shortDetail !== "" && `, ${shortDetail}`}
+                  </>
+                }
               />
-              <div className="problem-sheet__label">Sent with it</div>
-              <CheckboxRows>
-                <CheckboxRow
-                  muted={!items.what}
-                  checkbox={
-                    <Checkbox checked={items.what} disabled={busy} onChange={toggle("what")} />
-                  }
-                  label="What went wrong"
-                  detail={
-                    <>
-                      <code>{reason}</code>
-                      {shortDetail !== "" && `, ${shortDetail}`}
-                    </>
-                  }
-                />
-                <CheckboxRow
-                  muted={!items.app}
-                  checkbox={
-                    <Checkbox checked={items.app} disabled={busy} onChange={toggle("app")} />
-                  }
-                  label="App and Mac"
-                  detail={
-                    <>
-                      Arden {about.version}, {about.system}
-                    </>
-                  }
-                />
-                <CheckboxRow
-                  muted={!items.log}
-                  checkbox={
-                    <Checkbox checked={items.log} disabled={busy} onChange={toggle("log")} />
-                  }
-                  label="Arden’s log"
-                  detail={
-                    log === undefined || log.length === 0
-                      ? "No log on this Mac yet"
-                      : `Last ${log.length} lines, secrets and message text removed`
-                  }
-                  end={
-                    log !== undefined && log.length > 0 ? (
-                      <Button
-                        variant="bare"
-                        className="problem-sheet__peek"
-                        onClick={(event) => {
-                          event.preventDefault();
-                          setPreview(!preview);
-                        }}
-                      >
-                        {preview ? "Hide" : "Preview"}
-                      </Button>
-                    ) : undefined
-                  }
-                />
-                {preview && log !== undefined && (
-                  <CheckboxPreview>
-                    <EdgeScroll look={EDGE_SCROLL_LOOK.logBody} aria-label="Log as sent">
-                      {log.map((line, index) => (
-                        <LogLine key={index} line={line} />
-                      ))}
-                    </EdgeScroll>
-                  </CheckboxPreview>
-                )}
-                <CheckboxRow
-                  muted={!items.screenshot}
-                  checkbox={
-                    <Checkbox
-                      checked={items.screenshot}
-                      disabled={busy || shot === undefined}
-                      onChange={toggle("screenshot")}
-                    />
-                  }
-                  label="Screenshot of this window"
-                  detail={screenshotNote(shot, items.screenshot)}
-                />
-              </CheckboxRows>
-              <div className="problem-sheet__label">Email for a reply (optional)</div>
-              <Input
-                type="email"
-                placeholder="you@example.com"
-                maxLength={254}
-                value={email}
-                disabled={busy}
-                onChange={(event) => setEmail(event.target.value)}
+              <CheckboxRow
+                muted={!items.app}
+                checkbox={<Checkbox checked={items.app} disabled={busy} onChange={toggle("app")} />}
+                label="App and Mac"
+                detail={
+                  <>
+                    Arden {about.version}, {about.system}
+                  </>
+                }
               />
-              {error !== null && <InlineError>{error}</InlineError>}
-              <div className="problem-sheet__foot">
-                <span className="problem-sheet__left">Also in Send feedback</span>
-                <Button variant="ghost" size="md" disabled={busy} onClick={close}>
-                  Cancel
-                </Button>
-                <Button type="submit" variant="primary" size="md" disabled={busy || !sendable}>
-                  {busy ? (
-                    <>
-                      <Spinner tone="current" delay={false} />
-                      Sending…
-                    </>
-                  ) : (
-                    "Send"
-                  )}
-                </Button>
-              </div>
-            </motion.form>
-          )}
-        </AnimatePresence>
-      </ProblemReportLayout>
+              <CheckboxRow
+                muted={!items.log}
+                checkbox={<Checkbox checked={items.log} disabled={busy} onChange={toggle("log")} />}
+                label="Arden’s log"
+                detail={
+                  log === undefined || log.length === 0
+                    ? "No log on this Mac yet"
+                    : `Last ${log.length} lines, secrets and message text removed`
+                }
+                end={
+                  log !== undefined && log.length > 0 ? (
+                    <CheckboxRowAction onClick={() => setPreview(!preview)}>
+                      {preview ? "Hide" : "Preview"}
+                    </CheckboxRowAction>
+                  ) : undefined
+                }
+              />
+              {preview && log !== undefined && (
+                <CheckboxPreview>
+                  <EdgeScroll look={EDGE_SCROLL_LOOK.logBody} aria-label="Log as sent">
+                    {log.map((line, index) => (
+                      <RedactedText key={index} text={line} />
+                    ))}
+                  </EdgeScroll>
+                </CheckboxPreview>
+              )}
+              <CheckboxRow
+                muted={!items.screenshot}
+                checkbox={
+                  <Checkbox
+                    checked={items.screenshot}
+                    disabled={busy || shot === undefined}
+                    onChange={toggle("screenshot")}
+                  />
+                }
+                label="Screenshot of this window"
+                detail={screenshotNote(shot, items.screenshot)}
+              />
+            </CheckboxRows>
+          </Stack>
+          <Stack gap="xs">
+            <Caption as="div">Email for a reply (optional)</Caption>
+            <Input
+              type="email"
+              placeholder="you@example.com"
+              maxLength={254}
+              value={email}
+              disabled={busy}
+              onChange={(event) => setEmail(event.target.value)}
+            />
+          </Stack>
+          {error !== null && <InlineError>{error}</InlineError>}
+        </Stack>
+      )}
     </Dialog>
   );
 }
@@ -345,21 +355,4 @@ function screenshotNote(shot: string | undefined, ticked: boolean): string {
   return ticked
     ? "This window as it was when you opened the report"
     : "Off. The window only shows this error.";
-}
-
-function LogLine({ line }: { readonly line: string }): React.JSX.Element {
-  const parts = line.split(/(\[removed(?: \d+ (?:chars|items))?\]|\[email\])/);
-  return (
-    <div>
-      {parts.map((part, index) =>
-        index % 2 === 1 ? (
-          <span key={index} className="problem-sheet__rm">
-            {part.slice(1, -1)}
-          </span>
-        ) : (
-          part
-        )
-      )}
-    </div>
-  );
 }

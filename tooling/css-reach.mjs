@@ -1,6 +1,9 @@
 import { relative } from "node:path"
 import { rulesOf, selectorsOf, subjectOf } from "./css-audit.mjs"
 
+const LIST_ROW_CLASS = "list-row"
+
+
 const REACH_PIECES = [
   "list-row", "arden-field", "card-foot", "arden-icon-button", "surface-head", "line", "layout-card",
   "arden-button", "menu-row", "disclosure", "fact-list", "arden-pill-tab", "arden-callout"
@@ -50,7 +53,7 @@ export function countSpacingReaches({ css, root, text, rowScaleOwner, reservedPl
     for (const rule of rulesOf(text(path)))
       for (const selector of selectorsOf(rule.selector))
         for (const cls of REACH_PIECES)
-          if (cls !== "list-row" && bareRule(cls, selector)) pieceOwners.get(cls).add(name)
+          if (cls !== LIST_ROW_CLASS && bareRule(cls, selector)) pieceOwners.get(cls).add(name)
   }
   const reachCounts = {}
   for (const path of css) {

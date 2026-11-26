@@ -1,6 +1,14 @@
 import { execFileSync } from "node:child_process"
 import { existsSync } from "node:fs"
 import path from "node:path"
+import { parseJson } from "./json-edge.mjs"
+
+const LOCKED_LINE = "locked"
+const WORKTREE_COMMAND = Object.freeze({
+  new: "new",
+  done: "done"
+})
+
 
 const BRANCH_PREFIX = "tim/"
 
@@ -34,7 +42,7 @@ const worktrees = () =>
         path: field("worktree"),
         head: field("HEAD"),
         branch: field("branch")?.replace(/^refs\/heads\//, ""),
-        locked: lines.some((line) => line === "locked" || line.startsWith("locked "))
+        locked: lines.some((line) => line === LOCKED_LINE || line.startsWith("locked "))
       }
     })
     .filter((tree) => tree.path !== undefined && tree.path !== mainCheckout)
@@ -46,7 +54,7 @@ const processCwds = () =>
     .map((line) => line.slice(1))
 
 const mergedPr = (branch) => {
-  const prs = JSON.parse(
+  const prs = parseJson(
     output(mainCheckout, "gh", "pr", "list", "--head", branch, "--state", "merged", "--json", "number,headRefOid", "--limit", "1")
   )
   return prs[0]
@@ -128,10 +136,10 @@ const finish = (args) => {
 
 const [command, ...args] = process.argv.slice(2)
 switch (command) {
-  case "new":
+  case WORKTREE_COMMAND.new:
     create(args[0])
     break
-  case "done":
+  case WORKTREE_COMMAND.done:
     finish(args)
     break
   default:

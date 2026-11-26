@@ -14,7 +14,7 @@ import {
   mcpClientImportError
 } from "@/features/settings/lib/mcpSetup";
 import { useMutationState } from "@/hooks/useMutationState";
-import { CardBlock, Section } from "@/components/layout/Layout";
+import { CardBlock, Section, Stack } from "@/components/layout/Layout";
 import { SettingsError, SettingsSettingRow } from "../SettingsPage";
 import { MCP_PRESET_ID, MCP_PRESET_O_AUTH_TYPE } from "@/lib/protocolValues/mcp";
 import { MCP_CLIENT_SOURCE } from "@/lib/desktop/bridgeValues";
@@ -137,7 +137,7 @@ export function McpClientSetup({
             title={appTitle(source, title)}
             detail={appDetail(source, title)}
             control={
-              <div className="flex flex-wrap gap-2">
+              <Stack row>
                 {hasAccount &&
                   (source === MCP_CLIENT_SOURCE.arden || source === MCP_CLIENT_SOURCE.custom) && (
                     <Button size="sm" disabled={busy} onClick={() => void run(connect)}>
@@ -147,7 +147,7 @@ export function McpClientSetup({
                 <Button size="sm" disabled={busy || source === undefined} onClick={importClient}>
                   {busy ? "Setting up…" : appAction(source)}
                 </Button>
-              </div>
+              </Stack>
             }
           />
           <CardBlock>
@@ -159,7 +159,7 @@ export function McpClientSetup({
             {appId === MCP_CLIENT_APP.github && (
               <pre className="overflow-x-auto">{mcpOAuthRedirectUri}</pre>
             )}
-            <div className="flex flex-wrap gap-2">
+            <Stack row>
               {appId === MCP_CLIENT_APP.slack && (
                 <Button size="sm" variant="quiet" disabled={busy} onClick={copyManifest}>
                   {copied ? "Copied" : "Copy app manifest"}
@@ -181,7 +181,7 @@ export function McpClientSetup({
               >
                 Open {title} apps
               </Button>
-            </div>
+            </Stack>
             <p>
               {appId === MCP_CLIENT_APP.github
                 ? "Copy the Client ID from General and create a Client Secret under Credentials."

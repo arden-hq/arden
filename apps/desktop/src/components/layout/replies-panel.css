@@ -1,16 +1,20 @@
 .layout-replies {
+  --reply-shadow-room: var(--space-1-5);
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2-5);
+  gap: calc(var(--space-2-5) - var(--reply-shadow-room));
   min-block-size: 0;
 }
 .layout-replies__rows {
+  --hang-start: var(--column-room);
+  --hang-end: var(--column-room);
   display: flex;
   flex-direction: column;
   gap: var(--space-2-5);
   min-block-size: 0;
   overflow-y: auto;
+  padding: var(--reply-shadow-room) var(--column-room);
 }
 .layout-replies__origin {
   flex: none;

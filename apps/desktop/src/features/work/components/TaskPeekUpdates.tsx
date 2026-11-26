@@ -1,3 +1,5 @@
+import { TaskNoteBody } from "@/components/layout/TaskNote";
+import { Card } from "@/components/layout/Layout";
 import type { Ref } from "react";
 import { previewMarkup } from "@arden-hq/protocol/chat";
 import type {
@@ -16,12 +18,12 @@ import { Markdown } from "@/components/ui/Markdown";
 import { MoreRow } from "@/components/ui/PanelRows";
 import { WORK_STATE, type WorkState } from "@/domain/work/workState";
 import { SPACE_TASK_STATUS } from "@/lib/protocolValues/spaces";
-import { HistoryList } from "./HistoryList";
+import { DatedEntries } from "@/components/layout/DatedEntries";
 import { TaskEvidence, type TaskEvidenceHandle } from "./TaskEvidence";
 import { TaskMoveChat } from "./TaskMoveChat";
 import { taskLatestUpdate } from "./TaskPeekSections";
 
-type HistoryEntries = React.ComponentProps<typeof HistoryList>["entries"];
+type HistoryEntries = React.ComponentProps<typeof DatedEntries>["entries"];
 
 export function TaskPeekUpdates({
   item,
@@ -79,44 +81,46 @@ export function TaskPeekUpdates({
       )}
       {latest !== null || approvals.length > 0 ? (
         <section className="task-peek__result" data-hangs="">
-          {latest !== null &&
-            taskLatestUpdate({
-              title: item.status === SPACE_TASK_STATUS.done ? "Result" : "Latest update",
-              at: latest.at,
-              copied,
-              onCopy: () => onCopy(latest.text),
-              body:
-                record !== null ? (
-                  <div className="task-peek__note">
-                    <WikiLinks>
-                      <Markdown content={record.text} className="typeset-compact" />
-                    </WikiLinks>
-                  </div>
-                ) : (
-                  result && <TaskResultContent result={result} surface="peek" />
-                )
-            })}
-          <GooglePermissionIssues
-            approvals={approvals.map((approval) => ({
-              toolName: approval.tool_name,
-              presentation: approval.presentation
-            }))}
-            mutable={mutable}
-          />
-          {approvals.map((approval) => (
-            <TaskApproval
-              key={JSON.stringify([approval.run_id, approval.tool_call_id])}
-              approval={approval}
+          <Card>
+            {latest !== null &&
+              taskLatestUpdate({
+                title: item.status === SPACE_TASK_STATUS.done ? "Result" : "Latest update",
+                at: latest.at,
+                copied,
+                onCopy: () => onCopy(latest.text),
+                body:
+                  record !== null ? (
+                    <TaskNoteBody kind="update">
+                      <WikiLinks>
+                        <Markdown content={record.text} className="typeset-compact" />
+                      </WikiLinks>
+                    </TaskNoteBody>
+                  ) : (
+                    result && <TaskResultContent result={result} surface="peek" />
+                  )
+              })}
+            <GooglePermissionIssues
+              approvals={approvals.map((approval) => ({
+                toolName: approval.tool_name,
+                presentation: approval.presentation
+              }))}
               mutable={mutable}
             />
-          ))}
+            {approvals.map((approval) => (
+              <TaskApproval
+                key={JSON.stringify([approval.run_id, approval.tool_call_id])}
+                approval={approval}
+                mutable={mutable}
+              />
+            ))}
+          </Card>
         </section>
       ) : (
         !saidSomething && <p className="task-peek__muted">No updates yet.</p>
       )}
       <TaskEvidence ref={evidence} task={item} attachments={attachments} mutable={mutable} />
       <Section label="Earlier" fold>
-        <HistoryList entries={recent} />
+        <DatedEntries label="Task history" entries={recent} />
         {earlier.hidden > 0 && <MoreRow hidden={earlier.hidden} onShow={earlier.unfold} />}
       </Section>
       <TaskMoveChat task={item} mutable={mutable} choosing={choosingChat} onClose={closeMove} />

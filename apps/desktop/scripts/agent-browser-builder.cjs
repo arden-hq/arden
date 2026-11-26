@@ -3,6 +3,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { assetFor } = require("../electron/agent-browser-manifest.cjs");
+const { ARCH } = require("../../../tooling/node-values.mjs");
 
 async function digest(filePath) {
   const body = await fs.readFile(filePath);
@@ -79,7 +80,7 @@ async function verifyRipgrepTarget(context, resourcesDir) {
 async function verifyLlamaTarget(resourcesDir, arch) {
   const binary = path.join(resourcesDir, "server", "llama", "llama-server");
   const archs = execFileSync("lipo", ["-archs", binary], { encoding: "utf8" }).trim().split(/\s+/);
-  const expected = arch === "x64" ? "x86_64" : arch;
+  const expected = arch === ARCH.x64 ? "x86_64" : arch;
   if (!archs.includes(expected)) {
     throw new Error(`llama-server is built for ${archs.join(", ")}, not ${expected}`);
   }
@@ -87,7 +88,7 @@ async function verifyLlamaTarget(resourcesDir, arch) {
 
 async function afterPack(context) {
   const arch = ELECTRON_ARCH[context.arch];
-  if (arch === undefined || arch === "universal") {
+  if (arch === undefined || arch === ARCH.universal) {
     throw new Error(`unsupported Electron target architecture: ${context.arch}`);
   }
   const resourcesDir = resourcesDirForPack(context);

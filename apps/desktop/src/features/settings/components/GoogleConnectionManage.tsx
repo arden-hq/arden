@@ -28,7 +28,7 @@ import {
 import { ToolsSection } from "@/features/settings/components/mcp/ToolsSection";
 import { openAuthorization } from "@/lib/desktop/openAuthorization";
 import { useMutationState } from "@/hooks/useMutationState";
-import { CardBlock, Stack, Section } from "@/components/layout/Layout";
+import { CardBlock, Section, Stack } from "@/components/layout/Layout";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
 import {
   GOOGLE_AUTHORIZATION_STATUS,
@@ -98,7 +98,7 @@ export function GoogleConnectionManage({
   }
 
   return (
-    <div className="settings-subview">
+    <Stack gap="view">
       <SettingsSubPage
         title={clientSettings ? "Google sign-in" : meta.label}
         backLabel="Connections"
@@ -196,7 +196,7 @@ export function GoogleConnectionManage({
                     {clientSettings && (
                       <CardBlock>
                         <p>Client updated. Reconnect the Google services you use.</p>
-                        <div className="flex flex-wrap gap-2">
+                        <Stack row>
                           {GOOGLE_SERVICES.map((target) => (
                             <Button
                               key={target}
@@ -207,7 +207,7 @@ export function GoogleConnectionManage({
                               Connect {GOOGLE_SERVICE_META[target].label}
                             </Button>
                           ))}
-                        </div>
+                        </Stack>
                       </CardBlock>
                     )}
                     {!clientSettings && (
@@ -260,7 +260,7 @@ export function GoogleConnectionManage({
         </Section>
       )}
       {!clientSettings && <ToolsSection sources={[service]} />}
-    </div>
+    </Stack>
   );
 }
 

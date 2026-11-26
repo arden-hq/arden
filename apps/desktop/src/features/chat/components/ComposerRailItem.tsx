@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
 import { motion, useReducedMotionConfig } from "motion/react";
 import clsx from "clsx";
-import { X } from "@/components/icons";
-import { Button } from "@/components/ui/Button";
+import { Stack } from "@/components/layout/Layout";
+import { CloseButton } from "@/components/ui/CloseButton";
 import { composerSectionMotion } from "@/features/chat/lib/composerMotion";
-import { ICON } from "@/lib/theme/icons";
 
 const RAIL_TONE = { plain: "plain", accent: "accent" } as const;
 type RailTone = (typeof RAIL_TONE)[keyof typeof RAIL_TONE];
@@ -42,11 +41,9 @@ export function ComposerRailItem({
       {icon}
       {children}
       {onClose && (
-        <span className="ml-auto flex shrink-0">
-          <Button iconOnly size="2xs" iconTone="faint" onClick={onClose} title={closeLabel}>
-            <X size={ICON.XS} />
-          </Button>
-        </span>
+        <Stack row nowrap push>
+          <CloseButton iconOnly size="2xs" iconTone="faint" onClick={onClose} title={closeLabel} />
+        </Stack>
       )}
     </motion.div>
   );

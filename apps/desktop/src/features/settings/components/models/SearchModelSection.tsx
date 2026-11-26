@@ -1,4 +1,5 @@
 import { SettingsRows } from "@/components/layout/SettingsRows";
+import { Text } from "@/components/layout/Text";
 import { Meter } from "@/components/ui/Meter";
 import { Fragment, useState, type ReactNode } from "react";
 import type { EmbeddingIndexStatus } from "@arden-hq/protocol/embeddings";
@@ -244,10 +245,10 @@ export function SearchModelSection({
   const endpointSub = (): ReactNode => {
     if (broken)
       return (
-        <span className="model-bad">
+        <Text as="span" size="label" tone="bad">
           The service stopped accepting the key. Until you fix it, search finds pages by their
           words.
-        </span>
+        </Text>
       );
     const needs = tightSub(SEARCH_ENDPOINT_MODEL_ID);
     if (needs !== undefined && endpoint) return needs;
@@ -333,7 +334,9 @@ export function SearchModelSection({
             detail={
               <>
                 {reindex.kind === SEARCH_REINDEX_KIND.fail && (
-                  <span className="model-bad">The search model stopped working. </span>
+                  <Text as="span" size="label" tone="bad">
+                    The search model stopped working.{" "}
+                  </Text>
                 )}
                 {reindex.loading ? (
                   `Loading ${nameOf(reindex.to)}…`

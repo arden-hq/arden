@@ -1,9 +1,12 @@
 import { SkipLink } from "@/components/ui/SkipLink";
 import { useRef, type ReactNode } from "react";
 import { useAfterLayout } from "@/lib/react/observeLayout";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence } from "motion/react";
 import { openBrowserPage } from "@/actions/browserPane";
 import { AppSidebar, AppSidebarCard } from "@/app/AppSidebar";
+import { RailDock } from "@/components/layout/RailDock";
+import { RAIL_DOCK_PLACE } from "@/components/layout/RailDockValues";
+import { SIDEBAR_TRANSITION } from "@/lib/motion/tokens";
 import type { useNativePreview } from "@/app/shell/useNativePreview";
 import type { ShellState } from "@/app/shell/useShellState";
 import { SidebarToggle } from "@/components/domain/SidebarToggle";
@@ -21,7 +24,6 @@ import { ServiceBanner, ServiceUpdating } from "@/features/service-status";
 import { BrowserProcedures } from "@/features/browser-procedures";
 import { SessionSyncMirror } from "@/hooks/useEvents";
 import { useOverlayFootprint } from "@/lib/dom/overlayFootprint";
-import { SIDEBAR_TRANSITION } from "@/lib/motion/tokens";
 import { WORKSPACE_ROUTES } from "@/lib/navigation/workspaceRoutes";
 import type { Route } from "@/lib/shell/route";
 import type { ServiceScreen } from "@/lib/desktop/serviceScreen";
@@ -68,7 +70,6 @@ export function WorkspaceShell({
     document.documentElement.toggleAttribute("data-sidebar-hidden", sidebar.collapsed);
     return () => document.documentElement.removeAttribute("data-sidebar-hidden");
   }, [sidebar.collapsed]);
-  const drawerTransition = SIDEBAR_TRANSITION;
 
   return (
     <>
@@ -77,26 +78,18 @@ export function WorkspaceShell({
       </SkipLink>
       <SessionSyncMirror sessionId={syncSessionId} />
       <div className="window-drag-region" aria-hidden />
-      <motion.div
+      <RailDock
         ref={sidebarPeekRef}
-        className={
-          browser.active && shell.browserFullBleed
-            ? "surface-panel surface-sidebar surface-radius-lg absolute top-2 left-2 bottom-2 z-[var(--z-panel-overlay)] w-[var(--sidebar-width,288px)] max-w-[calc(100vw-1rem)] overflow-hidden"
-            : "workspace-rail-dock absolute top-0 left-0 bottom-0 z-[var(--z-shell)] w-[var(--sidebar-width,288px)] max-w-[100vw] overflow-hidden"
+        place={
+          browser.active && shell.browserFullBleed ? RAIL_DOCK_PLACE.overlay : RAIL_DOCK_PLACE.dock
         }
-        data-collapsed={sidebar.collapsed ? "true" : "false"}
-        initial={false}
-        animate={{ x: sidebar.collapsed ? "-100%" : 0 }}
-        transition={drawerTransition}
-        onAnimationStart={() => sidebar.setDrawerSettled(false)}
-        onAnimationComplete={() => sidebar.setDrawerSettled(sidebar.collapsed)}
-        style={{ pointerEvents: sidebar.collapsed ? "none" : "auto" }}
-        aria-hidden={sidebar.collapsed}
-        inert={sidebar.collapsed}
+        collapsed={sidebar.collapsed}
+        onMoveStart={() => sidebar.setDrawerSettled(false)}
+        onMoveEnd={() => sidebar.setDrawerSettled(sidebar.collapsed)}
       >
         <AppSidebar collapsed={sidebar.collapsed} settled={sidebar.drawerSettled} />
         <SidebarResizeHandle />
-      </motion.div>
+      </RailDock>
       <AppSidebarCard collapsed={sidebar.collapsed} />
       <SidebarToggle
         visible={!shell.ownsRail}
@@ -125,13 +118,13 @@ export function WorkspaceShell({
               ? "true"
               : undefined
           }
-          className="board-shell-content absolute top-0 bottom-0 overflow-hidden bg-bg"
+          className="board-shell-content"
         >
           <WorkspaceStage
             geometryKey={`${sidebar.collapsed}:${sidebarDockSide}:${route.workspace}:${browser.active && !browser.expanded}:${browser.expanded}`}
             routeKey={route.key}
             drawerKey={`${sidebar.collapsed}:${sidebarDockSide}`}
-            drawerTransition={drawerTransition}
+            drawerTransition={SIDEBAR_TRANSITION}
           >
             <WorkspaceRouteHost routeKey={route.key}>{workspacePage(route)}</WorkspaceRouteHost>
           </WorkspaceStage>

@@ -4,9 +4,9 @@ import type {
   UpdateSpaceTaskPatch
 } from "@arden-hq/protocol/spaces/work";
 import type { TaskStopState } from "@/stores/tasks";
+import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { CONTENT_LINE } from "@/components/ui/ListRow";
 import { formatRelativePast } from "@/lib/format/format";
 import {
   STATE_LABEL,
@@ -18,7 +18,7 @@ import {
 } from "@/domain/work/workState";
 import { stopLabel } from "./taskPeekText";
 import { SPACE_TASK_OWNER } from "@/lib/protocolValues/spaces";
-import { StateMark } from "./TaskPeekParts";
+import { TaskStateBar, TaskStateMark } from "@/components/layout/TaskStateBar";
 import { TaskPeekMenu } from "./TaskPeekMenu";
 
 export function TaskPeekStateRow({
@@ -36,7 +36,9 @@ export function TaskPeekStateRow({
   openSource,
   moveToChat,
   addFile,
-  invalidWake
+  invalidWake,
+  live,
+  rule
 }: {
   item: SpaceTask;
   state: WorkState;
@@ -53,38 +55,41 @@ export function TaskPeekStateRow({
   moveToChat: () => void;
   addFile: () => void;
   invalidWake: () => void;
+  live: ReactNode;
+  rule: boolean;
 }): React.JSX.Element {
   const wait = state === WORK_STATE.needsYou ? "you" : waitOf(item);
   return (
-    <div
-      className={`task-peek__state ${CONTENT_LINE}`}
-      data-line=""
-      data-state={state}
-      data-stop={item.stop_kind ?? undefined}
+    <TaskStateBar
+      state={state}
+      stop={item.stop_kind ?? undefined}
+      live={live}
+      rule={rule}
+      badge={
+        wait ? (
+          <Badge tone="warn" size="lg" icon={<TaskStateMark />}>
+            {state === WORK_STATE.needsYou ? STATE_LABEL.needs_you : WAIT_TITLE[wait]}
+            <small>{formatRelativePast(item.updated_at)}</small>
+          </Badge>
+        ) : (
+          <Badge
+            tone={stateTone(state, item.stop_kind)}
+            size="lg"
+            variant="ghost"
+            icon={<TaskStateMark state={state} />}
+          >
+            {STATE_LABEL[state]}
+            <small>
+              {formatRelativePast(
+                run?.running
+                  ? (run.started_at ?? item.updated_at)
+                  : (item.completed_at ?? item.updated_at)
+              )}
+            </small>
+          </Badge>
+        )
+      }
     >
-      {wait ? (
-        <Badge tone="warn" size="lg" icon={<StateMark />}>
-          {state === WORK_STATE.needsYou ? STATE_LABEL.needs_you : WAIT_TITLE[wait]}
-          <small>{formatRelativePast(item.updated_at)}</small>
-        </Badge>
-      ) : (
-        <Badge
-          tone={stateTone(state, item.stop_kind)}
-          size="lg"
-          variant="ghost"
-          icon={<StateMark state={state} />}
-        >
-          {STATE_LABEL[state]}
-          <small>
-            {formatRelativePast(
-              run?.running
-                ? (run.started_at ?? item.updated_at)
-                : (item.completed_at ?? item.updated_at)
-            )}
-          </small>
-        </Badge>
-      )}
-      <span className="task-peek__grow" />
       {state === WORK_STATE.onHold && item.hold !== null && !asking && (
         <Button
           size="sm"
@@ -132,6 +137,6 @@ export function TaskPeekStateRow({
         addFile={addFile}
         invalidWake={invalidWake}
       />
-    </div>
+    </TaskStateBar>
   );
 }

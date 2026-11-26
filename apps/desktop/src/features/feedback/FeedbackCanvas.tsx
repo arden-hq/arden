@@ -1,3 +1,4 @@
+import { AnnotationCanvas, AnnotationPending } from "@/components/layout/Annotation";
 import { useCallback, useRef, useState } from "react";
 import { useOverlayFootprint } from "@/lib/dom/overlayFootprint";
 import { fractionOf, regionBetween, type Frame } from "./capture";
@@ -50,7 +51,7 @@ export function FeedbackCanvas({
   useEventListener(window, "resize", measure);
   const placeable = canAdd && !disabled;
   return (
-    <div ref={canvasRef} className="feedback-canvas" data-feedback-ui>
+    <AnnotationCanvas ref={canvasRef}>
       <div
         ref={frameRef}
         className="feedback-frame"
@@ -99,13 +100,12 @@ export function FeedbackCanvas({
           onLoad={measure}
         />
         {drawing && (
-          <div
-            className="feedback-pending"
-            style={{
-              left: `${drawing.x * 100}%`,
-              top: `${drawing.y * 100}%`,
-              width: `${(drawing.kind === REGION_KIND.area ? drawing.width : 0) * 100}%`,
-              height: `${(drawing.kind === REGION_KIND.area ? drawing.height : 0) * 100}%`
+          <AnnotationPending
+            box={{
+              x: drawing.x,
+              y: drawing.y,
+              width: drawing.kind === REGION_KIND.area ? drawing.width : 0,
+              height: drawing.kind === REGION_KIND.area ? drawing.height : 0
             }}
           />
         )}
@@ -140,6 +140,6 @@ export function FeedbackCanvas({
           )
         )}
       </div>
-    </div>
+    </AnnotationCanvas>
   );
 }

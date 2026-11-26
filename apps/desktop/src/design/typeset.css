@@ -469,41 +469,6 @@ html[data-corners="square"] :is(.md.typeset, .inline-markup) {
   --hang-start: var(--space-1);
 }
 
-.md.typeset .md-table__sort {
-  border: 0;
-  background: none;
-  border-radius: var(--r-row);
-  color: inherit;
-  font: inherit;
-  cursor: default;
-  transition: color var(--motion-snap) var(--smooth-out);
-}
-
-.md.typeset .md-table__sort:hover {
-  color: var(--ink);
-}
-.md.typeset [aria-sort]:not([aria-sort="none"]) .md-table__sort {
-  color: var(--ink);
-}
-
-.md.typeset .md-table__caret {
-  opacity: 0;
-  transform: rotate(90deg);
-  transition:
-    opacity var(--motion-snap) var(--smooth-out),
-    transform var(--motion-snap) var(--smooth-out);
-}
-
-.md.typeset .md-table__sort:hover .md-table__caret {
-  opacity: 0.4;
-}
-.md.typeset [aria-sort]:not([aria-sort="none"]) .md-table__caret {
-  opacity: 1;
-}
-.md.typeset [aria-sort="ascending"] .md-table__caret {
-  transform: rotate(-90deg);
-}
-
 .md.typeset .md-table--tall thead th {
   z-index: 2;
   background-color: var(--typeset-ground, var(--paper));

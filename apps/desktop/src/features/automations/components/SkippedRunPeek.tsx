@@ -3,6 +3,7 @@ import { useMutationState } from "@/hooks/useMutationState";
 import type { AutomationRunSkip } from "@arden-hq/protocol/automations";
 import { ArrowUpRight } from "@/components/icons";
 import { Button } from "@/components/ui/Button";
+import { Stack } from "@/components/layout/Layout";
 import { useLocalModels } from "@/hooks/useModelReads";
 import { linksBridge } from "@/lib/desktop/bridge";
 import { openTaskPeek } from "@/stores/tasks";
@@ -41,17 +42,15 @@ export function SkippedRunPeekBody({
     await run(() => onRunWithEvent());
   };
   return (
-    <>
-      <div className="md typeset typeset-notes">
+    <Stack gap="lg">
+      <div className="md typeset typeset-notes typeset-compact">
         <p>
           <strong>{subject}</strong> {predicate}. It did not match <strong>Run only if</strong>
           {sentences.length === 0
             ? "."
             : ` ${sentences.map((sentence) => quoted(sentence)).join(" or ")}.`}
         </p>
-        <p className="automation-result-peek__quiet">
-          Checked by {checkedBy(skip.backend, models)}.
-        </p>
+        <p className="text-muted">Checked by {checkedBy(skip.backend, models)}.</p>
         {ran !== null && <p>You ran it with this event {ranWhen(ran.at)}.</p>}
         {ran === null && skip.cancelled !== null && (
           <p>
@@ -59,7 +58,7 @@ export function SkippedRunPeekBody({
           </p>
         )}
       </div>
-      <div className="automation-result-peek__actions">
+      <Stack row>
         {skipActions(skip).map((action) => {
           switch (action) {
             case SKIP_ACTION.runWithEvent:
@@ -151,8 +150,8 @@ export function SkippedRunPeekBody({
             }
           }
         })}
-      </div>
-    </>
+      </Stack>
+    </Stack>
   );
 }
 

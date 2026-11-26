@@ -7,6 +7,14 @@
   /* The live line starts on the message text line: a message's own inset (data-column="card"). */
   --trail-inset: var(--space-4);
   --trail-row-gap: 0px;
+  --report-row-gap: var(--chat-group-gap);
+}
+.board-chat [data-report-block] {
+  container-type: inline-size;
+  container-name: report-block;
+}
+.board-chat {
+  --metric-ground: var(--card);
 }
 
 .board-turn {
@@ -191,4 +199,49 @@
 
 .board-chat .arden-button {
   --button-gap: var(--space-1-5);
+}
+.board-chat .md.typeset .chat-reference-line > .destination-link {
+  display: inline-block;
+  max-inline-size: 100%;
+  padding-inline: var(--space-1);
+}
+.board-chat .chat-reference-line .destination-link__icon {
+  display: inline-grid;
+  place-items: center;
+  inline-size: var(--trail-gutter);
+  block-size: var(--trail-gutter);
+  flex: none;
+  margin-inline-end: var(--trail-gap);
+  vertical-align: middle;
+}
+.board-chat .chat-reference-line .destination-link__icon > svg {
+  inline-size: var(--trail-glyph);
+  block-size: var(--trail-glyph);
+  margin-block: 0;
+}
+
+.board-chat {
+  --text-label: var(--text-body);
+}
+
+:root[data-reading-size="small"] :is(.board-chat, .agent-chat-peek) {
+  --reading-scale: 0.928571;
+  --text-body: 13px;
+  --leading-body: 1.538462;
+}
+:root[data-reading-size="large"] :is(.board-chat, .agent-chat-peek) {
+  --reading-scale: 1.071429;
+  --text-body: 15px;
+  --leading-body: 1.466667;
+  --code-font-size: 13px;
+}
+:root[data-reading-size] :is(.board-chat, .agent-chat-peek) {
+  --code-inline-size: var(--code-font-size);
+  --type-body: var(--weight-regular) var(--text-body) / var(--leading-body) var(--sans);
+  --type-chat-title: var(--weight-medium) var(--text-body) / var(--leading-reading) var(--sans);
+  --type-chat-detail: var(--weight-regular) var(--text-body) / var(--leading-reading) var(--sans);
+  --type-trail: var(--weight-regular) var(--text-body) / var(--leading-body) var(--sans);
+  --type-trail-active: var(--weight-medium) var(--text-body) / var(--leading-body) var(--sans);
+  --type-code: var(--weight-regular) var(--code-font-size) / var(--leading-metadata) var(--mono);
+  --activity-answer-gap: calc(var(--space-3) * var(--reading-scale));
 }

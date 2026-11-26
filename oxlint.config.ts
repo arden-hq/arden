@@ -15,7 +15,7 @@ const taste = {
   "no-nested-ternary": "error",
   "prefer-template": "error",
   "no-else-return": "error"
-} as const
+} satisfies Record<string, "error">
 
 const escapeHatches = {
   "typescript/no-explicit-any": "error",

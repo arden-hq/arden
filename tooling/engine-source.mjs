@@ -16,6 +16,7 @@ import {
 import { homedir } from "node:os"
 import path from "node:path"
 import { sharedRendererDependencies } from "../apps/desktop/scripts/engine.mjs"
+import { readJsonFileSync } from "./json-edge.mjs"
 
 const root = path.resolve(import.meta.dirname, "..")
 const manifestPath = path.join(root, "apps/desktop/package.json")
@@ -161,7 +162,7 @@ const pin = (ref = "HEAD") => {
 
 const check = () => {
   const pinned = readPin()
-  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"))
+  const manifest = readJsonFileSync(manifestPath)
   const wrong = ["dependencies", "devDependencies"].flatMap((section) =>
     Object.entries(manifest[section] ?? {})
       .filter(([name]) => name.startsWith("@arden-hq/"))

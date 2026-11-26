@@ -1,108 +1,50 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync, realpathSync } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { AwsClient } from "aws4fetch";
-import { compareVersions } from "./update-smoke.mjs";
-
-const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
-const bucket = "arden-releases";
-const r2Endpoint = "https://b146979a7460f9a43e40a3ef9e10faa5.r2.cloudflarestorage.com";
-const team = "95656N7448";
-const signingName = `Timur Ganiev (${team})`;
-const identity = `Developer ID Application: ${signingName}`;
-
-function run(command, args, options = {}) {
-  return execFileSync(command, args, { cwd: repository, stdio: "inherit", ...options });
-}
-function capture(command, args, options = {}) {
-  return run(command, args, {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-    ...options
-  }).trim();
-}
-
-const require = createRequire(import.meta.url);
-const { releaseChannel, releaseFeedUrl } = require("../../electron/release-channel.cjs");
-const { KEYCHAIN_ACCESS_GROUP } = require("../../electron/browser-passkeys.cjs");
-const {
+import { pathToFileURL } from "node:url";
+import { parseJson, readJsonFile } from "../../../../tooling/json-edge.mjs";
+import { PLATFORM, ARCH, RELEASE_CHANNEL } from "../../../../tooling/node-values.mjs";
+import {
+  KEYCHAIN_ACCESS_GROUP,
+  RELEASE_FILE_NAME,
+  NOTARY_AUTH_KIND,
+  bucket,
+  builderYaml,
+  capture,
   finishedReleaseNotes,
+  identity,
   parseReleaseNotes,
+  releaseFeedUrl,
   releaseNotesBody,
   releaseNotesFile,
-  releaseNotesProblem
-} = require("../../electron/release-notes.cjs");
+  releaseNotesProblem,
+  repository,
+  run,
+  signingName,
+  team
+} from "./release-context.mjs";
+import {
+  assertNoBundledGoogleClient,
+  assertReleaseTag,
+  expectedAssets,
+  releaseVersion,
+  sha256
+} from "./release-manifest.mjs";
+import { publish, stage } from "./release-publish.mjs";
 
-export function releaseVersion(value) {
-  const channel = typeof value === "string" ? releaseChannel(value) : undefined;
-  if (channel === undefined) {
-    throw new Error(
-      `Release version must be X.Y.Z or X.Y.Z-beta.N (got ${JSON.stringify(value)}); see docs/releasing.md`
-    );
-  }
-  return { version: value, prerelease: channel === "beta", channel };
-}
+const BUN_VERSION = "1.4.4";
+const BUNDLE_IDENTIFIER = "com.arden.desktop";
 
-export function assertNoBundledGoogleClient(document) {
-  if (document?.version !== 1 || document.client !== null) {
-    throw new Error(
-      "Release must contain an explicit null Google client; never bundle the developer's client"
-    );
-  }
-}
-
-export function expectedAssets(version) {
-  const { channel } = releaseVersion(version);
-  return [
-    `Arden-${version}-arm64.dmg`,
-    `Arden-${version}-arm64.zip`,
-    `Arden-${version}-arm64.dmg.blockmap`,
-    `Arden-${version}-arm64.zip.blockmap`,
-    `${channel}-mac.yml`,
-    ...(channel === "latest" ? ["beta-mac.yml"] : [])
-  ];
-}
-
-export async function sha256(file) {
-  const hash = createHash("sha256");
-  for await (const bytes of createReadStream(file)) hash.update(bytes);
-  return hash.digest("hex");
-}
-
-export async function verifyManifest(directory) {
-  const manifest = JSON.parse(
-    await readFile(path.join(directory, "release-manifest.json"), "utf8")
-  );
-  const expected = expectedAssets(manifest.version);
-  if (
-    manifest.schema !== 2 ||
-    manifest.arch !== "arm64" ||
-    manifest.bucket !== bucket ||
-    !/^[a-f0-9]{40}$/.test(manifest.sourceCommit) ||
-    !Array.isArray(manifest.assets) ||
-    manifest.assets.length !== expected.length ||
-    manifest.signingTeam !== team ||
-    manifest.notarization !== "stapled-and-assessed" ||
-    manifest.prerelease !== releaseVersion(manifest.version).prerelease
-  )
-    throw new Error("Invalid release manifest");
-  for (const name of expected) {
-    const entry = manifest.assets.find((item) => item.name === name);
-    if (
-      !entry ||
-      !/^[a-f0-9]{64}$/.test(entry.sha256) ||
-      (await sha256(path.join(directory, name))) !== entry.sha256
-    ) {
-      throw new Error(`Missing or modified release asset: ${name}`);
-    }
-  }
-  return manifest;
-}
+const MACOS_COMMAND = Object.freeze({
+  stage: "stage",
+  publish: "publish",
+  check: "check",
+  build: "build"
+});
 
 export function notaryAuth({ profile, env }) {
   const key = {
@@ -121,30 +63,17 @@ export function notaryAuth({ profile, env }) {
 }
 
 const notaryArgs = (auth) =>
-  auth.kind === "profile"
+  auth.kind === NOTARY_AUTH_KIND.profile
     ? ["--keychain-profile", auth.profile]
     : ["--key", auth.path, "--key-id", auth.id, "--issuer", auth.issuer];
 
 const notaryEnv = (auth) =>
-  auth.kind === "profile"
+  auth.kind === NOTARY_AUTH_KIND.profile
     ? { APPLE_KEYCHAIN_PROFILE: auth.profile }
     : { APPLE_API_KEY: auth.path, APPLE_API_KEY_ID: auth.id, APPLE_API_ISSUER: auth.issuer };
 
-export function assertReleaseTag({ tag, version }) {
-  if (tag !== undefined && tag !== `v${version}`)
-    throw new Error(
-      `Tag ${tag} does not match the package version ${version} (expected v${version})`
-    );
-}
-
-function builderYaml(desktop) {
-  const builder = realpathSync(path.join(desktop, "node_modules/electron-builder/package.json"));
-  const library = createRequire(builder).resolve("app-builder-lib/package.json");
-  return createRequire(library)("js-yaml");
-}
-
 function macCheck(auth) {
-  if (process.platform !== "darwin" || process.arch !== "arm64") {
+  if (process.platform !== PLATFORM.darwin || process.arch !== ARCH.arm64) {
     throw new Error("The first release target is Apple Silicon; use a native arm64 Mac");
   }
   const identities = capture("security", ["find-identity", "-v", "-p", "codesigning"]);
@@ -152,7 +81,7 @@ function macCheck(auth) {
     throw new Error(`Signing identity not available: ${identity}`);
   run("xcrun", ["--find", "notarytool"]);
   run("xcrun", ["--find", "swiftc"]);
-  if (capture("bun", ["--version"]) !== "1.4.4") throw new Error("Install Bun 1.4.4");
+  if (capture("bun", ["--version"]) !== BUN_VERSION) throw new Error("Install Bun 1.4.4");
   const [nodeMajor, nodeMinor] = process.versions.node.split(".").map(Number);
   if (nodeMajor < 22 || (nodeMajor === 22 && nodeMinor < 16))
     throw new Error("Use Node 22.16+ or newer");
@@ -180,7 +109,7 @@ export async function archiveSource({ ref, destination, sourceRepository = repos
 async function verifyLooseSignatures(app) {
   const resources = path.join(app, "Contents", "Resources");
   const llama = (await readdir(path.join(resources, "server", "llama"))).filter(
-    (name) => name !== "LICENSE"
+    (name) => name !== RELEASE_FILE_NAME.license
   );
   if (!llama.includes("llama-server")) throw new Error("Packaged app has no llama-server");
   const native = await readdir(path.join(resources, "native"));
@@ -227,7 +156,7 @@ async function passkeySigning({ desktop, temporary }) {
   const profile = path.join(desktop, "electron/signing/arden-developer-id.provisionprofile");
   if (!KEYCHAIN_ACCESS_GROUP.startsWith(`${team}.`))
     throw new Error("The passkey keychain group must belong to the signing team");
-  const granted = JSON.parse(
+  const granted = parseJson(
     capture("/bin/sh", [
       "-c",
       'security cms -D -i "$0" | plutil -extract Entitlements json -o - -',
@@ -308,7 +237,7 @@ export function releaseConfig({ pkg, directory, commit, notes, passkeys }) {
   };
 }
 
-async function build({ ref, profile, output, tag }) {
+export async function build({ ref, profile, output, tag }) {
   const auth = notaryAuth({ profile, env: process.env });
   if (!auth)
     throw new Error(
@@ -319,7 +248,7 @@ async function build({ ref, profile, output, tag }) {
   try {
     const { source, commit } = await archiveSource({ ref, destination: temporary });
     const desktop = path.join(source, "apps/desktop");
-    const pkg = JSON.parse(await readFile(path.join(desktop, "package.json"), "utf8"));
+    const pkg = await readJsonFile(path.join(desktop, "package.json"));
     const { version, channel, prerelease } = releaseVersion(pkg.version);
     assertReleaseTag({ tag, version });
     const notesText = await readFile(path.join(source, releaseNotesFile(version)), "utf8").catch(
@@ -365,7 +294,7 @@ async function build({ ref, profile, output, tag }) {
     await writeFile(configPath, JSON.stringify(config, null, 2));
     run("node", ["scripts/stage-google-oauth.mjs"], { cwd: desktop, env });
     assertNoBundledGoogleClient(
-      JSON.parse(await readFile(path.join(desktop, "dist/google-oauth-client.json"), "utf8"))
+      await readJsonFile(path.join(desktop, "dist/google-oauth-client.json"))
     );
     for (const app of ["slack", "github"])
       run("node", [`scripts/stage-${app}-oauth.mjs`, "--required"], { cwd: desktop, env });
@@ -382,7 +311,7 @@ async function build({ ref, profile, output, tag }) {
       version
     });
     assertNoBundledGoogleClient(
-      JSON.parse(await readFile(path.join(desktop, "dist/google-oauth-client.json"), "utf8"))
+      await readJsonFile(path.join(desktop, "dist/google-oauth-client.json"))
     );
     run("bun", ["run", "typecheck"], { cwd: desktop, env });
     run(
@@ -403,7 +332,7 @@ async function build({ ref, profile, output, tag }) {
       const filename = `${provider}-oauth-client.json`;
       const staged = await readFile(path.join(desktop, "dist", filename), "utf8");
       const packaged = await readFile(path.join(app, "Contents/Resources", filename), "utf8");
-      if (packaged !== staged || JSON.parse(packaged) === null)
+      if (packaged !== staged || parseJson(packaged) === null)
         throw new Error(`Packaged ${provider} app credentials do not match the validated defaults`);
     }
     await verifyApple(app);
@@ -417,7 +346,7 @@ async function build({ ref, profile, output, tag }) {
       capture("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleShortVersionString", plist]) !==
         version ||
       capture("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleIdentifier", plist]) !==
-        "com.arden.desktop"
+        BUNDLE_IDENTIFIER
     ) {
       throw new Error("Packaged application identity/version does not match release");
     }
@@ -446,7 +375,7 @@ async function build({ ref, profile, output, tag }) {
         throw new Error(`Updater metadata does not match ${name}`);
       }
     }
-    if (channel === "latest")
+    if (channel === RELEASE_CHANNEL.latest)
       await writeFile(
         path.join(directory, "beta-mac.yml"),
         await readFile(path.join(directory, "latest-mac.yml"))
@@ -484,204 +413,6 @@ async function build({ ref, profile, output, tag }) {
   }
 }
 
-const stagingPrefix = (version) => `staging/${releaseVersion(version).version}/`;
-const feedPrefix = (channel) => `mac/${channel}/`;
-const stableDmg = "Arden-latest-arm64.dmg";
-
-export function stagePlan(version) {
-  return [...expectedAssets(version), "SHA256SUMS", "release-manifest.json"].map((name) => ({
-    name,
-    key: `${stagingPrefix(version)}${name}`
-  }));
-}
-
-/**
- * @param {{ version: string, liveBeta: string | undefined }} input
- * @returns {ReadonlyArray<"latest" | "beta">}
- */
-export function publishChannels({ version, liveBeta }) {
-  const { channel } = releaseVersion(version);
-  if (channel === "beta") return ["beta"];
-  const betaAhead =
-    liveBeta !== undefined &&
-    releaseChannel(liveBeta) === "beta" &&
-    compareVersions(liveBeta, version) > 0;
-  return betaAhead ? ["latest"] : ["latest", "beta"];
-}
-
-/**
- * @param {string} version
- * @param {ReadonlyArray<"latest" | "beta">} [channels] publishChannels; the version's own by default
- */
-export function publishPlan(version, channels = [releaseVersion(version).channel]) {
-  const from = (name) => `${stagingPrefix(version)}${name}`;
-  const zip = `Arden-${version}-arm64.zip`;
-  const dmg = `Arden-${version}-arm64.dmg`;
-  return channels.flatMap((channel) => {
-    const to = (name) => `${feedPrefix(channel)}${name}`;
-    const metadata = `${channel}-mac.yml`;
-    return [
-      ...[zip, `${zip}.blockmap`, dmg, `${dmg}.blockmap`].map((name) => ({
-        kind: "copy",
-        from: from(name),
-        to: to(name),
-        cache: "immutable"
-      })),
-      { kind: "verify", zip: to(zip), metadata: from(metadata) },
-      { kind: "copy", from: from(dmg), to: to(stableDmg), cache: "revalidate" },
-      { kind: "copy", from: from(metadata), to: to(metadata), cache: "revalidate" }
-    ];
-  });
-}
-
-const cacheControl = {
-  immutable: "public, max-age=31536000, immutable",
-  revalidate: "no-cache"
-};
-
-function contentType(name) {
-  if (name.endsWith(".dmg")) return "application/x-apple-diskimage";
-  if (name.endsWith(".zip")) return "application/zip";
-  if (name.endsWith(".yml")) return "text/yaml; charset=utf-8";
-  if (name.endsWith(".json")) return "application/json";
-  if (name === "SHA256SUMS") return "text/plain; charset=utf-8";
-  return "application/octet-stream";
-}
-
-export function releaseBucket(env) {
-  if (!env.R2_ACCESS_KEY_ID || !env.R2_SECRET_ACCESS_KEY)
-    throw new Error(
-      "Set R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY (the arden-releases upload key)"
-    );
-  const client = new AwsClient({
-    accessKeyId: env.R2_ACCESS_KEY_ID,
-    secretAccessKey: env.R2_SECRET_ACCESS_KEY,
-    service: "s3",
-    region: "auto"
-  });
-  const url = (key) => `${r2Endpoint}/${bucket}/${key}`;
-  const send = async (key, init, allowed = []) => {
-    const response = await client.fetch(url(key), init);
-    if (!response.ok && !allowed.includes(response.status))
-      throw new Error(`${init.method ?? "GET"} ${key} failed: HTTP ${response.status}`);
-    return response;
-  };
-  return {
-    async head(key) {
-      const response = await send(key, { method: "HEAD" }, [404]);
-      if (response.status === 404) return undefined;
-      return { sha256: response.headers.get("x-amz-meta-sha256") ?? undefined };
-    },
-    async put(key, body, { sha256: digest, cache }) {
-      await send(key, {
-        method: "PUT",
-        body,
-        headers: {
-          "content-type": contentType(key),
-          "cache-control": cacheControl[cache],
-          "x-amz-meta-sha256": digest
-        }
-      });
-    },
-    async copy(from, to, { sha256: digest, cache }) {
-      await send(to, {
-        method: "PUT",
-        headers: {
-          "x-amz-copy-source": `/${bucket}/${from}`,
-          "x-amz-metadata-directive": "REPLACE",
-          "content-type": contentType(to),
-          "cache-control": cacheControl[cache],
-          "x-amz-meta-sha256": digest
-        }
-      });
-    },
-    async text(key) {
-      return (await send(key, { method: "GET" })).text();
-    },
-    async textIfAny(key) {
-      const response = await send(key, { method: "GET" }, [404]);
-      return response.status === 404 ? undefined : response.text();
-    },
-    async sha512(key) {
-      const response = await send(key, { method: "GET" });
-      if (!response.body) throw new Error(`${key} has no body`);
-      const digest = createHash("sha512");
-      for await (const bytes of response.body) digest.update(bytes);
-      return digest.digest("base64");
-    }
-  };
-}
-
-async function stage({ version, directory }) {
-  if (!directory) throw new Error("stage requires --directory (the verified build output)");
-  const manifest = await verifyManifest(path.resolve(directory));
-  if (manifest.version !== version)
-    throw new Error(`${directory} holds ${manifest.version}, not ${version}`);
-  const sums = manifest.assets.map((item) => `${item.sha256}  ${item.name}\n`).join("");
-  if ((await readFile(path.join(directory, "SHA256SUMS"), "utf8")) !== sums)
-    throw new Error("SHA256SUMS changed");
-  const releases = releaseBucket(process.env);
-  const { channel } = releaseVersion(version);
-  if (await releases.head(`${feedPrefix(channel)}Arden-${version}-arm64.zip`))
-    throw new Error(`${version} is already published; stage a new version instead`);
-  for (const { name, key } of stagePlan(version)) {
-    const file = path.join(directory, name);
-    await releases.put(key, await readFile(file), {
-      sha256: await sha256(file),
-      cache: "revalidate"
-    });
-    console.log(`Uploaded ${key}`);
-  }
-  console.log(
-    `Staged ${version} at ${stagingPrefix(version)}. Nothing is published yet: the Release workflow smoke-tests it, then publishes.`
-  );
-}
-
-async function publish({ version }) {
-  const releases = releaseBucket(process.env);
-  const manifest = JSON.parse(
-    await releases.text(`${stagingPrefix(version)}release-manifest.json`)
-  );
-  if (manifest.version !== version) throw new Error(`Staged manifest is for ${manifest.version}`);
-  const digests = new Map(manifest.assets.map((item) => [item.name, item.sha256]));
-  const yaml = builderYaml(path.join(repository, "apps/desktop"));
-  const betaFile = await releases.textIfAny(`${feedPrefix("beta")}beta-mac.yml`);
-  const offered = betaFile === undefined ? undefined : yaml.load(betaFile)?.version;
-  const liveBeta = typeof offered === "string" ? offered : undefined;
-  const channels = publishChannels({ version, liveBeta });
-  const plan = publishPlan(version, channels);
-  for (const step of plan) {
-    if (step.kind !== "copy") continue;
-    const source = await releases.head(step.from);
-    if (!source || source.sha256 !== digests.get(path.posix.basename(step.from)))
-      throw new Error(`Staged file missing or changed: ${step.from}`);
-  }
-  for (const step of plan) {
-    if (step.kind === "verify") {
-      const metadata = yaml.load(await releases.text(step.metadata));
-      if (metadata?.version !== version)
-        throw new Error(`Staged ${step.metadata} names another version`);
-      const name = path.posix.basename(step.zip);
-      const entry = metadata.files?.find((item) => item.url === name);
-      if (!entry || entry.sha512 !== (await releases.sha512(step.zip)))
-        throw new Error(`${step.zip} does not match ${step.metadata}; the feed was not switched`);
-      console.log(`Verified ${step.zip} against ${step.metadata}`);
-      continue;
-    }
-    const digest = digests.get(path.posix.basename(step.from));
-    if (step.cache === "immutable") {
-      const existing = await releases.head(step.to);
-      if (existing?.sha256 === digest) continue;
-      if (existing)
-        throw new Error(`${step.to} exists with other contents; refusing to replace it`);
-    }
-    await releases.copy(step.from, step.to, { sha256: digest, cache: step.cache });
-    console.log(`Published ${step.to}`);
-  }
-  for (const live of channels)
-    console.log(`Arden ${version} is live on the ${live} channel (${releaseFeedUrl(live)}).`);
-}
-
 export function parseArgs(args) {
   const [command = "help", ...rest] = args;
   const options = {};
@@ -693,7 +424,7 @@ export function parseArgs(args) {
     help: []
   };
   if (!allowed[command]) throw new Error(`Unknown command: ${command}`);
-  if (command === "stage" || command === "publish") {
+  if (command === MACOS_COMMAND.stage || command === MACOS_COMMAND.publish) {
     const [version] = rest.splice(0, 1);
     if (version === undefined || version.startsWith("--"))
       throw new Error(`${command} requires a version`);
@@ -718,15 +449,16 @@ export function parseArgs(args) {
 
 async function main() {
   const { command, options } = parseArgs(process.argv.slice(2));
-  if (command === "check")
+  if (command === MACOS_COMMAND.check)
     return macCheck(notaryAuth({ profile: options.profile, env: process.env }));
-  if (command === "build") return build({ ref: "HEAD", ...options });
-  if (command === "stage") return stage(options);
-  if (command === "publish") return publish(options);
+  if (command === MACOS_COMMAND.build) return build({ ref: "HEAD", ...options });
+  if (command === MACOS_COMMAND.stage) return stage(options);
+  if (command === MACOS_COMMAND.publish) return publish(options);
   console.log(
     `Arden macOS release pipeline (Apple Silicon)\n\n  node apps/desktop/scripts/release/macos.mjs check [--profile NAME]\n  node apps/desktop/scripts/release/macos.mjs build [--profile NAME] [--ref COMMIT] [--tag vX.Y.Z] [--output DIR]\n  node apps/desktop/scripts/release/macos.mjs stage VERSION --directory DIR\n  node apps/desktop/scripts/release/macos.mjs publish VERSION\n\nWithout --profile, build notarizes with APPLE_API_KEY (.p8 path), APPLE_API_KEY_ID and APPLE_API_ISSUER.\nBuild uses committed source only, in an isolated temporary directory. Stage uploads to staging/VERSION/ and publishes nothing;\npublish moves a staged version into the live feed. Both read R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY.`
   );
 }
+
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   main().catch((error) => {
     console.error(error.message);

@@ -1,0 +1,40 @@
+.view-fill {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+.view-fill[data-place="column"] {
+  display: flex;
+  flex-direction: column;
+}
+
+.view-fill[data-place="notice"] {
+  display: grid;
+  place-items: center;
+}
+
+.view-fill__notice {
+  width: min(32rem, calc(100% - 2rem));
+  color: var(--muted);
+}
+
+.view-fill__main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.view-fill:is([data-place="screen"], [data-place="cover"]) {
+  position: fixed;
+  display: grid;
+  place-items: center;
+  padding: var(--space-10);
+  overflow: visible;
+}
+.view-fill[data-place="cover"] {
+  z-index: var(--z-sheet);
+}

@@ -1,3 +1,5 @@
+import "@/components/layout/hit-reach.css";
+import "@/components/layout/badge-on-media.css";
 import type { CSSProperties, ReactNode, Ref } from "react";
 import clsx from "clsx";
 import { X } from "@/components/icons";
@@ -19,6 +21,7 @@ interface BadgeProps {
   inheritText?: boolean;
   wrap?: boolean;
   strong?: boolean;
+  onMedia?: boolean;
   className?: string;
   style?: CSSProperties;
   title?: string;
@@ -38,6 +41,7 @@ export function Badge({
   inheritText = false,
   wrap = false,
   strong = false,
+  onMedia = false,
   className,
   style,
   title,
@@ -55,6 +59,7 @@ export function Badge({
       data-truncate={truncate || undefined}
       data-inherit-text={inheritText || undefined}
       data-wrap={wrap || undefined}
+      data-on-media={onMedia || undefined}
       data-strong={strong || undefined}
       data-icon={icon != null || undefined}
       data-removable={onRemove !== undefined || undefined}
@@ -63,7 +68,14 @@ export function Badge({
       {icon != null && <span className="badge__icon inline-flex shrink-0">{icon}</span>}
       {truncate ? <span className="badge__label">{children}</span> : children}
       {onRemove !== undefined && (
-        <button type="button" className="badge__remove" aria-label={removeLabel} onClick={onRemove}>
+        <button
+          type="button"
+          className="badge__remove"
+          data-hit="24"
+          data-hit-reach="badge"
+          aria-label={removeLabel}
+          onClick={onRemove}
+        >
           <X size={ICON.XS} aria-hidden />
         </button>
       )}

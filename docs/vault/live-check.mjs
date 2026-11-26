@@ -1,11 +1,14 @@
 import { writeFileSync } from "node:fs";
+import { parseJson, responseJson } from "../../tooling/json-edge.mjs"
+import { CDP_TARGET_TYPE } from "../../tooling/cdp-values.mjs"
+import { EVALUATE_RESULT } from "./check-values.mjs"
 
 const PORT = Number(process.argv[2] ?? 9333);
 const OUT = process.argv[3] ?? ".";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const targets = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
-const page = targets.find((t) => t.type === "page" && t.url.endsWith("/"));
+const targets = await responseJson((await fetch(`http://127.0.0.1:${PORT}/json/list`)));
+const page = targets.find((t) => t.type === CDP_TARGET_TYPE.page && t.url.endsWith("/"));
 if (!page) throw new Error(`no page target: ${JSON.stringify(targets.map((t) => [t.type, t.url]))}`);
 console.log("page:", page.url);
 
@@ -14,7 +17,7 @@ await new Promise((resolve, reject) => ((socket.onopen = resolve), (socket.onerr
 let nextId = 1;
 const pending = new Map();
 socket.onmessage = (message) => {
-  const data = JSON.parse(message.data);
+  const data = parseJson(message.data);
   const waiter = pending.get(data.id);
   if (!waiter) return;
   pending.delete(data.id);
@@ -65,7 +68,7 @@ const report = {};
 
 await send("Page.enable");
 await send("Runtime.enable");
-if ((await evaluate(`(JSON.parse(localStorage.getItem("arden.desktop.prefs") ?? "{}").onboarding ?? "privacy")`)) !== "done") {
+if ((await evaluate(`(JSON.parse(localStorage.getItem("arden.desktop.prefs") ?? "{}").onboarding ?? "privacy")`)) !== EVALUATE_RESULT.done) {
   await evaluate(`(() => { const raw = localStorage.getItem("arden.desktop.prefs"); const prefs = raw ? JSON.parse(raw) : {}; prefs.onboarding = "done"; localStorage.setItem("arden.desktop.prefs", JSON.stringify(prefs)); return true; })()`);
   await send("Page.reload");
   await sleep(4000);

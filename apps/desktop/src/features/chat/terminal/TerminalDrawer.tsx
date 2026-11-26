@@ -307,9 +307,9 @@ function ConnectedTerminalDrawer({
           ariaLabel="Terminal actions"
           entries={terminalMenuEntries(terminals, tabMenu?.id, closeTerminal)}
         />
-        <span className="chat-terminal__spacer" />
         <Button
           iconOnly
+          push
           title="New terminal"
           disabled={busy || state.kind !== LOAD_PHASE.ready}
           onClick={() => void openTerminal(false)}

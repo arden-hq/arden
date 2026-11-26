@@ -1,3 +1,8 @@
+const BEHAVIOR_SCOPE = Object.freeze({
+  workspace: "workspace",
+  renderer: "renderer"
+})
+
 
 /**
  * @typedef {({ selector: string, pattern?: never } | { pattern: string, selector?: never }) & {
@@ -455,8 +460,8 @@ export const ownedBans = (scope) => ({
     "error",
     ...ownedBehaviors
       .filter((behavior) => {
-        if (scope === "workspace") return behavior.rendererOnly !== true
-        if (scope === "renderer") return behavior.nodeOnly !== true
+        if (scope === BEHAVIOR_SCOPE.workspace) return behavior.rendererOnly !== true
+        if (scope === BEHAVIOR_SCOPE.renderer) return behavior.nodeOnly !== true
         if (scope.endsWith("/"))
           return behavior.rendererOnly !== true && appliesTo(behavior, `${scope}file.ts`)
         return appliesTo(behavior, scope)
@@ -464,6 +469,6 @@ export const ownedBans = (scope) => ({
       .map(({ selector, pattern, message }) =>
         pattern === undefined ? { selector, message } : { pattern, message }
       ),
-    ...(scope === "renderer" || inRenderer(scope) ? [rendererPathsImport] : [])
+    ...(scope === BEHAVIOR_SCOPE.renderer || inRenderer(scope) ? [rendererPathsImport] : [])
   ]
 })

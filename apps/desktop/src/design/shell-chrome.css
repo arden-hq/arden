@@ -40,3 +40,62 @@
     --chrome-chat-title-start: calc(var(--chrome-chat-title-inset) - 0.125rem);
   }
 }
+
+@property --browser-pane-room {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --browser-pane-shown-width {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+:root {
+  --browser-pane-room: calc(100vw - var(--sidebar-width) - 24rem);
+  --browser-pane-shown-width: min(var(--browser-pane-width, 32.5rem), var(--browser-pane-room));
+}
+:root[data-sidebar-hidden] {
+  --browser-pane-room: calc(100vw - 24rem);
+}
+
+.board-shell-content {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+  background: var(--color-bg);
+  --shell-lead-gap: var(--sidebar-gap);
+  --shell-trail-gap: 0px;
+  left: calc(var(--sidebar-width) + var(--sidebar-gap));
+  right: 0;
+}
+
+.board-shell-content[data-sidebar-hidden="true"] {
+  --shell-lead-gap: 0px;
+  left: 0;
+}
+
+.board-shell-content[data-sidebar-hidden="true"][data-sidebar-dock="left"] {
+  left: var(--sidebar-card-lane);
+}
+
+.board-shell-content:is(
+    [data-workspace="chat"],
+    [data-workspace="space"]
+  )[data-browser-open="true"] {
+  --shell-trail-gap: var(--sidebar-gap);
+  right: calc(var(--browser-pane-shown-width) + var(--sidebar-gap));
+}
+
+@media (max-width: 55rem) {
+  .board-shell-content,
+  .board-shell-content[data-sidebar-hidden="true"] {
+    --shell-lead-gap: 0px;
+    left: 0;
+    right: 0;
+  }
+  .board-shell-content[data-sidebar-hidden="true"][data-sidebar-dock="left"] {
+    left: var(--sidebar-card-lane);
+  }
+}

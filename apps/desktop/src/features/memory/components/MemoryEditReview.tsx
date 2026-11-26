@@ -119,7 +119,7 @@ export function MemoryEditReview({
             <p role="status" aria-live="polite" className="sr-only">
               Conflict {reviewId} detected for {path}. Your draft is preserved.
             </p>
-            <EdgeScroll look={EDGE_SCROLL_LOOK.conflict}>
+            <EdgeScroll look={EDGE_SCROLL_LOOK.conflict} data-inset="review">
               <section
                 aria-label="Current page"
                 className="flex min-h-[var(--review-pane-height)] min-w-0 flex-col"
@@ -153,7 +153,7 @@ export function MemoryEditReview({
             <p role="status" aria-live="polite" className="sr-only">
               {`Reviewing changes to ${path}, review ${reviewId}`}
             </p>
-            <div className="memory-edit-review__body min-w-0 flex-1">
+            <div className="memory-edit-review__body min-w-0 flex-1" data-inset="review">
               <DiffReview
                 before={{ path, content: baseContent }}
                 after={{ path, content: draftContent }}

@@ -13,14 +13,14 @@ import {
   type ReactNode
 } from "react";
 import clsx from "clsx";
-import { ChevronRight, Maximize2 } from "@/components/icons";
+import { Maximize2 } from "@/components/icons";
 import { ContextMenu } from "@/components/ui/ContextMenu";
 import { menuUnder, type MenuAt } from "@/components/ui/menuAt";
 import { CopyGlyph } from "@/components/ui/CopyGlyph";
 import { ExpandSheet, HoverActions } from "@/components/ui/ExpandSheet";
 import { Button } from "@/components/ui/Button";
-import { fadeEdges } from "@/components/ui/scrollFade";
-import { useLatest } from "@/lib/react/useLatest";
+import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { TableSortButton } from "@/components/ui/TableSortButton";
 import { extractText } from "@/lib/markdown/nodeText";
 import { isLongCell, isWholeToken } from "@/lib/table/longCell";
 import { tableCsv, tableMarkdown, type TableText } from "@/lib/markdown/tableText";
@@ -78,7 +78,19 @@ export function SortableTable({
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [copied, copy] = useCopy();
   const [open, setOpen] = useState(false);
-  const fade = useTableScrollFade(() => setOpen(true));
+  const scroller = useCallback((node: HTMLDivElement | null) => {
+    if (node === null) return;
+    const revealRows = () => {
+      if (node.scrollHeight - node.scrollTop - node.clientHeight <= 120) setOpen(true);
+    };
+    const observer = new ResizeObserver(revealRows);
+    observer.observe(node);
+    node.addEventListener("scroll", revealRows, { passive: true });
+    return () => {
+      observer.disconnect();
+      node.removeEventListener("scroll", revealRows);
+    };
+  }, []);
   const parsed = useMemo(() => readTable(children), [children]);
   if (parsed === null) return <table>{children}</table>;
   const { head, body, bodyNode } = parsed;
@@ -166,7 +178,7 @@ export function SortableTable({
             </div>
           </ExpandSheet>
         )}
-        <div className="md-table__scroll" ref={fade}>
+        <EdgeScroll className="md-table__scroll" horizontal ref={scroller}>
           <table>
             <thead>
               <tr>
@@ -180,14 +192,7 @@ export function SortableTable({
                   >
                     <div className="md-table__cell-text">
                       {sortable ? (
-                        <button
-                          type="button"
-                          className="md-table__sort"
-                          onClick={() => onSort(index)}
-                        >
-                          {label}
-                          <ChevronRight className="md-table__caret" size={ICON.XS} aria-hidden />
-                        </button>
+                        <TableSortButton onSort={() => onSort(index)}>{label}</TableSortButton>
                       ) : (
                         label
                       )}
@@ -202,7 +207,7 @@ export function SortableTable({
               visible.map((rowIndex) => body.rows[rowIndex])
             )}
           </table>
-        </div>
+        </EdgeScroll>
         {tall && (
           <div className="md-table__foot">
             {windowed ? `${WINDOW} of ${body.rows.length}` : `${body.rows.length} rows`}
@@ -210,28 +215,6 @@ export function SortableTable({
         )}
       </div>
     </WideTableContext>
-  );
-}
-
-function useTableScrollFade(onNearEnd?: () => void) {
-  const near = useLatest(onNearEnd);
-  return useCallback(
-    (node: HTMLDivElement | null) => {
-      if (node === null) return;
-      const stopFade = fadeEdges(node, { x: true });
-      const check = () => {
-        if (node.scrollHeight - node.scrollTop - node.clientHeight <= 120) near.current?.();
-      };
-      const observer = new ResizeObserver(check);
-      observer.observe(node);
-      node.addEventListener("scroll", check, { passive: true });
-      return () => {
-        stopFade();
-        observer.disconnect();
-        node.removeEventListener("scroll", check);
-      };
-    },
-    [near]
   );
 }
 

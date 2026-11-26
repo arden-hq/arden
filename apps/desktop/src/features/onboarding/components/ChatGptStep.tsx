@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/Button";
 import { codexHint, useCodexAccount } from "@/hooks/useCodexAccount";
 import { useStore } from "@/stores";
 import { PrimaryAction, Swap } from "@/features/onboarding/components/FirstRunParts";
+import { Text } from "@/components/layout/Text";
 import { InlineError } from "@/components/ui/InlineError";
 import { CODEX_AUTH_STATE } from "@/lib/desktop/bridgeValues";
 
@@ -26,8 +27,12 @@ export function ChatGptStep(): React.JSX.Element {
 
   return (
     <>
-      <h1 className="first-run__title">Connect your ChatGPT plan</h1>
-      <p className="first-run__line">Arden runs on the models in your plan.</p>
+      <Text as="h1" size="display" tone="ink" wrap="balance">
+        Connect your ChatGPT plan
+      </Text>
+      <Text size="body" tone="muted">
+        Arden runs on the models in your plan.
+      </Text>
       {slot === SLOT.connected && (
         <Swap swapKey="connected" className="first-run__status">
           <div className="settings-setting-title">ChatGPT</div>
@@ -55,7 +60,9 @@ export function ChatGptStep(): React.JSX.Element {
           )}
           {slot === SLOT.waiting && (
             <>
-              <p className="first-run__wait">Finish signing in in your browser.</p>
+              <Text size="label" tone="muted">
+                Finish signing in in your browser.
+              </Text>
               <Button
                 variant="ghost"
                 size="sm"

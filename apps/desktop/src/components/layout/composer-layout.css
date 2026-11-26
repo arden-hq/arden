@@ -137,6 +137,12 @@
 .composer-prelude > .board-composer__rail:not([data-tone="accent"]) {
   padding-top: var(--space-2-5);
 }
+.board-composer__images {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
 .composer-prelude > :is(.board-composer__images, .composer-status) {
   margin-top: var(--composer-part-gap);
   margin-inline: var(--composer-text-inset-start) var(--composer-text-inset-end);
@@ -188,6 +194,41 @@
     var(--composer-overlay-start) + var(--control-size-md) + var(--composer-controls-gap)
   );
 }
-.composer-layout .composer-dictation {
+.composer-dictation {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   padding: var(--composer-controls-inset);
+  background: var(--card);
+  color: var(--muted);
+  font: var(--type-control);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.composer-dictation > :is(.composer-toolbar-control, .board-composer__send) {
+  flex: none;
+}
+.composer-dictation > canvas {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  height: var(--control-size-md);
+  color: var(--ink-soft);
+}
+.composer-dictation__stamp {
+  flex: none;
+  min-width: 2.25em;
+  text-align: right;
+}
+.composer-dictated {
+  animation: composer-dictated-in var(--motion-sheet) var(--smooth-out) both;
+}
+@keyframes composer-dictated-in {
+  from {
+    opacity: 0;
+    filter: blur(var(--motion-blur-text-swap));
+  }
 }

@@ -1,3 +1,4 @@
+import { Badge } from "@/components/ui/Badge";
 import { useRef } from "react";
 import { createCursorMotion, cursorTransforms } from "@/lib/motion/cursorMotion";
 import { reduceMotion } from "@/lib/motion/reduceMotion";
@@ -49,7 +50,13 @@ export function AgentCursor({
       <svg ref={glyph} viewBox="0 0 18 18">
         <path d="M2.2 2.2 14.6 7.4A9.5 9.5 0 0 0 7.4 14.6Z" />
       </svg>
-      {label && <span className="browser-cursor__tag">{label}</span>}
+      {label && (
+        <span className="browser-cursor__tag">
+          <Badge tone="accent" size="xs">
+            {label}
+          </Badge>
+        </span>
+      )}
     </span>
   );
 }

@@ -4,6 +4,7 @@ import {
   AUTOMATION_EVENTS,
   type CreateAutomationInput
 } from "@arden-hq/protocol/automations";
+import { Stack } from "@/components/layout/Layout";
 import { TEMPLATES } from "@/features/automations/lib/templates";
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { MenuHeading, MenuItem } from "@/components/ui/MenuItem";
@@ -42,9 +43,11 @@ function RichRow({
       tall
       trailing={
         cadence ? (
-          <em className="ml-auto shrink-0 whitespace-nowrap text-2xs font-medium leading-[var(--leading-metadata)] not-italic text-muted tabular-nums">
-            {cadence}
-          </em>
+          <Stack row nowrap push>
+            <em className="shrink-0 whitespace-nowrap text-2xs font-medium leading-[var(--leading-metadata)] not-italic text-muted tabular-nums">
+              {cadence}
+            </em>
+          </Stack>
         ) : null
       }
       onClick={onClick}

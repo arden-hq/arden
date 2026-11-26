@@ -5,6 +5,8 @@ import { useState, type ReactNode } from "react";
 import { useMutationState } from "@/hooks/useMutationState";
 import { permissionsBridge } from "@/lib/desktop/bridge";
 import { Button } from "@/components/ui/Button";
+import { StatusMark } from "@/components/ui/StatusMark";
+import type { StatusTone } from "@/lib/theme/statusTone";
 import {
   AlertCircle,
   ArrowUpRight,
@@ -13,7 +15,7 @@ import {
   DashedCircle,
   type ArdenIcon
 } from "@/components/icons";
-import { Section } from "@/components/layout/Layout";
+import { Section, Stack } from "@/components/layout/Layout";
 import {
   SettingsLink,
   SettingsSettingRow,
@@ -55,22 +57,22 @@ const MARK = {
   unknown: "unknown"
 } as const;
 type Mark = (typeof MARK)[keyof typeof MARK];
-const MARKS: Record<Mark, { icon: ArdenIcon; label: string }> = {
-  allowed: { icon: CheckCircle2, label: DECISION_WORD.allowed },
-  denied: { icon: AlertCircle, label: "Not allowed" },
-  notAsked: { icon: DashedCircle, label: "Not asked yet" },
-  asking: { icon: DashedCircle, label: "Asking macOS…" },
-  off: { icon: Circle, label: "Off" },
-  reopen: { icon: DashedCircle, label: "Applies after Arden restarts" },
-  unknown: { icon: Circle, label: "Can’t check" }
+const MARKS: Record<Mark, { icon: ArdenIcon; label: string; tone: StatusTone }> = {
+  allowed: { icon: CheckCircle2, label: DECISION_WORD.allowed, tone: "ok" },
+  denied: { icon: AlertCircle, label: "Not allowed", tone: "warn" },
+  notAsked: { icon: DashedCircle, label: "Not asked yet", tone: "neutral" },
+  asking: { icon: DashedCircle, label: "Asking macOS…", tone: "neutral" },
+  off: { icon: Circle, label: "Off", tone: "neutral" },
+  reopen: { icon: DashedCircle, label: "Applies after Arden restarts", tone: "neutral" },
+  unknown: { icon: Circle, label: "Can’t check", tone: "neutral" }
 };
 
 function StateMark({ mark }: { mark: Mark }) {
-  const { icon: Glyph, label } = MARKS[mark];
+  const { icon: Glyph, label, tone } = MARKS[mark];
   return (
-    <span className="permission-mark" data-mark={mark} role="img" aria-label={label} title={label}>
+    <StatusMark kind="glyph" tone={tone} label={label}>
       <Glyph size={ICON.MD} spin={mark === MARK.asking ? "ring" : undefined} aria-hidden />
-    </span>
+    </StatusMark>
   );
 }
 
@@ -307,7 +309,7 @@ export function SystemPermissionsSection(): React.JSX.Element | null {
       <Section
         label="On this Mac"
         foot={
-          <span className="settings-foot-row">
+          <Stack row gap="xs">
             {status !== undefined && <span role="status">{status}</span>}
             {mutation.isBusy("recheck") ? (
               "Checking…"
@@ -316,7 +318,7 @@ export function SystemPermissionsSection(): React.JSX.Element | null {
                 Check again
               </SettingsLink>
             )}
-          </span>
+          </Stack>
         }
       >
         <SettingsRows>

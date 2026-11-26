@@ -1,7 +1,8 @@
 import { useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { motion, useReducedMotionConfig } from "motion/react";
-import { SurfaceBody, SurfaceFoot, SurfaceHead } from "@/components/layout/Layout";
+import { SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
+import { SurfaceFoot } from "@/components/layout/SurfaceFoot";
 import { SurfaceKindScope } from "@/components/layout/SurfaceKind";
 import { SurfaceLevelProvider } from "@/components/workspace/SurfaceLevel";
 import { useRetainedPresence } from "@/components/workspace/useRetainedPresence";
@@ -18,6 +19,7 @@ import {
   POSE_SHEET_IN,
   POSE_SHEET_OUT,
   POSE_SHEET_VISIBLE,
+  ROUTE_FADE_TRANSITION,
   SHEET_ENTER_TRANSITION,
   SHEET_EXIT_TRANSITION,
   modalOriginTransform
@@ -36,6 +38,8 @@ interface DialogHeader {
   statusTone?: DialogTone;
   actions?: ReactNode;
   closeLabel?: string;
+  stacked?: boolean;
+  closable?: boolean;
 }
 
 export interface DialogProps {
@@ -47,6 +51,8 @@ export interface DialogProps {
   header?: DialogHeader | undefined;
   footer?: ReactNode;
   footerStart?: ReactNode;
+  footerNote?: string | undefined;
+  swapKey?: string;
   scroll?: boolean;
   body?: "content" | "review";
   disableEscape?: boolean;
@@ -83,6 +89,8 @@ export function Dialog({
   header,
   footer,
   footerStart,
+  footerNote,
+  swapKey,
   scroll = true,
   body = "content",
   disableEscape,
@@ -135,7 +143,22 @@ export function Dialog({
     animate: { opacity: open ? 1 : 0 },
     transition: { duration: reducedMotion ? MOTION.reduced : MOTION.base, ease: EASE_DECELERATE }
   };
-  const content = <SurfaceLevelProvider level={5}>{children}</SurfaceLevelProvider>;
+  const content = (
+    <SurfaceLevelProvider level={5}>
+      {swapKey === undefined ? (
+        children
+      ) : (
+        <motion.div
+          key={swapKey}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={reducedMotion ? { duration: MOTION.reduced } : ROUTE_FADE_TRANSITION}
+        >
+          {children}
+        </motion.div>
+      )}
+    </SurfaceLevelProvider>
+  );
 
   return createPortal(
     <OverlayLayerScope layer={overlayLayer}>
@@ -183,7 +206,8 @@ export function Dialog({
                     status={header.status}
                     statusTone={header.statusTone && statusToneOf(header.statusTone)}
                     actions={header.actions}
-                    onClose={onClose}
+                    stacked={header.stacked}
+                    onClose={header.closable === false ? undefined : onClose}
                     closeLabel={header.closeLabel}
                   />
                 )}
@@ -192,7 +216,11 @@ export function Dialog({
                 ) : (
                   <FadeCell fade={header !== undefined && fade}>{content}</FadeCell>
                 )}
-                {footer && <SurfaceFoot start={footerStart}>{footer}</SurfaceFoot>}
+                {footer && (
+                  <SurfaceFoot start={footerStart} note={footerNote}>
+                    {footer}
+                  </SurfaceFoot>
+                )}
               </motion.div>
             </div>
           </div>

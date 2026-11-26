@@ -14,9 +14,6 @@ import {
 } from "@arden-hq/protocol/automations";
 import { X } from "@/components/icons";
 import { Button } from "@/components/ui/Button";
-import { EndSlot } from "@/components/ui/EndSlot";
-import { endMarks, type LineEnd } from "@/components/ui/lineEnd";
-import { Textarea } from "@/components/ui/Textarea";
 import type { JsonValue } from "@arden-hq/protocol";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
@@ -37,7 +34,7 @@ import { ICON } from "@/lib/theme/icons";
 import { arrivingRowMotion, reducedRowMotion } from "@/lib/motion/rowMotion";
 import { EXIT_FAST, MOTION, ROW_EXIT, SPRING_LAYOUT } from "@/lib/motion/tokens";
 import { Badge } from "@/components/ui/Badge";
-import { CORNER } from "@/components/layout/corners";
+import { OnlyIfAdd, OnlyIfField } from "@/components/layout/OnlyIf";
 import {
   AUTOMATION_CATALOG_FIELD_TYPE,
   AUTOMATION_CONDITION_OPERATOR,
@@ -165,70 +162,33 @@ function RunOnlyIfField({
   const [open, setOpen] = useState(schedule.runOnlyIf.trim() !== "");
   const [added, setAdded] = useState(false);
   const filtered = open || schedule.runOnlyIf.trim() !== "";
-  const clear: LineEnd = {
-    kind: "icon",
-    node: (
-      <Button
-        iconOnly
-        size="2xs"
-        className="automation-trigger-editor__only-if-clear"
-        data-reveal
-        aria-label="Remove condition"
-        title="Run on every event"
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => {
-          setOpen(false);
-          setAdded(false);
-          onChange({ runOnlyIf: "" });
-        }}
-      >
-        <X size={ICON.XS} />
-      </Button>
-    )
-  };
   return (
     <div className="automation-trigger-editor__only-when" role="group" aria-label="Run only if">
       {filtered ? (
-        <div className="automation-trigger-editor__only-if">
-          <span>only if</span>
-          <span
-            className="automation-trigger-editor__only-if-token line-field"
-            {...CORNER.fill}
-            {...endMarks(clear)}
-            data-reveal-scope
-          >
-            <Textarea
-              className="automation-trigger-editor__run-only-if"
-              rows={1}
-              maxLength={RUN_ONLY_IF_MAX}
-              value={schedule.runOnlyIf}
-              placeholder={`Describe which ${each} counts`}
-              aria-label="Run only if"
-              autoFocus={added}
-              onChange={(event) => onChange({ runOnlyIf: event.target.value })}
-              onFocus={() => setOpen(true)}
-              onBlur={() => {
-                setAdded(false);
-                if (schedule.runOnlyIf.trim() === "") setOpen(false);
-              }}
-            />
-            <EndSlot end={clear} part="automation-trigger-editor" />
-          </span>
-        </div>
+        <OnlyIfField
+          value={schedule.runOnlyIf}
+          maxLength={RUN_ONLY_IF_MAX}
+          placeholder={`Describe which ${each} counts`}
+          autoFocus={added}
+          onChange={(runOnlyIf) => onChange({ runOnlyIf })}
+          onFocus={() => setOpen(true)}
+          onBlur={() => {
+            setAdded(false);
+            if (schedule.runOnlyIf.trim() === "") setOpen(false);
+          }}
+          onClear={() => {
+            setOpen(false);
+            setAdded(false);
+            onChange({ runOnlyIf: "" });
+          }}
+        />
       ) : (
-        <div className="automation-trigger-editor__only-if">
-          <Button
-            variant="ghost"
-            size="xs"
-            textRole="add"
-            onClick={() => {
-              setOpen(true);
-              setAdded(true);
-            }}
-          >
-            Only if…
-          </Button>
-        </div>
+        <OnlyIfAdd
+          onAdd={() => {
+            setOpen(true);
+            setAdded(true);
+          }}
+        />
       )}
       {hasOldCondition(schedule) && (
         <>

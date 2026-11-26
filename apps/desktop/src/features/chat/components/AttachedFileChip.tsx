@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from "react";
+import type { Ref } from "react";
 import { File01, Folder } from "@/components/icons";
 import { Chip } from "@/components/ui/Chip";
 import { PermissionRecovery } from "@/components/permissions/PermissionRecovery";
@@ -11,7 +11,7 @@ export function AttachedFileChip({
   name,
   path,
   directory,
-  trailing,
+  removable,
   onClick,
   ref,
   ...aria
@@ -19,7 +19,7 @@ export function AttachedFileChip({
   name: string;
   path: string;
   directory: boolean;
-  trailing?: ReactNode;
+  removable?: boolean;
   onClick: () => void;
   ref?: Ref<HTMLButtonElement> | undefined;
   "aria-label"?: string | undefined;
@@ -31,7 +31,7 @@ export function AttachedFileChip({
       variant="filled"
       aria-pressed={undefined}
       leading={<Glyph size={ICON.SM} aria-hidden />}
-      trailing={trailing}
+      removable={removable === true}
       onClick={onClick}
       title={path}
       data-attached-file={path}

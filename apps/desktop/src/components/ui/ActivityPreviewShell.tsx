@@ -3,6 +3,8 @@ import { isWindowPresented, subscribeWindowPresentation } from "@/lib/dom/window
 import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import { usePresenceInert } from "@/lib/motion/presence";
 import { EXIT_FAST, MOTION, POPOVER_ENTER_TRANSITION } from "@/lib/motion/tokens";
+import { CloseButton } from "@/components/ui/CloseButton";
+import "@/components/layout/activity-preview.css";
 import type { PreviewDragHandlers } from "@/hooks/usePreviewPosition";
 export function ActivityPreviewShell({
   ariaLabel,
@@ -10,7 +12,6 @@ export function ActivityPreviewShell({
   style,
   active,
   dragging,
-  settling,
   dragHandlers,
   owner,
   children
@@ -20,7 +21,6 @@ export function ActivityPreviewShell({
   style: { left: number; top: number; width: number; height: number };
   active: boolean;
   dragging: boolean;
-  settling: boolean;
   dragHandlers: PreviewDragHandlers;
   owner: "user" | "agent";
   children: ReactNode;
@@ -34,7 +34,6 @@ export function ActivityPreviewShell({
     style,
     "data-active": active && presented ? "true" : undefined,
     "data-dragging": dragging ? "true" : undefined,
-    "data-settling": settling ? "true" : undefined,
     "data-owner": owner,
     role: "group",
     tabIndex: 0,
@@ -56,23 +55,48 @@ export function ActivityPreviewShell({
   );
 }
 
+export function ActivityPreviewTray({
+  children,
+  dismissLabel,
+  onDismiss
+}: {
+  children?: ReactNode;
+  dismissLabel: string;
+  onDismiss: () => void;
+}): React.JSX.Element {
+  return (
+    <div className="browser-preview__tray-row">
+      {children}
+      <CloseButton
+        variant="bare"
+        push
+        className="browser-preview__act"
+        label={dismissLabel}
+        title={dismissLabel}
+        onClick={onDismiss}
+      />
+    </div>
+  );
+}
+
+export function ActivityPreviewWaiting(): React.JSX.Element {
+  return <span className="browser-preview__first">Preparing preview…</span>;
+}
+
 export function ActivityPreviewGlow({
   src,
   style,
-  active,
-  settling
+  active
 }: {
   src: string;
   style: { left: number; top: number; width: number; height: number };
   active: boolean;
-  settling: boolean;
 }): React.JSX.Element {
   const reducedMotion = useReducedMotionConfig();
   const presented = useSyncExternalStore(subscribeWindowPresentation, isWindowPresented);
   return (
     <motion.div
       className="browser-preview-glow"
-      data-settling={settling ? "true" : undefined}
       aria-hidden
       style={style}
       initial={{ opacity: 0 }}

@@ -3,6 +3,9 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { BROKER_KIND } from "./brokerValues";
+
+
 const { createVaultKeys } = await import("../electron/vault-keys.cjs");
 const { createSiteSecrets } = await import("../electron/site-secrets.cjs");
 const { createVaultHost } = await import("../electron/vault-host.cjs");
@@ -72,7 +75,7 @@ describe("key store", () => {
 describe("the engine's broker", () => {
   const request = (operation: Record<string, unknown>) => {
     const parsed = parseCredentialVaultRequest({ type: "credential_vault_request", requestId: "r1", ...operation });
-    if (parsed?.kind !== "request") throw new Error("refused");
+    if (parsed?.kind !== BROKER_KIND.request) throw new Error("refused");
     return parsed.request;
   };
 

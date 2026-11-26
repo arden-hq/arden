@@ -1,5 +1,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative, resolve } from "node:path"
+import { PUNCTUATION } from "./node-values.mjs"
+
+const MOTION_SWIFT_PATH = "Design/Motion.swift"
 
 const root = resolve(import.meta.dirname, "..")
 const base = join(root, "apps/ios/Arden")
@@ -23,19 +26,19 @@ const blank = (source) => {
   let i = 0
   while (i < source.length) {
     const c = source[i]
-    if (c === "/" && source[i + 1] === "/") {
-      while (i < source.length && source[i] !== "\n") { out += " "; i += 1 }
-    } else if (c === "/" && source[i + 1] === "*") {
-      while (i < source.length && !(source[i] === "*" && source[i + 1] === "/")) { out += source[i] === "\n" ? "\n" : " "; i += 1 }
+    if (c === PUNCTUATION.slash && source[i + 1] === PUNCTUATION.slash) {
+      while (i < source.length && source[i] !== PUNCTUATION.newline) { out += " "; i += 1 }
+    } else if (c === PUNCTUATION.slash && source[i + 1] === PUNCTUATION.star) {
+      while (i < source.length && !(source[i] === PUNCTUATION.star && source[i + 1] === PUNCTUATION.slash)) { out += source[i] === PUNCTUATION.newline ? "\n" : " "; i += 1 }
       out += "  "; i += 2
-    } else if (c === '"') {
+    } else if (c === PUNCTUATION.doubleQuote) {
       out += '"'; i += 1
       let depth = 0
-      while (i < source.length && !(source[i] === '"' && depth === 0)) {
-        if (source[i] === "\\" && source[i + 1] === "(") { depth += 1; out += "  "; i += 2; continue }
-        if (depth > 0 && source[i] === "(") depth += 1
-        if (depth > 0 && source[i] === ")") depth -= 1
-        out += source[i] === "\n" ? "\n" : " "; i += 1
+      while (i < source.length && !(source[i] === PUNCTUATION.doubleQuote && depth === 0)) {
+        if (source[i] === PUNCTUATION.backslash && source[i + 1] === PUNCTUATION.openParen) { depth += 1; out += "  "; i += 2; continue }
+        if (depth > 0 && source[i] === PUNCTUATION.openParen) depth += 1
+        if (depth > 0 && source[i] === PUNCTUATION.closeParen) depth -= 1
+        out += source[i] === PUNCTUATION.newline ? "\n" : " "; i += 1
       }
       out += '"'; i += 1
     } else { out += c; i += 1 }
@@ -58,8 +61,8 @@ const layoutCalls = (text) => {
       let depth = 1
       let end = start
       while (end < text.length && depth > 0) {
-        if (text[end] === "(") depth += 1
-        if (text[end] === ")") depth -= 1
+        if (text[end] === PUNCTUATION.openParen) depth += 1
+        if (text[end] === PUNCTUATION.closeParen) depth -= 1
         end += 1
       }
       args = text.slice(start, end - 1)
@@ -103,7 +106,7 @@ for (const { dir, homes, app } of roots) {
       })
     }
     const curve = /(?<![\w)\]])\.(?:spring|interpolatingSpring|timingCurve|easeIn|easeOut|easeInOut|linear|bouncy|smooth|snappy|interactiveSpring)\b(?!\s*:)|\b(?:withAnimation|\.animation)\(\s*\.default\b|\bwithAnimation\s*\{|\bAnimation\.(?:spring|interpolatingSpring|timingCurve|easeIn|easeOut|easeInOut|linear|bouncy|smooth|snappy|default)\b/
-    if (path !== "Design/Motion.swift")
+    if (path !== MOTION_SWIFT_PATH)
       text.split("\n").forEach((line, index) => {
         if (curve.test(line)) report(index + 1, "an animation curve outside Design/Motion.swift; name a Motion token")
       })

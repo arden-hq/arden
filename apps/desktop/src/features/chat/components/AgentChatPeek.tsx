@@ -15,6 +15,7 @@ import { useMemo, useRef, useState } from "react";
 import { useStore } from "@/stores";
 import { PeekSurface } from "@/components/workspace/PeekSurface";
 import { Button } from "@/components/ui/Button";
+import { CloseButton } from "@/components/ui/CloseButton";
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { SlidersHorizontal, Maximize2 } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
@@ -45,7 +46,7 @@ import { RunContextDisclosure } from "@/features/chat/components/RunContext";
 import { loadedSkillNames } from "@/features/chat/components/loadedSkills";
 import { useRunDetail } from "@/hooks/useRunDetail";
 import { useScrollEngine } from "@/hooks/useScrollEngine";
-import { Badge } from "@/components/ui/Badge";
+import { ChatSourceContext } from "@/components/layout/ChatSourceContext";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { AgentChatPeekTranscript } from "@/features/chat/components/AgentChatPeekTranscript";
@@ -56,7 +57,6 @@ import {
   type AgentSessionView
 } from "@/features/chat/lib/agentChatTranscript";
 import { ComposerAttachments, ComposerFoot } from "@/components/layout/ComposerLayout";
-import { X } from "@/components/icons";
 import { ComposerField } from "@/components/ui/ComposerField";
 import { InlineError } from "@/components/ui/InlineError";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
@@ -358,25 +358,16 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
           <div className={`agent-chat-peek__details ${CONTENT_LINE}`}>{runDetails}</div>
         )}
         {root && !childChat && (
-          <div className="agent-chat-peek__root shrink-0">
-            {rootTime && <span className="agent-chat-peek__root-time">{rootTime}</span>}
-            {!childChat && fork && forkParentId && (
-              <>
-                <Badge tone="accent">Forked</Badge>
-                <span className="agent-chat-peek__root-text">
-                  from <em>{forkedParentName(sessions, forkParentId)}</em>
-                </span>
-              </>
-            )}
-            {!childChat && !(fork && forkParentId) && (
-              <span className="agent-chat-peek__root-text">{stripPreview}</span>
-            )}
-            {root && (
-              <Button variant="bare" className="agent-chat-peek__jump" onClick={showInChat}>
-                Show in chat
-              </Button>
-            )}
-          </div>
+          <ChatSourceContext
+            placement="peek"
+            time={rootTime}
+            source={
+              fork && forkParentId
+                ? { kind: "fork", parentName: forkedParentName(sessions, forkParentId) }
+                : { kind: "excerpt", text: stripPreview }
+            }
+            onJump={showInChat}
+          />
         )}
         <EdgeScroll look={EDGE_SCROLL_LOOK.peek} ref={attachScroller}>
           <ActivityLane
@@ -444,7 +435,7 @@ function AgentPeekComposer({
       {(images.length > 0 || files.length > 0) && (
         <ComposerAttachments>
           {images.map((_image, index) => (
-            <Button
+            <CloseButton
               variant="bare"
               key={index}
               className="agent-chat-peek__attachment"
@@ -452,11 +443,11 @@ function AgentPeekComposer({
               disabled={retry !== null}
               onClick={() => setImages((current) => current.filter((_, i) => i !== index))}
             >
-              Image {index + 1} <X size={ICON.XS} aria-hidden />
-            </Button>
+              Image {index + 1}{" "}
+            </CloseButton>
           ))}
           {files.map((file) => (
-            <Button
+            <CloseButton
               variant="bare"
               key={file.path}
               className="agent-chat-peek__attachment"
@@ -468,8 +459,7 @@ function AgentPeekComposer({
               }
             >
               <span className="max-w-[24ch] truncate">{file.name}</span>
-              <X size={ICON.XS} aria-hidden />
-            </Button>
+            </CloseButton>
           ))}
         </ComposerAttachments>
       )}

@@ -2,6 +2,9 @@ import { spawn } from "node:child_process";
 import fs from "node:fs"; import os from "node:os"; import path from "node:path";
 import { EventEmitter } from "node:events";
 import { createRequire } from "node:module";
+import { parseJson, responseJson } from "../../tooling/json-edge.mjs"
+import { CDP_TARGET_TYPE } from "../../tooling/cdp-values.mjs"
+
 const require = createRequire(import.meta.url);
 const APP = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../apps/desktop");
 const OUT = path.resolve(process.argv[2] ?? fs.mkdtempSync(path.join(os.tmpdir(), "arden-stripe-fill-")));
@@ -15,12 +18,12 @@ const port = 9600 + Math.floor(Math.random() * 300);
 const chrome = spawn("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${work}/c`, "--no-first-run", "--site-per-process", "--window-size=1000,1000", "about:blank"], { stdio: "ignore" });
 await sleep(2500);
 const ports = await serveShops();
-const v = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json());
+const v = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => responseJson(r));
 const ws = new WebSocket(v.webSocketDebuggerUrl); await new Promise((r) => ws.addEventListener("open", r));
 let n = 0; const pend = new Map();
-ws.addEventListener("message", (e) => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { const w = pend.get(m.id); pend.delete(m.id); m.error ? w.rej(new Error(m.error.message)) : w.res(m.result); } });
+ws.addEventListener("message", (e) => { const m = parseJson(e.data); if (m.id && pend.has(m.id)) { const w = pend.get(m.id); pend.delete(m.id); m.error ? w.rej(new Error(m.error.message)) : w.res(m.result); } });
 const raw = (method, params = {}, sessionId) => new Promise((res, rej) => { const id = ++n; pend.set(id, { res, rej }); ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) })); });
-const page = (await raw("Target.getTargets")).targetInfos.find((t) => t.type === "page");
+const page = (await raw("Target.getTargets")).targetInfos.find((t) => t.type === CDP_TARGET_TYPE.page);
 const { sessionId: ps } = await raw("Target.attachToTarget", { targetId: page.targetId, flatten: true });
 await raw("Page.enable", {}, ps);
 const debuggerApi = { isAttached: () => true, attach() {}, sendCommand: (m, p = {}, s) => (m.startsWith("Target.") ? raw(m, p) : raw(m, p, s ?? ps)) };
@@ -33,7 +36,7 @@ const focusRefInItsFrame = async (ref) => {
   const { label, top } = refs[ref];
   const find = `(() => { const el = [...document.querySelectorAll("input,button")].find(e => e.getAttribute("aria-label") === ${JSON.stringify(label)} || e.textContent === ${JSON.stringify(label)}); if (!el) return false; el.focus(); return true; })()`;
   if (top) return (await raw("Runtime.evaluate", { expression: find, returnByValue: true }, ps)).result.value;
-  for (const t of (await raw("Target.getTargets")).targetInfos.filter((t) => t.type === "iframe" && t.url.includes("js.stripe.com"))) {
+  for (const t of (await raw("Target.getTargets")).targetInfos.filter((t) => t.type === CDP_TARGET_TYPE.iframe && t.url.includes("js.stripe.com"))) {
     const { sessionId } = await raw("Target.attachToTarget", { targetId: t.targetId, flatten: true });
     const ok = (await raw("Runtime.evaluate", { expression: find, returnByValue: true }, sessionId)).result.value;
     await raw("Target.detachFromTarget", { sessionId }).catch(() => {});

@@ -1,7 +1,7 @@
 import "@/components/layout/row-list.css";
 import type { ReactElement, ReactNode } from "react";
 import { withCssVars } from "@/lib/dom/cssVars";
-import { ROW_LIST } from "@/components/ui/ListRow";
+import { ROW_LIST, ROW_LIST_HAIRLINES } from "@/components/ui/ListRow";
 import { LIST_ROW_PROPS_SIZING, type ListRowPropsSizing } from "@/components/ui/ListRowValues";
 
 export interface RowListColumn {
@@ -16,11 +16,13 @@ type RowListColumnNarrow = (typeof ROW_LIST_COLUMN_NARROW)[keyof typeof ROW_LIST
 export function RowList({
   columns,
   rowSize = "regular",
+  ruled = false,
   profile,
   children
 }: {
   columns: readonly RowListColumn[];
   rowSize?: "regular" | "comfortable";
+  ruled?: boolean;
   profile?: "history";
   children: ReactNode;
 }): ReactElement {
@@ -37,7 +39,7 @@ export function RowList({
     ].join(" ");
   return (
     <div
-      className={`${ROW_LIST} row-list--columns`}
+      className={`${ruled ? ROW_LIST_HAIRLINES : ROW_LIST} row-list--columns`}
       data-row-group=""
       data-row-size={rowSize}
       data-row-profile={profile}

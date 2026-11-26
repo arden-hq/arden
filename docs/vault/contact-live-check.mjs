@@ -1,4 +1,14 @@
 import { writeFileSync } from "node:fs";
+import { parseJson, responseJson } from "../../tooling/json-edge.mjs"
+import { CDP_TARGET_TYPE } from "../../tooling/cdp-values.mjs"
+import { EVALUATE_RESULT } from "./check-values.mjs"
+
+const EMPTY_LIST_JSON = "[]";
+const ALEX_EMAIL = "alex@example.com";
+const ALEX_PHONE = "+44 20 7946 0958";
+const ALEX_COUNTRY = "United Kingdom";
+const ALEX_ADDRESS_LINE2 = "Flat 2";
+const ALEX_REGION = "England";
 
 const PORT = Number(process.argv[2] ?? 9335);
 const OUT = process.argv[3] ?? ".";
@@ -7,11 +17,11 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const START_THE_APP_FIRST =
   "start the dev app first: cd apps/desktop && bun run dev --ephemeral --remote-debugging-port=9335, then node docs/vault/contact-live-check.mjs 9335 <folder for screenshots>";
 const targets = await fetch(`http://127.0.0.1:${PORT}/json/list`)
-  .then((response) => response.json())
+  .then((response) => responseJson(response))
   .catch(() => {
     throw new Error(START_THE_APP_FIRST);
   });
-const page = targets.find((t) => t.type === "page" && t.url.endsWith("/"));
+const page = targets.find((t) => t.type === CDP_TARGET_TYPE.page && t.url.endsWith("/"));
 if (!page) throw new Error(`no page target: ${JSON.stringify(targets.map((t) => [t.type, t.url]))}`);
 console.log("page:", page.url);
 
@@ -20,7 +30,7 @@ await new Promise((resolve, reject) => ((socket.onopen = resolve), (socket.onerr
 let nextId = 1;
 const pending = new Map();
 socket.onmessage = (message) => {
-  const data = JSON.parse(message.data);
+  const data = parseJson(message.data);
   const waiter = pending.get(data.id);
   if (!waiter) return;
   pending.delete(data.id);
@@ -76,13 +86,13 @@ const listContacts = () => evaluate(`window.ardenDesktop.vault.listContacts().th
 
 await send("Page.enable");
 await send("Runtime.enable");
-if ((await evaluate(`(JSON.parse(localStorage.getItem("arden.desktop.prefs") ?? "{}").onboarding ?? "privacy")`)) !== "done") {
+if ((await evaluate(`(JSON.parse(localStorage.getItem("arden.desktop.prefs") ?? "{}").onboarding ?? "privacy")`)) !== EVALUATE_RESULT.done) {
   await evaluate(`(() => { const raw = localStorage.getItem("arden.desktop.prefs"); const prefs = raw ? JSON.parse(raw) : {}; prefs.onboarding = "done"; localStorage.setItem("arden.desktop.prefs", JSON.stringify(prefs)); return true; })()`);
   await send("Page.reload");
   await sleep(4000);
 }
-check("the bridge has the contact calls", (await evaluate(`typeof window.ardenDesktop?.vault?.listContacts`)) === "function");
-check("a new profile has no contact details", (await listContacts()) === "[]");
+check("the bridge has the contact calls", (await evaluate(`typeof window.ardenDesktop?.vault?.listContacts`)) === EVALUATE_RESULT.function);
+check("a new profile has no contact details", (await listContacts()) === EMPTY_LIST_JSON);
 
 const key = async (k, code, vk, modifiers = 0) => {
   await send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: k, code, windowsVirtualKeyCode: vk, modifiers });
@@ -124,10 +134,10 @@ await sleep(1200);
 await shot("contact-03-after-add");
 text = await visibleText();
 check("the row shows the name and the address ending with the country", /Alex Morgan/.test(text) && /12 Marsh Lane, Bristol BS1 4DJ, United Kingdom/.test(text));
-const added = JSON.parse(await listContacts());
+const added = parseJson(await listContacts());
 check(
   "the bridge lists every field",
-  added.length === 1 && added[0].email === "alex@example.com" && added[0].phone === "+44 20 7946 0958" && added[0].country === "United Kingdom" && added[0].addressLine2 === undefined,
+  added.length === 1 && added[0].email === ALEX_EMAIL && added[0].phone === ALEX_PHONE && added[0].country === ALEX_COUNTRY && added[0].addressLine2 === undefined,
   JSON.stringify(added)
 );
 
@@ -138,7 +148,7 @@ await typeInto("Email", "sam.example.com");
 await clickLastVisibleText("Save details", "button");
 await sleep(600);
 await shot("contact-04-email-refused");
-check("an email without @ is refused and nothing is written", /Use an email address/.test(await visibleText()) && JSON.parse(await listContacts()).length === 1);
+check("an email without @ is refused and nothing is written", /Use an email address/.test(await visibleText()) && parseJson(await listContacts()).length === 1);
 await clickLastVisibleText("Cancel", "button");
 await sleep(400);
 
@@ -152,10 +162,10 @@ await key("Backspace", "Backspace", 8);
 await sleep(100);
 await clickLastVisibleText("Save details", "button");
 await sleep(1000);
-const edited = JSON.parse(await listContacts());
+const edited = parseJson(await listContacts());
 check(
   "an edit keeps the id, adds the new fields and removes the cleared one",
-  edited.length === 1 && edited[0].id === added[0].id && edited[0].addressLine2 === "Flat 2" && edited[0].region === "England" && edited[0].phone === undefined,
+  edited.length === 1 && edited[0].id === added[0].id && edited[0].addressLine2 === ALEX_ADDRESS_LINE2 && edited[0].region === ALEX_REGION && edited[0].phone === undefined,
   JSON.stringify(edited)
 );
 await shot("contact-06-after-edit");
@@ -170,7 +180,7 @@ check("the confirm names the item", /Delete “Alex Morgan”\?/.test(await visi
 await clickLastVisibleText("Delete", "button");
 await sleep(1000);
 await shot("contact-08-after-delete");
-check("deleting removes it", (await listContacts()) === "[]");
+check("deleting removes it", (await listContacts()) === EMPTY_LIST_JSON);
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 socket.close();

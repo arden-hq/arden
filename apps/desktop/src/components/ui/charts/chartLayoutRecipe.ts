@@ -1,6 +1,6 @@
 import type { stackAttributes } from "@/components/layout/stackAttributes";
 
-const CHART_PART = {
+export const CHART_PART = {
   legend: "legend",
   series: "series",
   key: "key",

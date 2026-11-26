@@ -32,7 +32,7 @@ import {
 import { McpClientSetup } from "@/features/settings/components/mcp/McpClientSetup";
 import { ToolsSection } from "@/features/settings/components/mcp/ToolsSection";
 import { mcpToolSource } from "@/features/settings/components/mcp/toolSource";
-import { CardBlock, Section } from "@/components/layout/Layout";
+import { CardBlock, Section, Stack } from "@/components/layout/Layout";
 import {
   SettingsDataRow,
   SettingsError,
@@ -247,7 +247,7 @@ export function GitHubManage({
   );
 
   return (
-    <div className="settings-subview">
+    <Stack gap="view">
       <SettingsSubPage title={preset.title} backLabel="Connections" onBack={onClose} />
       <McpClientSetup
         preset={preset}
@@ -277,7 +277,7 @@ export function GitHubManage({
         {account}
       </McpClientSetup>
       {connected && <ToolsSection sources={servers.map((server) => mcpToolSource(server.name))} />}
-    </div>
+    </Stack>
   );
 }
 
@@ -308,7 +308,7 @@ function TokenForm({
   return (
     <CardBlock as="form" onSubmit={submit}>
       <p>Paste a GitHub personal access token. Arden keeps it in this Mac’s secure storage.</p>
-      <div className="flex items-start gap-2">
+      <Stack row nowrap align="start">
         <div className="min-w-0 flex-1">
           <Input
             className="font-mono"
@@ -330,7 +330,7 @@ function TokenForm({
             Cancel
           </Button>
         )}
-      </div>
+      </Stack>
     </CardBlock>
   );
 }

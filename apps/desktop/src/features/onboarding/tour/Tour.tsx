@@ -1,7 +1,13 @@
-import { TourPanel, TourText } from "@/components/layout/OnboardingLayout";
+import {
+  Spotlight,
+  SpotlightBody,
+  SpotlightCount,
+  SpotlightFoot,
+  SpotlightPanel
+} from "@/components/layout/Spotlight";
+import { Text } from "@/components/layout/Text";
 import { useCallback, useRef, useState, type RefObject } from "react";
 import { animate, type AnimationPlaybackControls, useReducedMotionConfig } from "motion/react";
-import "@/features/onboarding/onboarding.css";
 import { onTourRequest } from "@/actions/tour";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BlurSwap } from "@/components/ui/BlurSwap";
@@ -84,7 +90,7 @@ export function TourHost(): React.JSX.Element | null {
   const shown = tour.kind === TOUR_STATE_KIND.open ? tour : leaving;
   if (shown === null) return null;
   return (
-    <Spotlight
+    <TourStep
       tour={shown}
       leaving={tour.kind !== TOUR_STATE_KIND.open}
       act={act}
@@ -94,7 +100,7 @@ export function TourHost(): React.JSX.Element | null {
   );
 }
 
-function Spotlight({
+function TourStep({
   tour,
   leaving,
   act,
@@ -279,38 +285,18 @@ function Spotlight({
   if (!stop) return null;
   return (
     <OverlayLayerScope layer={overlayLayer}>
-      <div ref={root} className="tour">
-        <svg className="tour__scrim" aria-hidden>
-          <defs>
-            <mask id="tour-mask" maskUnits="userSpaceOnUse">
-              <rect x="0" y="0" width="100%" height="100%" fill="white" />
-              <rect ref={cut} fill="black" />
-            </mask>
-          </defs>
-          <rect
-            className="tour__dim"
-            x="0"
-            y="0"
-            width="100%"
-            height="100%"
-            mask="url(#tour-mask)"
-          />
-        </svg>
-        <TourPanel ref={pop} leaving={leaving}>
-          <div ref={size} className="tour__size">
-            <TourText ref={content}>
-              <StopText stop={stop} />
-            </TourText>
-          </div>
-          <div className="tour__foot" data-line="">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="tour__skip"
-              onClick={() => act({ type: "skip" })}
-            >
-              Skip
-            </Button>
+      <Spotlight ref={root} cutRef={cut}>
+        <SpotlightPanel ref={pop} leaving={leaving} labelledBy="tour-title" describedBy="tour-body">
+          <SpotlightBody ref={size} contentRef={content}>
+            <StopText stop={stop} />
+          </SpotlightBody>
+          <SpotlightFoot
+            start={
+              <Button variant="ghost" size="sm" onClick={() => act({ type: "skip" })}>
+                Skip
+              </Button>
+            }
+          >
             <Button
               variant="secondary"
               size="sm"
@@ -322,9 +308,9 @@ function Spotlight({
             <Button ref={next} variant="primary" size="sm" onClick={() => act({ type: "next" })}>
               {tourNextLabel(tour)}
             </Button>
-          </div>
-        </TourPanel>
-      </div>
+          </SpotlightFoot>
+        </SpotlightPanel>
+      </Spotlight>
     </OverlayLayerScope>
   );
 }
@@ -332,20 +318,18 @@ function Spotlight({
 function StopText({ stop }: { readonly stop: TourStop }) {
   return (
     <>
-      <p className="tour__count">
-        <BlurSwap swapKey={stop.group}>{`${stop.groupName},`}</BlurSwap>
-        <span className="tour__roll">
-          <AnimatedNumber key={stop.group} value={stop.n} />
-        </span>
-        <span>of {stop.total}</span>
-      </p>
+      <SpotlightCount
+        lead={<BlurSwap swapKey={stop.group}>{`${stop.groupName},`}</BlurSwap>}
+        roll={<AnimatedNumber key={stop.group} value={stop.n} />}
+        tail={`of ${stop.total}`}
+      />
       <BlurSwap swapKey={stop.key} variant="block">
-        <h3 id="tour-title" className="tour__title">
+        <Text as="h3" id="tour-title" size="title" tone="ink">
           {stop.title}
-        </h3>
-        <p id="tour-body" className="tour__body">
+        </Text>
+        <Text id="tour-body" size="label" tone="muted" wrap="pretty">
           {stop.body}
-        </p>
+        </Text>
       </BlurSwap>
     </>
   );

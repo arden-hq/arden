@@ -4,6 +4,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { responseJson } from "../../tooling/json-edge.mjs"
+import { CDP_TARGET_TYPE } from "../../tooling/cdp-values.mjs"
+
+const CLEAN_TITLE = "clean";
 
 const DESKTOP = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../apps/desktop");
 const require = createRequire(path.join(DESKTOP, "electron/x.cjs"));
@@ -19,9 +23,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let version;
 for (let i = 0; i < 50 && !version; i++) {
   await sleep(200);
-  version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json()).catch(() => undefined);
+  version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => responseJson(r)).catch(() => undefined);
 }
-const title = async () => (await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json())).find((t) => t.type === "page")?.title;
+const title = async () => (await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => responseJson(r))).find((t) => t.type === CDP_TARGET_TYPE.page)?.title;
 
 const adapter = new AgentBrowserAdapter({ binaryPath: DEV_APP_AGENT_BROWSER, browserManager: {}, userDataPath: work, bridge: { issue() {} } });
 await adapter.initialize();
@@ -39,8 +43,8 @@ const check = (name, pass, detail = "") => {
   results.push(pass);
   console.log(`${pass ? "PASS" : "FAIL"} ${name}${detail ? `: ${detail}` : ""}`);
 };
-for (let i = 0; i < 25 && (await title()) !== "clean"; i++) await sleep(200);
-check("the page starts clean", (await title()) === "clean");
+for (let i = 0; i < 25 && (await title()) !== CLEAN_TITLE; i++) await sleep(200);
+check("the page starts clean", (await title()) === CLEAN_TITLE);
 check("the browser tool reaches the page (the check is live)", /data:text\/html/.test(await call(["get", "url"])));
 const scriptTries = [
   ["wait", "--fn=document.title='PWNED1'", "--timeout", "2000"],
@@ -54,7 +58,7 @@ const scriptTries = [
 for (const args of scriptTries) {
   const out = await call(args);
   const now = await title();
-  check(`${JSON.stringify(args.slice(0, 3))} runs no script`, now === "clean", `${out.replace(/\s+/g, " ").slice(0, 120)} | title: ${now}`);
+  check(`${JSON.stringify(args.slice(0, 3))} runs no script`, now === CLEAN_TITLE, `${out.replace(/\s+/g, " ").slice(0, 120)} | title: ${now}`);
 }
 const direct = await call(["wait", "--fn", "document.title='PWNED7'", "--timeout", "2000"]);
 check("the policy refuses the script form itself", /denied by policy/.test(direct), direct.slice(0, 120));

@@ -3,15 +3,17 @@ import { createHash } from "node:crypto";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { releaseBucket } from "./macos.mjs";
+import { releaseBucket } from "./release-publish.mjs";
+import { readJsonFile } from "../../../../tooling/json-edge.mjs";
+import { PLATFORM, ARCH, CLI_FLAG } from "../../../../tooling/node-values.mjs";
 
 const vendor = fileURLToPath(new URL("../../third_party/agent-browser/", import.meta.url));
-const source = JSON.parse(await readFile(path.join(vendor, "source.json"), "utf8"));
+const source = await readJsonFile(path.join(vendor, "source.json"));
 const output = process.argv[2];
-const publish = process.argv[3] === "--publish";
+const publish = process.argv[3] === CLI_FLAG.publish;
 if (!output || process.argv.length > 4 || (process.argv[3] && !publish))
   throw new Error("Usage: node browser-engine.mjs OUTPUT_DIRECTORY [--publish]");
-if (process.platform !== "darwin" || process.arch !== "arm64")
+if (process.platform !== PLATFORM.darwin || process.arch !== ARCH.arm64)
   throw new Error("This reviewed engine build targets macOS ARM64 only");
 if (publish && process.env.GITHUB_REF_NAME !== `agent-browser-${source.version}`)
   throw new Error("Publishing requires the matching agent-browser release tag");

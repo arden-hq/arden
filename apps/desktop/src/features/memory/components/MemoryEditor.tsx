@@ -1,3 +1,5 @@
+import { SourceTextarea } from "@/components/layout/SourceTextarea";
+import { ReadingPage } from "@/components/layout/ReadingDocument";
 import { useRef } from "react";
 import { useTimeout } from "@/lib/react/useTimeout";
 import { NoticeSlot } from "@/components/layout/NoticeSlot";
@@ -73,19 +75,23 @@ export function MemoryEditor({
         <p id={hintId} className="sr-only">
           Cmd/Ctrl+S to review changes, Escape to close
         </p>
-        <div className="mw-page reading-column">
-          <p className="mw-note-crumb">
-            {path.includes("/") ? path.split("/").slice(0, -1).join(" / ") : "memory"} /{" "}
-            <b>{title}</b>
-          </p>
-          <h1 className="mw-note-title">{title}</h1>
-          <textarea
+        <ReadingPage
+          kind="source"
+          title={title}
+          crumb={
+            <>
+              {path.includes("/") ? path.split("/").slice(0, -1).join(" / ") : "memory"} /{" "}
+              <b>{title}</b>
+            </>
+          }
+        >
+          <SourceTextarea
             ref={sourceRef}
-            className="mw-editor-textarea"
+            place="flow"
             value={body}
             spellCheck
-            aria-label={`Markdown source for ${path}`}
-            aria-describedby={hintId}
+            label={`Markdown source for ${path}`}
+            describedBy={hintId}
             onChange={(event) => {
               onChange(frontmatter + event.currentTarget.value);
               autosize();
@@ -96,7 +102,7 @@ export function MemoryEditor({
               <InlineError>{error}</InlineError>
             </NoticeSlot>
           )}
-        </div>
+        </ReadingPage>
       </article>
     </>
   );

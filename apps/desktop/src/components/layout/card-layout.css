@@ -166,6 +166,10 @@
   flex-direction: column;
   min-height: 0;
 }
+.board-approval-card {
+  --approval-called-width: 2px;
+  --approval-called-color: color-mix(in oklab, var(--accent) 60%, transparent);
+}
 .board-approval-stack[data-standalone] {
   padding-block: var(--space-2) var(--space-3);
 }
@@ -408,7 +412,6 @@
   margin: var(--space-1-5) 0 0;
 }
 .board-capability {
-  --surface-radius: var(--r-panel);
   --surface-inset: var(--space-4);
   margin-block: 0;
   padding: var(--card-content-inset);
@@ -420,41 +423,21 @@
   display: grid;
   gap: var(--space-1);
 }
-.board-capability__list {
-  --security-choice-lead: 30px;
-  --security-choice-gap: var(--space-2-5);
-  --security-choice-inline: var(--space-3);
-  margin-block: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--space-2);
-  list-style: none;
-}
-.board-capability__list .board-capability__choice {
-  width: 100%;
-  min-height: 3.25rem;
-  padding: var(--space-2-5) var(--security-choice-inline);
-  display: grid;
-  grid-template-columns: var(--security-choice-lead) minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--security-choice-gap);
-}
-@container (max-width: 28rem) {
-  .board-capability__list .board-capability__choice {
-    grid-template-columns: var(--security-choice-lead) minmax(0, 1fr);
-    row-gap: var(--space-1-5);
-  }
-  .board-capability__list .board-capability__mark {
-    align-self: start;
-  }
-  .board-capability__list .board-capability__action {
-    grid-column: 2;
-    justify-self: start;
-  }
-}
 
 .card-head-row {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
+}
+
+.card-foot[data-lifted] {
+  margin-top: var(--space-1);
+}
+
+.card-head[data-tight] {
+  gap: var(--space-1-5);
+  margin-bottom: 0;
+}
+.card-head[data-tight] .arden-mark {
+  color: var(--ink);
 }

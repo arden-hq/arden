@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { Button } from "@/components/ui/Button";
+import "@/components/layout/activity-preview.css";
 
 export function ActivityPreviewChip({
   mark,
@@ -24,24 +26,20 @@ export function ActivityPreviewChip({
         <span className="browser-preview__id">
           {mark}
           <b>{name}</b>
-          {doing !== undefined && (
-            <span className="browser-preview__doing">
-              <span className="browser-preview__doing-text">{doing}</span>
-            </span>
-          )}
+          {doing !== undefined && <span className="browser-preview__doing-text">{doing}</span>}
         </span>
       </span>
       {actions.map((action) => (
         <span key={action.label} className="browser-preview__where browser-preview__action">
-          <button
-            type="button"
+          <Button
+            variant="bare"
             className="browser-preview__open"
             title={action.title}
             disabled={action.disabled}
             onClick={action.onClick}
           >
             {action.label}
-          </button>
+          </Button>
         </span>
       ))}
     </div>

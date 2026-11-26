@@ -4,6 +4,7 @@ import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/geist";
 import "@/styles.css";
+import "@/components/layout/inset.css";
 import { DotLoader, type DotLoaderVariant } from "@/components/ui/DotLoader";
 import { installBoardMotion } from "@/lib/motion/boardMotion";
 import { loadPrefs } from "@/stores/prefs";
@@ -147,7 +148,7 @@ function LiveStrip({ at }: { at: number }): React.JSX.Element {
         "--trail-gap": "var(--space-2-5)"
       })}
     >
-      <div className="board-live-row" data-active="true">
+      <div className="board-live-row" data-inset="live-row" data-active="true">
         <BlurSwap swapKey={done ? "done" : "run"} variant="drift" className="board-live-row__glyph">
           {!done && <RunDotLoader work={beat.work} paused={beat.waiting} />}
         </BlurSwap>

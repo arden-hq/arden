@@ -1,6 +1,7 @@
 import { framesPassed } from "@/lib/dom/schedule";
 import { sleep } from "@arden-hq/std/sleep";
 import { REGION_KIND, type Region } from "./model";
+import type { AnnotationSide } from "@/components/layout/annotationPlacement";
 import { ANIMATION_PLAY_STATE } from "@/lib/desktop/bridgeValues";
 
 const SETTLE_LIMIT_MS = 600;
@@ -86,18 +87,27 @@ export function regionBetween(
   };
 }
 
-export function placementOf(region: Region): { x: number; y: number; where: string } {
+function pointSide(region: Extract<Region, { kind: typeof REGION_KIND.point }>): AnnotationSide {
+  const left = region.x > 0.62;
+  const up = region.y > 0.6;
+  if (left) return up ? "left-up" : "left";
+  return up ? "right-up" : "right";
+}
+
+function areaSide(region: Region, above: boolean): AnnotationSide {
+  const end = region.x > 0.72;
+  if (above) return end ? "above-end" : "above";
+  return end ? "below-end" : "below";
+}
+
+export function placementOf(region: Region): { x: number; y: number; where: AnnotationSide } {
   if (region.kind === REGION_KIND.point)
-    return {
-      x: region.x,
-      y: region.y,
-      where: `${region.x > 0.62 ? "left" : "right"}${region.y > 0.6 ? "-up" : ""}`
-    };
+    return { x: region.x, y: region.y, where: pointSide(region) };
   const above = region.y > 0.3;
   return {
     x: region.x,
     y: above ? region.y : region.y + region.height,
-    where: `${above ? "above" : "below"}${region.x > 0.72 ? "-end" : ""}`
+    where: areaSide(region, above)
   };
 }
 

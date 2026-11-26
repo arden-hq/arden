@@ -1,0 +1,16 @@
+.board-trace-row__need {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  font: var(--type-meta);
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+  color: var(--warning);
+  white-space: nowrap;
+}
+.board-trace-row__need:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

@@ -15,15 +15,18 @@ export function EmptyMessage({
   actions?: ReactNode;
 }): ReactElement {
   const Heading = kind === EMPTY_MESSAGE_KIND.memory ? "h1" : "h2";
+  const Host = kind === EMPTY_MESSAGE_KIND.memory ? "div" : "section";
   return (
-    <div className="empty-message-layout" data-empty-kind={kind}>
-      {illustration}
-      <div className="empty-message-layout__copy">
-        <Heading>{title}</Heading>
-        {detail !== undefined && <p>{detail}</p>}
+    <Host className="empty-message-host reading-column" data-empty-kind={kind}>
+      <div className="empty-message-layout" data-empty-kind={kind}>
+        {illustration}
+        <div className="empty-message-layout__copy">
+          <Heading>{title}</Heading>
+          {detail !== undefined && <p>{detail}</p>}
+        </div>
+        {actions && <div className="empty-message-layout__actions">{actions}</div>}
       </div>
-      {actions && <div className="empty-message-layout__actions">{actions}</div>}
-    </div>
+    </Host>
   );
 }
 

@@ -141,7 +141,7 @@ export function ArdenTerminalSurface({
       <div className="chat-terminal__status">
         <span>{statusLine(terminal, working)}</span>
         {running && (
-          <Button variant="bare" className="chat-terminal__stop" onClick={onStop}>
+          <Button variant="outline" size="xs" push onClick={onStop}>
             Stop
           </Button>
         )}

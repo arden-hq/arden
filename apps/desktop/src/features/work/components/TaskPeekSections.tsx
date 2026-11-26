@@ -1,10 +1,9 @@
-import "@/components/layout/content-layout.css";
 import type { ReactNode, RefObject } from "react";
+import { TaskNoteBody, TaskStep, TaskSteps } from "@/components/layout/TaskNote";
 import { CONTENT_LINE, ListRow } from "@/components/ui/ListRow";
 import { criteriaOf } from "@/domain/task/criteria";
 import { Button } from "@/components/ui/Button";
 import { Checkbox } from "@/components/ui/Checkbox";
-import { CheckboxRow } from "@/components/layout/CheckboxRows";
 import { Input } from "@/components/ui/Input";
 import { type TaskMeaning, TASK_MEANING_KIND } from "@/domain/task/taskTruth";
 import type { MenuEntry } from "@/lib/menu/model";
@@ -188,37 +187,35 @@ export function taskLiveLine({
   openRun: () => void;
 }): ReactNode {
   return (
-    <div className={`task-peek__live-slot ${CONTENT_LINE}`}>
-      <ListRow
-        as="button"
-        hang
-        aria-label={progress.line === null ? "Open the run in Chat" : undefined}
-        aria-description="Open the run in Chat"
-        tooltip="Open the run in Chat"
-        onClick={openRun}
-        lead={
-          <BlurSwap swapKey={progressIcon ?? "none"} variant="roll" blur={BLUR.iconSwap}>
-            {progressIcon ? <StepGlyph iconKey={progressIcon} errored={false} /> : null}
+    <ListRow
+      as="button"
+      hang
+      aria-label={progress.line === null ? "Open the run in Chat" : undefined}
+      aria-description="Open the run in Chat"
+      tooltip="Open the run in Chat"
+      onClick={openRun}
+      lead={
+        <BlurSwap swapKey={progressIcon ?? "none"} variant="roll" blur={BLUR.iconSwap}>
+          {progressIcon ? <StepGlyph iconKey={progressIcon} errored={false} /> : null}
+        </BlurSwap>
+      }
+      label={
+        progress.line !== null && (
+          <BlurSwap swapKey={progress.line} className="max-w-full">
+            <span className="truncate dp-running-text">
+              {progress.line}
+              {progress.stale && (
+                <>
+                  {" "}
+                  <small>Updating…</small>
+                </>
+              )}
+            </span>
           </BlurSwap>
-        }
-        label={
-          progress.line !== null && (
-            <BlurSwap swapKey={progress.line} className="max-w-full">
-              <span className="truncate dp-running-text">
-                {progress.line}
-                {progress.stale && (
-                  <>
-                    {" "}
-                    <small>Updating…</small>
-                  </>
-                )}
-              </span>
-            </BlurSwap>
-          )
-        }
-        end={{ kind: "chevron", node: <ChevronRight aria-hidden size={ICON.SM} /> }}
-      />
-    </div>
+        )
+      }
+      end={{ kind: "chevron", node: <ChevronRight aria-hidden size={ICON.SM} /> }}
+    />
   );
 }
 
@@ -245,47 +242,40 @@ export function taskNoteSection({
     line.kind === SPACE_TASK_CONTRACT_LINE_KIND.rule ? [line.text] : []
   );
   return (
-    <section
-      className="task-peek__objective task-peek__note"
-      data-content-layout="task-description"
-    >
+    <TaskNoteBody kind="description">
       {note.description && (
         <WikiLinks>
           <Markdown content={note.description} className="typeset-compact" />
         </WikiLinks>
       )}
       {note.steps.length > 0 && (
-        <div className="task-peek__steps" ref={stepsRef}>
-          <h4>
-            {note.stepsHeading ?? "Steps"}{" "}
-            <small>
+        <TaskSteps
+          ref={stepsRef}
+          heading={note.stepsHeading ?? "Steps"}
+          tally={
+            <>
               {stepsDone} of {note.steps.length} done
-            </small>
-          </h4>
-          <ul>
-            {note.steps.map((step) => (
-              <li key={step.index} data-done={step.done ? "true" : undefined}>
-                <CheckboxRow
-                  checkbox={
-                    <Checkbox
-                      data-task-index={step.index}
-                      checked={step.done}
-                      disabled={locked}
-                      onChange={(checked) => onToggleStep(step.index, checked)}
-                    />
-                  }
-                  label={
-                    <div className="task-peek__step-text">
-                      <WikiLinks>
-                        <Markdown content={step.text} className="typeset-compact" />
-                      </WikiLinks>
-                    </div>
-                  }
+            </>
+          }
+        >
+          {note.steps.map((step) => (
+            <TaskStep
+              key={step.index}
+              checkbox={
+                <Checkbox
+                  data-task-index={step.index}
+                  checked={step.done}
+                  disabled={locked}
+                  onChange={(checked) => onToggleStep(step.index, checked)}
                 />
-              </li>
-            ))}
-          </ul>
-        </div>
+              }
+            >
+              <WikiLinks>
+                <Markdown content={step.text} className="typeset-compact" />
+              </WikiLinks>
+            </TaskStep>
+          ))}
+        </TaskSteps>
       )}
       {note.more && (
         <WikiLinks>
@@ -293,36 +283,32 @@ export function taskNoteSection({
         </WikiLinks>
       )}
       {criteria.length > 0 && (
-        <div className="task-peek__steps" ref={criteriaRef}>
-          <h4>
-            Done when{" "}
-            <small>
+        <TaskSteps
+          ref={criteriaRef}
+          heading="Done when"
+          tally={
+            <>
               {met} of {criteria.length} met
-            </small>
-          </h4>
-          <ul>
-            {criteria.map((line) => {
-              const link = line.met === null ? null : evidenceLink(item.item_id, line.met.evidence);
-              return (
-                <li key={line.line_id} data-done={line.met !== null ? "true" : undefined}>
-                  <CheckboxRow
-                    checkbox={<Checkbox checked={line.met !== null} readOnly />}
-                    label={
-                      <div className="task-peek__step-text">
-                        <WikiLinks>
-                          <Markdown
-                            content={link === null ? line.text : `${line.text} ${link}`}
-                            className="typeset-compact"
-                          />
-                        </WikiLinks>
-                      </div>
-                    }
+            </>
+          }
+        >
+          {criteria.map((line) => {
+            const link = line.met === null ? null : evidenceLink(item.item_id, line.met.evidence);
+            return (
+              <TaskStep
+                key={line.line_id}
+                checkbox={<Checkbox checked={line.met !== null} readOnly />}
+              >
+                <WikiLinks>
+                  <Markdown
+                    content={link === null ? line.text : `${line.text} ${link}`}
+                    className="typeset-compact"
                   />
-                </li>
-              );
-            })}
-          </ul>
-        </div>
+                </WikiLinks>
+              </TaskStep>
+            );
+          })}
+        </TaskSteps>
       )}
       {rules.length > 0 && (
         <WikiLinks>
@@ -337,7 +323,7 @@ export function taskNoteSection({
         !note.more &&
         criteria.length === 0 &&
         rules.length === 0 && <p className="task-peek__muted">This Task has no description yet.</p>}
-    </section>
+    </TaskNoteBody>
   );
 }
 

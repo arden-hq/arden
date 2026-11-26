@@ -19,7 +19,6 @@ import { formatRelativePastAgo } from "@/lib/format/format";
 import { PairIphoneDialog } from "./PairIphoneDialog";
 import { Section } from "@/components/layout/Layout";
 import { SettingsDataRow, SettingsError, SettingsSettingRow } from "./SettingsPage";
-import "@/features/settings/settings.css";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { RELAY_CONNECTION } from "@/lib/protocolValues/relay";
 

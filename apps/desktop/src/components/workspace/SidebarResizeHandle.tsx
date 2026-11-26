@@ -22,7 +22,7 @@ export function SidebarResizeHandle(): React.JSX.Element {
       max={SIDEBAR_MAX_WIDTH}
       snap={SIDEBAR_SNAP}
       store={SIDEBAR_WIDTH}
-      className="workspace-rail__resize-handle"
+      place="rail"
     />
   );
 }

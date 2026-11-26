@@ -1,4 +1,5 @@
 import { Meter, MeterField } from "@/components/ui/Meter";
+import { Text } from "@/components/layout/Text";
 import type { ReactNode } from "react";
 import { navigateToDestination } from "@/actions/navigation";
 import { Button } from "@/components/ui/Button";
@@ -39,7 +40,7 @@ export function downloadParts({
       return {
         sub: (
           <MeterField
-            className="model-progress"
+            compact
             readout={`${formatBytes((bytes * download.pct) / 100, { base: 1000 })} of ${formatBytes(bytes, { base: 1000 })}`}
           >
             <Meter value={download.pct} label="Download" />
@@ -65,11 +66,11 @@ export function downloadParts({
     case MODEL_DOWNLOAD_KIND.failed:
       return {
         sub: (
-          <span className="model-bad">
+          <Text as="span" size="label" tone="bad">
             {download.reason === MODEL_DOWNLOAD_FAILURE.hash
               ? "The file did not match. Arden deleted it. Try again."
               : `The connection stopped at ${Math.round(download.pct)}%.`}
-          </span>
+          </Text>
         ),
         status: <ModelStatus word="Download failed" tone="bad" />,
         end: (

@@ -1,3 +1,4 @@
+import { LiftedMark } from "@/components/layout/LiftedMark";
 import { RailActions } from "@/components/layout/RailPlace";
 import { useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import {
@@ -195,13 +196,13 @@ export function SpacesPlace(): React.JSX.Element {
         </EdgeScroll>
         <DragOverlay dropAnimation={null} modifiers={[onTheCursor]}>
           {dragged && (
-            <span className="spaces__lifted" {...CORNER.row} aria-hidden>
+            <LiftedMark>
               <SpaceMark
                 spaceKey={dragged.space.key}
                 state={dragged.state}
                 size={SPACE_ROW_MARK_SIZE}
               />
-            </span>
+            </LiftedMark>
           )}
         </DragOverlay>
       </DndContext>

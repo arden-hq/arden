@@ -8,8 +8,12 @@ import {
   messageInSourceFocus
 } from "@/domain/chat/messageSourceFocus";
 
+import { UI_ROLE } from "@/stores/message-types";
+
+
 const post = "Your passport appointment moved to Thursday.";
-const quote = [{ message_id: "post-1", role: "assistant" as const, content: post }];
+const POST_MESSAGE = "post-1";
+const quote = [{ message_id: POST_MESSAGE, role: "assistant" as const, content: post }];
 const said = (
   id: string,
   text: string,
@@ -57,10 +61,10 @@ test("a post and a person's reply both carry the quote, and the original counts 
     said("post-2", "The fee is not paid yet.", { reply_to: quote })
   ]);
   const second = state.messages.get("post-2");
-  expect(second?.role === "assistant" ? second.replyTo?.[0]?.messageId : undefined).toBe("post-1");
+  expect(second?.role === UI_ROLE.assistant ? second.replyTo?.[0]?.messageId : undefined).toBe("post-1");
   const index = selectReplyIndex(state);
   expect(index.replies.get("post-1")).toEqual(["u-1", "post-2"]);
-  expect(index.lastRow.get("post-1")).toBe(state.order.filter((id) => id.startsWith("post-1")).at(-1));
+  expect(index.lastRow.get("post-1")).toBe(state.order.filter((row) => state.messages.get(row)?.sourceMessageId === POST_MESSAGE).at(-1));
   expect(index.lastRow.get("post-1")).not.toBe("post-1");
 });
 

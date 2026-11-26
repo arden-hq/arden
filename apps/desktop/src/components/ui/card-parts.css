@@ -25,8 +25,6 @@
   font-variant-numeric: tabular-nums;
 }
 .card-head__trail {
-  flex: none;
-  margin-left: auto;
   color: var(--muted);
   font: var(--type-meta);
   font-variant-numeric: tabular-nums;
@@ -41,14 +39,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-}
-.card-foot__end {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  margin-left: auto;
 }
 .card-foot .arden-button[data-variant="secondary"] {
   background: var(--panel-strong);

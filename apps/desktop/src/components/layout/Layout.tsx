@@ -1,6 +1,9 @@
 import "./sizes.css";
 import "./layout.css";
+import "./push.css";
 import "./settings-rows.css";
+import "./plate.css";
+import "./inset.css";
 import type { ComponentPropsWithRef, FormEventHandler, ReactNode, Ref } from "react";
 import { use, useId, useState } from "react";
 import clsx from "clsx";
@@ -66,7 +69,8 @@ export function SurfaceHead({
   onClose,
   closeRef,
   closeLabel = "Close",
-  row
+  row,
+  stacked = false
 }: {
   back?: ReactNode;
   parent?: { readonly label: string; readonly onOpen: () => void } | undefined;
@@ -84,6 +88,7 @@ export function SurfaceHead({
   closeRef?: Ref<HTMLButtonElement> | undefined;
   closeLabel?: string | undefined;
   row?: boolean | undefined;
+  stacked?: boolean | undefined;
 }): React.JSX.Element {
   const kind = useSurfaceKind();
   const Title = TITLE_TAG[kind];
@@ -112,7 +117,11 @@ export function SurfaceHead({
     <Line
       as="header"
       part="surface-head"
-      data={{ "data-kind": kind, "data-row": row ? "" : undefined }}
+      data={{
+        "data-kind": kind,
+        "data-row": row ? "" : undefined,
+        "data-stacked": stacked ? "" : undefined
+      }}
       lead={back}
       end={end === undefined ? undefined : { kind: "icon", node: end }}
     >
@@ -231,21 +240,6 @@ export function SurfaceNav({ children }: { children: ReactNode }): React.JSX.Ele
   return <div className="surface-nav">{children}</div>;
 }
 
-export function SurfaceFoot({
-  start,
-  children
-}: {
-  start?: ReactNode;
-  children: ReactNode;
-}): React.JSX.Element {
-  return (
-    <footer className="layout-foot">
-      {present(start) && <div className="layout-foot__start">{start}</div>}
-      {children}
-    </footer>
-  );
-}
-
 const present = (node: ReactNode): boolean => node !== undefined && node !== null && node !== "";
 
 function sectionEnd(
@@ -301,7 +295,7 @@ export function Section({
   const body = (
     <div className="layout-section__body" data-section-layout={variant}>
       {children}
-      {present(foot) && <p className="layout-section__foot">{foot}</p>}
+      {present(foot) && <div className="layout-section__foot">{foot}</div>}
     </div>
   );
   if (fold !== undefined) {
@@ -441,8 +435,18 @@ export function CardBlock(
   return <div {...attributes}>{props.children}</div>;
 }
 
-export function FieldPair({ children }: { children: [ReactNode, ReactNode] }): React.JSX.Element {
-  return <div className="layout-field-pair">{children}</div>;
+export function FieldPair({
+  children,
+  split = "even"
+}: {
+  children: [ReactNode, ReactNode];
+  split?: "even" | "wide-end";
+}): React.JSX.Element {
+  return (
+    <div className="layout-field-pair" data-split={split}>
+      {children}
+    </div>
+  );
 }
 
 type StackContent = StackLayout &
@@ -463,9 +467,9 @@ type StackProps = StackContent &
   );
 
 export function Stack(props: StackProps): React.JSX.Element {
-  const { as, ref, gap, row, nowrap, align, children, hidden, role } = props;
+  const { as, ref, children, hidden, role } = props;
   const attributes = {
-    ...stackAttributes({ gap, row, nowrap, align }),
+    ...stackAttributes(props),
     hidden,
     role,
     "aria-label": props["aria-label"],

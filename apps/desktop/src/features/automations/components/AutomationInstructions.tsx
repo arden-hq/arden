@@ -1,15 +1,16 @@
+import { SourceTextarea } from "@/components/layout/SourceTextarea";
+import { ProseEditorLayout } from "@/components/layout/ProseEditorLayout";
+import { MetaText } from "@/components/layout/DetailText";
 import { useAfterFrames } from "@/lib/react/useFrames";
 import { Kbd } from "@/components/ui/Kbd";
 import { useRef, useState, type JSX } from "react";
 import { EmptyLine } from "@/components/ui/EmptyLine";
-import { ChevronDown } from "@/components/icons";
 import { Button } from "@/components/ui/Button";
+import { ClampedText } from "@/components/ui/ClampedText";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { useClampedText } from "@/components/ui/useClampedText";
 import { Markdown } from "@/components/ui/Markdown";
 import { PageModal } from "@/components/ui/PageModal";
 import { createTabs } from "@/components/ui/Tabs";
-import { ICON } from "@/lib/theme/icons";
 import { Card, Section } from "@/components/layout/Layout";
 import { countOf } from "@arden-hq/std/count";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
@@ -34,7 +35,6 @@ export function AutomationInstructions({
   onSave: (prompt: string) => Promise<boolean>;
 }): JSX.Element {
   const [editing, setEditing] = useState<{ draft: string | null } | null>(null);
-  const { clip, over, open: expanded, toggle } = useClampedText(15);
   const editRef = useRef<HTMLButtonElement>(null);
   const trimmed = prompt.trim();
   const words = trimmed ? trimmed.split(/\s+/).length : 0;
@@ -69,23 +69,9 @@ export function AutomationInstructions({
       }
     >
       <Card>
-        <div className="automation-instructions">
-          <div {...clip} className="clamped-text automation-instructions__body">
-            {trimmed ? <Markdown content={prompt} /> : <EmptyLine>No instructions yet.</EmptyLine>}
-          </div>
-          {over && (
-            <Button
-              variant="bare"
-              className="automation-instructions__more"
-              aria-expanded={expanded}
-              onClick={toggle}
-            >
-              <span>{expanded ? "Show less" : "Show all"}</span>
-              <ChevronDown size={ICON.SM} aria-hidden />
-              <span className="automation-instructions__count">{countOf(words, "word")}</span>
-            </Button>
-          )}
-        </div>
+        <ClampedText presentation="card" lines={15} words={words}>
+          {trimmed ? <Markdown content={prompt} /> : <EmptyLine>No instructions yet.</EmptyLine>}
+        </ClampedText>
       </Card>
       {editing && (
         <InstructionsEditor
@@ -168,45 +154,50 @@ function InstructionsEditor({
         size="xl"
         fullHeight
       >
-        <div className="automation-instructions-editor">
-          <div className="automation-instructions-editor__tabs">
+        <ProseEditorLayout
+          tabs={
             <Tabs variant="pill" value={tab} label="Editor view" onChange={setTab}>
               <Tab value="write">Write</Tab>
               <Tab value="preview">Preview</Tab>
             </Tabs>
-            <span className="automation-instructions-editor__meta">
+          }
+          meta={
+            <MetaText>
               {countOf(text.length, "character")}
               {edited ? ", edited" : ""}
-            </span>
-          </div>
-          <div className="automation-instructions-editor__body">
-            {tab === EDITOR_TAB.write ? (
-              <textarea
-                ref={textRef}
-                value={text}
-                spellCheck={false}
-                aria-label="Instructions (Markdown)"
-                className="automation-instructions-editor__text"
-                onChange={(event) => setText(event.target.value)}
-              />
-            ) : (
-              <EdgeScroll look={EDGE_SCROLL_LOOK.instructionsPreview}>
-                <Markdown content={text} />
-              </EdgeScroll>
-            )}
-          </div>
-          <footer className="automation-instructions-editor__foot">
-            <span className="automation-instructions-editor__hint">
+            </MetaText>
+          }
+          hint={
+            <>
               Markdown, <Kbd keys="⌘↵" /> save, <Kbd keys="esc" /> cancel
-            </span>
-            <Button variant="quiet" onClick={cancel}>
-              Cancel
-            </Button>
-            <Button variant="primary" onClick={() => onSave(text)}>
-              Save
-            </Button>
-          </footer>
-        </div>
+            </>
+          }
+          actions={
+            <>
+              <Button variant="quiet" onClick={cancel}>
+                Cancel
+              </Button>
+              <Button variant="primary" onClick={() => onSave(text)}>
+                Save
+              </Button>
+            </>
+          }
+        >
+          {tab === EDITOR_TAB.write ? (
+            <SourceTextarea
+              ref={textRef}
+              place="overlay"
+              value={text}
+              spellCheck={false}
+              label="Instructions (Markdown)"
+              onChange={(event) => setText(event.target.value)}
+            />
+          ) : (
+            <EdgeScroll look={EDGE_SCROLL_LOOK.instructionsPreview}>
+              <Markdown content={text} />
+            </EdgeScroll>
+          )}
+        </ProseEditorLayout>
       </PageModal>
       <ConfirmDialog
         open={confirming}

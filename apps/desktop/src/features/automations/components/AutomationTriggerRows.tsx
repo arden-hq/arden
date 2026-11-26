@@ -16,7 +16,6 @@ import {
   Plus,
   Settings,
   TimeSchedule,
-  X,
   Zap,
   type ArdenIcon
 } from "@/components/icons";
@@ -27,7 +26,7 @@ import {
   type AutomationOldCondition
 } from "@arden-hq/protocol/automations";
 import type { AutomationTriggerInput } from "@/api/types";
-import { Button } from "@/components/ui/Button";
+import { CloseButton } from "@/components/ui/CloseButton";
 import {
   SetupRow,
   SetupRowContent,
@@ -41,7 +40,6 @@ import { ScheduleEditor } from "@/components/domain/ScheduleEditor";
 import { useEventCatalog } from "@/hooks/useEventCatalog";
 import { appEventChoices, appEventLabel, type AppEventChoice } from "@/domain/automation/appEvents";
 import { triggerMenuGroups } from "@/domain/automation/triggerMenuGroups";
-import { ICON } from "@/lib/theme/icons";
 import { triggerKind, type Schedule, SCHEDULE_KIND } from "@/domain/automation/triggerSchedule";
 import { triggerRowValue } from "@/features/automations/lib/runSetup";
 import {
@@ -277,7 +275,8 @@ export function AutomationTriggerRows({
                         kind: "icon",
                         place: "over",
                         node: (
-                          <Button
+                          <CloseButton
+                            glyph="sm"
                             iconOnly
                             className="automation-setup-trigger__remove"
                             data-reveal
@@ -285,9 +284,7 @@ export function AutomationTriggerRows({
                             title="Remove this trigger"
                             disabled={disabled}
                             onClick={() => onRemove(index)}
-                          >
-                            <X size={ICON.SM} />
-                          </Button>
+                          />
                         )
                       }
                     : undefined

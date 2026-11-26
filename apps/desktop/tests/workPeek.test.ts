@@ -18,6 +18,9 @@ import {
   userRow,
 } from "@/stores/ui-message";
 
+const ANSWER_REPLY_ID = "answer";
+
+
 const call = (
   fields: Partial<ActivityItem> & { id: string },
 ): ActivityItem =>
@@ -353,7 +356,7 @@ describe("what a peek covers", () => {
       });
     const running = await seed("running");
     for (const replyId of ["reply-1", "reply-2", "answer"]) {
-      const turnId = replyId === "answer" ? "c" : "a";
+      const turnId = replyId === ANSWER_REPLY_ID ? "c" : "a";
       expect(selectTurnSpawnedChildIds(running, { turnId, replyId })).toEqual([]);
     }
     expect(selectReplyHasWork(running, "reply-2")).toBe(false);
@@ -381,5 +384,20 @@ describe("what a peek covers", () => {
       },
     });
     expect(selectTurnSpawnedChildIds(state, { turnId: "t1", replyId: null })).toEqual(["child-a"]);
+  });
+});
+
+describe("turnMeta", () => {
+  test("two reads of the same times compare equal field by field, so a shallow selector settles", () => {
+    const times = { startedAt: 1, endedAt: 2, durationMs: 1 };
+    const first = turnMeta(times);
+    const second = turnMeta(times);
+    expect(second.toolCalls).toBe(first.toolCalls);
+    expect(second.workBefore).toBe(first.workBefore);
+    expect({ ...second, toolCalls: null, workBefore: null }).toEqual({
+      ...first,
+      toolCalls: null,
+      workBefore: null
+    });
   });
 });

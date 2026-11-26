@@ -134,7 +134,7 @@ export function ArchiveTab(): React.JSX.Element {
           onChange={setQuery}
           placeholder="Search your archive"
           trailing={loading ? undefined : countOf(archivedCount, "item")}
-          className="settings-list-search"
+          fill
         />
       </Toolbar>
       {offline && (

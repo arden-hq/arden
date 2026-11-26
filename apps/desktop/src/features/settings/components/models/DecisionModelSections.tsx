@@ -1,4 +1,5 @@
 import { SettingsRows } from "@/components/layout/SettingsRows";
+import { Text } from "@/components/layout/Text";
 import { useState, type ReactNode } from "react";
 import type { LocalModelsStatus } from "@arden-hq/protocol/local-models";
 import type {
@@ -124,9 +125,9 @@ export function DecisionModelSections({
   const endpointSub = (): ReactNode => {
     if (broken)
       return (
-        <span className="model-bad">
+        <Text as="span" size="label" tone="bad">
           The service refused the key. Arden retries on the next decision.
-        </span>
+        </Text>
       );
     if (endpoint?.health.state === MODEL_ENDPOINT_HEALTH_STATE.failing)
       return "The service could not be reached. Arden retries on the next decision.";

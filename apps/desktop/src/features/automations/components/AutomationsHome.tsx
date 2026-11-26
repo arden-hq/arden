@@ -1,19 +1,16 @@
 import { after } from "@/lib/dom/schedule";
 import { ContextMenu } from "@/components/ui/ContextMenu";
 import { menuUnder, type MenuAt } from "@/components/ui/menuAt";
-import { MoreHorizontal } from "@/components/icons";
-import { ICON } from "@/lib/theme/icons";
 import { readStored, writeStored } from "@/lib/data/storage";
 import { isRecord } from "@arden-hq/std/json";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { DndContext, closestCenter, type DragEndEvent, type Modifier } from "@dnd-kit/core";
-import { SortableContext, rectSwappingStrategy, useSortable } from "@dnd-kit/sortable";
+import { SortableContext, rectSwappingStrategy } from "@dnd-kit/sortable";
 import { useReorderSensors } from "@/hooks/useReorderSensors";
-import { CSS } from "@dnd-kit/utilities";
-import { LayoutGroup, motion } from "motion/react";
+import { LayoutGroup } from "motion/react";
+import { Stack } from "@/components/layout/Layout";
 import type { Automation } from "@/api/types";
 import { type CreateAutomationInput } from "@arden-hq/protocol/automations";
-import { ActionLink } from "@/components/ui/ActionLink";
 import { Button } from "@/components/ui/Button";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
 import {
@@ -26,11 +23,7 @@ import {
   HOME_TAG
 } from "@/features/automations/lib/home";
 import { headline } from "@/domain/automation/automationOutcome";
-import { SPRING_LAYOUT } from "@/lib/motion/tokens";
-import { withCssVars } from "@/lib/dom/cssVars";
-import "@/features/automations/components/automations-home.css";
 import { clampToBounds } from "@/features/automations/components/homeBounds";
-import { useScrollFade } from "@/components/ui/scrollFade";
 import { reduceMotion } from "@/lib/motion/reduceMotion";
 import { StatusMark } from "@/components/ui/StatusMark";
 import type { StatusTone } from "@/lib/theme/statusTone";
@@ -42,11 +35,30 @@ import {
   TileSub
 } from "@/features/automations/components/AutomationTileParts";
 import { isBlocked } from "@/features/automations/lib/home";
-import { KEY } from "@/lib/dom/keys";
-import { PressTarget } from "@/components/ui/PressTarget";
-
-const OPEN_KEYS: readonly string[] = [KEY.enter];
-const NO_KEYS: readonly string[] = [];
+import { fadeOutGlanceTile } from "@/components/layout/glanceTile";
+import {
+  GlanceBar,
+  GlanceBody,
+  GlanceBoard,
+  GlanceButtonLink,
+  GlanceCaption,
+  GlanceCell,
+  GlanceCells,
+  GlanceCellsLabel,
+  GlanceCreateCell,
+  GlanceDigits,
+  GlanceHiddenCell,
+  GlanceLine,
+  GlanceLink,
+  GlanceMid,
+  GlanceMore,
+  GlanceNamesToggle,
+  GlanceNumeral,
+  GlancePage,
+  GlanceRow,
+  GlanceTile,
+  type GlanceTone
+} from "@/components/layout/GlanceBoard";
 
 const LAYOUT_KEY = "arden.desktop.automations.home.layout";
 const SEEN_KEY = "arden.desktop.automations.home.seen";
@@ -108,7 +120,7 @@ function tagWord(tile: HomeTile): string {
     : TAG_WORD[tile.tag];
 }
 
-type TileTone = "failing" | "running" | undefined;
+type TileTone = GlanceTone;
 
 const TILE_TONE: Record<HomeTag, TileTone> = {
   failing: "failing",
@@ -147,8 +159,6 @@ export function AutomationsHome({
   onNew: (preset: CreateAutomationInput | null) => void;
   onBrowseTemplates: () => void;
 }): React.JSX.Element {
-  const homeRef = useRef<HTMLElement>(null);
-  useScrollFade(homeRef, true);
   const [showAllNew, setShowAllNew] = useState(false);
   const [layout, setLayout] = useState<Layout>(readLayout);
   const [seen, setSeen] = useState<Seen>(() => readSeen(Date.now()));
@@ -239,7 +249,7 @@ export function AutomationsHome({
     const fresh = gridRef.current?.querySelector<HTMLElement>('[data-tile="new"]');
     const next = { at: stamp, before: seen.at };
     if (fresh && !reduced) {
-      fresh.classList.add("automation-home__tile--gone");
+      fadeOutGlanceTile(fresh);
       after(170, () => persistSeen(next));
     } else persistSeen(next);
   };
@@ -248,37 +258,38 @@ export function AutomationsHome({
     layout.order.length > 0 || layout.hide.length > 0 || Object.keys(layout.sizes).length > 0;
 
   const link = (a: Automation, label?: string, open?: () => void) => (
-    <ActionLink
+    <GlanceLink
       href={`arden:automation/${encodeURIComponent(a.automation_ref ?? a.task_id)}`}
-      className="automation-home__link"
       onPress={() => {
         if (open) open();
         else onSelect(a.task_id);
       }}
     >
       {label ?? a.name}
-    </ActionLink>
+    </GlanceLink>
   );
 
   return (
     <>
-      <section ref={homeRef} className="automation-home" aria-label="What changed">
-        <header className="automation-home__head">
-          <span>{sinceLabel(seen.at, now).replace(/^s/, "S")}</span>
-          <span className="automation-home__head-actions">
-            {customised ? (
-              <Button
-                variant="bare"
-                onClick={() => persistLayout({ order: [], hide: [], sizes: {} })}
-              >
-                Reset layout
+      <GlancePage label="What changed">
+        <GlanceBar>
+          <Stack row nowrap spread baseline>
+            <span>{sinceLabel(seen.at, now).replace(/^s/, "S")}</span>
+            <Stack row nowrap gap="lg">
+              {customised ? (
+                <Button
+                  variant="bare"
+                  onClick={() => persistLayout({ order: [], hide: [], sizes: {} })}
+                >
+                  Reset layout
+                </Button>
+              ) : null}
+              <Button variant="bare" onClick={markSeen}>
+                {showingWasNew ? "Hide what was new" : "Mark all seen"}
               </Button>
-            ) : null}
-            <Button variant="bare" onClick={markSeen}>
-              {showingWasNew ? "Hide what was new" : "Mark all seen"}
-            </Button>
-          </span>
-        </header>
+            </Stack>
+          </Stack>
+        </GlanceBar>
 
         <DndContext
           sensors={sensors}
@@ -288,15 +299,14 @@ export function AutomationsHome({
         >
           <SortableContext items={keys} strategy={rectSwappingStrategy}>
             <LayoutGroup>
-              <div
+              <GlanceBoard
                 ref={gridRef}
-                className="automation-home__grid"
-                data-calm={calm ? "" : undefined}
+                calm={calm}
                 // oxlint-disable-next-line react-hooks-js/refs -- arrived marks the first render so data-arrive starts the tile stagger; state set from a mount effect would cut the stagger mid-flight
-                data-arrive={!arrived.current && !reduced ? "" : undefined}
+                arrive={!arrived.current && !reduced}
               >
                 {rows.map((row, r) => (
-                  <div key={r} className="automation-home__row-group" data-kind={row.kind}>
+                  <GlanceRow key={r} kind={row.kind}>
                     {row.tiles.map(({ tile, cols, rows: rowSpan }) => {
                       const key = tileKey(tile);
                       const index = visible.indexOf(tile);
@@ -304,7 +314,7 @@ export function AutomationsHome({
                       const weight = tile.weight;
                       const tone = TILE_TONE[tile.tag];
                       return (
-                        <Tile
+                        <GlanceTile
                           key={key}
                           id={key}
                           index={index}
@@ -315,28 +325,25 @@ export function AutomationsHome({
                           reduced={reduced}
                           onOpen={() => onSelect(a.task_id)}
                         >
-                          <div className="automation-home__body">
+                          <GlanceBody>
                             <StatusMark kind="word" tone={TILE_STATUS_TONE[tone ?? "calm"]}>
                               {tagWord(tile)}
                             </StatusMark>
-                            <span className="automation-home__mid">
+                            <GlanceMid>
                               {tile.numeral ? (
-                                <span className="automation-home__numeral">
+                                <GlanceNumeral>
                                   {tile.tag === HOME_TAG.next ? <i>in</i> : null}
-                                  <b key={tile.numeral} className="automation-home__digits">
-                                    {tile.numeral}
-                                  </b>
+                                  <GlanceDigits value={tile.numeral} />
                                   <i>{tile.unit}</i>
-                                </span>
+                                </GlanceNumeral>
                               ) : null}
-                              <span className="automation-home__caption">
+                              <GlanceCaption>
                                 {tile.tag === HOME_TAG.new ? (
                                   <>
                                     {(showAllNew ? tile.members : tile.members.slice(0, 3)).map(
                                       (m) => (
-                                        <span
+                                        <GlanceLine
                                           key={m.task_id}
-                                          className="automation-home__line"
                                           title={
                                             m.last_result
                                               ? inlineLabel(headline(m.last_result))
@@ -344,23 +351,19 @@ export function AutomationsHome({
                                           }
                                         >
                                           {link(m, m.name, () => onOpenLatestRun(m.task_id))}
-                                        </span>
+                                        </GlanceLine>
                                       )
                                     )}
                                     {!showAllNew && tile.members.length > 3 ? (
-                                      <Button
-                                        variant="bare"
-                                        className="automation-home__more-names"
-                                        onClick={() => setShowAllNew(true)}
-                                      >
+                                      <GlanceNamesToggle onPress={() => setShowAllNew(true)}>
                                         and {tile.members.length - 3} more
-                                      </Button>
+                                      </GlanceNamesToggle>
                                     ) : null}
                                   </>
                                 ) : (
                                   link(a)
                                 )}
-                              </span>
+                              </GlanceCaption>
                               <TileSub
                                 tile={tile}
                                 now={now}
@@ -368,33 +371,24 @@ export function AutomationsHome({
                                 onOpenChannel={onOpenChannel}
                                 onOpenLatestRun={onOpenLatestRun}
                               />
-                            </span>
+                            </GlanceMid>
                             <TileExtra tile={tile} cols={cols} />
-                          </div>
+                          </GlanceBody>
 
-                          <Button
-                            iconOnly
-                            size="2xs"
-                            iconTone="faint"
-                            className="automation-home__more"
-                            data-reveal
-                            aria-label="Tile options"
-                            aria-haspopup="menu"
-                            aria-expanded={tileMenu?.tag === tile.tag}
-                            onClick={(event) => {
+                          <GlanceMore
+                            expanded={tileMenu?.tag === tile.tag}
+                            onOpen={(event) => {
                               setTileMenu({ tag: tile.tag, at: menuUnder(event, "start") });
                             }}
-                          >
-                            <MoreHorizontal size={ICON.SM} />
-                          </Button>
+                          />
 
                           <TileActions tile={tile} onRunNow={onRunNow} onToggle={onToggle} />
-                        </Tile>
+                        </GlanceTile>
                       );
                     })}
-                  </div>
+                  </GlanceRow>
                 ))}
-              </div>
+              </GlanceBoard>
             </LayoutGroup>
           </SortableContext>
         </DndContext>
@@ -415,96 +409,27 @@ export function AutomationsHome({
           }
         />
 
-        <div className="automation-home__label">
-          {model.unchanged.length ? "Unchanged" : "Make one"}
-        </div>
-        <div className="automation-home__row">
+        <GlanceCellsLabel>{model.unchanged.length ? "Unchanged" : "Make one"}</GlanceCellsLabel>
+        <GlanceCells>
           {model.unchanged.map(({ automation: a, reason }) => (
-            <span key={a.task_id} className="automation-home__cell">
+            <GlanceCell key={a.task_id}>
               {link(a)}
               <i>{reason}</i>
-            </span>
+            </GlanceCell>
           ))}
           {layout.hide.length ? (
-            <Button
-              variant="bare"
-              className="automation-home__cell automation-home__cell--hidden"
-              onClick={() => persistLayout({ ...layout, hide: [] })}
-            >
+            <GlanceHiddenCell onPress={() => persistLayout({ ...layout, hide: [] })}>
               {layout.hide.length} hidden
-            </Button>
+            </GlanceHiddenCell>
           ) : null}
-          <span className="automation-home__cell automation-home__cell--create">
-            <Button variant="bare" className="automation-home__link" onClick={() => onNew(null)}>
-              Create automation
-            </Button>
+          <GlanceCreateCell>
+            <GlanceButtonLink onPress={() => onNew(null)}>Create automation</GlanceButtonLink>
             <i>
-              <Button variant="bare" className="automation-home__link" onClick={onBrowseTemplates}>
-                Browse templates
-              </Button>
+              <GlanceButtonLink onPress={onBrowseTemplates}>Browse templates</GlanceButtonLink>
             </i>
-          </span>
-        </div>
-      </section>
+          </GlanceCreateCell>
+        </GlanceCells>
+      </GlancePage>
     </>
-  );
-}
-
-function Tile({
-  id,
-  index,
-  weight,
-  tone,
-  cols,
-  rowSpan,
-  reduced,
-  onOpen,
-  children
-}: {
-  id: string;
-  index: number;
-  weight: 1 | 2 | 3;
-  tone: TileTone;
-  cols: number;
-  rowSpan: number;
-  reduced: boolean;
-  onOpen: () => void;
-  children: React.ReactNode;
-}) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging, isOver, active } =
-    useSortable({ id });
-  const isTarget = isOver && active != null && String(active.id) !== id;
-  return (
-    <motion.div
-      layout={reduced ? false : "position"}
-      transition={SPRING_LAYOUT}
-      className="automation-home__slot"
-      style={{ gridColumn: `span ${cols}`, gridRow: rowSpan > 1 ? `span ${rowSpan}` : undefined }}
-    >
-      <PressTarget
-        ref={setNodeRef}
-        data-tile={id}
-        data-weight={weight}
-        data-tone={tone}
-        data-dragging={isDragging ? "" : undefined}
-        data-target={isTarget ? "" : undefined}
-        className="automation-home__tile"
-        data-reveal-scope
-        style={withCssVars({
-          "--i": index,
-          transform: CSS.Translate.toString(transform),
-          transition
-        })}
-        onPress={(event) => {
-          if ((event.target as HTMLElement).closest("a, button")) return;
-          onOpen();
-        }}
-        {...attributes}
-        {...listeners}
-        keys={isDragging ? NO_KEYS : OPEN_KEYS}
-      >
-        {children}
-      </PressTarget>
-    </motion.div>
   );
 }

@@ -1,3 +1,4 @@
+import "@/components/layout/hit-reach.css";
 import { isMenuKey, menuAtPointer, menuAtRow } from "@/components/ui/rowMenu";
 import type { MenuEntry } from "@/lib/menu/model";
 import clsx from "clsx";
@@ -120,6 +121,8 @@ export function InboxRow({
           size="2xs"
           iconTone="faint"
           className="inbox-row__dismiss t-icon"
+          data-hit="24"
+          data-hit-reach="inbox"
           data-icon={ICON_SWAP_STATE.b}
           title="Dismiss"
           tabIndex={slot === ICON_SWAP_STATE.a ? -1 : 0}
@@ -133,6 +136,8 @@ export function InboxRow({
           size="2xs"
           variant="ghost"
           className="inbox-row__dismiss t-icon"
+          data-hit="24"
+          data-hit-reach="inbox"
           data-icon={ICON_SWAP_STATE.b}
           tabIndex={slot === ICON_SWAP_STATE.a ? -1 : 0}
           disabled={!mutable}

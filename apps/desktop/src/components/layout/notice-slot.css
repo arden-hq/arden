@@ -10,6 +10,9 @@
   justify-content: center;
   text-align: center;
 }
+.notice-slot[data-notice-slot="activity"] {
+  margin-top: var(--space-5);
+}
 .notice-slot[data-notice-slot="memory-review"] {
   padding: var(--space-2) var(--memory-review-inline) var(--space-3);
 }

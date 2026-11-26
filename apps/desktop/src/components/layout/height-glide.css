@@ -1,0 +1,19 @@
+.height-glide {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+  transition: height var(--motion-base) var(--smooth-out);
+}
+.height-glide[data-motion="fast"] {
+  transition-duration: var(--motion-snap);
+}
+.height-glide[data-pin="end"] {
+  justify-content: flex-end;
+}
+.height-glide[data-snap] {
+  transition: none;
+}
+.height-glide__content {
+  flex: none;
+}

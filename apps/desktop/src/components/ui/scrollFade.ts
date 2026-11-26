@@ -1,9 +1,9 @@
 import type { RefObject } from "react";
 import { useElementBinding } from "@/lib/react/observeLayout";
-import { createScrollFadeRuntime, SCROLL_FADE } from "./scrollFadeRuntime";
+import { createScrollFadeRuntime, SCROLL_FADE, SCROLL_FADE_OPTIONS } from "./scrollFadeRuntime";
 
 export { SCROLL_FADE };
-export const { watchFade, fadeEdges } = createScrollFadeRuntime({ className: SCROLL_FADE });
+export const { watchFade, fadeEdges } = createScrollFadeRuntime(SCROLL_FADE_OPTIONS);
 
 export function useScrollFade(
   scrollerRef: RefObject<HTMLElement | null>,

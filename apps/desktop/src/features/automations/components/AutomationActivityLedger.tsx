@@ -1,4 +1,5 @@
 import type { ValueTable } from "@/lib/valueTable";
+import { MetaText, RunSummary } from "@/components/layout/DetailText";
 import { isMenuKey, menuAtPointer, menuAtRow } from "@/components/ui/rowMenu";
 import { useState, type ReactNode } from "react";
 import { EmptyLine } from "@/components/ui/EmptyLine";
@@ -19,7 +20,9 @@ import { Callout } from "@/components/ui/Callout";
 import { InlineMarkup } from "@/components/ui/InlineMarkup";
 import { ListRow } from "@/components/ui/ListRow";
 import { RowList, type RowListColumn } from "@/components/layout/RowList";
-import { Skeleton, SkeletonGroup } from "@/components/ui/Skeleton";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { ListLoading } from "@/components/layout/ListState";
+import { NoticeSlot } from "@/components/layout/NoticeSlot";
 import { StatusMark } from "@/components/ui/StatusMark";
 import type { StatusTone } from "@/lib/theme/statusTone";
 import { formatDuration } from "@arden-hq/std/time";
@@ -75,19 +78,16 @@ export function AutomationActivityLedger({
   const [openFolds, setOpenFolds] = useState<ReadonlySet<string>>(() => new Set());
   if (runs === null) {
     return (
-      <SkeletonGroup
-        className="automation-detail__run-skeletons"
-        label="Loading automation activity"
-      >
+      <ListLoading label="Loading automation activity">
         {Array.from({ length: 3 }).map((_, index) => (
           <Skeleton key={index} height={42} radius={8} />
         ))}
-      </SkeletonGroup>
+      </ListLoading>
     );
   }
   if (runsError) {
     return (
-      <div className="automation-detail__notice">
+      <NoticeSlot kind="activity">
         <Callout
           tone="bad"
           title="Couldn’t load activity"
@@ -99,7 +99,7 @@ export function AutomationActivityLedger({
         >
           {runsError}
         </Callout>
-      </div>
+      </NoticeSlot>
     );
   }
   if (ledger.length === 0) {
@@ -173,28 +173,28 @@ function RunRow({
       }}
       lead={<RunStatusGlyph status={skipped === null ? run.status : "skipped"} />}
       before={[
-        <time key="day" className="automation-detail__run-meta" dateTime={run.started_at}>
+        <MetaText as="time" key="day" dateTime={run.started_at}>
           {stamp.day}
-        </time>,
-        <time key="time" className="automation-detail__run-meta" dateTime={run.started_at}>
+        </MetaText>,
+        <MetaText as="time" key="time" dateTime={run.started_at}>
           {stamp.time}
-        </time>
+        </MetaText>
       ]}
       label={
-        <span className="automation-detail__run-summary">
+        <RunSummary>
           <BlurSwap swapKey={summary} className="max-w-full">
             <span className="truncate">
               {skipped === null ? <InlineMarkup text={summary} /> : summary}
             </span>
           </BlurSwap>
-        </span>
+        </RunSummary>
       }
       meta={
-        <span className="automation-detail__run-meta">
+        <MetaText>
           {skipped === null
             ? `${RUN_HISTORY_LABEL[run.context_mode]}, ${runDuration(run)}`
             : "Not a match"}
-        </span>
+        </MetaText>
       }
       end={{ kind: "chevron", node: <ChevronRight size={ICON.XS} aria-hidden /> }}
     />
@@ -226,15 +226,15 @@ function SkipFold({
       onClick={onToggle}
       lead={<RunStatusGlyph status="skipped" />}
       before={[
-        <time key="day" className="automation-detail__run-meta" dateTime={newest.started_at}>
+        <MetaText as="time" key="day" dateTime={newest.started_at}>
           {stamp.day}
-        </time>,
-        <time key="time" className="automation-detail__run-meta" dateTime={newest.started_at}>
+        </MetaText>,
+        <MetaText as="time" key="time" dateTime={newest.started_at}>
           {stamp.time}
-        </time>
+        </MetaText>
       ]}
-      label={<span className="automation-detail__run-summary">{label}</span>}
-      meta={<span className="automation-detail__run-meta">Not a match</span>}
+      label={<RunSummary>{label}</RunSummary>}
+      meta={<MetaText>Not a match</MetaText>}
       end={{ kind: "chevron", node: <ChevronDown size={ICON.XS} aria-hidden /> }}
       open={open}
       panel={children}

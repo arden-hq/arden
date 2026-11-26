@@ -4,6 +4,12 @@ import http from "node:http";
 import zlib from "node:zlib";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { parseJson, responseJson } from "../../tooling/json-edge.mjs"
+import { TOOL_NAME, SAVE_RESULT, SERVICE_STATUS } from "./check-values.mjs"
+import { CDP_TARGET_TYPE } from "../../tooling/cdp-values.mjs"
+import { CONTENT_ENCODING } from "../../tooling/node-values.mjs"
+
+const PROXY_AUTH_REQUIRED = "407";
 
 const PORT = Number(process.argv[2] ?? 9334);
 const OUT = path.resolve(process.argv[3] ?? mkdtempSync(path.join(tmpdir(), "arden-key-e2e-")));
@@ -67,13 +73,13 @@ const nextStep = (body) => {
 const model = http.createServer(async (request, response) => {
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
-  const body = chunks.length === 0 ? {} : JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  const body = chunks.length === 0 ? {} : parseJson(Buffer.concat(chunks).toString("utf8"));
   modelRequests.push(body);
   if (!request.url?.endsWith("/chat/completions")) {
     response.writeHead(404).end();
     return;
   }
-  const step = body.tools?.some((tool) => tool.function?.name === "noop") ? { text: "OK" } : nextStep(body);
+  const step = body.tools?.some((tool) => tool.function?.name === TOOL_NAME.noop) ? { text: "OK" } : nextStep(body);
   const base = { id: `c${modelRequests.length}`, object: "chat.completion.chunk", created: 0, model: body.model };
   const frames =
     "text" in step
@@ -124,18 +130,18 @@ const model = http.createServer(async (request, response) => {
 const modelPort = await listen(model, "127.0.0.1");
 
 const targets = await fetch(`http://127.0.0.1:${PORT}/json/list`)
-  .then((response) => response.json())
+  .then((response) => responseJson(response))
   .catch(() => {
     throw new Error(START_THE_APP_FIRST);
   });
-const appWindowNotTestPage = targets.find((target) => target.type === "page" && target.url.endsWith("/") && !target.url.startsWith("http://localhost"));
+const appWindowNotTestPage = targets.find((target) => target.type === CDP_TARGET_TYPE.page && target.url.endsWith("/") && !target.url.startsWith("http://localhost"));
 if (!appWindowNotTestPage) throw new Error("no app page on the debugging port");
 const socket = new WebSocket(appWindowNotTestPage.webSocketDebuggerUrl);
 await new Promise((resolve, reject) => ((socket.onopen = resolve), (socket.onerror = reject)));
 let nextId = 1;
 const pending = new Map();
 socket.onmessage = (message) => {
-  const data = JSON.parse(message.data);
+  const data = parseJson(message.data);
   const waiter = pending.get(data.id);
   if (!waiter) return;
   pending.delete(data.id);
@@ -156,12 +162,12 @@ const evaluate = async (expression) => {
 const saved = await evaluate(
   `window.ardenDesktop.vault.saveKey(${JSON.stringify({ name: "Todoist", value: TEST_VALUE, addresses: [`localhost:${listedPort}`, `localhost:${gzipPort}`] })})`
 );
-check("the test key is saved through the Vault bridge", saved === "saved" || saved === "exists", String(saved));
+check("the test key is saved through the Vault bridge", saved === SAVE_RESULT.saved || saved === SAVE_RESULT.exists, String(saved));
 const listedKeys = await evaluate("window.ardenDesktop.vault.listKeys()");
 check("the renderer's list has no value", !JSON.stringify(listedKeys).includes(TEST_VALUE), JSON.stringify(listedKeys));
 
 const access = await evaluate("window.ardenDesktop.service.access()");
-if (access?.status !== "ready") throw new Error(`the local service is not ready: ${JSON.stringify(access)}`);
+if (access?.status !== SERVICE_STATUS.ready) throw new Error(`the local service is not ready: ${JSON.stringify(access)}`);
 const api = async (method, route, body) => {
   const response = await fetch(new URL(route, access.serverUrl), {
     method,
@@ -170,7 +176,7 @@ const api = async (method, route, body) => {
   });
   const text = await response.text();
   if (!response.ok) throw new Error(`${method} ${route}: ${response.status} ${text.slice(0, 400)}`);
-  return text.length === 0 ? null : JSON.parse(text);
+  return text.length === 0 ? null : parseJson(text);
 };
 
 const server = await api("POST", "/model-endpoints/chat", {
@@ -209,7 +215,7 @@ writeFileSync(path.join(OUT, "model-requests.json"), JSON.stringify(modelRequest
 const transcript = JSON.stringify(history);
 const everythingTheModelRead = JSON.stringify(modelRequests);
 check("the run finished", transcript.includes('"Done."'));
-check("a card asked to use the key", cards.some((card) => card.tool_name === "vault_use_key"), cards.map((card) => card.tool_name).join(", "));
+check("a card asked to use the key", cards.some((card) => card.tool_name === TOOL_NAME.vaultUseKey), cards.map((card) => card.tool_name).join(", "));
 check("the listed server got the real test value", seen.listed.includes(`Bearer ${TEST_VALUE}`), JSON.stringify(seen.listed));
 const fake = seen.other[0]?.replace(/^Bearer /, "") ?? "";
 check(
@@ -226,7 +232,7 @@ check(
   "a listed server answering gzip is refused, and was asked for identity with its own Host",
   everythingTheModelRead.includes("answered compressed") &&
     seen.gzip.length > 0 &&
-    seen.gzip.every((entry) => entry.encoding === "identity" && entry.host === `localhost:${gzipPort}`),
+    seen.gzip.every((entry) => entry.encoding === CONTENT_ENCODING.identity && entry.host === `localhost:${gzipPort}`),
   JSON.stringify(seen.gzip.map(({ host, encoding }) => ({ host, encoding })))
 );
 
@@ -240,7 +246,7 @@ const afterRun = await new Promise((resolve) =>
     (_error, stdout) => resolve(stdout.trim())
   )
 );
-check("a finished run's proxy token is refused", afterRun === "407" && seen.listed.length === before, `status ${afterRun}`);
+check("a finished run's proxy token is refused", afterRun === PROXY_AUTH_REQUIRED && seen.listed.length === before, `status ${afterRun}`);
 
 const neverAskSession = (await api("POST", "/sessions", { chat_model: MODEL_ID_UNIQUE_TO_THIS_RUN })).session_id;
 await api("POST", "/chat/message", { session_id: neverAskSession, message: `${NEVER_ASK_CHAT_MARKER}: list my Todoist tasks.`, approval_mode: "allow" });
@@ -248,7 +254,7 @@ let allowCard;
 for (let tries = 0; tries < 60 && allowCard === undefined; tries++) {
   await sleep(1000);
   const allowHistory = await api("GET", `/session/history?session_id=${encodeURIComponent(neverAskSession)}&limit=100`);
-  allowCard = (allowHistory.runtime?.pending_approvals ?? []).find((approval) => approval.tool_name === "vault_use_key");
+  allowCard = (allowHistory.runtime?.pending_approvals ?? []).find((approval) => approval.tool_name === TOOL_NAME.vaultUseKey);
 }
 check("in Never ask with no rule, the key's card still asks", allowCard !== undefined, allowCard?.presentation?.title ?? "no card");
 if (allowCard !== undefined)

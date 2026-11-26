@@ -19,7 +19,6 @@ type Size = { width: number; height: number; topOverflow?: number };
 export type UsePreviewPositionResult = {
   currentPosition: PreviewPosition;
   dragging: boolean;
-  settling: boolean;
   handlers: {
     onPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
     onPointerMove: (event: ReactPointerEvent<HTMLElement>) => void;
@@ -170,7 +169,6 @@ export function usePreviewPosition({
   return {
     currentPosition,
     dragging,
-    settling: false,
     handlers: {
       onPointerDown,
       onPointerMove,

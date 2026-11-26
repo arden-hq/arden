@@ -19,6 +19,11 @@
   }
 }
 
+[role="status"][data-inline] {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+}
 .skeleton {
   background-color: var(--well);
   border-radius: var(--r-tag);

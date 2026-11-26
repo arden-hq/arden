@@ -46,6 +46,7 @@ export function TabPanel({
   return (
     <div
       className={TAB_PANEL_CLASS[kind]}
+      data-tab-panel-kind={kind}
       hidden={!active}
       role="tabpanel"
       id={id}

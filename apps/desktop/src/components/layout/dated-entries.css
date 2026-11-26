@@ -1,0 +1,36 @@
+.task-peek__history {
+  list-style: none;
+  padding: 0;
+  margin-block: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.task-peek__history > li {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  column-gap: var(--space-2);
+  font-size: var(--text-label);
+  line-height: var(--leading-reading);
+  color: var(--ink-soft);
+}
+.task-peek__history time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.task-peek__verb {
+  color: var(--muted);
+}
+.task-peek__entry {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.task-peek__entry .typeset-compact {
+  display: contents;
+}
+.task-peek__entry .typeset-compact > p {
+  display: inline;
+  margin-block: 0;
+}
+.task-peek__entry .typeset-compact > * + * {
+  margin-top: 0;
+}

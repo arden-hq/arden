@@ -4,35 +4,14 @@
   width: min(calc(100% - 48px), 28rem);
   text-align: left;
 }
-.first-run-column
-  > :is(
-    .first-run__line,
-    .first-run__facts,
-    .first-run__status,
-    .first-run__models,
-    .first-run__foot,
-    .inline-error
-  ) {
-  margin-block: 0;
+.first-run-column > :is(.first-run__status, .first-run__models, .first-run__foot, .inline-error) {
+  margin-block: var(--space-6) 0;
 }
-.first-run-column > .first-run__line {
+.first-run-column > [data-text="body"] {
   padding-block-start: var(--space-2);
 }
-.first-run-column
-  > :is(
-    .first-run__facts,
-    .first-run__status,
-    .first-run__models,
-    .first-run__foot,
-    .inline-error
-  ) {
-  margin-block-start: var(--space-6);
-}
-.first-run-column > .first-run__facts {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding-inline: 0;
+.first-run__model .settings-setting-detail {
+  text-wrap: pretty;
 }
 .first-run-column > .first-run__status .settings-setting-detail {
   margin-block: 0;
@@ -67,52 +46,9 @@
   flex-wrap: wrap;
   gap: var(--space-1-5);
 }
-.tour-panel-layout[data-column="pop"] {
-  padding-block: var(--space-3);
-}
-.tour-panel-layout > .tour__foot {
-  display: flex;
-  gap: var(--space-1-5);
-  align-items: center;
-  padding-block-start: var(--space-3);
-}
-.tour-panel-layout > .tour__foot > .tour__skip {
-  margin-inline-end: auto;
-}
-.tour-text-layout {
-  display: grid;
-  row-gap: var(--space-1);
-}
-.tour-text-layout > .tour__count {
-  margin-block: 0;
-}
-.tour-text-layout .tour__title {
-  margin-block: 0;
-}
-.tour-text-layout .tour__body {
-  margin-block: 0;
-  padding-block-start: var(--space-1);
-}
-
 .first-run__page {
   display: flex;
   align-items: center;
   justify-content: center;
   padding-block: var(--space-10);
-}
-.first-run-column > .first-run__facts > li {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
-  column-gap: var(--space-3);
-  align-items: start;
-}
-.first-run-column > .first-run__facts > li > :first-child {
-  display: flex;
-  align-items: center;
-  height: calc(1em * var(--leading-body));
-}
-.tour-text-layout > .tour__count {
-  display: flex;
-  gap: 0.25em;
-  align-items: baseline;
 }

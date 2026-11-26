@@ -1,3 +1,5 @@
+const STYLES_FILE = "styles.css";
+
 
 export const LAYER_ORDER = ["theme", "base", "vendor", "components", "primitives", "shell", "features", "utilities"];
 
@@ -23,7 +25,7 @@ export const NO_LAYER = new Set(["features/chat/lib/visualization.css"]);
 export function layerOf(path) {
   if (NO_LAYER.has(path)) return null;
   if (path.startsWith("node_modules/") || path.includes("/node_modules/")) return "vendor";
-  if (path === "styles.css") return "primitives";
+  if (path === STYLES_FILE) return "primitives";
   const designHome = DESIGN_HOME.get(path);
   if (designHome) return designHome;
   if (path.startsWith("app/")) return "shell";

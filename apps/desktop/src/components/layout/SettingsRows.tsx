@@ -185,3 +185,7 @@ export function SettingsRowActions({ children }: { children: ReactNode }): React
     </span>
   );
 }
+
+export function SettingsValue({ children }: { children: ReactNode }): React.JSX.Element {
+  return <span className="settings-value">{children}</span>;
+}

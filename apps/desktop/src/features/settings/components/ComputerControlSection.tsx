@@ -7,7 +7,7 @@ import { useComputerControl } from "@/hooks/useComputerControl";
 import { usePolledRead } from "@/hooks/usePolledRead";
 import { readComputerSetup, changeComputerSetup } from "@/api/computer";
 import { userErrorText } from "@/lib/format/userErrorText";
-import { Meter } from "@/components/ui/Meter";
+import { Meter, MeterField } from "@/components/ui/Meter";
 import { Section } from "@/components/layout/Layout";
 import { SettingsSettingRow } from "./SettingsPage";
 import { formatBytes } from "@arden-hq/std/count";
@@ -59,18 +59,12 @@ function setupParts(setup: ComputerSetup): {
     case COMPUTER_SETUP_INSTALLATION_KIND.downloading:
       return {
         detail: (
-          <span className="model-progress">
-            <Meter
-              value={state.receivedBytes}
-              max={state.totalBytes}
-              label="Download"
-              className="w-32 flex-none"
-            />
-            <span>
-              {formatBytes(state.receivedBytes, { base: 1000 })} of{" "}
-              {formatBytes(state.totalBytes, { base: 1000 })}
-            </span>
-          </span>
+          <MeterField
+            compact
+            readout={`${formatBytes(state.receivedBytes, { base: 1000 })} of ${formatBytes(state.totalBytes, { base: 1000 })}`}
+          >
+            <Meter value={state.receivedBytes} max={state.totalBytes} label="Download" />
+          </MeterField>
         ),
         control: { label: "Stop download", action: "stopInstall" }
       };

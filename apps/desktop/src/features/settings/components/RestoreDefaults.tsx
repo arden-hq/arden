@@ -1,4 +1,5 @@
 import { useMutationState } from "@/hooks/useMutationState";
+import { Stack } from "@/components/layout/Layout";
 import { attempt } from "@arden-hq/std/attempt";
 import { InlineError } from "@/components/ui/InlineError";
 import { Button } from "@/components/ui/Button";
@@ -58,7 +59,7 @@ export function RestoreDefaultsButton({
     );
   };
   return (
-    <div className="flex items-center gap-3">
+    <Stack row nowrap gap="md">
       {error && <InlineError>{error}</InlineError>}
       {status && <SaveStatus busy={status.busy} saved={status.saved} />}
       <Button
@@ -69,7 +70,7 @@ export function RestoreDefaultsButton({
       >
         Restore defaults
       </Button>
-    </div>
+    </Stack>
   );
 }
 

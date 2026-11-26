@@ -5,6 +5,13 @@ import path from "node:path";
 import { EventEmitter } from "node:events";
 import { spawn, execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { parseJson, responseJson } from "../../tooling/json-edge.mjs"
+import { CDP_TARGET_TYPE } from "../../tooling/cdp-values.mjs"
+
+const CHECKOUT_PAGE = Object.freeze({
+  stepper: "stepper",
+  getform: "getform"
+})
 
 const require = createRequire(import.meta.url);
 const APP = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../apps/desktop");
@@ -34,13 +41,13 @@ const CHECKOUT = (extra) =>
 const server = http.createServer((req, res) => {
   const key = req.url.slice(1).split("?")[0];
   res.writeHead(200, { "content-type": "text/html" });
-  if (key === "stepper")
+  if (key === CHECKOUT_PAGE.stepper)
     return res.end(
       CHECKOUT(
         `onsubmit="event.preventDefault(); document.getElementById('wrap').innerHTML = '<p>Thanks for your order</p><label>Quantity <input id=q type=number value=1></label><button onclick=&quot;q.value = Number(q.value) + 1&quot;>Add one</button>'"`
       )
     );
-  if (key === "getform") return res.end(CHECKOUT(""));
+  if (key === CHECKOUT_PAGE.getform) return res.end(CHECKOUT(""));
   res.end(`<!doctype html><title>Order 7 for Alex</title><p>Order received</p>`);
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -56,7 +63,7 @@ const chrome = spawn(
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let version;
 for (let tries = 0; tries < 50 && !version; tries++) {
-  version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json(), () => undefined);
+  version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => responseJson(r), () => undefined);
   if (!version) await sleep(200);
 }
 const socket = new WebSocket(version.webSocketDebuggerUrl);
@@ -64,7 +71,7 @@ await new Promise((resolve) => socket.addEventListener("open", resolve));
 let nextId = 0;
 const pending = new Map();
 socket.addEventListener("message", (event) => {
-  const message = JSON.parse(event.data);
+  const message = parseJson(event.data);
   const waiter = pending.get(message.id);
   if (!waiter) return;
   pending.delete(message.id);
@@ -77,7 +84,7 @@ const raw = (method, params = {}, sessionId) =>
     socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
   });
 const targets = await raw("Target.getTargets");
-const pageTarget = targets.targetInfos.find((info) => info.type === "page");
+const pageTarget = targets.targetInfos.find((info) => info.type === CDP_TARGET_TYPE.page);
 const { sessionId: pageSession } = await raw("Target.attachToTarget", { targetId: pageTarget.targetId, flatten: true });
 await raw("Page.enable", {}, pageSession);
 const electronWebContentsDebugger = {
@@ -127,14 +134,14 @@ const host = createBrowserToolHost({
     },
     execute: async (_tab, command, args, options = {}) => {
       try {
-        return JSON.parse(
+        return parseJson(
           execFileSync(DEV_APP_AGENT_BROWSER, ["--json", "--session", "cardread", "--content-boundaries", "--max-output", String(options.maxOutputChars ?? 20000), "--action-policy", policy, "--cdp", String(port), command, ...args], {
             env: { ...process.env, AGENT_BROWSER_ACTION_POLICY: policy }
           }).toString()
         );
       } catch (error) {
         try {
-          return JSON.parse(error.stdout.toString());
+          return parseJson(error.stdout.toString());
         } catch {
           throw error;
         }

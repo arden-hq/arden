@@ -3,12 +3,17 @@ import { usePollLoop } from "@/lib/react/usePollLoop";
 import { AnimatePresence } from "motion/react";
 import { attempt } from "@arden-hq/std/attempt";
 import { AgentCursor } from "@/components/ui/AgentCursor";
-import { X, Monitor } from "@/components/icons";
+import { Monitor } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
 import type { ComputerPreview, ComputerStatus } from "@arden-hq/protocol/computer";
 import { Button } from "@/components/ui/Button";
 import { StatusMark } from "@/components/ui/StatusMark";
-import { ActivityPreviewGlow, ActivityPreviewShell } from "@/components/ui/ActivityPreviewShell";
+import {
+  ActivityPreviewGlow,
+  ActivityPreviewShell,
+  ActivityPreviewTray,
+  ActivityPreviewWaiting
+} from "@/components/ui/ActivityPreviewShell";
 import { ActivityPreviewChip } from "@/components/ui/ActivityPreviewChip";
 import type { ComputerControlState } from "@/hooks/useComputerControl";
 import { usePreviewPosition, type PreviewPosition } from "@/hooks/usePreviewPosition";
@@ -146,7 +151,6 @@ export function ComputerControl({
           key="computer-glow"
           src={image.data_url}
           active={status.mode !== COMPUTER_STATUS_MODE.paused}
-          settling={drag.settling}
           style={{
             left: drag.currentPosition.x,
             top: drag.currentPosition.y,
@@ -168,13 +172,12 @@ export function ComputerControl({
           }}
           active={status.activity !== COMPUTER_STATUS_ACTIVITY.idle}
           dragging={drag.dragging}
-          settling={drag.settling}
           dragHandlers={drag.handlers}
           owner={status.mode === COMPUTER_STATUS_MODE.paused ? "user" : "agent"}
         >
           <div className="computer-preview__window">
             {image === null || fitted === null ? (
-              <span className="browser-preview__first">Preparing preview…</span>
+              <ActivityPreviewWaiting />
             ) : (
               <div className="computer-preview__frame" style={fitted}>
                 <img
@@ -217,17 +220,10 @@ export function ComputerControl({
               </div>
             )}
           </div>
-          <div className="browser-preview__tray-row">
-            <Button
-              variant="bare"
-              className="browser-preview__act"
-              title="Minimize to app icon"
-              aria-label="Minimize to app icon"
-              onClick={() => setDismissed(activityKey)}
-            >
-              <X aria-hidden size={ICON.XS} />
-            </Button>
-          </div>
+          <ActivityPreviewTray
+            dismissLabel="Minimize to app icon"
+            onDismiss={() => setDismissed(activityKey)}
+          />
           <ActivityPreviewChip
             mark={mark}
             name={appName}

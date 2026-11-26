@@ -10,7 +10,6 @@
   grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
   container-type: inline-size;
-  --browser-page-gap: 0px;
   border-radius: var(--r-shell);
   background: var(--panel);
   box-shadow: var(--shadow-2);
@@ -38,8 +37,6 @@
   bottom: 0;
   left: var(--sidebar-width);
   width: auto;
-  grid-template-rows: auto minmax(0, 1fr);
-  --browser-page-gap: 0px;
   border-radius: 0;
   box-shadow: none;
 }
@@ -80,22 +77,8 @@
   gap: var(--space-1);
 }
 
-.browser-pane__nav {
-  flex: none;
-}
-.browser-pane__actions {
-  flex: none;
-}
-.browser-pane__secondary {
-  flex: none;
-}
 .browser-pane__more {
   display: none;
-}
-
-.browser-pane__auto-scale[aria-selected="true"] {
-  color: var(--ink);
-  background: var(--state-selected-bg);
 }
 
 .browser-pane__viewport {
@@ -103,9 +86,7 @@
   display: grid;
   min-width: 0;
   min-height: 0;
-  padding: var(--browser-page-gap);
   overflow: hidden;
-  background: var(--panel-soft);
 }
 
 .browser-pane__page {
@@ -156,73 +137,6 @@
     right var(--motion-sheet) var(--smooth-out);
 }
 
-:root {
-  --media-background: var(--media-ground);
-  --media-scrim: var(--media-scrim-ground);
-  --media-foreground: white;
-}
-
-.browser-preview {
-  position: fixed;
-  z-index: var(--z-panel-overlay-chrome);
-  border-radius: var(--r-panel);
-  color: var(--media-foreground);
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-}
-.browser-preview[data-dragging="true"] {
-  cursor: grabbing;
-}
-.browser-preview:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-.browser-preview[data-settling],
-.browser-preview-glow[data-settling] {
-  transition:
-    left var(--motion-sheet) var(--smooth-out),
-    top var(--motion-sheet) var(--smooth-out);
-}
-.browser-preview-glow {
-  position: fixed;
-  z-index: calc(var(--z-panel-overlay) - 1);
-  transform: translateY(10px) scale(0.92);
-  pointer-events: none;
-}
-.browser-preview-glow__light {
-  position: absolute;
-  inset: 0;
-  filter: blur(32px) saturate(1.4);
-  opacity: 0.32;
-  transform-origin: center;
-}
-.browser-preview-glow__light[data-active] {
-  animation: preview-glow-breathe var(--motion-shimmer) var(--ease-in-out) infinite alternate;
-}
-@keyframes preview-glow-breathe {
-  from {
-    opacity: 0.26;
-    transform: scale(0.97);
-  }
-  to {
-    opacity: 0.44;
-    transform: scale(1.05);
-  }
-}
-.browser-preview-glow__light img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border-radius: var(--r-panel);
-  object-fit: cover;
-}
-:where(:root[data-reduce-motion="true"]) {
-  .browser-preview-glow__light[data-active] {
-    animation: none;
-  }
-}
 .browser-preview .browser-preview__page {
   position: absolute;
   inset: 0;
@@ -238,65 +152,11 @@
   height: 100%;
   object-fit: cover;
 }
-.browser-preview__first {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  display: grid;
-  place-items: center;
-  color: color-mix(in oklab, var(--media-foreground) 60%, transparent);
-  font: var(--weight-regular) var(--text-metadata)/1 var(--sans);
-  visibility: hidden;
-  animation: browser-preview-wait 0s var(--motion-hold-preview-wait) forwards;
-}
-@keyframes browser-preview-wait {
-  to {
-    visibility: visible;
-  }
-}
-
-.browser-preview[data-owner="user"]::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 2px var(--accent);
-  pointer-events: none;
-}
-
-.browser-preview__tray-row {
-  position: absolute;
-  z-index: 2;
-  top: 0;
-  right: 0;
-  left: 0;
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-2);
-  opacity: var(--reveal, 1);
-  pointer-events: var(--reveal-events, auto);
-  transform: translateY(calc((1 - var(--reveal, 1)) * -3px));
-  transition:
-    opacity var(--motion-snap) var(--smooth-out) var(--reveal-delay, 0ms),
-    transform var(--motion-snap) var(--smooth-out) var(--reveal-delay, 0ms);
-}
-.browser-preview[data-dragging="true"] .browser-preview__tray-row {
-  --reveal: 1;
-  --reveal-events: auto;
-}
-
 .browser-preview__tray {
   display: flex;
   align-items: center;
   gap: var(--space-1);
   --hit-inset-inline: calc(var(--space-1) / -2);
-  padding: var(--space-1);
-  border-radius: var(--r-control);
-  background: var(--media-scrim);
-  backdrop-filter: blur(6px);
 }
 
 .browser-preview__tab {
@@ -325,106 +185,6 @@
     0 0 0 4px var(--focus-color);
 }
 
-.browser-preview__act {
-  display: grid;
-  width: 1.5rem;
-  height: 1.5rem;
-  margin-left: auto;
-  place-items: center;
-  border-radius: var(--r-control);
-  color: color-mix(in oklab, var(--media-foreground) 78%, transparent);
-  background: var(--media-scrim);
-  backdrop-filter: blur(6px);
-  transition: color var(--motion-snap) var(--smooth-out);
-}
-.browser-preview__act:hover {
-  color: var(--media-foreground);
-}
-.browser-preview__act:focus-visible {
-  outline: none;
-  box-shadow:
-    0 0 0 2px var(--media-background),
-    0 0 0 4px var(--focus-color);
-}
-
-.browser-preview__chrome {
-  position: absolute;
-  z-index: 2;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-1);
-  padding: 0 var(--space-2) var(--space-2);
-  pointer-events: none;
-}
-.browser-preview__chrome > * {
-  pointer-events: auto;
-}
-
-.browser-preview__where {
-  display: flex;
-  min-width: 0;
-  max-width: 100%;
-  align-items: stretch;
-  border-radius: var(--r-control);
-  color: color-mix(in oklab, var(--media-foreground) 72%, transparent);
-  background: var(--media-scrim);
-  backdrop-filter: blur(6px);
-  font: var(--weight-medium) var(--text-metadata)/1 var(--sans);
-  white-space: nowrap;
-}
-.browser-preview__id {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-1-5) var(--space-2);
-}
-.browser-preview__id > b {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--media-foreground);
-  font-weight: var(--weight-medium);
-  text-overflow: ellipsis;
-}
-.browser-preview__doing {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: var(--space-1);
-}
-.browser-preview__doing-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.browser-preview__chrome > .browser-preview__where:first-child {
-  overflow: hidden;
-}
-.browser-preview__action {
-  flex: none;
-}
-.browser-preview__open {
-  display: flex;
-  flex: none;
-  align-items: center;
-  padding: var(--space-1-5) var(--space-2);
-  color: color-mix(in oklab, var(--media-foreground) 82%, transparent);
-  font: inherit;
-  transition: color var(--motion-snap) var(--smooth-out);
-}
-.browser-preview__open:hover {
-  color: var(--media-foreground);
-}
-.browser-preview__open:focus-visible {
-  outline: none;
-  box-shadow:
-    0 0 0 2px var(--media-background),
-    0 0 0 4px var(--focus-color);
-}
-
 .browser-mark {
   display: grid;
   width: 0.8125rem;
@@ -437,11 +197,6 @@
   position: relative;
   display: inline-grid;
   flex: none;
-}
-.browser-mark-slot__agent {
-  position: absolute;
-  right: -2px;
-  bottom: -2px;
 }
 .browser-preview .browser-mark-slot__agent {
   --status-ground: var(--media-background);
@@ -499,13 +254,7 @@
   position: absolute;
   top: 10.6px;
   left: 10.6px;
-  border-radius: var(--r-pill);
-  padding: var(--space-1) var(--space-2);
-  color: var(--on-accent);
-  background: var(--accent);
-  font: var(--weight-medium) var(--text-metadata)/1.1 var(--sans);
   white-space: nowrap;
-  box-shadow: 0 1px 2px var(--shade-24);
 }
 
 @media (max-width: 55rem) {
@@ -539,17 +288,8 @@
 }
 
 :where(:root[data-reduce-motion="true"]) {
-  .browser-preview[data-settling],
-  .browser-preview-glow[data-settling] {
-    transition: none;
-  }
-  .browser-preview__tray-row,
   .browser-preview__tab {
     transition: none;
-  }
-  .browser-preview__first {
-    animation: none;
-    visibility: visible;
   }
   .browser-pane--hidden {
     transition-delay: 0s;
@@ -622,17 +362,12 @@
   position: absolute;
   bottom: calc(100% + var(--space-2));
   inset-inline: 0;
-  padding: var(--space-1);
-  border-radius: var(--r-control);
-  background: var(--floating);
   color: var(--ink);
-  box-shadow: var(--shadow-3);
 }
 
 .browser-preview__tabs {
   min-width: 0;
   max-width: 100%;
-  scrollbar-width: none;
 }
 
 .browser-preview__tray {

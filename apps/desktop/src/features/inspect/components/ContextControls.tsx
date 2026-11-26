@@ -1,3 +1,4 @@
+import { Text } from "@/components/layout/Text";
 import { ListRow } from "@/components/ui/ListRow";
 import { Toolbar } from "@/components/ui/Toolbar";
 import {
@@ -36,7 +37,9 @@ export function ContextControls({
   return (
     <Section label="Context" meta="This chat" variant="plain">
       <Stack>
-        <p className="developer-hint">Optional preparation for the next turn</p>
+        <Text size="meta" tone="soft">
+          Optional preparation for the next turn
+        </Text>
         <Stack gap="xs">
           {contextParts.map((part) => (
             <ListRow
@@ -78,9 +81,9 @@ export function ContextControls({
             Skip optional preparation
           </Button>
         </Toolbar>
-        <p className="developer-hint">
+        <Text size="meta" tone="soft">
           History, permissions and task instructions stay. Choices reset when the server restarts.
-        </p>
+        </Text>
         {error && <InlineError>{error}</InlineError>}
       </Stack>
     </Section>
@@ -88,7 +91,12 @@ export function ContextControls({
 }
 
 export function ContextTiming({ run }: { run: ContextRun | undefined }): React.JSX.Element {
-  if (!run) return <p className="developer-hint">No live timings retained for this run.</p>;
+  if (!run)
+    return (
+      <Text size="meta" tone="soft">
+        No live timings retained for this run.
+      </Text>
+    );
   const samples = [...new Set(run.phases.map((phase) => phase.sampleId))];
   return (
     <Stack>
@@ -148,12 +156,12 @@ export function ContextTiming({ run }: { run: ContextRun | undefined }): React.J
             );
           })}
         </FactList>
-        <p className="developer-hint">
+        <Text size="meta" tone="soft">
           Lookup times accumulate across preparations, including empty results and recovery
           fallbacks. Enabled does not guarantee context was found. Compaction is inside preparation.
           Provider time includes network, reasoning and generation; it is not screen latency.
           Timings appear when each phase ends.
-        </p>
+        </Text>
       </Disclosure>
     </Stack>
   );

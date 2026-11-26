@@ -49,7 +49,7 @@ import {
   type MemoryRailMode,
   MEMORY_RAIL_MODE
 } from "@/features/memory/components/notebookRailMode";
-import { RailRow } from "@/components/workspace/RailRow";
+import { RailRow, RailSearchLabel, RailSearchMeta } from "@/components/workspace/RailRow";
 import { RailList } from "@/components/layout/RailList";
 import { Section } from "@/components/layout/Layout";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
@@ -66,7 +66,7 @@ import {
   persistStringSet,
   summaryLine
 } from "@/features/memory/lib/notebookRailModel";
-import { highlight, memoryDrag } from "@/features/memory/components/NotebookRailParts";
+import { memoryDrag } from "@/features/memory/components/NotebookRailParts";
 
 const { Tabs } = createTabs<MemoryRailMode>();
 
@@ -359,20 +359,25 @@ export function NotebookRail({
     return (
       <RailList label="Memory search results">
         {searchResults.map((artifact) => {
+          const title = displayTitle(artifact);
           const top = artifact.path.includes("/") ? (artifact.path.split("/")[0] ?? "") : "";
           return (
             <RailRow
               key={artifact.path}
               bind={pageProps(artifact)}
               active={selectedPath === artifact.path}
-              title={displayTitle(artifact)}
+              title={title}
               look="memoryResult"
               mark={<FileText size={ICON.SM} />}
-              label={highlight(displayTitle(artifact), searchTokens[0])}
+              label={
+                <RailSearchLabel
+                  text={title}
+                  normalizedText={normalizeSearchText(title)}
+                  query={searchTokens[0]}
+                />
+              }
               trailing={
-                <span className="memory-search__where">
-                  {top ? folderLabel(top, spaceTitles) : "Pages"}
-                </span>
+                <RailSearchMeta>{top ? folderLabel(top, spaceTitles) : "Pages"}</RailSearchMeta>
               }
             />
           );

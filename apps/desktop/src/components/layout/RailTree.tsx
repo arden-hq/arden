@@ -48,7 +48,7 @@ export function RailTreeRow({ depth, kind, mark, children, ...props }: TreeRowPr
     <ListRow
       {...props}
       as="button"
-      className={`rail-tree__row memory-row memory-row--${kind}${kind === TREE_ROW_PROPS_KIND.overview ? " memory-row--page" : ""}`}
+      className={`rail-tree__row rail-tree__row--${kind}${kind === TREE_ROW_PROPS_KIND.overview ? " rail-tree__row--page" : ""}`}
       style={withCssVars({ "--rail-depth": depth })}
       lead={mark ?? <span aria-hidden />}
       label={children}
@@ -70,10 +70,10 @@ export function RailNoteRow({
   preview: ReactNode;
 }): ReactNode {
   return (
-    <ListRow {...props} as="button" className="rail-note memory-note">
-      <span className="memory-note__title">{label}</span>
-      <span className="memory-note__date">{date}</span>
-      {preview ? <span className="memory-note__preview">{preview}</span> : null}
+    <ListRow {...props} as="button" className="rail-note">
+      <span className="rail-note__title">{label}</span>
+      <span className="rail-note__date">{date}</span>
+      {preview ? <span className="rail-note__preview">{preview}</span> : null}
     </ListRow>
   );
 }

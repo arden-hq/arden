@@ -16,6 +16,9 @@ import { createSessionSyncReducer } from "@/session-sync/stateMachine";
 import { createSessionSyncState } from "@/session-sync/sessionSyncStates";
 import { getState, setState } from "@/stores";
 
+const TOOL_ITEM_ID = "tool";
+
+
 test("tool output batches by frame and flushes before completion", async () => {
   GlobalRegistrator.register({ url: "http://localhost" });
   const saved = getState();
@@ -93,7 +96,7 @@ test("tool output batches by frame and flushes before completion", async () => {
     const id = store.activityItemIndex.get("tool");
     const row = id === undefined ? undefined : store.messages.get(id);
     return row?.role === UI_ROLE.activity
-      ? row.activity.items.find((item) => item.id === "tool")
+      ? row.activity.items.find((item) => item.id === TOOL_ITEM_ID)
       : undefined;
   };
   const output = (delta: string, stream: "stdout" | "stderr") =>

@@ -11,8 +11,6 @@ const CHART_KIND = Object.freeze({
 const CHART_AXIS = Object.freeze({ x: "x", y: "y" });
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-const SERIES_COLORS = Array.from({ length: 6 }, (_, index) => `var(--viz-series-${index + 1})`);
-
 const chartStates = new WeakMap();
 
 let notifySize = () => {};

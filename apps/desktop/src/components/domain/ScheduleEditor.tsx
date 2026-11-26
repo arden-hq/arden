@@ -404,12 +404,9 @@ function DayStrip({
       (event.target as HTMLElement).focus();
     event.currentTarget.setPointerCapture(event.pointerId);
   };
-  const onMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (drag.current) apply(drag.current.part, minuteAt(event.clientX));
-  };
-  const onUp = () => {
-    drag.current = null;
-  };
+  const onMove = (event: PointerEvent<HTMLDivElement>) =>
+    drag.current && apply(drag.current.part, minuteAt(event.clientX));
+  const onUp = () => void (drag.current = null);
   const step = (event: KeyboardEvent, value: number, change: (next: number) => void) => {
     const by = event.shiftKey ? 60 : SNAP;
     if (event.key === KEY.arrowLeft || event.key === KEY.arrowDown) change(value - by);
@@ -433,6 +430,8 @@ function DayStrip({
         <span
           className="automation-trigger-editor__strip-window"
           data-part="move"
+          data-hit="24"
+          data-hit-reach="strip"
           style={{ left: pct(from), width: pct(to - from) }}
         />
       )}

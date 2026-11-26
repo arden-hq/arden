@@ -4,3 +4,8 @@
 .list-state > .empty-line {
   padding: 0;
 }
+.list-loading {
+  padding-block: var(--space-2);
+  display: grid;
+  gap: var(--space-1);
+}

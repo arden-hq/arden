@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { readJsonFileSync } from "../../../tooling/json-edge.mjs";
 
 export const desktopRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -18,7 +19,7 @@ export function isLocalEngine(desktop = desktopRoot) {
 
 const RENDERER_ENGINE_PACKAGES = ["libs/answer-ui", "libs/protocol", "libs/std"];
 
-const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
+const readJson = (file) => readJsonFileSync(file);
 
 function installedVersion(from, name) {
   for (let folder = from; ; folder = path.dirname(folder)) {

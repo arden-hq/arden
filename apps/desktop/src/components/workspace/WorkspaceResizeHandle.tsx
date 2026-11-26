@@ -10,10 +10,12 @@ function placeHint(handle: HTMLElement, clientY: number): void {
 export function WorkspaceResizeHandle({
   label,
   className,
+  place,
   ...drag
 }: DragWidthOptions & {
   label: string;
   className?: string;
+  place?: "rail";
 }): React.JSX.Element {
   const handleRef = useRef<HTMLDivElement>(null);
   const onWidth = useCallback((width: number) => {
@@ -63,6 +65,7 @@ export function WorkspaceResizeHandle({
       onBlur={onKeyEnd}
       className={className ? `arden-resize-handle ${className}` : "arden-resize-handle"}
       data-edge={drag.edge}
+      data-place={place}
     />
   );
 }

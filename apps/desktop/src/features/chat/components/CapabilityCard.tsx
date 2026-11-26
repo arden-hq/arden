@@ -10,6 +10,9 @@ import { useConnectionAnswer, useOfferRecord } from "@/features/chat/lib/connect
 import { ChevronRight, Plug } from "@/components/icons";
 import { CardContent, CardHead } from "@/components/ui/CardParts";
 import { Button } from "@/components/ui/Button";
+import { ListRow } from "@/components/ui/ListRow";
+import { Stack } from "@/components/layout/Layout";
+import { stackAttributes } from "@/components/layout/stackAttributes";
 import {
   ChoicePills,
   SettledCard,
@@ -102,7 +105,12 @@ export function CapabilityCard({
   };
 
   return (
-    <section className="board-capability" {...CORNER.shell} aria-label="Connection required">
+    <section
+      className="board-capability surface-panel"
+      data-surface-level="3"
+      {...CORNER.shell}
+      aria-label="Connection required"
+    >
       <div>
         <CardHead
           title={
@@ -114,11 +122,11 @@ export function CapabilityCard({
         />
       </div>
       <CardContent kind="security">
-        <ul className="board-capability__list">
+        <Stack as="ul" gap="xs">
           {proposal.candidates.map((candidate) => (
             <li key={candidate.id}>{choice(candidate)}</li>
           ))}
-        </ul>
+        </Stack>
       </CardContent>
     </section>
   );
@@ -190,28 +198,22 @@ function PresetChoice({
   };
 
   return (
-    <Button
-      variant="bare"
-      className="board-capability__choice"
-      {...CORNER.fill}
+    <ListRow
+      as="button"
       data-state={state}
       disabled={!action.interactive || connecting}
       onClick={() => void start()}
-    >
-      <span className="board-capability__mark">
-        <Plug size={ICON.SM} aria-hidden />
-      </span>
-      <span className="board-capability__text">
-        <span className="board-capability__title">{candidate.title}</span>
-        {candidate.description && (
-          <span className="board-capability__detail">{candidate.description}</span>
-        )}
-      </span>
-      <span className="board-capability__action">
-        {connecting ? "Opening…" : action.label}
-        {action.interactive && !connecting && <ChevronRight size={ICON.XS} aria-hidden />}
-      </span>
-    </Button>
+      lead={<Plug size={ICON.SM} aria-hidden />}
+      label={candidate.title}
+      detail={candidate.description}
+      wrap
+      meta={
+        <span {...stackAttributes({ row: true, nowrap: true, gap: "xs" })}>
+          {connecting ? "Opening…" : action.label}
+          {action.interactive && !connecting && <ChevronRight size={ICON.XS} aria-hidden />}
+        </span>
+      }
+    />
   );
 }
 
@@ -241,21 +243,22 @@ function CustomChoice({
   };
 
   return (
-    <div className="board-capability__choice" {...CORNER.fill} data-static="" data-state={state}>
-      <span className="board-capability__mark">
-        <Plug size={ICON.SM} aria-hidden />
-      </span>
-      <span className="board-capability__text">
-        <span className="board-capability__title">{candidate.title}</span>
-        <span className="board-capability__url">
-          <span className="board-capability__origin">{url.origin}</span>
-          {url.rest && <span className="board-capability__path">{url.rest}</span>}
-        </span>
-        <span className="board-capability__detail">
-          Arden can&apos;t check that this server is safe.
-        </span>
-      </span>
-      <span className="board-capability__action">
+    <Stack gap="hair">
+      <ListRow
+        data-state={state}
+        lead={<Plug size={ICON.SM} aria-hidden />}
+        label={candidate.title}
+        detail={
+          <>
+            <strong>{url.origin}</strong>
+            {url.rest}
+            <br />
+            Arden can&apos;t check that this server is safe.
+          </>
+        }
+        wrap
+      />
+      <Stack row end gap="hair">
         {onDecline !== undefined && (
           <Button size="sm" variant="quiet" onClick={onDecline}>
             Not now
@@ -275,8 +278,8 @@ function CustomChoice({
             {connecting ? "Opening…" : connectLabel}
           </Button>
         )}
-      </span>
-    </div>
+      </Stack>
+    </Stack>
   );
 }
 
