@@ -33,6 +33,7 @@ export interface BackgroundAgent {
   parentToolCallId: string | null;
   parentStepToolCallId: string | null;
   parentRunId: string | null;
+  parentTurnId: string | null;
   createdAt: number;
   updatedAt: number;
 }

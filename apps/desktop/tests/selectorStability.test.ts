@@ -42,6 +42,7 @@ const agent = (
   parentToolCallId: null,
   parentStepToolCallId: null,
   parentRunId: null,
+  parentTurnId: null,
   sessionId: "chat",
   command: "reader",
   status,

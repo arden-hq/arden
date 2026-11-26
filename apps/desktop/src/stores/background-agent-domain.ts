@@ -161,6 +161,7 @@ function isEquivalentBackgroundAgent(prev: BackgroundAgent, next: BackgroundAgen
     prev.parentToolCallId === next.parentToolCallId &&
     prev.parentStepToolCallId === next.parentStepToolCallId &&
     prev.parentRunId === next.parentRunId &&
+    prev.parentTurnId === next.parentTurnId &&
     prev.createdAt === next.createdAt
   );
 }
@@ -227,6 +228,7 @@ export function backgroundAgentFromSession(session: SessionListItem): Background
     parentStepToolCallId:
       parent.step.kind === SESSION_PARENT_STEP.step ? parent.step.tool_call_id : null,
     parentRunId: parent.run_id,
+    parentTurnId: parent.parent_turn_id,
     createdAt: Number.isFinite(createdAt) ? createdAt : 0,
     updatedAt: Number.isFinite(updatedAt) ? updatedAt : 0
   };

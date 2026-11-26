@@ -45,6 +45,7 @@ const helper = (
   parentToolCallId: null,
   parentStepToolCallId: null,
   parentRunId: null,
+  parentTurnId: null,
   sessionId: "chat",
   command: "reader",
   status: "running",
@@ -333,7 +334,7 @@ describe("what a peek covers", () => {
     expect(selectReplyHasWork(state, "answer")).toBe(false);
   });
 
-  test("a reply's peek holds no helper that still runs; a finished one is behind the reply it began before", async () => {
+  test("a reply's peek holds no helper that still runs; a finished one belongs to the turn span that spawned it", async () => {
     const { selectTurnSpawnedChildIds, selectReplyHasWork } = await import("@/stores/work-peek");
     const { useStore } = await import("@/stores");
     const seed = (status: BackgroundAgent["status"]) =>
@@ -341,9 +342,9 @@ describe("what a peek covers", () => {
         backgroundAgents: {
           ...useStore.getState().backgroundAgents,
           rows: {
-            "chat:long": helper({ taskId: "long", childSessionId: "child-long", createdAt: 2_000, updatedAt: 20_000, status }),
-            "chat:before": helper({ taskId: "before", childSessionId: "child-before", createdAt: 100, updatedAt: 900, status: "completed" }),
-            "elsewhere:foreign": helper({ taskId: "foreign", sessionId: "elsewhere", childSessionId: "child-foreign", createdAt: 2_000, updatedAt: 5_500 }),
+            "chat:long": helper({ taskId: "long", childSessionId: "child-long", parentTurnId: "b", createdAt: 2_000, updatedAt: 20_000, status }),
+            "chat:before": helper({ taskId: "before", childSessionId: "child-before", parentTurnId: "earlier", createdAt: 100, updatedAt: 900, status: "completed" }),
+            "elsewhere:foreign": helper({ taskId: "foreign", sessionId: "elsewhere", childSessionId: "child-foreign", parentTurnId: "b", createdAt: 2_000, updatedAt: 5_500 }),
           },
         },
       });
@@ -352,13 +353,112 @@ describe("what a peek covers", () => {
       const turnId = replyId === ANSWER_REPLY_ID ? "c" : "a";
       expect(selectTurnSpawnedChildIds(running, { turnId, replyId })).toEqual([]);
     }
-    expect(selectReplyHasWork(running, "reply-2")).toBe(false);
+    expect(selectReplyHasWork(running, "answer")).toBe(false);
     expect(selectTurnSpawnedChildIds(running, { turnId: "c", replyId: null })).toEqual(["child-long"]);
 
     const done = await seed("completed");
     expect(selectTurnSpawnedChildIds(done, { turnId: "a", replyId: "reply-1" })).toEqual([]);
-    expect(selectTurnSpawnedChildIds(done, { turnId: "a", replyId: "reply-2" })).toEqual(["child-long"]);
-    expect(selectTurnSpawnedChildIds(done, { turnId: "c", replyId: "answer" })).toEqual([]);
+    expect(selectTurnSpawnedChildIds(done, { turnId: "a", replyId: "reply-2" })).toEqual([]);
+    expect(selectTurnSpawnedChildIds(done, { turnId: "c", replyId: "answer" })).toEqual(["child-long"]);
+    expect(selectReplyHasWork(done, "answer")).toBe(true);
+  });
+
+  test("a child agent from turn 1 that finishes during turn 2 stays attributed to turn 1 and never leaks into turn 2", async () => {
+    const { selectTurnSpawnedChildIds, selectReplyHasWork } = await import("@/stores/work-peek");
+    const { backgroundAgentFromSession, reduceBackgroundAgentsFromSessions } = await import(
+      "@/stores/background-agent-domain"
+    );
+    const { useStore } = await import("@/stores");
+
+    const childFromTurn1Session = {
+      session_id: "child-t1",
+      public_ref: "ref-child-t1",
+      presentation: { kind: "execution", label: "Agent", title: "Turn 1 helper", owner: { kind: "none" } },
+      name: { kind: "named", name: "Turn 1 helper" },
+      started_at: new Date(1_200).toISOString(),
+      last_activity: new Date(4_500).toISOString(),
+      has_unread: false,
+      message_count: 2,
+      space: { kind: "none" },
+      chat_model: { kind: "inherited" },
+      session_type: "agent",
+      origin_automation: { kind: "none" },
+      parent: {
+        kind: "agent",
+        session_id: "chat",
+        run_id: "run-1",
+        parent_turn_id: "t1",
+        tool_call_id: "call-1",
+        step: { kind: "none" }
+      },
+      run: { kind: "settled", run_id: "child-run-1", status: "completed" },
+      checkpoint_seq: 0,
+      latest_event_seq: 1,
+      pending_approvals_count: 0,
+      pending_connections_count: 0,
+      triage: { kind: "none" },
+      fork: { kind: "none" },
+      thread_source: { kind: "none" },
+      origin: "ordinary",
+      current_activity: { kind: "idle" }
+    } as const;
+
+    const legacyChildWithoutParentTurn = {
+      ...childFromTurn1Session,
+      session_id: "child-legacy",
+      public_ref: "ref-child-legacy",
+      started_at: new Date(3_500).toISOString(),
+      last_activity: new Date(4_000).toISOString(),
+      parent: {
+        kind: "agent",
+        session_id: "chat",
+        run_id: "run-legacy",
+        parent_turn_id: null,
+        tool_call_id: "call-legacy",
+        step: { kind: "none" }
+      }
+    } as const;
+
+    expect(backgroundAgentFromSession(childFromTurn1Session)?.parentTurnId).toBe("t1");
+    expect(backgroundAgentFromSession(legacyChildWithoutParentTurn)?.parentTurnId).toBeNull();
+
+    const twoTurns: UiMessage[] = [
+      userRow({
+        id: "t1",
+        turnId: "t1",
+        sourceIndex: 1,
+        content: "first request",
+        turn: turnMeta({ startedAt: 1_000, endedAt: 2_000, durationMs: 1_000 }),
+      }),
+      says("reply-t1", "t1", 2, 2_000),
+      userRow({
+        id: "t2",
+        turnId: "t2",
+        sourceIndex: 3,
+        content: "second request",
+        turn: turnMeta({ startedAt: 3_000, endedAt: 6_000, durationMs: 3_000 }),
+      }),
+      says("reply-t2", "t2", 4, 6_000),
+    ];
+
+    const state = await load(twoTurns, {
+      backgroundAgents: reduceBackgroundAgentsFromSessions(useStore.getState().backgroundAgents, [
+        childFromTurn1Session,
+        legacyChildWithoutParentTurn,
+      ]),
+    });
+
+    expect(selectTurnSpawnedChildIds(state, { turnId: "t1", replyId: "reply-t1" })).toEqual([
+      "child-t1",
+    ]);
+    expect(selectTurnSpawnedChildIds(state, { turnId: "t1", replyId: null })).toEqual([
+      "child-t1",
+    ]);
+    expect(selectReplyHasWork(state, "reply-t1")).toBe(true);
+
+    expect(selectTurnSpawnedChildIds(state, { turnId: "t2", replyId: "reply-t2" })).toEqual([]);
+    expect(selectTurnSpawnedChildIds(state, { turnId: "t2", replyId: null })).toEqual([]);
+    expect(selectReplyHasWork(state, "reply-t2")).toBe(false);
   });
 
   test("a workflow step's agents are helpers of its peek", async () => {
