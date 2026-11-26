@@ -93,19 +93,21 @@ struct SpacesView: View {
             SpaceRowLayout(
                 orb: SpaceOrb.arden(),
                 name: "Arden",
-                time: model.home.letter.map { RelativeTime.clock($0.writtenAt) },
-                preview: letterPreview ?? "Ask me anything",
-                tone: .quiet,
+                time: model.home.asks.first.map { RelativeTime.short($0.askedAt) },
+                preview: askPreview ?? "Ask me anything",
+                tone: model.home.asks.isEmpty ? .quiet : .waiting,
                 working: false
             )
         }
         .hidesRowSeparators()
     }
 
-    private var letterPreview: String? {
-        guard let letter = model.home.letter, let first = letter.paragraphs.first else { return nil }
-        let words = first.map(\.text).joined()
-        return Calendar.current.isDateInToday(letter.writtenAt) ? "Today: \(words)" : words
+    private var askPreview: String? {
+        guard let first = model.home.asks.first else { return nil }
+        switch first {
+        case .question(let question): return question.text
+        case .approval(let approval): return approval.title
+        }
     }
 }
 

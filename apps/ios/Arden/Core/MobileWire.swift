@@ -4,64 +4,6 @@ import Foundation
 enum Wire {
     struct Home: Decodable {
         @Lossy var asks: [WireAsk]
-        @LossyValue var letter: Letter?
-        let next: NextLetter
-    }
-
-    struct Letter: Decodable {
-        private struct Written: Decodable {
-            let generated_at: String
-            @Lossy var paragraphs: [Lossy<Segment>]
-        }
-
-        private struct Segment: Decodable {
-            private enum Keys: String, CodingKey { case kind, text, link }
-            private enum Kind: String, Decodable { case text, link }
-
-            let value: ArdenLetter.Segment
-
-            init(from decoder: Decoder) throws {
-                let c = try decoder.container(keyedBy: Keys.self)
-                let text = try c.decode(String.self, forKey: .text)
-                switch try c.decode(Kind.self, forKey: .kind) {
-                case .text: value = .init(text: text, destination: nil)
-                case .link: value = .init(text: text, destination: Wire.map(try c.decode(Link.self, forKey: .link)))
-                }
-            }
-        }
-
-        private enum Keys: String, CodingKey { case kind }
-        private enum Kind: String, Decodable { case awaiting, written }
-
-        let value: ArdenLetter?
-
-        init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: Keys.self)
-            switch try c.decode(Kind.self, forKey: .kind) {
-            case .awaiting: value = nil
-            case .written:
-                let written = try Written(from: decoder)
-                value = ArdenLetter(
-                    paragraphs: written.paragraphs.map { $0.wrappedValue.map(\.value) },
-                    writtenAt: Wire.date(written.generated_at)
-                )
-            }
-        }
-    }
-
-    struct NextLetter: Decodable {
-        private enum Keys: String, CodingKey { case kind, at }
-        private enum Kind: String, Decodable { case paused, due }
-
-        let at: String?
-
-        init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: Keys.self)
-            switch try c.decode(Kind.self, forKey: .kind) {
-            case .paused: at = nil
-            case .due: at = try c.decode(String.self, forKey: .at)
-            }
-        }
     }
 
     struct Filing: Decodable {
@@ -92,11 +34,6 @@ enum Wire {
             case .linked: sessionId = try c.decode(String.self, forKey: .session_id)
             }
         }
-    }
-
-    struct Link: Decodable {
-        let kind: String
-        let id: String
     }
 
     struct DiffLine: Decodable { let kind: String; let text: String }
@@ -398,11 +335,7 @@ enum Wire {
     }
 
     static func map(_ home: Home) -> HomeSnapshot {
-        HomeSnapshot(
-            asks: home.asks.map(map),
-            letter: home.letter?.value,
-            nextLetterAt: home.next.at.map(date)
-        )
+        HomeSnapshot(asks: home.asks.map(map))
     }
 
     static func map(_ ask: WireAsk) -> Ask {
@@ -432,15 +365,6 @@ enum Wire {
             })
         case .command(let command): .command(command)
         case .summary(let text): .summary(text)
-        }
-    }
-
-    static func map(_ link: Link) -> Destination? {
-        switch link.kind {
-        case "session": .session(id: link.id)
-        case "space": .space(id: link.id)
-        case "url": URL(string: link.id).map { .web($0) }
-        default: nil
         }
     }
 
@@ -482,7 +406,6 @@ enum Wire {
 }
 
 typealias ArdenConversation = Conversation
-typealias ArdenLetter = Letter
 typealias ArdenDiffLine = DiffLine
 
 @propertyWrapper

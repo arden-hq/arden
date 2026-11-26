@@ -93,7 +93,6 @@ enum Metrics {
 
 extension Space {
     static let lead: CGFloat = 3
-    static let letterLead: CGFloat = 5
 }
 
 extension VerticalAlignment {

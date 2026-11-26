@@ -1,5 +1,5 @@
 import { measureAsyncPhase } from "@/lib/dom/mainThreadPerformance";
-import { startHomePresence } from "./homePresence";
+import { startOwnerPresence } from "./ownerPresence";
 import { startVisiblePoll } from "@/lib/dom/visiblePoll";
 import { serviceBridge } from "@/lib/desktop/bridge";
 import { fetchSpacesOverview, refreshSpaceRecords } from "@/actions/spaces/records";
@@ -75,7 +75,7 @@ async function pollServerConnectionOnce(refreshFn: () => Promise<void> = refresh
 
 export function startServerConnectionPolling(intervalMs = SERVER_CONNECTION_POLL_MS): () => void {
   stopPreviousPresence?.();
-  const stopPresence = startHomePresence();
+  const stopPresence = startOwnerPresence();
   stopPreviousPresence = stopPresence;
   stopConnectionPoll?.();
   stopConnectionPoll = startVisiblePoll({

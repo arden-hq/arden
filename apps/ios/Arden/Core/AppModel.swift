@@ -7,7 +7,7 @@ import LocalAuthentication
 @MainActor
 final class AppModel: ObservableObject {
     @Published private(set) var presence: MacPresence?
-    @Published private(set) var home = HomeSnapshot(asks: [], letter: nil, nextLetterAt: nil)
+    @Published private(set) var home = HomeSnapshot(asks: [])
     @Published private(set) var spaces = SpacesSnapshot(spaces: [], loose: []) {
         didSet { OrbPalette.assign(spaces.spaces.map(\.id)) }
     }

@@ -16,7 +16,7 @@ final class DemoBackend: Backend {
             link: .connected,
             mac: asleep ? .asleep(since: now.addingTimeInterval(-2 * 3600)) : .online
         )
-        home = empty ? HomeSnapshot(asks: [], letter: nil, nextLetterAt: nil) : DemoData.home(now: now)
+        home = empty ? HomeSnapshot(asks: []) : DemoData.home(now: now)
         spaces = empty ? SpacesSnapshot(spaces: [], loose: []) : DemoData.spaces(now: now)
         conversations = DemoData.conversations(now: now)
     }
@@ -202,10 +202,7 @@ enum DemoData {
     ]
 
     static func home(now: Date) -> HomeSnapshot {
-        let calendar = Calendar.current
-        let eight = calendar.date(bySettingHour: 8, minute: 0, second: 0, of: now) ?? now
-        let six = calendar.date(bySettingHour: 18, minute: 0, second: 0, of: now) ?? now
-        return HomeSnapshot(
+        HomeSnapshot(
             asks: [
                 .question(Question(
                     id: "q-flight", sessionId: "travel", place: "Travel",
@@ -226,25 +223,7 @@ enum DemoData {
                     ])]),
                     actionLabel: "Push new prices"
                 )),
-            ],
-            letter: Letter(
-                paragraphs: [
-                    [
-                        .init(text: "Maya liked the ", destination: nil),
-                        .init(text: "Q3 draft", destination: .session(id: "finance")),
-                        .init(text: " and wants the revenue chart by Friday; Arden is adding it now.", destination: nil),
-                    ],
-                    [
-                        .init(text: "The ", destination: nil),
-                        .init(text: "Lisbon flights", destination: .session(id: "travel")),
-                        .init(text: " are narrowed to two, and the hold lapses at noon. Your dentist moved you to ", destination: nil),
-                        .init(text: "Thursday 15:30", destination: .session(id: "health")),
-                        .init(text: ".", destination: nil),
-                    ],
-                ],
-                writtenAt: eight
-            ),
-            nextLetterAt: six
+            ]
         )
     }
 

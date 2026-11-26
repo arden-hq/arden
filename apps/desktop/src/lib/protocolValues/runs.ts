@@ -22,7 +22,6 @@ export const MODEL_CALL_KIND = {
   runActivity: "run_activity",
   capture: "capture",
   chatTitle: "chat_title",
-  letterSubject: "letter_subject",
   chatTriage: "chat_triage",
   focusOffer: "focus_offer",
   spaceOverview: "space_overview",

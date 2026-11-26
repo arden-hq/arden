@@ -141,38 +141,14 @@ public enum Destination: Hashable, Sendable, Codable {
     case web(URL)
 }
 
-public struct Letter: Equatable, Sendable, Codable {
-    public struct Segment: Equatable, Sendable, Codable {
-        public let text: String
-        public let destination: Destination?
-
-        public init(text: String, destination: Destination?) {
-            self.text = text
-            self.destination = destination
-        }
-    }
-
-    public let paragraphs: [[Segment]]
-    public let writtenAt: Date
-
-    public init(paragraphs: [[Segment]], writtenAt: Date) {
-        self.paragraphs = paragraphs
-        self.writtenAt = writtenAt
-    }
-}
-
 public struct HomeSnapshot: Equatable, Sendable, Codable {
     public var asks: [Ask]
-    public var letter: Letter?
-    public var nextLetterAt: Date?
 
-    public init(asks: [Ask], letter: Letter?, nextLetterAt: Date?) {
+    public init(asks: [Ask]) {
         self.asks = asks
-        self.letter = letter
-        self.nextLetterAt = nextLetterAt
     }
 
-    private enum CodingKeys: String, CodingKey { case asks, letter, nextLetterAt }
+    private enum CodingKeys: String, CodingKey { case asks }
     private struct Skipped: Decodable {}
 
     public init(from decoder: Decoder) throws {
@@ -183,7 +159,5 @@ public struct HomeSnapshot: Equatable, Sendable, Codable {
             if let ask = try? list.decode(Ask.self) { asks.append(ask) } else { _ = try list.decode(Skipped.self) }
         }
         self.asks = asks
-        letter = try c.decodeIfPresent(Letter.self, forKey: .letter)
-        nextLetterAt = try c.decodeIfPresent(Date.self, forKey: .nextLetterAt)
     }
 }

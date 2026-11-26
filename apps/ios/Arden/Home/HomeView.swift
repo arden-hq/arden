@@ -30,19 +30,14 @@ struct HomeView: View {
                     .hidesRowSeparators()
             }
         }
-        if let letter = model.home.letter {
+        let listed = model.outbox.filter { $0.listedText != nil }
+        if model.home.asks.isEmpty && listed.isEmpty {
             Section {
-                LetterView(letter: letter, nextAt: model.home.nextLetterAt)
-                    .hidesRowSeparators()
-            }
-        } else if model.home.asks.isEmpty, let nextAt = model.home.nextLetterAt {
-            Section {
-                Text("The first letter comes at \(RelativeTime.clock(nextAt)).")
+                Text("Nothing waiting for you right now.")
                     .foregroundStyle(.secondary)
                     .hidesRowSeparators()
             }
         }
-        let listed = model.outbox.filter { $0.listedText != nil }
         if !listed.isEmpty {
             Section("Sends when the Mac wakes") {
                 ForEach(listed) { item in
@@ -108,55 +103,5 @@ extension Destination {
         case .space(let id): URL(string: "arden://space/\(id)")!
         case .web(let url): url
         }
-    }
-}
-
-struct LetterView: View {
-    let letter: Letter
-    let nextAt: Date?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.block) {
-            HStack {
-                Text(dayLabel)
-                Spacer()
-                if let nextAt { Text("Next at \(RelativeTime.clock(nextAt))") }
-            }
-            .font(.footnote)
-            .foregroundStyle(Palette.muted)
-
-            ForEach(Array(letter.paragraphs.enumerated()), id: \.offset) { _, paragraph in
-                Text(linked: attributed(paragraph))
-                    .font(.body)
-                    .lineSpacing(Space.letterLead)
-                    .foregroundStyle(Palette.inkSoft)
-                    .tint(Palette.ink)
-            }
-
-            Text("Written at \(RelativeTime.clock(letter.writtenAt))")
-                .font(.footnote)
-                .monospacedDigit()
-                .foregroundStyle(Palette.muted)
-        }
-    }
-
-    private var dayLabel: String {
-        Calendar.current.isDateInToday(letter.writtenAt)
-            ? "Today"
-            : letter.writtenAt.formatted(.dateTime.weekday(.wide))
-    }
-
-    private func attributed(_ paragraph: [Letter.Segment]) -> AttributedString {
-        var result = AttributedString()
-        for segment in paragraph {
-            var piece = AttributedString(segment.text)
-            if let destination = segment.destination {
-                piece.link = destination.url
-                piece.foregroundColor = Palette.ink
-                piece.underlineStyle = Text.LineStyle(pattern: .solid, color: Palette.whisper.opacity(0.5))
-            }
-            result += piece
-        }
-        return result
     }
 }

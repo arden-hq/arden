@@ -68,7 +68,7 @@ export interface NotchView {
 }
 
 export const EMPTY_NOTCH_SNAPSHOT: NotchSnapshot = {
-  home: { asks: [], letter: { kind: "awaiting" }, next: { kind: "paused" }, cursor: 0 },
+  home: { asks: [], cursor: 0 },
   spaces: { spaces: [], loose: [], cursor: 0 },
   conversations: new Map(),
   running: new Map()
