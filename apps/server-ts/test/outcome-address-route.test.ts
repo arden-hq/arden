@@ -132,11 +132,7 @@ const seed = (sql: SqlClient.SqlClient) =>
       `INSERT INTO automation_runs (id, task_id, automation_ref, chat_run_id, started_at, ended_at,
           status, outcome, trigger_json)
         VALUES (2, 'auto-repeat', 'ref-auto-repeat', 'r-auto-repeat', '${T}', '${ENDED}', 'completed',
-          'finished', '{"source":"schedule"}')`,
-      `INSERT INTO entity_events (key, entity, entity_id, event, run_id, text, place, place_kind,
-          occurred_at, shown)
-        VALUES ('task-done:1', 'task', 'task-1', 'done', 'r-task', 'Done.', 'task-home', 'chat',
-          '${ENDED}', 1)`
+          'finished', '{"source":"schedule"}')`
     ],
     (statement) => sql.unsafe(statement),
     { discard: true }
@@ -286,19 +282,15 @@ it("an occurrence's ending takes the Automation's own purpose unless it asks for
   expect(purposes).toEqual(["user_automation", "user_automation", "system"])
 })
 
-it("an ending the chat already shows as an event is not shown a second time", async () => {
+it("run endings own run-backed outcomes without consulting entity_events twins", async () => {
   const shown = await inDatabase((sql) =>
     Effect.gen(function* () {
-      yield* sql`INSERT INTO entity_events (key, entity, entity_id, event, run_id, text, place,
-          place_kind, occurred_at, shown)
-        VALUES ('twin:1', 'task', 'task-1', 'done', 'r-move', 'Done.', 'thread-a', 'chat',
-          ${ENDED}, 1)`
       const plain = yield* recordEnding(sql, completed("r-auto-once", "Result of r-auto-once."))
-      const twinned = yield* recordEnding(sql, completed("r-move", "Result of r-move."))
-      return [plain?.shown, twinned?.shown]
+      const moved = yield* recordEnding(sql, completed("r-move", "Result of r-move."))
+      return [plain?.shown, moved?.shown]
     })
   )
-  expect(shown).toEqual([true, false])
+  expect(shown).toEqual([true, true])
 })
 
 it("a run tells its chat, once per call, up to a limit; a chat's own run has no one to tell", async () => {

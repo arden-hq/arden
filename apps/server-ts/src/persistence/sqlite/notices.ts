@@ -41,11 +41,10 @@ interface EndingFacts {
   readonly drawn: boolean
   readonly primaryChat: boolean
   readonly listed: boolean
-  readonly entityTold: boolean
 }
 
 const endingShown = (facts: EndingFacts): boolean => {
-  if (facts.entityTold || facts.placeKind === PLACE_KIND.parent) return false
+  if (facts.placeKind === PLACE_KIND.parent) return false
   switch (facts.status) {
     case RECORD_TOLD_STATUS.cancelled:
     case RECORD_TOLD_STATUS.silent:
@@ -85,7 +84,6 @@ interface EndingRow {
   readonly item_id: string | null
   readonly task_name: string | null
   readonly listed: number
-  readonly entity_told: number
 }
 
 const endingRows = (sql: SqlClient.SqlClient, filter: Statement.Fragment) =>
@@ -102,9 +100,7 @@ const endingRows = (sql: SqlClient.SqlClient, filter: Statement.Fragment) =>
       (SELECT text FROM space_tasks WHERE item_id =
         COALESCE(json_extract(chat.metadata_json, '$.run_context.task.item_id'),
           json_extract(chat.metadata_json, '$.run_context.origin.item_id'))) AS task_name,
-      ${failureNeedsOwner(sql)} AS listed,
-      EXISTS (SELECT 1 FROM entity_events AS done
-        WHERE done.run_id = ending.run_id AND done.event IN ('done', 'failed')) AS entity_told
+      ${failureNeedsOwner(sql)} AS listed
     FROM run_endings AS ending
     JOIN chat_runs AS chat ON chat.run_id = ending.run_id
     JOIN sessions AS own ON own.session_id = chat.session_id
@@ -118,8 +114,7 @@ const noticeOfEnding = (row: EndingRow): Notice => {
     placeKind: row.place_kind,
     drawn: row.shown === 1,
     primaryChat: row.own_type === SESSION_TYPE.chat && row.own_parent === null,
-    listed: row.listed === 1,
-    entityTold: row.entity_told === 1
+    listed: row.listed === 1
   })
   const placed = row.place_kind === PLACE_KIND.chat && row.place !== null
   return {

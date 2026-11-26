@@ -4,6 +4,7 @@ import { RUN_ORIGIN } from "@arden-hq/protocol/runs"
 import { Effect } from "effect"
 import type { SqlClient } from "effect/unstable/sql"
 import type { SqlError } from "effect/unstable/sql/SqlError"
+import type { SessionLifecycleEvents } from "../sessions/events.js"
 import { taskDoor, type ArrivalEvent } from "./ending-arrival.js"
 import { deliverAttention } from "./owner-update.js"
 import { runDoor, type SourceRunRow } from "./continuity-route.js"
@@ -24,7 +25,6 @@ import {
 } from "../runs/outcome-verdict.js"
 import { parentCompletion } from "../runs/parent-completion.js"
 import type { ChatRunRecord } from "../runs/model.js"
-import { sha256Hex } from "@arden-hq/std/hash"
 import { enqueueRunDelivery } from "./work-delivery-routing.js"
 
 export const workerNames: Record<AgentMode, string> = {
@@ -35,9 +35,14 @@ export const workerNames: Record<AgentMode, string> = {
 
 export const deliver = Effect.fn("RunEnding.deliver")(function* (
   sql: SqlClient.SqlClient,
-  input: { readonly record: EndingRecord; readonly address: RunAddress; readonly now: string }
+  input: {
+    readonly record: EndingRecord
+    readonly address: RunAddress
+    readonly now: string
+    readonly sessionEvents?: SessionLifecycleEvents["Service"]
+  }
 ) {
-  const { record, address } = input
+  const { record, address, sessionEvents } = input
   const { place, source } = address
   const { context, owner } = address.reply
   if (record.purpose === ENDING_PURPOSE.taskExecution && owner?.kind === RUN_ORIGIN.task)
@@ -46,7 +51,8 @@ export const deliver = Effect.fn("RunEnding.deliver")(function* (
       itemId: owner.item_id,
       place,
       source,
-      occurredAt: record.occurredAt
+      occurredAt: record.occurredAt,
+      ...(sessionEvents === undefined ? {} : { sessionEvents })
     }).pipe(
       Effect.catch((cause) => Effect.logWarning("A met criterion was not told", cause)),
       Effect.catchDefect((defect) => Effect.logWarning("A met criterion was not told", defect))
@@ -92,10 +98,13 @@ export const deliver = Effect.fn("RunEnding.deliver")(function* (
     shown: record.shown
   })
   if (verdict.kind === ATTENTION_VERDICT.silent) return
-  if (place.kind !== PLACE_KIND.chat || context === undefined || owner === undefined)
+  if (context === undefined || owner === undefined)
     return yield* Effect.fail(new Error("The ending has no chat to be told in"))
-  if (record.purpose === ENDING_PURPOSE.taskExecution && (yield* oldPollTold(sql, record.runId)))
-    return
+  if (verdict.kind === ATTENTION_VERDICT.interrupt && place.kind !== PLACE_KIND.chat)
+    return yield* Effect.fail(new Error("The ending has no chat to be told in"))
+  const destination = place.kind === PLACE_KIND.chat ? place.row : undefined
+  const spaceId =
+    destination === undefined ? yield* spaceIdOfOwner(sql, owner, source.session_id) : undefined
   yield* deliverAttention({
     sql,
     verdict,
@@ -103,7 +112,9 @@ export const deliver = Effect.fn("RunEnding.deliver")(function* (
     source: { kind: "ending", runId: record.runId },
     sourceRunId: record.runId,
     sourceSessionRef: source.source_ref,
-    destination: place.row,
+    destination,
+    spaceId,
+    sessionEvents,
     line: record.text,
     door: yield* doorOf(sql, owner, source, context),
     event:
@@ -114,6 +125,38 @@ export const deliver = Effect.fn("RunEnding.deliver")(function* (
   })
 })
 
+const spaceIdOfOwner = Effect.fn("RunEnding.spaceIdOfOwner")(function* (
+  sql: SqlClient.SqlClient,
+  owner: RunOrigin,
+  sessionId: string
+): Effect.fn.Return<string | null, SqlError> {
+  switch (owner.kind) {
+    case RUN_ORIGIN.space:
+      return owner.space_id
+    case RUN_ORIGIN.task:
+      return (
+        (yield* sql<{ readonly space_id: string | null }>`
+          SELECT space_id FROM space_tasks WHERE item_id = ${owner.item_id} LIMIT 1`)[0]
+          ?.space_id ?? null
+      )
+    case RUN_ORIGIN.automation:
+      return (
+        (yield* sql<{ readonly space_id: string | null }>`
+          SELECT COALESCE(task.owner_space_id, session.space_id) AS space_id
+          FROM scheduled_tasks AS task
+          LEFT JOIN sessions AS session ON session.session_id = task.thread_id
+          WHERE task.task_id = ${owner.automation_id} LIMIT 1`)[0]?.space_id ?? null
+      )
+    case RUN_ORIGIN.chat:
+    case RUN_ORIGIN.unrecorded:
+      return (
+        (yield* sql<{ readonly space_id: string | null }>`
+          SELECT space_id FROM sessions WHERE session_id = ${sessionId} LIMIT 1`)[0]?.space_id ??
+        null
+      )
+  }
+})
+
 const tellCriteriaMet = Effect.fn("RunEnding.criteriaMet")(function* (
   sql: SqlClient.SqlClient,
   wake: {
@@ -122,14 +165,15 @@ const tellCriteriaMet = Effect.fn("RunEnding.criteriaMet")(function* (
     readonly place: Place
     readonly source: SourceRunRow
     readonly occurredAt: string
+    readonly sessionEvents?: SessionLifecycleEvents["Service"]
   }
 ) {
   const closed = yield* sql`SELECT 1 FROM space_task_events
     WHERE item_id = ${wake.itemId} AND run_ref = ${wake.runId}
       AND event_type IN ('done', 'cancelled') LIMIT 1`
   if (closed.length > 0) return
-  const task = (yield* sql<{ readonly text: string }>`
-    SELECT text FROM space_tasks WHERE item_id = ${wake.itemId}`)[0]
+  const task = (yield* sql<{ readonly text: string; readonly space_id: string | null }>`
+    SELECT text, space_id FROM space_tasks WHERE item_id = ${wake.itemId}`)[0]
   if (task === undefined) return
   const met = yield* sql<{
     readonly line_id: number
@@ -151,10 +195,6 @@ const tellCriteriaMet = Effect.fn("RunEnding.criteriaMet")(function* (
   if (met.length === 0) return
   let destination = wake.place.row
   if (wake.place.kind === PLACE_KIND.own) destination = yield* chatRow(sql, wake.place.sessionId)
-  if (destination === undefined) {
-    yield* Effect.logInfo("A met criterion has no chat to be told in", wake.itemId)
-    return
-  }
   const verdict: AttentionVerdict =
     wake.place.kind === PLACE_KIND.chat
       ? { kind: ATTENTION_VERDICT.interrupt, urgency: UPDATE_WEIGHT.news }
@@ -168,6 +208,8 @@ const tellCriteriaMet = Effect.fn("RunEnding.criteriaMet")(function* (
       sourceRunId: wake.runId,
       sourceSessionRef: wake.source.source_ref,
       destination,
+      spaceId: task.space_id,
+      sessionEvents: wake.sessionEvents,
       line: line.text,
       door:
         line.attachment_id !== null && line.attachment_name !== null
@@ -182,20 +224,6 @@ const tellCriteriaMet = Effect.fn("RunEnding.criteriaMet")(function* (
       event: "met",
       occurredAt: wake.occurredAt
     })
-})
-
-const oldPollTold = Effect.fn("RunEnding.oldPollTold")(function* (
-  sql: SqlClient.SqlClient,
-  runId: string
-) {
-  const events = yield* sql<{ readonly event_id: number }>`SELECT event_id FROM space_task_events
-    WHERE run_ref = ${runId} AND event_type IN ('done', 'reported')
-      AND NOT EXISTS (SELECT 1 FROM entity_events WHERE key = 'task-done:' || event_id)`
-  if (events.length === 0) return false
-  const ids = events.map((event) => sha256Hex(`task-event:${event.event_id}`))
-  return (
-    (yield* sql`SELECT 1 FROM automation_deliveries WHERE delivery_id IN ${sql.in(ids)}`).length > 0
-  )
 })
 
 const arrivalEvent = (status: EndingStatus): ArrivalEvent => {

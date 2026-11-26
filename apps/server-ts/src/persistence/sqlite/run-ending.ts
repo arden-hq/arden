@@ -8,9 +8,9 @@ import type { SqlClient } from "effect/unstable/sql"
 import type { SqlError } from "effect/unstable/sql/SqlError"
 import { serializeOperationalCause } from "../../runtime/operational-events.js"
 import { isUserAutomationPurpose } from "../job-classification.js"
-import { taskDoneBefore } from "./entity-events.js"
+import type { SessionLifecycleEvents } from "../sessions/events.js"
 import type { EndedAutomationRun } from "./automation-run-outcome.js"
-import { addressOfRun, RUN_RECORD, type Place } from "./run-destination.js"
+import { addressOfRun, RUN_RECORD } from "./run-destination.js"
 import { changedRunOutcome, newsRunOutcome, quietRunOutcome } from "./run-outcomes.js"
 import { readTaskState } from "../work/task-state.js"
 import { activeRunStatusList } from "./status-sets.js"
@@ -18,7 +18,6 @@ import {
   ENDING_DETAIL,
   ENDING_PURPOSE,
   ENDING_STATUS,
-  PLACE_KIND,
   EndingPurposeSchema,
   EndingStatusSchema,
   PlaceKindSchema,
@@ -38,7 +37,8 @@ import { deliver } from "./run-ending-delivery.js"
 
 export const recordEnding = Effect.fn("RunEnding.record")(function* (
   sql: SqlClient.SqlClient,
-  ending: Ending
+  ending: Ending,
+  sessionEvents?: SessionLifecycleEvents["Service"]
 ) {
   const runId = ending.kind === ENDING.run ? ending.runId : ending.run.chatRunId
   if (runId === null) return undefined
@@ -58,16 +58,26 @@ export const recordEnding = Effect.fn("RunEnding.record")(function* (
   const plain = address.damaged
     ? saidDamaged(ending)
     : saidOf({ ending, purpose, facts, agent: agent !== undefined })
-  const twinExists = yield* entityTwinAt(sql, runId, place)
   const ownTask =
     purpose === ENDING_PURPOSE.taskExecution && owner?.kind === RUN_ORIGIN.task ? owner : undefined
   const recurring =
     ownTask === undefined ? false : yield* taskDoneBefore(sql, ownTask.item_id, runId)
-  const cancelledTask =
+  const closedEvent =
+    ownTask === undefined
+      ? undefined
+      : (yield* sql<{
+          readonly line: string | null
+        }>`SELECT COALESCE(result_summary, summary) AS line
+          FROM space_task_events
+          WHERE item_id = ${ownTask.item_id} AND run_ref = ${runId}
+            AND event_type IN ('done', 'cancelled')
+          ORDER BY event_id DESC LIMIT 1`)[0]
+  const closedTask = closedEvent !== undefined
+  const retryPending =
     ownTask === undefined
       ? false
-      : (yield* sql`SELECT 1 FROM space_task_events
-          WHERE item_id = ${ownTask.item_id} AND run_ref = ${runId} AND event_type = 'cancelled'
+      : (yield* sql`SELECT 1 FROM space_tasks
+          WHERE item_id = ${ownTask.item_id} AND next_attempt_at IS NOT NULL
           LIMIT 1`).length > 0
   const finished =
     plain.status === ENDING_STATUS.finished ||
@@ -75,13 +85,8 @@ export const recordEnding = Effect.fn("RunEnding.record")(function* (
   const added =
     finished && ownTask !== undefined ? yield* wakeAdded(sql, ownTask.item_id, runId) : []
   const step = added.length > 0
-  const said: Said = step
-    ? {
-        status: ENDING_STATUS.finished,
-        detail: ENDING_DETAIL.step,
-        text: plain.text.trim() || added.join("\n")
-      }
-    : plain
+  const closedLine = closedEvent?.line?.trim() ?? ""
+  const said = resolveSaid({ plain, step, added, closedTask, closedLine })
   const base = {
     runId,
     purpose,
@@ -101,9 +106,9 @@ export const recordEnding = Effect.fn("RunEnding.record")(function* (
     shown: isEndingShown(outcome, {
       purpose: base.purpose,
       placeKind: base.placeKind,
-      twinExists,
       recurring,
-      cancelledTask,
+      closedTask,
+      retryPending,
       repeats,
       news: facts.news,
       changed: facts.changed
@@ -126,13 +131,43 @@ export const recordEnding = Effect.fn("RunEnding.record")(function* (
   yield* deliver(sql, {
     record,
     address,
-    now: ending.kind === ENDING.run ? ending.now : ending.run.endedAt
+    now: ending.kind === ENDING.run ? ending.now : ending.run.endedAt,
+    ...(sessionEvents === undefined ? {} : { sessionEvents })
   }).pipe(
     Effect.catch((cause) => keepError(sql, runId, cause)),
     Effect.catchDefect((defect) => keepError(sql, runId, defect))
   )
   return record
 })
+
+const resolveSaid = (input: {
+  readonly plain: Said
+  readonly step: boolean
+  readonly added: ReadonlyArray<string>
+  readonly closedTask: boolean
+  readonly closedLine: string
+}): Said => {
+  if (input.step) {
+    return {
+      status: ENDING_STATUS.finished,
+      detail: ENDING_DETAIL.step,
+      text: input.plain.text.trim() || input.added.join("\n")
+    }
+  }
+  if (
+    input.closedTask &&
+    input.plain.status === ENDING_STATUS.silent &&
+    input.plain.detail === ENDING_DETAIL.empty &&
+    input.closedLine !== ""
+  ) {
+    return {
+      status: ENDING_STATUS.finished,
+      detail: null,
+      text: input.closedLine
+    }
+  }
+  return input.plain
+}
 
 const keepError = (sql: SqlClient.SqlClient, runId: string, cause: unknown) =>
   sql`UPDATE run_endings SET delivery_error = ${serializeOperationalCause(cause)} WHERE run_id = ${runId}`.pipe(
@@ -188,14 +223,15 @@ const automationRunRepeats = Effect.fn("RunEnding.repeats")(function* (
   )
 })
 
-const entityTwinAt = Effect.fn("RunEnding.twin")(function* (
+const taskDoneBefore = Effect.fn("RunEnding.taskDoneBefore")(function* (
   sql: SqlClient.SqlClient,
-  runId: string,
-  place: Place
+  itemId: string,
+  runId: string
 ) {
-  if (place.kind !== PLACE_KIND.chat) return false
-  const rows = yield* sql`SELECT 1 FROM entity_events
-    WHERE run_id = ${runId} AND place = ${place.sessionId} AND place_kind = 'chat'
+  const rows = yield* sql`SELECT 1 FROM space_task_events
+    WHERE item_id = ${itemId} AND event_type = 'done' AND (run_ref IS NULL OR run_ref <> ${runId})
+      AND event_id > COALESCE((SELECT MAX(event_id) FROM space_task_events
+        WHERE item_id = ${itemId} AND event_type IN ('reopened', 'unblocked')), 0)
     LIMIT 1`
   return rows.length > 0
 })
@@ -225,7 +261,8 @@ const StoredEndingSchema = Schema.Struct({
 })
 
 export const reconcileEndings = Effect.fn("RunEnding.reconcile")(function* (
-  sql: SqlClient.SqlClient
+  sql: SqlClient.SqlClient,
+  sessionEvents?: SessionLifecycleEvents["Service"]
 ) {
   const stale = yield* sql<{ readonly run_id: string }>`
     SELECT pending.run_id FROM run_endings AS pending
@@ -241,18 +278,22 @@ export const reconcileEndings = Effect.fn("RunEnding.reconcile")(function* (
     if (decided[0] === undefined) continue
     yield* Schema.decodeUnknownEffect(StoredEndingSchema)(decided[0]).pipe(
       Effect.flatMap((row) =>
-        deliverStored(sql, {
-          runId,
-          purpose: row.purpose,
-          status: row.status,
-          detail: row.detail,
-          text: row.text,
-          place: row.place,
-          placeKind: row.place_kind,
-          occurredAt: row.occurred_at,
-          shown: row.shown === 1,
-          decided: true
-        })
+        deliverStored(
+          sql,
+          {
+            runId,
+            purpose: row.purpose,
+            status: row.status,
+            detail: row.detail,
+            text: row.text,
+            place: row.place,
+            placeKind: row.place_kind,
+            occurredAt: row.occurred_at,
+            shown: row.shown === 1,
+            decided: true
+          },
+          sessionEvents
+        )
       ),
       Effect.catch((cause) => keepError(sql, runId, cause)),
       Effect.catchDefect((defect) => keepError(sql, runId, defect))
@@ -262,11 +303,17 @@ export const reconcileEndings = Effect.fn("RunEnding.reconcile")(function* (
 
 const deliverStored = Effect.fn("RunEnding.deliverStored")(function* (
   sql: SqlClient.SqlClient,
-  record: EndingRecord
+  record: EndingRecord,
+  sessionEvents?: SessionLifecycleEvents["Service"]
 ) {
   const address = yield* addressOfRun(sql, record.runId)
   if (address === undefined) return
-  yield* deliver(sql, { record, address, now: record.occurredAt })
+  yield* deliver(sql, {
+    record,
+    address,
+    now: record.occurredAt,
+    ...(sessionEvents === undefined ? {} : { sessionEvents })
+  })
 })
 
 const factsOf = Effect.fn("RunEnding.facts")(function* (sql: SqlClient.SqlClient, runId: string) {

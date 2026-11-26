@@ -5,15 +5,20 @@ import {
   type ChatUpdate,
   type CommunicationDoor
 } from "@arden-hq/protocol/chat"
-import { RECORD_TOLD_STATUS } from "@arden-hq/protocol"
-import { Effect } from "effect"
+import { Context, Effect, Option } from "effect"
 import type { SqlClient } from "effect/unstable/sql"
 import type { RunDeliveryPayload } from "../deliveries/model.js"
+import { STORE_REASON } from "../errors.js"
 import { ATTENTION_VERDICT, type AttentionVerdict } from "../runs/outcome-verdict.js"
+import type { SessionLifecycleEvents } from "../sessions/events.js"
+import { SessionStoreError } from "../sessions/store.js"
 import { arrivalHeadline, arrivalSource, doorRef } from "../transcript/chat-events.js"
+import { makeUnitOfWork, UnitOfWork } from "../unit-of-work.js"
 import { postQuietLine } from "./ending-arrival.js"
 import type { EntityFact } from "./entity-events.js"
-import type { DestinationRow } from "./run-destination.js"
+import { mainSpaceId } from "./main-space.js"
+import { chatRow, type DestinationRow } from "./run-destination.js"
+import { ensureSpaceConversationInTransaction } from "./space-conversation.js"
 import { enqueueRunDelivery } from "./work-delivery-routing.js"
 
 const OWNER_UPDATE_WEIGHT = { ...UPDATE_WEIGHT, quiet: "quiet" } as const
@@ -39,17 +44,69 @@ export const updateWeight = (fact: UpdateFact): UpdateWeight | undefined => {
   }
 }
 
-export const entityWeight = (fact: EntityFact, shown: boolean): UpdateWeight => {
-  if (!shown) return OWNER_UPDATE_WEIGHT.quiet
-  return fact.event === RECORD_TOLD_STATUS.done
-    ? OWNER_UPDATE_WEIGHT.news
-    : OWNER_UPDATE_WEIGHT.owed
-}
+export const entityWeight = (_fact: EntityFact, shown: boolean): UpdateWeight =>
+  shown ? OWNER_UPDATE_WEIGHT.owed : OWNER_UPDATE_WEIGHT.quiet
 
 const verdictOfWeight = (weight: UpdateWeight): AttentionVerdict =>
   weight === OWNER_UPDATE_WEIGHT.quiet
     ? { kind: ATTENTION_VERDICT.digest }
     : { kind: ATTENTION_VERDICT.interrupt, urgency: weight }
+
+const spaceConversationDestination = Effect.fn("OwnerUpdate.spaceConversationDestination")(
+  function* (
+    sql: SqlClient.SqlClient,
+    spaceId: string,
+    sessionEvents: SessionLifecycleEvents["Service"] | undefined
+  ) {
+    const existing = yield* sql<{ readonly session_id: string }>`
+      SELECT conversation.session_id
+      FROM space_conversations AS conversation
+      JOIN spaces AS space ON space.space_id = conversation.space_id
+      WHERE conversation.space_id = ${spaceId} AND space.archived_at IS NULL
+      LIMIT 1`
+    const existingId = existing[0]?.session_id
+    if (existingId !== undefined) return yield* chatRow(sql, existingId)
+    if (sessionEvents === undefined) return undefined
+    const unit = Option.getOrElse(
+      Context.getOption(yield* Effect.context<never>(), UnitOfWork),
+      () => makeUnitOfWork(() => Effect.void)
+    )
+    const ensuredId = yield* ensureSpaceConversationInTransaction({
+      sql,
+      sessionEvents,
+      spaceId
+    }).pipe(
+      Effect.provideService(UnitOfWork, unit),
+      Effect.catchIf(
+        (error) => error instanceof SessionStoreError && error.reason === STORE_REASON.not_found,
+        () => Effect.succeed(undefined)
+      )
+    )
+    return ensuredId === undefined ? undefined : yield* chatRow(sql, ensuredId)
+  }
+)
+
+const resolveDigestDestination = Effect.fn("OwnerUpdate.resolveDigestDestination")(function* (
+  sql: SqlClient.SqlClient,
+  options: {
+    readonly spaceId?: string | null | undefined
+    readonly sessionEvents?: SessionLifecycleEvents["Service"] | undefined
+  }
+) {
+  if (options.spaceId !== undefined && options.spaceId !== null) {
+    const spaceTarget = yield* spaceConversationDestination(
+      sql,
+      options.spaceId,
+      options.sessionEvents
+    )
+    if (spaceTarget !== undefined) return spaceTarget
+  }
+  const hasMain = yield* sql<{ readonly space_id: string }>`
+    SELECT space_id FROM spaces WHERE kind = 'main' AND archived_at IS NULL LIMIT 1`
+  if (hasMain.length === 0) return undefined
+  const main = yield* mainSpaceId(sql)
+  return yield* spaceConversationDestination(sql, main, options.sessionEvents)
+})
 
 export const deliverAttention = Effect.fn("OwnerUpdate.deliverAttention")(function* (options: {
   readonly sql: SqlClient.SqlClient
@@ -58,20 +115,27 @@ export const deliverAttention = Effect.fn("OwnerUpdate.deliverAttention")(functi
   readonly source: UpdatePayload["source"]
   readonly sourceRunId: string
   readonly sourceSessionRef: string
-  readonly destination: DestinationRow
+  readonly destination?: DestinationRow | undefined
+  readonly spaceId?: string | null | undefined
+  readonly sessionEvents?: SessionLifecycleEvents["Service"] | undefined
   readonly line: string
   readonly door: CommunicationDoor
   readonly event: ChatUpdate["event"]
   readonly occurredAt: string
 }) {
-  const { verdict, ...told } = options
+  const { verdict, destination, spaceId, sessionEvents, ...told } = options
   switch (verdict.kind) {
     case ATTENTION_VERDICT.silent:
       return
-    case ATTENTION_VERDICT.digest:
-      return yield* postQuietLine(told)
+    case ATTENTION_VERDICT.digest: {
+      const target =
+        destination ?? (yield* resolveDigestDestination(told.sql, { spaceId, sessionEvents }))
+      if (target === undefined) return
+      return yield* postQuietLine({ ...told, destination: target })
+    }
     case ATTENTION_VERDICT.interrupt:
-      yield* enqueueUpdate({ ...told, weight: verdict.urgency })
+      if (destination === undefined) return
+      yield* enqueueUpdate({ ...told, destination, weight: verdict.urgency })
   }
 })
 
@@ -82,7 +146,9 @@ export const tellChat = Effect.fn("OwnerUpdate.tellChat")(function* (options: {
   readonly source: UpdatePayload["source"]
   readonly sourceRunId: string
   readonly sourceSessionRef: string
-  readonly destination: DestinationRow
+  readonly destination?: DestinationRow | undefined
+  readonly spaceId?: string | null | undefined
+  readonly sessionEvents?: SessionLifecycleEvents["Service"] | undefined
   readonly line: string
   readonly door: CommunicationDoor
   readonly event: ChatUpdate["event"]
