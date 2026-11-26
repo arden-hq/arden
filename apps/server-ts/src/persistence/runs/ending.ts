@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import { JOB_PURPOSE } from "../job-classification.js"
+import type { ExecutionOutcome } from "./outcome-verdict.js"
 
 export const PLACE_KIND = {
   own: "own",
@@ -19,18 +20,16 @@ export type EndingPurpose = (typeof ENDING_PURPOSE)[keyof typeof ENDING_PURPOSE]
 
 export const EndingPurposeSchema = Schema.Literals(Object.values(ENDING_PURPOSE))
 
-export const ENDING_STATUS = {
-  finished: "finished",
-  blocked: "blocked",
+export const RUN_TERMINAL = {
+  completed: "completed",
   failed: "failed",
-  cancelled: "cancelled",
-  silent: "silent",
-  waiting: "waiting"
+  cancelled: "cancelled"
 } as const
 
-export type EndingStatus = (typeof ENDING_STATUS)[keyof typeof ENDING_STATUS]
-
-export const EndingStatusSchema = Schema.Literals(Object.values(ENDING_STATUS))
+export type RunTerminal =
+  | { readonly status: typeof RUN_TERMINAL.completed; readonly result: string }
+  | { readonly status: typeof RUN_TERMINAL.failed; readonly error: string }
+  | { readonly status: typeof RUN_TERMINAL.cancelled }
 
 export const ENDING_DETAIL = {
   empty: "empty",
@@ -47,9 +46,7 @@ export type EndingDetail = (typeof ENDING_DETAIL)[keyof typeof ENDING_DETAIL]
 export interface EndingRecord {
   readonly runId: string
   readonly purpose: EndingPurpose
-  readonly status: EndingStatus
-  readonly detail: string | null
-  readonly text: string
+  readonly outcome: ExecutionOutcome
   readonly place: string | null
   readonly placeKind: PlaceKind
   readonly occurredAt: string

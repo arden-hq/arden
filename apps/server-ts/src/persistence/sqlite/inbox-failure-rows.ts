@@ -78,7 +78,6 @@ export const failureRows = (
     JOIN entity_events AS event ON event.key = ${AUTOMATION_FAILED_PREFIX} || attempt.id
     LEFT JOIN scheduled_tasks AS scheduled ON scheduled.task_id = attempt.task_id
     WHERE event.entity = 'automation' AND event.event = 'failed'
-      AND event.run_id IS NULL
       AND attempt.status = 'failed' AND ${outcomeSql(sql, sql`attempt`)} = 'failed'
     UNION ALL
     SELECT 3, attempt.id, attempt.task_id, attempt.chat_run_id, attempt.started_at, attempt.error,

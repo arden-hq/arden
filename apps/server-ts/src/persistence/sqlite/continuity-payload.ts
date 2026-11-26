@@ -1,6 +1,7 @@
 import type { CommunicationArrival } from "@arden-hq/protocol/chat"
 import { Effect } from "effect"
 import type { SqlClient } from "effect/unstable/sql"
+import type { TellDeliveryMeta } from "../deliveries/model.js"
 import { communicationError } from "./continuity-route.js"
 
 export interface CommunicationDeliveryPayload {
@@ -24,6 +25,7 @@ export interface CommunicationDeliveryPayload {
   readonly destinationSpaceId: string | null
   readonly visible: boolean
   readonly shown?: boolean
+  readonly tell?: TellDeliveryMeta
   readonly arrival?: CommunicationArrival
   readonly evidence?: string
 }

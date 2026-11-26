@@ -1,13 +1,17 @@
 import type { RunOrigin } from "../runs/stored-context.js"
 import { parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
-import { automationRepeats } from "@arden-hq/protocol/automations"
+import {
+  AUTOMATION_RUN_OUTCOME,
+  automationRepeats,
+  type AutomationRunOutcome
+} from "@arden-hq/protocol/automations"
 import { AUTOMATION_TRIGGER_SOURCE } from "@arden-hq/protocol/effect/automations"
 import { RUN_ORIGIN } from "@arden-hq/protocol/runs"
 import { Effect, Schema } from "effect"
 import type { SqlClient } from "effect/unstable/sql"
 import type { SqlError } from "effect/unstable/sql/SqlError"
 import { serializeOperationalCause } from "../../runtime/operational-events.js"
-import { isUserAutomationPurpose } from "../job-classification.js"
+import { isUserAutomationPurpose, type JobPurpose } from "../job-classification.js"
 import type { SessionLifecycleEvents } from "../sessions/events.js"
 import type { EndedAutomationRun } from "./automation-run-outcome.js"
 import { addressOfRun, RUN_RECORD } from "./run-destination.js"
@@ -17,23 +21,149 @@ import { activeRunStatusList } from "./status-sets.js"
 import {
   ENDING_DETAIL,
   ENDING_PURPOSE,
-  ENDING_STATUS,
   EndingPurposeSchema,
-  EndingStatusSchema,
   PlaceKindSchema,
+  RUN_TERMINAL,
+  type EndingDetail,
   type EndingPurpose,
-  type EndingRecord
+  type EndingRecord,
+  type RunTerminal
 } from "../runs/ending.js"
-import { executionOutcomeOf, isEndingShown } from "../runs/outcome-verdict.js"
 import {
-  ENDING,
-  saidDamaged,
-  saidOf,
-  type Ending,
-  type Facts,
-  type Said
-} from "./run-ending-said.js"
+  EXECUTION_OUTCOME,
+  ExecutionOutcomeKindSchema,
+  isEndingShown,
+  type ExecutionOutcome
+} from "../runs/outcome-verdict.js"
 import { deliver } from "./run-ending-delivery.js"
+
+const ENDING = { run: "run", occurrence: "occurrence" } as const
+
+type Ending =
+  | {
+      readonly kind: typeof ENDING.run
+      readonly runId: string
+      readonly terminal: RunTerminal
+      readonly now: string
+      readonly occurredAt?: string
+    }
+  | {
+      readonly kind: typeof ENDING.occurrence
+      readonly purpose: JobPurpose
+      readonly run: EndedAutomationRun
+    }
+
+const DAMAGED_RUN = "The worker's record is damaged, so its result could not be read."
+
+interface Facts {
+  readonly quiet: boolean
+  readonly news: boolean
+  readonly changed: boolean
+  readonly ask: string | null
+  readonly askLine: string
+  readonly blockedKind: string | null
+}
+
+const silent = (detail: EndingDetail | AutomationRunOutcome, text = ""): ExecutionOutcome => ({
+  kind: EXECUTION_OUTCOME.silent,
+  detail,
+  text
+})
+
+const saidOf = (input: {
+  readonly ending: Ending
+  readonly purpose: EndingPurpose
+  readonly facts: Facts
+  readonly agent: boolean
+}): ExecutionOutcome => {
+  const { ending } = input
+  if (ending.kind === ENDING.run) return saidOfRun(ending.terminal, input.agent, input.facts)
+  return saidOfOccurrence(ending.run, input.purpose, input.facts)
+}
+
+const saidOfRun = (terminal: RunTerminal, agent: boolean, facts: Facts): ExecutionOutcome => {
+  switch (terminal.status) {
+    case RUN_TERMINAL.cancelled:
+      return {
+        kind: EXECUTION_OUTCOME.cancelled,
+        detail: null,
+        text: agent ? "Worker cancelled." : ""
+      }
+    case RUN_TERMINAL.failed:
+      return terminal.error.trim() === "" && !agent
+        ? silent(ENDING_DETAIL.empty)
+        : { kind: EXECUTION_OUTCOME.failed, detail: null, text: terminal.error }
+    case RUN_TERMINAL.completed:
+      if (facts.ask !== null)
+        return {
+          kind: EXECUTION_OUTCOME.waiting,
+          detail: facts.ask,
+          text: agent ? `Waiting for the owner's answer: ${facts.askLine}` : terminal.result
+        }
+      if (facts.quiet) return silent(ENDING_DETAIL.noChange, terminal.result)
+      if (terminal.result.trim() === "") return silent(ENDING_DETAIL.empty)
+      return { kind: EXECUTION_OUTCOME.finished, detail: null, text: terminal.result }
+  }
+}
+
+const saidOfOccurrence = (
+  run: EndedAutomationRun,
+  purpose: EndingPurpose,
+  facts: Facts
+): ExecutionOutcome => {
+  switch (run.outcome) {
+    case AUTOMATION_RUN_OUTCOME.failed:
+      return {
+        kind: EXECUTION_OUTCOME.failed,
+        detail: null,
+        text: run.error ?? run.result ?? "The run failed."
+      }
+    case AUTOMATION_RUN_OUTCOME.finished:
+      if (facts.ask !== null)
+        return { kind: EXECUTION_OUTCOME.waiting, detail: facts.ask, text: run.result ?? "" }
+      return run.result === null || run.result.trim() === ""
+        ? silent(ENDING_DETAIL.empty)
+        : { kind: EXECUTION_OUTCOME.finished, detail: null, text: run.result }
+    case AUTOMATION_RUN_OUTCOME.blocked:
+      return run.result === null || run.result.trim() === ""
+        ? silent(ENDING_DETAIL.empty)
+        : { kind: EXECUTION_OUTCOME.blocked, detail: facts.blockedKind, text: run.result }
+    case AUTOMATION_RUN_OUTCOME.needs_you:
+      if (facts.ask !== null)
+        return { kind: EXECUTION_OUTCOME.waiting, detail: facts.ask, text: run.result ?? "" }
+      return isUserAutomationPurpose(purpose) || purpose === ENDING_PURPOSE.taskExecution
+        ? {
+            kind: EXECUTION_OUTCOME.blocked,
+            detail: ENDING_DETAIL.needsYou,
+            text: run.result ?? ""
+          }
+        : silent(ENDING_DETAIL.needsYou, run.result ?? "")
+    case AUTOMATION_RUN_OUTCOME.cancelled:
+      return { kind: EXECUTION_OUTCOME.cancelled, detail: null, text: "" }
+    case AUTOMATION_RUN_OUTCOME.no_change:
+    case AUTOMATION_RUN_OUTCOME.interrupted:
+    case AUTOMATION_RUN_OUTCOME.superseded:
+    case AUTOMATION_RUN_OUTCOME.skipped_prefilter:
+      return silent(run.outcome, run.result ?? "")
+  }
+}
+
+const saidDamaged = (ending: Ending): ExecutionOutcome => {
+  const terminal: RunTerminal =
+    ending.kind === ENDING.run ? ending.terminal : { status: RUN_TERMINAL.failed, error: "" }
+  switch (terminal.status) {
+    case RUN_TERMINAL.cancelled:
+      return { kind: EXECUTION_OUTCOME.cancelled, detail: ENDING_DETAIL.damaged, text: DAMAGED_RUN }
+    case RUN_TERMINAL.failed:
+      return {
+        kind: EXECUTION_OUTCOME.failed,
+        detail: ENDING_DETAIL.damaged,
+        text: `${DAMAGED_RUN} ${terminal.error}`.trim()
+      }
+    case RUN_TERMINAL.completed:
+      return { kind: EXECUTION_OUTCOME.finished, detail: ENDING_DETAIL.damaged, text: DAMAGED_RUN }
+  }
+}
 
 export const recordEnding = Effect.fn("RunEnding.record")(function* (
   sql: SqlClient.SqlClient,
@@ -77,32 +207,26 @@ export const recordEnding = Effect.fn("RunEnding.record")(function* (
           WHERE item_id = ${ownTask.item_id} AND next_attempt_at IS NOT NULL
           LIMIT 1`).length > 0
   const finished =
-    plain.status === ENDING_STATUS.finished ||
-    (plain.status === ENDING_STATUS.silent && plain.detail === ENDING_DETAIL.empty)
+    plain.kind === EXECUTION_OUTCOME.finished ||
+    (plain.kind === EXECUTION_OUTCOME.silent && plain.detail === ENDING_DETAIL.empty)
   const added =
     finished && ownTask !== undefined ? yield* wakeAdded(sql, ownTask.item_id, runId) : []
   const step = added.length > 0
   const closedLine = closedEvent?.line?.trim() ?? ""
-  const said = resolveSaid({ plain, step, added, closedTask, closedLine })
-  const base = {
+  const outcome = resolveSaid({ plain, step, added, closedTask, closedLine })
+  const repeats =
+    purpose === ENDING_PURPOSE.userAutomation && (yield* automationRunRepeats(sql, runId))
+  const record: EndingRecord = {
     runId,
     purpose,
-    status: said.status,
-    detail: said.detail,
-    text: said.text,
+    outcome,
     place: place.sessionId ?? null,
     placeKind: place.kind,
     occurredAt: ending.kind === ENDING.run ? (ending.occurredAt ?? ending.now) : ending.run.endedAt,
-    decided: ending.kind === ENDING.occurrence || !owned
-  }
-  const repeats =
-    purpose === ENDING_PURPOSE.userAutomation && (yield* automationRunRepeats(sql, runId))
-  const outcome = executionOutcomeOf(base)
-  const record: EndingRecord = {
-    ...base,
+    decided: ending.kind === ENDING.occurrence || !owned,
     shown: isEndingShown(outcome, {
-      purpose: base.purpose,
-      placeKind: base.placeKind,
+      purpose,
+      placeKind: place.kind,
       recurring,
       closedTask,
       retryPending,
@@ -113,9 +237,10 @@ export const recordEnding = Effect.fn("RunEnding.record")(function* (
   }
   const stored = yield* sql`INSERT INTO run_endings (run_id, purpose, status, detail, text, place,
       place_kind, occurred_at, shown, decided, delivery_error)
-    VALUES (${record.runId}, ${record.purpose}, ${record.status}, ${record.detail}, ${record.text},
-      ${record.place}, ${record.placeKind}, ${record.occurredAt}, ${record.shown ? 1 : 0},
-      ${record.decided ? 1 : 0}, ${address.record.kind === RUN_RECORD.corrupt ? address.record.error : null})
+    VALUES (${record.runId}, ${record.purpose}, ${record.outcome.kind}, ${record.outcome.detail},
+      ${record.outcome.text}, ${record.place}, ${record.placeKind}, ${record.occurredAt},
+      ${record.shown ? 1 : 0}, ${record.decided ? 1 : 0},
+      ${address.record.kind === RUN_RECORD.corrupt ? address.record.error : null})
     ON CONFLICT(run_id) DO UPDATE SET purpose = excluded.purpose, status = excluded.status,
       detail = excluded.detail, text = excluded.text, place = excluded.place,
       place_kind = excluded.place_kind, occurred_at = excluded.occurred_at,
@@ -138,27 +263,27 @@ export const recordEnding = Effect.fn("RunEnding.record")(function* (
 })
 
 const resolveSaid = (input: {
-  readonly plain: Said
+  readonly plain: ExecutionOutcome
   readonly step: boolean
   readonly added: ReadonlyArray<string>
   readonly closedTask: boolean
   readonly closedLine: string
-}): Said => {
+}): ExecutionOutcome => {
   if (input.step) {
     return {
-      status: ENDING_STATUS.finished,
+      kind: EXECUTION_OUTCOME.finished,
       detail: ENDING_DETAIL.step,
       text: input.plain.text.trim() || input.added.join("\n")
     }
   }
   if (
     input.closedTask &&
-    input.plain.status === ENDING_STATUS.silent &&
+    input.plain.kind === EXECUTION_OUTCOME.silent &&
     input.plain.detail === ENDING_DETAIL.empty &&
     input.closedLine !== ""
   ) {
     return {
-      status: ENDING_STATUS.finished,
+      kind: EXECUTION_OUTCOME.finished,
       detail: null,
       text: input.closedLine
     }
@@ -246,7 +371,7 @@ const decideOccurrenceEndings = Effect.fn("RunEnding.decideOccurrence")(function
 
 const StoredEndingSchema = Schema.Struct({
   purpose: EndingPurposeSchema,
-  status: EndingStatusSchema,
+  status: ExecutionOutcomeKindSchema,
   detail: Schema.NullOr(Schema.String),
   text: Schema.String,
   place: Schema.NullOr(Schema.String),
@@ -278,9 +403,7 @@ export const reconcileEndings = Effect.fn("RunEnding.reconcile")(function* (
           {
             runId,
             purpose: row.purpose,
-            status: row.status,
-            detail: row.detail,
-            text: row.text,
+            outcome: { kind: row.status, detail: row.detail, text: row.text },
             place: row.place,
             placeKind: row.place_kind,
             occurredAt: row.occurred_at,

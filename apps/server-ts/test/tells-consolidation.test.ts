@@ -119,7 +119,7 @@ describe("I-10c Tell consolidation and dead weight removal", () => {
         )
 
         const entityRows = yield* sql<{ readonly key: string }>`
-          SELECT key FROM entity_events WHERE run_id = ${runId} OR entity = 'task'`
+          SELECT key FROM entity_events WHERE entity = 'task'`
         const notices = yield* recentNotices(sql, { since: T, limit: 10 })
         const deliveries = yield* sql<{ readonly payload: string }>`
           SELECT payload FROM automation_deliveries ORDER BY delivery_id`
@@ -320,6 +320,75 @@ describe("I-10c Tell consolidation and dead weight removal", () => {
         database.prepare("PRAGMA table_info(storage_retention)").all() as Array<{ name: string }>
       ).map((column) => column.name)
       expect(retentionColumns).toContain("wiki_history_days")
+    } finally {
+      database.close()
+    }
+  })
+
+  it("migration 0208 drops run_tells, idx_entity_events_run, and entity_events.run_id idempotently while preserving entity_events rows", () => {
+    const database = new DatabaseSync(":memory:")
+    try {
+      for (const statement of baselineStatements) database.exec(statement)
+      database.exec(`PRAGMA user_version = ${BASELINE_VERSION}`)
+      const through207 = migrations.filter((migration) => migration.version <= 207)
+      for (const step of pendingMigrationSteps(
+        { kind: "pending", from: BASELINE_VERSION, bridge: undefined },
+        through207
+      ))
+        step.run(database)
+
+      database.exec(`INSERT INTO sessions (session_id, public_ref, started_at, last_activity, session_type, name)
+        VALUES ('s-1', 'ref-s-1', '${T}', '${T}', 'chat', 'Chat')`)
+      database.exec(`INSERT INTO chat_runs (run_id, session_id, status, started_at, updated_at, ended_at, metadata_json, assistant_message_id)
+        VALUES ('r-1', 's-1', 'completed', '${T}', '${ENDED}', '${ENDED}', '{}', 'am-1')`)
+      database.exec(`INSERT INTO run_tells (run_id, n, tool_call_id, text, place, place_kind, occurred_at, shown)
+        VALUES ('r-1', 1, 'call-1', 'Legacy tell.', 's-1', 'chat', '${T}', 1)`)
+      database.exec(`INSERT INTO entity_events (key, entity, entity_id, event, run_id, text, place, place_kind, occurred_at, shown)
+        VALUES ('automation-failed:1', 'automation', 'auto-1', 'failed', 'r-1', 'Failed.', 's-1', 'chat', '${T}', 1)`)
+
+      for (const step of pendingMigrationSteps(
+        { kind: "pending", from: 207, bridge: undefined },
+        migrations
+      ))
+        step.run(database)
+
+      const migration208 = migrations.find((migration) => migration.version === 208)
+      expect(migration208).toBeDefined()
+      migration208?.up(database)
+
+      const tables = (
+        database
+          .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'run_tells'")
+          .all() as Array<{ name: string }>
+      ).map((row) => row.name)
+      expect(tables).toEqual([])
+
+      const indexes = (
+        database
+          .prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_entity_events_run'"
+          )
+          .all() as Array<{ name: string }>
+      ).map((row) => row.name)
+      expect(indexes).toEqual([])
+
+      const entityColumns = (
+        database.prepare("PRAGMA table_info(entity_events)").all() as Array<{ name: string }>
+      ).map((column) => column.name)
+      expect(entityColumns).not.toContain("run_id")
+
+      const preserved = database
+        .prepare("SELECT key, entity, entity_id, event, text FROM entity_events")
+        .all()
+      expect(preserved).toEqual([
+        {
+          key: "automation-failed:1",
+          entity: "automation",
+          entity_id: "auto-1",
+          event: "failed",
+          text: "Failed."
+        }
+      ])
     } finally {
       database.close()
     }

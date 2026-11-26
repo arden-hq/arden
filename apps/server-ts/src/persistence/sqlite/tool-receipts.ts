@@ -1,4 +1,4 @@
-import { RUN_TERMINAL, type RunTerminal } from "./run-ending-said.js"
+import { RUN_TERMINAL, type RunTerminal } from "../runs/ending.js"
 import { STORE_REASON } from "../errors.js"
 import { stripChangeEvidence } from "../tools/change-evidence.js"
 import { descendantCalls, detachedWorkflowCalls } from "./detached-workflow-calls.js"

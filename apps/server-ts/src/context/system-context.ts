@@ -65,7 +65,7 @@ export const renderAgentFamilyContext = (
               const ending =
                 runs?.latestEnding === undefined
                   ? "no decided ending recorded"
-                  : `decided ending ${runs.latestEnding.runId} (${runs.latestEnding.status}${runs.latestEnding.detail === null ? "" : `/${runs.latestEnding.detail}`})`
+                  : `decided ending ${runs.latestEnding.runId} (${runs.latestEnding.outcome.kind}${runs.latestEnding.outcome.detail === null ? "" : `/${runs.latestEnding.outcome.detail}`})`
               const assignment =
                 child.parentRunId === null || child.parentToolCallId === null
                   ? "assignment reference not recorded"

@@ -1,11 +1,10 @@
 import { UPDATE_WEIGHT } from "@arden-hq/protocol/chat"
+import { Schema } from "effect"
 import {
   ENDING_DETAIL,
   ENDING_PURPOSE,
-  ENDING_STATUS,
   PLACE_KIND,
   type EndingPurpose,
-  type EndingRecord,
   type PlaceKind
 } from "./ending.js"
 
@@ -17,6 +16,10 @@ export const EXECUTION_OUTCOME = {
   waiting: "waiting",
   silent: "silent"
 } as const
+
+export type ExecutionOutcomeKind = (typeof EXECUTION_OUTCOME)[keyof typeof EXECUTION_OUTCOME]
+
+export const ExecutionOutcomeKindSchema = Schema.Literals(Object.values(EXECUTION_OUTCOME))
 
 export type ExecutionOutcome =
   | {
@@ -87,26 +90,6 @@ export type AttentionPolicy =
       readonly placeKind: PlaceKind
       readonly shown: boolean
     }
-
-export const executionOutcomeOf = (
-  record: Pick<EndingRecord, "status" | "detail" | "text">
-): ExecutionOutcome => {
-  const { detail, text } = record
-  switch (record.status) {
-    case ENDING_STATUS.finished:
-      return { kind: EXECUTION_OUTCOME.finished, detail, text }
-    case ENDING_STATUS.blocked:
-      return { kind: EXECUTION_OUTCOME.blocked, detail, text }
-    case ENDING_STATUS.failed:
-      return { kind: EXECUTION_OUTCOME.failed, detail, text }
-    case ENDING_STATUS.cancelled:
-      return { kind: EXECUTION_OUTCOME.cancelled, detail, text }
-    case ENDING_STATUS.waiting:
-      return { kind: EXECUTION_OUTCOME.waiting, detail, text }
-    case ENDING_STATUS.silent:
-      return { kind: EXECUTION_OUTCOME.silent, detail, text }
-  }
-}
 
 const waitsOnOwner = (detail: string | null): boolean =>
   detail === ENDING_DETAIL.needsYou ||

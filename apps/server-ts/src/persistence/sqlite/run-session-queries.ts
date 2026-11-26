@@ -1,6 +1,7 @@
 import { Effect } from "effect"
 import type { SqlClient } from "effect/unstable/sql"
 import type { EndingRecord } from "../runs/ending.js"
+import type { ExecutionOutcomeKind } from "../runs/outcome-verdict.js"
 import { RunQueryError, type RunQueries, type SessionRunReference } from "../runs/queries.js"
 import type { ChatRunRecord } from "../runs/model.js"
 import { activeRunStatusList } from "./status-sets.js"
@@ -32,7 +33,7 @@ export const makeSessionRunQueries = (
       readonly session_id: string
       readonly status: ChatRunRecord["status"]
       readonly ending_run_id: string | null
-      readonly ending_status: EndingRecord["status"] | null
+      readonly ending_status: ExecutionOutcomeKind | null
       readonly ending_detail: string | null
       readonly ending_occurred_at: string | null
     }>`WITH ranked AS (
@@ -68,8 +69,7 @@ export const makeSessionRunQueries = (
           ? undefined
           : {
               runId: row.ending_run_id,
-              status: row.ending_status,
-              detail: row.ending_detail,
+              outcome: { kind: row.ending_status, detail: row.ending_detail },
               occurredAt: row.ending_occurred_at
             }
       return [row.session_id, { current, latestEnding }] as const
@@ -80,7 +80,7 @@ export const makeSessionRunQueries = (
     const rows = yield* sql<{
       readonly run_id: string
       readonly purpose: EndingRecord["purpose"]
-      readonly status: EndingRecord["status"]
+      readonly status: ExecutionOutcomeKind
       readonly detail: string | null
       readonly text: string
       readonly place: string | null
@@ -104,9 +104,7 @@ export const makeSessionRunQueries = (
       : {
           runId: row.run_id,
           purpose: row.purpose,
-          status: row.status,
-          detail: row.detail,
-          text: row.text,
+          outcome: { kind: row.status, detail: row.detail, text: row.text },
           place: row.place,
           placeKind: row.place_kind,
           occurredAt: row.occurred_at,

@@ -205,6 +205,7 @@ import { automationPermissionRules } from "./0204_automation_permission_rules.js
 import { pendingApprovals } from "./0205_pending_approvals.js"
 import { dropRehydrationAndMaintenance } from "./0206_drop_rehydration_and_maintenance.js"
 import { retireSpaceReview } from "./0207_retire_space_review.js"
+import { dropRunTellsAndEntityRunId } from "./0208_drop_run_tells_and_entity_run_id.js"
 
 export const FOREIGN_KEY_CHECK = {
   enforced: "enforced",
@@ -432,7 +433,8 @@ export const migrations: ReadonlyArray<Migration> = [
   automationPermissionRules,
   pendingApprovals,
   dropRehydrationAndMaintenance,
-  retireSpaceReview
+  retireSpaceReview,
+  dropRunTellsAndEntityRunId
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

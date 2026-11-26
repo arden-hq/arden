@@ -226,6 +226,15 @@ describe("migration 0207 retire_space_review", () => {
         )
       ).toThrow()
 
+      retireSpaceReview.up(database)
+      expect(readState()).toEqual(first)
+
+      for (const step of pendingMigrationSteps(
+        { kind: "pending", from: retireSpaceReview.version, bridge: undefined },
+        migrations
+      ))
+        step.run(database)
+
       const migrated = new Map(
         readSchemaManifest(database).map((row) => [schemaIdentity(row), row])
       )
@@ -236,9 +245,6 @@ describe("migration 0207 retire_space_review", () => {
         (identity) => migrated.get(identity)?.sql !== declared.get(identity)?.sql
       )
       expect(differences).toEqual([])
-
-      retireSpaceReview.up(database)
-      expect(readState()).toEqual(first)
     } finally {
       database.close()
     }

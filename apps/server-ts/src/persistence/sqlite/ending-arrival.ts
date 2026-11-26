@@ -4,6 +4,7 @@ import { CommunicationArrivalSchema } from "@arden-hq/protocol/effect/chat"
 import { Effect, Schema } from "effect"
 import type { SqlClient } from "effect/unstable/sql"
 import { allocateSequence, type CommunicationDeliveryPayload } from "./continuity-payload.js"
+import type { TellDeliveryMeta } from "../deliveries/model.js"
 import { communicationError } from "./continuity-route.js"
 import type { DestinationRow } from "./run-destination.js"
 import { canonicalJson } from "@arden-hq/std/json"
@@ -26,6 +27,7 @@ export const postQuietLine = Effect.fn("EndingArrival.postQuietLine")(function* 
   readonly door: CommunicationDoor
   readonly event: ArrivalEvent
   readonly occurredAt: string
+  readonly tell?: TellDeliveryMeta | undefined
 }) {
   const { sql, destination, event, occurredAt } = options
   const line = arrivalLine(options.line)
@@ -70,6 +72,7 @@ export const postQuietLine = Effect.fn("EndingArrival.postQuietLine")(function* 
     destinationSpaceId: destination.space_id,
     visible: true,
     shown: false,
+    ...(options.tell === undefined ? {} : { tell: options.tell }),
     arrival
   }
   yield* sql`INSERT INTO automation_deliveries (

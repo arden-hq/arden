@@ -14,7 +14,9 @@ import { quietRunOutcome } from "./run-outcomes.js"
 import { recordAutomationEvent } from "./entity-events.js"
 import { announceNotice } from "./notices.js"
 import { recordEnding } from "./run-ending.js"
-import { toldOutcomeOf } from "./run-ending-said.js"
+import { ENDING_DETAIL, type EndingRecord } from "../runs/ending.js"
+import { EXECUTION_OUTCOME } from "../runs/outcome-verdict.js"
+import type { EndedAutomationRun as EndedAutomationRunEvent } from "../automations/model.js"
 import { endAutoResumes, endStreak, pauseOnGivingUp } from "./automation-auto-pause.js"
 import { parseLease } from "./automation-lease.js"
 import { JobLeaseLostError } from "@arden-hq/jobs"
@@ -27,6 +29,7 @@ import {
   type AutomationJobSkip
 } from "../automations/store.js"
 import {
+  AUTOMATION_RUN_OUTCOME,
   ranOutcome,
   TRIGGER_STATE,
   type AutomationRunOutcome
@@ -420,6 +423,44 @@ const jobDone = (input: {
   (input.outcome === AUTOMATION_JOB_OUTCOME.finished ||
     input.outcome === AUTOMATION_JOB_OUTCOME.no_change) &&
   (input.followup === AUTOMATION_FOLLOWUP.stop || (input.followup === undefined && input.spent))
+
+const toldOutcomeOf = (
+  record: EndingRecord | undefined,
+  run: EndedAutomationRun
+): { readonly outcome: EndedAutomationRunEvent["outcome"]; readonly text: string } | undefined => {
+  if (record === undefined)
+    return run.outcome === AUTOMATION_RUN_OUTCOME.failed
+      ? {
+          outcome: AUTOMATION_RUN_OUTCOME.failed,
+          text: run.error ?? run.result ?? "The run failed."
+        }
+      : undefined
+  const { outcome } = record
+  switch (outcome.kind) {
+    case EXECUTION_OUTCOME.finished:
+      return { outcome: AUTOMATION_RUN_OUTCOME.finished, text: outcome.text }
+    case EXECUTION_OUTCOME.blocked:
+      return {
+        outcome:
+          outcome.detail === ENDING_DETAIL.needsYou
+            ? AUTOMATION_RUN_OUTCOME.needs_you
+            : AUTOMATION_RUN_OUTCOME.finished,
+        text: outcome.text
+      }
+    case EXECUTION_OUTCOME.waiting:
+      return { outcome: AUTOMATION_RUN_OUTCOME.needs_you, text: outcome.text }
+    case EXECUTION_OUTCOME.failed:
+      return { outcome: AUTOMATION_RUN_OUTCOME.failed, text: outcome.text }
+    case EXECUTION_OUTCOME.silent:
+      return outcome.detail === ENDING_DETAIL.empty &&
+        (run.outcome === AUTOMATION_RUN_OUTCOME.finished ||
+          run.outcome === AUTOMATION_RUN_OUTCOME.blocked)
+        ? { outcome: AUTOMATION_RUN_OUTCOME.finished, text: "" }
+        : undefined
+    case EXECUTION_OUTCOME.cancelled:
+      return undefined
+  }
+}
 
 const noInput = (
   outcome: AutomationJobOutcome,

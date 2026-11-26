@@ -9,19 +9,13 @@ import { taskDoor, type ArrivalEvent } from "./ending-arrival.js"
 import { deliverAttention } from "./owner-update.js"
 import { runDoor, type SourceRunRow } from "./continuity-route.js"
 import { chatRow, type Place, type RunAddress } from "./run-destination.js"
-import {
-  ENDING_DETAIL,
-  ENDING_PURPOSE,
-  ENDING_STATUS,
-  PLACE_KIND,
-  type EndingRecord,
-  type EndingStatus
-} from "../runs/ending.js"
+import { ENDING_DETAIL, ENDING_PURPOSE, PLACE_KIND, type EndingRecord } from "../runs/ending.js"
 import {
   ATTENTION_VERDICT,
+  EXECUTION_OUTCOME,
   classifyAttention,
-  executionOutcomeOf,
-  type AttentionVerdict
+  type AttentionVerdict,
+  type ExecutionOutcomeKind
 } from "../runs/outcome-verdict.js"
 import { parentCompletion } from "../runs/parent-completion.js"
 import type { ChatRunRecord } from "../runs/model.js"
@@ -72,7 +66,7 @@ export const deliver = Effect.fn("RunEnding.deliver")(function* (
       sessionRef: source.source_ref,
       status: state.status,
       stopReason: state.stop_reason,
-      ending: record,
+      ending: record.outcome,
       noChangeReason: state.no_change_reason ?? undefined
     })
     yield* enqueueRunDelivery({
@@ -91,7 +85,7 @@ export const deliver = Effect.fn("RunEnding.deliver")(function* (
     })
     return
   }
-  const verdict = classifyAttention(executionOutcomeOf(record), {
+  const verdict = classifyAttention(record.outcome, {
     kind: "stored_ending",
     purpose: record.purpose,
     placeKind: record.placeKind,
@@ -115,12 +109,13 @@ export const deliver = Effect.fn("RunEnding.deliver")(function* (
     destination,
     spaceId,
     sessionEvents,
-    line: record.text,
+    line: record.outcome.text,
     door: yield* doorOf(sql, owner, source, context),
     event:
-      record.status === ENDING_STATUS.finished && record.detail === ENDING_DETAIL.step
+      record.outcome.kind === EXECUTION_OUTCOME.finished &&
+      record.outcome.detail === ENDING_DETAIL.step
         ? "told"
-        : arrivalEvent(record.status),
+        : arrivalEvent(record.outcome.kind),
     occurredAt: record.occurredAt
   })
 })
@@ -224,16 +219,16 @@ const tellCriteriaMet = Effect.fn("RunEnding.criteriaMet")(function* (
     })
 })
 
-const arrivalEvent = (status: EndingStatus): ArrivalEvent => {
-  switch (status) {
-    case ENDING_STATUS.blocked:
+const arrivalEvent = (outcome: ExecutionOutcomeKind): ArrivalEvent => {
+  switch (outcome) {
+    case EXECUTION_OUTCOME.blocked:
       return "blocked"
-    case ENDING_STATUS.failed:
+    case EXECUTION_OUTCOME.failed:
       return "failed"
-    case ENDING_STATUS.finished:
-    case ENDING_STATUS.cancelled:
-    case ENDING_STATUS.silent:
-    case ENDING_STATUS.waiting:
+    case EXECUTION_OUTCOME.finished:
+    case EXECUTION_OUTCOME.cancelled:
+    case EXECUTION_OUTCOME.silent:
+    case EXECUTION_OUTCOME.waiting:
       return "finished"
   }
 }

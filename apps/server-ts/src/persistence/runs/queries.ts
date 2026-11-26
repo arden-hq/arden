@@ -4,6 +4,7 @@ import { ActiveRunStatusSchema } from "@arden-hq/protocol/effect/chat"
 import type { ChatProjectionEvent } from "@arden-hq/protocol"
 import { Context, Effect, Schema } from "effect"
 import type { EndingRecord } from "./ending.js"
+import type { ExecutionOutcome } from "./outcome-verdict.js"
 import type { ChatRunRecord } from "./model.js"
 import type { RunAuthority } from "../../execution/authority.js"
 import type { RunLiveness } from "./liveness.js"
@@ -128,7 +129,11 @@ export interface ChatWork {
 export interface SessionRunReference {
   readonly current: Pick<ChatRunRecord, "runId" | "status">
   readonly latestEnding:
-    | Pick<EndingRecord, "runId" | "status" | "detail" | "occurredAt">
+    | {
+        readonly runId: EndingRecord["runId"]
+        readonly outcome: Pick<ExecutionOutcome, "kind" | "detail">
+        readonly occurredAt: EndingRecord["occurredAt"]
+      }
     | undefined
 }
 

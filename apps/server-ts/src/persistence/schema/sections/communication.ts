@@ -1,5 +1,4 @@
 import type { OperationalSchemaSection } from "../section.js"
-import { ENTITY_EVENTS_RUN_INDEX, ENTITY_EVENTS_TABLE } from "../../migrations/0183_main_space.js"
 import {
   DELIVERY_MESSAGE_ID_COLUMN,
   DELIVERY_MESSAGE_INDEX
@@ -13,17 +12,10 @@ export const communicationSequenceColumnSql = `ALTER TABLE automation_deliveries
 export const communicationSchemaSection = {
   name: "communication",
   storageDomain: "work",
-  tables: [
-    "communication_sequence_clock",
-    "space_continuity_seen",
-    "run_endings",
-    "entity_events",
-    "run_tells"
-  ],
+  tables: ["communication_sequence_clock", "space_continuity_seen", "run_endings", "entity_events"],
   indexes: [
     "idx_automation_deliveries_communication_sequence",
     "idx_automation_deliveries_communication_space",
-    "idx_entity_events_run",
     "idx_run_endings_undecided",
     "idx_automation_deliveries_answer",
     "idx_automation_deliveries_message",
@@ -74,21 +66,18 @@ export const communicationSchemaSection = {
       decided INTEGER NOT NULL CHECK(decided IN (0, 1)),
       delivery_error TEXT
     )`,
-    ENTITY_EVENTS_TABLE,
-    `CREATE TABLE run_tells (
-      run_id TEXT NOT NULL REFERENCES chat_runs(run_id) ON DELETE CASCADE,
-      n INTEGER NOT NULL CHECK(n >= 1),
-      tool_call_id TEXT NOT NULL,
+    `CREATE TABLE entity_events (
+      key TEXT PRIMARY KEY CHECK(length(key) BETWEEN 1 AND 256),
+      entity TEXT NOT NULL CHECK(entity IN ('task', 'automation')),
+      entity_id TEXT NOT NULL,
+      event TEXT NOT NULL CHECK(event IN ('done', 'paused', 'failed', 'posted')),
       text TEXT NOT NULL,
       place TEXT,
-      place_kind TEXT NOT NULL CHECK(place_kind IN ('chat', 'parent')),
+      place_kind TEXT NOT NULL CHECK(place_kind IN ('own', 'chat', 'gone')),
       occurred_at TEXT NOT NULL,
       shown INTEGER NOT NULL CHECK(shown IN (0, 1)),
-      delivery_error TEXT,
-      PRIMARY KEY (run_id, n),
-      UNIQUE (run_id, tool_call_id)
+      delivery_error TEXT
     )`,
-    ENTITY_EVENTS_RUN_INDEX,
     `CREATE INDEX idx_run_endings_undecided ON run_endings(run_id) WHERE decided = 0`,
     `CREATE INDEX idx_automation_deliveries_answer
       ON automation_deliveries(destinations) WHERE json_extract(payload, '$.kind') = 'answer'`,

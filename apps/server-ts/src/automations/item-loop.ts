@@ -9,7 +9,8 @@ import {
   type AutomationJobLease,
   type AutomationJobResult
 } from "../persistence/automations/store.js"
-import { HANDLER_ITEM_PHASE, HANDLER_OUTCOME } from "../persistence/automations/handler-item.js"
+import { HANDLER_ITEM_PHASE } from "../persistence/automations/handler-item.js"
+import { EXECUTION_OUTCOME } from "../persistence/runs/outcome-verdict.js"
 import { ITEM_GIVE_UP } from "../persistence/sqlite/automation-auto-pause.js"
 
 import type { AutomationHandlerItems } from "../persistence/automations/handler-items.js"
@@ -100,13 +101,13 @@ export const runItemLoop = <K extends HandlerItemKind>(
         throw new Error(`${loop.label} received another handler's item`)
       const outcome = yield* services.runItem(job, item)
       lastRunId = outcome.item.runId
-      if (outcome.state === HANDLER_OUTCOME.cancelled)
+      if (outcome.state === EXECUTION_OUTCOME.cancelled)
         return finished(outcome.detail ?? loop.cancelled, outcome.result ?? loop.summary(item))
-      if (outcome.state === HANDLER_OUTCOME.blocked) {
+      if (outcome.state === EXECUTION_OUTCOME.blocked) {
         item = yield* services.handlerItems.settleHandlerItem(job, outcome.item)
         return jobResult.blocked(outcome.blocked, loop.summary(item), run())
       }
-      if (outcome.state === HANDLER_OUTCOME.failed) {
+      if (outcome.state === EXECUTION_OUTCOME.failed) {
         item = yield* services.handlerItems.settleHandlerItem(job, outcome.item)
         return yield* failed(outcome.item, outcome.detail)
       }

@@ -2,17 +2,11 @@ import { Effect } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
-import {
-  ENDING_DETAIL,
-  ENDING_PURPOSE,
-  ENDING_STATUS,
-  PLACE_KIND
-} from "../src/persistence/runs/ending.js"
+import { ENDING_DETAIL, ENDING_PURPOSE, PLACE_KIND } from "../src/persistence/runs/ending.js"
 import {
   ATTENTION_VERDICT,
   EXECUTION_OUTCOME,
   classifyAttention,
-  executionOutcomeOf,
   isEndingShown,
   type EndingAttentionFacts,
   type ExecutionOutcome
@@ -180,22 +174,14 @@ describe("classifyAttention", () => {
 
   it("agrees between full ending policy and stored_ending policy across all combinations", () => {
     const outcomes: ReadonlyArray<ExecutionOutcome> = [
-      executionOutcomeOf({ status: ENDING_STATUS.finished, detail: null, text: "Done." }),
-      executionOutcomeOf({
-        status: ENDING_STATUS.finished,
-        detail: ENDING_DETAIL.step,
-        text: "Step."
-      }),
-      executionOutcomeOf({
-        status: ENDING_STATUS.blocked,
-        detail: ENDING_DETAIL.needsInput,
-        text: "Need input."
-      }),
-      executionOutcomeOf({ status: ENDING_STATUS.blocked, detail: "dependency", text: "Blocked." }),
-      executionOutcomeOf({ status: ENDING_STATUS.failed, detail: null, text: "Failed." }),
-      executionOutcomeOf({ status: ENDING_STATUS.cancelled, detail: null, text: "Cancelled." }),
-      executionOutcomeOf({ status: ENDING_STATUS.waiting, detail: "q1", text: "Waiting." }),
-      executionOutcomeOf({ status: ENDING_STATUS.silent, detail: ENDING_DETAIL.empty, text: "" })
+      outcome(EXECUTION_OUTCOME.finished, "Done."),
+      outcome(EXECUTION_OUTCOME.finished, "Step.", ENDING_DETAIL.step),
+      outcome(EXECUTION_OUTCOME.blocked, "Need input.", ENDING_DETAIL.needsInput),
+      outcome(EXECUTION_OUTCOME.blocked, "Blocked.", "dependency"),
+      outcome(EXECUTION_OUTCOME.failed, "Failed."),
+      outcome(EXECUTION_OUTCOME.cancelled, "Cancelled."),
+      outcome(EXECUTION_OUTCOME.waiting, "Waiting.", "q1"),
+      outcome(EXECUTION_OUTCOME.silent, "", ENDING_DETAIL.empty)
     ]
     const policies: ReadonlyArray<EndingAttentionFacts> = [
       { purpose: ENDING_PURPOSE.chat, placeKind: PLACE_KIND.chat },

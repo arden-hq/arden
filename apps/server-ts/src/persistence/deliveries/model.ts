@@ -38,8 +38,17 @@ const settlementSchema = Schema.Struct({
   mode: Schema.Literals(Object.values(DELIVERY_SETTLEMENT_MODE))
 })
 
+const TellDeliveryMetaSchema = Schema.Struct({
+  runId: Schema.NonEmptyString,
+  toolCallId: Schema.NonEmptyString,
+  n: Schema.Int
+})
+
+export type TellDeliveryMeta = typeof TellDeliveryMetaSchema.Type
+
 const deliveryFields = {
   progress: Schema.optionalKey(Schema.Boolean),
+  tell: Schema.optionalKey(TellDeliveryMetaSchema),
   timeout: Schema.optionalKey(Schema.Literal(true)),
   sessionId: Schema.NonEmptyString,
   context: RunContextSchema,
@@ -98,6 +107,7 @@ export const RunDeliveryPayloadSchema = Schema.Union([
       Schema.Struct({ kind: Schema.Literal("entity"), key: Schema.NonEmptyString })
     ]),
     update: ChatUpdateSchema,
+    tell: Schema.optionalKey(TellDeliveryMetaSchema),
     replyTo: Schema.optionalKey(ChatReplyContextSchema),
     occurredAt: IsoDateTimeStringSchema,
     withdrawal: Schema.optionalKey(

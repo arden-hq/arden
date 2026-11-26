@@ -101,7 +101,7 @@ export const runInspectTool = (services: {
               sessionRef: owner.publicRef,
               status: run.status,
               stopReason: run.stopReason,
-              ending,
+              ending: ending?.outcome,
               noChangeReason:
                 typeof run.metadata.no_change_reason === "string"
                   ? run.metadata.no_change_reason
@@ -139,8 +139,8 @@ export const runInspectTool = (services: {
               ? null
               : {
                   run_id: ending.runId,
-                  status: ending.status,
-                  detail: ending.detail,
+                  status: ending.outcome.kind,
+                  detail: ending.outcome.detail,
                   occurred_at: ending.occurredAt
                 },
           report:
@@ -152,8 +152,8 @@ export const runInspectTool = (services: {
               ? null
               : {
                   run_id: latest.runId,
-                  status: latest.status,
-                  detail: latest.detail,
+                  status: latest.outcome.kind,
+                  detail: latest.outcome.detail,
                   occurred_at: latest.occurredAt
                 },
           evidence: {

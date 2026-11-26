@@ -33,7 +33,7 @@ export const EVENT_THREADS_TABLE = `CREATE TABLE event_threads (
       PRIMARY KEY (source, account, thread_key)
     )`
 
-export const ENTITY_EVENTS_TABLE = `CREATE TABLE entity_events (
+const ENTITY_EVENTS_TABLE = `CREATE TABLE entity_events (
       key TEXT PRIMARY KEY CHECK(length(key) BETWEEN 1 AND 256),
       entity TEXT NOT NULL CHECK(entity IN ('task', 'automation')),
       entity_id TEXT NOT NULL,
@@ -47,7 +47,7 @@ export const ENTITY_EVENTS_TABLE = `CREATE TABLE entity_events (
       delivery_error TEXT
     )`
 
-export const ENTITY_EVENTS_RUN_INDEX =
+const ENTITY_EVENTS_RUN_INDEX =
   "CREATE INDEX idx_entity_events_run ON entity_events(run_id) WHERE run_id IS NOT NULL"
 
 const freeMainName = (database: DatabaseSync): string => {

@@ -9,14 +9,6 @@ export const HANDLER_ITEM_KIND = { memory: "memory", daily: "daily", wiki: "wiki
 
 export const HANDLER_ITEM_PHASE = { pending: "pending", settled: "settled" } as const
 
-export const HANDLER_OUTCOME = {
-  done: "done",
-  nothingToDo: "nothing_to_do",
-  blocked: "blocked",
-  failed: "failed",
-  cancelled: "cancelled"
-} as const
-
 export const HandlerItemInputSchema = Schema.Struct({
   sessionId: Schema.NonEmptyString,
   name: Schema.NonEmptyString,
