@@ -1,12 +1,8 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
-import type {
-  AssistantMessage,
-  ChatMessage,
-  ProviderToolCall,
-  ToolCall
-} from "../contracts/messages.js"
+import type { AssistantMessage, ProviderToolCall, ToolCall } from "../contracts/messages.js"
 import type { CompletionResponse, ProviderMessage } from "../contracts/provider.js"
 import { InvalidModelResponseError } from "../errors.js"
+import type { HistoryBuffer } from "./history-journal.js"
 
 const sameCall = (left: ToolCall, right: ToolCall): boolean =>
   left.id === right.id &&
@@ -21,7 +17,7 @@ export class StreamedCallHistory {
   private fragments = 0
   private readonly text: string[] = []
 
-  constructor(private readonly history: ChatMessage[]) {}
+  constructor(private readonly history: Pick<HistoryBuffer, "append">) {}
 
   get persisted(): boolean {
     return this.fragments > 0
@@ -36,7 +32,7 @@ export class StreamedCallHistory {
   }
 
   persist(message: AssistantMessage): void {
-    this.history.push(message)
+    this.history.append(message)
     this.text.push(typeof message.content === "string" ? message.content : "")
     this.fragments += 1
     for (const call of message.tool_calls ?? []) this.persistedIds.add(call.id)
@@ -85,6 +81,6 @@ export class StreamedCallHistory {
   }
 
   finish(message: AssistantMessage): void {
-    if (!this.persisted) this.history.push(message)
+    if (!this.persisted) this.history.append(message)
   }
 }

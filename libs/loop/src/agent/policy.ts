@@ -14,6 +14,7 @@ import {
   type ToolCompleted
 } from "../contracts/events.js"
 import type { AgentConfig } from "./config.js"
+import type { HistoryBuffer } from "./history-journal.js"
 import { normalizeToolResult } from "../internal/validate.js"
 
 interface BudgetStopInput {
@@ -108,41 +109,36 @@ export const budgetDenialResult = (reason: StopReason, policy: RunPolicy): Requi
     retryable: false
   })
 
-const appendDenials = (
-  messages: ChatMessage[],
+const denialMessages = (
   calls: ReadonlyArray<ToolCall>,
   content: string
-): void => {
-  for (const call of calls) {
-    messages.push({
-      message_id: messageId("tool"),
-      role: ROLE.tool,
-      tool_call_id: call.id,
-      content
-    })
-  }
-}
+): ReadonlyArray<ChatMessage> =>
+  calls.map((call) => ({
+    message_id: messageId("tool"),
+    role: ROLE.tool,
+    tool_call_id: call.id,
+    content
+  }))
 
 export const appendBudgetDenials = (
-  messages: ChatMessage[],
+  history: Pick<HistoryBuffer, "append">,
   calls: ReadonlyArray<ToolCall>,
   reason: StopReason,
   policy: RunPolicy
-): void => appendDenials(messages, calls, budgetDenialResult(reason, policy).content)
+): void => history.append(...denialMessages(calls, budgetDenialResult(reason, policy).content))
 
 export const maxOutputLimitContinuations = 2
 
 export const appendOutputLimitContinuation = (
-  messages: ChatMessage[],
+  history: Pick<HistoryBuffer, "append">,
   calls: ReadonlyArray<ToolCall>
 ): void => {
-  appendDenials(
-    messages,
-    calls,
-    "Not run: the reply was cut off at the output token limit before this call was sent. " +
-      "Make the call again, with shorter arguments if it was long."
-  )
-  messages.push(
+  history.append(
+    ...denialMessages(
+      calls,
+      "Not run: the reply was cut off at the output token limit before this call was sent. " +
+        "Make the call again, with shorter arguments if it was long."
+    ),
     harnessNotice(
       "output_limit",
       "Your last reply was cut off at the output token limit. Continue from where it stopped " +

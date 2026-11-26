@@ -1,14 +1,9 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { isWithin } from "@arden-hq/std/paths"
-import type {
-  ChatMessage,
-  ModelRequestMiddleware,
-  ToolCallRequest,
-  ToolResult
-} from "@arden-hq/loop"
+import type { CanonicalHistoryStep, ChatMessage, ToolCallRequest, ToolResult } from "@arden-hq/loop"
 import { Option, Schema } from "effect"
 import type { ChatRunnerInput } from "./runner-contract.js"
-import { appendDeveloperContext, DEVELOPER_CONTEXT_SOURCE } from "./developer-context.js"
+import { DEVELOPER_CONTEXT_SOURCE, developerContextUpdate } from "./developer-context.js"
 import { TOOL_ACTION } from "@arden-hq/protocol/tools"
 import { localTargetOf, type LocalTargetKind } from "../execution/local-target.js"
 import {
@@ -60,10 +55,10 @@ export const makeLocalInstructionRuntime = ({
 }: {
   readonly load: LocalInstructionLoader
   readonly record: LocalInstructionRecorder | undefined
-  readonly input: Pick<ChatRunnerInput, "sessionId" | "runId" | "turnId" | "signal">
+  readonly input: Pick<ChatRunnerInput, "sessionId" | "runId" | "turnId" | "signal" | "messages">
   readonly directories?: ReadonlyArray<string>
 }): {
-  readonly modelMiddleware: ModelRequestMiddleware
+  readonly canonicalStep: CanonicalHistoryStep
   readonly preflight: (
     request: ToolCallRequest,
     host: Readonly<Record<string, unknown>> | undefined
@@ -110,6 +105,8 @@ export const makeLocalInstructionRuntime = ({
       activateDirectory(directory)
     }
   }
+  initializeDirectories(input.messages)
+
   const restorePresented = (request: ToolCallRequest): LocalInstructionEvidence | undefined => {
     initializeDirectories(request.messages)
     const messages = request.messages ?? []
@@ -131,8 +128,8 @@ export const makeLocalInstructionRuntime = ({
     return evidence.value
   }
 
-  const modelMiddleware: ModelRequestMiddleware = async (request, next) => {
-    initializeDirectories(request.messages)
+  const canonicalStep: CanonicalHistoryStep = async (context) => {
+    initializeDirectories(context.messages)
     const snapshots = await Promise.all([
       snapshotFor(),
       ...[...activeDirectories].map((directory) => snapshotFor(directory))
@@ -158,9 +155,8 @@ export const makeLocalInstructionRuntime = ({
       ),
       directories: [...activeDirectories]
     }
-    const prepared = await next(request)
-    return appendDeveloperContext({
-      request: prepared,
+    return developerContextUpdate({
+      messages: context.messages,
       input,
       source: DEVELOPER_CONTEXT_SOURCE.localInstructions,
       content: sections.join("\n\n"),
@@ -201,5 +197,5 @@ export const makeLocalInstructionRuntime = ({
       retryable: true
     }
   }
-  return { modelMiddleware, preflight }
+  return { canonicalStep, preflight }
 }

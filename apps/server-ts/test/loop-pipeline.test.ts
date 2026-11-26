@@ -1,0 +1,477 @@
+import {
+  HISTORY_CHANGE_KIND,
+  MODEL_PROVIDER_PROTOCOL,
+  StopReason,
+  ToolChoice,
+  type AgentStreamEvent,
+  type ChatMessage,
+  type HistoryChange,
+  type ModelProvider,
+  type ModelProviderRequest,
+  type Result,
+  type Toolset
+} from "@arden-hq/loop"
+import { SemanticResponseError } from "@arden-hq/loop/provider-kit"
+import { APPROVAL_MODE } from "@arden-hq/protocol/permissions"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { describe, expect, it } from "vitest"
+import { DEVELOPER_CONTEXT_SOURCE } from "../src/chat/developer-context.js"
+import { makeLoopChatRunner } from "../src/chat/loop-runner.js"
+import { LOOP_COMPACTION_RESULT } from "../src/chat/loop-runner-options.js"
+import type { ChatRunnerInput, ChatRunnerMessage } from "../src/chat/runner-contract.js"
+import { TIME_SINCE_LAST_MESSAGE_CONTEXT } from "../src/context/idle-gap.js"
+import { OWNER_INSTRUCTIONS_SOURCE } from "../src/context/owner-instructions.js"
+import { RUNTIME_SECTION, SECTION_LIFETIME } from "../src/context/runtime-update.js"
+import { TODO_REMINDER_SOURCE } from "../src/context/todo-reminder.js"
+import { COMPACTION_KIND } from "../src/persistence/transcript/model.js"
+
+const emptyToolset: Toolset = {
+  entries: () => [],
+  loadedNames: () => new Set(),
+  load: () => undefined,
+  execute: () => ({ content: "", preview: "" })
+}
+
+const lookupToolset: Toolset = {
+  entries: () => [{ description: "lookup", parameters: {}, meta: { name: "lookup" } }],
+  loadedNames: () => new Set(),
+  load: () => undefined,
+  execute: () => ({ content: JSON.stringify({ ok: true }), preview: "ok" })
+}
+
+const makeRunnerInput = (options: {
+  readonly messages: ReadonlyArray<ChatRunnerMessage>
+  readonly getPendingMessages?: () => Promise<ReadonlyArray<ChatRunnerMessage>>
+  readonly onCheckpoint: (
+    messages: ReadonlyArray<ChatRunnerMessage>,
+    change: HistoryChange | undefined
+  ) => void
+  readonly onAdmit?: (sampleId: string) => void
+  readonly onTiming?: ChatRunnerInput["reportModelTiming"]
+}): ChatRunnerInput => ({
+  ...(options.onTiming === undefined ? {} : { reportModelTiming: options.onTiming }),
+  executionBudget: async () => ({ remainingTokens: null }),
+  admitModelRequest: async (sampleId) => {
+    options.onAdmit?.(sampleId)
+  },
+  sessionId: "sess-1",
+  treeRootSessionId: "sess-1",
+  runId: "run-1",
+  turnId: "turn-1",
+  assistantMessageId: "asst-1",
+  mintedMessageIds: [],
+  model: "test-model",
+  reasoningEffort: null,
+  approvalMode: APPROVAL_MODE.allow,
+  outputSchema: null,
+  automationId: null,
+  messages: options.messages,
+  getPendingMessages: options.getPendingMessages ?? (async () => []),
+  peekPendingInput: async () => false,
+  waitForPendingMessages: async () => undefined,
+  checkpointMessages: async (messages, _context, _completionMessageId, change) => {
+    options.onCheckpoint(messages, change)
+  },
+  recordModelUsage: async () => undefined,
+  tools: {
+    execute: async (_request, operation) => operation(),
+    executeDetached: async (_request, operation) => operation(),
+    holdBackground: () => undefined,
+    claimBackground: () => new Map(),
+    recover: async () => new Map(),
+    spawnAgent: async () => ({ content: "", preview: "" }),
+    cancelAgent: async () => undefined,
+    sendMessage: async () => {
+      throw new Error("unused")
+    },
+    detachedRun: async () => {
+      throw new Error("unused")
+    },
+    emitToolProgress: async () => undefined,
+    emitToolOutput: async () => undefined,
+    declareEffectTarget: async () => undefined
+  },
+  signal: new AbortController().signal
+})
+
+const runToResult = async (events: AsyncIterable<AgentStreamEvent>): Promise<Result> => {
+  let result: Result | undefined
+  for await (const event of events) {
+    if (!("_tag" in event)) result = event
+  }
+  if (result === undefined) throw new Error("runner finished without a Result")
+  return result
+}
+
+const completedText = (content: string) => ({
+  _tag: "Completed" as const,
+  model: "test-model",
+  finish_reason: "stop" as const,
+  usage: { prompt_tokens: 10, completion_tokens: 2 },
+  message: {
+    role: ROLE.assistant,
+    content,
+    tool_calls: null,
+    reasoning_content: null
+  }
+})
+
+const completedToolCall = (id: string, name: string) => ({
+  _tag: "Completed" as const,
+  model: "test-model",
+  finish_reason: "tool_calls" as const,
+  usage: { prompt_tokens: 10, completion_tokens: 2 },
+  message: {
+    role: ROLE.assistant,
+    content: "",
+    tool_calls: [{ id, type: "function" as const, function: { name, arguments: "{}" } }],
+    reasoning_content: null
+  }
+})
+
+describe("2-phase loop pipeline", () => {
+  it("commits Phase 1 canonical steps in exact order with append-only checkpoints and replace only on compaction", async () => {
+    const requests: Array<ModelProviderRequest> = []
+    const provider: ModelProvider = {
+      protocolVersion: MODEL_PROVIDER_PROTOCOL,
+      stream: (request) => {
+        requests.push(request)
+        if (requests.length === 1) return [completedToolCall("call-1", "lookup")]
+        if (requests.length === 2) return [completedToolCall("call-2", "lookup")]
+        return [completedText("All done.")]
+      }
+    }
+    const checkpoints: Array<{
+      readonly kind: HistoryChange["kind"] | undefined
+      readonly messages: ReadonlyArray<ChatRunnerMessage>
+    }> = []
+    const timings: Array<string> = []
+    let timeTick = 0
+    let compactCalls = 0
+
+    const runner = makeLoopChatRunner({
+      provider,
+      toolset: lookupToolset,
+      systemPrompt: "System prompt.",
+      config: { maxIterations: 3 },
+      compact: async (input) => {
+        compactCalls += 1
+        if (compactCalls === 3) {
+          return {
+            kind: LOOP_COMPACTION_RESULT.replacement,
+            messages: [
+              {
+                role: ROLE.user,
+                message_id: "handoff-2",
+                created_at: "2026-11-26T10:00:00.000Z",
+                compaction: { kind: COMPACTION_KIND.sessionHandoff },
+                content: "Compacted handoff"
+              },
+              {
+                role: ROLE.user,
+                message_id: "u-after-compact",
+                created_at: "2026-11-26T10:01:00.000Z",
+                content: "Continue from handoff"
+              }
+            ]
+          }
+        }
+        expect(input.overflow).toBe(false)
+        return { kind: LOOP_COMPACTION_RESULT.unchanged }
+      },
+      localInstructions: async () => ({
+        root: "/workspace",
+        instructionRoot: "/workspace",
+        directory: "/workspace",
+        digest: "d1",
+        sources: [
+          {
+            path: "/workspace/AGENTS.md",
+            scope: "/workspace",
+            digest: "d1",
+            status: "loaded",
+            content: "Follow local rules."
+          }
+        ]
+      }),
+      systemContext: async () => ({
+        sections: [
+          {
+            kind: RUNTIME_SECTION.text,
+            key: "env",
+            text: "Environment ready.",
+            lifetime: SECTION_LIFETIME.state
+          }
+        ],
+        endNote: undefined
+      }),
+      localTime: () => `2026-11-26T12:0${timeTick++}:00Z`,
+      todoReminder: async () => "Open todo item: finish check",
+      ownerWords: async ({ messageIds }) => new Set(messageIds)
+    })
+
+    const initialHistory: ReadonlyArray<ChatRunnerMessage> = [
+      {
+        role: ROLE.user,
+        message_id: "handoff-0",
+        created_at: "2026-11-26T09:00:00.000Z",
+        compaction: { kind: COMPACTION_KIND.sessionHandoff },
+        content: "Earlier summary"
+      },
+      {
+        role: ROLE.user,
+        message_id: "u-1",
+        created_at: "2026-11-26T09:05:00.000Z",
+        content: "Run the checks."
+      }
+    ]
+
+    const result = await runToResult(
+      runner(
+        makeRunnerInput({
+          messages: initialHistory,
+          onCheckpoint: (messages, change) => {
+            checkpoints.push({ kind: change?.kind, messages: structuredClone(messages) })
+          },
+          onTiming: (timing) => {
+            timings.push(`${timing.phase}:${timing.outcome}`)
+          }
+        })
+      )
+    )
+
+    expect(result.stop_reason).toBe(StopReason.END_TURN)
+    expect(requests).toHaveLength(3)
+
+    const step0Sources = (requests[0]?.messages ?? [])
+      .filter((message) => message.role === ROLE.developer)
+      .map((message) => message.arden_context_source)
+    expect(step0Sources).toEqual([
+      DEVELOPER_CONTEXT_SOURCE.localInstructions,
+      "runtime",
+      DEVELOPER_CONTEXT_SOURCE.localTime,
+      TODO_REMINDER_SOURCE,
+      OWNER_INSTRUCTIONS_SOURCE
+    ])
+
+    const step2Sources = (requests[2]?.messages ?? [])
+      .filter((message) => message.role === ROLE.developer)
+      .map((message) => message.arden_context_source)
+    expect(step2Sources).toEqual([
+      DEVELOPER_CONTEXT_SOURCE.localInstructions,
+      "runtime",
+      DEVELOPER_CONTEXT_SOURCE.stepLimit,
+      DEVELOPER_CONTEXT_SOURCE.localTime,
+      TODO_REMINDER_SOURCE,
+      OWNER_INSTRUCTIONS_SOURCE
+    ])
+    expect(requests[2]?.toolChoice).toBe(ToolChoice.NONE)
+    expect(result.messages[0]).toEqual({ role: ROLE.system, content: "System prompt." })
+    expect(requests[2]?.messages).toContainEqual({ role: ROLE.system, content: "System prompt." })
+
+    const changeKinds = checkpoints.flatMap((entry) =>
+      entry.kind === undefined ? [] : [entry.kind]
+    )
+    expect(changeKinds).toEqual([
+      HISTORY_CHANGE_KIND.replace,
+      HISTORY_CHANGE_KIND.append,
+      HISTORY_CHANGE_KIND.append,
+      HISTORY_CHANGE_KIND.append,
+      HISTORY_CHANGE_KIND.replace
+    ])
+
+    expect(timings).toContain("admission:completed")
+    expect(timings).toContain("compaction:completed")
+    expect(timings).toContain("preparation:completed")
+    expect(timings).toContain("provider:completed")
+  })
+
+  it("keeps Phase 2 ephemeral projections out of run history and persisted checkpoints", async () => {
+    const requests: Array<ModelProviderRequest> = []
+    const orphansSeen: Array<string> = []
+    const checkpoints: Array<ReadonlyArray<ChatRunnerMessage>> = []
+    const provider: ModelProvider = {
+      protocolVersion: MODEL_PROVIDER_PROTOCOL,
+      stream: (request) => {
+        requests.push(request)
+        return [completedText("Projected safely.")]
+      }
+    }
+
+    const answerBlockMarkdown =
+      'Summary:\n```arden:ui\n{"kind":"card","title":"Quarterly Report"}\n```'
+    const initialHistory: ReadonlyArray<ChatRunnerMessage> = [
+      {
+        role: ROLE.user,
+        message_id: "u-old",
+        created_at: "2026-11-26T08:00:00.000Z",
+        content: [
+          {
+            type: "context",
+            content_type: TIME_SINCE_LAST_MESSAGE_CONTEXT,
+            content: "2 hours"
+          },
+          { type: "text", text: "Earlier question" }
+        ]
+      },
+      {
+        role: ROLE.assistant,
+        message_id: "a-old",
+        content: answerBlockMarkdown,
+        tool_calls: [
+          {
+            id: "json-call-1",
+            type: "function",
+            function: { name: "lookup", arguments: "{}" }
+          }
+        ]
+      },
+      {
+        role: ROLE.tool,
+        message_id: "t-json",
+        tool_call_id: "json-call-1",
+        content: JSON.stringify({ status: "ok" })
+      },
+      {
+        role: ROLE.tool,
+        message_id: "t-orphan",
+        tool_call_id: "missing-call-99",
+        content: "stale orphan output"
+      },
+      {
+        role: ROLE.assistant,
+        message_id: "a-prev",
+        content: "Previous reply."
+      },
+      {
+        role: ROLE.user,
+        message_id: "u-latest",
+        created_at: "2026-11-26T10:30:00.000Z",
+        content: "Latest question"
+      }
+    ]
+
+    const runner = makeLoopChatRunner({
+      provider,
+      toolset: emptyToolset,
+      onOrphanToolOutputs: ({ orphans }) => {
+        orphansSeen.push(...orphans.map((orphan) => orphan.callId))
+      }
+    })
+
+    const result = await runToResult(
+      runner(
+        makeRunnerInput({
+          messages: initialHistory,
+          onCheckpoint: (messages) => {
+            checkpoints.push(structuredClone(messages))
+          }
+        })
+      )
+    )
+
+    expect(result.stop_reason).toBe(StopReason.END_TURN)
+    expect(orphansSeen).toEqual(["missing-call-99"])
+
+    const sent = requests[0]?.messages ?? []
+    const sentOldUser = sent.find((m) => m.message_id === "u-old")
+    expect(Array.isArray(sentOldUser?.content)).toBe(true)
+    expect(JSON.stringify(sentOldUser?.content)).not.toContain(TIME_SINCE_LAST_MESSAGE_CONTEXT)
+
+    const sentOldAssistant = sent.find((m) => m.message_id === "a-old")
+    expect(String(sentOldAssistant?.content)).toContain("answer_block_read")
+    expect(String(sentOldAssistant?.content)).not.toContain("```arden:ui")
+
+    const sentJsonTool = sent.find((m) => m.message_id === "t-json")
+    expect(String(sentJsonTool?.content)).toContain("[call id: json-call-1]")
+
+    const sentOrphan = sent.find((m) => m.message_id === "t-orphan")
+    expect(sentOrphan?.role).toBe(ROLE.interaction)
+
+    const verifyCanonical = (messages: ReadonlyArray<ChatMessage>) => {
+      const oldUser = messages.find((m) => m.message_id === "u-old")
+      expect(JSON.stringify(oldUser?.content)).toContain(TIME_SINCE_LAST_MESSAGE_CONTEXT)
+
+      const oldAssistant = messages.find((m) => m.message_id === "a-old")
+      expect(oldAssistant?.content).toBe(answerBlockMarkdown)
+
+      const jsonTool = messages.find((m) => m.message_id === "t-json")
+      expect(jsonTool?.content).toBe(JSON.stringify({ status: "ok" }))
+
+      const orphan = messages.find((m) => m.message_id === "t-orphan")
+      expect(orphan?.role).toBe(ROLE.tool)
+    }
+
+    verifyCanonical(result.messages)
+    expect(checkpoints.length).toBeGreaterThan(0)
+    for (const snapshot of checkpoints) {
+      verifyCanonical(snapshot)
+    }
+  })
+
+  it("retries after overflow compaction and handles late steering with append-only checkpoints", async () => {
+    const requests: Array<ModelProviderRequest> = []
+    const provider: ModelProvider = {
+      protocolVersion: MODEL_PROVIDER_PROTOCOL,
+      stream: (request) => {
+        requests.push(request)
+        if (requests.length === 1) {
+          throw new SemanticResponseError("context limit exceeded", "context_length_exceeded")
+        }
+        if (requests.length === 2) return [completedText("First answer.")]
+        return [completedText("Steered answer.")]
+      }
+    }
+
+    const changes: Array<HistoryChange["kind"]> = []
+    let pendingDelivered = false
+    let pendingChecks = 0
+    const runner = makeLoopChatRunner({
+      provider,
+      toolset: emptyToolset,
+      compact: async ({ overflow }) =>
+        overflow
+          ? {
+              kind: LOOP_COMPACTION_RESULT.replacement,
+              messages: [{ role: ROLE.user, message_id: "summary-1", content: "Shortened chat" }]
+            }
+          : { kind: LOOP_COMPACTION_RESULT.unchanged }
+    })
+
+    const result = await runToResult(
+      runner(
+        makeRunnerInput({
+          messages: [{ role: ROLE.user, message_id: "u-long", content: "Too long prompt" }],
+          getPendingMessages: async () => {
+            pendingChecks += 1
+            if (!pendingDelivered && pendingChecks === 2) {
+              pendingDelivered = true
+              return [{ role: ROLE.user, message_id: "u-steer", content: "Also include details" }]
+            }
+            return []
+          },
+          onCheckpoint: (_messages, change) => {
+            if (change !== undefined) changes.push(change.kind)
+          }
+        })
+      )
+    )
+
+    expect(result.stop_reason).toBe(StopReason.END_TURN)
+    expect(result.text).toBe("Steered answer.")
+    expect(requests).toHaveLength(3)
+    expect(requests[1]?.messages.map((m) => m.content)).toEqual(["Shortened chat"])
+    expect(requests[2]?.messages.map((m) => m.content)).toEqual([
+      "Shortened chat",
+      "First answer.",
+      "Also include details"
+    ])
+    expect(result.messages.map((m) => m.content)).toEqual([
+      "Shortened chat",
+      "First answer.",
+      "Also include details",
+      "Steered answer."
+    ])
+    expect(changes).toEqual([HISTORY_CHANGE_KIND.replace, HISTORY_CHANGE_KIND.append])
+  })
+})

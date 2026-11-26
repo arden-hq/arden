@@ -7,7 +7,7 @@ import {
   createTool,
   PauseRequested,
   ToolExecutionError,
-  type ModelRequestMiddleware,
+  type ModelRequestProjection,
   type Tool
 } from "@arden-hq/loop"
 import { Effect, Option, Predicate, Schema } from "effect"
@@ -55,9 +55,9 @@ const PAGE_BUDGET_CHARS = 120_000
 const DROPPED_PAGE =
   "[An earlier page, dropped to keep this context small. Act on the latest page.]"
 
-const keepRecentPages = (): ModelRequestMiddleware => {
+const keepRecentPages = (): ModelRequestProjection => {
   const dropped = new Set<string>()
-  return (request, next) => {
+  return (request) => {
     const kept = request.messages.flatMap((message) =>
       message.role === ROLE.tool && !dropped.has(message.tool_call_id) ? [message] : []
     )
@@ -65,14 +65,14 @@ const keepRecentPages = (): ModelRequestMiddleware => {
     const latestPage = kept.findLastIndex((message) => message.content.includes("Snapshot: snap-"))
     if (size > PAGE_BUDGET_CHARS && latestPage > 0)
       for (const message of kept.slice(0, latestPage)) dropped.add(message.tool_call_id)
-    return next({
+    return {
       ...request,
       messages: request.messages.map((message) =>
         message.role === ROLE.tool && dropped.has(message.tool_call_id)
           ? { ...message, content: DROPPED_PAGE }
           : message
       )
-    })
+    }
   }
 }
 
@@ -416,7 +416,7 @@ const makeBrowserTaskTool = ({
               tools,
               maxIterations: maxSteps + 1,
               maxToolCalls: maxSteps + 1,
-              modelRequestMiddlewares: [keepRecentPages()]
+              projectModelRequest: [keepRecentPages()]
             }
           })
           .pipe(

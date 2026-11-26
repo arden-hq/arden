@@ -1,7 +1,28 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { messageId, type ChatMessage } from "../contracts/messages.js"
-import { loadedToolNames, type ToolDeclaration } from "../contracts/tools.js"
-import type { ModelRequest } from "../contracts/provider.js"
+import { loadedToolNames, type ToolDeclaration, type ToolEntry } from "../contracts/tools.js"
+
+export const partitionToolEntries = (
+  entries: ReadonlyArray<ToolEntry>
+): {
+  readonly visible: ReadonlyArray<ToolDeclaration>
+  readonly deferred: ReadonlyArray<ToolDeclaration>
+} => {
+  const visible: Array<ToolDeclaration> = []
+  const deferred: Array<ToolDeclaration> = []
+  for (const entry of entries) {
+    const declaration: ToolDeclaration = {
+      name: entry.meta.name,
+      description: entry.description,
+      parameters: entry.parameters,
+      ...(entry.meta.hosted === true ? { hosted: true } : {}),
+      ...(entry.meta.group === undefined ? {} : { group: entry.meta.group })
+    }
+    if (entry.meta.deferred === true) deferred.push(declaration)
+    else visible.push(declaration)
+  }
+  return { visible, deferred }
+}
 
 type DeveloperRecord = ChatMessage & { readonly role: typeof ROLE.developer }
 
@@ -59,16 +80,16 @@ export const preloadRecord = (
 export const carryLoadedTools = (
   replacement: ReadonlyArray<ChatMessage>,
   loaded: ReadonlySet<string>,
-  prepared: ModelRequest
-): { readonly history: ReadonlyArray<ChatMessage>; readonly record?: ChatMessage } => {
-  const deferred = new Set(prepared.deferredTools.map((tool) => tool.name))
+  deferredTools: ReadonlyArray<ToolDeclaration>
+): ReadonlyArray<ChatMessage> => {
+  const deferred = new Set(deferredTools.map((tool) => tool.name))
   const kept = loadedToolNames(replacement)
   const names = [...loaded].filter((name) => deferred.has(name) && !kept.has(name)).sort()
-  if (names.length === 0) return { history: replacement }
+  if (names.length === 0) return replacement
   const record = appendOnlyToolRecord(
     "tool-load",
     `Tools still loaded from earlier in this conversation: ${names.join(", ")}.`,
     { loaded_tools: names }
   )
-  return { history: [...replacement, record], record }
+  return [...replacement, record]
 }

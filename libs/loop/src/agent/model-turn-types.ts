@@ -1,5 +1,4 @@
 import {
-  type ChatMessage,
   type JsonObject,
   type Metadata,
   type ReadablePartType,
@@ -12,13 +11,14 @@ import {
   type ModelProviderRequest
 } from "../contracts/provider.js"
 import type { AgentEvent } from "../contracts/events.js"
+import type { HistoryBuffer } from "./history-journal.js"
 
 type AgentEventEmitter = (event: AgentEvent) => Promise<void>
 
 export interface ModelTurnInput {
   readonly provider: ModelProvider
   readonly request: ModelProviderRequest
-  readonly history: ChatMessage[]
+  readonly history: Pick<HistoryBuffer, "append">
   readonly metas: ReadonlyMap<string, ToolMeta>
   readonly emit: AgentEventEmitter
   readonly displayTitle?: ToolDisplayTitle

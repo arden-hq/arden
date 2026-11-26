@@ -45,7 +45,11 @@ export class StreamingTools {
       readonly run: Run
       readonly view: StepView
       readonly canStart: () => Promise<boolean>
-      readonly execute: (call: PendingToolCall, messages: ChatMessage[]) => Promise<DispatchOutput>
+      readonly execute: (
+        call: PendingToolCall,
+        messages: ReadonlyArray<ChatMessage>,
+        appendMessages: (...messages: ReadonlyArray<ChatMessage>) => void
+      ) => Promise<DispatchOutput>
     }
   ) {}
 
@@ -77,13 +81,17 @@ export class StreamingTools {
         this.pending.push(Promise.resolve({ kind: "completed", output, messages: [] }))
       return
     }
-    const isolated = [...run.messages]
-    const offset = isolated.length
+    const snapshot = run.messages
+    const produced: ChatMessage[] = []
     this.pending.push(
-      this.options.execute(call, isolated).then(
-        (output): Settlement => ({ kind: "completed", output, messages: isolated.slice(offset) }),
-        (cause: unknown): Settlement => ({ kind: "failed", cause })
-      )
+      this.options
+        .execute(call, snapshot, (...items) => {
+          produced.push(...items)
+        })
+        .then(
+          (output): Settlement => ({ kind: "completed", output, messages: produced }),
+          (cause: unknown): Settlement => ({ kind: "failed", cause })
+        )
     )
   }
 
@@ -93,7 +101,7 @@ export class StreamingTools {
     for (const pending of this.pending) {
       const settled = await pending
       if (settled.kind === SETTLEMENT.failed) throw settled.cause
-      this.options.run.messages.push(...settled.messages)
+      this.options.run.history.append(...settled.messages)
       completions.push(...settled.output.completions)
       paused.push(...settled.output.paused)
     }

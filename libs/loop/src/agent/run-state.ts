@@ -9,7 +9,7 @@ import { AgentCallbackError } from "../errors.js"
 import { applyJsonSchemaConverter } from "../tools/tool.js"
 import { renderInteraction } from "./interactions.js"
 import { makeToolSearch, type ToolSearchStrategy } from "../tools/search.js"
-import { applyModelRequestMiddlewares } from "./middleware.js"
+import { applyCanonicalHistorySteps, applyModelRequestProjections } from "./middleware.js"
 import { prepareProviderRequest, resolveModelCapabilities } from "./provider-capabilities.js"
 import { runModelTurn } from "./model-turn.js"
 import type { ModelTurnOutput } from "./model-turn-types.js"
@@ -23,7 +23,6 @@ import {
 import {
   loadedToolNames,
   type PendingToolCall,
-  type ToolDeclaration,
   type ToolMeta,
   type ToolResult,
   type ToolSearch,
@@ -52,8 +51,8 @@ import { withBudgetReminder } from "./policy.js"
 import type { AgentOutputOptions } from "./structured-output.js"
 import { hookCall, invoke } from "./guards.js"
 import { decodeMessages } from "../internal/validate.js"
-import { carryLoadedTools, preloadRecord, toolsChangedRecord } from "./tool-records.js"
-import { makeHistoryJournal, type HistoryJournal } from "./history-journal.js"
+import { partitionToolEntries, preloadRecord, toolsChangedRecord } from "./tool-records.js"
+import { makeHistoryBuffer, type HistoryBuffer } from "./history-journal.js"
 import { stopForBudget } from "./run-cost.js"
 
 export type AgentCostGetter = number | PromiseLike<number> | (() => number | PromiseLike<number>)
@@ -95,8 +94,8 @@ interface RunState {
 
 export interface Run {
   readonly wiring: AgentWiring
-  readonly messages: ChatMessage[]
-  readonly history: HistoryJournal
+  readonly messages: ReadonlyArray<ChatMessage>
+  readonly history: HistoryBuffer
   readonly state: RunState
   readonly budget: RunBudget
   readonly signal: AbortSignal
@@ -114,15 +113,17 @@ export interface Run {
   readonly background: BackgroundTools
 }
 
-export type StepView = Omit<
-  ModelRequest,
-  "step" | "previousResponse" | "compactionReplacement" | "contextOverflow"
-> & {
+export type StepView = Omit<ModelRequest, "step" | "previousResponse"> & {
   readonly overflowAnswered: boolean
   readonly toolSearch?: ToolSearch
   readonly metas: ReadonlyMap<string, ToolMeta>
   readonly asyncMode: DeliveryMode
 }
+
+const checkpointHistory = (history: HistoryBuffer, wiring: AgentWiring): Promise<void> =>
+  history.checkpoint((current, change) =>
+    hookCall("onCheckpoint", () => wiring.hooks.onCheckpoint?.(current, change))
+  )
 
 export const makeRun = (input: {
   readonly wiring: AgentWiring
@@ -133,8 +134,7 @@ export const makeRun = (input: {
   readonly tryEmit: ((event: AgentEvent) => boolean) | undefined
 }): Run => {
   const { wiring, signal, output } = input
-  const history = makeHistoryJournal(decodeMessages(input.sourceMessages))
-  const { messages } = history
+  const history = makeHistoryBuffer(decodeMessages(input.sourceMessages))
   const state: RunState = {
     inputAdmission: { pending: false },
     startedAtMs: invoke("clock", wiring.clock),
@@ -169,19 +169,17 @@ export const makeRun = (input: {
   signal.addEventListener("abort", stopBackground, { once: true })
   toolsController.signal.addEventListener("abort", stopBackground, { once: true })
   const background = new BackgroundTools({
-    messages,
+    history,
     signal,
     clock: () => invoke("clock", wiring.clock),
     graceMs: wiring.config.backgroundGraceMs,
     capacity: wiring.config.maxToolConcurrency,
-    checkpoint: () =>
-      history.checkpoint((current, change) =>
-        hookCall("onCheckpoint", () => wiring.hooks.onCheckpoint?.(current, change))
-      ),
+    checkpoint: () => checkpointHistory(history, wiring),
     stop: stopBackground,
-    execute: ({ call, messages: isolated, metas, recovered, rejection }) =>
+    execute: ({ call, messages: isolated, appendMessages, metas, recovered, rejection }) =>
       runTools(run, recovered === undefined ? [call] : [], [call.toolCall], metas, {
         messages: isolated,
+        ...(appendMessages === undefined ? {} : { appendMessages }),
         signal: run.backgroundSignal,
         ...(rejection === undefined ? {} : { rejection }),
         ...(recovered === undefined
@@ -191,7 +189,9 @@ export const makeRun = (input: {
   })
   const run: Run = {
     wiring,
-    messages,
+    get messages() {
+      return history.messages
+    },
     history,
     state,
     budget: wiring.budget ?? makeRunBudget(),
@@ -219,29 +219,22 @@ export const prepare = async (
   run: Run,
   { contextOverflow = false }: { readonly contextOverflow?: boolean } = {}
 ): Promise<StepView> => {
-  const { wiring, state, messages } = run
+  const { wiring, state } = run
   const entries = await wiring.toolset.entries()
-  const loaded = new Set([...(await wiring.toolset.loadedNames()), ...loadedToolNames(messages)])
-  const visible: Array<ToolDeclaration> = []
-  const deferred: Array<ToolDeclaration> = []
-  for (const entry of entries) {
-    const declaration: ToolDeclaration = {
-      name: entry.meta.name,
-      description: entry.description,
-      parameters: entry.parameters,
-      ...(entry.meta.hosted === true ? { hosted: true } : {}),
-      ...(entry.meta.group === undefined ? {} : { group: entry.meta.group })
-    }
-    if (entry.meta.deferred === true) deferred.push(declaration)
-    else visible.push(declaration)
-  }
-  const searches =
-    (await resolveModelCapabilities({ provider: wiring.provider, model: wiring.config.model }))
-      .toolSearch === TOOL_SEARCH_MODE.client
+  const loaded = new Set([
+    ...(await wiring.toolset.loadedNames()),
+    ...loadedToolNames(run.messages)
+  ])
+  const { visible, deferred } = partitionToolEntries(entries)
+  const capabilities = await resolveModelCapabilities({
+    provider: wiring.provider,
+    model: wiring.config.model
+  })
+  const searches = capabilities.toolSearch === TOOL_SEARCH_MODE.client
   const changed = searches ? toolsChangedRecord(state.deferredNames, deferred) : undefined
   state.deferredNames = new Set(deferred.map((tool) => tool.name))
   if (changed !== undefined) {
-    messages.push(changed)
+    run.history.append(changed)
     for (const name of changed.removed_tools ?? []) loaded.delete(name)
   }
   const preload =
@@ -249,41 +242,54 @@ export const prepare = async (
       ? preloadRecord(wiring.preloadTools, deferred, loaded)
       : undefined
   if (preload !== undefined) {
-    messages.push(preload)
+    run.history.append(preload)
     for (const name of preload.loaded_tools ?? []) loaded.add(name)
   }
+  const activeDeferred = searches
+    ? deferred.filter(
+        (tool) => tool.hosted !== true || capabilities.hostedTools.includes(tool.name)
+      )
+    : []
+  const { toolChoice, overflowAnswered } = await applyCanonicalHistorySteps({
+    steps: wiring.config.prepareCanonicalHistory,
+    step: state.step,
+    history: run.history,
+    model: wiring.config.model,
+    toolChoice: wiring.config.toolChoice,
+    ...(wiring.config.reasoningEffort === undefined
+      ? {}
+      : { reasoningEffort: wiring.config.reasoningEffort }),
+    previousResponse: state.lastResponse,
+    contextOverflow,
+    loaded,
+    activeDeferred
+  })
   const request: ModelRequest = {
     step: state.step,
-    messages,
+    messages: run.messages,
     model: wiring.config.model,
     ...(wiring.config.maxOutputTokens === undefined
       ? {}
       : { maxOutputTokens: wiring.config.maxOutputTokens }),
     tools: visible,
     deferredTools: deferred,
-    toolChoice: wiring.config.toolChoice,
+    toolChoice,
     ...(wiring.config.reasoningEffort === undefined
       ? {}
       : { reasoningEffort: wiring.config.reasoningEffort }),
     ...(wiring.config.cacheScope === undefined ? {} : { cacheScope: wiring.config.cacheScope }),
     ...(run.responseFormat === null ? {} : { responseFormat: run.responseFormat }),
-    previousResponse: state.lastResponse,
-    ...(contextOverflow ? { contextOverflow: true as const } : {})
+    previousResponse: state.lastResponse
   }
-  const shaped = await applyModelRequestMiddlewares(request, wiring.config.modelRequestMiddlewares)
+  const projected = await applyModelRequestProjections(request, wiring.config.projectModelRequest)
   const prepared = await prepareProviderRequest({
     provider: wiring.provider,
-    request: shaped,
+    request: projected,
     entries
   })
-  const carried =
-    prepared.compactionReplacement !== undefined && prepared.compactionReplacement !== messages
-      ? carryLoadedTools(decodeMessages(prepared.compactionReplacement), loaded, prepared)
-      : undefined
-  if (carried !== undefined) messages.splice(0, messages.length, ...carried.history)
   const metas = new Map(entries.map((entry) => [entry.meta.name, entry.meta]))
   return {
-    overflowAnswered: contextOverflow && shaped.contextOverflow !== true,
+    overflowAnswered: contextOverflow && overflowAnswered,
     ...(prepared.deferredTools.length === 0
       ? {}
       : {
@@ -298,8 +304,7 @@ export const prepare = async (
               : { strategy: wiring.toolSearchStrategy })
           })
         }),
-    messages:
-      carried?.record === undefined ? prepared.messages : [...prepared.messages, carried.record],
+    messages: prepared.messages,
     model: prepared.model,
     ...(prepared.maxOutputTokens === undefined
       ? {}
@@ -324,7 +329,7 @@ export const callModel = async (
   view: StepView,
   instruction: string | null = null
 ): Promise<ModelTurnOutput> => {
-  const { wiring, state, messages } = run
+  const { wiring, state } = run
   const requestSnapshot = [...view.messages]
   const requestMessages =
     instruction === null ? requestSnapshot : withBudgetReminder(requestSnapshot, instruction)
@@ -346,11 +351,8 @@ export const callModel = async (
             await hookCall("getPendingMessages", () => wiring.hooks.getPendingMessages?.() ?? [])
           )
           steeringInput.push(...pending)
-          messages.push(...pending)
-          if (pending.length > 0)
-            await run.history.checkpoint((current, change) =>
-              hookCall("onCheckpoint", () => wiring.hooks.onCheckpoint?.(current, change))
-            )
+          run.history.append(...pending)
+          if (pending.length > 0) await checkpointHistory(run.history, wiring)
           return pending.filter((message): message is UserMessage => message.role === ROLE.user)
         })
     },
@@ -374,22 +376,20 @@ export const callModel = async (
     run,
     view,
     canStart: async () => (await stopForBudget(run)) === null,
-    execute: (call, isolated) =>
+    execute: (call, isolated, appendMessages) =>
       runTools(run, [call], [call.toolCall], view.metas, {
         messages: isolated,
+        appendMessages,
         foreground: true
       })
   })
   const turn = await runModelTurn({
     commitOutput: withHistory,
     onToolCallReady: (call, checkpoint) => streaming.start(call, checkpoint),
-    checkpoint: () =>
-      run.history.checkpoint((current, change) =>
-        hookCall("onCheckpoint", () => wiring.hooks.onCheckpoint?.(current, change))
-      ),
+    checkpoint: () => checkpointHistory(run.history, wiring),
     provider: wiring.provider,
     request,
-    history: messages,
+    history: run.history,
     metas: view.metas,
     emit: (event) => run.emit(event),
     ...(wiring.toolset.displayTitle === undefined
@@ -431,7 +431,8 @@ export const runTools = async (
   rawCalls: ReadonlyArray<ToolCall>,
   metas: ReadonlyMap<string, ToolMeta>,
   options: {
-    readonly messages?: ChatMessage[]
+    readonly messages?: ReadonlyArray<ChatMessage>
+    readonly appendMessages?: (...messages: ReadonlyArray<ChatMessage>) => void
     readonly recoveredResults?: ReadonlyMap<string, Required<ToolResult>>
     readonly rejection?: ToolResult
     readonly foreground?: boolean
@@ -452,6 +453,7 @@ export const runTools = async (
   }
   const output = await dispatchToolCalls({
     messages: options.messages ?? run.messages,
+    appendMessages: options.appendMessages ?? run.history.append,
     calls,
     rawCalls,
     metas,

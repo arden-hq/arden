@@ -39,7 +39,8 @@ import { normalizeToolResult } from "../internal/validate.js"
 import { after, type Timer } from "@arden-hq/std/timer"
 
 export interface DispatchInput {
-  readonly messages: ChatMessage[]
+  readonly messages: ReadonlyArray<ChatMessage>
+  readonly appendMessages: (...messages: ReadonlyArray<ChatMessage>) => void
   readonly calls: ReadonlyArray<PendingToolCall>
   readonly rawCalls: ReadonlyArray<ToolCall>
   readonly metas: ReadonlyMap<string, ToolMeta>
@@ -142,7 +143,7 @@ export const decorateToolResult = (
 }
 
 const appendResults = (
-  messages: ChatMessage[],
+  append: (...messages: ReadonlyArray<ChatMessage>) => void,
   rawCalls: ReadonlyArray<ToolCall>,
   results: ReadonlyMap<string, string>,
   extras: ReadonlyMap<string, Readonly<Record<string, unknown>>>,
@@ -151,14 +152,15 @@ const appendResults = (
   skipIds: ReadonlySet<string>,
   receiptIds: ReadonlySet<string> = new Set()
 ): void => {
+  const appended: ChatMessage[] = []
   for (const call of rawCalls) {
     if (skipIds.has(call.id)) continue
     if (receiptIds.has(call.id)) {
-      messages.push(launchReceipt(call.id))
+      appended.push(launchReceipt(call.id))
       continue
     }
     const media = modelContent.get(call.id) ?? []
-    messages.push({
+    appended.push({
       ...extras.get(call.id),
       message_id: messageId("tool"),
       role: ROLE.tool,
@@ -167,6 +169,7 @@ const appendResults = (
       ...(media.length === 0 ? {} : { model_content: media })
     })
   }
+  if (appended.length > 0) append(...appended)
 }
 
 const executeOne = async (
@@ -349,7 +352,7 @@ const backgroundSettlement = async (
   if (isToolPaused(event)) return { output: { completions: [], paused: [event] }, messages }
   const id = event.tool_id
   appendResults(
-    messages,
+    (...items) => messages.push(...items),
     [resolved.call.toolCall],
     new Map([[id, event.result]]),
     new Map(Object.keys(event.message_extras).length > 0 ? [[id, event.message_extras]] : []),
@@ -420,7 +423,7 @@ export const dispatchToolCalls = async (input: DispatchInput): Promise<DispatchO
 
   function settle(): void {
     appendResults(
-      input.messages,
+      input.appendMessages,
       input.rawCalls,
       results,
       extras,

@@ -1,12 +1,16 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { isWrittenByPerson } from "../persistence/transcript/model.js"
-import { makeAgent, resolveModelCapabilities, StopReason, usageInputTokens } from "@arden-hq/loop"
+import {
+  CANONICAL_HISTORY_RESULT,
+  makeAgent,
+  resolveModelCapabilities,
+  StopReason,
+  usageInputTokens
+} from "@arden-hq/loop"
 import { CHAT_SENT_FROM } from "@arden-hq/protocol/chat"
 import type {
   AgentStreamEvent,
   ChatMessage,
-  ModelRequest,
-  ModelRequestNext,
   Toolset,
   ToolCallRequest,
   ToolResult
@@ -22,7 +26,6 @@ import { Option, Schema } from "effect"
 import { persistToolCallHost } from "../execution/tool-call-presentation.js"
 import { observeModelRequests } from "./request-observation.js"
 import { makeModelRequestMeter, responseUsage } from "./model-request-meter.js"
-import { appendDeveloperContext, DEVELOPER_CONTEXT_SOURCE } from "./developer-context.js"
 import { makeLocalInstructionRuntime } from "./local-instruction-runtime.js"
 import { answerBlockCorrection } from "./ui-blocks.js"
 import { answerFixInHistory } from "./loop-events.js"
@@ -33,16 +36,17 @@ import { chatStepOutputLimit, outputLimitDelivery } from "../models/side-call.js
 import { type LoopChatRunnerOptions } from "./loop-runner-options.js"
 import {
   initialMessages,
-  labelToolResultsMiddleware,
-  makeCompactionMiddleware,
+  labelToolResultsProjection,
+  makeCompactionStep,
+  makeLocalTimeStep,
   makeMessageIdMinter,
-  makeStepLimitMiddleware,
-  makeSystemContextMiddleware,
-  makeTodoReminderMiddleware,
-  makeToolHistoryRepairMiddleware,
-  ownerInstructionsMiddleware,
-  projectAnswerBlocksMiddleware,
-  projectIdleGapMiddleware,
+  makeOwnerInstructionsStep,
+  makeStepLimitStep,
+  makeSystemContextStep,
+  makeTodoReminderStep,
+  makeToolHistoryRepairProjection,
+  projectAnswerBlocksProjection,
+  projectIdleGapProjection,
   toLoopMessages
 } from "./loop-runner-middleware.js"
 
@@ -181,39 +185,40 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
         ...config.config,
         model: input.model,
         cacheScope: input.treeRootSessionId,
-        modelRequestMiddlewares: [
-          meter.middleware,
-          makeToolHistoryRepairMiddleware(config.onOrphanToolOutputs, input),
-          projectIdleGapMiddleware,
-          projectAnswerBlocksMiddleware,
-          labelToolResultsMiddleware,
-          ...(ownerWords === undefined ? [] : [ownerInstructionsMiddleware(ownerWords, input)]),
-          ...(todoReminder === undefined ? [] : [makeTodoReminderMiddleware(todoReminder, input)]),
-          ...(localTime === undefined
-            ? []
-            : [
-                async (request: ModelRequest, next: ModelRequestNext) =>
-                  appendDeveloperContext({
-                    request: await next(request),
-                    input,
-                    source: DEVELOPER_CONTEXT_SOURCE.localTime,
-                    content: localTime()
-                  })
-              ]),
-          ...(maxSteps === undefined ? [] : [makeStepLimitMiddleware(input, maxSteps)]),
-          ...(config.systemContext === undefined
-            ? []
-            : [makeSystemContextMiddleware(config.systemContext, input, () => directionReviews)]),
-          ...(localInstructions === undefined ? [] : [localInstructions.modelMiddleware]),
+        prepareCanonicalHistory: [
+          async () => {
+            await meter.admit()
+            meter.beginPreparation()
+            return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+          },
           ...(compact === undefined
             ? []
             : [
-                makeCompactionMiddleware(
+                makeCompactionStep(
                   (request) => meter.measure("compaction", () => compact(request)),
                   input
                 )
               ]),
-          ...(config.config?.modelRequestMiddlewares ?? [])
+          ...(localInstructions === undefined ? [] : [localInstructions.canonicalStep]),
+          ...(config.systemContext === undefined
+            ? []
+            : [makeSystemContextStep(config.systemContext, input, () => directionReviews)]),
+          ...(maxSteps === undefined ? [] : [makeStepLimitStep(input, maxSteps)]),
+          ...(localTime === undefined ? [] : [makeLocalTimeStep(localTime, input)]),
+          ...(todoReminder === undefined ? [] : [makeTodoReminderStep(todoReminder, input)]),
+          ...(ownerWords === undefined ? [] : [makeOwnerInstructionsStep(ownerWords, input)]),
+          ...(config.config?.prepareCanonicalHistory ?? [])
+        ],
+        projectModelRequest: [
+          labelToolResultsProjection,
+          projectAnswerBlocksProjection,
+          projectIdleGapProjection,
+          makeToolHistoryRepairProjection(config.onOrphanToolOutputs, input),
+          ...(config.config?.projectModelRequest ?? []),
+          (request) => {
+            meter.endPreparation(true)
+            return request
+          }
         ],
         toolCallMiddlewares: [],
         mintMessageId: makeMessageIdMinter(
@@ -312,23 +317,27 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
     )
 
     const output = await config.output?.(input)
-    for await (const event of agent.stream(await initialMessages(input, config.systemPrompt), {
-      signal: input.signal,
-      ...(output === undefined ? {} : { output })
-    })) {
-      if (
-        !("_tag" in event) &&
-        event.stop_reason === StopReason.END_TURN &&
-        !input.signal.aborted
-      ) {
-        const last = event.messages.at(-1)
+    try {
+      for await (const event of agent.stream(await initialMessages(input, config.systemPrompt), {
+        signal: input.signal,
+        ...(output === undefined ? {} : { output })
+      })) {
         if (
-          last?.role === ROLE.tool ||
-          (last?.role === ROLE.assistant && (last.tool_calls?.length ?? 0) === 0)
+          !("_tag" in event) &&
+          event.stop_reason === StopReason.END_TURN &&
+          !input.signal.aborted
         ) {
-          await input.checkpointMessages(event.messages, context, last.message_id)
+          const last = event.messages.at(-1)
+          if (
+            last?.role === ROLE.tool ||
+            (last?.role === ROLE.assistant && (last.tool_calls?.length ?? 0) === 0)
+          ) {
+            await input.checkpointMessages(event.messages, context, last.message_id)
+          }
         }
+        yield event
       }
-      yield event
+    } finally {
+      meter.endPreparation(false)
     }
   }

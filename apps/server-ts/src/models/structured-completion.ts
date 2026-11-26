@@ -114,7 +114,7 @@ export interface ToolCompletionInput<S extends Schema.ConstraintDecoder<unknown>
     readonly tools: ReadonlyArray<Tool<void | undefined>>
     readonly maxIterations: number
     readonly maxToolCalls: number
-    readonly modelRequestMiddlewares?: AgentConfigInput["modelRequestMiddlewares"]
+    readonly projectModelRequest?: AgentConfigInput["projectModelRequest"]
   }
 }
 
@@ -137,7 +137,7 @@ const agentFor = (
     onResponse,
     worker,
     maxIterations = 2,
-    modelRequestMiddlewares = []
+    projectModelRequest = []
   }: {
     readonly maxOutputTokens: number
     readonly toolChoice: ToolChoice
@@ -145,7 +145,7 @@ const agentFor = (
     readonly onResponse: (response: CompletionResponse) => void | Promise<void>
     readonly worker?: { readonly maxToolCalls: number }
     readonly maxIterations?: number
-    readonly modelRequestMiddlewares?: AgentConfigInput["modelRequestMiddlewares"]
+    readonly projectModelRequest?: AgentConfigInput["projectModelRequest"]
   }
 ): Agent => {
   const assigned = assignment.reasoningEffort ?? undefined
@@ -161,7 +161,7 @@ const agentFor = (
     {
       model,
       maxIterations,
-      modelRequestMiddlewares,
+      projectModelRequest,
       ...(worker === undefined
         ? {}
         : {
@@ -435,7 +435,7 @@ export class StructuredCompletion extends Context.Service<
         })(undefined)
         const call = (
           onResponse: (response: CompletionResponse) => void | Promise<void>,
-          modelRequestMiddlewares: AgentConfigInput["modelRequestMiddlewares"] = []
+          projectModelRequest: AgentConfigInput["projectModelRequest"] = []
         ) =>
           Effect.tryPromise({
             try: () =>
@@ -444,9 +444,9 @@ export class StructuredCompletion extends Context.Service<
                 toolChoice: ToolChoice.REQUIRED,
                 toolset,
                 onResponse,
-                modelRequestMiddlewares: [
-                  ...(modelRequestMiddlewares ?? []),
-                  ...(input.steps?.modelRequestMiddlewares ?? [])
+                projectModelRequest: [
+                  ...(projectModelRequest ?? []),
+                  ...(input.steps?.projectModelRequest ?? [])
                 ],
                 ...(input.steps === undefined
                   ? {}
@@ -469,7 +469,12 @@ export class StructuredCompletion extends Context.Service<
           yield* call(
             (response) =>
               usage.run.record({ sampleId: meter.sampleId(), usage: responseUsage(response) }),
-            [meter.middleware]
+            [
+              async (request) => {
+                await meter.admit()
+                return request
+              }
+            ]
           )
         } else {
           yield* metered(resolved, usage, call)
