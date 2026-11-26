@@ -1,4 +1,5 @@
 import { formatBytes } from "@arden-hq/std/count"
+import { sha256Hex } from "@arden-hq/std/hash"
 import { isImageMediaType } from "@arden-hq/std/message-vocabulary"
 import {
   ToolExecutionError,
@@ -12,12 +13,12 @@ import { Schema } from "effect"
 import type { EffectTarget } from "../execution/tool-effect.js"
 import { defineServerTool, type ServerTool } from "../tools/define.js"
 import { toolFailure } from "../tools/tool-failure.js"
+import { mcpApprovalPrompt } from "./approval-card.js"
 import type { McpToolBinding } from "./catalog.js"
 import { MCP_ERROR_REASON, McpConnectionError } from "./errors.js"
 import { mcpSource } from "./naming.js"
 import { mcpConnectionPause } from "./recovery.js"
 import { McpConnections } from "./service.js"
-import { sha256Hex } from "@arden-hq/std/hash"
 
 const MCP_CONTENT_BLOCK = {
   text: "text",
@@ -333,10 +334,7 @@ export const makeMcpTool = ({
       idempotent: binding.idempotent,
       effect: binding.readOnly ? "none" : "external"
     },
-    approvalPrompt: () => ({
-      preview,
-      presentation: { title: cardTitle(binding), fields: [] }
-    }),
+    approvalPrompt: (input) => mcpApprovalPrompt(binding, cardTitle(binding), preview, input),
     execute: async (input, ctx, effects) => {
       const named = binding.readOnly ? undefined : mcpEffectTarget(binding, input)
       const target = binding.readOnly

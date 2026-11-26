@@ -36,6 +36,7 @@ import { RecordedToolPause } from "../execution/recorded-tool-pause.js"
 import { taskDirectionReview } from "../persistence/work/task-direction.js"
 import { toolOutputEvent, toolProgressEvent, toolWaitingEvent } from "./tool-events.js"
 import { spawnFailure, spawnInput, toolIdentity } from "./tool-request-mapping.js"
+import { makeMutationLanes, type MutationHalt, type MutationLane } from "./mutation-lanes.js"
 
 export interface ToolHost {
   readonly lifecycle: Semaphore.Semaphore
@@ -63,11 +64,8 @@ export interface ToolRun {
 
 type ToolOperation = Parameters<ChatRunnerTools["execute"]>[1]
 
-interface Halt {
-  readonly reason: string
-  readonly detail?: string | undefined
+interface Halt extends MutationHalt {
   readonly cause?: Cause.Cause<unknown>
-  readonly recordedToolCallId?: string
 }
 
 const UNCERTAIN_MUTATION =
@@ -99,9 +97,7 @@ export const makeDurableTools = Effect.fn("ChatMessage.durableTools")(function* 
   const toolStore = yield* ToolExecutionStore
   const context = yield* Effect.context<never>()
   const runPromise = Effect.runPromiseWith(context)
-  let mutationHalt: Pick<Halt, "reason" | "detail" | "recordedToolCallId"> | undefined
-  const mutationPermit = Semaphore.makeUnsafe(1)
-  const backgroundedMutations = new Set<string>()
+  const lanes = makeMutationLanes()
 
   const appendToolEvent = (event: EventDraft) =>
     events
@@ -110,7 +106,8 @@ export const makeDurableTools = Effect.fn("ChatMessage.durableTools")(function* 
 
   const halt = Effect.fn("ChatMessage.haltTool")(function* (
     request: ChatRunnerToolRequest,
-    stop: Halt
+    stop: Halt,
+    lane: MutationLane
   ): Effect.fn.Return<never, PauseRequested> {
     const cause = stop.cause === undefined ? undefined : Cause.squash(stop.cause)
     if (cause !== undefined) {
@@ -128,7 +125,7 @@ export const makeDurableTools = Effect.fn("ChatMessage.durableTools")(function* 
         ? {}
         : { recordedToolCallId: stop.recordedToolCallId })
     }
-    const halted = request.changesState ? (mutationHalt ??= stopped) : stopped
+    const halted = request.changesState ? (lane.halt ??= stopped) : stopped
     const pause = new PauseRequested(halted.reason, halted.detail)
     return yield* Effect.fail(
       halted.recordedToolCallId === undefined
@@ -140,7 +137,8 @@ export const makeDurableTools = Effect.fn("ChatMessage.durableTools")(function* 
   const recordPause = (
     request: ChatRunnerToolRequest,
     identity: ToolExecutionIdentity,
-    pause: PauseRequested
+    pause: PauseRequested,
+    lane: MutationLane
   ): Effect.Effect<ToolResult, PauseRequested> => {
     const presentation = cleanApprovalDraft(pause.presentation)
     const record: Effect.Effect<void, unknown> =
@@ -159,19 +157,27 @@ export const makeDurableTools = Effect.fn("ChatMessage.durableTools")(function* 
         onFailure: () =>
           toolStore.complete(identity, UNRECORDED_APPROVAL_RESULT).pipe(
             Effect.catchCause((cause) =>
-              halt(request, {
-                reason: TOOL_PERSISTENCE_FAILED,
-                detail: "Tool execution paused before its durable state could be recorded",
-                cause
-              })
+              halt(
+                request,
+                {
+                  reason: TOOL_PERSISTENCE_FAILED,
+                  detail: "Tool execution paused before its durable state could be recorded",
+                  cause
+                },
+                lane
+              )
             )
           ),
         onSuccess: () =>
-          halt(request, {
-            reason: pause.reason,
-            detail: pause.detail,
-            recordedToolCallId: request.toolCallId
-          })
+          halt(
+            request,
+            {
+              reason: pause.reason,
+              detail: pause.detail,
+              recordedToolCallId: request.toolCallId
+            },
+            lane
+          )
       })
     )
   }
@@ -179,13 +185,14 @@ export const makeDurableTools = Effect.fn("ChatMessage.durableTools")(function* 
   const execute = Effect.fn("ChatMessage.executeTool")(function* (
     request: ChatRunnerToolRequest,
     operation: ToolOperation,
-    options: { readonly detached: boolean }
+    options: { readonly detached: boolean; readonly lane: MutationLane }
   ): Effect.fn.Return<ToolResult, unknown> {
+    const { lane } = options
     const identity = toolIdentity(run, request)
     const fenced = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> =>
       options.detached ? effect : whileRunActive(host, run, effect)
-    if (request.changesState && mutationHalt !== undefined) {
-      const held = mutationHalt
+    if (request.changesState && lane.halt !== undefined) {
+      const held = lane.halt
       yield* appendToolEvent({
         event: toolWaitingEvent(request.toolCallId),
         runId: run.runId
@@ -206,7 +213,7 @@ export const makeDurableTools = Effect.fn("ChatMessage.durableTools")(function* 
     }
     const begun = yield* fenced(
       toolStore.begin(identity, {
-        backgrounded: new Set([...backgroundedMutations, ...host.heldBackground.held(run.runId)]),
+        backgrounded: new Set([...lane.backgrounded, ...host.heldBackground.held(run.runId)]),
         ...(request.plan === undefined ? {} : { plan: request.plan })
       })
     ).pipe(
@@ -220,24 +227,36 @@ export const makeDurableTools = Effect.fn("ChatMessage.durableTools")(function* 
             .requireOutcomeDecision({ runId: run.runId, sessionId: run.sessionId })
             .pipe(
               Effect.catchCause((decisionCause) =>
-                halt(request, {
-                  reason: TOOL_PERSISTENCE_FAILED,
-                  detail: "The uncertain tool outcome could not be saved for a decision",
-                  cause: decisionCause
-                })
+                halt(
+                  request,
+                  {
+                    reason: TOOL_PERSISTENCE_FAILED,
+                    detail: "The uncertain tool outcome could not be saved for a decision",
+                    cause: decisionCause
+                  },
+                  lane
+                )
               ),
               Effect.flatMap((blocker) =>
                 blocker === MUTATION_BLOCKER.stalled
-                  ? halt(request, { reason: TOOL_MUTATION_STALLED, detail: STALLED_MUTATION })
-                  : halt(request, { reason: TOOL_OUTCOME_UNCERTAIN, detail: UNCERTAIN_MUTATION })
+                  ? halt(request, { reason: TOOL_MUTATION_STALLED, detail: STALLED_MUTATION }, lane)
+                  : halt(
+                      request,
+                      { reason: TOOL_OUTCOME_UNCERTAIN, detail: UNCERTAIN_MUTATION },
+                      lane
+                    )
               )
             )
         }
-        return halt(request, {
-          reason: TOOL_PERSISTENCE_FAILED,
-          detail: "Tool execution did not start because its durable state could not be recorded",
-          cause
-        })
+        return halt(
+          request,
+          {
+            reason: TOOL_PERSISTENCE_FAILED,
+            detail: "Tool execution did not start because its durable state could not be recorded",
+            cause
+          },
+          lane
+        )
       })
     )
     if (begun._tag === TOOL_EXECUTION_BEGIN.notAdmitted) {
@@ -247,33 +266,45 @@ export const makeDurableTools = Effect.fn("ChatMessage.durableTools")(function* 
           Effect.catchCause((cause) =>
             Cause.hasInterruptsOnly(cause)
               ? Effect.interrupt
-              : halt(request, {
-                  reason: TOOL_PERSISTENCE_FAILED,
-                  detail: "The run lost its authority, but its stop could not be recorded",
-                  cause
-                })
+              : halt(
+                  request,
+                  {
+                    reason: TOOL_PERSISTENCE_FAILED,
+                    detail: "The run lost its authority, but its stop could not be recorded",
+                    cause
+                  },
+                  lane
+                )
           )
         )
       return failedToolResult(REVOKED)
     }
     if (begun._tag === TOOL_EXECUTION_BEGIN.recovered) {
       if (request.changesState && begun.outcome.status === TOOL_STATUS.uncertain) {
-        return yield* halt(request, { reason: TOOL_OUTCOME_UNCERTAIN, detail: UNCERTAIN_MUTATION })
+        return yield* halt(
+          request,
+          { reason: TOOL_OUTCOME_UNCERTAIN, detail: UNCERTAIN_MUTATION },
+          lane
+        )
       }
       return begun.outcome.result
     }
 
     const uncertain = toolStore.uncertain(identity).pipe(
       Effect.catchCause((cause) =>
-        halt(request, {
-          reason: TOOL_PERSISTENCE_FAILED,
-          detail: "Tool execution stopped because its outcome could not be recorded",
-          cause
-        })
+        halt(
+          request,
+          {
+            reason: TOOL_PERSISTENCE_FAILED,
+            detail: "Tool execution stopped because its outcome could not be recorded",
+            cause
+          },
+          lane
+        )
       ),
       Effect.flatMap((result) =>
         request.changesState
-          ? halt(request, { reason: TOOL_OUTCOME_UNCERTAIN, detail: result.content })
+          ? halt(request, { reason: TOOL_OUTCOME_UNCERTAIN, detail: result.content }, lane)
           : Effect.succeed(result)
       )
     )
@@ -290,11 +321,15 @@ export const makeDurableTools = Effect.fn("ChatMessage.durableTools")(function* 
               Effect.catchCause((cause) =>
                 Cause.hasInterruptsOnly(cause)
                   ? Effect.interrupt
-                  : halt(request, {
-                      reason: TOOL_PERSISTENCE_FAILED,
-                      detail: "The call's plan could not be checked against its Task",
-                      cause
-                    })
+                  : halt(
+                      request,
+                      {
+                        reason: TOOL_PERSISTENCE_FAILED,
+                        detail: "The call's plan could not be checked against its Task",
+                        cause
+                      },
+                      lane
+                    )
               )
             )
           )
@@ -316,11 +351,15 @@ export const makeDurableTools = Effect.fn("ChatMessage.durableTools")(function* 
     if (cause instanceof RecordedToolPause) {
       yield* toolStore.suspend(identity, cause.toolCallId).pipe(
         Effect.catchCause((failure) =>
-          halt(request, {
-            reason: TOOL_PERSISTENCE_FAILED,
-            detail: "The suspended coordinator could not be recorded",
-            cause: failure
-          })
+          halt(
+            request,
+            {
+              reason: TOOL_PERSISTENCE_FAILED,
+              detail: "The suspended coordinator could not be recorded",
+              cause: failure
+            },
+            lane
+          )
         )
       )
       return yield* Effect.fail(cause)
@@ -328,7 +367,7 @@ export const makeDurableTools = Effect.fn("ChatMessage.durableTools")(function* 
     if (cause instanceof PauseRequested) {
       return yield* cause.reason === TOOL_OUTCOME_UNCERTAIN
         ? uncertain
-        : recordPause(request, identity, cause)
+        : recordPause(request, identity, cause, lane)
     }
     if (cause instanceof ToolExecutionError) {
       return yield* complete(failedToolResult(cause))
@@ -342,44 +381,14 @@ export const makeDurableTools = Effect.fn("ChatMessage.durableTools")(function* 
     operation: ToolOperation,
     options: { readonly detached: boolean; readonly backgrounded?: Promise<void> }
   ): Promise<ToolResult> => {
-    const executed = execute(request, operation, options)
+    const lane = lanes.forRequest(request, options.detached)
+    const executed = execute(request, operation, { detached: options.detached, lane })
     return runPromise(
       request.changesState
-        ? serialized(request.toolCallId, executed, options.backgrounded)
+        ? lanes.serialize(lane, request.toolCallId, executed, options.backgrounded)
         : executed
     )
   }
-
-  const serialized = <A, E>(
-    toolCallId: string,
-    effect: Effect.Effect<A, E>,
-    backgrounded: Promise<void> | undefined
-  ): Effect.Effect<A, E> =>
-    Effect.uninterruptibleMask((restore) =>
-      restore(mutationPermit.take(1)).pipe(
-        Effect.andThen(() => {
-          let held = true
-          const release = (): void => {
-            if (!held) return
-            held = false
-            Effect.runSync(mutationPermit.release(1))
-          }
-          void backgrounded?.then(() => {
-            if (!held) return
-            backgroundedMutations.add(toolCallId)
-            release()
-          })
-          return restore(effect).pipe(
-            Effect.ensuring(
-              Effect.sync(() => {
-                backgroundedMutations.delete(toolCallId)
-                release()
-              })
-            )
-          )
-        })
-      )
-    )
 
   const spawnAgent = Effect.fn("ChatMessage.spawnAgent")(
     function* (request: ChatRunnerSpawnAgentRequest) {

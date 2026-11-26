@@ -1,0 +1,136 @@
+import { APPROVAL_PRESENTATION_LIMITS } from "@arden-hq/protocol/chat"
+import { isRecord } from "@arden-hq/std/json"
+import { describe, expect, it } from "vitest"
+import type { McpToolBinding } from "../src/mcp/catalog.js"
+import { makeMcpTool } from "../src/mcp/tool.js"
+import { cleanApprovalDraft } from "../src/persistence/tools/approval-draft.js"
+import { serverRunContext } from "./kit.js"
+
+const binding = (overrides: Partial<McpToolBinding> = {}): McpToolBinding => ({
+  serverName: "github",
+  serverTitle: "GitHub",
+  remoteName: "create_issue",
+  fullName: "mcp__github__create_issue",
+  title: "Create issue",
+  description: "Creates an issue in a repository.",
+  inputSchema: {
+    type: "object",
+    required: ["owner", "repo", "title"],
+    properties: {
+      owner: { type: "string" },
+      repo: { type: "string" },
+      title: { type: "string" },
+      body: { type: "string" },
+      labels: { type: "array", items: { type: "string" } },
+      draft: { type: "boolean" },
+      issue_number: { type: "number" }
+    }
+  },
+  validate: (value) =>
+    isRecord(value)
+      ? { valid: true, data: value }
+      : { valid: false, errorMessage: "Input must be an object" },
+  contract: "contract-1",
+  defaultApproval: "ask",
+  readOnly: false,
+  destructive: false,
+  idempotent: false,
+  openWorld: true,
+  ...overrides
+})
+
+const promptFor = async (
+  input: Readonly<Record<string, unknown>>,
+  overrides: Partial<McpToolBinding> = {}
+) => {
+  const tool = makeMcpTool({
+    binding: binding(overrides),
+    connections: {
+      call: () => Promise.reject(new Error("MCP call should not run while building a card"))
+    }
+  })
+  const prompt = await tool.definition.approvalPrompt?.(input, {
+    toolCallId: "call-1",
+    signal: new AbortController().signal,
+    run: serverRunContext()
+  })
+  if (prompt === undefined) throw new Error("expected MCP approvalPrompt to be defined")
+  return prompt
+}
+
+describe("MCP tool approval cards", () => {
+  it("renders required and optional input arguments as human-readable card fields", async () => {
+    const prompt = await promptFor({
+      labels: ["bug", "p1"],
+      repo: "arden",
+      title: "Fix blank approval card",
+      owner: "arden-hq",
+      draft: false,
+      issue_number: 42,
+      empty_note: ""
+    })
+    const cleaned = cleanApprovalDraft(prompt.presentation)
+    expect(cleaned).toEqual({
+      title: "Create issue on GitHub?",
+      fields: [
+        { label: "Owner", value: "arden-hq" },
+        { label: "Repo", value: "arden" },
+        { label: "Title", value: "Fix blank approval card" },
+        { label: "Labels", value: "bug, p1" },
+        { label: "Draft", value: "false" },
+        { label: "Issue number", value: "42" },
+        { label: "Empty note", value: "(empty)" }
+      ]
+    })
+  })
+
+  it("redacts sensitive keys and embedded secrets while keeping normal SHAs visible", async () => {
+    const prompt = await promptFor(
+      {
+        head_sha: "8d2f271ce98dff22c6b95609ac77f2e745b2db8a",
+        api_key: "super-secret-value",
+        accessToken: "another-secret",
+        note: "Use token ghp_1234567890abcdefghij123456 and Bearer eyJ1234567890.abcdefghij1234.zzzzzzzzzzzz",
+        headers: {
+          Authorization: "Bearer top-secret-token-value",
+          "X-Client": "arden"
+        }
+      },
+      { inputSchema: { type: "object" } }
+    )
+    const cleaned = cleanApprovalDraft(prompt.presentation)
+    expect(cleaned?.fields).toEqual([
+      { label: "Head sha", value: "8d2f271ce98dff22c6b95609ac77f2e745b2db8a" },
+      { label: "Api key", value: "[redacted]" },
+      { label: "Access token", value: "[redacted]" },
+      { label: "Note", value: "Use token [redacted] and Bearer [redacted]" },
+      { label: "Headers", value: '{"Authorization":"[redacted]","X-Client":"arden"}' }
+    ])
+  })
+
+  it("bounds huge values and caps excess arguments with an omission note", async () => {
+    const huge = `prefix ${"x".repeat(10_000)}`
+    const extra = Object.fromEntries(
+      Array.from({ length: APPROVAL_PRESENTATION_LIMITS.fields + 3 }, (_, index) => [
+        `arg_${index + 1}`,
+        index === 0 ? huge : `value-${index + 1}`
+      ])
+    )
+    const prompt = await promptFor(extra, { inputSchema: { type: "object" } })
+    const cleaned = cleanApprovalDraft(prompt.presentation)
+    expect(cleaned?.fields).toHaveLength(APPROVAL_PRESENTATION_LIMITS.fields)
+    const firstValue = cleaned?.fields[0]?.value ?? ""
+    expect(firstValue.startsWith("prefix ")).toBe(true)
+    expect(firstValue.endsWith("…")).toBe(true)
+    expect(firstValue.length).toBeLessThanOrEqual(300)
+    expect(cleaned?.note).toBe("3 more arguments not shown.")
+  })
+
+  it("leaves fields empty when no arguments are passed", async () => {
+    const prompt = await promptFor({}, { inputSchema: { type: "object" } })
+    expect(cleanApprovalDraft(prompt.presentation)).toEqual({
+      title: "Create issue on GitHub?",
+      fields: []
+    })
+  })
+})

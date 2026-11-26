@@ -216,6 +216,12 @@ export const setRunPending = Effect.fn("SqliteToolExecutionStore.setRunPending")
   timestamp: string,
   operation: "pause" | "uncertain"
 ): Effect.fn.Return<void, ToolExecutionStoreError> {
+  const detached = yield* detachedWorkflowCalls(sql, identity.runId, [identity.toolCallId]).pipe(
+    Effect.mapError((cause) =>
+      toolError(operation, "storage", "Could not read the detached script owner", identity, cause)
+    )
+  )
+  if (detached.has(identity.toolCallId)) return
   const updated = yield* sql<UpdatedToolRow>`
     UPDATE chat_runs
     SET status = 'pending', updated_at = ${timestamp}
@@ -228,12 +234,6 @@ export const setRunPending = Effect.fn("SqliteToolExecutionStore.setRunPending")
     )
   )
   if (updated.length !== 1) {
-    const detached = yield* detachedWorkflowCalls(sql, identity.runId, [identity.toolCallId]).pipe(
-      Effect.mapError((cause) =>
-        toolError(operation, "storage", "Could not read the detached script owner", identity, cause)
-      )
-    )
-    if (detached.has(identity.toolCallId)) return
     return yield* toolError(operation, "conflict", "Owning chat run is not active", identity)
   }
 })
