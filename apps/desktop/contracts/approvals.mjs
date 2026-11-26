@@ -1,8 +1,5 @@
 const SOURCE = ["src/**/*.{ts,tsx}"];
-const OWNERS = [
-  "src/components/domain/ApprovalDecisionRow.tsx",
-  "src/domain/approval/approvalDecision.ts"
-];
+const OWNERS = ["src/components/domain/ApprovalDecisionRow.tsx"];
 
 /** @type {import("../lint.contracts.mjs").SourceContract[]} */
 export default [
@@ -16,10 +13,10 @@ export default [
   },
   {
     files: SOURCE,
-    ignores: ["src/domain/approval/approvalDecision.ts", "src/**/*.test.{ts,tsx}"],
+    ignores: ["src/**/*.test.{ts,tsx}"],
     forbid: "MemberExpression[property.name=/^(approve_label|reject_label)$/]",
     message:
-      "Only approvalDecision.ts may use tool action labels for Email and Calendar cards. ApprovalDecisionRow owns the buttons; other permissions keep Allow once / Always allow / Deny."
+      "Tool action labels come from approval.actions on the server. ApprovalDecisionRow owns the buttons; never read approve_label or reject_label directly in Desktop."
   },
   {
     files: SOURCE,

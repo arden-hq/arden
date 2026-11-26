@@ -6,23 +6,23 @@ import {
 import type { RunApproval } from "@arden-hq/protocol/runs";
 import { RUN_APPROVAL_KIND } from "@/lib/protocolValues/runs";
 import { getChatHistoryApi } from "@/api/chat";
-import { respondToApprovalAt, respondToApprovalForSpaceAt } from "@/actions/approvals";
+import {
+  APPROVAL_DECISION,
+  respondToApprovalAt,
+  respondToApprovalForSpaceAt,
+  standingGrantOf
+} from "@/actions/approvals";
 import { navigateToSession } from "@/actions/navigation";
 import { getState } from "@/stores";
 import { resolveConnection } from "@/actions/connections";
 import { pendingConnectionFromSnapshot } from "@/domain/approval/connectionSnapshot";
-import { approvalFromRun, approvalFromSnapshot } from "@/domain/approval/approvalSnapshot";
+import { approvalFromSnapshot } from "@/domain/approval/approvalSnapshot";
 import {
   approvalAddress,
   connectionAddress,
   type DecisionAddress,
   type FreshRead
 } from "@/stores/decision-receipts";
-import {
-  approvalDecisionChoices,
-  standingGrantOf,
-  APPROVAL_DECISION
-} from "@/domain/approval/approvalDecision";
 import type { PlacedApproval } from "@/lib/notifications/approvalTarget";
 import { showNotice } from "@/lib/toast/toast";
 import { RefreshQueue } from "@/lib/data/refreshQueue";
@@ -58,11 +58,10 @@ function runApprovalMutation(
   }
   if (runApprovalConnection(item) !== null)
     throw new Error("Use the connection controls to answer this request.");
-  const choices = approvalDecisionChoices(approvalFromRun(item));
   if (
     decision !== RUN_APPROVAL_DECISION.approve &&
     decision !== RUN_APPROVAL_DECISION.reject &&
-    !choices.always.some((place) => place.decision === decision)
+    !item.actions.standing.some((place) => place.decision === decision)
   ) {
     throw new Error("This approval does not offer that decision.");
   }

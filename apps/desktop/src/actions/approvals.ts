@@ -3,6 +3,7 @@ import { appendError } from "@/actions/_shared";
 import { GooglePermissionIssue } from "@/domain/approval/googleConsent";
 import type { JsonValue } from "@arden-hq/protocol";
 import {
+  APPROVAL_ACTION_DECISION,
   APPROVAL_ALTERNATIVE,
   APPROVED_AS,
   ARGUMENT_EDITS,
@@ -31,15 +32,38 @@ import {
   approvalFromRun,
   type ApprovalAddress
 } from "@/domain/approval/approvalSnapshot";
-import {
-  APPROVAL_DECISION,
-  type ApprovalDecision,
-  type StandingGrant,
-  STANDING_GRANT
-} from "@/domain/approval/approvalDecision";
 import { DECISION_ROUTE_SOURCE_KIND } from "@/lib/protocolValues/chat";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { INBOX_ITEM_SOURCE } from "@/lib/protocolValues/inbox";
+
+export const APPROVAL_DECISION = {
+  approve: APPROVAL_ACTION_DECISION.approve,
+  reject: APPROVAL_ACTION_DECISION.reject,
+  alwaysAllow: APPROVAL_ACTION_DECISION.alwaysAllow,
+  alwaysAllowEverywhere: APPROVAL_ACTION_DECISION.alwaysAllowEverywhere,
+  allowForSpace: APPROVAL_ACTION_DECISION.allowForSpace
+} as const;
+export type ApprovalDecision = (typeof APPROVAL_DECISION)[keyof typeof APPROVAL_DECISION];
+
+const STANDING_GRANT = {
+  none: "none",
+  default: "default",
+  everywhere: "everywhere"
+} as const;
+export type StandingGrant = (typeof STANDING_GRANT)[keyof typeof STANDING_GRANT];
+
+export function standingGrantOf(decision: ApprovalDecision): StandingGrant {
+  switch (decision) {
+    case APPROVAL_DECISION.alwaysAllow:
+      return STANDING_GRANT.default;
+    case APPROVAL_DECISION.alwaysAllowEverywhere:
+      return STANDING_GRANT.everywhere;
+    case APPROVAL_DECISION.approve:
+    case APPROVAL_DECISION.reject:
+    case APPROVAL_DECISION.allowForSpace:
+      return STANDING_GRANT.none;
+  }
+}
 
 interface ApprovalResolution {
   readonly approved: boolean;

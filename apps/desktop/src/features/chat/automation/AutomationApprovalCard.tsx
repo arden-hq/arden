@@ -1,10 +1,5 @@
 import { nameText } from "@arden-hq/protocol/sessions";
 import { sessionById } from "@/stores/session-sets";
-import {
-  standingGrantOf,
-  type StandingGrant,
-  APPROVAL_DECISION
-} from "@/domain/approval/approvalDecision";
 import { Button } from "@/components/ui/Button";
 import { Textarea } from "@/components/ui/Textarea";
 import { Fact, FactList, FactValue } from "@/components/ui/FactList";
@@ -24,7 +19,13 @@ import {
 } from "@/components/layout/ApprovalCardParts";
 import { useStore, type ApprovalState } from "@/stores/index";
 import { useTimeTicker } from "@/hooks/useTimeTicker";
-import { respondToApproval, respondToApprovalWithEdits } from "@/actions/approvals";
+import {
+  APPROVAL_DECISION,
+  respondToApproval,
+  respondToApprovalWithEdits,
+  standingGrantOf,
+  type StandingGrant
+} from "@/actions/approvals";
 import { APPROVAL_MODES, approvalModeOf } from "@/domain/approval/approvalModes";
 import {
   getApprovalEditsDraft,
@@ -47,7 +48,6 @@ import {
   withModel,
   withTriggers,
   firstRunWords,
-  type AutomationApproval,
   type AutomationCardRow,
   type Destination,
   DESTINATION_KIND
@@ -91,7 +91,10 @@ export function AutomationApprovalCard({
   onDismissWith
 }: {
   approval: ApprovalState;
-  automation: AutomationApproval;
+  automation: {
+    readonly fields: ReadonlyArray<string>;
+    readonly requested: CallArguments;
+  };
   live: boolean;
   onDismissWith: Dismiss;
 }): React.JSX.Element {

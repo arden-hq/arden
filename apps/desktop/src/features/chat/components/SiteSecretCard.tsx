@@ -1,3 +1,4 @@
+import { APPROVAL_CARD_DETAIL, type ApprovalCardDetail } from "@arden-hq/protocol/chat";
 import { useMutationState } from "@/hooks/useMutationState";
 import { ApprovalSections } from "@/components/layout/ApprovalCardParts";
 import { useState, type FormEvent } from "react";
@@ -5,11 +6,14 @@ import { ApprovalDecisionRow } from "@/components/domain/ApprovalDecisionRow";
 import { CardHead } from "@/components/ui/CardParts";
 import { Input } from "@/components/ui/Input";
 import type { ApprovalState } from "@/stores";
-import { respondToApproval } from "@/actions/approvals";
+import { APPROVAL_DECISION, respondToApproval } from "@/actions/approvals";
 import { browserBridge } from "@/lib/desktop/bridge";
-import type { SiteSecretApproval } from "@/domain/approval/siteSecretApproval";
 import { SAVE_FAILED } from "@/domain/vault/vaultWords";
-import { APPROVAL_DECISION } from "@/domain/approval/approvalDecision";
+
+type SiteSecretDetail = Extract<
+  ApprovalCardDetail,
+  { readonly kind: typeof APPROVAL_CARD_DETAIL.siteSecret }
+>;
 
 export function SiteSecretCard({
   approval,
@@ -18,7 +22,7 @@ export function SiteSecretCard({
   onDismissWith
 }: {
   approval: ApprovalState;
-  secret: SiteSecretApproval;
+  secret: SiteSecretDetail;
   live: boolean;
   onDismissWith: (reason: "approve" | "reject", run: () => void | Promise<void>) => void;
 }): React.JSX.Element {

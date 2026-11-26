@@ -2,70 +2,50 @@ import { ApprovalSections } from "@/components/layout/ApprovalCardParts";
 import {
   APPROVAL_ACTION_KIND,
   APPROVAL_ALTERNATIVE,
+  APPROVAL_CARD_DETAIL,
+  APPROVAL_VAULT_KEY_MODE,
+  EDITABLE_KIND,
   canDenyApprovalByReply
 } from "@arden-hq/protocol/chat";
 import { GooglePermissionIssues } from "@/components/domain/GooglePermissionIssues";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { shortcutKeyList } from "@/lib/shell/shortcuts";
 import { getState, setState, useStore, type ApprovalState } from "@/stores";
 import {
+  APPROVAL_DECISION,
   respondToApproval,
   respondToApprovalAsDraft,
   respondToApprovalForSpace,
-  respondToApprovalWithEdits
+  respondToApprovalWithEdits,
+  standingGrantOf
 } from "@/actions/approvals";
 import { Button } from "@/components/ui/Button";
 import { CardHead } from "@/components/ui/CardParts";
 import { useGoogleAccountCount } from "@/features/chat/hooks/useGoogleAccountCount";
-import { standingGrantOf, APPROVAL_DECISION } from "@/domain/approval/approvalDecision";
 import { ApprovalDecisionRow } from "@/components/domain/ApprovalDecisionRow";
 import { ApprovalPresentationDetails } from "@/components/ui/ApprovalPresentationDetails";
-import { readCommandApproval } from "@/domain/approval/approvalCommand";
+import { presentationSays } from "@/domain/approval/approvalFields";
 import { useChatApprovals, type ChatApproval } from "./chatApprovals";
 import { DestinationLink } from "@/components/domain/DestinationLink";
 import {
-  mailApprovalSendable,
   mailEditPatch,
   mailWordsSendable,
   mailWordsWith,
-  readMailApproval,
   type MailWords
 } from "@/domain/approval/approvalMail";
 import { MailDraftButton } from "@/features/chat/components/MailDraftButton";
-import { readFileChangeApproval } from "@/domain/approval/approvalFileChange";
 import { ApprovalFileChangeDetails } from "@/components/ui/ApprovalFileChange";
 import { ProseHunkDiff } from "@/components/ui/ProseHunkDiff";
-import { approvalHeadline, presentationSays } from "@/domain/approval/approvalVerbs";
 import { getApprovalEditsDraft, setApprovalEditsDraft } from "@/domain/approval/approvalEdits";
-import { readAutomationApproval } from "@/domain/approval/automationApproval";
 import { AutomationApprovalCard } from "@/features/chat/automation/AutomationApprovalCard";
-import { readSiteSecretApproval } from "@/domain/approval/siteSecretApproval";
 import { SiteSecretCard } from "@/features/chat/components/SiteSecretCard";
-import { readVaultKeyApproval, VAULT_KEY_APPROVAL_KIND } from "@/domain/approval/vaultKeyApproval";
 import { KeyAskCard, KeyUseCard } from "@/features/chat/components/VaultKeyCards";
-import {
-  readVaultCardApproval,
-  VAULT_CARD_APPROVAL_KIND
-} from "@/domain/approval/vaultCardApproval";
 import { FrameCard, PayCard } from "@/features/chat/components/VaultCardCards";
 import { useCardChord } from "@/features/chat/hooks/useCardChord";
-import { toolDisplay } from "@/domain/tool-display";
-import { TOOL_DISPLAY_CARD } from "@/lib/protocolValues/tools";
 import { ApprovalMailEditor } from "./ApprovalMailEditor";
 import "@/components/ui/approval-document.css";
 import { Pager } from "@/components/ui/Pager";
-import { DOCUMENT_FIELD_LABEL } from "@/domain/approval/documentFieldLabel";
-
-const APPROVAL_DOCUMENT_KIND = { calendar: "calendar", mail: "mail" } as const;
-type ApprovalDocumentKind = (typeof APPROVAL_DOCUMENT_KIND)[keyof typeof APPROVAL_DOCUMENT_KIND];
-
-function approvalDocumentKind(toolName: string): ApprovalDocumentKind | undefined {
-  const display = toolDisplay(toolName);
-  if (display.mail !== undefined) return APPROVAL_DOCUMENT_KIND.mail;
-  if (display.card === TOOL_DISPLAY_CARD.calendar) return APPROVAL_DOCUMENT_KIND.calendar;
-  return undefined;
-}
 
 export function ApprovalBanner({
   docked
@@ -74,7 +54,7 @@ export function ApprovalBanner({
     readonly approval: ChatApproval;
     readonly shortcut: boolean;
   };
-} = {}): React.JSX.Element | null {
+}): React.JSX.Element | null {
   const approvals = useChatApprovals();
   const [copyPlace, setCopyPlace] = useState(0);
   const copyIndex = Math.min(copyPlace, approvals.length - 1);
@@ -112,22 +92,13 @@ export function ApprovalBanner({
       : JSON.stringify([selected.runId, selected.toolId, docked?.shortcut !== false]),
     () => {
       if (selected === undefined) return "absent";
-      if (selected.actions.kind === APPROVAL_ACTION_KIND.outcome) return "blocked";
-      if (readSiteSecretApproval(selected.toolName, selected.presentation) !== null)
-        return "blocked";
-      if (
-        readVaultKeyApproval(selected.toolName, selected.presentation)?.kind ===
-        VAULT_KEY_APPROVAL_KIND.ask
-      )
-        return "blocked";
-      if (readVaultCardApproval(selected.toolName, selected.presentation) !== null)
-        return "blocked";
-      if (docked?.shortcut === false) return "blocked";
-      return mailApprovalSendable(
-        selected.toolName,
-        selected.presentation ?? undefined,
-        frontEdits(selected)
-      )
+      if (!selected.actions.allows_shortcut || docked?.shortcut === false) return "blocked";
+      const mailEdit =
+        selected.actions.detail.kind === APPROVAL_CARD_DETAIL.mail && selected.actions.editable
+          ? selected.actions.detail.edit
+          : null;
+      return mailEdit === null ||
+        mailWordsSendable(mailWordsWith(mailEdit, frontEdits(selected)), mailEdit)
         ? "ready"
         : "blocked";
     },
@@ -199,16 +170,14 @@ function ApprovalCard({
 }) {
   const live = interactive;
   const from = approval.from;
-  const { toolId, toolName, presentation, path, diff } = approval;
-  const fileChange = useMemo(
-    () => readFileChangeApproval(toolName, approval.preview ?? undefined, diff ?? undefined),
-    [toolName, approval.preview, diff]
-  );
+  const { toolId, presentation, path, diff } = approval;
+  const detail = approval.actions.detail;
+  const fileChange = detail.kind === APPROVAL_CARD_DETAIL.fileChange ? detail : null;
   const previewLine = presentation || fileChange ? "" : approval.preview;
   const pagePatch = !fileChange ? diff : undefined;
-  const mail = readMailApproval(toolName, presentation ?? undefined);
+  const mail = detail.kind === APPROVAL_CARD_DETAIL.mail ? detail : null;
   const isMail = mail !== null;
-  const documentKind = presentation && approvalDocumentKind(toolName);
+  const isDocument = isMail || detail.kind === APPROVAL_CARD_DETAIL.calendar;
   const [editorOpen, setEditorOpen] = useState(false);
   const accountCount = useGoogleAccountCount(isMail);
   const mailEdit = approval.actions.editable ? (mail?.edit ?? null) : null;
@@ -227,32 +196,17 @@ function ApprovalCard({
       : null;
   const mailDraft = mailDraftLabel !== null ? (mailEdit?.account ?? null) : null;
   const showFrom = accountCount !== 1;
-  const verifiesOutcome = approval.actions.kind === APPROVAL_ACTION_KIND.outcome;
   const approveChord =
     keyed &&
     live &&
-    !verifiesOutcome &&
-    readSiteSecretApproval(approval.toolName, approval.presentation) === null &&
-    readVaultKeyApproval(approval.toolName, approval.presentation)?.kind !==
-      VAULT_KEY_APPROVAL_KIND.ask &&
-    readVaultCardApproval(approval.toolName, approval.presentation) === null &&
+    approval.actions.allows_shortcut &&
     (mailWords === null || mailWordsSendable(mailWords, mailEdit))
       ? shortcutKeyList("approveRequest")
       : undefined;
   const presentationTitle = presentation?.title ?? path;
-  const account = presentation?.fields.find(
-    (field) =>
-      field.label === DOCUMENT_FIELD_LABEL.from || field.label === DOCUMENT_FIELD_LABEL.account
-  )?.value;
-  const contentPresentation =
-    documentKind && account && presentation
-      ? {
-          ...presentation,
-          fields: presentation.fields.filter(
-            (field) => field.label !== DOCUMENT_FIELD_LABEL.account
-          )
-        }
-      : presentation;
+  let account: string | undefined;
+  if (detail.kind === APPROVAL_CARD_DETAIL.mail) account = detail.from;
+  else if (detail.kind === APPROVAL_CARD_DETAIL.calendar) account = detail.account ?? undefined;
   const mailEditing =
     mailEdit === null || mailWords === null
       ? undefined
@@ -263,15 +217,10 @@ function ApprovalCard({
           tabIndex: live ? 0 : -1
         };
 
-  const command = readCommandApproval(toolName, presentation ?? undefined);
-  const automation = approval.actions.editable
-    ? readAutomationApproval(toolName, presentation ?? undefined)
-    : null;
-  const siteSecret = readSiteSecretApproval(toolName, presentation);
-  const vaultKey = readVaultKeyApproval(toolName, presentation);
-  const vaultCard = readVaultCardApproval(toolName, presentation);
-
-  if (vaultCard !== null) {
+  if (
+    detail.kind === APPROVAL_CARD_DETAIL.vaultCardPay ||
+    detail.kind === APPROVAL_CARD_DETAIL.vaultCardFrame
+  ) {
     return (
       <div
         aria-hidden={!live || undefined}
@@ -279,22 +228,17 @@ function ApprovalCard({
         data-approval-tool-id={toolId}
         className="board-approval-card approval-card surface-panel surface-radius-md overflow-hidden"
       >
-        {vaultCard.kind === VAULT_CARD_APPROVAL_KIND.pay ? (
-          <PayCard approval={approval} card={vaultCard} live={live} onDismissWith={onDismissWith} />
+        {detail.kind === APPROVAL_CARD_DETAIL.vaultCardPay ? (
+          <PayCard approval={approval} card={detail} live={live} onDismissWith={onDismissWith} />
         ) : (
-          <FrameCard
-            approval={approval}
-            card={vaultCard}
-            live={live}
-            onDismissWith={onDismissWith}
-          />
+          <FrameCard approval={approval} card={detail} live={live} onDismissWith={onDismissWith} />
         )}
       </div>
     );
   }
 
-  if (vaultKey !== null) {
-    const Card = vaultKey.kind === VAULT_KEY_APPROVAL_KIND.use ? KeyUseCard : KeyAskCard;
+  if (detail.kind === APPROVAL_CARD_DETAIL.vaultKey) {
+    const Card = detail.mode === APPROVAL_VAULT_KEY_MODE.use ? KeyUseCard : KeyAskCard;
     return (
       <div
         aria-hidden={!live || undefined}
@@ -302,12 +246,12 @@ function ApprovalCard({
         data-approval-tool-id={toolId}
         className="board-approval-card approval-card surface-panel surface-radius-md overflow-hidden"
       >
-        <Card approval={approval} vaultKey={vaultKey} live={live} onDismissWith={onDismissWith} />
+        <Card approval={approval} vaultKey={detail} live={live} onDismissWith={onDismissWith} />
       </div>
     );
   }
 
-  if (siteSecret !== null) {
+  if (detail.kind === APPROVAL_CARD_DETAIL.siteSecret) {
     return (
       <div
         aria-hidden={!live || undefined}
@@ -317,7 +261,7 @@ function ApprovalCard({
       >
         <SiteSecretCard
           approval={approval}
-          secret={siteSecret}
+          secret={detail}
           live={live}
           onDismissWith={onDismissWith}
         />
@@ -325,7 +269,11 @@ function ApprovalCard({
     );
   }
 
-  if (automation !== null) {
+  if (
+    detail.kind === APPROVAL_CARD_DETAIL.automation &&
+    presentation !== null &&
+    presentation.editable.kind !== EDITABLE_KIND.fixed
+  ) {
     return (
       <div
         aria-hidden={!live || undefined}
@@ -335,7 +283,10 @@ function ApprovalCard({
       >
         <AutomationApprovalCard
           approval={approval}
-          automation={automation}
+          automation={{
+            fields: presentation.editable.fields,
+            requested: presentation.editable.arguments
+          }}
           live={live}
           onDismissWith={onDismissWith}
         />
@@ -343,21 +294,24 @@ function ApprovalCard({
     );
   }
 
-  const action = !command &&
-    ((presentation && presentationSays(presentation)) ||
+  const isCommand = detail.kind === APPROVAL_CARD_DETAIL.command;
+  const action = !isCommand &&
+    ((presentation && (isDocument || presentationSays(presentation))) ||
       (!presentation && fileChange) ||
       previewLine ||
       pagePatch) && (
       <ApprovalSections kind="details">
-        {contentPresentation && (
+        {presentation && (
           <ApprovalPresentationDetails
-            toolName={toolName}
-            presentation={contentPresentation}
+            detail={detail}
+            presentation={presentation}
             mailShowFrom={account ? false : showFrom}
             mailEditing={mailEditing}
           />
         )}
-        {!presentation && fileChange && <ApprovalFileChangeDetails change={fileChange} />}
+        {!presentation && fileChange && (
+          <ApprovalFileChangeDetails change={fileChange} diff={diff ?? ""} />
+        )}
         {previewLine && (
           <p
             data-plate="well"
@@ -418,7 +372,13 @@ function ApprovalCard({
           variant="ghost"
           size="sm"
           tabIndex={live ? 0 : -1}
-          onClick={() => setMailWords(mailEdit.words)}
+          onClick={() =>
+            setMailWords({
+              subject: mailEdit.subject,
+              body: mailEdit.body,
+              omit_attachments: mailEdit.omit_attachments
+            })
+          }
         >
           Undo edits
         </Button>
@@ -431,19 +391,14 @@ function ApprovalCard({
       aria-hidden={!live || undefined}
       inert={!live || undefined}
       data-approval-tool-id={toolId}
-      className={`board-approval-card approval-card surface-panel surface-radius-md overflow-hidden${documentKind ? " approval-document" : ""}`}
+      className={`board-approval-card approval-card surface-panel surface-radius-md overflow-hidden${isDocument ? " approval-document" : ""}`}
     >
       <div className="approval-card__heading">
-        {documentKind ? (
-          <CardHead
-            source={
-              documentKind === APPROVAL_DOCUMENT_KIND.mail ? "Email draft" : presentationTitle
-            }
-            trail={account}
-          />
+        {isDocument ? (
+          <CardHead source={isMail ? "Email draft" : presentationTitle} trail={account} />
         ) : (
           <CardHead
-            title={<h3 className="chat-card-title text-ink">{approvalHeadline(approval)}</h3>}
+            title={<h3 className="chat-card-title text-ink">{approval.actions.headline}</h3>}
           />
         )}
         {from && (
@@ -464,8 +419,8 @@ function ApprovalCard({
           approval={approval}
           disabled={!live}
           context={
-            command && presentation ? (
-              <ApprovalPresentationDetails toolName={toolName} presentation={presentation} />
+            isCommand && presentation ? (
+              <ApprovalPresentationDetails detail={detail} presentation={presentation} />
             ) : (
               action
             )
@@ -486,9 +441,10 @@ function ApprovalCard({
           }
         />
       )}
-      {editorOpen && mail && mailEditing && (
+      {editorOpen && mail && presentation && mailEditing && (
         <ApprovalMailEditor
           mail={mail}
+          attachments={presentation.attachments}
           editing={mailEditing}
           onClose={() => setEditorOpen(false)}
         />

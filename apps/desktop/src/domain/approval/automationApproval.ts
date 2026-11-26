@@ -5,17 +5,11 @@ import {
   type AutomationTriggerSpec,
   type ScheduleClock
 } from "@arden-hq/protocol/automations";
-import {
-  EDITABLE_KIND,
-  type ApprovalPresentation,
-  type ChatApprovalMode
-} from "@arden-hq/protocol/chat";
+import type { ChatApprovalMode } from "@arden-hq/protocol/chat";
 import { type CallArguments } from "@/domain/approval/approvalEdits";
 import { isRecord, sameJson } from "@arden-hq/std/json";
 import { decodeJsonText } from "@/lib/data/jsonText";
 import { formatDayClock } from "@arden-hq/std/time";
-import { toolDisplay } from "@/domain/tool-display";
-import { TOOL_DISPLAY_CARD } from "@/lib/protocolValues/tools";
 import { AUTOMATION_EVENT_TYPE, AUTOMATION_TRIGGER_TYPE } from "@/lib/protocolValues/automations";
 
 const AUTOMATION_CARD_ROW = {
@@ -50,24 +44,6 @@ export type Destination =
   | { readonly kind: typeof DESTINATION_KIND.current }
   | { readonly kind: typeof DESTINATION_KIND.own }
   | { readonly kind: typeof DESTINATION_KIND.chat; readonly ref: string };
-
-export interface AutomationApproval {
-  readonly fields: ReadonlyArray<string>;
-  readonly requested: CallArguments;
-}
-
-export function readAutomationApproval(
-  toolName: string,
-  presentation: ApprovalPresentation | undefined
-): AutomationApproval | null {
-  if (
-    toolDisplay(toolName).card !== TOOL_DISPLAY_CARD.automation ||
-    presentation === undefined ||
-    presentation.editable.kind === EDITABLE_KIND.fixed
-  )
-    return null;
-  return { fields: presentation.editable.fields, requested: presentation.editable.arguments };
-}
 
 export function destinationOf(args: CallArguments): Destination {
   const ref = args["chat_ref"];

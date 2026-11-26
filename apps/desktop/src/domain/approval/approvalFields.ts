@@ -2,6 +2,7 @@ import {
   APPROVAL_CARD,
   NEEDS_GRANT,
   PRESENTATION_BODY,
+  PRESENTATION_IMAGE,
   PRESENTATION_TEXT,
   type ApprovalPresentation,
   type PresentationBody,
@@ -39,6 +40,16 @@ export function runApprovalConnection(approval: RunApproval): RuntimeConnectionS
   return approval.connection.kind === APPROVAL_CONNECTION.connection
     ? approval.connection.connection
     : null;
+}
+
+export function presentationSays(presentation: ApprovalPresentation): boolean {
+  return (
+    presentation.subject.kind !== PRESENTATION_TEXT.none ||
+    presentation.fields.length > 0 ||
+    presentation.body.kind !== PRESENTATION_BODY.none ||
+    presentation.image.kind !== PRESENTATION_IMAGE.none ||
+    presentation.attachments.length > 0
+  );
 }
 
 export function runApprovalText(text: RunApprovalText): string | undefined {

@@ -4,7 +4,7 @@ import { ApprovalDecisionRow } from "@/components/domain/ApprovalDecisionRow";
 import { browserBridge } from "@/lib/desktop/bridge";
 import { listWords } from "@arden-hq/std/count";
 import { BROWSER_TAB_OWNERSHIP } from "@/lib/desktop/bridgeValues";
-import { APPROVAL_DECISION } from "@/domain/approval/approvalDecision";
+import { APPROVAL_DECISION } from "@/actions/approvals";
 
 type Answer = "once" | "always" | "deny";
 

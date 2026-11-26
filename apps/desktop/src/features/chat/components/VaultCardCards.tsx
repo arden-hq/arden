@@ -1,25 +1,28 @@
 import { useState } from "react";
+import { APPROVAL_CARD_DETAIL, type ApprovalCardDetail } from "@arden-hq/protocol/chat";
 import { ApprovalSections } from "@/components/layout/ApprovalCardParts";
 import { ApprovalDecisionRow } from "@/components/domain/ApprovalDecisionRow";
 import { CardHead } from "@/components/ui/CardParts";
 import { InlineError } from "@/components/ui/InlineError";
-import { respondToApproval } from "@/actions/approvals";
+import { APPROVAL_DECISION, respondToApproval } from "@/actions/approvals";
 import {
   AMOUNT_SOURCE,
   cardRefusalLine,
   frameSource,
-  NO_TOUCH_ID,
-  type VaultCardApproval
+  NO_TOUCH_ID
 } from "@/domain/approval/vaultCardApproval";
 import { useMutationState } from "@/hooks/useMutationState";
 import { vaultBridge } from "@/lib/desktop/bridge";
 import type { ApprovalState } from "@/stores";
 import { useOnMount } from "@/lib/react/useOnMount";
-import { APPROVAL_DECISION } from "@/domain/approval/approvalDecision";
 
-interface CardProps<Kind extends VaultCardApproval["kind"]> {
+type VaultCardDetailKind =
+  | typeof APPROVAL_CARD_DETAIL.vaultCardPay
+  | typeof APPROVAL_CARD_DETAIL.vaultCardFrame;
+
+interface CardProps<Kind extends VaultCardDetailKind> {
   approval: ApprovalState;
-  card: Extract<VaultCardApproval, { kind: Kind }>;
+  card: Extract<ApprovalCardDetail, { readonly kind: Kind }>;
   live: boolean;
   onDismissWith: (reason: "approve" | "reject", run: () => void | Promise<void>) => void;
 }
@@ -39,7 +42,7 @@ function Title({ approval, fallback }: { approval: ApprovalState; fallback: stri
 function useCardStep(
   approval: ApprovalState,
   shopHost: string,
-  onDismissWith: CardProps<"pay">["onDismissWith"]
+  onDismissWith: CardProps<typeof APPROVAL_CARD_DETAIL.vaultCardPay>["onDismissWith"]
 ) {
   const mutation = useMutationState();
   const [dismissing, setDismissing] = useState(false);
@@ -87,7 +90,7 @@ export function PayCard({
   card,
   live,
   onDismissWith
-}: CardProps<"pay">): React.JSX.Element {
+}: CardProps<typeof APPROVAL_CARD_DETAIL.vaultCardPay>): React.JSX.Element {
   const [touchId, setTouchId] = useState<boolean | undefined>();
   useOnMount(() => {
     let current = true;
@@ -101,14 +104,14 @@ export function PayCard({
       current = false;
     };
   });
-  const step = useCardStep(approval, card.shopHost, onDismissWith);
+  const step = useCardStep(approval, card.shop_host, onDismissWith);
   const pay = () =>
     void step.run(
       (sessionId) =>
         vaultBridge().payWithCard({
           sessionId,
-          tabRef: card.tabRef,
-          cardId: card.cardId,
+          tabRef: card.tab_ref,
+          cardId: card.card_id,
           shop: card.shop,
           amount: card.amount,
           currency: card.currency
@@ -117,7 +120,7 @@ export function PayCard({
     );
   return (
     <div className="site-secret-card">
-      <Title approval={approval} fallback={`Pay at ${card.shopHost}?`} />
+      <Title approval={approval} fallback={`Pay at ${card.shop_host}?`} />
       <ApprovalDecisionRow
         approval={approval}
         disabled={!live || step.busy}
@@ -143,22 +146,22 @@ export function FrameCard({
   card,
   live,
   onDismissWith
-}: CardProps<"frame">): React.JSX.Element {
-  const step = useCardStep(approval, card.shopHost, onDismissWith);
+}: CardProps<typeof APPROVAL_CARD_DETAIL.vaultCardFrame>): React.JSX.Element {
+  const step = useCardStep(approval, card.shop_host, onDismissWith);
   const allow = () =>
     void step.run(
       (sessionId) =>
         vaultBridge().allowCardFrame({
           sessionId,
-          tabRef: card.tabRef,
-          cardId: card.cardId,
+          tabRef: card.tab_ref,
+          cardId: card.card_id,
           frame: card.frame
         }),
       "allowed"
     );
   return (
     <div className="site-secret-card">
-      <Title approval={approval} fallback={`Give your card to ${card.frameHost}?`} />
+      <Title approval={approval} fallback={`Give your card to ${card.frame_host}?`} />
       <ApprovalDecisionRow
         approval={approval}
         disabled={!live || step.busy}
