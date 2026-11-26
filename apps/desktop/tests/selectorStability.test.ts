@@ -119,6 +119,7 @@ describe("selectors read by useStore return the same value for the same state", 
 
   const cases = async (): Promise<Case[]> => {
     const work = await import("@/stores/work-peek");
+    const runLifecycle = await import("@/stores/run-lifecycle");
     const turnWork = await import("@/stores/turn-work");
     const sets = await import("@/stores/session-sets");
     const agents = await import("@/stores/background-agent-domain");
@@ -197,6 +198,16 @@ describe("selectors read by useStore return the same value for the same state", 
         name: "selectViewedSessionId",
         stability: STABILITY.identical,
         select: sets.selectViewedSessionId,
+      },
+      {
+        name: "selectCurrentSessionRunning",
+        stability: STABILITY.identical,
+        select: runLifecycle.selectCurrentSessionRunning,
+      },
+      {
+        name: "selectIsSessionRunning",
+        stability: STABILITY.identical,
+        select: (s) => runLifecycle.selectIsSessionRunning(s, "chat"),
       },
       {
         name: "selectWorkingChatIds",

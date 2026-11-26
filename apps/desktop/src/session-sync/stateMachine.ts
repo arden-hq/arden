@@ -140,7 +140,7 @@ function refresh<Content, Event>(
 ): SessionSyncTransition<Content, Event> {
   if (state.observerCount === 0) return unchanged(state);
   if (
-    (state.phase === SESSION_SYNC_STATE_PHASE.resuming ||
+    ((state.phase === SESSION_SYNC_STATE_PHASE.resuming && state.retryFailure === undefined) ||
       state.phase === SESSION_SYNC_STATE_PHASE.catchingUp) &&
     state.mode === SESSION_SYNC_RESUME_MODE.cold
   ) {

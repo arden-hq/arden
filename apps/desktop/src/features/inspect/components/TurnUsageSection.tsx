@@ -27,6 +27,7 @@ import { useMutationState } from "@/hooks/useMutationState";
 import { compactCount } from "@arden-hq/std/count";
 import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores";
+import { selectCurrentSessionRunning } from "@/stores/run-lifecycle";
 import { type DeveloperView, DEVELOPER_VIEW } from "@/features/inspect/lib/developer";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
@@ -45,7 +46,7 @@ export function TurnUsageSection({
   controls: ReactNode;
 }): React.JSX.Element {
   const sessionId = useStore((state) => state.currentSessionId);
-  const running = useStore((state) => state.running);
+  const running = useStore(selectCurrentSessionRunning);
   const usage = useStore((state) => state.usage);
   const tick = useThrottledTick(active && running ? usage : undefined, LIVE_GAP_MS);
   const read = useCachedRead(

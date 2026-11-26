@@ -3,7 +3,6 @@ import { useSubscription } from "@/lib/react/useSubscription";
 import { getActiveRunsApi } from "@/api/chat";
 import type { ActiveRunSummary } from "@arden-hq/protocol/chat";
 import { useStore } from "@/stores";
-import { refreshCachedActiveSessionHistories } from "@/actions/history";
 
 const POLL_INTERVAL_MS = 2000;
 const IDLE_POLL_INTERVAL_MS = 10_000;
@@ -43,7 +42,6 @@ export function useActiveRuns(): void {
         const runs = runStatusSnapshots(data.activeRuns);
         active = runs.length > 0;
         syncActiveRuns(runs);
-        void refreshCachedActiveSessionHistories(runs);
       } catch {}
       next();
     }

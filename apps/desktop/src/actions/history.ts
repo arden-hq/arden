@@ -1,4 +1,3 @@
-import { ACTIVE_WORK } from "@arden-hq/protocol/chat";
 import {
   HISTORY_PAGE_LIMIT,
   HISTORY_WINDOW,
@@ -11,8 +10,6 @@ import { getChatHistoryApi, type HistoryMessage, type HistoryResponse } from "@/
 import { getState, setState } from "@/stores";
 import { cachedSessionFromHistory, projectHistoryResponse } from "@/stores/history-response";
 import { putSessionCache } from "@/stores/session-cache";
-import type { CachedSessionState } from "@/stores/peek-types";
-import { isForegroundRunStatus } from "@arden-hq/protocol/runs";
 import {
   retainHistoryPage,
   type RetainedHistoryMode,
@@ -25,11 +22,6 @@ import {
 } from "@/session-sync/historyReapply";
 
 const cachedHistoryRefreshes = new Map<string, Promise<boolean>>();
-const cachedHistoryRefreshedAt = new Map<string, number>();
-const ACTIVE_SESSION_CACHE_REFRESH_MS = 5_000;
-const IDLE_SESSION_CACHE_REFRESH_MS = 30_000;
-const cachedHistoryPace = new Map<string, { intervalMs: number; signature: string }>();
-const cachedHistoryMarks = new WeakMap<CachedSessionState, string>();
 
 export interface LoadHistoryOptions {
   focusMessageId?: string;
@@ -49,18 +41,6 @@ export interface LoadAroundHistoryOptions {
   readonly sessionId: string;
   readonly options: LoadHistoryOptions;
   readonly authoritative: Promise<ReadonlySet<string>>;
-}
-
-export interface LiveSessionSnapshot {
-  runId?: string | null;
-  sessionId: string;
-  status?: string | null;
-}
-
-export interface CachedHistoryRefreshOptions {
-  force?: boolean;
-  minIntervalMs?: number;
-  now?: number;
 }
 
 function historyWindow(options: LoadHistoryOptions | LoadHistoryPageOptions): HistoryWindow {
@@ -86,24 +66,6 @@ function historyOptions(
   };
 }
 
-function activeCacheSessionIds(
-  runs: LiveSessionSnapshot[],
-  currentSessionId: string | null
-): string[] {
-  const ids = new Set<string>();
-  for (const run of runs) {
-    if (run.sessionId === currentSessionId) continue;
-    if (isForegroundRunStatus(run.status)) {
-      ids.add(run.sessionId);
-    }
-  }
-  return [...ids];
-}
-
-function cachedHistoryRefreshSessionIds(runs: LiveSessionSnapshot[]): string[] {
-  return activeCacheSessionIds(runs, getState().currentSessionId);
-}
-
 const EDGE = { first: "first", last: "last" } as const;
 type Edge = (typeof EDGE)[keyof typeof EDGE];
 
@@ -119,90 +81,28 @@ function historyBoundaryId(s: ReturnType<typeof getState>, edge: Edge): string |
   return null;
 }
 
-export async function refreshCachedSessionHistory(
-  sessionId: string,
-  options: CachedHistoryRefreshOptions = {}
-): Promise<boolean> {
-  const now = options.now ?? Date.now();
-  const minIntervalMs =
-    options.minIntervalMs ??
-    cachedHistoryPace.get(sessionId)?.intervalMs ??
-    ACTIVE_SESSION_CACHE_REFRESH_MS;
-  const lastRefreshedAt = cachedHistoryRefreshedAt.get(sessionId) ?? 0;
-  if (!options.force && lastRefreshedAt > 0 && now - lastRefreshedAt < minIntervalMs) return false;
-
+export async function refreshCachedSessionHistory(sessionId: string): Promise<boolean> {
   const existingRefresh = cachedHistoryRefreshes.get(sessionId);
   if (existingRefresh) return existingRefresh;
 
   const task = (async () => {
-    if (!options.force && (await cachedHistoryUnchanged(sessionId))) {
-      cachedHistoryRefreshedAt.set(sessionId, Date.now());
-      const pace = cachedHistoryPace.get(sessionId);
-      if (pace !== undefined)
-        cachedHistoryPace.set(sessionId, {
-          ...pace,
-          intervalMs: Math.min(pace.intervalMs * 2, IDLE_SESSION_CACHE_REFRESH_MS)
-        });
-      return false;
-    }
     const history = await getChatHistoryApi({ sessionId, limit: HISTORY_PAGE_LIMIT });
     const current = getState();
     if (current.currentSessionId === sessionId) return false;
     const existing = current.sessionCache.get(sessionId);
     const entry = cachedSessionFromHistory(sessionId, history, existing);
-    cachedHistoryMarks.set(entry, historyMark(history));
     const sessionCache = new Map(current.sessionCache);
     putSessionCache(sessionCache, sessionId, entry, current, [current.currentSessionId]);
     setState({ sessionCache });
-    cachedHistoryRefreshedAt.set(sessionId, Date.now());
-    const signature = JSON.stringify([
-      history.messages.length,
-      history.messages.at(-1)?.message_id ?? null,
-      history.active_work_tail.kind === ACTIVE_WORK.running
-        ? history.active_work_tail.work.messages.length
-        : null,
-      history.runtime
-    ]);
-    const pace = cachedHistoryPace.get(sessionId);
-    cachedHistoryPace.set(sessionId, {
-      signature,
-      intervalMs:
-        pace?.signature === signature
-          ? Math.min(pace.intervalMs * 2, IDLE_SESSION_CACHE_REFRESH_MS)
-          : ACTIVE_SESSION_CACHE_REFRESH_MS
-    });
     return true;
   })()
-    .catch((error) => {
-      if (options.force) throw error;
-      return false;
-    })
+    .catch(() => false)
     .finally(() => {
       cachedHistoryRefreshes.delete(sessionId);
     });
 
   cachedHistoryRefreshes.set(sessionId, task);
   return task;
-}
-
-async function cachedHistoryUnchanged(sessionId: string): Promise<boolean> {
-  const cached = getState().sessionCache.get(sessionId);
-  const mark = cached === undefined ? undefined : cachedHistoryMarks.get(cached);
-  if (mark === undefined) return false;
-  const probe = await getChatHistoryApi({ sessionId, limit: 1 });
-  return historyMark(probe) === mark && getState().sessionCache.get(sessionId) === cached;
-}
-
-function historyMark(history: HistoryResponse): string {
-  return JSON.stringify([history.runtime, history.context_budget]);
-}
-
-export async function refreshCachedActiveSessionHistories(
-  runs: LiveSessionSnapshot[],
-  options: CachedHistoryRefreshOptions = {}
-): Promise<void> {
-  const sessionIds = cachedHistoryRefreshSessionIds(runs);
-  await Promise.all(sessionIds.map((sessionId) => refreshCachedSessionHistory(sessionId, options)));
 }
 
 export async function loadAroundHistory({

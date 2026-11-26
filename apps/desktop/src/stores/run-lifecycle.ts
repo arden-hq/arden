@@ -31,6 +31,23 @@ export type RunLifecyclePatch = Partial<
     >
 >;
 
+type SessionRunningState = Pick<State, "currentSessionId" | "running" | "activeRunSessionIds">;
+
+export function selectIsSessionRunning(
+  state: SessionRunningState,
+  sessionId: string | null | undefined
+): boolean {
+  if (sessionId == null) return false;
+  if (sessionId === state.currentSessionId) return state.running;
+  return state.activeRunSessionIds.has(sessionId);
+}
+
+export function selectCurrentSessionRunning(state: SessionRunningState): boolean {
+  return state.currentSessionId === null
+    ? state.running
+    : selectIsSessionRunning(state, state.currentSessionId);
+}
+
 export function focusedApprovalPending(
   state: Pick<State, "focusedApproval">,
   approvals: readonly ApprovalState[]
@@ -356,7 +373,7 @@ function matchesCurrentRun(state: State, run: RunStatusSnapshot): boolean {
   if (state.currentRunId && state.currentRunId !== run.runId) return false;
   if (state.currentTurnId !== null && state.currentTurnId !== run.turnId) return false;
   if (state.currentRunId) return true;
-  return state.running && state.activeRunSessionIds.has(run.sessionId);
+  return selectCurrentSessionRunning(state);
 }
 
 function hasMismatchedCurrentTurn(state: State, run: RunStatusSnapshot): boolean {

@@ -17,6 +17,7 @@ import {
 } from "@/stores/message-types";
 import type { WorkPeekState } from "@/stores/peek-types";
 import { turnMeta } from "@/stores/turn-meta";
+import { selectCurrentSessionRunning } from "@/stores/run-lifecycle";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
 export type PeekTarget = Pick<WorkPeekState, "turnId" | "replyId">;
@@ -162,7 +163,7 @@ export function selectPeekRunning(state: State, peek: PeekTarget): boolean {
   const now = state.currentTurnId;
   return (
     peek.replyId === null &&
-    state.running &&
+    selectCurrentSessionRunning(state) &&
     now !== null &&
     spanOf(state, peek).turnIds.includes(now)
   );

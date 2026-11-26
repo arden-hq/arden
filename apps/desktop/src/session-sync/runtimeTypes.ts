@@ -124,6 +124,7 @@ export type WatchdogSlot<Content, EventPayload, TimerHandle> =
 export interface RecoveryEpisode<TimerHandle> {
   deadline: RecoveryDeadline<TimerHandle>;
   attempts: number;
+  coldResumeAttempts: number;
   failure: SessionSyncTransportFailure;
   retry: TimerHandle | undefined;
   failed: boolean;

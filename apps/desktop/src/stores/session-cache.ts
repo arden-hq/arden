@@ -7,6 +7,7 @@ import { createInitialSessionViewState } from "@/stores/session-view";
 import { isActivityContinuationMessage } from "@/domain/chat/messageVisibility";
 import { mergeSourceRefs } from "@/stores/sourceRefs";
 import { emptyLocalTranscript } from "@/stores/local-transcript";
+import { selectIsSessionRunning } from "@/stores/run-lifecycle";
 
 export const initialUsage: SessionUsage = {
   contextInputTokens: 0,
@@ -75,7 +76,7 @@ export function putSessionCache(
   cache: Map<string, CachedSessionState>,
   sessionId: string,
   view: CachedSessionState,
-  state: Pick<State, "activeRunSessionIds">,
+  state: Pick<State, "currentSessionId" | "running" | "activeRunSessionIds">,
   keep: ReadonlyArray<string | null> = []
 ): void {
   cache.delete(sessionId);
@@ -85,7 +86,7 @@ export function putSessionCache(
   for (const [id, entry] of cache) {
     if (excess <= 0) return;
     if (id === sessionId || keep.includes(id)) continue;
-    if (state.activeRunSessionIds.has(id)) continue;
+    if (selectIsSessionRunning(state, id)) continue;
     if (!evictable(entry)) continue;
     cache.delete(id);
     excess -= 1;
@@ -94,7 +95,6 @@ export function putSessionCache(
 
 function evictable(entry: CachedSessionState): boolean {
   return (
-    !entry.running &&
     !entry.blockingWork &&
     entry.editingId === null &&
     entry.stoppingRunId === null &&

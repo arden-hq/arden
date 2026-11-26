@@ -3,7 +3,6 @@ import { startOwnerPresence } from "./ownerPresence";
 import { startVisiblePoll } from "@/lib/dom/visiblePoll";
 import { serviceBridge } from "@/lib/desktop/bridge";
 import { fetchSpacesOverview, refreshSpaceRecords } from "@/actions/spaces/records";
-import { prefetchSpacesWhenIdle } from "@/actions/prefetch";
 import { checkHealth } from "@/api/core";
 import { setDefaultApprovalMode } from "@/api/permissions";
 import { legacyApprovalMode, persistPrefs } from "@/stores/prefs";
@@ -26,9 +25,7 @@ let refreshInFlight: Promise<void> | null = null;
 
 async function runRefresh(): Promise<void> {
   const s = getState();
-  void fetchSpacesOverview().then((loaded) => {
-    if (loaded) prefetchSpacesWhenIdle();
-  });
+  void fetchSpacesOverview();
   void refreshSpaceRecords().catch((error: unknown) =>
     console.warn("[arden] space list unavailable", error)
   );
