@@ -53,7 +53,7 @@ import type { AgentOutputOptions } from "./structured-output.js"
 import { hookCall, invoke } from "./guards.js"
 import { decodeMessages } from "../internal/validate.js"
 import { carryLoadedTools, preloadRecord, toolsChangedRecord } from "./tool-records.js"
-import { makeHistoryJournal, type HistoryJournal } from "./history-journal.js"
+import { makeHistoryBuffer, type HistoryBuffer } from "./history-journal.js"
 import { stopForBudget } from "./run-cost.js"
 
 export type AgentCostGetter = number | PromiseLike<number> | (() => number | PromiseLike<number>)
@@ -95,8 +95,8 @@ interface RunState {
 
 export interface Run {
   readonly wiring: AgentWiring
-  readonly messages: ChatMessage[]
-  readonly history: HistoryJournal
+  readonly messages: ReadonlyArray<ChatMessage>
+  readonly history: HistoryBuffer
   readonly state: RunState
   readonly budget: RunBudget
   readonly signal: AbortSignal
@@ -133,8 +133,7 @@ export const makeRun = (input: {
   readonly tryEmit: ((event: AgentEvent) => boolean) | undefined
 }): Run => {
   const { wiring, signal, output } = input
-  const history = makeHistoryJournal(decodeMessages(input.sourceMessages))
-  const { messages } = history
+  const history = makeHistoryBuffer(decodeMessages(input.sourceMessages))
   const state: RunState = {
     inputAdmission: { pending: false },
     startedAtMs: invoke("clock", wiring.clock),
@@ -169,7 +168,7 @@ export const makeRun = (input: {
   signal.addEventListener("abort", stopBackground, { once: true })
   toolsController.signal.addEventListener("abort", stopBackground, { once: true })
   const background = new BackgroundTools({
-    messages,
+    history,
     signal,
     clock: () => invoke("clock", wiring.clock),
     graceMs: wiring.config.backgroundGraceMs,
@@ -179,9 +178,10 @@ export const makeRun = (input: {
         hookCall("onCheckpoint", () => wiring.hooks.onCheckpoint?.(current, change))
       ),
     stop: stopBackground,
-    execute: ({ call, messages: isolated, metas, recovered, rejection }) =>
+    execute: ({ call, messages: isolated, appendMessages, metas, recovered, rejection }) =>
       runTools(run, recovered === undefined ? [call] : [], [call.toolCall], metas, {
         messages: isolated,
+        ...(appendMessages === undefined ? {} : { appendMessages }),
         signal: run.backgroundSignal,
         ...(rejection === undefined ? {} : { rejection }),
         ...(recovered === undefined
@@ -191,7 +191,9 @@ export const makeRun = (input: {
   })
   const run: Run = {
     wiring,
-    messages,
+    get messages() {
+      return history.messages
+    },
     history,
     state,
     budget: wiring.budget ?? makeRunBudget(),
@@ -219,9 +221,12 @@ export const prepare = async (
   run: Run,
   { contextOverflow = false }: { readonly contextOverflow?: boolean } = {}
 ): Promise<StepView> => {
-  const { wiring, state, messages } = run
+  const { wiring, state } = run
   const entries = await wiring.toolset.entries()
-  const loaded = new Set([...(await wiring.toolset.loadedNames()), ...loadedToolNames(messages)])
+  const loaded = new Set([
+    ...(await wiring.toolset.loadedNames()),
+    ...loadedToolNames(run.messages)
+  ])
   const visible: Array<ToolDeclaration> = []
   const deferred: Array<ToolDeclaration> = []
   for (const entry of entries) {
@@ -241,7 +246,7 @@ export const prepare = async (
   const changed = searches ? toolsChangedRecord(state.deferredNames, deferred) : undefined
   state.deferredNames = new Set(deferred.map((tool) => tool.name))
   if (changed !== undefined) {
-    messages.push(changed)
+    run.history.append(changed)
     for (const name of changed.removed_tools ?? []) loaded.delete(name)
   }
   const preload =
@@ -249,12 +254,12 @@ export const prepare = async (
       ? preloadRecord(wiring.preloadTools, deferred, loaded)
       : undefined
   if (preload !== undefined) {
-    messages.push(preload)
+    run.history.append(preload)
     for (const name of preload.loaded_tools ?? []) loaded.add(name)
   }
   const request: ModelRequest = {
     step: state.step,
-    messages,
+    messages: run.messages,
     model: wiring.config.model,
     ...(wiring.config.maxOutputTokens === undefined
       ? {}
@@ -277,10 +282,10 @@ export const prepare = async (
     entries
   })
   const carried =
-    prepared.compactionReplacement !== undefined && prepared.compactionReplacement !== messages
+    prepared.compactionReplacement !== undefined && prepared.compactionReplacement !== run.messages
       ? carryLoadedTools(decodeMessages(prepared.compactionReplacement), loaded, prepared)
       : undefined
-  if (carried !== undefined) messages.splice(0, messages.length, ...carried.history)
+  if (carried !== undefined) run.history.replace(carried.history)
   const metas = new Map(entries.map((entry) => [entry.meta.name, entry.meta]))
   return {
     overflowAnswered: contextOverflow && shaped.contextOverflow !== true,
@@ -324,7 +329,7 @@ export const callModel = async (
   view: StepView,
   instruction: string | null = null
 ): Promise<ModelTurnOutput> => {
-  const { wiring, state, messages } = run
+  const { wiring, state } = run
   const requestSnapshot = [...view.messages]
   const requestMessages =
     instruction === null ? requestSnapshot : withBudgetReminder(requestSnapshot, instruction)
@@ -346,7 +351,7 @@ export const callModel = async (
             await hookCall("getPendingMessages", () => wiring.hooks.getPendingMessages?.() ?? [])
           )
           steeringInput.push(...pending)
-          messages.push(...pending)
+          run.history.append(...pending)
           if (pending.length > 0)
             await run.history.checkpoint((current, change) =>
               hookCall("onCheckpoint", () => wiring.hooks.onCheckpoint?.(current, change))
@@ -374,9 +379,10 @@ export const callModel = async (
     run,
     view,
     canStart: async () => (await stopForBudget(run)) === null,
-    execute: (call, isolated) =>
+    execute: (call, isolated, appendMessages) =>
       runTools(run, [call], [call.toolCall], view.metas, {
         messages: isolated,
+        appendMessages,
         foreground: true
       })
   })
@@ -389,7 +395,7 @@ export const callModel = async (
       ),
     provider: wiring.provider,
     request,
-    history: messages,
+    history: run.history,
     metas: view.metas,
     emit: (event) => run.emit(event),
     ...(wiring.toolset.displayTitle === undefined
@@ -431,7 +437,8 @@ export const runTools = async (
   rawCalls: ReadonlyArray<ToolCall>,
   metas: ReadonlyMap<string, ToolMeta>,
   options: {
-    readonly messages?: ChatMessage[]
+    readonly messages?: ReadonlyArray<ChatMessage>
+    readonly appendMessages?: (...messages: ReadonlyArray<ChatMessage>) => void
     readonly recoveredResults?: ReadonlyMap<string, Required<ToolResult>>
     readonly rejection?: ToolResult
     readonly foreground?: boolean
@@ -452,6 +459,7 @@ export const runTools = async (
   }
   const output = await dispatchToolCalls({
     messages: options.messages ?? run.messages,
+    appendMessages: options.appendMessages ?? run.history.append,
     calls,
     rawCalls,
     metas,

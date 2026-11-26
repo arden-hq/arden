@@ -14,6 +14,7 @@ import type {
   ToolResult
 } from "../contracts/tools.js"
 import { normalizeToolResult } from "../internal/validate.js"
+import type { HistoryBuffer } from "./history-journal.js"
 
 const JOB_STATE = { running: "running", settled: "settled", failed: "failed" } as const
 
@@ -49,7 +50,7 @@ export class BackgroundTools {
 
   constructor(
     private readonly options: {
-      readonly messages: ChatMessage[]
+      readonly history: HistoryBuffer
       readonly signal: AbortSignal
       readonly clock: () => number
       readonly graceMs: number
@@ -58,7 +59,8 @@ export class BackgroundTools {
       readonly stop: () => void
       readonly execute: (input: {
         readonly call: PendingToolCall
-        readonly messages: ChatMessage[]
+        readonly messages: ReadonlyArray<ChatMessage>
+        readonly appendMessages?: (...messages: ReadonlyArray<ChatMessage>) => void
         readonly metas: ReadonlyMap<string, ToolMeta>
         readonly recovered?: Required<ToolResult>
         readonly rejection?: ToolResult
@@ -90,7 +92,7 @@ export class BackgroundTools {
     for (const call of calls.slice(available)) {
       const output = await this.options.execute({
         call,
-        messages: this.options.messages,
+        messages: this.options.history.messages,
         metas: input.metas,
         rejection: capacityRejection
       })
@@ -119,19 +121,19 @@ export class BackgroundTools {
     for (const call of input.calls) {
       if (this.jobs.has(call.toolCall.id)) continue
       const id = call.toolCall.id
-      if (this.options.messages.some((message) => isLaunchReceipt(message, id))) {
+      if (this.options.history.messages.some((message) => isLaunchReceipt(message, id))) {
         if (input.recovered === undefined)
           throw new AgentInvariantError(`Background tool call id was reused: ${id}`)
         continue
       }
-      this.options.messages.push(launchReceipt(id))
+      this.options.history.append(launchReceipt(id))
     }
     await this.options.checkpoint()
     for (const call of input.calls) {
       const id = call.toolCall.id
       if (this.jobs.has(id)) continue
-      const isolated = [...this.options.messages]
-      const offset = isolated.length
+      const snapshot = this.options.history.messages
+      const produced: ChatMessage[] = []
       const claimed = input.claimed?.get(id)
       const recovered =
         claimed === undefined
@@ -146,12 +148,15 @@ export class BackgroundTools {
           .then((result) =>
             this.options.execute({
               call,
-              messages: isolated,
+              messages: snapshot,
+              appendMessages: (...items) => {
+                produced.push(...items)
+              },
               metas: input.metas,
               ...(result === undefined ? {} : { recovered: result })
             })
           )
-          .then((output) => ({ output, messages: isolated.slice(offset) })),
+          .then((output) => ({ output, messages: produced })),
         claimed?.stop ?? this.options.stop
       )
     }
@@ -236,7 +241,7 @@ export class BackgroundTools {
       if (job.state.kind === JOB_STATE.failed) throw job.state.cause
       if (job.state.kind === JOB_STATE.running) continue
       changed = true
-      this.options.messages.push(...job.state.outcome.messages)
+      this.options.history.append(...job.state.outcome.messages)
       completions.push(...job.state.outcome.output.completions)
       paused.push(...job.state.outcome.output.paused)
       this.jobs.delete(id)

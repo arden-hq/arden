@@ -88,7 +88,7 @@ const remainingWallTime = (run: Run): { readonly maxWaitMs?: number } => {
 }
 
 const step = async (run: Run): Promise<StepOutcome> => {
-  const { wiring, state, messages } = run
+  const { wiring, state } = run
   const settled = await run.background.drain({ grace: true })
   if (settled.completions.length > 0)
     state.noProgressSteps = nextNoProgressCount(state.noProgressSteps, settled.completions)
@@ -105,7 +105,7 @@ const step = async (run: Run): Promise<StepOutcome> => {
   }
   const drained = await drainPending(run)
   state.inputAdmission = { pending: false }
-  const newest = messages.at(-1)
+  const newest = run.messages.at(-1)
   if (
     drained === 0 &&
     state.modelTurnCount === 0 &&
@@ -144,7 +144,7 @@ const step = async (run: Run): Promise<StepOutcome> => {
   if (afterModelBudgetStop !== null) {
     if (rawCalls.length > 0) {
       invoke("policy.budgetDenialContent", () => {
-        appendBudgetDenials(messages, undispatched, afterModelBudgetStop, wiring.config.policy)
+        appendBudgetDenials(run.history, undispatched, afterModelBudgetStop, wiring.config.policy)
       })
     }
     await finalize(run, state.resultText, afterModelBudgetStop, state.step)
@@ -158,7 +158,7 @@ const step = async (run: Run): Promise<StepOutcome> => {
       state.outputLimitContinuations < maxOutputLimitContinuations
     ) {
       state.outputLimitContinuations += 1
-      appendOutputLimitContinuation(messages, undispatched)
+      appendOutputLimitContinuation(run.history, undispatched)
       state.step += 1
       await stepFinished(run)
       return STEP_OUTCOME.continue
@@ -166,7 +166,7 @@ const step = async (run: Run): Promise<StepOutcome> => {
     if (rawCalls.length > 0) {
       invoke("policy.budgetDenialContent", () => {
         appendBudgetDenials(
-          messages,
+          run.history,
           undispatched,
           StopReason.MAX_OUTPUT_LENGTH,
           wiring.config.policy
@@ -215,7 +215,7 @@ const settleTextTurn = async (
   message: ProviderMessage,
   turnStart: number
 ): Promise<StepOutcome> => {
-  const { wiring, state, messages } = run
+  const { wiring, state } = run
   const providerCalls = message.provider_tool_calls ?? []
   const deferredNames = new Set(view.deferredTools.map((tool) => tool.name))
   const providerLoaded = await loadDeferredCalls({
@@ -273,7 +273,7 @@ const settleTextTurn = async (
       wiring.hooks.checkFinalText?.(finalText)
     )
     if (correction !== undefined) {
-      const rejected = messages
+      const rejected = run.messages
         .slice(turnStart)
         .flatMap((record) =>
           record.role === ROLE.assistant && typeof record.message_id === "string"
@@ -281,7 +281,7 @@ const settleTextTurn = async (
             : []
         )
       const correctionId = messageId("text")
-      messages.push({
+      run.history.append({
         ...harnessNotice("final_text_check", correction, correctionId),
         rejected_message_ids: rejected
       })
@@ -302,7 +302,7 @@ const settleTextTurn = async (
     if ("issues" in validated) {
       if (!state.outputCorrectionUsed) {
         state.outputCorrectionUsed = true
-        messages.push(harnessNotice("output_schema", correctionContent(validated.issues)))
+        run.history.append(harnessNotice("output_schema", correctionContent(validated.issues)))
         state.step += 1
         await stepFinished(run)
         return STEP_OUTCOME.continue
@@ -325,7 +325,7 @@ const runToolTurn = async (
   view: StepView,
   message: ProviderMessage
 ): Promise<StepOutcome> => {
-  const { wiring, state, messages } = run
+  const { wiring, state } = run
   const rawCalls = message.tool_calls ?? []
   const { calls, deferredNames } = admitToolCalls({
     rawCalls,
@@ -369,7 +369,7 @@ const runToolTurn = async (
   const reserved = await run.budget.reserveToolCalls(others.length, wiring.config.maxToolCalls)
   if (!reserved) {
     invoke("policy.budgetDenialContent", () => {
-      appendBudgetDenials(messages, othersRaw, StopReason.MAX_TOOL_CALLS, wiring.config.policy)
+      appendBudgetDenials(run.history, othersRaw, StopReason.MAX_TOOL_CALLS, wiring.config.policy)
     })
     await finalize(run, state.resultText, StopReason.MAX_TOOL_CALLS, state.step)
     return STEP_OUTCOME.done
@@ -430,7 +430,7 @@ const runToolTurn = async (
       const { toolSearch: _, ...searchless } = view
       const finalizeView: StepView = {
         ...searchless,
-        messages,
+        messages: run.messages,
         tools: [],
         deferredTools: [],
         toolChoice: ToolChoice.NONE

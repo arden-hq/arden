@@ -1,5 +1,5 @@
 import type { ChatMessage } from "../contracts/messages.js"
-import { decodeMessage } from "../internal/validate.js"
+import { decodeMessage, decodeMessages } from "../internal/validate.js"
 
 export const HISTORY_CHANGE_KIND = { append: "append", replace: "replace" } as const
 
@@ -16,8 +16,10 @@ export type HistoryChange =
       readonly messages: ReadonlyArray<ChatMessage>
     }
 
-export interface HistoryJournal {
-  readonly messages: ChatMessage[]
+export interface HistoryBuffer {
+  readonly messages: ReadonlyArray<ChatMessage>
+  readonly append: (...items: ReadonlyArray<ChatMessage>) => void
+  readonly replace: (items: ReadonlyArray<ChatMessage>) => void
   readonly checkpoint: (
     write: (messages: ReadonlyArray<ChatMessage>, change: HistoryChange) => Promise<void>
   ) => Promise<void>
@@ -35,10 +37,10 @@ const freezeMessage = (message: ChatMessage): ChatMessage => {
   return message
 }
 
-const ARRAY_LENGTH: keyof ChatMessage[] = "length"
+const cloneFrozen = (message: ChatMessage): ChatMessage => freezeMessage(structuredClone(message))
 
-export const makeHistoryJournal = (initial: ReadonlyArray<ChatMessage>): HistoryJournal => {
-  const target = initial.map((message) => freezeMessage(structuredClone(message)))
+export const makeHistoryBuffer = (initial: ReadonlyArray<ChatMessage>): HistoryBuffer => {
+  let entries: ReadonlyArray<ChatMessage> = Object.freeze(decodeMessages(initial).map(cloneFrozen))
   let revision = 0
   let replacement = 0
   let acknowledgedReplacement = -1
@@ -46,64 +48,45 @@ export const makeHistoryJournal = (initial: ReadonlyArray<ChatMessage>): History
   let pending: Promise<void> = Promise.resolve()
   let queued = 0
 
-  const messages = new Proxy(target, {
-    set(array, property, value, receiver) {
-      const oldLength = array.length
-      const index =
-        typeof property === "string" && /^(0|[1-9]\d*)$/.test(property)
-          ? Number(property)
-          : undefined
-      const changed = Reflect.set(
-        array,
-        property,
-        index === undefined ? value : freezeMessage(structuredClone(decodeMessage(value))),
-        receiver
-      )
-      if (!changed) return false
-      if (index !== undefined) {
-        revision += 1
-        if (index < oldLength) replacement += 1
-      } else if (property === ARRAY_LENGTH && value < oldLength) {
-        revision += 1
-        replacement += 1
-      }
-      return true
-    },
-    deleteProperty(array, property) {
-      const changed = Reflect.deleteProperty(array, property)
-      if (changed) {
-        revision += 1
-        replacement += 1
-      }
-      return changed
-    }
-  })
-
   return {
-    messages,
+    get messages(): ReadonlyArray<ChatMessage> {
+      return entries
+    },
+    append(...items) {
+      if (items.length === 0) return
+      const validated = items.map((item) => cloneFrozen(decodeMessage(item)))
+      entries = Object.freeze([...entries, ...validated])
+      revision += 1
+    },
+    replace(items) {
+      entries = Object.freeze(decodeMessages(items).map(cloneFrozen))
+      revision += 1
+      replacement += 1
+    },
     checkpoint(write) {
       const askedRevision = revision
       const askedReplacement = replacement
-      const askedLength = messages.length
+      const askedSnapshot = entries
       const run = async () => {
         const changedWhileQueued = revision !== askedRevision
         const capturedRevision = changedWhileQueued ? revision : askedRevision
         const capturedReplacement = changedWhileQueued ? replacement : askedReplacement
-        const capturedLength = changedWhileQueued ? messages.length : askedLength
+        const capturedSnapshot = changedWhileQueued ? entries : askedSnapshot
+        const capturedLength = capturedSnapshot.length
         const change: HistoryChange =
           !changedWhileQueued && capturedReplacement === acknowledgedReplacement
             ? {
                 kind: HISTORY_CHANGE_KIND.append,
                 revision: capturedRevision,
                 start: acknowledgedLength,
-                messages: messages.slice(acknowledgedLength, capturedLength)
+                messages: capturedSnapshot.slice(acknowledgedLength, capturedLength)
               }
             : {
                 kind: HISTORY_CHANGE_KIND.replace,
                 revision: capturedRevision,
-                messages: messages.slice()
+                messages: capturedSnapshot.slice()
               }
-        await write(target, change)
+        await write(capturedSnapshot, change)
         acknowledgedReplacement = capturedReplacement
         acknowledgedLength = capturedLength
       }

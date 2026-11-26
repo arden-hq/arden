@@ -19,7 +19,7 @@ export const drainPending = async (run: Run): Promise<number> => {
   if (pending.length === 0) return 0
   const valid = decodeMessages(pending)
   if (valid.some(isConversationalInput)) run.state.inputAdmission.pending = true
-  run.messages.push(...valid)
+  run.history.append(...valid)
   if (valid.some((message) => isOwnerMessage(run, message))) await announceInputTaken(run)
   return valid.length
 }

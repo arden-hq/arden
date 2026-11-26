@@ -2,6 +2,7 @@ import { MODEL_PROVIDER_PROTOCOL } from "../src/index.js"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { describe, expect, it } from "vitest"
 
+import { makeHistoryBuffer } from "../src/agent/history-journal.js"
 import { runModelTurn } from "../src/agent/model-turn.js"
 import { renderInteraction } from "../src/agent/interactions.js"
 import type { AssistantOutputPart, ChatMessage } from "../src/contracts/messages.js"
@@ -54,9 +55,9 @@ const run = (
   } = {}
 ) => {
   const events: AgentEvent[] = []
-  const history: ChatMessage[] = [userMessage()]
+  const buffer = makeHistoryBuffer([userMessage()])
   const request: ModelProviderRequest = {
-    messages: history,
+    messages: buffer.messages,
     renderInteraction,
     model: "fixture-model",
     tools: [],
@@ -67,14 +68,20 @@ const run = (
   const promise = runModelTurn({
     provider: { protocolVersion: MODEL_PROVIDER_PROTOCOL, stream: () => items },
     request,
-    history,
+    history: buffer,
     metas: options.metas ?? new Map(),
     ...(options.now === undefined ? {} : { now: options.now }),
     emit: async (event) => {
       events.push(event)
     }
   })
-  return { promise, events, history }
+  return {
+    promise,
+    events,
+    get history() {
+      return buffer.messages
+    }
+  }
 }
 
 describe("streaming projection and provider retry reset", () => {
