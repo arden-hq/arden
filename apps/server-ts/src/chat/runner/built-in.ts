@@ -1,4 +1,3 @@
-import { ContextExperiments } from "../../context/experiments.js"
 import { makeToolApprovalPolicy } from "../../tools/approval-policy.js"
 import { ApprovalPolicyStore } from "../../persistence/permissions/approval-policy.js"
 import { PermissionRules } from "../../persistence/permissions/rules.js"
@@ -93,14 +92,15 @@ const stoppedEarly = (reason: StopReason, maxRunSteps: number): string => {
 
 export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function* ({
   maxRunSteps,
+  memoryEnabled = true,
   userFacing,
   workFolder
 }: {
   readonly maxRunSteps: number
+  readonly memoryEnabled?: boolean
   readonly userFacing: boolean
   readonly workFolder: string | undefined
 }) {
-  const experiments = yield* ContextExperiments
   const dataRoot = yield* DataRoot
   const chat = yield* ChatWriteStore
   const transcript = yield* TranscriptQueries
@@ -114,8 +114,8 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
     work: yield* WorkStore,
     wiki: yield* Wiki,
     cliTools: yield* CliTools,
+    memoryEnabled,
     userFacing,
-    experiments,
     focusChoices: yield* FocusChoiceStore,
     answerBlocks: yield* AnswerBlockStore,
     chat,
@@ -233,11 +233,6 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
             Effect.gen(function* () {
               const policy = yield* services.runs.get(run.runId).pipe(Effect.flatMap(runPolicyOf))
               const origin = yield* sessionOrigin(run.sessionId, run.automationId)
-              experiments.begin(
-                run.sessionId,
-                run.runId,
-                origin.source === SESSION_ORIGIN_SOURCE.personal
-              )
               const authority = yield* boundAuthority(services.runs, run)
               const scoped = yield* registry.runToolset(
                 { ...run, policy, authority },

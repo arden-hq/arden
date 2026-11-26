@@ -122,8 +122,7 @@ it("scores whether a new chat is sent the pages that answer each question", asyn
         reader: "owner",
         spaceId: question.space_id ?? undefined,
         query: question.question,
-        memory,
-        measure: (_part, effect) => effect
+        memory
       })
       if (memoryContext.record.query === null)
         return yield* setupFault(`Memory recall failed on ${question.id}`)

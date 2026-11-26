@@ -103,8 +103,7 @@ const makeHandoff = Effect.fn("ContextCompaction.makeHandoff")(function* (
     reason,
     messagesBefore: snapshot.messages.length,
     messagesAfter: 1 + preservedTailIds.length,
-    preservedTailIds,
-    rehydrationState: null
+    preservedTailIds
   }
   const content = handoffContent({ ...snapshot, summary })
   const envelope: StoredMessageEnvelope = {
@@ -123,8 +122,7 @@ const makeHandoff = Effect.fn("ContextCompaction.makeHandoff")(function* (
       reason,
       messages_before: receipt.messagesBefore,
       messages_after: receipt.messagesAfter,
-      preserved_tail_ids: [...preservedTailIds],
-      rehydration: null
+      preserved_tail_ids: [...preservedTailIds]
     }
   }
   return {

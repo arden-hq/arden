@@ -1,11 +1,8 @@
-import type { TodoListItem } from "@arden-hq/protocol"
 import { SPACE_TASK_RUNS_IN, TASK_STATUS } from "@arden-hq/protocol/spaces/work"
-import { cutText } from "@arden-hq/std/text"
 import type { TaskRecord } from "../persistence/work/task-record.js"
 import type { TaskPatch } from "../persistence/work/task-patch.js"
 import { TASK_EXECUTION_RECEIPT, type TaskExecutionReceipt } from "../persistence/work/store.js"
 import { activityWords } from "../persistence/work/public.js"
-import { ORIGINAL_REQUEST, type OriginalRequest } from "../persistence/todos/items.js"
 import { taskHandle } from "./task-handle.js"
 import type { ServerRunContext } from "./run-context.js"
 
@@ -87,28 +84,3 @@ export const taskState = (run: ServerRunContext, task: TaskRecord): string =>
     ...(task.next_attempt_at === null ? [] : [`Next check: ${task.next_attempt_at}.`]),
     ...(task.body === null ? [] : ["", task.body])
   ].join("\n")
-
-const REQUEST_QUOTE_LIMIT = 2_000
-
-export const finishWarning = (
-  open: ReadonlyArray<TodoListItem>,
-  request: OriginalRequest | undefined
-): string =>
-  [
-    "Not finished: the Task is still open. Your todo list has open items:",
-    ...open.map((item) => `- [${item.status}] ${item.content}`),
-    ...(request === undefined ? [] : [requestLine(request)]),
-    "Do them, or mark each cancelled with its reason in todo_update, then finish. Calling task_finish again in this run closes it as it stands, with the open items listed as still open."
-  ].join("\n")
-
-const requestLine = (request: OriginalRequest): string => {
-  const text = cutText(request.text, REQUEST_QUOTE_LIMIT)
-  switch (request.kind) {
-    case ORIGINAL_REQUEST.message:
-      return `The request (user message ${request.messageId}): ${JSON.stringify(text)}`
-    case ORIGINAL_REQUEST.snapshot:
-      return `The Task as first written: ${JSON.stringify(text)}`
-    case ORIGINAL_REQUEST.current:
-      return `The Task: ${JSON.stringify(text)}`
-  }
-}

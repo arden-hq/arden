@@ -15,11 +15,8 @@ import {
   type RunAuthorityState
 } from "./run-context.js"
 import { hasPendingTaskApproval, hasPendingTaskQuestion } from "./task-question-state.js"
-import {
-  AUTOMATION_EVENT_TYPE,
-  AUTOMATION_OCCURRENCE,
-  type AutomationContextMode
-} from "@arden-hq/protocol/automations"
+import { AUTOMATION_OCCURRENCE, type AutomationContextMode } from "@arden-hq/protocol/automations"
+import { RUNS_ALONE } from "../automations/event-batch.js"
 import {
   batchAtClaim,
   heldBehindProducer,
@@ -452,7 +449,7 @@ export const makeAutomationJobClaim = ({
             const targetContext = context.trigger_context_snapshot
             const target =
               targetContext?.source === AUTOMATION_OCCURRENCE.event &&
-              targetContext.event_type === AUTOMATION_EVENT_TYPE.space_proposal_review_requested
+              targetContext.event_type === RUNS_ALONE
                 ? targetContext.context
                 : undefined
             const proposalId = target?.proposal_id

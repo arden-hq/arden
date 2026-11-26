@@ -1,7 +1,6 @@
 import { INTERACTION_SOURCE, ROLE } from "@arden-hq/std/message-vocabulary"
 import { isRecord } from "@arden-hq/std/json"
 import { DateTime, Option, Schema } from "effect"
-import { JsonObjectSchema } from "../json.js"
 
 export const TRANSCRIPT_RESULT_PREVIEW_CHARS = 240
 
@@ -13,7 +12,6 @@ export const isSessionHandoff = (kind: unknown): kind is typeof COMPACTION_KIND.
 export const SESSION_HANDOFF_MARKER = "[Session State Handoff]"
 
 const UniqueNonEmptyStringsSchema = Schema.Array(Schema.NonEmptyString).check(Schema.isUnique())
-const jsonEquivalent = Schema.toEquivalence(Schema.Json)
 
 export const MessageRoleSchema = Schema.Literals([
   "system",
@@ -130,8 +128,7 @@ const CompactionReceiptDraftSchema = Schema.Struct({
   messagesAfter: Schema.Natural,
   preservedTailIds: UniqueNonEmptyStringsSchema,
   toolResultRefs: Schema.optionalKey(UniqueNonEmptyStringsSchema),
-  backgroundResultRefs: Schema.optionalKey(UniqueNonEmptyStringsSchema),
-  rehydrationState: Schema.NullOr(JsonObjectSchema)
+  backgroundResultRefs: Schema.optionalKey(UniqueNonEmptyStringsSchema)
 })
 
 const TranscriptMessageDraftFields = Schema.Struct({
@@ -200,11 +197,7 @@ export const TranscriptMessageDraftSchema = TranscriptMessageDraftFields.check(
           encodedReceipt.reason !== receipt.reason ||
           !sameOptionalStrings(encodedReceipt.preserved_tail_ids, receipt.preservedTailIds) ||
           !sameOptionalStrings(encodedReceipt.tool_result_refs, receipt.toolResultRefs) ||
-          !sameOptionalStrings(
-            encodedReceipt.background_result_refs,
-            receipt.backgroundResultRefs
-          ) ||
-          !jsonEquivalent(encodedReceipt.rehydration ?? null, receipt.rehydrationState)
+          !sameOptionalStrings(encodedReceipt.background_result_refs, receipt.backgroundResultRefs)
         ) {
           issues.push({ path: ["envelope", "compaction"], issue: "must match the receipt" })
         }

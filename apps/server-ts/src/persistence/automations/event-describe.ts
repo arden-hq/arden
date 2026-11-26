@@ -1,6 +1,6 @@
 import { AUTOMATION_EVENT_TYPE, isAutomationEventType } from "@arden-hq/protocol/automations"
 
-import { type BatchedEvent } from "./event-batch.js"
+import { RUNS_ALONE, type BatchedEvent } from "./event-batch.js"
 import { iso } from "../../runtime/clock.js"
 import { readChangeArgs } from "../../lib/memory-link.js"
 import { readField, readText, readNumber, readFlag, readTexts } from "./event-context.js"
@@ -17,6 +17,19 @@ import {
 
 export const describe = (event: BatchedEvent): EventLines => {
   const queuedAt = Date.parse(event.queued_at)
+  const text = (path: string) => readText(event.context, path)
+  if (event.event_type === RUNS_ALONE) {
+    const proposalId = text("proposal_id") ?? "an offered proposal"
+    const revision = readNumber(event.context, "expected_revision")
+    return {
+      what: "The person asked for an explicit Task proposal recheck",
+      at: queuedAt,
+      source: `proposal ${jsonText(proposalId)}${revision === undefined ? "" : ` at revision ${revision}`}.`,
+      excerpt: [],
+      followUps: [],
+      note: "Review this proposal only. Revalidate its evidence and preserve the offer unless the evidence supports revision or retirement."
+    }
+  }
   if (!isAutomationEventType(event.event_type)) {
     return {
       what: `An event of type ${jsonText(event.event_type)} arrived`,
@@ -27,20 +40,7 @@ export const describe = (event: BatchedEvent): EventLines => {
       note: "No tool reads this event."
     }
   }
-  const text = (path: string) => readText(event.context, path)
   switch (event.event_type) {
-    case AUTOMATION_EVENT_TYPE.space_proposal_review_requested: {
-      const proposalId = text("proposal_id") ?? "an offered proposal"
-      const revision = readNumber(event.context, "expected_revision")
-      return {
-        what: "The person asked for an explicit Task proposal recheck",
-        at: queuedAt,
-        source: `proposal ${jsonText(proposalId)}${revision === undefined ? "" : ` at revision ${revision}`}.`,
-        excerpt: [],
-        followUps: [],
-        note: "Review this proposal only. Revalidate its evidence and preserve the offer unless the evidence supports revision or retirement."
-      }
-    }
     case AUTOMATION_EVENT_TYPE.chat_quiet: {
       const ref = text("chat.session_ref")
       const through = readNumber(event.context, "chat.through_sequence")

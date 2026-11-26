@@ -48,42 +48,6 @@ export const explanationText = (explanation: TodoExplanation): string | null =>
 export const explanationOf = (text: string | null): TodoExplanation =>
   text === null ? { kind: TODO_EXPLANATION.none } : { kind: TODO_EXPLANATION.given, text }
 
-export interface FinishRecord {
-  readonly item_id: string
-  readonly list: boolean
-  readonly open: number
-  readonly cancelled: number
-  readonly forced: boolean
-  readonly closed: boolean
-}
-
-export const finishDecision = ({
-  itemId,
-  items,
-  warned
-}: {
-  readonly itemId: string
-  readonly items: ReadonlyArray<TodoListItem> | undefined
-  readonly warned: boolean
-}):
-  | {
-      readonly kind: "warn"
-      readonly open: ReadonlyArray<TodoListItem>
-      readonly record: FinishRecord
-    }
-  | { readonly kind: "close"; readonly record: FinishRecord } => {
-  const open = (items ?? []).filter(isOpenTodo)
-  const record = {
-    item_id: itemId,
-    list: items !== undefined,
-    open: open.length,
-    cancelled: (items ?? []).filter((item) => item.status === TODO_STATUS.cancelled).length
-  }
-  if (open.length > 0 && !warned)
-    return { kind: "warn", open, record: { ...record, forced: false, closed: false } }
-  return { kind: "close", record: { ...record, forced: open.length > 0, closed: true } }
-}
-
 export const planGaps = (items: ReadonlyArray<TodoListItem>): ReadonlyArray<string> =>
   items.flatMap((item) => {
     if (item.status === TODO_STATUS.cancelled)
@@ -95,7 +59,7 @@ export const planGaps = (items: ReadonlyArray<TodoListItem>): ReadonlyArray<stri
     return isOpenTodo(item) ? [`${item.content} (left open)`] : []
   })
 
-export const ORIGINAL_REQUEST = {
+const ORIGINAL_REQUEST = {
   message: "message",
   snapshot: "snapshot",
   current: "current"

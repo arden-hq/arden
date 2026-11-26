@@ -1,5 +1,4 @@
 import { newChat } from "./fixtures/new-chat.js"
-import { contextDecoders, contextRoutes } from "@arden-hq/protocol/context"
 import { daemonDecoders, LOCAL_CAPABILITY_HEADER } from "@arden-hq/protocol/daemon"
 import { permissionDecoders } from "@arden-hq/protocol/permissions"
 import { Schema } from "effect"
@@ -208,9 +207,9 @@ it("a configured server starts with its settings in place and publishes its acce
       await created.json()
     )
     expect(
-      contextDecoders.experiments(await get(contextRoutes.experiments(session.session_id)))
-        .selection
-    ).toMatchObject({ memory: false, threads: false, skills: true })
+      (await configured.request(`/context/experiments/${encodeURIComponent(session.session_id)}`))
+        .status
+    ).toBe(404)
   } finally {
     await configured.stop()
     await expect(readFile(configured.accessFile, "utf8")).rejects.toThrow()

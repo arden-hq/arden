@@ -50,7 +50,6 @@ export const AUTOMATION_EVENT_TYPE = {
   automation_run_ended: "automation.run_ended",
   automation_system_run_ended: "automation.system_run_ended",
   ask_waiting: "ask.waiting",
-  space_proposal_review_requested: "space.proposal_review_requested",
   mcp_event: "mcp.event"
 } as const
 export type AutomationEventType = (typeof AUTOMATION_EVENT_TYPE)[keyof typeof AUTOMATION_EVENT_TYPE]
@@ -414,15 +413,6 @@ export const AUTOMATION_EVENTS: {
       { field: "app.server", label: "App", hint: "", type: "str", operators: TEXT_OPERATORS },
       { field: "app.event", label: "Event", hint: "", type: "str", operators: TEXT_OPERATORS }
     ]
-  },
-  "space.proposal_review_requested": {
-    event_type: "space.proposal_review_requested",
-    audience: "internal",
-    label: "Task proposal recheck",
-    name: "Task proposal recheck",
-    sentence: "Runs when the person asks Arden to recheck one offered Task proposal.",
-    each: "Task proposal recheck",
-    fields: []
   }
 }
 

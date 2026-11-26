@@ -71,7 +71,7 @@ interface JobRunRef {
   readonly chatSessionId: string | null
 }
 
-export const NO_CHAT_RUN: JobRunRef = { chatRunId: null, chatSessionId: null }
+const NO_CHAT_RUN: JobRunRef = { chatRunId: null, chatSessionId: null }
 
 export const blockedOutcome = (blocked: AutomationBlockedReport): "needs_you" | "blocked" =>
   blocked.kind === AUTOMATION_BLOCKED_KIND.needs_input

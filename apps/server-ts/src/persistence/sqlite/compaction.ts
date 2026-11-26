@@ -128,18 +128,6 @@ export const makeContextCompactionStore = ({
         valid
       )
     }
-    const rehydrationJson =
-      receipt.rehydrationState === null
-        ? null
-        : yield* encodeJson(JsonObjectSchema, receipt.rehydrationState).pipe(
-            Effect.mapError((cause) =>
-              error("commit", "invalid", "Compaction rehydration cannot be encoded", {
-                sessionId: valid.sessionId,
-                ...(valid.runId === undefined ? {} : { runId: valid.runId }),
-                cause
-              })
-            )
-          )
     return yield* writer
       .transact(
         Effect.gen(function* () {
@@ -226,10 +214,10 @@ export const makeContextCompactionStore = ({
           yield* sql`
         INSERT INTO chat_compactions (
           compaction_id, session_id, boundary_seq, messages_before, messages_after,
-          rehydration_state, created_at
+          created_at
         ) VALUES (
           ${receipt.compactionId}, ${valid.sessionId}, ${sequence}, ${receipt.messagesBefore},
-          ${receipt.messagesAfter}, ${rehydrationJson}, ${valid.handoff.envelope.created_at}
+          ${receipt.messagesAfter}, ${valid.handoff.envelope.created_at}
         )
       `.pipe(Effect.mapError(mapStorage("commit", "Could not persist compaction receipt", valid)))
 
