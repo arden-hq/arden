@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import { MemoryCaptureBatchSchema } from "../memory/store.js"
+import { AutomationBlockedKindSchema } from "./queue.js"
 import { JOB_RETRY_LADDER_MS } from "./retry-ladders.js"
 
 export const MAX_HANDLER_ITEM_ATTEMPTS = JOB_RETRY_LADDER_MS.length + 1
@@ -60,6 +61,11 @@ const itemFields = {
   skipped: Schema.Natural,
   input: HandlerItemInputSchema
 }
+const HandlerItemBlockedSchema = Schema.Struct({
+  kind: AutomationBlockedKindSchema,
+  reason: Schema.String
+})
+
 export const HandlerItemSchema = Schema.Union([
   Schema.Struct({
     ...itemFields,
@@ -70,7 +76,8 @@ export const HandlerItemSchema = Schema.Union([
     ...itemFields,
     phase: Schema.Literal(HANDLER_ITEM_PHASE.settled),
     runId: Schema.NonEmptyString,
-    failure: Schema.NullOr(Schema.NonEmptyString)
+    failure: Schema.NullOr(Schema.NonEmptyString),
+    blocked: Schema.optionalKey(HandlerItemBlockedSchema)
   })
 ])
 export type HandlerItem = typeof HandlerItemSchema.Type

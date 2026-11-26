@@ -76,6 +76,8 @@ export const runItemLoop = <K extends HandlerItemKind>(
       return finished(told ?? detail ?? loop.incomplete)
     })
     while (true) {
+      if (item?.phase === HANDLER_ITEM_PHASE.settled && item.blocked !== undefined)
+        return jobResult.blocked(item.blocked, loop.summary(item), run())
       if (item?.phase === HANDLER_ITEM_PHASE.settled && item.failure !== null)
         return yield* failed(item, item.failure)
       if (item?.phase !== HANDLER_ITEM_PHASE.pending) {
@@ -100,7 +102,11 @@ export const runItemLoop = <K extends HandlerItemKind>(
       lastRunId = outcome.item.runId
       if (outcome.state === HANDLER_OUTCOME.cancelled)
         return finished(outcome.detail ?? loop.cancelled, outcome.result ?? loop.summary(item))
-      if (outcome.state === HANDLER_OUTCOME.failed || outcome.state === HANDLER_OUTCOME.blocked) {
+      if (outcome.state === HANDLER_OUTCOME.blocked) {
+        item = yield* services.handlerItems.settleHandlerItem(job, outcome.item)
+        return jobResult.blocked(outcome.blocked, loop.summary(item), run())
+      }
+      if (outcome.state === HANDLER_OUTCOME.failed) {
         item = yield* services.handlerItems.settleHandlerItem(job, outcome.item)
         return yield* failed(outcome.item, outcome.detail)
       }

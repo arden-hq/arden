@@ -2,7 +2,11 @@ import { Clock, Effect, Schema } from "effect"
 import type { SqlClient } from "effect/unstable/sql"
 import type { JobLeaseRef } from "@arden-hq/jobs"
 import { isActiveRunStatus, RUN_STATUS } from "@arden-hq/protocol/runs"
-import { AUTOMATION_BLOCKED_KIND } from "../automations/queue.js"
+import {
+  AUTOMATION_BLOCKED_KIND,
+  isAutomationBlockedKind,
+  type AutomationBlockedReport
+} from "../automations/queue.js"
 import { HANDLER_ITEM_KIND, HANDLER_ITEM_PHASE } from "../automations/handler-item.js"
 import { AutomationStoreError } from "../automations/store.js"
 import { AutomationHandlerItems } from "../automations/handler-items.js"
@@ -71,6 +75,15 @@ const save = Effect.fn("HandlerItem.save")(function* (
 
 const HANDLER_TRANSITION = { settle: "settle", retry: "retry" } as const
 type HandlerTransition = (typeof HANDLER_TRANSITION)[keyof typeof HANDLER_TRANSITION]
+
+const blockedReport = (
+  kind: string | null,
+  reason: string | null
+): AutomationBlockedReport | undefined => {
+  if (!isAutomationBlockedKind(kind)) return undefined
+  const trimmed = reason?.trim()
+  return { kind, reason: trimmed === undefined || trimmed === "" ? "No reason given." : trimmed }
+}
 
 const streakItem = (data: HandlerItemData): string =>
   data.kind === HANDLER_ITEM_KIND.memory
@@ -141,9 +154,11 @@ export const makeHandlerItems = ({
             const observed = yield* sql<{
               readonly status: string
               readonly blocked_kind: string | null
+              readonly blocked_reason: string | null
               readonly detail: string | null
             }>`
         SELECT run.status, json_extract(sidecar.evidence_json, '$.automation_outcome.kind') AS blocked_kind,
+          json_extract(sidecar.evidence_json, '$.automation_outcome.reason') AS blocked_reason,
           COALESCE(json_extract(sidecar.evidence_json, '$.automation_outcome.reason'), run.error_message, run.stop_reason) AS detail
         FROM chat_runs AS run LEFT JOIN run_sidecars AS sidecar ON sidecar.run_id = run.run_id
         WHERE run.run_id = ${item.runId} AND run.session_id = ${item.input.sessionId}`
@@ -152,22 +167,28 @@ export const makeHandlerItems = ({
               return yield* failure("The handler Run has not finished")
             if (run.status === RUN_STATUS.cancelled)
               return yield* failure("Cancelled handler work cannot retry or consume evidence")
-            if (kind === HANDLER_TRANSITION.settle)
+            if (kind === HANDLER_TRANSITION.settle) {
+              const completed = run.status === RUN_STATUS.completed
+              const blocked = completed
+                ? blockedReport(run.blocked_kind, run.blocked_reason)
+                : undefined
+              if (blocked !== undefined)
+                return yield* save(sql, current, {
+                  ...item,
+                  phase: "settled",
+                  runId: item.runId,
+                  failure: null,
+                  blocked
+                })
               return yield* save(sql, current, {
                 ...item,
                 phase: "settled",
                 runId: item.runId,
-                reviewed:
-                  item.reviewed +
-                  (run.status === RUN_STATUS.completed && run.blocked_kind === null ? 1 : 0),
-                skipped:
-                  item.skipped +
-                  (run.status === RUN_STATUS.completed && run.blocked_kind === null ? 0 : 1),
-                failure:
-                  run.status === RUN_STATUS.completed && run.blocked_kind === null
-                    ? null
-                    : (run.detail ?? `Handler Run ${run.status}`)
+                reviewed: item.reviewed + (completed ? 1 : 0),
+                skipped: item.skipped + (completed ? 0 : 1),
+                failure: completed ? null : (run.detail ?? `Handler Run ${run.status}`)
               })
+            }
             if (
               run.status === RUN_STATUS.completed &&
               run.blocked_kind !== AUTOMATION_BLOCKED_KIND.transient
