@@ -147,6 +147,7 @@ export const loadSessionSnapshot = Effect.fn("SessionLifecycleEvents.loadSession
       parent: sessionParent({
         sessionId: row.parent_session_id,
         runId: row.parent_run_id,
+        turnId: row.parent_turn_id,
         toolCallId: row.parent_tool_call_id,
         messageId: row.parent_message_id,
         step: sessionParentStep(row)

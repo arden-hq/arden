@@ -1,4 +1,5 @@
 import { Effect, Schema, type SchemaAST } from "effect"
+import type { JsonRecord } from "../common/json.js"
 import type {
   SessionListResponse,
   CreateSessionResponse,
@@ -118,7 +119,7 @@ export const SessionListQuerySchema = Schema.Union(
   )
 )
 
-export const SessionListResponseSchema: Schema.Codec<SessionListResponse> = withExtras({
+export const SessionListResponseSchema: Schema.Codec<SessionListResponse, JsonRecord> = withExtras({
   sessions: Schema.Array(ListedSessionSchema),
   next: Schema.Union([
     Schema.Struct({ kind: Schema.Literal(SESSION_LIST_NEXT.end) }),
@@ -233,9 +234,10 @@ export const ArchivedSessionSchema = withExtras({
   parent: SessionParentSchema
 })
 
-export const ArchivedSessionsResponseSchema: Schema.Codec<ArchivedSessionsResponse> = withExtras({
-  sessions: Schema.Array(ArchivedSessionSchema)
-})
+export const ArchivedSessionsResponseSchema: Schema.Codec<ArchivedSessionsResponse, JsonRecord> =
+  withExtras({
+    sessions: Schema.Array(ArchivedSessionSchema)
+  })
 
 export const SessionLifecycleResponseSchema: Schema.Codec<SessionLifecycleResponse> = withExtras({
   status: Schema.Literals(["archived", "restored", "continued", "deleted"] as const),

@@ -68,6 +68,7 @@ export interface StoredSession {
   readonly originAutomationId: string | undefined
   readonly parentSessionId: string | undefined
   readonly parentRunId: string | undefined
+  readonly parentTurnId: string | undefined
   readonly parentToolCallId: string | undefined
   readonly parentMessageId: string | undefined
 }

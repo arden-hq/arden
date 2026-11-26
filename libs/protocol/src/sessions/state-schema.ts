@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { LINK } from "../common/links.js"
 import {
   SESSION_EXECUTION_LABEL,
@@ -96,6 +96,9 @@ export const SessionParentSchema = Schema.Union([
     kind: Schema.Literal(SESSION_PARENT.agent),
     session_id: Schema.NonEmptyString,
     run_id: Schema.NonEmptyString,
+    parent_turn_id: Schema.Union([Schema.NonEmptyString, Schema.Null]).pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed(null))
+    ),
     tool_call_id: Schema.NonEmptyString,
     step: Schema.Union([
       tagged(SESSION_PARENT_STEP.none),

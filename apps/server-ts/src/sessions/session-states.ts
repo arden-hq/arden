@@ -65,6 +65,7 @@ export const originAutomation = (automationId: string | Absent): LinkedAutomatio
 export const sessionParent = (parent: {
   readonly sessionId: string | Absent
   readonly runId: string | Absent
+  readonly turnId: string | Absent
   readonly toolCallId: string | Absent
   readonly messageId: string | Absent
   readonly step: SessionParentStep
@@ -81,6 +82,10 @@ export const sessionParent = (parent: {
       kind: SESSION_PARENT.agent,
       session_id: parent.sessionId,
       run_id: parent.runId,
+      parent_turn_id:
+        parent.turnId === null || parent.turnId === undefined || parent.turnId.length === 0
+          ? null
+          : parent.turnId,
       tool_call_id: parent.toolCallId,
       step: parent.step
     }

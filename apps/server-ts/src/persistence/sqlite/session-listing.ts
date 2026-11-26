@@ -1,7 +1,7 @@
 import { SESSION_LIST_SCOPE, SESSION_LIST_SORT } from "@arden-hq/protocol/sessions"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { latestSessionRunQuery } from "./session-latest-run.js"
-import { sessionOriginColumns, sessionParentStep } from "./session-origin.js"
+import { parentTurnIdQuery, sessionOriginColumns, sessionParentStep } from "./session-origin.js"
 import { sessionPresentations } from "./session-presentation.js"
 import { withFileNames } from "@arden-hq/protocol/chat"
 import { previewLine } from "../transcript/preview-line.js"
@@ -80,6 +80,7 @@ const storedSessionColumns = {
   origin_automation_id: nullableText,
   parent_session_id: nullableText,
   parent_run_id: nullableText,
+  parent_turn_id: nullableText,
   parent_tool_call_id: nullableText,
   parent_message_id: nullableText
 }
@@ -139,6 +140,7 @@ const storedSession = (
   originAutomationId: row.origin_automation_id ?? undefined,
   parentSessionId: row.parent_session_id ?? undefined,
   parentRunId: row.parent_run_id ?? undefined,
+  parentTurnId: row.parent_turn_id ?? undefined,
   parentToolCallId: row.parent_tool_call_id ?? undefined,
   parentMessageId: row.parent_message_id ?? undefined
 })
@@ -388,6 +390,7 @@ export const makeSessionListing = ({
              space_id, chat_model, session_type, origin_automation_id,
              parent_session_id, parent_run_id, parent_tool_call_id,
              parent_message_id,
+             ${reader.literal(parentTurnIdQuery("sessions"))} AS parent_turn_id,
              (SELECT message.search_text FROM session_messages AS message
               WHERE message.session_id = sessions.session_id
                 AND message.role IN (${ROLE.user}, ${ROLE.interaction})
