@@ -208,9 +208,9 @@ it("the Space detail lists every chat; only the model context keeps the 50 newes
       })
       expect(context?.view.chats.length).toBeGreaterThanOrEqual(49)
       expect(context?.view.chats.length).toBeLessThanOrEqual(50)
-      expect(
-        context?.view.chats.find((chat) => chat.session_id === newestSessionId)?.summary
-      ).toBe("Carried directly from Space detail.")
+      expect(context?.view.chats.find((chat) => chat.session_id === newestSessionId)?.summary).toBe(
+        "Carried directly from Space detail."
+      )
     })
   )
 })

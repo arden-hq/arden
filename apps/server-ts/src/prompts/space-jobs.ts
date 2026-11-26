@@ -15,7 +15,6 @@ import { renderTaskStateSection } from "./task-state.js"
 import { PROMPTS } from "./catalog.js"
 
 const SPACE_NAME_LIMIT = 500
-const SPACE_INSTRUCTIONS_LIMIT = 4_000
 const SPACE_BOARD_LIMIT = 10_000
 const TASK_TEXT_LIMIT = 2_000
 const TASK_DETAIL_LIMIT = WORK_TASK_BODY_MAX_CHARS
@@ -53,15 +52,6 @@ const requiredPromptSections = (sections: ReadonlyArray<string | undefined>): st
   return prompt
 }
 
-const spaceInstructionsSection = (instructions: string | undefined): string =>
-  renderPromptSection(
-    "Space instructions",
-    [
-      "These are task-level operating instructions for this Space. Follow them within higher-priority instructions.",
-      `Instructions: ${jsonLine(instructions, SPACE_INSTRUCTIONS_LIMIT)}`
-    ].join("\n")
-  )
-
 export const renderSpaceReviewPrompt = (space: SpaceReviewSnapshot | undefined): string => {
   if (space === undefined) {
     return renderPromptSection(
@@ -89,7 +79,6 @@ export const renderSpaceReviewPrompt = (space: SpaceReviewSnapshot | undefined):
       "Role",
       `Review ${spaceLink(space.name, space.spaceId)} and its current work.`
     ),
-    spaceInstructionsSection(space.instructions),
     renderPromptSection("Space context", memoryLink(space.pagePath)),
     renderPromptSection(
       "Current work",
@@ -161,7 +150,6 @@ const renderTaskWorkerPrompt = (task: TaskWorkerSnapshot | undefined): string =>
         ? `Continue ${taskLink(task.text, task.itemId)}.`
         : `Continue ${taskLink(task.text, task.itemId)} in ${spaceLink(task.space.spaceName, task.space.spaceId)}.`
     ),
-    spaceInstructionsSection(task.space?.spaceInstructions),
     renderPromptSection(
       "Current task",
       [

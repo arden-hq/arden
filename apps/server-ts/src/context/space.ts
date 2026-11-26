@@ -1,11 +1,13 @@
 import { RUN_PAGE, RUN_QUESTION_FILTER, RUN_QUESTION_STATE } from "@arden-hq/protocol/runs"
 import { Effect } from "effect"
+import { ACTOR, isUserAutomation, type Actor } from "../execution/authority.js"
+import { isSpaceWorkJob } from "../persistence/job-classification.js"
 import type { SpaceStore } from "../persistence/spaces/store.js"
 import type { WorkStore } from "../persistence/work/store.js"
 import type { MemoryTurn } from "../memory/service.js"
 import { PROMPTS } from "../prompts/catalog.js"
 import type { SpacePageInput } from "./memory-context.js"
-import type { SpaceView } from "./space-render.js"
+import { renderSpaceInstructionsSection, type SpaceView } from "./space-render.js"
 import { cutText } from "@arden-hq/std/text"
 import { renderPromptSection } from "../prompts/format.js"
 
@@ -114,3 +116,45 @@ export const spaceConversationContextSnapshot = Effect.fn("Context.spaceConversa
     Effect.logWarning("Space conversation context unavailable", cause).pipe(Effect.as(undefined))
   )
 )
+
+const receivesSpaceInstructions = (actor: Actor): boolean => {
+  switch (actor.kind) {
+    case ACTOR.person:
+    case ACTOR.unrecorded:
+      return false
+    case ACTOR.automation:
+      return isUserAutomation(actor) || isSpaceWorkJob(actor)
+    case ACTOR.taskWorker:
+    case ACTOR.spaceReview:
+      return true
+    case ACTOR.agent:
+      return actor.root !== ACTOR.unrecorded
+  }
+}
+
+export const spaceInstructionsContext = Effect.fn("Context.spaceInstructions")(function* ({
+  spaceId,
+  actor,
+  spaces,
+  sessionId,
+  runId
+}: {
+  readonly spaceId: string | undefined
+  readonly actor: Actor
+  readonly spaces: Pick<SpaceStore["Service"], "get">
+  readonly sessionId: string
+  readonly runId: string
+}) {
+  if (spaceId === undefined || !receivesSpaceInstructions(actor)) return undefined
+  return yield* spaces.get(spaceId).pipe(
+    Effect.map((found) => (found === null ? undefined : renderSpaceInstructionsSection(found))),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Space instructions unavailable", {
+        sessionId,
+        runId,
+        spaceId,
+        cause
+      }).pipe(Effect.as(undefined))
+    )
+  )
+})
