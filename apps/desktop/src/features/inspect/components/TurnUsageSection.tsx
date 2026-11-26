@@ -1,5 +1,3 @@
-import { type ContextRun } from "@arden-hq/protocol/context";
-import { getContextExperiments } from "@/api/contextExperiments";
 import { SectionGroup, Section, Stack, FactSummary } from "@/components/layout/Layout";
 import { Disclosure } from "@/components/ui/Disclosure";
 import { Fact, FactList } from "@/components/ui/FactList";
@@ -33,7 +31,6 @@ import { type DeveloperView, DEVELOPER_VIEW } from "@/features/inspect/lib/devel
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { useOnMount } from "@/lib/react/useOnMount";
-import { ContextControls, ContextTiming } from "@/features/inspect/components/ContextControls";
 
 const RUN_LIMIT = 10;
 const LIVE_GAP_MS = 2000;
@@ -53,37 +50,15 @@ export function TurnUsageSection({
   const tick = useThrottledTick(active && running ? usage : undefined, LIVE_GAP_MS);
   const read = useCachedRead(
     active ? sessionId : null,
-    async (id, signal) => {
-      const [usage, experiments] = await Promise.all([
-        getSessionUsageApi(id, RUN_LIMIT, signal),
-        getContextExperiments(id, signal)
-      ]);
-      return { usage, experiments };
-    },
+    (id, signal) => getSessionUsageApi(id, RUN_LIMIT, signal),
     { epoch: `${running}:${tick}` }
   );
-  const report = read.value?.usage.session_id === sessionId ? read.value.usage : undefined;
-  const experiments =
-    read.value?.experiments.sessionId === sessionId ? read.value.experiments : undefined;
+  const report = read.value?.session_id === sessionId ? read.value : undefined;
   const turns = useMemo(() => (report === undefined ? [] : turnUsage(report.runs)), [report]);
   return (
     <>
       {read.error !== null && <InlineError>{read.error.message}</InlineError>}
-      <SectionGroup hidden={view !== DEVELOPER_VIEW.controls}>
-        {controls}
-        {sessionId === null && (
-          <Text size="meta" tone="soft">
-            Open a chat for context controls.
-          </Text>
-        )}
-        {experiments && (
-          <ContextControls
-            key={experiments.sessionId}
-            report={experiments}
-            onSaved={read.refresh}
-          />
-        )}
-      </SectionGroup>
+      <SectionGroup hidden={view !== DEVELOPER_VIEW.controls}>{controls}</SectionGroup>
       <SectionGroup hidden={view !== DEVELOPER_VIEW.turns}>
         <Section
           label="Turns"
@@ -113,12 +88,7 @@ export function TurnUsageSection({
             </Text>
           )}
           {turns.map((turn, index) => (
-            <TurnBlock
-              key={turn.turnId}
-              turn={turn}
-              latest={index === 0}
-              diagnostics={experiments?.runs ?? []}
-            />
+            <TurnBlock key={turn.turnId} turn={turn} latest={index === 0} />
           ))}
           {sessionId !== null && (
             <Disclosure label="Chat ID">
@@ -146,15 +116,7 @@ function useThrottledTick(value: unknown, gapMs: number): number {
   return tick;
 }
 
-function TurnBlock({
-  turn,
-  latest,
-  diagnostics
-}: {
-  turn: TurnUsage;
-  latest: boolean;
-  diagnostics: readonly ContextRun[];
-}) {
+function TurnBlock({ turn, latest }: { turn: TurnUsage; latest: boolean }) {
   const duration = turn.wallMs === undefined ? "Running" : formatDurationFine(turn.wallMs);
   return (
     <Disclosure
@@ -189,12 +151,6 @@ function TurnBlock({
           </Fact>
           <Fact label="Output">{compactCount(turn.tokens.output)}</Fact>
         </FactSummary>
-        {turn.runs.map((run) => (
-          <ContextTiming
-            key={run.runId}
-            run={diagnostics.find((item) => item.runId === run.runId)}
-          />
-        ))}
         <Disclosure label="Model calls" defaultOpen>
           <DataTable label="Model calls" head={["Call", "In", "Cached", "Out", "Time"]}>
             {turn.calls.map((call, index) => (

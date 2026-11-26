@@ -68,7 +68,6 @@ const EVENT_PREDICATE: Record<AutomationEventType, string> = {
   "automation.system_run_ended": "ended",
   "capture.arrived": "was captured",
   "ask.waiting": "is still open",
-  "space.proposal_review_requested": "needs review",
   "mcp.event": "arrived"
 };
 

@@ -73,7 +73,6 @@ const EVENT_ICONS: Record<AutomationEventType, ArdenIcon> = {
   "automation.system_run_ended": Settings,
   "capture.arrived": Image,
   "ask.waiting": HelpCircle,
-  "space.proposal_review_requested": CheckList,
   "mcp.event": Zap
 };
 
