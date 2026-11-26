@@ -97,7 +97,6 @@ const routeCalls = (ids: FullSizeIds): Readonly<Record<string, ReadonlyArray<str
     "/embeddings/status": ["/embeddings/status"],
     "/local-models": ["/local-models"],
     "/model-endpoints": ["/model-endpoints"],
-    "/decisions/status": ["/decisions/status"],
     "/session/history": chats.map(
       (id) => `/session/history${q({ session_id: id, limit: "100", window: "latest" })}`
     ),

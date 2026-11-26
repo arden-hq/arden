@@ -3,6 +3,7 @@ import { OperationalEventSchema } from "@arden-hq/protocol/effect/daemon"
 import { describe, expect, it } from "vitest"
 import { eventsHandler } from "../src/automations/handlers/events.js"
 import { screenEventWake, type PrefilterFallback } from "../src/automations/prefilter.js"
+import { StructuredCompletionError } from "../src/models/structured-completion.js"
 import { AutomationId, EVENTS_AUTOMATION_ID } from "../src/persistence/automations/model.js"
 import type {
   AutomationJobLeaseRef,
@@ -55,12 +56,15 @@ const leaseWithEvents = (
 describe("prefilter fallback observability", () => {
   it("emits onFallback and reports fellBackCount even when every event fails open", async () => {
     const fallbacks: Array<PrefilterFallback> = []
-    const decisions = {
-      decide: () => Effect.succeed({ by: "default" as const, value: true })
+    const completion = {
+      run: () =>
+        Effect.fail(
+          new StructuredCompletionError({ reason: "unavailable", message: "Helper unavailable" })
+        )
     } as unknown as Parameters<typeof screenEventWake>[0]
 
     const result = await Effect.runPromise(
-      screenEventWake(decisions, undefined, {
+      screenEventWake(completion, undefined, {
         onFallback: (fallback) =>
           Effect.sync(() => {
             fallbacks.push(fallback)
@@ -99,20 +103,17 @@ describe("prefilter fallback observability", () => {
 
   it("counts only fell-back events in mixed wakes and does not fire onFallback when decisions succeed", async () => {
     const fallbacks: Array<PrefilterFallback> = []
-    const mixedDecisions = {
-      decide: (request: { readonly state: { readonly event: string } }) =>
-        request.state.event.includes("fallback")
-          ? Effect.succeed({ by: "default" as const, value: true })
-          : Effect.succeed({
-              by: "decision_model" as const,
-              value: request.state.event.includes("keep"),
-              backend: "test-backend",
-              probability: 0.95
-            })
+    const mixedCompletion = {
+      run: (request: { readonly user: string }) =>
+        request.user.includes("fallback")
+          ? Effect.fail(
+              new StructuredCompletionError({ reason: "provider", message: "Provider failed" })
+            )
+          : Effect.succeed({ matches: request.user.includes("keep") })
     } as unknown as Parameters<typeof screenEventWake>[0]
 
     const mixed = await Effect.runPromise(
-      screenEventWake(mixedDecisions, undefined, {
+      screenEventWake(mixedCompletion, undefined, {
         onFallback: (fallback) =>
           Effect.sync(() => {
             fallbacks.push(fallback)
@@ -129,6 +130,7 @@ describe("prefilter fallback observability", () => {
     expect(mixed.fellBackCount).toBe(1)
     expect(mixed.screen?.passed).toEqual(["e-keep", "e-fb"])
     expect(mixed.screen?.skipped.map((entry) => entry.key)).toEqual(["e-skip"])
+    expect(mixed.screen?.skipped[0]?.skip.backend).toBe("llm")
     expect(fallbacks).toEqual([
       {
         automationId: EVENTS_AUTOMATION_ID,
@@ -141,7 +143,7 @@ describe("prefilter fallback observability", () => {
 
     const cleanFallbacks: Array<PrefilterFallback> = []
     const clean = await Effect.runPromise(
-      screenEventWake(mixedDecisions, undefined, {
+      screenEventWake(mixedCompletion, undefined, {
         onFallback: (fallback) =>
           Effect.sync(() => {
             cleanFallbacks.push(fallback)

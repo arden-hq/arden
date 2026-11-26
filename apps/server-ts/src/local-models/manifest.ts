@@ -24,11 +24,6 @@ const ModelFileSchema = Schema.Struct({
   sha256: Sha256Schema
 })
 
-const ReadoutSchema = Schema.Struct({
-  type: Schema.Literal("native"),
-  statePrompt: Schema.Struct({ before: Schema.String, after: Schema.String })
-})
-
 const CommonFields = {
   id: Schema.String.check(Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u)),
   name: Schema.String.check(Schema.isMinLength(1)),
@@ -45,22 +40,15 @@ const CommonFields = {
   files: Schema.Array(ModelFileSchema).check(Schema.isMinLength(1))
 }
 
-const ModelManifestUnionSchema = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal("embedding"),
-    ...CommonFields,
-    dimensions: PositiveIntSchema,
-    pooling: Schema.Literals(["cls", "mean", "last"]),
-    prefixes: Schema.Struct({ query: Schema.String, document: Schema.String })
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("decision"),
-    ...CommonFields,
-    readout: ReadoutSchema
-  })
-])
+const EmbeddingManifestSchema = Schema.Struct({
+  kind: Schema.Literal("embedding"),
+  ...CommonFields,
+  dimensions: PositiveIntSchema,
+  pooling: Schema.Literals(["cls", "mean", "last"]),
+  prefixes: Schema.Struct({ query: Schema.String, document: Schema.String })
+})
 
-const fileIssue = (manifest: (typeof ModelManifestUnionSchema)["Type"]): string | undefined => {
+const fileIssue = (manifest: (typeof EmbeddingManifestSchema)["Type"]): string | undefined => {
   const roles = manifest.files.map((file) => file.role)
   const paths = manifest.files.map((file) => file.path)
   const projectors = roles.filter((role) => role === MODEL_FILE_ROLE.projector).length
@@ -77,7 +65,7 @@ const fileIssue = (manifest: (typeof ModelManifestUnionSchema)["Type"]): string 
   return undefined
 }
 
-export const ModelManifestSchema = ModelManifestUnionSchema.check(
+export const ModelManifestSchema = EmbeddingManifestSchema.check(
   Schema.makeFilter((manifest) => {
     const issue = fileIssue(manifest)
     return issue === undefined ? undefined : { path: ["files"], issue }

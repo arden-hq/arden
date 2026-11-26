@@ -20,12 +20,7 @@ import { embeddingModelsLayer } from "../embedding/models.js"
 import { LOCAL_EMBEDDING_MODELS } from "../local-models/catalog.js"
 import { llamaServerLayer } from "../local-models/llama-server.js"
 import { localEmbeddingSource } from "../local-models/local-embedding-model.js"
-import {
-  installedPresetModels,
-  isInstalled,
-  localDecisionEndpointLayer,
-  localModelsLayer
-} from "../local-models/service.js"
+import { installedPresetModels, isInstalled, localModelsLayer } from "../local-models/service.js"
 import { wikiEmbeddingIndexLayer } from "../embedding/wiki-index.js"
 import type { ServerConfigShape } from "../config/service.js"
 import { DATA_LOCATION, ServerConfig } from "../config/service.js"
@@ -39,7 +34,6 @@ import { ContextCompaction } from "../context/service.js"
 import { EMPTY_MODEL_HOST_SOURCE, type ModelHostSource } from "../models/host.js"
 import type { HostedServerOptions } from "../config/options.js"
 import { StructuredCompletion } from "../models/structured-completion.js"
-import { Decisions } from "../models/decisions/service.js"
 import { ModelEndpoints } from "../models/endpoints/service.js"
 import { ModelEndpointHandlers } from "./model-endpoints/handlers.js"
 import { ModelProviderService } from "../models/provider.js"
@@ -189,7 +183,6 @@ const composeServer = (
       localEmbeddingSource(manifest, () => isInstalled(modelsRoot, manifest))
     ).pipe(Effect.map(embeddingModelsLayer))
   ).pipe(Layer.provide(llama))
-  const localDecision = localDecisionEndpointLayer(modelsRoot).pipe(Layer.provide(llama))
   const providerSwitch = ModelProviderSwitch.layer({
     route: hostRoute,
     host: options.modelHost ?? EMPTY_MODEL_HOST_SOURCE,
@@ -202,7 +195,6 @@ const composeServer = (
     modelListChanged: options.onModelListChange ?? (() => undefined)
   }).pipe(
     Layer.provideMerge(embeddingModels),
-    Layer.provide(localDecision),
     Layer.provide(providerSwitch),
     Layer.provide(storage)
   )
@@ -231,11 +223,6 @@ const composeServer = (
     Layer.provide(modelProvider),
     Layer.provide(storage)
   )
-  const decisions = Decisions.layer.pipe(
-    Layer.provide(completion),
-    Layer.provide(modelEndpoints),
-    Layer.provide(storage)
-  )
   const research = ResearchWorkspace.layer(root.research)
   const outputs = ManagedOutputs.layer(root.managedOutputs).pipe(Layer.provide(storage))
   const workflows = ScriptRunner.layer.pipe(Layer.provide(outputs), Layer.provide(storage))
@@ -261,7 +248,6 @@ const composeServer = (
       Layer.provide(modelProvider),
       Layer.provide(workerStatus),
       Layer.provide(completion),
-      Layer.provide(decisions),
       Layer.provide(browser),
       Layer.provide(vaultKeys),
       Layer.provide(computer),
@@ -295,7 +281,6 @@ const composeServer = (
     RegistryWorkflowHost.pipe(Layer.provide(tools)),
     context,
     completion,
-    decisions,
     modelEndpoints,
     wiki,
     skills,

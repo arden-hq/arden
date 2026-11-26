@@ -1,5 +1,5 @@
 import type { ChatCompletionsCompat } from "@arden-hq/loop/providers/chat-completions"
-import { Context, type Effect, Schema } from "effect"
+import { Context, type Effect, Schema, SchemaTransformation } from "effect"
 
 import { storeErrorFields } from "../errors.js"
 
@@ -21,12 +21,7 @@ export type EndpointHealth = typeof EndpointHealthSchema.Type
 
 const StoredEndpointSchema = Schema.Struct({
   baseUrl: Text(2_048),
-  format: Schema.Literals([
-    "openai-embeddings",
-    "openai-decisions",
-    "systemone",
-    "openrouter-decisions"
-  ] as const),
+  format: Schema.Literal("openai-embeddings"),
   model: Text(512),
   input: Schema.Literals(["text", "text+image"] as const),
   auth: Schema.Union([
@@ -114,31 +109,40 @@ const StoredChatEndpointsSchema = Schema.Array(StoredChatEndpointSchema).check(
   })
 )
 
-const DecisionSourceSchema = Schema.Literals(["local", "endpoint", "off"] as const)
-
-export const ModelEndpointSettingsSchema = Schema.Struct({
+const CurrentModelEndpointSettingsSchema = Schema.Struct({
   search: Schema.NullOr(StoredEndpointSchema),
-  decision: Schema.NullOr(StoredEndpointSchema),
-  chat: StoredChatEndpointsSchema,
-  decisionSource: DecisionSourceSchema
+  chat: StoredChatEndpointsSchema
 })
+
+const StoredModelEndpointSettingsSchema = Schema.Struct({
+  search: Schema.NullOr(StoredEndpointSchema),
+  chat: StoredChatEndpointsSchema,
+  decision: Schema.optionalKey(Schema.Unknown),
+  decisionSource: Schema.optionalKey(Schema.Unknown)
+})
+
+export const ModelEndpointSettingsSchema = StoredModelEndpointSettingsSchema.pipe(
+  Schema.decodeTo(
+    CurrentModelEndpointSettingsSchema,
+    SchemaTransformation.transform({
+      decode: ({ search, chat }) => ({ search, chat }),
+      encode: ({ search, chat }) => ({ search, chat })
+    })
+  )
+)
 
 export type ModelEndpointSettings = typeof ModelEndpointSettingsSchema.Type
 
 export const ModelEndpointSettingsPatchSchema = Schema.Struct({
   search: Schema.optionalKey(Schema.NullOr(StoredEndpointSchema)),
-  decision: Schema.optionalKey(Schema.NullOr(StoredEndpointSchema)),
-  chat: Schema.optionalKey(StoredChatEndpointsSchema),
-  decisionSource: Schema.optionalKey(DecisionSourceSchema)
+  chat: Schema.optionalKey(StoredChatEndpointsSchema)
 })
 
 export type ModelEndpointSettingsPatch = typeof ModelEndpointSettingsPatchSchema.Type
 
 export const DEFAULT_MODEL_ENDPOINT_SETTINGS: ModelEndpointSettings = {
   search: null,
-  decision: null,
-  chat: [],
-  decisionSource: "local"
+  chat: []
 }
 
 export class ModelEndpointStoreError extends Schema.TaggedError<ModelEndpointStoreError>()(

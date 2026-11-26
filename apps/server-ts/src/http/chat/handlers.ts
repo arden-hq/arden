@@ -56,7 +56,7 @@ import { ModelProviderService } from "../../models/provider.js"
 import { outputSchemaProblem } from "../../models/structured-output.js"
 import { commandLineApprovalMode } from "@arden-hq/protocol/permissions"
 import { makeCaptureRouter, ROUTER_DECISION, type RouterDecision } from "../../routing/capture.js"
-import { Decisions } from "../../models/decisions/service.js"
+import { StructuredCompletion } from "../../models/structured-completion.js"
 import { SpaceStore } from "../../persistence/spaces/store.js"
 import { ModelStore } from "../../persistence/models/store.js"
 import { SessionStore } from "../../persistence/sessions/store.js"
@@ -112,7 +112,7 @@ export const ChatHandlers = HttpApiBuilder.group(
       work: yield* WorkStore,
       sessions: sessionStore,
       summaries: yield* SummaryStore,
-      decisions: yield* Decisions
+      completion: yield* StructuredCompletion
     })
     const captureTarget = Effect.fn("ChatHandlers.captureTarget")(function* (
       decision: RouterDecision

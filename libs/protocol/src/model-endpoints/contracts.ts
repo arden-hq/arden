@@ -1,16 +1,12 @@
 import type { BaseUrlIssue } from "@arden-hq/std/url"
 import type { JsonRecord } from "../common/json.js"
-import type { MODEL_CALL_KIND } from "../runs/usage.js"
 
-export const MODEL_ENDPOINT_KIND = { search: "search", decision: "decision" } as const
+export const MODEL_ENDPOINT_KIND = { search: "search" } as const
 
 export type ModelEndpointKind = (typeof MODEL_ENDPOINT_KIND)[keyof typeof MODEL_ENDPOINT_KIND]
 
 export const MODEL_ENDPOINT_FORMAT = {
-  openaiEmbeddings: "openai-embeddings",
-  openaiDecisions: "openai-decisions",
-  systemone: "systemone",
-  openrouterDecisions: "openrouter-decisions"
+  openaiEmbeddings: "openai-embeddings"
 } as const
 
 export type ModelEndpointFormat = (typeof MODEL_ENDPOINT_FORMAT)[keyof typeof MODEL_ENDPOINT_FORMAT]
@@ -95,7 +91,6 @@ export type ModelEndpointSlot =
 
 export interface ModelEndpoints extends JsonRecord {
   readonly search: ModelEndpointSlot
-  readonly decision: ModelEndpointSlot
   readonly chat: ReadonlyArray<ChatModelEndpoint>
 }
 
@@ -238,57 +233,3 @@ export type ModelEndpointSaveResult =
   | ModelEndpointCheckFailure
 
 export const SEARCH_ENDPOINT_MODEL_ID = "search-endpoint"
-
-export const DECISION_SOURCE = { local: "local", endpoint: "endpoint", off: "off" } as const
-
-export type DecisionSource = (typeof DECISION_SOURCE)[keyof typeof DECISION_SOURCE]
-
-export const DECISION_BACKEND = {
-  off: "off",
-  unavailable: "unavailable",
-  ready: "ready",
-  failing: "failing"
-} as const
-
-export const DECISION_BACKEND_GAP = {
-  noLocalModel: "no_local_model",
-  noEndpoint: "no_endpoint"
-} as const
-
-export type DecisionBackendGap = (typeof DECISION_BACKEND_GAP)[keyof typeof DECISION_BACKEND_GAP]
-
-export type DecisionBackendState =
-  | { readonly state: typeof DECISION_BACKEND.off }
-  | { readonly state: typeof DECISION_BACKEND.unavailable; readonly reason: DecisionBackendGap }
-  | {
-      readonly state: typeof DECISION_BACKEND.ready
-      readonly model: string
-      readonly input: ModelEndpointInput
-    }
-  | {
-      readonly state: typeof DECISION_BACKEND.failing
-      readonly model: string
-      readonly input: ModelEndpointInput
-      readonly reason: ModelEndpointRuntimeFailure
-      readonly since: string
-    }
-
-export type DecisionSiteId =
-  | typeof MODEL_CALL_KIND.automationPrefilter
-  | typeof MODEL_CALL_KIND.capture
-
-export const DECISION_SITE_STATE = { decisionModel: "decision_model", helper: "helper" } as const
-
-export type DecisionSiteState = (typeof DECISION_SITE_STATE)[keyof typeof DECISION_SITE_STATE]
-
-export interface DecisionSiteStatus {
-  readonly site: DecisionSiteId
-  readonly needsImages: boolean
-  readonly state: DecisionSiteState
-}
-
-export interface DecisionStatus extends JsonRecord {
-  readonly source: DecisionSource
-  readonly backend: DecisionBackendState
-  readonly sites: ReadonlyArray<DecisionSiteStatus>
-}

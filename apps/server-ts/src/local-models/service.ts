@@ -15,10 +15,8 @@ import { Context, Effect, FiberMap, Layer, Schema } from "effect"
 import { mkdir, readFile, statfs, writeFile } from "node:fs/promises"
 import path from "node:path"
 
-import { LOCAL_DECISION_MODELS, LOCAL_MODEL_CATALOG } from "./catalog.js"
+import { LOCAL_MODEL_CATALOG } from "./catalog.js"
 import { bytesOnDisk, installedState, installModel, removeModel } from "./download.js"
-import { makeLocalDecisionEndpoint } from "./local-decision-endpoint.js"
-import { LocalDecisionEndpoint } from "../models/decisions/local.js"
 import { LlamaServer } from "./llama-server.js"
 import type { ModelManifest } from "./manifest.js"
 import type { PresetModel } from "./models-preset.js"
@@ -359,22 +357,4 @@ export const installedPresetModels = (root: string): Effect.Effect<ReadonlyArray
 export const isInstalled = (root: string, manifest: ModelManifest): Effect.Effect<boolean> =>
   installedState({ manifest, root }).pipe(
     Effect.map((state) => state === LOCAL_MODEL_INSTALL_STATE.installed)
-  )
-
-export const localDecisionEndpointLayer = (
-  root: string
-): Layer.Layer<LocalDecisionEndpoint, never, LlamaServer> =>
-  Layer.effect(
-    LocalDecisionEndpoint,
-    Effect.gen(function* () {
-      const manifest = LOCAL_DECISION_MODELS[0]
-      const endpoint =
-        manifest === undefined ? undefined : yield* makeLocalDecisionEndpoint(manifest)
-      return LocalDecisionEndpoint.of({
-        endpoint: () =>
-          manifest === undefined || endpoint === undefined
-            ? Effect.succeed(undefined)
-            : isInstalled(root, manifest).pipe(Effect.map((ok) => (ok ? endpoint : undefined)))
-      })
-    })
   )

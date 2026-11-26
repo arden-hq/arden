@@ -13,7 +13,7 @@ import path from "node:path"
 import { type PresetModel, renderModelsPreset } from "./models-preset.js"
 import { currentMillis } from "../runtime/clock.js"
 
-export const LLAMA_SERVER_FAILURE = {
+const LLAMA_SERVER_FAILURE = {
   missing: "missing",
   start: "start",
   request: "request"

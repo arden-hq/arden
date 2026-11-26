@@ -1,10 +1,5 @@
 import { makeEncoder, projectedDecoderFor, runBoundary } from "../common/boundary.js"
-import type {
-  ChatEndpointDraft,
-  DecisionSource,
-  ModelEndpointDraft,
-  ModelEndpointKind
-} from "./contracts.js"
+import type { ChatEndpointDraft, ModelEndpointDraft, ModelEndpointKind } from "./contracts.js"
 import {
   ChatEndpointCheckResponseSchema,
   ChatEndpointSaveResponseSchema,
@@ -20,11 +15,6 @@ import {
   ModelEndpointSaveResponseSchema,
   ModelEndpointsResponseSchema
 } from "./schema.js"
-import {
-  DecisionStatusResponseSchema,
-  encodeDecisionSourceEffect,
-  mapDecisionStatus
-} from "./decision-schema.js"
 
 export * from "./contracts.js"
 
@@ -53,18 +43,12 @@ export const modelEndpointDecoders = {
     ChatEndpointCheckResponseSchema,
     mapChatEndpointCheck,
     "Invalid model server check"
-  ),
-  decisionStatus: projectedDecoderFor(
-    DecisionStatusResponseSchema,
-    mapDecisionStatus,
-    "Invalid decision status"
   )
 } as const
 
 export const modelEndpointRequests = {
   draft: makeEncoder<ModelEndpointDraft>(encodeModelEndpointDraftEffect, "Invalid model endpoint"),
-  chatDraft: makeEncoder<ChatEndpointDraft>(encodeChatEndpointDraftEffect, "Invalid model server"),
-  decisionSource: makeEncoder<DecisionSource>(encodeDecisionSourceEffect, "Invalid decision source")
+  chatDraft: makeEncoder<ChatEndpointDraft>(encodeChatEndpointDraftEffect, "Invalid model server")
 } as const
 
 const chatServerPath = (id: string): string =>
@@ -77,7 +61,5 @@ export const modelEndpointRoutes = {
   chatServers: "/model-endpoints/chat",
   chatServer: chatServerPath,
   chatCheck: "/model-endpoints/chat/check",
-  chatServerCheck: (id: string) => `${chatServerPath(id)}/check`,
-  decisionStatus: "/decisions/status",
-  decisionSource: "/decisions/source"
+  chatServerCheck: (id: string) => `${chatServerPath(id)}/check`
 } as const

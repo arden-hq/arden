@@ -44,7 +44,7 @@ export type LocalModelInstall =
       readonly freeBytes: number
     }
 
-export const LOCAL_MODEL_KIND = { embedding: "embedding", decision: "decision" } as const
+export const LOCAL_MODEL_KIND = { embedding: "embedding" } as const
 
 export type LocalModelKind = (typeof LOCAL_MODEL_KIND)[keyof typeof LOCAL_MODEL_KIND]
 

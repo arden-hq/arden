@@ -1,4 +1,3 @@
-import { DECISION_FALLBACK } from "../models/decisions/questions.js"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import {
   MODEL_STREAM_ITEM_TAG,
@@ -52,6 +51,8 @@ const fitSource = (
   return `${prior}${separator}${recent}`
 }
 
+const SUMMARIZE_FALLBACK = { standalone: "standalone", none: "none" } as const
+
 export interface SummarizeContextInput {
   readonly provider: ModelProvider
   readonly model: string
@@ -66,7 +67,7 @@ export interface SummarizeContextInput {
   readonly signal?: AbortSignal
   readonly onResponse: (response: CompletionResponse) => void
   readonly cachedRequest?: ModelProviderRequest | undefined
-  readonly fallback?: "standalone" | "none"
+  readonly fallback?: (typeof SUMMARIZE_FALLBACK)[keyof typeof SUMMARIZE_FALLBACK]
 }
 
 const HANDOFF_WINDOW_DIVISOR = 4
@@ -117,7 +118,7 @@ export const summarizeContext = async (input: SummarizeContextInput): Promise<st
   }
   const instructionFor = (target: ModelProviderRequest): string =>
     target === standalone ? taskSuffix : `${compactionSystem}\n\n${taskSuffix}`
-  if (input.cachedRequest === undefined && input.fallback === DECISION_FALLBACK.none)
+  if (input.cachedRequest === undefined && input.fallback === SUMMARIZE_FALLBACK.none)
     throw new Error("No reusable request for idle compaction")
   let request = input.cachedRequest ?? standalone
   let summary: string
@@ -126,7 +127,7 @@ export const summarizeContext = async (input: SummarizeContextInput): Promise<st
   } catch (cause) {
     if (
       input.signal?.aborted === true ||
-      input.fallback === DECISION_FALLBACK.none ||
+      input.fallback === SUMMARIZE_FALLBACK.none ||
       request === standalone
     )
       throw cause

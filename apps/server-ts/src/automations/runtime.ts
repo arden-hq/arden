@@ -15,7 +15,6 @@ import { TranscriptQueries } from "../persistence/transcript/queries.js"
 import { SummaryStore } from "../persistence/summaries/store.js"
 import { PostStore } from "../persistence/posts/store.js"
 import { StructuredCompletion } from "../models/structured-completion.js"
-import { Decisions } from "../models/decisions/service.js"
 import { isStandingFactsPage } from "../memory/core-memory.js"
 import { screenEventWake } from "./prefilter.js"
 import { SpaceStore } from "../persistence/spaces/store.js"
@@ -102,7 +101,6 @@ export class AutomationRuntime extends Context.Service<
     | TranscriptQueries
     | SummaryStore
     | StructuredCompletion
-    | Decisions
     | SpaceStore
     | WorkStore
     | TaskProposalStore
@@ -132,12 +130,12 @@ export class AutomationRuntime extends Context.Service<
       const transcripts = yield* TranscriptQueries
       const summaries = yield* SummaryStore
       const posts = yield* PostStore
+      const completion = yield* StructuredCompletion
       const linkOfferChat = makeChatOutcomeLinker({
         spaces: yield* SpaceStore,
         proposals: yield* TaskProposalStore,
-        completion: yield* StructuredCompletion
+        completion
       })
-      const decisions = yield* Decisions
       const ownerProfile = (job: AutomationJobLeaseRef) =>
         job.payload.handler !== SYSTEM_HANDLER.events
           ? Effect.succeed(undefined)
@@ -155,7 +153,7 @@ export class AutomationRuntime extends Context.Service<
               Effect.map((profile) => (profile.trim() === "" ? undefined : profile)),
               Effect.orElseSucceed(() => undefined)
             )
-      const screenWake = screenEventWake(decisions, ownerProfile, {
+      const screenWake = screenEventWake(completion, ownerProfile, {
         onFallback: (fallback) =>
           diagnostics.operational({
             code: "automation.prefilter_fallback",

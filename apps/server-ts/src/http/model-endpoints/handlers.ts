@@ -3,7 +3,6 @@ import { MODEL_ENDPOINT_KIND, MODEL_ENDPOINT_RESULT } from "@arden-hq/protocol/m
 import {
   chatEndpointCheckResponse,
   chatEndpointSaveResponse,
-  decisionStatusResponse,
   decodeChatEndpointDraftEffect,
   decodeModelEndpointDraftEffect,
   modelEndpointSaveResponse,
@@ -146,13 +145,5 @@ export const ModelEndpointHandlers = HttpApiBuilder.group(
           Effect.flatMap((draft) => endpoints.check(kind, draft).pipe(Effect.catch(failed)))
         )
       })
-      .handle("decisionStatus", () =>
-        endpoints.decisionStatus().pipe(Effect.map(decisionStatusResponse), Effect.catch(failed))
-      )
-      .handle("decisionSource", ({ payload }) =>
-        endpoints
-          .setDecisionSource(payload.source)
-          .pipe(Effect.map(decisionStatusResponse), Effect.catch(failed))
-      )
   })
 )

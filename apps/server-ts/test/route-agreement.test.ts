@@ -138,7 +138,7 @@ const tables: Readonly<Record<string, RouteTable>> = {
   healthRoutes: table(healthRoutes, {}),
   modelEndpointRoutes: table(modelEndpointRoutes, {
     endpoint: () => modelEndpointRoutes.endpoint("search"),
-    check: () => modelEndpointRoutes.check("decision")
+    check: () => modelEndpointRoutes.check("search")
   }),
   inboxRoutes: table(inboxRoutes, {}),
   localModelsRoutes: table(localModelsRoutes, {
