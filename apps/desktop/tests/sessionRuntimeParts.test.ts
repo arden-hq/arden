@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createSessionSyncState } from "@/session-sync/sessionSyncStates";
 import { createSessionSyncReducer } from "@/session-sync/stateMachine";
-import { sessionFrameInput } from "@/session-sync/sessionFrameInput";
+import { sessionFrameInput } from "@/session-sync/runtimeTypes";
 import { SessionWatchdogs } from "@/session-sync/sessionWatchdogs";
 import type { SessionSync } from "@/session-sync/registry";
 

@@ -25,7 +25,7 @@ export function agentPeekState(
   if (!selection)
     return { status: AGENT_PEEK_STATUS.unknown, runId: undefined, control: { kind: "none" } };
   if (selection.run.kind !== SESSION_RUN_STATE_KIND.running) {
-    const terminal = selection.semanticEvents.findLast(isRunTerminalEvent);
+    const terminal = selection.events.findLast(isRunTerminalEvent);
     const runId =
       terminal?.run_id ??
       (selection.history.runtime.active_run.kind === RUNTIME_RUN.active
@@ -53,7 +53,7 @@ export function agentPeekState(
       .filter((item) => item.run_id === runId)
       .map((item) => [item.tool_id, item.label] as const)
   );
-  for (const event of selection.semanticEvents) {
+  for (const event of selection.events) {
     if (!("run_id" in event) || event.run_id !== runId) continue;
     if (event.type === SERVER_EVENT_TYPE.approvalNeeded) approvals.add(event.tool_id);
     if (event.type === SERVER_EVENT_TYPE.approvalResolved) approvals.delete(event.tool_id);

@@ -1,19 +1,131 @@
+import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
+import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
 import {
   type SessionProjectionResult,
   SESSION_PROJECTION_RESULT_KIND
 } from "@/session-sync/stateMachineTypes";
-import {
-  type SessionDocumentContent,
-  type SessionLivePart,
-  type SessionSemanticEvent,
-  SESSION_LIVE_PART_KIND
-} from "@/session-sync/documentTypes";
+import { type SessionDocumentContent } from "@/session-sync/documentTypes";
 import {
   nextAnswerRetry,
   type AnswerRetry,
   type AnswerRetryEvent
 } from "@/session-sync/answerRetry";
-import { encodedBytes, semanticEventKey, tombstoneBytes } from "@/session-sync/documentRetention";
+
+const utf8 = new TextEncoder();
+const TOMBSTONE_OVERHEAD = 16;
+
+export function encodedBytes(value: unknown): number {
+  return utf8.encode(JSON.stringify(value)).byteLength;
+}
+
+export function tombstoneBytes(id: string): number {
+  return TOMBSTONE_OVERHEAD + utf8.encode(id).byteLength;
+}
+
+export function semanticEventKey(event: FramedChatProjectionEvent): string | undefined {
+  switch (event.type) {
+    case SERVER_EVENT_TYPE.RUN_STARTED:
+      return `run:${event.run_id}:start`;
+    case SERVER_EVENT_TYPE.RUN_FINISHED:
+    case SERVER_EVENT_TYPE.runCancelled:
+    case SERVER_EVENT_TYPE.RUN_ERROR:
+      return `run:${event.run_id}:terminal`;
+    case SERVER_EVENT_TYPE.sessionUpdated:
+      return `session:${event.session_id}`;
+    case SERVER_EVENT_TYPE.tokenUsage:
+      return ["usage", event.run_id, event.scope].join(":");
+    case SERVER_EVENT_TYPE.runActivity:
+      return `activity:${event.run_id}`;
+    case SERVER_EVENT_TYPE.thinking:
+      return `thinking:${event.run_id ?? "session"}`;
+    case SERVER_EVENT_TYPE.inputTaken:
+      return `input-taken:${event.run_id}`;
+    case SERVER_EVENT_TYPE.approvalNeeded:
+    case SERVER_EVENT_TYPE.approvalResolved:
+      return `approval:${event.tool_id}`;
+    case SERVER_EVENT_TYPE.connectionNeeded:
+    case SERVER_EVENT_TYPE.connectionResolved:
+      return `connection:${event.tool_id}:${event.connection_id}`;
+    case SERVER_EVENT_TYPE.messageIngested:
+      return `message:${event.client_id}`;
+    case SERVER_EVENT_TYPE.compactionStarted:
+    case SERVER_EVENT_TYPE.compactionFinished:
+      return `compaction:${event.run_id}`;
+    case SERVER_EVENT_TYPE.focusUpdated:
+    case SERVER_EVENT_TYPE.focusCleared:
+      return `focus:${event.session_id}`;
+    case SERVER_EVENT_TYPE.todoUpdated:
+      return `todo:${event.tool_call_id || event.run_id}`;
+    case SERVER_EVENT_TYPE.TEXT_MESSAGE_START:
+    case SERVER_EVENT_TYPE.TEXT_MESSAGE_CONTENT:
+    case SERVER_EVENT_TYPE.TEXT_MESSAGE_END:
+    case SERVER_EVENT_TYPE.TEXT_MESSAGE_PHASE:
+    case SERVER_EVENT_TYPE.REASONING_MESSAGE_START:
+    case SERVER_EVENT_TYPE.REASONING_MESSAGE_CONTENT:
+    case SERVER_EVENT_TYPE.REASONING_MESSAGE_END:
+    case SERVER_EVENT_TYPE.TOOL_CALL_START:
+    case SERVER_EVENT_TYPE.TOOL_CALL_ARGS:
+    case SERVER_EVENT_TYPE.TOOL_CALL_OUTPUT_DELTA:
+    case SERVER_EVENT_TYPE.TOOL_CALL_PROGRESS:
+    case SERVER_EVENT_TYPE.TOOL_CALL_WAITING:
+    case SERVER_EVENT_TYPE.TOOL_CALL_END:
+    case SERVER_EVENT_TYPE.TOOL_CALL_RESULT:
+    case SERVER_EVENT_TYPE.modelResponseReset:
+    case SERVER_EVENT_TYPE.finalTextSuperseded:
+    case SERVER_EVENT_TYPE.streamRetry:
+    case SERVER_EVENT_TYPE.transcriptChanged:
+      return undefined;
+  }
+}
+
+function isDiscardedEvent(
+  event: FramedChatProjectionEvent,
+  discardedMessages: ReadonlySet<string>,
+  discardedTools: ReadonlySet<string>
+): boolean {
+  switch (event.type) {
+    case SERVER_EVENT_TYPE.TEXT_MESSAGE_START:
+    case SERVER_EVENT_TYPE.TEXT_MESSAGE_CONTENT:
+    case SERVER_EVENT_TYPE.TEXT_MESSAGE_END:
+    case SERVER_EVENT_TYPE.TEXT_MESSAGE_PHASE:
+    case SERVER_EVENT_TYPE.REASONING_MESSAGE_START:
+    case SERVER_EVENT_TYPE.REASONING_MESSAGE_CONTENT:
+    case SERVER_EVENT_TYPE.REASONING_MESSAGE_END:
+      return discardedMessages.has(event.message_id);
+    case SERVER_EVENT_TYPE.TOOL_CALL_START:
+    case SERVER_EVENT_TYPE.TOOL_CALL_ARGS:
+    case SERVER_EVENT_TYPE.TOOL_CALL_OUTPUT_DELTA:
+    case SERVER_EVENT_TYPE.TOOL_CALL_PROGRESS:
+    case SERVER_EVENT_TYPE.TOOL_CALL_WAITING:
+    case SERVER_EVENT_TYPE.TOOL_CALL_END:
+    case SERVER_EVENT_TYPE.TOOL_CALL_RESULT:
+      return discardedTools.has(event.tool_call_id);
+    case SERVER_EVENT_TYPE.RUN_STARTED:
+    case SERVER_EVENT_TYPE.RUN_FINISHED:
+    case SERVER_EVENT_TYPE.runCancelled:
+    case SERVER_EVENT_TYPE.RUN_ERROR:
+    case SERVER_EVENT_TYPE.sessionUpdated:
+    case SERVER_EVENT_TYPE.tokenUsage:
+    case SERVER_EVENT_TYPE.runActivity:
+    case SERVER_EVENT_TYPE.thinking:
+    case SERVER_EVENT_TYPE.inputTaken:
+    case SERVER_EVENT_TYPE.approvalNeeded:
+    case SERVER_EVENT_TYPE.approvalResolved:
+    case SERVER_EVENT_TYPE.connectionNeeded:
+    case SERVER_EVENT_TYPE.connectionResolved:
+    case SERVER_EVENT_TYPE.messageIngested:
+    case SERVER_EVENT_TYPE.compactionStarted:
+    case SERVER_EVENT_TYPE.compactionFinished:
+    case SERVER_EVENT_TYPE.focusUpdated:
+    case SERVER_EVENT_TYPE.focusCleared:
+    case SERVER_EVENT_TYPE.todoUpdated:
+    case SERVER_EVENT_TYPE.modelResponseReset:
+    case SERVER_EVENT_TYPE.finalTextSuperseded:
+    case SERVER_EVENT_TYPE.streamRetry:
+    case SERVER_EVENT_TYPE.transcriptChanged:
+      return false;
+  }
+}
 
 export function applyModelResponseReset(
   content: SessionDocumentContent,
@@ -23,18 +135,15 @@ export function applyModelResponseReset(
 ): SessionProjectionResult<SessionDocumentContent> {
   const discardedMessages = new Set([...content.discardedMessageIds, ...messageIds]);
   const discardedTools = new Set([...content.discardedToolCallIds, ...toolCallIds]);
-  const liveParts = content.liveParts.filter((part) => {
-    switch (part.kind) {
-      case SESSION_LIVE_PART_KIND.text:
-      case SESSION_LIVE_PART_KIND.reasoning:
-        return !discardedMessages.has(part.messageId);
-      case SESSION_LIVE_PART_KIND.tool:
-        return !discardedTools.has(part.toolCallId);
+  const events: FramedChatProjectionEvent[] = [];
+  let removedBytes = 0;
+  for (const event of content.events) {
+    if (isDiscardedEvent(event, discardedMessages, discardedTools)) {
+      removedBytes += encodedBytes(event);
+    } else {
+      events.push(event);
     }
-  });
-  const removedPartBytes = content.liveParts
-    .filter((part) => !liveParts.includes(part))
-    .reduce((total, part) => total + part.retainedBytes, 0);
+  }
   const addedMessageBytes = [...discardedMessages]
     .filter((id) => !content.discardedMessageIds.includes(id))
     .reduce((total, id) => total + tombstoneBytes(id), 0);
@@ -44,11 +153,10 @@ export function applyModelResponseReset(
   return commitTransient(
     content,
     sequence,
-    liveParts,
-    content.semanticEvents,
+    events,
     [...discardedMessages],
     [...discardedTools],
-    content.transientBytes - removedPartBytes + addedMessageBytes + addedToolBytes
+    content.transientBytes - removedBytes + addedMessageBytes + addedToolBytes
   );
 }
 
@@ -71,22 +179,22 @@ export function withAnswerRetry(
 export function upsertSemanticEvent(
   content: SessionDocumentContent,
   sequence: number,
-  event: SessionSemanticEvent
+  event: FramedChatProjectionEvent
 ): SessionProjectionResult<SessionDocumentContent> {
   const key = semanticEventKey(event);
-  const index = content.semanticEvents.findIndex(
-    (candidate) => semanticEventKey(candidate) === key
-  );
-  const previous = content.semanticEvents[index];
-  const semanticEvents = [
-    ...content.semanticEvents.filter((_, candidate) => candidate !== index),
-    event
-  ];
+  const index =
+    key === undefined
+      ? -1
+      : content.events.findIndex((candidate) => semanticEventKey(candidate) === key);
+  const previous = index >= 0 ? content.events[index] : undefined;
+  const events =
+    index < 0
+      ? [...content.events, event]
+      : [...content.events.filter((_, candidate) => candidate !== index), event];
   return commitTransient(
     content,
     sequence,
-    content.liveParts,
-    semanticEvents,
+    events,
     content.discardedMessageIds,
     content.discardedToolCallIds,
     content.transientBytes -
@@ -98,17 +206,12 @@ export function upsertSemanticEvent(
 export function commitTransient(
   content: SessionDocumentContent,
   sequence: number,
-  liveParts: ReadonlyArray<SessionLivePart>,
-  semanticEvents: ReadonlyArray<SessionSemanticEvent>,
+  events: ReadonlyArray<FramedChatProjectionEvent>,
   discardedMessageIds: ReadonlyArray<string>,
   discardedToolCallIds: ReadonlyArray<string>,
   transientBytes: number
 ): SessionProjectionResult<SessionDocumentContent> {
-  const entries =
-    liveParts.length +
-    semanticEvents.length +
-    discardedMessageIds.length +
-    discardedToolCallIds.length;
+  const entries = events.length + discardedMessageIds.length + discardedToolCallIds.length;
   if (entries > content.limits.maxTransientEntries) {
     return {
       kind: "failed",
@@ -125,8 +228,7 @@ export function commitTransient(
     kind: "applied",
     content: {
       ...content,
-      liveParts,
-      semanticEvents,
+      events,
       discardedMessageIds,
       discardedToolCallIds,
       throughSequence: sequence,

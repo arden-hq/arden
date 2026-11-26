@@ -11,7 +11,7 @@ import { agentPeekState, type AgentPeekStatus } from "./agentPeekState";
 import { pickModelName } from "@/components/domain/modelPickerOptions";
 import type { SessionListItem } from "@/api/types";
 import { useSessionSync } from "@/session-sync/useSessionSync";
-import { selectReadingMessage } from "@/session-sync/documentSelectors";
+import { selectReadingMessage } from "@/session-sync/document";
 import { projectSessionDocumentUi } from "@/session-sync/uiProjection";
 import { useRunDetail } from "@/hooks/useRunDetail";
 import { activityItemsOf } from "@/stores/activity-item";

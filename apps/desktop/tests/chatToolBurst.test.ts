@@ -9,7 +9,8 @@ import {
   createSessionDocument,
   createSessionStreamEvent
 } from "@/session-sync/document";
-import { SESSION_LIVE_PART_KIND, type SessionDocumentContent } from "@/session-sync/documentTypes";
+import type { SessionDocumentContent } from "@/session-sync/documentTypes";
+import { projectSessionDocumentUi } from "@/session-sync/uiProjection";
 import { materializeSessionSyncTransition } from "@/session-sync/materializer";
 import { createSessionSyncReducer } from "@/session-sync/stateMachine";
 import { createSessionSyncState } from "@/session-sync/sessionSyncStates";
@@ -117,8 +118,13 @@ test("a session snapshot retains the latest Code Mode trace across sparse progre
       toolProgress([], 4)
     ].map((event) => ({ ...event, replay: true }))
   });
-  const part = document.content.liveParts.find((part) => part.kind === SESSION_LIVE_PART_KIND.tool);
-  expect(part?.codeModeTrace?.phases).toEqual(["Collecting records"]);
+  const projected = projectSessionDocumentUi(document);
+  const activity = projected.items.find((item) => item.role === UI_ROLE.activity);
+  const item =
+    activity?.role === UI_ROLE.activity
+      ? activity.activity.items.find((candidate) => candidate.id === TOOL_ITEM_ID)
+      : undefined;
+  expect(item?.codeModeTrace?.phases).toEqual(["Collecting records"]);
 });
 
 test("tool output batches by frame and flushes before completion", async () => {
