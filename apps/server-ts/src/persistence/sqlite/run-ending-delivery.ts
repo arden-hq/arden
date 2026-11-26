@@ -1,11 +1,11 @@
 import type { RunContext, RunOrigin } from "../runs/stored-context.js"
-import type { AgentMode, CommunicationDoor } from "@arden-hq/protocol/chat"
+import { UPDATE_WEIGHT, type AgentMode, type CommunicationDoor } from "@arden-hq/protocol/chat"
 import { RUN_ORIGIN } from "@arden-hq/protocol/runs"
 import { Effect } from "effect"
 import type { SqlClient } from "effect/unstable/sql"
 import type { SqlError } from "effect/unstable/sql/SqlError"
 import { taskDoor, type ArrivalEvent } from "./ending-arrival.js"
-import { tellChat, updateWeight } from "./owner-update.js"
+import { deliverAttention } from "./owner-update.js"
 import { runDoor, type SourceRunRow } from "./continuity-route.js"
 import { chatRow, type Place, type RunAddress } from "./run-destination.js"
 import {
@@ -16,6 +16,12 @@ import {
   type EndingRecord,
   type EndingStatus
 } from "../runs/ending.js"
+import {
+  ATTENTION_VERDICT,
+  classifyAttention,
+  executionOutcomeOf,
+  type AttentionVerdict
+} from "../runs/outcome-verdict.js"
 import { parentCompletion } from "../runs/parent-completion.js"
 import type { ChatRunRecord } from "../runs/model.js"
 import { sha256Hex } from "@arden-hq/std/hash"
@@ -79,15 +85,20 @@ export const deliver = Effect.fn("RunEnding.deliver")(function* (
     })
     return
   }
-  const weight = updateWeight({ kind: "ending", record, shown: record.shown })
-  if (weight === undefined) return
+  const verdict = classifyAttention(executionOutcomeOf(record), {
+    kind: "stored_ending",
+    purpose: record.purpose,
+    placeKind: record.placeKind,
+    shown: record.shown
+  })
+  if (verdict.kind === ATTENTION_VERDICT.silent) return
   if (place.kind !== PLACE_KIND.chat || context === undefined || owner === undefined)
     return yield* Effect.fail(new Error("The ending has no chat to be told in"))
   if (record.purpose === ENDING_PURPOSE.taskExecution && (yield* oldPollTold(sql, record.runId)))
     return
-  yield* tellChat({
+  yield* deliverAttention({
     sql,
-    weight,
+    verdict,
     occurrenceKey: `ending:run:${record.runId}`,
     source: { kind: "ending", runId: record.runId },
     sourceRunId: record.runId,
@@ -144,12 +155,14 @@ const tellCriteriaMet = Effect.fn("RunEnding.criteriaMet")(function* (
     yield* Effect.logInfo("A met criterion has no chat to be told in", wake.itemId)
     return
   }
-  const weight = updateWeight({ kind: "met", shown: wake.place.kind === PLACE_KIND.chat })
-  if (weight === undefined) return
+  const verdict: AttentionVerdict =
+    wake.place.kind === PLACE_KIND.chat
+      ? { kind: ATTENTION_VERDICT.interrupt, urgency: UPDATE_WEIGHT.news }
+      : { kind: ATTENTION_VERDICT.digest }
   for (const line of met)
-    yield* tellChat({
+    yield* deliverAttention({
       sql,
-      weight,
+      verdict,
       occurrenceKey: `criterion-met:${wake.runId}:${line.line_id}`,
       source: { kind: "met", runId: wake.runId, lineId: line.line_id },
       sourceRunId: wake.runId,

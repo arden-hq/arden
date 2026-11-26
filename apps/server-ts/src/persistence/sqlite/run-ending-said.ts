@@ -1,6 +1,5 @@
 import { AUTOMATION_RUN_OUTCOME, type AutomationRunOutcome } from "@arden-hq/protocol/automations"
 import { isUserAutomationPurpose, type JobPurpose } from "../job-classification.js"
-import { told, waitsOnOwner, type Readable } from "./owner-update.js"
 import type { EndedAutomationRun } from "./automation-run-outcome.js"
 import {
   ENDING_DETAIL,
@@ -46,44 +45,7 @@ export type Ending =
       readonly run: EndedAutomationRun
     }
 
-interface ShownFacts {
-  readonly repeats?: boolean
-  readonly news?: boolean
-  readonly changed?: boolean
-  readonly twinExists?: boolean
-  readonly recurring?: boolean
-  readonly cancelledTask?: boolean
-}
-
-export const shown = (
-  record: Readable,
-  {
-    twinExists = false,
-    recurring = false,
-    cancelledTask = false,
-    repeats = false,
-    news = false,
-    changed = false
-  }: ShownFacts = {}
-): boolean => {
-  if (!told(record) || twinExists) return false
-  switch (record.purpose) {
-    case ENDING_PURPOSE.chat:
-      return record.status === ENDING_STATUS.finished || record.status === ENDING_STATUS.failed
-    case ENDING_PURPOSE.userAutomation:
-      return record.status !== ENDING_STATUS.finished || !repeats || news || changed
-    case ENDING_PURPOSE.taskExecution:
-      return (
-        (record.status === ENDING_STATUS.finished && cancelledTask && !recurring) ||
-        (record.status === ENDING_STATUS.blocked && waitsOnOwner(record.detail))
-      )
-    case ENDING_PURPOSE.system:
-    case ENDING_PURPOSE.spaceReview:
-      return false
-  }
-}
-
-export const tellShown = (record: Pick<Readable, "purpose" | "placeKind">): boolean =>
+export const tellShown = (record: Pick<EndingRecord, "purpose" | "placeKind">): boolean =>
   record.placeKind === PLACE_KIND.chat && record.purpose !== ENDING_PURPOSE.system
 
 const DAMAGED_RUN = "The worker's record is damaged, so its result could not be read."

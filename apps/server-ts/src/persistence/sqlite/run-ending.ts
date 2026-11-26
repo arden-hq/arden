@@ -25,11 +25,11 @@ import {
   type EndingPurpose,
   type EndingRecord
 } from "../runs/ending.js"
+import { executionOutcomeOf, isEndingShown } from "../runs/outcome-verdict.js"
 import {
   ENDING,
   saidDamaged,
   saidOf,
-  shown,
   type Ending,
   type Facts,
   type Said
@@ -95,9 +95,12 @@ export const recordEnding = Effect.fn("RunEnding.record")(function* (
   }
   const repeats =
     purpose === ENDING_PURPOSE.userAutomation && (yield* automationRunRepeats(sql, runId))
+  const outcome = executionOutcomeOf(base)
   const record: EndingRecord = {
     ...base,
-    shown: shown(base, {
+    shown: isEndingShown(outcome, {
+      purpose: base.purpose,
+      placeKind: base.placeKind,
       twinExists,
       recurring,
       cancelledTask,
