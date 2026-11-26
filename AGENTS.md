@@ -223,6 +223,12 @@ To change both repos together, check the engine out beside this one as `../engin
 you tested is what you commit. `just engine sync` goes back to the pin. A change to
 the engine goes to the engine repo first.
 
+# When a check keeps failing
+
+If the same check still fails after three fix attempts, stop. Tell the owner what
+fails, what you tried and the cause you suspect. Do not retry it, skip it or
+loosen it.
+
 # Before every commit
 
 Run `just check` and commit only when it passes: the desktop and landing

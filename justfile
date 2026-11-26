@@ -35,6 +35,7 @@ done *args:
 check:
     node tooling/engine-source.mjs check
     node tooling/main-process-deps.mjs
+    node tooling/markdown-places.mjs
     bun run check:recipes
     bun run --cwd apps/desktop typecheck
     bun run --cwd apps/desktop test
@@ -53,11 +54,16 @@ check:
     bun run knip
     bun run depcruise
 
+# Run the CI checks before every git push from this clone: baselines may not rise, then just check.
+hooks:
+    git config core.hooksPath .githooks
+
 # Lower the checked-in baselines to the current counts (never raises one).
 ratchet:
     node tooling/css-tokens.mjs --update
     node tooling/contract-ratchet.mjs
     bun run depcruise --baseline --baseline-mode shrink-only
+    bun run lint
 
 # Build the Desktop app (its server bundle comes from the @arden-hq/server package).
 build:

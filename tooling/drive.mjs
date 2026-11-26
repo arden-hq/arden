@@ -309,12 +309,25 @@ const COMMANDS = {
     rmSync(driveFile, { force: true })
     console.log(`stopped pid ${drive.pid}`)
   },
+  setup: withPage(async (cdp, _args, drive) => {
+    if (drive.mode !== "test") fail("setup only runs on a throwaway profile: start the app with just app test --drive")
+    await waitFor(cdp, () => (document.body?.innerText ?? "").trim().length > 0, undefined, "the page to show text", 120_000)
+    await evaluate(
+      cdp,
+      (key) => localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key) ?? "{}"), onboarding: "done" })),
+      "arden.desktop.prefs"
+    )
+    await cdp.send("Page.reload")
+    await sleep(500)
+    await waitFor(cdp, () => document.querySelector("[data-space-key]") !== null, undefined, "the app after setup", 60_000)
+    console.log("ready: past the welcome screens, no sign-in")
+  }),
   go: withPage(async (cdp, [where, ...rest]) => {
     const name = rest.join(" ")
     switch (where) {
-      case "home":
+      case "main":
         await pressKey(cdp, "cmd+shift+h")
-        return console.log("home")
+        return console.log("main")
       case "space": {
         const clicked = await locate(cdp, { selector: `button[data-space-key][data-tour-name="${name.replace(/"/g, '\\"')}" i]` })
         await mouse(cdp, clicked, 1)
@@ -328,7 +341,7 @@ const COMMANDS = {
         return console.log(`settings ${tab.label}`)
       }
       default:
-        fail("Usage: just drive go home | space <name> | settings [page]")
+        fail("Usage: just drive go main | space <name> | settings [page]")
     }
   }),
   run: withPage(async (cdp, words) => {

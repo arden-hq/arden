@@ -1,0 +1,9 @@
+{
+  "apps/desktop/electron/agent-browser-adapter.cjs": 1,
+  "apps/desktop/src/domain/approval/mailDraft.ts": 2,
+  "apps/desktop/src/domain/work/workPeek.ts": 1,
+  "apps/desktop/src/features/chat/terminal/TerminalDrawer.tsx": 4,
+  "apps/desktop/src/hooks/useEntries.ts": 1,
+  "apps/desktop/src/lib/dom/chatOpenPerformance.ts": 1,
+  "apps/desktop/src/lib/notifications/approvalTarget.ts": 1
+}

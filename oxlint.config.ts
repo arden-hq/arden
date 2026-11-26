@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from "node:fs"
 import reactHooks from "eslint-plugin-react-hooks"
 import { defineConfig } from "oxlint"
 import { markdownRendererImports, noRawInputField, pureUiImports } from "./apps/desktop/lint.boundaries.mjs"
+import { baselinedOverrides } from "./tooling/lint-plugin.mjs"
 import { exemptDirs, ownedBans, ownerFiles } from "./tooling/owned-behaviors.mjs"
 
 // oxlint overrides have no `ignores`: a block that excludes files is followed
@@ -171,6 +172,9 @@ const reactHooksRules = Object.fromEntries(
 )
 
 const restrictedImports = (options: object) => ({ "no-restricted-imports": ["error", options] as const })
+
+const notchCreates =
+  "The notch only shows existing Spaces and chats: reply into an open chat, answer an ask, or open it in Arden. It never creates a chat or a Space."
 
 const destructiveCommandsImport = {
   regex: "/destructive-commands(\\.js)?$",
@@ -391,6 +395,18 @@ export default defineConfig({
       })
     },
     {
+      files: ["apps/desktop/src/features/notch/**/*.{ts,tsx}"],
+      rules: restrictedImports({
+        patterns: [
+          { regex: "(^@/|/)api/sessions(\\.[cm]?[jt]sx?)?$", importNames: ["createSessionApi", "createSpaceApi"], message: notchCreates },
+          { regex: "(^@/|/)api/spaces(\\.[cm]?[jt]sx?)?$", importNames: ["createSpaceConversation"], message: notchCreates },
+          { regex: "(^@/|/)actions/spaces/effects(\\.[cm]?[jt]sx?)?$", importNames: ["createSpace"], message: notchCreates },
+          { regex: "(^@/|/)actions/spaces/detail(\\.[cm]?[jt]sx?)?$", importNames: ["openSpace"], message: notchCreates },
+          { regex: "(^@/|/)actions/chatTask(\\.[cm]?[jt]sx?)?$", importNames: ["startChatTask"], message: notchCreates }
+        ]
+      })
+    },
+    {
       files: ["apps/desktop/src/{api,actions,domain,hooks,lib,session-sync,stores}/**/*.{ts,tsx}"],
       rules: restrictedSyntax(...desktopDomainWords)
     },
@@ -410,6 +426,7 @@ export default defineConfig({
       files: ["**/scripts/**/*.{mjs,cjs,js}", ...testFiles],
       rules: restrictedSyntaxOwner()
     },
+    ...baselinedOverrides,
     ...ownedBehaviorOverrides
   ]
 })

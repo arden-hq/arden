@@ -80,7 +80,8 @@ Requests take no body. The endpoint cannot run JavaScript and cannot write to ot
 | Command | What it does |
 | --- | --- |
 | `status`, `stop` | Is a driven app running; quit it |
-| `go home`, `go space <name>`, `go settings [page]` | Navigate the way a person does |
+| `setup` | On a `test` app: skip the welcome screens and sign-in, and open the Main Space |
+| `go main`, `go space <name>`, `go settings [page]` | Navigate the way a person does |
 | `run "<label>"` | Run a ⌘K palette command by its label |
 | `tree` | Clickable things with refs (`e1`, `e2`…) |
 | `click <text or ref>`, `hover <text or ref>`, `type <text>`, `key <combo>` | Act on the page, for example `key cmd+shift+h` |

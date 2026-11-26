@@ -9,6 +9,34 @@ const desktop = "^apps/desktop/src/"
 module.exports = {
   forbidden: [
     {
+      name: "window-not-to-main-process",
+      severity: "error",
+      comment:
+        "Window code (src/) imports only from src/ and packages, never from main-process code (electron/) or another file beside src/, which could relay it. Only the IPC contract files cross: put a shared type or payload there, and reach the main process through the bridge.",
+      from: { path: `${desktop}` },
+      to: {
+        pathNot: "^(apps/desktop/src/|apps/desktop/css-layers\\.mjs$|apps/desktop/electron/(ipc-contract-types|ipc-payloads)\\.(cjs|d\\.cts)$|\\.engine/|\\.\\./)|node_modules/",
+        dependencyTypesNot: ["core"],
+        couldNotResolve: false
+      }
+    },
+    {
+      name: "no-rich-text-editor",
+      severity: "error",
+      comment: "The composer stays plain text (owner decision 2026-11-12): no rich-text editor package. Text fields go through components/ui/RichTextField.",
+      from: { path: "^apps/desktop/" },
+      to: {
+        path: "(^|node_modules/)(@tiptap|prosemirror-[^/]+|lexical|@lexical|slate|slate-react|slate-history|quill|react-quill|draft-js|@milkdown|@remirror|@blocknote|@ckeditor|ckeditor5|tinymce|@tinymce|@editorjs|@udecode|platejs|@platejs)(/|$)"
+      }
+    },
+    {
+      name: "main-process-not-to-window",
+      severity: "error",
+      comment: "Main-process code (electron/) never imports window code (src/). Move what both need into the IPC contract files.",
+      from: { path: "^apps/desktop/electron/" },
+      to: { path: `${desktop}` }
+    },
+    {
       name: "no-circular-runtime",
       severity: "error",
       comment: "No runtime import cycle; type-only cycles are allowed.",

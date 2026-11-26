@@ -1,0 +1,15 @@
+{
+  "apps/desktop/src/api/chat.ts": 1,
+  "apps/desktop/src/components/domain/work-peek/WorkPeek.tsx": 1,
+  "apps/desktop/src/components/ui/AnchoredPopover.tsx": 1,
+  "apps/desktop/src/features/chat/components/Messages.tsx": 1,
+  "apps/desktop/src/features/chat/components/VaultCardCards.tsx": 2,
+  "apps/desktop/src/features/chat/hooks/useChatEntryDestination.ts": 1,
+  "apps/desktop/src/hooks/useWorkCollection.ts": 1,
+  "apps/desktop/src/lib/dom/scrollEngine.ts": 1,
+  "apps/desktop/src/lib/navigation/chatLanding.ts": 1,
+  "apps/desktop/src/session-sync/document.ts": 2,
+  "apps/desktop/src/session-sync/documentRetention.ts": 1,
+  "apps/desktop/src/stores/history-response.ts": 2,
+  "apps/desktop/src/stores/transcript-history.ts": 2
+}
