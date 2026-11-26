@@ -1,3 +1,4 @@
+import { AUTOMATION_PERMISSION_RULES_TRIGGERS } from "../../migrations/0204_automation_permission_rules.js"
 import type { OperationalSchemaSection } from "../section.js"
 
 export const authorityHistorySchemaSection = {
@@ -51,57 +52,7 @@ export const authorityHistorySchemaSection = {
     )`,
     `CREATE INDEX idx_permission_changes_permission
       ON permission_changes(permission_kind, permission_id, change_id)`,
-    `CREATE TRIGGER permission_rule_saved AFTER INSERT ON permission_rules BEGIN
-      INSERT INTO permission_changes (
-        permission_kind, permission_id, action, principal, subject_kind, server_name, tool_name,
-        argument_count, next_mode, source_question_id, source_session_id, source_run_id,
-        source_tool_call_id, occurred_at, recorded_at
-      ) VALUES (
-        'rule', NEW.rule_id, 'granted',
-        CASE NEW.list_kind WHEN 'space' THEN 'space:' || NEW.space_id ELSE NEW.list_kind END,
-        NEW.subject_kind, NEW.server_name, NEW.tool_name,
-        json_array_length(NEW.argument_prefix_json), NEW.decision, NEW.source_question_id,
-        COALESCE((SELECT session_id FROM permission_offers WHERE question_id = NEW.source_question_id),
-          (SELECT session_id FROM chat_runs WHERE run_id = NEW.source_run_id)),
-        NEW.source_run_id, NEW.source_tool_call_id, NEW.created_at,
-        strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-      );
-    END`,
-    `CREATE TRIGGER permission_rule_changed AFTER UPDATE OF decision ON permission_rules
-      WHEN OLD.decision IS NOT NEW.decision BEGIN
-      INSERT INTO permission_changes (
-        permission_kind, permission_id, action, principal, subject_kind, server_name, tool_name,
-        argument_count, previous_mode, next_mode, source_question_id, source_session_id,
-        source_run_id, source_tool_call_id, occurred_at, recorded_at
-      ) VALUES (
-        'rule', NEW.rule_id, 'changed',
-        CASE NEW.list_kind WHEN 'space' THEN 'space:' || NEW.space_id ELSE NEW.list_kind END,
-        NEW.subject_kind, NEW.server_name, NEW.tool_name,
-        json_array_length(NEW.argument_prefix_json), OLD.decision, NEW.decision,
-        NEW.source_question_id,
-        COALESCE((SELECT session_id FROM permission_offers WHERE question_id = NEW.source_question_id),
-          (SELECT session_id FROM chat_runs WHERE run_id = NEW.source_run_id)),
-        NEW.source_run_id, NEW.source_tool_call_id, NEW.created_at,
-        strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-      );
-    END`,
-    `CREATE TRIGGER permission_rule_removed BEFORE DELETE ON permission_rules BEGIN
-      INSERT INTO permission_changes (
-        permission_kind, permission_id, action, principal, subject_kind, server_name, tool_name,
-        argument_count, previous_mode, source_question_id, source_session_id, source_run_id,
-        source_tool_call_id, occurred_at, recorded_at
-      ) VALUES (
-        'rule', OLD.rule_id, 'revoked',
-        CASE OLD.list_kind WHEN 'space' THEN 'space:' || OLD.space_id ELSE OLD.list_kind END,
-        OLD.subject_kind, OLD.server_name, OLD.tool_name,
-        json_array_length(OLD.argument_prefix_json), OLD.decision, OLD.source_question_id,
-        (SELECT source_session_id FROM permission_changes
-          WHERE permission_kind = 'rule' AND permission_id = OLD.rule_id
-          ORDER BY change_id LIMIT 1),
-        OLD.source_run_id, OLD.source_tool_call_id,
-        strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-      );
-    END`,
+    ...AUTOMATION_PERMISSION_RULES_TRIGGERS,
     `CREATE TABLE question_decisions (
       decision_id INTEGER PRIMARY KEY AUTOINCREMENT,
       question_id TEXT NOT NULL,

@@ -15,9 +15,19 @@ import type {
   RuleList,
   RuleSubject
 } from "../persistence/permissions/rules.js"
-import { ACTOR, rootOf, type RunAuthority } from "./authority.js"
+import { ACTOR, isUserAutomation, rootOf, type RunAuthority } from "./authority.js"
 import { APPROVAL_SOURCE, approvalSources } from "./approval-source.js"
 import { firstAnswer, type Rung } from "./ladder.js"
+
+export type AutomationRuleList = Extract<
+  RuleList,
+  { readonly kind: typeof PERMISSION_RULE_LIST.automation }
+>
+
+export const automationRuleList = (authority: RunAuthority): AutomationRuleList | undefined =>
+  isUserAutomation(authority.actor) && authority.owns.automation_id !== null
+    ? { kind: PERMISSION_RULE_LIST.automation, automationId: authority.owns.automation_id }
+    : undefined
 
 export const ownRuleList = (authority: RunAuthority): RuleList | undefined => {
   if (authority.owns.space_id !== null)
@@ -74,22 +84,35 @@ export const readJobShell = (
   )
 
 export const ruleListsOf = (authority: RunAuthority): ReadonlyArray<RuleList> => {
+  const automation = automationRuleList(authority)
   const own = ownRuleList(authority)
   const global: RuleList = { kind: PERMISSION_RULE_LIST.global }
-  return own === undefined ? [global] : [own, global]
+  return [
+    ...(automation === undefined ? [] : [automation]),
+    ...(own === undefined ? [] : [own]),
+    global
+  ]
 }
 
 export interface RunRules {
   readonly own: RuleList | undefined
+  readonly automation?: AutomationRuleList
   readonly rules: ReadonlyArray<PermissionRule>
 }
 
 export const sameList = (left: RuleList, right: RuleList): boolean => {
   if (left.kind !== right.kind) return false
-  return (
-    left.kind !== PERMISSION_RULE_LIST.space ||
-    (right.kind === PERMISSION_RULE_LIST.space && left.spaceId === right.spaceId)
-  )
+  switch (left.kind) {
+    case PERMISSION_RULE_LIST.global:
+    case PERMISSION_RULE_LIST.system:
+      return true
+    case PERMISSION_RULE_LIST.space:
+      return right.kind === PERMISSION_RULE_LIST.space && left.spaceId === right.spaceId
+    case PERMISSION_RULE_LIST.automation:
+      return (
+        right.kind === PERMISSION_RULE_LIST.automation && left.automationId === right.automationId
+      )
+  }
 }
 
 const RANK: Record<RuleDecision, number> = { allow: 0, ask: 1, never: 2 }
@@ -138,11 +161,17 @@ export const ruleDecision = (
 ): RuleDecision | undefined => {
   const matched = run.rules.filter((rule) => matches(rule.subject))
   const own = run.own
-  return firstAnswer(RULE_STAGES, {
+  const inherited = firstAnswer(RULE_STAGES, {
     own,
     global: matched.filter((rule) => rule.list.kind === PERMISSION_RULE_LIST.global),
     ownRules: own === undefined ? [] : matched.filter((rule) => sameList(rule.list, own))
   })
+  const automation = run.automation
+  if (automation === undefined) return inherited
+  const auto = strongest(matched.filter((rule) => sameList(rule.list, automation)))
+  if (auto === undefined) return inherited
+  if (inherited === undefined) return auto
+  return RANK[auto] >= RANK[inherited] ? auto : inherited
 }
 
 export const matchesTool =
@@ -198,8 +227,10 @@ export const wordsRules = (run: RunRules): ReadonlyArray<WordsRule> => {
         ? [{ text: rule.subject.text, decision: rule.decision }]
         : []
     )
+  const automation = run.automation
   const own = run.own
   return [
+    ...(automation === undefined ? [] : words((list) => sameList(list, automation))),
     ...(own === undefined ? [] : words((list) => sameList(list, own))),
     ...words((list) => list.kind === PERMISSION_RULE_LIST.global)
   ]
@@ -208,10 +239,17 @@ export const wordsRules = (run: RunRules): ReadonlyArray<WordsRule> => {
 export const readRunRules = (
   store: PermissionRules["Service"],
   authority: RunAuthority
-): Effect.Effect<RunRules, PermissionRulesError> =>
-  store
+): Effect.Effect<RunRules, PermissionRulesError> => {
+  const own = ownRuleList(authority)
+  const automation = automationRuleList(authority)
+  return store
     .inLists(ruleListsOf(authority))
-    .pipe(Effect.map((rules) => ({ own: ownRuleList(authority), rules })))
+    .pipe(
+      Effect.map((rules) =>
+        automation === undefined ? { own, rules } : { own, automation, rules }
+      )
+    )
+}
 
 export type PathAccess = PermissionPathAccess
 
@@ -249,8 +287,13 @@ export const pathDecision = (
       (within(path, target.lexical, foldCase) || within(path, target.real, foldCase))
   )
   if (never) return PERMISSION_RULE_DECISION.never
+  const automation = run.automation
   const own = run.own
-  const rank = (rule: PermissionRule) => (own !== undefined && sameList(rule.list, own) ? 1 : 0)
+  const rank = (rule: PermissionRule) => {
+    if (automation !== undefined && sameList(rule.list, automation)) return 2
+    if (own !== undefined && sameList(rule.list, own)) return 1
+    return 0
+  }
   const held = paths
     .filter(
       ({ rule, path, access: kind }) =>

@@ -5,6 +5,7 @@ import {
   PermissionRuleListResponseSchema,
   CommandSandboxStatusSchema,
   PermissionWordsCompiledSchema,
+  encodeAutomationRulesPathEffect,
   encodePermissionRulePathEffect,
   encodeSpaceRulesPathEffect
 } from "./schema.js"
@@ -30,6 +31,13 @@ export const permissionRoutes = {
   session: (sessionId: string): string => `/permissions/sessions/${encodeURIComponent(sessionId)}`,
   spaceRules(spaceId: string): string {
     return runBoundary(encodeSpaceRulesPathEffect(spaceId), "Invalid Space rules route", "encode")
+  },
+  automationRules(automationId: string): string {
+    return runBoundary(
+      encodeAutomationRulesPathEffect(automationId),
+      "Invalid Automation rules route",
+      "encode"
+    )
   },
   rule(id: string): string {
     return runBoundary(

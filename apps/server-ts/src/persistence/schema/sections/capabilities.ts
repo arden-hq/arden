@@ -1,8 +1,7 @@
 import {
-  VAULT_KEY_RULES_FROM_RULE,
-  VAULT_KEY_RULES_IDENTITY,
-  VAULT_KEY_RULES_TABLE
-} from "../../migrations/0170_vault_key_rules.js"
+  AUTOMATION_PERMISSION_RULES_IDENTITY,
+  AUTOMATION_PERMISSION_RULES_TABLE
+} from "../../migrations/0204_automation_permission_rules.js"
 import type { OperationalSchemaSection } from "../section.js"
 
 export const capabilitiesSchemaSection = {
@@ -15,7 +14,8 @@ export const capabilitiesSchemaSection = {
     "idx_permission_rules_from_rule_id",
     "idx_permission_rules_server_name",
     "idx_permission_rules_source_question_id",
-    "idx_permission_rules_space_id"
+    "idx_permission_rules_space_id",
+    "idx_permission_rules_automation_id"
   ],
   triggers: ["space_archive_drops_rules"],
   statements: [
@@ -33,9 +33,8 @@ export const capabilitiesSchemaSection = {
         CHECK(json_valid(transport_json) AND json_type(transport_json) = 'object'),
       updated_at TEXT NOT NULL
     )`,
-    VAULT_KEY_RULES_TABLE,
-    VAULT_KEY_RULES_FROM_RULE,
-    VAULT_KEY_RULES_IDENTITY,
+    AUTOMATION_PERMISSION_RULES_TABLE,
+    AUTOMATION_PERMISSION_RULES_IDENTITY,
     `CREATE TRIGGER space_archive_drops_rules AFTER UPDATE OF archived_at ON spaces
       WHEN OLD.archived_at IS NULL AND NEW.archived_at IS NOT NULL BEGIN
       DELETE FROM permission_rules WHERE list_kind = 'space' AND space_id = NEW.space_id;
@@ -62,6 +61,7 @@ export const capabilitiesSchemaSection = {
     "CREATE INDEX idx_permission_rules_from_rule_id ON permission_rules(from_rule_id)",
     "CREATE INDEX idx_permission_rules_server_name ON permission_rules(server_name)",
     "CREATE INDEX idx_permission_rules_source_question_id ON permission_rules(source_question_id)",
-    "CREATE INDEX idx_permission_rules_space_id ON permission_rules(space_id)"
+    "CREATE INDEX idx_permission_rules_space_id ON permission_rules(space_id)",
+    "CREATE INDEX idx_permission_rules_automation_id ON permission_rules(automation_id)"
   ]
 } as const satisfies OperationalSchemaSection

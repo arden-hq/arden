@@ -11,24 +11,49 @@ import { commandWords } from "../../persistence/permissions/command-policy.js"
 import type { PermissionRule, RuleList, RuleSubject } from "../../persistence/permissions/rules.js"
 import type { RuleNames } from "../../tools/registry-profile.js"
 
-const RULE_PAGE = { settings: "settings", space: "space" } as const
+const RULE_PAGE = { settings: "settings", space: "space", automation: "automation" } as const
 
 export type RulePage =
   | { readonly kind: typeof RULE_PAGE.settings }
   | { readonly kind: typeof RULE_PAGE.space; readonly spaceId: string }
+  | { readonly kind: typeof RULE_PAGE.automation; readonly automationId: string }
 
-export const pageOf = (list: RuleList): RulePage =>
-  list.kind === PERMISSION_RULE_LIST.space
-    ? { kind: "space", spaceId: list.spaceId }
-    : { kind: "settings" }
+export const pageOf = (list: RuleList): RulePage => {
+  switch (list.kind) {
+    case PERMISSION_RULE_LIST.space:
+      return { kind: RULE_PAGE.space, spaceId: list.spaceId }
+    case PERMISSION_RULE_LIST.automation:
+      return { kind: RULE_PAGE.automation, automationId: list.automationId }
+    case PERMISSION_RULE_LIST.global:
+    case PERMISSION_RULE_LIST.system:
+      return { kind: RULE_PAGE.settings }
+  }
+}
 
-const onPage = (list: RuleList, page: RulePage): boolean =>
-  page.kind === RULE_PAGE.settings
-    ? list.kind !== PERMISSION_RULE_LIST.space
-    : list.kind === PERMISSION_RULE_LIST.space && list.spaceId === page.spaceId
+const onPage = (list: RuleList, page: RulePage): boolean => {
+  switch (page.kind) {
+    case RULE_PAGE.settings:
+      return list.kind === PERMISSION_RULE_LIST.global || list.kind === PERMISSION_RULE_LIST.system
+    case RULE_PAGE.space:
+      return list.kind === PERMISSION_RULE_LIST.space && list.spaceId === page.spaceId
+    case RULE_PAGE.automation:
+      return (
+        list.kind === PERMISSION_RULE_LIST.automation && list.automationId === page.automationId
+      )
+  }
+}
 
-const listItem = (list: RuleList): PermissionRuleList =>
-  list.kind === PERMISSION_RULE_LIST.space ? { kind: "space", space_id: list.spaceId } : list
+const listItem = (list: RuleList): PermissionRuleList => {
+  switch (list.kind) {
+    case PERMISSION_RULE_LIST.space:
+      return { kind: PERMISSION_RULE_LIST.space, space_id: list.spaceId }
+    case PERMISSION_RULE_LIST.automation:
+      return { kind: PERMISSION_RULE_LIST.automation, automation_id: list.automationId }
+    case PERMISSION_RULE_LIST.global:
+    case PERMISSION_RULE_LIST.system:
+      return list
+  }
+}
 
 export const ruleItems = (
   rules: ReadonlyArray<PermissionRule>,

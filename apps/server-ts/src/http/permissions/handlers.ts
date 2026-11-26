@@ -4,6 +4,8 @@ import type { PermissionRuleList } from "@arden-hq/protocol/permissions"
 import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/unstable/httpapi"
 
+import { AutomationCatalog } from "../../persistence/automations/catalog.js"
+import { AutomationId } from "../../persistence/automations/model.js"
 import { SpaceStore } from "../../persistence/spaces/store.js"
 import {
   PermissionRules,
@@ -31,17 +33,33 @@ export const PermissionHandlers = HttpApiBuilder.group(
     const rules = yield* PermissionRules
     const tools = yield* ServerToolRegistry
     const spaces = yield* SpaceStore
+    const automations = yield* AutomationCatalog
 
     const listed = Effect.fn("PermissionHandlers.listed")(function* (page: RulePage) {
       const [saved, names] = yield* Effect.all([rules.list(), tools.ruleNames()])
       return { rules: ruleItems(saved, names, page) }
     })
 
-    const listOf = Effect.fn("PermissionHandlers.listOf")(function* (list: PermissionRuleList) {
-      if (list.kind !== PERMISSION_RULE_LIST.space) return list
-      const space = yield* spaces.get(list.space_id).pipe(Effect.orElseSucceed(() => null))
-      if (space === null) return yield* notFound("That Space was not found")
-      return { kind: "space", spaceId: list.space_id } satisfies RuleList
+    const listOf = Effect.fn("PermissionHandlers.listOf")(function* (
+      list: PermissionRuleList
+    ): Effect.fn.Return<RuleList, PermissionRulesError> {
+      switch (list.kind) {
+        case PERMISSION_RULE_LIST.global:
+        case PERMISSION_RULE_LIST.system:
+          return list
+        case PERMISSION_RULE_LIST.space: {
+          const space = yield* spaces.get(list.space_id).pipe(Effect.orElseSucceed(() => null))
+          if (space === null) return yield* notFound("That Space was not found")
+          return { kind: PERMISSION_RULE_LIST.space, spaceId: list.space_id }
+        }
+        case PERMISSION_RULE_LIST.automation: {
+          const automation = yield* automations
+            .get(AutomationId.make(list.automation_id))
+            .pipe(Effect.orElseSucceed(() => null))
+          if (automation === null) return yield* notFound("That Automation was not found")
+          return { kind: PERMISSION_RULE_LIST.automation, automationId: list.automation_id }
+        }
+      }
     })
 
     return handlers
@@ -69,6 +87,12 @@ export const PermissionHandlers = HttpApiBuilder.group(
       .handle("spaceRules", ({ params }) =>
         Effect.gen(function* () {
           const list = yield* listOf({ kind: "space", space_id: params.spaceId })
+          return yield* listed(pageOf(list))
+        }).pipe(Effect.catch(failStore))
+      )
+      .handle("automationRules", ({ params }) =>
+        Effect.gen(function* () {
+          const list = yield* listOf({ kind: "automation", automation_id: params.automationId })
           return yield* listed(pageOf(list))
         }).pipe(Effect.catch(failStore))
       )

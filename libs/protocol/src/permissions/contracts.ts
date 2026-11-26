@@ -22,12 +22,18 @@ export const PERMISSION_RULE_DECISION = { allow: "allow", ask: "ask", never: "ne
 export type PermissionRuleDecision =
   (typeof PERMISSION_RULE_DECISION)[keyof typeof PERMISSION_RULE_DECISION]
 
-export const PERMISSION_RULE_LIST = { global: "global", system: "system", space: "space" } as const
+export const PERMISSION_RULE_LIST = {
+  global: "global",
+  system: "system",
+  space: "space",
+  automation: "automation"
+} as const
 
 export type PermissionRuleList =
   | { readonly kind: typeof PERMISSION_RULE_LIST.global }
   | { readonly kind: typeof PERMISSION_RULE_LIST.system }
   | { readonly kind: typeof PERMISSION_RULE_LIST.space; readonly space_id: string }
+  | { readonly kind: typeof PERMISSION_RULE_LIST.automation; readonly automation_id: string }
 
 export const PERMISSION_RULE_SUBJECT = {
   tool: "tool",

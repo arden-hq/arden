@@ -45,6 +45,11 @@ export class PermissionsApi extends HttpApiGroup.make("permissions", { topLevel:
     success: PermissionRuleListResponseSchema,
     error: storeErrors
   }),
+  HttpApiEndpoint.get("automationRules", "/permissions/rules/automations/:automationId", {
+    params: { automationId: PermissionIdSchema },
+    success: PermissionRuleListResponseSchema,
+    error: storeErrors
+  }),
   HttpApiEndpoint.post("saveRule", "/permissions/rules", {
     payload: NewPermissionRuleSchema,
     success: PermissionRuleListResponseSchema,
