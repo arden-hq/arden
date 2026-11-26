@@ -104,3 +104,66 @@ test("memory index coalesces concurrent reads and hits the daemon directly on su
   expect(listCalls).toBe(2);
   expect(third.artifacts[0]?.revision).toBe("v2");
 });
+
+test("rejected listWikiPages clears in-flight state, emits 0 unhandled rejections, and lets the next read succeed", async () => {
+  installServiceBridge();
+
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => {
+    unhandled.push(reason);
+  };
+  process.on("unhandledRejection", onUnhandled);
+
+  let attempts = 0;
+  Reflect.set(globalThis, "fetch", (input: string | URL | Request) => {
+    if (requestUrl(input).pathname === WIKI_PAGES_PATH) {
+      attempts += 1;
+      if (attempts === 1) return Promise.resolve(jsonResponse({ detail: "daemon down" }, 500));
+      return Promise.resolve(
+        jsonResponse({
+          kind: "snapshot",
+          repository_head: "head-recovered",
+          next: { kind: "end" },
+          pages: [
+            {
+              page_id: "p1",
+              path: "notes/recovered.md",
+              title: "Recovered",
+              aliases: [],
+              lifecycle: { kind: "active" },
+              resource_state: "active",
+              version: "v3",
+              repository_head: "head-recovered",
+              metadata: {},
+              excerpt: { kind: "blank" },
+              created: { kind: "unrecorded" },
+              updated: { kind: "unrecorded" }
+            }
+          ]
+        })
+      );
+    }
+    return Promise.resolve(jsonResponse({}, 404));
+  });
+
+  try {
+    const { listMemoryArtifactSummaries } = await import("@/api/memoryArtifacts");
+
+    let caught: unknown;
+    try {
+      await listMemoryArtifactSummaries();
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeDefined();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(unhandled).toEqual([]);
+
+    const recovered = await listMemoryArtifactSummaries();
+    expect(attempts).toBe(2);
+    expect(recovered.artifacts[0]?.revision).toBe("v3");
+    expect(unhandled).toEqual([]);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+});

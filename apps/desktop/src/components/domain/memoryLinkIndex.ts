@@ -30,8 +30,10 @@ function refresh(vaultVersion: number): void {
   const current = state();
   if (current.reading || current.vaultVersion === vaultVersion) return;
   current.reading = true;
+  let succeeded = false;
   listMemoryArtifactSummaries()
     .then(({ artifacts }) => {
+      succeeded = true;
       current.pages = artifacts.map(({ pageId, path, title, aliases }) => ({
         pageId,
         path,
@@ -40,15 +42,14 @@ function refresh(vaultVersion: number): void {
       }));
       current.vaultVersion = vaultVersion;
       for (const listener of current.listeners) listener();
-      const latest = getState().memoryVaultVersion;
-      if (latest !== vaultVersion) {
-        current.reading = false;
-        refresh(latest);
-      }
     })
     .catch(() => {})
     .finally(() => {
       current.reading = false;
+      if (succeeded) {
+        const latest = getState().memoryVaultVersion;
+        if (latest !== vaultVersion) refresh(latest);
+      }
     });
 }
 

@@ -109,9 +109,10 @@ export async function loadPages(signal?: AbortSignal): Promise<WikiPageSummary[]
   if (inFlightPages === null) {
     const pending = listWikiPages().then((snapshot) => snapshot.pages.slice());
     inFlightPages = pending;
-    void pending.finally(() => {
+    const clear = () => {
       if (inFlightPages === pending) inFlightPages = null;
-    });
+    };
+    void pending.then(clear, clear);
   }
   const pending = inFlightPages;
   if (signal === undefined) return pending;
