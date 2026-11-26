@@ -1,13 +1,12 @@
 import { messageQuote } from "./message-quote.js"
 import {
   COMMUNICATION_DOOR,
-  UPDATE_WEIGHT,
   type ChatUpdate,
   type CommunicationDoor
 } from "@arden-hq/protocol/chat"
 import { Context, Effect, Option } from "effect"
 import type { SqlClient } from "effect/unstable/sql"
-import type { RunDeliveryPayload } from "../deliveries/model.js"
+import type { RunDeliveryPayload, TellDeliveryMeta } from "../deliveries/model.js"
 import { STORE_REASON } from "../errors.js"
 import { ATTENTION_VERDICT, type AttentionVerdict } from "../runs/outcome-verdict.js"
 import type { SessionLifecycleEvents } from "../sessions/events.js"
@@ -15,42 +14,12 @@ import { SessionStoreError } from "../sessions/store.js"
 import { arrivalHeadline, arrivalSource, doorRef } from "../transcript/chat-events.js"
 import { makeUnitOfWork, UnitOfWork } from "../unit-of-work.js"
 import { postQuietLine } from "./ending-arrival.js"
-import type { EntityFact } from "./entity-events.js"
 import { mainSpaceId } from "./main-space.js"
 import { chatRow, type DestinationRow } from "./run-destination.js"
 import { ensureSpaceConversationInTransaction } from "./space-conversation.js"
 import { enqueueRunDelivery } from "./work-delivery-routing.js"
 
-const OWNER_UPDATE_WEIGHT = { ...UPDATE_WEIGHT, quiet: "quiet" } as const
-
-export type UpdateWeight = (typeof OWNER_UPDATE_WEIGHT)[keyof typeof OWNER_UPDATE_WEIGHT]
-
-const UPDATE_FACT = { entity: "entity", tell: "tell", met: "met" } as const
-
 export type UpdatePayload = Extract<RunDeliveryPayload, { readonly kind: "update" }>
-
-export type UpdateFact =
-  | { readonly kind: typeof UPDATE_FACT.entity; readonly fact: EntityFact; readonly shown: boolean }
-  | { readonly kind: typeof UPDATE_FACT.tell; readonly shown: boolean }
-  | { readonly kind: typeof UPDATE_FACT.met; readonly shown: boolean }
-
-export const updateWeight = (fact: UpdateFact): UpdateWeight | undefined => {
-  switch (fact.kind) {
-    case UPDATE_FACT.entity:
-      return entityWeight(fact.fact, fact.shown)
-    case UPDATE_FACT.tell:
-    case UPDATE_FACT.met:
-      return fact.shown ? OWNER_UPDATE_WEIGHT.news : OWNER_UPDATE_WEIGHT.quiet
-  }
-}
-
-export const entityWeight = (_fact: EntityFact, shown: boolean): UpdateWeight =>
-  shown ? OWNER_UPDATE_WEIGHT.owed : OWNER_UPDATE_WEIGHT.quiet
-
-const verdictOfWeight = (weight: UpdateWeight): AttentionVerdict =>
-  weight === OWNER_UPDATE_WEIGHT.quiet
-    ? { kind: ATTENTION_VERDICT.digest }
-    : { kind: ATTENTION_VERDICT.interrupt, urgency: weight }
 
 const spaceConversationDestination = Effect.fn("OwnerUpdate.spaceConversationDestination")(
   function* (
@@ -122,6 +91,7 @@ export const deliverAttention = Effect.fn("OwnerUpdate.deliverAttention")(functi
   readonly door: CommunicationDoor
   readonly event: ChatUpdate["event"]
   readonly occurredAt: string
+  readonly tell?: TellDeliveryMeta | undefined
 }) {
   const { verdict, destination, spaceId, sessionEvents, ...told } = options
   switch (verdict.kind) {
@@ -139,25 +109,6 @@ export const deliverAttention = Effect.fn("OwnerUpdate.deliverAttention")(functi
   }
 })
 
-export const tellChat = Effect.fn("OwnerUpdate.tellChat")(function* (options: {
-  readonly sql: SqlClient.SqlClient
-  readonly weight: UpdateWeight
-  readonly occurrenceKey: string
-  readonly source: UpdatePayload["source"]
-  readonly sourceRunId: string
-  readonly sourceSessionRef: string
-  readonly destination?: DestinationRow | undefined
-  readonly spaceId?: string | null | undefined
-  readonly sessionEvents?: SessionLifecycleEvents["Service"] | undefined
-  readonly line: string
-  readonly door: CommunicationDoor
-  readonly event: ChatUpdate["event"]
-  readonly occurredAt: string
-}) {
-  const { weight, ...told } = options
-  yield* deliverAttention({ ...told, verdict: verdictOfWeight(weight) })
-})
-
 const enqueueUpdate = Effect.fn("OwnerUpdate.enqueue")(function* (options: {
   readonly sql: SqlClient.SqlClient
   readonly occurrenceKey: string
@@ -168,6 +119,7 @@ const enqueueUpdate = Effect.fn("OwnerUpdate.enqueue")(function* (options: {
   readonly line: string
   readonly door: CommunicationDoor
   readonly occurredAt: string
+  readonly tell?: TellDeliveryMeta | undefined
 }) {
   const { sql, door } = options
   const line = options.line.trim()
@@ -202,6 +154,7 @@ const enqueueUpdate = Effect.fn("OwnerUpdate.enqueue")(function* (options: {
       sessionId: options.destination.session_id,
       source: options.source,
       update,
+      ...(options.tell === undefined ? {} : { tell: options.tell }),
       ...(replyTo === undefined ? {} : { replyTo }),
       occurredAt: options.occurredAt
     },

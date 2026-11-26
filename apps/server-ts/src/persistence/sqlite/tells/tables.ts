@@ -249,7 +249,6 @@ export const tableTells = {
   space_continuity_seen: { silent: internal },
   run_endings: { silent: delivered },
   entity_events: { silent: "Told as record_told by its writer (entity-events.ts)." },
-  run_tells: { silent: delivered },
   focus_choices: { tell: "focus_choice", id: "{row}.question_id", scope: "{row}.space_id" },
   permission_offers: { tell: "permission", id: "{row}.question_id" },
   task_contract_lines: { tell: "task", id: "{row}.item_id" },

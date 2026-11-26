@@ -3,6 +3,7 @@ import { SqlClient } from "effect/unstable/sql"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import type { EndedAutomationRun } from "../src/persistence/sqlite/automation-run-outcome.js"
+import { recentNotices } from "../src/persistence/sqlite/notices.js"
 import { reconcileEndings, recordEnding } from "../src/persistence/sqlite/run-ending.js"
 import { recordTell } from "../src/persistence/sqlite/run-tell.js"
 import { TELL_LIMIT } from "../src/persistence/work/store.js"
@@ -239,8 +240,8 @@ it("a run with a corrupt context still ends: a worker tells its parent, a chat r
       const worker = yield* recordEnding(sql, completed("r-agent-damaged", "Lost."))
       const plain = yield* recordEnding(sql, completed("r-plain-damaged", "Lost."))
       return {
-        worker: worker?.status,
-        plain: plain?.status,
+        worker: worker?.outcome.kind,
+        plain: plain?.outcome.kind,
         parent: resultsFor(yield* deliveriesTo(sql, "owner-chat")),
         own: yield* deliveriesTo(sql, "other-chat")
       }
@@ -330,4 +331,129 @@ it("a run tells its chat, once per call, up to a limit; a chat's own run has no 
     toParent: TELL_LIMIT,
     toAutomationChat: 1
   })
+})
+
+it("recordTell enforces TELL_LIMIT=5 and (runId, toolCallId) idempotency via automation_deliveries across interrupt and digest chat tells", async () => {
+  const outcome = await inDatabase((sql) =>
+    Effect.gen(function* () {
+      const userFirst = yield* recordTell(sql, {
+        runId: "r-auto-once",
+        toolCallId: "u-1",
+        text: "Found three matching invoices."
+      })
+      const userReplay = yield* recordTell(sql, {
+        runId: "r-auto-once",
+        toolCallId: "u-1",
+        text: "Found three matching invoices."
+      })
+      const userRest = []
+      for (let i = 2; i <= TELL_LIMIT + 1; i += 1)
+        userRest.push(
+          (yield* recordTell(sql, {
+            runId: "r-auto-once",
+            toolCallId: `u-${i}`,
+            text: `Milestone ${i}.`
+          })).kind
+        )
+
+      const sysFirst = yield* recordTell(sql, {
+        runId: "r-system",
+        toolCallId: "s-1",
+        text: "System checkpoint 1."
+      })
+      const sysReplay = yield* recordTell(sql, {
+        runId: "r-system",
+        toolCallId: "s-1",
+        text: "System checkpoint 1."
+      })
+      const sysRest = []
+      for (let i = 2; i <= TELL_LIMIT + 1; i += 1)
+        sysRest.push(
+          (yield* recordTell(sql, {
+            runId: "r-system",
+            toolCallId: `s-${i}`,
+            text: `System checkpoint ${i}.`
+          })).kind
+        )
+
+      const threadDeliveries = yield* deliveriesTo(sql, "thread-a")
+      const runTellsTable =
+        yield* sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'run_tells'`
+      return {
+        runTellsTable,
+        userFirst,
+        userReplay,
+        userRest,
+        sysFirst,
+        sysReplay,
+        sysRest,
+        updateTells: threadDeliveries.filter((payload) => payload["kind"] === "update").length,
+        digestTells: threadDeliveries.filter((payload) => payload["kind"] === "communication")
+          .length
+      }
+    })
+  )
+
+  expect(outcome).toMatchObject({
+    runTellsTable: [],
+    userFirst: { kind: "told", n: 1, left: TELL_LIMIT - 1, chatId: "thread-a" },
+    userReplay: { kind: "again", n: 1, chatId: "thread-a" },
+    userRest: [...Array.from({ length: TELL_LIMIT - 1 }, () => "told"), "refused"],
+    sysFirst: { kind: "told", n: 1, left: TELL_LIMIT - 1, chatId: "thread-a" },
+    sysReplay: { kind: "again", n: 1, chatId: "thread-a" },
+    sysRest: [...Array.from({ length: TELL_LIMIT - 1 }, () => "told"), "refused"],
+    updateTells: TELL_LIMIT,
+    digestTells: TELL_LIMIT
+  })
+})
+
+it("produces consistent verdicts, deliveries, and recentNotices across chat, automation, task, and worker runs", async () => {
+  const result = await inDatabase((sql) =>
+    Effect.gen(function* () {
+      const chatRecord = yield* recordEnding(sql, completed("r-own", "Chat reply."))
+      const automationRecord = yield* recordEnding(sql, {
+        kind: "occurrence",
+        purpose: "user_automation",
+        run: occurrence("r-auto-once", 21)
+      })
+      const taskRecord = yield* recordEnding(sql, {
+        kind: "occurrence",
+        purpose: "task_execution",
+        run: occurrence("r-task", 22)
+      })
+      const workerRecord = yield* recordEnding(sql, completed("r-agent-work", "Worker report."))
+      const notices = yield* recentNotices(sql, { since: T, limit: 20 })
+      return {
+        chatOutcome: chatRecord?.outcome.kind,
+        automationOutcome: automationRecord?.outcome.kind,
+        taskOutcome: taskRecord?.outcome.kind,
+        workerOutcome: workerRecord?.outcome.kind,
+        noticeKeys: notices.map((notice) => notice.key).toSorted(),
+        threadDeliveries: yield* deliveriesTo(sql, "thread-a"),
+        taskDeliveries: yield* deliveriesTo(sql, "task-home"),
+        parentDeliveries: resultsFor(yield* deliveriesTo(sql, "owner-chat"))
+      }
+    })
+  )
+
+  expect(result.chatOutcome).toBe("finished")
+  expect(result.automationOutcome).toBe("finished")
+  expect(result.taskOutcome).toBe("finished")
+  expect(result.workerOutcome).toBe("finished")
+  expect(result.noticeKeys).toEqual(["ending:r-auto-once", "ending:r-own"])
+  expect(result.threadDeliveries).toMatchObject([
+    {
+      kind: "update",
+      sessionId: "thread-a",
+      update: { weight: "news", event: "finished", line: "Occurrence of r-auto-once." }
+    }
+  ])
+  expect(result.taskDeliveries).toMatchObject([
+    {
+      kind: "communication",
+      destinationSessionId: "task-home",
+      shown: false
+    }
+  ])
+  expect(result.parentDeliveries).toEqual([["r-agent-work"]])
 })

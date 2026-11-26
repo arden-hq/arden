@@ -3,7 +3,8 @@ import { cutText } from "@arden-hq/std/text"
 import type { InteractionOutcome } from "@arden-hq/protocol/chat"
 import { StopReason } from "@arden-hq/loop"
 import { RUN_STATUS } from "@arden-hq/protocol/runs"
-import { ENDING_DETAIL, ENDING_STATUS, type EndingRecord } from "./ending.js"
+import { ENDING_DETAIL } from "./ending.js"
+import { EXECUTION_OUTCOME, type ExecutionOutcome } from "./outcome-verdict.js"
 import { SERVER_RESTART_STOP_REASON, type ChatRunRecord } from "./model.js"
 
 export interface ParentCompletion {
@@ -25,7 +26,7 @@ type ReportState = (typeof REPORT_STATE)[keyof typeof REPORT_STATE]
 
 interface ParentCompletionInput extends Pick<ChatRunRecord, "runId" | "status" | "stopReason"> {
   readonly sessionRef: string
-  readonly ending: Pick<EndingRecord, "status" | "detail" | "text"> | undefined
+  readonly ending: ExecutionOutcome | undefined
   readonly noChangeReason: string | undefined
 }
 
@@ -39,11 +40,18 @@ export const parentCompletion = (input: ParentCompletionInput): ParentCompletion
   }
 }
 
-const reportStateOf = (ending: ParentCompletionInput["ending"]): ReportState =>
+const reportStateOf = (ending: ExecutionOutcome | undefined): ReportState =>
   ending?.detail === ENDING_DETAIL.damaged ? REPORT_STATE.damaged : REPORT_STATE.available
 
 const finishedTurn = (stopReason: string | null): boolean =>
   stopReason === null || stopReason === StopReason.END_TURN
+
+const MISSING_REPORT: ParentCompletion = {
+  outcome: INTERACTION_OUTCOME.needsAttention,
+  label: "missing report",
+  text: "Worker ended without a completion report. Inspect its run before claiming the assignment is complete.",
+  reportState: REPORT_STATE.missing
+}
 
 const completionOf = ({
   status,
@@ -52,7 +60,7 @@ const completionOf = ({
   noChangeReason
 }: ParentCompletionInput): ParentCompletion => {
   const text = ending?.text.trim() === "" ? "" : (ending?.text ?? "")
-  if (status === RUN_STATUS.cancelled || ending?.status === ENDING_STATUS.cancelled)
+  if (status === RUN_STATUS.cancelled || ending?.kind === EXECUTION_OUTCOME.cancelled)
     return {
       outcome: INTERACTION_OUTCOME.cancelled,
       label: "cancelled",
@@ -71,7 +79,7 @@ const completionOf = ({
   if (
     status === RUN_STATUS.error ||
     status === RUN_STATUS.interrupted ||
-    ending?.status === ENDING_STATUS.failed
+    ending?.kind === EXECUTION_OUTCOME.failed
   )
     return {
       outcome: INTERACTION_OUTCOME.failed,
@@ -86,46 +94,61 @@ const completionOf = ({
       text,
       reportState: REPORT_STATE.damaged
     }
-  if (ending?.status === ENDING_STATUS.waiting)
-    return {
-      outcome: INTERACTION_OUTCOME.needsAttention,
-      label: "waiting",
-      text: text || "Worker is waiting for an answer or approval.",
-      reportState: REPORT_STATE.waiting
-    }
-  if (ending?.status === ENDING_STATUS.silent && ending.detail === ENDING_DETAIL.noChange)
-    return {
-      outcome: finishedTurn(stopReason)
-        ? INTERACTION_OUTCOME.completed
-        : INTERACTION_OUTCOME.needsAttention,
-      label: "reported no change",
-      text: [`No change reported.${noChangeReason === undefined ? "" : ` ${noChangeReason}`}`, text]
-        .filter((line) => line !== "")
-        .join("\n"),
-      reportState: REPORT_STATE.noChange
-    }
-  if (
-    ending === undefined ||
-    text === "" ||
-    (ending.status === ENDING_STATUS.silent && ending.detail === ENDING_DETAIL.empty)
-  )
-    return {
-      outcome: INTERACTION_OUTCOME.needsAttention,
-      label: "missing report",
-      text: "Worker ended without a completion report. Inspect its run before claiming the assignment is complete.",
-      reportState: REPORT_STATE.missing
-    }
-  if (ending.status !== ENDING_STATUS.finished || !finishedTurn(stopReason))
-    return {
-      outcome: INTERACTION_OUTCOME.needsAttention,
-      label: "needs attention",
-      text,
-      reportState: REPORT_STATE.available
-    }
-  return {
-    outcome: INTERACTION_OUTCOME.completed,
-    label: "completed",
-    text,
-    reportState: REPORT_STATE.available
+  if (ending === undefined) return MISSING_REPORT
+  switch (ending.kind) {
+    case EXECUTION_OUTCOME.waiting:
+      return {
+        outcome: INTERACTION_OUTCOME.needsAttention,
+        label: "waiting",
+        text: text || "Worker is waiting for an answer or approval.",
+        reportState: REPORT_STATE.waiting
+      }
+    case EXECUTION_OUTCOME.silent:
+      if (ending.detail === ENDING_DETAIL.noChange)
+        return {
+          outcome: finishedTurn(stopReason)
+            ? INTERACTION_OUTCOME.completed
+            : INTERACTION_OUTCOME.needsAttention,
+          label: "reported no change",
+          text: [
+            `No change reported.${noChangeReason === undefined ? "" : ` ${noChangeReason}`}`,
+            text
+          ]
+            .filter((line) => line !== "")
+            .join("\n"),
+          reportState: REPORT_STATE.noChange
+        }
+      return text === "" || ending.detail === ENDING_DETAIL.empty
+        ? MISSING_REPORT
+        : {
+            outcome: INTERACTION_OUTCOME.needsAttention,
+            label: "needs attention",
+            text,
+            reportState: REPORT_STATE.available
+          }
+    case EXECUTION_OUTCOME.blocked:
+      return text === ""
+        ? MISSING_REPORT
+        : {
+            outcome: INTERACTION_OUTCOME.needsAttention,
+            label: "needs attention",
+            text,
+            reportState: REPORT_STATE.available
+          }
+    case EXECUTION_OUTCOME.finished:
+      if (text === "") return MISSING_REPORT
+      return finishedTurn(stopReason)
+        ? {
+            outcome: INTERACTION_OUTCOME.completed,
+            label: "completed",
+            text,
+            reportState: REPORT_STATE.available
+          }
+        : {
+            outcome: INTERACTION_OUTCOME.needsAttention,
+            label: "needs attention",
+            text,
+            reportState: REPORT_STATE.available
+          }
   }
 }

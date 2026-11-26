@@ -5,17 +5,12 @@ import { Effect } from "effect"
 import type { SqlClient, Statement } from "effect/unstable/sql"
 import type { SessionLifecycleEvents } from "../sessions/events.js"
 import { failureNeedsOwner } from "./run-attention.js"
-import {
-  ENDING_PURPOSE,
-  PLACE_KIND,
-  type EndingStatus,
-  type PlaceKind,
-  type EndingPurpose
-} from "../runs/ending.js"
+import { ENDING_PURPOSE, PLACE_KIND, type PlaceKind, type EndingPurpose } from "../runs/ending.js"
+import { EXECUTION_OUTCOME, type ExecutionOutcomeKind } from "../runs/outcome-verdict.js"
 import { isUserAutomationPurpose } from "../job-classification.js"
 import type { EntityEventName } from "./entity-events.js"
 
-export const ENTITY_KIND = { task: "task", automation: "automation" } as const
+const ENTITY_KIND = { task: "task", automation: "automation" } as const
 
 export type EntityKind = (typeof ENTITY_KIND)[keyof typeof ENTITY_KIND]
 
@@ -36,7 +31,7 @@ export interface Notice {
 
 interface EndingFacts {
   readonly purpose: EndingPurpose
-  readonly status: EndingStatus
+  readonly status: ExecutionOutcomeKind
   readonly placeKind: PlaceKind
   readonly drawn: boolean
   readonly primaryChat: boolean
@@ -46,15 +41,15 @@ interface EndingFacts {
 const endingShown = (facts: EndingFacts): boolean => {
   if (facts.placeKind === PLACE_KIND.parent) return false
   switch (facts.status) {
-    case RECORD_TOLD_STATUS.cancelled:
-    case RECORD_TOLD_STATUS.silent:
-    case RECORD_TOLD_STATUS.waiting:
+    case EXECUTION_OUTCOME.cancelled:
+    case EXECUTION_OUTCOME.silent:
+    case EXECUTION_OUTCOME.waiting:
       return false
-    case RECORD_TOLD_STATUS.failed:
+    case EXECUTION_OUTCOME.failed:
       return facts.drawn || facts.listed
-    case RECORD_TOLD_STATUS.blocked:
+    case EXECUTION_OUTCOME.blocked:
       return facts.drawn
-    case RECORD_TOLD_STATUS.finished:
+    case EXECUTION_OUTCOME.finished:
       return (
         facts.drawn ||
         (facts.placeKind === PLACE_KIND.own &&
@@ -67,7 +62,7 @@ const endingShown = (facts: EndingFacts): boolean => {
 interface EndingRow {
   readonly run_id: string
   readonly purpose: EndingPurpose
-  readonly status: EndingStatus
+  readonly status: ExecutionOutcomeKind
   readonly text: string
   readonly place: string | null
   readonly place_kind: PlaceKind

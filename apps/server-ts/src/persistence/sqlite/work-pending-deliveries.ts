@@ -20,7 +20,7 @@ import { taskOpenSql } from "./task-status-sql.js"
 import { userChatSql } from "./chat-ownership.js"
 import { sessionAncestors } from "./tree-walk.js"
 import { parentCompletion } from "../runs/parent-completion.js"
-import type { EndingRecord } from "../runs/ending.js"
+import type { ExecutionOutcomeKind } from "../runs/outcome-verdict.js"
 import type { ChatRunRecord } from "../runs/model.js"
 import {
   arrivalBody,
@@ -362,8 +362,8 @@ export const makePendingDeliveries = ({
             readonly destination_ref: string
             readonly source_status: ChatRunRecord["status"]
             readonly source_stop_reason: ChatRunRecord["stopReason"]
-            readonly ending_status: EndingRecord["status"] | null
-            readonly ending_detail: EndingRecord["detail"]
+            readonly ending_status: ExecutionOutcomeKind | null
+            readonly ending_detail: string | null
             readonly ending_text: string | null
             readonly no_change_reason: string | null
           }>`SELECT source.public_ref AS source_ref, source.name AS source_name,
@@ -391,7 +391,7 @@ export const makePendingDeliveries = ({
                   identity.ending_status === null
                     ? undefined
                     : {
-                        status: identity.ending_status,
+                        kind: identity.ending_status,
                         detail: identity.ending_detail,
                         text: identity.ending_text ?? ""
                       },

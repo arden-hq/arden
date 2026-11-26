@@ -7,28 +7,25 @@ import { Effect } from "effect"
 import type { ChatMessage } from "../chat/message.js"
 import type { AutomationJobLease } from "../persistence/automations/store.js"
 import type { AutomationHandlerItems } from "../persistence/automations/handler-items.js"
-import {
-  HANDLER_OUTCOME,
-  handlerItemClientId,
-  type HandlerItem
-} from "../persistence/automations/handler-item.js"
+import { handlerItemClientId, type HandlerItem } from "../persistence/automations/handler-item.js"
+import { EXECUTION_OUTCOME } from "../persistence/runs/outcome-verdict.js"
 import { handlerItemPrompt } from "./system.js"
 import { retried } from "./job-run.js"
 import { startAutomationRun, type AwaitAutomationRun } from "./runner.js"
 
 type DescribedHandlerOutcome =
   | {
-      readonly state: typeof HANDLER_OUTCOME.done | typeof HANDLER_OUTCOME.nothingToDo
+      readonly state: typeof EXECUTION_OUTCOME.finished | typeof EXECUTION_OUTCOME.silent
       readonly detail: null
       readonly blocked: null
     }
   | {
-      readonly state: typeof HANDLER_OUTCOME.cancelled | typeof HANDLER_OUTCOME.failed
+      readonly state: typeof EXECUTION_OUTCOME.cancelled | typeof EXECUTION_OUTCOME.failed
       readonly detail: string | null
       readonly blocked: null
     }
   | {
-      readonly state: typeof HANDLER_OUTCOME.blocked
+      readonly state: typeof EXECUTION_OUTCOME.blocked
       readonly detail: string
       readonly blocked: AutomationBlockedReport
     }
@@ -84,17 +81,17 @@ export const makeHandlerItemRunner = (services: {
 
 const describeOutcome = (observed: TerminalAutomationChatRun): DescribedHandlerOutcome => {
   if (observed.status === OBSERVED_RUN.cancelled)
-    return { state: HANDLER_OUTCOME.cancelled, detail: observed.error, blocked: null }
+    return { state: EXECUTION_OUTCOME.cancelled, detail: observed.error, blocked: null }
   if (observed.status === OBSERVED_RUN.failed)
-    return { state: HANDLER_OUTCOME.failed, detail: observed.error, blocked: null }
+    return { state: EXECUTION_OUTCOME.failed, detail: observed.error, blocked: null }
   if (observed.blocked !== null)
     return {
-      state: HANDLER_OUTCOME.blocked,
+      state: EXECUTION_OUTCOME.blocked,
       detail: observed.blocked.reason,
       blocked: observed.blocked
     }
   return {
-    state: observed.wrote ? HANDLER_OUTCOME.done : HANDLER_OUTCOME.nothingToDo,
+    state: observed.wrote ? EXECUTION_OUTCOME.finished : EXECUTION_OUTCOME.silent,
     detail: null,
     blocked: null
   }

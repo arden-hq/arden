@@ -1,13 +1,14 @@
-import type { CommunicationDoor } from "@arden-hq/protocol/chat"
+import { UPDATE_WEIGHT, type CommunicationDoor } from "@arden-hq/protocol/chat"
 import { RECORD_TOLD_STATUS } from "@arden-hq/protocol"
 import { AUTOMATION_CONTEXT_MODE, type AutomationContextMode } from "@arden-hq/protocol/automations"
 import { PLACE_KIND } from "../runs/ending.js"
+import { ATTENTION_VERDICT } from "../runs/outcome-verdict.js"
 import { DateTime, Effect } from "effect"
 import type { SqlClient } from "effect/unstable/sql"
 import { serializeOperationalCause } from "../../runtime/operational-events.js"
 import type { SessionLifecycleEvents } from "../sessions/events.js"
-import { ENTITY_KIND, announceNotice, type EntityKind } from "./notices.js"
-import { entityWeight, tellChat } from "./owner-update.js"
+import { announceNotice, type EntityKind } from "./notices.js"
+import { deliverAttention } from "./owner-update.js"
 import { entityPlaces, type ChatPlace, type Place } from "./run-destination.js"
 import { sha256Hex } from "@arden-hq/std/hash"
 
@@ -37,11 +38,6 @@ const placeKind = (
   return first.sessionId === ownSession ? PLACE_KIND.own : PLACE_KIND.chat
 }
 
-export interface EntityFact {
-  readonly entity: typeof ENTITY_KIND.automation
-  readonly event: typeof RECORD_TOLD_STATUS.failed | typeof RECORD_TOLD_STATUS.paused
-}
-
 const recordEntityEvent = Effect.fn("EntityEvents.record")(function* (
   sql: SqlClient.SqlClient,
   sessionEvents: SessionLifecycleEvents["Service"],
@@ -50,9 +46,9 @@ const recordEntityEvent = Effect.fn("EntityEvents.record")(function* (
 ) {
   const [first] = event.places
   const kind = placeKind(first, event.ownSession)
-  const stored = yield* sql`INSERT INTO entity_events (key, entity, entity_id, event, run_id, text,
+  const stored = yield* sql`INSERT INTO entity_events (key, entity, entity_id, event, text,
       place, place_kind, occurred_at, shown, delivery_error)
-    VALUES (${event.key}, ${event.entity}, ${event.entityId}, ${event.event}, NULL,
+    VALUES (${event.key}, ${event.entity}, ${event.entityId}, ${event.event},
       ${event.text}, ${first?.sessionId ?? null}, ${kind},
       ${event.occurredAt}, ${event.shown ? 1 : 0}, NULL)
     ON CONFLICT(key) DO NOTHING RETURNING key`
@@ -124,9 +120,6 @@ export const recordAutomationEvent = Effect.fn("EntityEvents.automation")(functi
     automation_ref: automation.automation_ref,
     href: `arden:automation/${encodeURIComponent(automation.automation_ref)}`
   } satisfies CommunicationDoor
-  const fact: EntityFact = { entity: "automation", event: options.event }
-  const shown = true
-  const weight = entityWeight(fact, shown)
   yield* recordEntityEvent(
     sql,
     options.sessionEvents,
@@ -139,12 +132,12 @@ export const recordAutomationEvent = Effect.fn("EntityEvents.automation")(functi
       places,
       occurredAt: at,
       ownSession: null,
-      shown
+      shown: true
     },
     (place, occurrenceKey) =>
-      tellChat({
+      deliverAttention({
         sql,
-        weight,
+        verdict: { kind: ATTENTION_VERDICT.interrupt, urgency: UPDATE_WEIGHT.owed },
         occurrenceKey,
         source: { kind: "entity", key: `automation-${options.event}:${options.attemptId}` },
         sourceRunId: `automation-run:${options.attemptId}`,
