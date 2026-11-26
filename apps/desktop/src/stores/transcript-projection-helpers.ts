@@ -155,28 +155,46 @@ export const ASSISTANT_UPSERT_MODE = {
   replace: "replace"
 } as const;
 
+type AssistantUpsertContent =
+  | { readonly mode: typeof ASSISTANT_UPSERT_MODE.start }
+  | { readonly mode: typeof ASSISTANT_UPSERT_MODE.delta; readonly delta: string }
+  | { readonly mode: typeof ASSISTANT_UPSERT_MODE.replace; readonly content: string };
+
+function assistantIncomingText(input: AssistantUpsertContent): string {
+  switch (input.mode) {
+    case ASSISTANT_UPSERT_MODE.start:
+      return "";
+    case ASSISTANT_UPSERT_MODE.delta:
+      return input.delta;
+    case ASSISTANT_UPSERT_MODE.replace:
+      return input.content;
+  }
+}
+
+function assistantNextContent(existing: string, input: AssistantUpsertContent): string {
+  switch (input.mode) {
+    case ASSISTANT_UPSERT_MODE.start:
+      return existing;
+    case ASSISTANT_UPSERT_MODE.delta:
+      return existing + input.delta;
+    case ASSISTANT_UPSERT_MODE.replace:
+      return input.content;
+  }
+}
+
 export function upsertAssistantMessage(
   context: ProjectionContext,
   input: {
     readonly id: string;
     readonly startedAt: number;
     readonly suppressEntryMotion: boolean;
-  } & (
-    | { readonly mode: typeof ASSISTANT_UPSERT_MODE.start }
-    | { readonly mode: typeof ASSISTANT_UPSERT_MODE.delta; readonly delta: string }
-    | { readonly mode: typeof ASSISTANT_UPSERT_MODE.replace; readonly content: string }
-  )
+  } & AssistantUpsertContent
 ): void {
   const state = context.getTarget();
   const { id, startedAt, suppressEntryMotion } = input;
   setActiveAssistantMessageId(context, id);
   const existing = state.messages.get(id);
-  const incomingText =
-    input.mode === ASSISTANT_UPSERT_MODE.delta
-      ? input.delta
-      : input.mode === ASSISTANT_UPSERT_MODE.replace
-        ? input.content
-        : "";
+  const incomingText = assistantIncomingText(input);
   if (existing?.role === UI_ROLE.assistant) {
     if (
       input.mode !== ASSISTANT_UPSERT_MODE.start &&
@@ -185,12 +203,7 @@ export function upsertAssistantMessage(
     ) {
       endActivity(state);
     }
-    const nextContent =
-      input.mode === ASSISTANT_UPSERT_MODE.delta
-        ? existing.content + input.delta
-        : input.mode === ASSISTANT_UPSERT_MODE.replace
-          ? input.content
-          : existing.content;
+    const nextContent = assistantNextContent(existing.content, input);
     const reopenTurn =
       input.mode !== ASSISTANT_UPSERT_MODE.replace && existing.turn?.endedAt != null;
     if (

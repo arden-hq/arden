@@ -136,10 +136,7 @@ function SpaceChatItem({
   readonly onOpen: () => void;
   readonly onMenu: (sessionId: string, position: ContextMenuPosition) => void;
 }) {
-  const preview = usePreview(
-    { kind: "session", ref: sessionRef },
-    { label: name, side: "inline" }
-  );
+  const preview = usePreview({ kind: "session", ref: sessionRef }, { label: name, side: "inline" });
   const menuTriggers = rowMenuTriggers((at) => onMenu(id, at));
   return (
     <>
