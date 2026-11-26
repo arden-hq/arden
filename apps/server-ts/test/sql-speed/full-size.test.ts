@@ -35,7 +35,6 @@ const NO_REAL_ID: Readonly<Record<string, string>> = {
   "/scripts/:workflowRef": "no code-mode script is seeded",
   "/browser-procedures/:id": "no learned browser procedure is seeded",
   "/proposals/:proposalId/history": "no Task proposal is seeded",
-  "/proposals/:proposalId/recheck": "no Task proposal is seeded",
   "/spaces/:spaceId/focus-choices/:questionId": "no focus question is seeded",
   "/spaces/work/attachments/:attachmentId": "no Task attachment is seeded",
   "/sessions/:sessionId/visualizations/:artifactRef": "visualizations are files, none is seeded",
@@ -168,7 +167,6 @@ const routeCalls = (ids: FullSizeIds): Readonly<Record<string, ReadonlyArray<str
       `/proposals${q({ place: "space", space_id: ids.space })}`,
       `/proposals${q({ place: "chat", session_id: ids.chat })}`
     ],
-    "/proposals/:proposalId/recheck": [`/proposals/${MISSING}/recheck`],
     "/spaces/:spaceId/focus-choices/:questionId": [`/spaces/${ids.space}/focus-choices/${MISSING}`],
     "/sessions/:sessionId/answer-blocks": [`/sessions/${ids.chat}/answer-blocks`],
     "/spaces/work/:itemId/history": [

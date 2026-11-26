@@ -1,13 +1,7 @@
 import { previewLine } from "@arden-hq/protocol/chat"
 import {
-  AGENT_CHECKED,
-  AGENT_ERROR,
-  AGENT_LATEST_RUN,
-  AGENT_REPORT,
-  AGENT_RUNNING,
   CHAT_SUMMARY,
   SESSION_NAME,
-  SPACE_AGENT,
   SPACE_CONVERSATION,
   LAST_LINE,
   SPACE_INSTRUCTIONS,
@@ -15,7 +9,6 @@ import {
   SPACE_STATE,
   type LastLine,
   type Space,
-  type SpaceAgent,
   type SpaceDetail,
   type SpaceSession,
   type SpaceInstructions,
@@ -25,7 +18,6 @@ import { publicMark } from "./mark.js"
 import { publicSnapshot } from "../work/public.js"
 import {
   INSTRUCTIONS_SOURCE,
-  type SpaceAgentRecord,
   type SpaceDetailRecord,
   type SpaceRecord,
   type SpaceSessionRecord
@@ -81,39 +73,6 @@ const publicSession = (session: SpaceSessionRecord): SpaceSession => ({
   last_activity: session.last_activity
 })
 
-const publicAgent = (agent: SpaceAgentRecord | null): SpaceAgent =>
-  agent === null
-    ? { kind: SPACE_AGENT.off }
-    : {
-        kind: SPACE_AGENT.on,
-        status: {
-          latest_run:
-            agent.latest_run_id === null
-              ? { kind: AGENT_LATEST_RUN.none }
-              : { kind: AGENT_LATEST_RUN.run, run_id: agent.latest_run_id },
-          last_checked:
-            agent.last_checked === null
-              ? { kind: AGENT_CHECKED.never }
-              : { kind: AGENT_CHECKED.at, at: agent.last_checked },
-          last_report:
-            agent.last_report === null
-              ? { kind: AGENT_REPORT.none }
-              : { kind: AGENT_REPORT.report, text: agent.last_report },
-          woken_by: agent.woken_by,
-          runs_today: agent.runs_today,
-          runs_cap: agent.runs_cap,
-          running:
-            agent.running_since === null
-              ? { kind: AGENT_RUNNING.idle }
-              : { kind: AGENT_RUNNING.running, since: agent.running_since },
-          availability: agent.availability,
-          last_error:
-            agent.last_error === null
-              ? { kind: AGENT_ERROR.none }
-              : { kind: AGENT_ERROR.failed, error: agent.last_error }
-        }
-      }
-
 export const publicDetail = (detail: SpaceDetailRecord): SpaceDetail => ({
   conversation:
     detail.conversation_session_id === null
@@ -124,7 +83,6 @@ export const publicDetail = (detail: SpaceDetailRecord): SpaceDetail => ({
   title: detail.space.name,
   page: publicPage(detail.space.page_path),
   instructions: publicInstructions(detail.space),
-  agent: publicAgent(detail.agent),
   sessions: detail.sessions.map(publicSession),
   work: publicSnapshot(detail.work)
 })

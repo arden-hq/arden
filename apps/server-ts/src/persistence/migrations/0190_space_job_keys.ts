@@ -10,7 +10,7 @@ export const SPACE_JOB_KEYS_TABLE = `CREATE TABLE space_job_keys (
       CHECK((purpose = 'task_execution') = (item_id IS NOT NULL))
     )`
 
-export const SPACE_JOB_KEY_TRIGGER = `CREATE TRIGGER spaces_job_key AFTER INSERT ON spaces
+const SPACE_JOB_KEY_TRIGGER = `CREATE TRIGGER spaces_job_key AFTER INSERT ON spaces
       BEGIN
         INSERT OR IGNORE INTO space_job_keys (automation_id, purpose, space_id)
         VALUES ('space:' || NEW.space_id, 'space_review', NEW.space_id);

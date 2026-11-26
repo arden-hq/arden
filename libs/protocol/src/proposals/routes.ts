@@ -27,12 +27,3 @@ export const encodeTaskProposalResolvePathEffect = (
     value,
     (proposalId) => `/proposals/${encodeSegment(proposalId)}/resolve`
   )
-
-export const encodeTaskProposalRecheckPathEffect = (
-  value: unknown
-): Effect<string, Schema.SchemaError, never> =>
-  encodeRouteEffect(
-    routeSegment(),
-    value,
-    (proposalId) => `/proposals/${encodeSegment(proposalId)}/recheck`
-  )

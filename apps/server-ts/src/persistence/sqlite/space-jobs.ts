@@ -1,38 +1,24 @@
-import { writtenByPersonSql } from "./person-written-sql.js"
-import { outcomeSql } from "./automation-run-outcome.js"
-import { countsAsRun } from "./automation-skip-record.js"
 import { Effect } from "effect"
 import type { SqlClient } from "effect/unstable/sql"
 import type { SessionLifecycleEvents } from "../sessions/events.js"
 import { enqueue, type QueueWriter } from "./automation-enqueue.js"
-import { attemptWakeDepth } from "./run-cause.js"
 
-import { spaceJobId, taskJobId } from "../space-job-id.js"
+import { taskJobId } from "../space-job-id.js"
 import { hasPendingTaskApproval, hasPendingTaskQuestion } from "./task-question-state.js"
 import { haltWork } from "./automation-halt.js"
 import { nextId } from "./deps.js"
 import { insertSession } from "./session-insert.js"
-import { readJobSpace, readJobTask } from "./space-job-rows.js"
-import { recordReviewChat } from "./owner-chat.js"
-import { readSpaceReviewContext } from "./space-job-context.js"
+import { readJobTask } from "./space-job-rows.js"
 import { endExternalWaitAtCheck, failTaskItem, keepTaskMoving } from "./task-next-move.js"
 import { automationRecoveryAuthority, makeSpaceJobRecovery } from "./space-job-recovery.js"
 import { taskIsLive, taskMayWake, taskMayWakeSql, taskStands, taskStandsSql } from "./task-wake.js"
-import { restartCutRunSql } from "./status-sets.js"
-import { SPACE_REVIEW_LADDER_MS, ladderStepMs } from "../automations/retry-ladders.js"
-import { userChatSql } from "./chat-ownership.js"
-import { delegatedLinkSql, sessionAncestors } from "./tree-walk.js"
-import { keyMessageJson } from "./chat-key-message.js"
 import {
   type EventWake,
   type JobState,
-  type ReviewJob,
   type SpaceJobSql,
   type TaskWaker,
   type WakeCause,
-  NO_RUN,
-  internalRef,
-  woken
+  internalRef
 } from "./space-job-types.js"
 import { makeWakeCauses } from "./space-job-wake.js"
 
@@ -41,7 +27,7 @@ export const makeSpaceJobSql = (
   sessionEvents: SessionLifecycleEvents["Service"]
 ): SpaceJobSql => {
   const writer: QueueWriter = { sql, sessionEvents }
-  const { wakeCause, taskWakeCause } = makeWakeCauses(sql)
+  const { taskWakeCause } = makeWakeCauses(sql)
   const stopWork = Effect.fn("SpaceJobSql.stopWork")(function* (
     automationId: string,
     settlingRunId?: string
@@ -91,6 +77,12 @@ export const makeSpaceJobSql = (
   const stopTask = (itemId: string, settlingRunId?: string) =>
     stopWork(taskJobId(itemId), settlingRunId)
 
+  const stopSpaceTasks = Effect.fn("SpaceJobSql.stopSpaceTasks")(function* (spaceId: string) {
+    const tasks = yield* sql<{ readonly item_id: string }>`
+      SELECT item_id FROM space_tasks WHERE space_id = ${spaceId}`
+    for (const task of tasks) yield* stopTask(task.item_id)
+  })
+
   const syncTask = Effect.fn("SpaceJobSql.syncTask")(function* (itemId: string, now: string) {
     const task = yield* readJobTask(sql, itemId)
     const id = taskJobId(itemId)
@@ -106,43 +98,6 @@ export const makeSpaceJobSql = (
       enabled: taskStands(task),
       purpose: "task_execution"
     } satisfies JobState
-  })
-
-  const syncSpaceReview = Effect.fn("SpaceJobSql.syncSpaceReview")(function* (
-    spaceId: string,
-    now: string
-  ) {
-    const automationId = spaceJobId(spaceId)
-    const current = yield* readJobSpace(sql, spaceId)
-    if (current === null || current.archived_at !== null) {
-      yield* stopWork(automationId)
-      return null
-    }
-    if (current.inference_enabled !== 1) return null
-    const name = `${current.name} worker`
-    const chats = yield* sql`SELECT 1 FROM space_review_chats WHERE space_id = ${spaceId}`
-    if (chats.length === 0)
-      yield* recordReviewChat(
-        sql,
-        spaceId,
-        yield* ensureSession(automationId, spaceId, name, now),
-        "keep"
-      )
-    return {
-      automationId,
-      enabled: current.review_may_run === 1,
-      purpose: "space_review"
-    } satisfies JobState
-  })
-
-  const syncSpace = Effect.fn("SpaceJobSql.syncSpace")(function* (spaceId: string, now: string) {
-    const current = yield* readJobSpace(sql, spaceId)
-    if (current === null || current.archived_at !== null) {
-      const tasks = yield* sql<{ readonly item_id: string }>`
-        SELECT item_id FROM space_tasks WHERE space_id = ${spaceId}`
-      for (const task of tasks) yield* stopTask(task.item_id)
-    }
-    return yield* syncSpaceReview(spaceId, now)
   })
 
   const queue = Effect.fn("SpaceJobSql.queue")(function* (
@@ -175,210 +130,6 @@ export const makeSpaceJobSql = (
       ...(options.dueAt === undefined ? {} : { dueAt: options.dueAt }),
       ...(options.once === undefined ? {} : { once: options.once })
     })
-  })
-
-  const queueReviewWake = Effect.fn("SpaceJobSql.queueReviewWake")(function* (
-    spaceId: string,
-    now: string,
-    cause: WakeCause
-  ) {
-    const space = yield* readJobSpace(sql, spaceId)
-    if (space === null || space.review_may_run !== 1) return false
-    const state = yield* syncSpaceReview(spaceId, now)
-    if (state === null) return false
-    return yield* queue(state, cause, {
-      queued_at: now,
-      event_type: "space.wake",
-      event_key: spaceId,
-      context: { space_id: spaceId }
-    })
-  })
-
-  const queueOwnerSpaceChangeWake = Effect.fn("SpaceJobSql.queueOwnerSpaceChangeWake")(function* (
-    spaceId: string,
-    now: string,
-    runId: string | undefined
-  ) {
-    yield* syncSpace(spaceId, now)
-    yield* queueReviewWake(spaceId, now, yield* wakeCause(runId))
-  })
-
-  const queueTaskChangedByHand = Effect.fn("SpaceJobSql.queueTaskChangedByHand")(function* (
-    itemId: string,
-    now: string
-  ) {
-    const tasks = yield* sql<{ readonly space_id: string | null }>`
-      SELECT space_id FROM space_tasks WHERE item_id = ${itemId}`
-    const spaceId = tasks[0]?.space_id ?? undefined
-    return spaceId === undefined ? false : yield* queueReviewWake(spaceId, now, NO_RUN)
-  })
-
-  const retryReview = Effect.fn("SpaceJobSql.retryReview")(function* (
-    { key: automationId, spaceId }: ReviewJob,
-    now: string
-  ) {
-    const attempts = yield* sql<{
-      readonly failed: number
-      readonly restart_cut: number
-      readonly chain_depth: number
-    }>`
-      SELECT ${outcomeSql(sql, sql`attempt`)} = 'failed' AS failed,
-        ${attemptWakeDepth(sql, "attempt")} AS chain_depth,
-        COALESCE(${restartCutRunSql("chat")}, 0) AS restart_cut
-      FROM automation_runs AS attempt
-      LEFT JOIN chat_runs AS chat ON chat.run_id = attempt.chat_run_id
-      WHERE attempt.task_id = ${automationId}
-        AND attempt.status <> 'running' AND ${countsAsRun(sql, sql`attempt`)}
-      ORDER BY attempt.id DESC LIMIT ${SPACE_REVIEW_LADDER_MS.length + 1}`
-    const recent = attempts.filter((row) => row.restart_cut !== 1)
-    const streak = recent.findIndex((row) => row.failed !== 1)
-    const delay = ladderStepMs(SPACE_REVIEW_LADDER_MS, streak === -1 ? recent.length : streak)
-    if (attempts.length === 0 || delay === undefined) return
-    const state = yield* syncSpace(spaceId, now)
-    if (state === null || !state.enabled) return
-    yield* queue(
-      state,
-      woken(null, attempts[0]?.chain_depth ?? 0),
-      {
-        queued_at: now,
-        event_type: "space.review_retry",
-        event_key: automationId,
-        context: { space_id: spaceId }
-      },
-      { dueAt: Date.parse(now) + delay }
-    )
-  })
-
-  const queueInferenceChat = Effect.fn("SpaceJobSql.queueInferenceChat")(function* (
-    sessionId: string,
-    now: string
-  ) {
-    const rows = yield* sql<{
-      readonly space_id: string
-      readonly run_id: string
-      readonly turn_id: string
-      readonly public_ref: string
-    }>`
-      WITH RECURSIVE ${sessionAncestors(sql, {
-        name: "ancestors",
-        from: sql`SELECT session_id FROM sessions WHERE session_id = ${sessionId}`,
-        where: delegatedLinkSql(sql),
-        depth: { max: 64 }
-      })}
-      SELECT space.space_id, run.run_id, json_extract(run.metadata_json, '$.turn_id') AS turn_id, session.public_ref
-      FROM ancestors JOIN sessions AS session ON session.session_id = ancestors.session_id
-      JOIN spaces AS space ON space.space_id = session.space_id
-      JOIN chat_runs AS run ON run.session_id = ${sessionId}
-      LEFT JOIN chat_idempotency_keys AS request ON request.run_id = run.run_id AND request.client_id = run.client_id
-      WHERE ${userChatSql("session")}
-        AND session.archived_at IS NULL
-        AND space.archived_at IS NULL AND json_extract(space.inference_policy, '$.enabled') = 1
-        AND run.status = 'completed' AND json_extract(run.metadata_json, '$.turn_id') IS NOT NULL
-        AND ${writtenByPersonSql(sql, keyMessageJson(sql, "request"))}
-        AND json_extract(run.metadata_json, '$.automation') IS NULL
-      ORDER BY run.started_at DESC, run.run_id DESC, ancestors.depth DESC LIMIT 1`
-    const row = rows[0]
-    if (!row) return false
-    const state = yield* syncSpace(row.space_id, now)
-    if (!state?.enabled) return false
-    return yield* queue(
-      state,
-      yield* wakeCause(row.run_id),
-      {
-        queued_at: now,
-        event_type: "chat.completed",
-        event_key: row.run_id,
-        context: {
-          space_id: row.space_id,
-          session_id: sessionId,
-          run_id: row.run_id,
-          turn_id: row.turn_id
-        }
-      },
-      {
-        triggerContext: `Review actual changed evidence in Chat ${JSON.stringify(row.public_ref)} and completed session ${JSON.stringify(sessionId)}, turn ${JSON.stringify(row.turn_id)}. Include delegated outcomes. Read the conversation and existing Tasks before inferring; the trigger itself is not evidence. If this turn only answers, rejects or acknowledges prior conversation, create nothing unless it states a new durable outcome.`,
-        once: `chat:${row.run_id}`
-      }
-    )
-  })
-
-  const coveredRun = Effect.fn("SpaceJobSql.coveredRun")(function* (
-    sessionId: string,
-    throughSequence: number
-  ) {
-    const runs = yield* sql<{
-      readonly run_id: string
-      readonly turn_id: string
-      readonly public_ref: string
-      readonly space_id: string | null
-    }>`
-      SELECT run.run_id, json_extract(run.metadata_json, '$.turn_id') AS turn_id,
-        session.public_ref, session.space_id
-      FROM sessions AS session JOIN chat_runs AS run ON run.session_id = session.session_id
-      JOIN chat_idempotency_keys AS request ON request.run_id = run.run_id AND request.client_id = run.client_id
-      LEFT JOIN session_messages AS answer ON answer.session_id = run.session_id
-        AND answer.message_id = run.assistant_message_id
-      WHERE session.session_id = ${sessionId} AND ${userChatSql("session")} AND session.archived_at IS NULL
-        AND run.status = 'completed' AND ${writtenByPersonSql(sql, keyMessageJson(sql, "request"))}
-        AND json_extract(run.metadata_json, '$.automation') IS NULL
-        AND json_extract(run.metadata_json, '$.turn_id') IS NOT NULL
-        AND (answer.seq IS NULL OR answer.seq <= ${throughSequence})
-      ORDER BY run.started_at DESC, run.run_id DESC LIMIT 1`
-    return runs[0]
-  })
-
-  const unlinkedSpaces = Effect.fn("SpaceJobSql.unlinkedSpaces")(function* (
-    sessionId: string,
-    throughSequence: number,
-    spaceIds: ReadonlyArray<string>
-  ) {
-    const run = yield* coveredRun(sessionId, throughSequence)
-    if (run === undefined || spaceIds.length === 0) return []
-    const linked = yield* sql<{ readonly space_id: string }>`SELECT space_id FROM space_chat_links
-      WHERE session_id = ${sessionId} AND run_id = ${run.run_id} AND space_id IN ${sql.in(spaceIds)}`
-    const done = new Set([
-      ...linked.map((row) => row.space_id),
-      ...(run.space_id ? [run.space_id] : [])
-    ])
-    return spaceIds.filter((spaceId) => !done.has(spaceId))
-  })
-
-  const linkChat = Effect.fn("SpaceJobSql.linkChat")(function* (
-    spaceId: string,
-    sessionId: string,
-    throughSequence: number,
-    now: string
-  ) {
-    const run = yield* coveredRun(sessionId, throughSequence)
-    if (run === undefined || run.space_id === spaceId) return false
-    const known = yield* sql`SELECT 1 FROM space_chat_links WHERE space_id = ${spaceId}
-      AND session_id = ${sessionId} AND run_id = ${run.run_id}`
-    if (known.length > 0) return false
-    const state = yield* syncSpace(spaceId, now)
-    if (!state?.enabled) return false
-    yield* sql`INSERT INTO space_chat_links (space_id, session_id, run_id, linked_at)
-      VALUES (${spaceId}, ${sessionId}, ${run.run_id}, ${now})
-      ON CONFLICT(space_id, session_id) DO UPDATE SET run_id = excluded.run_id,
-        linked_at = excluded.linked_at`
-    return yield* queue(
-      state,
-      yield* wakeCause(run.run_id),
-      {
-        queued_at: now,
-        event_type: "chat.completed",
-        event_key: run.run_id,
-        context: {
-          space_id: spaceId,
-          session_id: sessionId,
-          run_id: run.run_id,
-          turn_id: run.turn_id
-        }
-      },
-      {
-        triggerContext: `Chat ${JSON.stringify(run.public_ref)} is outside this Space and may have completed one of its open proposals. Read its turn ${JSON.stringify(run.turn_id)} and retire a proposal only if that turn, or another record, proves the outcome done; the trigger itself is not evidence.`,
-        once: `chat:${run.run_id}`
-      }
-    )
   })
 
   const queueTaskWake = Effect.fn("SpaceJobSql.queueTaskWake")(function* (
@@ -454,9 +205,7 @@ export const makeSpaceJobSql = (
 
   const reconcile = makeSpaceJobRecovery({
     sql,
-    syncSpace: syncSpaceReview,
     syncTask,
-    stopWork,
     queueTaskWake,
     materializeDue
   })
@@ -492,16 +241,9 @@ export const makeSpaceJobSql = (
   return {
     reconcile,
     materializeDue,
-    syncSpace,
-    queueOwnerSpaceChangeWake,
-    queueTaskChangedByHand,
-    retryReview,
-    queueInferenceChat,
-    linkChat,
-    unlinkedSpaces,
+    stopSpaceTasks,
     queueTaskWake,
     stopTask,
-    spaceReviewContext: (spaceId) => readSpaceReviewContext(sql, spaceId),
     keepMoving,
     failTask
   }

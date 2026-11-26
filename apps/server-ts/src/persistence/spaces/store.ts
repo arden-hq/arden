@@ -5,7 +5,6 @@ import { storeErrorFields } from "../errors.js"
 import type {
   CreateSpaceInput,
   SpaceArchiveResponse,
-  SpaceAgentAvailability,
   SpaceKind,
   SpacesOverview,
   TaskInferencePolicy,
@@ -44,22 +43,9 @@ export interface SpaceSessionRecord {
   readonly last_activity: string
 }
 
-export interface SpaceAgentRecord {
-  readonly latest_run_id: string | null
-  readonly last_checked: string | null
-  readonly last_report: string | null
-  readonly woken_by: ReadonlyArray<string>
-  readonly runs_today: number
-  readonly runs_cap: number
-  readonly running_since: string | null
-  readonly availability: SpaceAgentAvailability
-  readonly last_error: string | null
-}
-
 export interface SpaceDetailRecord {
   readonly space: SpaceRecord
   readonly conversation_session_id: string | null
-  readonly agent: SpaceAgentRecord | null
   readonly sessions: ReadonlyArray<SpaceSessionRecord>
   readonly work: SnapshotRecord
 }
@@ -149,16 +135,6 @@ export class SpaceStore extends Context.Service<
       spaceId: string,
       options?: { readonly recentChats?: number }
     ) => Effect.Effect<SpaceDetailRecord | null, SpaceStoreError>
-    readonly linkChat: (
-      spaceId: string,
-      sessionId: string,
-      throughSequence: number
-    ) => Effect.Effect<boolean, SpaceStoreError>
-    readonly unlinkedSpaces: (
-      sessionId: string,
-      throughSequence: number,
-      spaceIds: ReadonlyArray<string>
-    ) => Effect.Effect<ReadonlyArray<string>, SpaceStoreError>
     readonly overview: () => Effect.Effect<SpacesOverview, SpaceStoreError>
     readonly setPinned: (spaceIds: ReadonlyArray<string>) => Effect.Effect<void, SpaceStoreError>
     readonly activeBindings: () => Effect.Effect<ReadonlyArray<SpaceBindingRow>, SpaceStoreError>

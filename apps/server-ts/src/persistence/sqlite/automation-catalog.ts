@@ -284,12 +284,6 @@ export const makeAutomationCatalog = ({
           handler: owner.authored.handler,
           threadId: owner.authored.chatId
         } satisfies AutomationOriginPolicy
-      case JOB_SUBJECT_KIND.spaceReview:
-        return {
-          purpose: "space_review",
-          handler: null,
-          threadId: owner.chatId
-        } satisfies AutomationOriginPolicy
       case JOB_SUBJECT_KIND.task:
         return {
           purpose: "task_execution",
@@ -444,7 +438,7 @@ export const makeAutomationCatalog = ({
 
   const reconcileSpaceJobs = Effect.fn("SqliteAutomationStore.reconcileSpaceJobs")(function* () {
     const now = iso(yield* Clock.currentTimeMillis)
-    let cursor: SpaceJobRecoveryCursor | undefined = { stage: "spaces", after: undefined }
+    let cursor: SpaceJobRecoveryCursor | undefined = { stage: "tasks", after: undefined }
     while (cursor !== undefined) {
       cursor = yield* writer
         .transact(spaceJobs.reconcile(now, cursor))

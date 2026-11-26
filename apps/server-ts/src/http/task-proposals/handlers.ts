@@ -38,27 +38,6 @@ export const TaskProposalHandlers = HttpApiBuilder.group(
         proposals.history({ id: params.proposalId, ...query }).pipe(Effect.catch(failStore))
       )
       .handle("list", ({ query }) => proposals.list(scopeOf(query)).pipe(Effect.catch(failStore)))
-      .handle("recheck", ({ params, payload }) =>
-        proposals
-          .requestProposalReview({
-            proposalId: params.proposalId,
-            expectedRevision: payload.expected_revision
-          })
-          .pipe(
-            Effect.catchTag("TaskProposalConflictError", (error) =>
-              Effect.fail(
-                new ProposalConflictResponse({ kind: error.kind, message: error.message })
-              )
-            ),
-            Effect.catchTag("TaskProposalStoreError", failStore)
-          )
-      )
-      .handle("reviewStatus", ({ params }) =>
-        proposals.proposalReviewStatus({ proposalId: params.proposalId }).pipe(
-          Effect.map((review) => review ?? { state: "unrequested" as const }),
-          Effect.catch(failStore)
-        )
-      )
       .handle("resolve", ({ params, payload }) =>
         Effect.gen(function* () {
           const proposal = yield* proposals.get(params.proposalId)

@@ -63,7 +63,7 @@ export const communicationSchemaSection = {
     )`,
     `CREATE TABLE run_endings (
       run_id TEXT PRIMARY KEY REFERENCES chat_runs(run_id) ON DELETE CASCADE,
-      purpose TEXT NOT NULL CHECK(purpose IN ('chat', 'user_automation', 'system', 'task_execution', 'space_review')),
+      purpose TEXT NOT NULL CHECK(purpose IN ('chat', 'user_automation', 'system', 'task_execution')),
       status TEXT NOT NULL CHECK(status IN ('finished', 'blocked', 'failed', 'cancelled', 'silent', 'waiting')),
       detail TEXT,
       text TEXT NOT NULL,

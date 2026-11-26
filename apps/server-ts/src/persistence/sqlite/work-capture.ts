@@ -10,7 +10,6 @@ import {
   type SpaceTaskCaptureInput,
   type SpaceTaskEventType,
   SPACE_TASK_CAPTURE_BASIS,
-  SPACE_TASK_CREATED_BY,
   SPACE_TASK_RUNS_IN,
   type SpaceTaskActor
 } from "@arden-hq/protocol/spaces/work"
@@ -262,8 +261,6 @@ export const makeWorkCaptureSql = (options: {
       yield* taskEvent(row.space_id, row.item_id, "created", row.text, now, causedBy)
 
       yield* spaceJobs.queueTaskWake(row.item_id, now, taskWaker(causedBy))
-      if (runId === undefined && actor === SPACE_TASK_CREATED_BY.user)
-        yield* spaceJobs.queueTaskChangedByHand(row.item_id, now)
 
       const [saved] =
         yield* sql<WorkItemRow>`SELECT ${workItemColumns(sql)} FROM space_tasks WHERE item_id = ${row.item_id}`

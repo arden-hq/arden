@@ -39,7 +39,7 @@ export const localRunAuthority = (
               : { authority_session_id: record.authoritySessionId }),
             budget_id: record.runId,
             budget_generation: 0,
-            execution: { mode: "worker", observe: false },
+            execution: { mode: "worker" },
             capabilities: ["all"],
             auto_approve: false,
             google_accounts: null,

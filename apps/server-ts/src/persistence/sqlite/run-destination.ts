@@ -43,10 +43,6 @@ export const runDestinationSessionId = (
     WHERE task.task_id = ${origin("automation_id")}
   )
   WHEN 'task' THEN COALESCE(${taskConversationSql(sql, origin("item_id"))}, ${run.sessionId})
-  WHEN 'space' THEN (
-    SELECT conversation.session_id FROM space_conversations AS conversation
-    WHERE conversation.space_id = ${origin("space_id")}
-  )
   WHEN 'unrecorded' THEN ${run.sessionId}
 END`
 }

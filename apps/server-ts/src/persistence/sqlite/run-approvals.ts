@@ -130,7 +130,6 @@ export const workOf = (json: string | null): RunApprovalWork | null => {
       return { kind: "automation", automation_id: origin.automation_id }
     case undefined:
     case RUN_ORIGIN.chat:
-    case RUN_ORIGIN.space:
     case RUN_ORIGIN.unrecorded:
       return null
   }

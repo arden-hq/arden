@@ -13,7 +13,6 @@ import { AnswerBlockStore } from "../src/persistence/answer-blocks/store.js"
 import {
   SPACE_JOB_PROMPT,
   TASK_SPEAKS_IN,
-  type SpaceReviewSnapshot,
   type TaskWorkerSnapshot
 } from "../src/persistence/automations/job-prompt.js"
 import { AutomationId } from "../src/persistence/automations/model.js"
@@ -27,7 +26,7 @@ import { SessionQueries } from "../src/persistence/sessions/queries.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
 import { TodoStore } from "../src/persistence/todos/store.js"
 import { WorkStore } from "../src/persistence/work/store.js"
-import { renderSpaceJobPrompt, renderSpaceReviewPrompt } from "../src/prompts/space-jobs.js"
+import { renderSpaceJobPrompt } from "../src/prompts/space-jobs.js"
 import { SkillCatalog } from "../src/skills/service.js"
 import { makeToolApprovalPolicy } from "../src/tools/approval-policy.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
@@ -182,7 +181,7 @@ it("delivers Space.instructions to a Space-scoped user Automation without leakin
   )
 })
 
-it("delivers Space.instructions to Task workers, Space reviews and Space subagents, and updates live across turns", async () => {
+it("delivers Space.instructions to Task workers and Space subagents, and updates live across turns", async () => {
   await withTempDatabase(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
@@ -199,12 +198,6 @@ it("delivers Space.instructions to Task workers, Space reviews and Space subagen
           sessionSpaceId: null,
           actor: { kind: ACTOR.taskWorker, item_id: "task-1", space_id: "space-eng" },
           originOf: (header) => automationOrigin(header, JOB_PURPOSE.taskExecution)
-        },
-        {
-          id: "space-review",
-          sessionSpaceId: "space-eng",
-          actor: { kind: ACTOR.spaceReview, space_id: "space-eng" },
-          originOf: (header) => automationOrigin(header, JOB_PURPOSE.spaceReview)
         },
         {
           id: "subagent",
@@ -375,18 +368,6 @@ it("person runs keep Space.instructions inside Current Space without a duplicate
 })
 
 it("space-jobs prompts do not duplicate Space instructions", () => {
-  const reviewSpace: SpaceReviewSnapshot = {
-    spaceId: "space-eng",
-    name: "Engineering",
-    instructions: INSTRUCTIONS_V1,
-    pagePath: "projects/engineering.md",
-    inferenceEnabled: true,
-    openTasks: []
-  }
-  const reviewPrompt = renderSpaceReviewPrompt(reviewSpace)
-  expect(reviewPrompt).not.toContain("## Space instructions")
-  expect(reviewPrompt).not.toContain(INSTRUCTIONS_V1)
-
   const workerTask: TaskWorkerSnapshot = {
     itemId: "task-1",
     text: "Ship release",

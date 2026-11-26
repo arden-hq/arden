@@ -36,7 +36,7 @@ export interface StoredUsageTopSession {
   readonly average_last_input: number | null
 }
 
-type StoredUsagePurpose = "user_automation" | "space_review" | "task_execution" | "system"
+type StoredUsagePurpose = "user_automation" | "task_execution" | "system"
 
 export interface StoredUsageAutomationOutcome {
   readonly outcome: AutomationRunOutcome | null

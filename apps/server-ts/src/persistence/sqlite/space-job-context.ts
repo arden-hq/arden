@@ -1,11 +1,9 @@
 import { TASK_SPEAKS_IN } from "../automations/job-prompt.js"
 import { Effect } from "effect"
 import type { SqlClient } from "effect/unstable/sql"
-import type { SpaceReviewSnapshot, TaskWorkerSnapshot } from "../automations/job-prompt.js"
-import { readJobSpace, readJobTask, type TaskRow } from "./space-job-rows.js"
-import { taskHasHold } from "./task-hold-state.js"
+import type { TaskWorkerSnapshot } from "../automations/job-prompt.js"
+import { readJobTask } from "./space-job-rows.js"
 import { stallStreakSql } from "./task-next-move.js"
-import { taskRevisionRef } from "./work-history.js"
 import { readTaskContract } from "./task-contract.js"
 import { terminalRunStatusList } from "./status-sets.js"
 import { readTaskState, type TaskStateView } from "../work/task-state.js"
@@ -43,50 +41,6 @@ const comments = Effect.fn("SpaceJobSql.comments")(function* (
     ORDER BY created_at DESC, comment_id DESC
     LIMIT 20
   `
-})
-
-export const readSpaceReviewContext = Effect.fn("SpaceJobSql.spaceReviewContext")(function* (
-  sql: SqlClient.SqlClient,
-  spaceId: string
-) {
-  const current = yield* readJobSpace(sql, spaceId)
-  if (current === null) return undefined
-  const work = yield* sql<TaskRow & { readonly history_revision: string | null }>`
-    SELECT item.item_id, item.space_id, item.stable_key, item.text, item.body,
-           item.status, item.owner, item.blocked, item.waiting_on, item.due_at,
-           item.next_attempt_at, item.updated_at, ${taskHasHold(sql, sql`item`)} AS held,
-           space.name AS space_name, space.instructions AS space_instructions,
-           space.page_id, space.page_path,
-           space.archived_at AS space_archived_at,
-           ${taskRevisionRef(
-             sql,
-             sql`item.item_id`,
-             sql`(SELECT MAX(version) FROM space_task_revisions WHERE item_id = item.item_id)`
-           )} AS history_revision
-    FROM space_tasks AS item
-    JOIN spaces AS space ON space.space_id = item.space_id
-    WHERE item.space_id = ${spaceId}
-      AND ${taskOpenSql("item")}
-    ORDER BY item.item_id
-    LIMIT 40
-  `
-  return {
-    spaceId: current.space_id,
-    name: current.name,
-    instructions: current.instructions ?? undefined,
-    pagePath: current.page_path ?? undefined,
-    inferenceEnabled: current.inference_enabled === 1,
-    openTasks: work.map((item) => ({
-      itemId: item.item_id,
-      historyRevision: item.history_revision,
-      text: item.text,
-      status: item.status,
-      owner: item.owner,
-      blocked: item.blocked === 1,
-      waitingOn: item.waiting_on ?? undefined,
-      held: item.held === 1
-    }))
-  } satisfies SpaceReviewSnapshot
 })
 
 const readStateView = Effect.fn("SpaceJobSql.taskStateView")(function* (

@@ -13,7 +13,7 @@ export const contextOperationsSchemaSection = {
       origin TEXT NOT NULL DEFAULT 'user' CHECK(origin IN ('user', 'automation')),
       session_type TEXT NOT NULL CHECK(session_type IN ('', 'chat', 'channel', 'agent')),
       model_id TEXT NOT NULL DEFAULT '',
-      kind TEXT NOT NULL CHECK(kind IN ('chat', 'chat_title', 'chat_triage', 'focus_offer', 'space_overview', 'space_instructions', 'automation_description', 'recipe_draft', 'capture', 'item_routing', 'helper_review', 'claim_check', 'compaction', 'automation_prefilter', 'space_review_gate', 'composer_shortcut', 'run_activity')),
+      kind TEXT NOT NULL CHECK(kind IN ('chat', 'chat_title', 'chat_triage', 'focus_offer', 'space_overview', 'space_instructions', 'automation_description', 'recipe_draft', 'capture', 'item_routing', 'helper_review', 'claim_check', 'compaction', 'automation_prefilter', 'composer_shortcut', 'run_activity')),
       total_tokens INTEGER NOT NULL DEFAULT 0 CHECK(total_tokens >= 0),
       output_tokens INTEGER NOT NULL DEFAULT 0 CHECK(output_tokens >= 0),
       cache_read_tokens INTEGER NOT NULL DEFAULT 0 CHECK(cache_read_tokens >= 0),

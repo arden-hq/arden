@@ -19,7 +19,7 @@ const policy = (overrides: Partial<RunPolicy> = {}): RunPolicy => ({
   authority_session_id: "chat-1",
   budget_id: "budget",
   budget_generation: 0,
-  execution: { mode: "inline", observe: false },
+  execution: { mode: "inline" },
   capabilities: ["all"],
   auto_approve: false,
   google_accounts: null,
@@ -69,11 +69,8 @@ const request = (overrides: Partial<AgentRequest> = {}): AgentRequest => ({
   ...overrides
 })
 
-const narrowed = (parent: RunAuthority, overrides: Partial<AgentRequest> = {}): RunAuthority => {
-  const result = narrow(parent, request(overrides))
-  if (result.kind !== "narrowed") throw new Error(`expected a delegate, got ${result.reason}`)
-  return result.authority
-}
+const narrowed = (parent: RunAuthority, overrides: Partial<AgentRequest> = {}): RunAuthority =>
+  narrow(parent, request(overrides))
 
 describe("memory authority lattice", () => {
   const memoryCapture = deriveAuthority(
@@ -96,7 +93,7 @@ describe("memory authority lattice", () => {
         origin: { kind: "task", item_id: "task-1", occurrence_id: "o1" },
         task: { item_id: "task-1", generation: 1 }
       },
-      policy: policy({ space: space("space-a"), execution: { mode: "worker", observe: false } }),
+      policy: policy({ space: space("space-a"), execution: { mode: "worker" } }),
       chatOwner: automation("tasks-a", "task_execution", { owner_space_id: "space-a" })
     })
   )
@@ -107,7 +104,7 @@ describe("memory authority lattice", () => {
         origin: { kind: "task", item_id: "task-2", occurrence_id: "o1" },
         task: { item_id: "task-2", generation: 1 }
       },
-      policy: policy({ space: space("space-b"), execution: { mode: "worker", observe: false } }),
+      policy: policy({ space: space("space-b"), execution: { mode: "worker" } }),
       chatOwner: automation("tasks-b", "task_execution", { owner_space_id: "space-b" })
     })
   )

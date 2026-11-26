@@ -16,7 +16,6 @@ import {
 } from "./run-context.js"
 import { hasPendingTaskApproval, hasPendingTaskQuestion } from "./task-question-state.js"
 import { AUTOMATION_OCCURRENCE, type AutomationContextMode } from "@arden-hq/protocol/automations"
-import { RUNS_ALONE } from "../automations/event-batch.js"
 import {
   batchAtClaim,
   heldBehindProducer,
@@ -46,8 +45,7 @@ import {
   queueColumns,
   hasOwner,
   ownerJoin,
-  ownerJson,
-  reviewMayRunSql
+  ownerJson
 } from "./automation-rows.js"
 import { type SettlementDeps } from "./automation-job-settlement.js"
 import { makeOwnerChats } from "./owner-chat.js"
@@ -158,13 +156,6 @@ export const makeAutomationJobClaim = ({
                       item.home_session_id
                     AND step.status IN ${activeRunStatusList}))
               AND NOT ${heldBehindProducer(sql, "queue")}
-              AND (review_space.space_id IS NULL OR NOT EXISTS (
-                SELECT 1 FROM automation_event_queue AS earlier
-                JOIN automation_runs AS waiting ON waiting.id = json_extract(earlier.context, '$.automation_run_id')
-                  AND waiting.task_id = earlier.task_id AND waiting.status = 'running'
-                WHERE earlier.task_id = queue.task_id AND earlier.id != queue.id
-                  AND (earlier.created_at < queue.created_at OR (earlier.created_at = queue.created_at AND earlier.id < queue.id))
-              ))
               AND (item.item_id IS NULL OR NOT ${hasPendingTaskQuestion(sql, sql`item.item_id`)}
                 OR admitted.chat_run_id IS NOT NULL
                 OR (json_extract(queue.context, '$.person_change_at') IS NOT NULL
@@ -181,11 +172,7 @@ export const makeAutomationJobClaim = ({
                 OR
                 (queue.claimed_at IS NOT NULL AND queue.lease_expires_at <= ${nowText})
               END
-              -- An Automation that is off runs nothing new, a run you asked for by
-              -- hand included: it waits for the resume (automation-halt.ts). A
-              -- Task is on while it stands, and a review while its Space lets it run.
               AND (CASE WHEN task.task_id IS NOT NULL THEN task.enabled = 1
-                  WHEN review_space.space_id IS NOT NULL THEN ${reviewMayRunSql(sql, "review_space")}
                   ELSE ${taskStandsSql(sql, "item")} END
                 OR admitted.chat_run_id IS NOT NULL)
               -- A user's Automation waits for its own chat to be free. A run that
@@ -243,18 +230,6 @@ export const makeAutomationJobClaim = ({
                     model: null,
                     now: nowText
                   }))
-                break
-              case JOB_SUBJECT_KIND.spaceReview:
-                sessionId =
-                  work.chatId !== null && (yield* isLiveChat(work.chatId))
-                    ? work.chatId
-                    : yield* openChat({
-                        owner,
-                        name: work.name,
-                        spaceId: owner.spaceId,
-                        model: work.model,
-                        now: nowText
-                      })
                 break
               case JOB_SUBJECT_KIND.automation:
                 if (work.chatId === null && work.handler === null) {
@@ -354,7 +329,7 @@ export const makeAutomationJobClaim = ({
                      ${startedAt}, NULL, 'running', NULL, NULL, ${JSON.stringify(origin)},
                      ${taskBinding?.item_id ?? null}, ${taskBinding?.generation ?? null},
                      ${work.job.purpose}, ${work.handler}, ${work.contextMode}, ${triggerJson},
-                     ${JSON.stringify(context.space_review_input) ?? null}, 1,
+                     NULL, 1,
                      ${work.instructionRevisionId})
               RETURNING id
             `
@@ -446,21 +421,6 @@ export const makeAutomationJobClaim = ({
               runSnapshot.context_mode,
               context.trigger_context
             )
-            const targetContext = context.trigger_context_snapshot
-            const target =
-              targetContext?.source === AUTOMATION_OCCURRENCE.event &&
-              targetContext.event_type === RUNS_ALONE
-                ? targetContext.context
-                : undefined
-            const proposalId = target?.proposal_id
-            const expectedRevision = target?.expected_revision
-            const proposalReviewTarget =
-              typeof proposalId === "string" &&
-              typeof expectedRevision === "number" &&
-              Number.isInteger(expectedRevision) &&
-              expectedRevision >= 0
-                ? { proposalId, expectedRevision }
-                : undefined
             leases.push({
               id: String(candidate.id),
               token: `${automationRunId}|${runSnapshot.claim_count}`,
@@ -480,7 +440,6 @@ export const makeAutomationJobClaim = ({
                 ...(context.scheduled_for === null ? {} : { scheduledFor: context.scheduled_for }),
                 triggeringChange: context.triggering_change ?? null,
                 prefilter: jobPrefilter(context, input.now),
-                ...(proposalReviewTarget === undefined ? {} : { proposalReviewTarget }),
                 ...jobHandler(handler, context)
               },
               leasedAt: Date.parse(stamp),

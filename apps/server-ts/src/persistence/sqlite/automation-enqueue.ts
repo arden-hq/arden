@@ -1,4 +1,3 @@
-import { JOB_PURPOSE } from "../job-classification.js"
 import {
   AUTOMATION_OCCURRENCE,
   type AutomationTriggerContext
@@ -9,7 +8,7 @@ import type { SqlClient } from "effect/unstable/sql"
 import type { AutomationQueueSource } from "../automations/store.js"
 import type { SessionLifecycleEvents } from "../sessions/events.js"
 import { iso } from "../../runtime/clock.js"
-import { EVENTS_PER_SOURCE, runsAlone } from "../automations/event-batch.js"
+import { EVENTS_PER_SOURCE } from "../automations/event-batch.js"
 import { batchSize, eventBatchOf, queuedEventType } from "./automation-listening.js"
 import { triggerContextForClaim } from "./automation-occurrence.js"
 import { QueueContextSchema, type QueueContext } from "./automation-queue-context.js"
@@ -17,7 +16,6 @@ import { countsAsRun } from "./automation-skip-record.js"
 import { decodeJson, encodeJson } from "./json.js"
 import type { Statement } from "effect/unstable/sql/Statement"
 import type { Row } from "effect/unstable/sql/SqlConnection"
-import { reviewSpaceIdSql } from "./automation-owner.js"
 import { producerAutomationId } from "../automations/event-cause.js"
 
 export interface QueueWriter {
@@ -39,24 +37,6 @@ export interface QueueEntry {
 
 const DEDUPE_KEEP_MS = 7 * 24 * 60 * 60_000
 
-export interface BatchWindow {
-  readonly quietMs: number
-  readonly maxWaitMs: number
-}
-
-const SPACE_REVIEW_WINDOW: BatchWindow = { quietMs: 10 * 60_000, maxWaitMs: 30 * 60_000 }
-
-export const batchWindow = (job: {
-  readonly purpose: string
-  readonly handler: string | null
-}): BatchWindow | undefined => {
-  if (job.purpose === JOB_PURPOSE.spaceReview) return SPACE_REVIEW_WINDOW
-  return undefined
-}
-
-const runsAtOnce = (source: AutomationQueueSource): boolean =>
-  source === AUTOMATION_OCCURRENCE.manual || source === AUTOMATION_OCCURRENCE.scheduled
-
 const firedByTrigger = (source: AutomationQueueSource): boolean =>
   source === AUTOMATION_OCCURRENCE.event ||
   source === AUTOMATION_OCCURRENCE.idle ||
@@ -71,11 +51,8 @@ export const cooldownEnd = Effect.fn("AutomationQueue.cooldownEnd")(function* (
   automationId: string
 ) {
   const rows = yield* sql<{ readonly minutes: number | null; readonly ended: string | null }>`
-    SELECT COALESCE(
-        (SELECT task.cooldown_minutes FROM scheduled_tasks AS task
-          WHERE task.task_id = ${automationId} AND task.purpose IN ('user_automation', 'system')),
-        (SELECT setting.cooldown_minutes FROM space_review_settings AS setting
-          WHERE setting.space_id = ${reviewSpaceIdSql(sql, sql`${automationId}`)})) AS minutes,
+    SELECT (SELECT task.cooldown_minutes FROM scheduled_tasks AS task
+        WHERE task.task_id = ${automationId} AND task.purpose IN ('user_automation', 'system')) AS minutes,
       -- Newest first through idx_automation_runs_task_ended, stopping at the
       -- first run that counts, instead of reading every run of the Automation.
       (SELECT run.ended_at FROM automation_runs AS run
@@ -116,24 +93,11 @@ export const enqueue = Effect.fn("AutomationQueue.enqueue")(function* (
       RETURNING task_id`
     if (claimed.length === 0) return false
   }
-  const jobs = yield* sql<{ readonly purpose: string; readonly handler: string | null }>`
-    SELECT purpose, handler FROM scheduled_tasks
-    WHERE task_id = ${entry.automationId} AND purpose IN ('user_automation', 'system')
-    UNION ALL
-    SELECT 'space_review', NULL FROM spaces
-    WHERE space_id = ${reviewSpaceIdSql(sql, sql`${entry.automationId}`)}`
-  const job = jobs[0]
-  const window =
-    job === undefined || runsAtOnce(entry.source) || entry.dueAt !== undefined
-      ? undefined
-      : batchWindow(job)
   const cooldown = firedByTrigger(entry.source)
     ? yield* cooldownEnd(sql, entry.automationId)
     : undefined
-  const batchedUntil =
-    window === undefined ? undefined : yield* batchHold(sql, entry.automationId, window, nowMs)
   const asked = entry.dueAt ?? nowMs
-  const dueMs = Math.max(asked, cooldown ?? asked, batchedUntil ?? asked)
+  const dueMs = Math.max(asked, cooldown ?? asked)
   const due = dueMs > nowMs || entry.dueAt !== undefined ? iso(dueMs) : null
   const written =
     entry.pending === QUEUE_PENDING.add ? undefined : yield* replacePending(sql, entry, due)
@@ -149,11 +113,6 @@ export const enqueue = Effect.fn("AutomationQueue.enqueue")(function* (
       )`
   }
   if (entry.source === AUTOMATION_OCCURRENCE.event) yield* capWaitingEvents(sql, entry)
-  if (window !== undefined && due !== null)
-    yield* sql`UPDATE automation_event_queue SET next_attempt_at = ${due}
-      WHERE task_id = ${entry.automationId} AND ${freshRow(sql)}
-        AND source NOT IN ('manual', 'scheduled')
-        AND (next_attempt_at IS NULL OR next_attempt_at < ${due})`
   const cause = queuedCause(entry)
   yield* sessionEvents.appendEventInTransaction({
     type: "automation_queued",
@@ -173,7 +132,6 @@ const capWaitingEvents = Effect.fn("AutomationQueue.capWaitingEvents")(function*
   const snapshot = entry.context.trigger_context_snapshot
   if (snapshot?.source !== AUTOMATION_OCCURRENCE.event) return
   const type = snapshot.event_type
-  if (runsAlone(type)) return
   const waiting = sql`task_id = ${entry.automationId} AND source = 'event' AND ${freshRow(sql)}
     AND ${queuedEventType(sql)} = ${type}`
   const total = (yield* sql<{ readonly n: number }>`
@@ -210,20 +168,6 @@ const capWaitingEvents = Effect.fn("AutomationQueue.capWaitingEvents")(function*
   yield* sql`DELETE FROM automation_event_queue WHERE id IN ${sql.in(extra.map(({ id }) => id))}`
   yield* sql`UPDATE automation_event_queue
     SET context = ${yield* encodeJson(QueueContextSchema, next)} WHERE id = ${newest.id}`
-})
-
-const batchHold = Effect.fn("AutomationQueue.batchHold")(function* (
-  sql: SqlClient.SqlClient,
-  automationId: string,
-  window: BatchWindow,
-  nowMs: number
-) {
-  const first = yield* sql<{ readonly first: string | null }>`
-    SELECT MIN(created_at) AS first FROM automation_event_queue
-    WHERE task_id = ${automationId} AND ${freshRow(sql)}
-      AND source NOT IN ('manual', 'scheduled')`
-  const firstMs = first[0]?.first == null ? nowMs : Date.parse(first[0].first)
-  return Math.min(nowMs + window.quietMs, firstMs + window.maxWaitMs)
 })
 
 const replacePending = Effect.fn("AutomationQueue.replacePending")(function* (

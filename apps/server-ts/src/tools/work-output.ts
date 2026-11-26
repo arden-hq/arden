@@ -39,7 +39,7 @@ const makeWorkOutputTool = ({ work }: { readonly work: WorkStore["Service"] }): 
     ),
     metadata: {
       effect: "arden_db",
-      scopes: ["worker", "observer", "agent_research", "agent_code"],
+      scopes: ["worker", "agent_research", "agent_code"],
       display_name: "Save Task report",
       kind: "tool",
       action: "write",

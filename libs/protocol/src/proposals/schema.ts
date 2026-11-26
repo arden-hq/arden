@@ -14,14 +14,12 @@ import type {
   TaskProposal,
   TaskProposalList,
   TaskProposalRetirement,
-  TaskProposalConflict,
-  TaskProposalReview
+  TaskProposalConflict
 } from "./contracts.js"
 import {
   RESOLVED_PROPOSAL_TASK,
   TASK_PROPOSAL_CONFLICT,
   TASK_PROPOSAL_RETIREMENT_SOURCE,
-  TASK_PROPOSAL_REVIEW_STATE,
   TASK_PROPOSAL_STATUS
 } from "./contracts.js"
 
@@ -222,37 +220,6 @@ export const TaskProposalConflictSchema = Schema.Struct({
   message: Schema.String
 })
 
-export const RecheckTaskProposalInputSchema = Schema.Struct({
-  expected_revision: NonNegativeIntSchema
-})
-
-export const TaskProposalReviewSchema = Schema.Struct({
-  expected_revision: NonNegativeIntSchema,
-  state: Schema.Literals([
-    TASK_PROPOSAL_REVIEW_STATE.queued,
-    TASK_PROPOSAL_REVIEW_STATE.running,
-    TASK_PROPOSAL_REVIEW_STATE.completed,
-    TASK_PROPOSAL_REVIEW_STATE.failed
-  ]),
-  message: Schema.String,
-  proposal: TaskProposalSchema
-})
-
-export const TaskProposalReviewStatusSchema = Schema.Union([
-  Schema.Struct({ state: Schema.Literal(TASK_PROPOSAL_REVIEW_STATE.unrequested) }),
-  TaskProposalReviewSchema
-])
-
-export const encodeRecheckTaskProposalRequestEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(RecheckTaskProposalInputSchema)(value, {
-    onExcessProperty: "error"
-  }).pipe(Effect.map(JSON.stringify))
-
 export type TaskProposalConflictAgrees = Assert<
   Agrees<typeof TaskProposalConflictSchema.Type, TaskProposalConflict>
->
-export type TaskProposalReviewAgrees = Assert<
-  Agrees<typeof TaskProposalReviewSchema.Type, TaskProposalReview>
 >

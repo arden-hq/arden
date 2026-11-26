@@ -1,4 +1,3 @@
-import { SpaceReviewInputSchema } from "../automations/space-review.js"
 import { Schema } from "effect"
 import { AutomationTriggerContextSchema } from "@arden-hq/protocol/effect/automations"
 import { HandlerItemSchema } from "../automations/handler-item.js"
@@ -35,7 +34,6 @@ export const QueueContextSchema = Schema.Struct({
   event_batch: Schema.optionalKey(EventBatchSchema),
   from_skipped_run: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
   person_change_at: Schema.optionalKey(Schema.String),
-  space_review_input: Schema.optionalKey(SpaceReviewInputSchema),
   handler_item: Schema.optionalKey(HandlerItemSchema)
 })
 export type QueueContext = typeof QueueContextSchema.Type

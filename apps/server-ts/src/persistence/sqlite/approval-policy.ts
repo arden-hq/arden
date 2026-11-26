@@ -219,8 +219,7 @@ export const makeApprovalPolicyStore = ({
     if (!row)
       return yield* new ApprovalPolicyError({ reason: "not_found", message: "Run not found" })
     const owner =
-      key !== null &&
-      ["automation", "task_worker", "space_review"].includes(rootOf(input.authority.actor))
+      key !== null && ["automation", "task_worker"].includes(rootOf(input.authority.actor))
         ? yield* readWorkOwner(sql, key)
         : undefined
     const mode = yield* currentMode(follows)

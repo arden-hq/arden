@@ -45,10 +45,7 @@ export const recordEnding = Effect.fn("RunEnding.record")(function* (
   const address = yield* addressOfRun(sql, runId)
   if (address === undefined) return undefined
   const { origin, owner, place, agent } = address
-  const owned =
-    origin?.kind === RUN_ORIGIN.automation ||
-    origin?.kind === RUN_ORIGIN.task ||
-    origin?.kind === RUN_ORIGIN.space
+  const owned = origin?.kind === RUN_ORIGIN.automation || origin?.kind === RUN_ORIGIN.task
   const purpose: EndingPurpose =
     ending.kind === ENDING.occurrence &&
     !(ending.purpose === ENDING_PURPOSE.system && owner?.kind === RUN_ORIGIN.automation)
@@ -182,8 +179,6 @@ export const purposeOf = Effect.fn("RunEnding.purpose")(function* (
   switch (origin.kind) {
     case RUN_ORIGIN.task:
       return ENDING_PURPOSE.taskExecution
-    case RUN_ORIGIN.space:
-      return ENDING_PURPOSE.spaceReview
     case RUN_ORIGIN.chat:
     case RUN_ORIGIN.unrecorded:
       return ENDING_PURPOSE.chat

@@ -16,7 +16,6 @@ export function isSystemRun(presentation: SessionPresentation | null | undefined
 }
 
 export interface SpaceStateInput {
-  readonly reviewing: boolean
   readonly working: boolean
   readonly asks: ReadonlyArray<string>
 }
@@ -41,6 +40,6 @@ export function spaceState(space: SpaceStateInput): SpaceState {
     first === undefined
       ? { kind: SPACE_ASK.clear }
       : { kind: SPACE_ASK.waiting, text: first, more: rest.length }
-  if (space.reviewing || space.working) return { tone: SPACE_TONE.working, ask }
+  if (space.working) return { tone: SPACE_TONE.working, ask }
   return { tone: ask.kind === SPACE_ASK.clear ? SPACE_TONE.quiet : SPACE_TONE.asks, ask }
 }

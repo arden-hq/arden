@@ -212,8 +212,6 @@ describe("classifyAttention", () => {
       { purpose: ENDING_PURPOSE.taskExecution, placeKind: PLACE_KIND.chat, closedTask: true },
       { purpose: ENDING_PURPOSE.taskExecution, placeKind: PLACE_KIND.chat, retryPending: true },
       { purpose: ENDING_PURPOSE.taskExecution, placeKind: PLACE_KIND.gone },
-      { purpose: ENDING_PURPOSE.spaceReview, placeKind: PLACE_KIND.chat },
-      { purpose: ENDING_PURPOSE.spaceReview, placeKind: PLACE_KIND.gone },
       { purpose: ENDING_PURPOSE.system, placeKind: PLACE_KIND.chat },
       { purpose: ENDING_PURPOSE.system, placeKind: PLACE_KIND.gone },
       { purpose: ENDING_PURPOSE.userAutomation, placeKind: PLACE_KIND.own }

@@ -1,7 +1,6 @@
 import { recordedHistoryReader } from "./recorded-history.js"
 import { makeAutomationFollowup } from "./automation-followup.js"
 import { AutomationCatalog } from "../automations/catalog.js"
-import type { SpaceReviewStore } from "../automations/space-review-store.js"
 import type { AutomationHandlerItems } from "../automations/handler-items.js"
 import { AutomationQueue } from "../automations/queue.js"
 import type { AutomationTriggers } from "../automations/triggers.js"
@@ -20,7 +19,6 @@ import { makeAutomationRunRequests } from "./automation-run-requests.js"
 import { makeForkSessions } from "./automation-fork-session.js"
 import { makeOwnChats } from "./automation-own-chat.js"
 import { makeAutomationTriggerFeed } from "./automation-trigger-feed.js"
-import { makeSpaceReviewStore } from "./space-review.js"
 import { seedSystemAutomations } from "./system-automations.js"
 import { makeEventScreens } from "./automation-event-screens.js"
 import { makeAutomationRowReads } from "./automation-row-reads.js"
@@ -33,7 +31,6 @@ export const makeAutomationStores = (
   readonly triggers: AutomationTriggers["Service"]
   readonly wikiOutbox: WikiEventOutbox["Service"]
   readonly dayActivity: DayActivity["Service"]
-  readonly spaceReviews: SpaceReviewStore["Service"]
   readonly handlerItems: AutomationHandlerItems["Service"]
 } => {
   const { writer, reader, sessionEvents, rules } = deps
@@ -61,7 +58,6 @@ export const makeAutomationStores = (
     triggers,
     wikiOutbox: outbox,
     dayActivity: makeDayActivity({ reader }),
-    spaceReviews: makeSpaceReviewStore({ writer, sessionEvents }),
     handlerItems: makeHandlerItems({ writer, rules, sessionEvents })
   }
 }

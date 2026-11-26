@@ -23,12 +23,12 @@ const capturedPolicy = Effect.fn("test.capturedPolicy")(function* (runId: string
   return (yield* (yield* RunQueries).get(runId))?.metadata["run_policy"]
 })
 
-const finishSpaceReview: ServerTool = defineServerTool({
-  name: "space_review_finish",
-  description: "Finish",
+const privateSpaceTool: ServerTool = defineServerTool({
+  name: "space_private_record",
+  description: "Record",
   parameters: Schema.toStandardSchemaV1(Schema.Struct({})),
   metadata: {
-    display_name: "Finish",
+    display_name: "Record",
     kind: "tool",
     action: "write",
     source: "_runs",
@@ -40,7 +40,7 @@ const finishSpaceReview: ServerTool = defineServerTool({
     internal_catalog: true,
     private_scope: "space"
   },
-  execute: async () => ({ result: "finished", preview: "finished" })
+  execute: async () => ({ result: "recorded", preview: "recorded" })
 })
 
 it("keeps disposable Side chat runs and their agents free of approval requests", async () => {
@@ -204,7 +204,7 @@ it("a changed approval mode reaches the run and its agent without resolving pend
         const approval = makeToolApprovalPolicy({ policy, rules })
         const decisions = () => decided(approval, run.runId, report)
         expect(yield* decisions()).toBe("ask")
-        expect(yield* decided(approval, run.runId, finishSpaceReview)).toBe("deny")
+        expect(yield* decided(approval, run.runId, privateSpaceTool)).toBe("deny")
         const before = yield* capturedPolicy(run.runId)
         const identity = {
           runId: run.runId,

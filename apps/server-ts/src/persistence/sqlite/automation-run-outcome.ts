@@ -86,8 +86,7 @@ export const outcomeSql = (
 const legacyOutcomeSql = (sql: SqlClient.SqlClient, run: Statement.Fragment) => sql`CASE
     WHEN ${run}.status = 'running' THEN NULL
     WHEN ${run}.skip_json IS NOT NULL THEN CASE json_extract(${run}.skip_json, '$.reason')
-      WHEN 'prefilter' THEN 'skipped:prefilter'
-      WHEN 'space_review_gate' THEN 'skipped:space_review_gate' END
+      WHEN 'prefilter' THEN 'skipped:prefilter' END
     WHEN ${run}.disposition = 'superseded' THEN 'superseded'
     WHEN ${run}.status IN ${endedUnsuccessfullyAutomationRunStatusList} THEN ${run}.status
     WHEN ${run}.disposition = 'needs_you' THEN 'needs_you'

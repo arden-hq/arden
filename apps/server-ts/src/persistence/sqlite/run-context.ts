@@ -164,13 +164,6 @@ export const scheduledRunOrigin = (options: {
         occurrence_id: options.occurrenceId,
         ...wokenAt
       }
-    case JOB_PURPOSE.spaceReview:
-      return {
-        kind: "space",
-        space_id: options.job.owner_space_id,
-        occurrence_id: options.occurrenceId,
-        ...wokenAt
-      }
     case JOB_PURPOSE.userAutomation:
     case JOB_PURPOSE.system:
       return {

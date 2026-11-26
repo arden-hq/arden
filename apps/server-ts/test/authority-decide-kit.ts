@@ -13,7 +13,7 @@ import { defineServerTool, type ServerTool } from "../src/tools/define.js"
 export const policy: RunPolicy = {
   budget_id: "budget",
   budget_generation: 0,
-  execution: { mode: "inline", observe: false },
+  execution: { mode: "inline" },
   capabilities: ["all"],
   auto_approve: false,
   google_accounts: null,

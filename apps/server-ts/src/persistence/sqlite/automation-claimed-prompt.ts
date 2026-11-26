@@ -4,7 +4,7 @@ import { AUTOMATION_CONTEXT_MODE, type AutomationContextMode } from "@arden-hq/p
 import { Effect } from "effect"
 import type { SqlClient, SqlError } from "effect/unstable/sql"
 import { AUTOMATION_JOB_PROMPT, type AutomationJobPrompt } from "../automations/job-prompt.js"
-import { readSpaceReviewContext, readTaskWorkerContext } from "./space-job-context.js"
+import { readTaskWorkerContext } from "./space-job-context.js"
 import type { AutomationStoreError } from "../automations/store.js"
 import type { WorkOwner } from "./automation-rows.js"
 import { pendingDecisionCards } from "./pending-decision-cards.js"
@@ -77,15 +77,6 @@ export const makeClaimedPrompt = (sql: SqlClient.SqlClient): ClaimedPrompt => {
           context: {
             kind: "task_execution",
             task: yield* readTaskWorkerContext(sql, owner.itemId)
-          },
-          triggerContext
-        } satisfies AutomationJobPrompt
-      case JOB_SUBJECT_KIND.spaceReview:
-        return {
-          kind: AUTOMATION_JOB_PROMPT.spaceJob,
-          context: {
-            kind: "space_review",
-            space: yield* readSpaceReviewContext(sql, owner.spaceId)
           },
           triggerContext
         } satisfies AutomationJobPrompt

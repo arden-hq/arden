@@ -11,9 +11,7 @@ import type { Row } from "effect/unstable/sql/SqlConnection"
 const NO_OWNER: SessionOwner = { kind: "none" }
 
 export const readableConversationSql = (sql: SqlClient.SqlClient): Statement<Row> =>
-  sql`(session_type = 'chat' AND parent_session_id IS NULL AND parent_message_id IS NULL
-    AND NOT EXISTS (SELECT 1 FROM space_job_keys AS job_key
-      WHERE job_key.automation_id = origin_automation_id AND job_key.purpose = 'space_review'))`
+  sql`(session_type = 'chat' AND parent_session_id IS NULL AND parent_message_id IS NULL)`
 
 interface PresentationRow {
   readonly conversation_space_id: string | null
@@ -59,17 +57,6 @@ const presentation = (row: PresentationRow): SessionPresentation => {
     row.session_type === SESSION_TYPE.chat &&
     row.parent_session_id === null &&
     row.parent_message_id === null
-  if (topLevelChat && row.purpose === JOB_PURPOSE.spaceReview) {
-    return {
-      kind: "execution",
-      label: "Space review",
-      title: row.name?.trim() || `${row.space_name || "Space"} worker`,
-      owner:
-        row.owner_space_id === null
-          ? NO_OWNER
-          : { kind: "space", id: row.owner_space_id, name: row.space_name || "Space" }
-    }
-  }
   if (topLevelChat) {
     return { kind: "conversation", role: row.conversation_space_id === null ? "topic" : "space" }
   }
@@ -105,16 +92,6 @@ const presentation = (row: PresentationRow): SessionPresentation => {
     }
   }
   switch (row.purpose) {
-    case JOB_PURPOSE.spaceReview:
-      return {
-        kind: "execution",
-        label: "Space review",
-        title: `${row.space_name || row.job_name || "Space"} · Worker run`,
-        owner:
-          row.owner_space_id === null
-            ? NO_OWNER
-            : { kind: "space", id: row.owner_space_id, name: row.space_name || "Space" }
-      }
     case JOB_PURPOSE.taskExecution:
       return {
         kind: "execution",

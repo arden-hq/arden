@@ -125,7 +125,6 @@ const receivesSpaceInstructions = (actor: Actor): boolean => {
     case ACTOR.automation:
       return isUserAutomation(actor) || isSpaceWorkJob(actor)
     case ACTOR.taskWorker:
-    case ACTOR.spaceReview:
       return true
     case ACTOR.agent:
       return actor.root !== ACTOR.unrecorded

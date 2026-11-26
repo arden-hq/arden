@@ -4,23 +4,17 @@ import { QUOTA_CLASS, QUOTA_DECISION } from "../models/plan-limits.js"
 import { WIKI_PAGE_LIFECYCLE } from "@arden-hq/protocol/wiki"
 import { backoffDelayMs } from "@arden-hq/std/retry"
 import { DayActivity } from "../persistence/automations/day-activity.js"
-import { SpaceReviewStore } from "../persistence/automations/space-review-store.js"
 import { AutomationHandlerItems } from "../persistence/automations/handler-items.js"
 import { triggerFeedRecord } from "./trigger-feed.js"
-import { makeSpaceReviewRunner } from "./space-review.js"
 import { WorkerStatus } from "./worker-status.js"
 import { makeHandlerItemRunner } from "./handler-item-run.js"
 import { SessionStore } from "../persistence/sessions/store.js"
 import { TranscriptQueries } from "../persistence/transcript/queries.js"
 import { SummaryStore } from "../persistence/summaries/store.js"
 import { PostStore } from "../persistence/posts/store.js"
-import { StructuredCompletion } from "../models/structured-completion.js"
 import { Decisions } from "../models/decisions/service.js"
 import { isStandingFactsPage } from "../memory/core-memory.js"
 import { screenEventWake } from "./prefilter.js"
-import { SpaceStore } from "../persistence/spaces/store.js"
-import { TaskProposalStore } from "../persistence/proposals/store.js"
-import { makeChatOutcomeLinker } from "../routing/chat-outcome.js"
 import { makeJobWorker } from "@arden-hq/jobs"
 import { makeAutomationJobRunner } from "./job-run.js"
 import { renderAutomationJob, withScreenedEvents } from "./job-prompt.js"
@@ -86,7 +80,6 @@ export class AutomationRuntime extends Context.Service<
     | AutomationQueue
     | AutomationTriggers
     | DayActivity
-    | SpaceReviewStore
     | AutomationHandlerItems
     | ChatMessage
     | Memory
@@ -101,11 +94,8 @@ export class AutomationRuntime extends Context.Service<
     | SessionStore
     | TranscriptQueries
     | SummaryStore
-    | StructuredCompletion
     | Decisions
-    | SpaceStore
     | WorkStore
-    | TaskProposalStore
     | PostStore
   > = Layer.effect(
     AutomationRuntime,
@@ -120,7 +110,6 @@ export class AutomationRuntime extends Context.Service<
       const queue = yield* AutomationQueue
       const triggers = yield* AutomationTriggers
       const dayActivity = yield* DayActivity
-      const spaceReviews = yield* SpaceReviewStore
       const handlerItems = yield* AutomationHandlerItems
       const chat = yield* ChatMessage
       const work = yield* WorkStore
@@ -132,11 +121,6 @@ export class AutomationRuntime extends Context.Service<
       const transcripts = yield* TranscriptQueries
       const summaries = yield* SummaryStore
       const posts = yield* PostStore
-      const linkOfferChat = makeChatOutcomeLinker({
-        spaces: yield* SpaceStore,
-        proposals: yield* TaskProposalStore,
-        completion: yield* StructuredCompletion
-      })
       const decisions = yield* Decisions
       const ownerProfile = (job: AutomationJobLeaseRef) =>
         job.payload.handler !== SYSTEM_HANDLER.events
@@ -194,7 +178,6 @@ export class AutomationRuntime extends Context.Service<
         sessions,
         summaries,
         posts,
-        linkOfferChat,
         transcripts,
         awaitRun: awaitChatRun,
         runItem: makeHandlerItemRunner({ chat, handlerItems, awaitRun: awaitChatRun })
@@ -213,11 +196,6 @@ export class AutomationRuntime extends Context.Service<
         sessionEvents,
         executeHandler
       })
-      const executeReview = makeSpaceReviewRunner({
-        wiki,
-        spaceReviews,
-        execute: executeChat
-      })
       const executeTask = Effect.fn("AutomationRuntime.executeTask")(function* (
         job: AutomationJobLease
       ) {
@@ -232,11 +210,8 @@ export class AutomationRuntime extends Context.Service<
         yield* chat.continueTask({ itemId, sourceId: `wake:${job.payload.automationRunId}` })
         return jobResult.withoutRun("no_change", "Arden works on it in its chat.")
       })
-      const run = (job: AutomationJobLease) => {
-        if (job.payload.purpose === JOB_PURPOSE.spaceReview) return executeReview(job)
-        if (job.payload.purpose === JOB_PURPOSE.taskExecution) return executeTask(job)
-        return executeChat(job)
-      }
+      const run = (job: AutomationJobLease) =>
+        job.payload.purpose === JOB_PURPOSE.taskExecution ? executeTask(job) : executeChat(job)
       const planLimitDeferral = (
         sessionId: string | null,
         until: number

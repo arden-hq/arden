@@ -8,7 +8,6 @@ export type SessionPresentationRole =
   (typeof SESSION_PRESENTATION_ROLE)[keyof typeof SESSION_PRESENTATION_ROLE]
 
 export const SESSION_EXECUTION_LABEL = {
-  spaceReview: "Space review",
   taskWorker: "Task worker",
   agent: "Agent",
   sideChat: "Side chat",

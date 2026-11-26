@@ -8,7 +8,7 @@ import type { AutomationDiagnostics, QueueRow, ScheduleRow } from "../automation
 import { activeRunStatusList } from "./status-sets.js"
 import { decodeOwner, hasOwner, ownerJoin, ownerJson, type WorkOwner } from "./automation-rows.js"
 import { internalRef } from "./space-job-types.js"
-import { JOB_SUBJECT_KIND, spaceJobId } from "../space-job-id.js"
+import { JOB_SUBJECT_KIND } from "../space-job-id.js"
 
 const shownOwner = (
   owner: WorkOwner,
@@ -25,14 +25,6 @@ const shownOwner = (
         enabled: owner.state.enabled ? 1 : 0,
         held_by_worker_since: owner.state.heldSince,
         session_id: owner.authored.chatId
-      }
-    case JOB_SUBJECT_KIND.spaceReview:
-      return {
-        automation_ref: internalRef(owner.key),
-        name: owner.name,
-        enabled: owner.mayRun ? 1 : 0,
-        held_by_worker_since: holdStartedAt,
-        session_id: owner.chatId
       }
     case JOB_SUBJECT_KIND.task:
       return {
@@ -59,18 +51,10 @@ export const makeAutomationDiagnostics = ({
     return yield* writer
       .snapshot(
         Effect.gen(function* () {
-          let reviewKey: string | null = null
           if (automationRef !== undefined) {
             const found = yield* sql`SELECT 1 FROM scheduled_tasks
               WHERE automation_ref = ${automationRef} AND purpose IN ('user_automation', 'system')`
-            if (found.length === 0) {
-              const spaces = yield* sql<{ readonly space_id: string }>`SELECT space_id FROM spaces`
-              reviewKey =
-                spaces
-                  .map((space) => spaceJobId(space.space_id))
-                  .find((key) => internalRef(key) === automationRef) ?? null
-            }
-            if (found.length === 0 && reviewKey === null)
+            if (found.length === 0)
               return yield* new AutomationStoreError({
                 operation: "diagnostics",
                 reason: "not_found",
@@ -107,7 +91,7 @@ export const makeAutomationDiagnostics = ({
         ) AS q
       LEFT JOIN automation_runs r ON r.id = json_extract(q.context, '$.automation_run_id') AND r.task_id = q.task_id
       LEFT JOIN chat_runs c ON c.run_id = r.chat_run_id
-      ORDER BY (q.automation_ref = ${automationRef ?? null} OR q.task_id = ${reviewKey}) DESC,
+      ORDER BY (q.automation_ref = ${automationRef ?? null}) DESC,
         (q.claimed_at IS NOT NULL) DESC, q.created_at, q.id
       LIMIT 51`
           const queue = yield* Effect.forEach(

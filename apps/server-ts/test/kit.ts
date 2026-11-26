@@ -27,7 +27,7 @@ const outside = (seam: string) => (): Promise<never> =>
 const runPolicy = (overrides: Partial<RunPolicy> = {}): RunPolicy => ({
   budget_id: "fixture",
   budget_generation: 0,
-  execution: { mode: "inline", observe: false },
+  execution: { mode: "inline" },
   capabilities: ["all"],
   auto_approve: false,
   google_accounts: null,
@@ -45,7 +45,7 @@ export const runAuthority = (overrides: Partial<RunAuthority> = {}): RunAuthorit
     chain_depth: 0,
     task_item_id: null
   },
-  reach: { capabilities: ["all"], observe: false },
+  reach: { capabilities: ["all"] },
   approval: { follows: { kind: "chat", session_id: "session-fixture" } },
   sandbox: { kind: "host_approved" },
   memory: { _tag: "Global" },

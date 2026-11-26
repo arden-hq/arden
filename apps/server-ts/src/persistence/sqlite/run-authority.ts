@@ -14,7 +14,6 @@ import {
   type RunAuthority
 } from "../../execution/authority.js"
 import {
-  NARROW_RESULT,
   handedAuthority,
   narrow,
   orphanAgentAuthority,
@@ -63,8 +62,6 @@ const executionOwner = Effect.fn("RunAuthority.executionOwner")(function* (
         purpose: owner.purpose,
         handler: owner.authored.handler
       } satisfies ExecutionOwner
-    case JOB_SUBJECT_KIND.spaceReview:
-      return { kind: owner.kind, key: owner.key, spaceId: owner.spaceId } satisfies ExecutionOwner
     case JOB_SUBJECT_KIND.task:
       return { kind: owner.kind, key: owner.key, spaceId: owner.spaceId } satisfies ExecutionOwner
   }
@@ -156,10 +153,7 @@ export const delegateAuthority = Effect.fn("RunAuthority.delegate")(function* (
 ) {
   const parent = yield* readRunAuthority(sql, parentRunId)
   if (parent === undefined) return orphanAgentAuthority(request)
-  const narrowed = narrow(parent, request)
-  return narrowed.kind === NARROW_RESULT.narrowed
-    ? narrowed.authority
-    : orphanAgentAuthority(request)
+  return narrow(parent, request)
 })
 
 export const handoffSender = Effect.fn("RunAuthority.handoffSender")(function* (

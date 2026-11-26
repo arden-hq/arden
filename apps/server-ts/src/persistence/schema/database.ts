@@ -3,7 +3,6 @@ import { authorityHistorySchemaSection } from "./sections/authority-history.js"
 import { workHistorySchemaSection } from "./sections/work-history.js"
 import type { OperationalSchemaSection } from "./section.js"
 import { spaceContinuitySchemaSection } from "./sections/space-continuity.js"
-import { spaceReviewSchemaSection } from "./sections/space-review.js"
 import { automationSchemaSection } from "./sections/automation.js"
 import { capabilitiesSchemaSection } from "./sections/capabilities.js"
 import { contextSettingsSchemaSection } from "./sections/context-settings.js"
@@ -48,7 +47,6 @@ const sections = [
   sessionFilesSchemaSection,
   scriptSchemaSection,
   capabilitiesSchemaSection,
-  spaceReviewSchemaSection,
   spaceContinuitySchemaSection,
   communicationSchemaSection,
   taskAuthoritySchemaSection,

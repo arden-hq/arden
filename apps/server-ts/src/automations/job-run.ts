@@ -84,7 +84,7 @@ export const makeAutomationJobRunner = (services: {
   readonly chat: Pick<ChatMessage["Service"], "startAutomation">
   readonly queue: Pick<
     AutomationQueue["Service"],
-    "prepareRunSession" | "prepareForkSession" | "prepareOwnChat" | "observeOccurrence"
+    "prepareForkSession" | "prepareOwnChat" | "observeOccurrence"
   >
   readonly sessionEvents: Pick<SessionLifecycleEvents["Service"], "open">
   readonly executeHandler: AutomationRunner
@@ -92,8 +92,6 @@ export const makeAutomationJobRunner = (services: {
   const runSession = Effect.fn("AutomationJobRunner.runSession")(function* (
     job: AutomationJobLease
   ): Effect.fn.Return<string | undefined, Error> {
-    if (job.payload.purpose === JOB_PURPOSE.spaceReview)
-      return yield* services.queue.prepareRunSession(job)
     if (job.payload.contextMode === AUTOMATION_CONTEXT_MODE.fork) {
       return (yield* services.queue.prepareForkSession(job))?.sessionId
     }
@@ -155,7 +153,6 @@ export const makeAutomationJobRunner = (services: {
       })
     const once =
       job.payload.purpose === JOB_PURPOSE.taskExecution ||
-      job.payload.purpose === JOB_PURPOSE.spaceReview ||
       job.payload.handler !== null ||
       bound?.authority === RUN_AUTHORITY_STATE.revoked
     const first = yield* observe()

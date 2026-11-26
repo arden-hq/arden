@@ -1,11 +1,9 @@
-import { TASK_PROPOSAL_STATUS } from "@arden-hq/protocol/proposals"
 import { SPACE_KIND } from "@arden-hq/protocol/spaces"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
 import { TASK_STATUS, WORK_PAGE_SCOPE, WORK_PAGE_START } from "@arden-hq/protocol/spaces/work"
 import { DateTime, Effect } from "effect"
 
 import type { SpaceStore, PersistedSpace } from "../persistence/spaces/store.js"
-import type { TaskProposalStore } from "../persistence/proposals/store.js"
 import type { SessionStore } from "../persistence/sessions/store.js"
 import type { SummaryStore } from "../persistence/summaries/store.js"
 import type { WorkStore } from "../persistence/work/store.js"
@@ -46,51 +44,6 @@ export interface RouterCandidateDependencies {
   readonly work: WorkStore["Service"]
   readonly sessions: SessionStore["Service"]
   readonly summaries: SummaryStore["Service"]
-}
-
-interface OfferSpace {
-  readonly spaceId: string
-  readonly name: string
-  readonly instructions: string
-  readonly offers: ReadonlyArray<string>
-}
-
-export const loadOfferSpaces = Effect.fn("Router.offerSpaces")(function* (
-  proposals: TaskProposalStore["Service"],
-  spaces: ReadonlyArray<PersistedSpace>
-) {
-  const listed: Array<OfferSpace> = []
-  for (const space of spaces) {
-    const offers = (yield* proposals.list({ place: "space", spaceId: space.space_id })).proposals
-      .filter((proposal) => proposal.status === TASK_PROPOSAL_STATUS.offered)
-      .slice(0, MAX_TASKS_PER_SPACE)
-      .map((proposal) => clean(proposal.text).slice(0, 220))
-    if (offers.length > 0)
-      listed.push({
-        spaceId: space.space_id,
-        name: space.name,
-        instructions: clean(space.instructions ?? "").slice(0, 500),
-        offers
-      })
-  }
-  return listed
-})
-
-export const renderOfferSpaces = (
-  spaces: ReadonlyArray<OfferSpace>
-): { text: string; ids: { readonly id: string; readonly spaceId: string }[] } => {
-  const ids: Array<{ readonly id: string; readonly spaceId: string }> = []
-  const text = spaces
-    .flatMap((space) => [
-      `- ${space.name}: ${space.instructions || "(no description)"}`,
-      ...space.offers.map((offer) => {
-        const id = `o${ids.length + 1}`
-        ids.push({ id, spaceId: space.spaceId })
-        return `  · open offer ${id}: ${offer}`
-      })
-    ])
-    .join("\n")
-  return { text, ids }
 }
 
 const makeRouterSpaces = (dependencies: Pick<RouterCandidateDependencies, "spaces" | "work">) => {

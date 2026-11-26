@@ -27,12 +27,11 @@ const scopes = scopedToolNames(tools)
 const holder = { kind: "tree" } as const
 
 it("adds the shell to a job's scope only when its rules give it", () => {
-  const names = (shellByRules: boolean, intersections: Array<"worker" | "observer">) => [
+  const names = (shellByRules: boolean, intersections: Array<"worker">) => [
     ...scopedRunToolNames(tools, scopes, "reports", intersections, holder, shellByRules)
   ]
   expect(names(false, ["worker"])).toEqual(["wiki_read"])
   expect(names(true, ["worker"])).toEqual(["wiki_read", "exec_command"])
-  expect(names(true, ["worker", "observer"])).toEqual(["wiki_read"])
 })
 
 it("gives the rule no other tool", () => {

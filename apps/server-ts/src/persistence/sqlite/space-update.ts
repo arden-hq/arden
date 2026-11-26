@@ -4,20 +4,15 @@ import { assertPersonRun } from "./person-run.js"
 import { UpdateSpaceInputSchema } from "@arden-hq/protocol/effect/spaces"
 import { DateTime, Effect, Schema, type SchemaAST } from "effect"
 import { SpaceStoreError, type PersistedSpace, type SpaceStore } from "../spaces/store.js"
-import { followSpaceName } from "./owner-chat.js"
 import type { PersistenceDeps } from "./deps.js"
 import { decodeRow, storeError, type SpaceRow } from "./space-row.js"
 import { applySpaceChanges } from "./space-changes.js"
-import type { SpaceJobSql } from "./space-job-types.js"
 
 export const strict: SchemaAST.ParseOptions = { onExcessProperty: "error" }
 
 export const makeSpaceUpdate = ({
-  writer,
-  spaceJobs
-}: Pick<PersistenceDeps, "writer"> & {
-  readonly spaceJobs: SpaceJobSql
-}): SpaceStore["Service"]["update"] => {
+  writer
+}: Pick<PersistenceDeps, "writer">): SpaceStore["Service"]["update"] => {
   const sql = writer.sql
   const update = Effect.fn("SqliteSpaceStore.update")(function* (
     spaceId: string,
@@ -112,14 +107,6 @@ export const makeSpaceUpdate = ({
       `
           const next = updated[0]
           if (next === undefined) return null
-          if (current.name !== name) yield* followSpaceName(sql, validSpaceId, current.name, name)
-          if (edit.instructionsChanged)
-            yield* spaceJobs.queueOwnerSpaceChangeWake(validSpaceId, now, runId)
-          else yield* spaceJobs.syncSpace(validSpaceId, now)
-          const generations = yield* sql<{ readonly policy_generation: number }>`
-        SELECT policy_generation FROM spaces WHERE space_id = ${validSpaceId}`
-          if (generations[0]?.policy_generation !== row.policy_generation) {
-          }
           yield* recordVersions
           return yield* decodeRow(next, "update")
         })

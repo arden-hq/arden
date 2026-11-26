@@ -24,7 +24,7 @@ export const permittedBrowseScope = (
   })
   if (verdict.kind !== VERDICT.allow)
     throw refusalError({
-      what: "Only the user's own turn and a Space review browse every Space; this run browses its own Space's chats",
+      what: "Only the user's own turn browses every Space; this run browses its own Space's chats",
       rule: "boundary",
       instead: verdict.kind === VERDICT.deny ? verdict.instead : []
     })

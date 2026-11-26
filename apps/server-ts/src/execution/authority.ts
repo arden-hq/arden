@@ -36,7 +36,6 @@ export const ACTOR = {
   person: "person",
   automation: "automation",
   taskWorker: "task_worker",
-  spaceReview: "space_review",
   agent: "agent",
   unrecorded: "unrecorded"
 } as const
@@ -45,7 +44,6 @@ const RootKindSchema = Schema.Literals([
   ACTOR.person,
   ACTOR.automation,
   ACTOR.taskWorker,
-  ACTOR.spaceReview,
   ACTOR.unrecorded
 ])
 export type RootKind = typeof RootKindSchema.Type
@@ -63,7 +61,6 @@ const ActorSchema = Schema.Union([
     item_id: Id,
     space_id: Schema.NullOr(Id)
   }),
-  Schema.Struct({ kind: Schema.Literal(ACTOR.spaceReview), space_id: Id }),
   Schema.Struct({
     kind: Schema.Literal(ACTOR.agent),
     mode: AgentModeSchema,
@@ -109,7 +106,6 @@ export const RunAuthoritySchema = Schema.Struct({
   }),
   reach: Schema.Struct({
     capabilities: Schema.NonEmptyArray(RunCapabilitySchema),
-    observe: Schema.Boolean,
     resource_sessions: Schema.optionalKey(Schema.Array(SessionResourceReachSchema))
   }),
   approval: Schema.Struct({ follows: ApprovalSourceSchema }),
@@ -122,7 +118,6 @@ export type RunAuthority = typeof RunAuthoritySchema.Type
 
 const EXECUTION_OWNER = {
   automation: "automation",
-  spaceReview: "space_review",
   task: "task"
 } as const
 
@@ -132,11 +127,6 @@ export type ExecutionOwner =
       readonly key: string
       readonly purpose: typeof JOB_PURPOSE.userAutomation | typeof JOB_PURPOSE.system
       readonly handler: string | null
-    }
-  | {
-      readonly kind: typeof EXECUTION_OWNER.spaceReview
-      readonly key: string
-      readonly spaceId: string
     }
   | {
       readonly kind: typeof EXECUTION_OWNER.task
@@ -194,7 +184,6 @@ export const deriveAuthority = (facts: AdmissionFacts): RunAuthority => {
     },
     reach: {
       capabilities: facts.policy.capabilities,
-      observe: facts.policy.execution.observe,
       resource_sessions: resourceSessions
     },
     approval: { follows },
@@ -222,8 +211,6 @@ const rootActor = (facts: AdmissionFacts): Actor => {
         item_id: origin.item_id,
         space_id: facts.policy.space?.space_id ?? null
       }
-    case RUN_ORIGIN.space:
-      return { kind: ACTOR.spaceReview, space_id: origin.space_id }
     case RUN_ORIGIN.unrecorded:
       return { kind: ACTOR.unrecorded }
   }
@@ -236,8 +223,6 @@ const automationActorFacts = (
   switch (owner.kind) {
     case EXECUTION_OWNER.automation:
       return { purpose: owner.purpose, handler: owner.handler }
-    case EXECUTION_OWNER.spaceReview:
-      return { purpose: JOB_PURPOSE.spaceReview, handler: null }
     case EXECUTION_OWNER.task:
       return { purpose: JOB_PURPOSE.taskExecution, handler: null }
   }
@@ -260,8 +245,6 @@ const approvalSource = (
       return isUserAutomationPurpose(owner.purpose)
         ? { kind: APPROVAL_SOURCE.chat, session_id: runAuthorityChat(policy, sessionId) }
         : { kind: APPROVAL_SOURCE.automation, automation_id: owner.key }
-    case EXECUTION_OWNER.spaceReview:
-      return { kind: APPROVAL_SOURCE.space_thread, space_id: owner.spaceId }
     case EXECUTION_OWNER.task:
       return owner.spaceId === null
         ? { kind: APPROVAL_SOURCE.automation, automation_id: owner.key }
@@ -277,8 +260,6 @@ const memoryOf = (actor: Actor, policy: RunPolicy): MemoryAuthority => {
       return actor.handler === SYSTEM_HANDLER.memoryCapture
         ? { _tag: MEMORY_AUTHORITY.capture }
         : { _tag: MEMORY_AUTHORITY.global }
-    case ACTOR.spaceReview:
-      return { _tag: MEMORY_AUTHORITY.space, space_id: actor.space_id }
     case ACTOR.taskWorker:
       return policy.space === null
         ? { _tag: MEMORY_AUTHORITY.none }
@@ -299,7 +280,7 @@ export const unrecordedAuthority = (sessionId: string): RunAuthority => ({
     chain_depth: 0,
     task_item_id: null
   },
-  reach: { capabilities: [RUN_CAPABILITY.readOnly], observe: false, resource_sessions: [] },
+  reach: { capabilities: [RUN_CAPABILITY.readOnly], resource_sessions: [] },
   approval: { follows: { kind: APPROVAL_SOURCE.chat, session_id: sessionId } },
   sandbox: { kind: SANDBOX.hostApproved },
   memory: { _tag: MEMORY_AUTHORITY.none },
@@ -311,8 +292,7 @@ export const authorityScopes = (
   authority: RunAuthority
 ): readonly [ToolScopeKey, ...Array<ToolScopeKey>] => [
   ...authority.reach.capabilities,
-  ...(actsAsPerson(authority.actor) ? [] : [TOOL_SCOPE_KEY.worker]),
-  ...(authority.reach.observe ? [TOOL_SCOPE_KEY.observer] : [])
+  ...(actsAsPerson(authority.actor) ? [] : [TOOL_SCOPE_KEY.worker])
 ]
 
 export const sharedResourceSessions = (
@@ -330,7 +310,6 @@ const TAKES_ANSWERS_MID_RUN: Record<Actor["kind"], (agentChat: boolean) => boole
   agent: (agentChat) => agentChat,
   automation: () => false,
   task_worker: () => false,
-  space_review: () => false,
   unrecorded: () => false
 }
 

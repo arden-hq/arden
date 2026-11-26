@@ -105,12 +105,6 @@ export const PROMPTS = Object.freeze({
     sourcePath: "auxiliary/rule-compiler.md",
     slots: ["tools", "connectors", "home"]
   }),
-  chatOutcomeRouter: fixedPrompt({
-    id: "auxiliary.chat-outcome-router",
-    sourcePath: "auxiliary/chat-outcome-router.md",
-    slots: [],
-    values: {}
-  }),
   runPurpose: fixedPrompt({
     id: "auxiliary.run-purpose",
     sourcePath: "auxiliary/run-purpose.md",

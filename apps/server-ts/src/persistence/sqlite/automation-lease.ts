@@ -5,7 +5,6 @@ import type { SqlClient } from "effect/unstable/sql"
 import { WorkStoreError } from "../work/store.js"
 import { iso } from "../../runtime/clock.js"
 import { ownerJoin } from "./automation-rows.js"
-import { attemptRunSessionIdSql } from "./owner-chat.js"
 import { readScheduledIdentity } from "./run-context.js"
 
 export const parseLease = (input: {
@@ -50,17 +49,12 @@ export const assertAutomationLease = Effect.fn("AutomationLease.assert")(functio
   const live = yield* sql`SELECT 1 FROM automation_event_queue AS queue
     JOIN automation_runs AS attempt ON attempt.id = ${options.attemptId} AND attempt.task_id = queue.task_id
     ${ownerJoin(sql)}
-    LEFT JOIN space_review_chats AS review_chat ON review_chat.space_id = review_space.space_id
     JOIN sessions AS session ON session.session_id = ${options.sessionId}
       AND ((task.task_id IS NOT NULL
           AND (session.origin_automation_id = queue.task_id OR session.session_id = task.thread_id))
         OR (item.item_id IS NOT NULL AND attempt.item_id = item.item_id
           AND session.session_id = attempt.chat_session_id
-          AND session.origin_automation_id = queue.task_id AND session.session_type = 'channel')
-        OR (review_chat.session_id IS NOT NULL AND session.origin_automation_id = queue.task_id
-          AND ((session.session_id = review_chat.session_id AND session.session_type = 'channel')
-            OR (session.session_type = 'chat' AND session.parent_session_id = review_chat.session_id
-              AND session.session_id = ${attemptRunSessionIdSql(sql, sql`review_chat.session_id`, sql`attempt.id`)}))))
+          AND session.origin_automation_id = queue.task_id AND session.session_type = 'channel'))
     WHERE queue.id = ${parsed.queueId} AND queue.task_id = ${options.automationId} AND session.archived_at IS NULL
       AND queue.lease_expires_at > ${iso(yield* Clock.currentTimeMillis)} AND queue.claimed_at IS NOT NULL
       AND attempt.claim_count = ${parsed.claimAttempt}

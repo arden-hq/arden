@@ -44,7 +44,6 @@ export function mobileSpace({
   readonly asks: ReadonlyArray<MobileAsk>
 }): MobileSpace {
   const { tone, ask } = spaceState({
-    reviewing: space.live,
     working: live.some(isWorking),
     asks: asks.map(askLabel)
   })

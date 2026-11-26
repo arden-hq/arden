@@ -1,6 +1,6 @@
 import { AUTOMATION_EVENT_TYPE, isAutomationEventType } from "@arden-hq/protocol/automations"
 
-import { RUNS_ALONE, type BatchedEvent } from "./event-batch.js"
+import { type BatchedEvent } from "./event-batch.js"
 import { iso } from "../../runtime/clock.js"
 import { readChangeArgs } from "../../lib/memory-link.js"
 import { readField, readText, readNumber, readFlag, readTexts } from "./event-context.js"
@@ -18,18 +18,6 @@ import {
 export const describe = (event: BatchedEvent): EventLines => {
   const queuedAt = Date.parse(event.queued_at)
   const text = (path: string) => readText(event.context, path)
-  if (event.event_type === RUNS_ALONE) {
-    const proposalId = text("proposal_id") ?? "an offered proposal"
-    const revision = readNumber(event.context, "expected_revision")
-    return {
-      what: "The person asked for an explicit Task proposal recheck",
-      at: queuedAt,
-      source: `proposal ${jsonText(proposalId)}${revision === undefined ? "" : ` at revision ${revision}`}.`,
-      excerpt: [],
-      followUps: [],
-      note: "Review this proposal only. Revalidate its evidence and preserve the offer unless the evidence supports revision or retirement."
-    }
-  }
   if (!isAutomationEventType(event.event_type)) {
     return {
       what: `An event of type ${jsonText(event.event_type)} arrived`,
