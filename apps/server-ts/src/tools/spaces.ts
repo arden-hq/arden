@@ -1,5 +1,5 @@
 import { countOf } from "@arden-hq/std/count"
-import { ToolExecutionError, type ToolContext } from "@arden-hq/loop"
+import { ToolExecutionError } from "@arden-hq/loop"
 import { Effect, Schema } from "effect"
 
 import { defineServerTool, type ServerTool } from "./define.js"
@@ -7,30 +7,14 @@ import { boardRows, taskStateWords } from "./space-board.js"
 import { SpaceStore, type PersistedSpace } from "../persistence/spaces/store.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { WorkStore } from "../persistence/work/store.js"
-import { RunQueries } from "../persistence/runs/queries.js"
 import { taskHandle } from "./task-handle.js"
-import { writeIdentity } from "./wiki-identity.js"
-import { formatWikiPage } from "../wiki/page.js"
-import { Wiki } from "../wiki/service.js"
-import type { PageRecord } from "../wiki/snapshot.js"
-import type { ServerRunContext } from "./run-context.js"
-import { boundedBody, pageData, writtenPageData } from "./wiki-render.js"
-import { wikiFailure } from "./wiki-access.js"
-import { recordApplied } from "../execution/tool-effect.js"
-import { pageReceipt, pageSource } from "./wiki-records.js"
-import {
-  OptionalSpaceIdSchema,
-  SpacePagePatchParametersSchema,
-  SpacePageReadParametersSchema,
-  SpacePageWriteParametersSchema
-} from "./space-tool-parameters.js"
-import {
-  type SpacePageTarget,
-  type SpaceToolServices,
-  resolveSpace,
-  resolveSpacePage,
-  spaceFailure
-} from "./space-tool-access.js"
+import { type SpaceToolServices, resolveSpace, spaceFailure } from "./space-tool-access.js"
+
+const OptionalSpaceIdSchema = Schema.optionalKey(
+  Schema.NonEmptyString.check(Schema.isMaxLength(512)).annotate({
+    description: "Exact space_id from space_list. Omit to use the current session's Space."
+  })
+)
 
 const publicSpace = (space: PersistedSpace) => ({
   space_id: space.space_id,
@@ -40,57 +24,6 @@ const publicSpace = (space: PersistedSpace) => ({
   inference: space.inference,
   updated_at: space.updated_at
 })
-
-const requireObserved = (ctx: ServerRunContext, page: PageRecord): string => {
-  const version = ctx.observations.observed(page.page.pageId)
-  if (version !== undefined) return version
-  throw new ToolExecutionError("Read the Space page before changing it, then retry.", {
-    preview: "Read Space page first",
-    retryable: false
-  })
-}
-
-const updateSpacePage = async (
-  services: SpaceToolServices,
-  target: SpacePageTarget,
-  body: string,
-  ctx: ToolContext<ServerRunContext>,
-  reason: string
-) => {
-  if (target.snapshot.head === null) {
-    throw new ToolExecutionError("The attached Space page has no Wiki repository revision.", {
-      preview: "Space page unavailable",
-      retryable: false
-    })
-  }
-  const replacement = formatWikiPage({ ...target.page.page, body })
-  if (replacement === target.page.page.content) {
-    return { page: pageData(target.page), changed: false, receipt: undefined } as const
-  }
-  const identity = await writeIdentity(services.runs, { ...ctx.run, signal: ctx.signal })
-  const expectedVersion = requireObserved(ctx.run, target.page)
-  const [updated] = await Effect.runPromise(
-    services.wiki
-      .update({
-        edits: [{ pageId: target.page.page.pageId, content: replacement, expectedVersion }],
-        expectedHead: target.snapshot.head,
-        authority: identity.authority,
-        commit: {
-          actor: identity.actor,
-          origin: identity.origin,
-          reason
-        }
-      })
-      .pipe(Effect.mapError(wikiFailure)),
-    { signal: ctx.signal }
-  )
-  ctx.run.observations.observe(updated.pageId, updated.version)
-  return {
-    page: writtenPageData(updated),
-    changed: true,
-    receipt: pageReceipt({ ctx, page: updated, beforeVersion: expectedVersion })
-  } as const
-}
 
 const namedLink = (label: string, url: string): string =>
   `[${label.replace(/[\\[\]]/g, "\\$&").replace(/[\r\n]+/g, " ")}](${url})`
@@ -169,146 +102,6 @@ const makeSpaceTools = (services: SpaceToolServices): ReadonlyArray<ServerTool> 
     }
   }),
   defineServerTool({
-    name: "space_page_read",
-    summary: "Reads a Space’s page.",
-    discovery: { group: "space" },
-    description:
-      "Read the attached Wiki page of a selected or current Space. If the body is cut off, continue with a larger offset.",
-    parameters: Schema.toStandardSchemaV1(SpacePageReadParametersSchema),
-    metadata: {
-      effect: "none",
-      background: true,
-      display_name: "Read Space Page",
-      kind: "tool",
-      action: "read",
-      approval_preview: "Read a Space's page.",
-      source: "_spaces",
-      changes_state: false,
-      concurrency_group: null,
-      destructive: null
-    },
-    execute: async (input, ctx) => {
-      const target = await resolveSpacePage(services, ctx.run, input.space_id, ctx.signal, {
-        mutation: false
-      })
-      const body = boundedBody(target.page.page.body, input.offset, input.limit)
-      ctx.run.observations.observe(target.page.page.pageId, target.page.resource.versionId)
-      const source_refs = [pageSource(target.page, "read")]
-      return {
-        host: { source_refs },
-        result: `page_ref: ${target.page.page.pageId}\n\n${body.content}`,
-        preview: target.page.page.title,
-        data: {
-          source_refs,
-          space: publicSpace(target.space),
-          page: pageData(target.page),
-          offset: input.offset,
-          limit: input.limit,
-          total_lines: body.totalLines,
-          content_truncated: body.truncated
-        }
-      }
-    }
-  }),
-  defineServerTool({
-    name: "space_page_patch",
-    summary: "Changes part of a Space’s page.",
-    discovery: { group: "space" },
-    description:
-      "Replace one exact block in a selected Space's attached Wiki page. Read the page first. Asks by default.",
-    parameters: Schema.toStandardSchemaV1(SpacePagePatchParametersSchema),
-    metadata: {
-      effect: "arden_db",
-      display_name: "Patch Space Page",
-      kind: "tool",
-      action: "write",
-      default_approval: "ask",
-      approval_preview: "Edit part of a Space's page.",
-      source: "_spaces",
-      changes_state: true,
-      target: "reported",
-      concurrency_group: "wiki_write",
-      destructive: true
-    },
-    execute: async (input, ctx, effects) => {
-      const target = await resolveSpacePage(services, ctx.run, input.space_id, ctx.signal, {
-        mutation: true
-      })
-      requireObserved(ctx.run, target.page)
-      const occurrences = target.page.page.body.split(input.old_text).length - 1
-      if (occurrences !== 1) {
-        throw new ToolExecutionError(
-          occurrences === 0
-            ? "old_text was not found in the current Space page body."
-            : `old_text matches ${occurrences} places in the current Space page body.`,
-          { preview: "Space page patch not applied", retryable: false }
-        )
-      }
-      const { receipt, ...updated } = await recordApplied(
-        effects,
-        updateSpacePage(
-          services,
-          target,
-          target.page.page.body.replace(input.old_text, () => input.new_text),
-          ctx,
-          `patch attached Space page ${target.page.resource.path}`
-        )
-      )
-      return {
-        result: updated.changed
-          ? `Patched ${target.page.resource.path}.`
-          : `${target.page.resource.path} already has the requested body.`,
-        preview: updated.changed ? "Space page patched" : "Space page unchanged",
-        data: { space: publicSpace(target.space), ...updated },
-        ...(receipt === undefined ? {} : { host: receipt })
-      }
-    }
-  }),
-  defineServerTool({
-    name: "space_page_write",
-    summary: "Rewrites a Space’s page.",
-    discovery: { group: "space" },
-    description:
-      "Replace the complete Markdown body of a selected Space's attached Wiki page. Read the page first. Asks by default.",
-    parameters: Schema.toStandardSchemaV1(SpacePageWriteParametersSchema),
-    metadata: {
-      effect: "arden_db",
-      display_name: "Write Space Page",
-      kind: "tool",
-      action: "write",
-      default_approval: "ask",
-      approval_preview: "Rewrite a Space's page.",
-      source: "_spaces",
-      changes_state: true,
-      target: "reported",
-      concurrency_group: "wiki_write",
-      destructive: true
-    },
-    execute: async (input, ctx, effects) => {
-      const target = await resolveSpacePage(services, ctx.run, input.space_id, ctx.signal, {
-        mutation: true
-      })
-      const { receipt, ...updated } = await recordApplied(
-        effects,
-        updateSpacePage(
-          services,
-          target,
-          input.body,
-          ctx,
-          `replace attached Space page ${target.page.resource.path}`
-        )
-      )
-      return {
-        result: updated.changed
-          ? `Updated ${target.page.resource.path}.`
-          : `${target.page.resource.path} already has the requested body.`,
-        preview: updated.changed ? "Space page updated" : "Space page unchanged",
-        data: { space: publicSpace(target.space), ...updated },
-        ...(receipt === undefined ? {} : { host: receipt })
-      }
-    }
-  }),
-  defineServerTool({
     name: "space_board_read",
     summary: "Reads a Space’s Tasks.",
     discovery: { group: "space" },
@@ -338,9 +131,7 @@ const makeSpaceTools = (services: SpaceToolServices): ReadonlyArray<ServerTool> 
       destructive: null
     },
     execute: async (input, ctx) => {
-      const target = await resolveSpace(services, ctx.run, input.space_id, ctx.signal, {
-        mutation: false
-      })
+      const target = await resolveSpace(services, ctx.run, input.space_id, ctx.signal)
       const detail = await Effect.runPromise(
         services.spaces.detail(target.space.space_id).pipe(Effect.mapError(spaceFailure)),
         { signal: ctx.signal }
@@ -420,10 +211,8 @@ const makeSpaceTools = (services: SpaceToolServices): ReadonlyArray<ServerTool> 
 
 export const spaceTools = Effect.gen(function* () {
   return makeSpaceTools({
-    runs: yield* RunQueries,
     spaces: yield* SpaceStore,
     sessions: yield* SessionQueries,
-    work: yield* WorkStore,
-    wiki: yield* Wiki
+    work: yield* WorkStore
   })
 })

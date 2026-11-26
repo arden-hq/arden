@@ -54,7 +54,7 @@ const evidence = Schema.Union([
         "Evidence from a Memory page this Run read; an unread or since-changed page is refused. A page supports an offer but never anchors one."
     }),
     page_ref: Schema.NonEmptyString.annotate({
-      description: "Exact page_ref returned by wiki_read_page or space_page_read."
+      description: "Exact page_ref returned by wiki_read_page."
     })
   }),
   Schema.Struct({
