@@ -29,11 +29,8 @@ import {
   proposalIssueMessage,
   proposalStartState,
   putOffProposal,
-  refreshProposalReview,
-  recheckProposal,
   skipProposal,
   offerTakesChoice,
-  useProposalReview,
   useProposalStore,
   PROPOSAL_START_STATE
 } from "@/stores/proposals";
@@ -45,7 +42,6 @@ import { SpacePill } from "./SpacePill";
 import "@/components/ui/ask.css";
 import { TASK_PROPOSAL_RETIREMENT_EVIDENCE_KIND } from "@/lib/protocolValues/proposals";
 import { SPACE_TASK_OWNER, SPACE_TASK_SOURCE_KIND } from "@/lib/protocolValues/spaces";
-import { LOAD_PHASE } from "@/lib/data/loadView";
 
 export function ProposalRow({
   proposal,
@@ -63,23 +59,14 @@ export function ProposalRow({
   const inSpace = proposalSpaceId(proposal) !== null;
   const conflict = useProposalStore((s) => s.conflicts.get(proposal.proposal_id));
   const failed = useProposalStore((s) => s.failed.has(proposal.proposal_id));
-  const reviewEntry = useProposalReview(inSpace ? proposal.proposal_id : null);
-  const activeReview = inSpace ? reviewEntry : undefined;
-  const startState = proposalStartState(proposal, inSpace ? conflict : undefined, activeReview);
-  let issue = proposalIssueMessage(proposal, conflict, activeReview);
-  if (failed)
-    issue =
-      startState === PROPOSAL_START_STATE.blocked
-        ? "Couldn’t recheck that. Try again."
-        : "Couldn’t save that. Try again.";
+  const startState = proposalStartState(proposal, inSpace ? conflict : undefined);
+  const issue = failed
+    ? "Couldn’t save that. Try again."
+    : proposalIssueMessage(proposal, conflict);
   const busy = !offerTakesChoice(state);
   const runs = proposal.owner === SPACE_TASK_OWNER.worker;
   const verb = runs ? "Start" : "Add";
   const pending = runs ? "Starting…" : "Adding…";
-  let actionLabel = verb;
-  if (startState === PROPOSAL_START_STATE.blocked)
-    actionLabel = activeReview?.phase === LOAD_PHASE.error ? "Retry check" : "Recheck suggestion";
-  else if (startState === PROPOSAL_START_STATE.rechecking) actionLabel = "Checking…";
   const spaces = inSpace ? [] : usable;
   const spaceId = (spaces.find((space) => space.space_id === picked) ?? spaces[0])?.space_id;
   const needsSpace = !inSpace;
@@ -116,21 +103,13 @@ export function ProposalRow({
               disabled={
                 !mutable ||
                 busy ||
-                startState === PROPOSAL_START_STATE.rechecking ||
-                (startState === PROPOSAL_START_STATE.ready && needsSpace && spaceId === undefined)
+                startState === PROPOSAL_START_STATE.blocked ||
+                (needsSpace && spaceId === undefined)
               }
-              onClick={() =>
-                startState === PROPOSAL_START_STATE.blocked
-                  ? void (
-                      activeReview?.phase === LOAD_PHASE.error
-                        ? refreshProposalReview(proposal.proposal_id)
-                        : recheckProposal(proposal)
-                    ).catch(() => undefined)
-                  : onStart(needsSpace ? spaceId : undefined)
-              }
-              aria-label={`${actionLabel}: ${proposal.text}`}
+              onClick={() => onStart(needsSpace ? spaceId : undefined)}
+              aria-label={`${verb}: ${proposal.text}`}
             >
-              {busy ? pending : actionLabel}
+              {busy ? pending : verb}
             </Button>
             {needsSpace && (
               <SpacePill

@@ -5,23 +5,13 @@ import {
   type ResolveTaskProposalInput,
   type ResolveTaskProposalResponse,
   type TaskProposalConflict,
-  type TaskProposalReview,
-  type TaskProposalReviewStatus,
-  type RecheckTaskProposalInput,
   type TaskProposal,
   type TaskProposalList,
   type TaskProposalScope
 } from "@arden-hq/protocol/proposals";
 import { apiDecoded, isApiStatus } from "@/api/core";
 
-export type {
-  ResolveTaskProposalInput,
-  TaskProposal,
-  TaskProposalConflict,
-  TaskProposalReview,
-  TaskProposalReviewStatus,
-  TaskProposalScope
-};
+export type { ResolveTaskProposalInput, TaskProposal, TaskProposalConflict, TaskProposalScope };
 
 export function taskProposalConflictOf(error: unknown): TaskProposalConflict | undefined {
   if (!isApiStatus(error, 409)) return undefined;
@@ -34,20 +24,6 @@ export function taskProposalConflictOf(error: unknown): TaskProposalConflict | u
 
 export function fetchTaskProposals(scope: TaskProposalScope): Promise<TaskProposalList> {
   return apiDecoded(taskProposalRoutes.list(scope), taskProposalDecoders.list);
-}
-
-export function fetchTaskProposalReview(proposalId: string): Promise<TaskProposalReviewStatus> {
-  return apiDecoded(taskProposalRoutes.recheck(proposalId), taskProposalDecoders.reviewStatus);
-}
-
-export function requestTaskProposalReview(
-  proposalId: string,
-  input: RecheckTaskProposalInput
-): Promise<TaskProposalReview> {
-  return apiDecoded(taskProposalRoutes.recheck(proposalId), taskProposalDecoders.review, {
-    method: "POST",
-    body: taskProposalRequests.recheck(input)
-  });
 }
 
 export function resolveTaskProposal(

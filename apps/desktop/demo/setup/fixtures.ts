@@ -58,7 +58,6 @@ export function spaceSummary(
     updated_at: "2026-01-01T00:00:00Z",
     kind: "ordinary",
     page_path: null,
-    live: false,
     pinned: false,
     mark: null,
     unseen: null,
@@ -74,7 +73,6 @@ export function spaceDetail(
     inference: { enabled: false },
     page_path: null,
     instructions: null,
-    agent: null,
     sessions: [],
     work: { results: [], work_items: [], events: [], comments: [], attachments: [] },
     ...detail

@@ -17,7 +17,6 @@ import { SpaceTasksList } from "./SpaceActions";
 import { SpaceAutomationsList } from "./SpaceAutomationsList";
 import { SpaceChatsList } from "./SpaceChatsList";
 import { SpaceInstructions } from "./SpaceInstructions";
-import { SpaceMemory } from "./SpaceMemory";
 import { SpaceMutationContext } from "./SpaceMutationContext";
 import { SpaceRules } from "./SpaceSetup";
 import { useSpaceLinks } from "./useSpaceLinks";
@@ -155,7 +154,6 @@ function SpaceTabBody({
   return (
     <SurfaceBody>
       <SpaceInstructions key={detail.key} spaceKey={detail.key} />
-      <SpaceMemory detail={detail} />
       <SpaceLinks detail={detail} onOpenRules={onOpenRules} />
     </SurfaceBody>
   );

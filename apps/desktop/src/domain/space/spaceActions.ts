@@ -1,12 +1,4 @@
-import {
-  AGENT_CHECKED,
-  AGENT_ERROR,
-  AGENT_RUNNING,
-  SPACE_AGENT,
-  SPACE_PAGE,
-  type SpaceAgentStatus,
-  type SpacePage
-} from "@arden-hq/protocol/spaces";
+import { SPACE_PAGE, type SpacePage } from "@arden-hq/protocol/spaces";
 import {
   BookOpen01,
   Folder,
@@ -17,15 +9,9 @@ import {
   Trash2,
   type ArdenIcon
 } from "@/components/icons";
-import { formatRelativePastAgo } from "@/lib/format/format";
-import { formatClock } from "@arden-hq/std/time";
 import type { SpaceDetail } from "@/api/spaces";
 import type { SpaceKind } from "@arden-hq/protocol/spaces";
 import { SPACE_KIND } from "@/lib/protocolValues/spaces";
-
-function clock(value: string): string {
-  return formatClock(new Date(value));
-}
 
 const SPACE_BANDS = ["destinations", "change", "panels", "danger"] as const;
 type SpaceActionBand = (typeof SPACE_BANDS)[number];
@@ -135,15 +121,6 @@ export interface SpaceActionContext {
   readonly atSpaceHome: boolean;
 }
 
-function agentStatus(detail: SpaceDetail): SpaceAgentStatus | undefined {
-  return detail.agent.kind === SPACE_AGENT.on ? detail.agent.status : undefined;
-}
-
-function spaceCheckFailure(status: SpaceAgentStatus): string | null {
-  if (status.running.kind === AGENT_RUNNING.running) return null;
-  return status.last_error.kind === AGENT_ERROR.failed ? status.last_error.error : null;
-}
-
 export const pagePathOf = (page: SpacePage): string | null =>
   page.kind === SPACE_PAGE.bound ? page.path : null;
 
@@ -152,50 +129,6 @@ export function spaceActionTarget(
   kind: SpaceKind
 ): SpaceActionTarget {
   return { key: space.key, kind, title: space.title, page_path: pagePathOf(space.page) };
-}
-
-export const SPACE_FACT_MARK = {
-  working: "working",
-  failed: "failed",
-  scheduled: "scheduled"
-} as const;
-export type SpaceFactMark = (typeof SPACE_FACT_MARK)[keyof typeof SPACE_FACT_MARK];
-
-export interface SpaceFact {
-  readonly label: string;
-  readonly value: string;
-  readonly tone: "danger" | null;
-  readonly body: string | null;
-  readonly mark: SpaceFactMark;
-}
-
-export function spaceFacts(detail: SpaceDetail): readonly SpaceFact[] {
-  const agent = agentStatus(detail);
-  if (!agent) return [];
-  if (agent.running.kind === AGENT_RUNNING.running) {
-    return [
-      {
-        label: "Working since",
-        value: clock(agent.running.since),
-        tone: null,
-        body: null,
-        mark: "working"
-      }
-    ];
-  }
-  if (agent.last_checked.kind !== AGENT_CHECKED.at) return [];
-  const failed = spaceCheckFailure(agent);
-  const facts: SpaceFact[] = [];
-  if (failed) {
-    facts.push({
-      label: "Check failed",
-      value: formatRelativePastAgo(agent.last_checked.at),
-      tone: "danger",
-      body: failed,
-      mark: "failed"
-    });
-  }
-  return facts;
 }
 
 const STALE = "This Space didn’t refresh. Try again first.";

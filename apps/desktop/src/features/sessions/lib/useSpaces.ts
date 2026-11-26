@@ -142,7 +142,6 @@ export function useSpaces(): readonly SpaceItem[] {
       const foreground = foregroundSpace === space.key;
       const listedRunId = chat === undefined ? null : activeRunId(chat.run);
       const { tone, ask } = spaceState({
-        reviewing: space.live,
         working: foreground || activity?.working === true,
         asks: (asks.bySpace.get(space.key) ?? NO_ASKS).map((entry) => inlineLabel(entry.text))
       });

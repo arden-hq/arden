@@ -107,8 +107,7 @@ export const AUTOMATION_RUN_OUTCOME = {
   interrupted: "interrupted",
   cancelled: "cancelled",
   superseded: "superseded",
-  skippedPrefilter: "skipped:prefilter",
-  skippedSpaceReviewGate: "skipped:space_review_gate"
+  skippedPrefilter: "skipped:prefilter"
 } as const satisfies Record<string, AutomationRunOutcome>;
 
 export const AUTOMATION_RUN_SKIP_BACKEND = { llm: "llm", endpoint: "endpoint" } as const;
