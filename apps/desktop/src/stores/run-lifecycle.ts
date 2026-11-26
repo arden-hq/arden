@@ -18,7 +18,6 @@ export type RunLifecyclePatch = Partial<
       | "activeRunSessionIds"
       | "pendingApprovals"
       | "decisionReceipts"
-      | "sessionCache"
       | "pendingConnections"
       | "focusedApproval"
       | "queuedMessages"

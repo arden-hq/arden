@@ -166,14 +166,6 @@ export async function sendMessage(
     if (getState().currentSessionId === sendSessionId) {
       s.truncateFrom(editingId);
       s.setEditingId(null);
-    } else {
-      setState((state) => {
-        const cached = state.sessionCache.get(sendSessionId);
-        if (!cached || cached.editingId !== editingId) return {};
-        const sessionCache = new Map(state.sessionCache);
-        sessionCache.set(sendSessionId, { ...cached, editingId: null });
-        return { sessionCache };
-      });
     }
   }
 

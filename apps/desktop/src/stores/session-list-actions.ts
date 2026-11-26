@@ -2,19 +2,12 @@ import { SESSION_RUN } from "@arden-hq/protocol/sessions";
 import { overlayPendingSteers } from "@/stores/history-window";
 import type { StoreSet } from "@/stores/store-set";
 import { selectSessionSpaceKey } from "@/stores/session-space";
-import { approvalsStillAsked, connectionsStillAsked } from "@/stores/decision-receipts";
 import { isActiveRunStatus } from "@arden-hq/protocol/runs";
 import { replaceEqualDeep } from "@/lib/data/structuralSharing";
 import type { Actions, State } from "@/stores/types";
 import { commitRebuilt } from "@/stores/transcript-commit";
-import {
-  blankSessionView,
-  normalizeCachedSessionState,
-  pickSessionScoped,
-  putSessionCache,
-  snapshotSession
-} from "@/stores/session-cache";
-import { reduceCachePreviewRestored, reduceSessionSelected } from "@/stores/session-view";
+import { blankSessionView, pickSessionScoped } from "@/stores/session-cache";
+import { reduceSessionSelected } from "@/stores/session-view";
 import { reduceOpenSpace } from "@/stores/spaces-domain";
 import { reduceRunStatus } from "@/stores/run-lifecycle";
 import { clearRetainedHistoryContext } from "@/stores/retained-history";
@@ -125,45 +118,23 @@ export function createSessionListActions(set: StoreSet): SessionListActions {
           return patch;
         }
         clearRetainedHistoryContext();
-        const cache = new Map(state.sessionCache);
-        if (state.currentSessionId)
-          putSessionCache(cache, state.currentSessionId, snapshotSession(state), state, [
-            currentSessionId
-          ]);
-        const restored = currentSessionId ? cache.get(currentSessionId) : undefined;
-        const view = restored ? normalizeCachedSessionState(restored) : blankSessionView();
+        const view = blankSessionView();
         const pendingMessages = pendingSteerMessages(state.pendingSteers, currentSessionId);
         const overlaid = overlayPendingSteers(view.messages, view.order, pendingMessages);
-        let sessionView = reduceSessionSelected(state.sessionView, currentSessionId);
-        if (currentSessionId && restored) {
-          sessionView = reduceCachePreviewRestored(
-            {
-              ...view.sessionView,
-              currentSessionId,
-              historyVisit: sessionView.historyVisit
-            },
-            currentSessionId
-          );
-        }
+        const sessionView = reduceSessionSelected(state.sessionView, currentSessionId);
         return {
           spaces,
           sessionView,
           currentSessionId: sessionView.currentSessionId,
           pendingSessionId: null,
           pendingNewChatSpaceId: currentSessionId ? null : state.pendingNewChatSpaceId,
-          sessionCache: cache,
           ...pickSessionScoped(view),
-          pendingApprovals: approvalsStillAsked(view.pendingApprovals, state.decisionReceipts),
-          pendingConnections: connectionsStillAsked(
-            view.pendingConnections,
-            state.decisionReceipts
-          ),
           sourceFocus: null,
           ...commitRebuilt(state, overlaid.messages, overlaid.order),
           turnWork: new Map(),
           turnWorkRequests: new Map(),
           turnUi: new Map(),
-          activeActivityId: pendingMessages.length === 0 ? view.activeActivityId : null,
+          activeActivityId: null,
           inputTakenRunId: null,
           runStatusLine: null
         };

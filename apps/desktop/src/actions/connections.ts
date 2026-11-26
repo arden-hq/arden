@@ -50,13 +50,7 @@ export async function resolveConnection(
 export async function resumePausedConnections(): Promise<void> {
   const state = getState();
   const attempt = crypto.randomUUID();
-  const asked = connectionsStillAsked(
-    [
-      state.pendingConnections,
-      ...[...state.sessionCache.values()].map((view) => view.pendingConnections)
-    ].flat(),
-    state.decisionReceipts
-  )
+  const asked = connectionsStillAsked(state.pendingConnections, state.decisionReceipts)
     .map((connection) => ({
       address: connectionAddress(connection),
       sessionId: connection.sessionId,

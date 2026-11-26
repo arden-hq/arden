@@ -75,28 +75,6 @@ export function reduceTranscriptReverted(state: SessionViewState): SessionViewSt
   };
 }
 
-export function reduceCachePreviewRestored(
-  state: SessionViewState,
-  sessionId: string
-): SessionViewState {
-  const hasLoadedHistory = state.historyLoadedFor === sessionId;
-  return {
-    ...state,
-    currentSessionId: sessionId,
-    historyPhase: "cached-preview",
-    historyError: null,
-    cachePreviewRestoredFor: sessionId,
-    canonicalHistoryRequired: true,
-    historyLoadedFor: hasLoadedHistory ? sessionId : null,
-    historyHasMoreBefore: hasLoadedHistory ? state.historyHasMoreBefore : false,
-    historyHasMoreAfter: hasLoadedHistory ? state.historyHasMoreAfter : false,
-    historyBeforeCursor: hasLoadedHistory ? state.historyBeforeCursor : null,
-    historyAfterCursor: hasLoadedHistory ? state.historyAfterCursor : null,
-    historyLoadingBefore: false,
-    historyLoadingAfter: false
-  };
-}
-
 export function reduceHistoryLoadSucceeded(
   state: SessionViewState,
   sessionId: string,

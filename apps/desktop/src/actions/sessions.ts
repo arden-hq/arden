@@ -51,11 +51,10 @@ export async function switchSession(
 ): Promise<void> {
   const intent = beginNavigation();
   const s = getState();
-  const warmed = s.sessionCache.get(sessionId)?.sessionView.historyLoadedFor === sessionId;
   const navigationId =
     s.currentSessionId === sessionId
       ? undefined
-      : beginChatOpen({ sessionId, warm: warmed, signal: intent });
+      : beginChatOpen({ sessionId, warm: false, signal: intent });
   const lease = acquireSessionSync({ sessionId });
   if (s.currentSessionId !== sessionId) setState({ pendingSessionId: sessionId });
   setState({ workspace: null });
@@ -77,18 +76,16 @@ export async function switchSession(
   void fetchQueuedMessages(sessionId);
   void loadAnswerBlockStates(sessionId);
   try {
-    if (!warmed || focus) {
-      const authoritative = await waitForAuthoritativeSessionSync({
-        sync: lease.sync,
-        signal: intent
-      });
-      if (intent.aborted || getState().currentSessionId !== sessionId) {
-        abandonFocus();
-        return;
-      }
-      materializeSessionSyncState(authoritative);
-      markChatOpen({ sessionId, phase: "authoritative_wait_done", navigationId });
+    const authoritative = await waitForAuthoritativeSessionSync({
+      sync: lease.sync,
+      signal: intent
+    });
+    if (intent.aborted || getState().currentSessionId !== sessionId) {
+      abandonFocus();
+      return;
     }
+    materializeSessionSyncState(authoritative);
+    markChatOpen({ sessionId, phase: "authoritative_wait_done", navigationId });
     void hydrateAgentRoster({ scope: "parent" }).catch(() => undefined);
     if (historyOptions.around !== undefined || historyOptions.aroundSeq !== undefined) {
       await loadHistoryAround(sessionId, historyOptions);

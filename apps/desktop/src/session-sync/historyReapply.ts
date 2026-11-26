@@ -80,7 +80,7 @@ export function applyHistoryPage({
 
   const store = getState();
   const { page } = history;
-  const { items } = projection ?? projectHistoryResponse(history, false);
+  const { items } = projection ?? projectHistoryResponse(history);
   if (mode === RETAINED_HISTORY_MODE.prepend) {
     store.prependHistory(items, page);
   } else if (mode === RETAINED_HISTORY_MODE.append) {

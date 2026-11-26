@@ -17,19 +17,15 @@ import {
 import { isForegroundRunStatus } from "@arden-hq/protocol/runs";
 import { newestHistoryActivityId } from "@/stores/transcript-projection-helpers";
 import { rebuildTranscriptFromHistory } from "@/stores/transcript-history";
-import { overlayLocalRows } from "@/stores/local-transcript";
 import type { SourcePosition } from "@/stores/transcript-history";
 import { turnErrorRow } from "@/stores/transcript-projection-helpers";
 import { bringsNothingToDraw } from "@/stores/transcript-display";
 import {
-  blankSessionView,
   normalizeActivityGroups,
   reduceUsageSnapshot,
   type SessionScoped
 } from "@/stores/session-cache";
-import { createInitialSessionViewState, reduceHistoryLoadSucceeded } from "@/stores/session-view";
 import type { ApprovalState } from "@/stores/activity-types";
-import type { CachedSessionState } from "@/stores/peek-types";
 import type { SessionContextBudget, SessionUsage } from "@/stores/usage-types";
 import type { UiMessage } from "@/stores/message-types";
 import { turnMeta } from "@/stores/turn-meta";
@@ -197,10 +193,7 @@ function turnShellOwner(
   });
 }
 
-export function projectHistoryResponse(
-  history: HistoryResponse,
-  isNewestPage: boolean
-): HistoryProjection {
+export function projectHistoryResponse(history: HistoryResponse): HistoryProjection {
   const activeForegroundRunId = foregroundActiveRunId(history.runtime);
   const activeForegroundTurnId = foregroundActiveTurnId(history.runtime);
   const rawItems = projectBoundedHistoryItems({
@@ -208,7 +201,7 @@ export function projectHistoryResponse(
     messages: history.messages,
     activeRunId: activeForegroundRunId,
     activeTurnId: activeForegroundTurnId,
-    isNewestPage
+    isNewestPage: false
   });
   const rawActiveActivityId = activeForegroundRunId
     ? newestHistoryActivityId(rawItems, activeForegroundTurnId)
@@ -409,54 +402,6 @@ export function sessionStateFromSnapshot(input: {
     pendingConnections: pendingConnectionsFromRuntime(runtime),
     focusedApproval: null,
     compacting: input.compacting
-  };
-}
-
-export function cachedSessionFromHistory(
-  sessionId: string,
-  history: HistoryResponse,
-  existing: CachedSessionState | undefined
-): CachedSessionState {
-  const base = existing ?? blankSessionView();
-  const { runtime, page } = history;
-  const { activeForegroundRunId, activeActivityId, items } = projectHistoryResponse(
-    history,
-    page?.has_more_after !== true
-  );
-  const view = runtimeView(activeForegroundRunId, runtime);
-  const map = new Map<string, UiMessage>();
-  const order: string[] = [];
-  for (const item of items) {
-    if (!map.has(item.id)) order.push(item.id);
-    map.set(item.id, { ...item, suppressEntryMotion: true });
-  }
-  const overlaid = overlayLocalRows(base.localTranscript, map, order, {
-    previousOrder: base.order,
-    activeRunId: view.currentRunId,
-    historyComplete: page?.has_more_before === false && page?.has_more_after === false
-  });
-
-  const sessionView = reduceHistoryLoadSucceeded(
-    { ...createInitialSessionViewState(), currentSessionId: sessionId },
-    sessionId,
-    page
-  );
-
-  return {
-    ...base,
-    sessionView,
-    messages: overlaid.rows,
-    order: overlaid.order,
-    localTranscript: overlaid.local,
-    running: view.hasForegroundRun,
-    currentRunId: view.currentRunId,
-    currentTurnId: view.currentTurnId,
-    activeActivityId,
-    ...sessionStateFromSnapshot({
-      history,
-      usage: base.usage,
-      compacting: false
-    })
   };
 }
 

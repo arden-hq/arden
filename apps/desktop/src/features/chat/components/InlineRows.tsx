@@ -1,6 +1,5 @@
 import { linkedSpaceId } from "@/domain/task/taskSpace";
 import { nameText, spaceIdOf } from "@arden-hq/protocol/sessions";
-import { prefetchSession } from "@/actions/prefetch";
 import { useRowMenu } from "@/components/ui/rowMenu";
 import { SpaceName } from "@/components/domain/space-mark/SpaceName";
 import {
@@ -280,8 +279,7 @@ function InlineSessionRow({ sessionRef }: { readonly sessionRef: string }) {
   const preview = usePreview(
     session === undefined ? undefined : { kind: "session", ref: sessionRef },
     {
-      label: sessionName ?? "Untitled chat",
-      warm: () => session && void prefetchSession(session.session_id)
+      label: sessionName ?? "Untitled chat"
     }
   );
   useRowName(`arden:session/${encodeURIComponent(sessionRef)}`, name);

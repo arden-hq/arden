@@ -58,7 +58,6 @@ import {
 import { type SessionUsage, type UsageReading } from "@/stores/usage-types";
 import {
   type AgentChatPeekState,
-  type CachedSessionState,
   type ChildChatDraftState,
   type WorkPeekState
 } from "@/stores/peek-types";
@@ -81,7 +80,6 @@ export interface State {
   turnWorkRequests: Map<string, TurnWorkRequestState>;
   turnUi: Map<string, TurnUiState>;
   activeRunSessionIds: Set<string>;
-  sessionCache: Map<string, CachedSessionState>;
   connected: boolean;
   running: boolean;
   blockingWork: boolean;
