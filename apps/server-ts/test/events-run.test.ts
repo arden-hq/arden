@@ -378,15 +378,11 @@ it("Events gets the item ids of the screened batch only, so a skipped mail is ne
         "kept",
         "skipped"
       ])
-      const decide = (request: { readonly state: { readonly event: string } }) =>
-        Effect.succeed({
-          by: "decision_model" as const,
-          value: request.state.event.includes("Mail kept"),
-          backend: "test",
-          probability: 0.9
-        })
-      const decisions = { decide } as unknown as Parameters<typeof screenEventWake>[0]
-      const { screen: verdict } = yield* screenEventWake(decisions)(lease)
+      const completion = {
+        run: (request: { readonly user: string }) =>
+          Effect.succeed({ matches: request.user.includes("Mail kept") })
+      } as unknown as Parameters<typeof screenEventWake>[0]
+      const { screen: verdict } = yield* screenEventWake(completion)(lease)
       if (verdict === undefined) return yield* Effect.die("the wake was not screened")
       const screen = yield* queue.recordEventScreen({
         lease,

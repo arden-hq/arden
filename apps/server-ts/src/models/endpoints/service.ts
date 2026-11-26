@@ -1,9 +1,6 @@
 import type {
   ChatEndpointCheck,
   ChatEndpointSaveResult,
-  DecisionBackendState,
-  DecisionSource,
-  DecisionStatus,
   ModelEndpointCheck,
   ModelEndpointDraft,
   ModelEndpointKind,
@@ -11,7 +8,6 @@ import type {
   ModelEndpointSaveResult
 } from "@arden-hq/protocol/model-endpoints"
 import {
-  DECISION_SOURCE,
   MODEL_ENDPOINT_AUTH,
   MODEL_ENDPOINT_FORMAT,
   MODEL_ENDPOINT_INPUT,
@@ -28,18 +24,11 @@ import {
   openAiCompatibleSource
 } from "../../embedding/openai-compatible.js"
 import { ModelEndpointStore, type StoredEndpoint } from "../../persistence/model-endpoints/store.js"
-import type { DecisionEndpoint } from "../decisions/endpoint.js"
-import { IMAGE_PROBE } from "../decisions/service.js"
-import { LocalDecisionEndpoint } from "../decisions/local.js"
-import { checkDecisionEndpoint } from "../decisions/service.js"
-import { DecisionEndpointSource, type SelectedDecisionEndpoint } from "../decisions/source.js"
-import { decisionSiteStatuses } from "../decisions/sites.js"
 import { ModelProviderSwitch } from "../provider-switch.js"
 import { makeChatEndpoint, type ChatEndpointRequest } from "./chat-service.js"
-import { decisionBackendState } from "./decision-backend.js"
 import type { EndpointFailureReason } from "./failure.js"
 import { nextHealth } from "./health.js"
-import { decisionEndpointOf, headersOf, type ResolvedEndpoint } from "./resolved.js"
+import { headersOf, type ResolvedEndpoint } from "./resolved.js"
 import { endpointSecrets } from "./secrets.js"
 import { view, viewAll } from "./views.js"
 
@@ -74,19 +63,15 @@ export class ModelEndpoints extends Context.Service<
       request: ChatEndpointRequest
     ) => Effect.Effect<ChatEndpointSaveResult, ModelEndpointsError>
     readonly removeChat: (id: string) => Effect.Effect<ModelEndpointsView, ModelEndpointsError>
-    readonly decisionStatus: () => Effect.Effect<DecisionStatus, ModelEndpointsError>
-    readonly setDecisionSource: (
-      source: DecisionSource
-    ) => Effect.Effect<DecisionStatus, ModelEndpointsError>
   }
 >()("@arden-hq/server/models/endpoints/ModelEndpoints") {
   static readonly layer = (
     options: ModelEndpointsOptions
   ): Layer.Layer<
-    ModelEndpoints | DecisionEndpointSource,
+    ModelEndpoints,
     never,
-    ModelEndpointStore | EmbeddingModels | LocalDecisionEndpoint | ModelProviderSwitch
-  > => Layer.effectContext(make(options))
+    ModelEndpointStore | EmbeddingModels | ModelProviderSwitch
+  > => Layer.effect(ModelEndpoints, make(options))
 }
 
 export interface ModelEndpointsOptions {
@@ -95,9 +80,6 @@ export interface ModelEndpointsOptions {
   readonly chatFetch: typeof globalThis.fetch
   readonly modelListChanged: () => void
 }
-
-const DECISION_TIMEOUT_MS = 3_000
-const CHECK_TIMEOUT_MS = 15_000
 
 interface CheckedEndpoint {
   readonly check: ModelEndpointCheck
@@ -108,9 +90,7 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
   const store = yield* ModelEndpointStore
   const providerSwitch = yield* ModelProviderSwitch
   const models = yield* EmbeddingModels
-  const local = yield* LocalDecisionEndpoint
-  const revisions: Record<ModelEndpointKind, number> = { search: 0, decision: 0 }
-  const observed = new WeakMap<DecisionEndpoint, number>()
+  const revisions: Record<ModelEndpointKind, number> = { search: 0 }
   const credentialLock = yield* Semaphore.make(1)
 
   const storage = (message: string) => (cause: unknown) =>
@@ -230,43 +210,25 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
   const resolve = (kind: ModelEndpointKind, draft: ModelEndpointDraft) =>
     credentialLock.withPermit(resolveUnlocked(kind, draft))
 
-  const runCheck = (kind: ModelEndpointKind, endpoint: ResolvedEndpoint) =>
-    kind === MODEL_ENDPOINT_KIND.search
-      ? checkEmbeddingEndpoint({
-          baseUrl: endpoint.baseUrl,
-          model: endpoint.model,
-          headers: headersOf(endpoint.auth, endpoint.secret),
-          fetch: options.fetch
-        }).pipe(
-          Effect.timed,
-          Effect.map(([elapsed, dimensions]): CheckedEndpoint => ({
-            check: { result: "works", input: "text", ms: Math.round(Duration.toMillis(elapsed)) },
-            dimensions
-          })),
-          Effect.catch((error) =>
-            Effect.succeed<CheckedEndpoint>({
-              check: { result: error.reason, message: error.message },
-              dimensions: null
-            })
-          )
-        )
-      : checkDecisionEndpoint(decisionEndpointOf(endpoint, options.fetch, CHECK_TIMEOUT_MS)).pipe(
-          Effect.map(({ text, image }): CheckedEndpoint => {
-            if (!text.ok)
-              return { check: { result: text.reason, message: text.message }, dimensions: null }
-            return {
-              check: {
-                result: "works",
-                input:
-                  image !== IMAGE_PROBE.notDeclared && image.ok
-                    ? MODEL_ENDPOINT_INPUT.textImage
-                    : MODEL_ENDPOINT_INPUT.text,
-                ms: text.ms
-              },
-              dimensions: null
-            }
-          })
-        )
+  const runCheck = (endpoint: ResolvedEndpoint) =>
+    checkEmbeddingEndpoint({
+      baseUrl: endpoint.baseUrl,
+      model: endpoint.model,
+      headers: headersOf(endpoint.auth, endpoint.secret),
+      fetch: options.fetch
+    }).pipe(
+      Effect.timed,
+      Effect.map(([elapsed, dimensions]): CheckedEndpoint => ({
+        check: { result: "works", input: "text", ms: Math.round(Duration.toMillis(elapsed)) },
+        dimensions
+      })),
+      Effect.catch((error) =>
+        Effect.succeed<CheckedEndpoint>({
+          check: { result: error.reason, message: error.message },
+          dimensions: null
+        })
+      )
+    )
 
   const check = Effect.fn("ModelEndpoints.check")(function* (
     kind: ModelEndpointKind,
@@ -274,7 +236,7 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
   ) {
     const revision = revisions[kind]
     const endpoint = yield* resolve(kind, draft)
-    const result = (yield* runCheck(kind, endpoint)).check
+    const result = (yield* runCheck(endpoint)).check
     const stored = (yield* settings())[kind]
     const sameAsSaved =
       draft.auth.kind === MODEL_ENDPOINT_AUTH.keep &&
@@ -296,7 +258,7 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
     draft: ModelEndpointDraft
   ) {
     const endpoint = yield* resolve(kind, draft)
-    const { check: result, dimensions } = yield* runCheck(kind, endpoint)
+    const { check: result, dimensions } = yield* runCheck(endpoint)
     if (result.result !== MODEL_ENDPOINT_RESULT.works) return result
     const stored: StoredEndpoint = {
       baseUrl: endpoint.baseUrl,
@@ -371,56 +333,6 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
     return viewAll(next)
   })
 
-  const decisionStatus = Effect.fn("ModelEndpoints.decisionStatus")(function* () {
-    const current = yield* settings()
-    const backend: DecisionBackendState = yield* decisionBackendState(current, local)
-    return {
-      source: current.decisionSource,
-      backend,
-      sites: decisionSiteStatuses(backend)
-    } satisfies DecisionStatus
-  })
-
-  const setDecisionSource = (source: DecisionSource) =>
-    credentialLock
-      .withPermit(update({ decisionSource: source }))
-      .pipe(Effect.andThen(decisionStatus()))
-
-  const current = Effect.fn("DecisionEndpointSource.current")(function* () {
-    const { revision, saved, secret } = yield* credentialLock.withPermit(
-      Effect.gen(function* () {
-        const saved = yield* settings()
-        const secret =
-          saved.decisionSource === DECISION_SOURCE.endpoint && saved.decision !== null
-            ? yield* readSecret("decision")
-            : undefined
-        return { revision: revisions.decision, saved, secret }
-      })
-    )
-    switch (saved.decisionSource) {
-      case DECISION_SOURCE.off:
-        return undefined
-      case DECISION_SOURCE.local: {
-        const endpoint = yield* local.endpoint()
-        return endpoint === undefined
-          ? undefined
-          : ({ origin: "local", endpoint } satisfies SelectedDecisionEndpoint)
-      }
-      case DECISION_SOURCE.endpoint: {
-        const stored = saved.decision
-        if (stored === null) return undefined
-        if (secret === undefined) return undefined
-        const endpoint = decisionEndpointOf(
-          { ...stored, secret },
-          options.fetch,
-          DECISION_TIMEOUT_MS
-        )
-        observed.set(endpoint, revision)
-        return { origin: "endpoint", endpoint } satisfies SelectedDecisionEndpoint
-      }
-    }
-  })
-
   const chat = yield* makeChatEndpoint({
     fetch: options.chatFetch,
     lock: credentialLock,
@@ -458,38 +370,13 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
     )
   )
 
-  return Context.make(
-    ModelEndpoints,
-    ModelEndpoints.of({
-      list,
-      check,
-      save,
-      remove,
-      checkChat: chat.check,
-      saveChat: chat.save,
-      removeChat: (id) => chat.remove(id).pipe(Effect.map(viewAll)),
-      decisionStatus,
-      setDecisionSource
-    })
-  ).pipe(
-    Context.add(
-      DecisionEndpointSource,
-      DecisionEndpointSource.of({
-        current: () =>
-          current().pipe(
-            Effect.catch((cause) =>
-              Effect.logWarning("The decision endpoint could not be read; the Helper decides", {
-                cause
-              }).pipe(Effect.as(undefined))
-            )
-          ),
-        report: (selected, failure) => {
-          const revision = observed.get(selected.endpoint)
-          return selected.origin === DECISION_SOURCE.endpoint && revision !== undefined
-            ? reportQuietly("decision", failure, revision)
-            : Effect.void
-        }
-      })
-    )
-  )
+  return ModelEndpoints.of({
+    list,
+    check,
+    save,
+    remove,
+    checkChat: chat.check,
+    saveChat: chat.save,
+    removeChat: (id) => chat.remove(id).pipe(Effect.map(viewAll))
+  })
 })

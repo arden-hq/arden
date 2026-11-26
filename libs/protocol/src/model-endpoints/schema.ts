@@ -291,7 +291,6 @@ type EndpointSlotWire = typeof EndpointSlotWireSchema.Type
 
 export const ModelEndpointsResponseSchema = withExtras({
   search: EndpointSlotWireSchema,
-  decision: EndpointSlotWireSchema,
   chat: Schema.Array(ChatEndpointWireSchema)
 })
 
@@ -450,7 +449,6 @@ export const mapModelEndpoints = (
   wire: typeof ModelEndpointsResponseSchema.Type
 ): ModelEndpoints => ({
   search: slotFromWire(wire.search),
-  decision: slotFromWire(wire.decision),
   chat: wire.chat.map(chatEndpointFromWire)
 })
 
@@ -458,7 +456,6 @@ export const modelEndpointsResponse = (
   endpoints: ModelEndpoints
 ): typeof ModelEndpointsResponseSchema.Type => ({
   search: slotResponse(endpoints.search),
-  decision: slotResponse(endpoints.decision),
   chat: endpoints.chat.map(chatEndpointResponse)
 })
 

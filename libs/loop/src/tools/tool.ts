@@ -23,7 +23,6 @@ import {
 } from "../contracts/tools.js"
 import { normalizeToolResult } from "../internal/validate.js"
 import { withToolDisplayTitleParameter } from "./display-title.js"
-import { truncateToolResult } from "./truncate.js"
 import { errorMessage } from "@arden-hq/std/errors"
 
 export interface ToolContext<RunCtx = void> {
@@ -152,7 +151,6 @@ export interface CreateToolsetOptions<
   readonly approvalGate?: ToolApprovalGate<RunCtx, HostMeta>
   readonly refusal?: (name: string, reason: "scope" | "denied") => string
   readonly displayTitle?: ToolDisplayTitle
-  readonly truncate?: { readonly maxBytes: number; readonly maxLines?: number }
   readonly scrub?: (text: string) => Promise<string>
 }
 
@@ -378,15 +376,6 @@ export const createToolset = <RunCtx, HostMeta extends object = Record<never, ne
     }
     byName.set(tool.definition.name, tool)
   }
-  const truncate = options.truncate
-  if (truncate !== undefined) {
-    truncateToolResult("", truncate)
-  }
-  const applyTruncation = (result: Required<ToolResult>): Required<ToolResult> => {
-    if (truncate === undefined) return result
-    const content = truncateToolResult(result.content, truncate)
-    return content === result.content ? result : { ...result, content }
-  }
   const scrub = options.scrub
   const scrubResult = async (result: Required<ToolResult>): Promise<Required<ToolResult>> => {
     if (scrub === undefined) return result
@@ -471,30 +460,28 @@ export const createToolset = <RunCtx, HostMeta extends object = Record<never, ne
               { preview: "Not allowed here", retryable: false }
             )
           }
-          return applyTruncation(
-            await scrubResult(
-              await tool.execute(
-                request.args,
-                {
-                  toolCallId: request.toolCallId,
-                  signal: request.signal ?? neverAborted,
-                  ...(request.approval === undefined ? {} : { approval: request.approval }),
-                  run,
-                  messages: request.messages ?? [],
-                  ...(request.beforeExecute === undefined
-                    ? {}
-                    : { beforeExecute: request.beforeExecute }),
-                  ...(request.emit === undefined ? {} : { emit: request.emit })
-                },
-                {
-                  ...(approvalDecision === undefined ? {} : { decision: approvalDecision }),
-                  ...(options.approvalGate === undefined ? {} : { gate: options.approvalGate }),
-                  ...(request.beforeExecute === undefined
-                    ? {}
-                    : { beforeExecute: request.beforeExecute }),
-                  ...(request.phase === undefined ? {} : { phase: request.phase })
-                }
-              )
+          return await scrubResult(
+            await tool.execute(
+              request.args,
+              {
+                toolCallId: request.toolCallId,
+                signal: request.signal ?? neverAborted,
+                ...(request.approval === undefined ? {} : { approval: request.approval }),
+                run,
+                messages: request.messages ?? [],
+                ...(request.beforeExecute === undefined
+                  ? {}
+                  : { beforeExecute: request.beforeExecute }),
+                ...(request.emit === undefined ? {} : { emit: request.emit })
+              },
+              {
+                ...(approvalDecision === undefined ? {} : { decision: approvalDecision }),
+                ...(options.approvalGate === undefined ? {} : { gate: options.approvalGate }),
+                ...(request.beforeExecute === undefined
+                  ? {}
+                  : { beforeExecute: request.beforeExecute }),
+                ...(request.phase === undefined ? {} : { phase: request.phase })
+              }
             )
           )
         } catch (cause) {

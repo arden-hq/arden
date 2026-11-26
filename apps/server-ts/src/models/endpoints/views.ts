@@ -28,6 +28,5 @@ const slot = (kind: ModelEndpointKind, stored: StoredEndpoint | null): ModelEndp
 
 export const viewAll = (saved: ModelEndpointSettings): ModelEndpoints => ({
   search: slot("search", saved.search),
-  decision: slot("decision", saved.decision),
   chat: chatViews(saved.chat)
 })

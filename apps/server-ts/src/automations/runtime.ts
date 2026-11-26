@@ -12,7 +12,7 @@ import { SessionStore } from "../persistence/sessions/store.js"
 import { TranscriptQueries } from "../persistence/transcript/queries.js"
 import { SummaryStore } from "../persistence/summaries/store.js"
 import { PostStore } from "../persistence/posts/store.js"
-import { Decisions } from "../models/decisions/service.js"
+import { StructuredCompletion } from "../models/structured-completion.js"
 import { isStandingFactsPage } from "../memory/core-memory.js"
 import { screenEventWake } from "./prefilter.js"
 import { makeJobWorker } from "@arden-hq/jobs"
@@ -94,7 +94,7 @@ export class AutomationRuntime extends Context.Service<
     | SessionStore
     | TranscriptQueries
     | SummaryStore
-    | Decisions
+    | StructuredCompletion
     | WorkStore
     | PostStore
   > = Layer.effect(
@@ -121,7 +121,7 @@ export class AutomationRuntime extends Context.Service<
       const transcripts = yield* TranscriptQueries
       const summaries = yield* SummaryStore
       const posts = yield* PostStore
-      const decisions = yield* Decisions
+      const completion = yield* StructuredCompletion
       const ownerProfile = (job: AutomationJobLeaseRef) =>
         job.payload.handler !== SYSTEM_HANDLER.events
           ? Effect.succeed(undefined)
@@ -139,7 +139,7 @@ export class AutomationRuntime extends Context.Service<
               Effect.map((profile) => (profile.trim() === "" ? undefined : profile)),
               Effect.orElseSucceed(() => undefined)
             )
-      const screenWake = screenEventWake(decisions, ownerProfile, {
+      const screenWake = screenEventWake(completion, ownerProfile, {
         onFallback: (fallback) =>
           diagnostics.operational({
             code: "automation.prefilter_fallback",

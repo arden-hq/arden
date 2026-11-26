@@ -345,7 +345,7 @@ it("an unmatched capture is kept in its own chat when Main is the only Space", a
         work: yield* WorkStore,
         sessions: yield* SessionStore,
         summaries: yield* SummaryStore,
-        decisions: { decide: () => Effect.die("nothing to choose between") }
+        completion: { run: () => Effect.die("nothing to choose between") }
       })
       expect(yield* route({ image: { mediaType: "image/png", data: "AAAA" }, note: "" })).toEqual({
         kind: "keep"

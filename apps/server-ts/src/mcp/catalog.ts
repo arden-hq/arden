@@ -65,7 +65,6 @@ const mcpToolContract = (
 export interface McpToolCatalogOptions {
   readonly serverName: string
   readonly serverTitle: string
-  readonly approval: (remoteName: string) => ToolDefaultApproval
 }
 
 const schemaValidator = <A>(
@@ -135,7 +134,7 @@ export const listMcpTools = async (
             }),
         contract: mcpToolContract(inputSchema, hints, executionIdentity),
         ...(executionIdentity ? { executionIdentity: true as const } : {}),
-        defaultApproval: options.approval(tool.name),
+        defaultApproval: "ask",
         ...hints
       })
       if (tools.length > MAX_TOOLS) throw new Error("MCP tool catalog is too large")

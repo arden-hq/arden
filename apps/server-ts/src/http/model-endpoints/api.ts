@@ -3,8 +3,6 @@ import {
   ChatEndpointDraftRequestSchema,
   ChatEndpointIdSchema,
   ChatEndpointSaveResponseSchema,
-  DecisionSourceRequestSchema,
-  DecisionStatusResponseSchema,
   ModelEndpointCheckResponseSchema,
   ModelEndpointDraftRequestSchema,
   ModelEndpointKindSchema,
@@ -69,15 +67,6 @@ export class ModelEndpointsApi extends HttpApiGroup.make("modelEndpoints", { top
     params,
     payload: ModelEndpointDraftRequestSchema,
     success: ModelEndpointCheckResponseSchema,
-    error: errors
-  }),
-  HttpApiEndpoint.get("decisionStatus", "/decisions/status", {
-    success: DecisionStatusResponseSchema,
-    error: errors
-  }),
-  HttpApiEndpoint.put("decisionSource", "/decisions/source", {
-    payload: DecisionSourceRequestSchema,
-    success: DecisionStatusResponseSchema,
     error: errors
   })
 ) {}

@@ -15,7 +15,7 @@ import { McpChannel } from "./channel.js"
 import { classifyMcpStartFailure, mcpFailureSentence } from "./failure.js"
 import { canReconnect, mcpConnectBudgetMs, nextConnectRetryMs, reconnectDelayMs } from "./retry.js"
 import { type McpTokenAuth } from "./github-connection.js"
-import { mcpToolApproval, usesPresetToken } from "./presets.js"
+import { usesPresetToken } from "./presets.js"
 import type { KeyedSerialQueue } from "./serial.js"
 import type { makeMcpServerSecrets } from "./server-secrets.js"
 import {
@@ -268,8 +268,7 @@ export const makeMcpRuntime = ({
       startedConfigs.add(config)
       const tools = await listMcpTools(client, {
         serverName: config.name,
-        serverTitle: mcpServiceTitle(config),
-        approval: (remoteName) => mcpToolApproval(config, remoteName)
+        serverTitle: mcpServiceTitle(config)
       })
       const events = await readEvents(config, channel)
       if (tokenIdentity === undefined) await refreshAccountIdentity(config)
@@ -301,8 +300,7 @@ export const makeMcpRuntime = ({
         const request = ++refreshRequest
         void listMcpTools(client, {
           serverName: config.name,
-          serverTitle: mcpServiceTitle(config),
-          approval: (remoteName) => mcpToolApproval(config, remoteName)
+          serverTitle: mcpServiceTitle(config)
         })
           .then((refreshed) => {
             const latest = runtimes.get(config.name)

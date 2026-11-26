@@ -220,7 +220,6 @@ it("retains phase occurrences and exact child attempts despite duplicate agent l
       await observer.recordChildAttempt({
         status: "succeeded",
         attempt: 1,
-        schemaAttempt: 1,
         restartAttempt: 0,
         parentRunId: "origin",
         parentToolCallId: `spawn-${request.index}`,
@@ -244,7 +243,6 @@ it("retains phase occurrences and exact child attempts despite duplicate agent l
       {
         status: "succeeded",
         attempt: 1,
-        schemaAttempt: 1,
         restartAttempt: 0,
         parentRunId: "origin",
         parentToolCallId: `spawn-${index}`,
