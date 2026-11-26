@@ -2,18 +2,18 @@ import {
   APPROVAL_ACTION_DECISION,
   APPROVAL_ACTION_KIND,
   APPROVAL_ALTERNATIVE,
+  APPROVAL_CARD_DETAIL,
   APPROVAL_FIELD_LABEL,
+  APPROVAL_VAULT_KEY_MODE,
   DECISION_ROUTE_SOURCE,
   EDITABLE_KIND,
-  PRESENTATION_TEXT,
   VERIFY_OUTCOME_ACTION,
   type ApprovalActionOption,
   type ApprovalActionsDescriptor,
   type ApprovalAlternative,
   type ApprovalPresentation,
   type ApprovalStandingDecision,
-  type DecisionRouteSource,
-  type PresentationText
+  type DecisionRouteSource
 } from "@arden-hq/protocol/chat"
 import { DECISION_WORD } from "@arden-hq/protocol/permissions"
 import { RULE_SAVED_IN, type RuleSavedIn } from "@arden-hq/protocol/runs"
@@ -28,8 +28,12 @@ import {
 } from "@arden-hq/protocol/tools"
 import { namedTool } from "@arden-hq/protocol/views"
 import { quoted } from "@arden-hq/std/count"
-import { WEB_PROTOCOL } from "@arden-hq/std/url"
-import { fitsCard } from "@arden-hq/std/vault-key"
+import {
+  computeApprovalDetail,
+  fieldValue,
+  parseFileChange,
+  presentationText
+} from "./approval-detail.js"
 
 export interface ApprovalActionsInput {
   readonly toolName: string
@@ -44,16 +48,6 @@ export interface ApprovalActionsInput {
 }
 
 const TOOL_OUTCOME_KIND = "tool_outcome"
-
-const FILE_CHANGE_VERB = {
-  create: "Create",
-  replace: "Replace",
-  edit: "Edit"
-} as const
-
-type FileChangeVerb = (typeof FILE_CHANGE_VERB)[keyof typeof FILE_CHANGE_VERB]
-
-const FILE_CHANGE_PREVIEW = /^(Create|Replace|Edit) (\S.*)$/
 
 const SERVER_TOOL_DISPLAY: Readonly<Record<string, ToolDisplay>> = {
   ...LEGACY_TOOL_DISPLAY,
@@ -73,75 +67,6 @@ const SERVER_TOOL_DISPLAY: Readonly<Record<string, ToolDisplay>> = {
   vault_ask_key: [{ fact: "card", value: TOOL_DISPLAY_CARD.vaultKeyAsk }],
   vault_pay: [{ fact: "card", value: TOOL_DISPLAY_CARD.vaultCardPay }],
   vault_allow_payment_frame: [{ fact: "card", value: TOOL_DISPLAY_CARD.vaultCardFrame }]
-}
-
-const presentationText = (text: PresentationText | undefined): string | undefined =>
-  text?.kind === PRESENTATION_TEXT.text ? text.text : undefined
-
-const fieldValue = (presentation: ApprovalPresentation, label: string): string | undefined =>
-  presentation.fields.find((field) => field.label === label)?.value
-
-const originHost = (value: string | undefined): string | undefined => {
-  if (value === undefined || !URL.canParse(value)) return undefined
-  const url = new URL(value)
-  return url.origin === value ? url.host : undefined
-}
-
-const isValidSiteSecret = (
-  card: ToolDisplayCard | undefined,
-  presentation: ApprovalPresentation | undefined
-): boolean => {
-  if (card !== TOOL_DISPLAY_CARD.siteSecret || presentation === undefined) return false
-  const origin = fieldValue(presentation, APPROVAL_FIELD_LABEL.site)
-  const name = fieldValue(presentation, APPROVAL_FIELD_LABEL.secret)
-  if (origin === undefined || name === undefined || !URL.canParse(origin)) return false
-  const url = new URL(origin)
-  const web = url.protocol === WEB_PROTOCOL.https || url.protocol === WEB_PROTOCOL.http
-  return web && url.origin === origin
-}
-
-const isValidVaultKeyAsk = (
-  card: ToolDisplayCard | undefined,
-  presentation: ApprovalPresentation | undefined
-): boolean => {
-  if (card !== TOOL_DISPLAY_CARD.vaultKeyAsk || presentation === undefined) return false
-  const name = fieldValue(presentation, APPROVAL_FIELD_LABEL.key)
-  const sendTo = fieldValue(presentation, APPROVAL_FIELD_LABEL.sendTo)
-  if (name === undefined || sendTo === undefined) return false
-  const addresses = sendTo
-    .split(",")
-    .map((address) => address.trim())
-    .filter((address) => address.length > 0)
-  return addresses.length > 0 && fitsCard(addresses)
-}
-
-const isValidVaultCard = (
-  card: ToolDisplayCard | undefined,
-  presentation: ApprovalPresentation | undefined
-): boolean => {
-  if (
-    (card !== TOOL_DISPLAY_CARD.vaultCardPay && card !== TOOL_DISPLAY_CARD.vaultCardFrame) ||
-    presentation === undefined
-  )
-    return false
-  const cardLabel = fieldValue(presentation, APPROVAL_FIELD_LABEL.card)
-  const cardId = fieldValue(presentation, APPROVAL_FIELD_LABEL.cardId)
-  const shop = fieldValue(presentation, APPROVAL_FIELD_LABEL.shop)
-  const tabRef = fieldValue(presentation, APPROVAL_FIELD_LABEL.tab)
-  if (
-    cardLabel === undefined ||
-    cardId === undefined ||
-    originHost(shop) === undefined ||
-    tabRef === undefined
-  )
-    return false
-  if (card === TOOL_DISPLAY_CARD.vaultCardFrame) {
-    return originHost(fieldValue(presentation, APPROVAL_FIELD_LABEL.frame)) !== undefined
-  }
-  const [amount, currency, ...rest] = (
-    fieldValue(presentation, APPROVAL_FIELD_LABEL.amount) ?? ""
-  ).split(" ")
-  return amount !== undefined && currency !== undefined && amount !== "" && rest.length === 0
 }
 
 const siteGrantScope = (
@@ -168,71 +93,22 @@ const savedPlaceLabel = (savedIn: RuleSavedIn): string => {
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}`
 }
 
-const patchHasContent = (diff: string, created: boolean): boolean => {
-  let inHunk = false
-  let hasChanged = false
-  let addedContent = ""
-  for (const line of diff.split(/\r?\n/u)) {
-    if (line.startsWith("@@")) {
-      inHunk = true
-      continue
-    }
-    if (line.startsWith("diff --git ") || line.startsWith("--- ") || line.startsWith("+++ ")) {
-      inHunk = false
-      continue
-    }
-    if (!inHunk) continue
-    if (line.startsWith("+")) {
-      hasChanged = true
-      addedContent += line.slice(1)
-    } else if (line.startsWith("-")) {
-      hasChanged = true
-    } else if (line.startsWith(" ")) {
-      addedContent += line.slice(1)
-    }
-  }
-  return created ? addedContent !== "" : hasChanged
-}
-
-const fileChangeVerb = (word: string | undefined): FileChangeVerb | undefined =>
-  Object.values(FILE_CHANGE_VERB).find((verb) => verb === word)
-
-const fileChangeHeadline = (
-  card: ToolDisplayCard | undefined,
-  preview: string | null,
-  diff: string | null
-): string | undefined => {
-  if (card !== TOOL_DISPLAY_CARD.fileChange || preview === null || diff === null) return undefined
-  const match = FILE_CHANGE_PREVIEW.exec(preview.trim())
-  const verb = fileChangeVerb(match?.[1])
-  const displayPath = match?.[2]
-  if (verb === undefined || displayPath === undefined) return undefined
-  if (!patchHasContent(diff, verb === FILE_CHANGE_VERB.create)) return undefined
-  const name = displayPath.split(/[\\/]/u).findLast((part) => part.length > 0) ?? displayPath
-  return `${verb} ${name}?`
-}
-
 const fallbackToolLabel = (toolName: string): string =>
   namedTool({ name: toolName.replace(/^mcp__[^_]+__/u, ""), displayName: null })
 
 const computeHeadline = ({
   verifiesOutcome,
-  card,
-  preview,
-  diff,
+  fileHeadline,
   presentation,
   toolName
 }: {
   readonly verifiesOutcome: boolean
-  readonly card: ToolDisplayCard | undefined
-  readonly preview: string | null
-  readonly diff: string | null
+  readonly fileHeadline: string | undefined
   readonly presentation: ApprovalPresentation | undefined
   readonly toolName: string
 }): string => {
   if (verifiesOutcome) return "Did this tool complete?"
-  const fileLine = fileChangeHeadline(card, preview, diff)
-  if (fileLine !== undefined) return fileLine
+  if (fileHeadline !== undefined) return fileHeadline
   if (presentation !== undefined && presentation.title.length > 0) return presentation.title
   return `${DECISION_WORD.allow} ${quoted(fallbackToolLabel(toolName))}?`
 }
@@ -341,9 +217,20 @@ export const buildApprovalActions = (input: ApprovalActionsInput): ApprovalActio
   const mail = toolDisplayFact(display, "mail")
   const card = toolDisplayFact(display, "card")
   const verifiesOutcome = input.action === VERIFY_OUTCOME_ACTION || input.kind === TOOL_OUTCOME_KIND
-  const siteSecret = isValidSiteSecret(card, input.presentation)
-  const vaultKeyAsk = isValidVaultKeyAsk(card, input.presentation)
-  const vaultCard = isValidVaultCard(card, input.presentation)
+  const fileChange = parseFileChange(card, input.preview, input.diff)
+  const detail = computeApprovalDetail({
+    verifiesOutcome,
+    mail,
+    card,
+    presentation: input.presentation,
+    fileChange: fileChange?.detail
+  })
+  const siteSecret = detail.kind === APPROVAL_CARD_DETAIL.siteSecret
+  const vaultKeyAsk =
+    detail.kind === APPROVAL_CARD_DETAIL.vaultKey && detail.mode === APPROVAL_VAULT_KEY_MODE.ask
+  const vaultCard =
+    detail.kind === APPROVAL_CARD_DETAIL.vaultCardPay ||
+    detail.kind === APPROVAL_CARD_DETAIL.vaultCardFrame
   const labels = computeLabels({
     verifiesOutcome,
     mail,
@@ -357,9 +244,7 @@ export const buildApprovalActions = (input: ApprovalActionsInput): ApprovalActio
     kind: verifiesOutcome ? APPROVAL_ACTION_KIND.outcome : APPROVAL_ACTION_KIND.permission,
     headline: computeHeadline({
       verifiesOutcome,
-      card,
-      preview: input.preview,
-      diff: input.diff,
+      fileHeadline: fileChange?.headline,
       presentation: input.presentation,
       toolName: input.toolName
     }),
@@ -383,6 +268,8 @@ export const buildApprovalActions = (input: ApprovalActionsInput): ApprovalActio
     editable:
       !verifiesOutcome &&
       input.presentation !== undefined &&
-      input.presentation.editable.kind !== EDITABLE_KIND.fixed
+      input.presentation.editable.kind !== EDITABLE_KIND.fixed,
+    allows_shortcut: !verifiesOutcome && !siteSecret && !vaultKeyAsk && !vaultCard,
+    detail
   }
 }

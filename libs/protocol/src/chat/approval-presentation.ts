@@ -212,17 +212,19 @@ export const ApprovalAttachmentSchema = Schema.Union([
   })
 ])
 
+export const ApprovalPresentationFieldSchema = Schema.Struct({
+  label: boundedText(APPROVAL_PRESENTATION_LIMITS.fieldLabel),
+  value: boundedText(APPROVAL_PRESENTATION_LIMITS.fieldValue),
+  from: previousValue(APPROVAL_PRESENTATION_LIMITS.fieldValue)
+})
+
 export const ApprovalPresentationSchema = Schema.Struct({
   attachments: Schema.Array(ApprovalAttachmentSchema).check(Schema.isMaxLength(500)),
   title: boundedText(APPROVAL_PRESENTATION_LIMITS.title),
   subject: presentationText(APPROVAL_PRESENTATION_LIMITS.subject),
-  fields: Schema.Array(
-    Schema.Struct({
-      label: boundedText(APPROVAL_PRESENTATION_LIMITS.fieldLabel),
-      value: boundedText(APPROVAL_PRESENTATION_LIMITS.fieldValue),
-      from: previousValue(APPROVAL_PRESENTATION_LIMITS.fieldValue)
-    })
-  ).check(Schema.isMaxLength(APPROVAL_PRESENTATION_LIMITS.fields)),
+  fields: Schema.Array(ApprovalPresentationFieldSchema).check(
+    Schema.isMaxLength(APPROVAL_PRESENTATION_LIMITS.fields)
+  ),
   body: Schema.Union([
     tagged(PRESENTATION_BODY.none),
     Schema.Struct({

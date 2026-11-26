@@ -18,7 +18,14 @@ export type {
   ApprovalActionOption,
   ApprovalActionsDescriptor,
   ApprovalAlternative,
-  ApprovalStandingDecision
+  ApprovalCardDetail,
+  ApprovalCardDetailKind,
+  ApprovalFileChangeMode,
+  ApprovalStandingDecision,
+  ApprovalVaultKeyMode,
+  MailApprovalEdit,
+  MailEditBodyKey,
+  MailEditField
 } from "./chat/approvals.js"
 export type {
   ApprovalPresentationField,
