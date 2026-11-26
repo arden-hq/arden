@@ -4,25 +4,17 @@ import { Section } from "@/components/layout/Layout";
 import { MODEL_ENDPOINT_SLOT, type ModelEndpoint } from "@arden-hq/protocol/model-endpoints";
 import { savedEndpointOf } from "@/features/settings/lib/endpointForm";
 import { SettingsError } from "@/features/settings/components/SettingsPage";
-import { DecisionModelSections } from "@/features/settings/components/models/DecisionModelSections";
 import { SearchModelSection } from "@/features/settings/components/models/SearchModelSection";
-import {
-  useDecisionStatus,
-  useEmbeddingStatus,
-  useLocalModels,
-  useModelEndpoints
-} from "@/hooks/useModelReads";
+import { useEmbeddingStatus, useLocalModels, useModelEndpoints } from "@/hooks/useModelReads";
 import { settingsErrorMessage } from "@/features/settings/lib/settingsLoadState";
 import { useMutationState } from "@/hooks/useMutationState";
 import { LOCAL_MODEL_INSTALL_STATE } from "@/lib/protocolValues/local-models";
-import { MODEL_ENDPOINT_KIND } from "@/lib/protocolValues/model-endpoints";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
 export function ModelSourceSections(): React.JSX.Element {
   const embedding = useEmbeddingStatus();
   const local = useLocalModels();
   const endpoints = useModelEndpoints();
-  const decision = useDecisionStatus();
   const [failureTitle, setFailureTitle] = useState("");
   const { error: failure, run: runChange } = useMutationState();
 
@@ -34,11 +26,9 @@ export function ModelSourceSections(): React.JSX.Element {
           .join(" ")
       : "";
   const { retry: retryEmbedding } = embedding;
-  const { retry: retryDecision } = decision;
   useMirror(installed, (models) => {
     if (models === "") return;
     retryEmbedding();
-    retryDecision();
   });
 
   const run =
@@ -56,8 +46,7 @@ export function ModelSourceSections(): React.JSX.Element {
         [endpoint.kind]: { state: MODEL_ENDPOINT_SLOT.saved, endpoint }
       })
     );
-    if (endpoint.kind === MODEL_ENDPOINT_KIND.search) retryEmbedding();
-    else retryDecision();
+    retryEmbedding();
   };
   const localStatus = local.state.kind === LOAD_PHASE.ready ? local.state.value : undefined;
   const endpointsValue =
@@ -82,16 +71,6 @@ export function ModelSourceSections(): React.JSX.Element {
             endpointsValue === undefined ? undefined : savedEndpointOf(endpointsValue.search)
           }
           runIndex={run("Couldn’t change the search model", embedding.apply)}
-          runLocal={run("Couldn’t change the download", local.apply)}
-          onEndpointSaved={savedEndpoint}
-        />
-      )}
-      {decision.state.kind === LOAD_PHASE.ready && endpointsValue !== undefined && (
-        <DecisionModelSections
-          decision={decision.state.value}
-          local={localStatus}
-          endpoint={savedEndpointOf(endpointsValue.decision)}
-          runDecision={run("Couldn’t change the decision model", decision.apply)}
           runLocal={run("Couldn’t change the download", local.apply)}
           onEndpointSaved={savedEndpoint}
         />

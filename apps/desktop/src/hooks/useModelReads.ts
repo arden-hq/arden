@@ -1,9 +1,9 @@
-import type { ModelEndpoints, DecisionStatus } from "@arden-hq/protocol/model-endpoints";
+import type { ModelEndpoints } from "@arden-hq/protocol/model-endpoints";
 import type { EmbeddingIndexStatus } from "@arden-hq/protocol/embeddings";
 import type { LocalModelsStatus } from "@arden-hq/protocol/local-models";
 import { getEmbeddingStatusApi } from "@/api/embeddings";
 import { getLocalModelsApi } from "@/api/localModels";
-import { getDecisionStatusApi, getModelEndpointsApi } from "@/api/modelEndpoints";
+import { getModelEndpointsApi } from "@/api/modelEndpoints";
 import { usePolledRead, type PolledRead } from "@/hooks/usePolledRead";
 import {
   EMBEDDING_INDEX_STATUS_PHASE,
@@ -52,14 +52,5 @@ export type UseModelEndpointsResult = {
 
 export const useModelEndpoints = (): UseModelEndpointsResult =>
   usePolledRead({ read: getModelEndpointsApi, running: never, everyMs: 0 });
-
-export type UseDecisionStatusResult = {
-  readonly state: PolledRead<DecisionStatus>;
-  readonly retry: () => void;
-  readonly apply: (change: () => Promise<DecisionStatus>) => Promise<void>;
-};
-
-export const useDecisionStatus = (): UseDecisionStatusResult =>
-  usePolledRead({ read: getDecisionStatusApi, running: never, everyMs: 0 });
 
 const never = (): boolean => false;

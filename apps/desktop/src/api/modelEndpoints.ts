@@ -4,8 +4,6 @@ import {
   modelEndpointRoutes,
   type ChatEndpointDraft,
   type ChatEndpointSaveResult,
-  type DecisionSource,
-  type DecisionStatus,
   type ModelEndpointDraft,
   type ModelEndpointKind,
   type ModelEndpoints,
@@ -24,15 +22,6 @@ export const saveModelEndpointApi = (
   apiDecoded(modelEndpointRoutes.endpoint(kind), modelEndpointDecoders.save, {
     method: "PUT",
     body: modelEndpointRequests.draft(draft)
-  });
-
-export const getDecisionStatusApi = (): Promise<DecisionStatus> =>
-  apiDecoded(modelEndpointRoutes.decisionStatus, modelEndpointDecoders.decisionStatus);
-
-export const setDecisionSourceApi = (source: DecisionSource): Promise<DecisionStatus> =>
-  apiDecoded(modelEndpointRoutes.decisionSource, modelEndpointDecoders.decisionStatus, {
-    method: "PUT",
-    body: modelEndpointRequests.decisionSource(source)
   });
 
 const SERVER_CHECK_TIMEOUT_MS = 90_000;

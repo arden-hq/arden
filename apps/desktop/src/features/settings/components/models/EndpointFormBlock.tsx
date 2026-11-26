@@ -4,7 +4,6 @@ import { saveModelEndpointApi } from "@/api/modelEndpoints";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { LabeledField } from "@/components/ui/LabeledField";
-import { createTabs } from "@/components/ui/Tabs";
 import { SettingsLink } from "@/features/settings/components/SettingsPage";
 import {
   CheckLine,
@@ -24,60 +23,33 @@ import {
 } from "@/features/settings/lib/endpointCheck";
 import {
   checkOf,
-  CUSTOM_DECISION_FORMATS,
   draftOf,
   ENDPOINT_PRESETS,
-  endpointServices,
+  ENDPOINT_SERVICES,
   savedKeyAt,
   withEndpointService,
-  type DecisionFormat,
   type EndpointForm,
   type EndpointService,
   ENDPOINT_CHECK_KIND,
   ENDPOINT_SERVICE
 } from "@/features/settings/lib/endpointForm";
-import {
-  MODEL_ENDPOINT_INPUT,
-  MODEL_ENDPOINT_KIND,
-  MODEL_ENDPOINT_SAVE_RESULT
-} from "@/lib/protocolValues/model-endpoints";
-
-const { Tabs: FormatTabs, Tab: FormatTab } = createTabs<DecisionFormat>();
+import { MODEL_ENDPOINT_SAVE_RESULT } from "@/lib/protocolValues/model-endpoints";
 
 const SERVICE_LABEL: Record<EndpointService, string> = {
-  jev: ENDPOINT_PRESETS.jev.label,
   openrouter: ENDPOINT_PRESETS.openrouter.label,
   custom: "Custom"
 };
 
-const FORMAT_LABEL: Record<(typeof CUSTOM_DECISION_FORMATS)[number], string> = {
-  "openai-decisions": "OpenAI Decisions",
-  systemone: "Jev native"
-};
-
-function checkLine(
-  kind: ModelEndpointKind,
-  form: EndpointForm,
-  filled: boolean
-): CheckWords | undefined {
+function checkLine(form: EndpointForm, filled: boolean): CheckWords | undefined {
   switch (form.check.kind) {
     case ENDPOINT_CHECK_KIND.checking:
       return CHECKING;
     case ENDPOINT_CHECK_KIND.works:
-      if (kind === MODEL_ENDPOINT_KIND.search) return hintWords("Works. Reads text pages.");
-      return hintWords(
-        form.check.input === MODEL_ENDPOINT_INPUT.textImage
-          ? "Works. Reads images too."
-          : "Text works. Image check failed."
-      );
+      return hintWords("Works. Reads text pages.");
     case ENDPOINT_CHECK_KIND.refused:
       return KEY_REFUSED;
     case ENDPOINT_CHECK_KIND.format:
-      return badWords(
-        kind === MODEL_ENDPOINT_KIND.search
-          ? "The answer was not in the OpenAI embeddings format."
-          : "The answer was not in this format."
-      );
+      return badWords("The answer was not in the OpenAI embeddings format.");
     case ENDPOINT_CHECK_KIND.unreachable:
       return unreachableWords(hostOf(form.url));
     case ENDPOINT_CHECK_KIND.empty:
@@ -102,7 +74,7 @@ export function EndpointFormBlock({
 }): React.JSX.Element {
   const edit = (patch: Partial<EndpointForm>) =>
     onChange({ ...form, ...patch, check: { kind: "empty" } });
-  const draft = draftOf(form, kind, saved);
+  const draft = draftOf(form, saved);
   const filled = draft !== undefined;
   const check = () => {
     if (draft === undefined) return;
@@ -118,10 +90,10 @@ export function EndpointFormBlock({
   return (
     <CardBlock kind="joined-form">
       <ServiceSwitch
-        services={endpointServices(kind)}
+        services={ENDPOINT_SERVICES}
         labels={SERVICE_LABEL}
         value={form.service}
-        onChange={(service) => onChange(withEndpointService(form, kind, service, saved))}
+        onChange={(service) => onChange(withEndpointService(form, service, saved))}
       />
       {form.service === ENDPOINT_SERVICE.custom && (
         <>
@@ -133,26 +105,7 @@ export function EndpointFormBlock({
             value={form.url}
             onChange={(e) => edit({ url: e.currentTarget.value })}
           />
-          {kind === MODEL_ENDPOINT_KIND.search ? (
-            <Input label="Format" size="sm" readOnly value="OpenAI embeddings" />
-          ) : (
-            <LabeledField label="Format">
-              <FormatTabs
-                variant="segmented"
-                size="sm"
-                fill
-                value={form.format}
-                label="Format"
-                onChange={(format) => edit({ format })}
-              >
-                {CUSTOM_DECISION_FORMATS.map((format) => (
-                  <FormatTab key={format} value={format}>
-                    {FORMAT_LABEL[format]}
-                  </FormatTab>
-                ))}
-              </FormatTabs>
-            </LabeledField>
-          )}
+          <Input label="Format" size="sm" readOnly value="OpenAI embeddings" />
         </>
       )}
       {form.header ? (
@@ -192,7 +145,7 @@ export function EndpointFormBlock({
         onChange={(e) => edit({ model: e.currentTarget.value })}
       />
       <Stack row nowrap gap="md">
-        <CheckLine words={checkLine(kind, form, filled)} />
+        <CheckLine words={checkLine(form, filled)} />
         <SettingsLink onClick={() => edit({ header: !form.header })}>
           {form.header ? "Use a key" : "Use a header"}
         </SettingsLink>

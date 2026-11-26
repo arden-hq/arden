@@ -11,7 +11,6 @@ export const LOCAL_MODEL_INSTALL_STATE = {
 } as const satisfies Record<string, LocalModelInstall["state"]>;
 
 export const LOCAL_MODEL_INFO_KIND = {
-  decision: "decision",
   embedding: "embedding"
 } as const satisfies Record<string, LocalModelInfo["kind"]>;
 

@@ -264,14 +264,14 @@ export function SearchModelSection({
   const endpointEnd = (): ReactNode => {
     if (!endpoint && form === undefined)
       return (
-        <Button size="sm" onClick={() => setForm(openForm("search", null))}>
+        <Button size="sm" onClick={() => setForm(openForm(null))}>
           Set up
         </Button>
       );
     if (!endpoint) return undefined;
     if (broken && form === undefined)
       return (
-        <Button size="sm" onClick={() => setForm(openForm("search", endpoint))}>
+        <Button size="sm" onClick={() => setForm(openForm(endpoint))}>
           Fix
         </Button>
       );
@@ -280,7 +280,7 @@ export function SearchModelSection({
       return epWorks && !inUse ? choiceOrSpace(SEARCH_ENDPOINT_MODEL_ID) : undefined;
     if (inUse)
       return (
-        <Button size="sm" variant="ghost" onClick={() => setForm(openForm("search", endpoint))}>
+        <Button size="sm" variant="ghost" onClick={() => setForm(openForm(endpoint))}>
           Edit
         </Button>
       );
