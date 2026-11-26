@@ -32,7 +32,6 @@ import {
   SettingsSubRow
 } from "@/features/settings/components/SettingsPage";
 import { useAutosave, AUTOSAVE_STATUS_KIND } from "@/features/settings/lib/useAutosave";
-import { createReadCache } from "@/lib/data/readCache";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { showNotice } from "@/lib/toast/toast";
 import { useMutationState } from "@/hooks/useMutationState";
@@ -62,17 +61,13 @@ const parseMaxSpace = (text: string): StorageSpaceLimit | undefined => {
 const MAX_DAYS = 365;
 const MAX_KEPT_CHATS = 1_000;
 
-const storageCache = createReadCache<StorageOverview>();
-
 export function StorageTab(): React.JSX.Element {
   const openPanel = useStore((state) => state.openPanel);
   const filesSection = useRef<HTMLDivElement>(null);
   const [filesOpen, setFilesOpen] = useState(false);
   const currentSessionId = useStore((state) => state.currentSessionId);
   const pinnedSessionIds = useStore((state) => state.prefs.pinnedSessionIds);
-  const reading = useCachedRead("storage", () => getStorageOverviewApi(), {
-    cache: storageCache
-  });
+  const reading = useCachedRead("storage", () => getStorageOverviewApi());
   const overview = reading.value;
   const measuring = reading.loading;
   const measureError = reading.error === null ? null : userErrorText(reading.error);
@@ -87,7 +82,6 @@ export function StorageTab(): React.JSX.Element {
   const { mutate: mutateOverview, refresh: measure } = reading;
   const setOverview = useCallback(
     (next: StorageOverview) => {
-      storageCache.set(next);
       mutateOverview(() => next);
     },
     [mutateOverview]

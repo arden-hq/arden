@@ -7,14 +7,12 @@ import { useMirror } from "@/lib/react/useMirror";
 
 interface MemoryVaultReconciliationOptions {
   selectedPath: string | null;
-  invalidateDetail: (path: string) => void;
   refreshSelectedDetail: () => void;
   refreshSummaries: (onAccepted: () => void) => Promise<boolean>;
 }
 
 export function useMemoryVaultReconciliation({
   selectedPath,
-  invalidateDetail,
   refreshSelectedDetail,
   refreshSummaries
 }: MemoryVaultReconciliationOptions): void {
@@ -22,7 +20,6 @@ export function useMemoryVaultReconciliation({
   const vaultChanges = useStore((state) => state.memoryVaultChanges);
   const changesRef = useRef(vaultChanges);
   const selectedPathRef = useLatest(selectedPath);
-  const invalidateDetailRef = useLatest(invalidateDetail);
   const refreshSelectedDetailRef = useLatest(refreshSelectedDetail);
   const refreshSummariesRef = useLatest(refreshSummaries);
   const processedSeqs = useRef(new Set(vaultChanges.map((change) => change.seq)));
@@ -51,7 +48,6 @@ export function useMemoryVaultReconciliation({
         const touchesSelected =
           currentPath != null &&
           (unsequenced || batch.some((change) => change.paths.includes(currentPath)));
-        if (touchesSelected) invalidateDetailRef.current(currentPath);
 
         const accepted = await refreshSummariesRef.current(() => {
           if (!mountedRef.current) return;
@@ -76,13 +72,7 @@ export function useMemoryVaultReconciliation({
     await attempt(() => runWhileRequested()).finally(() => {
       drainRunning.current = false;
     });
-  }, [
-    invalidateDetailRef,
-    refreshSelectedDetailRef,
-    refreshSummariesRef,
-    selectedPathRef,
-    mountedRef
-  ]);
+  }, [refreshSelectedDetailRef, refreshSummariesRef, selectedPathRef, mountedRef]);
   useMirror(
     vaultChanges,
     (changes) => {

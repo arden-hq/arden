@@ -1,0 +1,382 @@
+import {
+  AUTOMATION_PROGRESS_STATUS,
+  AUTOMATION_RUN_OUTCOME
+} from "@/lib/protocolValues/automations";
+import { sessionById } from "@/stores/session-sets";
+import { getActiveRunsApi } from "@/api/chat";
+import { applyTaskWorkChanged, refreshTasks, resyncTaskScopes, useTaskStore } from "@/stores/tasks";
+import { selectSessionSpaceKey } from "@/stores/session-space";
+import { useStore } from "@/stores";
+import { automationsRemote } from "@/stores/server-lists";
+import { refreshSpaceProposals, resyncProposals } from "@/stores/proposals";
+import { refreshFocusChoice, resyncFocusChoices } from "@/stores/focusChoices";
+import { applyAppDestination, currentDestination } from "@/actions/navigation";
+import { markNavigationOpened } from "@/stores/navigation-request";
+import { fetchAutomations } from "@/actions/automations";
+import { loadMcpServers } from "@/actions/connections";
+import { applyEntityChanged } from "@/actions/entity-changes";
+import { fetchSpacesOverview, fetchSpaceDetail, refreshSpaces } from "@/actions/spaces/records";
+import { fetchInbox } from "@/actions/inbox-view";
+import { reconcileVisibleDecisions } from "@/actions/run-approvals";
+import { refreshPlanLimits } from "@/stores/plan-limits";
+import { refreshQuestions } from "@/stores/questions";
+import {
+  invalidateSessionCollectionsRefreshes,
+  upsertAgentSessionRow,
+  refreshSessions
+} from "@/actions/session-roster";
+import { isPrimarySessionSuppressed } from "@/stores/suppressed-sessions";
+import type { AutomationEvent } from "@/api/automationEvents";
+import type { SessionListItem } from "@/api/types";
+import { invalidateMemoryPages } from "@/api/memoryArtifacts";
+import { automationToast } from "@/lib/toast/taskToast";
+import { backgroundAgentFromSession, backgroundAgentKey } from "@/stores/background-agent-domain";
+import { coalesce } from "@/lib/data/coalesce";
+import { isReadMarkOnly } from "@/domain/chat/readMark";
+import { showToast } from "@/lib/toast/toast";
+import { publishAutomationEvent } from "@/lib/data/automationEventTaps";
+import { invalidateRunProgress, RUN_PROGRESS_TARGET } from "@/stores/run-progress";
+import { APP_DESTINATION_KIND } from "@/lib/protocolValues/misc";
+import {
+  AUTOMATION_EVENT_TYPE_2,
+  NAVIGATION_REQUESTED_EVENT_MODE
+} from "@/lib/protocolValues/events";
+import type { ActiveRunSummary } from "@arden-hq/protocol/chat";
+import { NAVIGATION_ASKED_BY } from "@arden-hq/protocol/common";
+import { SESSION_RUN, spaceIdOf } from "@arden-hq/protocol/sessions";
+import { linkedChatId, linkedItemId } from "@/features/automations/lib/eventLinks";
+import { linkedSpaceId } from "@/domain/task/taskSpace";
+import { SPACE_TASK_SOURCE_KIND } from "@/lib/protocolValues/spaces";
+import { WORKSPACE_PANEL } from "@/stores/workspace";
+
+interface AutomationProjectionRefreshes {
+  automations: () => Promise<void>;
+  sessions: () => Promise<void>;
+  activeRuns: () => Promise<ReadonlyArray<ActiveRunSummary> | null>;
+  inbox: () => Promise<boolean>;
+  planLimits: () => Promise<void>;
+  spaces: () => Promise<void>;
+  spacesOverview: () => Promise<boolean>;
+  spaceDetail: (key: string) => Promise<boolean>;
+  work: () => Promise<boolean>;
+  authority: () => Promise<boolean>;
+  connections: () => Promise<void>;
+}
+
+export function syncActiveRunsSnapshot(runs: ReadonlyArray<ActiveRunSummary>): void {
+  useStore.getState().syncActiveRuns(
+    runs.map((run) => ({
+      runId: run.runId,
+      turnId: run.turnId,
+      sessionId: run.sessionId,
+      status: run.status
+    }))
+  );
+}
+
+export async function readActiveRunsSnapshot(): Promise<ReadonlyArray<ActiveRunSummary> | null> {
+  try {
+    return (await getActiveRunsApi()).activeRuns;
+  } catch {
+    return null;
+  }
+}
+
+async function refreshActiveRuns(): Promise<void> {
+  const runs = await readActiveRunsSnapshot();
+  if (runs !== null) syncActiveRunsSnapshot(runs);
+}
+
+function isSettledTransition(
+  previousRun: SessionListItem["run"] | undefined,
+  nextRun: SessionListItem["run"]
+): boolean {
+  return (
+    nextRun.kind === SESSION_RUN.settled &&
+    (previousRun === undefined ||
+      previousRun.kind !== SESSION_RUN.settled ||
+      previousRun.run_id !== nextRun.run_id)
+  );
+}
+
+const projectionRefreshes: AutomationProjectionRefreshes = {
+  automations: fetchAutomations,
+  sessions: refreshSessions,
+  activeRuns: readActiveRunsSnapshot,
+  inbox: fetchInbox,
+  planLimits: refreshPlanLimits,
+  spaces: refreshSpaces,
+  spacesOverview: fetchSpacesOverview,
+  spaceDetail: fetchSpaceDetail,
+  work: resyncTaskScopes,
+  authority: async () => {
+    const [proposals] = await Promise.all([resyncProposals(), refreshQuestions()]);
+    const choices = await resyncFocusChoices();
+    return proposals && choices;
+  },
+  connections: loadMcpServers
+};
+
+async function reconcileAutomationStreamReset(
+  refreshes: AutomationProjectionRefreshes = projectionRefreshes
+): Promise<void> {
+  const state = useStore.getState();
+  state.automationStreamReset();
+  invalidateMemoryPages();
+  state.memoryVaultChanged();
+
+  const [overviewLoaded, detailLoaded, , , activeRuns, , , , workSynced, authoritySynced] =
+    await Promise.all([
+      refreshes.spacesOverview(),
+      state.spaces.openSpaceKey
+        ? refreshes.spaceDetail(state.spaces.openSpaceKey)
+        : Promise.resolve(true),
+      refreshes.automations(),
+      refreshes.sessions(),
+      refreshes.activeRuns(),
+      refreshes.inbox(),
+      refreshes.planLimits(),
+      refreshes.spaces(),
+      refreshes.work(),
+      refreshes.authority(),
+      refreshes.connections()
+    ]);
+  if (activeRuns !== null) syncActiveRunsSnapshot(activeRuns);
+  if (!overviewLoaded) throw new Error("spaces overview refresh failed after stream reset");
+  if (!detailLoaded) throw new Error("open space refresh failed after stream reset");
+  if (!workSynced) throw new Error("work resync failed after stream reset");
+  if (!authoritySynced) throw new Error("proposal/question resync failed after stream reset");
+}
+
+async function applyNavigationRequest(
+  event: Extract<AutomationEvent, { type: "navigation_requested" }>
+): Promise<void> {
+  const visible = currentDestination();
+  const active =
+    visible.kind === APP_DESTINATION_KIND.session && visible.session_id === event.origin_session_id;
+  if (active && event.mode === NAVIGATION_REQUESTED_EVENT_MODE.offer) return;
+  const result = active ? await applyAppDestination(event.destination) : null;
+  if (result?.ok) {
+    if (event.asked_by.kind === NAVIGATION_ASKED_BY.tool_call)
+      markNavigationOpened(event.asked_by.tool_call_id);
+    return;
+  }
+  showToast({
+    id: `nav:${event.origin_session_id}:${event.seq ?? Date.now()}`,
+    title: event.label,
+    detail: result ? result.error : undefined,
+    status: result ? "failed" : "info",
+    target: { kind: "destination", destination: event.destination }
+  });
+}
+
+const OVERVIEW_WINDOW_MS = 1_500;
+const PLAN_LIMITS_WINDOW_MS = 15_000;
+
+const reread = {
+  spacesOverview: () =>
+    coalesce("spaces-overview", fetchSpacesOverview, { windowMs: OVERVIEW_WINDOW_MS }),
+  inbox: () => coalesce("inbox", fetchInbox),
+  activeRuns: () => coalesce("active-runs", refreshActiveRuns),
+  planLimits: () => coalesce("plan-limits", refreshPlanLimits, { windowMs: PLAN_LIMITS_WINDOW_MS }),
+  spaceDetail: (spaceId: string) =>
+    coalesce(`space-detail:${spaceId}`, () => fetchSpaceDetail(spaceId)),
+  runProjections: () => coalesce("run-projections", refreshRunProjections),
+  questions: (change: Parameters<typeof refreshQuestions>[0]) =>
+    coalesce(`questions:${JSON.stringify(change)}`, () => refreshQuestions(change)),
+  tasks: (change: Parameters<typeof refreshTasks>[0]) =>
+    coalesce(`tasks:${JSON.stringify(change)}`, () => refreshTasks(change)),
+  connections: () => coalesce("connections", loadMcpServers)
+};
+
+async function refreshRunProjections(): Promise<void> {
+  await fetchAutomations();
+}
+
+function refreshWorkProjections(spaceId: string | null): void {
+  reread.spacesOverview();
+  reread.inbox();
+  if (spaceId !== null && useStore.getState().spaces.openSpaceKey === spaceId)
+    reread.spaceDetail(spaceId);
+}
+
+const taskSpaceIds = (spaceId: string | null): string[] => (spaceId === null ? [] : [spaceId]);
+
+function sessionSpaceIds(sessionId: string, spaceId?: string | null): string[] | undefined {
+  const previous = selectSessionSpaceKey(useStore.getState(), sessionId);
+  if (spaceId === undefined && previous === undefined) return undefined;
+  return [...new Set([previous, spaceId].filter((key): key is string => key != null))];
+}
+
+function refreshAffectedSpace({
+  sessionId,
+  spaceIds,
+  itemId
+}: {
+  sessionId?: string | undefined;
+  spaceIds?: readonly string[] | undefined;
+  itemId?: string | null | undefined;
+}): void {
+  const { openSpaceKey, detailByKey } = useStore.getState().spaces;
+  if (!openSpaceKey) return;
+  const detail = detailByKey[openSpaceKey];
+  const related =
+    spaceIds === undefined ||
+    spaceIds.includes(openSpaceKey) ||
+    (itemId != null && detail?.work.work_items.some((item) => item.item_id === itemId)) ||
+    (sessionId !== undefined &&
+      (detail?.sessions.some((session) => session.session_id === sessionId) ||
+        detail?.work.work_items.some((item) =>
+          item.sources.some(
+            (source) =>
+              source.kind === SPACE_TASK_SOURCE_KIND.chat && source.session_id === sessionId
+          )
+        )));
+  if (related) reread.spaceDetail(openSpaceKey);
+}
+
+export function handleAutomationEvent(
+  event: AutomationEvent,
+  onReset: () => Promise<void> = reconcileAutomationStreamReset
+): Promise<void> | undefined {
+  if (event.type === AUTOMATION_EVENT_TYPE_2.chatInputCommitted) return undefined;
+  publishAutomationEvent(event);
+  const store = () => useStore.getState();
+  if (event.type === AUTOMATION_EVENT_TYPE_2.automationProgress) {
+    store().automationProgress(event.task_id, event.status);
+    if (event.status === AUTOMATION_PROGRESS_STATUS.starting) {
+      reread.runProjections();
+    }
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.automationFinished) {
+    store().automationFinished(event.task_id);
+    const st = store();
+    const auto =
+      automationsRemote.get()?.find((candidate) => candidate.task_id === event.task_id) ?? null;
+    const toast = automationToast({
+      taskId: event.task_id,
+      name: auto?.name ?? null,
+      failed: event.outcome === AUTOMATION_RUN_OUTCOME.failed,
+      runSessionId: linkedChatId(event.run_chat),
+      automationsOpen: st.workspace?.panel === WORKSPACE_PANEL.automations
+    });
+    if (toast) showToast(toast);
+    reread.runProjections();
+    reread.spacesOverview();
+    reread.inbox();
+    reread.planLimits();
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.sessionCreated) {
+    invalidateSessionCollectionsRefreshes();
+    const spaceIds = sessionSpaceIds(event.session.session_id, spaceIdOf(event.session.space));
+    refreshAffectedSpace({ sessionId: event.session.session_id, spaceIds });
+    reread.questions({
+      session_id: event.session.session_id,
+      item_id: null,
+      space_ids: spaceIds ?? null
+    });
+    reread.spacesOverview();
+    if (backgroundAgentFromSession(event.session)) {
+      upsertAgentSessionRow(event.session);
+      if (event.session.run.kind === SESSION_RUN.active) reread.activeRuns();
+    } else if (!isPrimarySessionSuppressed(event.session.session_id)) {
+      store().prependSession(event.session);
+    }
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.sessionActivity) {
+    const local = sessionById(store().sessions, event.session.session_id);
+    if (local !== undefined && isReadMarkOnly(local, event.session)) {
+      store().patchSession(event.session);
+      return undefined;
+    }
+    invalidateRunProgress({
+      kind: RUN_PROGRESS_TARGET.session,
+      sessionId: event.session.session_id
+    });
+    reread.tasks({ runSessionId: event.session.session_id });
+    reread.inbox();
+    void reconcileVisibleDecisions(event.session.session_id).catch(() => undefined);
+    invalidateSessionCollectionsRefreshes();
+    const spaceIds = sessionSpaceIds(event.session.session_id, spaceIdOf(event.session.space));
+    const spaceless = spaceIds !== undefined && spaceIds.length === 0;
+    if (!spaceless) {
+      refreshAffectedSpace({ sessionId: event.session.session_id, spaceIds });
+      reread.spacesOverview();
+    }
+    reread.questions({
+      session_id: event.session.session_id,
+      item_id: null,
+      space_ids: spaceIds ?? null
+    });
+    const agent = backgroundAgentFromSession(event.session);
+    if (agent) {
+      const key = backgroundAgentKey(agent.sessionId, agent.taskId);
+      const previousStatus = store().backgroundAgents.rows[key]?.status;
+      upsertAgentSessionRow(event.session);
+      const nextStatus = store().backgroundAgents.rows[key]?.status;
+      if (previousStatus !== nextStatus) {
+        reread.activeRuns();
+        if (event.session.run.kind === SESSION_RUN.settled) reread.planLimits();
+      }
+    } else if (!isPrimarySessionSuppressed(event.session.session_id)) {
+      store().patchSession(event.session);
+      if (isSettledTransition(local?.run, event.session.run)) reread.planLimits();
+    }
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.sessionBlockingWork) {
+    reread.tasks({ runSessionId: event.session_id });
+    if (store().currentSessionId === event.session_id) {
+      useStore.setState({ blockingWork: event.blocking_work });
+    }
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.navigationRequested) {
+    void applyNavigationRequest(event);
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.mcpServerChanged) {
+    reread.connections();
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.entityChanged) {
+    applyEntityChanged(event);
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.questionChanged) {
+    const itemId = linkedItemId(event.task);
+    const task = itemId === null ? undefined : useTaskStore.getState().tasks.get(itemId);
+    const spaceIds = task
+      ? taskSpaceIds(linkedSpaceId(task.space))
+      : sessionSpaceIds(event.session_id);
+    reread.questions({
+      session_id: event.session_id,
+      item_id: itemId,
+      space_ids: spaceIds ?? null
+    });
+    if (itemId !== null) {
+      reread.tasks({ itemId });
+    }
+    refreshAffectedSpace({ sessionId: event.session_id, spaceIds, itemId });
+    reread.inbox();
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.taskVisibilityChanged) {
+    reread.tasks({ itemId: event.item_id });
+    const spaceId = linkedSpaceId(event.space);
+    reread.questions({
+      session_id: null,
+      item_id: event.item_id,
+      space_ids: taskSpaceIds(spaceId)
+    });
+    reread.spacesOverview();
+    if (spaceId !== null && useStore.getState().spaces.openSpaceKey === spaceId)
+      reread.spaceDetail(spaceId);
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.workChanged) {
+    const spaceId = linkedSpaceId(event.space);
+    reread.questions({
+      session_id: null,
+      item_id: event.item_id,
+      space_ids: taskSpaceIds(spaceId)
+    });
+    reread.tasks({ itemId: event.item_id });
+    refreshWorkProjections(spaceId);
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.taskProposalChanged) {
+    void refreshSpaceProposals(event.space_id);
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.focusChoiceChanged) {
+    void refreshFocusChoice(event.space_id, event.question_id);
+    reread.questions({ session_id: null, item_id: null, space_ids: [event.space_id] });
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.taskWorkChanged) {
+    applyTaskWorkChanged(event);
+    reread.tasks({ itemId: event.item_id });
+    refreshWorkProjections(linkedSpaceId(event.space));
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.streamReset) {
+    return onReset();
+  }
+  return undefined;
+}

@@ -145,10 +145,7 @@ export function ArtifactMemoryView(): React.JSX.Element {
     restorePending,
     restoreError,
     pageMutationPending,
-    invalidate: invalidateDetail,
-    clearCache: clearDetailCache,
     refresh: refreshDetail,
-    retry: retryDetail,
     clearNotice: clearContentNotice,
     handleSaved: handleMemorySaved,
     handleRebased: handleMemoryRebased,
@@ -225,10 +222,9 @@ export function ArtifactMemoryView(): React.JSX.Element {
 
   const onRenamed = useCallback(
     (plan: WikiRenamePlan) => {
-      clearDetailCache();
       void load(() => navigateTo(plan.newPath, null));
     },
-    [clearDetailCache, load, navigateTo]
+    [load, navigateTo]
   );
   const rename = useWikiRename(onRenamed);
   const openRename = rename.open;
@@ -242,7 +238,6 @@ export function ArtifactMemoryView(): React.JSX.Element {
 
   useMemoryVaultReconciliation({
     selectedPath: selectedMeta?.path ?? null,
-    invalidateDetail,
     refreshSelectedDetail: refreshDetail,
     refreshSummaries: load
   });
@@ -410,7 +405,7 @@ export function ArtifactMemoryView(): React.JSX.Element {
                       ? saveFrontmatter
                       : undefined,
                   onRetry: () => {
-                    if (selectedMeta) retryDetail(selectedMeta.path);
+                    if (selectedMeta) refreshDetail();
                   }
                 }}
               />

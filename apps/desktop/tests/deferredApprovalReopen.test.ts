@@ -1,4 +1,4 @@
-import { expect, mock, test } from "bun:test";
+import { afterAll, expect, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type {
   ApprovalNeededEvent,
@@ -28,10 +28,10 @@ import { createSessionSyncReducer } from "@/session-sync/stateMachine";
 import { createSessionSyncState } from "@/session-sync/sessionSyncStates";
 import { getState, setState } from "@/stores";
 
-const chatApi = await import("@/api/chat");
-const tasks = await import("@/stores/tasks");
-const navigation = await import("@/actions/navigation");
-const inboxView = await import("@/actions/inbox-view");
+const chatApi = { ...(await import("@/api/chat")) };
+const tasks = { ...(await import("@/stores/tasks")) };
+const navigation = { ...(await import("@/actions/navigation")) };
+const inboxView = { ...(await import("@/actions/inbox-view")) };
 const posts: Array<Promise<void>> = [];
 void mock.module("@/api/chat", () => ({
   ...chatApi,
@@ -45,6 +45,12 @@ void mock.module("@/actions/navigation", () => ({
   navigateToSession: async (id: string) => getState().setCurrentSession(id)
 }));
 void mock.module("@/stores/tasks", () => ({ ...tasks, refreshTasks: async () => {} }));
+afterAll(() => {
+  void mock.module("@/api/chat", () => chatApi);
+  void mock.module("@/actions/inbox-view", () => inboxView);
+  void mock.module("@/actions/navigation", () => navigation);
+  void mock.module("@/stores/tasks", () => tasks);
+});
 const { respondToApprovalAt } = await import("@/actions/approvals");
 const { applyNotchDecision } = await import("@/app/notchDecisions");
 

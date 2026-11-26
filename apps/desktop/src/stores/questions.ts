@@ -1,6 +1,4 @@
 import { useInitialRead } from "@/lib/data/useInitialRead";
-import { refreshWhenStale } from "@/lib/dom/focusRefresh";
-import { startVisiblePoll } from "@/lib/dom/visiblePoll";
 import { mergeRunQuestion } from "@/domain/run/runQuestion";
 import { useCallback, useMemo } from "react";
 import { useSubscription } from "@/lib/react/useSubscription";
@@ -62,7 +60,6 @@ const active = new Map<
     watchers: number;
     generation: number;
     controller: AbortController;
-    stop: () => void;
   }
 >();
 const refreshes = new RefreshQueue<object>();
@@ -333,29 +330,16 @@ export function useQuestionScope(options: RunQuestionListOptions): QuestionScope
     const found = active.get(key);
     if (found) found.watchers += 1;
     else {
-      const refresh = refreshWhenStale(
-        () => {
-          void refreshScope(key, true);
-        },
-        { staleMs: 25_000 }
-      );
-      const stopPoll = startVisiblePoll({ run: refresh, everyMs: 30_000, runNow: false });
-      window.addEventListener("focus", refresh);
       active.set(key, {
         options: { filter, state, page: { kind: RUN_PAGE.first } },
         watchers: 1,
         generation: 0,
-        controller: new AbortController(),
-        stop: () => {
-          stopPoll();
-          window.removeEventListener("focus", refresh);
-        }
+        controller: new AbortController()
       });
     }
     return () => {
       const current = active.get(key);
       if (current && --current.watchers === 0) {
-        current.stop();
         current.controller.abort();
         active.delete(key);
       }

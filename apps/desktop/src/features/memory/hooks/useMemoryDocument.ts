@@ -11,7 +11,6 @@ import { archiveMemoryArtifact, getPageHistory, restorePageVersion } from "@/api
 import { getPageLinks } from "@/api/memoryPageLinks";
 import { readMemoryArtifactDetail, rebuildMemoryArtifactSummaries } from "@/api/memoryArtifacts";
 import { pageEditRestore } from "@/features/memory/components/memoryDiff";
-import { memoryDocuments } from "@/features/memory/lib/memoryViewCache";
 import { clearDraft } from "@/features/memory/lib/draftStore";
 import type {
   MemoryArtifactDetail,
@@ -70,10 +69,7 @@ export type UseMemoryDocumentResult = {
   restorePending: boolean;
   restoreError: string | null;
   pageMutationPending: boolean;
-  invalidate: (path: string) => void;
-  clearCache: () => void;
   refresh: () => void;
-  retry: (path: string) => void;
   clearNotice: () => void;
   handleSaved: (path: string, revision: string) => void;
   handleRebased: (path: string, revision: string) => void;
@@ -136,13 +132,6 @@ export function useMemoryDocument({
         setContentLoading(false);
         return;
       }
-      const cached = memoryDocuments.get(selectedPath, selectedRevision);
-      if (cached) {
-        setActiveDetail(cached);
-        setContentError(null);
-        setContentLoading(false);
-        return;
-      }
       setActiveDetail((current) => (current?.path === selectedPath ? current : null));
       setContentLoading(true);
       setContentError(null);
@@ -152,7 +141,6 @@ export function useMemoryDocument({
           const detail = response.artifact;
           setActiveDetail(detail);
           if (detail.revision !== selectedRevision) onRevision(detail.path, detail.revision);
-          memoryDocuments.set(detail, selectedRevision ?? undefined);
         })
         .catch((reason) => {
           if (signal.aborted || !mountedRef.current) return;
@@ -190,22 +178,12 @@ export function useMemoryDocument({
       ? activeDetail
       : null;
 
-  const invalidate = useCallback((path: string) => {
-    memoryDocuments.invalidatePath(path);
-  }, []);
-
   const refresh = useCallback(() => {
-    setContentRefreshKey((key) => key + 1);
-  }, []);
-
-  const retry = useCallback((path: string) => {
-    memoryDocuments.invalidatePath(path);
     setContentRefreshKey((key) => key + 1);
   }, []);
 
   const handleSaved = useCallback(
     (path: string, revision: string) => {
-      memoryDocuments.invalidatePath(path);
       onRevision(path, revision);
       setContentNotice("Saved memory note.");
       setContentRefreshKey((key) => key + 1);
@@ -216,7 +194,6 @@ export function useMemoryDocument({
 
   const handleRebased = useCallback(
     (path: string, revision: string) => {
-      memoryDocuments.invalidatePath(path);
       setActiveDetail(null);
       onRevision(path, revision);
       setContentRefreshKey((key) => key + 1);
@@ -260,8 +237,6 @@ export function useMemoryDocument({
           });
           if (gone()) return;
 
-          memoryDocuments.invalidatePath(page.path);
-          memoryDocuments.set(restored.artifact);
           onRestoreArtifact(restored.artifact);
           setActiveDetail(restored.artifact);
           setContentError(null);
@@ -286,7 +261,6 @@ export function useMemoryDocument({
 
             acceptSummaries(summaries.artifacts, summaries.directories);
             inspector.accept(page.path, history, links);
-            memoryDocuments.set(restored.artifact);
             if (isSelected(page.path)) {
               setActiveDetail(restored.artifact);
             }
@@ -335,7 +309,6 @@ export function useMemoryDocument({
             baseRevision: page.revision
           });
           clearDraft(page.path, page.revision);
-          memoryDocuments.invalidatePath(page.path);
           onArchived(page.path);
           setActiveDetail((current) => (current?.path === page.path ? null : current));
           setContentNotice(`Archived ${page.title}.`);
@@ -345,7 +318,6 @@ export function useMemoryDocument({
             setArchiveError(
               `Couldn’t archive ${page.title}: the page changed. Review the refreshed page and try again.`
             );
-            memoryDocuments.invalidatePath(page.path);
             setContentRefreshKey((key) => key + 1);
           } else {
             setArchiveError(`Couldn’t archive ${page.title}: ${userErrorText(reason)}`);
@@ -366,7 +338,6 @@ export function useMemoryDocument({
     ]
   );
 
-  const clearCache = useCallback(() => memoryDocuments.clear(), []);
   const clearNotice = useCallback(() => setContentNotice(null), []);
 
   return {
@@ -379,10 +350,7 @@ export function useMemoryDocument({
     restorePending,
     restoreError,
     pageMutationPending: archivePending || restorePending,
-    invalidate,
-    clearCache,
     refresh,
-    retry,
     clearNotice,
     handleSaved,
     handleRebased,

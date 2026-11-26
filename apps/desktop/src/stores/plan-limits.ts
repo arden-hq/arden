@@ -9,7 +9,6 @@ import {
 import { getLimitSettingsApi, getPlanLimitsApi, updateLimitSettingsApi } from "@/api/limits";
 import { readStoredText, writeStoredText } from "@/lib/data/storage";
 import { after, type Cancel } from "@/lib/dom/schedule";
-import { startVisiblePoll } from "@/lib/dom/visiblePoll";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { showNotice } from "@/lib/toast/toast";
 import { PROMISE_SETTLED_STATUS } from "@/lib/desktop/bridgeValues";
@@ -35,7 +34,7 @@ export function closeLowLimitNote(resetsAt: string): void {
   writeStoredText(CLOSED_LOW_NOTE_KEY, resetsAt);
 }
 
-async function refreshPlanLimits(): Promise<void> {
+export async function refreshPlanLimits(): Promise<void> {
   const [report, settings] = await Promise.allSettled([getPlanLimitsApi(), getLimitSettingsApi()]);
   usePlanLimitsStore.setState((state) => ({
     report: report.status === PROMISE_SETTLED_STATUS.fulfilled ? report.value : state.report,
@@ -87,10 +86,4 @@ export function editPlanLimits(patch: PlanLimitsEdit): void {
     pendingEdit = {};
     void updatePlanLimits(editChanges(edit));
   });
-}
-
-const POLL_MS = 60_000;
-
-export function startPlanLimitsPolling(): () => void {
-  return startVisiblePoll({ run: () => void refreshPlanLimits(), everyMs: POLL_MS });
 }

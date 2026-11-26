@@ -25,7 +25,6 @@ import { getCliTools, refreshCliTools } from "@/api/cliTools";
 import { listGoogleAccounts } from "@/api/google";
 import { getGitHubConnection, listMcpPresets, listMcpServers } from "@/api/mcp";
 import { mcpServersRemote } from "@/stores/server-lists";
-import { createReadCache } from "@/lib/data/readCache";
 import { moduleState } from "@/lib/data/moduleState";
 import { createRateLimit } from "@/lib/data/rateLimit";
 import { useCachedRead } from "@/hooks/useCachedRead";
@@ -84,7 +83,6 @@ interface Connections {
   readonly github: GitHubConnectionState;
   readonly cliTools: CliToolsReport | undefined;
 }
-const connectionsCache = createReadCache<Connections>();
 
 const CLI_TOOLS_RECHECK_MS = 60_000;
 const cliToolsRecheck = moduleState(() => createRateLimit({ intervalMs: CLI_TOOLS_RECHECK_MS }));
@@ -109,7 +107,7 @@ async function readConnections(): Promise<Connections> {
 }
 
 export function ConnectionsTab(): React.JSX.Element {
-  const read = useCachedRead("connections", readConnections, { cache: connectionsCache });
+  const read = useCachedRead("connections", readConnections);
   const google = read.value?.google;
   const presets = read.value?.presets ?? [];
   const sharedServers = mcpServersRemote.useValue();

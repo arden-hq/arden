@@ -1,6 +1,5 @@
 import { resolveMemoryPath } from "@/api/memoryPath";
 import { ApiError } from "@/api/core";
-import { MemoryPageCache, type MemoryPageCacheRead } from "@/api/memoryPageCache";
 import {
   listWikiPages,
   readWikiPage,
@@ -10,6 +9,7 @@ import {
   type WikiPage,
   type WikiPageSummary
 } from "@/api/wiki";
+import { DOM_EXCEPTION_NAME } from "@/lib/dom/domErrors";
 import { frontmatterValue, parseMarkdownFile, type Frontmatter } from "@/lib/markdown/frontmatter";
 import {
   type MemoryArtifactDetailResponse,
@@ -18,91 +18,10 @@ import {
 } from "@/api/memoryArtifactTypes";
 import { WIKI_RESOURCE_STATE } from "@/lib/protocolValues/wiki";
 
-export const pageCache = new MemoryPageCache();
+let inFlightPages: Promise<WikiPageSummary[]> | null = null;
 
-export function cachedMemoryPageVersion(path: string): string | undefined {
-  return pageCache.getByPath(canonicalArtifactPath(path))?.version;
-}
-
-export function invalidateMemoryArtifactCache(): void {
-  pageCache.invalidate();
-  sharedIndex?.controller.abort();
-  sharedIndex = undefined;
-}
-
-const SHARED_INDEX_FRESH_MS = 60_000;
-
-let sharedIndex:
-  | {
-      readonly at: number;
-      readonly controller: AbortController;
-      readonly read: Promise<MemoryArtifactSummariesResponse>;
-      consumers: number;
-      settled: boolean;
-    }
-  | undefined;
-
-export function readSharedMemoryIndex(
-  options: { signal?: AbortSignal | undefined } = {}
-): Promise<MemoryArtifactSummariesResponse> {
-  const signal = options.signal;
-  if (signal?.aborted)
-    return Promise.reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
-  const now = Date.now();
-  let entry = sharedIndex;
-  if (entry === undefined || now - entry.at >= SHARED_INDEX_FRESH_MS) {
-    const controller = new AbortController();
-    const next = {
-      at: now,
-      controller,
-      read: listMemoryArtifactSummaries({}, { signal: controller.signal }),
-      consumers: 0,
-      settled: false
-    };
-    entry = next;
-    sharedIndex = next;
-    next.read.then(
-      () => {
-        next.settled = true;
-      },
-      () => {
-        next.settled = true;
-        if (sharedIndex === next) sharedIndex = undefined;
-      }
-    );
-  }
-
-  const current = entry;
-  current.consumers += 1;
-  return new Promise((resolve, reject) => {
-    let released = false;
-    const release = () => {
-      if (released) return;
-      released = true;
-      signal?.removeEventListener("abort", onAbort);
-      current.consumers -= 1;
-      if (current.consumers === 0 && !current.settled) {
-        if (sharedIndex === current) sharedIndex = undefined;
-        current.controller.abort();
-      }
-    };
-    const onAbort = () => {
-      release();
-      reject(signal?.reason ?? new DOMException("Aborted", "AbortError"));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    current.read.then(
-      (value) => {
-        release();
-        resolve(value);
-      },
-      (error: unknown) => {
-        release();
-        reject(error);
-      }
-    );
-    if (signal?.aborted) onAbort();
-  });
+export function invalidateMemoryPages(): void {
+  inFlightPages = null;
 }
 
 const DOT_SEGMENTS: ReadonlySet<string> = new Set([".", ".."]);
@@ -175,27 +94,48 @@ export function artifactDetail(page: WikiPage): MemoryArtifactDetailResponse {
   };
 }
 
-export async function loadPages(
-  signal?: AbortSignal,
-  cacheRead: MemoryPageCacheRead = pageCache.beginRead()
-): Promise<WikiPageSummary[]> {
-  const snapshot = await listWikiPages({ signal });
-  pageCache.commitSnapshot(cacheRead, snapshot.repositoryHead, snapshot.pages, signal);
-  return snapshot.pages.slice();
-}
-
-export async function pageForPath(
-  rawPath: string,
-  signal?: AbortSignal,
-  cacheRead?: MemoryPageCacheRead
-): Promise<WikiPageSummary> {
+export function resolvePageOrThrow(
+  pages: readonly WikiPageSummary[],
+  rawPath: string
+): WikiPageSummary {
   const path = canonicalArtifactPath(rawPath);
-  const cached = pageCache.getByPath(path);
-  if (cached) return cached;
-  const pages = await loadPages(signal, cacheRead ?? pageCache.beginRead());
   const page = resolveMemoryPath(pages, path);
   if (!page) throw new ApiError({ status: 404, data: { detail: `Unknown wiki page: ${path}` } });
   return page;
+}
+
+export async function loadPages(signal?: AbortSignal): Promise<WikiPageSummary[]> {
+  signal?.throwIfAborted();
+  if (inFlightPages === null) {
+    const pending = listWikiPages().then((snapshot) => snapshot.pages.slice());
+    inFlightPages = pending;
+    const clear = () => {
+      if (inFlightPages === pending) inFlightPages = null;
+    };
+    void pending.then(clear, clear);
+  }
+  const pending = inFlightPages;
+  if (signal === undefined) return pending;
+  return new Promise<WikiPageSummary[]>((resolve, reject) => {
+    const onAbort = () =>
+      reject(signal.reason ?? new DOMException("Aborted", DOM_EXCEPTION_NAME.abortError));
+    signal.addEventListener("abort", onAbort, { once: true });
+    pending.then(
+      (pages) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(pages);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      }
+    );
+  });
+}
+
+export async function pageForPath(rawPath: string, signal?: AbortSignal): Promise<WikiPageSummary> {
+  const path = canonicalArtifactPath(rawPath);
+  return resolvePageOrThrow(await loadPages(signal), path);
 }
 
 export async function listMemoryArtifactSummaries(
@@ -222,15 +162,14 @@ export async function readMemoryArtifactDetail(
   path: string,
   options: { signal?: AbortSignal | undefined } = {}
 ): Promise<MemoryArtifactDetailResponse> {
-  const cacheRead = pageCache.beginRead();
-  const summary = await pageForPath(path, options.signal, cacheRead);
+  const summary = await pageForPath(path, options.signal);
   const page = await readWikiPage(summary.pageId, { signal: options.signal });
-  pageCache.commitPage(cacheRead, page, options.signal);
   return artifactDetail(page);
 }
 
 export function rebuildMemoryArtifactSummaries(
   options: { signal?: AbortSignal | undefined } = {}
 ): Promise<MemoryArtifactSummariesResponse> {
+  invalidateMemoryPages();
   return listMemoryArtifactSummaries({}, options);
 }

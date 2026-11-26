@@ -45,8 +45,7 @@ export function HelperBody({
   const active = isActiveAgentStatus(agent.status);
   const status = useSessionLiveStatus({
     sessionId: agent.childSessionId,
-    runId: active ? (agent.activeRunId ?? null) : null,
-    watch: true
+    runId: active ? (agent.activeRunId ?? null) : null
   });
   if (steps.kind === LOAD_PHASE.loading)
     return (

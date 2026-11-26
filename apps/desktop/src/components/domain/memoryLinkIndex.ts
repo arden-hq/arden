@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from "react";
-import { readSharedMemoryIndex } from "@/api/memoryArtifacts";
+import { listMemoryArtifactSummaries } from "@/api/memoryArtifacts";
 import { resolveMemoryPath } from "@/api/memoryPath";
 import { moduleState } from "@/lib/data/moduleState";
-import { useOnMount } from "@/lib/react/useOnMount";
+import { useMirror } from "@/lib/react/useMirror";
+import { getState, useStore } from "@/stores";
 
 interface MemoryPageIdentity {
   readonly pageId: string | undefined;
@@ -11,40 +12,44 @@ interface MemoryPageIdentity {
   readonly aliases: readonly string[];
 }
 
-const FRESH_MS = 60_000;
-
 interface IndexState {
   pages: readonly MemoryPageIdentity[] | undefined;
-  readAt: number;
+  vaultVersion: number;
   reading: boolean;
   listeners: Set<() => void>;
 }
 
 const state = moduleState<IndexState>(() => ({
   pages: undefined,
-  readAt: 0,
+  vaultVersion: -1,
   reading: false,
   listeners: new Set()
 }));
 
-function refresh(): void {
+function refresh(vaultVersion: number): void {
   const current = state();
-  if (current.reading || Date.now() - current.readAt < FRESH_MS) return;
+  if (current.reading || current.vaultVersion === vaultVersion) return;
   current.reading = true;
-  readSharedMemoryIndex()
+  let succeeded = false;
+  listMemoryArtifactSummaries()
     .then(({ artifacts }) => {
+      succeeded = true;
       current.pages = artifacts.map(({ pageId, path, title, aliases }) => ({
         pageId,
         path,
         title,
         aliases
       }));
-      current.readAt = Date.now();
+      current.vaultVersion = vaultVersion;
       for (const listener of current.listeners) listener();
     })
     .catch(() => {})
     .finally(() => {
       current.reading = false;
+      if (succeeded) {
+        const latest = getState().memoryVaultVersion;
+        if (latest !== vaultVersion) refresh(latest);
+      }
     });
 }
 
@@ -57,7 +62,8 @@ function subscribe(listener: () => void): () => void {
 const snapshot = (): readonly MemoryPageIdentity[] | undefined => state().pages;
 
 export function useMemoryLinkIndex(): readonly MemoryPageIdentity[] | undefined {
-  useOnMount(refresh);
+  const vaultVersion = useStore((s) => s.memoryVaultVersion);
+  useMirror(vaultVersion, refresh);
   return useSyncExternalStore(subscribe, snapshot);
 }
 

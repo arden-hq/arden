@@ -41,7 +41,6 @@ import {
 } from "@/features/settings/components/SettingsPage";
 import { copyText } from "@/lib/desktop/clipboard";
 import { settingsErrorMessage } from "@/features/settings/lib/settingsLoadState";
-import { skillsInStore } from "@/features/settings/lib/skillsRead";
 import { useCachedRead } from "@/hooks/useCachedRead";
 import { useMutationState } from "@/hooks/useMutationState";
 import { useStore } from "@/stores";
@@ -66,11 +65,17 @@ const SHARED_ROOT = "~/.agents/skills";
 
 const NO_SKILLS: Skill[] = [];
 
+async function readSkills(): Promise<Skill[]> {
+  const skills = await listSkills();
+  useStore.getState().setSkills(skills);
+  return skills;
+}
+
 export function SkillsTab(): ReactElement {
   const setSkillsInStore = useStore((state) => state.setSkills);
   const { busy, saved, error, run } = useMutationState();
   const [view, setView] = useState<View>("installed");
-  const read = useCachedRead("skills", listSkills, { cache: skillsInStore });
+  const read = useCachedRead("skills", readSkills);
   const loadError = read.loading || read.error === null ? null : userErrorText(read.error);
   const skills = read.error === null ? (read.value ?? null) : NO_SKILLS;
   const refresh = read.refresh;

@@ -29,7 +29,7 @@ import { reduceMotion } from "@/lib/motion/reduceMotion";
 import { StatusMark } from "@/components/ui/StatusMark";
 import type { StatusTone } from "@/lib/theme/statusTone";
 import { useOnMount } from "@/lib/react/useOnMount";
-import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
+import { useTimeTicker } from "@/hooks/useTimeTicker";
 import {
   TileActions,
   TileExtra,
@@ -167,8 +167,7 @@ export function AutomationsHome({
     tag: HomeTile["tag"];
     at: MenuAt;
   } | null>(null);
-  const [minute, setMinute] = useState(() => Math.floor(Date.now() / 60_000));
-  const now = minute * 60_000;
+  const now = Math.floor(useTimeTicker(60_000) / 60_000) * 60_000;
 
   const model = useMemo(() => deriveHome(automations, seen.at, now), [automations, seen.at, now]);
   const calm = !model.tiles.some((t) => t.tag === HOME_TAG.failing);
@@ -199,15 +198,6 @@ export function AutomationsHome({
     setSeen(next);
     writeStored(SEEN_KEY, next);
   }, []);
-
-  useVisibilityPoll(
-    () => {
-      const m = Math.floor(Date.now() / 60_000);
-      setMinute((current) => (current === m ? current : m));
-    },
-    5_000,
-    { runNow: false }
-  );
 
   const gridRef = useRef<HTMLDivElement>(null);
   const reduced = reduceMotion();

@@ -1,7 +1,6 @@
 import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { attempt } from "@arden-hq/std/attempt";
 import { listMemoryArtifactSummaries, rebuildMemoryArtifactSummaries } from "@/api/memoryArtifacts";
-import { memoryIndexCache } from "@/features/memory/lib/memoryViewCache";
 import type { MemoryArtifactSummary } from "@/features/memory/lib/notebookTypes";
 import { useMutationState } from "@/hooks/useMutationState";
 import { userErrorText } from "@/lib/format/userErrorText";
@@ -26,15 +25,12 @@ export function useMemorySummaries(): {
   isCurrentSummaryRequest: (request: SummaryRequest) => boolean;
   acceptSummaries: (next: MemoryArtifactSummary[], nextDirectories?: string[]) => void;
 } {
-  const [artifacts, setArtifacts] = useState<MemoryArtifactSummary[]>(
-    () => memoryIndexCache.get()?.artifacts ?? []
-  );
-  const [directories, setDirectories] = useState<string[]>(
-    () => memoryIndexCache.get()?.directories ?? []
-  );
-  const [loading, setLoading] = useState(() => memoryIndexCache.get() === undefined);
+  const [artifacts, setArtifacts] = useState<MemoryArtifactSummary[]>([]);
+  const [directories, setDirectories] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
   const [rebuilding, setRebuilding] = useState(false);
   const { error, fail: setError } = useMutationState();
+  const hasLoadedRef = useRef(false);
   const summaryRequest = useRef<SummaryRequest | null>(null);
   const mountedRef = useMounted();
 
@@ -67,10 +63,7 @@ export function useMemorySummaries(): {
   const acceptSummaries = useCallback(
     (next: MemoryArtifactSummary[], nextDirectories?: string[]) => {
       if (!mountedRef.current) return;
-      memoryIndexCache.set({
-        artifacts: next,
-        directories: nextDirectories ?? memoryIndexCache.get()?.directories ?? []
-      });
+      hasLoadedRef.current = true;
       setArtifacts(next);
       if (nextDirectories) setDirectories(nextDirectories);
     },
@@ -81,7 +74,7 @@ export function useMemorySummaries(): {
     async (onAccepted?: () => void): Promise<boolean> => {
       if (!mountedRef.current) return false;
       const request = beginSummaryRequest();
-      setLoading(memoryIndexCache.get() === undefined);
+      setLoading(!hasLoadedRef.current);
       setError(null);
       return attempt(() => listMemoryArtifactSummaries({}, { signal: request.controller.signal }))
         .then((response) => {
