@@ -62,7 +62,9 @@ const defaultActions = {
   reject: { label: "Deny", decision: "reject" as const },
   standing: [],
   alternative: { kind: "none" as const },
-  editable: false
+  editable: false,
+  allows_shortcut: true,
+  detail: { kind: "none" as const }
 };
 
 const deferredCard: RuntimeApprovalSnapshot = {

@@ -1,26 +1,34 @@
+import {
+  APPROVAL_CARD_DETAIL,
+  APPROVAL_FILE_CHANGE_MODE,
+  type ApprovalCardDetail
+} from "@arden-hq/protocol/chat";
 import { ApprovalMetaLine } from "@/components/ui/ApprovalMetaLine";
 import { CodeWell } from "@/components/ui/CodeWell";
 import { ProseHunkDiff } from "@/components/ui/ProseHunkDiff";
 import { StreamingCode } from "@/components/ui/StreamingCode";
 import { useCodeHighlighter } from "@/hooks/useCodeHighlighter";
-import {
-  type FileChangeApproval,
-  FILE_CHANGE_APPROVAL_KIND
-} from "@/domain/approval/approvalFileChange";
 import { Stack } from "@/components/layout/Layout";
 
+type FileChangeDetail = Extract<
+  ApprovalCardDetail,
+  { readonly kind: typeof APPROVAL_CARD_DETAIL.fileChange }
+>;
+
 export function ApprovalFileChangeDetails({
-  change
+  change,
+  diff
 }: {
-  change: FileChangeApproval;
+  change: FileChangeDetail;
+  diff: string;
 }): React.JSX.Element {
   return (
     <div className="grid gap-2.5" data-approval-file-change>
       <ApprovalMetaLine where={change.directory} what={change.meta} />
-      {change.kind === FILE_CHANGE_APPROVAL_KIND.created ? (
+      {change.mode === APPROVAL_FILE_CHANGE_MODE.created ? (
         <NewFile name={change.name} content={change.content} />
       ) : (
-        <ProseHunkDiff patch={change.patch} maxRows={Number.POSITIVE_INFINITY} />
+        <ProseHunkDiff patch={diff} maxRows={Number.POSITIVE_INFINITY} />
       )}
     </div>
   );

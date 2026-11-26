@@ -1,82 +1,8 @@
-import { APPROVAL_FIELD_LABEL, type ApprovalPresentation } from "@arden-hq/protocol/chat";
 import { isRecord } from "@arden-hq/std/json";
 import { toolDataOf, type ToolResult } from "@/stores/tool-result-event";
 import { toolDisplay } from "@/domain/tool-display";
 import { TOOL_DISPLAY_CARD } from "@/lib/protocolValues/tools";
 import { CARD_PAYMENT_REFUSAL } from "@/lib/desktop/bridgeValues";
-
-export const VAULT_CARD_APPROVAL_KIND = { frame: "frame", pay: "pay" } as const;
-
-export type VaultCardApproval =
-  | (CardApprovalBase & {
-      readonly kind: typeof VAULT_CARD_APPROVAL_KIND.pay;
-      readonly amount: string;
-      readonly currency: string;
-      readonly reason: string | null;
-    })
-  | (CardApprovalBase & {
-      readonly kind: typeof VAULT_CARD_APPROVAL_KIND.frame;
-      readonly frame: string;
-      readonly frameHost: string;
-    });
-
-interface CardApprovalBase {
-  readonly card: string;
-  readonly cardId: string;
-  readonly shop: string;
-  readonly shopHost: string;
-  readonly tabRef: string;
-}
-
-const originHost = (value: string | undefined): string | undefined => {
-  if (value === undefined || !URL.canParse(value)) return undefined;
-  const url = new URL(value);
-  return url.origin === value ? url.host : undefined;
-};
-
-export function readVaultCardApproval(
-  toolName: string,
-  presentation: ApprovalPresentation | null | undefined
-): VaultCardApproval | null {
-  const kind = toolDisplay(toolName).card;
-  if (
-    (kind !== TOOL_DISPLAY_CARD.vaultCardPay && kind !== TOOL_DISPLAY_CARD.vaultCardFrame) ||
-    !presentation
-  )
-    return null;
-  const field = (label: string) => presentation.fields.find((row) => row.label === label)?.value;
-  const card = field(APPROVAL_FIELD_LABEL.card);
-  const cardId = field(APPROVAL_FIELD_LABEL.cardId);
-  const shop = field(APPROVAL_FIELD_LABEL.shop);
-  const shopHost = originHost(shop);
-  const tabRef = field(APPROVAL_FIELD_LABEL.tab);
-  if (
-    card === undefined ||
-    cardId === undefined ||
-    shop === undefined ||
-    shopHost === undefined ||
-    tabRef === undefined
-  )
-    return null;
-  const base = { card, cardId, shop, shopHost, tabRef };
-  if (kind === TOOL_DISPLAY_CARD.vaultCardFrame) {
-    const frame = field(APPROVAL_FIELD_LABEL.frame);
-    const frameHost = originHost(frame);
-    return frame === undefined || frameHost === undefined
-      ? null
-      : { ...base, kind: "frame", frame, frameHost };
-  }
-  const [amount, currency, ...rest] = (field(APPROVAL_FIELD_LABEL.amount) ?? "").split(" ");
-  if (amount === undefined || currency === undefined || amount === "" || rest.length > 0)
-    return null;
-  return {
-    ...base,
-    kind: "pay",
-    amount,
-    currency,
-    reason: field(APPROVAL_FIELD_LABEL.reason) ?? null
-  };
-}
 
 export function cardRefusalLine(refusal: CardPaymentRefusal, shopHost: string): string {
   switch (refusal) {
@@ -101,9 +27,9 @@ export function cardRefusalLine(refusal: CardPaymentRefusal, shopHost: string): 
 export const AMOUNT_SOURCE = "Arden read the amount on the page.";
 
 export const frameSource = (card: {
-  readonly shopHost: string;
-  readonly frameHost: string;
-}): string => `The card fields on ${card.shopHost} come from ${card.frameHost}.`;
+  readonly shop_host: string;
+  readonly frame_host: string;
+}): string => `The card fields on ${card.shop_host} come from ${card.frame_host}.`;
 
 export const NO_TOUCH_ID = "This Mac can’t ask for Touch ID, so Arden can’t use saved cards.";
 

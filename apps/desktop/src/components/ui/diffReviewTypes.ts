@@ -141,10 +141,6 @@ function hunkCounts(text: string): [number, number] | undefined {
   return [Number(match[1] ?? 1), Number(match[2] ?? 1)];
 }
 
-export function patchChangedLines(patch: string): number {
-  return parseUnifiedPatch(patch).reduce((total, hunk) => total + hunk.changed, 0);
-}
-
 export interface DiffLineGroup {
   id: string;
   kind: DiffLineGroupKind;

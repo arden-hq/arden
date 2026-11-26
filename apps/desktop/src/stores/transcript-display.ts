@@ -1,6 +1,7 @@
 import { ASSISTANT_TEXT_PHASE, HISTORY_TOOL_CALL_EXECUTION } from "@/lib/protocolValues/chat";
 import { UI_ROLE } from "@/stores/message-types";
-import { isShellCommandTool } from "@/domain/approval/approvalCommand";
+import { toolDisplay } from "@/domain/tool-display";
+import { TOOL_DISPLAY_CARD } from "@/lib/protocolValues/tools";
 import { equalChatGroupMarks, type ChatGroupMark } from "@/domain/chat/chatGroups";
 import { handoffSource } from "@/domain/chat/handoff";
 import {
@@ -107,7 +108,7 @@ export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta
     agentTerminalCount:
       activity?.items.filter(
         (item) =>
-          isShellCommandTool(item.kind) &&
+          toolDisplay(item.kind).card === TOOL_DISPLAY_CARD.command &&
           item.toolExecution !== HISTORY_TOOL_CALL_EXECUTION.provider
       ).length ?? 0
   };

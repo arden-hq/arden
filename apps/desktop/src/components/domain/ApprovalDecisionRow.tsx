@@ -1,15 +1,11 @@
 import { presentationText } from "@/domain/approval/approvalFields";
 import "@/components/layout/card-layout.css";
+import type { ApprovalActionOption, ApprovalStandingDecision } from "@arden-hq/protocol/chat";
 import { DECISION_WORD } from "@arden-hq/protocol/permissions";
 import { useState, type ReactNode } from "react";
 import type { ApprovalState } from "@/stores/activity-types";
 import { useApproveChordHint } from "@/hooks/useApproveChordHint";
-import {
-  commandRuleWords,
-  type AlwaysAllowPlace,
-  type ApprovalDecision,
-  type ApprovalDecisionChoices
-} from "@/domain/approval/approvalDecision";
+import type { ApprovalDecision } from "@/actions/approvals";
 import { Button } from "@/components/ui/Button";
 import { ChevronDown } from "@/components/icons";
 import { ApprovalWhy } from "@/components/domain/ApprovalWhy";
@@ -17,6 +13,8 @@ import { CardContent, CardFoot } from "@/components/ui/CardParts";
 import { ContextMenu } from "@/components/ui/ContextMenu";
 import { menuUnder, type MenuAt } from "@/components/ui/menuAt";
 import "@/components/ui/approval-decision.css";
+
+type AlwaysAllowPlace = ApprovalActionOption<ApprovalStandingDecision>;
 
 export type ApprovalDecisionRowProps = {
   disabled?: boolean | undefined;
@@ -75,9 +73,9 @@ function DecisionRow({
   children
 }: ApprovalDecisionRowProps) {
   const chordShown = useApproveChordHint(shortcut !== undefined);
-  const choices: ApprovalDecisionChoices = approval
-    ? { kind: approval.actions.kind, always: approval.actions.standing }
-    : { kind: "permission", always: nativePlaces(browserPermission, devicePermission) };
+  const always = approval
+    ? approval.actions.standing
+    : nativePlaces(browserPermission, devicePermission);
   const labels = approval
     ? { approve: approval.actions.primary.label, reject: approval.actions.reject.label }
     : { approve: DECISION_WORD.allowOnce, reject: DECISION_WORD.deny };
@@ -94,13 +92,15 @@ function DecisionRow({
       {labels.approve}
     </Button>
   );
-  const grant = choices.always.length > 0 && (
+  const grant = always.length > 0 && (
     <AlwaysAllow
-      places={choices.always}
+      places={always}
       primary={devicePermission !== undefined}
       disabled={disabled || !canApprove || allowDisabled}
       autoFocus={focusDecision === APPROVAL_DECISION_ROW_PROPS_FOCUS_DECISION.alwaysAllow}
-      covers={approval === undefined ? undefined : commandRuleWords(approval)}
+      covers={
+        approval?.presentation ? presentationText(approval.presentation.grant_rule) : undefined
+      }
       onDecision={onDecision}
     />
   );

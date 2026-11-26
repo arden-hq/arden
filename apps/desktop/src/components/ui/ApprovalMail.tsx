@@ -1,18 +1,24 @@
 import { type ReactNode } from "react";
+import {
+  APPROVAL_CARD_DETAIL,
+  MAIL_EDIT_FIELD,
+  type ApprovalCardDetail,
+  type ApprovalPresentation
+} from "@arden-hq/protocol/chat";
 import { Textarea } from "@/components/ui/Textarea";
 import { ApprovalAttachments } from "@/components/ui/ApprovalAttachments";
 import { Badge } from "@/components/ui/Badge";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import { Fact, FactList } from "@/components/ui/FactList";
 import { InlineEditField } from "@/components/ui/InlineEditField";
-import {
-  type MailApproval,
-  type MailWords,
-  MAIL_HEADER_KIND
-} from "@/domain/approval/approvalMail";
-import { DOCUMENT_FIELD_LABEL } from "@/domain/approval/documentFieldLabel";
+import { type MailWords } from "@/domain/approval/approvalMail";
 import "@/components/ui/approval-document.css";
 import "@/components/layout/approval-facts.css";
+
+export type MailDetail = Extract<
+  ApprovalCardDetail,
+  { readonly kind: typeof APPROVAL_CARD_DETAIL.mail }
+>;
 
 interface MailEditing {
   readonly fields: ReadonlyArray<keyof MailWords>;
@@ -23,20 +29,17 @@ interface MailEditing {
 
 export function ApprovalMailDetails({
   mail,
+  attachments,
   editing,
   showFrom = false
 }: {
-  mail: MailApproval;
+  mail: MailDetail;
+  attachments: ApprovalPresentation["attachments"];
   showFrom?: boolean | undefined;
   editing?: MailEditing | undefined;
 }): React.JSX.Element {
   const edits = editing;
-  const headers = showFrom
-    ? mail.headers
-    : mail.headers.filter((row) => row.label !== DOCUMENT_FIELD_LABEL.from);
-  const subjectHeader = mail.headers.find((row) => row.label === DOCUMENT_FIELD_LABEL.subject);
-  const subject = subjectHeader?.kind === MAIL_HEADER_KIND.text ? subjectHeader.value : "";
-  const subjectField: ReactNode = edits?.fields.includes("subject") ? (
+  const subjectField: ReactNode = edits?.fields.includes(MAIL_EDIT_FIELD.subject) ? (
     <span className="inline-edit-host block h-[1lh] text-base font-semibold">
       <InlineEditField
         label="Subject"
@@ -46,25 +49,29 @@ export function ApprovalMailDetails({
       />
     </span>
   ) : (
-    subject
+    mail.subject
   );
 
   return (
     <div className="approval-mail" data-approval-mail>
       <FactList>
-        {headers
-          .filter((row) => row.label !== DOCUMENT_FIELD_LABEL.subject)
-          .map((row) => (
-            <Fact
-              key={row.label}
-              label={row.label}
-              kind={row.kind === MAIL_HEADER_KIND.text ? "text" : "chips"}
-            >
-              {row.kind === MAIL_HEADER_KIND.text
-                ? row.value
-                : row.addresses.map((address) => <Recipient key={address} address={address} />)}
-            </Fact>
+        {showFrom && (
+          <Fact label="From" kind="text">
+            {mail.from}
+          </Fact>
+        )}
+        <Fact label="To" kind="chips">
+          {mail.to.map((address) => (
+            <Recipient key={address} address={address} />
           ))}
+        </Fact>
+        {mail.cc.length > 0 && (
+          <Fact label="Cc" kind="chips">
+            {mail.cc.map((address) => (
+              <Recipient key={address} address={address} />
+            ))}
+          </Fact>
+        )}
       </FactList>
       <h3 className="approval-mail__subject">{subjectField}</h3>
       <div className="approval-mail__body scroll-frame" data-plate="well">
@@ -74,7 +81,7 @@ export function ApprovalMailDetails({
           role="region"
           aria-label="Message body"
         >
-          {edits?.fields.includes("body") ? (
+          {edits?.fields.includes(MAIL_EDIT_FIELD.body) ? (
             <Textarea
               appearance="inline"
               aria-label="Message"
@@ -88,13 +95,13 @@ export function ApprovalMailDetails({
           )}
         </EdgeScroll>
       </div>
-      {mail.attachments.length > 0 && (
+      {attachments.length > 0 && (
         <div className="approval-mail__attachments">
           <ApprovalAttachments
-            attachments={mail.attachments}
+            attachments={attachments}
             omitted={edits?.words.omit_attachments}
             onOmit={
-              edits?.fields.includes("omit_attachments")
+              edits?.fields.includes(MAIL_EDIT_FIELD.omitAttachments)
                 ? (omit_attachments) => edits.onChange({ ...edits.words, omit_attachments })
                 : undefined
             }

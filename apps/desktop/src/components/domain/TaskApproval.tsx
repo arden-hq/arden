@@ -19,7 +19,6 @@ import { CardHead } from "@/components/ui/CardParts";
 import { ConnectionRequest } from "@/components/domain/ConnectionRequest";
 import { Reveal } from "@/components/ui/Reveal";
 import { iconKeyForToolName } from "@arden-hq/protocol/views";
-import { approvalHeadline } from "@/domain/approval/approvalVerbs";
 import {
   connectionTitle,
   pendingConnectionFromSnapshot
@@ -70,7 +69,7 @@ export function TaskApproval({
         )
       );
   };
-  const what = approvalHeadline(approval);
+  const what = approval.actions.headline;
   const body = presentation ? (presentationBody(presentation.body) ?? null) : null;
   const actionable = mutable;
 

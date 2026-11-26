@@ -1,8 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
-import { APPROVAL_FIELD_LABEL, type ApprovalPresentation } from "@arden-hq/protocol/chat";
 import { LEGACY_TOOL_DISPLAY } from "@arden-hq/protocol/tools";
 import type { ActivityItem } from "@/stores/activity-types";
-import { plainField, presentationOf, textOf } from "./approvalPresentationFixture";
 
 void mock.module("@/api/settings", () => ({
   listToolsApi: async () => ({
@@ -20,9 +18,7 @@ void mock.module("@/api/settings", () => ({
 const { readToolCatalog } = await import("@/domain/tool-display");
 await readToolCatalog();
 const { cardForm, readCardForm } = await import("@/domain/vault/vaultCards");
-const { cardPaymentFromToolResult, readVaultCardApproval } = await import(
-  "@/domain/approval/vaultCardApproval"
-);
+const { cardPaymentFromToolResult } = await import("@/domain/approval/vaultCardApproval");
 const { doneActionOf } = await import("@/domain/approval/doneAction");
 const { activityItemOf } = await import("@/stores/activity-item");
 const attached = (value: Record<string, string>) => ({ kind: "attached", value }) as const;
@@ -66,39 +62,6 @@ describe("the card dialog's form", () => {
       "ready"
     );
   });
-
-
-});
-const payPresentation = (drop?: string): ApprovalPresentation =>
-  presentationOf({
-    title: "Pay $84.20 at booking.com?",
-    fields: [
-      plainField(APPROVAL_FIELD_LABEL.card, "Visa ending 4242"),
-      plainField(APPROVAL_FIELD_LABEL.reason, "You asked me to book the Lisbon hotel."),
-      plainField(APPROVAL_FIELD_LABEL.amount, "84.20 USD"),
-      plainField(APPROVAL_FIELD_LABEL.shop, "https://booking.com"),
-      plainField(APPROVAL_FIELD_LABEL.tab, "tab-1"),
-      plainField(APPROVAL_FIELD_LABEL.cardId, SAVED.id)
-    ].filter((field) => field.label !== drop),
-    approve_label: textOf("Pay with Touch ID"),
-    reject_label: textOf("Deny")
-  });
-
-describe("the pay and frame cards", () => {
-  test("the pay card reads every field it needs, and is not drawn without one", () => {
-    expect(readVaultCardApproval("vault_pay", payPresentation())).toMatchObject({
-      kind: "pay",
-      cardId: SAVED.id,
-      tabRef: "tab-1",
-      amount: "84.20",
-      currency: "USD",
-      reason: "You asked me to book the Lisbon hotel."
-    });
-    for (const label of ["Card", "Card id", "Shop", "Tab", "Amount"])
-      expect(readVaultCardApproval("vault_pay", payPresentation(label))).toBeNull();
-    expect(readVaultCardApproval("exec_command", payPresentation())).toBeNull();
-  });
-
 });
 
 describe("the settled line", () => {

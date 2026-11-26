@@ -1,13 +1,13 @@
 import { useState, type FormEvent } from "react";
+import { APPROVAL_CARD_DETAIL, type ApprovalCardDetail } from "@arden-hq/protocol/chat";
+import { listWords } from "@arden-hq/std/count";
 import { ApprovalSections } from "@/components/layout/ApprovalCardParts";
 import { ApprovalDecisionRow } from "@/components/domain/ApprovalDecisionRow";
 import { CardHead } from "@/components/ui/CardParts";
 import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Textarea";
 import { useMutationState } from "@/hooks/useMutationState";
-import { respondToApproval } from "@/actions/approvals";
-import { standingGrantOf, APPROVAL_DECISION } from "@/domain/approval/approvalDecision";
-import { keyAddressesSaid, type VaultKeyApproval } from "@/domain/approval/vaultKeyApproval";
+import { APPROVAL_DECISION, respondToApproval, standingGrantOf } from "@/actions/approvals";
 import { SAVE_FAILED } from "@/domain/vault/vaultWords";
 import {
   addressError,
@@ -21,9 +21,14 @@ import { vaultBridge } from "@/lib/desktop/bridge";
 import type { ApprovalState } from "@/stores";
 import { VAULT_SAVE_ANSWER, type VaultSaveAnswer } from "@/lib/desktop/bridgeValues";
 
+type VaultKeyDetail = Extract<
+  ApprovalCardDetail,
+  { readonly kind: typeof APPROVAL_CARD_DETAIL.vaultKey }
+>;
+
 interface CardProps {
   approval: ApprovalState;
-  vaultKey: VaultKeyApproval;
+  vaultKey: VaultKeyDetail;
   live: boolean;
   onDismissWith: (reason: "approve" | "reject", run: () => void | Promise<void>) => void;
 }
@@ -55,7 +60,7 @@ export function KeyUseCard({
         context={
           <ApprovalSections kind="secret">
             <div className="text-sm text-ink">
-              {`Arden sends it only to ${keyAddressesSaid(vaultKey)}.`}
+              {`Arden sends it only to ${listWords([...vaultKey.addresses])}.`}
             </div>
             {localAddressLine(vaultKey.addresses) && (
               <div className="text-sm text-muted">{localAddressLine(vaultKey.addresses)}</div>

@@ -1,6 +1,7 @@
 import { UI_ROLE } from "@/stores/message-types";
 import { agentTaskStatus } from "@/domain/activity/agent";
-import { isShellCommandTool } from "@/domain/approval/approvalCommand";
+import { toolDisplay } from "@/domain/tool-display";
+import { TOOL_DISPLAY_CARD } from "@/lib/protocolValues/tools";
 import {
   type ActivityItem,
   type ApprovalState,
@@ -63,7 +64,7 @@ export function projectAgentTerminals({
     const activity = message.activity;
     return activity.items.flatMap((item) => {
       if (
-        !isShellCommandTool(item.kind) ||
+        toolDisplay(item.kind).card !== TOOL_DISPLAY_CARD.command ||
         item.toolExecution === HISTORY_TOOL_CALL_EXECUTION.provider
       )
         return [];

@@ -20,7 +20,7 @@ import { Stack } from "@/components/layout/Layout";
 import { Text } from "@/components/layout/Text";
 import { QrCode, QrPlaceholder } from "@/components/layout/QrCode";
 import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
-import { APPROVAL_DECISION } from "@/domain/approval/approvalDecision";
+import { APPROVAL_DECISION } from "@/actions/approvals";
 
 const POLL_MS = 1_000;
 const REFRESH_BEFORE_MS = 30_000;

@@ -2,45 +2,63 @@ import { ApprovalSections } from "@/components/layout/ApprovalCardParts";
 import { ApprovalAttachments } from "@/components/ui/ApprovalAttachments";
 import { type ComponentProps } from "react";
 import {
+  APPROVAL_CARD_DETAIL,
   IMAGE_RING,
   PRESENTATION_IMAGE,
   PRESENTATION_TEXT,
+  type ApprovalCardDetail,
   type ApprovalPresentation
 } from "@arden-hq/protocol/chat";
+import { presentationSays } from "@/domain/approval/approvalFields";
 import { CodeWell } from "@/components/ui/CodeWell";
 import { Fact, FactList } from "@/components/ui/FactList";
 import { StreamingCode } from "@/components/ui/StreamingCode";
 import { useCodeHighlighter } from "@/hooks/useCodeHighlighter";
-import { readCommandApproval, type CommandApproval } from "@/domain/approval/approvalCommand";
-import { presentationSays } from "@/domain/approval/approvalVerbs";
-import { readMailApproval } from "@/domain/approval/approvalMail";
 import { ApprovalMailDetails } from "@/components/ui/ApprovalMail";
 import { ApprovalFields } from "@/components/ui/ApprovalFields";
 import { ApprovalCalendar } from "@/components/ui/ApprovalCalendar";
-import { toolDisplay } from "@/domain/tool-display";
-import { TOOL_DISPLAY_CARD } from "@/lib/protocolValues/tools";
+
+type CommandDetail = Extract<
+  ApprovalCardDetail,
+  { readonly kind: typeof APPROVAL_CARD_DETAIL.command }
+>;
 
 interface ApprovalPresentationDetailsProps {
-  toolName: string;
+  detail: ApprovalCardDetail;
   presentation: ApprovalPresentation;
   mailShowFrom?: boolean;
   mailEditing?: ComponentProps<typeof ApprovalMailDetails>["editing"];
 }
 
 export function ApprovalPresentationDetails({
-  toolName,
+  detail,
   presentation,
   mailShowFrom,
   mailEditing
 }: ApprovalPresentationDetailsProps): React.JSX.Element | null {
-  const command = readCommandApproval(toolName, presentation);
-  if (command) return <CommandDetails command={command} />;
-  const mail = readMailApproval(toolName, presentation);
-  if (mail)
-    return <ApprovalMailDetails mail={mail} showFrom={mailShowFrom} editing={mailEditing} />;
-
-  if (toolDisplay(toolName).card === TOOL_DISPLAY_CARD.calendar)
-    return <ApprovalCalendar presentation={presentation} />;
+  switch (detail.kind) {
+    case APPROVAL_CARD_DETAIL.command:
+      return <CommandDetails command={detail} />;
+    case APPROVAL_CARD_DETAIL.mail:
+      return (
+        <ApprovalMailDetails
+          mail={detail}
+          attachments={presentation.attachments}
+          showFrom={mailShowFrom}
+          editing={mailEditing}
+        />
+      );
+    case APPROVAL_CARD_DETAIL.calendar:
+      return <ApprovalCalendar calendar={detail} presentation={presentation} />;
+    case APPROVAL_CARD_DETAIL.none:
+    case APPROVAL_CARD_DETAIL.fileChange:
+    case APPROVAL_CARD_DETAIL.siteSecret:
+    case APPROVAL_CARD_DETAIL.vaultKey:
+    case APPROVAL_CARD_DETAIL.vaultCardPay:
+    case APPROVAL_CARD_DETAIL.vaultCardFrame:
+    case APPROVAL_CARD_DETAIL.automation:
+      break;
+  }
 
   if (!presentationSays(presentation)) return null;
 
@@ -91,7 +109,7 @@ function ApprovalImage({
   );
 }
 
-function CommandDetails({ command }: { command: CommandApproval }) {
+function CommandDetails({ command }: { command: CommandDetail }) {
   const highlight = useCodeHighlighter();
   return (
     <>
@@ -100,7 +118,7 @@ function CommandDetails({ command }: { command: CommandApproval }) {
         size="compact"
         tabIndex={0}
         role="region"
-        aria-label={command.running === undefined ? "Command" : "Input"}
+        aria-label={command.running === null ? "Command" : "Input"}
       >
         <StreamingCode
           className="language-bash"

@@ -7,10 +7,12 @@ import { mailWordsSendable } from "@/domain/approval/approvalMail";
 
 export function ApprovalMailEditor({
   mail,
+  attachments,
   editing,
   onClose
 }: {
   mail: ComponentProps<typeof ApprovalMailDetails>["mail"];
+  attachments: ComponentProps<typeof ApprovalMailDetails>["attachments"];
   editing: NonNullable<ComponentProps<typeof ApprovalMailDetails>["editing"]>;
   onClose: () => void;
 }): React.JSX.Element {
@@ -46,6 +48,7 @@ export function ApprovalMailEditor({
       <div className="approval-document approval-document--editor">
         <ApprovalMailDetails
           mail={mail}
+          attachments={attachments}
           showFrom
           editing={{ ...editing, words, onChange: setWords }}
         />
