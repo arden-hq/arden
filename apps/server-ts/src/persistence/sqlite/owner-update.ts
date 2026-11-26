@@ -9,13 +9,7 @@ import { RECORD_TOLD_STATUS } from "@arden-hq/protocol"
 import { Effect } from "effect"
 import type { SqlClient } from "effect/unstable/sql"
 import type { RunDeliveryPayload } from "../deliveries/model.js"
-import {
-  ENDING_DETAIL,
-  ENDING_PURPOSE,
-  ENDING_STATUS,
-  PLACE_KIND,
-  type EndingRecord
-} from "../runs/ending.js"
+import { ATTENTION_VERDICT, type AttentionVerdict } from "../runs/outcome-verdict.js"
 import { arrivalHeadline, arrivalSource, doorRef } from "../transcript/chat-events.js"
 import { postQuietLine } from "./ending-arrival.js"
 import type { EntityFact } from "./entity-events.js"
@@ -26,45 +20,17 @@ const OWNER_UPDATE_WEIGHT = { ...UPDATE_WEIGHT, quiet: "quiet" } as const
 
 export type UpdateWeight = (typeof OWNER_UPDATE_WEIGHT)[keyof typeof OWNER_UPDATE_WEIGHT]
 
-const UPDATE_FACT = { ending: "ending", entity: "entity", tell: "tell", met: "met" } as const
+const UPDATE_FACT = { entity: "entity", tell: "tell", met: "met" } as const
 
 export type UpdatePayload = Extract<RunDeliveryPayload, { readonly kind: "update" }>
 
-export type Readable = Pick<EndingRecord, "purpose" | "status" | "detail" | "text" | "placeKind">
-
-export const told = (record: Readable): boolean =>
-  record.placeKind === PLACE_KIND.chat &&
-  record.text.trim() !== "" &&
-  record.purpose !== ENDING_PURPOSE.system &&
-  (record.status === ENDING_STATUS.finished ||
-    record.status === ENDING_STATUS.blocked ||
-    record.status === ENDING_STATUS.failed)
-
-export const waitsOnOwner = (detail: string | null): boolean =>
-  detail === ENDING_DETAIL.needsYou ||
-  detail === ENDING_DETAIL.needsInput ||
-  detail === ENDING_DETAIL.capability
-
 export type UpdateFact =
-  | { readonly kind: typeof UPDATE_FACT.ending; readonly record: Readable; readonly shown: boolean }
   | { readonly kind: typeof UPDATE_FACT.entity; readonly fact: EntityFact; readonly shown: boolean }
   | { readonly kind: typeof UPDATE_FACT.tell; readonly shown: boolean }
   | { readonly kind: typeof UPDATE_FACT.met; readonly shown: boolean }
 
 export const updateWeight = (fact: UpdateFact): UpdateWeight | undefined => {
   switch (fact.kind) {
-    case UPDATE_FACT.ending: {
-      if (!told(fact.record)) return undefined
-      const { status, detail } = fact.record
-      if (!fact.shown)
-        return status === ENDING_STATUS.finished && detail === ENDING_DETAIL.step
-          ? OWNER_UPDATE_WEIGHT.news
-          : OWNER_UPDATE_WEIGHT.quiet
-      return status === ENDING_STATUS.failed ||
-        (status === ENDING_STATUS.blocked && waitsOnOwner(detail))
-        ? OWNER_UPDATE_WEIGHT.owed
-        : OWNER_UPDATE_WEIGHT.news
-    }
     case UPDATE_FACT.entity:
       return entityWeight(fact.fact, fact.shown)
     case UPDATE_FACT.tell:
@@ -80,6 +46,35 @@ export const entityWeight = (fact: EntityFact, shown: boolean): UpdateWeight => 
     : OWNER_UPDATE_WEIGHT.owed
 }
 
+const verdictOfWeight = (weight: UpdateWeight): AttentionVerdict =>
+  weight === OWNER_UPDATE_WEIGHT.quiet
+    ? { kind: ATTENTION_VERDICT.digest }
+    : { kind: ATTENTION_VERDICT.interrupt, urgency: weight }
+
+export const deliverAttention = Effect.fn("OwnerUpdate.deliverAttention")(function* (options: {
+  readonly sql: SqlClient.SqlClient
+  readonly verdict: AttentionVerdict
+  readonly occurrenceKey: string
+  readonly source: UpdatePayload["source"]
+  readonly sourceRunId: string
+  readonly sourceSessionRef: string
+  readonly destination: DestinationRow
+  readonly line: string
+  readonly door: CommunicationDoor
+  readonly event: ChatUpdate["event"]
+  readonly occurredAt: string
+}) {
+  const { verdict, ...told } = options
+  switch (verdict.kind) {
+    case ATTENTION_VERDICT.silent:
+      return
+    case ATTENTION_VERDICT.digest:
+      return yield* postQuietLine(told)
+    case ATTENTION_VERDICT.interrupt:
+      yield* enqueueUpdate({ ...told, weight: verdict.urgency })
+  }
+})
+
 export const tellChat = Effect.fn("OwnerUpdate.tellChat")(function* (options: {
   readonly sql: SqlClient.SqlClient
   readonly weight: UpdateWeight
@@ -94,8 +89,7 @@ export const tellChat = Effect.fn("OwnerUpdate.tellChat")(function* (options: {
   readonly occurredAt: string
 }) {
   const { weight, ...told } = options
-  if (weight === OWNER_UPDATE_WEIGHT.quiet) return yield* postQuietLine(told)
-  yield* enqueueUpdate({ ...told, weight })
+  yield* deliverAttention({ ...told, verdict: verdictOfWeight(weight) })
 })
 
 const enqueueUpdate = Effect.fn("OwnerUpdate.enqueue")(function* (options: {

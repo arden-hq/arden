@@ -56,6 +56,10 @@ const RuleListSchema = Schema.Union([
     kind: Schema.Literal(PERMISSION_RULE_LIST.space),
     spaceId: Schema.NonEmptyString
   }),
+  Schema.Struct({
+    kind: Schema.Literal(PERMISSION_RULE_LIST.automation),
+    automationId: Schema.NonEmptyString
+  }),
   Schema.Struct({ kind: Schema.Literal(PERMISSION_RULE_LIST.system) })
 ])
 export type RuleList = typeof RuleListSchema.Type

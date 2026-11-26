@@ -33,6 +33,7 @@ interface RuleRow {
   readonly rule_id: string
   readonly list_kind: RuleList["kind"]
   readonly space_id: string | null
+  readonly automation_id: string | null
   readonly subject_kind: Exclude<RuleSubject["kind"], typeof PERMISSION_RULE_SUBJECT.site>
   readonly tool_name: string | null
   readonly server_name: string | null
@@ -51,7 +52,7 @@ interface RuleRow {
   readonly from_rule_id: string | null
 }
 
-const COLUMNS = `rule_id, list_kind, space_id, subject_kind, tool_name, server_name, executable_path,
+const COLUMNS = `rule_id, list_kind, space_id, automation_id, subject_kind, tool_name, server_name, executable_path,
   argument_prefix_json, words, origin, path, access, key_name, key_id, decision, source_kind, source_run_id, created_at, from_rule_id`
 
 const error = (
@@ -96,15 +97,7 @@ const ruleFromRow = Effect.fn("SqlitePermissionRules.fromRow")(function* (row: R
     name: row.key_name ?? undefined,
     keyId: row.key_id ?? undefined
   }).pipe(Effect.mapError(corrupt))
-  const list: RuleList =
-    row.list_kind === PERMISSION_RULE_LIST.space && row.space_id !== null
-      ? { kind: "space", spaceId: row.space_id }
-      : {
-          kind:
-            row.list_kind === PERMISSION_RULE_LIST.system
-              ? PERMISSION_RULE_LIST.system
-              : PERMISSION_RULE_LIST.global
-        }
+  const list: RuleList = yield* decodeRuleList(row, corrupt)
   return {
     id: row.rule_id,
     subject,
@@ -116,6 +109,29 @@ const ruleFromRow = Effect.fn("SqlitePermissionRules.fromRow")(function* (row: R
   } satisfies PermissionRule
 })
 
+const decodeRuleList = (
+  row: Pick<RuleRow, "list_kind" | "space_id" | "automation_id">,
+  corrupt: (cause: unknown) => PermissionRulesError
+): Effect.Effect<RuleList, PermissionRulesError> => {
+  switch (row.list_kind) {
+    case PERMISSION_RULE_LIST.global:
+      return Effect.succeed({ kind: PERMISSION_RULE_LIST.global })
+    case PERMISSION_RULE_LIST.system:
+      return Effect.succeed({ kind: PERMISSION_RULE_LIST.system })
+    case PERMISSION_RULE_LIST.space:
+      return row.space_id === null
+        ? Effect.fail(corrupt("Space rule is missing space_id"))
+        : Effect.succeed({ kind: PERMISSION_RULE_LIST.space, spaceId: row.space_id })
+    case PERMISSION_RULE_LIST.automation:
+      return row.automation_id === null
+        ? Effect.fail(corrupt("Automation rule is missing automation_id"))
+        : Effect.succeed({
+            kind: PERMISSION_RULE_LIST.automation,
+            automationId: row.automation_id
+          })
+  }
+}
+
 const rulesFromRows = (rows: ReadonlyArray<RuleRow>) => Effect.forEach(rows, ruleFromRow)
 
 const identity = (input: Pick<RuleInput, "subject" | "list">) => {
@@ -123,6 +139,7 @@ const identity = (input: Pick<RuleInput, "subject" | "list">) => {
   return {
     list_kind: list.kind,
     space_id: list.kind === PERMISSION_RULE_LIST.space ? list.spaceId : null,
+    automation_id: list.kind === PERMISSION_RULE_LIST.automation ? list.automationId : null,
     subject_kind:
       subject.kind === PERMISSION_RULE_SUBJECT.site ? PERMISSION_RULE_SUBJECT.tool : subject.kind,
     tool_name:
@@ -188,6 +205,7 @@ export const saveRuleInTransaction = Effect.fn("SqlitePermissionRules.saveInTran
     const now = DateTime.formatIso(yield* DateTime.now)
     const existing = yield* sql<RuleRow>`SELECT ${sql.unsafe(COLUMNS)} FROM permission_rules
       WHERE list_kind = ${key.list_kind} AND space_id IS ${key.space_id}
+        AND automation_id IS ${key.automation_id}
         AND subject_kind = ${key.subject_kind} AND tool_name IS ${key.tool_name}
         AND executable_path IS ${key.executable_path}
         AND argument_prefix_json IS ${key.argument_prefix_json} AND words IS ${key.words}
@@ -201,11 +219,11 @@ export const saveRuleInTransaction = Effect.fn("SqlitePermissionRules.saveInTran
     const rows =
       held === undefined
         ? yield* sql<RuleRow>`INSERT INTO permission_rules (
-            rule_id, list_kind, space_id, subject_kind, tool_name, server_name, executable_path,
+            rule_id, list_kind, space_id, automation_id, subject_kind, tool_name, server_name, executable_path,
             argument_prefix_json, words, origin, path, access, key_name, key_id, decision, source_kind,
             source_run_id, source_tool_call_id, source_question_id, created_at, from_rule_id
           ) VALUES (
-            ${yield* nextId}, ${key.list_kind}, ${key.space_id}, ${key.subject_kind},
+            ${yield* nextId}, ${key.list_kind}, ${key.space_id}, ${key.automation_id}, ${key.subject_kind},
             ${key.tool_name}, ${key.server_name}, ${key.executable_path}, ${key.argument_prefix_json}, ${key.words}, ${key.origin}, ${key.path}, ${key.access}, ${key.key_name}, ${key.key_id}, ${input.decision},
             ${source.kind}, ${sourceRun}, ${sourceCall}, ${sourceQuestion}, ${now}, ${from}
           ) RETURNING ${sql.unsafe(COLUMNS)}`
@@ -320,10 +338,20 @@ export const changeRuleInTransaction = Effect.fn("SqlitePermissionRules.changeIn
   (effect) => effect.pipe(Effect.mapError(storage("save", "Could not change the permission rule")))
 )
 
-const sameRuleList = (left: RuleList, right: RuleList): boolean =>
-  left.kind === right.kind &&
-  (left.kind !== PERMISSION_RULE_LIST.space ||
-    (right.kind === PERMISSION_RULE_LIST.space && left.spaceId === right.spaceId))
+const sameRuleList = (left: RuleList, right: RuleList): boolean => {
+  if (left.kind !== right.kind) return false
+  switch (left.kind) {
+    case PERMISSION_RULE_LIST.global:
+    case PERMISSION_RULE_LIST.system:
+      return true
+    case PERMISSION_RULE_LIST.space:
+      return right.kind === PERMISSION_RULE_LIST.space && left.spaceId === right.spaceId
+    case PERMISSION_RULE_LIST.automation:
+      return (
+        right.kind === PERMISSION_RULE_LIST.automation && left.automationId === right.automationId
+      )
+  }
+}
 
 const allowOverrides = Effect.fn("SqlitePermissionRules.allowOverrides")(
   function* (sql: SqlClient.SqlClient, input: Pick<RuleInput, "subject" | "list">) {
@@ -334,11 +362,11 @@ const allowOverrides = Effect.fn("SqlitePermissionRules.allowOverrides")(
           AND argument_prefix_json IS ${key.argument_prefix_json} AND words IS ${key.words}
           AND origin IS ${key.origin}
           AND (subject_kind != 'connector' OR server_name IS ${key.server_name})
-          AND ((list_kind = ${key.list_kind} AND space_id IS ${key.space_id})
+          AND ((list_kind = ${key.list_kind} AND space_id IS ${key.space_id} AND automation_id IS ${key.automation_id})
             OR (list_kind = 'global' AND decision != 'allow')))
         OR (${key.origin} IS NOT NULL AND subject_kind = 'tool' AND tool_name = ${key.tool_name}
           AND origin IS NULL
-          AND ((list_kind = ${key.list_kind} AND space_id IS ${key.space_id})
+          AND ((list_kind = ${key.list_kind} AND space_id IS ${key.space_id} AND automation_id IS ${key.automation_id})
             OR (list_kind = 'global' AND decision != 'allow')))
         OR (${key.list_kind} != 'global' AND list_kind = 'global' AND decision != 'allow'
           AND server_name = ${key.server_name}
@@ -383,10 +411,14 @@ const rulesInLists = Effect.fn("SqlitePermissionRules.inLists")(
     const spaces = lists.flatMap((list) =>
       list.kind === PERMISSION_RULE_LIST.space ? [list.spaceId] : []
     )
+    const automations = lists.flatMap((list) =>
+      list.kind === PERMISSION_RULE_LIST.automation ? [list.automationId] : []
+    )
     const rows = yield* sql<RuleRow>`SELECT ${sql.unsafe(COLUMNS)} FROM permission_rules
       WHERE (list_kind = 'global' AND ${lists.some((list) => list.kind === PERMISSION_RULE_LIST.global) ? 1 : 0})
         OR (list_kind = 'system' AND ${lists.some((list) => list.kind === PERMISSION_RULE_LIST.system) ? 1 : 0})
         OR (list_kind = 'space' AND ${spaces.length === 0 ? sql`0` : sql.in("space_id", spaces)})
+        OR (list_kind = 'automation' AND ${automations.length === 0 ? sql`0` : sql.in("automation_id", automations)})
       ORDER BY rule_id`
     return yield* rulesFromRows(rows)
   },

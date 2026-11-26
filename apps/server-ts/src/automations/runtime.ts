@@ -155,7 +155,17 @@ export class AutomationRuntime extends Context.Service<
               Effect.map((profile) => (profile.trim() === "" ? undefined : profile)),
               Effect.orElseSucceed(() => undefined)
             )
-      const screenWake = screenEventWake(decisions, ownerProfile)
+      const screenWake = screenEventWake(decisions, ownerProfile, {
+        onFallback: (fallback) =>
+          diagnostics.operational({
+            code: "automation.prefilter_fallback",
+            severity: "warning",
+            automationTaskId: fallback.automationId,
+            automationRunId: fallback.automationRunId,
+            eventCount: fallback.eventCount,
+            fellBackCount: fallback.fellBackCount
+          })
+      })
       const lifecycle = yield* ServerLifecycle
       yield* triggers.triggerCursor()
       const ready = yield* Deferred.make<void, AutomationStoreError>()
@@ -264,7 +274,7 @@ export class AutomationRuntime extends Context.Service<
       const screened = Effect.fn("AutomationRuntime.screened")(function* (
         job: ClaimedAutomationJobLease
       ) {
-        const screen = yield* screenWake(job)
+        const { screen } = yield* screenWake(job)
         if (screen === undefined) return { kind: AUTOMATION_EVENT_SCREEN_KIND.run, job } as const
         const outcome = yield* queue.recordEventScreen({
           lease: job,

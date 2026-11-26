@@ -1,6 +1,7 @@
 import { AUTOMATION_OCCURRENCE, AUTOMATION_RUN_SKIP_REASON } from "@arden-hq/protocol/automations"
 import { Effect } from "effect"
 import { DECIDED_BY, type Decisions } from "../models/decisions/service.js"
+import type { AutomationId } from "../persistence/automations/model.js"
 import type {
   AutomationEventScreen,
   AutomationJobLeaseRef,
@@ -10,11 +11,35 @@ import type {
 
 const SCREEN_CONCURRENCY = 4
 
+export interface PrefilterFallback {
+  readonly automationId: AutomationId
+  readonly automationRunId: number
+  readonly eventCount: number
+  readonly fellBackCount: number
+  readonly eventKeys: ReadonlyArray<string>
+}
+
+export interface PrefilterScreenResult {
+  readonly screen: AutomationEventScreen | undefined
+  readonly fellBackCount: number
+}
+
+export interface ScreenEventWakeOptions {
+  readonly onFallback?: (fallback: PrefilterFallback) => Effect.Effect<void>
+}
+
+const EVENT_VERDICT = { passed: "passed", skipped: "skipped" } as const
+
+type EventVerdict =
+  | { readonly kind: typeof EVENT_VERDICT.passed; readonly fellBack: boolean }
+  | { readonly kind: typeof EVENT_VERDICT.skipped; readonly skip: StoredAutomationRunSkip }
+
 export const screenEventWake = (
   decisions: Pick<Decisions["Service"], "decide">,
   ownerOf: (job: AutomationJobLeaseRef) => Effect.Effect<string | undefined> = () =>
-    Effect.succeed(undefined)
-): ((job: AutomationJobLeaseRef) => Effect.Effect<AutomationEventScreen | undefined>) =>
+    Effect.succeed(undefined),
+  options?: ScreenEventWakeOptions
+): ((job: AutomationJobLeaseRef) => Effect.Effect<PrefilterScreenResult>) =>
   Effect.fn("Automation.screenEventWake")(function* (job: AutomationJobLeaseRef) {
     const prefilter = job.payload.prefilter
     if (
@@ -22,23 +47,41 @@ export const screenEventWake = (
       job.payload.occurrence !== AUTOMATION_OCCURRENCE.event ||
       job.payload.chatRun !== null
     )
-      return undefined
+      return { screen: undefined, fellBackCount: 0 }
     const owner = yield* ownerOf(job)
     const verdicts = yield* Effect.forEach(
       prefilter.events,
       (event) =>
         judgeEvent(decisions, event, owner).pipe(
-          Effect.map((skip) => ({ key: event.key, skip }) as const)
+          Effect.map((verdict) => ({ key: event.key, verdict }) as const)
         ),
       { concurrency: SCREEN_CONCURRENCY }
     )
-    const [first, ...rest] = verdicts.flatMap(({ key, skip }) =>
-      skip === undefined ? [] : [{ key, skip }]
+    const fellBackKeys = verdicts.flatMap(({ key, verdict }) =>
+      verdict.kind === EVENT_VERDICT.passed && verdict.fellBack ? [key] : []
     )
-    if (first === undefined) return undefined
+    const fellBackCount = fellBackKeys.length
+    if (fellBackCount > 0 && options?.onFallback !== undefined) {
+      yield* options.onFallback({
+        automationId: job.payload.automationId,
+        automationRunId: job.payload.automationRunId,
+        eventCount: prefilter.events.length,
+        fellBackCount,
+        eventKeys: fellBackKeys
+      })
+    }
+    const [first, ...rest] = verdicts.flatMap(({ key, verdict }) =>
+      verdict.kind === EVENT_VERDICT.skipped ? [{ key, skip: verdict.skip }] : []
+    )
+    if (first === undefined) return { screen: undefined, fellBackCount }
     return {
-      skipped: [first, ...rest],
-      passed: verdicts.flatMap(({ key, skip }) => (skip === undefined ? [key] : []))
+      screen: {
+        skipped: [first, ...rest],
+        passed: verdicts.flatMap(({ key, verdict }) =>
+          verdict.kind === EVENT_VERDICT.passed ? [key] : []
+        )
+      },
+      fellBackCount
     }
   })
 
@@ -46,8 +89,8 @@ const judgeEvent = Effect.fn("Automation.judgeEvent")(function* (
   decisions: Pick<Decisions["Service"], "decide">,
   event: AutomationJobPrefilterEvent,
   owner: string | undefined
-): Effect.fn.Return<StoredAutomationRunSkip | undefined> {
-  if (event.sentences === null) return undefined
+): Effect.fn.Return<EventVerdict> {
+  if (event.sentences === null) return { kind: EVENT_VERDICT.passed, fellBack: false }
   const ask = (sentence: string) =>
     decisions.decide({
       site: "automation_prefilter",
@@ -60,17 +103,22 @@ const judgeEvent = Effect.fn("Automation.judgeEvent")(function* (
     })
   const [head, ...tail] = event.sentences
   const first = yield* ask(head)
-  if (first.by === DECIDED_BY.default || first.value) return undefined
+  if (first.by === DECIDED_BY.default) return { kind: EVENT_VERDICT.passed, fellBack: true }
+  if (first.value) return { kind: EVENT_VERDICT.passed, fellBack: false }
   for (const sentence of tail) {
     const decided = yield* ask(sentence)
-    if (decided.by === DECIDED_BY.default || decided.value) return undefined
+    if (decided.by === DECIDED_BY.default) return { kind: EVENT_VERDICT.passed, fellBack: true }
+    if (decided.value) return { kind: EVENT_VERDICT.passed, fellBack: false }
   }
   return {
-    reason: AUTOMATION_RUN_SKIP_REASON.prefilter,
-    backend: first.backend,
-    event: event.event,
-    asked: event.sentences,
-    run_with_event: { kind: "not_asked" },
-    prompt: event.prompt
+    kind: EVENT_VERDICT.skipped,
+    skip: {
+      reason: AUTOMATION_RUN_SKIP_REASON.prefilter,
+      backend: first.backend,
+      event: event.event,
+      asked: event.sentences,
+      run_with_event: { kind: "not_asked" },
+      prompt: event.prompt
+    }
   }
 })

@@ -38,10 +38,19 @@ import {
   type PermissionChange
 } from "../permissions/offer.js"
 
-type StandingPrincipal = `space:${string}` | "global" | "system"
+type StandingPrincipal = `space:${string}` | `automation:${string}` | "global" | "system"
 
-const principalOf = (list: RuleList): StandingPrincipal =>
-  list.kind === PERMISSION_RULE_LIST.space ? `space:${list.spaceId}` : list.kind
+const principalOf = (list: RuleList): StandingPrincipal => {
+  switch (list.kind) {
+    case PERMISSION_RULE_LIST.space:
+      return `space:${list.spaceId}`
+    case PERMISSION_RULE_LIST.automation:
+      return `automation:${list.automationId}`
+    case PERMISSION_RULE_LIST.global:
+    case PERMISSION_RULE_LIST.system:
+      return list.kind
+  }
+}
 
 export interface ApprovalPermissionContext {
   readonly principal: StandingPrincipal
@@ -71,6 +80,7 @@ export const cardRuleList = (input: {
     case PERMISSION_RULE_LIST.global:
       return picked === PERMISSION_RULE_LIST.space ? undefined : now
     case PERMISSION_RULE_LIST.system:
+    case PERMISSION_RULE_LIST.automation:
       if (picked === PERMISSION_RULE_LIST.global) return { kind: "global" }
       return picked === undefined ? now : undefined
   }
@@ -146,14 +156,8 @@ const runRuleHome = Effect.fn("SqlitePermissionStore.runRuleHome")(function* (
 export const runRuleList = (
   sql: SqlClient.SqlClient,
   runId: string
-): Effect.Effect<
-  | { readonly kind: "global" }
-  | { readonly kind: "space"; readonly spaceId: string }
-  | { readonly kind: "system" }
-  | undefined,
-  PermissionStoreError,
-  never
-> => runRuleHome(sql, runId).pipe(Effect.map((home) => home?.list))
+): Effect.Effect<RuleList | undefined, PermissionStoreError, never> =>
+  runRuleHome(sql, runId).pipe(Effect.map((home) => home?.list))
 
 export const connectorUpdatedAt = Effect.fn("SqlitePermissionStore.connectorUpdatedAt")(function* (
   sql: SqlClient.SqlClient,

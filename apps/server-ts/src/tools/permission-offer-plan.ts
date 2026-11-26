@@ -234,6 +234,7 @@ const planRule = (
   const label = decision === RULE_CHANGE.remove ? "Remove" : "Change"
   switch (rule.list.kind) {
     case PERMISSION_RULE_LIST.system:
+    case PERMISSION_RULE_LIST.automation:
       return refuse("system_list")
     case PERMISSION_RULE_LIST.global:
       return {

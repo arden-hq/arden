@@ -42,6 +42,10 @@ const RuleListSchema: Schema.Codec<PermissionRuleList> = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal(PERMISSION_RULE_LIST.space),
     space_id: boundedNonEmpty(256)
+  }),
+  Schema.Struct({
+    kind: Schema.Literal(PERMISSION_RULE_LIST.automation),
+    automation_id: boundedNonEmpty(256)
   })
 ])
 
@@ -144,6 +148,13 @@ export const encodeSpaceRulesPathEffect = (
 ): Effect.Effect<string, Schema.SchemaError, never> =>
   Schema.decodeUnknownEffect(PermissionIdSchema)(value).pipe(
     Effect.map((id) => `/permissions/rules/spaces/${encodeURIComponent(id)}`)
+  )
+
+export const encodeAutomationRulesPathEffect = (
+  value: unknown
+): Effect.Effect<string, Schema.SchemaError, never> =>
+  Schema.decodeUnknownEffect(PermissionIdSchema)(value).pipe(
+    Effect.map((id) => `/permissions/rules/automations/${encodeURIComponent(id)}`)
   )
 
 export const encodePermissionRulePathEffect = (

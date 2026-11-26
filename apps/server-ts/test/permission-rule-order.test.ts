@@ -75,9 +75,13 @@ describe("which lists a run reads", () => {
     [
       "a user automation whose chat is in a Space",
       automation("user_automation", "lab"),
-      [LAB, GLOBAL]
+      [{ kind: "automation", automationId: "auto" }, LAB, GLOBAL]
     ],
-    ["a user automation whose chat is in no Space", automation("user_automation", null), [GLOBAL]],
+    [
+      "a user automation whose chat is in no Space",
+      automation("user_automation", null),
+      [{ kind: "automation", automationId: "auto" }, GLOBAL]
+    ],
     ["Arden's own job with no Space", automation("system", null), [{ kind: "system" }, GLOBAL]]
   ] as const)("%s", (_case, authority, lists) => {
     expect(ruleListsOf(authority)).toEqual(lists)

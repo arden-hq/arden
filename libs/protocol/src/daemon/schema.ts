@@ -154,6 +154,15 @@ export const OperationalEventSchema = Schema.Union([
     nextAttemptAt: IsoDateTimeStringSchema
   }),
   Schema.Struct({
+    ...OperationalEventBaseFields,
+    code: Schema.Literal("automation.prefilter_fallback"),
+    severity: Schema.Literal("warning"),
+    automationTaskId: IdentifierSchema,
+    automationRunId: PositiveIntSchema,
+    eventCount: PositiveIntSchema,
+    fellBackCount: PositiveIntSchema
+  }),
+  Schema.Struct({
     ...IdleCompactionFields,
     decision: Schema.Literals(["queued", "skipped", "ran"] as const)
   }),

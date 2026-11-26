@@ -463,10 +463,7 @@ export const makePermissionOffers = (services: {
       modeSetBy: modeSetter(holder, run.sessionId),
       rules: live.rules.rules.map((rule) => ({
         id: rule.id,
-        list:
-          rule.list.kind === PERMISSION_RULE_LIST.space
-            ? `Space ${space ?? ""}`.trim()
-            : LIST_WORDS[rule.list.kind],
+        list: ruleListLabel(rule.list, space),
         decision: rule.decision,
         rule: subjectWords(rule.subject, tools)
       })),
@@ -480,6 +477,18 @@ export const makePermissionOffers = (services: {
   }
 
   return { offer, read }
+}
+
+const ruleListLabel = (list: PermissionRule["list"], space: string | null): string => {
+  switch (list.kind) {
+    case PERMISSION_RULE_LIST.space:
+      return `Space ${space ?? ""}`.trim()
+    case PERMISSION_RULE_LIST.automation:
+      return "This Automation"
+    case PERMISSION_RULE_LIST.global:
+    case PERMISSION_RULE_LIST.system:
+      return LIST_WORDS[list.kind]
+  }
 }
 
 const modeSetter = (
