@@ -1,6 +1,6 @@
 import { parseJsonText } from "@arden-hq/protocol/common"
 import { Effect } from "effect"
-import { type RunDeliveryPayload } from "../deliveries/model.js"
+import { RUN_DELIVERY_KIND, type RunDeliveryPayload } from "../deliveries/model.js"
 import type { SqlClient, Statement } from "effect/unstable/sql"
 import { userContent } from "../transcript/user-content.js"
 import { workError } from "./work-records.js"
@@ -137,6 +137,16 @@ export const enqueueRunDelivery = Effect.fn(function* (options: {
   return deliveryId
 })
 
+const WORKER_UPDATE_PREFIX = "Update from the worker:\n"
+
+export const arrivalBody = (
+  body: string,
+  payload: Pick<RunDeliveryPayload, "kind"> & { readonly progress?: boolean }
+): string =>
+  payload.kind === RUN_DELIVERY_KIND.result && payload.progress === true
+    ? `${WORKER_UPDATE_PREFIX}${body}`
+    : body
+
 export const arrivalText = (content: unknown): string =>
   typeof content === "string" ? content : userContent(content).text
 
@@ -146,4 +156,8 @@ export const arrivalIdentitySql = (
   content: unknown
 ): Statement.Statement<Row> =>
   sql`payload IS NOT NULL AND ${turnDeliveryKindSql(sql, sql`payload`)}
-    AND json_extract(payload, '$.sessionId') = ${sessionId} AND body = ${arrivalText(content)}`
+    AND json_extract(payload, '$.sessionId') = ${sessionId}
+    AND CASE WHEN json_extract(payload, '$.kind') = 'result'
+        AND COALESCE(json_extract(payload, '$.progress'), 0) = 1
+      THEN ${WORKER_UPDATE_PREFIX} || body
+      ELSE body END = ${arrivalText(content)}`

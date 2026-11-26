@@ -190,6 +190,10 @@ export class WorkStore extends Context.Service<
       deliveryId: string,
       cause: string
     ) => Effect.Effect<void, WorkStoreError>
+    readonly deadLetterDelivery: (
+      deliveryId: string,
+      cause: string
+    ) => Effect.Effect<void, WorkStoreError>
     readonly questions: (
       options: RunQuestionListOptions
     ) => Effect.Effect<StoredRunQuestionList, WorkStoreError>

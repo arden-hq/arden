@@ -1,5 +1,10 @@
 import { DateTime, Effect } from "effect"
-import { CHAT_WRITE_STORED, type ChatWriteReceiveResult } from "../chat/store.js"
+import {
+  CHAT_CONFLICT_KIND,
+  CHAT_WRITE_STORED,
+  type ChatWriteReceiveResult
+} from "../chat/store.js"
+import { STORE_REASON } from "../errors.js"
 import { TOOL_PERSISTENCE_FAILED } from "../tools/store.js"
 import { WorkStoreError } from "../work/store.js"
 import { loadRun } from "./chat-run.js"
@@ -122,7 +127,10 @@ export const admissionGate = Effect.fn("SqliteChatWriteStore.admissionGate")(fun
   }
 
   if (runtime === null) {
-    return yield* conflict("The saved request expired before it could be replayed")
+    return yield* conflict(
+      "The saved request expired before it could be replayed",
+      CHAT_CONFLICT_KIND.permanent
+    )
   }
   if (valid.opensOnboarding === true) {
     const refusal = yield* onboardingRefusal(sql, valid.sessionId).pipe(
@@ -137,7 +145,13 @@ export const admissionGate = Effect.fn("SqliteChatWriteStore.admissionGate")(fun
     yield* markOnboarding(sql, valid.sessionId, timestamp)
   }
 
-  const arrivalConflict = (cause: { readonly message: string }) => conflict(cause.message)
+  const arrivalConflict = (cause: { readonly message: string }) =>
+    conflict(
+      cause.message,
+      cause instanceof WorkStoreError && cause.reason === STORE_REASON.invalid
+        ? CHAT_CONFLICT_KIND.permanent
+        : undefined
+    )
   const delivery =
     valid.deliveryId === undefined
       ? undefined

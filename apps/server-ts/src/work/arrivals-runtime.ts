@@ -4,6 +4,7 @@ import { Cause, Effect, Exit, Layer } from "effect"
 import { arrivalBatches } from "./arrival-batches.js"
 import type { StoredInteractionSender } from "../persistence/transcript/interaction.js"
 import type { ChatSendInput } from "../chat/message-input.js"
+import { isPermanentChatDeliveryFailure } from "../chat/message-errors.js"
 import { ChatMessage } from "../chat/message.js"
 import { RUN_DELIVERY_KIND, type RunDelivery } from "../persistence/deliveries/model.js"
 import { WorkStore, type WorkStoreError } from "../persistence/work/store.js"
@@ -58,30 +59,39 @@ export const toSendInput = (delivery: RunDelivery): ChatSendInput => {
   }
 }
 
-const deferDelivery = (
+const settleDeliveryFailure = (
   work: WorkStore["Service"],
   delivery: RunDelivery,
   cause: Cause.Cause<unknown>
-) =>
-  work
-    .deferDelivery(
-      delivery.deliveryId,
-      serializeOperationalCause(cause) ?? "Unknown delivery failure"
-    )
-    .pipe(
-      Effect.catchCause((deferCause) =>
-        Effect.logWarning("Could not schedule Run arrival retry", {
+) => {
+  const error = serializeOperationalCause(cause) ?? "Unknown delivery failure"
+  if (isPermanentChatDeliveryFailure(Cause.squash(cause))) {
+    return work.deadLetterDelivery(delivery.deliveryId, error).pipe(
+      Effect.catchCause((deadLetterCause) =>
+        Effect.logWarning("Could not dead-letter permanent Run arrival failure", {
           deliveryId: delivery.deliveryId,
-          cause: deferCause
-        })
-      ),
-      Effect.andThen(
-        Effect.logWarning("Run arrival remains pending", {
-          deliveryId: delivery.deliveryId,
-          cause
+          error,
+          cause: deadLetterCause
         })
       )
     )
+  }
+  return work.deferDelivery(delivery.deliveryId, error).pipe(
+    Effect.catchCause((deferCause) =>
+      Effect.logWarning("Could not schedule Run arrival retry", {
+        deliveryId: delivery.deliveryId,
+        error,
+        cause: deferCause
+      })
+    ),
+    Effect.andThen(
+      Effect.logWarning("Run arrival remains pending", {
+        deliveryId: delivery.deliveryId,
+        error
+      })
+    )
+  )
+}
 
 export const workArrivals = (
   work: WorkStore["Service"],
@@ -95,16 +105,20 @@ export const workArrivals = (
         Effect.forEach(group, (delivery, index) => {
           const exit = exits[index]
           if (exit === undefined || Exit.isFailure(exit))
-            return deferDelivery(work, delivery, exit?.cause ?? Cause.die("No receipt")).pipe(
-              Effect.as(false)
-            )
+            return settleDeliveryFailure(
+              work,
+              delivery,
+              exit?.cause ?? Cause.die("No receipt")
+            ).pipe(Effect.as(false))
           return Effect.succeed(exit.value.runId !== null)
         })
       ),
       Effect.map((delivered) => delivered.some(Boolean))
     ),
   defer: (group, cause) =>
-    Effect.forEach(group, (delivery) => deferDelivery(work, delivery, cause), { discard: true })
+    Effect.forEach(group, (delivery) => settleDeliveryFailure(work, delivery, cause), {
+      discard: true
+    })
 })
 
 const cancelRevokedRuns = Effect.fn("WorkArrivals.cancelRevoked")(function* (

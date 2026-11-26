@@ -20,6 +20,24 @@ export const RUN_DELIVERY_KIND = {
   thread: "thread",
   update: "update"
 } as const
+
+export const DELIVERY_SETTLEMENT_REASON = {
+  destinationTerminal: "destination_terminal",
+  chatStopped: "chat_stopped",
+  deliveryFailed: "delivery_failed"
+} as const
+
+export const DELIVERY_SETTLEMENT_MODE = {
+  discarded: "discarded",
+  recorded: "recorded"
+} as const
+
+const settlementSchema = Schema.Struct({
+  at: IsoDateTimeStringSchema,
+  reason: Schema.Literals(Object.values(DELIVERY_SETTLEMENT_REASON)),
+  mode: Schema.Literals(Object.values(DELIVERY_SETTLEMENT_MODE))
+})
+
 const deliveryFields = {
   progress: Schema.optionalKey(Schema.Boolean),
   timeout: Schema.optionalKey(Schema.Literal(true)),
@@ -34,13 +52,7 @@ const deliveryFields = {
       reason: AnswerWithdrawalReasonSchema
     })
   ),
-  settlement: Schema.optionalKey(
-    Schema.Struct({
-      at: IsoDateTimeStringSchema,
-      reason: Schema.Literals(["destination_terminal", "chat_stopped"] as const),
-      mode: Schema.Literals(["discarded", "recorded"] as const)
-    })
-  ),
+  settlement: Schema.optionalKey(settlementSchema),
   routing: Schema.optionalKey(
     Schema.Struct({
       at: IsoDateTimeStringSchema,
@@ -93,7 +105,8 @@ export const RunDeliveryPayloadSchema = Schema.Union([
         at: Schema.NonEmptyString,
         reason: Schema.Literals(["destination_archived", "destination_deleted"] as const)
       })
-    )
+    ),
+    settlement: Schema.optionalKey(settlementSchema)
   })
 ])
 export type RunDeliveryPayload = typeof RunDeliveryPayloadSchema.Type

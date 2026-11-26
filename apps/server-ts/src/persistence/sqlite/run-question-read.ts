@@ -135,7 +135,8 @@ export const makeRunQuestionReader = (sql: SqlClient.SqlClient): RunQuestionRead
       WHEN delivery.status = 'delivered' AND substr(json_extract(delivery.destinations, '$[0]'), 6) = q.run_id
         THEN json_object('kind', 'steered', 'run_id', q.run_id, 'at', COALESCE(answer_receipt.updated_at, delivery.delivered_at))
       WHEN delivery.status = 'delivered' THEN json_object('kind', 'started', 'run_id', substr(json_extract(delivery.destinations, '$[0]'), 6), 'at', delivery.delivered_at)
-      WHEN delivery.status = 'discarded' THEN json_object('kind', 'withdrawn', 'reason', json_extract(delivery.payload, '$.withdrawal.reason'), 'at', json_extract(delivery.payload, '$.withdrawal.at'))
+      WHEN delivery.status = 'discarded' AND json_extract(delivery.payload, '$.withdrawal.reason') IS NOT NULL
+        THEN json_object('kind', 'withdrawn', 'reason', json_extract(delivery.payload, '$.withdrawal.reason'), 'at', json_extract(delivery.payload, '$.withdrawal.at'))
       ELSE NULL END AS continuation,
     CASE WHEN q.resolution IS NOT NULL THEN 'resolved'
       WHEN q.closed_at IS NOT NULL THEN 'closed'

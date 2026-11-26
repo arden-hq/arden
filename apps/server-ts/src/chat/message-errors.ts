@@ -1,6 +1,12 @@
 import { Schema } from "effect"
-import { ChatWriteConflictError, type ChatWriteError } from "../persistence/chat/store.js"
+import {
+  CHAT_CONFLICT_KIND,
+  ChatWriteConflictError,
+  type ChatWriteError
+} from "../persistence/chat/store.js"
 import type { ToolExecutionStoreError } from "../persistence/tools/store.js"
+
+export { CHAT_CONFLICT_KIND }
 
 export const CHAT_MESSAGE_FAILURE = {
   invalid: "invalid",
@@ -18,12 +24,6 @@ export class ChatMessageError extends Schema.TaggedError<ChatMessageError>()("Ch
   cause: Schema.optionalKey(Schema.Defect())
 }) {}
 
-export const CHAT_CONFLICT_KIND = {
-  sessionBusy: "session_busy",
-  taskIdle: "task_idle",
-  queueChanged: "queue_changed"
-} as const
-
 export class ChatMessageConflictError extends Schema.TaggedError<ChatMessageConflictError>()(
   "ChatMessageConflictError",
   {
@@ -35,6 +35,17 @@ export class ChatMessageConflictError extends Schema.TaggedError<ChatMessageConf
 ) {}
 
 export type ChatMessageFailure = ChatMessageError | ChatMessageConflictError
+
+export const isPermanentChatDeliveryFailure = (error: unknown): boolean => {
+  if (error instanceof ChatMessageConflictError) return error.kind === CHAT_CONFLICT_KIND.permanent
+  if (error instanceof ChatMessageError) {
+    return (
+      error.reason === CHAT_MESSAGE_FAILURE.invalid ||
+      error.reason === CHAT_MESSAGE_FAILURE.not_found
+    )
+  }
+  return false
+}
 
 export class StoredMessageDecodeError extends Schema.TaggedError<StoredMessageDecodeError>()(
   "StoredMessageDecodeError",

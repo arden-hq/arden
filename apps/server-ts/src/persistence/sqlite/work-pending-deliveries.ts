@@ -23,6 +23,7 @@ import { parentCompletion } from "../runs/parent-completion.js"
 import type { EndingRecord } from "../runs/ending.js"
 import type { ChatRunRecord } from "../runs/model.js"
 import {
+  arrivalBody,
   turnDeliveryKindSql,
   awaitsSiblingAgents,
   deliverySourceSql,
@@ -411,7 +412,7 @@ export const makePendingDeliveries = ({
                           name: identity.source_name
                         },
                         to: { source: INTERACTION_SOURCE.agent, id: identity.destination_ref },
-                        content: `Update from the worker:\n${row.body}`,
+                        content: arrivalBody(row.body, payload),
                         caused_by: { type: "run" as const, id: payload.runIds[0] }
                       }
                     : {

@@ -117,6 +117,7 @@ export const insertPendingArrival = Effect.fn(function* (
     readonly sessionId: string
     readonly parentId: string
     readonly kind?: "result" | "answer"
+    readonly progress?: boolean
     readonly createdAt?: string
     readonly nextAttemptAt?: string
   }
@@ -143,9 +144,11 @@ export const insertPendingArrival = Effect.fn(function* (
   yield* sql`INSERT INTO automation_deliveries (
     delivery_id, subject, body, payload, status, created_at, destinations, next_attempt_at
   ) VALUES (
-    ${deliveryId}, 'Worker completed', ${`Result of ${input.name}`},
+    ${deliveryId}, ${input.progress === true ? "Worker update" : "Worker completed"},
+    ${`Result of ${input.name}`},
     ${JSON.stringify({
       kind: input.kind ?? "result",
+      ...(input.progress === true ? { progress: true } : {}),
       sessionId: input.sessionId,
       context: { origin: { kind: "chat", session_id: "origin", turn_id: "request" }, task: null },
       runIds: [runId],
