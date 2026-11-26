@@ -19,7 +19,7 @@ import {
   type PageEditPreview,
   PAGE_EDIT_EVENT_DIFF_KIND
 } from "@/api/memoryArtifactTypes";
-import { artifactDetail, pageCache, pageForPath } from "@/api/memoryArtifacts";
+import { artifactDetail, invalidateMemoryPages, pageForPath } from "@/api/memoryArtifacts";
 
 interface StoredPreview {
   pageId: string;
@@ -103,10 +103,8 @@ export async function previewPageEdit(
   input: PreviewPageEditInput,
   options: { signal?: AbortSignal | undefined } = {}
 ): Promise<PageEditPreview> {
-  const cacheRead = pageCache.beginRead();
-  const summary = await pageForPath(input.path, options.signal, cacheRead);
+  const summary = await pageForPath(input.path, options.signal);
   const page = await readWikiPage(summary.pageId, { signal: options.signal });
-  pageCache.commitPage(cacheRead, page, options.signal);
   if (page.version !== input.baseRevision) throw conflict(page);
   if (page.repositoryHead == null) throw new Error("Wiki page has no repository head");
   const id = crypto.randomUUID();
@@ -145,7 +143,7 @@ export async function applyPageEdit(
     expectedHead: preview.expectedHead
   });
   previews.delete(input.preview);
-  pageCache.commitMutation(page);
+  invalidateMemoryPages();
   return {
     revision: page.version,
     event: {
@@ -174,7 +172,7 @@ export async function archiveMemoryArtifact(input: {
     expectedVersion: page.version,
     expectedHead: page.repositoryHead
   });
-  pageCache.invalidate();
+  invalidateMemoryPages();
 }
 
 export interface RestorePageVersionInput {
@@ -196,7 +194,7 @@ export async function restorePageVersion(
     expectedVersion: input.expectedVersion,
     expectedHead: input.expectedHead
   });
-  pageCache.commitMutation(page);
+  invalidateMemoryPages();
   return artifactDetail(page);
 }
 

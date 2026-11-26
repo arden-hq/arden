@@ -1,6 +1,6 @@
 import type { ValueTable } from "@/lib/valueTable";
 import { useCallback, useState } from "react";
-import { invalidateMemoryArtifactCache } from "@/api/memoryArtifacts";
+import { invalidateMemoryPages } from "@/api/memoryArtifacts";
 import {
   previewWikiRename,
   renameWikiPage,
@@ -97,7 +97,7 @@ export function useWikiRename(onRenamed: (plan: WikiRenamePlan) => void): UseWik
           setStep({ ...review, changed: true });
           return;
         }
-        invalidateMemoryArtifactCache();
+        invalidateMemoryPages();
         setStep(null);
         onRenamed(plan);
       }, describe);

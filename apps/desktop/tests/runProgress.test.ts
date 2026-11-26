@@ -4,7 +4,6 @@ import { runActivityOf } from "@/stores/background-agent-domain";
 import type { RunProgress } from "@arden-hq/protocol/runs";
 import { createRunProgressStore, RUN_PROGRESS_TARGET } from "@/stores/run-progress";
 
-const SLOW_MS = 300;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function counted() {
@@ -28,34 +27,43 @@ function counted() {
 }
 
 describe("run progress checks", () => {
-  test("a push reloads the run within about 100ms, not at the slow interval", async () => {
+  test("a push reloads the run within about 100ms, and emits no blind periodic polls when idle", async () => {
     const source = counted();
     const store = createRunProgressStore({
       read: source.read,
-      visible: () => true,
-      intervalMs: SLOW_MS
+      visible: () => true
     });
-    const leave = store.subscribe("run", () => {}, null);
+    const leave = store.subscribe("run", () => {});
     await wait(30);
+    expect(source.reads()).toBe(1);
+    await wait(250);
     expect(source.reads()).toBe(1);
     store.invalidate({ kind: RUN_PROGRESS_TARGET.run, runId: "run" });
     await wait(180);
     expect(source.reads()).toBe(2);
+    await wait(250);
+    expect(source.reads()).toBe(2);
     leave();
   });
 
-  test("a push for another run leaves this run alone", async () => {
+  test("a push for another run leaves this run alone and visibility restore reloads", async () => {
+    let isVisible = true;
     const source = counted();
     const store = createRunProgressStore({
       read: source.read,
-      visible: () => true,
-      intervalMs: SLOW_MS
+      visible: () => isVisible
     });
-    const leave = store.subscribe("run", () => {}, null);
+    const leave = store.subscribe("run", () => {});
     await wait(30);
     store.invalidate({ kind: RUN_PROGRESS_TARGET.run, runId: "another" });
     await wait(180);
     expect(source.reads()).toBe(1);
+    isVisible = false;
+    store.visibilityChanged();
+    isVisible = true;
+    store.visibilityChanged();
+    await wait(30);
+    expect(source.reads()).toBe(2);
     leave();
   });
 });

@@ -6,8 +6,6 @@ import { useGoMenu } from "@/app/goMenu";
 import { useNativeNotifications } from "@/app/nativeNotifications";
 import { useNotchDecisions } from "@/app/notchDecisions";
 import { useAutomationEvents } from "@/features/automations";
-import { useActiveRuns } from "@/features/background-agents";
-import { prefetchMemoryWhenIdle } from "@/features/memory";
 import { useTaskResultToasts } from "@/hooks/useTaskResultToasts";
 import {
   handCaptureBridge,
@@ -17,7 +15,6 @@ import {
 } from "@/lib/desktop/bridge";
 import { useUpdateNotices } from "@/lib/desktop/appUpdate";
 import { useStore } from "@/stores";
-import { startPlanLimitsPolling } from "@/stores/plan-limits";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { useSubscription } from "@/lib/react/useSubscription";
@@ -37,20 +34,16 @@ export function useHash(): string {
 
 export function useAppServices(hash: string): { readonly retryLiveUpdates: () => void } {
   useOnMount(prefetchSettingsWhenIdle);
-  useOnMount(prefetchMemoryWhenIdle);
 
   useSubscription(() => {
     if (isTraceDemoHash(hash)) return;
     const stopPolling = startServerConnectionPolling();
-    const stopPlanLimits = startPlanLimitsPolling();
     void bootstrap();
     return () => {
       stopPolling();
-      stopPlanLimits();
     };
   }, [hash]);
 
-  useActiveRuns();
   const retryLiveUpdates = useAutomationEvents();
   useTaskResultToasts();
   useNativeNotifications();

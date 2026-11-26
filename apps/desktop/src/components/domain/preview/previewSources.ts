@@ -13,7 +13,7 @@ import { cutText } from "@arden-hq/std/text";
 import { fetchBinary, isApiStatus } from "@/api/core";
 import { fetchWorkPage } from "@/api/spaces";
 import { fetchSpaceDetail } from "@/actions/spaces/records";
-import { cachedMemoryPageVersion, readMemoryArtifactDetail } from "@/api/memoryArtifacts";
+import { readMemoryArtifactDetail } from "@/api/memoryArtifacts";
 import type { SessionListItem } from "@/api/types";
 import { resolveSessionRef } from "@/actions/session-roster";
 import { isAgentSession } from "@/domain/chat/sessionPresentation";
@@ -234,7 +234,7 @@ export function loadPreview(target: PreviewTarget): Promise<PreviewResult> {
       if (result?.kind === PREVIEW_DATA_KIND.agent) cache.delete(key);
       else {
         entry.settled = { result };
-        if (target.kind === PREVIEW_KIND.memory) entry.version = memoryStamp(target.path);
+        if (target.kind === PREVIEW_KIND.memory) entry.version = memoryStamp();
       }
     },
     () => cache.delete(key)
@@ -254,13 +254,12 @@ function fresh(target: PreviewTarget): CacheEntry | undefined {
   if (
     target.kind === PREVIEW_KIND.memory &&
     hit.settled &&
-    (hit.version === undefined || hit.version !== memoryStamp(target.path))
+    (hit.version === undefined || hit.version !== memoryStamp())
   )
     return undefined;
   return hit;
 }
 
-function memoryStamp(path: string): string | undefined {
-  const version = cachedMemoryPageVersion(path);
-  return version === undefined ? undefined : `${getState().memoryVaultVersion}:${version}`;
+function memoryStamp(): string {
+  return String(getState().memoryVaultVersion);
 }

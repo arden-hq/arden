@@ -10,7 +10,6 @@ import { loadPrefs } from "@/stores/prefs";
 import { ICON_STROKE, IconContext } from "@/components/iconContext";
 import { installMarkdownPerformanceConsole } from "@/lib/markdown/markdownPerformance";
 import { installMainThreadPerformanceConsole } from "@/lib/dom/mainThreadPerformance";
-import { paintBootCache, persistBootCache } from "@/actions/bootCache";
 import { reportFirstPaint } from "@/lib/desktop/bootMarks";
 
 const root = document.querySelector<HTMLDivElement>("#app");
@@ -21,9 +20,6 @@ installMarkdownPerformanceConsole();
 installMainThreadPerformanceConsole();
 installWindowPresentation();
 reportFirstPaint();
-
-paintBootCache();
-persistBootCache();
 
 createRoot(root).render(
   <StrictMode>

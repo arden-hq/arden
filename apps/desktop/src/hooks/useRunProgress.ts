@@ -5,18 +5,13 @@ import {
   subscribeRunProgress
 } from "@/stores/run-progress";
 
-const WATCH_INTERVAL_MS = 1_000;
-
-export function useRunProgress(
-  runId: string | null,
-  { watch = false }: { readonly watch?: boolean } = {}
-): ReturnType<typeof selectRunProgress> {
+export function useRunProgress(runId: string | null): ReturnType<typeof selectRunProgress> {
   const subscribe = useCallback(
     (listener: () => void) => {
       if (runId === null) return () => {};
-      return subscribeRunProgress(runId, listener, watch ? WATCH_INTERVAL_MS : null);
+      return subscribeRunProgress(runId, listener);
     },
-    [runId, watch]
+    [runId]
   );
   const getSnapshot = useCallback(
     () => (runId === null ? null : runProgressSnapshot(runId)),

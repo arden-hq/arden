@@ -11,7 +11,6 @@ import { SpaceName } from "@/components/domain/space-mark/SpaceName";
 import { useStore } from "@/stores";
 import { getUsageReportApi } from "@/api/usage";
 import { useCachedRead } from "@/hooks/useCachedRead";
-import { createReadCache } from "@/lib/data/readCache";
 import { Button } from "@/components/ui/Button";
 import { createTabs } from "@/components/ui/Tabs";
 import { Section, Stack } from "@/components/layout/Layout";
@@ -56,8 +55,12 @@ const GROUPS: ReadonlyArray<{ id: GroupBy; label: string }> = [
 ];
 const GroupTabs = createTabs<GroupBy>();
 
-const usageCache = createReadCache<{ readonly range: RangeDays; readonly report: UsageReport }>();
-const readUsage = async (range: RangeDays) => ({ range, report: await getUsageReportApi(range) });
+const readUsage = async (
+  range: RangeDays
+): Promise<{
+  readonly range: RangeDays;
+  readonly report: UsageReport;
+}> => ({ range, report: await getUsageReportApi(range) });
 
 interface BackgroundRow {
   readonly spaceId: string | null;
@@ -96,11 +99,11 @@ const SESSION_TYPE_LABEL: Record<SessionType, string> = {
 
 export function UsageTab(): React.JSX.Element {
   const closePanel = useStore((state) => state.closePanel);
-  const [range, setRange] = useState<RangeDays>(() => usageCache.get()?.range ?? 7);
+  const [range, setRange] = useState<RangeDays>(7);
   const [groupBy, setGroupBy] = useState<GroupBy>("source");
   const [focusDay, setFocusDay] = useState<string | null>(null);
   const [pickedKey, setPickedKey] = useState<string | null>(null);
-  const usage = useCachedRead(range, readUsage, { cache: usageCache });
+  const usage = useCachedRead(range, readUsage);
   const report = usage.value?.report ?? null;
   const error = usage.error?.message ?? null;
 

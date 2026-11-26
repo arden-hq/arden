@@ -23,8 +23,10 @@ import { useCachedRead } from "@/hooks/useCachedRead";
 import { useMutationState } from "@/hooks/useMutationState";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { ICON } from "@/lib/theme/icons";
-import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
-
+import { SESSION_RUN } from "@arden-hq/protocol/sessions";
+import { subscribeAutomationEvents } from "@/lib/data/automationEventTaps";
+import { AUTOMATION_EVENT_TYPE_2 } from "@/lib/protocolValues/events";
+import { useSubscription } from "@/lib/react/useSubscription";
 import {
   BROWSER_PROCEDURE_JOB_STATUS,
   BROWSER_PROCEDURE_STATUS
@@ -45,7 +47,18 @@ export function BrowserProcedures({ onClose }: { onClose: () => void }): ReactEl
   const data = read.value;
   const refresh = read.refresh;
 
-  useVisibilityPoll(() => void refresh(), 5_000, { runNow: false });
+  useSubscription(
+    () =>
+      subscribeAutomationEvents((event) => {
+        if (
+          event.type === AUTOMATION_EVENT_TYPE_2.sessionActivity &&
+          event.session.run.kind === SESSION_RUN.settled
+        ) {
+          void refresh();
+        }
+      }),
+    [refresh]
+  );
 
   return (
     <Dialog

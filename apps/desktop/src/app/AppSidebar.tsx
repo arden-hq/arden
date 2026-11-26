@@ -1,16 +1,12 @@
-import { fetchInbox } from "@/actions/inbox-view";
 import { AppMenu } from "@/components/workspace/AppMenu";
 import { SPACE_CARD_MARK_SIZE } from "@/components/domain/space-mark/SpaceMark";
 import { SidebarCard } from "@/components/workspace/SidebarCard";
 import { SidebarPlaceSlot } from "@/components/workspace/SidebarPlaceSlot";
 import { WorkspaceRail, WorkspaceRailFooter } from "@/components/workspace/WorkspaceRail";
-import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
 import { useStore } from "@/stores";
 import { SpacesPlace, SpaceTile, useSpaces, type SpaceItem } from "@/features/sessions";
 import { WORKSPACE_PANEL } from "@/stores/workspace";
 import { SIDEBAR_DOCK_SIDE } from "@/stores/pref-types";
-
-const INBOX_POLL_MS = 30_000;
 
 export function AppSidebar({
   collapsed,
@@ -19,7 +15,6 @@ export function AppSidebar({
   readonly collapsed: boolean;
   readonly settled: boolean;
 }): React.JSX.Element {
-  useVisibilityPoll(() => void fetchInbox(), INBOX_POLL_MS);
   return (
     <WorkspaceRail label="Sidebar">
       {!(collapsed && settled) && <SidebarBody />}
