@@ -51,9 +51,9 @@ export const makeChatRecovery = ({
   const sideRunsAwaitingApproval = Effect.fn("SqliteChatWriteStore.sideRunsAwaitingApproval")(
     function* (): Effect.fn.Return<ReadonlyArray<string>, ChatWriteFailure> {
       const rows = yield* sql<{ readonly run_id: string }>`SELECT DISTINCT run.run_id
-        FROM chat_runs run JOIN tool_approvals approval ON approval.run_id = run.run_id
-        WHERE run.status = 'pending' AND approval.status = 'pending'
-          AND approval.kind = 'tool_approval'
+        FROM chat_runs run JOIN pending_approvals approval ON approval.run_id = run.run_id
+        WHERE run.status = 'pending' AND approval.delivery_mode = 'pause'
+          AND approval.status = 'pending' AND approval.kind = 'tool_approval'
         ORDER BY run.run_id`.pipe(
         Effect.mapError((cause) =>
           writeError("interrupt_stranded", "storage", "Could not list older Side chat approvals", {

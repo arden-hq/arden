@@ -51,7 +51,9 @@ export class DeferredCalls extends Context.Service<
           approved: true as const,
           feedback: null,
           ...(call.grantStanding === undefined ? {} : { grantStanding: call.grantStanding }),
-          ...(call.data === undefined ? {} : { data: call.data })
+          ...(call.data === undefined ? {} : { data: call.data }),
+          ...(call.edited === undefined ? {} : { edited: call.edited }),
+          ...(call.alternative === undefined ? {} : { alternative: call.alternative })
         }
         const result = yield* Effect.promise(() =>
           run.executeDetachedTool(

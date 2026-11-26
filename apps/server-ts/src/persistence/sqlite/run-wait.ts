@@ -5,8 +5,9 @@ export const awaitingApproval = (
   sql: SqlClient.SqlClient,
   runId: Statement.Fragment
 ): Statement.Statement<Row> =>
-  sql`EXISTS (SELECT 1 FROM tool_approvals AS approval
-    WHERE approval.run_id = ${runId} AND approval.status = 'pending')`
+  sql`EXISTS (SELECT 1 FROM pending_approvals AS approval
+    WHERE approval.run_id = ${runId} AND approval.delivery_mode = 'pause'
+      AND approval.status = 'pending')`
 
 export const quotaPauseUntil = (
   sql: SqlClient.SqlClient,

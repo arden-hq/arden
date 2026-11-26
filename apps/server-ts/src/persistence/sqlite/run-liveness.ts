@@ -15,8 +15,9 @@ export const runOwnsLiveWork = (
 ): Statement.Statement<Row> => sql`(
   EXISTS (SELECT 1 FROM code_mode_scripts AS script
     WHERE script.origin_run_id = ${runId} AND script.status = 'running')
-  OR EXISTS (SELECT 1 FROM deferred_tool_calls AS card
-    WHERE card.run_id = ${runId} AND card.status IN ${openDeferredCallStatusList}))`
+  OR EXISTS (SELECT 1 FROM pending_approvals AS card
+    WHERE card.run_id = ${runId} AND card.delivery_mode = 'deferred'
+      AND card.status IN ${openDeferredCallStatusList}))`
 
 export const runHoldsWorkSql = (sql: SqlClient.SqlClient, alias: string): Statement.Fragment => {
   const run = runColumns(sql, alias)

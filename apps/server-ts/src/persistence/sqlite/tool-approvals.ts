@@ -94,7 +94,7 @@ export const ensurePendingToolApprovalInTransaction = Effect.fn(
       existing.tool_name === input.toolName
     ) {
       const reopened = yield* sql<{ readonly requested_at: string }>`
-        UPDATE tool_approvals
+        UPDATE pending_approvals
         SET action = ${input.action}, scope = ${input.scope}, preview = ${input.preview},
             diff = ${input.diff ?? null}, status = 'pending',
             requested_at = CASE WHEN ${requestedAt} > requested_at THEN ${requestedAt}
@@ -102,7 +102,7 @@ export const ensurePendingToolApprovalInTransaction = Effect.fn(
             resolved_at = NULL, expires_at = NULL, result_feedback = NULL,
             kind = ${input.kind}, payload_json = ${payloadJson}, resolution_json = NULL
         WHERE run_id = ${input.runId} AND tool_call_id = ${input.toolCallId}
-          AND kind = 'tool_approval' AND status = 'approved'
+          AND delivery_mode = 'pause' AND kind = 'tool_approval' AND status = 'approved'
         RETURNING requested_at
       `.pipe(
         Effect.mapError((cause) =>
@@ -163,12 +163,12 @@ export const ensurePendingToolApprovalInTransaction = Effect.fn(
   }
 
   yield* sql`
-    INSERT INTO tool_approvals (
-      run_id, session_id, tool_call_id, tool_name, action, scope,
+    INSERT INTO pending_approvals (
+      run_id, session_id, tool_call_id, delivery_mode, tool_name, action, scope,
       preview, diff, status, requested_at, resolved_at, expires_at,
       result_feedback, kind, payload_json, resolution_json
     ) VALUES (
-      ${input.runId}, ${input.sessionId}, ${input.toolCallId}, ${input.toolName},
+      ${input.runId}, ${input.sessionId}, ${input.toolCallId}, 'pause', ${input.toolName},
       ${input.action}, ${input.scope}, ${input.preview}, ${input.diff ?? null}, 'pending',
       ${requestedAt}, NULL, NULL, NULL, ${input.kind}, ${payloadJson}, NULL
     )

@@ -42,10 +42,10 @@ it("an Automation that stops ends the runs that work for it and their asks, neve
           arguments_json, changes_state, status, result_json, started_at, ended_at)
         VALUES ('woken-worker', 'session-woken-worker', 'card', 'exec_command', '{}', 1, 'paused', NULL, ${AT}, ${AT}),
           ('watch-run', 'session-watch-run', 'card', 'exec_command', '{}', 1, 'paused', NULL, ${AT}, ${AT})`
-      yield* sql`INSERT INTO deferred_tool_calls (run_id, session_id, tool_call_id, tool_name,
-          action, scope, arguments_json, changes_state, status, requested_at)
-        VALUES ('woken-worker', 'session-woken-worker', 'card', 'exec_command', 'run', 'shell', '{}', 1, 'pending', ${AT}),
-          ('watch-run', 'session-watch-run', 'card', 'exec_command', 'run', 'shell', '{}', 1, 'pending', ${AT})`
+      yield* sql`INSERT INTO pending_approvals (run_id, session_id, tool_call_id, delivery_mode,
+          tool_name, action, scope, arguments_json, changes_state, status, requested_at)
+        VALUES ('woken-worker', 'session-woken-worker', 'card', 'deferred', 'exec_command', 'run', 'shell', '{}', 1, 'pending', ${AT}),
+          ('watch-run', 'session-watch-run', 'card', 'deferred', 'exec_command', 'run', 'shell', '{}', 1, 'pending', ${AT})`
       yield* inUnitOfWork(
         revokeAutomationWork({
           sql,

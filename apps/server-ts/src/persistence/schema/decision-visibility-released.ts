@@ -1,6 +1,8 @@
 import { DECISION_ROUTE_SOURCE, type DecisionRouteSource } from "@arden-hq/protocol/chat"
+import { sessionAncestorsText } from "../sqlite/tree-walk.js"
+import { disposableForkSql } from "./fork-disposition.js"
 
-export const DECISION_SOURCE_TABLE: Readonly<Record<DecisionRouteSource, string>> = {
+const DECISION_SOURCE_TABLE: Readonly<Record<DecisionRouteSource, string>> = {
   run: "tool_approvals",
   deferred: "deferred_tool_calls"
 }
@@ -221,3 +223,104 @@ export const decisionCreatorRouteRebuild = {
     ...recipientTriggers(DECISION_ROUTE_SOURCE.deferred, 2)
   ]
 } as const
+
+const lineageWalkSql = (sourceId: "NEW.session_id"): string => `
+  WITH RECURSIVE ${sessionAncestorsText({
+    name: "lineage",
+    from: `SELECT session_id FROM sessions WHERE session_id = ${sourceId}`,
+    where: "child.session_type = 'agent'"
+  })}
+  SELECT node.session_id, node.session_type,
+    CASE WHEN node.session_type != 'agent' OR EXISTS (
+      SELECT 1 FROM sessions AS parent
+      JOIN chat_runs AS parent_run ON parent_run.run_id = node.parent_run_id
+        AND parent_run.session_id = parent.session_id
+      WHERE parent.session_id = node.parent_session_id
+    ) THEN 1 ELSE 0 END AS edge_valid
+  FROM lineage JOIN sessions AS node ON node.session_id = lineage.session_id`
+
+const walkCreatorRoute = (kind: DecisionRouteSource) => `UNION ALL
+      SELECT creator.session_id, 'automation_creator_v1'
+      FROM chat_runs AS asking
+      JOIN scheduled_tasks AS automation ON automation.task_id = COALESCE(
+          json_extract(asking.metadata_json, '$.run_policy.automation_id'),
+          json_extract(asking.metadata_json, '$.automation.task_id'))
+        AND automation.purpose = 'user_automation'
+      JOIN automation_instruction_revisions AS first ON first.revision_id = (
+        SELECT MIN(revision_id) FROM automation_instruction_revisions
+        WHERE task_id = automation.task_id)
+      JOIN chat_runs AS creating ON creating.run_id = first.source_run_id
+      JOIN sessions AS creator ON creator.session_id = COALESCE(
+          json_extract(creating.metadata_json, '$.run_policy.authority_session_id'),
+          creating.session_id)
+        AND creator.session_type = 'chat'
+      WHERE asking.run_id = NEW.run_id${kind === DECISION_ROUTE_SOURCE.run ? " AND NEW.kind = 'tool_approval'" : ""}
+        AND creator.session_id NOT IN (
+          SELECT session_id FROM (${lineageWalkSql("NEW.session_id")}))`
+
+const walkInsertRecipients = (kind: DecisionRouteSource) => {
+  const approvalRun = kind === DECISION_ROUTE_SOURCE.run ? "NEW.run_id" : "NULL"
+  const approvalCall = kind === DECISION_ROUTE_SOURCE.run ? "NEW.tool_call_id" : "NULL"
+  const deferredRun = kind === DECISION_ROUTE_SOURCE.deferred ? "NEW.run_id" : "NULL"
+  const deferredCall = kind === DECISION_ROUTE_SOURCE.deferred ? "NEW.tool_call_id" : "NULL"
+  const sideOutcome =
+    kind === DECISION_ROUTE_SOURCE.run
+      ? `UNION ALL
+      SELECT parent.session_id, 'side_outcome_recovery_v1'
+      FROM (${lineageWalkSql("NEW.session_id")}) AS lineage
+      JOIN session_fork_requests AS fork ON fork.child_session_id = lineage.session_id
+        AND fork.state = 'ready'
+        AND json_valid(fork.request_json)
+        AND ${disposableForkSql("fork")}
+      JOIN sessions AS parent ON parent.session_id = fork.source_session_id
+        AND parent.session_type = 'chat'
+      WHERE lineage.session_type = 'chat' AND NEW.kind = 'tool_outcome'`
+      : ""
+  return `INSERT INTO pending_decision_visibility (
+      viewer_session_id, source_kind, run_id, tool_call_id, source_session_id,
+      route_basis, approval_run_id, approval_tool_call_id,
+      deferred_run_id, deferred_tool_call_id)
+    SELECT routes.viewer_session_id, '${kind}', NEW.run_id, NEW.tool_call_id,
+      NEW.session_id, routes.route_basis,
+      ${approvalRun}, ${approvalCall}, ${deferredRun}, ${deferredCall}
+    FROM (SELECT lineage.session_id AS viewer_session_id,
+      CASE WHEN lineage.session_id = NEW.session_id THEN 'source_v1'
+        ELSE 'agent_delegation_v1' END AS route_basis
+      FROM (${lineageWalkSql("NEW.session_id")}) AS lineage
+      ${sideOutcome}
+      ${walkCreatorRoute(kind)}) AS routes
+    WHERE NEW.status = 'pending'`
+}
+
+const walkValidateLineage = `SELECT RAISE(ABORT, 'Invalid decision agent lineage')
+  FROM (SELECT COUNT(*) AS nodes,
+    SUM(CASE WHEN session_type != 'agent' THEN 1 ELSE 0 END) AS roots,
+    SUM(CASE WHEN edge_valid = 0 THEN 1 ELSE 0 END) AS invalid_edges
+    FROM (${lineageWalkSql("NEW.session_id")}))
+  WHERE nodes = 0 OR roots = 0 OR invalid_edges > 0`
+
+const walkRecipientTriggers = (kind: DecisionRouteSource) => {
+  const source = DECISION_SOURCE_TABLE[kind]
+  return [
+    `CREATE TRIGGER pending_decision_visibility_${kind}_insert
+      AFTER INSERT ON ${source} WHEN NEW.status = 'pending'
+      BEGIN ${walkValidateLineage}; ${walkInsertRecipients(kind)}; END`,
+    `CREATE TRIGGER pending_decision_visibility_${kind}_update
+      AFTER UPDATE OF status, session_id${kind === DECISION_ROUTE_SOURCE.run ? ", kind" : ""} ON ${source}
+      BEGIN
+        DELETE FROM pending_decision_visibility
+          WHERE source_kind = '${kind}' AND run_id = OLD.run_id
+            AND tool_call_id = OLD.tool_call_id;
+        DELETE FROM pending_decision_visibility_unresolved
+          WHERE source_kind = '${kind}' AND run_id = OLD.run_id
+            AND tool_call_id = OLD.tool_call_id;
+        ${walkValidateLineage.replace("WHERE nodes = 0 OR roots = 0 OR invalid_edges > 0", "WHERE NEW.status = 'pending' AND (nodes = 0 OR roots = 0 OR invalid_edges > 0)")};
+        ${walkInsertRecipients(kind)};
+      END`
+  ] as const
+}
+
+export const decisionRecipientTriggers = [
+  ...walkRecipientTriggers(DECISION_ROUTE_SOURCE.run),
+  ...walkRecipientTriggers(DECISION_ROUTE_SOURCE.deferred)
+] as const

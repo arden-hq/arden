@@ -215,9 +215,10 @@ export const makeAutomationRowReads = ({
     const waitingRows = yield* sql<{ readonly waiting_on: "approval" | "connection" }>`
       SELECT CASE WHEN approval.action = 'connection' THEN 'connection' ELSE 'approval' END AS waiting_on
       FROM automation_runs AS run
-      JOIN tool_approvals AS approval ON approval.run_id = run.chat_run_id
+      JOIN pending_approvals AS approval ON approval.run_id = run.chat_run_id
       WHERE run.task_id = ${row.task_id}
         AND run.status = 'running'
+        AND approval.delivery_mode = 'pause'
         AND approval.status = 'pending'
       ORDER BY run.id DESC, approval.requested_at
       LIMIT 1

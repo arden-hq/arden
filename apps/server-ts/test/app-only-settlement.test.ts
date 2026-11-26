@@ -111,13 +111,15 @@ const statusOf = (
   databasePath: string,
   runId: string,
   toolCallId: string,
-  table: "tool_approvals" | "deferred_tool_calls" = "tool_approvals"
+  deliveryMode: "pause" | "deferred" = "pause"
 ): unknown => {
   const database = new DatabaseSync(databasePath, { readOnly: true })
   try {
     return database
-      .prepare(`SELECT status FROM ${table} WHERE run_id = ? AND tool_call_id = ?`)
-      .get(runId, toolCallId)
+      .prepare(
+        "SELECT status FROM pending_approvals WHERE run_id = ? AND tool_call_id = ? AND delivery_mode = ?"
+      )
+      .get(runId, toolCallId, deliveryMode)
   } finally {
     database.close()
   }
@@ -127,12 +129,8 @@ const askedAt = (databasePath: string, runId: string, toolCallId: string): strin
   const database = new DatabaseSync(databasePath, { readOnly: true })
   try {
     const row = database
-      .prepare(
-        `SELECT requested_at FROM tool_approvals WHERE run_id = ? AND tool_call_id = ?
-         UNION ALL
-         SELECT requested_at FROM deferred_tool_calls WHERE run_id = ? AND tool_call_id = ?`
-      )
-      .get(runId, toolCallId, runId, toolCallId) as { readonly requested_at: string } | undefined
+      .prepare("SELECT requested_at FROM pending_approvals WHERE run_id = ? AND tool_call_id = ?")
+      .get(runId, toolCallId) as { readonly requested_at: string } | undefined
     return row?.requested_at
   } finally {
     database.close()
@@ -222,11 +220,11 @@ it("a card only the Arden app can grant is granted from the desktop, not from th
     expect(statusOf(databasePath, shop, "write")).toEqual({ status: "approved" })
 
     expect((await fromPhone(shop, "deferred-pay", true)).state).toBe("rejected")
-    expect(statusOf(databasePath, shop, "deferred-pay", "deferred_tool_calls")).toEqual({
+    expect(statusOf(databasePath, shop, "deferred-pay", "deferred")).toEqual({
       status: "pending"
     })
     expect((await fromPhone(shop, "deferred-pay-denied", false)).state).toBe("done")
-    expect(statusOf(databasePath, shop, "deferred-pay-denied", "deferred_tool_calls")).toEqual({
+    expect(statusOf(databasePath, shop, "deferred-pay-denied", "deferred")).toEqual({
       status: "rejected"
     })
 

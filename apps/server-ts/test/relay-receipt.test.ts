@@ -109,12 +109,8 @@ const askedAt = (databasePath: string, runId: string, toolCallId: string): strin
   const database = new DatabaseSync(databasePath, { readOnly: true })
   try {
     const row = database
-      .prepare(
-        `SELECT requested_at FROM tool_approvals WHERE run_id = ? AND tool_call_id = ?
-         UNION ALL
-         SELECT requested_at FROM deferred_tool_calls WHERE run_id = ? AND tool_call_id = ?`
-      )
-      .get(runId, toolCallId, runId, toolCallId) as { readonly requested_at: string }
+      .prepare("SELECT requested_at FROM pending_approvals WHERE run_id = ? AND tool_call_id = ?")
+      .get(runId, toolCallId) as { readonly requested_at: string }
     return row.requested_at
   } finally {
     database.close()
@@ -125,13 +121,15 @@ const cardStatus = (
   databasePath: string,
   runId: string,
   toolCallId = "write",
-  table: "tool_approvals" | "deferred_tool_calls" = "tool_approvals"
+  deliveryMode: "pause" | "deferred" = "pause"
 ): unknown => {
   const database = new DatabaseSync(databasePath, { readOnly: true })
   try {
     return database
-      .prepare(`SELECT status FROM ${table} WHERE run_id = ? AND tool_call_id = ?`)
-      .get(runId, toolCallId)
+      .prepare(
+        "SELECT status FROM pending_approvals WHERE run_id = ? AND tool_call_id = ? AND delivery_mode = ?"
+      )
+      .get(runId, toolCallId, deliveryMode)
   } finally {
     database.close()
   }
@@ -296,7 +294,7 @@ it("a decision keeps a result only for the relay's own running decide", async ()
       expect(
         (await decideCard(access.phoneCapability, phone.runId, "later", "decide-later")).status
       ).toBe(200)
-      expect(cardStatus(databasePath, phone.runId, "later", "deferred_tool_calls")).toEqual({
+      expect(cardStatus(databasePath, phone.runId, "later", "deferred")).toEqual({
         status: "approved"
       })
       expect(receiptOf(databasePath, "decide-later")).toEqual(done)
@@ -344,7 +342,7 @@ it("a decision that reaches Arden after the phone was told it failed settles not
       expect(cardStatus(databasePath, phone.runId)).toEqual({ status: "pending" })
       expect(receiptOf(databasePath, "decide-3")).toEqual(rejected)
       expect((await decideCard("later", "decide-later-3")).status).toBe(409)
-      expect(cardStatus(databasePath, phone.runId, "later", "deferred_tool_calls")).toEqual({
+      expect(cardStatus(databasePath, phone.runId, "later", "deferred")).toEqual({
         status: "pending"
       })
       expect(receiptOf(databasePath, "decide-later-3")).toEqual(rejected)

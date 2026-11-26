@@ -202,6 +202,7 @@ import { memoryContextStates } from "./0201_memory_context_states.js"
 import { retireStuckDeliveries } from "./0202_retire_stuck_deliveries.js"
 import { retireHomeLetter } from "./0203_retire_home_letter.js"
 import { automationPermissionRules } from "./0204_automation_permission_rules.js"
+import { pendingApprovals } from "./0205_pending_approvals.js"
 
 export const FOREIGN_KEY_CHECK = {
   enforced: "enforced",
@@ -426,7 +427,8 @@ export const migrations: ReadonlyArray<Migration> = [
   memoryContextStates,
   retireStuckDeliveries,
   retireHomeLetter,
-  automationPermissionRules
+  automationPermissionRules,
+  pendingApprovals
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

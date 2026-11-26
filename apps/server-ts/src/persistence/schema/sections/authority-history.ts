@@ -1,4 +1,5 @@
 import { AUTOMATION_PERMISSION_RULES_TRIGGERS } from "../../migrations/0204_automation_permission_rules.js"
+import { PENDING_APPROVAL_DECISION_TRIGGERS } from "../../migrations/0205_pending_approvals.js"
 import type { OperationalSchemaSection } from "../section.js"
 
 export const authorityHistorySchemaSection = {
@@ -128,31 +129,7 @@ export const authorityHistorySchemaSection = {
     )`,
     `CREATE INDEX idx_tool_approval_decisions_call
       ON tool_approval_decisions(run_id, tool_call_id, decision_id)`,
-    `CREATE TRIGGER tool_approval_decision_recorded AFTER UPDATE OF status ON tool_approvals
-      WHEN OLD.status = 'pending' AND NEW.status IN ('approved', 'rejected') AND NEW.kind = 'tool_approval' BEGIN
-      INSERT INTO tool_approval_decisions
-        (run_id, tool_call_id, session_id, tool_name, kind, status, requested_at, resolved_at, recorded_at)
-      VALUES (NEW.run_id, NEW.tool_call_id, NEW.session_id, NEW.tool_name, 'resolved',
-        NEW.status, NEW.requested_at, NEW.resolved_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
-    END`,
-    `CREATE TRIGGER tool_approval_decision_before_reuse BEFORE UPDATE OF status ON tool_approvals
-      WHEN OLD.status IN ('approved', 'rejected') AND NEW.status = 'pending' AND OLD.kind = 'tool_approval' BEGIN
-      INSERT INTO tool_approval_decisions
-        (run_id, tool_call_id, session_id, tool_name, kind, status, requested_at, resolved_at, recorded_at)
-      SELECT OLD.run_id, OLD.tool_call_id, OLD.session_id, OLD.tool_name, 'baseline',
-        OLD.status, OLD.requested_at, OLD.resolved_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-      WHERE NOT EXISTS (SELECT 1 FROM tool_approval_decisions
-        WHERE run_id = OLD.run_id AND tool_call_id = OLD.tool_call_id);
-    END`,
-    `CREATE TRIGGER tool_approval_decision_before_delete BEFORE DELETE ON tool_approvals
-      WHEN OLD.status IN ('approved', 'rejected') AND OLD.kind = 'tool_approval' BEGIN
-      INSERT INTO tool_approval_decisions
-        (run_id, tool_call_id, session_id, tool_name, kind, status, requested_at, resolved_at, recorded_at)
-      SELECT OLD.run_id, OLD.tool_call_id, OLD.session_id, OLD.tool_name, 'baseline',
-        OLD.status, OLD.requested_at, OLD.resolved_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-      WHERE NOT EXISTS (SELECT 1 FROM tool_approval_decisions
-        WHERE run_id = OLD.run_id AND tool_call_id = OLD.tool_call_id);
-    END`,
+    ...PENDING_APPROVAL_DECISION_TRIGGERS,
     `CREATE TRIGGER permission_changes_immutable BEFORE UPDATE ON permission_changes
       BEGIN SELECT RAISE(ABORT, 'Permission history is immutable'); END`,
     `CREATE TRIGGER question_decisions_immutable BEFORE UPDATE ON question_decisions

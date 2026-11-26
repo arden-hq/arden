@@ -157,9 +157,9 @@ const readNestedCalls = Effect.fn("ScriptJournal.nested")(function* (
   const rows = yield* sql<NestedRow>`
     SELECT call.tool_call_id, call.status,
            json_extract(call.result_json, '$.is_error') AS is_error,
-           EXISTS (SELECT 1 FROM tool_approvals AS decision
+           EXISTS (SELECT 1 FROM pending_approvals AS decision
              WHERE decision.run_id = call.run_id AND decision.tool_call_id = call.tool_call_id
-               AND decision.status = 'rejected') AS rejected,
+               AND decision.delivery_mode = 'pause' AND decision.status = 'rejected') AS rejected,
            ${callChange(sql)} AS change
     FROM tool_calls AS call
     WHERE call.run_id = ${origin.originRunId} AND call.tool_call_id IN ${scope}
@@ -350,8 +350,8 @@ export const makeScriptJournal = ({
     nestedCall: (input) => scriptNestedCall(reader, input),
     retryVerdict: (origin) => scriptRetryVerdict(reader, origin),
     awaitingDecision: (origin) => {
-      return reader<{ readonly present: number }>`SELECT 1 AS present FROM tool_approvals
-        WHERE run_id = ${origin.originRunId} AND status = 'pending'
+      return reader<{ readonly present: number }>`SELECT 1 AS present FROM pending_approvals
+        WHERE run_id = ${origin.originRunId} AND delivery_mode = 'pause' AND status = 'pending'
           AND tool_call_id IN ${descendantCalls(reader, origin.originRunId, origin.originToolCallId)}
         LIMIT 1`.pipe(
         Effect.map((rows) => rows.length > 0),

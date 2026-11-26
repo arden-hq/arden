@@ -212,8 +212,8 @@ export const makeToolApprovalResolveInTransaction = ({
         )
       }
       const ready = yield* sql<{ readonly count: number }>`
-  SELECT COUNT(*) AS count FROM tool_approvals
-  WHERE run_id = ${decision.runId} AND status = 'pending'
+  SELECT COUNT(*) AS count FROM pending_approvals
+  WHERE run_id = ${decision.runId} AND delivery_mode = 'pause' AND status = 'pending'
 `
       const resumable = yield* sql<{ readonly count: number }>`
   SELECT COUNT(*) AS count FROM chat_runs AS run
@@ -453,13 +453,13 @@ LIMIT 1
       )
     )
     const approvalUpdated = yield* sql<UpdatedToolRow>`
-UPDATE tool_approvals
+UPDATE pending_approvals
 SET status = ${decision.approved ? "approved" : "rejected"},
     resolved_at = ${timestamp},
     result_feedback = ${decision.feedback},
     resolution_json = ${resolutionJson}
 WHERE run_id = ${decision.runId} AND tool_call_id = ${decision.toolCallId}
-  AND status = 'pending'
+  AND delivery_mode = 'pause' AND status = 'pending'
 RETURNING status
         `.pipe(
       Effect.mapError((cause) =>
@@ -485,8 +485,8 @@ WHERE run_id = ${decision.runId} AND status = 'pending'
     )
     const siblings = yield* sql<{ readonly count: number }>`
 SELECT COUNT(*) AS count
-FROM tool_approvals
-WHERE run_id = ${decision.runId} AND status = 'pending'
+FROM pending_approvals
+WHERE run_id = ${decision.runId} AND delivery_mode = 'pause' AND status = 'pending'
         `.pipe(
       Effect.mapError((cause) =>
         toolError("resolve", "storage", "Could not check remaining tool approvals", decision, cause)

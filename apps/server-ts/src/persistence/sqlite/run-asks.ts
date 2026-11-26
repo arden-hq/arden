@@ -1,7 +1,9 @@
 import { Effect } from "effect"
 import type { SqlClient, Statement } from "effect/unstable/sql"
 import { closeQuestionInTransaction } from "./question-settle.js"
-import { openDeferredCallStatusList } from "./status-sets.js"
+import { openPendingApprovalSql } from "./status-sets.js"
+
+const CANCELLED_APPROVAL_RESOLUTION = '{"approved":false,"feedback":null}'
 
 export const hasOpenRunAsks = Effect.fn("RunAsks.hasOpen")(function* (
   sql: SqlClient.SqlClient,
@@ -10,8 +12,8 @@ export const hasOpenRunAsks = Effect.fn("RunAsks.hasOpen")(function* (
   const rows = yield* sql`SELECT 1 FROM run_questions
     WHERE run_id = ${runId} AND resolution IS NULL AND closed_at IS NULL
     UNION ALL
-    SELECT 1 FROM deferred_tool_calls
-    WHERE run_id = ${runId} AND status IN ${openDeferredCallStatusList}
+    SELECT 1 FROM pending_approvals
+    WHERE run_id = ${runId} AND ${openPendingApprovalSql()}
     LIMIT 1`
   return rows.length > 0
 })
@@ -31,7 +33,8 @@ export const closeRunAsks = Effect.fn("RunAsks.close")(function* (options: {
       timer: "cancelled",
       now
     })
-  yield* sql`UPDATE deferred_tool_calls SET status = 'rejected',
-      resolved_at = COALESCE(resolved_at, ${now})
-    WHERE run_id IN (${runs}) AND status IN ${openDeferredCallStatusList}`
+  yield* sql`UPDATE pending_approvals SET status = 'rejected',
+      resolved_at = COALESCE(resolved_at, ${now}),
+      resolution_json = COALESCE(resolution_json, ${CANCELLED_APPROVAL_RESOLUTION})
+    WHERE run_id IN (${runs}) AND ${openPendingApprovalSql()}`
 })

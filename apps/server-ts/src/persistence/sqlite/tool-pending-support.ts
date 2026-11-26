@@ -123,22 +123,13 @@ export const indexedVisibilityReady = Effect.fn("SqliteToolExecutionStore.indexe
     if (rows[0]?.finished_at == null) return false
     const unresolved = yield* db`
       WITH RECURSIVE sources(session_id, source_kind, decision_kind) AS (
-        SELECT source.session_id, 'run', source.kind
+        SELECT source.session_id,
+          CASE WHEN source.delivery_mode = 'deferred' THEN 'deferred' ELSE 'run' END,
+          source.kind
         FROM pending_decision_visibility_unresolved AS unresolved
-        JOIN tool_approvals AS source ON source.run_id = unresolved.run_id
+        JOIN pending_approvals AS source ON source.run_id = unresolved.run_id
           AND source.tool_call_id = unresolved.tool_call_id
-        WHERE unresolved.source_kind = 'run' AND source.status = 'pending'
-          AND CASE WHEN json_valid(source.payload_json) THEN ${
-            operation === PENDING_DECISION_OPERATION.connections
-              ? db`json_extract(source.payload_json, '$.approval_data._tag') = 'ConnectionRequired'`
-              : db`COALESCE(json_extract(source.payload_json, '$.approval_data._tag'), '') != 'ConnectionRequired'`
-          } ELSE 1 END
-        UNION ALL
-        SELECT source.session_id, 'deferred', 'tool_approval'
-        FROM pending_decision_visibility_unresolved AS unresolved
-        JOIN deferred_tool_calls AS source ON source.run_id = unresolved.run_id
-          AND source.tool_call_id = unresolved.tool_call_id
-        WHERE unresolved.source_kind = 'deferred' AND source.status = 'pending'
+        WHERE source.status = 'pending'
           AND CASE WHEN json_valid(source.payload_json) THEN ${
             operation === PENDING_DECISION_OPERATION.connections
               ? db`json_extract(source.payload_json, '$.approval_data._tag') = 'ConnectionRequired'`

@@ -230,8 +230,9 @@ export const loadSettledRunToolExecutionsInTransaction = Effect.fn(
     SELECT call.tool_call_id, call.tool_name, call.arguments_json, call.changes_state,
            call.result_json, call.ended_at,
            EXISTS (
-             SELECT 1 FROM tool_approvals AS approval
+             SELECT 1 FROM pending_approvals AS approval
              WHERE approval.run_id = call.run_id AND approval.tool_call_id = call.tool_call_id
+               AND approval.delivery_mode = 'pause'
                AND approval.kind = 'tool_outcome' AND approval.status IN ${answeredApprovalStatusList}
            ) AS confirmed_outcome
     FROM tool_calls AS call
@@ -424,11 +425,12 @@ export const settleUnstartedToolWorkForTerminalInTransaction = Effect.fn(
     )
   )
   yield* sql`
-    UPDATE tool_approvals
+    UPDATE pending_approvals
     SET status = 'rejected', resolved_at = ${endedAt},
         result_feedback = ${feedback},
         resolution_json = ${resolutionJson}
-    WHERE run_id = ${runId} AND kind = 'tool_approval' AND status = 'pending'
+    WHERE run_id = ${runId} AND delivery_mode = 'pause' AND kind = 'tool_approval'
+      AND status = 'pending'
       AND tool_call_id IN ${sql.in(settling.map((row) => row.tool_call_id))}
   `.pipe(
     Effect.mapError((cause) =>

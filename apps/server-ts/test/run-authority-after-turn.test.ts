@@ -53,10 +53,10 @@ const seedApprovedCard = (sql: SqlClient.SqlClient, runId: string) =>
         arguments_json, changes_state, status, result_json, started_at, ended_at)
       VALUES (${runId}, 'session-1', 'card', 'calendar_create_event', '{}', 1, 'paused', NULL,
         ${AT}, ${AT})`
-    yield* sql`INSERT INTO deferred_tool_calls (run_id, session_id, tool_call_id, tool_name,
-        action, scope, arguments_json, changes_state, status, requested_at, resolved_at)
-      VALUES (${runId}, 'session-1', 'card', 'calendar_create_event', 'write', 'calendar', '{}',
-        1, 'approved', ${AT}, ${ENDED})`
+    yield* sql`INSERT INTO pending_approvals (run_id, session_id, tool_call_id, delivery_mode,
+        tool_name, action, scope, arguments_json, changes_state, status, requested_at, resolved_at)
+      VALUES (${runId}, 'session-1', 'card', 'deferred', 'calendar_create_event', 'write',
+        'calendar', '{}', 1, 'approved', ${AT}, ${ENDED})`
   })
 
 const seedPendingCard = (sql: SqlClient.SqlClient, runId: string) =>
@@ -65,10 +65,10 @@ const seedPendingCard = (sql: SqlClient.SqlClient, runId: string) =>
         arguments_json, changes_state, status, result_json, started_at, ended_at)
       VALUES (${runId}, 'session-1', 'card', 'calendar_create_event', '{}', 1, 'paused', NULL,
         ${AT}, ${AT})`
-    yield* sql`INSERT INTO deferred_tool_calls (run_id, session_id, tool_call_id, tool_name,
-        action, scope, arguments_json, changes_state, status, requested_at)
-      VALUES (${runId}, 'session-1', 'card', 'calendar_create_event', 'write', 'calendar', '{}',
-        1, 'pending', ${AT})`
+    yield* sql`INSERT INTO pending_approvals (run_id, session_id, tool_call_id, delivery_mode,
+        tool_name, action, scope, arguments_json, changes_state, status, requested_at)
+      VALUES (${runId}, 'session-1', 'card', 'deferred', 'calendar_create_event', 'write',
+        'calendar', '{}', 1, 'pending', ${AT})`
   })
 
 const fencedRuns = (sql: SqlClient.SqlClient) =>
@@ -236,7 +236,7 @@ it("Stop on a Run whose turn ended stops its script, closes its approved card an
         stopped: stopped.runIds,
         after: yield* runGoogleAccounts(sql, "turn-ended", "calendar"),
         script: yield* sql`SELECT status FROM code_mode_scripts`,
-        card: yield* sql`SELECT status FROM deferred_tool_calls`,
+        card: yield* sql`SELECT status FROM pending_approvals WHERE delivery_mode = 'deferred'`,
         fenced: yield* fencedRuns(sql)
       }
     })

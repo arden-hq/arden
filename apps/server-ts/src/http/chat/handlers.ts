@@ -254,13 +254,14 @@ export const ChatHandlers = HttpApiBuilder.group(
             fields.askedAt === undefined
           )
             return Effect.fail(new StoreInvalid({ detail: PHONE_NEEDS_UPDATE }))
+          const choices = cardChoices(fields, toolRegistry)
           return refuseAppOnlyGrant({ ...payload, approved: fields.approved })
             .pipe(
               Effect.andThen(
                 deferred.decide({
                   runId: payload.run_id,
                   toolCallId: payload.tool_id,
-                  ...fields,
+                  ...choices,
                   ...(commandId === undefined ? {} : { commandId })
                 })
               )
@@ -273,7 +274,7 @@ export const ChatHandlers = HttpApiBuilder.group(
                   : message.resolveTool({
                       runId: payload.run_id,
                       toolId: payload.tool_id,
-                      ...cardChoices(fields, toolRegistry),
+                      ...choices,
                       ...(commandId === undefined ? {} : { commandId })
                     })
               ),

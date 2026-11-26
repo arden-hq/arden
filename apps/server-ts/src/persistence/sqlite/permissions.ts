@@ -284,12 +284,13 @@ export const makePermissionStore = ({
       readonly offer: OfferHistory["offer"] | null
     }>`
       SELECT
-        (SELECT COUNT(*) FROM tool_approvals AS approval
+        (SELECT COUNT(*) FROM pending_approvals AS approval
           WHERE approval.session_id = run.session_id AND approval.tool_name = ${toolName}
             AND (${origin} IS NULL
               OR (json_extract(approval.payload_json, '$.approval_data.origin') = ${origin}
                 AND json_extract(approval.payload_json, '$.approval_data.reviewer') IS NOT 'user'))
-            AND approval.kind = 'tool_approval' AND approval.status = 'approved') AS approvals,
+            AND approval.delivery_mode = 'pause' AND approval.kind = 'tool_approval'
+            AND approval.status = 'approved') AS approvals,
         (SELECT CASE
             WHEN offer.decision = 'no' THEN 'declined'
             WHEN offer.decision IS NOT NULL THEN 'saved'

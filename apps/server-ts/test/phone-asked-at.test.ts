@@ -95,7 +95,7 @@ const card = (databasePath: string, runId: string, toolCallId: string) => {
   try {
     return database
       .prepare(
-        "SELECT status, requested_at FROM tool_approvals WHERE run_id = ? AND tool_call_id = ?"
+        "SELECT status, requested_at FROM pending_approvals WHERE run_id = ? AND tool_call_id = ?"
       )
       .get(runId, toolCallId) as { readonly status: string; readonly requested_at: string }
   } finally {

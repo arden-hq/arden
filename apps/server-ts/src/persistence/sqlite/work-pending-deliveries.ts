@@ -210,9 +210,9 @@ export const makePendingDeliveries = ({
             WHERE run.session_id = json_extract(delivery.payload, '$.sessionId')
               AND run.status IN ${activeRunStatusList}
               AND (run.status = 'pending' OR NOT (${steersRun(sql, sql`delivery.payload`, sql`run.run_id`)})))
-          OR EXISTS (SELECT 1 FROM tool_approvals AS approval
+          OR EXISTS (SELECT 1 FROM pending_approvals AS approval
             WHERE approval.session_id = json_extract(delivery.payload, '$.sessionId')
-              AND approval.status = 'pending')
+              AND approval.delivery_mode = 'pause' AND approval.status = 'pending')
         )`
           const blockedEvents = yield* Effect.forEach(
             blocked,
@@ -278,8 +278,9 @@ export const makePendingDeliveries = ({
           WHERE run.session_id = json_extract(delivery.payload, '$.sessionId')
             AND run.status IN ${activeRunStatusList}
             AND (run.status = 'pending' OR NOT (${steersRun(sql, sql`delivery.payload`, sql`run.run_id`)})))
-        AND NOT EXISTS (SELECT 1 FROM tool_approvals AS approval
-          WHERE approval.session_id = json_extract(delivery.payload, '$.sessionId') AND approval.status = 'pending')
+        AND NOT EXISTS (SELECT 1 FROM pending_approvals AS approval
+          WHERE approval.session_id = json_extract(delivery.payload, '$.sessionId')
+            AND approval.delivery_mode = 'pause' AND approval.status = 'pending')
         AND NOT (COALESCE(json_extract(delivery.payload, '$.progress'), 0) = 1
           AND EXISTS (SELECT 1 FROM chat_runs AS child
             WHERE child.run_id = json_extract(delivery.payload, '$.runIds[0]')

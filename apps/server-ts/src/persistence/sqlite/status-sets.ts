@@ -72,6 +72,12 @@ export const touchingToolStatusList = statusList([
 ] as const satisfies ReadonlyArray<ToolStatus>)
 
 export const openDeferredCallStatusList = statusList(["pending", "approved"])
+export const openPendingApprovalSql = (alias?: string): Statement.Fragment =>
+  Statement.fragment([
+    Statement.literal(
+      `(${runColumn(alias, "status")} = 'pending' OR (${runColumn(alias, "delivery_mode")} = 'deferred' AND ${runColumn(alias, "status")} = 'approved'))`
+    )
+  ])
 export const followUpRecordableStatusList = statusList(["approved", "rejected"])
 export const answeredApprovalStatusList = statusList(["approved", "rejected"])
 export const openProposalStatusList = statusList(["offered", "held"])

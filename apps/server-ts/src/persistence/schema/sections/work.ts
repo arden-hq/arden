@@ -4,6 +4,7 @@ import {
   SPACE_JOB_KEYS_TABLE,
   TASK_JOB_KEY_TRIGGER
 } from "../../migrations/0190_space_job_keys.js"
+import { TASK_REVOKE_ATTEMPTS_TRIGGER } from "../../migrations/0205_pending_approvals.js"
 
 export const workSchemaSection = {
   name: "work",
@@ -82,26 +83,7 @@ export const workSchemaSection = {
       CHECK((blocked = 1 AND waiting_on IN ('you', 'external')) OR (blocked = 0 AND waiting_on IS NULL)),
       CHECK(runs_in = 'background' OR home_session_id IS NOT NULL)
     )`,
-    `CREATE TRIGGER task_revoke_attempts AFTER UPDATE OF status, owner ON space_tasks
-      WHEN (NEW.status <> OLD.status AND NEW.status <> 'open')
-        OR NEW.owner <> OLD.owner
-      BEGIN
-        UPDATE space_tasks SET generation = OLD.generation + 1 WHERE item_id = NEW.item_id;
-        UPDATE run_questions SET closed_at = NEW.updated_at
-          WHERE resolution IS NULL AND closed_at IS NULL
-            AND (NEW.status IN ('done', 'cancelled') OR NEW.owner <> OLD.owner)
-            AND run_id IN (SELECT run_id FROM chat_runs
-              WHERE json_extract(metadata_json, '$.run_context.task.item_id') = NEW.item_id);
-        UPDATE deferred_tool_calls SET status = 'rejected', resolved_at = NEW.updated_at
-          WHERE status = 'pending'
-            AND (NEW.status IN ('done', 'cancelled') OR NEW.owner <> OLD.owner)
-            AND run_id IN (SELECT run_id FROM chat_runs
-              WHERE json_extract(metadata_json, '$.run_context.task.item_id') = NEW.item_id);
-        UPDATE automation_deliveries SET status = 'discarded',
-          payload = json_set(payload, '$.withdrawal', json_object('at', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'reason', 'task_changed'))
-          WHERE status = 'pending' AND json_extract(payload, '$.kind') = 'answer'
-            AND json_extract(payload, '$.context.task.item_id') = NEW.item_id;
-      END`,
+    TASK_REVOKE_ATTEMPTS_TRIGGER,
     `CREATE TRIGGER space_revoke_task_attempts AFTER UPDATE OF archived_at, inference_policy ON spaces
       WHEN (NEW.archived_at IS NOT NULL AND OLD.archived_at IS NULL)
         OR (json_extract(OLD.inference_policy, '$.enabled') = 1 AND json_extract(NEW.inference_policy, '$.enabled') = 0)

@@ -142,10 +142,10 @@ export const makeToolExecutions = ({
               deferredCallId === undefined
                 ? []
                 : yield* sql<{ readonly present: number }>`
-              SELECT 1 AS present FROM deferred_tool_calls
+              SELECT 1 AS present FROM pending_approvals
               WHERE run_id = ${identity.runId} AND session_id = ${identity.sessionId}
                 AND tool_call_id = ${deferredCallId} AND tool_name = ${identity.toolName}
-                AND status = 'approved'
+                AND delivery_mode = 'deferred' AND status = 'approved'
               LIMIT 1
             `.pipe(
                     Effect.mapError((cause) =>
