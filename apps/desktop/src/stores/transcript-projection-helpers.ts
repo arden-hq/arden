@@ -149,116 +149,76 @@ function setActiveAssistantMessageId(
   context.update({ ...context.state, activeAssistantMessageId });
 }
 
-export function ensureAssistantMessage(
+export const ASSISTANT_UPSERT_MODE = {
+  start: "start",
+  delta: "delta",
+  replace: "replace"
+} as const;
+
+export function upsertAssistantMessage(
   context: ProjectionContext,
-  id: string,
-  startedAt: number,
-  suppressEntryMotion: boolean
+  input: {
+    readonly id: string;
+    readonly startedAt: number;
+    readonly suppressEntryMotion: boolean;
+  } & (
+    | { readonly mode: typeof ASSISTANT_UPSERT_MODE.start }
+    | { readonly mode: typeof ASSISTANT_UPSERT_MODE.delta; readonly delta: string }
+    | { readonly mode: typeof ASSISTANT_UPSERT_MODE.replace; readonly content: string }
+  )
 ): void {
   const state = context.getTarget();
+  const { id, startedAt, suppressEntryMotion } = input;
   setActiveAssistantMessageId(context, id);
   const existing = state.messages.get(id);
+  const incomingText =
+    input.mode === ASSISTANT_UPSERT_MODE.delta
+      ? input.delta
+      : input.mode === ASSISTANT_UPSERT_MODE.replace
+        ? input.content
+        : "";
   if (existing?.role === UI_ROLE.assistant) {
     if (
+      input.mode !== ASSISTANT_UPSERT_MODE.start &&
+      existing.content.trim().length === 0 &&
+      incomingText.trim().length > 0
+    ) {
+      endActivity(state);
+    }
+    const nextContent =
+      input.mode === ASSISTANT_UPSERT_MODE.delta
+        ? existing.content + input.delta
+        : input.mode === ASSISTANT_UPSERT_MODE.replace
+          ? input.content
+          : existing.content;
+    const reopenTurn =
+      input.mode !== ASSISTANT_UPSERT_MODE.replace && existing.turn?.endedAt != null;
+    if (
+      input.mode === ASSISTANT_UPSERT_MODE.delta ||
+      existing.content !== nextContent ||
       !existing.sourceMessageId ||
       (!existing.turnId && state.currentTurnId) ||
-      existing.turn?.endedAt != null
+      reopenTurn
     ) {
       state.mutateMessage(id, {
-        sourceMessageId: existing.sourceMessageId ?? id,
-        ...(existing.turn ? { turn: { ...existing.turn, endedAt: null, durationMs: null } } : {}),
-        ...(state.currentTurnId === null ? {} : { turnId: state.currentTurnId })
-      });
-    }
-    return;
-  }
-
-  state.appendMessage(
-    assistantRow({
-      id,
-      turnId: state.currentTurnId,
-      sourceMessageId: id,
-      content: "",
-      turn: turnMeta({ startedAt, endedAt: null, durationMs: null }),
-      suppressEntryMotion
-    })
-  );
-}
-
-export function appendAssistantDelta(
-  context: ProjectionContext,
-  id: string,
-  delta: string,
-  startedAt: number,
-  suppressEntryMotion: boolean
-): void {
-  const state = context.getTarget();
-  setActiveAssistantMessageId(context, id);
-  const existing = state.messages.get(id);
-  if (existing?.role === UI_ROLE.assistant) {
-    if (existing.content.trim().length === 0 && delta.trim().length > 0) {
-      endActivity(state);
-    }
-    state.mutateMessage(id, {
-      content: existing.content + delta,
-      ...(existing.turn?.endedAt != null
-        ? { turn: { ...existing.turn, endedAt: null, durationMs: null } }
-        : {}),
-      sourceMessageId: existing.sourceMessageId ?? id,
-      ...(state.currentTurnId === null ? {} : { turnId: state.currentTurnId })
-    });
-    return;
-  }
-
-  endActivity(state);
-  state.appendMessage(
-    assistantRow({
-      id,
-      turnId: state.currentTurnId,
-      sourceMessageId: id,
-      content: delta,
-      turn: turnMeta({ startedAt, endedAt: null, durationMs: null }),
-      suppressEntryMotion
-    })
-  );
-}
-
-export function reconcileAssistantContent(
-  context: ProjectionContext,
-  id: string,
-  content: string,
-  startedAt: number,
-  suppressEntryMotion: boolean
-): void {
-  const state = context.getTarget();
-  setActiveAssistantMessageId(context, id);
-  const existing = state.messages.get(id);
-  if (existing?.role === UI_ROLE.assistant) {
-    if (existing.content.trim().length === 0 && content.trim().length > 0) {
-      endActivity(state);
-    }
-    if (
-      existing.content !== content ||
-      !existing.sourceMessageId ||
-      (!existing.turnId && state.currentTurnId)
-    ) {
-      state.mutateMessage(id, {
-        content,
+        ...(input.mode === ASSISTANT_UPSERT_MODE.start ? {} : { content: nextContent }),
+        ...(reopenTurn && existing.turn
+          ? { turn: { ...existing.turn, endedAt: null, durationMs: null } }
+          : {}),
         sourceMessageId: existing.sourceMessageId ?? id,
         ...(state.currentTurnId === null ? {} : { turnId: state.currentTurnId })
       });
     }
     return;
   }
-  if (content.length === 0) return;
-
-  endActivity(state);
+  if (input.mode === ASSISTANT_UPSERT_MODE.replace && input.content.length === 0) return;
+  if (input.mode !== ASSISTANT_UPSERT_MODE.start) endActivity(state);
   state.appendMessage(
     assistantRow({
       id,
       turnId: state.currentTurnId,
       sourceMessageId: id,
-      content,
+      content: incomingText,
       turn: turnMeta({ startedAt, endedAt: null, durationMs: null }),
       suppressEntryMotion
     })
@@ -345,36 +305,28 @@ export function activityItemFromPending(id: string, pending: PendingToolCall): A
   });
 }
 
-export function activityPatchFromPending(pending: PendingToolCall): ActivityItemPatch {
-  const projected = projectToolCallArguments(pending.argsBuffer, pending.displayTitle);
-  const patch: ActivityItemPatch = {
-    target: formatCallTarget(
-      pending.name,
-      projected.args || "{}",
-      pending.displayName ?? undefined
-    ),
-    args: projected.args,
-    displayTitle: projected.displayTitle,
-    startedAt: pending.startedAt,
-    parentToolId: pending.parentId
-  };
-  if (pending.semanticKind) patch.semanticKind = pending.semanticKind;
-  if (pending.displayName) patch.displayName = pending.displayName;
-  return patch;
-}
-
-function activityPatchFromItem(item: ActivityItem): ActivityItemPatch {
-  const patch: ActivityItemPatch = {
+function activityFieldsFromItem(item: ActivityItem): ActivityItemPatch {
+  return {
     target: item.target,
     args: item.args,
     displayTitle: item.displayTitle,
     parentToolId: item.parentToolId,
+    ...(item.semanticKind ? { semanticKind: item.semanticKind } : {}),
+    ...(item.displayName ? { displayName: item.displayName } : {})
+  };
+}
+
+export function activityPatchFromPending(item: ActivityItem): ActivityItemPatch {
+  return { ...activityFieldsFromItem(item), startedAt: item.startedAt };
+}
+
+function activityPatchFromItem(item: ActivityItem): ActivityItemPatch {
+  return {
+    ...activityFieldsFromItem(item),
     semanticKind: item.semanticKind,
     childAgent: item.semanticKind === SEMANTIC_KIND.agent ? item.childAgent : null,
     sourceRefs: item.sourceRefs
   };
-  if (item.displayName) patch.displayName = item.displayName;
-  return patch;
 }
 
 export function appendActivityItemImmediately(

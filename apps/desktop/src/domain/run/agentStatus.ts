@@ -27,12 +27,6 @@ function known(status: string): status is BackgroundAgentStatus {
   return Object.hasOwn(AGENT_STATUS, status);
 }
 
-export function parseAgentStatus(
-  status: string | null | undefined
-): BackgroundAgentStatus | undefined {
-  return status != null && known(status) ? status : undefined;
-}
-
 export function isActiveAgentStatus(status: BackgroundAgentStatus): boolean {
   return AGENT_STATUS[status].active;
 }

@@ -14,7 +14,8 @@ import {
   type SessionRun
 } from "@arden-hq/protocol/sessions";
 import { isSystemRun } from "@arden-hq/protocol/views";
-import { isActiveAgentStatus, parseAgentStatus } from "@/domain/run/agentStatus";
+import { isActiveAgentStatus } from "@/domain/run/agentStatus";
+import { replaceEqualDeep } from "@/lib/data/structuralSharing";
 import {
   type ActivityItem,
   type BackgroundAgent,
@@ -127,11 +128,10 @@ export function reduceBackgroundAgentUpsert(
     return state;
   const next: BackgroundAgent = {
     ...prev,
-    ...agent,
-    status: normalizeBackgroundAgentStatus(agent.status)
+    ...agent
   };
 
-  if (prev && isEquivalentBackgroundAgent(prev, next) && prev.updatedAt === next.updatedAt) {
+  if (prev && replaceEqualDeep(prev, next) === prev) {
     return state;
   }
 
@@ -142,28 +142,6 @@ export function reduceBackgroundAgentUpsert(
       [key]: next
     }
   };
-}
-
-function isEquivalentBackgroundAgent(prev: BackgroundAgent, next: BackgroundAgent): boolean {
-  return (
-    prev.taskId === next.taskId &&
-    prev.activeRunId === next.activeRunId &&
-    prev.latestRunId === next.latestRunId &&
-    prev.latestEventSequence === next.latestEventSequence &&
-    prev.spaceId === next.spaceId &&
-    prev.agentRef === next.agentRef &&
-    prev.sessionId === next.sessionId &&
-    prev.childSessionId === next.childSessionId &&
-    prev.command === next.command &&
-    prev.status === next.status &&
-    prev.currentActivity?.sequence === next.currentActivity?.sequence &&
-    prev.currentActivity?.run_id === next.currentActivity?.run_id &&
-    prev.parentToolCallId === next.parentToolCallId &&
-    prev.parentStepToolCallId === next.parentStepToolCallId &&
-    prev.parentRunId === next.parentRunId &&
-    prev.parentTurnId === next.parentTurnId &&
-    prev.createdAt === next.createdAt
-  );
 }
 
 const activityText = (text: ActivityText): string | null =>
@@ -283,16 +261,6 @@ export function reduceBackgroundAgentsFromSessions(
     ...state,
     rows
   };
-}
-
-const LEGACY_RUNNING_STATUSES: ReadonlySet<unknown> = new Set(["activity", "started"]);
-
-function normalizeBackgroundAgentStatus(
-  status: BackgroundAgentStatus | string | null | undefined
-): BackgroundAgentStatus {
-  const known = parseAgentStatus(status);
-  if (known !== undefined) return known;
-  return LEGACY_RUNNING_STATUSES.has(status) ? "running" : "interrupted";
 }
 
 export function findBackgroundAgentForActivityItem(

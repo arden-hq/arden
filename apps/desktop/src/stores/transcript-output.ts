@@ -18,20 +18,19 @@ import { toolDataOf } from "@/stores/tool-result-event";
 import { applyTranscriptUiEvent } from "@/stores/transcript-ui-event";
 import { reasoningRow } from "@/stores/ui-message";
 import {
+  ASSISTANT_UPSERT_MODE,
   activityInsertAnchor,
   activityItemFromPending,
   activityPatchFromPending,
   appendActivityItemImmediately,
-  appendAssistantDelta,
   assistantIdFrom,
   createProjectionContext,
   endActivity,
-  ensureAssistantMessage,
   conversationPresentation,
   mergeOrBufferActivityPatch,
   onCurrentPhase,
-  reconcileAssistantContent,
-  takePendingResultPatch
+  takePendingResultPatch,
+  upsertAssistantMessage
 } from "@/stores/transcript-projection-helpers";
 import type {
   PendingToolCall,
@@ -111,28 +110,33 @@ export function applyTranscriptOutput(
   };
   switch (event.type) {
     case SERVER_EVENT_TYPE.TEXT_MESSAGE_START:
-      ensureAssistantMessage(context, assistantIdFrom(event.message_id), ts, suppressEntryMotion);
+      upsertAssistantMessage(context, {
+        id: assistantIdFrom(event.message_id),
+        startedAt: ts,
+        suppressEntryMotion,
+        mode: ASSISTANT_UPSERT_MODE.start
+      });
       break;
 
     case SERVER_EVENT_TYPE.TEXT_MESSAGE_CONTENT:
-      appendAssistantDelta(
-        context,
-        assistantIdFrom(event.message_id),
-        event.delta,
-        ts,
-        suppressEntryMotion
-      );
+      upsertAssistantMessage(context, {
+        id: assistantIdFrom(event.message_id),
+        startedAt: ts,
+        suppressEntryMotion,
+        mode: ASSISTANT_UPSERT_MODE.delta,
+        delta: event.delta
+      });
       break;
 
     case SERVER_EVENT_TYPE.TEXT_MESSAGE_END: {
       if (event.closure.kind === MESSAGE_CLOSURE.complete) {
-        reconcileAssistantContent(
-          context,
-          assistantIdFrom(event.message_id),
-          event.closure.content,
-          ts,
-          suppressEntryMotion
-        );
+        upsertAssistantMessage(context, {
+          id: assistantIdFrom(event.message_id),
+          startedAt: ts,
+          suppressEntryMotion,
+          mode: ASSISTANT_UPSERT_MODE.replace,
+          content: event.closure.content
+        });
       }
       const id = assistantIdFrom(event.message_id);
       const message = getTarget().messages.get(id);
@@ -345,8 +349,8 @@ export function applyTranscriptOutput(
       const item = activityItemFromPending(itemId, pending);
       const pendingPatch = takePendingResultPatch(context, item.id);
       const patch = pendingPatch
-        ? { ...activityPatchFromPending(pending), ...pendingPatch }
-        : activityPatchFromPending(pending);
+        ? { ...activityPatchFromPending(item), ...pendingPatch }
+        : activityPatchFromPending(item);
       s.mergeActivityItem(item.id, patch);
       break;
     }
