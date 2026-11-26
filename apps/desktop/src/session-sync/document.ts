@@ -1,18 +1,7 @@
-import {
-  isRunTerminalEvent,
-  MESSAGE_CLOSURE,
-  RUNTIME_RUN,
-  type HistoryResponse
-} from "@arden-hq/protocol/chat";
+import { isRunTerminalEvent, RUNTIME_RUN, type HistoryResponse } from "@arden-hq/protocol/chat";
 import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 import { isForegroundRunStatus } from "@arden-hq/protocol/runs";
 import { nextReadingRunId } from "@/lib/readingMessage";
-import {
-  LIVE_TOOL_OUTPUT_HEAD_CHARS,
-  LIVE_TOOL_OUTPUT_MAX_CHARS
-} from "@/domain/activity/toolOutput";
-import { codeModeTraceFromData } from "@/stores/code-mode";
-import { toolDataOf } from "@/stores/tool-result-event";
 import {
   SESSION_PROJECTION_RESULT_KIND,
   SESSION_RUN_STATE_KIND,
@@ -22,10 +11,10 @@ import {
   type SessionStreamEvent
 } from "@/session-sync/stateMachineTypes";
 import {
+  appendTranscriptEvent,
   applyModelResponseReset,
-  commitTransient,
   encodedBytes,
-  tombstoneBytes,
+  hasToolEvent,
   upsertSemanticEvent,
   withAnswerRetry
 } from "@/session-sync/documentMutation";
@@ -34,24 +23,8 @@ import {
   type SessionDocumentLimits,
   type SessionDocumentSelection
 } from "@/session-sync/documentTypes";
-import { joinStreamedDelta } from "@/session-sync/streamedDeltas";
 import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
-import { TOOL_CALL_OUTPUT_STREAM } from "@/lib/protocolValues/chat";
 import { ANSWER_RETRY_STATE } from "@/session-sync/answerRetry";
-
-type ToolEvent = Extract<
-  FramedChatProjectionEvent,
-  { readonly tool_call_id: string; readonly execution: string }
->;
-type ToolOutputDeltaEvent = Extract<
-  FramedChatProjectionEvent,
-  { readonly type: "TOOL_CALL_OUTPUT_DELTA" }
->;
-type ToolProgressEvent = Extract<
-  FramedChatProjectionEvent,
-  { readonly type: "TOOL_CALL_PROGRESS" }
->;
-type ToolResultEvent = Extract<FramedChatProjectionEvent, { readonly type: "TOOL_CALL_RESULT" }>;
 
 const defaultLimits = {
   maxTransientBytes: 4 * 1_024 * 1_024,
@@ -320,204 +293,6 @@ function missingActiveTurn(
     kind: "failed",
     message: `Cannot project ${part} part ${id} without an active physical turn`
   };
-}
-
-function sameTool(candidate: FramedChatProjectionEvent, target: ToolEvent): boolean {
-  return (
-    "tool_call_id" in candidate &&
-    "execution" in candidate &&
-    candidate.tool_call_id === target.tool_call_id &&
-    candidate.execution === target.execution
-  );
-}
-
-function hasToolEvent(
-  events: ReadonlyArray<FramedChatProjectionEvent>,
-  target: ToolEvent
-): boolean {
-  return events.some((candidate) => sameTool(candidate, target));
-}
-
-function appendTranscriptEvent(
-  content: SessionDocumentContent,
-  event: FramedChatProjectionEvent,
-  revive: { readonly reviveMessageId?: string; readonly reviveToolCallId?: string }
-): SessionProjectionResult<SessionDocumentContent> {
-  const { events, byteDelta } = coalesceTranscriptEvent(content.events, event);
-  const discardedMessageIds =
-    revive.reviveMessageId === undefined
-      ? content.discardedMessageIds
-      : content.discardedMessageIds.filter((id) => id !== revive.reviveMessageId);
-  const discardedToolCallIds =
-    revive.reviveToolCallId === undefined
-      ? content.discardedToolCallIds
-      : content.discardedToolCallIds.filter((id) => id !== revive.reviveToolCallId);
-  const revivedBytes =
-    (revive.reviveMessageId === undefined
-      ? 0
-      : (content.discardedMessageIds.length - discardedMessageIds.length) *
-        tombstoneBytes(revive.reviveMessageId)) +
-    (revive.reviveToolCallId === undefined
-      ? 0
-      : (content.discardedToolCallIds.length - discardedToolCallIds.length) *
-        tombstoneBytes(revive.reviveToolCallId));
-  return commitTransient(
-    content,
-    event.seq,
-    events,
-    discardedMessageIds,
-    discardedToolCallIds,
-    content.transientBytes + byteDelta - revivedBytes
-  );
-}
-
-function coalesceTranscriptEvent(
-  current: ReadonlyArray<FramedChatProjectionEvent>,
-  event: FramedChatProjectionEvent
-): { readonly events: ReadonlyArray<FramedChatProjectionEvent>; readonly byteDelta: number } {
-  const last = current.at(-1);
-
-  if (
-    event.type === SERVER_EVENT_TYPE.TEXT_MESSAGE_CONTENT ||
-    event.type === SERVER_EVENT_TYPE.REASONING_MESSAGE_CONTENT ||
-    event.type === SERVER_EVENT_TYPE.TOOL_CALL_ARGS
-  ) {
-    const joined =
-      last === undefined
-        ? undefined
-        : joinStreamedDelta(last, event, { matchReplay: false, advanceSeq: true });
-    if (joined !== undefined) {
-      return {
-        events: [...current.slice(0, -1), joined],
-        byteDelta: encodedBytes(joined) - encodedBytes(last)
-      };
-    }
-    return { events: [...current, event], byteDelta: encodedBytes(event) };
-  }
-
-  if (
-    (event.type === SERVER_EVENT_TYPE.TEXT_MESSAGE_END &&
-      event.closure.kind === MESSAGE_CLOSURE.complete &&
-      last?.type === SERVER_EVENT_TYPE.TEXT_MESSAGE_CONTENT &&
-      last.message_id === event.message_id) ||
-    (event.type === SERVER_EVENT_TYPE.REASONING_MESSAGE_END &&
-      event.closure.kind === MESSAGE_CLOSURE.complete &&
-      last?.type === SERVER_EVENT_TYPE.REASONING_MESSAGE_CONTENT &&
-      last.message_id === event.message_id)
-  ) {
-    return {
-      events: [...current.slice(0, -1), event],
-      byteDelta: encodedBytes(event) - encodedBytes(last)
-    };
-  }
-
-  if (event.type === SERVER_EVENT_TYPE.TEXT_MESSAGE_PHASE) {
-    return replaceMatching(
-      current,
-      (candidate) =>
-        candidate.type === SERVER_EVENT_TYPE.TEXT_MESSAGE_PHASE &&
-        candidate.message_id === event.message_id,
-      event
-    );
-  }
-
-  if (event.type === SERVER_EVENT_TYPE.TOOL_CALL_OUTPUT_DELTA) {
-    const existing = current.find(
-      (candidate): candidate is ToolOutputDeltaEvent =>
-        candidate.type === SERVER_EVENT_TYPE.TOOL_CALL_OUTPUT_DELTA && sameTool(candidate, event)
-    );
-    const merged = existing === undefined ? event : coalesceToolOutputDelta(existing, event);
-    return replaceMatching(
-      current,
-      (candidate) =>
-        candidate.type === SERVER_EVENT_TYPE.TOOL_CALL_OUTPUT_DELTA && sameTool(candidate, event),
-      merged
-    );
-  }
-
-  if (event.type === SERVER_EVENT_TYPE.TOOL_CALL_PROGRESS) {
-    const sparse = isSparseCodeModeProgress(event);
-    return replaceMatching(
-      current,
-      (candidate) =>
-        candidate.type === SERVER_EVENT_TYPE.TOOL_CALL_PROGRESS &&
-        sameTool(candidate, event) &&
-        (!sparse || isSparseCodeModeProgress(candidate)),
-      event
-    );
-  }
-
-  if (event.type === SERVER_EVENT_TYPE.TOOL_CALL_RESULT) {
-    const existing = current.find(
-      (candidate): candidate is ToolResultEvent =>
-        candidate.type === SERVER_EVENT_TYPE.TOOL_CALL_RESULT && sameTool(candidate, event)
-    );
-    const merged: ToolResultEvent =
-      existing === undefined
-        ? event
-        : {
-            ...event,
-            ...(Array.isArray(existing.source_refs) || Array.isArray(event.source_refs)
-              ? {
-                  source_refs: [
-                    ...(Array.isArray(existing.source_refs) ? existing.source_refs : []),
-                    ...(Array.isArray(event.source_refs) ? event.source_refs : [])
-                  ]
-                }
-              : {})
-          };
-    return replaceMatching(
-      current,
-      (candidate) =>
-        (candidate.type === SERVER_EVENT_TYPE.TOOL_CALL_RESULT ||
-          candidate.type === SERVER_EVENT_TYPE.TOOL_CALL_OUTPUT_DELTA) &&
-        sameTool(candidate, event),
-      merged
-    );
-  }
-
-  return { events: [...current, event], byteDelta: encodedBytes(event) };
-}
-
-function replaceMatching(
-  current: ReadonlyArray<FramedChatProjectionEvent>,
-  matches: (candidate: FramedChatProjectionEvent) => boolean,
-  replacement: FramedChatProjectionEvent
-): { readonly events: ReadonlyArray<FramedChatProjectionEvent>; readonly byteDelta: number } {
-  const next: FramedChatProjectionEvent[] = [];
-  let removedBytes = 0;
-  for (const candidate of current) {
-    if (matches(candidate)) removedBytes += encodedBytes(candidate);
-    else next.push(candidate);
-  }
-  next.push(replacement);
-  return { events: next, byteDelta: encodedBytes(replacement) - removedBytes };
-}
-
-function coalesceToolOutputDelta(
-  existing: ToolOutputDeltaEvent,
-  next: ToolOutputDeltaEvent
-): ToolOutputDeltaEvent {
-  const current =
-    existing.stream === TOOL_CALL_OUTPUT_STREAM.stderr
-      ? `\n[stderr]\n${existing.delta}`
-      : existing.delta;
-  const addition =
-    next.stream === TOOL_CALL_OUTPUT_STREAM.stderr ? `\n[stderr]\n${next.delta}` : next.delta;
-  const combined = current + addition;
-  const delta =
-    combined.length <= LIVE_TOOL_OUTPUT_MAX_CHARS
-      ? combined
-      : combined.slice(0, LIVE_TOOL_OUTPUT_HEAD_CHARS) +
-        combined.slice(-(LIVE_TOOL_OUTPUT_MAX_CHARS - LIVE_TOOL_OUTPUT_HEAD_CHARS + 1));
-  return { ...next, stream: TOOL_CALL_OUTPUT_STREAM.stdout, delta };
-}
-
-function isSparseCodeModeProgress(event: ToolProgressEvent): boolean {
-  const trace = codeModeTraceFromData(toolDataOf(event.data));
-  return (
-    trace !== undefined && trace.phases.length + trace.tools.length + trace.agents.length === 0
-  );
 }
 
 function normalizeLimits(limits: Partial<SessionDocumentLimits>): SessionDocumentLimits {

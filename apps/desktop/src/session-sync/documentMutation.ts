@@ -1,15 +1,38 @@
+import { MESSAGE_CLOSURE } from "@arden-hq/protocol/chat";
 import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
+import {
+  LIVE_TOOL_OUTPUT_HEAD_CHARS,
+  LIVE_TOOL_OUTPUT_MAX_CHARS
+} from "@/domain/activity/toolOutput";
+import { codeModeTraceFromData } from "@/stores/code-mode";
+import { toolDataOf } from "@/stores/tool-result-event";
 import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
+import { TOOL_CALL_OUTPUT_STREAM } from "@/lib/protocolValues/chat";
 import {
   type SessionProjectionResult,
   SESSION_PROJECTION_RESULT_KIND
 } from "@/session-sync/stateMachineTypes";
 import { type SessionDocumentContent } from "@/session-sync/documentTypes";
+import { joinStreamedDelta } from "@/session-sync/streamedDeltas";
 import {
   nextAnswerRetry,
   type AnswerRetry,
   type AnswerRetryEvent
 } from "@/session-sync/answerRetry";
+
+type ToolEvent = Extract<
+  FramedChatProjectionEvent,
+  { readonly tool_call_id: string; readonly execution: string }
+>;
+type ToolOutputDeltaEvent = Extract<
+  FramedChatProjectionEvent,
+  { readonly type: "TOOL_CALL_OUTPUT_DELTA" }
+>;
+type ToolProgressEvent = Extract<
+  FramedChatProjectionEvent,
+  { readonly type: "TOOL_CALL_PROGRESS" }
+>;
+type ToolResultEvent = Extract<FramedChatProjectionEvent, { readonly type: "TOOL_CALL_RESULT" }>;
 
 const utf8 = new TextEncoder();
 const TOMBSTONE_OVERHEAD = 16;
@@ -18,7 +41,7 @@ export function encodedBytes(value: unknown): number {
   return utf8.encode(JSON.stringify(value)).byteLength;
 }
 
-export function tombstoneBytes(id: string): number {
+function tombstoneBytes(id: string): number {
   return TOMBSTONE_OVERHEAD + utf8.encode(id).byteLength;
 }
 
@@ -203,7 +226,7 @@ export function upsertSemanticEvent(
   );
 }
 
-export function commitTransient(
+function commitTransient(
   content: SessionDocumentContent,
   sequence: number,
   events: ReadonlyArray<FramedChatProjectionEvent>,
@@ -235,4 +258,224 @@ export function commitTransient(
       transientBytes
     }
   };
+}
+
+function sameTool(candidate: FramedChatProjectionEvent, target: ToolEvent): boolean {
+  return (
+    "tool_call_id" in candidate &&
+    "execution" in candidate &&
+    candidate.tool_call_id === target.tool_call_id &&
+    candidate.execution === target.execution
+  );
+}
+
+export function hasToolEvent(
+  events: ReadonlyArray<FramedChatProjectionEvent>,
+  target: ToolEvent
+): boolean {
+  return events.some((candidate) => sameTool(candidate, target));
+}
+
+export function appendTranscriptEvent(
+  content: SessionDocumentContent,
+  event: FramedChatProjectionEvent,
+  revive: { readonly reviveMessageId?: string; readonly reviveToolCallId?: string }
+): SessionProjectionResult<SessionDocumentContent> {
+  const { events, byteDelta } = coalesceTranscriptEvent(content.events, event);
+  const discardedMessageIds =
+    revive.reviveMessageId === undefined
+      ? content.discardedMessageIds
+      : content.discardedMessageIds.filter((id) => id !== revive.reviveMessageId);
+  const discardedToolCallIds =
+    revive.reviveToolCallId === undefined
+      ? content.discardedToolCallIds
+      : content.discardedToolCallIds.filter((id) => id !== revive.reviveToolCallId);
+  const revivedBytes =
+    (revive.reviveMessageId === undefined
+      ? 0
+      : (content.discardedMessageIds.length - discardedMessageIds.length) *
+        tombstoneBytes(revive.reviveMessageId)) +
+    (revive.reviveToolCallId === undefined
+      ? 0
+      : (content.discardedToolCallIds.length - discardedToolCallIds.length) *
+        tombstoneBytes(revive.reviveToolCallId));
+  return commitTransient(
+    content,
+    event.seq,
+    events,
+    discardedMessageIds,
+    discardedToolCallIds,
+    content.transientBytes + byteDelta - revivedBytes
+  );
+}
+
+function sameCoalescableDelta(
+  candidate: FramedChatProjectionEvent,
+  event: Extract<
+    FramedChatProjectionEvent,
+    { readonly type: "TEXT_MESSAGE_CONTENT" | "REASONING_MESSAGE_CONTENT" | "TOOL_CALL_ARGS" }
+  >
+): boolean {
+  if (candidate.type !== event.type) return false;
+  if (event.type === SERVER_EVENT_TYPE.TOOL_CALL_ARGS) return sameTool(candidate, event);
+  return "message_id" in candidate && candidate.message_id === event.message_id;
+}
+
+function coalesceTranscriptEvent(
+  current: ReadonlyArray<FramedChatProjectionEvent>,
+  event: FramedChatProjectionEvent
+): { readonly events: ReadonlyArray<FramedChatProjectionEvent>; readonly byteDelta: number } {
+  if (
+    event.type === SERVER_EVENT_TYPE.TEXT_MESSAGE_CONTENT ||
+    event.type === SERVER_EVENT_TYPE.REASONING_MESSAGE_CONTENT ||
+    event.type === SERVER_EVENT_TYPE.TOOL_CALL_ARGS
+  ) {
+    const index = current.findLastIndex((candidate) => sameCoalescableDelta(candidate, event));
+    const existing = index >= 0 ? current[index] : undefined;
+    const joined =
+      existing === undefined
+        ? undefined
+        : joinStreamedDelta(existing, event, { matchReplay: false, advanceSeq: true });
+    if (existing !== undefined && joined !== undefined) {
+      return {
+        events: current.with(index, joined),
+        byteDelta: encodedBytes(joined) - encodedBytes(existing)
+      };
+    }
+    return { events: [...current, event], byteDelta: encodedBytes(event) };
+  }
+
+  if (
+    event.type === SERVER_EVENT_TYPE.TEXT_MESSAGE_END &&
+    event.closure.kind === MESSAGE_CLOSURE.complete
+  ) {
+    return replaceMatching(
+      current,
+      (candidate) =>
+        candidate.type === SERVER_EVENT_TYPE.TEXT_MESSAGE_CONTENT &&
+        candidate.message_id === event.message_id,
+      event
+    );
+  }
+
+  if (
+    event.type === SERVER_EVENT_TYPE.REASONING_MESSAGE_END &&
+    event.closure.kind === MESSAGE_CLOSURE.complete
+  ) {
+    return replaceMatching(
+      current,
+      (candidate) =>
+        candidate.type === SERVER_EVENT_TYPE.REASONING_MESSAGE_CONTENT &&
+        candidate.message_id === event.message_id,
+      event
+    );
+  }
+
+  if (event.type === SERVER_EVENT_TYPE.TEXT_MESSAGE_PHASE) {
+    return replaceMatching(
+      current,
+      (candidate) =>
+        candidate.type === SERVER_EVENT_TYPE.TEXT_MESSAGE_PHASE &&
+        candidate.message_id === event.message_id,
+      event
+    );
+  }
+
+  if (event.type === SERVER_EVENT_TYPE.TOOL_CALL_OUTPUT_DELTA) {
+    const existing = current.find(
+      (candidate): candidate is ToolOutputDeltaEvent =>
+        candidate.type === SERVER_EVENT_TYPE.TOOL_CALL_OUTPUT_DELTA && sameTool(candidate, event)
+    );
+    const merged = existing === undefined ? event : coalesceToolOutputDelta(existing, event);
+    return replaceMatching(
+      current,
+      (candidate) =>
+        candidate.type === SERVER_EVENT_TYPE.TOOL_CALL_OUTPUT_DELTA && sameTool(candidate, event),
+      merged
+    );
+  }
+
+  if (event.type === SERVER_EVENT_TYPE.TOOL_CALL_PROGRESS) {
+    const sparse = isSparseCodeModeProgress(event);
+    return replaceMatching(
+      current,
+      (candidate) =>
+        candidate.type === SERVER_EVENT_TYPE.TOOL_CALL_PROGRESS &&
+        sameTool(candidate, event) &&
+        (!sparse || isSparseCodeModeProgress(candidate)),
+      event
+    );
+  }
+
+  if (event.type === SERVER_EVENT_TYPE.TOOL_CALL_RESULT) {
+    const existing = current.find(
+      (candidate): candidate is ToolResultEvent =>
+        candidate.type === SERVER_EVENT_TYPE.TOOL_CALL_RESULT && sameTool(candidate, event)
+    );
+    const merged: ToolResultEvent =
+      existing === undefined
+        ? event
+        : {
+            ...event,
+            ...(Array.isArray(existing.source_refs) || Array.isArray(event.source_refs)
+              ? {
+                  source_refs: [
+                    ...(Array.isArray(existing.source_refs) ? existing.source_refs : []),
+                    ...(Array.isArray(event.source_refs) ? event.source_refs : [])
+                  ]
+                }
+              : {})
+          };
+    return replaceMatching(
+      current,
+      (candidate) =>
+        (candidate.type === SERVER_EVENT_TYPE.TOOL_CALL_RESULT ||
+          candidate.type === SERVER_EVENT_TYPE.TOOL_CALL_OUTPUT_DELTA) &&
+        sameTool(candidate, event),
+      merged
+    );
+  }
+
+  return { events: [...current, event], byteDelta: encodedBytes(event) };
+}
+
+function replaceMatching(
+  current: ReadonlyArray<FramedChatProjectionEvent>,
+  matches: (candidate: FramedChatProjectionEvent) => boolean,
+  replacement: FramedChatProjectionEvent
+): { readonly events: ReadonlyArray<FramedChatProjectionEvent>; readonly byteDelta: number } {
+  const next: FramedChatProjectionEvent[] = [];
+  let removedBytes = 0;
+  for (const candidate of current) {
+    if (matches(candidate)) removedBytes += encodedBytes(candidate);
+    else next.push(candidate);
+  }
+  next.push(replacement);
+  return { events: next, byteDelta: encodedBytes(replacement) - removedBytes };
+}
+
+function coalesceToolOutputDelta(
+  existing: ToolOutputDeltaEvent,
+  next: ToolOutputDeltaEvent
+): ToolOutputDeltaEvent {
+  const current =
+    existing.stream === TOOL_CALL_OUTPUT_STREAM.stderr
+      ? `\n[stderr]\n${existing.delta}`
+      : existing.delta;
+  const addition =
+    next.stream === TOOL_CALL_OUTPUT_STREAM.stderr ? `\n[stderr]\n${next.delta}` : next.delta;
+  const combined = current + addition;
+  const delta =
+    combined.length <= LIVE_TOOL_OUTPUT_MAX_CHARS
+      ? combined
+      : combined.slice(0, LIVE_TOOL_OUTPUT_HEAD_CHARS) +
+        combined.slice(-(LIVE_TOOL_OUTPUT_MAX_CHARS - LIVE_TOOL_OUTPUT_HEAD_CHARS + 1));
+  return { ...next, stream: TOOL_CALL_OUTPUT_STREAM.stdout, delta };
+}
+
+function isSparseCodeModeProgress(event: ToolProgressEvent): boolean {
+  const trace = codeModeTraceFromData(toolDataOf(event.data));
+  return (
+    trace !== undefined && trace.phases.length + trace.tools.length + trace.agents.length === 0
+  );
 }

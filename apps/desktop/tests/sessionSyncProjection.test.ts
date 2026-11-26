@@ -1,7 +1,13 @@
 import { expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
-import { messageEnd, RUNTIME_RUN, type ActiveRunSnapshot } from "@arden-hq/protocol/chat";
+import {
+  CONTEXT_SIZE,
+  messageEnd,
+  RUNTIME_RUN,
+  type ActiveRunSnapshot
+} from "@arden-hq/protocol/chat";
+import { PROVIDER_COST } from "@arden-hq/protocol";
 import { UI_ROLE, type UiMessage } from "@/stores/message-types";
 import {
   applySessionDocumentEvent,
@@ -350,4 +356,66 @@ test("snapshot install preserves compacting state until cleared by progress", as
     setState(saved);
     await GlobalRegistrator.unregister();
   }
+});
+
+test("interleaved parallel tool args and text deltas coalesce in O(1) entries past 1,024 deltas", () => {
+  const sessionId = "interleaved-deltas";
+  const toolOne = "tc1";
+  const toolTwo = "tc2";
+  const textId = "m-interleaved";
+  let content = createSessionDocument({ history: idleHistory({ sessionId }), activeEvents: [] })
+    .content;
+  let sequence = 0;
+  const push = (event: Parameters<typeof framed>[0]) => {
+    content = applyOrThrow(content, framed(event, { sessionId, sequence: ++sequence }));
+  };
+
+  push(runStarted(sessionId, "run-i", "turn-i"));
+  push(toolStarted(toolOne, "exec_command"));
+  push(toolStarted(toolTwo, "exec_command"));
+  push({ type: "TOOL_CALL_ARGS", tool_call_id: toolOne, execution: "runtime", delta: '{"a":"' });
+  push({ type: "TOOL_CALL_ARGS", tool_call_id: toolTwo, execution: "runtime", delta: '{"b":"' });
+  for (let i = 0; i < 600; i += 1) {
+    push({ type: "TOOL_CALL_ARGS", tool_call_id: toolOne, execution: "runtime", delta: "x" });
+    push({ type: "TOOL_CALL_ARGS", tool_call_id: toolTwo, execution: "runtime", delta: "y" });
+  }
+  push({ type: "TOOL_CALL_ARGS", tool_call_id: toolOne, execution: "runtime", delta: '"}' });
+  push({ type: "TOOL_CALL_ARGS", tool_call_id: toolTwo, execution: "runtime", delta: '"}' });
+  push({ type: "TOOL_CALL_END", tool_call_id: toolOne, execution: "runtime" });
+  push({ type: "TOOL_CALL_END", tool_call_id: toolTwo, execution: "runtime" });
+
+  push({ type: "TEXT_MESSAGE_START", message_id: textId, record: { kind: "unowned" } });
+  for (let i = 0; i < 1_100; i += 1) {
+    push({ type: "TEXT_MESSAGE_CONTENT", message_id: textId, delta: "a" });
+    push({
+      type: "token_usage",
+      run_id: "run-i",
+      scope: "run",
+      usage: {
+        prompt: i,
+        completion: i,
+        total: i * 2,
+        cache_read: 0,
+        cache_write: 0,
+        cost: { kind: PROVIDER_COST.unreported }
+      },
+      context: { kind: CONTEXT_SIZE.unmeasured },
+      message_count: 1
+    });
+  }
+  expect(content.events.length).toBeLessThan(15);
+
+  const expectedText = "a".repeat(1_100);
+  push({ type: "TEXT_MESSAGE_END", message_id: textId, ...messageEnd(expectedText) });
+  expect(content.events.length).toBeLessThan(15);
+
+  const projected = projectSessionDocumentUi({
+    content,
+    run: { kind: "running", runId: "run-i", turnId: "turn-i" }
+  });
+  const activity = projected.items.find((row) => row.role === UI_ROLE.activity);
+  const items = activity?.role === UI_ROLE.activity ? activity.activity.items : [];
+  expect(items.find((item) => item.id === toolOne)?.args).toBe(`{"a":"${"x".repeat(600)}"}`);
+  expect(items.find((item) => item.id === toolTwo)?.args).toBe(`{"b":"${"y".repeat(600)}"}`);
+  expect(findRow(projected.items, textId)?.content).toBe(expectedText);
 });
