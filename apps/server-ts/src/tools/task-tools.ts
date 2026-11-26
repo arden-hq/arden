@@ -360,7 +360,7 @@ const makeTaskTools = (services: TaskToolServices): ReadonlyArray<ServerTool> =>
     parameters: Schema.toStandardSchemaV1(CommentParametersSchema),
     metadata: {
       effect: "arden_db",
-      scopes: ["worker", "observer", "agent_research", "agent_code"],
+      scopes: ["worker", "agent_research", "agent_code"],
       display_name: "Comment on Task",
       kind: "tool",
       action: "write",

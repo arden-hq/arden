@@ -14,7 +14,6 @@ import {
 } from "../automations/triggers.js"
 import type { WikiEventOutbox } from "../automations/wiki-event-outbox.js"
 import { SESSION_LIFECYCLE_STREAM_ID } from "../sessions/events.js"
-import { makeSpaceJobSql } from "./space-jobs.js"
 import { listenerTriggers } from "./automation-schedule.js"
 import type { AutomationStoreDeps } from "./automation-rows.js"
 import { makeTriggerArming } from "./automation-trigger-arming.js"
@@ -33,7 +32,6 @@ export const makeAutomationTriggerFeed = ({
   readonly outbox: WikiEventOutbox["Service"]
 } => {
   const sql = writer.sql
-  const spaceJobs = makeSpaceJobSql(sql, sessionEvents)
   const { listeningAutomations, armTrigger, rearmAutomation } = makeTriggerArming({
     writer,
     sessionEvents
@@ -122,8 +120,6 @@ export const makeAutomationTriggerFeed = ({
                   raised.event,
                   raised.dueAt === undefined ? {} : { dueAt: raised.dueAt }
                 )
-            if (record.kind === TRIGGER_FEED_KIND.runCompleted && record.sessionId !== null)
-              yield* spaceJobs.queueInferenceChat(record.sessionId, iso(nowMs))
             if (record.kind !== TRIGGER_FEED_KIND.other && record.sessionId !== null) {
               const sessionId = record.sessionId
               let quietChat: QuietChat | null | undefined

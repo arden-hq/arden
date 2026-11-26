@@ -9,7 +9,6 @@ export const RUN_ORIGIN = {
   chat: "chat",
   automation: "automation",
   task: "task",
-  space: "space",
   unrecorded: "unrecorded"
 } as const
 
@@ -29,12 +28,6 @@ export const RunOriginSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal(RUN_ORIGIN.task),
     item_id: Identity,
-    occurrence_id: Identity,
-    ...wokenAt
-  }),
-  Schema.Struct({
-    kind: Schema.Literal(RUN_ORIGIN.space),
-    space_id: Identity,
     occurrence_id: Identity,
     ...wokenAt
   }),

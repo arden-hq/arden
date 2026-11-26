@@ -9,15 +9,11 @@ import { Effect, Option, Schema } from "effect"
 import type { SqlClient, Statement } from "effect/unstable/sql"
 import { arrivalSource, doorRef, type ChatEvent } from "../transcript/chat-events.js"
 import { runColumns, runDestinationSessionId } from "./run-destination.js"
-import { reviewSpaceIdSql } from "./automation-rows.js"
 import { answeredProposalStatusList, erroredRunStatusList } from "./status-sets.js"
 import { communicationToldSql, ownMessagePredicate } from "./transcript-predicates.js"
 
 export const askingOwnerJoin = (sql: SqlClient.SqlClient): Statement.Fragment => sql`
-    LEFT JOIN scheduled_tasks AS job ON job.task_id = asking.origin_automation_id
-      AND job.purpose != 'space_review'
-    LEFT JOIN spaces AS review_space
-      ON review_space.space_id = ${reviewSpaceIdSql(sql, sql`asking.origin_automation_id`)}`
+    LEFT JOIN scheduled_tasks AS job ON job.task_id = asking.origin_automation_id`
 
 export type InScope = (item: {
   readonly itemId: string | null
@@ -74,7 +70,6 @@ export const arrivals = Effect.fn("SqliteChatEvents.arrivals")(function* (
       ON source_run.run_id = json_extract(m.message_json, '$.communication.arrival.source_run_id')
     LEFT JOIN sessions AS source ON source.session_id = source_run.session_id
     LEFT JOIN scheduled_tasks AS job ON job.task_id = source.origin_automation_id
-      AND job.purpose != 'space_review'
     LEFT JOIN space_tasks AS task
       ON task.item_id = COALESCE(json_extract(m.message_json, '$.communication.arrival.door.item_id'),
         json_extract(m.message_json, '$.update.door.item_id'))

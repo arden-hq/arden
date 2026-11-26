@@ -33,7 +33,7 @@ export const causingWakeDepth = (
         ${delegationRoot(run)}), 0)
     )`)
 
-export const attemptWakeDepth = (
+const attemptWakeDepth = (
   sql: SqlClient.SqlClient,
   attempt: string
 ): ReturnType<SqlClient.SqlClient["literal"]> =>

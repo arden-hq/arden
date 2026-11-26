@@ -30,7 +30,6 @@ import {
   type ProposeSpaceTaskInput
 } from "../proposals/store.js"
 import { TaskProposalConflictError } from "../proposals/conflict.js"
-import { TASK_PROPOSAL_ID_PREFIX } from "../automations/space-review.js"
 import type { SessionLifecycleEvents } from "../sessions/events.js"
 import type { Writer } from "./deps.js"
 import { decodeJson } from "./json.js"
@@ -41,8 +40,6 @@ import { makeWorkEvents } from "./work-events.js"
 import { assertInferenceAdmission, assertMainProposalAdmission } from "./work-inference.js"
 import { mainSpaceId } from "./main-space.js"
 import { sourceIdentity, normalized, evidenceKey } from "./proposal-evidence.js"
-import { retireProposal } from "./proposal-retirement.js"
-import { pruneChatLinks } from "./space-chat-links.js"
 import { projectRetirements } from "./proposal-retirement-view.js"
 import {
   SignalSnapshotSchema,
@@ -51,16 +48,22 @@ import {
   signalOf
 } from "./proposal-projection.js"
 import { isOrdinaryChat } from "./in-chat-task.js"
-import { makeProposalRevision, proposalHash } from "./proposal-revision.js"
 import { refusedProposalStatusList } from "./status-sets.js"
-import { decided, type ProposalRow, canonicalizeSources, failure } from "./task-proposal-support.js"
+import {
+  TASK_PROPOSAL_ID_PREFIX,
+  proposalHash,
+  decided,
+  type ProposalRow,
+  canonicalizeSources,
+  failure
+} from "./task-proposal-support.js"
 import { makeTaskProposalStart } from "./task-proposal-start.js"
 
 export const makeTaskProposalStore = (options: {
   readonly reader: SqlClient.SqlClient
   readonly writer: Writer
   readonly sessionEvents: SessionLifecycleEvents["Service"]
-}): Omit<TaskProposalStore["Service"], "requestProposalReview" | "proposalReviewStatus"> => {
+}): TaskProposalStore["Service"] => {
   const { writer, sessionEvents } = options
   const sql = writer.sql
   const work = makeWorkCaptureSql({
@@ -108,9 +111,6 @@ export const makeTaskProposalStore = (options: {
     if (row === undefined) return yield* failure("not_found", "Task proposal not found")
     return row
   })
-
-  const changed = (row: ProposalRow) =>
-    row.space_id === null ? Effect.void : pruneChatLinks(sql, row.space_id)
 
   const listed = (scope: TaskProposalScope) => {
     switch (scope.place) {
@@ -296,7 +296,6 @@ export const makeTaskProposalStore = (options: {
           settled_at = NULL, retirement_json = NULL, ${restartOfferWait}`
           const row = yield* read(proposalId)
           const proposal = yield* project(row)
-          yield* changed(row)
           yield* recordVersions
           return proposal
         })
@@ -308,21 +307,6 @@ export const makeTaskProposalStore = (options: {
         : failure("storage", "Could not record Task proposal", cause)
     )
   )
-
-  const revise = makeProposalRevision({
-    writer,
-    sql,
-    canonicalizeSources,
-    read,
-    project,
-    changed: (row) =>
-      changed(row).pipe(
-        Effect.asVoid,
-        Effect.mapError((cause) =>
-          failure("storage", "Could not record Task proposal change", cause)
-        )
-      )
-  })
 
   const { startOnSpace, authoredWithoutSpace, startWithoutSpace } = makeTaskProposalStart({
     sql,
@@ -410,7 +394,6 @@ export const makeTaskProposalStore = (options: {
           if (input.decision === TASK_PROPOSAL_DECISION.later) {
             yield* putOfferOff(sql, proposalId, at)
             const proposal = yield* read(proposalId).pipe(Effect.flatMap(project))
-            yield* changed(row)
             return { proposal, task: UNSTARTED }
           }
           if (input.decision === TASK_PROPOSAL_DECISION.reject) {
@@ -419,7 +402,6 @@ export const makeTaskProposalStore = (options: {
             settlement_decision = 'reject', updated_at = ${now}, settled_at = ${now}
             WHERE proposal_id = ${proposalId} AND status = 'offered'`
             const proposal = yield* read(proposalId).pipe(Effect.flatMap(project))
-            yield* changed(row)
             return { proposal, task: UNSTARTED }
           }
           if (row.space_id === null)
@@ -443,7 +425,6 @@ export const makeTaskProposalStore = (options: {
           updated_at = ${now}, settled_at = ${now}
           WHERE proposal_id = ${proposalId} AND status = 'offered'`
           const proposal = yield* read(proposalId).pipe(Effect.flatMap(project))
-          yield* changed(row)
           return { proposal, task: { kind: "started" as const, task: publicTask(task) } }
         })
       )
@@ -455,24 +436,6 @@ export const makeTaskProposalStore = (options: {
     )
   )
 
-  const retire: TaskProposalStore["Service"]["retire"] = Effect.fn("TaskProposal.retire")(
-    function* (input) {
-      return yield* writer.transact(
-        Effect.gen(function* () {
-          yield* retireProposal(sql, input)
-          const row = yield* read(input.proposalId)
-          const proposal = yield* project(row)
-          yield* changed(row)
-          return proposal
-        })
-      )
-    },
-    Effect.mapError((cause) =>
-      cause instanceof TaskProposalStoreError
-        ? cause
-        : failure("conflict", "Could not retire proposal", cause)
-    )
-  )
   const expireOffers: TaskProposalStore["Service"]["expireOffers"] = Effect.fn(
     "TaskProposal.expireOffers"
   )(
@@ -481,7 +444,6 @@ export const makeTaskProposalStore = (options: {
       return yield* writer.transact(
         Effect.gen(function* () {
           const expired = yield* expireOverdueOffers(sql, now)
-          for (const row of expired) yield* changed(row)
           return expired.length
         })
       )
@@ -493,10 +455,8 @@ export const makeTaskProposalStore = (options: {
     get,
     propose,
     expireOffers,
-    revise,
     resolve,
     memoryScope,
-    retire,
     history: (input) =>
       writer
         .snapshot(readRecordedHistory(options.reader, "proposal", input))

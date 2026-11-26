@@ -152,7 +152,7 @@ export const makeSpaceStore = ({
 
   const { overview, detail } = makeSpaceReads(reader)
 
-  const update = makeSpaceUpdate({ writer, spaceJobs })
+  const update = makeSpaceUpdate({ writer })
   const setGeneratedInstructions = Effect.fn("SqliteSpaceStore.setGeneratedInstructions")(
     function* (
       spaceId: string,
@@ -192,7 +192,6 @@ export const makeSpaceStore = ({
       `
             const next = updated[0]
             if (next === undefined) return yield* get(validSpaceId)
-            yield* spaceJobs.queueOwnerSpaceChangeWake(validSpaceId, now, undefined)
             return yield* decodeRow(next, "update")
           })
         )
@@ -211,39 +210,6 @@ export const makeSpaceStore = ({
         )
     }
   )
-
-  const linkChat = Effect.fn("SqliteSpaceStore.linkChat")(function* (
-    spaceId: string,
-    sessionId: string,
-    throughSequence: number
-  ): Effect.fn.Return<boolean, SpaceStoreError> {
-    return yield* writer
-      .transact(
-        Effect.gen(function* () {
-          const now = DateTime.formatIso(yield* DateTime.now)
-          return yield* spaceJobs.linkChat(spaceId, sessionId, throughSequence, now)
-        })
-      )
-      .pipe(
-        Effect.mapError((cause) =>
-          storeError("update", "storage", "Could not link the chat to the Space", spaceId, cause)
-        )
-      )
-  })
-
-  const unlinkedSpaces = Effect.fn("SqliteSpaceStore.unlinkedSpaces")(function* (
-    sessionId: string,
-    throughSequence: number,
-    spaceIds: ReadonlyArray<string>
-  ): Effect.fn.Return<ReadonlyArray<string>, SpaceStoreError> {
-    return yield* writer
-      .transact(spaceJobs.unlinkedSpaces(sessionId, throughSequence, spaceIds))
-      .pipe(
-        Effect.mapError((cause) =>
-          storeError("update", "storage", "Could not read the chat's Space links", undefined, cause)
-        )
-      )
-  })
 
   const setPinned = Effect.fn("SqliteSpaceStore.setPinned")(function* (
     spaceIds: ReadonlyArray<string>
@@ -289,7 +255,6 @@ export const makeSpaceStore = ({
         RETURNING space_id, name, instructions, instructions_source, page_path, page_id,
                   inference_policy, mark, kind, created_at, updated_at, archived_at
       `
-          yield* spaceJobs.syncSpace(spaceId, now)
           return rows[0] === undefined ? null : yield* decodeRow(rows[0], "page")
         })
       )
@@ -352,7 +317,6 @@ export const makeSpaceStore = ({
           const next = restored[0]
           if (next === undefined) return null
           yield* restoreSpaceChats(sql, validSpaceId)
-          yield* spaceJobs.queueOwnerSpaceChangeWake(validSpaceId, now, undefined)
           return yield* decodeRow(next, "restore")
         })
       )
@@ -377,8 +341,6 @@ export const makeSpaceStore = ({
     archive,
     restore,
     detail,
-    linkChat,
-    unlinkedSpaces,
     overview,
     setPinned,
     activeBindings

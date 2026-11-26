@@ -1,4 +1,3 @@
-import type { makeChatOutcomeLinker } from "../routing/chat-outcome.js"
 import type { Toolset } from "@arden-hq/loop"
 import type { ChatMessage } from "../chat/message.js"
 import type { RunCapability } from "../execution/policy.js"
@@ -35,7 +34,6 @@ export interface SystemHandlerServices {
   readonly sessions: SessionStore["Service"]
   readonly summaries: SummaryStore["Service"]
   readonly posts: PostStore["Service"]
-  readonly linkOfferChat: ReturnType<typeof makeChatOutcomeLinker>
   readonly transcripts: TranscriptQueries["Service"]
   readonly awaitRun: AwaitAutomationRun
   readonly runItem: HandlerItemRunner

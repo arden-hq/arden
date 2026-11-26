@@ -11,7 +11,7 @@ import type { SummaryStore } from "../../persistence/summaries/store.js"
 import { PROMPTS } from "../../prompts/catalog.js"
 import { runByRule } from "../job-run.js"
 import { jobResult, type AutomationRunner, type AwaitAutomationRun } from "../runner.js"
-import type { SystemAutomationHandler, SystemHandlerServices } from "../system-handler.js"
+import type { SystemAutomationHandler } from "../system-handler.js"
 
 const CHAT_SUMMARIES_AUTOMATION_ID = AutomationId.make("builtin-chat-summaries")
 
@@ -35,7 +35,6 @@ const makeChatSummariesRunner = (services: {
   readonly chat: ChatMessage["Service"]
   readonly queue: AutomationQueue["Service"]
   readonly summaries: SummaryStore["Service"]
-  readonly linkOfferChat: SystemHandlerServices["linkOfferChat"]
   readonly awaitRun: AwaitAutomationRun
 }): AutomationRunner =>
   Effect.fn("ChatSummariesRunner")(function* (
@@ -58,15 +57,6 @@ const makeChatSummariesRunner = (services: {
     if (saved?.runId !== runId) {
       return jobResult.completed("no_change", "No new summary saved for this chat", run)
     }
-    yield* services
-      .linkOfferChat({
-        sessionId: fork.sourceSessionId,
-        spaceId: saved.spaceId,
-        title: saved.title,
-        summary: saved.summary,
-        throughSequence: saved.throughSequence
-      })
-      .pipe(Effect.catchCause((cause) => Effect.logWarning("Offer match not made", cause)))
     return jobResult.completed("finished", "Chat summary saved", run)
   })
 
@@ -104,7 +94,6 @@ export const chatSummariesHandler: SystemAutomationHandler<"chat_summaries"> = {
       chat: services.chat,
       queue: services.queue,
       summaries: services.summaries,
-      linkOfferChat: services.linkOfferChat,
       awaitRun: services.awaitRun
     })
 }

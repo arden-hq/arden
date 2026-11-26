@@ -14,7 +14,6 @@ export const MODEL_CALL_KIND = {
   claimCheck: "claim_check",
   compaction: "compaction",
   automationPrefilter: "automation_prefilter",
-  spaceReviewGate: "space_review_gate",
   composerShortcut: "composer_shortcut"
 } as const
 
@@ -37,7 +36,6 @@ const SUPPORT_CALL_GROUP: Readonly<
   Record<Exclude<ModelCallKind, typeof MODEL_CALL_KIND.chat>, UsageGroup>
 > = {
   automation_prefilter: USAGE_GROUP.automations,
-  space_review_gate: USAGE_GROUP.automations,
   chat_title: USAGE_GROUP.upkeep,
   run_activity: USAGE_GROUP.upkeep,
   chat_triage: USAGE_GROUP.upkeep,

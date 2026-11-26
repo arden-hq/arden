@@ -2,11 +2,7 @@ import { Effect, Layer } from "effect"
 import { HttpRouter, HttpServer } from "effect/unstable/http"
 import { HttpApi, HttpApiBuilder } from "effect/unstable/httpapi"
 import { expect, it } from "vitest"
-import {
-  taskProposalDecoders,
-  type TaskProposal,
-  type TaskProposalReview
-} from "@arden-hq/protocol/proposals"
+import { taskProposalDecoders, type TaskProposal } from "@arden-hq/protocol/proposals"
 import { TaskProposalStore } from "../src/persistence/proposals/store.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
 import { TaskProposalHandlers } from "../src/http/task-proposals/handlers.js"
@@ -39,24 +35,14 @@ const proposal: TaskProposal = {
   updated_at: "2026-10-16T10:00:00.000Z"
 }
 
-const review: TaskProposalReview = {
-  expected_revision: 1,
-  state: "queued",
-  message: "Queued for review.",
-  proposal
-}
-
-it("encodes stale Memory conflicts and review status through the Task proposals HTTP contract", async () => {
+it("encodes stale Memory conflicts through the Task proposals HTTP contract", async () => {
   const services = Layer.mergeAll(
     Layer.succeed(
       TaskProposalStore,
       TaskProposalStore.of({
         get: () => Effect.succeed(proposal),
         memoryScope: () => Effect.succeed("d1"),
-        resolve: () => Effect.die("stale Memory must be rejected by the HTTP handler"),
-        requestProposalReview: (input: { readonly expectedRevision: number }) =>
-          Effect.succeed({ ...review, expected_revision: input.expectedRevision }),
-        proposalReviewStatus: () => Effect.succeed(review)
+        resolve: () => Effect.die("stale Memory must be rejected by the HTTP handler")
       } as unknown as TaskProposalStore["Service"])
     ),
     Layer.succeed(
@@ -110,28 +96,7 @@ it("encodes stale Memory conflicts and review status through the Task proposals 
             })
           )
           const conflict = taskProposalDecoders.conflict(await staleStart.json())
-
-          const pendingStatus = await handler(
-            new Request("http://localhost/proposals/p1/recheck", { method: "GET" })
-          )
-          const decodedStatus = taskProposalDecoders.reviewStatus(await pendingStatus.json())
-
-          const requestedReview = await handler(
-            new Request("http://localhost/proposals/p1/recheck", {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ expected_revision: 1 })
-            })
-          )
-          const decodedReview = taskProposalDecoders.review(await requestedReview.json())
-          return {
-            staleStart,
-            conflict,
-            pendingStatus,
-            decodedStatus,
-            requestedReview,
-            decodedReview
-          }
+          return { staleStart, conflict }
         }),
       ({ dispose }) => Effect.promise(dispose)
     )
@@ -139,8 +104,4 @@ it("encodes stale Memory conflicts and review status through the Task proposals 
 
   expect(result.staleStart.status).toBe(409)
   expect(result.conflict.kind).toBe("source_changed")
-  expect(result.pendingStatus.status).toBe(200)
-  expect(result.decodedStatus).toEqual(review)
-  expect(result.requestedReview.status).toBe(200)
-  expect(result.decodedReview).toEqual(review)
 })

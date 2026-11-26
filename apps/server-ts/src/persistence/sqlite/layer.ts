@@ -31,7 +31,6 @@ import { makeChatEventStore } from "./events.js"
 import { makeSpaceStore } from "./spaces.js"
 import { makeWorkStore } from "./work.js"
 import { makeTaskProposalStore } from "./task-proposals.js"
-import { withTaskProposalReview } from "./task-proposal-review.js"
 import { makeConnectionItemStore } from "./connection-items.js"
 import { makeCapabilityOfferStore } from "./capability-offers.js"
 import { CapabilityOfferStore } from "../capability-offers/store.js"
@@ -74,7 +73,6 @@ import { AutomationCatalog } from "../automations/catalog.js"
 import { AutomationRules } from "../automations/model.js"
 import { WikiEventOutbox } from "../automations/wiki-event-outbox.js"
 import { DayActivity } from "../automations/day-activity.js"
-import { SpaceReviewStore } from "../automations/space-review-store.js"
 import { AutomationHandlerItems } from "../automations/handler-items.js"
 import { AutomationTriggers } from "../automations/triggers.js"
 import { AutomationQueue } from "../automations/queue.js"
@@ -176,7 +174,6 @@ const persistencePorts = (built: BuiltStores) => {
     dataDir: built.dataDir
   })
   const automations = makeAutomationStores({ ...deps, rules: built.automationRules })
-  const proposals = withTaskProposalReview(makeTaskProposalStore(deps), automations.spaceReviews)
   return Context.mergeAll(
     Context.make(
       Persistence,
@@ -205,12 +202,11 @@ const persistencePorts = (built: BuiltStores) => {
     Context.make(AutomationTriggers, automations.triggers),
     Context.make(WikiEventOutbox, automations.wikiOutbox),
     Context.make(DayActivity, automations.dayActivity),
-    Context.make(SpaceReviewStore, automations.spaceReviews),
     Context.make(AutomationHandlerItems, automations.handlerItems),
     Context.make(SpaceStore, makeSpaceStore(deps)),
     Context.make(OwnerPresenceStore, makeOwnerPresenceStore(deps)),
     Context.make(WorkStore, makeWorkStore(deps)),
-    Context.make(TaskProposalStore, proposals),
+    Context.make(TaskProposalStore, makeTaskProposalStore(deps)),
     Context.make(ConnectionItemStore, makeConnectionItemStore(deps)),
     Context.make(CapabilityOfferStore, makeCapabilityOfferStore(deps)),
     Context.make(FocusChoiceStore, makeFocusChoiceStore(deps)),

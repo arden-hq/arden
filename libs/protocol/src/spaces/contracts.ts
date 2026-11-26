@@ -169,7 +169,6 @@ export interface SpaceSummary extends JsonRecord {
   readonly kind: SpaceKind
   readonly title: string
   readonly page: SpacePage
-  readonly live: boolean
   readonly pinned: boolean
   readonly mark: SpaceMark
   readonly unseen: SpaceUnseenState
@@ -210,49 +209,6 @@ export interface SpacesOverview extends JsonRecord {
   readonly brief: SpacesBrief
 }
 
-export const SPACE_AGENT_AVAILABILITY = {
-  ready: "ready",
-  stale: "stale",
-  unavailable: "unavailable",
-  error: "error"
-} as const
-export type SpaceAgentAvailability =
-  (typeof SPACE_AGENT_AVAILABILITY)[keyof typeof SPACE_AGENT_AVAILABILITY]
-
-export const AGENT_LATEST_RUN = { none: "none", run: "run" } as const
-export const AGENT_CHECKED = { never: "never", at: "at" } as const
-export const AGENT_REPORT = { none: "none", report: "report" } as const
-export const AGENT_RUNNING = { idle: "idle", running: "running" } as const
-export const AGENT_ERROR = { none: "none", failed: "failed" } as const
-
-export interface SpaceAgentStatus extends JsonRecord {
-  readonly latest_run:
-    | { readonly kind: typeof AGENT_LATEST_RUN.none }
-    | { readonly kind: typeof AGENT_LATEST_RUN.run; readonly run_id: string }
-  readonly last_checked:
-    | { readonly kind: typeof AGENT_CHECKED.never }
-    | { readonly kind: typeof AGENT_CHECKED.at; readonly at: string }
-  readonly last_report:
-    | { readonly kind: typeof AGENT_REPORT.none }
-    | { readonly kind: typeof AGENT_REPORT.report; readonly text: string }
-  readonly woken_by: ReadonlyArray<string>
-  readonly runs_today: number
-  readonly runs_cap: number
-  readonly running:
-    | { readonly kind: typeof AGENT_RUNNING.idle }
-    | { readonly kind: typeof AGENT_RUNNING.running; readonly since: string }
-  readonly availability: SpaceAgentAvailability
-  readonly last_error:
-    | { readonly kind: typeof AGENT_ERROR.none }
-    | { readonly kind: typeof AGENT_ERROR.failed; readonly error: string }
-}
-
-export const SPACE_AGENT = { off: "off", on: "on" } as const
-
-export type SpaceAgent =
-  | { readonly kind: typeof SPACE_AGENT.off }
-  | { readonly kind: typeof SPACE_AGENT.on; readonly status: SpaceAgentStatus }
-
 export const SESSION_NAME = { untitled: "untitled", named: "named" } as const
 
 export type SessionName =
@@ -287,7 +243,6 @@ export interface SpaceDetail extends JsonRecord {
   readonly title: string
   readonly page: SpacePage
   readonly instructions: SpaceInstructions
-  readonly agent: SpaceAgent
   readonly sessions: ReadonlyArray<SpaceSession>
   readonly work: SpaceSnapshot
 }

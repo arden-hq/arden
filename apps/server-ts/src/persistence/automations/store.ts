@@ -1,5 +1,4 @@
 import { storeErrorFields } from "../errors.js"
-import type { SpaceReviewInput } from "./space-review.js"
 import type { JobPurpose } from "../job-classification.js"
 import type { HandlerItem } from "./handler-item.js"
 import type { AutomationJobPrompt } from "./job-prompt.js"
@@ -41,10 +40,6 @@ interface AutomationJobPayloadFields<Prompt> {
   readonly scheduledFor?: string
   readonly triggeringChange: string | null
   readonly prefilter: AutomationJobPrefilter | null
-  readonly proposalReviewTarget?: {
-    readonly proposalId: string
-    readonly expectedRevision: number
-  }
 }
 
 interface AutomationJobPrefilter {
@@ -95,7 +90,7 @@ export type HandlerItemOwnerId = Extract<
 >
 
 export type AutomationJobHandler =
-  | { readonly handler: null; readonly spaceReviewInput?: SpaceReviewInput }
+  | { readonly handler: null }
   | { readonly handler: HandlerItemOwnerId; readonly handlerItem?: HandlerItem }
   | { readonly handler: "chat_summaries" }
   | { readonly handler: "events"; readonly itemIds: ReadonlyArray<string> }
@@ -115,7 +110,7 @@ export const AUTOMATION_JOB_STATUS = {
 
 export type AutomationJobOutcome = Exclude<
   (typeof AUTOMATION_JOB_OUTCOME)[keyof typeof AUTOMATION_JOB_OUTCOME],
-  "interrupted" | "skipped:prefilter" | "skipped:space_review_gate"
+  "interrupted" | "skipped:prefilter"
 >
 
 export interface AutomationJobResult {
@@ -174,7 +169,6 @@ export class AutomationStoreError extends Schema.TaggedError<AutomationStoreErro
         "release",
         "recover",
         "prepare_run_session",
-        "space_review",
         "handler_item",
         "observe_chat_run",
         "seed_builtin",

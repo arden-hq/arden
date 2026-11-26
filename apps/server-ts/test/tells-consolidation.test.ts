@@ -5,7 +5,6 @@ import { SqlClient } from "effect/unstable/sql"
 import { describe, expect, it } from "vitest"
 import { availableAutomationEvents } from "../src/automations/event-producers.js"
 import { SYSTEM_HANDLERS } from "../src/automations/system.js"
-import { SpaceReviewStore } from "../src/persistence/automations/space-review-store.js"
 import { ChatEventStore } from "../src/persistence/events/store.js"
 import { baselineStatements } from "../src/persistence/migrations/0001_baseline.js"
 import { BASELINE_VERSION, migrations } from "../src/persistence/migrations/index.js"
@@ -17,7 +16,6 @@ import { recentNotices } from "../src/persistence/sqlite/notices.js"
 import { recordEnding } from "../src/persistence/sqlite/run-ending.js"
 import { settleRun } from "../src/persistence/sqlite/run-settle.js"
 import { WorkStore } from "../src/persistence/work/store.js"
-import { freePage } from "./fixtures/free-space-page.js"
 import { startJobs } from "./fixtures/job-runs.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 import { partialService } from "./kit.js"
@@ -260,7 +258,7 @@ describe("I-10c Tell consolidation and dead weight removal", () => {
     })
   })
 
-  it("keeps SpaceReview.requestProposalReview working after removing the fake producer stub and catalog entry", async () => {
+  it("keeps fake producer stub and catalog entry removed", async () => {
     expect(Object.hasOwn(AUTOMATION_EVENTS, "space.proposal_review_requested")).toBe(false)
     expect(Object.hasOwn(SYSTEM_HANDLERS, "managed_history_collection")).toBe(false)
 
@@ -277,38 +275,6 @@ describe("I-10c Tell consolidation and dead weight removal", () => {
     expect(events.some((entry) => entry.event_type === "space.proposal_review_requested")).toBe(
       false
     )
-
-    const status = await withTempDatabase(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient
-        const spaces = yield* SpaceStore
-        const review = yield* SpaceReviewStore
-
-        const space = yield* spaces.create({
-          name: "Review Space",
-          instructions: { kind: "unwritten" }
-        })
-        yield* sql`UPDATE spaces SET inference_policy = '{"enabled":true}' WHERE space_id = ${space.space_id}`
-        yield* spaces.bindPage(space.space_id, freePage("page-review", "projects/review.md"))
-        yield* sql`INSERT INTO task_proposals (
-            proposal_id, place, space_id, dedupe_key, stable_key, text, owner,
-            capture_json, sources_json, evidence_revision_key, candidate_hash,
-            revision, seq, status, created_at, updated_at
-          ) VALUES (
-            'prop-1', 'space', ${space.space_id}, 'dedupe-prop-1', 'check-docs', 'Check docs',
-            'worker', '{"basis":"inferred","reason":"Stale"}', '[]', 'rev-1', 'hash-1',
-            1, 1, 'offered', ${T}, ${T}
-          )`
-
-        yield* review.requestProposalReview({ proposalId: "prop-1", expectedRevision: 1 })
-        return yield* review.proposalReviewStatus({ proposalId: "prop-1" })
-      })
-    )
-
-    expect(status).toMatchObject({
-      expectedRevision: 1,
-      state: "queued"
-    })
   })
 
   it("migration 0206 drops chat_compactions.rehydration_state and removes builtin-memory-storage-maintenance while keeping storage_retention", () => {

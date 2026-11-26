@@ -315,7 +315,7 @@ const reachClause = (actor: RunAuthority["actor"]): string => {
 }
 
 const BROAD_SCOPES: ReadonlySet<ToolScopeKey> = new Set(["all", "space"])
-const OUTCOME_RUN_SCOPES: ReadonlySet<ToolScopeKey> = new Set(["worker", "observer"])
+const OUTCOME_RUN_SCOPES: ReadonlySet<ToolScopeKey> = new Set(["worker"])
 
 export const applyToolCatalog = (
   entries: ReadonlyArray<ToolEntry>,

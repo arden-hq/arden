@@ -1,9 +1,5 @@
 import type { OperationalSchemaSection } from "../section.js"
-import {
-  SPACE_JOB_KEY_TRIGGER,
-  SPACE_JOB_KEYS_TABLE,
-  TASK_JOB_KEY_TRIGGER
-} from "../../migrations/0190_space_job_keys.js"
+import { SPACE_JOB_KEYS_TABLE, TASK_JOB_KEY_TRIGGER } from "../../migrations/0190_space_job_keys.js"
 import { TASK_REVOKE_ATTEMPTS_TRIGGER } from "../../migrations/0205_pending_approvals.js"
 
 export const workSchemaSection = {
@@ -50,7 +46,6 @@ export const workSchemaSection = {
     "task_revoke_attempts",
     "space_revoke_task_attempts",
     "task_clear_hold",
-    "spaces_job_key",
     "space_tasks_job_key"
   ],
   statements: [
@@ -214,7 +209,6 @@ export const workSchemaSection = {
     `CREATE INDEX idx_space_tasks_stuck ON space_tasks(item_id)
       WHERE status = 'open' AND owner = 'worker' AND next_attempt_at IS NULL`,
     SPACE_JOB_KEYS_TABLE,
-    SPACE_JOB_KEY_TRIGGER,
     TASK_JOB_KEY_TRIGGER
   ]
 } as const satisfies OperationalSchemaSection

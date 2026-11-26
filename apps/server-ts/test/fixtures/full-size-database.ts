@@ -56,7 +56,6 @@ export const seedFullSizeDatabase = (filename: string, options: SeedOptions = {}
   const SPACE_TASKS = growsWithHistory(300)
   const SPACE_TASK_EVENTS = growsWithHistory(2_000)
   const QUESTIONS = growsWithHistory(450)
-  const SPACE_REVIEWS = growsWithHistory(3_500)
 
   const FORK_FROM = USER_RUNS
   const THREAD_FROM = FORK_FROM + FORK_RUNS
@@ -213,7 +212,7 @@ export const seedFullSizeDatabase = (filename: string, options: SeedOptions = {}
          '$.accounted_usage', json_object('total', 30000, 'completion', 1200, 'cache_read', 20000, 'cache_write', 900))`,
       `UPDATE chat_runs SET metadata_json = json_set(metadata_json, '$.run_policy', json_object(
            'budget_id', 'budget-' || (SELECT r.idx FROM runs AS r WHERE r.run_id = chat_runs.run_id),
-           'execution', json_object('mode', 'inline', 'observe', json('false')),
+           'execution', json_object('mode', 'inline'),
            'capabilities', json_array('read_only'), 'auto_approve', json('false'),
            'google_accounts', NULL, 'space', NULL))
        WHERE (SELECT r.idx FROM runs AS r WHERE r.run_id = chat_runs.run_id) < ${growsWithHistory(9_700)}`,
@@ -319,20 +318,6 @@ export const seedFullSizeDatabase = (filename: string, options: SeedOptions = {}
              THEN ${CHANNEL_FROM} + a.n - ${TASK_AUTOMATION_RUNS + AGENTS}
            ELSE (a.n - ${TASK_AUTOMATION_RUNS + AGENTS + CHANNEL_RUNS}) * 15 END
        WHERE a.n >= ${TASK_AUTOMATION_RUNS} AND a.n < ${AUTOMATION_RUNS}`,
-
-      `INSERT INTO scheduled_tasks (task_id, automation_ref, name, prompt, triggers, enabled, created_at,
-         purpose, owner_space_id, context_mode)
-       VALUES ('space:space-00', 'ref-space-00', 'Space review', 'Review the Space.', '[]', 0, ${at("0")},
-         'space_review', 'space-00', 'fresh')`,
-      `INSERT INTO automation_runs (id, task_id, automation_ref, origin, purpose, context_mode, claim_count,
-         started_at, ended_at, status, outcome, disposition)
-       SELECT ${AUTOMATION_RUNS} + 1 + n, 'space:space-00', 'ref-space-00',
-         json_object('kind', 'automation', 'automation_id', 'space:space-00', 'occurrence_id', 'review-' || n),
-         'space_review', 'fresh', 1, ${at(`n * ${span} / ${SPACE_REVIEWS}`)},
-         ${at(`n * ${span} / ${SPACE_REVIEWS} + 90`)}, 'completed',
-         CASE WHEN n % 5 = 0 THEN 'no_change' ELSE 'finished' END,
-         CASE WHEN n % 5 = 0 THEN 'no_change' ELSE 'completed' END
-       FROM nums WHERE n < ${SPACE_REVIEWS}`,
 
       `INSERT INTO run_endings (run_id, purpose, status, detail, text, place, place_kind, occurred_at,
          shown, decided)

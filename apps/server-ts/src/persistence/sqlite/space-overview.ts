@@ -1,5 +1,4 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { openRunSince } from "./automation-running.js"
 import { SPACE_UNSEEN, type SpacesOverview } from "@arden-hq/protocol/spaces"
 import { SpacesOverviewSchema } from "@arden-hq/protocol/effect/spaces"
 import { DateTime, Effect, Schema } from "effect"
@@ -13,7 +12,6 @@ import { workActivitySql } from "./work-activity.js"
 import { taskOpenSql } from "./task-status-sql.js"
 
 interface OverviewSpaceRow extends SpaceRow {
-  readonly running_since: string | null
   readonly pinned_position: number | null
   readonly last_text: string | null
 }
@@ -56,7 +54,7 @@ export const makeSpaceOverview = (
       const spaces = yield* reader<OverviewSpaceRow>`
       SELECT d.space_id, d.name, d.instructions, d.instructions_source, d.page_path, d.page_id,
              d.inference_policy, d.mark, d.kind, d.created_at, d.updated_at, d.archived_at,
-             ${openRunSince(reader, reader`'space:' || d.space_id`)} AS running_since, d.pinned_position,
+             d.pinned_position,
              (SELECT m.search_text FROM session_messages AS m
               WHERE m.session_id = latest.session_id AND m.role = ${ROLE.assistant}
                 AND TRIM(COALESCE(m.search_text, '')) <> ''
@@ -196,7 +194,6 @@ export const makeSpaceOverview = (
             kind: space.kind,
             title: space.name,
             page: publicPage(space.page_path),
-            live: row.running_since !== null,
             pinned: row.pinned_position !== null,
             mark: publicMark(space.mark),
             updated_at: space.updated_at,

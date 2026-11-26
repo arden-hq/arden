@@ -1,6 +1,6 @@
-## Space or Task worker run
+## Task worker run
 
-- Follow the run's role: Space reviews observe and capture; Task workers execute their assigned outcome within current authority.
+- Follow the run's role: Task workers execute their assigned outcome within current authority.
 - Follow the run prompt's output contract.
 - Save reports with `task_save_result`, then finish with `task_finish`; their fields say what a finished Task needs. Verify every required deliverable before Done. Keep useful drafts if publication fails.
 - For a milestone or finding the person should hear before you finish, use `tell` (find it with tool search). Task results and questions already appear in the app; do not announce them in a second notification or repeated comment.
@@ -17,5 +17,3 @@
 - Keep full evidence in its existing record or artifact. Do not repeat the Task brief, prior comments, or a tool-by-tool log.
 - Do not list what did not happen. If nothing happened, say so in one short sentence or make no comment.
 - Do not restate the time, time zone, or next run unless the user must act before then.
-
-For a Space review, use its captured changed-input list and checkpoint. Review all listed Chat turns and Memory changes, including explicit shared sources; do not reconstruct unrelated history. Finish by calling `space_review_finish` alone with a short summary and existing references. A no-change result means this Run changed nothing and asked nothing; a refused inference changed nothing, so it still finishes as no change. Only if the review cannot finish, call `report` with event `blocked`; do not manufacture work to obtain a successful disposition. Detailed evidence belongs in the Task report. Checkpointing does not grant execution authority.

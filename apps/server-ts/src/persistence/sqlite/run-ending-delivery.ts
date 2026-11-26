@@ -131,8 +131,6 @@ const spaceIdOfOwner = Effect.fn("RunEnding.spaceIdOfOwner")(function* (
   sessionId: string
 ): Effect.fn.Return<string | null, SqlError> {
   switch (owner.kind) {
-    case RUN_ORIGIN.space:
-      return owner.space_id
     case RUN_ORIGIN.task:
       return (
         (yield* sql<{ readonly space_id: string | null }>`

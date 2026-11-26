@@ -39,8 +39,6 @@ export const makeWorkJobTarget = (sql: SqlClient.SqlClient): JobTarget => {
           itemId: owner.itemId
         }
       }
-      case JOB_SUBJECT_KIND.spaceReview:
-        return { spaceId: owner.spaceId, stableKey: null, itemId: null }
       case JOB_SUBJECT_KIND.automation: {
         if (owner.purpose === JOB_PURPOSE.system)
           return yield* workError("invalid", "This job cannot change Tasks")

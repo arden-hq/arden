@@ -129,7 +129,6 @@ const saidOfOccurrence = (run: EndedAutomationRun, purpose: EndingPurpose, facts
     case AUTOMATION_RUN_OUTCOME.interrupted:
     case AUTOMATION_RUN_OUTCOME.superseded:
     case AUTOMATION_RUN_OUTCOME.skipped_prefilter:
-    case AUTOMATION_RUN_OUTCOME.skipped_space_review_gate:
       return silent(run.outcome, run.result ?? "")
   }
 }

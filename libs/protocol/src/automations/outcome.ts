@@ -10,8 +10,7 @@ export const AUTOMATION_RUN_OUTCOME = {
   interrupted: "interrupted",
   cancelled: "cancelled",
   superseded: "superseded",
-  skipped_prefilter: "skipped:prefilter",
-  skipped_space_review_gate: "skipped:space_review_gate"
+  skipped_prefilter: "skipped:prefilter"
 } as const
 
 export type AutomationRunOutcome =
@@ -25,7 +24,6 @@ const RUN_STATUS_OF_OUTCOME: Record<AutomationRunOutcome, AutomationRunStatus> =
   finished: AUTOMATION_RUN_STATUS.completed,
   no_change: AUTOMATION_RUN_STATUS.completed,
   "skipped:prefilter": AUTOMATION_RUN_STATUS.completed,
-  "skipped:space_review_gate": AUTOMATION_RUN_STATUS.completed,
   needs_you: AUTOMATION_RUN_STATUS.blocked,
   blocked: AUTOMATION_RUN_STATUS.blocked,
   failed: AUTOMATION_RUN_STATUS.failed,
@@ -40,7 +38,6 @@ const RAN_OUTCOME: Record<AutomationRunOutcome, boolean> = {
   needs_you: true,
   blocked: true,
   "skipped:prefilter": true,
-  "skipped:space_review_gate": true,
   failed: false,
   interrupted: false,
   cancelled: false,

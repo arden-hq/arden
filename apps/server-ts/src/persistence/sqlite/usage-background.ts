@@ -1,10 +1,8 @@
 import { RUN_ORIGIN } from "@arden-hq/protocol/runs"
-import { JOB_PURPOSE } from "../job-classification.js"
 import { countsAsRun } from "./automation-skip-record.js"
 import { AUTOMATION_DESTINATION } from "@arden-hq/protocol/common"
 import { outcomeSql } from "./automation-run-outcome.js"
 import { runAncestors } from "./tree-walk.js"
-import { reviewSpaceIdSql } from "./automation-rows.js"
 import type {
   StoredUsageAutomationOutcome as UsageAutomationOutcome,
   StoredUsageAutomationRow as UsageAutomationRow
@@ -74,8 +72,7 @@ export const backgroundUsage = Effect.fn("Usage.background")(function* (
       json_extract(r.metadata_json, '$.run_context.origin.kind') AS kind,
       json_extract(r.metadata_json, '$.run_context.origin.occurrence_id') AS occurrence,
       coalesce(json_extract(r.metadata_json, '$.run_context.origin.automation_id'),
-        json_extract(r.metadata_json, '$.run_context.origin.item_id'),
-        json_extract(r.metadata_json, '$.run_context.origin.space_id')) AS entity,
+        json_extract(r.metadata_json, '$.run_context.origin.item_id')) AS entity,
       json_extract(r.metadata_json, '$.accounted_usage') IS NOT NULL AS accounted,
       coalesce(json_extract(r.metadata_json, '$.accounted_usage.total'), 0) AS total,
       coalesce(json_extract(r.metadata_json, '$.accounted_usage.completion'), 0) AS output,
@@ -96,7 +93,7 @@ export const backgroundUsage = Effect.fn("Usage.background")(function* (
     LEFT JOIN spaces space ON space.space_id = task.space_id AND space.archived_at IS NULL`
   const attempts = yield* sql<AttemptRow>`${relevant}
     SELECT a.id, a.task_id, a.item_id,
-      coalesce(task.space_id, job.owner_space_id, ${reviewSpaceIdSql(sql, sql`a.task_id`)}) AS space_id,
+      coalesce(task.space_id, job.owner_space_id) AS space_id,
       CASE WHEN (task.space_id IS NULL OR space.space_id IS NOT NULL)
         THEN task.item_id END AS available_task,
       CASE WHEN job.purpose IN ('user_automation', 'system') THEN job.task_id END AS available_job,
@@ -106,17 +103,16 @@ export const backgroundUsage = Effect.fn("Usage.background")(function* (
         nullif(json_extract(final.metadata_json, '$.automation.name'), ''),
         nullif(session.name, ''), 'Background work') AS name,
       coalesce(a.purpose, CASE json_extract(a.origin, '$.kind')
-        WHEN 'task' THEN 'task_execution' WHEN 'space' THEN 'space_review' END) AS purpose,
+        WHEN 'task' THEN 'task_execution' END) AS purpose,
       json_extract(a.origin, '$.kind') AS kind,
       json_extract(a.origin, '$.occurrence_id') AS occurrence,
-      coalesce(json_extract(a.origin, '$.automation_id'), json_extract(a.origin, '$.item_id'),
-        json_extract(a.origin, '$.space_id')) AS entity
+      coalesce(json_extract(a.origin, '$.automation_id'), json_extract(a.origin, '$.item_id')) AS entity
     FROM automation_runs a
     LEFT JOIN scheduled_tasks job ON job.task_id = a.task_id
       AND job.purpose IN ('user_automation', 'system')
     LEFT JOIN space_tasks task ON task.item_id = a.item_id
-    LEFT JOIN spaces space ON space.space_id = coalesce(task.space_id, job.owner_space_id,
-      ${reviewSpaceIdSql(sql, sql`a.task_id`)}) AND space.archived_at IS NULL
+    LEFT JOIN spaces space ON space.space_id = coalesce(task.space_id, job.owner_space_id)
+      AND space.archived_at IS NULL
     LEFT JOIN chat_runs final ON final.run_id = a.chat_run_id
     LEFT JOIN sessions session ON session.session_id = a.chat_session_id
     -- Three ways an attempt belongs to the window, each found through its own
@@ -231,8 +227,6 @@ export const backgroundUsage = Effect.fn("Usage.background")(function* (
       let destination: UsageAutomationRow["destination"] = null
       if (attempt.available_task !== null)
         destination = { kind: "task", item_id: attempt.available_task }
-      else if (attempt.purpose === JOB_PURPOSE.spaceReview && attempt.available_space !== null)
-        destination = { kind: "space", space_id: attempt.available_space }
       else if (attempt.item_id === null && attempt.available_job !== null)
         destination = {
           kind: "automation",

@@ -424,7 +424,6 @@ export const refusalPath = (actor: Actor): ReadonlyArray<Path> => {
       return [ASK_USER, REPORT]
     case ACTOR.taskWorker:
       return [{ kind: PATH.tool, name: "task_comment" }, ASK_USER, REPORT]
-    case ACTOR.spaceReview:
     case ACTOR.unrecorded:
       return [REPORT]
   }
@@ -521,15 +520,9 @@ const anyoneBrowsesOwnSpace: BoundaryRule<typeof TARGET.chatBrowse> = {
   answer: ({ target }) => (target.scope === CHAT_BROWSE_SCOPE.space ? ALLOW : undefined)
 }
 
-const spaceReviewReadsEveryChat: BoundaryRule<typeof TARGET.chatBrowse> = {
-  name: "space_review_reads_every_chat",
-  answer: ({ authority }) => (rootOf(authority.actor) === ACTOR.spaceReview ? ALLOW : undefined)
-}
-
 const CHAT_BROWSE_RULES: ReadonlyArray<BoundaryRule<typeof TARGET.chatBrowse>> = [
   personBrowsesEveryChat,
-  anyoneBrowsesOwnSpace,
-  spaceReviewReadsEveryChat
+  anyoneBrowsesOwnSpace
 ]
 
 const sameSpaceChat: BoundaryRule<typeof TARGET.chat> = {

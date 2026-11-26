@@ -88,9 +88,7 @@ export const jobHandler = (
 ): AutomationJobHandler => {
   switch (id) {
     case null:
-      return context.space_review_input === undefined
-        ? { handler: id }
-        : { handler: id, spaceReviewInput: context.space_review_input }
+      return { handler: id }
     case SYSTEM_HANDLER.memoryCapture:
     case SYSTEM_HANDLER.dailySummary:
     case SYSTEM_HANDLER.wikiMaintenance:
@@ -135,22 +133,6 @@ const workOf = (owner: WorkOwner): Omit<ClaimedWork, "jobOwner"> => {
         instructionRevisionId: null,
         heldSince: null
       }
-    case JOB_SUBJECT_KIND.spaceReview: {
-      const { settings } = owner
-      return {
-        job: classificationOf(owner),
-        name: owner.name,
-        model: settings.model,
-        chatKind: "own",
-        chatId: owner.chatId,
-        handler: null,
-        ref: internalRef(owner.key),
-        contextMode: settings.contextMode,
-        cooldownMinutes: settings.cooldownMinutes,
-        instructionRevisionId: null,
-        heldSince: null
-      }
-    }
     case JOB_SUBJECT_KIND.automation: {
       const { authored } = owner
       const chatKind =

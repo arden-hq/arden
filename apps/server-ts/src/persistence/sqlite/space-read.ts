@@ -1,13 +1,8 @@
-import { AUTOMATION_RUN_STATUS } from "@arden-hq/protocol/automations"
-import { TASK_STATUS } from "@arden-hq/protocol/spaces/work"
 import { SnapshotRecordSchema } from "../work/task-record.js"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { openRunSince } from "./automation-running.js"
-import { countsAsRun } from "./automation-skip-record.js"
-import type { SpaceAgentAvailability } from "@arden-hq/protocol/spaces"
 import { makeSpaceOverview } from "./space-overview.js"
 import { EvidenceSourceRefSchema } from "@arden-hq/protocol/effect/spaces/work"
-import { Clock, DateTime, Effect, Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { SpaceStoreError, type SpaceDetailRecord, type SpaceStore } from "../spaces/store.js"
 import { previewLine } from "../transcript/preview-line.js"
 import { decodeRow, storeError, type SpaceRow } from "./space-row.js"
@@ -17,8 +12,6 @@ import { readTaskResults } from "./work-results.js"
 import { readWorkState } from "./work-activity.js"
 import { decodeWorkItem, workItemColumns, type WorkItemRow } from "./work-items.js"
 import { makeWorkSourceSql } from "./work-sources.js"
-import { inArdenWords } from "../restart-notice.js"
-import { iso } from "../../runtime/clock.js"
 
 interface SessionDetailRow {
   readonly session_id: string
@@ -27,15 +20,6 @@ interface SessionDetailRow {
   readonly last_text: string | null
   readonly last_activity: string
   readonly summary: string | null
-}
-
-interface SpaceWorkerRow {
-  readonly task_id: string
-  readonly last_result: string | null
-  readonly running_since: string | null
-  readonly latest_chat_run_id: string | null
-  readonly latest_status: string | null
-  readonly latest_error: string | null
 }
 
 interface WorkEventDetailRow {
@@ -48,21 +32,6 @@ interface WorkEventDetailRow {
   readonly content_kind: string
   readonly source_refs: string
   readonly created_at: string
-}
-
-const WORKER_STALE_AFTER_MS = 3 * 24 * 60 * 60 * 1_000
-
-const workerAvailability = (
-  worker: SpaceWorkerRow | undefined,
-  liveTasks: number,
-  lastRunAt: string | null,
-  nowMs: number
-): SpaceAgentAvailability => {
-  if (worker === undefined) return "unavailable"
-  if (worker.latest_status === AUTOMATION_RUN_STATUS.failed) return "error"
-  if (liveTasks === 0) return "ready"
-  const lastRunMs = lastRunAt === null ? Number.NaN : Date.parse(lastRunAt)
-  return Number.isNaN(lastRunMs) || nowMs - lastRunMs > WORKER_STALE_AFTER_MS ? "stale" : "ready"
 }
 
 interface WorkCommentDetailRow {
@@ -102,7 +71,6 @@ export const makeSpaceReads = (
         storeError("detail", "invalid", "Space id must not be empty", undefined, cause)
       )
     )
-    const workerAutomationId = `space:${validSpaceId}`
 
     return yield* Effect.gen(function* () {
       const spaces = yield* reader<SpaceRow>`
@@ -173,44 +141,6 @@ export const makeSpaceReads = (
         last_activity: row.last_activity,
         summary: row.summary
       }))
-
-      const workers = yield* reader<SpaceWorkerRow>`
-        SELECT ${workerAutomationId} AS task_id,
-               (SELECT CASE WHEN ended.status = 'completed' THEN ended.result ELSE ended.error END
-                FROM automation_runs AS ended
-                WHERE ended.task_id = ${workerAutomationId} AND ended.status <> 'running'
-                  AND ${countsAsRun(reader, reader`ended`)}
-                ORDER BY ended.id DESC LIMIT 1) AS last_result,
-               ${openRunSince(reader, reader`${workerAutomationId}`)} AS running_since,
-               latest.chat_run_id AS latest_chat_run_id,
-               latest.status AS latest_status, latest.error AS latest_error
-        FROM space_review_chats AS review
-        LEFT JOIN automation_runs AS latest
-          ON latest.id = (
-            SELECT candidate.id
-            FROM automation_runs AS candidate
-            WHERE candidate.task_id = ${workerAutomationId} AND ${countsAsRun(reader, reader`candidate`)}
-            ORDER BY candidate.id DESC
-            LIMIT 1
-          )
-        WHERE review.space_id = ${validSpaceId}
-        LIMIT 1
-      `.pipe(
-        Effect.mapError((cause) =>
-          storeError("detail", "storage", "Could not load Space worker", validSpaceId, cause)
-        )
-      )
-      const pendingWorkerWake = yield* reader<{ readonly count: number }>`
-        SELECT COUNT(*) AS count
-        FROM automation_event_queue
-        WHERE task_id = ${workerAutomationId} AND claimed_at IS NULL
-      `
-      const runsToday = yield* reader<{ readonly count: number }>`
-        SELECT COUNT(*) AS count
-        FROM automation_runs
-        WHERE task_id = ${workerAutomationId} AND ${countsAsRun(reader, reader`automation_runs`)}
-          AND date(started_at) = date(${iso(yield* Clock.currentTimeMillis)})
-      `
 
       const workItems = yield* reader<WorkItemRow>`
         SELECT ${workItemColumns(reader)}
@@ -319,36 +249,9 @@ export const makeSpaceReads = (
           })
         )
       )
-      const worker = workers[0]
-      const workerLatestFailed = worker?.latest_status === AUTOMATION_RUN_STATUS.failed
-      const liveTasks = workItems.filter((item) => item.status === TASK_STATUS.open).length
-      const spaceRuns = yield* reader<{ readonly last_run_at: string | null }>`
-        SELECT MAX((SELECT run.ended_at FROM automation_runs AS run
-            WHERE run.task_id = job.id AND +run.status = 'completed'
-              AND run.ended_at IS NOT NULL AND ${countsAsRun(reader, reader`run`)}
-            ORDER BY run.ended_at DESC LIMIT 1)) AS last_run_at
-        FROM (SELECT ${workerAutomationId} AS id
-          UNION ALL SELECT 'task:' || item.item_id FROM space_tasks AS item
-            WHERE item.space_id = ${space.space_id}) AS job
-      `
-      const lastRunAt = spaceRuns[0]?.last_run_at ?? null
-      const nowMs = DateTime.toEpochMillis(yield* DateTime.now)
       return {
         space,
         conversation_session_id: conversation[0]?.session_id ?? null,
-        agent: !space.inference.enabled
-          ? null
-          : {
-              latest_run_id: worker?.latest_chat_run_id ?? null,
-              last_checked: lastRunAt,
-              last_report: inArdenWords(worker?.last_result ?? null),
-              woken_by: (pendingWorkerWake[0]?.count ?? 0) > 0 ? ["work updated"] : [],
-              runs_today: runsToday[0]?.count ?? 0,
-              runs_cap: 100,
-              running_since: worker?.running_since ?? null,
-              availability: workerAvailability(worker, liveTasks, lastRunAt, nowMs),
-              last_error: workerLatestFailed ? (worker?.latest_error ?? "Space run failed") : null
-            },
         sessions,
         work: yield* Schema.decodeUnknownEffect(SnapshotRecordSchema)({
           results: yield* readTaskResults(

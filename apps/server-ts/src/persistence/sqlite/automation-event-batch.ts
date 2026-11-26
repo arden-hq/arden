@@ -7,8 +7,6 @@ import type { SqlClient } from "effect/unstable/sql"
 import {
   mergeEventBatches,
   RUN_EVENTS_SOURCE,
-  RUNS_ALONE,
-  runsAlone,
   type BatchedEvent,
   type EventBatch,
   type RunEvents
@@ -21,7 +19,7 @@ import type {
   AutomationQueueSource
 } from "../automations/store.js"
 import type { AutomationQueue } from "../automations/queue.js"
-import { batchWindow, freshRow } from "./automation-enqueue.js"
+import { freshRow } from "./automation-enqueue.js"
 import { eventBatchOf, queuedEventType } from "./automation-listening.js"
 import { triggerContextForClaim } from "./automation-occurrence.js"
 import type { QueueContext } from "./automation-queue-context.js"
@@ -49,13 +47,7 @@ export const batchAtClaim = Effect.fn("AutomationEventBatch.batchAtClaim")(funct
   readonly now: string
 }) {
   const { row } = options
-  if (
-    options.context.trigger_context_snapshot?.source === AUTOMATION_OCCURRENCE.event &&
-    runsAlone(options.context.trigger_context_snapshot.event_type)
-  )
-    return options.context
   if (row.handler === SYSTEM_HANDLER.wikiMaintenance) return yield* absorbMemoryChanges(options)
-  if (batchWindow(row) !== undefined) return yield* absorbBatch(options)
   if (
     (row.source === AUTOMATION_OCCURRENCE.event || row.source === AUTOMATION_OCCURRENCE.manual) &&
     isUserAutomationPurpose(row.purpose) &&
@@ -63,80 +55,6 @@ export const batchAtClaim = Effect.fn("AutomationEventBatch.batchAtClaim")(funct
   )
     return yield* absorbWaitingEvents(options)
   return options.context
-})
-
-const absorbBatch = Effect.fn("AutomationEventBatch.absorbBatch")(function* (options: {
-  readonly sql: SqlClient.SqlClient
-  readonly row: {
-    readonly id: number
-    readonly task_id: string
-    readonly source: AutomationQueueSource
-    readonly created_at: string
-  }
-  readonly context: QueueContext
-  readonly now: string
-}) {
-  const { sql, row } = options
-  const run = {
-    depth: contextDepth(options.context),
-    asked: row.source === AUTOMATION_OCCURRENCE.manual
-  }
-  const rows = yield* sql<{
-    readonly id: number
-    readonly source: AutomationQueueSource
-    readonly context: string
-    readonly created_at: string
-    readonly due: number
-    readonly held: number
-  }>`
-    SELECT queue.id, queue.source, queue.context, queue.created_at,
-      ${foldFacts(sql, options.now)}
-    FROM automation_event_queue AS queue
-    WHERE queue.task_id = ${row.task_id} AND queue.id != ${row.id}
-      AND ${queuedEventType(sql, sql`queue.context`)} IS NOT ${RUNS_ALONE}
-      AND ${freshRow(sql)}
-    ORDER BY queue.id`
-  const decoded = yield* Effect.forEach(rows, (other) =>
-    decodeQueueContext({ context: other.context, task_id: row.task_id }, "claim").pipe(
-      Effect.map((context) => ({ ...other, context }))
-    )
-  )
-  const waiting = decoded.filter((other) =>
-    foldsInto(run, {
-      depth: contextDepth(other.context),
-      due: other.due === 1,
-      held: other.held === 1
-    })
-  )
-  if (waiting.length === 0) return options.context
-  const others = waiting.map((other) =>
-    triggerContextForClaim({
-      context: other.context,
-      source: other.source,
-      createdAt: other.created_at
-    })
-  )
-  yield* sql`DELETE FROM automation_event_queue WHERE id IN ${sql.in(waiting.map(({ id }) => id))}`
-  const own = triggerContextForClaim({
-    context: options.context,
-    source: row.source,
-    createdAt: row.created_at
-  })
-  const causes = [own, ...others].flatMap((trigger) => {
-    if (trigger === undefined) return []
-    return trigger.source === AUTOMATION_OCCURRENCE.coalesced ? trigger.causes : [trigger]
-  })
-  const [first, ...rest] = [
-    ...new Map(causes.map((cause) => [JSON.stringify(cause), cause])).values()
-  ]
-  if (first === undefined) return options.context
-  return {
-    ...options.context,
-    trigger_context_snapshot:
-      rest.length === 0
-        ? first
-        : { source: "coalesced", queued_at: row.created_at, causes: [first, ...rest] }
-  } satisfies QueueContext
 })
 
 const absorbMemoryChanges = Effect.fn("AutomationEventBatch.absorbMemoryChanges")(

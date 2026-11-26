@@ -14,7 +14,6 @@ import { questionVisiblePredicate } from "./question-events.js"
 import { runColumns, runDestinationSessionId } from "./run-destination.js"
 import { RUN_END_APPROVAL_FEEDBACK } from "./tool-receipts.js"
 import { sessionDescendants } from "./tree-walk.js"
-import { reviewNameSql } from "./automation-rows.js"
 import { answeredApprovalStatusList } from "./status-sets.js"
 import { type InScope, askingOwnerJoin, QuestionSchema } from "./chat-event-sources.js"
 
@@ -41,7 +40,7 @@ export const waiting = Effect.fn("SqliteChatEvents.waiting")(function* (
     readonly destination_session_id: string | null
   }>`SELECT question.question_id, question.content, question.created_at,
       task.item_id, task.space_id AS task_space_id, task.text AS task_text, task.stable_key,
-      COALESCE(job.name, ${reviewNameSql(sql, "review_space")}) AS automation_name, asking.session_type AS asking_type,
+      job.name AS automation_name, asking.session_type AS asking_type,
       asking.name AS asking_name, asking.public_ref AS asking_ref,
       ${runDestinationSessionId(sql, runColumns(sql, "run"))}
         AS destination_session_id
@@ -80,7 +79,7 @@ export const waiting = Effect.fn("SqliteChatEvents.waiting")(function* (
   }>`SELECT approval.run_id, approval.tool_call_id, approval.tool_name, approval.preview,
       approval.requested_at, approval.payload_json,
       task.item_id, task.space_id AS task_space_id, task.text AS task_text, task.stable_key,
-      COALESCE(job.name, ${reviewNameSql(sql, "review_space")}) AS automation_name, asking.session_type AS asking_type,
+      job.name AS automation_name, asking.session_type AS asking_type,
       asking.name AS asking_name, asking.public_ref AS asking_ref,
       ${runDestinationSessionId(sql, runColumns(sql, "run"))}
         AS destination_session_id
@@ -200,7 +199,7 @@ export const approvals = Effect.fn("SqliteChatEvents.approvals")(function* (
       approval.resolved_at, approval.resolution_json, approval.payload_json,
       tool.arguments_json, asking.session_id AS asking_session_id, asking.name AS asking_name,
       asking.session_type AS asking_type, asking.public_ref AS asking_ref,
-      COALESCE(job.name, ${reviewNameSql(sql, "review_space")}) AS automation_name, task.item_id, task.space_id AS task_space_id,
+      job.name AS automation_name, task.item_id, task.space_id AS task_space_id,
       task.text AS task_text, task.stable_key,
       ${runDestinationSessionId(sql, runColumns(sql, "run"))}
         AS destination_session_id

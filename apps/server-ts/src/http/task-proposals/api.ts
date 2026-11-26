@@ -4,9 +4,6 @@ import {
 } from "../../persistence/history.js"
 import {
   ResolveTaskProposalInputSchema,
-  RecheckTaskProposalInputSchema,
-  TaskProposalReviewSchema,
-  TaskProposalReviewStatusSchema,
   TaskProposalConflictKindSchema,
   ResolveTaskProposalResponseSchema,
   TaskProposalListQuerySchema,
@@ -39,17 +36,6 @@ export class TaskProposalsApi extends HttpApiGroup.make("taskProposals", { topLe
     query: TaskProposalListQuerySchema,
     success: TaskProposalListSchema,
     error: [HttpApiError.BadRequestNoContent, ...errors]
-  }),
-  HttpApiEndpoint.post("recheck", "/proposals/:proposalId/recheck", {
-    params: { proposalId: Schema.NonEmptyString },
-    payload: RecheckTaskProposalInputSchema,
-    success: TaskProposalReviewSchema,
-    error: errors
-  }),
-  HttpApiEndpoint.get("reviewStatus", "/proposals/:proposalId/recheck", {
-    params: { proposalId: Schema.NonEmptyString },
-    success: TaskProposalReviewStatusSchema,
-    error: errors
   }),
   HttpApiEndpoint.post("resolve", "/proposals/:proposalId/resolve", {
     params: { proposalId: Schema.NonEmptyString },

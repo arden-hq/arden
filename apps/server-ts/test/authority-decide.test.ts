@@ -35,20 +35,14 @@ const taskWorker = admitted({
     task: { item_id: "task-1", generation: 1 }
   }
 })
-const spaceReview = admitted({
-  context: { origin: { kind: "space", space_id: "space-a", occurrence_id: "o1" }, task: null }
-})
-const delegateOf = (parent: RunAuthority): RunAuthority => {
-  const child = narrow(parent, {
+const delegateOf = (parent: RunAuthority): RunAuthority =>
+  narrow(parent, {
     mode: "research",
     sessionId: "agent-chat",
     parentRunId: "parent-run",
     workspaceRoot: null,
     taskItemId: null
   })
-  if (child.kind !== "narrowed") throw new Error("expected a delegate")
-  return child.authority
-}
 
 const outcome = tool("run_no_change", { action: "write", effect: "run_record" })
 const archive = tool("space_archive", { action: "write", always_ask: true })
@@ -375,10 +369,6 @@ describe("decide: one row per case", () => {
         kind: "chat_browse",
         scope: "all_spaces"
       }),
-      "Space review browses all Spaces": boundary(spaceReview, {
-        kind: "chat_browse",
-        scope: "all_spaces"
-      }),
       "Task worker browses all Spaces": boundary(taskWorker, {
         kind: "chat_browse",
         scope: "all_spaces"
@@ -417,7 +407,6 @@ describe("decide: one row per case", () => {
       },
       "person browses all Spaces": { kind: "allow", reach: undefined },
       "Automation browses all Spaces": { kind: "allow", reach: undefined },
-      "Space review browses all Spaces": { kind: "allow", reach: undefined },
       "Task worker browses all Spaces": {
         kind: "deny",
         instead: [{ kind: "tool", name: "session_read" }]

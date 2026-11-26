@@ -32,8 +32,6 @@ export const renderAuthority = (authority: RunAuthority): string | undefined => 
       return `You are an Automation run. You may change this Automation, Work on its own Space and its Memory, and create a Task on another Space.${otherwise(refusalPath(actor))}`
     case ACTOR.taskWorker:
       return `You are working one Task. You may record its run fields and outcome, and create Tasks on other Spaces.${otherwise(refusalPath(actor))}`
-    case ACTOR.spaceReview:
-      return `You are this Space's review. You may record the review's outcome and propose Work on this Space.${otherwise(refusalPath(actor))}`
     case ACTOR.agent:
       return `You are a ${actor.mode} agent started by ${actor.root === ACTOR.person ? "the user's chat" : "a job"}. You stay within what it may do, narrowed to your mode.${otherwise(refusalPath(actor))}`
     case ACTOR.unrecorded:

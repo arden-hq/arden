@@ -1,8 +1,13 @@
 import { TASK_PROPOSAL_STATUS } from "@arden-hq/protocol/proposals"
+import { sha256Hex } from "@arden-hq/std/hash"
 import { TaskSourceRecordSchema } from "../work/task-record.js"
 import { Effect } from "effect"
 import { TaskProposalStoreError } from "../proposals/store.js"
 import { sourceIdentity, sourceRevision } from "./proposal-evidence.js"
+
+export const TASK_PROPOSAL_ID_PREFIX = "task-proposal:"
+
+export const proposalHash = (value: unknown): string => sha256Hex(JSON.stringify(value))
 
 export interface ProposalRow {
   readonly proposal_id: string

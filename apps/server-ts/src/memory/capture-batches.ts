@@ -30,7 +30,6 @@ const CAPTURE_EVIDENCE = {
   human: "human",
   automation: "automation",
   task: "task",
-  space: "space",
   unknown: "unknown"
 } as const
 
@@ -44,11 +43,6 @@ type CaptureEvidenceKind =
   | {
       readonly kind: typeof CAPTURE_EVIDENCE.task
       readonly itemId: string
-      readonly occurrenceId: string
-    }
-  | {
-      readonly kind: typeof CAPTURE_EVIDENCE.space
-      readonly spaceId: string
       readonly occurrenceId: string
     }
   | { readonly kind: typeof CAPTURE_EVIDENCE.unknown }
@@ -108,8 +102,6 @@ export const makeMemoryCaptureBatches = (input: {
         return `Automation source: ${excerpt.evidence.automationId}; occurrence ${excerpt.evidence.occurrenceId}; not a human assertion`
       case CAPTURE_EVIDENCE.task:
         return `Task worker source: ${excerpt.evidence.itemId}; occurrence ${excerpt.evidence.occurrenceId}; not a human assertion`
-      case CAPTURE_EVIDENCE.space:
-        return `Space worker source: ${excerpt.evidence.spaceId}; occurrence ${excerpt.evidence.occurrenceId}; not a human assertion`
       case CAPTURE_EVIDENCE.unknown:
         return "Unverified source context only; not a human assertion"
     }
@@ -356,12 +348,6 @@ const evidenceKind = (
       return {
         kind: CAPTURE_EVIDENCE.task,
         itemId: origin.item_id,
-        occurrenceId: origin.occurrence_id
-      }
-    case RUN_ORIGIN.space:
-      return {
-        kind: CAPTURE_EVIDENCE.space,
-        spaceId: origin.space_id,
         occurrenceId: origin.occurrence_id
       }
     case RUN_ORIGIN.chat:

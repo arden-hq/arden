@@ -70,7 +70,7 @@ export const readSessionToolEvidence = Effect.fn("Session.toolEvidence")(functio
   return { items, next_before: rows.length > limit ? items.at(-1)?.cursor : undefined }
 })
 
-export const decodeChatToolEvidence = Effect.fn("Chat.decodeToolEvidence")(function* (
+const decodeChatToolEvidence = Effect.fn("Chat.decodeToolEvidence")(function* (
   row: ChatToolEvidenceRow
 ) {
   const arguments_ = yield* decodeJson(JsonObjectSchema, row.arguments_json).pipe(

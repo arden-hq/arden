@@ -1,6 +1,5 @@
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
 import { Effect } from "effect"
-import { JOB_PURPOSE } from "../persistence/job-classification.js"
 
 import type { SpaceStoreError } from "../persistence/spaces/store.js"
 import type { SessionHistoryHeader } from "../persistence/sessions/model.js"
@@ -56,7 +55,7 @@ const userChats = (sessions: Sessions) => {
     const chat =
       header === null ||
       header.sessionType === SESSION_TYPE.agent ||
-      (header.originAutomationId !== null && header.originJobPurpose !== JOB_PURPOSE.spaceReview)
+      header.originAutomationId !== null
         ? null
         : header
     resolved.set(sessionId, chat)

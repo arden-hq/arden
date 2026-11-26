@@ -42,7 +42,7 @@ export const orphanAgentAuthority = (request: AgentRequest): RunAuthority => ({
     chain_depth: 0,
     task_item_id: request.taskItemId
   },
-  reach: { capabilities: [RUN_CAPABILITY.readOnly], observe: false, resource_sessions: [] },
+  reach: { capabilities: [RUN_CAPABILITY.readOnly], resource_sessions: [] },
   approval: { follows: { kind: APPROVAL_SOURCE.chat, session_id: request.sessionId } },
   sandbox:
     request.mode === AGENT_MODE.code
@@ -59,12 +59,6 @@ const AGENT_CAPABILITY: Record<AgentMode, RunCapability> = {
   work: RUN_CAPABILITY.all
 }
 
-export const NARROW_RESULT = { narrowed: "narrowed", refused: "refused" } as const
-
-export type NarrowResult =
-  | { readonly kind: typeof NARROW_RESULT.narrowed; readonly authority: RunAuthority }
-  | { readonly kind: typeof NARROW_RESULT.refused; readonly reason: "observer_delegation" }
-
 const assertWithin = (
   producer: "narrow" | "handedAuthority",
   derived: RunAuthority,
@@ -74,8 +68,7 @@ const assertWithin = (
   if (wider.length > 0) throw new Error(`${producer}() widened ${wider.join(", ")}`)
 }
 
-export const narrow = (parent: RunAuthority, request: AgentRequest): NarrowResult => {
-  if (parent.reach.observe) return { kind: NARROW_RESULT.refused, reason: "observer_delegation" }
+export const narrow = (parent: RunAuthority, request: AgentRequest): RunAuthority => {
   const capabilities = narrowCapabilities(AGENT_CAPABILITY[request.mode], parent.reach.capabilities)
   const child: RunAuthority = {
     version: 1,
@@ -94,7 +87,6 @@ export const narrow = (parent: RunAuthority, request: AgentRequest): NarrowResul
     },
     reach: {
       capabilities,
-      observe: false,
       resource_sessions: narrowResourceSessions(parent.reach.resource_sessions ?? [], capabilities)
     },
     approval: parent.approval,
@@ -107,7 +99,7 @@ export const narrow = (parent: RunAuthority, request: AgentRequest): NarrowResul
     unattended: parent.unattended
   }
   assertWithin("narrow", child, parent)
-  return { kind: NARROW_RESULT.narrowed, authority: child }
+  return child
 }
 
 const meetReach = (
@@ -115,7 +107,6 @@ const meetReach = (
   own: RunAuthority["reach"]
 ): RunAuthority["reach"] => ({
   capabilities: meetCapabilities(child.capabilities, own.capabilities),
-  observe: child.observe || own.observe,
   resource_sessions: meetResourceSessions(
     child.resource_sessions ?? [],
     own.resource_sessions ?? []
@@ -140,9 +131,7 @@ export const handedAuthority = (
   own: RunAuthority,
   request: AgentRequest
 ): RunAuthority => {
-  const narrowed = narrow(sender, request)
-  if (narrowed.kind === NARROW_RESULT.refused) return orphanAgentAuthority(request)
-  const handed = applyChatLimit(narrowed.authority, own)
+  const handed = applyChatLimit(narrow(sender, request), own)
   assertWithin("handedAuthority", handed, sender)
   return handed
 }
@@ -210,7 +199,6 @@ export const widerAxes = (
         (capability) =>
           capability === RUN_CAPABILITY.all || child.reach.capabilities.includes(capability)
       ) &&
-      (!parent.reach.observe || child.reach.observe) &&
       (child.reach.resource_sessions ?? []).every((resource) =>
         (parent.reach.resource_sessions ?? []).some(
           (held) =>

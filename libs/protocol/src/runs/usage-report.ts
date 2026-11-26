@@ -89,12 +89,7 @@ export type UsageDestination =
   | { readonly kind: typeof USAGE_LINK.none }
   | { readonly kind: typeof USAGE_LINK.linked; readonly destination: AppDestination }
 
-export type UsagePurpose =
-  | "user_automation"
-  | "space_review"
-  | "task_execution"
-  | "system"
-  | "unrecorded"
+export type UsagePurpose = "user_automation" | "task_execution" | "system" | "unrecorded"
 
 export type UsageOutcome = AutomationRunOutcome | "unrecorded"
 
@@ -268,13 +263,7 @@ const UsageAutomationRowSchema = withExtras({
   space: linked({ space_id: Schema.NonEmptyString }),
   name: Schema.NonEmptyString,
   destination: linked({ destination: AppDestinationSchema }),
-  purpose: Schema.Literals([
-    "user_automation",
-    "space_review",
-    "task_execution",
-    "system",
-    "unrecorded"
-  ] as const),
+  purpose: Schema.Literals(["user_automation", "task_execution", "system", "unrecorded"] as const),
   handler: linked({ handler: Schema.NonEmptyString }),
   ...counts,
   total: NonNegativeIntSchema,

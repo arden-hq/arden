@@ -28,7 +28,7 @@ export const SessionResourceReachSchema = Schema.Struct({
 })
 export type SessionResourceReach = typeof SessionResourceReachSchema.Type
 
-export const TOOL_SCOPE_KEY = { ...RUN_CAPABILITY, worker: "worker", observer: "observer" } as const
+export const TOOL_SCOPE_KEY = { ...RUN_CAPABILITY, worker: "worker" } as const
 export type ToolScopeKey = (typeof TOOL_SCOPE_KEY)[keyof typeof TOOL_SCOPE_KEY]
 export const SCOPE_KEYS: ReadonlyArray<ToolScopeKey> = Object.values(TOOL_SCOPE_KEY)
 
@@ -47,8 +47,7 @@ export const RunPolicySchema = Schema.Struct({
   budget_id: Schema.NonEmptyString,
   budget_generation: Schema.optionalKey(Schema.Natural),
   execution: Schema.Struct({
-    mode: Schema.Literals(Object.values(RUN_EXECUTION_MODE)),
-    observe: Schema.Boolean
+    mode: Schema.Literals(Object.values(RUN_EXECUTION_MODE))
   }),
   capabilities: Schema.NonEmptyArray(RunCapabilitySchema),
   auto_approve: Schema.Boolean,

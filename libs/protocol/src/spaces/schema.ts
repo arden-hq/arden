@@ -1,15 +1,9 @@
 import { Effect, Schema, type SchemaAST } from "effect"
-import { IsoDateTimeStringSchema, withExtras, NonNegativeIntSchema } from "../common/schema.js"
+import { IsoDateTimeStringSchema, withExtras } from "../common/schema.js"
 import { APPROVAL_MODES } from "../permissions/modes.js"
 import { ChatRunningWorkSchema } from "../sessions/schema.js"
 import { SpaceSnapshotSchema, SpaceTaskStatusSchema, TaskOwnerSchema } from "./work/schema.js"
-import {
-  SPACE_AGENT,
-  SPACE_AGENT_AVAILABILITY,
-  SPACE_KIND,
-  SPACE_MARK_COLOUR,
-  SPACE_MARK_MEDIUM
-} from "./contracts.js"
+import { SPACE_KIND, SPACE_MARK_COLOUR, SPACE_MARK_MEDIUM } from "./contracts.js"
 import type {
   SpaceConversationResponse,
   Space,
@@ -151,7 +145,6 @@ export const SpaceSummarySchema = withExtras({
   kind: SpaceKindSchema,
   title: Schema.String,
   page: SpacePageSchema,
-  live: Schema.Boolean,
   pinned: Schema.Boolean,
   mark: SpaceMarkSchema,
   unseen: Schema.Union([
@@ -202,31 +195,6 @@ const tagged = <const Tag extends string, Fields extends Schema.Struct.Fields>(
   fields: Fields
 ) => Schema.Struct({ kind: Schema.Literal(tag), ...fields })
 
-export const SpaceAgentStatusSchema = withExtras({
-  latest_run: Schema.Union([
-    tagged("none", {}),
-    tagged("run", { run_id: Schema.NonEmptyString })
-  ]).pipe(Schema.toTaggedUnion("kind")),
-  last_checked: Schema.Union([
-    tagged("never", {}),
-    tagged("at", { at: IsoDateTimeStringSchema })
-  ]).pipe(Schema.toTaggedUnion("kind")),
-  last_report: Schema.Union([tagged("none", {}), tagged("report", { text: Schema.String })]).pipe(
-    Schema.toTaggedUnion("kind")
-  ),
-  woken_by: Schema.Array(Schema.String),
-  runs_today: NonNegativeIntSchema,
-  runs_cap: NonNegativeIntSchema,
-  running: Schema.Union([
-    tagged("idle", {}),
-    tagged("running", { since: IsoDateTimeStringSchema })
-  ]).pipe(Schema.toTaggedUnion("kind")),
-  availability: Schema.Literals(Object.values(SPACE_AGENT_AVAILABILITY)),
-  last_error: Schema.Union([tagged("none", {}), tagged("failed", { error: Schema.String })]).pipe(
-    Schema.toTaggedUnion("kind")
-  )
-})
-
 export const SpaceSessionSchema = withExtras({
   session_id: Schema.NonEmptyString,
   session_ref: Schema.NonEmptyString,
@@ -251,21 +219,9 @@ export const SpaceDetailSchema: Schema.Codec<SpaceDetail> = withExtras({
   title: Schema.String,
   page: SpacePageSchema,
   instructions: SpaceInstructionsSchema,
-  agent: Schema.Union([tagged("off", {}), tagged("on", { status: SpaceAgentStatusSchema })]).pipe(
-    Schema.toTaggedUnion("kind")
-  ),
   sessions: Schema.Array(SpaceSessionSchema),
   work: SpaceSnapshotSchema
-}).check(
-  Schema.makeFilter((detail) =>
-    detail.inference.enabled === (detail.agent.kind === SPACE_AGENT.on)
-      ? undefined
-      : {
-          path: ["agent"],
-          issue: "must be present exactly when the Space suggests tasks"
-        }
-  )
-)
+})
 
 export const encodeCreateSpaceRequestEffect = (
   value: unknown

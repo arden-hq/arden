@@ -29,10 +29,6 @@ export const eventItemIds = (batch: EventBatch | undefined): ReadonlyArray<strin
 
 export const KEPT_EVENTS = 50
 
-export const RUNS_ALONE = "space.proposal_review_requested"
-
-export const runsAlone = (eventType: string): boolean => eventType === RUNS_ALONE
-
 export const EVENTS_PER_SOURCE = 128
 
 export const mergeEventBatches = (batches: ReadonlyArray<EventBatch>): EventBatch | undefined => {

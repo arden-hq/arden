@@ -29,7 +29,6 @@ import { DateTime, Effect, Schema } from "effect"
 import { taskJobId } from "../space-job-id.js"
 import { renameOwnedJob } from "./job-labels.js"
 import { WorkStore, WorkStoreError, type TaskAddress } from "../work/store.js"
-import { REVIEWED_TASK_FIELDS } from "../automations/space-review.js"
 import { makeSpaceJobSql } from "./space-jobs.js"
 import { taskWaker } from "./space-job-types.js"
 import {
@@ -369,12 +368,6 @@ export const makeWorkStore = ({
             )
           }
 
-          if (
-            runId === undefined &&
-            actor === SPACE_TASK_CREATED_BY.user &&
-            REVIEWED_TASK_FIELDS.some((field) => row[field] !== updatedRow[field])
-          )
-            yield* spaceJobs.queueTaskChangedByHand(updatedRow.item_id, updatedAt)
           yield* recordVersions
           if (spent.length === 0) return yield* decodeWorkItem(updatedRow)
           const stoppedRows = yield* sql<WorkItemRow>`

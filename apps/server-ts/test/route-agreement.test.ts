@@ -113,7 +113,6 @@ const tables: Readonly<Record<string, RouteTable>> = {
   }),
   taskProposalRoutes: table(taskProposalRoutes, {
     list: () => taskProposalRoutes.list({ place: "space", spaceId }),
-    recheck: () => taskProposalRoutes.recheck("proposal-1"),
     resolve: () => taskProposalRoutes.resolve("proposal-1")
   }),
   workRoutes: table(workRoutes, {

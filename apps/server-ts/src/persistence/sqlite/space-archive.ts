@@ -70,7 +70,7 @@ export const makeSpaceArchive = ({
               storeError("archive", "storage", "Could not archive Space", validSpaceId, cause)
             )
           )
-          yield* spaceJobs.syncSpace(validSpaceId, timestamp)
+          yield* spaceJobs.stopSpaceTasks(validSpaceId)
           yield* pauseForArchivedSpace({ sql, sessionEvents, spaceId: validSpaceId, mutation })
           yield* archiveSpaceChats(sql, validSpaceId, timestamp)
           const response = yield* Schema.decodeUnknownEffect(SpaceArchiveResponseSchema)({

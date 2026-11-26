@@ -77,34 +77,7 @@ interface ListeningAutomation {
 
 export interface TriggerArming {
   readonly listeningAutomations: (
-    operation:
-      | "space_review"
-      | "list"
-      | "create"
-      | "update"
-      | "diagnostics"
-      | "get"
-      | "toggle"
-      | "delete"
-      | "runs"
-      | "request_run"
-      | "claim"
-      | "renew"
-      | "complete"
-      | "defer"
-      | "fail"
-      | "release"
-      | "recover"
-      | "prepare_run_session"
-      | "handler_item"
-      | "observe_chat_run"
-      | "seed_builtin"
-      | "reconcile_space_jobs"
-      | "trigger_feed"
-      | "dispatch_event"
-      | "event_triggers"
-      | "rearm_idle"
-      | "record_skips"
+    operation: StoreOperation
   ) => Effect.Effect<readonly ListeningAutomation[], AutomationStoreError>
   readonly armTrigger: (
     automationId: string,

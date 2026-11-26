@@ -3,12 +3,7 @@ import { taskStandsSql } from "./task-wake.js"
 import { AutomationToolScopeSchema } from "@arden-hq/protocol/effect/automations"
 import { Schema } from "effect"
 import { AutomationId } from "../automations/model.js"
-import {
-  AutomationSubjectSchema,
-  SpaceId,
-  SpaceReviewSubjectSchema,
-  TaskSubjectSchema
-} from "../space-job-id.js"
+import { AutomationSubjectSchema, SpaceId, TaskSubjectSchema } from "../space-job-id.js"
 import type { SqlClient, Statement } from "effect/unstable/sql"
 
 export const ContextModeSchema = Schema.Literals(["fresh", "continue", "fork"])
@@ -49,21 +44,6 @@ const AutomationOwnerSchema = Schema.Struct({
   state: DefinitionStateSchema
 })
 
-const ReviewSettingsSchema = Schema.Struct({
-  model: Schema.NullOr(Schema.String),
-  contextMode: ContextModeSchema,
-  cooldownMinutes: Schema.NullOr(Schema.Number)
-})
-
-const SpaceReviewOwnerSchema = Schema.Struct({
-  ...SpaceReviewSubjectSchema.fields,
-  key: AutomationId,
-  name: Schema.String,
-  settings: ReviewSettingsSchema,
-  chatId: Schema.NullOr(Schema.String),
-  mayRun: Schema.Boolean
-})
-
 const TaskOwnerSchema = Schema.Struct({
   ...TaskSubjectSchema.fields,
   key: AutomationId,
@@ -73,11 +53,7 @@ const TaskOwnerSchema = Schema.Struct({
   chatId: Schema.NullOr(Schema.String)
 })
 
-export const WorkOwnerSchema = Schema.Union([
-  AutomationOwnerSchema,
-  SpaceReviewOwnerSchema,
-  TaskOwnerSchema
-])
+export const WorkOwnerSchema = Schema.Union([AutomationOwnerSchema, TaskOwnerSchema])
 
 export type WorkOwner = typeof WorkOwnerSchema.Type
 
@@ -91,20 +67,10 @@ export const ownerJoin = (
     ON task.task_id = ${key} AND task.purpose IN ('user_automation', 'system')
   LEFT JOIN space_job_keys AS job_key
     ON task.task_id IS NULL AND job_key.automation_id = ${key}
-  LEFT JOIN space_tasks AS item ON item.item_id = job_key.item_id
-  LEFT JOIN spaces AS review_space ON review_space.space_id = job_key.space_id`
+  LEFT JOIN space_tasks AS item ON item.item_id = job_key.item_id`
 
 export const hasOwner = (sql: SqlClient.SqlClient): Statement.Fragment =>
-  sql`(task.task_id IS NOT NULL OR item.item_id IS NOT NULL OR review_space.space_id IS NOT NULL)`
-
-export const reviewSpaceIdSql = (
-  sql: SqlClient.SqlClient,
-  key: Statement.Fragment
-): Statement.Fragment =>
-  sql`(SELECT job_key.space_id FROM space_job_keys AS job_key WHERE job_key.automation_id = ${key})`
-
-export const reviewNameSql = (sql: SqlClient.SqlClient, space: string): Statement.Fragment =>
-  sql`${sql.literal(space)}.name || ' worker'`
+  sql`(task.task_id IS NOT NULL OR item.item_id IS NOT NULL)`
 
 const jsonBool = (sql: SqlClient.SqlClient, value: Statement.Fragment): Statement.Fragment =>
   sql`json(CASE WHEN ${value} THEN 'true' ELSE 'false' END)`
@@ -112,8 +78,7 @@ const jsonBool = (sql: SqlClient.SqlClient, value: Statement.Fragment): Statemen
 export const ownerJson = (
   sql: SqlClient.SqlClient,
   key: Statement.Fragment = sql`queue.task_id`
-): Statement.Fragment => {
-  return sql`CASE
+): Statement.Fragment => sql`CASE
   WHEN task.task_id IS NOT NULL THEN json_object(
     'kind', 'automation', 'key', task.task_id, 'automationId', task.task_id,
     'purpose', task.purpose,
@@ -137,22 +102,4 @@ export const ownerJson = (
       WHERE own.origin_automation_id = ${key} AND own.session_type = 'channel'
         AND own.archived_at IS NULL
       ORDER BY own.started_at, own.session_id LIMIT 1))
-  WHEN review_space.space_id IS NOT NULL THEN json_object(
-    'kind', 'space_review', 'key', ${key}, 'spaceId', review_space.space_id,
-    'name', ${reviewNameSql(sql, "review_space")},
-    'settings', json((SELECT json_object('model', set_review.model,
-        'contextMode', COALESCE(set_review.context_mode, 'fresh'),
-        'cooldownMinutes', set_review.cooldown_minutes)
-      FROM (SELECT 1) LEFT JOIN space_review_settings AS set_review
-        ON set_review.space_id = review_space.space_id)),
-    'chatId', (SELECT review_chat.session_id FROM space_review_chats AS review_chat
-      WHERE review_chat.space_id = review_space.space_id),
-    'mayRun', ${jsonBool(sql, reviewMayRunSql(sql, "review_space"))})
 END`
-}
-
-export const reviewMayRunSql = (sql: SqlClient.SqlClient, space: string): Statement.Fragment => {
-  const row = sql.literal(space)
-  return sql`(json_extract(${row}.inference_policy, '$.enabled') = 1
-    AND ${row}.page_path IS NOT NULL AND ${row}.archived_at IS NULL)`
-}

@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import type { SqlClient, Statement } from "effect/unstable/sql"
-import { TASK_WAKER, type SpaceJobSql } from "./space-job-types.js"
+import { TASK_WAKER, type JobState, type SpaceJobSql } from "./space-job-types.js"
 import { countsAsRun } from "./automation-skip-record.js"
 import { activeRunStatusList } from "./status-sets.js"
 import { taskMayWakeSql } from "./task-wake.js"
@@ -8,8 +8,6 @@ import { taskMayWakeSql } from "./task-wake.js"
 const CHUNK_SIZE = 50
 
 const RECOVERY_STAGE = {
-  spaces: "spaces",
-  reviews: "reviews",
   tasks: "tasks",
   unstarted: "unstarted",
   due: "due"
@@ -22,48 +20,21 @@ export interface SpaceJobRecoveryCursor {
 
 export const makeSpaceJobRecovery = (options: {
   readonly sql: SqlClient.SqlClient
-  readonly syncSpace: SpaceJobSql["syncSpace"]
-  readonly syncTask: (itemId: string, now: string) => ReturnType<SpaceJobSql["syncSpace"]>
-  readonly stopWork: (automationId: string) => ReturnType<SpaceJobSql["stopTask"]>
+  readonly syncTask: (
+    itemId: string,
+    now: string
+  ) => Effect.Effect<
+    JobState | null,
+    Effect.Error<ReturnType<SpaceJobSql["stopTask"]>>,
+    Effect.Services<ReturnType<SpaceJobSql["stopTask"]>>
+  >
   readonly queueTaskWake: SpaceJobSql["queueTaskWake"]
   readonly materializeDue: SpaceJobSql["materializeDue"]
 }): SpaceJobSql["reconcile"] =>
   Effect.fn("SpaceJobSql.reconcileChunk")(function* (now, cursor) {
     const { sql } = options
-    const { stage, after } = cursor ?? { stage: RECOVERY_STAGE.spaces, after: undefined }
+    const { stage, after } = cursor ?? { stage: RECOVERY_STAGE.tasks, after: undefined }
     switch (stage) {
-      case RECOVERY_STAGE.spaces: {
-        const rows = yield* sql<{ readonly space_id: string }>`
-        SELECT space_id FROM spaces
-        WHERE json_extract(inference_policy, '$.enabled') = 1 AND archived_at IS NULL
-          AND ${after === undefined ? sql`1` : sql`space_id > ${after}`}
-        ORDER BY space_id LIMIT ${CHUNK_SIZE}`
-        for (const row of rows) yield* options.syncSpace(row.space_id, now)
-        const next = rows.at(-1)?.space_id
-        return next === undefined
-          ? { stage: RECOVERY_STAGE.reviews, after: undefined }
-          : { stage, after: next }
-      }
-      case RECOVERY_STAGE.reviews: {
-        const rows = yield* sql<{ readonly task_id: string }>`
-        WITH authority AS MATERIALIZED (${automationRecoveryAuthority(sql)})
-        SELECT keyed.task_id FROM (
-          SELECT queue.task_id FROM automation_event_queue AS queue
-          UNION
-          SELECT authority.automation_id FROM authority
-        ) AS keyed
-        JOIN space_job_keys AS job_key ON job_key.automation_id = keyed.task_id
-          AND job_key.purpose = 'space_review'
-        WHERE ${after === undefined ? sql`1` : sql`keyed.task_id > ${after}`}
-          AND NOT EXISTS (SELECT 1 FROM spaces WHERE space_id = job_key.space_id
-            AND archived_at IS NULL)
-        ORDER BY keyed.task_id LIMIT ${CHUNK_SIZE}`
-        for (const row of rows) yield* options.stopWork(row.task_id)
-        const next = rows.at(-1)?.task_id
-        return next === undefined
-          ? { stage: RECOVERY_STAGE.tasks, after: undefined }
-          : { stage, after: next }
-      }
       case RECOVERY_STAGE.tasks: {
         const rows = yield* sql<{ readonly item_id: string }>`
         WITH authority AS MATERIALIZED (${automationRecoveryAuthority(sql)})

@@ -22,7 +22,7 @@ const policy = (overrides: Partial<RunPolicy> = {}): RunPolicy => ({
   authority_session_id: "chat-1",
   budget_id: "budget",
   budget_generation: 0,
-  execution: { mode: "inline", observe: false },
+  execution: { mode: "inline" },
   capabilities: ["all"],
   auto_approve: false,
   google_accounts: null,
@@ -43,15 +43,13 @@ const personTurn = (sessionId: string, task: RunContext["task"] = null): RunCont
 
 const automation = (
   id: string,
-  purpose: "user_automation" | "system" | "space_review" | "task_execution",
+  purpose: "user_automation" | "system" | "task_execution",
   overrides: { readonly handler?: string; readonly owner_space_id?: string } = {}
 ): ExecutionOwner => {
   switch (purpose) {
     case "user_automation":
     case "system":
       return { kind: "automation", key: id, purpose, handler: overrides.handler ?? null }
-    case "space_review":
-      return { kind: "space_review", key: id, spaceId: overrides.owner_space_id ?? "space-a" }
     case "task_execution":
       return { kind: "task", key: id, spaceId: overrides.owner_space_id ?? null }
   }
@@ -92,7 +90,7 @@ describe("deriveAuthority", () => {
         sessionId: "thread",
         context: personTurn("thread"),
         policy: policy({ space: space("space-a") }),
-        chatOwner: automation("review-a", "space_review", { owner_space_id: "space-a" })
+        chatOwner: automation("tasks-a", "task_execution", { owner_space_id: "space-a" })
       }),
       "user Automation run": facts({
         sessionId: "auto-chat",
@@ -102,7 +100,7 @@ describe("deriveAuthority", () => {
         },
         policy: policy({
           authority_session_id: "auto-chat",
-          execution: { mode: "worker", observe: false }
+          execution: { mode: "worker" }
         }),
         originOwner: automation("auto-1", "user_automation"),
         chatOwner: automation("auto-1", "user_automation")
@@ -132,17 +130,8 @@ describe("deriveAuthority", () => {
           origin: { kind: "task", item_id: "task-1", occurrence_id: "o1" },
           task: { item_id: "task-1", generation: 3 }
         },
-        policy: policy({ space: space("space-a"), execution: { mode: "worker", observe: false } }),
+        policy: policy({ space: space("space-a"), execution: { mode: "worker" } }),
         chatOwner: automation("tasks-a", "task_execution", { owner_space_id: "space-a" })
-      }),
-      "Space review": facts({
-        sessionId: "thread",
-        context: {
-          origin: { kind: "space", space_id: "space-a", occurrence_id: "o1" },
-          task: null
-        },
-        policy: policy({ space: space("space-a"), execution: { mode: "worker", observe: true } }),
-        chatOwner: automation("review-a", "space_review", { owner_space_id: "space-a" })
       }),
       "unrecorded origin": facts({ context: { origin: { kind: "unrecorded" }, task: null } })
     }
@@ -234,14 +223,6 @@ describe("deriveAuthority", () => {
         memory: { _tag: "Space", space_id: "space-a" },
         unattended: true
       },
-      "Space review": {
-        actor: { kind: "space_review", space_id: "space-a" },
-        automation: "review-a",
-        task: null,
-        follows: { kind: "space_thread", space_id: "space-a" },
-        memory: { _tag: "Space", space_id: "space-a" },
-        unattended: true
-      },
       "unrecorded origin": {
         actor: { kind: "unrecorded" },
         automation: null,
@@ -270,7 +251,7 @@ const taskWorker = deriveAuthority(
       origin: { kind: "task", item_id: "task-1", occurrence_id: "o1" },
       task: { item_id: "task-1", generation: 1 }
     },
-    policy: policy({ space: space("space-a"), execution: { mode: "worker", observe: false } }),
+    policy: policy({ space: space("space-a"), execution: { mode: "worker" } }),
     chatOwner: automation("tasks-a", "task_execution", { owner_space_id: "space-a" })
   })
 )
@@ -278,11 +259,8 @@ const spaceChat = deriveAuthority(
   facts({ policy: policy({ space: space("space-a") }), sessionId: "space-chat" })
 )
 
-const narrowed = (parent: RunAuthority, overrides: Partial<AgentRequest> = {}): RunAuthority => {
-  const result = narrow(parent, request(overrides))
-  if (result.kind !== "narrowed") throw new Error(`expected a delegate, got ${result.reason}`)
-  return result.authority
-}
+const narrowed = (parent: RunAuthority, overrides: Partial<AgentRequest> = {}): RunAuthority =>
+  narrow(parent, request(overrides))
 
 describe("narrow", () => {
   it("keeps a delegate on its parent's root, Space and Memory", () => {
@@ -308,19 +286,6 @@ describe("narrow", () => {
     })
     expect(research.reach.capabilities).toEqual(["agent_research"])
     expect(work.unattended).toBe(true)
-  })
-
-  it("refuses to delegate from a run that only observes", () => {
-    const review = deriveAuthority(
-      facts({
-        context: {
-          origin: { kind: "space", space_id: "space-a", occurrence_id: "o1" },
-          task: null
-        },
-        policy: policy({ space: space("space-a"), execution: { mode: "worker", observe: true } })
-      })
-    )
-    expect(narrow(review, request())).toEqual({ kind: "refused", reason: "observer_delegation" })
   })
 
   it("lets a delegate drop shared sessions but rejects any added resource principal", () => {
@@ -408,7 +373,7 @@ describe("narrow", () => {
       capabilitySets.flatMap((capabilities) =>
         sandboxes.map((sandbox): RunAuthority => ({
           ...root,
-          reach: { capabilities, observe: false },
+          reach: { capabilities },
           sandbox
         }))
       )
@@ -474,7 +439,7 @@ describe("the run's cause", () => {
     })
   })
 
-  it("every run a wake starts keeps the wake's depth: an Automation, a Task worker, a review, an in-chat step", () => {
+  it("every run a wake starts keeps the wake's depth: an Automation, a Task worker, an in-chat step", () => {
     const at = (origin: RunContext["origin"]) =>
       deriveAuthority(facts({ sessionId: "woken", context: { origin, task: null } })).owns
         .chain_depth
@@ -486,11 +451,10 @@ describe("the run's cause", () => {
         chain_depth: 2
       }),
       worker: at({ kind: "task", item_id: "t", occurrence_id: "o", chain_depth: 2 }),
-      review: at({ kind: "space", space_id: "s", occurrence_id: "o", chain_depth: 2 }),
       step: at({ kind: "chat", session_id: "woken", turn_id: "m", chain_depth: 2 }),
       owner: at({ kind: "chat", session_id: "woken", turn_id: "m" }),
       unrecorded: at({ kind: "unrecorded" })
-    }).toEqual({ automation: 2, worker: 2, review: 2, step: 2, owner: 0, unrecorded: 0 })
+    }).toEqual({ automation: 2, worker: 2, step: 2, owner: 0, unrecorded: 0 })
   })
 
   it("a delegate that drops its depth is wider than its parent: it could wake a longer chain", () => {

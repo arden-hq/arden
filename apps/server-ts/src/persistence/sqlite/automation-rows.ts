@@ -8,7 +8,7 @@ import { Effect, Result, Schema, type SchemaAST } from "effect"
 import { type AutomationRules, type SystemAutomationSpec } from "../automations/model.js"
 import { AutomationStoreError, type AutomationQueueSource } from "../automations/store.js"
 import { JOB_PURPOSE, JobPurposeSchema, type JobClassification } from "../job-classification.js"
-import { JOB_SUBJECT_KIND, TaskItemId, spaceJobId, taskJobId } from "../space-job-id.js"
+import { JOB_SUBJECT_KIND, TaskItemId, taskJobId } from "../space-job-id.js"
 import type { PersistenceDeps } from "./deps.js"
 import type { SqlClient, Statement } from "effect/unstable/sql"
 import {
@@ -19,14 +19,7 @@ import {
   WorkOwnerSchema,
   ownerJoin
 } from "./automation-owner.js"
-export {
-  hasOwner,
-  ownerJoin,
-  ownerJson,
-  reviewMayRunSql,
-  reviewNameSql,
-  reviewSpaceIdSql
-} from "./automation-owner.js"
+export { hasOwner, ownerJoin, ownerJson } from "./automation-owner.js"
 export type { DefinitionOwner, WorkOwner } from "./automation-owner.js"
 
 export type StoreOperation = AutomationStoreError["operation"]
@@ -116,8 +109,6 @@ export const ownerPolicy = (owner: WorkOwner): OwnerPolicy => {
         toolScope: owner.policy.toolScope,
         approval: { kind: "own", autoApprove: owner.policy.autoApprove }
       }
-    case JOB_SUBJECT_KIND.spaceReview:
-      return { toolScope: "space", approval: { kind: "space" } }
     case JOB_SUBJECT_KIND.task:
       return {
         toolScope: "space",
@@ -179,13 +170,6 @@ const boundAgrees = (bound: BoundAttempt, key: string): boolean => {
         bound.generation !== null &&
         key === taskJobId(origin.item_id)
       )
-    case JOB_PURPOSE.spaceReview:
-      return (
-        origin.kind === RUN_ORIGIN.space &&
-        bound.itemId === null &&
-        bound.generation === null &&
-        key === spaceJobId(origin.space_id)
-      )
     case JOB_PURPOSE.userAutomation:
     case JOB_PURPOSE.system:
       return (
@@ -232,8 +216,6 @@ export const ownerIsOn = (owner: WorkOwner): boolean => {
   switch (owner.kind) {
     case JOB_SUBJECT_KIND.automation:
       return owner.state.enabled
-    case JOB_SUBJECT_KIND.spaceReview:
-      return owner.mayRun
     case JOB_SUBJECT_KIND.task:
       return owner.stands
   }
@@ -243,8 +225,6 @@ export const classificationOf = (owner: WorkOwner): JobClassification => {
   switch (owner.kind) {
     case JOB_SUBJECT_KIND.automation:
       return { purpose: owner.purpose, owner_space_id: null, owner_task_id: null }
-    case JOB_SUBJECT_KIND.spaceReview:
-      return { purpose: "space_review", owner_space_id: owner.spaceId, owner_task_id: null }
     case JOB_SUBJECT_KIND.task:
       return {
         purpose: "task_execution",

@@ -1,26 +1,6 @@
 import type { TaskContract } from "../work/contract.js"
 import type { TaskStateView } from "../work/task-state.js"
 
-interface SpaceReviewTask {
-  readonly itemId: string
-  readonly historyRevision: string | null
-  readonly text: string
-  readonly status: string
-  readonly owner: string
-  readonly blocked: boolean
-  readonly waitingOn: string | undefined
-  readonly held: boolean
-}
-
-export interface SpaceReviewSnapshot {
-  readonly spaceId: string
-  readonly name: string
-  readonly instructions: string | undefined
-  readonly pagePath: string | undefined
-  readonly inferenceEnabled: boolean
-  readonly openTasks: ReadonlyArray<SpaceReviewTask>
-}
-
 interface TaskWorkerComment {
   readonly author: string
   readonly body: string
@@ -42,7 +22,6 @@ interface TaskWorkerSpace {
 
 export const TASK_SPEAKS_IN = { chat: "chat", space: "space" } as const
 export const SPACE_JOB_PROMPT = {
-  spaceReview: "space_review",
   taskExecution: "task_execution"
 } as const
 
@@ -69,15 +48,10 @@ export interface TaskWorkerSnapshot {
   readonly contract: TaskContract
 }
 
-export type SpaceJobPromptContext =
-  | {
-      readonly kind: typeof SPACE_JOB_PROMPT.spaceReview
-      readonly space: SpaceReviewSnapshot | undefined
-    }
-  | {
-      readonly kind: typeof SPACE_JOB_PROMPT.taskExecution
-      readonly task: TaskWorkerSnapshot | undefined
-    }
+export type SpaceJobPromptContext = {
+  readonly kind: typeof SPACE_JOB_PROMPT.taskExecution
+  readonly task: TaskWorkerSnapshot | undefined
+}
 
 export const AUTOMATION_JOB_PROMPT = { text: "text", spaceJob: "space_job" } as const
 

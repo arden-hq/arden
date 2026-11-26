@@ -3,7 +3,7 @@ import { Effect } from "effect"
 import { Statement, type SqlClient } from "effect/unstable/sql"
 import { keyMessageJson } from "./chat-key-message.js"
 import { activeRunStatusList } from "./status-sets.js"
-import { delegatedLinkSql, sessionAncestors, sessionDescendants } from "./tree-walk.js"
+import { delegatedLinkSql, sessionDescendants } from "./tree-walk.js"
 import type { SqlError } from "effect/unstable/sql/SqlError"
 
 export const userChatSql = (alias?: string): Statement.Fragment => {
@@ -13,34 +13,11 @@ export const userChatSql = (alias?: string): Statement.Fragment => {
   ])
 }
 
-const CHAT_SCOPE = { space: "space", within: "within" } as const
-
-type ChatScope =
-  | { readonly kind: typeof CHAT_SCOPE.space; readonly spaceId: string }
-  | { readonly kind: typeof CHAT_SCOPE.within; readonly sessionId: string }
-
-const rootChats = (sql: SqlClient.SqlClient, scope: ChatScope) => {
-  switch (scope.kind) {
-    case CHAT_SCOPE.space:
-      return sql`space_id = ${scope.spaceId}`
-    case CHAT_SCOPE.within:
-      return sql`session_id IN (SELECT session_id FROM up)`
-  }
-}
-
-const ownedSessions = (sql: SqlClient.SqlClient, scope: ChatScope) => sql`
-    ${
-      scope.kind === CHAT_SCOPE.within
-        ? sql`${sessionAncestors(sql, {
-            name: "up",
-            from: sql`SELECT session_id FROM sessions WHERE session_id = ${scope.sessionId}`
-          })},`
-        : sql``
-    }
+const ownedSessions = (sql: SqlClient.SqlClient, spaceId: string) => sql`
     ${sessionDescendants(sql, {
       name: "owned_tree",
       from: sql`SELECT session_id FROM sessions
-        WHERE ${rootChats(sql, scope)} AND ${userChatSql()} AND archived_at IS NULL`,
+        WHERE space_id = ${spaceId} AND ${userChatSql()} AND archived_at IS NULL`,
       where: delegatedLinkSql(sql),
       root: true
     })},
@@ -48,16 +25,6 @@ const ownedSessions = (sql: SqlClient.SqlClient, scope: ChatScope) => sql`
       SELECT owned_tree.root_session_id, owned_tree.session_id, session.public_ref
       FROM owned_tree JOIN sessions AS session ON session.session_id = owned_tree.session_id
     )`
-
-export const isUserChatSession = Effect.fn("Chat.isUserSession")(function* (
-  sql: SqlClient.SqlClient,
-  sessionId: string
-) {
-  const rows =
-    yield* sql`WITH RECURSIVE ${ownedSessions(sql, { kind: CHAT_SCOPE.within, sessionId })}
-    SELECT 1 FROM owned WHERE session_id = ${sessionId} LIMIT 1`
-  return rows.length > 0
-})
 
 export interface ChatSettledState {
   readonly session_id: string
@@ -88,14 +55,14 @@ export const readChatSettled = (
   }[],
   SqlError,
   never
-> => chatSettled(sql, { kind: CHAT_SCOPE.space, spaceId })
+> => chatSettled(sql, spaceId)
 
 const chatSettled = Effect.fn("Chat.settled")(function* (
   sql: SqlClient.SqlClient,
-  scope: ChatScope
+  spaceId: string
 ) {
   const rows = yield* sql<Omit<ChatSettledState, "settled"> & { readonly active: number }>`
-    WITH RECURSIVE ${ownedSessions(sql, scope)}
+    WITH RECURSIVE ${ownedSessions(sql, spaceId)}
     SELECT chat.session_id, chat.public_ref AS session_ref, chat.name AS title,
       latest.run_id, json_extract(latest.metadata_json, '$.turn_id') AS turn_id, latest.status,
       (SELECT json_extract(run.metadata_json, '$.turn_id') FROM chat_runs AS run
@@ -126,15 +93,5 @@ export const ownerTurnFingerprint = (
   chats.map((chat) => ({
     session_id: chat.session_id,
     owner_turn_id: chat.owner_turn_id,
-    pending: chat.pending
-  }))
-
-export const settledFingerprint = (
-  chats: ReadonlyArray<ChatSettledState>
-): { session_id: string; run_id: string | null; state: string | null; pending: number }[] =>
-  chats.map((chat) => ({
-    session_id: chat.session_id,
-    run_id: chat.run_id,
-    state: chat.settled ? chat.status : "unsettled",
     pending: chat.pending
   }))

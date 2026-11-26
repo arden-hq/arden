@@ -168,7 +168,6 @@ export const assertInferenceAdmission = Effect.fn("Work.admitInference")(functio
         AND ${runMayActSql(sql, "run")}
         AND json_extract(run.metadata_json, '$.run_policy.space.inference.enabled') = 1
         AND CASE json_extract(run.metadata_json, '$.run_context.origin.kind')
-          WHEN 'space' THEN json_extract(run.metadata_json, '$.run_context.origin.space_id') = space.space_id
           WHEN 'task' THEN EXISTS (SELECT 1 FROM space_tasks AS origin_task
             WHERE origin_task.item_id = json_extract(run.metadata_json, '$.run_context.origin.item_id')
               AND origin_task.space_id = space.space_id)
@@ -293,7 +292,7 @@ export const assertMainProposalAdmission = Effect.fn("Work.admitMainProposal")(f
   )
 })
 
-export const assertCitedTurnsFinished = Effect.fn("Work.citedTurnsFinished")(function* (
+const assertCitedTurnsFinished = Effect.fn("Work.citedTurnsFinished")(function* (
   sql: SqlClient.SqlClient,
   sources: ReadonlyArray<TaskSourceRecord>
 ) {

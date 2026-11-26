@@ -50,7 +50,6 @@ import { sessionActionTools } from "./session-actions.js"
 import { automationTools } from "./automations.js"
 import { automationFollowupTools } from "./automation-followup.js"
 import { automationRunEventsTools } from "./automation-run-events.js"
-import { spaceReviewFinishTools } from "./space-review-finish.js"
 import { spaceTools } from "./spaces.js"
 import { wikiReportTools } from "./wiki-reports.js"
 import { wikiCollectionsTools } from "./wiki-collections.js"
@@ -87,7 +86,6 @@ export const builtinTools = Effect.all([
   automationRunEventsTools,
   reportTools,
   tellTools,
-  spaceReviewFinishTools,
   timeTools,
   modelCatalogTools,
   shellTools,

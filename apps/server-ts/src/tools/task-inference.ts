@@ -1,19 +1,17 @@
-import type { RetirementSourceRecord } from "../persistence/work/task-record.js"
+import type { TaskSourceRecord } from "../persistence/work/task-record.js"
 import { KeyedTaskDraftSchema } from "../persistence/work/task-input.js"
 import { quoted } from "@arden-hq/std/count"
 import { ToolExecutionError } from "@arden-hq/loop"
-import { ChatActionRetirementSourceSchema } from "@arden-hq/protocol/effect/proposals"
 import {
   TASK_PROPOSAL_ORIGIN,
   TASK_PROPOSAL_RETIREMENT_EVIDENCE,
-  TASK_PROPOSAL_RETIREMENT_SOURCE,
   TASK_PROPOSAL_STATUS,
   TASK_PROPOSAL_TASK
 } from "@arden-hq/protocol/proposals"
 import { SPACE_KIND } from "@arden-hq/protocol/spaces"
 import { TASK_STATUS } from "@arden-hq/protocol/spaces/work"
 import { WIKI_PAGE_LIFECYCLE } from "@arden-hq/protocol/wiki"
-import { Effect, Schema, Struct } from "effect"
+import { Effect, Schema } from "effect"
 import { defineServerTool, type ServerTool } from "./define.js"
 import { WorkStore } from "../persistence/work/store.js"
 import { TaskProposalStore } from "../persistence/proposals/store.js"
@@ -60,7 +58,7 @@ const evidence = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("task").annotate({
       description:
-        "For new proposals, only the Task this worker runs. For retirement, any live or done Task that covers the outcome. Read it in this Run with task_get or space_board_read first."
+        "Only the Task this worker runs. Read it in this Run with task_get or space_board_read first."
     }),
     item_id: Schema.NonEmptyString.annotate({ description: "That Task's exact item_id." })
   }),
@@ -70,8 +68,7 @@ const evidence = Schema.Union([
         "Evidence from a mail or GitHub item: any stored item, found with connection_items_state."
     }),
     item_id: Schema.NonEmptyString.annotate({ description: "Exact item_id from that list." })
-  }),
-  ChatActionRetirementSourceSchema.mapFields(Struct.omit(["revision"]))
+  })
 ])
 type CitedSource = typeof evidence.Type
 
@@ -94,27 +91,13 @@ const taskInput = KeyedTaskDraftSchema.mapFields((fields) => ({
     description: `${TASK_OWNER_DESCRIPTION} Capture grants no execution permission.`
   })
 })).annotate({ description: "The new inferred outcome and its context." })
-const revisedTaskInput = taskInput
-  .mapFields(Struct.omit(["key"]))
-  .annotate({ description: "The revised outcome; the proposal keeps its original Task key." })
 
 const INFERENCE_DECISION = {
-  retire: "retire",
   create: "create",
-  revise: "revise",
   reuse: "reuse"
 } as const
 
 const inferenceDecision = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal(INFERENCE_DECISION.retire),
-    proposal_id: Schema.NonEmptyString,
-    expected_revision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-    reason: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(2000)).annotate({
-      description:
-        "Name the record showing this outcome is done: a finished Chat turn, an applied action, a CI-green or merged GitHub item, a Memory page recording the result, or a live or done Task. A mention, draft, plan, or run that ended with no clear result is not proof."
-    })
-  }),
   Schema.Struct({
     kind: Schema.Literal(INFERENCE_DECISION.create).annotate({
       description: "Create a distinct Task."
@@ -124,23 +107,6 @@ const inferenceDecision = Schema.Union([
       Schema.annotateEncoded({
         description:
           "Explain the material evidence change and the distinct outcome that no existing Task owns."
-      })
-    )
-  }),
-  Schema.Struct({
-    kind: Schema.Literal(INFERENCE_DECISION.revise).annotate({
-      description: "Revise an open proposal using current evidence, preserving its identity."
-    }),
-    proposal_id: Schema.NonEmptyString.annotate({
-      description: "Exact open proposal_id from space_inference_review."
-    }),
-    expected_revision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
-      description: "Exact revision from space_inference_review."
-    }),
-    task: revisedTaskInput,
-    reason: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(2000)).pipe(
-      Schema.annotateEncoded({
-        description: "Explain what changed in the current evidence or revised outcome."
       })
     )
   }),
@@ -158,7 +124,7 @@ const inferenceDecision = Schema.Union([
     )
   })
 ]).annotate({
-  description: "Choose create, revise, reuse, or retire after reviewing the outcome."
+  description: "Choose create or reuse after reviewing the outcome."
 })
 
 const PREVIEW = "Inference not admitted"
@@ -225,21 +191,21 @@ const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> =
     name: "task_propose",
     summary: "Proposes a Task for you to start.",
     discovery: { group: "task_inference" },
-    description: `Propose one Task for the user to start, on this run's Space while it suggests tasks: from its Space review, a worker of one of its Tasks, or an Automation working in it. Background runs never start Tasks; the user's Start does. Read space_inference_review first. A Space review chooses revise with the exact proposal_id and expected_revision when an open proposal still names the same outcome but needs current wording or evidence; cite newly observed sources, and preserve the proposal identity. Revise does not start a Task. Choose retire with the exact proposal_id and expected_revision when a settled record shows an open proposal's outcome is done; retirement is not a user rejection. Retirement may cite any record Arden holds, on any Space or none: a finished Chat turn (find it with session_search_transcripts, scope all_spaces), an exact applied action (session_read with view actions, copy its chat_action source), a Memory page read in this Run, a live or done Task, or a stored mail or GitHub item (connection_items_state, connection_item_read). Retire only on a record showing the outcome is done; a mention, draft, plan, or run that ended with no clear result is not proof. Unsure: keep the proposal. Do not duplicate work already being performed in Chat or already completed there. Choose reuse with the canonical Task item_id whenever a live or done Task already owns the outcome; a cancelled Task owns nothing, and a Task that does not own the outcome is never a reuse target; it returns the exact Task deep link and performs no mutation. Choose create only for a distinct outcome anchored by a finished Chat turn in the current Space, a stored item, or the Task this worker works on; a Memory page may support it but never anchors it; an item whose thread is already an offer, a Task or a skipped offer is refused, and so is any new proposal while the Space has three open ones. Linked or foreign evidence may support existing work but cannot create work here. A run that works in no Space (an Automation, or a worker of a Task without one) proposes to the Main Space instead: it creates only, citing a turn of its own chat, its own Task or a stored item; a Memory page it read may support it. ${
+    description: `Propose one Task for the user to start, on this run's Space while it suggests tasks: from a worker of one of its Tasks, or an Automation working in it. Background runs never start Tasks; the user's Start does. Read space_inference_review first. Do not duplicate work already being performed in Chat or already completed there. Choose reuse with the canonical Task item_id whenever a live or done Task already owns the outcome; a cancelled Task owns nothing, and a Task that does not own the outcome is never a reuse target; it returns the exact Task deep link and performs no mutation. Choose create only for a distinct outcome anchored by a finished Chat turn in the current Space, a stored item, or the Task this worker works on; a Memory page may support it but never anchors it; an item whose thread is already an offer, a Task or a skipped offer is refused, and so is any new proposal while the Space has three open ones. Linked or foreign evidence may support existing work but cannot create work here. A run that works in no Space (an Automation, or a worker of a Task without one) proposes to the Main Space instead: it creates only, citing a turn of its own chat, its own Task or a stored item; a Memory page it read may support it. ${
       TASK_SPACE_RULE
     } Never create a consolidation, cleanup, or replacement Task for overlap. The user's own chat starts Tasks with task_start instead. Cite observed evidence that fully defines the outcome. A reply that only answers, rejects or acknowledges prior conversation is not an outcome. Ambiguity or stale evidence should remain a suggestion. When nothing qualifies, do not call this tool. Admission rechecks ownership, that the Space is still as this Run's space_inference_review showed it, policy and rejected evidence; a refused call changes nothing.`,
     parameters: Schema.toStandardSchemaV1(
       Schema.Struct({
         sources: Schema.NonEmptyArray(evidence).annotate({
           description:
-            "Required for every decision. The evidence for it: observed Chat turns, Memory pages read in this Run, connection items, or this worker's own Task. Proposing needs at least one current-Space Chat turn, stored item, or this worker's own Task; Memory pages only support it. Retiring also accepts exact chat_action sources from session_read with view actions, and its Chat turns, items and Tasks need not belong to this Space."
+            "Required for every decision. The evidence for it: observed Chat turns, Memory pages read in this Run, connection items, or this worker's own Task. Proposing needs at least one current-Space Chat turn, stored item, or this worker's own Task; Memory pages only support it."
         }),
         decision: inferenceDecision
       })
     ),
     metadata: {
       effect: "run_record",
-      scopes: ["worker", "observer"],
+      scopes: ["worker"],
       display_name: "Propose Task",
       kind: "tool",
       action: "write",
@@ -259,45 +225,11 @@ const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> =
           message:
             "Call space_inference_review first; a proposal is checked against what that review showed"
         })
-      if (
-        input.decision.kind !== INFERENCE_DECISION.retire &&
-        input.sources.some((source) => source.kind === TASK_PROPOSAL_RETIREMENT_SOURCE.chat_action)
-      )
-        throw refusal("Action evidence is for proposal retirement only")
       const memoryCited = input.sources.some(
         (source) => source.kind === TASK_PROPOSAL_RETIREMENT_EVIDENCE.memory
       )
       const snapshot = memoryCited ? await loadSnapshot(services.wiki, ctx.signal) : undefined
       const sources = input.sources.map((source) => observedSource(ctx.run, source, snapshot))
-      const ordinarySources = sources.filter(
-        (source) => source.kind !== TASK_PROPOSAL_RETIREMENT_SOURCE.chat_action
-      )
-      if (input.decision.kind === INFERENCE_DECISION.retire) {
-        if (spaceId === undefined) throw refusal("Retirement requires a Space review")
-        const proposal = await recordApplied(
-          effects,
-          Effect.runPromise(
-            services.proposals
-              .retire({
-                spaceId,
-                runId: ctx.run.runId,
-                toolCallId: ctx.toolCallId,
-                proposalId: input.decision.proposal_id,
-                expectedRevision: input.decision.expected_revision,
-                snapshot: reviewed,
-                reason: input.decision.reason,
-                sources
-              })
-              .pipe(Effect.mapError((cause) => failure(cause))),
-            { signal: ctx.signal }
-          )
-        )
-        return {
-          result: `Retired ${quoted(proposal.text)}. Include ${proposal.proposal_id} in space_review_finish with kind reconciled.`,
-          preview: proposal.text,
-          data: { decision: "retire", proposal }
-        }
-      }
       if (input.decision.kind === INFERENCE_DECISION.reuse) {
         const decision = input.decision
         const target = await reviewedSpace(services, spaceId, ctx.signal)
@@ -315,7 +247,7 @@ const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> =
           throw refusal("The selected Task is not on this Space; review the Space again")
         if (task.status === TASK_STATUS.cancelled)
           throw new ToolExecutionError(
-            "That Task is cancelled, so it owns no new work. Create a Task only for a distinct outcome the evidence fully defines; otherwise infer nothing. This refusal changed nothing, so the review can still finish as no change.",
+            "That Task is cancelled, so it owns no new work. Create a Task only for a distinct outcome the evidence fully defines; otherwise infer nothing. This refusal changed nothing.",
             { preview: "Task is closed", retryable: false }
           )
         const taskUrl = `arden:task/${encodeURIComponent(task.item_id)}`
@@ -324,35 +256,6 @@ const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> =
           result: `Reuse ${namedLink(task.text, taskUrl)}. Do not create another Task.`,
           preview: task.text,
           data: { decision: "reuse", task, task_url: taskUrl, reason: decision.reason }
-        }
-      }
-      if (input.decision.kind === INFERENCE_DECISION.revise) {
-        if (spaceId === undefined) throw refusal("Proposal revision requires a Space review")
-        const decision = input.decision
-        const proposal = await recordApplied(
-          effects,
-          Effect.runPromise(
-            services.proposals
-              .revise({
-                spaceId,
-                proposalId: decision.proposal_id,
-                expectedRevision: decision.expected_revision,
-                runId: ctx.run.runId,
-                sessionId: ctx.run.sessionId,
-                toolCallId: ctx.toolCallId,
-                input: decision.task,
-                capture: { basis: "inferred", reason: decision.reason },
-                sources: ordinarySources,
-                inferenceSnapshot: reviewed
-              })
-              .pipe(Effect.mapError((cause) => failure(cause))),
-            { signal: ctx.signal }
-          )
-        )
-        return {
-          result: `Revised ${quoted(proposal.text)}. The user must accept it before a Task exists. proposal_id: ${proposal.proposal_id}`,
-          preview: proposal.text,
-          data: { decision: "propose", proposal, task_url: null }
         }
       }
       const proposal = await recordApplied(
@@ -367,7 +270,7 @@ const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> =
               inferenceSnapshot: reviewed,
               input: input.decision.task,
               capture: { basis: "inferred", reason: input.decision.reason },
-              sources: ordinarySources
+              sources
             })
             .pipe(Effect.mapError((cause) => failure(cause))),
           { signal: ctx.signal }
@@ -383,7 +286,7 @@ const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> =
         case TASK_PROPOSAL_STATUS.held:
         case TASK_PROPOSAL_STATUS.offered:
           result = authored
-            ? `Proposed ${quoted(proposal.text)}. The user must accept it before a Task exists. proposal_id: ${proposal.proposal_id} (a Space review passes it verbatim to space_review_finish).`
+            ? `Proposed ${quoted(proposal.text)}. The user must accept it before a Task exists. proposal_id: ${proposal.proposal_id}.`
             : `Already proposed: ${quoted(proposal.text)}. This call changed nothing; do not count it as a new proposal.`
           break
         case TASK_PROPOSAL_STATUS.retired:
@@ -421,7 +324,7 @@ const observedSource = (
   run: ServerRunContext,
   source: CitedSource,
   snapshot: Snapshot | undefined
-): RetirementSourceRecord => {
+): TaskSourceRecord => {
   switch (source.kind) {
     case TASK_PROPOSAL_RETIREMENT_EVIDENCE.chat:
       return { ...source, revision: source.turn_id }
@@ -443,16 +346,6 @@ const observedSource = (
       if (revision === undefined)
         throw unread(
           "Read the Task in this Run with task_get or space_board_read first, then cite its item_id"
-        )
-      return { ...source, revision }
-    }
-    case TASK_PROPOSAL_RETIREMENT_SOURCE.chat_action: {
-      const revision = run.observations.observed(
-        observedKey.chatAction(source.run_id, source.tool_call_id)
-      )
-      if (revision === undefined)
-        throw unread(
-          "Read the action in this Run with session_read (view actions) first, then copy its chat_action source"
         )
       return { ...source, revision }
     }

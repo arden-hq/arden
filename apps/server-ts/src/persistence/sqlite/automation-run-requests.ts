@@ -37,13 +37,10 @@ const HEADLINE_BY_SOURCE: Readonly<Record<AutomationQueueSource, string>> = {
 
 const childSource = (
   trunkRow: { readonly space_id: string | null; readonly chat_model: string | null } | undefined,
-  owner: WorkOwner | undefined,
-  trunk: string
+  owner: WorkOwner | undefined
 ) => {
   if (trunkRow === undefined) return undefined
   if (owner?.kind === JOB_SUBJECT_KIND.automation) return trunkRow
-  if (owner?.kind === JOB_SUBJECT_KIND.spaceReview && owner.chatId === trunk)
-    return { ...trunkRow, space_id: owner.spaceId }
   return undefined
 }
 
@@ -276,7 +273,7 @@ export const makeAutomationRunRequests = ({
           SELECT trunk.space_id, trunk.chat_model FROM sessions AS trunk
           WHERE trunk.session_id = ${trunk}
         `
-            const source = childSource(sources[0], owner, trunk)
+            const source = childSource(sources[0], owner)
             if (source === undefined) {
               return yield* storeError(
                 "prepare_run_session",

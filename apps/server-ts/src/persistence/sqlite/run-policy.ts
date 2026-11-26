@@ -227,8 +227,6 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
       const row = rows[0]
       if (!row?.policy) return yield* failure("Parent Run authority is no longer available")
       const parent = yield* decodeJson(RunPolicySchema, row.policy)
-      if (parent.execution.observe)
-        return yield* failure("Observation permission does not authorize delegated execution")
       if (parent.execution.mode === RUN_EXECUTION_MODE.inline) {
         const current = yield* captureRunPolicy(sql, {
           runId: options.runId,
@@ -252,7 +250,7 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
       const capability = options.workerScope ?? "all"
       return {
         ...parent,
-        execution: { mode: "worker", observe: false },
+        execution: { mode: "worker" },
         capabilities: narrowCapabilities(capability, parent.capabilities)
       } satisfies RunPolicy
     }
@@ -275,7 +273,6 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
     }
     let capability: RunCapability = options.workerScope ?? "all"
     let approvalMode = options.approvalMode
-    let observe = false
     let authoritySessionId = options.sessionId
     let budgetTask: BudgetTask = { kind: BUDGET_TASK.homeChat, sessionId: options.sessionId }
     if (options.automationId !== undefined) {
@@ -324,7 +321,6 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
         if (job.approval.kind === AUTOMATION_APPROVAL.space) approvalMode = inSpaceMode("allow")
         else approvalMode = job.approval.autoApprove ? "allow" : "ask"
       }
-      if (owner.kind === JOB_SUBJECT_KIND.spaceReview) observe = true
       if (owner.kind === JOB_SUBJECT_KIND.task)
         budgetTask = { kind: BUDGET_TASK.task, itemId: owner.itemId }
     } else {
@@ -451,7 +447,7 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
         ? {}
         : { automation_instruction_revision_id: pinnedRevision }),
       budget_id: budgetId,
-      execution: { mode: options.mode, observe },
+      execution: { mode: options.mode },
       capabilities,
       auto_approve: approvalMode === APPROVAL_MODE.allow,
       approval_mode: approvalMode,

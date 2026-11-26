@@ -220,31 +220,3 @@ export interface TaskProposalConflict {
   readonly kind: TaskProposalConflictKind
   readonly message: string
 }
-
-export const TASK_PROPOSAL_REVIEW_STATE = {
-  queued: "queued",
-  running: "running",
-  completed: "completed",
-  failed: "failed",
-  unrequested: "unrequested"
-} as const
-
-export type TaskProposalReviewState = Exclude<
-  (typeof TASK_PROPOSAL_REVIEW_STATE)[keyof typeof TASK_PROPOSAL_REVIEW_STATE],
-  typeof TASK_PROPOSAL_REVIEW_STATE.unrequested
->
-
-export interface TaskProposalReview {
-  readonly expected_revision: number
-  readonly state: TaskProposalReviewState
-  readonly message: string
-  readonly proposal: TaskProposal
-}
-
-export type TaskProposalReviewStatus =
-  | { readonly state: typeof TASK_PROPOSAL_REVIEW_STATE.unrequested }
-  | TaskProposalReview
-
-export interface RecheckTaskProposalInput {
-  readonly expected_revision: number
-}

@@ -347,11 +347,6 @@ export const makeFencedOccurrences = ({
           })
         : false
     yield* sql`DELETE FROM automation_event_queue WHERE id = ${fenced.parsed.queueId}`
-    if (
-      fenced.owner?.kind === JOB_SUBJECT_KIND.spaceReview &&
-      outcome === AUTOMATION_JOB_OUTCOME.failed
-    )
-      yield* spaceJobs.retryReview(fenced.owner, endedAt)
     yield* consumeIdleInput({ sql, automationId: fenced.queue.task_id, context: fenced.context })
     if (taskItemId !== null && outcome === AUTOMATION_JOB_OUTCOME.failed) {
       yield* spaceJobs.failTask(taskItemId, run.error, endedAt, settledRunId)

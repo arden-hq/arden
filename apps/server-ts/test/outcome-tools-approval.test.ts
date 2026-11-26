@@ -9,7 +9,6 @@ import { decide as decideCall } from "../src/execution/decide.js"
 import { toolFacts } from "../src/tools/approval-decision.js"
 import { automationFollowupTools } from "../src/tools/automation-followup.js"
 import { defineServerTool, type ServerTool } from "../src/tools/define.js"
-import { spaceReviewFinishTools } from "../src/tools/space-review-finish.js"
 import { reportTools } from "../src/tools/report.js"
 import { workTools } from "../src/tools/work.js"
 import { runAuthority } from "./kit.js"
@@ -55,7 +54,7 @@ const decide = (tool: ServerTool, mode: ChatApprovalMode, available = true) =>
 
 it("allows every run outcome tool in every approval mode and refuses writes when read-only", async () => {
   const tools = await Effect.runPromise(
-    Effect.all([reportTools, automationFollowupTools, spaceReviewFinishTools, workTools]).pipe(
+    Effect.all([reportTools, automationFollowupTools, workTools]).pipe(
       Effect.map((groups) => groups.flat()),
       Effect.provide(
         Layer.merge(
@@ -67,13 +66,11 @@ it("allows every run outcome tool in every approval mode and refuses writes when
       )
     )
   )
-  const outcomes = ["report", "automation_followup", "space_review_finish", "ask_user"].map(
-    (name) => {
-      const tool = tools.find((candidate) => candidate.definition.name === name)
-      if (tool === undefined) throw new Error(`Missing ${name}`)
-      return tool
-    }
-  )
+  const outcomes = ["report", "automation_followup", "ask_user"].map((name) => {
+    const tool = tools.find((candidate) => candidate.definition.name === name)
+    if (tool === undefined) throw new Error(`Missing ${name}`)
+    return tool
+  })
   const decisions = Object.fromEntries(
     [...outcomes, write].map((tool) => [
       tool.definition.name,
@@ -84,7 +81,6 @@ it("allows every run outcome tool in every approval mode and refuses writes when
   expect(decisions).toEqual({
     report: always,
     automation_followup: always,
-    space_review_finish: always,
     ask_user: always,
     wiki_edit: ["deny", "ask", "ask", "allow"]
   })

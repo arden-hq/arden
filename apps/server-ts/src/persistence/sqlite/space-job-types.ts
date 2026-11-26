@@ -1,4 +1,3 @@
-import type { SpaceReviewSnapshot } from "../automations/job-prompt.js"
 import { Effect } from "effect"
 import type { SqlError } from "effect/unstable/sql/SqlError"
 import type { AutomationTriggerContext } from "@arden-hq/protocol/automations"
@@ -31,10 +30,8 @@ export const taskWaker = (runId: string | undefined): TaskWaker =>
 export interface JobState {
   readonly automationId: string
   readonly enabled: boolean
-  readonly purpose: "space_review" | "task_execution"
+  readonly purpose: "task_execution"
 }
-
-export type ReviewJob = { readonly key: string; readonly spaceId: string }
 
 type SpaceJobWrite<A> = Effect.Effect<
   A,
@@ -48,26 +45,7 @@ export interface SpaceJobSql {
     cursor: SpaceJobRecoveryCursor | undefined
   ) => SpaceJobWrite<SpaceJobRecoveryCursor | undefined>
   readonly materializeDue: (now: string) => SpaceJobWrite<void>
-  readonly syncSpace: (spaceId: string, now: string) => SpaceJobWrite<JobState | null>
-  readonly queueOwnerSpaceChangeWake: (
-    spaceId: string,
-    now: string,
-    runId: string | undefined
-  ) => SpaceJobWrite<void>
-  readonly queueTaskChangedByHand: (itemId: string, now: string) => SpaceJobWrite<boolean>
-  readonly retryReview: (review: ReviewJob, now: string) => SpaceJobWrite<void>
-  readonly queueInferenceChat: (sessionId: string, now: string) => SpaceJobWrite<boolean>
-  readonly linkChat: (
-    spaceId: string,
-    sessionId: string,
-    throughSequence: number,
-    now: string
-  ) => SpaceJobWrite<boolean>
-  readonly unlinkedSpaces: (
-    sessionId: string,
-    throughSequence: number,
-    spaceIds: ReadonlyArray<string>
-  ) => SpaceJobWrite<ReadonlyArray<string>>
+  readonly stopSpaceTasks: (spaceId: string) => SpaceJobWrite<void>
   readonly queueTaskWake: (
     itemId: string,
     now: string,
@@ -75,9 +53,6 @@ export interface SpaceJobSql {
     fromPerson?: boolean
   ) => SpaceJobWrite<void>
   readonly stopTask: (itemId: string, settlingRunId?: string) => SpaceJobWrite<void>
-  readonly spaceReviewContext: (
-    spaceId: string
-  ) => Effect.Effect<SpaceReviewSnapshot | undefined, SqlError>
   readonly keepMoving: (itemId: string, chatRunId: string, now: string) => SpaceJobWrite<void>
   readonly failTask: (
     itemId: string,

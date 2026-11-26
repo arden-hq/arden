@@ -201,7 +201,6 @@ export const TOOL_META: Record<string, ToolMeta> = {
   space_task_infer: { verb: "Proposed a Task", icon: "list" },
   space_task_undo: { verb: "Undid a proposed Task", icon: "list" },
   space_inference_review: { verb: "Reviewed proposed work", icon: "list" },
-  space_review_finish: { verb: "Finished a Space review", icon: "list" },
 
   skill_list: { verb: "Listed skills", icon: "wrench" },
   skill_create: { verb: "Created a skill", icon: "wrench" },

@@ -2,18 +2,6 @@ import { Effect } from "effect"
 import type { SqlClient } from "effect/unstable/sql"
 import { taskHasHold } from "./task-hold-state.js"
 import { taskConversationSql } from "./task-conversation.js"
-import { reviewMayRunSql } from "./automation-rows.js"
-
-export interface SpaceRow {
-  readonly space_id: string
-  readonly name: string
-  readonly instructions: string | null
-  readonly page_id: string | null
-  readonly page_path: string | null
-  readonly inference_enabled: number
-  readonly archived_at: string | null
-  readonly review_may_run: number
-}
 
 export interface TaskRow {
   readonly item_id: string
@@ -40,21 +28,6 @@ export interface TaskRow {
   readonly page_path: string | null
   readonly space_archived_at: string | null
 }
-
-export const readJobSpace = Effect.fn("SpaceJobSql.space")(function* (
-  sql: SqlClient.SqlClient,
-  spaceId: string
-) {
-  const rows = yield* sql<SpaceRow>`
-    SELECT space_id, name, instructions, page_id, page_path,
-           json_extract(inference_policy, '$.enabled') AS inference_enabled,
-           archived_at, ${reviewMayRunSql(sql, "space")} AS review_may_run
-    FROM spaces AS space
-    WHERE space_id = ${spaceId}
-    LIMIT 1
-  `
-  return rows[0] ?? null
-})
 
 export const readJobTask = Effect.fn("SpaceJobSql.taskByItemId")(function* (
   sql: SqlClient.SqlClient,

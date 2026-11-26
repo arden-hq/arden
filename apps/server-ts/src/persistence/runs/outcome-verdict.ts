@@ -169,7 +169,6 @@ export const isEndingShown = (outcome: ExecutionOutcome, policy: EndingAttention
         (outcome.kind === EXECUTION_OUTCOME.blocked && waitsOnOwner(outcome.detail))
       )
     case ENDING_PURPOSE.system:
-    case ENDING_PURPOSE.spaceReview:
       return false
   }
 }

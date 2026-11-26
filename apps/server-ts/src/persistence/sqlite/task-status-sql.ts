@@ -1,7 +1,7 @@
 import type { SpaceTaskStatus } from "@arden-hq/protocol/spaces/work"
 import { Statement } from "effect/unstable/sql"
 
-export const UNFINISHED_TASK_STATUSES = [
+const UNFINISHED_TASK_STATUSES = [
   "open",
   "deferred"
 ] as const satisfies ReadonlyArray<SpaceTaskStatus>

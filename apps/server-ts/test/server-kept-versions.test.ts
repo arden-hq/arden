@@ -9,8 +9,6 @@ import type {
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 
-import { SpaceReviewStore } from "../src/persistence/automations/space-review-store.js"
-import type { SpaceReviewReads } from "../src/persistence/automations/space-review.js"
 import {
   TaskProposalStore,
   type ProposeSpaceTaskInput
@@ -330,31 +328,6 @@ describe("wiki_read_change by page link", () => {
         unifiedDiff: diffText(before, after)
       })
   })
-  const REVIEW_RUN = "review-run"
-  const reads: SpaceReviewReads = {
-    space: { name: "Arden", instructions: null },
-    openTasks: [],
-    proposals: [],
-    memory: { base: hash("d"), head: hash("h") },
-    pages: [
-      {
-        pageId: "plan",
-        path: "projects/plan.md",
-        version: plan4.versionId,
-        basis: "owned",
-        previousVersion: plan1.versionId
-      },
-      {
-        pageId: "notes",
-        path: "notes.md",
-        version: notes1.versionId,
-        basis: "linked",
-        previousVersion: null
-      }
-    ],
-    chats: [],
-    removed: []
-  }
   const tools = Effect.runSync(
     wikiChangeTools.pipe(
       Effect.provideService(
@@ -369,12 +342,6 @@ describe("wiki_read_change by page link", () => {
               ])
             ),
           ...makeWikiChangeMethods(repository)
-        })
-      ),
-      Effect.provideService(
-        SpaceReviewStore,
-        partialService<SpaceReviewStore["Service"]>("SpaceReviewStore", {
-          reviewReads: (runId) => Effect.succeed(runId === REVIEW_RUN ? reads : undefined)
         })
       )
     )
@@ -413,30 +380,13 @@ describe("wiki_read_change by page link", () => {
     expect(result.content).toContain("Saved 2026-11-04T10:30:00.000000Z")
   })
 
-  it("shows a Space review every change to a page since its previous review", async () => {
-    const result = await read({ page: "arden:memory/projects/plan.md" }, REVIEW_RUN)
-    expect(result.is_error).toBe(false)
-    expect(result.content).toContain("saved 3 times since the previous review")
-    for (const hour of ["14", "15", "16"])
-      expect(result.content).toContain(`Saved 2026-11-04T${hour}:00:00.000000Z`)
-    expect(result.content).not.toContain("Saved 2026-11-04T13:00:00.000000Z")
-    expect(result.content).toContain("-5\n+8")
-    expect(result.content).not.toMatch(HEX_64)
-  })
-
-  it("shows a Space review a page it has not seen before as added", async () => {
-    const result = await read({ page: "arden:memory/notes.md" }, REVIEW_RUN)
-    expect(result.content).toContain("new to this review")
-    expect(result.content).toContain("-nothing\n+3")
-  })
-
-  it("opens only the latest change outside a review, or at a named time inside one", async () => {
+  it("opens only the latest change, or at a named time", async () => {
     const latest = await read({ page: "arden:memory/projects/plan.md" })
     expect(latest.content).toContain("-7\n+8")
-    const named = await read(
-      { page: "arden:memory/projects/plan.md", at: "2026-11-04T15:00:00.000000Z" },
-      REVIEW_RUN
-    )
+    const named = await read({
+      page: "arden:memory/projects/plan.md",
+      at: "2026-11-04T15:00:00.000000Z"
+    })
     expect(named.content).toContain("-6\n+7")
   })
 })

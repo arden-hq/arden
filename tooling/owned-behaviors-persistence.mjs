@@ -35,7 +35,6 @@ export const persistenceBehaviors = [
       "apps/server-ts/src/persistence/sqlite/status-sets.ts",
       "apps/server-ts/src/persistence/sqlite/execution-budgets.ts",
       "apps/server-ts/src/persistence/sqlite/work-deliveries.ts",
-      "apps/server-ts/src/persistence/sqlite/space-review.ts",
       "apps/server-ts/src/persistence/sqlite/automation-followup.ts",
       "apps/server-ts/src/persistence/sqlite/recovery.ts",
       "apps/server-ts/src/persistence/sqlite/relay.ts"

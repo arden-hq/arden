@@ -20,7 +20,7 @@ A Wiki commit is the source of `wiki.changed` events. A queue failure leaves the
 
 ## Job classes
 
-`scheduled_tasks.purpose` is `user_automation`, `space_review`, `task_execution` or `system`. The server never parses a job ID to classify it.
+`scheduled_tasks.purpose` is `user_automation`, `task_execution` or `system`. The server never parses a job ID to classify it.
 
 ## Retiring a built-in Automation
 
