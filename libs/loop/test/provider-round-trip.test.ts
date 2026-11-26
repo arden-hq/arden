@@ -356,7 +356,13 @@ describe("OpenAI Responses: every output item comes back unchanged on the next t
               arguments: item.arguments
             }
           }
-          expect(replayed.map(essence)).toEqual(output.map((item) => essence(item)))
+          expect(replayed.map(essence)).toEqual(
+            output
+              .filter(
+                (item) => item.type !== "reasoning" || typeof item.encrypted_content === "string"
+              )
+              .map((item) => essence(item))
+          )
           expect(
             recordsOf(recordOf(transport.requests[1]?.body).input)
               .filter((item) => item.type === "function_call_output")

@@ -1,16 +1,17 @@
-import { MODEL_PROVIDER_PROTOCOL } from "../../contracts/provider.js"
+import {
+  MODEL_PROVIDER_PROTOCOL,
+  MODEL_STREAM_ITEM_TAG,
+  type ModelCapabilities,
+  type ModelProvider,
+  type ModelProviderRequest,
+  type ModelStreamItem
+} from "../../contracts/provider.js"
 import {
   openResponsesSession,
   type ConnectResponsesWebSocket,
   type ResponsesTransport
 } from "./websocket.js"
 export type { ConnectResponsesWebSocket, ResponsesWebSocket } from "./websocket.js"
-import type {
-  ModelCapabilities,
-  ModelProvider,
-  ModelProviderRequest,
-  ModelStreamItem
-} from "../../contracts/provider.js"
 import {
   checkTransportOptions,
   DEFAULT_MAX_ATTEMPTS,
@@ -23,9 +24,23 @@ import {
   type SseEventMapper,
   streamSse
 } from "../kit/index.js"
-import { OpenAiResponsesProviderError, statusFailureCode } from "./errors.js"
-import { asRecord, RESPONSE_EVENT_TYPE, type RawResponseEvent } from "./items.js"
-import { makePayload, responsesRoute } from "./request.js"
+import {
+  isUnverifiableEncryptedReasoningError,
+  OpenAiResponsesProviderError,
+  statusFailureCode
+} from "./errors.js"
+import {
+  asRecord,
+  DEFAULT_PROVIDER_ID,
+  RESPONSE_EVENT_TYPE,
+  type RawResponseEvent
+} from "./items.js"
+import {
+  hasEncryptedReasoning,
+  makePayload,
+  responsesRoute,
+  type ResponsesPayload
+} from "./request.js"
 import { makeEventMapper } from "./response.js"
 import { parseJsonText } from "@arden-hq/std/json-text"
 
@@ -53,7 +68,6 @@ export interface OpenAiResponsesProviderOptions {
 }
 
 const DEFAULT_BASE_URL = "https://api.openai.com/v1"
-const DEFAULT_PROVIDER_ID = "openai"
 const LABEL = "OpenAI"
 const DEFAULT_CAPABILITIES: ModelCapabilities = Object.freeze({
   hostedTools: Object.freeze(["web_search"]),
@@ -117,6 +131,40 @@ const streamResponse = (
     }
   })
 
+const streamWithEncryptedReasoningRecovery = async function* (
+  request: ModelProviderRequest,
+  options: ResolvedOptions,
+  payload: ResponsesPayload,
+  strippedPayload: () => ResponsesPayload
+): AsyncGenerator<ModelStreamItem> {
+  let emitted = false
+  try {
+    for await (const item of streamResponse(request, options, JSON.stringify(payload))) {
+      if (item._tag !== MODEL_STREAM_ITEM_TAG.providerStreamRetry) emitted = true
+      yield item
+    }
+    return
+  } catch (error) {
+    if (
+      emitted ||
+      request.signal?.aborted === true ||
+      !hasEncryptedReasoning(payload) ||
+      !isUnverifiableEncryptedReasoningError(error)
+    ) {
+      throw error
+    }
+  }
+  const fallback = strippedPayload()
+  yield {
+    _tag: "ProviderStreamRetry",
+    attempt: 1,
+    maxAttempts: 2,
+    delayMs: 0,
+    reason: "unverifiable encrypted reasoning"
+  }
+  yield* streamResponse(request, options, JSON.stringify(fallback))
+}
+
 export const makeOpenAiResponsesProvider = (
   options: OpenAiResponsesProviderOptions
 ): ModelProvider => {
@@ -150,9 +198,14 @@ export const makeOpenAiResponsesProvider = (
       options.omitMaxOutputTokens === true
         ? (({ maxOutputTokens: _, ...rest }) => rest)(request)
         : request
-    const route = responsesRoute(await capabilities(request.model))
+    const route = responsesRoute(await capabilities(request.model), resolved.providerId)
     const payload = makePayload(payloadRequest, modelPrefix, defaultInstructions, route)
-    return streamResponse(request, resolved, JSON.stringify(payload))
+    return streamWithEncryptedReasoningRecovery(request, resolved, payload, () =>
+      makePayload(payloadRequest, modelPrefix, defaultInstructions, {
+        ...route,
+        stripEncryptedReasoning: true
+      })
+    )
   }
   return Object.freeze({
     protocolVersion: MODEL_PROVIDER_PROTOCOL,

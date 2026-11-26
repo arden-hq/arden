@@ -335,6 +335,7 @@ export const makeOpenAiCodexRuntime = async (
       modelHost: makeHost(catalog),
       approvalReview: makeCodexApprovalReview({
         baseUrl,
+        providerId: PROVIDER.id,
         credentials: options.credentials,
         modelPrefix: CODEX_MODEL_PREFIX,
         headers: codexClientHeaders(options.appVersion, version),
@@ -342,6 +343,7 @@ export const makeOpenAiCodexRuntime = async (
       }),
       provider: makeOpenAiResponsesProvider({
         baseUrl,
+        providerId: PROVIDER.id,
         credentials: options.credentials,
         modelPrefix: CODEX_MODEL_PREFIX,
         headers: {

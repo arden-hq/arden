@@ -11,6 +11,7 @@ export const makeCodexApprovalReview = (
 ): ApprovalReviewSource => {
   const provider = makeOpenAiResponsesProvider({
     ...options,
+    providerId: options.providerId ?? "openai-codex",
     headers: { ...options.headers, "x-codex-guardian": "reviewer" },
     omitMaxOutputTokens: true
   })
