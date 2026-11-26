@@ -4,7 +4,7 @@ import { sha256Hex } from "@arden-hq/std/hash"
 import type { ChatProjectionEvent } from "@arden-hq/protocol"
 import { TaskInferencePolicySchema } from "@arden-hq/protocol/effect/spaces"
 import { Clock, Effect, Option, Schema } from "effect"
-import { nextOutboxAttemptAt } from "../../runtime/outbox.js"
+import { nextOutboxRetry, OUTBOX_RETRY_DECISION } from "../../runtime/outbox.js"
 import { iso } from "../../runtime/clock.js"
 import {
   PostTaskPartsSchema,
@@ -386,19 +386,19 @@ export const makePostStore = ({
     delivery: { readonly deliveryId: string; readonly attempt: number },
     cause: string
   ) {
-    const attempt = delivery.attempt + 1
     const now = yield* Clock.currentTimeMillis
+    const decision = nextOutboxRetry(now, delivery.attempt + 1, POST_ATTEMPTS)
     yield* writer
       .run(
-        attempt >= POST_ATTEMPTS
+        decision.kind === OUTBOX_RETRY_DECISION.deadLetter
           ? sql`UPDATE automation_deliveries SET status = 'discarded',
-              attempt_count = ${attempt}, last_error = ${cause},
+              attempt_count = ${decision.attempt}, next_attempt_at = NULL, last_error = ${cause},
               payload = json_set(COALESCE(json(payload), '{}'), '$.withdrawal',
                 json_object('at', ${iso(now)}, 'reason', 'undeliverable'))
             WHERE delivery_id = ${delivery.deliveryId} AND status = 'pending'
               AND attempt_count = ${delivery.attempt}`
           : sql`UPDATE automation_deliveries SET
-              attempt_count = ${attempt}, next_attempt_at = ${nextOutboxAttemptAt(now, attempt)},
+              attempt_count = ${decision.attempt}, next_attempt_at = ${decision.nextAttemptAt},
               last_error = ${cause}
             WHERE delivery_id = ${delivery.deliveryId} AND status = 'pending'
               AND attempt_count = ${delivery.attempt}`

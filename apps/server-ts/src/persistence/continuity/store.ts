@@ -41,5 +41,9 @@ export class CommunicationStore extends Context.Service<
       delivery: CommunicationDelivery,
       cause: string
     ) => Effect.Effect<void, CommunicationStoreError>
+    readonly deadLetterDelivery: (
+      delivery: CommunicationDelivery,
+      cause: string
+    ) => Effect.Effect<void, CommunicationStoreError>
   }
 >()("@arden-hq/server/persistence/continuity/CommunicationStore") {}

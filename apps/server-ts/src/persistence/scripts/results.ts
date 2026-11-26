@@ -1,8 +1,9 @@
 import { SETTLED_WORKFLOW_STATUSES } from "@arden-hq/protocol/workflows"
 import { WorkflowSourceRefSchema } from "@arden-hq/protocol/effect/workflows"
 import { Context, Schema, type Effect } from "effect"
+import { OUTBOX_MAX_ATTEMPTS } from "../../runtime/outbox.js"
 
-export const MAX_SCRIPT_RESULT_ATTEMPTS = 20
+export const MAX_SCRIPT_RESULT_ATTEMPTS = OUTBOX_MAX_ATTEMPTS
 
 const SettledStatusSchema = Schema.Literals(SETTLED_WORKFLOW_STATUSES)
 
@@ -59,6 +60,7 @@ export class ScriptResults extends Context.Service<
     readonly defer: (input: {
       readonly deliveryId: string
       readonly error: string
+      readonly permanent?: boolean
     }) => Effect.Effect<ScriptResultDeferral, ScriptResultError>
   }
 >()("@arden-hq/server/persistence/scripts/ScriptResults") {}

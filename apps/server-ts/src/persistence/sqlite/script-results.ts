@@ -13,7 +13,7 @@ import {
   type ScriptResultDelivery
 } from "../scripts/results.js"
 import { StoredMessageEnvelopeSchema } from "../transcript/model.js"
-import { nextOutboxAttemptAt } from "../../runtime/outbox.js"
+import { nextOutboxRetry, OUTBOX_RETRY_DECISION } from "../../runtime/outbox.js"
 import type { PersistenceDeps } from "./deps.js"
 import { decodeJson } from "./json.js"
 import { scriptResultDeliveryId, scriptResultRow, type ScriptResultInput } from "./script-derive.js"
@@ -131,6 +131,7 @@ export const makeScriptResults = ({
   const defer = Effect.fn("ScriptResults.defer")(function* (input: {
     readonly deliveryId: string
     readonly error: string
+    readonly permanent?: boolean
   }) {
     return yield* writer
       .transact(
@@ -140,16 +141,23 @@ export const makeScriptResults = ({
             SELECT attempt_count FROM automation_deliveries
             WHERE delivery_id = ${input.deliveryId} AND status = 'pending'
           `
-          const attempts = (rows[0]?.attempt_count ?? 0) + 1
+          const nextAttempt = (rows[0]?.attempt_count ?? 0) + 1
+          const decision = nextOutboxRetry(
+            Date.parse(now),
+            input.permanent === true
+              ? Math.max(nextAttempt, MAX_SCRIPT_RESULT_ATTEMPTS)
+              : nextAttempt,
+            MAX_SCRIPT_RESULT_ATTEMPTS
+          )
           const deferral: ScriptResultDeferral =
-            attempts >= MAX_SCRIPT_RESULT_ATTEMPTS
-              ? { kind: SCRIPT_DELIVERY_DEFERRAL.abandoned, attempts }
+            decision.kind === OUTBOX_RETRY_DECISION.deadLetter
+              ? { kind: SCRIPT_DELIVERY_DEFERRAL.abandoned, attempts: decision.attempt }
               : {
                   kind: SCRIPT_DELIVERY_DEFERRAL.retrying,
-                  attempts,
-                  nextAttemptAt: nextOutboxAttemptAt(Date.parse(now), attempts)
+                  attempts: decision.attempt,
+                  nextAttemptAt: decision.nextAttemptAt
                 }
-          yield* sql`UPDATE automation_deliveries SET attempt_count = ${attempts},
+          yield* sql`UPDATE automation_deliveries SET attempt_count = ${deferral.attempts},
               next_attempt_at = ${deferral.kind === SCRIPT_DELIVERY_DEFERRAL.retrying ? deferral.nextAttemptAt : null},
               last_error = ${input.error.slice(0, MAX_ERROR_LENGTH)}
             WHERE delivery_id = ${input.deliveryId} AND status = 'pending'`

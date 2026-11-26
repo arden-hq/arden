@@ -239,13 +239,22 @@ export class ChatWriteError extends Schema.TaggedError<ChatWriteError>()("ChatWr
   cause: Schema.optionalKey(Schema.Defect())
 }) {}
 
+export const CHAT_CONFLICT_KIND = {
+  sessionBusy: "session_busy",
+  taskIdle: "task_idle",
+  queueChanged: "queue_changed",
+  permanent: "permanent"
+} as const
+
+export type ChatConflictKind = (typeof CHAT_CONFLICT_KIND)[keyof typeof CHAT_CONFLICT_KIND]
+
 export class ChatWriteConflictError extends Schema.TaggedError<ChatWriteConflictError>()(
   "ChatWriteConflictError",
   {
     sessionId: Schema.NonEmptyString,
     clientId: Schema.NonEmptyString,
     message: Schema.String,
-    kind: Schema.optionalKey(Schema.Literals(["session_busy", "task_idle", "queue_changed"]))
+    kind: Schema.optionalKey(Schema.Literals(Object.values(CHAT_CONFLICT_KIND)))
   }
 ) {}
 

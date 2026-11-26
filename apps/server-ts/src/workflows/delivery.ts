@@ -12,6 +12,7 @@ import {
   type ScriptResults
 } from "../persistence/scripts/results.js"
 import type { ChatRunnerSendMessageRequest } from "../chat/runner-contract.js"
+import { isPermanentChatDeliveryFailure } from "../chat/message-errors.js"
 import {
   readManagedOutputDescriptor,
   type ManagedOutputDescriptor,
@@ -251,12 +252,18 @@ const scriptResultOutbox = (
   }),
   defer: (delivery, cause) => {
     const error = Cause.squash(cause)
+    const underlying = error instanceof ScriptDeliveryError ? error.cause : error
+    const permanent = isPermanentChatDeliveryFailure(underlying)
     const identity = {
       workflowRef: delivery.payload.workflowRef,
       attempt: delivery.payload.attempt
     }
     return input.results
-      .defer({ deliveryId: delivery.deliveryId, error: errorMessage(error) })
+      .defer({
+        deliveryId: delivery.deliveryId,
+        error: errorMessage(error),
+        ...(permanent ? { permanent: true } : {})
+      })
       .pipe(
         Effect.flatMap((deferral) =>
           deferral.kind === SCRIPT_DELIVERY_DEFERRAL.retrying

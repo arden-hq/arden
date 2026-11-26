@@ -1,4 +1,4 @@
-import { CHAT_WRITE_FAILURE } from "../chat/store.js"
+import { CHAT_CONFLICT_KIND, CHAT_WRITE_FAILURE } from "../chat/store.js"
 import { RUN_DELIVERY_KIND } from "../deliveries/model.js"
 import { INTERACTION_SOURCE, ROLE } from "@arden-hq/std/message-vocabulary"
 import { agentResultPresentation } from "./agent-result-presentation.js"
@@ -185,7 +185,10 @@ export const admissionMessage = Effect.fn("SqliteChatWriteStore.admissionMessage
   if (model === undefined || held) {
     if (!held) {
       if (interactionSender?.from.source !== INTERACTION_SOURCE.agent)
-        return yield* conflict("Only an agent message may be stored without waking")
+        return yield* conflict(
+          "Only an agent message may be stored without waking",
+          CHAT_CONFLICT_KIND.permanent
+        )
       yield* handoffSender(sql, interactionSender, valid.sessionId)
     }
     yield* appendMessagesInTransaction(

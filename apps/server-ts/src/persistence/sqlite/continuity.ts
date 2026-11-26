@@ -15,7 +15,7 @@ import { SESSION_LIFECYCLE_STREAM_ID } from "../sessions/events.js"
 import { communicationError } from "./continuity-route.js"
 import { writeCommunicationEnvelopeInTransaction } from "./chat-communication-write.js"
 import type { PersistenceDeps } from "./deps.js"
-import { nextOutboxAttemptAt } from "../../runtime/outbox.js"
+import { nextOutboxRetry, OUTBOX_RETRY_DECISION } from "../../runtime/outbox.js"
 import { type CommunicationDeliveryPayload } from "./continuity-payload.js"
 import { iso } from "../../runtime/clock.js"
 import { canonicalJson } from "@arden-hq/std/json"
@@ -29,12 +29,16 @@ interface SeenRow {
   readonly acknowledged_at: string | null
 }
 
-const decodePayload = (value: string): CommunicationDeliveryPayload => {
+const decodePayload = (
+  value: string
+): Effect.Effect<CommunicationDeliveryPayload, CommunicationStoreError> => {
   const parsed: unknown = parseJsonText(value)
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new Error("Communication delivery payload is not an object")
+    return Effect.fail(
+      communicationError("invalid", "Communication delivery payload is not an object")
+    )
   }
-  return parsed as CommunicationDeliveryPayload
+  return Effect.succeed(parsed as CommunicationDeliveryPayload)
 }
 
 const seenState = (row: SeenRow): SpaceContinuitySeenState => ({
@@ -222,7 +226,7 @@ export const makeCommunicationStore = ({
             }>`SELECT payload FROM automation_deliveries
         WHERE delivery_id = ${delivery.deliveryId} AND status = 'pending'`)[0]
             if (row === undefined) return false
-            const payload = decodePayload(row.payload)
+            const payload = yield* decodePayload(row.payload)
             if (!payload.visible || payload.arrival === undefined) {
               const now = iso(yield* Clock.currentTimeMillis)
               yield* sql`UPDATE automation_deliveries SET status = 'delivered',
@@ -262,17 +266,50 @@ export const makeCommunicationStore = ({
     }
   )
 
+  const discardDelivery = (
+    delivery: { readonly deliveryId: string; readonly attempt: number },
+    cause: string
+  ) => {
+    const attempt = delivery.attempt + 1
+    return mapStorage(
+      writer.run(sql`UPDATE automation_deliveries SET
+      status = 'discarded', attempt_count = ${attempt}, next_attempt_at = NULL,
+      last_error = ${cause}
+      WHERE delivery_id = ${delivery.deliveryId} AND status = 'pending'
+        AND attempt_count = ${delivery.attempt}`)
+    )
+  }
+
   const deferDelivery: CommunicationStore["Service"]["deferDelivery"] = Effect.fn(
     function* (delivery, cause) {
-      const attempt = delivery.attempt + 1
-      const retryAt = nextOutboxAttemptAt(yield* Clock.currentTimeMillis, attempt)
+      const decision = nextOutboxRetry(yield* Clock.currentTimeMillis, delivery.attempt + 1)
+      if (decision.kind === OUTBOX_RETRY_DECISION.deadLetter) {
+        yield* discardDelivery(delivery, cause)
+        yield* Effect.logError("Communication delivery dead-lettered after retry cap", {
+          deliveryId: delivery.deliveryId,
+          attempt: decision.attempt,
+          error: cause
+        })
+        return
+      }
       yield* mapStorage(
         writer.run(sql`UPDATE automation_deliveries SET
-      attempt_count = ${attempt}, next_attempt_at = ${retryAt},
+      attempt_count = ${decision.attempt}, next_attempt_at = ${decision.nextAttemptAt},
       last_error = ${cause}
       WHERE delivery_id = ${delivery.deliveryId} AND status = 'pending'
         AND attempt_count = ${delivery.attempt}`)
       )
+    }
+  )
+
+  const deadLetterDelivery: CommunicationStore["Service"]["deadLetterDelivery"] = Effect.fn(
+    function* (delivery, cause) {
+      yield* discardDelivery(delivery, cause)
+      yield* Effect.logError("Communication delivery dead-lettered on permanent failure", {
+        deliveryId: delivery.deliveryId,
+        attempt: delivery.attempt + 1,
+        error: cause
+      })
     }
   )
 
@@ -281,6 +318,7 @@ export const makeCommunicationStore = ({
     acknowledge,
     pendingDeliveries,
     deliverEnvelope,
-    deferDelivery
+    deferDelivery,
+    deadLetterDelivery
   })
 }

@@ -1,7 +1,11 @@
 import { readDefaultApprovalMode } from "./default-approval-mode.js"
 import { Effect } from "effect"
 import type { ChatProjectionEvent } from "@arden-hq/protocol"
-import { ChatWriteConflictError, type ChatWriteReceiveInput } from "../chat/store.js"
+import {
+  ChatWriteConflictError,
+  type ChatConflictKind,
+  type ChatWriteReceiveInput
+} from "../chat/store.js"
 import type { ModelCatalog } from "../../models/catalog.js"
 import type { IntelligenceSettingsStore, LimitSettingsStore } from "../settings/store.js"
 import type { ChatRules } from "../chat/rules.js"
@@ -36,7 +40,7 @@ export const admissionContext = Effect.fn("SqliteChatWriteStore.admissionContext
 ) {
   const { sql, sessionEvents, catalog } = deps
   const valid = yield* validateInput(chatAdmissionInputSchema, input, "start")
-  const conflict = (message: string, kind?: "session_busy" | "task_idle" | "queue_changed") =>
+  const conflict = (message: string, kind?: ChatConflictKind) =>
     new ChatWriteConflictError({
       sessionId: valid.sessionId,
       clientId: valid.clientId,

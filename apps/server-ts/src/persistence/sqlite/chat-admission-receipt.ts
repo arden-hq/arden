@@ -3,7 +3,12 @@ import { Effect, Schema } from "effect"
 import type { SqlClient } from "effect/unstable/sql"
 import { CHAT_RECEIPT_STATUS, type ChatReceiptStatus } from "@arden-hq/protocol/chat"
 import { ChatReceiptStatusSchema } from "@arden-hq/protocol/effect/chat"
-import { ChatWriteConflictError, REQUEST_HASH_VERSION, type ChatWriteError } from "../chat/store.js"
+import {
+  CHAT_CONFLICT_KIND,
+  ChatWriteConflictError,
+  REQUEST_HASH_VERSION,
+  type ChatWriteError
+} from "../chat/store.js"
 import { StoredMessageEnvelopeSchema, type StoredMessageEnvelope } from "../transcript/model.js"
 import { workflowDeliveryClientId } from "../chat/workflow-delivery.js"
 import { writeError } from "./chat-write-errors.js"
@@ -98,7 +103,8 @@ export const loadReceipt = Effect.fn("SqliteChatWriteStore.loadReceipt")(functio
       return yield* new ChatWriteConflictError({
         sessionId,
         clientId,
-        message: "The client id was already used for a different request"
+        message: "The client id was already used for a different request",
+        kind: CHAT_CONFLICT_KIND.permanent
       })
     }
   }

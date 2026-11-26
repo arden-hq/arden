@@ -15,6 +15,7 @@ import { liftChat } from "./session-unread.js"
 import type { SessionLifecycleEventError } from "../sessions/events.js"
 import type { UnitOfWork } from "../unit-of-work.js"
 import {
+  arrivalBody,
   turnDeliveryKindSql,
   awaitsSiblingAgents,
   steersRun,
@@ -46,7 +47,7 @@ export const readDeliveryForAdmission = Effect.fn(function* (options: {
   const payload = yield* decodeJson(RunDeliveryPayloadSchema, row.payload).pipe(
     Effect.mapError((cause) => workError("storage", "Stored arrival is corrupt", cause))
   )
-  if (payload.sessionId !== options.sessionId || row.body !== content)
+  if (payload.sessionId !== options.sessionId || arrivalBody(row.body, payload) !== content)
     return yield* workError("invalid", "Arrival destination or content changed")
   if (payload.kind === RUN_DELIVERY_KIND.thread) yield* threadDeliveryOwner(options.sql, payload)
   if (payload.kind !== RUN_DELIVERY_KIND.update && payload.timeout === true) {
