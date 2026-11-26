@@ -17,6 +17,7 @@ import {
   type RuleSubject
 } from "../persistence/permissions/rules.js"
 import { checkToolContract } from "./tool-contract.js"
+import { SessionLifecycleEvents } from "../persistence/sessions/events.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { AutomationCatalog } from "../persistence/automations/catalog.js"
 import { unlistedToolDisplay } from "./display.js"
@@ -111,6 +112,7 @@ export class ServerToolRegistry extends Context.Service<
       const policy = yield* ApprovalPolicyStore
       const transcript = yield* TranscriptQueries
       const runs = yield* RunQueries
+      const sessionEvents = yield* SessionLifecycleEvents
       const sessions = yield* SessionQueries
       const automations = yield* AutomationCatalog
       const permissions = yield* PermissionStore
@@ -313,6 +315,7 @@ export class ServerToolRegistry extends Context.Service<
           run,
           runs,
           transcript,
+          sessionEvents,
           models,
           catalog: modelCatalog
         })

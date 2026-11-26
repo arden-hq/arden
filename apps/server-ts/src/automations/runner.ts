@@ -21,6 +21,8 @@ import {
 } from "../persistence/automations/queue.js"
 import { automationModelSelection } from "./model-selection.js"
 import { iso } from "../runtime/clock.js"
+import { AWAIT_RUN_DECISION, awaitRunState } from "../persistence/sessions/await-run.js"
+import type { SessionLifecycleEvents } from "../persistence/sessions/events.js"
 
 export type AutomationRunner = (
   job: AutomationJobLease
@@ -49,16 +51,28 @@ export const awaitEnded = Effect.fn("Automation.awaitEnded")(function* <
     | Ended
     | null,
     E
-  >
-): Effect.fn.Return<Ended, E | PlanLimitPause> {
-  while (true) {
-    const observed = yield* observe
-    if (observed === null) throw new Error("Automation Chat run disappeared")
-    if (observed.status === OBSERVED_RUN.paused)
-      return yield* Effect.fail(new PlanLimitPause(observed.sessionId, Date.parse(observed.until)))
-    if (observed.status !== OBSERVED_RUN.running) return observed
-    yield* Effect.sleep("250 millis")
+  >,
+  options: {
+    readonly sessionEvents: Pick<SessionLifecycleEvents["Service"], "open">
+    readonly runId?: string
+    readonly safetyTimeoutMs?: number
   }
+): Effect.fn.Return<Ended, E | PlanLimitPause> {
+  const settled = yield* awaitRunState({
+    sessionEvents: options.sessionEvents,
+    observe,
+    ...(options.runId === undefined ? {} : { runId: options.runId }),
+    ...(options.safetyTimeoutMs === undefined ? {} : { safetyTimeoutMs: options.safetyTimeoutMs }),
+    decide: (observed) =>
+      observed !== null && observed.status === OBSERVED_RUN.running
+        ? { kind: AWAIT_RUN_DECISION.wait }
+        : { kind: AWAIT_RUN_DECISION.done, value: observed }
+  })
+  if (settled === null) throw new Error("Automation Chat run disappeared")
+  if (settled.status === OBSERVED_RUN.paused) {
+    return yield* Effect.fail(new PlanLimitPause(settled.sessionId, Date.parse(settled.until)))
+  }
+  return settled
 })
 
 export const isNoModelProvider = (cause: unknown): cause is ChatMessageError =>

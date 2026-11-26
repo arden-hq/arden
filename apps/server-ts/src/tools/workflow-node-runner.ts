@@ -8,6 +8,8 @@ import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv
 import { Effect, type Schema } from "effect"
 
 import type { RunQueries } from "../persistence/runs/queries.js"
+import { AWAIT_RUN_DECISION, awaitRunState } from "../persistence/sessions/await-run.js"
+import type { SessionLifecycleEvents } from "../persistence/sessions/events.js"
 import type { TranscriptQueries } from "../persistence/transcript/queries.js"
 import type { ModelCatalog } from "../models/catalog.js"
 import type { ModelStore } from "../persistence/models/store.js"
@@ -33,6 +35,7 @@ interface WorkflowNodeRunnerOptions {
   readonly run: ServerToolRun
   readonly runs: RunQueries["Service"]
   readonly transcript: TranscriptQueries["Service"]
+  readonly sessionEvents: Pick<SessionLifecycleEvents["Service"], "open">
   readonly models: ModelStore["Service"]
   readonly catalog: ModelCatalog["Service"]
 }
@@ -80,42 +83,52 @@ const spawnedAgentReference = (result: ToolResult): SpawnedAgentReference => {
 }
 
 const childResult = async (
-  services: Pick<WorkflowNodeRunnerOptions, "runs" | "transcript">,
+  services: Pick<WorkflowNodeRunnerOptions, "runs" | "transcript" | "sessionEvents">,
   child: SpawnedAgentReference,
   signal: AbortSignal
 ): Promise<string> => {
-  while (true) {
-    const run = await Effect.runPromise(services.runs.get(child.runId), { signal })
-    if (run === null) throw new Error("Workflow child run disappeared")
-    if (run.status === RUN_STATUS.completed) {
-      const page = await Effect.runPromise(
-        services.transcript.page({
-          _tag: "Latest",
-          sessionId: child.sessionId,
-          limit: 32
-        }),
-        { signal }
-      )
-      const assistant = [...page.records].reverse().find((record) => record.role === ROLE.assistant)
-      const content = assistant?.envelope.content
-      if (typeof content !== "string") throw new Error("Workflow child produced no text result")
-      return content
-    }
-    if (run.status === RUN_STATUS.interrupted) {
-      throw new WorkflowChildInterrupted(
-        run.errorMessage ?? run.stopReason ?? "Workflow child interrupted"
-      )
-    }
-    if (run.status === RUN_STATUS.cancelled) {
-      throw new WorkflowChildCancelled(
-        run.errorMessage ?? run.stopReason ?? "Workflow child cancelled"
-      )
-    }
-    if (run.status === RUN_STATUS.error) {
-      throw new Error(run.errorMessage ?? run.stopReason ?? `Workflow child ${run.status}`)
-    }
-    await Effect.runPromise(Effect.sleep("250 millis"), { signal })
+  const run = await Effect.runPromise(
+    awaitRunState({
+      sessionEvents: services.sessionEvents,
+      runId: child.runId,
+      observe: services.runs.get(child.runId),
+      decide: (current) =>
+        current !== null &&
+        current.status !== RUN_STATUS.completed &&
+        current.status !== RUN_STATUS.interrupted &&
+        current.status !== RUN_STATUS.cancelled &&
+        current.status !== RUN_STATUS.error
+          ? { kind: AWAIT_RUN_DECISION.wait }
+          : { kind: AWAIT_RUN_DECISION.done, value: current }
+    }),
+    { signal }
+  )
+  if (run === null) throw new Error("Workflow child run disappeared")
+  if (run.status === RUN_STATUS.completed) {
+    const page = await Effect.runPromise(
+      services.transcript.page({
+        _tag: "Latest",
+        sessionId: child.sessionId,
+        limit: 32
+      }),
+      { signal }
+    )
+    const assistant = [...page.records].reverse().find((record) => record.role === ROLE.assistant)
+    const content = assistant?.envelope.content
+    if (typeof content !== "string") throw new Error("Workflow child produced no text result")
+    return content
   }
+  if (run.status === RUN_STATUS.interrupted) {
+    throw new WorkflowChildInterrupted(
+      run.errorMessage ?? run.stopReason ?? "Workflow child interrupted"
+    )
+  }
+  if (run.status === RUN_STATUS.cancelled) {
+    throw new WorkflowChildCancelled(
+      run.errorMessage ?? run.stopReason ?? "Workflow child cancelled"
+    )
+  }
+  throw new Error(run.errorMessage ?? run.stopReason ?? `Workflow child ${run.status}`)
 }
 
 const schemaValidator = (
@@ -354,7 +367,11 @@ export const makeWorkflowNodeRunner = (
             child: childReference
           })
           const text = await childResult(
-            { runs: options.runs, transcript: options.transcript },
+            {
+              runs: options.runs,
+              transcript: options.transcript,
+              sessionEvents: options.sessionEvents
+            },
             child,
             request.signal
           )

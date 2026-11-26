@@ -179,7 +179,8 @@ export class AutomationRuntime extends Context.Service<
         if (!lifecycle.isAccepting()) return yield* Effect.interrupt
       })
 
-      const awaitChatRun = (chatRunId: string) => awaitEnded(queue.observeChatRun(chatRunId))
+      const awaitChatRun = (chatRunId: string) =>
+        awaitEnded(queue.observeChatRun(chatRunId), { sessionEvents, runId: chatRunId })
 
       const services: SystemHandlerServices = {
         chat,
@@ -209,6 +210,7 @@ export class AutomationRuntime extends Context.Service<
       const executeChat = makeAutomationJobRunner({
         chat,
         queue,
+        sessionEvents,
         executeHandler
       })
       const executeReview = makeSpaceReviewRunner({
