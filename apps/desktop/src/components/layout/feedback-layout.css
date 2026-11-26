@@ -49,7 +49,7 @@
   padding-inline: 0;
 }
 .feedback-body > .feedback-success > p {
-  margin: 0;
+  margin-block: 0;
   padding-inline: var(--space-1) var(--space-2);
 }
 .note-card-layout {
@@ -102,7 +102,7 @@
   padding-block-start: var(--space-1-5);
 }
 .note-content-layout .hand-note__body {
-  margin: 0;
+  margin-block: 0;
 }
 .note-content-layout .hand-note__actions {
   display: flex;

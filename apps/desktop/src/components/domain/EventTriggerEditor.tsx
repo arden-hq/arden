@@ -28,7 +28,8 @@ import {
   shownOperand,
   type ConditionRow,
   type KeptCondition,
-  type Schedule
+  type Schedule,
+  KEPT_CONDITION_KIND
 } from "@/domain/automation/triggerSchedule";
 import { fieldsForEvent } from "@/hooks/useEventCatalog";
 import { OP_LABELS } from "@/api/eventCatalog";
@@ -37,6 +38,14 @@ import { arrivingRowMotion, reducedRowMotion } from "@/lib/motion/rowMotion";
 import { EXIT_FAST, MOTION, ROW_EXIT, SPRING_LAYOUT } from "@/lib/motion/tokens";
 import { Badge } from "@/components/ui/Badge";
 import { CORNER } from "@/components/layout/corners";
+import {
+  AUTOMATION_CATALOG_FIELD_TYPE,
+  AUTOMATION_CONDITION_OPERATOR,
+  AUTOMATION_EVENT_TYPE
+} from "@/lib/protocolValues/automations";
+
+const BOOLEAN_TEXT = { true: "true", false: "false" } as const;
+type BooleanText = (typeof BOOLEAN_TEXT)[keyof typeof BOOLEAN_TEXT];
 
 export interface RunOnlyIf {
   readonly old: AutomationOldCondition | undefined;
@@ -57,7 +66,7 @@ export function EventTriggerEditor({
   if (runOnlyIf !== undefined) {
     return (
       <div className="automation-trigger-editor">
-        {schedule.event === "event_approaching" && (
+        {schedule.event === AUTOMATION_EVENT_TYPE.eventApproaching && (
           <LeadRow schedule={schedule} onChange={onChange} />
         )}
         {schedule.mcpEvent !== undefined && <AppEventRow schedule={schedule} />}
@@ -93,7 +102,7 @@ function EventHeading({
   schedule: Schedule;
   onChange: (patch: Partial<Schedule>) => void;
 }): JSX.Element {
-  if (schedule.event === "event_approaching") {
+  if (schedule.event === AUTOMATION_EVENT_TYPE.eventApproaching) {
     return <LeadRow schedule={schedule} onChange={onChange} />;
   }
   if (schedule.mcpEvent !== undefined) return <AppEventRow schedule={schedule} />;
@@ -235,10 +244,10 @@ function RunOnlyIfField({
               <Button
                 size="sm"
                 variant="secondary"
-                disabled={kept.kind !== "sentence"}
+                disabled={kept.kind !== KEPT_CONDITION_KIND.sentence}
                 title={keptTitle(kept)}
                 onClick={() => {
-                  if (kept.kind !== "sentence") return;
+                  if (kept.kind !== KEPT_CONDITION_KIND.sentence) return;
                   onChange({
                     conditions: [],
                     nestedCondition: null,
@@ -265,11 +274,11 @@ function RunOnlyIfField({
 
 function keptTitle(kept: KeptCondition): string | undefined {
   switch (kept.kind) {
-    case "sentence":
+    case KEPT_CONDITION_KIND.sentence:
       return undefined;
-    case "unreadable":
+    case KEPT_CONDITION_KIND.unreadable:
       return "Some of its fields have no words";
-    case "too_long":
+    case KEPT_CONDITION_KIND.tooLong:
       return `Together they pass ${RUN_ONLY_IF_MAX} characters`;
   }
 }
@@ -326,7 +335,7 @@ function ConditionRows({
     kind: "compare",
     field: first.field,
     op: firstOperator,
-    operand: givenOperand(first.type === "bool" ? false : "")
+    operand: givenOperand(first.type === AUTOMATION_CATALOG_FIELD_TYPE.bool ? false : "")
   });
   const update = (index: number, patch: Partial<ConditionRow>): void => {
     onChange(rows.map((row, rowIndex) => (rowIndex === index ? { ...row, ...patch } : row)));
@@ -361,7 +370,8 @@ function ConditionRows({
                       const nextOperator = nextField.operators.find(
                         (operator) => operator === row.op
                       );
-                      const emptyValue = nextField.type === "bool" ? false : "";
+                      const emptyValue =
+                        nextField.type === AUTOMATION_CATALOG_FIELD_TYPE.bool ? false : "";
                       update(index, {
                         field: nextField.field,
                         op: nextOperator ?? firstNextOperator,
@@ -396,16 +406,16 @@ function ConditionRows({
                   >
                     <X size={ICON.SM} />
                   </Button>
-                  {row.op !== "exists" &&
-                    (field?.type === "bool" ? (
+                  {row.op !== AUTOMATION_CONDITION_OPERATOR.exists &&
+                    (field?.type === AUTOMATION_CATALOG_FIELD_TYPE.bool ? (
                       <Select
                         value={typeof shown === "boolean" ? (`${shown}` as const) : ""}
-                        onChange={(value) =>
-                          update(index, { operand: givenOperand(value === "true") })
+                        onChange={(value: BooleanText) =>
+                          update(index, { operand: givenOperand(value === BOOLEAN_TEXT.true) })
                         }
                         options={[
-                          { value: "true", label: "True" },
-                          { value: "false", label: "False" }
+                          { value: BOOLEAN_TEXT.true, label: "True" },
+                          { value: BOOLEAN_TEXT.false, label: "False" }
                         ]}
                         aria-label="Value"
                         className="automation-trigger-editor__condition-value"
@@ -487,7 +497,10 @@ function coerceConditionValue(
   raw: string,
   declared: AutomationEventCatalogField["type"] | undefined
 ): JsonValue {
-  if (declared === "int" || declared === "float") {
+  if (
+    declared === AUTOMATION_CATALOG_FIELD_TYPE.int ||
+    declared === AUTOMATION_CATALOG_FIELD_TYPE.float
+  ) {
     const number = Number(raw);
     return raw.trim() && Number.isFinite(number) ? number : raw;
   }

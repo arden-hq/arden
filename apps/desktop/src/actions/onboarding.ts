@@ -19,7 +19,13 @@ const STEPS: OnboardingSteps = {
   land: () => landWhereNothingIsOpen()
 };
 
-export type KickoffOutcome = "started" | "retry" | "later" | "stop";
+const KICKOFF_OUTCOME = {
+  started: "started",
+  retry: "retry",
+  later: "later",
+  stop: "stop"
+} as const;
+export type KickoffOutcome = (typeof KICKOFF_OUTCOME)[keyof typeof KICKOFF_OUTCOME];
 
 function kickoffFailure(error: unknown): Exclude<KickoffOutcome, "started"> {
   if (isApiStatus(error, 409)) return "later";
@@ -59,9 +65,9 @@ export async function kickoffWithRetry(
 ): Promise<boolean> {
   let outcome = await startOnboardingInMain(steps);
   for (const delay of delays) {
-    if (outcome === "started") return true;
-    if (outcome === "stop") return false;
-    const wait = outcome === "later" ? Math.max(...delays) : delay;
+    if (outcome === KICKOFF_OUTCOME.started) return true;
+    if (outcome === KICKOFF_OUTCOME.stop) return false;
+    const wait = outcome === KICKOFF_OUTCOME.later ? Math.max(...delays) : delay;
     const waited = await sleep(wait, signal).then(
       () => true,
       () => false
@@ -69,5 +75,5 @@ export async function kickoffWithRetry(
     if (!waited) return false;
     outcome = await startOnboardingInMain(steps);
   }
-  return outcome === "started";
+  return outcome === KICKOFF_OUTCOME.started;
 }

@@ -2,17 +2,8 @@ const { formatBytes } = require("./vendor/std.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 const { BrowserToolHostError, hostError } = require("./browser-tool-errors.cjs");
-
-/**
- * Downloads the agent starts in its own browser tabs. Electron shows a Save
- * panel for any download that has no save path; an agent download gets one
- * here instead, in the user's Downloads folder, so the run does not stop at a
- * dialog the agent cannot see. The browser tool learns about each finished
- * download through `wait` (browser_wait condition=download).
- *
- * A download the person starts themselves keeps the Save panel: see
- * `savesForAgent`.
- */
+const { TAB_OWNER } = require("./browser-tab-values.cjs");
+const { CONTENT_TYPE, URL_PROTOCOL } = require("./http-values.cjs");
 
 const DOWNLOAD_LIMITS = Object.freeze({
   maxBytes: 2 * 1024 * 1024 * 1024,
@@ -25,7 +16,14 @@ const KEEP_RECORDS = 50;
 const MAX_NAME_LENGTH = 200;
 const GIB = 1024 * 1024 * 1024;
 
-/** @typedef {"progressing" | "completed" | "cancelled" | "interrupted"} DownloadState */
+const DOWNLOAD_STATE = Object.freeze({
+  progressing: "progressing",
+  completed: "completed",
+  cancelled: "cancelled",
+  interrupted: "interrupted"
+});
+
+/** @typedef {(typeof DOWNLOAD_STATE)[keyof typeof DOWNLOAD_STATE]} DownloadState */
 /**
  * @typedef {{
  *   id: number,
@@ -45,11 +43,16 @@ const GIB = 1024 * 1024 * 1024;
  */
 /** @typedef {Pick<import("electron").DownloadItem, "getFilename" | "getURL" | "getMimeType" | "getReceivedBytes" | "getTotalBytes" | "setSavePath" | "cancel" | "on" | "once">} DownloadItemLike */
 
+/** @param {Pick<DownloadRecord, "state">} record @returns {boolean} */
+function isProgressing(record) {
+  return record.state === DOWNLOAD_STATE.progressing;
+}
+
 /**
  * @param {{ ownership: "agent" | "user", sessionId: string | null, agentActive: boolean, lastAgentUseAt: number | undefined, waiting: boolean, now: number }} input
  */
 function savesForAgent({ ownership, sessionId, agentActive, lastAgentUseAt, waiting, now }) {
-  if (ownership !== "agent" || sessionId === null) return false;
+  if (ownership !== TAB_OWNER.agent || sessionId === null) return false;
   if (agentActive || waiting) return true;
   return lastAgentUseAt !== undefined && now - lastAgentUseAt <= AGENT_DOWNLOAD_WINDOW_MS;
 }
@@ -85,7 +88,7 @@ function uniqueDownloadPath(directory, name, taken) {
 function downloadSource(url) {
   try {
     const parsed = new URL(url);
-    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+    if (parsed.protocol === URL_PROTOCOL.http || parsed.protocol === URL_PROTOCOL.https) {
       return `${parsed.origin}${parsed.pathname}`.slice(0, 2_048);
     }
     return `${parsed.protocol} URL`;
@@ -150,7 +153,7 @@ function createDownloadRegistry({ directory }) {
     records.push(record);
     let excess = records.length - KEEP_RECORDS;
     for (let index = 0; excess > 0 && index < records.length;) {
-      if (records[index].state === "progressing") index += 1;
+      if (isProgressing(records[index])) index += 1;
       else {
         records.splice(index, 1);
         excess -= 1;
@@ -161,22 +164,18 @@ function createDownloadRegistry({ directory }) {
   /** @param {string} sessionId */
   const windowUsed = (sessionId) => {
     const since = Date.now() - DOWNLOAD_LIMITS.windowMs;
-    while (spent.length > 0 && spent[0].startedAt < since && spent[0].state !== "progressing") {
+    while (spent.length > 0 && spent[0].startedAt < since && !isProgressing(spent[0])) {
       spent.shift();
     }
     return spent
       .filter(
         (record) =>
-          record.sessionId === sessionId &&
-          (record.startedAt >= since || record.state === "progressing")
+          record.sessionId === sessionId && (record.startedAt >= since || isProgressing(record))
       )
       .reduce((total, record) => total + record.bytes, 0);
   };
 
-  /**
-   * Electron shows no dialog once a save path is set inside will-download.
-   * @param {DownloadItemLike} item @param {{ sessionId: string, tabRef: string }} owner
-   */
+  /** @param {DownloadItemLike} item @param {{ sessionId: string, tabRef: string }} owner */
   function accept(item, { sessionId, tabRef }) {
     const name = downloadFileName(item.getFilename());
     const totalBytes = Math.max(0, item.getTotalBytes());
@@ -188,22 +187,21 @@ function createDownloadRegistry({ directory }) {
       filename: name,
       path: "",
       source: downloadSource(item.getURL()),
-      mimeType: item.getMimeType() || "application/octet-stream",
-      state: "progressing",
+      mimeType: item.getMimeType() || CONTENT_TYPE.octetStream,
+      state: DOWNLOAD_STATE.progressing,
       bytes: 0,
       totalBytes,
       startedAt: Date.now(),
       delivered: false,
       reason: downloadRefusal({
-        active: records.filter(
-          (other) => other.sessionId === sessionId && other.state === "progressing"
-        ).length,
+        active: records.filter((other) => other.sessionId === sessionId && isProgressing(other))
+          .length,
         windowUsed: windowUsed(sessionId),
         expected: totalBytes
       })
     };
     if (record.reason !== null) {
-      record.state = "cancelled";
+      record.state = DOWNLOAD_STATE.cancelled;
       item.cancel();
       keep(record);
       changed();
@@ -269,8 +267,7 @@ function createDownloadRegistry({ directory }) {
     return new Promise((resolve, reject) => {
       const check = () => {
         const done = records.find(
-          (record) =>
-            record.sessionId === sessionId && !record.delivered && record.state !== "progressing"
+          (record) => record.sessionId === sessionId && !record.delivered && !isProgressing(record)
         );
         if (!done) return;
         done.delivered = true;
@@ -279,7 +276,7 @@ function createDownloadRegistry({ directory }) {
       };
       const onTimeout = () => {
         const pending = records.find(
-          (record) => record.sessionId === sessionId && record.state === "progressing"
+          (record) => record.sessionId === sessionId && isProgressing(record)
         );
         finish();
         reject(
@@ -341,7 +338,7 @@ async function waitForDownload(downloads, sessionId, { tabRef, timeoutMs }, sign
   } catch (cause) {
     throw hostError(cause, "browser_wait_failed", "No download finished", { retryable: true });
   }
-  if (download.state !== "completed") {
+  if (download.state !== DOWNLOAD_STATE.completed) {
     throw new BrowserToolHostError(
       "browser_wait_failed",
       `The download of ${download.filename} was ${download.state}; nothing was saved.${download.reason === undefined ? "" : ` ${download.reason}`}`

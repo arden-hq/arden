@@ -5,12 +5,16 @@ import type { SpaceTaskResult } from "@arden-hq/protocol/spaces/work";
 import { readTaskResult, useTaskStore } from "@/stores/tasks";
 import { useHasAnyOverlay } from "@/lib/dom/overlayStack";
 
+const TASK_RESULT_SURFACE = { space: "space", chat: "chat", peek: "peek" } as const;
+
+export type TaskResultSurface = (typeof TASK_RESULT_SURFACE)[keyof typeof TASK_RESULT_SURFACE];
+
 export function useTaskResultRead({
   result,
   surface
 }: {
   result: SpaceTaskResult | undefined;
-  surface: "chat" | "space" | "peek";
+  surface: TaskResultSurface;
 }): {
   ref: RefObject<HTMLDivElement | null>;
   failed: boolean;
@@ -21,7 +25,7 @@ export function useTaskResultRead({
   const [attempt, setAttempt] = useState(0);
   const peekOpen = useTaskStore((state) => state.peekId !== null);
   const overlayPresent = useHasAnyOverlay();
-  const obscured = surface !== "peek" && (peekOpen || overlayPresent);
+  const obscured = surface !== TASK_RESULT_SURFACE.peek && (peekOpen || overlayPresent);
   const itemId = result?.item_id;
   const resultKey = result?.result_key;
   const unseen = result?.unseen;

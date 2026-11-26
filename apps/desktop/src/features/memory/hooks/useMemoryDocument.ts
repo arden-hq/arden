@@ -28,6 +28,7 @@ import type { SummaryRequest } from "@/features/memory/hooks/useMemorySummaries"
 import { useOnMount } from "@/lib/react/useOnMount";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { useMounted } from "@/lib/react/useMounted";
+import { WIKI_RESTORE_SIDE } from "@/lib/protocolValues/wiki";
 
 interface UseMemoryDocumentOptions {
   selectedArtifact: MemoryArtifactSummary | null;
@@ -237,7 +238,8 @@ export function useMemoryDocument({
         mutationPendingRef.current
       )
         return;
-      const restoredNotice = side === "before" ? "Undid this change." : "Restored this version.";
+      const restoredNotice =
+        side === WIKI_RESTORE_SIDE.before ? "Undid this change." : "Restored this version.";
 
       const generation = ++restoreGeneration.current;
       mutationPendingRef.current = true;

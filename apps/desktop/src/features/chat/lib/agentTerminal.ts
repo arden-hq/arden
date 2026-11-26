@@ -1,17 +1,29 @@
 import { UI_ROLE } from "@/stores/message-types";
 import { agentTaskStatus } from "@/domain/activity/agent";
 import { isShellCommandTool } from "@/domain/approval/approvalCommand";
-import type { ActivityItem, ApprovalState } from "@/stores/activity-types";
+import {
+  type ActivityItem,
+  type ApprovalState,
+  ACTIVITY_ITEM_STATUS,
+  ACTIVITY_LABEL,
+  ACTIVITY_ITEM_TASK_STATUS
+} from "@/stores/activity-types";
 import type { UiMessage } from "@/stores/message-types";
 import { parseCallArgs } from "@arden-hq/protocol/views";
+import { HISTORY_TOOL_CALL_EXECUTION, TOOL_OUTCOME_STATUS } from "@/lib/protocolValues/chat";
+import { SESSION_TERMINAL_ACCESS } from "@/lib/protocolValues/sessions";
+import type { SessionTerminal } from "@arden-hq/protocol/sessions/terminals";
+import { TOOL_APPROVAL_FACT_DECISION } from "@/stores/approval-fact";
 
-type AgentTerminalStatus =
-  | "running"
-  | "needs approval"
-  | "succeeded"
-  | "failed"
-  | "cancelled"
-  | "unknown";
+export const AGENT_TERMINAL_STATUS = {
+  running: "running",
+  needsApproval: "needs approval",
+  succeeded: "succeeded",
+  failed: "failed",
+  cancelled: "cancelled",
+  unknown: "unknown"
+} as const;
+type AgentTerminalStatus = (typeof AGENT_TERMINAL_STATUS)[keyof typeof AGENT_TERMINAL_STATUS];
 
 export type AgentTerminalEntry = {
   key: string;
@@ -50,7 +62,11 @@ export function projectAgentTerminals({
     const turnId = message.turnId;
     const activity = message.activity;
     return activity.items.flatMap((item) => {
-      if (!isShellCommandTool(item.kind) || item.toolExecution === "provider") return [];
+      if (
+        !isShellCommandTool(item.kind) ||
+        item.toolExecution === HISTORY_TOOL_CALL_EXECUTION.provider
+      )
+        return [];
       const toolCallId = item.toolCallId ?? item.id;
       const runId =
         item.runId ??
@@ -65,14 +81,14 @@ export function projectAgentTerminals({
       const status = terminalStatus({
         item,
         activityDone: activity.done,
-        activityStopped: activity.label === "Stopped",
+        activityStopped: activity.label === ACTIVITY_LABEL.stopped,
         approvalPending,
         activeRunId,
         runId,
         terminalRunIds
       });
       const args = parseArguments(item.args ?? undefined);
-      const useLiveOutput = status === "running" || item.result === null;
+      const useLiveOutput = status === AGENT_TERMINAL_STATUS.running || item.result === null;
       return [
         {
           key: JSON.stringify([turnId ?? message.id, toolCallId]),
@@ -116,23 +132,40 @@ function terminalStatus({
   terminalRunIds: ReadonlySet<string> | undefined;
 }): AgentTerminalStatus {
   const taskStatus = agentTaskStatus(item);
-  if (taskStatus === "cancelled" || (activityStopped && item.result == null)) return "cancelled";
   if (
-    taskStatus === "failed" ||
+    taskStatus === ACTIVITY_ITEM_TASK_STATUS.cancelled ||
+    (activityStopped && item.result == null)
+  )
+    return "cancelled";
+  if (
+    taskStatus === ACTIVITY_ITEM_TASK_STATUS.failed ||
     item.error === true ||
-    item.outcome?.status === "failed" ||
-    item.outcome?.status === "denied" ||
-    item.approval?.decision === "rejected"
+    item.outcome?.status === TOOL_OUTCOME_STATUS.failed ||
+    item.outcome?.status === TOOL_OUTCOME_STATUS.denied ||
+    item.approval?.decision === TOOL_APPROVAL_FACT_DECISION.rejected
   )
     return "failed";
-  if (item.outcome?.status === "uncertain" || taskStatus === "interrupted") return "unknown";
-  if (item.outcome?.status === "succeeded") return "succeeded";
+  if (
+    item.outcome?.status === TOOL_OUTCOME_STATUS.uncertain ||
+    taskStatus === ACTIVITY_ITEM_TASK_STATUS.interrupted
+  )
+    return "unknown";
+  if (item.outcome?.status === TOOL_OUTCOME_STATUS.succeeded) return "succeeded";
   if (approvalPending) return "needs approval";
-  if (item.status === "executed" || taskStatus === "completed") return "succeeded";
+  if (
+    item.status === ACTIVITY_ITEM_STATUS.executed ||
+    taskStatus === ACTIVITY_ITEM_TASK_STATUS.completed
+  )
+    return "succeeded";
   if (activityDone || runId === undefined || activeRunId !== runId || terminalRunIds?.has(runId))
     return "unknown";
   return "running";
 }
+
+const isTerminalAccess = (value: unknown): value is SessionTerminal["access"] =>
+  value === SESSION_TERMINAL_ACCESS.host ||
+  value === SESSION_TERMINAL_ACCESS.network ||
+  value === SESSION_TERMINAL_ACCESS.sandbox;
 
 function parseArguments(raw: string | undefined):
   | {
@@ -146,10 +179,7 @@ function parseArguments(raw: string | undefined):
   return {
     command: stringField(value.cmd) ?? stringField(value.command),
     working_dir: stringField(value.workdir) ?? stringField(value.working_dir),
-    access:
-      value.access === "host" || value.access === "network" || value.access === "sandbox"
-        ? value.access
-        : undefined
+    access: isTerminalAccess(value.access) ? value.access : undefined
   };
 }
 
@@ -158,8 +188,9 @@ function stringField(value: unknown): string | undefined {
 }
 
 function exitCodeOf(status: AgentTerminalStatus, result: string | undefined): number | undefined {
-  if (status === "succeeded") return result?.startsWith("Process running") ? undefined : 0;
-  if (status !== "failed" || result === undefined) return undefined;
+  if (status === AGENT_TERMINAL_STATUS.succeeded)
+    return result?.startsWith("Process running") ? undefined : 0;
+  if (status !== AGENT_TERMINAL_STATUS.failed || result === undefined) return undefined;
   const match = /\[exit code: (\d+)\]/.exec(result);
   return match ? Number(match[1]) : undefined;
 }

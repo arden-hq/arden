@@ -4,11 +4,6 @@ import type { Root, Text } from "mdast";
 
 const WIKILINK_RE = /\[\[([^[\]|]+)(?:\|([^[\]]+))?\]\]/g;
 
-// GFM splits a table row on every unescaped `|`, so the alias pipe in
-// `[[target|Label]]` cuts the cell in two before remarkWikiLink ever runs —
-// the target lands in one column, the label in the next, and every later
-// column shifts. Escaping the pipe keeps the cell whole; the parser unescapes
-// it back to a literal `|` in the text node, where the wikilink regex finds it.
 const ALIASED_WIKILINK_RE = /\[\[([^[\]|\n]+)\|([^[\]\n]+)\]\]/g;
 const INLINE_CODE_RE = /`+[^`\n]*`+/g;
 const FENCE_RE = /^\s{0,3}(?:`{3,}|~{3,})/;

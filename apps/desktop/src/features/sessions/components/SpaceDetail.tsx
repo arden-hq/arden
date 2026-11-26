@@ -2,15 +2,14 @@ import { BlurSwap } from "@/components/ui/BlurSwap";
 import { useWorkingStripText } from "@/stores/working-strip-text";
 import type { SpaceItem } from "@/features/sessions/lib/useSpaces";
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
+import { SPACE_MARK_STATE } from "@/components/domain/space-mark/causticRenderer";
 
-/** The one line under a Space's name: what it is doing now, or what it last
-    said. The sidebar row and the tile's hover both read it from here. */
 export function SpaceDetail({
   space: { space, ask, state, workingSessionId, workingRunId }
 }: {
   readonly space: SpaceItem;
 }): React.JSX.Element | null {
-  const working = state === "working" || state === "blocked";
+  const working = state === SPACE_MARK_STATE.working || state === SPACE_MARK_STATE.blocked;
   const text = useWorkingStripText({ sessionId: workingSessionId, runId: workingRunId });
   const { readout } = useSessionLiveStatus({
     sessionId: workingSessionId,

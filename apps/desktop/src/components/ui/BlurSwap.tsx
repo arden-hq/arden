@@ -20,10 +20,18 @@ interface BlurSwapProps {
   children: ReactNode;
   blur?: number;
   className?: string;
-  variant?: "swap" | "roll" | "drift" | "block";
+  variant?: BlurSwapPropsVariant;
   pace?: "quick" | "considered";
   column?: boolean;
 }
+
+const BLUR_SWAP_PROPS_VARIANT = {
+  swap: "swap",
+  roll: "roll",
+  drift: "drift",
+  block: "block"
+} as const;
+type BlurSwapPropsVariant = (typeof BLUR_SWAP_PROPS_VARIANT)[keyof typeof BLUR_SWAP_PROPS_VARIANT];
 
 export function BlurSwap({
   swapKey,
@@ -35,7 +43,7 @@ export function BlurSwap({
   column = false
 }: BlurSwapProps): React.JSX.Element {
   const reducedMotion = useReducedMotionConfig() ?? false;
-  if (variant === "block") {
+  if (variant === BLUR_SWAP_PROPS_VARIANT.block) {
     const columnMark = column ? "" : undefined;
     if (reducedMotion)
       return (
@@ -58,8 +66,8 @@ export function BlurSwap({
       </AnimatePresence>
     );
   }
-  const rolling = variant === "roll";
-  const drifting = variant === "drift";
+  const rolling = variant === BLUR_SWAP_PROPS_VARIANT.roll;
+  const drifting = variant === BLUR_SWAP_PROPS_VARIANT.drift;
   const blurPx = blur ?? (drifting ? BLUR.drift : BLUR.textSwap);
   const enterY = rolling ? "100%" : `${drifting ? DISTANCE.drift : TEXT_SWAP_ENTER.y}px`;
   const exitY = rolling ? "-100%" : `${drifting ? -DISTANCE.drift : TEXT_SWAP_EXIT.y}px`;
@@ -86,17 +94,20 @@ export function BlurSwap({
   );
 }
 
-function swapTransition(
-  variant: "swap" | "roll" | "drift",
-  pace: "quick" | "considered"
-): SwapTransition {
+const PACE = { quick: "quick", considered: "considered" } as const;
+type Pace = (typeof PACE)[keyof typeof PACE];
+
+const VARIANT = { swap: "swap", roll: "roll", drift: "drift" } as const;
+type Variant = (typeof VARIANT)[keyof typeof VARIANT];
+
+function swapTransition(variant: Variant, pace: Pace): SwapTransition {
   switch (variant) {
-    case "roll":
+    case VARIANT.roll:
       return { duration: MOTION.sheet, ease: EASE_MOVE };
-    case "drift":
+    case VARIANT.drift:
       return DRIFT_TRANSITION;
-    case "swap":
-      return pace === "considered"
+    case VARIANT.swap:
+      return pace === PACE.considered
         ? { duration: MOTION.sheet, ease: EASE_MOVE }
         : TEXT_SWAP_TRANSITION;
   }

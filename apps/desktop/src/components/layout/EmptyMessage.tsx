@@ -8,13 +8,13 @@ export function EmptyMessage({
   illustration,
   actions
 }: {
-  kind: "automation" | "memory";
+  kind: EmptyMessageKind;
   title: ReactNode;
   detail?: ReactNode;
   illustration?: ReactNode;
   actions?: ReactNode;
 }): ReactElement {
-  const Heading = kind === "memory" ? "h1" : "h2";
+  const Heading = kind === EMPTY_MESSAGE_KIND.memory ? "h1" : "h2";
   return (
     <div className="empty-message-layout" data-empty-kind={kind}>
       {illustration}
@@ -26,3 +26,6 @@ export function EmptyMessage({
     </div>
   );
 }
+
+const EMPTY_MESSAGE_KIND = { automation: "automation", memory: "memory" } as const;
+type EmptyMessageKind = (typeof EMPTY_MESSAGE_KIND)[keyof typeof EMPTY_MESSAGE_KIND];

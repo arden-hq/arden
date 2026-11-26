@@ -3,8 +3,11 @@ import { EndSlot } from "@/components/ui/EndSlot";
 import { endMarks, type LineEnd } from "@/components/ui/lineEnd";
 import "./rail-list.css";
 
+const RAIL_HEAD_KIND = { search: "search", heading: "heading", controls: "controls" } as const;
+type RailHeadKind = (typeof RAIL_HEAD_KIND)[keyof typeof RAIL_HEAD_KIND];
+
 type Heading = {
-  kind: "heading";
+  kind: typeof RAIL_HEAD_KIND.heading;
   title: string;
   mark: ReactNode;
   markData?: Readonly<Record<`data-${string}`, string | undefined>>;
@@ -14,42 +17,48 @@ type Heading = {
   current?: boolean | undefined;
   hint?: string | undefined;
 };
-type Controls = { kind: "controls" | "search"; children: ReactNode; swapKey?: string };
+
+type Controls = {
+  kind: Exclude<RailHeadKind, typeof RAIL_HEAD_KIND.heading>;
+  children: ReactNode;
+  swapKey?: string;
+};
 
 export function RailPlaceHead({
   content,
   end,
   ref,
   barRef,
-  density = "heading"
+  density = RAIL_HEAD_KIND.heading
 }: {
   content: Heading | Controls;
   end?: LineEnd | undefined;
   ref?: Ref<HTMLDivElement> | undefined;
   barRef?: Ref<HTMLDivElement> | undefined;
-  density?: "heading" | "controls";
+  density?: Exclude<RailHeadKind, typeof RAIL_HEAD_KIND.search>;
 }): ReactNode {
-  const heading = content.kind === "heading" ? content : undefined;
-  const Tag = heading?.onClick === undefined ? "div" : "button";
+  const heading = content.kind === RAIL_HEAD_KIND.heading ? content : undefined;
+  const clickable = heading?.onClick !== undefined;
+  const Tag = clickable ? "button" : "div";
   return (
     <div ref={ref} className="rail-place-head" data-kind={content.kind} data-density={density}>
       <div
         ref={barRef}
         className="rail-place-head__bar"
         {...endMarks(end ?? { kind: "value", node: undefined })}
-        data-escape-scope={content.kind === "search" ? "" : undefined}
+        data-escape-scope={content.kind === RAIL_HEAD_KIND.search ? "" : undefined}
       >
         {heading === undefined ? (
           <div
             className="rail-place-head__content"
-            key={content.kind === "heading" ? undefined : content.swapKey}
+            key={content.kind === RAIL_HEAD_KIND.heading ? undefined : content.swapKey}
           >
-            {content.kind === "heading" ? undefined : content.children}
+            {content.kind === RAIL_HEAD_KIND.heading ? undefined : content.children}
           </div>
         ) : (
           <Tag
             className="rail-place-head__heading"
-            {...(Tag === "button" ? { type: "button" as const } : {})}
+            {...(clickable ? { type: "button" as const } : {})}
             onClick={heading.onClick}
             aria-current={heading.current ? "page" : undefined}
             title={heading.hint}

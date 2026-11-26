@@ -12,21 +12,23 @@ import {
   useModelEndpoints
 } from "@/hooks/useModelReads";
 import { settingsErrorMessage } from "@/features/settings/lib/settingsLoadState";
-import { userErrorText } from "@/lib/format/userErrorText";
-
-type Failure = { readonly title: string; readonly message: string } | undefined;
+import { useMutationState } from "@/hooks/useMutationState";
+import { LOCAL_MODEL_INSTALL_STATE } from "@/lib/protocolValues/local-models";
+import { MODEL_ENDPOINT_KIND } from "@/lib/protocolValues/model-endpoints";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 export function ModelSourceSections(): React.JSX.Element {
   const embedding = useEmbeddingStatus();
   const local = useLocalModels();
   const endpoints = useModelEndpoints();
   const decision = useDecisionStatus();
-  const [failure, setFailure] = useState<Failure>(undefined);
+  const [failureTitle, setFailureTitle] = useState("");
+  const { error: failure, run: runChange } = useMutationState();
 
   const installed =
-    local.state.kind === "ready"
+    local.state.kind === LOAD_PHASE.ready
       ? local.state.value.models
-          .filter((model) => model.install.state === "installed")
+          .filter((model) => model.install.state === LOCAL_MODEL_INSTALL_STATE.installed)
           .map((model) => model.id)
           .join(" ")
       : "";
@@ -41,22 +43,23 @@ export function ModelSourceSections(): React.JSX.Element {
   const run =
     <T,>(title: string, apply: (change: () => Promise<T>) => Promise<void>) =>
     (change: () => Promise<T>) => {
-      setFailure(undefined);
-      apply(change).catch((cause: unknown) => setFailure({ title, message: userErrorText(cause) }));
+      setFailureTitle(title);
+      void runChange(() => apply(change));
     };
   const savedEndpoint = (endpoint: ModelEndpoint) => {
-    if (endpoints.state.kind !== "ready") return;
+    if (endpoints.state.kind !== LOAD_PHASE.ready) return;
     const current = endpoints.state.value;
     void endpoints.apply(() => Promise.resolve({ ...current, [endpoint.kind]: endpoint }));
-    if (endpoint.kind === "search") retryEmbedding();
+    if (endpoint.kind === MODEL_ENDPOINT_KIND.search) retryEmbedding();
     else retryDecision();
   };
-  const localStatus = local.state.kind === "ready" ? local.state.value : undefined;
-  const endpointsValue = endpoints.state.kind === "ready" ? endpoints.state.value : undefined;
+  const localStatus = local.state.kind === LOAD_PHASE.ready ? local.state.value : undefined;
+  const endpointsValue =
+    endpoints.state.kind === LOAD_PHASE.ready ? endpoints.state.value : undefined;
 
   return (
     <>
-      {embedding.state.kind === "failed" && (
+      {embedding.state.kind === LOAD_PHASE.failed && (
         <Section label="Search model">
           <SettingsError
             title="Couldn’t load the search model"
@@ -65,7 +68,7 @@ export function ModelSourceSections(): React.JSX.Element {
           />
         </Section>
       )}
-      {embedding.state.kind === "ready" && (
+      {embedding.state.kind === LOAD_PHASE.ready && (
         <SearchModelSection
           status={embedding.state.value}
           local={localStatus}
@@ -75,7 +78,7 @@ export function ModelSourceSections(): React.JSX.Element {
           onEndpointSaved={savedEndpoint}
         />
       )}
-      {decision.state.kind === "ready" && endpointsValue !== undefined && (
+      {decision.state.kind === LOAD_PHASE.ready && endpointsValue !== undefined && (
         <DecisionModelSections
           decision={decision.state.value}
           local={localStatus}
@@ -85,7 +88,7 @@ export function ModelSourceSections(): React.JSX.Element {
           onEndpointSaved={savedEndpoint}
         />
       )}
-      {failure !== undefined && <SettingsError title={failure.title} message={failure.message} />}
+      {failure !== null && <SettingsError title={failureTitle} message={failure} />}
     </>
   );
 }

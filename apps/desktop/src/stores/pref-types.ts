@@ -1,14 +1,18 @@
 import type { ApproveChordHint } from "@/domain/approval/approveChordHint";
 import type { NotificationLevel } from "@arden-hq/protocol/notifications";
 import type { AppSettingsTabId } from "@arden-hq/protocol";
+import { REDUCE_MOTION_PREF, type ReduceMotionPref } from "@/lib/motion/reduceMotion";
 
 export type SettingsTabId = AppSettingsTabId | "advanced" | "vault";
 
-export type ThemeChoice = "light" | "dark" | "system";
+export const THEME_CHOICE = { light: "light", dark: "dark", system: "system" } as const;
+export type ThemeChoice = (typeof THEME_CHOICE)[keyof typeof THEME_CHOICE];
 
-export type LinkOpenBehavior = "system" | "arden";
+export const LINK_OPEN_BEHAVIOR = { system: "system", arden: "arden" } as const;
+export type LinkOpenBehavior = (typeof LINK_OPEN_BEHAVIOR)[keyof typeof LINK_OPEN_BEHAVIOR];
 
-export type DictationEngine = "chatgpt" | "mac";
+export const DICTATION_ENGINE = { chatgpt: "chatgpt", mac: "mac" } as const;
+export type DictationEngine = (typeof DICTATION_ENGINE)[keyof typeof DICTATION_ENGINE];
 export type { NotificationLevel };
 
 const CORNER_PROFILE_IDS = ["round", "square"] as const;
@@ -27,17 +31,19 @@ export function isReadingWidth(value: unknown): value is ReadingWidth {
   return typeof value === "string" && (READING_WIDTH_IDS as readonly string[]).includes(value);
 }
 
-const READING_TEXT_SIZE_IDS = ["small", "default", "large"] as const;
+export const READING_TEXT_SIZE = { small: "small", default: "default", large: "large" } as const;
 
-export type ReadingTextSize = (typeof READING_TEXT_SIZE_IDS)[number];
+export type ReadingTextSize = (typeof READING_TEXT_SIZE)[keyof typeof READING_TEXT_SIZE];
+
+const READING_TEXT_SIZE_IDS: readonly ReadingTextSize[] = Object.values(READING_TEXT_SIZE);
 
 export function isReadingTextSize(value: unknown): value is ReadingTextSize {
   return typeof value === "string" && (READING_TEXT_SIZE_IDS as readonly string[]).includes(value);
 }
 
-const REDUCE_MOTION_IDS = ["system", "reduce"] as const;
+const REDUCE_MOTION_IDS: readonly ReduceMotion[] = Object.values(REDUCE_MOTION_PREF);
 
-export type ReduceMotion = (typeof REDUCE_MOTION_IDS)[number];
+export type ReduceMotion = ReduceMotionPref;
 
 export function isReduceMotion(value: unknown): value is ReduceMotion {
   return typeof value === "string" && (REDUCE_MOTION_IDS as readonly string[]).includes(value);
@@ -46,9 +52,12 @@ export function isReduceMotion(value: unknown): value is ReduceMotion {
 const SIDEBAR_SIDES: ReadonlySet<unknown> = new Set(["left", "right"]);
 
 export interface SidebarDock {
-  readonly side: "left" | "right";
+  readonly side: SidebarDockSide;
   readonly y: number;
 }
+
+export const SIDEBAR_DOCK_SIDE = { left: "left", right: "right" } as const;
+type SidebarDockSide = (typeof SIDEBAR_DOCK_SIDE)[keyof typeof SIDEBAR_DOCK_SIDE];
 
 export function isSidebarDock(value: unknown): value is SidebarDock {
   if (typeof value !== "object" || value === null) return false;
@@ -90,7 +99,14 @@ export interface ImageSite {
   readonly addedAt: string;
 }
 
-export type OnboardingStep = "privacy" | "chatgpt" | "models" | "kickoff" | "done";
+export const ONBOARDING_STEP = {
+  privacy: "privacy",
+  chatgpt: "chatgpt",
+  models: "models",
+  kickoff: "kickoff",
+  done: "done"
+} as const;
+export type OnboardingStep = (typeof ONBOARDING_STEP)[keyof typeof ONBOARDING_STEP];
 
 export interface MemoryVaultChange {
   paths: string[];

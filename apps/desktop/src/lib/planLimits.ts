@@ -6,6 +6,8 @@ import {
 } from "@arden-hq/protocol/runs";
 import { effectiveBackgroundLimit, type LimitSettings } from "@arden-hq/protocol/settings";
 import { formatClock, formatDayWord } from "@arden-hq/std/time";
+import { PLAN_CREDITS_KIND } from "@/lib/protocolValues/runs";
+import { DAY_WORD } from "@/lib/protocolValues/std-time";
 
 function tightestWindow(plan: PlanLimits | undefined, now: number): PlanWindow | undefined {
   return plan?.windows
@@ -17,25 +19,34 @@ function tightestWindow(plan: PlanLimits | undefined, now: number): PlanWindow |
     );
 }
 
-export const CHAT_LIMIT_CLEAR = "clear" as const;
+export const CHAT_LIMIT_STATE_KIND = {
+  stopped: "stopped",
+  clear: "clear",
+  usingCredits: "using_credits",
+  low: "low",
+  goingPast: "going_past",
+  usedUp: "used_up"
+} as const;
+
+type Kind = typeof CHAT_LIMIT_STATE_KIND;
 
 export type ChatLimitState =
-  | { readonly kind: "clear" }
-  | { readonly kind: "low"; readonly window: PlanWindow }
-  | { readonly kind: "stopped"; readonly window: PlanWindow; readonly limit: number }
+  | { readonly kind: Kind["clear"] }
+  | { readonly kind: Kind["low"]; readonly window: PlanWindow }
+  | { readonly kind: Kind["stopped"]; readonly window: PlanWindow; readonly limit: number }
   | {
-      readonly kind: "using_credits";
+      readonly kind: Kind["usingCredits"];
       readonly window: PlanWindow;
       readonly credits: PlanCredits;
       readonly limit: number | null;
     }
   | {
-      readonly kind: "going_past";
+      readonly kind: Kind["goingPast"];
       readonly window: PlanWindow;
       readonly limit: number;
       readonly until: string;
     }
-  | { readonly kind: "used_up"; readonly window: PlanWindow };
+  | { readonly kind: Kind["usedUp"]; readonly window: PlanWindow };
 
 const LOW_PERCENT = 80;
 
@@ -67,7 +78,7 @@ export function chatLimitState(
 }
 
 export function creditBalance(credits: PlanCredits): string {
-  if (credits.kind === "unlimited") return "Unlimited";
+  if (credits.kind === PLAN_CREDITS_KIND.unlimited) return "Unlimited";
   if (credits.balance === null) return credits.available ? "Available" : "Unavailable";
   if (credits.balance > 0 && credits.balance < 0.01) return "<0.01 credits";
   return `${credits.balance.toLocaleString(undefined, { maximumFractionDigits: 2 })} credits`;
@@ -76,7 +87,7 @@ export function creditBalance(credits: PlanCredits): string {
 export function resetPhrase(iso: string, now: number): string {
   const at = new Date(iso);
   const day = formatDayWord(at, now);
-  return `${day === "Today" ? "today" : day} at ${formatClock(at)}`;
+  return `${day === DAY_WORD.today ? "today" : day} at ${formatClock(at)}`;
 }
 
 export function windowName(window: Pick<PlanWindow, "window_seconds">): string {

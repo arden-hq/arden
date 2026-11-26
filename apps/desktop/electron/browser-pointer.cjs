@@ -1,5 +1,9 @@
 const crypto = require("node:crypto");
+const { CDP_METHOD, CDP_MOUSE_BUTTON, CDP_MOUSE_EVENT } = require("./cdp-values.cjs");
+const { TAB_OWNER } = require("./browser-tab-values.cjs");
 const { isRecord } = require("./unknown.cjs");
+
+const POINTER_ACTION = Object.freeze({ click: "click", drag: "drag" });
 
 /** @typedef {{ x: number, y: number }} Point */
 /**
@@ -46,10 +50,10 @@ function parsePointerOperation(input) {
     origin: input.origin,
     screenshotRef: input.screenshotRef
   };
-  if (input.action === "click" && input.from === undefined && input.to === undefined)
-    return { ...base, action: "click", point: point(input.point) };
-  if (input.action === "drag" && input.point === undefined)
-    return { ...base, action: "drag", from: point(input.from), to: point(input.to) };
+  if (input.action === POINTER_ACTION.click && input.from === undefined && input.to === undefined)
+    return { ...base, action: POINTER_ACTION.click, point: point(input.point) };
+  if (input.action === POINTER_ACTION.drag && input.point === undefined)
+    return { ...base, action: POINTER_ACTION.drag, from: point(input.from), to: point(input.to) };
   throw new Error("Invalid pointer action");
 }
 
@@ -59,7 +63,7 @@ async function viewport(tab) {
   if (!guest || guest.isDestroyed()) throw new Error("Browser tab is unavailable");
   const attachedHere = !guest.debugger.isAttached();
   if (attachedHere) guest.debugger.attach("1.3");
-  const metrics = await guest.debugger.sendCommand("Page.getLayoutMetrics").finally(() => {
+  const metrics = await guest.debugger.sendCommand(CDP_METHOD.getLayoutMetrics).finally(() => {
     if (attachedHere && guest.debugger.isAttached()) guest.debugger.detach();
   });
   const view = metrics.cssVisualViewport;
@@ -116,12 +120,12 @@ function createBrowserPointer() {
     )
       throw new Error("Page, scroll, zoom or viewport changed; take a fresh browser_screenshot");
     const guest = tab.guest;
-    if (!guest || guest.isDestroyed() || tab.ownership !== "agent")
+    if (!guest || guest.isDestroyed() || tab.ownership !== TAB_OWNER.agent)
       throw new Error("Browser control is unavailable");
     signal?.throwIfAborted();
     tab.revision += 1;
-    const start = operation.action === "click" ? operation.point : operation.from;
-    const end = operation.action === "click" ? operation.point : operation.to;
+    const start = operation.action === POINTER_ACTION.click ? operation.point : operation.from;
+    const end = operation.action === POINTER_ACTION.click ? operation.point : operation.to;
     /** @param {Point} position */
     const coordinates = (position) => ({
       x: position.x * current.view.width,
@@ -138,27 +142,31 @@ function createBrowserPointer() {
         ...position,
         type: { mousePressed: "press", mouseReleased: "release" }[type] ?? "move"
       });
-      await guest.debugger.sendCommand("Input.dispatchMouseEvent", {
+      await guest.debugger.sendCommand(CDP_METHOD.dispatchMouseEvent, {
         type,
         x: position.x * tab.viewScale,
         y: position.y * tab.viewScale,
-        button: down || type === "mouseReleased" ? "left" : "none",
+        button:
+          down || type === CDP_MOUSE_EVENT.mouseReleased
+            ? CDP_MOUSE_BUTTON.left
+            : CDP_MOUSE_BUTTON.none,
         buttons: down ? 1 : 0,
-        clickCount: type === "mouseMoved" ? 0 : 1
+        clickCount: type === CDP_MOUSE_EVENT.mouseMoved ? 0 : 1
       });
     };
     try {
-      await dispatch("mouseMoved", coordinates(start), false);
+      await dispatch(CDP_MOUSE_EVENT.mouseMoved, coordinates(start), false);
       signal?.throwIfAborted();
-      if (tab.ownership !== "agent") throw new Error("Browser control belongs to the user");
+      if (tab.ownership !== TAB_OWNER.agent) throw new Error("Browser control belongs to the user");
       pressed = true;
-      await dispatch("mousePressed", coordinates(start), true);
-      if (operation.action === "drag") {
+      await dispatch(CDP_MOUSE_EVENT.mousePressed, coordinates(start), true);
+      if (operation.action === POINTER_ACTION.drag) {
         for (let step = 1; step <= 12; step += 1) {
           signal?.throwIfAborted();
-          if (tab.ownership !== "agent") throw new Error("Browser control belongs to the user");
+          if (tab.ownership !== TAB_OWNER.agent)
+            throw new Error("Browser control belongs to the user");
           await dispatch(
-            "mouseMoved",
+            CDP_MOUSE_EVENT.mouseMoved,
             coordinates({
               x: start.x + ((end.x - start.x) * step) / 12,
               y: start.y + ((end.y - start.y) * step) / 12
@@ -168,8 +176,8 @@ function createBrowserPointer() {
         }
       }
       signal?.throwIfAborted();
-      if (tab.ownership !== "agent") throw new Error("Browser control belongs to the user");
-      await dispatch("mouseReleased", coordinates(end), false);
+      if (tab.ownership !== TAB_OWNER.agent) throw new Error("Browser control belongs to the user");
+      await dispatch(CDP_MOUSE_EVENT.mouseReleased, coordinates(end), false);
       pressed = false;
     } catch (cause) {
       const error = new Error("Pointer action may have reached the page; inspect before retrying", {
@@ -180,7 +188,7 @@ function createBrowserPointer() {
     } finally {
       if (pressed && !guest.isDestroyed()) {
         await guest.debugger
-          .sendCommand("Input.dispatchMouseEvent", {
+          .sendCommand(CDP_METHOD.dispatchMouseEvent, {
             type: "mouseReleased",
             button: "left",
             buttons: 0,

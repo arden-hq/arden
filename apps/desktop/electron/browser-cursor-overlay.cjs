@@ -1,19 +1,3 @@
-/**
- * The agent's cursor over the pane's live page. A tab's page is a native
- * WebContentsView, which composites above all DOM, so the renderer's own
- * cursor cannot be drawn over it. This is a second, transparent view for the
- * whole window, placed over the pane while an agent drives the pane's tab and
- * kept above the tab views (browser-views.cjs `showOverlay`).
- *
- * A native view takes the mouse for itself, whatever its page says about
- * pointer-events, so the overlay exists only while the agent is driving
- * (the person has no hand on the page then) and is detached the moment it
- * stops. A real mouse press or wheel turn on it hands the tab to the person
- * (`onUserInput`); the overlay is hidden then, so the next click reaches the
- * page. It never takes the keyboard: it is made with focusOnNavigation off,
- * is never focused, and attaching a view does not move focus.
- */
-
 const { CURSOR_PAGE_URL } = require("./browser-cursor-page.cjs");
 
 /**
@@ -32,6 +16,7 @@ const { CURSOR_PAGE_URL } = require("./browser-cursor-page.cjs");
 
 const THEME_VALUE = /^[\w\s#%.,()/"'-]{1,200}$/;
 const MAX_LABEL = 120;
+const MOUSE_INPUT_TYPE = Object.freeze({ mouseDown: "mouseDown" });
 
 /**
  * @param {unknown} value @returns {CursorTheme | null}
@@ -126,11 +111,10 @@ function createCursorOverlay({ WebContentsView, views, onUserInput = () => {} })
       } catch {}
     };
     created.webContents.on("before-mouse-event", (event, mouse) => {
-      if (mouse.type !== "mouseDown") return;
+      if (mouse.type !== MOUSE_INPUT_TYPE.mouseDown) return;
       event.preventDefault();
       handOver();
     });
-    // The wheel is not reported there; the page sets its title instead.
     created.webContents.on("page-title-updated", (_event, title) => {
       if (title.startsWith("wheel ")) handOver();
     });

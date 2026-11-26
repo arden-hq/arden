@@ -1,7 +1,7 @@
 import "./sizes.css";
 import "./layout.css";
 import "./settings-rows.css";
-import type { ComponentPropsWithRef, FormEventHandler, ReactElement, ReactNode, Ref } from "react";
+import type { ComponentPropsWithRef, FormEventHandler, ReactNode, Ref } from "react";
 import { use, useId, useState } from "react";
 import clsx from "clsx";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
@@ -11,7 +11,6 @@ import { Disclosure } from "@/components/ui/Disclosure";
 import type { LineEnd } from "@/components/ui/lineEnd";
 import { CONTENT_LINE, ROW_LIST } from "@/components/ui/ListRow";
 import { PanelRows } from "@/components/ui/PanelRows";
-import { nestedOpener } from "@/components/ui/nestedOpener";
 import { StatusMark } from "@/components/ui/StatusMark";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { ChevronRight, X } from "@/components/icons";
@@ -22,11 +21,34 @@ import { Line } from "./Line";
 import { SurfaceKindContext, useSurfaceKind, type SurfaceKind } from "./surfaceKindContext";
 import { CORNER } from "./corners";
 import { stackAttributes, type StackLayout } from "./stackAttributes";
+import { SURFACE_KIND } from "@/components/layout/surfaceKindContext";
 
-const TITLE_TAG = { page: "h1", bar: "h2", peek: "h2", dialog: "strong" } as const satisfies Record<
-  SurfaceKind,
-  string
->;
+const STACK_ELEMENT = { div: "div", form: "form", li: "li", ul: "ul" } as const;
+
+const CARD_BLOCK_KIND = {
+  content: "content",
+  summary: "summary",
+  meter: "meter",
+  joinedForm: "joined-form"
+} as const;
+type CardBlockKind = (typeof CARD_BLOCK_KIND)[keyof typeof CARD_BLOCK_KIND];
+
+const SURFACE_BODY_KIND = {
+  content: "content",
+  list: "list",
+  reading: "reading",
+  peek: "peek",
+  plain: "plain",
+  review: "review"
+} as const;
+type SurfaceBodyKind = (typeof SURFACE_BODY_KIND)[keyof typeof SURFACE_BODY_KIND];
+
+const TITLE_TAG: Record<SurfaceKind, "h1" | "h2" | "strong"> = {
+  page: "h1",
+  bar: "h2",
+  peek: "h2",
+  dialog: "strong"
+};
 
 export function SurfaceHead({
   back,
@@ -76,7 +98,7 @@ export function SurfaceHead({
           <Button
             iconOnly
             ref={closeRef}
-            data-peek-close={kind === "peek" ? "" : undefined}
+            data-peek-close={kind === SURFACE_KIND.peek ? "" : undefined}
             aria-label={closeLabel}
             title={closeLabel}
             onClick={onClose}
@@ -134,14 +156,16 @@ export function SurfacePage({
   labelledBy,
   children
 }: {
-  kind: "reading" | "editor";
+  kind: SurfacePageKind;
   labelledBy: string;
   children: ReactNode;
 }): React.JSX.Element {
   return (
     <SurfaceKindContext value="page">
       <article
-        className={kind === "editor" ? "surface-page reading-column" : "surface-page"}
+        className={
+          kind === SURFACE_PAGE_KIND.editor ? "surface-page reading-column" : "surface-page"
+        }
         data-page={kind}
         aria-labelledby={labelledBy}
       >
@@ -151,18 +175,27 @@ export function SurfacePage({
   );
 }
 
+const SURFACE_PAGE_KIND = { reading: "reading", editor: "editor" } as const;
+type SurfacePageKind = (typeof SURFACE_PAGE_KIND)[keyof typeof SURFACE_PAGE_KIND];
+
 type SurfaceBodyContent = Pick<
   ComponentPropsWithRef<typeof EdgeScroll>,
   "children" | "ref" | "onScroll" | "role" | "aria-label" | "aria-labelledby"
-> & { kind?: "content" | "peek" | "plain" | "reading" | "review" };
+> & { kind?: Exclude<SurfaceBodyKind, typeof SURFACE_BODY_KIND.list> };
 
 export function SurfaceBody(
   props:
     | SurfaceBodyContent
-    | { kind: "list"; label: string; rows: ReactNode; end?: ReactNode; notice?: ReactNode }
+    | {
+        kind: typeof SURFACE_BODY_KIND.list;
+        label: string;
+        rows: ReactNode;
+        end?: ReactNode;
+        notice?: ReactNode;
+      }
 ): React.JSX.Element {
   const surfaceKind = use(SurfaceKindContext);
-  if (props.kind === "list") {
+  if (props.kind === SURFACE_BODY_KIND.list) {
     return (
       <EdgeScroll
         className={clsx("layout-body scroll-thin", ROW_LIST)}
@@ -176,17 +209,20 @@ export function SurfaceBody(
       </EdgeScroll>
     );
   }
-  const { kind = "content", ...content } = props;
+  const { kind = SURFACE_BODY_KIND.content, ...content } = props;
   const body = {
     ...content,
     className: clsx(
       "layout-body",
       "scroll-thin",
-      (kind === "peek" || kind === "reading" || surfaceKind === "page") && CONTENT_LINE
+      (kind === SURFACE_BODY_KIND.peek ||
+        kind === SURFACE_BODY_KIND.reading ||
+        surfaceKind === SURFACE_KIND.page) &&
+        CONTENT_LINE
     ),
     "data-body": kind,
     "data-kind": surfaceKind,
-    tabIndex: kind === "reading" ? -1 : undefined
+    tabIndex: kind === SURFACE_BODY_KIND.reading ? -1 : undefined
   };
   return <EdgeScroll {...body} />;
 }
@@ -195,7 +231,6 @@ export function SurfaceNav({ children }: { children: ReactNode }): React.JSX.Ele
   return <div className="surface-nav">{children}</div>;
 }
 
-/** `start`: what sits at the foot's start edge, apart from the actions (a destructive action, an error). */
 export function SurfaceFoot({
   start,
   children
@@ -255,11 +290,11 @@ export function Section({
   fold?: SectionFold | undefined;
   foot?: ReactNode;
   ref?: Ref<HTMLElement> | undefined;
-  variant?: "rail" | "plain" | "compact-picker" | "document" | undefined;
+  variant?: SectionVariant | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   const labelId = useId();
-  const level = use(SurfaceKindContext) === "page" ? 2 : 3;
+  const level = use(SurfaceKindContext) === SURFACE_KIND.page ? 2 : 3;
   const [ownOpen, setOwnOpen] = useState(fold === true || fold?.defaultOpen !== false);
   const shownMeta = present(meta) ? <span className="layout-section__meta">{meta}</span> : null;
   const lineEnd = sectionEnd(end, shownMeta, fold !== undefined);
@@ -281,8 +316,8 @@ export function Section({
       >
         <Disclosure
           skin="section"
-          chevron={variant === "rail" ? "end" : undefined}
-          metaPosition={variant === "document" ? "label" : undefined}
+          chevron={variant === SECTION_VARIANT.rail ? "end" : undefined}
+          metaPosition={variant === SECTION_VARIANT.document ? "label" : undefined}
           headingLevel={level}
           label={label}
           meta={end === undefined ? meta : undefined}
@@ -314,7 +349,16 @@ export function Section({
   );
 }
 
-type CardKind = "text" | "rows" | "hang";
+const SECTION_VARIANT = {
+  rail: "rail",
+  plain: "plain",
+  compactPicker: "compact-picker",
+  document: "document"
+} as const;
+type SectionVariant = (typeof SECTION_VARIANT)[keyof typeof SECTION_VARIANT];
+
+const CARD_KIND = { text: "text", rows: "rows", hang: "hang" } as const;
+type CardKind = (typeof CARD_KIND)[keyof typeof CARD_KIND];
 
 export function Card({
   kind = "text",
@@ -359,7 +403,7 @@ function CardFrame({
 }) {
   return (
     <div
-      className={clsx("layout-card", kind === "rows" && ROW_LIST)}
+      className={clsx("layout-card", kind === CARD_KIND.rows && ROW_LIST)}
       {...CORNER.fill}
       data-kind={kind}
       data-row-density={rowDensity}
@@ -373,21 +417,21 @@ function CardFrame({
 
 export function CardBlock(
   props:
-    | { kind?: "content" | "joined-form" | "summary" | "meter"; children: ReactNode; as?: "div" }
+    | { kind?: CardBlockKind; children: ReactNode; as?: typeof STACK_ELEMENT.div }
     | {
-        kind?: "content";
+        kind?: typeof CARD_BLOCK_KIND.content;
         children: ReactNode;
-        as: "form";
+        as: typeof STACK_ELEMENT.form;
         onSubmit: FormEventHandler<HTMLFormElement>;
       }
 ): React.JSX.Element {
-  const kind = props.kind ?? "content";
+  const kind = props.kind ?? CARD_BLOCK_KIND.content;
   const attributes = {
     className: "layout-card-block",
     "data-card-block": kind,
-    "data-row-joined": kind === "joined-form" ? "" : undefined
+    "data-row-joined": kind === CARD_BLOCK_KIND.joinedForm ? "" : undefined
   };
-  if (props.as === "form") {
+  if (props.as === STACK_ELEMENT.form) {
     return (
       <form {...attributes} onSubmit={props.onSubmit}>
         {props.children}
@@ -397,10 +441,6 @@ export function CardBlock(
   return <div {...attributes}>{props.children}</div>;
 }
 
-/**
- * Two form fields side by side in equal columns (City and Postal code), the form's field gap
- * between them; one column on a narrow surface. Its children are fields, nothing else.
- */
 export function FieldPair({ children }: { children: [ReactNode, ReactNode] }): React.JSX.Element {
   return <div className="layout-field-pair">{children}</div>;
 }
@@ -411,12 +451,11 @@ type StackContent = StackLayout &
   };
 type StackProps = StackContent &
   (
-    | { as?: "div"; ref?: Ref<HTMLDivElement> | undefined }
-    | { as: "ul"; ref?: Ref<HTMLUListElement> | undefined }
-    | { as: "li"; ref?: Ref<HTMLLIElement> | undefined }
+    | { as?: typeof STACK_ELEMENT.div; ref?: Ref<HTMLDivElement> | undefined }
+    | { as: typeof STACK_ELEMENT.ul; ref?: Ref<HTMLUListElement> | undefined }
+    | { as: typeof STACK_ELEMENT.li; ref?: Ref<HTMLLIElement> | undefined }
     | {
-        /** A form whose fields stack: Enter in a field submits it, and a footer button can name it by `id`. */
-        as: "form";
+        as: typeof STACK_ELEMENT.form;
         id: string;
         onSubmit: FormEventHandler<HTMLFormElement>;
         ref?: Ref<HTMLFormElement> | undefined;
@@ -432,19 +471,19 @@ export function Stack(props: StackProps): React.JSX.Element {
     "aria-label": props["aria-label"],
     "data-inspect-ui": props["data-inspect-ui"]
   };
-  if (as === "ul")
+  if (as === STACK_ELEMENT.ul)
     return (
       <ul {...attributes} ref={ref}>
         {children}
       </ul>
     );
-  if (as === "li")
+  if (as === STACK_ELEMENT.li)
     return (
       <li {...attributes} ref={ref}>
         {children}
       </li>
     );
-  if (as === "form")
+  if (as === STACK_ELEMENT.form)
     return (
       <form {...attributes} ref={ref} id={props.id} onSubmit={props.onSubmit}>
         {children}
@@ -468,44 +507,6 @@ export function SectionGroup({
     <Stack gap="section" hidden={hidden}>
       {children}
     </Stack>
-  );
-}
-
-export interface Link {
-  readonly key: string;
-  readonly icon: ReactElement;
-  readonly label: string;
-  readonly meta?: ReactNode;
-  readonly disabled?: boolean;
-  readonly title?: string | undefined;
-  readonly onOpen: () => void;
-  readonly nestedViewId?: string;
-}
-
-export function Links({ links }: { links: readonly Link[] }): React.JSX.Element | null {
-  if (links.length === 0) return null;
-  return (
-    <ul className="layout-links" data-hangs="">
-      {links.map((link) => (
-        <li key={link.key}>
-          <Button
-            variant="quiet"
-            size="sm"
-            animateLabelWidth={false}
-            {...(link.nestedViewId === undefined ? {} : nestedOpener(link.nestedViewId))}
-            leadingIcon={link.icon}
-            trailingIcon={<ChevronRight size={ICON.SM} aria-hidden />}
-            title={link.title}
-            disabled={link.disabled && link.title === undefined}
-            disabledReason={link.disabled ? link.title : undefined}
-            onClick={link.onOpen}
-          >
-            <span className="layout-links__label">{link.label}</span>
-            {link.meta != null && <span className="layout-links__meta">{link.meta}</span>}
-          </Button>
-        </li>
-      ))}
-    </ul>
   );
 }
 

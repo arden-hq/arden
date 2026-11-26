@@ -1,3 +1,4 @@
+import { SkipLink } from "@/components/ui/SkipLink";
 import { useRef, type ReactNode } from "react";
 import { useAfterLayout } from "@/lib/react/observeLayout";
 import { AnimatePresence, motion } from "motion/react";
@@ -25,13 +26,16 @@ import { WORKSPACE_ROUTES } from "@/lib/navigation/workspaceRoutes";
 import type { Route } from "@/lib/shell/route";
 import type { ServiceScreen } from "@/lib/desktop/serviceScreen";
 import { useStore } from "@/stores";
+import { SHELL_WORKSPACE } from "@/lib/shell/shellOwnership";
+import { AUTOMATION_STREAM_PHASE } from "@/stores/automation-domain";
+import { SERVICE_SCREEN_KIND } from "@/lib/desktop/serviceScreen";
 
 function workspacePage(route: Route): ReactNode {
   if (route.panel) return <PreparedRouteView route={WORKSPACE_ROUTES[route.panel].route} />;
-  if (route.workspace === "space" && route.spaceKey) {
+  if (route.workspace === SHELL_WORKSPACE.space && route.spaceKey) {
     return <SpaceRoom spaceKey={route.spaceKey} renderChat={(props) => <Chat {...props} />} />;
   }
-  return route.workspace === "home" ? <MainLanding /> : <Chat />;
+  return route.workspace === SHELL_WORKSPACE.home ? <MainLanding /> : <Chat />;
 }
 
 export function WorkspaceShell({
@@ -50,7 +54,9 @@ export function WorkspaceShell({
   const { route, sidebar, browser } = shell;
   const running = useStore((s) => s.running);
   const connected = useStore((s) => s.connected);
-  const liveUpdatesFailed = useStore((s) => s.automationStream.phase === "failed");
+  const liveUpdatesFailed = useStore(
+    (s) => s.automationStream.phase === AUTOMATION_STREAM_PHASE.failed
+  );
   const sidebarDockSide = useStore((s) => s.prefs.sidebarDock.side);
   const browserAutoScale = useStore((s) => s.prefs.browserAutoScale);
   const browserPreviewPosition = useStore((s) => s.prefs.browserPreviewPosition);
@@ -66,9 +72,9 @@ export function WorkspaceShell({
 
   return (
     <>
-      <a className="skip-to-content" href="#board-shell-content">
+      <SkipLink href="#board-shell-content" className="skip-to-content">
         Skip to content
-      </a>
+      </SkipLink>
       <SessionSyncMirror sessionId={syncSessionId} />
       <div className="window-drag-region" aria-hidden />
       <motion.div
@@ -99,7 +105,7 @@ export function WorkspaceShell({
       />
       <ShellNav />
       <AnimatePresence initial={false}>
-        {connected && liveUpdatesFailed && serviceScreen.kind === "none" && (
+        {connected && liveUpdatesFailed && serviceScreen.kind === SERVICE_SCREEN_KIND.none && (
           <LiveUpdatesStatus key="live-updates-status" retry={retryLiveUpdates} />
         )}
       </AnimatePresence>
@@ -114,7 +120,10 @@ export function WorkspaceShell({
           data-sidebar-dock={sidebarDockSide}
           data-browser-open={browser.active && !browser.expanded ? "true" : "false"}
           data-service-banner={
-            serviceScreen.kind === "outage" || serviceScreen.kind === "back" ? "true" : undefined
+            serviceScreen.kind === SERVICE_SCREEN_KIND.outage ||
+            serviceScreen.kind === SERVICE_SCREEN_KIND.back
+              ? "true"
+              : undefined
           }
           className="board-shell-content absolute top-0 bottom-0 overflow-hidden bg-bg"
         >

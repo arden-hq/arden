@@ -1,16 +1,18 @@
 import type { stackAttributes } from "@/components/layout/stackAttributes";
 
-export type ChartPart =
-  | "legend"
-  | "series"
-  | "key"
-  | "tip"
-  | "tip-rows"
-  | "tip-lines"
-  | "tip-row"
-  | "tip-total"
-  | "plot-body"
-  | "plot-column";
+const CHART_PART = {
+  legend: "legend",
+  series: "series",
+  key: "key",
+  tip: "tip",
+  tipRows: "tip-rows",
+  tipLines: "tip-lines",
+  tipRow: "tip-row",
+  tipTotal: "tip-total",
+  plotBody: "plot-body",
+  plotColumn: "plot-column"
+} as const;
+export type ChartPart = (typeof CHART_PART)[keyof typeof CHART_PART];
 
 export function chartPartAttributes({
   part,
@@ -23,45 +25,45 @@ export function chartPartAttributes({
 }): ReturnType<typeof stackAttributes> {
   const layout = (() => {
     switch (part) {
-      case "legend":
+      case CHART_PART.legend:
         return stack({ row: true, gap: "md" });
-      case "series":
+      case CHART_PART.series:
         return stack({ row: true });
-      case "key":
-      case "plot-body":
+      case CHART_PART.key:
+      case CHART_PART.plotBody:
         return stack({ row: true, nowrap: true });
-      case "tip":
-      case "tip-rows":
-      case "tip-lines":
+      case CHART_PART.tip:
+      case CHART_PART.tipRows:
+      case CHART_PART.tipLines:
         return stack({ gap: "xs" });
-      case "tip-row":
-      case "tip-total":
+      case CHART_PART.tipRow:
+      case CHART_PART.tipTotal:
         return stack({ row: true, nowrap: true, gap: "md" });
-      case "plot-column":
+      case CHART_PART.plotColumn:
         return stack();
     }
   })();
   const className = (() => {
     switch (part) {
-      case "legend":
+      case CHART_PART.legend:
         return "chart-legend";
-      case "series":
+      case CHART_PART.series:
         return "chart-legend__series";
-      case "key":
+      case CHART_PART.key:
         return "chart-key";
-      case "tip":
+      case CHART_PART.tip:
         return "chart-tip__body";
-      case "tip-rows":
+      case CHART_PART.tipRows:
         return `chart-tip__rows ${hairlines}`;
-      case "tip-lines":
+      case CHART_PART.tipLines:
         return "";
-      case "tip-row":
+      case CHART_PART.tipRow:
         return "chart-tip__row";
-      case "tip-total":
+      case CHART_PART.tipTotal:
         return "chart-tip__row chart-tip__total";
-      case "plot-body":
+      case CHART_PART.plotBody:
         return "chart-plot__body";
-      case "plot-column":
+      case CHART_PART.plotColumn:
         return "chart-plot__column";
     }
   })();

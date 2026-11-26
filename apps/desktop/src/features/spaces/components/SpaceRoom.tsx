@@ -11,6 +11,7 @@ import { SpaceHomeStatus } from "./SpaceActions";
 import { SpaceLoadState } from "./SpaceLoadState";
 import "@/features/spaces/space.css";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 export function SpaceRoom({
   spaceKey,
@@ -35,13 +36,17 @@ export function SpaceRoom({
   const spaceSessionReady =
     currentSessionId !== null && (currentSessionSpaceKey === spaceKey || atHome);
   const [failedRefreshSpace, setFailedRefreshSpace] = useState<string>();
-  const detailFailed = !detail && phase === "error";
+  const detailFailed = !detail && phase === LOAD_PHASE.error;
 
-  const readyChanged = useDepsChanged([phase === "ready"]);
+  const readyChanged = useDepsChanged([phase === LOAD_PHASE.ready]);
   if (readyChanged) setFailedRefreshSpace(undefined);
-  useTimeout(() => setFailedRefreshSpace(spaceKey), phase === "error" && detail ? 1_000 : null, {
-    restartOn: [spaceKey, detail]
-  });
+  useTimeout(
+    () => setFailedRefreshSpace(spaceKey),
+    phase === LOAD_PHASE.error && detail ? 1_000 : null,
+    {
+      restartOn: [spaceKey, detail]
+    }
+  );
 
   useAsyncWork(() => fetchSpaceDetail(spaceKey), [spaceKey]);
 
@@ -49,7 +54,7 @@ export function SpaceRoom({
     return <SpaceLoadState spaceKey={spaceKey} failed={detailFailed} frame="page" />;
   }
 
-  const refreshFailed = phase !== "ready" && failedRefreshSpace === spaceKey;
+  const refreshFailed = phase !== LOAD_PHASE.ready && failedRefreshSpace === spaceKey;
   const retry = () => void fetchSpaceDetail(spaceKey);
   return (
     <section
@@ -65,7 +70,7 @@ export function SpaceRoom({
                   <SpaceHomeStatus
                     spaceKey={spaceKey}
                     loaded={!!detail}
-                    coldFailure={phase === "error"}
+                    coldFailure={phase === LOAD_PHASE.error}
                     refreshFailed={refreshFailed}
                     onRetry={retry}
                   />

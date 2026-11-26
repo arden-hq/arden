@@ -5,6 +5,10 @@ import type {
   AutomationEventCatalogEntry,
   AutomationEventCatalogField
 } from "@arden-hq/protocol/automations";
+import {
+  AUTOMATION_CONDITION_KIND,
+  AUTOMATION_CONDITION_OPERATOR
+} from "@/lib/protocolValues/automations";
 
 let cached: AutomationEventCatalogEntry[] = [];
 let pending: Promise<void> | undefined;
@@ -79,21 +83,22 @@ export const describeCondition = (
 ): string | null => {
   if (condition === null || condition === undefined) return null;
   switch (condition.kind) {
-    case "and":
-    case "or": {
+    case AUTOMATION_CONDITION_KIND.and:
+    case AUTOMATION_CONDITION_KIND.or: {
       const parts = condition.conditions
         .map(describeCondition)
         .filter((part): part is string => part !== null);
       if (parts.length === 0) return null;
-      return parts.join(condition.kind === "and" ? " and " : " or ");
+      return parts.join(condition.kind === AUTOMATION_CONDITION_KIND.and ? " and " : " or ");
     }
-    case "not": {
+    case AUTOMATION_CONDITION_KIND.not: {
       const inner = describeCondition(condition.condition);
       return inner === null ? null : `not ${inner}`;
     }
-    case "compare": {
+    case AUTOMATION_CONDITION_KIND.compare: {
       const operator = OP_LABELS[condition.op];
-      if (condition.op === "exists") return `${fieldLabel(condition.field)} ${operator}`;
+      if (condition.op === AUTOMATION_CONDITION_OPERATOR.exists)
+        return `${fieldLabel(condition.field)} ${operator}`;
       const value =
         typeof condition.value === "number"
           ? condition.value.toLocaleString()

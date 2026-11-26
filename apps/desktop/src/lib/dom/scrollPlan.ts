@@ -1,5 +1,6 @@
 import { scrollTailTop } from "@/lib/dom/scrollTail";
 import { SPRING_SCROLL_RIVER } from "@/lib/motion/tokens";
+import { type AxisAlign, PLACEMENT } from "@/lib/dom/placement";
 
 export interface ScrollAnchor {
   readonly key: string | undefined;
@@ -9,33 +10,49 @@ export interface ScrollAnchor {
   readonly find: ((content: HTMLElement) => Element | Range | undefined) | undefined;
 }
 
+export const SCROLL_MODE_KIND = {
+  following: "following",
+  reading: "reading"
+} as const;
+
 export type ScrollMode =
-  | { readonly kind: "following" }
-  | { readonly kind: "reading"; readonly anchor: ScrollAnchor };
+  | { readonly kind: typeof SCROLL_MODE_KIND.following }
+  | { readonly kind: typeof SCROLL_MODE_KIND.reading; readonly anchor: ScrollAnchor };
+
+const SCROLL_EVENT_KIND = {
+  userIntent: "user-intent",
+  userScroll: "user-scroll",
+  tailReached: "tail-reached",
+  follow: "follow",
+  land: "land",
+  anchorLost: "anchor-lost"
+} as const;
 
 export type ScrollEvent =
-  | { readonly kind: "user-intent"; readonly anchor: ScrollAnchor }
-  | { readonly kind: "user-scroll"; readonly anchor: ScrollAnchor }
-  | { readonly kind: "tail-reached" }
-  | { readonly kind: "follow" }
-  | { readonly kind: "land"; readonly anchor: ScrollAnchor }
-  | { readonly kind: "anchor-lost"; readonly anchor: ScrollAnchor };
+  | { readonly kind: typeof SCROLL_EVENT_KIND.userIntent; readonly anchor: ScrollAnchor }
+  | { readonly kind: typeof SCROLL_EVENT_KIND.userScroll; readonly anchor: ScrollAnchor }
+  | { readonly kind: typeof SCROLL_EVENT_KIND.tailReached }
+  | { readonly kind: typeof SCROLL_EVENT_KIND.follow }
+  | { readonly kind: typeof SCROLL_EVENT_KIND.land; readonly anchor: ScrollAnchor }
+  | { readonly kind: typeof SCROLL_EVENT_KIND.anchorLost; readonly anchor: ScrollAnchor };
 
 const FOLLOWING: ScrollMode = { kind: "following" };
 
 export function nextScrollMode(mode: ScrollMode, event: ScrollEvent): ScrollMode {
   switch (event.kind) {
-    case "user-intent":
-    case "land":
+    case SCROLL_EVENT_KIND.userIntent:
+    case SCROLL_EVENT_KIND.land:
       return { kind: "reading", anchor: event.anchor };
-    case "user-scroll":
-      if (mode.kind === "following") return mode;
+    case SCROLL_EVENT_KIND.userScroll:
+      if (mode.kind === SCROLL_MODE_KIND.following) return mode;
       return { kind: "reading", anchor: event.anchor };
-    case "tail-reached":
-    case "follow":
+    case SCROLL_EVENT_KIND.tailReached:
+    case SCROLL_EVENT_KIND.follow:
       return FOLLOWING;
-    case "anchor-lost":
-      return mode.kind === "reading" ? { kind: "reading", anchor: event.anchor } : mode;
+    case SCROLL_EVENT_KIND.anchorLost:
+      return mode.kind === SCROLL_MODE_KIND.reading
+        ? { kind: "reading", anchor: event.anchor }
+        : mode;
   }
 }
 
@@ -47,7 +64,7 @@ export interface ScrollGeometry {
 }
 
 export function plannedScrollTop(mode: ScrollMode, geometry: ScrollGeometry): number | undefined {
-  if (mode.kind === "following") return scrollTailTop(geometry);
+  if (mode.kind === SCROLL_MODE_KIND.following) return scrollTailTop(geometry);
   if (geometry.anchorTop === undefined) return undefined;
   const bottom = Math.max(0, geometry.scrollHeight - geometry.clientHeight);
   return Math.min(bottom, Math.max(0, geometry.anchorTop - mode.anchor.edgePx));
@@ -60,13 +77,13 @@ export function landingEdgePx({
   bottomInsetPx,
   targetHeightPx
 }: {
-  readonly align: "start" | "center";
+  readonly align: AxisAlign;
   readonly clientHeight: number;
   readonly clearancePx: number;
   readonly bottomInsetPx: number;
   readonly targetHeightPx: number;
 }): number {
-  if (align === "start") return clearancePx;
+  if (align === PLACEMENT.start) return clearancePx;
   return clearancePx + (clientHeight - clearancePx - bottomInsetPx - targetHeightPx) / 2;
 }
 

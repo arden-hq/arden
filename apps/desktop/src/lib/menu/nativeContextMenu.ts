@@ -1,13 +1,8 @@
 import { useCallback, type RefCallback } from "react";
 import { useLatest } from "@/lib/react/useLatest";
-import { titleCase, type MenuEntry } from "@/lib/menu/model";
+import { titleCase, type MenuEntry, MENU_DIVIDER_TYPE } from "@/lib/menu/model";
 import { contextMenuBridge } from "@/lib/desktop/bridge";
 
-/** Electron main builds the menu (text, links, images, editing) from what
- *  Chromium sees; it cannot tell a file link from a Task or a message. On the
- *  DOM contextmenu event — which reaches main before the native event for the
- *  same click — the renderer resolves the spot under the cursor into its own
- *  items and sends them over. */
 type NativeMenuWireItem =
   | { readonly id: string; readonly label: string; readonly enabled?: boolean }
   | { readonly label: string; readonly submenu: readonly NativeMenuWireItem[] }
@@ -48,7 +43,8 @@ export function installNativeContextMenu(resolvers: readonly NativeMenuResolver[
 
   const wire = (items: readonly MenuEntry[]): NativeMenuWireItem[] =>
     items.flatMap((item): NativeMenuWireItem[] => {
-      if ("type" in item) return item.type === "separator" ? [{ type: "separator" }] : [];
+      if ("type" in item)
+        return item.type === MENU_DIVIDER_TYPE.separator ? [{ type: "separator" }] : [];
       if ("children" in item)
         return [{ label: titleCase(item.label), submenu: wire(item.children) }];
       const id = String(runs.size);

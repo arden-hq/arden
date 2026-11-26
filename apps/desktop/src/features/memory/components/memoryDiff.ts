@@ -1,5 +1,6 @@
 import type { WikiRestoreSide } from "@/api/wiki";
 import type { PageEditEvent } from "@/features/memory/lib/notebookTypes";
+import { PAGE_EDIT_EVENT_DIFF_KIND } from "@/api/memoryArtifactTypes";
 
 function patchStat(patch: string): string {
   let added = 0;
@@ -12,13 +13,11 @@ function patchStat(patch: string): string {
 }
 
 export function pageEditStat(event: PageEditEvent): string {
-  return event.diff.kind === "inline"
+  return event.diff.kind === PAGE_EDIT_EVENT_DIFF_KIND.inline
     ? patchStat(event.diff.patch)
     : `+${event.diff.addedLines} −${event.diff.removedLines}`;
 }
 
-/** The one restore a history entry offers, from the sides the engine says it accepts now. An
- * entry is a change, so undoing it comes first when both are offered. */
 export function pageEditRestore(event: PageEditEvent): WikiRestoreSide | null {
   if (event.restorable.includes("before")) return "before";
   if (event.restorable.includes("after")) return "after";

@@ -32,6 +32,7 @@ import {
 } from "@/stores/navigation-request";
 import type { ChildAgentRef, SemanticKind } from "@/stores/activity-types";
 import { toolDisplay } from "@/domain/tool-display";
+import { TOOL_DISPLAY_RESULT } from "@/lib/protocolValues/tools";
 
 export interface ConversationExtensionMap {
   capabilityProposal: CapabilityProposal;
@@ -108,7 +109,8 @@ const TOOL_RESULT_EXTENSIONS: ExtensionTable = {
   codeModeTrace: { decode: (event) => codeModeTraceFromData(event.data) },
   automationCreated: {
     decode: (event) =>
-      toolDisplay(event.name).result === "automation_created" && event.is_error !== true
+      toolDisplay(event.name).result === TOOL_DISPLAY_RESULT.automationCreated &&
+      event.is_error !== true
         ? automationCreatedFromToolResultData(event.data)
         : undefined
   }

@@ -1,7 +1,8 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { ERRNO } = require("./errno-values.cjs");
 const { isWithin } = require("./vendor/std.cjs");
-const { fieldOf, parseJsonText } = require("./unknown.cjs");
+const { fieldOf, isOneOf, parseJsonText } = require("./unknown.cjs");
 
 const PRIVACY = "x-apple.systempreferences:com.apple.preference.security?";
 /** @type {Readonly<Record<PermissionId, string>>} */
@@ -28,8 +29,8 @@ const FOLDERS = Object.freeze({
 });
 /** @typedef {import("./ipc-payloads.cjs").GuardedFolderId} FolderId */
 /** @typedef {Exclude<import("./ipc-payloads.cjs").GuardedFolderStatus, "asking">} FolderAccess */
-const DENIED_CODES = new Set(["EPERM", "EACCES"]);
-const MISSING_CODES = new Set(["ENOENT", "ENOTDIR"]);
+const DENIED_CODES = new Set([ERRNO.eperm, ERRNO.eacces]);
+const MISSING_CODES = new Set([ERRNO.enoent, ERRNO.enotdir]);
 const FULL_DISK_PROBES = ["Library/Safari", "Library/Mail", "Library/Messages"];
 /**
  * @typedef {{ kind: "packaged" | "development", name: string, bundlePath: string }
@@ -84,8 +85,8 @@ async function probe(target) {
     return "granted";
   } catch (error) {
     const code = fieldOf(error, "code");
-    if (typeof code === "string" && DENIED_CODES.has(code)) return "denied";
-    if (typeof code === "string" && MISSING_CODES.has(code)) return "missing";
+    if (isOneOf(DENIED_CODES, code)) return "denied";
+    if (isOneOf(MISSING_CODES, code)) return "missing";
     return "unknown";
   }
 }

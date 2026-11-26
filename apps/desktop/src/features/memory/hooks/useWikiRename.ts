@@ -1,3 +1,4 @@
+import type { ValueTable } from "@/lib/valueTable";
 import { useCallback, useState } from "react";
 import { invalidateMemoryArtifactCache } from "@/api/memoryArtifacts";
 import {
@@ -17,11 +18,14 @@ export interface WikiRenameAsk {
   newTitle: string;
 }
 
-/** `edit` is the form; `review` shows the engine's preview. `changed` marks a preview that
- * Memory moved past before the owner confirmed it. */
 export type WikiRenameStep =
   | { kind: "edit"; ask: WikiRenameAsk }
   | { kind: "review"; ask: WikiRenameAsk; preview: WikiRenamePreview; changed: boolean };
+
+export const WIKI_RENAME_STEP_KIND: ValueTable<WikiRenameStep["kind"]> = {
+  edit: "edit",
+  review: "review"
+};
 
 const describe = (reason: unknown): string =>
   wikiRevisionConflict(reason)

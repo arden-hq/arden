@@ -24,15 +24,16 @@ import {
   serverFormWords,
   serverKeepsKey,
   withServerService,
-  type ServerForm
+  type ServerForm,
+  SERVER_CHECK_KIND,
+  READ_FORM_KIND
 } from "@/features/settings/lib/modelServers";
 import { userErrorText } from "@/lib/format/userErrorText";
+import {
+  CHAT_ENDPOINT_SAVE_RESULT,
+  CHAT_ENDPOINT_SERVICE
+} from "@/lib/protocolValues/model-endpoints";
 
-/**
- * Adds a model server, or edits or removes the saved one `saved` names. "Check and save" is
- * one save: the engine checks the server and keeps it only when it works, so a failure leaves
- * the dialog open with its sentence and what was typed.
- */
 export function ModelServerDialog({
   open,
   saved,
@@ -44,47 +45,42 @@ export function ModelServerDialog({
   open: boolean;
   saved: ChatModelEndpoint | undefined;
   onClose: () => void;
-  /** The save worked and the dialog is still the one that asked: close it. */
   onSaved: () => void;
-  /** The saved servers changed (also when the save answers after Cancel): read them again. */
   onChanged: () => void;
   onRemoved: (endpoints: ModelEndpoints) => void;
 }): React.JSX.Element {
   const formId = useId();
   const [form, setForm] = useState<ServerForm>(() => openServerForm(saved));
-  // The dialog opens on its first text field; a field a service switch mounts later does not
-  // take focus from the switch.
-  const [switched, setSwitched] = useState(false);
-  // A check answers after the dialog may have closed or the form changed; only the latest counts.
-  const asked = useRef(0);
+  const [serviceSwitched, setServiceSwitched] = useState(false);
+  const latestAsk = useRef(0);
   const read = readServerForm(form, saved);
-  const checking = form.check.kind === "checking" || form.check.kind === "removing";
-  // Cancel, Escape, the scrim and Close also forget a running check; the engine may still save
-  // it, and onChanged then shows it in the list.
+  const checking =
+    form.check.kind === SERVER_CHECK_KIND.checking ||
+    form.check.kind === SERVER_CHECK_KIND.removing;
   const cancel = () => {
-    asked.current += 1;
+    latestAsk.current += 1;
     onClose();
   };
   const edit = (patch: Partial<Omit<ServerForm, "check">>) => {
     if (checking) return;
-    asked.current += 1;
+    latestAsk.current += 1;
     setForm({ ...form, ...patch, check: { kind: "idle" } });
   };
 
   const save = () => {
-    if (read.kind !== "draft" || checking) return;
+    if (read.kind !== READ_FORM_KIND.draft || checking) return;
     const { draft } = read;
-    const ask = ++asked.current;
+    const ask = ++latestAsk.current;
     const typed = form;
     setForm({ ...typed, check: { kind: "checking" } });
     const answer = (next: ServerForm["check"]) => {
-      if (asked.current === ask) setForm({ ...typed, check: next });
+      if (latestAsk.current === ask) setForm({ ...typed, check: next });
     };
     (saved === undefined ? addModelServerApi(draft) : replaceModelServerApi(saved.id, draft)).then(
       (result) => {
-        if (result.result === "saved") {
+        if (result.result === CHAT_ENDPOINT_SAVE_RESULT.saved) {
           onChanged();
-          if (asked.current === ask) onSaved();
+          if (latestAsk.current === ask) onSaved();
           return;
         }
         answer({ kind: "failed", failure: result, host: hostOf(draft.baseUrl) });
@@ -94,15 +90,15 @@ export function ModelServerDialog({
   };
 
   const remove = (server: ChatModelEndpoint) => {
-    const ask = ++asked.current;
+    const ask = ++latestAsk.current;
     setForm({ ...form, check: { kind: "removing" } });
     removeModelServerApi(server.id).then(
       (next) => {
         onRemoved(next);
-        if (asked.current === ask) onSaved();
+        if (latestAsk.current === ask) onSaved();
       },
       (cause: unknown) => {
-        if (asked.current === ask)
+        if (latestAsk.current === ask)
           setForm({ ...form, check: { kind: "error", message: userErrorText(cause) } });
       }
     );
@@ -137,7 +133,7 @@ export function ModelServerDialog({
             variant="primary"
             type="submit"
             form={formId}
-            disabled={read.kind !== "draft" || checking}
+            disabled={read.kind !== READ_FORM_KIND.draft || checking}
           >
             Check and save
           </Button>
@@ -159,29 +155,29 @@ export function ModelServerDialog({
           value={form.service}
           onChange={(service) => {
             if (checking) return;
-            asked.current += 1;
-            setSwitched(true);
+            latestAsk.current += 1;
+            setServiceSwitched(true);
             setForm(withServerService(service, saved));
           }}
         />
-        {form.service !== "openrouter" && (
+        {form.service !== CHAT_ENDPOINT_SERVICE.openrouter && (
           <Input
             label="Address"
             size="sm"
-            autoFocus={!switched}
+            autoFocus={!serviceSwitched}
             placeholder="https://…/v1"
             spellCheck={false}
             value={form.address}
             onChange={(event) => edit({ address: event.currentTarget.value })}
           />
         )}
-        {form.service !== "llama.cpp" && (
+        {form.service !== CHAT_ENDPOINT_SERVICE.llamaCpp && (
           <>
             <KeyField
-              autoFocus={!switched && form.service === "openrouter"}
+              autoFocus={!serviceSwitched && form.service === CHAT_ENDPOINT_SERVICE.openrouter}
               value={form.key}
               keeps={serverKeepsKey(form, saved)}
-              optional={form.service === "custom"}
+              optional={form.service === CHAT_ENDPOINT_SERVICE.custom}
               onChange={(key) => edit({ key })}
             />
             <Input

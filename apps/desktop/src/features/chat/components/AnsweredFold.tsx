@@ -1,3 +1,5 @@
+import { Button } from "@/components/ui/Button";
+import { RUN_QUESTION_ANSWER_KIND } from "@/lib/protocolValues/runs";
 import { startedGroupMark } from "@/domain/chat/chatGroups";
 import { ChatGroupSource } from "@/domain/chat/ChatGroupSource";
 import { Fragment, useRef, useState } from "react";
@@ -19,6 +21,7 @@ import { MessageActionTray, MessageTimestamp } from "./MessageActions";
 import { NewLineFor } from "./CommunicationRow";
 import { ChatDoorLine } from "./ChatDoorLine";
 import { useResizeObserver } from "@/lib/react/observeLayout";
+import { FOCUS_CHOICE_STATUS, FOCUS_CHOICE_TARGET_KIND } from "@/lib/protocolValues/sessions";
 
 export function AnsweredFold({
   questions,
@@ -91,7 +94,9 @@ function ContinuedLine({
     >
       <ChatDoorLine
         verb="Continued in"
-        sessionRef={choice?.status === "settled" ? choice.result_session_ref : null}
+        sessionRef={
+          choice?.status === FOCUS_CHOICE_STATUS.settled ? choice.result_session_ref : null
+        }
         name={choice === null ? undefined : focusTargetName(choice.target)}
         recordKeys={recordKeys}
         fresh={fresh}
@@ -101,7 +106,7 @@ function ContinuedLine({
 }
 
 function focusTargetName(target: FocusChoice["target"]): string {
-  return target.kind === "existing" ? target.label : target.name;
+  return target.kind === FOCUS_CHOICE_TARGET_KIND.existing ? target.label : target.name;
 }
 
 function AnsweredRow({ question, name }: { question: Question; name: string | undefined }) {
@@ -164,9 +169,9 @@ function AnswerBubble({ text }: { text: string }) {
           </ol>
         )}
       </div>
-      <button type="button" className="ask-fold__more" onClick={() => setOpen((value) => !value)}>
+      <Button variant="bare" className="ask-fold__more" onClick={() => setOpen((value) => !value)}>
         {open ? "less" : "more"}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -185,8 +190,8 @@ function offeredPills(question: Question): ChoicePill[] {
 function bubbleText(question: Question): string | undefined {
   if (timerTook(question)) return undefined;
   const answer = question.resolution?.answer;
-  if (answer?.kind === "choice") return undefined;
-  if (answer?.kind === "choices") return answer.text?.trim() || undefined;
+  if (answer?.kind === RUN_QUESTION_ANSWER_KIND.choice) return undefined;
+  if (answer?.kind === RUN_QUESTION_ANSWER_KIND.choices) return answer.text?.trim() || undefined;
   return answerText(question);
 }
 

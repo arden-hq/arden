@@ -20,9 +20,22 @@ import { LicenseLink } from "@/components/domain/LicenseLink";
 import { ModelRow, ModelStatus } from "@/features/settings/components/models/ModelParts";
 import { SettingsDataRow } from "@/features/settings/components/SettingsPage";
 import { downloadParts, hostOf } from "@/features/settings/components/models/modelWords";
-import { keyRefused, openForm, type EndpointForm } from "@/features/settings/lib/endpointForm";
-import { downloadOf } from "@/features/settings/lib/localModels";
+import {
+  keyRefused,
+  openForm,
+  type EndpointForm,
+  ENDPOINT_CHECK_KIND
+} from "@/features/settings/lib/endpointForm";
+import { downloadOf, MODEL_DOWNLOAD_KIND } from "@/features/settings/lib/localModels";
 import { formatBytes } from "@arden-hq/std/count";
+import { LOCAL_MODEL_INFO_KIND } from "@/lib/protocolValues/local-models";
+import {
+  DECISION_BACKEND_STATE,
+  DECISION_SITE_STATUS_STATE,
+  MODEL_ENDPOINT_HEALTH_STATE,
+  MODEL_ENDPOINT_INPUT,
+  MODEL_SOURCE
+} from "@/lib/protocolValues/model-endpoints";
 
 const { Tabs, Tab } = createTabs<DecisionSource>();
 
@@ -56,14 +69,19 @@ export function DecisionModelSections({
   const [opened, setForm] = useState<EndpointForm | undefined>(undefined);
   const form = opened ?? (endpoint === null ? openForm("decision", null) : undefined);
   const { source, backend } = decision;
-  const model = local?.models.find((candidate) => candidate.kind === "decision");
-  const broken = source === "endpoint" && keyRefused(endpoint);
-  const working = backend.state === "ready" || backend.state === "failing";
-  const readsImages = working && backend.input === "text+image";
+  const model = local?.models.find(
+    (candidate) => candidate.kind === LOCAL_MODEL_INFO_KIND.decision
+  );
+  const broken = source === MODEL_SOURCE.endpoint && keyRefused(endpoint);
+  const working =
+    backend.state === DECISION_BACKEND_STATE.ready ||
+    backend.state === DECISION_BACKEND_STATE.failing;
+  const readsImages = working && backend.input === MODEL_ENDPOINT_INPUT.textImage;
   const epWorks =
-    endpoint?.health.state === "works" && (form === undefined || form.check.kind === "works");
+    endpoint?.health.state === MODEL_ENDPOINT_HEALTH_STATE.works &&
+    (form === undefined || form.check.kind === ENDPOINT_CHECK_KIND.works);
   const readsImagesLine =
-    endpoint?.input === "text+image" ? "page text and screenshots" : "page text";
+    endpoint?.input === MODEL_ENDPOINT_INPUT.textImage ? "page text and screenshots" : "page text";
 
   const localRow = (): ReactNode => {
     if (model === undefined) return null;
@@ -71,19 +89,22 @@ export function DecisionModelSections({
     const parts = downloadParts({
       download,
       bytes: model.totalBytes,
-      plain: model.input === "text+image" ? "Reads text and images." : "Reads text.",
+      plain:
+        model.input === MODEL_ENDPOINT_INPUT.textImage ? "Reads text and images." : "Reads text.",
       onDownload: () => runLocal(() => installLocalModelApi(model.id)),
       onStop: () => runLocal(() => stopLocalModelApi(model.id))
     });
     const sub =
-      download.kind === "none" || download.kind === "installed" ? (
+      download.kind === MODEL_DOWNLOAD_KIND.none ||
+      download.kind === MODEL_DOWNLOAD_KIND.installed ? (
         <>
           {parts.sub} <LicenseLink name={model.license} url={model.licenseUrl} />
         </>
       ) : (
         parts.sub
       );
-    if (download.kind !== "installed") return <ModelRow title={model.name} {...parts} sub={sub} />;
+    if (download.kind !== MODEL_DOWNLOAD_KIND.installed)
+      return <ModelRow title={model.name} {...parts} sub={sub} />;
     return (
       <ModelRow
         title={model.name}
@@ -107,7 +128,7 @@ export function DecisionModelSections({
           The service refused the key. Arden retries on the next decision.
         </span>
       );
-    if (endpoint?.health.state === "failing")
+    if (endpoint?.health.state === MODEL_ENDPOINT_HEALTH_STATE.failing)
       return "The service could not be reached. Arden retries on the next decision.";
     if (epWorks && endpoint)
       return `Arden sends ${readsImagesLine} to ${hostOf(endpoint.baseUrl)} when it decides.`;
@@ -115,7 +136,8 @@ export function DecisionModelSections({
   };
   const endpointStatus = (): ReactNode => {
     if (broken) return <ModelStatus word="Key refused" tone="bad" />;
-    if (endpoint?.health.state === "failing") return <ModelStatus word="Unreachable" tone="bad" />;
+    if (endpoint?.health.state === MODEL_ENDPOINT_HEALTH_STATE.failing)
+      return <ModelStatus word="Unreachable" tone="bad" />;
     return undefined;
   };
 
@@ -139,8 +161,8 @@ export function DecisionModelSections({
               </Tabs>
             }
           />
-          {source === "local" && localRow()}
-          {source === "endpoint" && (
+          {source === MODEL_SOURCE.local && localRow()}
+          {source === MODEL_SOURCE.endpoint && (
             <>
               <ModelRow
                 title="Your endpoint"
@@ -179,7 +201,7 @@ export function DecisionModelSections({
               site={site}
               working={working}
               readsImages={readsImages}
-              retrying={backend.state === "failing"}
+              retrying={backend.state === DECISION_BACKEND_STATE.failing}
             />
           ))}
         </SettingsRows>
@@ -200,7 +222,7 @@ function PlaceRow({
   retrying: boolean;
 }) {
   const needsImages = working && site.needsImages && !readsImages;
-  const retries = retrying && site.state === "decision_model";
+  const retries = retrying && site.state === DECISION_SITE_STATUS_STATE.decisionModel;
   return (
     <SettingsDataRow
       columns="place"

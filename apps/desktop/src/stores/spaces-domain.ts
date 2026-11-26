@@ -1,7 +1,12 @@
 import type { SpaceDetail, SpacesOverview } from "@/api/spaces";
 import type { Space } from "@/api/types";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
-export type SpacesLoadPhase = "idle" | "loading" | "ready" | "error";
+export type SpacesLoadPhase =
+  | typeof LOAD_PHASE.idle
+  | typeof LOAD_PHASE.loading
+  | typeof LOAD_PHASE.ready
+  | typeof LOAD_PHASE.error;
 
 export interface SpacesDomainState {
   recordsById: Record<string, Space>;

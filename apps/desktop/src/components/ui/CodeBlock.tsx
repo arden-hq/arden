@@ -10,6 +10,7 @@ import { extractText } from "@/lib/markdown/nodeText";
 import { fencesClosed } from "@/lib/markdown/markdownFence";
 import { useIntersectionObserver } from "@/lib/react/observeLayout";
 import { useMirror } from "@/lib/react/useMirror";
+import { CSS_OVERFLOW } from "@/lib/dom/cssValues";
 
 const NEAR_VIEWPORT_MARGIN = "600px 0px";
 
@@ -23,7 +24,7 @@ function firstCodeChild(children: ReactNode) {
 function scrollParent(el: HTMLElement): HTMLElement | null {
   for (let node = el.parentElement; node !== null; node = node.parentElement) {
     const { overflowY } = getComputedStyle(node);
-    if (overflowY === "auto" || overflowY === "scroll") return node;
+    if (overflowY === CSS_OVERFLOW.auto || overflowY === CSS_OVERFLOW.scroll) return node;
   }
   return null;
 }

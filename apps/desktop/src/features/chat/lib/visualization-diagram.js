@@ -1,3 +1,6 @@
+const DIAGRAM_DIRECTION = Object.freeze({ right: "right" });
+const DIAGRAM_EXTENT = Object.freeze({ width: "width", height: "height" });
+const DIAGRAM_VISIT = Object.freeze({ open: "open", done: "done" });
 const DIAGRAM = { nodeGap: 32, routeGap: 16, layerGap: 56, padX: 16, padY: 12, lineHeight: 18 };
 
 function diagram(target, specification) {
@@ -11,8 +14,11 @@ function diagram(target, specification) {
     notifySize();
     return;
   }
-  const across = specification.direction === "right" ? "height" : "width";
-  const along = across === "width" ? "height" : "width";
+  const across =
+    specification.direction === DIAGRAM_DIRECTION.right
+      ? DIAGRAM_EXTENT.height
+      : DIAGRAM_EXTENT.width;
+  const along = across === DIAGRAM_EXTENT.width ? DIAGRAM_EXTENT.height : DIAGRAM_EXTENT.width;
   const layers = diagramLayers(graph);
   diagramOrder(graph, layers);
   diagramPlace(graph, layers, across, along);
@@ -71,13 +77,13 @@ function diagramGraph(specification) {
 function diagramLayers(graph) {
   const state = new Map();
   const visit = (id) => {
-    state.set(id, "open");
+    state.set(id, DIAGRAM_VISIT.open);
     for (const edge of graph.edges) {
       if (edge.from !== id || edge.reversed) continue;
-      if (state.get(edge.to) === "open") edge.reversed = true;
+      if (state.get(edge.to) === DIAGRAM_VISIT.open) edge.reversed = true;
       else if (!state.has(edge.to)) visit(edge.to);
     }
-    state.set(id, "done");
+    state.set(id, DIAGRAM_VISIT.done);
   };
   for (const id of graph.nodes.keys()) if (!state.has(id)) visit(id);
   const forward = graph.edges.map((edge) =>
@@ -193,7 +199,7 @@ function diagramPlace(graph, layers, across, along) {
   const labelled = graph.edges.some((edge) => edge.label !== "");
   const grouped = graph.groups.length > 0 || [...graph.nodes.values()].some((node) => node.group);
   const labelRoom = (nodes) =>
-    along === "width"
+    along === DIAGRAM_EXTENT.width
       ? Math.max(
           0,
           ...graph.edges
@@ -295,7 +301,7 @@ function diagramMeasure() {
 }
 
 function diagramSvg(graph, specification, across) {
-  const down = across === "width";
+  const down = across === DIAGRAM_EXTENT.width;
   const point = (cross, main) => (down ? { x: cross, y: main } : { x: main, y: cross });
   const box = (node) => {
     const centre = point(node.cross, node.main);

@@ -1,3 +1,4 @@
+const { TAB_OWNER } = require("./browser-tab-values.cjs");
 const { permissionView } = require("./browser-permissions.cjs");
 
 /** @typedef {import("electron").WebContents} WebContents */
@@ -38,7 +39,6 @@ const { permissionView } = require("./browser-permissions.cjs");
  */
 /** @typedef {ReturnType<typeof publicTab>} PublicTab */
 
-const TAB_OWNER = Object.freeze({ agent: "agent", user: "user" });
 const POINTER_TYPE = Object.freeze({
   move: "move",
   press: "press",
@@ -153,7 +153,6 @@ function newTabRecord({
 }
 
 module.exports = {
-  TAB_OWNER,
   POINTER_TYPE,
   POINTER_TYPES,
   agentOwnsKeyboard,

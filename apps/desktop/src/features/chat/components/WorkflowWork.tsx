@@ -7,6 +7,7 @@ import type { ScriptCallItem } from "@/stores/activity-types";
 import { workflowRunFromItem, settledTrace } from "@/stores/workflow-trace";
 import { useReconciledWorkflowTrace } from "@/hooks/useDurableWorkflow";
 import { WorkResults } from "@/features/chat/components/WorkResults";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 export function WorkflowWork({
   item,
@@ -21,13 +22,13 @@ export function WorkflowWork({
   const { read, retry } = useReconciledWorkflowTrace(run, sessionId);
   const detail = read.detail;
   const currentDetail =
-    detail && run && detail.script.version >= run.version && read.kind === "ready"
+    detail && run && detail.script.version >= run.version && read.kind === LOAD_PHASE.ready
       ? detail
       : undefined;
   const trace = currentDetail && run ? settledTrace(currentDetail, run) : undefined;
   const controls = [
-    run && read.kind === "loading" && <Spinner key="loading" label="Loading result" />,
-    read.kind === "error" && (
+    run && read.kind === LOAD_PHASE.loading && <Spinner key="loading" label="Loading result" />,
+    read.kind === LOAD_PHASE.error && (
       <InlineError key="read-failure" onRetry={retry}>
         Couldn’t load the result.
       </InlineError>

@@ -27,12 +27,14 @@ import Airplane01Icon from "@hugeicons/core-free-icons/Airplane01Icon";
 import CreditCardIcon from "@hugeicons/core-free-icons/CreditCardIcon";
 import StarIcon from "@hugeicons/core-free-icons/StarIcon";
 import FileValidationIcon from "@hugeicons/core-free-icons/FileValidationIcon";
+import { FORMAT } from "@/lib/protocolValues/answer-ui-format";
 
 export function Figure({ value, format }: { value: unknown; format: Format }): ReactNode {
   const streaming = useIsStreaming();
   const loading = useIsQueryLoading();
-  if (format !== "text" && loading) return <>—</>;
-  if (format === "text" || !Number.isFinite(asNumber(value))) return <>{String(value ?? "")}</>;
+  if (format !== FORMAT.text && loading) return <>—</>;
+  if (format === FORMAT.text || !Number.isFinite(asNumber(value)))
+    return <>{String(value ?? "")}</>;
   if (streaming) return <>—</>;
   return <span className="tabular-nums">{formatFigure(value, format)}</span>;
 }
@@ -75,14 +77,14 @@ export function BlockStack({
   nodes,
   renderNode
 }: {
-  readonly direction?: "column" | "row" | undefined;
+  readonly direction?: BlockStackDirection | undefined;
   readonly gap?: "s" | "m" | "l" | undefined;
   readonly panel?: boolean;
   readonly nodes: readonly unknown[];
   readonly renderNode: ComponentRenderProps["renderNode"];
 }): React.JSX.Element {
   const layout = stackAttributes({
-    row: direction === "row",
+    row: direction === BLOCK_STACK_DIRECTION.row,
     gap: ({ s: "sm", m: "md", l: "lg" } as const)[gap]
   });
   const keys = elementKeys(nodes);
@@ -97,7 +99,11 @@ export function BlockStack({
   });
   const children = groups.map((group) =>
     group.controls ? (
-      <div key={group.key} className="au-controls" data-row={direction === "row" || undefined}>
+      <div
+        key={group.key}
+        className="au-controls"
+        data-row={direction === BLOCK_STACK_DIRECTION.row || undefined}
+      >
         {renderNode(group.nodes)}
       </div>
     ) : (
@@ -114,6 +120,9 @@ export function BlockStack({
     </div>
   );
 }
+
+const BLOCK_STACK_DIRECTION = { column: "column", row: "row" } as const;
+type BlockStackDirection = (typeof BLOCK_STACK_DIRECTION)[keyof typeof BLOCK_STACK_DIRECTION];
 
 export function Choice({
   name,

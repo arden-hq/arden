@@ -33,6 +33,7 @@ import {
   unit
 } from "@/components/layout/notchGeometry";
 import { useNotchMoves } from "@/components/layout/useNotchMoves";
+import { KEY } from "@/lib/dom/keys";
 
 export interface NotchGeometry {
   readonly notchWidth: number;
@@ -335,7 +336,7 @@ export function NotchShape({
             if (!open) onPress();
           }}
           onKeyDown={(event) => {
-            if (event.key === "Escape") onEscape();
+            if (event.key === KEY.escape) onEscape();
           }}
         >
           <div ref={tabsBox} className="notch-tabs" inert={!open}>

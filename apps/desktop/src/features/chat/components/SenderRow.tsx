@@ -7,11 +7,11 @@ import { ReportSentence } from "@/features/chat/components/ReportPresentation";
 import { reportSentenceText, senderReportSentence } from "@/domain/chat/reportPresentation";
 import { SenderPeek } from "@/features/chat/components/SenderPeek";
 import { entryAnimation, useMessage } from "@/features/chat/lib/messageShared";
-import { senderTone } from "@/domain/chat/senders";
+import { senderTone, SENDER_KIND } from "@/domain/chat/senders";
 import { useStore } from "@/stores";
 import { workflowTitle } from "@/stores/workflow-trace";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
-import { activatesRow } from "@/lib/dom/rowButton";
+import { PressTarget } from "@/components/ui/PressTarget";
 
 const GLYPH = {
   automation: CalendarClock,
@@ -31,7 +31,7 @@ export function SenderRow({ id }: { id: string }): React.JSX.Element | null {
   );
   if (!message || !sender) return null;
 
-  if (sender.kind === "agent") return null;
+  if (sender.kind === SENDER_KIND.agent) return null;
 
   const Glyph = GLYPH[sender.kind];
   const name = workflowName ?? (sender.name.length > 0 && sender.name !== ref ? sender.name : null);
@@ -54,9 +54,8 @@ export function SenderRow({ id }: { id: string }): React.JSX.Element | null {
 
   return (
     <>
-      <div
-        role="button"
-        tabIndex={0}
+      <PressTarget
+        onPress={reveal}
         data-id={id}
         data-outcome={sender.outcome ?? undefined}
         data-tone={senderTone(sender.outcome)}
@@ -64,15 +63,9 @@ export function SenderRow({ id }: { id: string }): React.JSX.Element | null {
         aria-haspopup="dialog"
         aria-expanded={open}
         title={title}
-        onClick={reveal}
-        onKeyDown={(event) => {
-          if (!activatesRow(event)) return;
-          event.preventDefault();
-          reveal();
-        }}
       >
         <ReportSentence Glyph={Glyph} {...sentence} />
-      </div>
+      </PressTarget>
       <SenderPeek sender={sender} open={open} onClose={() => setOpen(false)} />
     </>
   );

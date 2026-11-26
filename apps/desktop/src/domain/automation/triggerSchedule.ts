@@ -16,7 +16,12 @@ import type {
   AutomationTrigger,
   AutomationTriggerInput
 } from "@/api/types";
-import { daysPhrase, everyPhrase, intervalOf } from "@/domain/automation/cadence";
+import { daysPhrase, everyPhrase, intervalOf, INTERVAL_UNIT } from "@/domain/automation/cadence";
+import {
+  AUTOMATION_CONDITION_KIND,
+  AUTOMATION_EVENT_TYPE,
+  AUTOMATION_TRIGGER_TYPE
+} from "@/lib/protocolValues/automations";
 
 type ComparisonInput = Extract<AutomationConditionInput, { kind: "compare" }>;
 export type ConditionOperand =
@@ -37,7 +42,14 @@ export const shownOperand = (operand: ConditionOperand): JsonValue =>
 const operandOf = (value: JsonValue | undefined): ConditionOperand =>
   value === undefined ? NO_OPERAND : givenOperand(value);
 
-type ScheduleKind = "at" | "every" | "event" | "idle" | "count";
+export const SCHEDULE_KIND = {
+  at: "at",
+  every: "every",
+  event: "event",
+  idle: "idle",
+  count: "count"
+} as const;
+type ScheduleKind = (typeof SCHEDULE_KIND)[keyof typeof SCHEDULE_KIND];
 const DEFAULT_EVENT_TYPE: AutomationEventType = "wiki.changed";
 
 export interface Schedule {
@@ -87,10 +99,13 @@ function conditionToForm(
     return { conditions: [], nestedCondition: null };
   }
   const condition = normalizeCondition(input);
-  if (condition.kind === "compare") {
+  if (condition.kind === AUTOMATION_CONDITION_KIND.compare) {
     return { conditions: [conditionRow(condition)], nestedCondition: null };
   }
-  if (condition.kind === "and" && condition.conditions.every(isComparison)) {
+  if (
+    condition.kind === AUTOMATION_CONDITION_KIND.and &&
+    condition.conditions.every(isComparison)
+  ) {
     return {
       conditions: condition.conditions.map(conditionRow),
       nestedCondition: null
@@ -121,17 +136,17 @@ function normalizeCondition(
   input: AutomationCondition | AutomationConditionInput
 ): AutomationCondition {
   switch (input.kind) {
-    case "compare":
+    case AUTOMATION_CONDITION_KIND.compare:
       return {
         kind: input.kind,
         field: input.field,
         op: input.op,
         ...(input.value === undefined ? {} : { value: input.value })
       };
-    case "not":
+    case AUTOMATION_CONDITION_KIND.not:
       return { kind: input.kind, condition: normalizeCondition(input.condition) };
-    case "and":
-    case "or":
+    case AUTOMATION_CONDITION_KIND.and:
+    case AUTOMATION_CONDITION_KIND.or:
       return {
         kind: input.kind,
         conditions: input.conditions.map(normalizeCondition)
@@ -142,12 +157,12 @@ function normalizeCondition(
 function isComparison(
   condition: AutomationCondition
 ): condition is Extract<AutomationCondition, { kind: "compare" }> {
-  return condition.kind === "compare";
+  return condition.kind === AUTOMATION_CONDITION_KIND.compare;
 }
 
 export function scheduleFromTrigger(t: AutomationTrigger | AutomationTriggerInput): Schedule {
   const base = { ...DEFAULT_SCHEDULE, id: t.id ?? null };
-  if (t.type === "time" && t.every) {
+  if (t.type === AUTOMATION_TRIGGER_TYPE.time && t.every) {
     return {
       ...base,
       kind: "every",
@@ -157,10 +172,10 @@ export function scheduleFromTrigger(t: AutomationTrigger | AutomationTriggerInpu
       end: t.end ?? ""
     };
   }
-  if (t.type === "time" && t.at) {
+  if (t.type === AUTOMATION_TRIGGER_TYPE.time && t.at) {
     return { ...base, kind: "at", at: t.at, on: t.on ?? "", days: t.days ?? "" };
   }
-  if (t.type === "event") {
+  if (t.type === AUTOMATION_TRIGGER_TYPE.event) {
     return {
       ...base,
       kind: "event",
@@ -178,14 +193,14 @@ export function scheduleFromTrigger(t: AutomationTrigger | AutomationTriggerInpu
       runOnlyIf: t.run_only_if ?? ""
     };
   }
-  if (t.type === "idle") {
+  if (t.type === AUTOMATION_TRIGGER_TYPE.idle) {
     return {
       ...base,
       kind: "idle",
       idleMinutes: t.idle_minutes != null ? String(t.idle_minutes) : base.idleMinutes
     };
   }
-  if (t.type === "count") {
+  if (t.type === AUTOMATION_TRIGGER_TYPE.count) {
     return { ...base, kind: "count", everyN: t.every_n != null ? String(t.every_n) : base.everyN };
   }
   return base;
@@ -196,9 +211,9 @@ export function triggerFromSchedule(s: Schedule): AutomationTriggerInput {
 }
 
 function triggerInput(s: Schedule): AutomationTriggerInput {
-  if (s.kind === "idle") return { type: "idle", idle_minutes: Number(s.idleMinutes) };
-  if (s.kind === "count") return { type: "count", every_n: Number(s.everyN) };
-  if (s.kind === "event") {
+  if (s.kind === SCHEDULE_KIND.idle) return { type: "idle", idle_minutes: Number(s.idleMinutes) };
+  if (s.kind === SCHEDULE_KIND.count) return { type: "count", every_n: Number(s.everyN) };
+  if (s.kind === SCHEDULE_KIND.event) {
     const lead = s.lead.trim();
     const condition = conditionFromForm(s);
     const runOnlyIf = s.runOnlyIf.trim();
@@ -209,16 +224,18 @@ function triggerInput(s: Schedule): AutomationTriggerInput {
     return {
       type: "event",
       event_type: s.event,
-      ...(s.event === "event_approaching" && leadMinutes !== undefined
+      ...(s.event === AUTOMATION_EVENT_TYPE.eventApproaching && leadMinutes !== undefined
         ? { lead_minutes: leadMinutes }
         : {}),
-      ...(s.event === "mcp.event" && s.mcpEvent !== null ? { mcp_event: s.mcpEvent } : {}),
+      ...(s.event === AUTOMATION_EVENT_TYPE.mcpEvent && s.mcpEvent !== null
+        ? { mcp_event: s.mcpEvent }
+        : {}),
       ...(kept === undefined ? {} : { condition: kept }),
       ...(sentence === undefined ? {} : { run_only_if: sentence })
     };
   }
   const days = s.days.trim();
-  if (s.kind === "every") {
+  if (s.kind === SCHEDULE_KIND.every) {
     return {
       type: "time",
       every: s.every.trim(),
@@ -237,7 +254,7 @@ function relativeDay(iso: string, now: Date): string | null {
 }
 
 export function scheduleLabel(s: Schedule, nextRunAt?: string | null): string {
-  if (s.kind !== "event") return triggerHeadline(s, nextRunAt);
+  if (s.kind !== SCHEDULE_KIND.event) return triggerHeadline(s, nextRunAt);
   const conditionCount =
     s.nestedCondition === undefined
       ? s.conditions.filter((row) => row.field.trim() && row.op).length
@@ -247,9 +264,11 @@ export function scheduleLabel(s: Schedule, nextRunAt?: string | null): string {
 }
 
 export function triggerHeadline(s: Schedule, nextRunAt?: string | null): string {
-  if (s.kind === "idle") return AUTOMATION_ACTIVITY_TRIGGERS.idle.summary(Number(s.idleMinutes));
-  if (s.kind === "count") return AUTOMATION_ACTIVITY_TRIGGERS.count.summary(Number(s.everyN));
-  if (s.kind === "at") {
+  if (s.kind === SCHEDULE_KIND.idle)
+    return AUTOMATION_ACTIVITY_TRIGGERS.idle.summary(Number(s.idleMinutes));
+  if (s.kind === SCHEDULE_KIND.count)
+    return AUTOMATION_ACTIVITY_TRIGGERS.count.summary(Number(s.everyN));
+  if (s.kind === SCHEDULE_KIND.at) {
     if (s.on) return `${s.on} at ${wallClockWords(s.at)}`;
     if (!s.days.trim()) {
       const day = nextRunAt ? relativeDay(nextRunAt, new Date()) : null;
@@ -258,10 +277,10 @@ export function triggerHeadline(s: Schedule, nextRunAt?: string | null): string 
     const days = daysPhrase(s.days);
     return `${days ? `${days.charAt(0).toUpperCase()}${days.slice(1)}` : "Every day"} at ${wallClockWords(s.at)}`;
   }
-  if (s.kind === "every") {
+  if (s.kind === SCHEDULE_KIND.every) {
     const interval = intervalOf(s.every);
     const base = interval ? everyPhrase(interval) : `Every ${s.every}`;
-    const windowed = (s.start || s.end) && interval?.unit !== "days";
+    const windowed = (s.start || s.end) && interval?.unit !== INTERVAL_UNIT.days;
     const win = windowed
       ? `, ${wallClockWords(s.start || "00:00")}–${wallClockWords(s.end || "24:00")}`
       : "";
@@ -272,22 +291,27 @@ export function triggerHeadline(s: Schedule, nextRunAt?: string | null): string 
 }
 
 function eventPhrase(s: Schedule): string {
-  if (s.event === "event_approaching") {
+  if (s.event === AUTOMATION_EVENT_TYPE.eventApproaching) {
     const lead = s.lead.trim();
     return lead ? `${lead} minutes before a calendar event` : "Before a calendar event";
   }
-  if (s.event === "mcp.event" && s.mcpEvent !== null) {
+  if (s.event === AUTOMATION_EVENT_TYPE.mcpEvent && s.mcpEvent !== null) {
     return `${s.mcpEvent.server}: ${appEventLabel(s.mcpEvent.event)}`;
   }
   return AUTOMATION_EVENTS[s.event].label;
 }
 
 export function isRuntimeTriggerType(type: AutomationTriggerInput["type"]): boolean {
-  return type === "time" || type === "event" || type === "idle" || type === "count";
+  return (
+    type === AUTOMATION_TRIGGER_TYPE.time ||
+    type === AUTOMATION_TRIGGER_TYPE.event ||
+    type === AUTOMATION_TRIGGER_TYPE.idle ||
+    type === AUTOMATION_TRIGGER_TYPE.count
+  );
 }
 
 export function triggerKind(s: Schedule): AutomationTriggerInput["type"] {
-  return s.kind === "at" || s.kind === "every" ? "time" : s.kind;
+  return s.kind === SCHEDULE_KIND.at || s.kind === SCHEDULE_KIND.every ? "time" : s.kind;
 }
 
 export function runtimeTriggersOnly(s: Schedule): boolean {
@@ -298,13 +322,14 @@ export function runtimeTriggersOnly(s: Schedule): boolean {
 }
 
 export function scheduleValid(s: Schedule): boolean {
-  if (s.kind === "every") return parseIntervalMinutes(s.every) !== undefined;
-  if (s.kind === "event") {
+  if (s.kind === SCHEDULE_KIND.every) return parseIntervalMinutes(s.every) !== undefined;
+  if (s.kind === SCHEDULE_KIND.event) {
     const lead = s.lead.trim();
-    return s.event !== "event_approaching" || !lead || /^\d+$/.test(lead);
+    return s.event !== AUTOMATION_EVENT_TYPE.eventApproaching || !lead || /^\d+$/.test(lead);
   }
-  if (s.kind === "idle") return /^\d+$/.test(s.idleMinutes.trim()) && Number(s.idleMinutes) >= 1;
-  if (s.kind === "count") return /^\d+$/.test(s.everyN.trim()) && Number(s.everyN) >= 1;
+  if (s.kind === SCHEDULE_KIND.idle)
+    return /^\d+$/.test(s.idleMinutes.trim()) && Number(s.idleMinutes) >= 1;
+  if (s.kind === SCHEDULE_KIND.count) return /^\d+$/.test(s.everyN.trim()) && Number(s.everyN) >= 1;
   if (s.on) {
     return parseCalendarDay(s.on) !== undefined && !s.days;
   }
@@ -319,13 +344,22 @@ export function triggerSummary(s: Schedule, nextRunAt?: string | null): string {
 export const RUN_ONLY_IF_MAX = 300;
 
 export function hasOldCondition(row: Schedule): boolean {
-  return row.kind === "event" && (row.conditions.length > 0 || row.nestedCondition !== undefined);
+  return (
+    row.kind === SCHEDULE_KIND.event &&
+    (row.conditions.length > 0 || row.nestedCondition !== undefined)
+  );
 }
 
+export const KEPT_CONDITION_KIND = {
+  tooLong: "too_long",
+  unreadable: "unreadable",
+  sentence: "sentence"
+} as const;
+
 export type KeptCondition =
-  | { readonly kind: "sentence"; readonly sentence: string }
-  | { readonly kind: "unreadable" }
-  | { readonly kind: "too_long" };
+  | { readonly kind: typeof KEPT_CONDITION_KIND.sentence; readonly sentence: string }
+  | { readonly kind: typeof KEPT_CONDITION_KIND.unreadable }
+  | { readonly kind: typeof KEPT_CONDITION_KIND.tooLong };
 
 export function keepOldCondition(sentence: string, old: AutomationOldCondition): KeptCondition {
   if (!old.readable) return { kind: "unreadable" };

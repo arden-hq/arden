@@ -1,4 +1,9 @@
-import { agentVerb, workflowStopReason, type SenderRowModel } from "@/domain/chat/senders";
+import {
+  agentVerb,
+  workflowStopReason,
+  type SenderRowModel,
+  SENDER_KIND
+} from "@/domain/chat/senders";
 
 export interface ReportSentenceModel {
   readonly name: string;
@@ -23,7 +28,10 @@ export function senderReportSentence(
     };
   return {
     name: name || sender.label,
-    verb: sender.kind === "automation" && sender.outcome === null ? "started" : agentVerb(sender),
+    verb:
+      sender.kind === SENDER_KIND.automation && sender.outcome === null
+        ? "started"
+        : agentVerb(sender),
     why: null
   };
 }

@@ -1,13 +1,13 @@
 import { motion, useReducedMotionConfig } from "motion/react";
 import { ROUTE_FADE_TRANSITION, EXIT_FAST, MOTION } from "@/lib/motion/tokens";
-import type { WorkState } from "@/domain/work/workState";
+import { type WorkState, WORK_STATE } from "@/domain/work/workState";
 import { TaskStateGlyph } from "@/components/domain/TaskStateGlyph";
 
 export function StateMark({ state }: { state?: WorkState }): React.JSX.Element {
   return (
     <span
       className="task-peek__mark"
-      data-working={state === "working" ? "true" : undefined}
+      data-working={state === WORK_STATE.working ? "true" : undefined}
       aria-hidden
     >
       <TaskStateGlyph state={state} />

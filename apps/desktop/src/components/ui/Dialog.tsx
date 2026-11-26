@@ -46,7 +46,6 @@ export interface DialogProps {
   fullHeight?: boolean;
   header?: DialogHeader | undefined;
   footer?: ReactNode;
-  /** Sits at the footer's start edge, apart from the footer's actions. */
   footerStart?: ReactNode;
   scroll?: boolean;
   body?: "content" | "review";

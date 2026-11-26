@@ -50,7 +50,6 @@ export function landingTurns(): { begin: () => () => boolean; cancel: () => void
   };
 }
 
-/** The engine skips shorter finds across all chats. */
 export const ALL_CHATS_MIN_CHARS = 2;
 
 export function snippetSegments(

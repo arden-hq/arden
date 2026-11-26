@@ -12,12 +12,23 @@ import {
 import { useStore } from "@/stores";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { useSubscription } from "@/lib/react/useSubscription";
+import {
+  SESSION_PERMISSION_KIND,
+  SESSION_PERMISSION_TOOL_SCOPE
+} from "@/lib/protocolValues/permissions";
+
+const PERMISSION_STATE_KIND = {
+  ready: "ready",
+  error: "error",
+  loading: "loading",
+  saving: "saving"
+} as const;
 
 type PermissionState =
-  | { kind: "loading" }
-  | { kind: "error" }
-  | { kind: "ready"; permission: SessionPermission }
-  | { kind: "saving"; permission: SessionPermission };
+  | { kind: typeof PERMISSION_STATE_KIND.loading }
+  | { kind: typeof PERMISSION_STATE_KIND.error }
+  | { kind: typeof PERMISSION_STATE_KIND.ready; permission: SessionPermission }
+  | { kind: typeof PERMISSION_STATE_KIND.saving; permission: SessionPermission };
 
 interface HeldPermission {
   readonly request: string;
@@ -61,14 +72,15 @@ export function useChatPermission(sessionId: string | null): {
 
   const permission = "permission" in state ? state.permission : undefined;
   const savedMode =
-    permission?.kind === "chat" || permission?.kind === "inherited"
+    permission?.kind === SESSION_PERMISSION_KIND.chat ||
+    permission?.kind === SESSION_PERMISSION_KIND.inherited
       ? (permission.approval_mode ?? DEFAULT_APPROVAL_MODE)
       : DEFAULT_APPROVAL_MODE;
   const mode = savedMode;
   const lock = permissionLock(sessionId, state);
   const setMode = (next: ChatApprovalMode) => {
     if (lock !== undefined || next === mode) return;
-    if (sessionId === null || permission?.kind !== "chat") return;
+    if (sessionId === null || permission?.kind !== SESSION_PERMISSION_KIND.chat) return;
     const current = ++generation.current;
     setState({ kind: "saving", permission });
     void setSessionPermission(sessionId, next).then(
@@ -96,11 +108,12 @@ export function useChatPermission(sessionId: string | null): {
 
 function permissionLock(sessionId: string | null, state: PermissionState): string | undefined {
   if (sessionId === null) return "No chat is open.";
-  if (state.kind === "loading") return "Permissions are not ready yet.";
-  if (state.kind === "error") return "Permissions unavailable. Reopen this Chat to retry.";
-  if (state.kind === "saving") return "Saving permissions…";
-  if (state.permission.kind === "chat") return undefined;
-  if (state.permission.kind === "inherited") {
+  if (state.kind === PERMISSION_STATE_KIND.loading) return "Permissions are not ready yet.";
+  if (state.kind === PERMISSION_STATE_KIND.error)
+    return "Permissions unavailable. Reopen this Chat to retry.";
+  if (state.kind === PERMISSION_STATE_KIND.saving) return "Saving permissions…";
+  if (state.permission.kind === SESSION_PERMISSION_KIND.chat) return undefined;
+  if (state.permission.kind === SESSION_PERMISSION_KIND.inherited) {
     const mode = state.permission.approval_mode;
     return `${mode === undefined ? "Ask if unsure" : approvalModeOf(mode).label}. Managed by the parent Chat.`;
   }
@@ -117,7 +130,7 @@ function permissionLock(sessionId: string | null, state: PermissionState): strin
     agent_code: "Code agent"
   };
   const label = labels[permission.tool_scope] ?? permission.tool_scope;
-  if (permission.tool_scope === "space") {
+  if (permission.tool_scope === SESSION_PERMISSION_TOOL_SCOPE.space) {
     const mode =
       permission.approval_mode === undefined
         ? ""

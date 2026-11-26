@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/Button";
 import { composerSectionMotion } from "@/features/chat/lib/composerMotion";
 import { ICON } from "@/lib/theme/icons";
 
-type RailTone = "plain" | "accent";
+const RAIL_TONE = { plain: "plain", accent: "accent" } as const;
+type RailTone = (typeof RAIL_TONE)[keyof typeof RAIL_TONE];
 
 export function ComposerRailItem({
   tone = "plain",
@@ -19,7 +20,7 @@ export function ComposerRailItem({
 }: {
   tone?: RailTone;
   icon?: ReactNode;
-  leading?: "glyph";
+  leading?: ComposerRailItemLeading;
   role?: "status";
   onClose?: () => void;
   closeLabel?: string;
@@ -31,11 +32,11 @@ export function ComposerRailItem({
       {...composerSectionMotion(reducedMotion)}
       role={role}
       data-tone={tone}
-      data-lead={icon || leading === "glyph" ? "glyph" : "text"}
+      data-lead={icon || leading === COMPOSER_RAIL_ITEM_LEADING.glyph ? "glyph" : "text"}
       className={clsx(
         "board-composer__rail flex min-w-0 items-center gap-2 text-xs",
-        tone === "accent" && "text-accent-strong bg-accent-soft/40",
-        tone === "plain" && "text-muted"
+        tone === RAIL_TONE.accent && "text-accent-strong bg-accent-soft/40",
+        tone === RAIL_TONE.plain && "text-muted"
       )}
     >
       {icon}
@@ -50,3 +51,7 @@ export function ComposerRailItem({
     </motion.div>
   );
 }
+
+const COMPOSER_RAIL_ITEM_LEADING = { glyph: "glyph" } as const;
+type ComposerRailItemLeading =
+  (typeof COMPOSER_RAIL_ITEM_LEADING)[keyof typeof COMPOSER_RAIL_ITEM_LEADING];

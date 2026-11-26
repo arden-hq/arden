@@ -1,3 +1,4 @@
+import type { ValueTable } from "@/lib/valueTable";
 import type {
   ModelEndpoint,
   ModelEndpointDraft,
@@ -6,6 +7,14 @@ import type {
   ModelEndpointSaveResult
 } from "@arden-hq/protocol/model-endpoints";
 import { keyAuth, sameOrigin } from "@/features/settings/lib/endpointCheck";
+import {
+  MODEL_ENDPOINT_AUTH_INFO_KIND,
+  MODEL_ENDPOINT_FORMAT,
+  MODEL_ENDPOINT_HEALTH_REASON,
+  MODEL_ENDPOINT_HEALTH_STATE,
+  MODEL_ENDPOINT_KIND,
+  MODEL_ENDPOINT_SAVE_RESULT
+} from "@/lib/protocolValues/model-endpoints";
 
 export const ENDPOINT_PRESETS = {
   openrouter: {
@@ -21,8 +30,16 @@ type EndpointPreset = keyof typeof ENDPOINT_PRESETS;
 
 export type EndpointService = EndpointPreset | "custom";
 
+export const ENDPOINT_SERVICE: ValueTable<EndpointService> = {
+  custom: "custom",
+  openrouter: "openrouter",
+  jev: "jev"
+};
+
 export const endpointServices = (kind: ModelEndpointKind): ReadonlyArray<EndpointService> =>
-  kind === "decision" ? ["jev", "openrouter", "custom"] : ["openrouter", "custom"];
+  kind === MODEL_ENDPOINT_KIND.decision
+    ? ["jev", "openrouter", "custom"]
+    : ["openrouter", "custom"];
 
 export type DecisionFormat = "openai-decisions" | "systemone" | "openrouter-decisions";
 
@@ -35,6 +52,15 @@ export type EndpointCheck =
   | { readonly kind: "refused" }
   | { readonly kind: "format" }
   | { readonly kind: "unreachable" };
+
+export const ENDPOINT_CHECK_KIND: ValueTable<EndpointCheck["kind"]> = {
+  format: "format",
+  unreachable: "unreachable",
+  works: "works",
+  empty: "empty",
+  checking: "checking",
+  refused: "refused"
+};
 
 export interface EndpointForm {
   readonly url: string;
@@ -49,12 +75,12 @@ export interface EndpointForm {
 }
 
 function serviceOf(kind: ModelEndpointKind, saved: ModelEndpoint): EndpointService {
-  if (saved.format === "openrouter-decisions") return "openrouter";
+  if (saved.format === MODEL_ENDPOINT_FORMAT.openrouterDecisions) return "openrouter";
   const preset = endpointServices(kind).find(
     (service): service is EndpointPreset =>
-      service !== "custom" &&
+      service !== ENDPOINT_SERVICE.custom &&
       sameOrigin(saved.baseUrl, ENDPOINT_PRESETS[service].url) &&
-      (kind === "search" || saved.format === ENDPOINT_PRESETS[service].format)
+      (kind === MODEL_ENDPOINT_KIND.search || saved.format === ENDPOINT_PRESETS[service].format)
   );
   return preset ?? "custom";
 }
@@ -68,7 +94,7 @@ function withEndpointPreset(
   return {
     ...form,
     url: selected.url,
-    model: kind === "search" ? "openai/text-embedding-3-small" : selected.model,
+    model: kind === MODEL_ENDPOINT_KIND.search ? "openai/text-embedding-3-small" : selected.model,
     format: selected.format,
     service: preset,
     header: false,
@@ -84,8 +110,9 @@ export function withEndpointService(
   service: EndpointService,
   saved: ModelEndpoint | null
 ): EndpointForm {
-  if (service !== "custom") return withEndpointPreset(form, kind, service);
-  if (saved !== null && serviceOf(kind, saved) === "custom") return openForm(kind, saved);
+  if (service !== ENDPOINT_SERVICE.custom) return withEndpointPreset(form, kind, service);
+  if (saved !== null && serviceOf(kind, saved) === ENDPOINT_SERVICE.custom)
+    return openForm(kind, saved);
   return {
     ...form,
     url: "",
@@ -115,9 +142,10 @@ export function openForm(kind: ModelEndpointKind, saved: ModelEndpoint | null): 
     ...blank,
     url: saved.baseUrl,
     model: saved.model,
-    header: saved.auth.kind === "header",
-    headerName: saved.auth.kind === "header" ? saved.auth.name : blank.headerName,
-    format: saved.format === "openai-embeddings" ? "systemone" : saved.format,
+    header: saved.auth.kind === MODEL_ENDPOINT_AUTH_INFO_KIND.header,
+    headerName:
+      saved.auth.kind === MODEL_ENDPOINT_AUTH_INFO_KIND.header ? saved.auth.name : blank.headerName,
+    format: saved.format === MODEL_ENDPOINT_FORMAT.openaiEmbeddings ? "systemone" : saved.format,
     service: serviceOf(kind, saved)
   };
 }
@@ -132,7 +160,7 @@ export function draftOf(
   if (url === "" || model === "") return undefined;
   const auth = authOf(form, saved);
   if (auth === undefined) return undefined;
-  return kind === "search"
+  return kind === MODEL_ENDPOINT_KIND.search
     ? { baseUrl: url, format: "openai-embeddings", model, input: "text", auth }
     : { baseUrl: url, format: form.format, model, input: "text+image", auth };
 }
@@ -145,7 +173,7 @@ function authOf(
     const name = form.headerName.trim();
     if (form.headerValue !== "" && name !== "")
       return { kind: "header", name, value: form.headerValue };
-    return saved?.auth.kind === "header" &&
+    return saved?.auth.kind === MODEL_ENDPOINT_AUTH_INFO_KIND.header &&
       saved.auth.name === name &&
       sameOrigin(saved.baseUrl, form.url)
       ? { kind: "keep" }
@@ -154,22 +182,22 @@ function authOf(
   return keyAuth({ key: form.key, url: form.url, savedKeyAt: savedKeyAt(saved) });
 }
 
-/** The address a saved endpoint's key was saved for; undefined when it has none. */
 export const savedKeyAt = (saved: ModelEndpoint | null): string | undefined =>
-  saved?.auth.kind === "bearer" ? saved.baseUrl : undefined;
+  saved?.auth.kind === MODEL_ENDPOINT_AUTH_INFO_KIND.bearer ? saved.baseUrl : undefined;
 
 export function checkOf(result: ModelEndpointSaveResult): EndpointCheck {
   switch (result.result) {
-    case "saved":
+    case MODEL_ENDPOINT_SAVE_RESULT.saved:
       return { kind: "works", input: result.endpoint.input };
-    case "key_refused":
+    case MODEL_ENDPOINT_SAVE_RESULT.keyRefused:
       return { kind: "refused" };
-    case "wrong_format":
+    case MODEL_ENDPOINT_SAVE_RESULT.wrongFormat:
       return { kind: "format" };
-    case "unreachable":
+    case MODEL_ENDPOINT_SAVE_RESULT.unreachable:
       return { kind: "unreachable" };
   }
 }
 
 export const keyRefused = (endpoint: ModelEndpoint | null): boolean =>
-  endpoint?.health.state === "failing" && endpoint.health.reason === "key_refused";
+  endpoint?.health.state === MODEL_ENDPOINT_HEALTH_STATE.failing &&
+  endpoint.health.reason === MODEL_ENDPOINT_HEALTH_REASON.keyRefused;

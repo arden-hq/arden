@@ -1,4 +1,6 @@
 import type { ServerEvent } from "@arden-hq/protocol";
+import { TOOL_CALL_OUTPUT_STREAM } from "@/lib/protocolValues/chat";
+import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
 
 const STREAMED_DELTA_TYPES = [
   "TEXT_MESSAGE_CONTENT",
@@ -26,26 +28,26 @@ export function queueStreamedDelta(queue: StreamedDelta[], event: StreamedDelta)
 function joinDeltas(last: StreamedDelta, next: StreamedDelta): StreamedDelta | undefined {
   if (last.replay !== next.replay) return undefined;
   switch (next.type) {
-    case "TEXT_MESSAGE_CONTENT":
-    case "REASONING_MESSAGE_CONTENT":
+    case SERVER_EVENT_TYPE.TEXT_MESSAGE_CONTENT:
+    case SERVER_EVENT_TYPE.REASONING_MESSAGE_CONTENT:
       return last.type === next.type && last.message_id === next.message_id
         ? { ...last, delta: last.delta + next.delta }
         : undefined;
-    case "TOOL_CALL_ARGS":
+    case SERVER_EVENT_TYPE.TOOL_CALL_ARGS:
       return last.type === next.type &&
         last.tool_call_id === next.tool_call_id &&
         last.execution === next.execution
         ? { ...last, delta: last.delta + next.delta }
         : undefined;
-    case "TOOL_CALL_OUTPUT_DELTA":
+    case SERVER_EVENT_TYPE.TOOL_CALL_OUTPUT_DELTA:
       return last.type === next.type &&
-        next.stream === "stdout" &&
-        last.stream === "stdout" &&
+        next.stream === TOOL_CALL_OUTPUT_STREAM.stdout &&
+        last.stream === TOOL_CALL_OUTPUT_STREAM.stdout &&
         last.tool_call_id === next.tool_call_id &&
         last.execution === next.execution
         ? { ...last, delta: last.delta + next.delta }
         : undefined;
-    case "TOOL_CALL_PROGRESS":
+    case SERVER_EVENT_TYPE.TOOL_CALL_PROGRESS:
       return undefined;
   }
 }

@@ -12,13 +12,13 @@ const { bindGuest } = require("./browser-guest-binding.cjs");
 const { loadUntilReady } = require("./browser-page-load.cjs");
 const { BrowserViewSync } = require("./browser-view-sync.cjs");
 const {
-  TAB_OWNER,
   agentOwnsKeyboard,
   newTabRecord,
   pagePreferences,
   publicTab,
   syncMenuShortcuts
 } = require("./browser-tab.cjs");
+const { TAB_OWNER } = require("./browser-tab-values.cjs");
 
 /** @typedef {import("./browser-tab.cjs").BrowserTab} BrowserTab */
 /** @typedef {import("./browser-tab.cjs").AgentPointer} AgentPointer */

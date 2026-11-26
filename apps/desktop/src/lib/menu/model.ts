@@ -30,15 +30,21 @@ export type MenuSubmenu = {
   children: readonly MenuAction[];
 };
 
-export type MenuSeparator = { id: string; type: "separator" };
+export const MENU_DIVIDER_TYPE = {
+  heading: "heading",
+  separator: "separator",
+  field: "field"
+} as const;
 
-type MenuHeading = { id: string; type: "heading"; label: string };
+export type MenuSeparator = { id: string; type: typeof MENU_DIVIDER_TYPE.separator };
 
-type MenuField = { id: string; type: "field"; node: ReactNode };
+type MenuHeading = { id: string; type: typeof MENU_DIVIDER_TYPE.heading; label: string };
+
+type MenuField = { id: string; type: typeof MENU_DIVIDER_TYPE.field; node: ReactNode };
 
 export type MenuEntry = MenuAction | MenuSubmenu | MenuSeparator | MenuHeading | MenuField;
 
-export type MenuDivider = Extract<MenuEntry, { type: string }>;
+export type MenuDivider = MenuSeparator | MenuHeading | MenuField;
 
 export function isDivider(entry: MenuEntry): entry is MenuDivider {
   return "type" in entry;

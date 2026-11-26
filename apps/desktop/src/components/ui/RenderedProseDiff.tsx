@@ -6,8 +6,11 @@ import { wordDiffMarks } from "@/components/ui/wordDiffMarks";
 import {
   buildDiffLineGroups,
   type DiffReviewFile,
-  type DiffReviewLayout
+  type DiffReviewLayout,
+  DIFF_LINE_GROUP_KIND
 } from "@/components/ui/diffReviewTypes";
+import { WORD_DIFF_CHANGE } from "@/components/ui/DiffMarkValues";
+import { RELATIVE_SIDE, type RelativeSide } from "@/lib/relativeSide";
 
 interface ChangedPair {
   before: string;
@@ -17,7 +20,7 @@ interface ChangedPair {
 function changedPairs(before: string, after: string): ChangedPair[] {
   const pairs: ChangedPair[] = [];
   for (const group of buildDiffLineGroups(before, after)) {
-    if (group.kind !== "changed") continue;
+    if (group.kind !== DIFF_LINE_GROUP_KIND.changed) continue;
     const count = Math.max(group.beforeLines.length, group.afterLines.length);
     for (let index = 0; index < count && pairs.length < 4; index += 1) {
       const beforeLine = group.beforeLines[index] ?? "";
@@ -29,22 +32,22 @@ function changedPairs(before: string, after: string): ChangedPair[] {
   return pairs;
 }
 
-function ChangeSummary({ side, pairs }: { side: "before" | "after"; pairs: ChangedPair[] }) {
+function ChangeSummary({ side, pairs }: { side: RelativeSide; pairs: ChangedPair[] }) {
   if (pairs.length === 0) return null;
-  const change = side === "before" ? "removed" : "added";
+  const change = side === RELATIVE_SIDE.before ? WORD_DIFF_CHANGE.removed : WORD_DIFF_CHANGE.added;
   return (
     <div
-      aria-label={side === "before" ? "Removed wording" : "Added wording"}
+      aria-label={side === RELATIVE_SIDE.before ? "Removed wording" : "Added wording"}
       className={clsx(
         "diff-layout__summary border-l-2 text-xs leading-relaxed text-muted",
-        change === "added" ? "border-ok/70" : "border-bad/60"
+        change === WORD_DIFF_CHANGE.added ? "border-ok/70" : "border-bad/60"
       )}
     >
       {pairs.map((pair, index) => (
         <div key={`${side}:${index}`} className="break-words">
           {wordDiffMarks(
-            side === "before" ? pair.before : pair.after,
-            side === "before" ? pair.after : pair.before,
+            side === RELATIVE_SIDE.before ? pair.before : pair.after,
+            side === RELATIVE_SIDE.before ? pair.after : pair.before,
             change,
             "font-mono text-xs"
           )}
@@ -59,15 +62,15 @@ function Version({
   file,
   pairs
 }: {
-  side: "before" | "after";
+  side: RelativeSide;
   file: DiffReviewFile;
   pairs: ChangedPair[];
 }) {
-  const label = side === "before" ? "Before changes" : "After changes";
+  const label = side === RELATIVE_SIDE.before ? "Before changes" : "After changes";
   return (
     <DiffPane
       label={label}
-      heading={side === "before" ? "Before" : "After"}
+      heading={side === RELATIVE_SIDE.before ? "Before" : "After"}
       summary={pairs.length > 0 && <ChangeSummary side={side} pairs={pairs} />}
     >
       <MarkdownDocument content={file.content} className="typeset-compact" />

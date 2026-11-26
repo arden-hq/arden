@@ -40,6 +40,8 @@
 .board-chat :is(.arden-button, .proposal-offer__disc, .board-capability__action) {
   font-size: var(--text-body);
   font-weight: var(--weight-medium);
+}
+.board-chat :is(.proposal-offer__disc, .board-capability__action) {
   column-gap: var(--space-1-5);
 }
 
@@ -57,8 +59,8 @@
 
 .board-chat .board-event {
   --event-pad-start: 0px;
+  --board-event-start: 0px;
   inline-size: fit-content;
-  margin-inline-start: 0;
   text-align: start;
 }
 

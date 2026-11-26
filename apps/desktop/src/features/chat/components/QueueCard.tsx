@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/Button";
 import { withFileNames } from "@arden-hq/protocol/chat";
 import { isImeKey } from "@/lib/dom/keyboard";
 import { shortcutCaps } from "@/lib/shell/shortcuts";
@@ -38,6 +39,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
 import { useMirror } from "@/lib/react/useMirror";
+import { KEY } from "@/lib/dom/keys";
 
 interface QueueCardProps {
   onEdit: (message: QueuedMessage) => void;
@@ -188,8 +190,8 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
       >
         <motion.div animate={stackBump} className="board-queue-stack__deck">
           {isTouch && stackExpanded && (
-            <button
-              type="button"
+            <Button
+              variant="bare"
               className="board-queue-stack__gutter board-queue-stack__collapse"
               onPointerDown={(event) => event.stopPropagation()}
               onClick={(event) => {
@@ -200,7 +202,7 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
               title="Collapse queued messages"
             >
               <ChevronDown size={ICON.MD} />
-            </button>
+            </Button>
           )}
 
           <AnimatePresence initial={false}>
@@ -231,7 +233,7 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
                   tabIndex={0}
                   onKeyDown={(event) => {
                     if (
-                      event.key !== "Enter" ||
+                      event.key !== KEY.enter ||
                       !(event.metaKey || event.ctrlKey) ||
                       event.shiftKey ||
                       event.altKey ||
@@ -281,21 +283,23 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
                       {message.images.length > 3 && <span>+{message.images.length - 3}</span>}
                     </span>
                   )}
-                  {index === 0 && message.status !== "failed" && (
+                  {index === 0 && message.status !== QUEUED_STATUS.failed && (
                     <MotionMark motion="queue" size={ICON.SM} className="text-muted" />
                   )}
                   <Tooltip
                     label={failedReasonOf(message)}
                     disabled={failedReasonOf(message) === ""}
                   >
-                    <strong className={message.status === "failed" ? "is-failed" : undefined}>
+                    <strong
+                      className={message.status === QUEUED_STATUS.failed ? "is-failed" : undefined}
+                    >
                       {content}
                     </strong>
                   </Tooltip>
-                  <span className="board-queue-stack__actions">
+                  <span className="board-queue-stack__actions arden-icon-row">
                     <Tooltip label="Send now" shortcut={shortcutCaps("steerRun")}>
-                      <button
-                        type="button"
+                      <Button
+                        variant="bare"
                         onPointerDown={(event) => event.stopPropagation()}
                         onClick={(event) => {
                           event.stopPropagation();
@@ -305,10 +309,10 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
                         aria-keyshortcuts="Meta+Enter Control+Enter"
                       >
                         <ArrowTurnForward size={ICON.SM} />
-                      </button>
+                      </Button>
                     </Tooltip>
-                    <button
-                      type="button"
+                    <Button
+                      variant="bare"
                       onPointerDown={(event) => event.stopPropagation()}
                       onClick={(event) => {
                         event.stopPropagation();
@@ -318,9 +322,9 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
                       title="Edit queued message"
                     >
                       <PencilEdit02 size={ICON.SM} />
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <Button
+                      variant="bare"
                       onPointerDown={(event) => event.stopPropagation()}
                       onClick={(event) => {
                         event.stopPropagation();
@@ -332,7 +336,7 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
                       title="Remove from queue"
                     >
                       <X size={ICON.SM} />
-                    </button>
+                    </Button>
                   </span>
                 </QueuePresenceArticle>
               );

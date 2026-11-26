@@ -72,17 +72,19 @@ export function DependentSettingHint({ children }: { children: ReactNode }): Rea
   );
 }
 
-type DataColumns =
-  | "connection"
-  | "account"
-  | "tool"
-  | "skill"
-  | "recipe"
-  | "archive"
-  | "file"
-  | "model"
-  | "place"
-  | "rule";
+const DATA_COLUMNS = {
+  connection: "connection",
+  account: "account",
+  tool: "tool",
+  skill: "skill",
+  recipe: "recipe",
+  archive: "archive",
+  file: "file",
+  model: "model",
+  place: "place",
+  rule: "rule"
+} as const;
+type DataColumns = (typeof DATA_COLUMNS)[keyof typeof DATA_COLUMNS];
 
 interface DataRowBase {
   columns: DataColumns;
@@ -98,14 +100,12 @@ interface DataRowBase {
   onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
 }
 
-/** A row that holds its own controls at its end. */
 interface DataRowWithEnd extends DataRowBase {
   end?: ReactNode;
   endKind?: EndKind;
   onOpen?: undefined;
 }
 
-/** The whole row is one button that opens its item (a dialog), so it holds no other control. */
 interface DataRowOpens extends DataRowBase {
   onOpen: () => void;
   end?: never;
@@ -128,9 +128,15 @@ export function SettingsDataRow({
   onKeyDown,
   onOpen
 }: DataRowWithEnd | DataRowOpens): React.JSX.Element {
-  const hasLead = columns === "connection" || columns === "archive" || columns === "rule";
-  const hasCell = columns !== "skill" && columns !== "archive";
-  const keepsEnd = columns !== "model" && columns !== "place" && columns !== "tool";
+  const hasLead =
+    columns === DATA_COLUMNS.connection ||
+    columns === DATA_COLUMNS.archive ||
+    columns === DATA_COLUMNS.rule;
+  const hasCell = columns !== DATA_COLUMNS.skill && columns !== DATA_COLUMNS.archive;
+  const keepsEnd =
+    columns !== DATA_COLUMNS.model &&
+    columns !== DATA_COLUMNS.place &&
+    columns !== DATA_COLUMNS.tool;
   return (
     <ListRow
       as={onOpen === undefined ? "div" : "button"}

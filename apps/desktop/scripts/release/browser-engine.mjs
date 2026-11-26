@@ -17,8 +17,8 @@ if (publish && process.env.GITHUB_REF_NAME !== `agent-browser-${source.version}`
   throw new Error("Publishing requires the matching agent-browser release tag");
 
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
-// The default macOS temp path can exceed sockaddr_un even with short names.
-const temporary = await mkdtemp("/tmp/arden-browser-engine-");
+const SOCKET_SAFE_TEMP_PREFIX = "/tmp/arden-browser-engine-";
+const temporary = await mkdtemp(SOCKET_SAFE_TEMP_PREFIX);
 const run = (command, args) => execFileSync(command, args, { cwd: temporary, stdio: "inherit" });
 try {
   run("git", ["init", "--quiet"]);

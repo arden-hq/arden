@@ -1,12 +1,15 @@
-import { sessionById, sessionByRef } from "@/stores/session-sets";
-import { standingGrantOf, type StandingGrant } from "@/domain/approval/approvalDecision";
+import { sessionById } from "@/stores/session-sets";
+import {
+  standingGrantOf,
+  type StandingGrant,
+  APPROVAL_DECISION
+} from "@/domain/approval/approvalDecision";
 import { Button } from "@/components/ui/Button";
 import { Textarea } from "@/components/ui/Textarea";
 import { Fact, FactList, FactValue } from "@/components/ui/FactList";
 import { useState, type ReactNode } from "react";
 import { EditableTitle } from "@/components/layout/EditableTitle";
 import { shortcutCaps } from "@/lib/shell/shortcuts";
-import { serverConfigRemote, serverModelsRemote } from "@/stores/server-lists";
 import { DateTime } from "effect";
 import type { ChatApprovalMode } from "@arden-hq/protocol/chat";
 import { ChevronDown } from "@/components/icons";
@@ -45,9 +48,9 @@ import {
   firstRunWords,
   type AutomationApproval,
   type AutomationCardRow,
-  type Destination
+  type Destination,
+  DESTINATION_KIND
 } from "@/domain/approval/automationApproval";
-import { pickModelName } from "@/components/domain/modelPickerOptions";
 import { ContextMenu } from "@/components/ui/ContextMenu";
 import { menuUnder, type MenuAt } from "@/components/ui/menuAt";
 import type { MenuEntry } from "@/lib/menu/model";
@@ -71,9 +74,12 @@ import {
   scheduleLabel,
   scheduleValid,
   triggerFromSchedule,
-  type Schedule
+  type Schedule,
+  SCHEDULE_KIND
 } from "@/domain/automation/triggerSchedule";
 import { MenuHeading } from "@/components/ui/MenuItem";
+import { DestinationName, ModelName } from "@/features/chat/automation/AutomationCardNames";
+import { AUTOMATION_HISTORY, AUTOMATION_TRIGGER_TYPE } from "@/lib/protocolValues/automations";
 
 type Dismiss = (reason: "approve" | "reject", run: () => void | Promise<void>) => void;
 
@@ -126,7 +132,8 @@ export function AutomationApprovalCard({
   const lead = eventLead(current);
   const triggers = cardTriggers(current);
   const firstRun = cardFirstRun(current, { afterMs: now, zone: DateTime.zoneMakeLocal() });
-  const history = current["history"] === "chat" ? "reads the chat" : "starts fresh each run";
+  const history =
+    current["history"] === AUTOMATION_HISTORY.chat ? "reads the chat" : "starts fresh each run";
   const model = typeof current["model"] === "string" ? current["model"] : null;
 
   const destinationEntries = useDestinationEntries({
@@ -241,7 +248,7 @@ export function AutomationApprovalCard({
                   edited={edited("mode")}
                   onReset={() => reset("mode")}
                   tab={tab}
-                  locked={destination.kind !== "own"}
+                  locked={destination.kind !== DESTINATION_KIND.own}
                   lockHint="set in its own chat"
                   value={modeValue(current, destination, requested, field("Action mode"))}
                   menuLabel="Action mode"
@@ -307,7 +314,7 @@ export function AutomationApprovalCard({
           </ApprovalSections>
         }
         onDecision={(decision) => {
-          if (decision !== "reject") create(standingGrantOf(decision));
+          if (decision !== APPROVAL_DECISION.reject) create(standingGrantOf(decision));
           else
             onDismissWith("reject", () =>
               respondToApproval(toolId, false, "", "none", approval.runId)
@@ -387,52 +394,21 @@ function FactRow({
   );
 }
 
+function currentMode(args: CallArguments): ChatApprovalMode {
+  const mode = args["approval_mode"];
+  return APPROVAL_MODES.find((entry) => entry.key === mode)?.key ?? "safe";
+}
+
 function EditedMark({ shown, onReset, tab }: { shown: boolean; onReset: () => void; tab: number }) {
   if (!shown) return null;
   return (
     <span className="approval-edit__edited">
       edited.{" "}
-      <button type="button" tabIndex={tab} onClick={onReset}>
+      <Button variant="bare" tabIndex={tab} onClick={onReset}>
         Reset
-      </button>
+      </Button>
     </span>
   );
-}
-
-function DestinationName({
-  destination,
-  chatName
-}: {
-  destination: Destination;
-  chatName: string | null;
-}) {
-  const named = useStore((state) =>
-    destination.kind === "chat"
-      ? (sessionByRef(state.sessions, destination.ref)?.name ?? destination.ref)
-      : null
-  );
-  switch (destination.kind) {
-    case "current":
-      return <>This chat{chatName ? `, ${chatName}` : ""}</>;
-    case "own":
-      return <>Its own chat</>;
-    case "chat":
-      return <>{named}</>;
-  }
-}
-
-function ModelName({ model }: { model: string | null }) {
-  const catalog = serverModelsRemote.useValue();
-  const background = serverConfigRemote.useValue()?.models.roles.background.modelId;
-  if (model !== null) return <>{pickModelName(model, catalog)}</>;
-  return (
-    <>{background ? `${pickModelName(background, catalog)}, Background` : "Background model"}</>
-  );
-}
-
-function currentMode(args: CallArguments): ChatApprovalMode {
-  const mode = args["approval_mode"];
-  return APPROVAL_MODES.find((entry) => entry.key === mode)?.key ?? "safe";
 }
 
 function modeValue(
@@ -441,13 +417,13 @@ function modeValue(
   requested: CallArguments,
   stated: string | undefined
 ): ReactNode {
-  if (destination.kind === "own") return approvalModeOf(currentMode(current)).label;
+  if (destination.kind === DESTINATION_KIND.own) return approvalModeOf(currentMode(current)).label;
   const unmoved = JSON.stringify(destinationOf(requested)) === JSON.stringify(destination);
   if (unmoved && stated !== undefined) return <MutedTail text={stated} />;
-  return destination.kind === "current" ? "Same as this chat" : "Same as that chat";
+  return destination.kind === DESTINATION_KIND.current ? "Same as this chat" : "Same as that chat";
 }
 
-function MutedTail({ text }: { text: string }) {
+function MutedTail({ text }: { text: string }): React.JSX.Element {
   const [head, ...rest] = text.split(/ · |, /);
   return (
     <>
@@ -471,14 +447,14 @@ function whenValue(
 
 function triggerName(row: Schedule): string {
   switch (row.kind) {
-    case "at":
-    case "every":
+    case SCHEDULE_KIND.at:
+    case SCHEDULE_KIND.every:
       return "Schedule";
-    case "idle":
+    case SCHEDULE_KIND.idle:
       return AUTOMATION_ACTIVITY_TRIGGERS.idle.name;
-    case "count":
+    case SCHEDULE_KIND.count:
       return AUTOMATION_ACTIVITY_TRIGGERS.count.name;
-    case "event":
+    case SCHEDULE_KIND.event:
       return AUTOMATION_EVENTS[row.event].name;
   }
 }
@@ -511,5 +487,5 @@ function WhenEditor({
 }
 
 function keptByServer(trigger: AutomationTriggerInput): boolean {
-  return trigger.type !== "time" || decodeTimeTrigger(trigger) !== undefined;
+  return trigger.type !== AUTOMATION_TRIGGER_TYPE.time || decodeTimeTrigger(trigger) !== undefined;
 }

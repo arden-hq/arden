@@ -14,7 +14,8 @@ import {
 } from "@/lib/navigation/entityReferences";
 import type { Skill } from "@arden-hq/protocol/skills";
 import type { SessionListItem } from "@/api/types";
-import { splitMentions } from "@/features/chat/lib/chatMentions";
+import { splitMentions, MENTION_SEGMENT_KIND } from "@/features/chat/lib/chatMentions";
+import { HTML_TAG } from "@/lib/dom/htmlTags";
 
 const BOX_ICON_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">' +
@@ -86,7 +87,7 @@ export function serializeEditor(root: HTMLElement | DocumentFragment): string {
       lastWasBr = false;
       return;
     }
-    if (node.nodeName === "BR") {
+    if (node.nodeName === HTML_TAG.br) {
       out += "\n";
       lastWasBr = true;
       return;
@@ -94,9 +95,6 @@ export function serializeEditor(root: HTMLElement | DocumentFragment): string {
     node.childNodes.forEach(visit);
   };
   root.childNodes.forEach(visit);
-  // A trailing <br> is Chrome's placeholder that keeps the last line
-  // visible/editable, not content — "text<br>" is "text", "text<br><br>"
-  // is "text\n", and a lone <br> is an empty editor.
   return lastWasBr ? out.slice(0, -1) : out;
 }
 
@@ -139,7 +137,7 @@ function domPosition(root: HTMLElement, target: number): { node: Node; offset: n
       acc += tokenLength;
       return false;
     }
-    if (node.nodeName === "BR") {
+    if (node.nodeName === HTML_TAG.br) {
       if (acc + 1 >= target) {
         found = boundaryAfter(node, target > acc);
         return true;
@@ -170,8 +168,6 @@ function selectSerializedRange(root: HTMLElement, start: number, end: number): v
   sel.addRange(serializedRange(root, start, end));
 }
 
-/** Replace the serialized range [start, end) with an atomic mention token
- *  plus a trailing space, keeping the browser's undo stack intact. */
 export function insertMention(root: HTMLElement, start: number, end: number, skill: Skill): void {
   root.focus();
   selectSerializedRange(root, start, end);
@@ -200,7 +196,7 @@ export function renderDraft(
     (splitMentions(text, skills, sessions) ?? [text])
       .map((segment) => {
         if (typeof segment === "string") return escapeHtml(segment);
-        return segment.kind === "skill"
+        return segment.kind === MENTION_SEGMENT_KIND.skill
           ? mentionHtml(segment.skill)
           : chatMentionHtml(segment.session);
       })
@@ -223,6 +219,8 @@ const REFERENCE_ICONS = {
   space: Folder
 };
 
+const REACT_KEY_PROP = "key";
+
 function referenceHtml(reference: Pick<InlineReference, "markdown" | "label" | "href">): string {
   const kind = parseAppDestinationHref(reference.href)?.kind;
   const icon =
@@ -234,7 +232,7 @@ function referenceHtml(reference: Pick<InlineReference, "markdown" | "label" | "
       ?.map(
         ([tag, attrs]) =>
           `<${tag} ${Object.entries(attrs)
-            .filter(([key]) => key !== "key")
+            .filter(([key]) => key !== REACT_KEY_PROP)
             .map(
               ([key, value]) =>
                 `${key.replace(/[A-Z]/g, (char) => `-${char.toLowerCase()}`)}="${escapeHtml(String(value))}"`

@@ -1,6 +1,11 @@
+import {
+  CHAT_BOTTOM_READER,
+  CHAT_BOTTOM_READER_ATTRIBUTE as READER
+} from "@/components/ui/chatBottomReader";
+
+export { CHAT_BOTTOM_READER };
+
 const PROPERTY = "--chat-bottom-h";
-const READER = "data-chat-bottom";
-export const CHAT_BOTTOM_READER = { [READER]: "" } as const;
 
 const written = new WeakMap<HTMLElement, string>();
 

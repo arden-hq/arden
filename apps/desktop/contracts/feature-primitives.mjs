@@ -9,7 +9,6 @@ export default [
   {
     files: FEATURE,
     ignores: NOT_TESTS,
-    baseline: "feature-raw-controls",
     forbid:
       "JSXOpeningElement[name.name=/^(button|select|option|a|dialog|details|summary)$/], JSXOpeningElement[name.name=/^(?!button$)[a-z]/] > JSXAttribute[name.name=/^(onClick|onKeyDown)$/], JSXAttribute[name.name=/^contentEditable$/i]",
     message:
@@ -18,7 +17,6 @@ export default [
   {
     files: FEATURE,
     ignores: NOT_TESTS,
-    baseline: "feature-widget-roles",
     forbid: `JSXAttribute[name.name='role'] Literal[value=/^(${WIDGET_ROLES})$/]`,
     message:
       "An ARIA widget role (menu, listbox, option, dialog, tab, switch, button…) is a hand-built widget: compose the shared one from components/ (catalog: src/components/README.md), or add it there first."
@@ -26,7 +24,6 @@ export default [
   {
     files: FEATURE,
     ignores: NOT_TESTS,
-    baseline: "feature-overlay-primitives",
     forbid:
       "ImportDeclaration[source.value=/^(@floating-ui|@base-ui|@radix-ui|@headlessui|@ariakit|react-aria|react-stately|cmdk|vaul|downshift)(\\/|$)/], ImportSpecifier[imported.name='createPortal'], MemberExpression[property.name='createPortal'], ImportDeclaration[source.value=/^@\\/(hooks\\/useReanchor|components\\/ui\\/(popoverPlacement|tooltipPlacement))$/] > ImportSpecifier[importKind!='type']",
     message:

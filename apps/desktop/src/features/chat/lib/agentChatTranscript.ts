@@ -148,8 +148,6 @@ export function agentChatTranscript(
   };
 }
 
-export const SESSION_VIEW = { loading: "loading", failed: "failed", ready: "ready" } as const;
-
 export type AgentSessionView =
   | { readonly kind: "loading" }
   | { readonly kind: "failed" }

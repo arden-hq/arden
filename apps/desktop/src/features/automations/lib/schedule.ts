@@ -13,6 +13,8 @@ import {
   type Schedule
 } from "@/domain/automation/triggerSchedule";
 import { cutText } from "@arden-hq/std/text";
+import { AUTOMATION_CHAT_CHOICE_KIND, AUTOMATION_HISTORY } from "@/lib/protocolValues/automations";
+import { UNTITLED_AUTOMATION_NAME } from "@/domain/automation/automationName";
 
 export interface FormState {
   name: string;
@@ -29,7 +31,10 @@ export interface AutomationSetup {
 }
 
 export function followsChatModel(setup: AutomationSetup | null): boolean {
-  return setup?.chat.kind === "yours" && setup.history === "chat";
+  return (
+    setup?.chat.kind === AUTOMATION_CHAT_CHOICE_KIND.yours &&
+    setup.history === AUTOMATION_HISTORY.chat
+  );
 }
 
 export function emptyForm(): FormState {
@@ -67,7 +72,7 @@ export function formFromAutomation(a: Automation): FormState {
       ? null
       : {
           chat:
-            a.chat.kind === "own"
+            a.chat.kind === AUTOMATION_CHAT_CHOICE_KIND.own
               ? { kind: "own" }
               : { kind: "yours", session_id: a.chat.session_id },
           history: a.history
@@ -88,7 +93,7 @@ export function automationName(name: string, prompt: string): string {
   const typed = name.trim();
   if (typed) return typed;
   const words = (previewLine(prompt) ?? "").split(" ").slice(0, 7).join(" ");
-  if (!words) return "Untitled automation";
+  if (!words) return UNTITLED_AUTOMATION_NAME;
   return cutText(words, 48);
 }
 
@@ -113,7 +118,7 @@ export function buildCreatePayload(f: FormState, setup: AutomationSetup): Create
   return {
     ...payloadFields(f),
     ...(description ? { description } : {}),
-    ...(setup.chat.kind === "own" ? {} : { chat: setup.chat }),
+    ...(setup.chat.kind === AUTOMATION_CHAT_CHOICE_KIND.own ? {} : { chat: setup.chat }),
     history: setup.history
   };
 }

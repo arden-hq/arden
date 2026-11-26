@@ -15,7 +15,7 @@ export function SpaceLoadState({
 }: {
   spaceKey: string | null;
   failed: boolean;
-  frame: "page" | "inline";
+  frame: SpaceLoadStateFrame;
   onRetry?: () => void;
 }): React.JSX.Element {
   const retry = useCallback(() => {
@@ -24,7 +24,7 @@ export function SpaceLoadState({
   }, [onRetry, spaceKey]);
   const held = useHeldForOutage({ failed, retry });
   const slot = useLoadingSlot(!failed || held);
-  const fill = frame === "page";
+  const fill = frame === SPACE_LOAD_STATE_FRAME.page;
   const state =
     failed && !held ? (
       <Callout
@@ -52,3 +52,6 @@ export function SpaceLoadState({
     </div>
   );
 }
+
+const SPACE_LOAD_STATE_FRAME = { page: "page", inline: "inline" } as const;
+type SpaceLoadStateFrame = (typeof SPACE_LOAD_STATE_FRAME)[keyof typeof SPACE_LOAD_STATE_FRAME];

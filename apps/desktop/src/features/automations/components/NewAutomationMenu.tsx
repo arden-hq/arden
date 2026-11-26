@@ -7,19 +7,20 @@ import {
 import { TEMPLATES } from "@/features/automations/lib/templates";
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { MenuHeading, MenuItem } from "@/components/ui/MenuItem";
+import { AUTOMATION_TRIGGER_TYPE } from "@/lib/protocolValues/automations";
 
 function cadenceForPayload(payload: CreateAutomationInput): string | undefined {
   const [trigger] = payload.triggers;
   if (trigger === undefined) return undefined;
   switch (trigger.type) {
-    case "time":
+    case AUTOMATION_TRIGGER_TYPE.time:
       if (trigger.every) return `every ${trigger.every}`;
       return trigger.days ?? "once";
-    case "event":
+    case AUTOMATION_TRIGGER_TYPE.event:
       return AUTOMATION_EVENTS[trigger.event_type].name;
-    case "idle":
+    case AUTOMATION_TRIGGER_TYPE.idle:
       return AUTOMATION_ACTIVITY_TRIGGERS.idle.summary(trigger.idle_minutes);
-    case "count":
+    case AUTOMATION_TRIGGER_TYPE.count:
       return AUTOMATION_ACTIVITY_TRIGGERS.count.summary(trigger.every_n);
   }
 }
@@ -38,7 +39,6 @@ function RichRow({
   return (
     <MenuItem
       rich
-      role="menuitem"
       tall
       trailing={
         cadence ? (
@@ -84,7 +84,7 @@ export function NewAutomationMenu({
       anchor={anchor}
       variant="menu"
       ariaLabel="Create automation"
-      className="w-[320px] max-w-[calc(100vw-2rem)] !bg-[var(--floating)] !shadow-[var(--shadow-3)]"
+      menuSize="broad"
     >
       <MenuHeading>Templates</MenuHeading>
       {TEMPLATES.map((t) => (

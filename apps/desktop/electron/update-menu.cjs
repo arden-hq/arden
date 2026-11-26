@@ -1,4 +1,6 @@
 const { countOf } = require("./vendor/std.cjs");
+const { MENU_ROLE } = require("./menu-values.cjs");
+const { UPDATE_ANNOUNCEMENT_KIND, UPDATE_STATE_KIND } = require("./update-values.cjs");
 
 /**
  * @typedef {Readonly<{
@@ -47,7 +49,6 @@ const CHECK = Object.freeze({
 
 /**
  * @param {import("./auto-updater.cjs").UpdateState | undefined} state
- *   undefined: this build does not update (development, or not a release)
  * @returns {UpdateMenuItem}
  */
 function updateMenuItem(state) {
@@ -59,9 +60,9 @@ function updateMenuItem(state) {
       toolTip: "Updates are off in development"
     };
   switch (state.kind) {
-    case "idle":
+    case UPDATE_STATE_KIND.idle:
       return CHECK;
-    case "error":
+    case UPDATE_STATE_KIND.error:
       return state.manual
         ? {
             label: "Couldn’t Check for Updates. Try Again…",
@@ -71,7 +72,7 @@ function updateMenuItem(state) {
             row: row("Couldn’t check", { icon: "alert", trailing: "Retry", trailingAction: true })
           }
         : CHECK;
-    case "checking":
+    case UPDATE_STATE_KIND.checking:
       return state.manual
         ? {
             label: "Checking for Updates…",
@@ -81,7 +82,7 @@ function updateMenuItem(state) {
             row: row("Checking…", { busy: true })
           }
         : CHECK;
-    case "current":
+    case UPDATE_STATE_KIND.current:
       return {
         label: `Arden ${state.version} is Up to Date`,
         enabled: true,
@@ -89,9 +90,9 @@ function updateMenuItem(state) {
         toolTip: undefined,
         row: row("Up to date", { icon: "check" })
       };
-    case "available":
-    case "downloading": {
-      const percent = state.kind === "downloading" ? state.percent : 0;
+    case UPDATE_STATE_KIND.available:
+    case UPDATE_STATE_KIND.downloading: {
+      const percent = state.kind === UPDATE_STATE_KIND.downloading ? state.percent : 0;
       if (!state.followed)
         return {
           label: `Update to ${state.version}…`,
@@ -108,7 +109,7 @@ function updateMenuItem(state) {
         row: row("Updating…", { trailing: `${percent}%`, busy: true, attention: true })
       };
     }
-    case "ready":
+    case UPDATE_STATE_KIND.ready:
       return {
         label: `Restart to Update to ${state.version}`,
         enabled: true,
@@ -116,7 +117,7 @@ function updateMenuItem(state) {
         toolTip: `Arden ${state.version} is ready`,
         row: row("Update ready", { trailing: "Restart", trailingAction: true, attention: true })
       };
-    case "restarting":
+    case UPDATE_STATE_KIND.restarting:
       return {
         label: "Restarting to Update…",
         enabled: false,
@@ -148,21 +149,21 @@ function restartingLabel(runs) {
  */
 function updateNoticeText(notice) {
   switch (notice.kind) {
-    case "current":
+    case UPDATE_ANNOUNCEMENT_KIND.current:
       return {
         title: "Arden is up to date",
         detail: undefined,
         status: { word: notice.version, tone: "info" },
         action: undefined
       };
-    case "failed":
+    case UPDATE_ANNOUNCEMENT_KIND.failed:
       return {
         title: "Couldn’t check",
         detail: notice.reason,
         status: { word: "Failed", tone: "danger" },
         action: { label: "Try again" }
       };
-    case "ready":
+    case UPDATE_ANNOUNCEMENT_KIND.ready:
       return {
         title: `Arden ${notice.version} is ready`,
         detail: "Restart to finish updating.",
@@ -173,9 +174,6 @@ function updateNoticeText(notice) {
 }
 
 /**
- * Puts the update item under About in the macOS app menu, as Mac apps do.
- * The item keeps one identity; `refresh` rewrites its label and re-sets the
- * application menu, which is how a built macOS menu picks up a new label.
  * @param {{
  *   Menu: typeof import("electron").Menu,
  *   MenuItem: typeof import("electron").MenuItem,
@@ -187,8 +185,7 @@ function updateNoticeText(notice) {
 function installAppMenuUpdateItem({ Menu, MenuItem, getItem, act }) {
   const menu = Menu.getApplicationMenu();
   const appMenu = menu?.items.find(
-    // The built menu reports the role lower-cased, not as the template spells it.
-    (item) => /** @type {string | undefined} */ (item.role) === "appmenu"
+    (item) => /** @type {string | undefined} */ (item.role) === MENU_ROLE.appmenu
   )?.submenu;
   if (!menu || !appMenu) return { refresh: () => {} };
   const initial = getItem();
@@ -200,7 +197,7 @@ function installAppMenuUpdateItem({ Menu, MenuItem, getItem, act }) {
     click: () => act(getItem().action)
   });
   const about = appMenu.items.findIndex(
-    (entry) => /** @type {string | undefined} */ (entry.role) === "about"
+    (entry) => /** @type {string | undefined} */ (entry.role) === MENU_ROLE.about
   );
   appMenu.insert(about + 1, item);
   Menu.setApplicationMenu(menu);

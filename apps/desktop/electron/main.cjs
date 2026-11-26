@@ -31,6 +31,8 @@ const { createMainProcessFetch } = require("./main-process-fetch.cjs");
 const { createServerSupervisor, resolveDesktopDataRoot } = require("./server-supervisor.cjs");
 const { createSystemPermissions } = require("./system-permissions.cjs");
 const { resolvePermissionOwner } = require("./system-permission-targets.cjs");
+const { isOwnerAvailable } = require("./system-permission-values.cjs");
+const { APP_BUNDLE_ID } = require("./app-identity-values.cjs");
 const { screenAccessOf } = require("./hand-capture.cjs");
 const { installMicrophonePermission } = require("./app-media-permission.cjs");
 const { nativeHelper } = require("./native-helpers.cjs");
@@ -289,7 +291,7 @@ async function startApp() {
   const moved = await offerMoveToApplications({
     app,
     dialog,
-    bundleName: owner.kind === "unavailable" ? undefined : owner.name,
+    bundleName: isOwnerAvailable(owner) ? owner.name : undefined,
     choiceFile: path.join(app.getPath("userData"), "move-to-applications.json")
   });
   if (moved) return;
@@ -338,7 +340,7 @@ async function startApp() {
     answeredFile: path.join(app.getPath("userData"), "folder-permissions.json"),
     notificationAccess: notificationAccess.status,
     refreshNotificationAccess: notificationAccess.refresh,
-    bundleId: app.isPackaged ? "com.arden.desktop" : undefined,
+    bundleId: app.isPackaged ? APP_BUNDLE_ID : undefined,
     restart: () => void appLifecycle.requestRestart(),
     isTrustedAppSender: (event) =>
       trust.isTrustedSender(event) &&

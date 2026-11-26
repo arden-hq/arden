@@ -11,32 +11,28 @@ import { settingsErrorMessage } from "@/features/settings/lib/settingsLoadState"
 import {
   serverDetail,
   serverHealth,
-  type ServerHealth
+  type ServerHealth,
+  SERVER_HEALTH
 } from "@/features/settings/lib/modelServers";
 import { useModelEndpoints } from "@/hooks/useModelReads";
+import { LOAD_PHASE } from "@/lib/data/loadView";
+import { DIALOG_MODE } from "@/features/settings/lib/dialogMode";
 
-/** Which server the dialog shows: a new one, or the saved one as it was when the dialog opened. */
 type DialogTarget =
   | { readonly kind: "add" }
   | { readonly kind: "edit"; readonly server: ChatModelEndpoint };
 
-/**
- * Settings → Models → Model servers: one row per saved chat model server, then "Add a server".
- * Health is not pushed, so the list is read again after every change, as the search and
- * decision endpoints are; the model list itself follows the engine's provider_changed.
- */
 export function ModelServersSection(): React.JSX.Element {
   const endpoints = useModelEndpoints();
   const [dialog, setDialog] = useState<{ target: DialogTarget; open: boolean; key: number }>();
-  const servers = endpoints.state.kind === "ready" ? endpoints.state.value.chat : [];
+  const servers = endpoints.state.kind === LOAD_PHASE.ready ? endpoints.state.value.chat : [];
   const open = (target: DialogTarget) =>
     setDialog({ target, open: true, key: (dialog?.key ?? 0) + 1 });
-  // Closes the dialog that asked, never one opened since.
-  const close = (key: number) =>
+  const closeIfStillShown = (key: number) =>
     setDialog((shown) => (shown?.key === key ? { ...shown, open: false } : shown));
   const reread = () => void endpoints.apply(getModelEndpointsApi).catch(endpoints.retry);
 
-  if (endpoints.state.kind === "failed")
+  if (endpoints.state.kind === LOAD_PHASE.failed)
     return (
       <Section label="Model servers">
         <SettingsError
@@ -61,7 +57,7 @@ export function ModelServersSection(): React.JSX.Element {
           title="Add a server"
           sub="llama.cpp, OpenRouter, or another chat model server."
           end={
-            endpoints.state.kind === "loading" ? (
+            endpoints.state.kind === LOAD_PHASE.loading ? (
               <SettingsSkeleton width={48} />
             ) : (
               <Button size="sm" onClick={() => open({ kind: "add" })}>
@@ -75,9 +71,9 @@ export function ModelServersSection(): React.JSX.Element {
         <ModelServerDialog
           key={dialog.key}
           open={dialog.open}
-          saved={dialog.target.kind === "edit" ? dialog.target.server : undefined}
-          onClose={() => close(dialog.key)}
-          onSaved={() => close(dialog.key)}
+          saved={dialog.target.kind === DIALOG_MODE.edit ? dialog.target.server : undefined}
+          onClose={() => closeIfStillShown(dialog.key)}
+          onSaved={() => closeIfStillShown(dialog.key)}
           onChanged={reread}
           onRemoved={(next) => void endpoints.apply(() => Promise.resolve(next))}
         />
@@ -94,7 +90,7 @@ function ServerRow({ server, onEdit }: { server: ChatModelEndpoint; onEdit: () =
       sub={rowDetail(server, health)}
       status={<ModelStatus {...STATUS[health]} />}
       end={
-        health === "key_refused" ? (
+        health === SERVER_HEALTH.keyRefused ? (
           <Button size="sm" onClick={onEdit}>
             Fix
           </Button>
@@ -116,11 +112,11 @@ const STATUS: Record<ServerHealth, { readonly word: string; readonly tone?: "bad
 
 function rowDetail(server: ChatModelEndpoint, health: ServerHealth): ReactNode {
   switch (health) {
-    case "works":
+    case SERVER_HEALTH.works:
       return serverDetail(server);
-    case "unreachable":
+    case SERVER_HEALTH.unreachable:
       return "The server could not be reached. Its models fail until it answers.";
-    case "key_refused":
+    case SERVER_HEALTH.keyRefused:
       return (
         <span className="model-bad">
           The service refused the key. Its models fail until you fix it.

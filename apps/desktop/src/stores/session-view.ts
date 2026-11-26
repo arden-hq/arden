@@ -1,5 +1,6 @@
 import type { HistoryPage } from "@/api/chat";
 import type { HistoryPhase } from "@/stores/domains";
+import { RELATIVE_SIDE, type RelativeSide } from "@/lib/relativeSide";
 
 export interface SessionViewState {
   currentSessionId: string | null;
@@ -17,7 +18,13 @@ export interface SessionViewState {
   historyLoadingAfter: boolean;
 }
 
-export type HistoryPageMergeMode = "replace" | "prepend" | "append";
+export const HISTORY_PAGE_MERGE_MODE = {
+  replace: "replace",
+  prepend: "prepend",
+  append: "append"
+} as const;
+export type HistoryPageMergeMode =
+  (typeof HISTORY_PAGE_MERGE_MODE)[keyof typeof HISTORY_PAGE_MERGE_MODE];
 
 export function createInitialSessionViewState(): SessionViewState {
   return {
@@ -93,7 +100,7 @@ export function reduceHistoryLoadSucceeded(
   state: SessionViewState,
   sessionId: string,
   page?: HistoryPage,
-  mode: HistoryPageMergeMode = "replace"
+  mode: HistoryPageMergeMode = HISTORY_PAGE_MERGE_MODE.replace
 ): SessionViewState {
   return {
     ...state,
@@ -131,10 +138,10 @@ export function reduceHistoryLoadFailed(
 
 export function reduceHistoryPageLoading(
   state: SessionViewState,
-  direction: "before" | "after",
+  direction: RelativeSide,
   loading: boolean
 ): SessionViewState {
-  return direction === "before"
+  return direction === RELATIVE_SIDE.before
     ? { ...state, historyLoadingBefore: loading }
     : { ...state, historyLoadingAfter: loading };
 }
@@ -144,7 +151,8 @@ function historyHasMoreBeforeAfterSuccess(
   page: HistoryPage | undefined,
   mode: HistoryPageMergeMode
 ): boolean {
-  if (mode === "append") return state.historyHasMoreBefore || Boolean(page?.has_more_before);
+  if (mode === HISTORY_PAGE_MERGE_MODE.append)
+    return state.historyHasMoreBefore || Boolean(page?.has_more_before);
   return page?.has_more_before ?? false;
 }
 
@@ -153,7 +161,8 @@ function historyHasMoreAfterAfterSuccess(
   page: HistoryPage | undefined,
   mode: HistoryPageMergeMode
 ): boolean {
-  if (mode === "prepend") return state.historyHasMoreAfter || Boolean(page?.has_more_after);
+  if (mode === HISTORY_PAGE_MERGE_MODE.prepend)
+    return state.historyHasMoreAfter || Boolean(page?.has_more_after);
   return page?.has_more_after ?? false;
 }
 
@@ -162,7 +171,8 @@ function historyBeforeCursorAfterSuccess(
   page: HistoryPage | undefined,
   mode: HistoryPageMergeMode
 ): string | null {
-  if (mode === "append") return state.historyBeforeCursor ?? page?.before ?? null;
+  if (mode === HISTORY_PAGE_MERGE_MODE.append)
+    return state.historyBeforeCursor ?? page?.before ?? null;
   return page?.before ?? state.historyBeforeCursor ?? null;
 }
 
@@ -171,6 +181,7 @@ function historyAfterCursorAfterSuccess(
   page: HistoryPage | undefined,
   mode: HistoryPageMergeMode
 ): string | null {
-  if (mode === "prepend") return state.historyAfterCursor ?? page?.after ?? null;
+  if (mode === HISTORY_PAGE_MERGE_MODE.prepend)
+    return state.historyAfterCursor ?? page?.after ?? null;
   return page?.after ?? state.historyAfterCursor ?? null;
 }

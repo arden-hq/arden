@@ -12,6 +12,19 @@ import { sameJson } from "@arden-hq/std/json";
 import { decodeJsonText } from "@/lib/data/jsonText";
 import { formatDayClock } from "@arden-hq/std/time";
 import { toolDisplay } from "@/domain/tool-display";
+import { TOOL_DISPLAY_CARD } from "@/lib/protocolValues/tools";
+import { AUTOMATION_EVENT_TYPE, AUTOMATION_TRIGGER_TYPE } from "@/lib/protocolValues/automations";
+
+const AUTOMATION_CARD_ROW = {
+  name: "name",
+  prompt: "prompt",
+  reports: "reports",
+  model: "model",
+  mode: "mode",
+  when: "when"
+} as const;
+
+export type AutomationCardRow = (typeof AUTOMATION_CARD_ROW)[keyof typeof AUTOMATION_CARD_ROW];
 
 export const AUTOMATION_CARD_ROWS = {
   name: ["name"],
@@ -20,16 +33,20 @@ export const AUTOMATION_CARD_ROWS = {
   mode: ["approval_mode"],
   model: ["model"],
   prompt: ["prompt"]
-} as const satisfies Record<string, ReadonlyArray<string>>;
-
-export type AutomationCardRow = keyof typeof AUTOMATION_CARD_ROWS;
+} as const satisfies Record<AutomationCardRow, ReadonlyArray<string>>;
 
 export const LEAD_CHOICES: ReadonlyArray<number> = [0, 15, 30, 60, 120];
 
+export const DESTINATION_KIND = {
+  chat: "chat",
+  own: "own",
+  current: "current"
+} as const;
+
 export type Destination =
-  | { readonly kind: "current" }
-  | { readonly kind: "own" }
-  | { readonly kind: "chat"; readonly ref: string };
+  | { readonly kind: typeof DESTINATION_KIND.current }
+  | { readonly kind: typeof DESTINATION_KIND.own }
+  | { readonly kind: typeof DESTINATION_KIND.chat; readonly ref: string };
 
 export interface AutomationApproval {
   readonly fields: ReadonlyArray<string>;
@@ -40,7 +57,10 @@ export function readAutomationApproval(
   toolName: string,
   presentation: ApprovalPresentation | undefined
 ): AutomationApproval | null {
-  if (toolDisplay(toolName).card !== "automation" || presentation?.editable === undefined)
+  if (
+    toolDisplay(toolName).card !== TOOL_DISPLAY_CARD.automation ||
+    presentation?.editable === undefined
+  )
     return null;
   return { fields: presentation.editable.fields, requested: presentation.editable.arguments };
 }
@@ -48,17 +68,17 @@ export function readAutomationApproval(
 export function destinationOf(args: CallArguments): Destination {
   const ref = args["chat_ref"];
   if (typeof ref === "string") return { kind: "chat", ref };
-  return args["chat"] === "current" ? { kind: "current" } : { kind: "own" };
+  return args["chat"] === DESTINATION_KIND.current ? { kind: "current" } : { kind: "own" };
 }
 
 export function withDestination(args: CallArguments, destination: Destination): CallArguments {
   const { chat: _chat, chat_ref: _ref, approval_mode: mode, ...rest } = args;
   switch (destination.kind) {
-    case "current":
+    case DESTINATION_KIND.current:
       return { ...rest, chat: "current" };
-    case "own":
+    case DESTINATION_KIND.own:
       return { ...rest, chat: "own", ...(mode === undefined ? {} : { approval_mode: mode }) };
-    case "chat":
+    case DESTINATION_KIND.chat:
       return { ...rest, chat_ref: destination.ref };
   }
 }
@@ -126,7 +146,7 @@ export function resetRow(
   current: CallArguments
 ): CallArguments {
   const fields: ReadonlyArray<string> =
-    row === "reports"
+    row === AUTOMATION_CARD_ROW.reports
       ? [...AUTOMATION_CARD_ROWS.reports, "approval_mode"]
       : AUTOMATION_CARD_ROWS[row];
   const next: Record<string, JsonValue> = { ...current };
@@ -155,7 +175,8 @@ function loneEventTrigger(args: CallArguments): Readonly<Record<string, JsonValu
   if (!Array.isArray(triggers) || triggers.length !== 1) return undefined;
   const [trigger] = triggers;
   if (typeof trigger !== "object" || trigger === null || Array.isArray(trigger)) return undefined;
-  return trigger["type"] === "event" && trigger["event_type"] === "event_approaching"
+  return trigger["type"] === AUTOMATION_TRIGGER_TYPE.event &&
+    trigger["event_type"] === AUTOMATION_EVENT_TYPE.eventApproaching
     ? trigger
     : undefined;
 }

@@ -12,13 +12,13 @@ export function Spinner({
   readonly size?: number;
   readonly label?: string;
   readonly delay?: boolean;
-  readonly tone?: "muted" | "current";
+  readonly tone?: SpinnerTone;
   readonly className?: string;
 }): React.JSX.Element {
   const glyph = <Loader2 size={size} spin="loader" />;
   const classes = clsx(
     "inline-flex",
-    tone === "muted" && "text-muted",
+    tone === SPINNER_TONE.muted && "text-muted",
     delay && "loading-reveal",
     className
   );
@@ -35,3 +35,6 @@ export function Spinner({
     </span>
   );
 }
+
+const SPINNER_TONE = { muted: "muted", current: "current" } as const;
+type SpinnerTone = (typeof SPINNER_TONE)[keyof typeof SPINNER_TONE];

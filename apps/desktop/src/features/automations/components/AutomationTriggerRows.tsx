@@ -42,8 +42,13 @@ import { useEventCatalog } from "@/hooks/useEventCatalog";
 import { appEventChoices, appEventLabel, type AppEventChoice } from "@/domain/automation/appEvents";
 import { triggerMenuGroups } from "@/domain/automation/triggerMenuGroups";
 import { ICON } from "@/lib/theme/icons";
-import { triggerKind, type Schedule } from "@/domain/automation/triggerSchedule";
+import { triggerKind, type Schedule, SCHEDULE_KIND } from "@/domain/automation/triggerSchedule";
 import { triggerRowValue } from "@/features/automations/lib/runSetup";
+import {
+  AUTOMATION_EVENT_DEFINITION_AUDIENCE,
+  AUTOMATION_EVENT_TYPE,
+  AUTOMATION_TRIGGER_TYPE
+} from "@/lib/protocolValues/automations";
 
 const NEW_TIME_TRIGGER: AutomationTriggerInput = { type: "time", at: "09:00", days: "daily" };
 
@@ -72,14 +77,14 @@ const GROUP_ICONS: Record<string, ArdenIcon> = {
 
 function kindIcon(row: Schedule): ArdenIcon {
   switch (row.kind) {
-    case "at":
-    case "every":
+    case SCHEDULE_KIND.at:
+    case SCHEDULE_KIND.every:
       return TimeSchedule;
-    case "idle":
+    case SCHEDULE_KIND.idle:
       return Hourglass;
-    case "count":
+    case SCHEDULE_KIND.count:
       return Hash;
-    case "event":
+    case SCHEDULE_KIND.event:
       return EVENT_ICONS[row.event];
   }
 }
@@ -99,14 +104,14 @@ function appEventTag(added: boolean, choice: AppEventChoice): string | undefined
 
 function kindLabel(row: Schedule): string {
   switch (row.kind) {
-    case "at":
-    case "every":
+    case SCHEDULE_KIND.at:
+    case SCHEDULE_KIND.every:
       return "Schedule";
-    case "idle":
+    case SCHEDULE_KIND.idle:
       return AUTOMATION_ACTIVITY_TRIGGERS.idle.name;
-    case "count":
+    case SCHEDULE_KIND.count:
       return AUTOMATION_ACTIVITY_TRIGGERS.count.name;
-    case "event":
+    case SCHEDULE_KIND.event:
       return AUTOMATION_EVENTS[row.event].name;
   }
 }
@@ -115,7 +120,7 @@ function eventTrigger(eventType: AutomationEventType): AutomationTriggerInput {
   return {
     type: "event",
     event_type: eventType,
-    ...(eventType === "event_approaching" ? { lead_minutes: 15 } : {})
+    ...(eventType === AUTOMATION_EVENT_TYPE.eventApproaching ? { lead_minutes: 15 } : {})
   };
 }
 
@@ -146,16 +151,18 @@ export function AutomationTriggerRows({
   const servers = useMcpServers();
   const appEvents = appEventChoices(servers);
   const offered = catalog.filter(
-    (entry) => AUTOMATION_EVENTS[entry.event_type].audience === "user"
+    (entry) =>
+      AUTOMATION_EVENTS[entry.event_type].audience === AUTOMATION_EVENT_DEFINITION_AUDIENCE.user
   );
   const internal = catalog.filter(
-    (entry) => AUTOMATION_EVENTS[entry.event_type].audience === "internal"
+    (entry) =>
+      AUTOMATION_EVENTS[entry.event_type].audience === AUTOMATION_EVENT_DEFINITION_AUDIENCE.internal
   );
   const [addAt, setAddAt] = useState<MenuAt | null>(null);
   const kinds = rows.map(triggerKind);
-  const eventTypes = rows.flatMap((row) => (row.kind === "event" ? [row.event] : []));
+  const eventTypes = rows.flatMap((row) => (row.kind === SCHEDULE_KIND.event ? [row.event] : []));
   const appEventsAdded = rows.flatMap((row) =>
-    row.kind === "event" && row.mcpEvent !== null
+    row.kind === SCHEDULE_KIND.event && row.mcpEvent !== null
       ? [`${row.mcpEvent.server}/${row.mcpEvent.event}`]
       : []
   );
@@ -163,7 +170,9 @@ export function AutomationTriggerRows({
     onAdd(trigger);
   };
   const { groups, flat } = triggerMenuGroups(offered.map((entry) => entry.event_type));
-  const offersAppEvents = offered.some((entry) => entry.event_type === "mcp.event");
+  const offersAppEvents = offered.some(
+    (entry) => entry.event_type === AUTOMATION_EVENT_TYPE.mcpEvent
+  );
   const appServers = offersAppEvents ? [...new Set(appEvents.map((choice) => choice.server))] : [];
   const eventItem = (eventType: AutomationEventType): MenuAction => ({
     id: eventType,
@@ -290,7 +299,7 @@ export function AutomationTriggerRows({
           >
             <ScheduleEditor
               schedule={row}
-              anchor={kinds[index] === "time" ? anchor : undefined}
+              anchor={kinds[index] === AUTOMATION_TRIGGER_TYPE.time ? anchor : undefined}
               runOnlyIf={runOnlyIf ? { old } : undefined}
               onChange={(next) => onChange(index, next)}
             />

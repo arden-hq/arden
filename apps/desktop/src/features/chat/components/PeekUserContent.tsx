@@ -10,11 +10,11 @@ export function PeekUserContent({
   kind = "steer"
 }: {
   readonly content: string;
-  readonly kind?: "steer" | "brief";
+  readonly kind?: PeekUserContentKind;
 }): React.JSX.Element {
   const sent = useMemo(() => splitAttachedFiles(content), [content]);
   return (
-    <MessageContent kind={kind === "brief" ? "brief" : "end"}>
+    <MessageContent kind={kind === PEEK_USER_CONTENT_KIND.brief ? "brief" : "end"}>
       {sent.files.length > 0 && (
         <div className="board-user__files">
           {sent.files.map((file) => (
@@ -32,12 +32,17 @@ export function PeekUserContent({
   );
 }
 
-function ClampedBubble({ content, kind }: { content: string; kind: "steer" | "brief" }) {
+const PEEK_USER_CONTENT_KIND = { steer: "steer", brief: "brief" } as const;
+type PeekUserContentKind = (typeof PEEK_USER_CONTENT_KIND)[keyof typeof PEEK_USER_CONTENT_KIND];
+
+function ClampedBubble({ content, kind }: { content: string; kind: ClampedBubbleKind }) {
   return (
-    <Bubble kind={kind === "brief" ? "peek-brief" : "peek-steer"}>
+    <Bubble kind={kind === PEEK_USER_CONTENT_KIND.brief ? "peek-brief" : "peek-steer"}>
       <ClampedText lines={15}>
         <Markdown content={content} className="typeset-verbatim break-words" />
       </ClampedText>
     </Bubble>
   );
 }
+
+type ClampedBubbleKind = (typeof PEEK_USER_CONTENT_KIND)[keyof typeof PEEK_USER_CONTENT_KIND];

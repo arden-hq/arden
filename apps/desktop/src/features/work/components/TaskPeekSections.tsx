@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { CheckboxRow } from "@/components/layout/CheckboxRows";
 import { Input } from "@/components/ui/Input";
-import type { TaskMeaning } from "@/domain/task/taskTruth";
+import { type TaskMeaning, TASK_MEANING_KIND } from "@/domain/task/taskTruth";
 import type { MenuEntry } from "@/lib/menu/model";
 import { compactCount } from "@arden-hq/std/count";
 import { TASK_TOKEN_CAP_CHOICES } from "@/domain/run/tokenCaps";
@@ -41,6 +41,13 @@ import { taskFactWords } from "@/features/work/components/taskPeekText";
 import { Section } from "@/components/layout/Layout";
 import { FactChip, FactChips } from "@/components/ui/FactList";
 import { TaskAgentsChip } from "@/features/work/components/TaskAgentsChip";
+import {
+  SPACE_TASK_CAPTURE_BASIS,
+  SPACE_TASK_CONTRACT_LINE_KIND,
+  SPACE_TASK_EVIDENCE_KIND,
+  SPACE_TASK_OWNER,
+  SPACE_TASK_STATUS
+} from "@/lib/protocolValues/spaces";
 
 type TaskRun = SpaceWorkPage["runs"][number];
 
@@ -101,13 +108,13 @@ export function taskFacts({
           {taskFactWords.next(next)}
         </FactChip>
       )}
-      {item.status === "deferred" && (
+      {item.status === SPACE_TASK_STATUS.deferred && (
         <FactChip>
           <Clock size={ICON.SM} aria-hidden />
           {taskFactWords.wakes(item.next_attempt_at)}
         </FactChip>
       )}
-      {item.capture.basis === "inferred" && (
+      {item.capture.basis === SPACE_TASK_CAPTURE_BASIS.inferred && (
         <FactChip detail={item.capture.reason ?? undefined}>
           <Sparkles size={ICON.SM} aria-hidden />
           {taskFactWords.suggested}
@@ -131,13 +138,13 @@ export function taskFacts({
 
 function evidenceLink(itemId: string, evidence: SpaceTaskEvidence): string | null {
   switch (evidence.kind) {
-    case "attachment":
+    case SPACE_TASK_EVIDENCE_KIND.attachment:
       return `[${linkLabel(evidence.name)}](arden:task/${encodeURIComponent(itemId)}/file/${evidence.attachment_id})`;
-    case "url":
+    case SPACE_TASK_EVIDENCE_KIND.url:
       return `[${linkLabel(hostOf(evidence.url))}](<${evidence.url}>)`;
-    case "file":
+    case SPACE_TASK_EVIDENCE_KIND.file:
       return `[${linkLabel(evidence.path.split("/").at(-1) ?? evidence.path)}](<${evidence.path}>)`;
-    case "tool_call":
+    case SPACE_TASK_EVIDENCE_KIND.toolCall:
       return null;
   }
 }
@@ -153,7 +160,7 @@ function hostOf(url: string): string {
 }
 
 export function taskRecord(item: SpaceTask): { text: string; at: string } | null {
-  if (item.state === null || item.status === "done") return null;
+  if (item.state === null || item.status === SPACE_TASK_STATUS.done) return null;
   const text = taskStateMarkdown(item.state);
   return text === "" ? null : { text, at: item.state.written_at };
 }
@@ -234,7 +241,9 @@ export function taskNoteSection({
 }): ReactNode {
   const criteria = criteriaOf(item.contract);
   const met = criteria.filter((line) => line.met !== null).length;
-  const rules = item.contract.flatMap((line) => (line.kind === "rule" ? [line.text] : []));
+  const rules = item.contract.flatMap((line) =>
+    line.kind === SPACE_TASK_CONTRACT_LINE_KIND.rule ? [line.text] : []
+  );
   return (
     <section
       className="task-peek__objective task-peek__note"
@@ -283,8 +292,6 @@ export function taskNoteSection({
           <Markdown content={note.more} className="typeset-compact" />
         </WikiLinks>
       )}
-      {/* Done when and Rules are the Task's contract, which only you save:
-          Arden ticks a criterion when its evidence is in, never you. */}
       {criteria.length > 0 && (
         <div className="task-peek__steps" ref={criteriaRef}>
           <h4>
@@ -362,8 +369,12 @@ export function taskTokenCapChoices({
 }
 
 export function recordNextMeaning(item: SpaceTask, lifecycle: TaskMeaning): TaskMeaning {
-  const next = item.status === "open" ? item.state?.next[0] : undefined;
-  if (next === undefined || lifecycle.kind === "actionable" || item.owner !== "worker")
+  const next = item.status === SPACE_TASK_STATUS.open ? item.state?.next[0] : undefined;
+  if (
+    next === undefined ||
+    lifecycle.kind === TASK_MEANING_KIND.actionable ||
+    item.owner !== SPACE_TASK_OWNER.worker
+  )
     return lifecycle;
   return { ...lifecycle, actor: "Arden", action: /[.!?]$/.test(next) ? next : `${next}.` };
 }
@@ -427,8 +438,6 @@ export function taskWakeForm({
         else invalid();
       }}
     >
-      {/* The crumb above already names this view, so the label is kept for the
-          accessible name and not drawn twice. */}
       <label>
         <span className="sr-only">Wake date</span>
         <Input

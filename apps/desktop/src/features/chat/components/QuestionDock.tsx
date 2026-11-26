@@ -10,10 +10,11 @@ import { AskBlock, type OptionKeys } from "@/components/domain/AskBlock";
 import { useCardChord } from "@/features/chat/hooks/useCardChord";
 import { ProposalRow } from "@/components/domain/ProposalRow";
 import { TaskApproval } from "@/components/domain/TaskApproval";
-import { resolveProposal, useProposalRows } from "@/stores/proposals";
+import { resolveProposal, useProposalRows, PROPOSAL_ROW_STATE } from "@/stores/proposals";
 import type { TaskProposal } from "@arden-hq/protocol/proposals";
 import type { PlacedProposals } from "@/domain/chat/proposalPlacement";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { CardHead } from "@/components/ui/CardParts";
 import { formatPastInWords } from "@/lib/format/format";
 import { subscribeDockLanding, type DrawnQuestion } from "@/lib/navigation/chatLanding";
@@ -29,6 +30,7 @@ import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
 import { useLatest } from "@/lib/react/useLatest";
+import { DOCK_PAGE_KIND } from "@/features/chat/components/dockPages";
 
 const NO_PROPOSALS: readonly PlacedProposals[] = [];
 
@@ -114,7 +116,7 @@ export function QuestionDock({
       onGone={() => setHeld(undefined)}
       pager={pager}
     >
-      <EdgeScroll className="ask-dock__page" tabIndex={0} key={page.key}>
+      <EdgeScroll look={EDGE_SCROLL_LOOK.dockPage} tabIndex={0} key={page.key}>
         <DockedPage page={page} sessionId={sessionId} live={shown?.key === page.key} />
       </EdgeScroll>
     </DockCard>
@@ -132,9 +134,9 @@ function DockedPage({
 }) {
   const mutable = useChatWork((work) => work?.mutable ?? false);
   switch (page.kind) {
-    case "approval":
+    case DOCK_PAGE_KIND.approval:
       return <ApprovalBanner docked={{ approval: page.approval, shortcut: live }} />;
-    case "task-connection":
+    case DOCK_PAGE_KIND.taskConnection:
       return (
         <>
           <GooglePermissionIssues
@@ -146,24 +148,24 @@ function DockedPage({
           <TaskApproval approval={page.approval} mutable={mutable} />
         </>
       );
-    case "question":
+    case DOCK_PAGE_KIND.question:
       return <DockedAsk item={page.item} sessionId={sessionId} live={live} />;
-    case "offer":
+    case DOCK_PAGE_KIND.offer:
       return <DockedOffer proposal={page.proposal} state={page.state} sessionId={sessionId} />;
-    case "replies":
+    case DOCK_PAGE_KIND.replies:
       return <RepliesDock messageId={page.messageId} />;
   }
 }
 
 function dockLabel(page: DockPage): string {
   switch (page.kind) {
-    case "replies":
+    case DOCK_PAGE_KIND.replies:
       return "Replies";
-    case "offer":
+    case DOCK_PAGE_KIND.offer:
       return "Suggested task";
-    case "approval":
-    case "task-connection":
-    case "question":
+    case DOCK_PAGE_KIND.approval:
+    case DOCK_PAGE_KIND.taskConnection:
+    case DOCK_PAGE_KIND.question:
       return "Arden’s question";
   }
 }
@@ -172,7 +174,7 @@ function useWaitingOffers(): DockPage[] {
   const groups = useChatWork((work) => work?.proposals ?? NO_PROPOSALS);
   return useProposalRows(groups.flatMap((group) => group.proposals)).flatMap(
     ({ proposal, state }): DockPage[] =>
-      state === "offered" || state === "starting"
+      state === PROPOSAL_ROW_STATE.offered || state === PROPOSAL_ROW_STATE.starting
         ? [{ kind: "offer", key: `proposal:${proposal.proposal_id}`, proposal, state }]
         : []
   );
@@ -249,7 +251,7 @@ function DockCard({
   landings: number;
   composer: RefObject<HTMLFormElement | null>;
   docked: boolean;
-  arrive: "snap" | "slide";
+  arrive: DockCardArrive;
   label: string;
   onGone: () => void;
   pager: ReactNode;
@@ -261,9 +263,9 @@ function DockCard({
   const gooRef = useRef<HTMLDivElement>(null);
   const filter = `ask-goo-${useId().replace(/[^a-z0-9]/gi, "")}`;
   const [height, setHeight] = useState(0);
-  const [risen, setRisen] = useState(arrive === "snap");
-  const [snap, setSnap] = useState(arrive === "snap");
-  const [settled, setSettled] = useState(arrive === "snap");
+  const [risen, setRisen] = useState(arrive === DOCK_CARD_ARRIVE.snap);
+  const [snap, setSnap] = useState(arrive === DOCK_CARD_ARRIVE.snap);
+  const [settled, setSettled] = useState(arrive === DOCK_CARD_ARRIVE.snap);
   if (!docked && settled) setSettled(false);
   const exit = useExitDeadline(docked, !docked, MOTION.base, onGone);
   const open = docked && risen;
@@ -271,10 +273,6 @@ function DockCard({
   const placeRef = useRef<(() => void) | undefined>(undefined);
 
   useAfterLayout(() => {
-    // A chat that opens with something already docked mounts the card and
-    // the composer in one commit, and React attaches the composer's ref after
-    // this effect runs (refs go in tree order). Setting up then waits a
-    // microtask, which still runs before the frame paints.
     let teardown: (() => void) | undefined;
     let live = true;
     const begin = () => {
@@ -372,3 +370,6 @@ function DockCard({
     </>
   );
 }
+
+const DOCK_CARD_ARRIVE = { snap: "snap", slide: "slide" } as const;
+type DockCardArrive = (typeof DOCK_CARD_ARRIVE)[keyof typeof DOCK_CARD_ARRIVE];

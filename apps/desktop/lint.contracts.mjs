@@ -27,8 +27,6 @@ const sourceContracts = (
   )
 ).flat();
 
-// The files each glob names, read from disk once. Matching every row's globs against every
-// linted file with matchesGlob took 10 s of a lint run.
 const globFiles = new Map();
 const filesOf = (glob) => {
   let files = globFiles.get(glob);
@@ -64,7 +62,6 @@ const countAll = process.env.ARDEN_CONTRACT_COUNT === "1";
 
 export function contractsFor(filename) {
   const path = relative(desktopRoot, resolve(filename));
-  // A file the walk above did not see (made after this module loaded, or outside src) is matched by pattern.
   const names = knownFiles.has(path) ? (glob) => filesOf(glob).has(path) : (glob) => matchesGlob(path, glob);
   return sourceContracts
     .filter((row) => row.files.some(names) && !(row.ignores ?? []).some(names))

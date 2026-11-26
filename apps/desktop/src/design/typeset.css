@@ -217,7 +217,7 @@ html[data-corners="square"] :is(.md.typeset, .inline-markup) {
   inset: 0;
   width: 1em;
   height: 1em;
-  margin: 0;
+  margin-block: 0;
   display: block;
 }
 .md.typeset :where(.external-link__fallback) {
@@ -292,7 +292,6 @@ html[data-corners="square"] :is(.md.typeset, .inline-markup) {
 }
 .md.typeset :where(dd) {
   margin-block-start: 0.25em;
-  margin-inline-start: 0;
   padding-inline-start: 1em;
   color: var(--typeset-muted);
 }
@@ -366,7 +365,6 @@ html[data-corners="square"] :is(.md.typeset, .inline-markup) {
 }
 .md.typeset :where(figure) {
   margin-block: var(--typeset-block-flow) 0;
-  margin-inline: 0;
 }
 .md.typeset :where(figcaption, caption) {
   margin-block-start: calc(0.75em / 0.875);

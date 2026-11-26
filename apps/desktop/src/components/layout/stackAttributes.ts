@@ -1,8 +1,9 @@
+import { type AxisAlign, PLACEMENT } from "@/lib/dom/placement";
 export interface StackLayout {
   gap?: "xs" | "sm" | "md" | "lg" | "section" | undefined;
   row?: boolean | undefined;
   nowrap?: boolean | undefined;
-  align?: "center" | "start" | undefined;
+  align?: AxisAlign | undefined;
 }
 
 export function stackAttributes({
@@ -22,6 +23,6 @@ export function stackAttributes({
     "data-gap": gap,
     "data-row": row || undefined,
     "data-nowrap": (row && nowrap) || undefined,
-    "data-align": row && align === "start" ? "start" : undefined
+    "data-align": row && align === PLACEMENT.start ? "start" : undefined
   };
 }

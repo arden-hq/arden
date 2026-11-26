@@ -18,49 +18,48 @@ import {
   secretNameShown,
   siteLabel,
   SITE_REFUSED,
-  type AddForm
+  type AddForm,
+  ADD_READ_KIND
 } from "@/features/settings/lib/vaultPasswords";
+import { VAULT_SAVE_ANSWER, type VaultSaveAnswer } from "@/lib/desktop/bridgeValues";
 
 interface DialogProps {
   open: boolean;
   onClose: () => void;
-  /** The list changed: read it again. Called also when a save lands after Cancel. */
   onChanged: () => void;
 }
 
-/** Settings → Vault → Passwords → Add: Site, User name and Password, with the eye. */
 export function AddPasswordDialog({ open, onClose, onChanged }: DialogProps): React.JSX.Element {
   const formId = useId();
   const [form, setForm] = useState<AddForm>({ site: "", userName: "", password: "" });
   const [siteTouched, setSiteTouched] = useState(false);
-  // The site the main process said already has a password; cleared when the site changes.
-  const [exists, setExists] = useState<string>();
+  const [siteWithSavedPassword, setSiteWithSavedPassword] = useState<string>();
   const saving = useMutationState();
   const read = readAddForm(form);
   const edit = (patch: Partial<AddForm>) => {
     saving.reset();
-    if (patch.site !== undefined) setExists(undefined);
+    if (patch.site !== undefined) setSiteWithSavedPassword(undefined);
     setForm({ ...form, ...patch });
   };
 
   const save = async () => {
-    if (read.kind !== "ready" || saving.busy) return;
+    if (read.kind !== ADD_READ_KIND.ready || saving.busy) return;
     const { request } = read;
-    const reply: { answer?: "saved" | "exists" } = {};
+    const reply: { answer?: VaultSaveAnswer } = {};
     const done = await saving.run(async () => {
       reply.answer = await browserBridge().saveSiteSecret(request);
     });
     if (!done) return;
-    if (reply.answer === "exists") {
-      setExists(request.origin);
+    if (reply.answer === VAULT_SAVE_ANSWER.exists) {
+      setSiteWithSavedPassword(request.origin);
       return;
     }
     onChanged();
     onClose();
   };
   let siteError: string | undefined;
-  if (exists !== undefined) siteError = alreadySaved(exists);
-  else if (siteTouched && read.kind === "site_refused") siteError = SITE_REFUSED;
+  if (siteWithSavedPassword !== undefined) siteError = alreadySaved(siteWithSavedPassword);
+  else if (siteTouched && read.kind === ADD_READ_KIND.siteRefused) siteError = SITE_REFUSED;
 
   return (
     <Dialog
@@ -77,7 +76,11 @@ export function AddPasswordDialog({ open, onClose, onChanged }: DialogProps): Re
             variant="primary"
             type="submit"
             form={formId}
-            disabled={read.kind !== "ready" || saving.busy || exists !== undefined}
+            disabled={
+              read.kind !== ADD_READ_KIND.ready ||
+              saving.busy ||
+              siteWithSavedPassword !== undefined
+            }
           >
             Save password
           </Button>
@@ -128,10 +131,6 @@ export function AddPasswordDialog({ open, onClose, onChanged }: DialogProps): Re
   );
 }
 
-/**
- * Settings → Vault → Passwords → a row: the saved password named by `saved`. The eye shows the saved
- * password after Touch ID; typing a new one replaces it, and an empty field keeps it.
- */
 export function EditPasswordDialog({
   open,
   saved,

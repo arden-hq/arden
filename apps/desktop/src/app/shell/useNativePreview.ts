@@ -3,6 +3,7 @@ import { useBrowserState } from "@/hooks/useBrowserState";
 import { useComputerControl, type ComputerControlState } from "@/hooks/useComputerControl";
 import { useRunEngaged, useTrackRunEngagement } from "@/hooks/useRunEngagement";
 import { useStore } from "@/stores";
+import { COMPUTER_STATUS_ACTIVITY, COMPUTER_STATUS_MODE } from "@/lib/protocolValues/computer";
 
 const WINDOW = "window";
 
@@ -16,7 +17,7 @@ export function useNativePreview(): {
   const currentSessionId = useStore((s) => s.currentSessionId);
   const status = control.status;
   const previewId = status?.preview?.id;
-  const acting = status !== undefined && status.activity !== "idle";
+  const acting = status !== undefined && status.activity !== COMPUTER_STATUS_ACTIVITY.idle;
   const marks = useMemo(
     () => new Map(previewId === undefined ? [] : [[WINDOW, previewId]]),
     [previewId]
@@ -34,7 +35,7 @@ export function useNativePreview(): {
     status?.session_id === currentSessionId &&
     status.target !== null &&
     (acting ||
-      status.mode === "paused" ||
+      status.mode === COMPUTER_STATUS_MODE.paused ||
       (engaged &&
         (status.preview === null ||
           status.preview.captured_at >

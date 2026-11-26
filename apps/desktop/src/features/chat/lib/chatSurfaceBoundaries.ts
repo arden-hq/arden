@@ -1,4 +1,7 @@
 import { joinsChatSurfaces, readChatGroupMark } from "@/domain/chat/chatGroups";
+import { CHAT_ROLE, type ChatRole } from "@/domain/chat/chatRole";
+import { CSS_POSITION, CSS_VISIBILITY } from "@/lib/dom/cssValues";
+import { RELATIVE_SIDE, type RelativeSide } from "@/lib/relativeSide";
 
 const ROLES =
   '[data-chat-role="user"], [data-chat-role="agent"], [data-chat-role="system"], [data-chat-role="work"]';
@@ -35,7 +38,9 @@ export function observeChatSurfaceBoundaries(root: HTMLElement): () => void {
 function projectChatSurfaceBoundaries(root: HTMLElement): void {
   const allSurfaces = [...root.querySelectorAll<HTMLElement>(ROLES)];
   const surfaces = allSurfaces.filter(
-    (surface) => surface.offsetParent !== null && getComputedStyle(surface).visibility !== "hidden"
+    (surface) =>
+      surface.offsetParent !== null &&
+      getComputedStyle(surface).visibility !== CSS_VISIBILITY.hidden
   );
   const start = new Set<HTMLElement>();
   const end = new Set<HTMLElement>();
@@ -48,7 +53,7 @@ function projectChatSurfaceBoundaries(root: HTMLElement): void {
     if (boundary === null) continue;
     const aboveRole = filledRole(above.dataset.chatRole);
     const belowRole = filledRole(below.dataset.chatRole);
-    if (aboveRole === "user" && below.dataset.chatRole === "work") {
+    if (aboveRole === CHAT_ROLE.user && below.dataset.chatRole === CHAT_ROLE.work) {
       boundaries.set(boundary, "block");
       continue;
     }
@@ -75,9 +80,13 @@ function projectChatSurfaceBoundaries(root: HTMLElement): void {
   for (const [target, value] of boundaries) setAttribute(target, "data-chat-boundary", value);
 }
 
-function filledRole(value: string | undefined): "user" | "agent" | "system" | null {
-  if (value === "user" || value === "agent" || value === "system") return value;
-  return null;
+type FilledRole = Exclude<ChatRole, typeof CHAT_ROLE.work>;
+
+const isFilledRole = (value: string | undefined): value is FilledRole =>
+  value === CHAT_ROLE.user || value === CHAT_ROLE.agent || value === CHAT_ROLE.system;
+
+function filledRole(value: string | undefined): FilledRole | null {
+  return isFilledRole(value) ? value : null;
 }
 
 function setAttribute(element: HTMLElement, name: string, value: string | null): void {
@@ -118,12 +127,14 @@ function boundaryTarget(
   return null;
 }
 
-function nothingBeside(node: HTMLElement, stop: HTMLElement, side: "before" | "after"): boolean {
+function nothingBeside(node: HTMLElement, stop: HTMLElement, side: RelativeSide): boolean {
   for (let current = node; current.parentElement !== stop;) {
     for (
-      let sibling = side === "after" ? current.nextElementSibling : current.previousElementSibling;
+      let sibling =
+        side === RELATIVE_SIDE.after ? current.nextElementSibling : current.previousElementSibling;
       sibling !== null;
-      sibling = side === "after" ? sibling.nextElementSibling : sibling.previousElementSibling
+      sibling =
+        side === RELATIVE_SIDE.after ? sibling.nextElementSibling : sibling.previousElementSibling
     ) {
       if (visibleContent(sibling)) return false;
     }
@@ -136,7 +147,7 @@ function nothingBeside(node: HTMLElement, stop: HTMLElement, side: "before" | "a
 function visibleContent(element: Element): boolean {
   if (!(element instanceof HTMLElement) || element.offsetHeight === 0) return false;
   const position = getComputedStyle(element).position;
-  return position !== "absolute" && position !== "fixed";
+  return position !== CSS_POSITION.absolute && position !== CSS_POSITION.fixed;
 }
 
 function directChild(parent: HTMLElement, descendant: HTMLElement): HTMLElement | null {

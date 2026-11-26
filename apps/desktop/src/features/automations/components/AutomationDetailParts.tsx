@@ -4,6 +4,8 @@ import { MotionMark } from "@/components/ui/MotionMark";
 import { ICON } from "@/lib/theme/icons";
 import type { AutomationHistory } from "@arden-hq/protocol/automations";
 import { SetupMenuRow } from "./AutomationSetupRows";
+import { AUTOMATION_HISTORY } from "@/lib/protocolValues/automations";
+import { RUN_BUTTON_LABEL_STATE } from "@/features/automations/components/automationDetailModel";
 
 export function HistoryRow({
   value,
@@ -25,7 +27,7 @@ export function HistoryRow({
       label="History"
       value={label}
       title={label}
-      set={value !== "fresh"}
+      set={value !== AUTOMATION_HISTORY.fresh}
       menuLabel="Automation history"
       disabled={disabled}
       entries={choices.map((choice) => ({
@@ -46,15 +48,17 @@ export function RunButtonGlyph({
   state
 }: {
   stop: boolean;
-  state: "completed" | "running" | "idle";
+  state: RunButtonGlyphState;
 }): React.JSX.Element {
   if (stop) return <Stop size={ICON.SM} />;
   switch (state) {
-    case "running":
+    case RUN_BUTTON_LABEL_STATE.running:
       return <MotionMark motion="fill" size={ICON.SM} />;
-    case "completed":
+    case RUN_BUTTON_LABEL_STATE.completed:
       return <Check size={ICON.SM} />;
-    case "idle":
+    case RUN_BUTTON_LABEL_STATE.idle:
       return <Play size={ICON.SM} />;
   }
 }
+
+type RunButtonGlyphState = (typeof RUN_BUTTON_LABEL_STATE)[keyof typeof RUN_BUTTON_LABEL_STATE];

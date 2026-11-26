@@ -1,3 +1,4 @@
+import { ACTIVITY_ITEM_STATUS } from "@/stores/activity-types";
 import { isPublicActivityTool } from "@arden-hq/protocol/views";
 import type { ActivityItem, UiMessage } from "@/stores";
 import { activityItemStatus } from "@/domain/activity/agent";
@@ -15,7 +16,7 @@ export function ongoingTopLevelCall(items: ReadonlyArray<ActivityItem>): Activit
       (item) =>
         !item.parentToolId &&
         isPublicActivityTool({ name: item.kind, presentation: item.presentation ?? undefined }) &&
-        activityItemStatus(item) === "ongoing"
+        activityItemStatus(item) === ACTIVITY_ITEM_STATUS.ongoing
     ) ?? null
   );
 }

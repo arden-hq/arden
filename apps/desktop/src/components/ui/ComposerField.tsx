@@ -9,6 +9,7 @@ import { HeightGlide } from "@/components/ui/HeightGlide";
 import { clipboardMarkdown } from "@/lib/dom/clipboardMarkdown";
 import { ICON } from "@/lib/theme/icons";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
+import { KEY } from "@/lib/dom/keys";
 
 export function ComposerField({
   layout = "expanding",
@@ -25,7 +26,7 @@ export function ComposerField({
   autoFocus = false,
   onDismiss
 }: {
-  layout?: "expanding" | "inline";
+  layout?: ComposerFieldLayout;
   value: string;
   onChange: (value: string) => void;
   onSubmit: () => void;
@@ -49,7 +50,7 @@ export function ComposerField({
   const inputRef = useRef<HTMLDivElement>(null);
   useFocusWhen(autoFocus === true, () => inputRef.current?.focus());
   const hasDraft = value.trim().length > 0;
-  const expanded = layout === "inline" || focused || hasDraft || busy;
+  const expanded = layout === COMPOSER_FIELD_LAYOUT.inline || focused || hasDraft || busy;
   const sendable = hasDraft && !busy && !waiting;
 
   return (
@@ -63,7 +64,7 @@ export function ComposerField({
         if (sendable) onSubmit();
       }}
     >
-      <ComposerLayout role={layout === "inline" ? "compact-inline" : "compact"}>
+      <ComposerLayout role={layout === COMPOSER_FIELD_LAYOUT.inline ? "compact-inline" : "compact"}>
         <HeightGlide snap={value.length === 0} pin="start">
           <ComposerInputRow>
             <PlainTextField
@@ -85,12 +86,12 @@ export function ComposerField({
                 document.execCommand("insertText", false, markdown);
               }}
               onKeyDown={(e) => {
-                if (e.key === "Escape") {
+                if (e.key === KEY.escape) {
                   e.preventDefault();
                   onDismiss?.();
                   return;
                 }
-                if (e.key === "Enter" && !e.shiftKey) {
+                if (e.key === KEY.enter && !e.shiftKey) {
                   e.preventDefault();
                   if (sendable) onSubmit();
                 }
@@ -145,3 +146,6 @@ export function ComposerField({
     </form>
   );
 }
+
+const COMPOSER_FIELD_LAYOUT = { expanding: "expanding", inline: "inline" } as const;
+type ComposerFieldLayout = (typeof COMPOSER_FIELD_LAYOUT)[keyof typeof COMPOSER_FIELD_LAYOUT];

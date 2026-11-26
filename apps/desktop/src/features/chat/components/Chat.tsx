@@ -40,6 +40,11 @@ import {
 } from "@/features/chat/lib/chatBottom";
 import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
+import {
+  SESSION_OWNER_KIND,
+  SESSION_PRESENTATION_KIND,
+  SESSION_PRESENTATION_ROLE
+} from "@/lib/protocolValues/sessions";
 
 function ChatHeader({ actions, title }: { actions?: ReactNode; title?: string | undefined }) {
   const sessionId = useStore((s) => s.currentSessionId);
@@ -58,7 +63,9 @@ function ChatHeader({ actions, title }: { actions?: ReactNode; title?: string | 
   const shownTitle = title ?? storedTitle;
   const presentation = sessionById(sessions, sessionId)?.presentation;
   const spaceHome =
-    space !== null && presentation?.kind === "conversation" && presentation.role === "space";
+    space !== null &&
+    presentation?.kind === SESSION_PRESENTATION_KIND.conversation &&
+    presentation.role === SESSION_PRESENTATION_ROLE.space;
   const swapTitle = (
     <BlurSwap swapKey={shownTitle} className="max-w-full">
       <span className={spaceHome ? "sr-only" : "truncate"}>{shownTitle}</span>
@@ -68,10 +75,10 @@ function ChatHeader({ actions, title }: { actions?: ReactNode; title?: string | 
   let crumbTarget: PreviewTarget | undefined;
   if (!owner) {
     crumbTarget = parentId ? { kind: "session", ref: parentId } : undefined;
-  } else if (owner.kind === "automation") {
+  } else if (owner.kind === SESSION_OWNER_KIND.automation) {
     const ref = automationRefOf(automations, owner.id);
     crumbTarget = ref === undefined ? undefined : { kind: "automation", ref };
-  } else if (owner.kind === "task") {
+  } else if (owner.kind === SESSION_OWNER_KIND.task) {
     crumbTarget = { kind: "task", id: owner.id };
   } else {
     crumbTarget = { kind: "session", ref: owner.id };
@@ -82,11 +89,11 @@ function ChatHeader({ actions, title }: { actions?: ReactNode; title?: string | 
   const openOwner = () => {
     if (!owner) return parentId ? navigateToSession(parentId) : undefined;
     switch (owner.kind) {
-      case "task":
+      case SESSION_OWNER_KIND.task:
         return openTaskPeek(owner.id);
-      case "automation":
+      case SESSION_OWNER_KIND.automation:
         return navigateToAutomations(owner.id);
-      case "session":
+      case SESSION_OWNER_KIND.session:
         return navigateToSession(owner.id);
     }
   };
@@ -100,7 +107,7 @@ function ChatHeader({ actions, title }: { actions?: ReactNode; title?: string | 
               variant="ghost"
               size="sm"
               onClick={() => void openOwner()}
-              className="board-chat__crumb shrink-0 max-w-[180px]"
+              className="board-chat__crumb shrink-0 max-w-[var(--crumb-measure)]"
               {...crumbPreview.triggerProps}
             >
               <span className="truncate">{crumbName}</span>

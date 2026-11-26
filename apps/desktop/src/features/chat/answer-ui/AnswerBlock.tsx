@@ -32,6 +32,7 @@ import { toolResultProvider } from "@/features/chat/answer-ui/toolResults";
 import "@/features/chat/answer-ui/answer-ui.css";
 import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { BLOCK_GUARD_KIND } from "@/lib/protocolValues/answer-ui-read";
 
 export default function AnswerBlock({
   body,
@@ -43,9 +44,9 @@ export default function AnswerBlock({
   const host = use(AnswerBlockHostContext);
   const streaming = !closed;
   const guard = useMemo(() => guardBlock(body), [body]);
-  const readable = guard.kind === "ok" || streaming;
+  const readable = guard.kind === BLOCK_GUARD_KIND.ok || streaming;
   const whole = useMemo(() => {
-    if (guard.kind !== "ok") return undefined;
+    if (guard.kind !== BLOCK_GUARD_KIND.ok) return undefined;
     return closed ? body : completeStatements(body, guard.statements);
   }, [guard, closed, body]);
   const [lastWhole, setLastWhole] = useState(whole ?? "");
@@ -173,12 +174,6 @@ export default function AnswerBlock({
   );
 }
 
-/** The block's values from react-lang's store snapshot: each `$name`, and the
- *  choice of each control that binds no `$variable`, which react-lang files
- *  under the control's field name as `{ value, componentType }` (saved as
- *  `{ value }`; the server keeps only fields the block's controls own). The
- *  store holds JSON values only: literals from the block and what its
- *  controls set. */
 function declaredValues(snapshot: Record<string, unknown>): AnswerBlockValues {
   return Object.fromEntries(
     Object.entries(snapshot).flatMap(([key, value]) => {

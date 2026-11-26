@@ -1,17 +1,3 @@
-// Vault step 4: Arden pays with Stripe's real card frames (served by js.stripe.com) in Stripe test
-// mode, in the real dev app with a throwaway profile. Stripe's public sample test key from its
-// documentation and the published test card 4242 4242 4242 4242 only: no account of ours, no
-// money. A scripted local model server stands in for the model.
-//
-//   cd apps/desktop && ARDEN_TOUCH_ID_STANDIN=approve bun run dev --ephemeral --remote-debugging-port=9336
-//   node docs/vault/stripe-frame-check.mjs 9336 <output folder>
-//
-// Three shops, one per shape shops use (docs/vault/stripe-shop.mjs): the single Card Element, the
-// split number / expiry / code Elements, and the Payment Element in deferred mode. Each Pay asks
-// Stripe for a token or a payment method, so "accepted: visa ending 4242" on the page means
-// Stripe's own frame got a valid card. After each checkout the tab must be handed over: the
-// agent's tools are refused on it, and nothing the model read holds the number or the code.
-// A screenshot of each shop after Pay is saved for the owner.
 import { mkdtempSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
@@ -23,6 +9,8 @@ const OUT = path.resolve(process.argv[3] ?? mkdtempSync(path.join(tmpdir(), "ard
 const NUMBER = "4242424242424242";
 const CODE = "737";
 const MODEL = `fake-agent-${Date.now()}`;
+const START_THE_APP_FIRST =
+  "start the dev app first: cd apps/desktop && ARDEN_TOUCH_ID_STANDIN=approve bun run dev --ephemeral --remote-debugging-port=9336, then node docs/vault/stripe-frame-check.mjs 9336 <output folder>";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const results = [];
 const check = (name, pass, detail = "") => {
@@ -38,7 +26,6 @@ const FIELDS = {
   payment: [['"Card number"', "number"], ['"Expiration date"', "expiry"], ['"Security code"', "security_code"]]
 };
 
-// ---- the scripted agent ----------------------------------------------------------------------
 let cardId = "";
 const toolText = (message) =>
   typeof message.content === "string"
@@ -54,7 +41,6 @@ const refOf = (text, label) => {
   const line = text.split("\n").find((row) => row.includes(label) && /ref=e\d+/.test(row));
   return line ? `@${/ref=(e\d+)/.exec(line)[1]}` : "@e1";
 };
-/** The tab of each shop's checkout. */
 const checkoutTab = {};
 const checkout = (shop, fields, payLabel = '"Pay"') => () => ({
   _: (checkoutTab[shop] = memory.tab),
@@ -79,19 +65,21 @@ const payAt = (shop, amount) => () => ({
   args: { card_id: cardId, amount, currency: "USD", shop, tab_ref: memory.tab, reason: "You asked me to buy the test order." }
 });
 const waitFor = (ms) => () => ({ tool: "browser_wait", args: { tab_ref: memory.tab, condition: "time", value: String(ms), timeout_ms: ms + 1000 } });
-const STEPS = [() => ({ tool: "vault_list", args: {} })];
-for (const shape of ["card", "split", "payment"]) {
-  STEPS.push(
-    open(`${SHOP[shape]}/`, false),
-    waitFor(6000), // Stripe.js loads its frames
-    snapshot,
-    payAt(SHOP[shape], "1.00"),
-    snapshot, // the one snapshot before the card
-    checkout(SHOP[shape], FIELDS[shape]),
-    snapshot, // refused: the tab belongs to the user
-    () => ({ tool: "browser_tabs", args: {} })
-  );
-}
+const SHAPES = ["card", "split", "payment"];
+const STEPS = [
+  ["list", () => ({ tool: "vault_list", args: {} })],
+  ...SHAPES.flatMap((shape) => [
+    [`${shape}:open`, open(`${SHOP[shape]}/`, false)],
+    [`${shape}:waitForStripeJsFrames`, waitFor(6000)],
+    [`${shape}:snapshot`, snapshot],
+    [`${shape}:pay`, payAt(SHOP[shape], "1.00")],
+    [`${shape}:onlySnapshotBeforeCard`, snapshot],
+    [`${shape}:checkout`, checkout(SHOP[shape], FIELDS[shape])],
+    [`${shape}:readAfterHandover`, snapshot],
+    [`${shape}:tabs`, () => ({ tool: "browser_tabs", args: {} })]
+  ])
+];
+const AT = Object.fromEntries(STEPS.map(([name], index) => [name, index]));
 const NEEDED = ["browser_tabs", "vault_list", "vault_pay", "vault_checkout", "browser_open", "browser_snapshot", "browser_wait"];
 const nextStep = (body) => {
   const tools = (body.tools ?? []).map((tool) => tool.function?.name);
@@ -104,7 +92,7 @@ const nextStep = (body) => {
   memory.last = toolText(toolMessages.at(-1) ?? {});
   for (const message of toolMessages) remember(toolText(message));
   remember(memory.last);
-  const step = STEPS[done];
+  const step = STEPS[done]?.[1];
   return step ? step() : { text: "Done." };
 };
 
@@ -153,12 +141,14 @@ const model = http.createServer(async (request, response) => {
 });
 const modelPort = await new Promise((resolve) => model.listen(0, "127.0.0.1", () => resolve(model.address().port)));
 
-// ---- the app, through its debugging port ------------------------------------------------------
-const targets = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
-// The app window, not a browser tab (the test shops are on localhost).
-const appPage = targets.find((target) => target.type === "page" && target.url.endsWith("/") && !target.url.startsWith("http://localhost"));
-if (!appPage) throw new Error("no app page on the debugging port");
-const socket = new WebSocket(appPage.webSocketDebuggerUrl);
+const targets = await fetch(`http://127.0.0.1:${PORT}/json/list`)
+  .then((response) => response.json())
+  .catch(() => {
+    throw new Error(START_THE_APP_FIRST);
+  });
+const appWindowNotShopTab = targets.find((target) => target.type === "page" && target.url.endsWith("/") && !target.url.startsWith("http://localhost"));
+if (!appWindowNotShopTab) throw new Error("no app page on the debugging port");
+const socket = new WebSocket(appWindowNotShopTab.webSocketDebuggerUrl);
 await new Promise((resolve, reject) => ((socket.onopen = resolve), (socket.onerror = reject)));
 let nextId = 1;
 const pending = new Map();
@@ -182,7 +172,6 @@ const evaluate = async (expression) => {
 };
 const vault = (call) => evaluate(`window.ardenDesktop.vault.${call}`);
 
-// The card is saved the way the Vault page saves it.
 const added = await vault(
   `addCard(${JSON.stringify({ number: "4242 4242 4242 4242", expiry: "08/40", securityCode: CODE, nameOnCard: "Alex Morgan", billingContactId: "" })})`
 );
@@ -218,7 +207,6 @@ const session = await api("POST", "/sessions", { chat_model: MODEL });
 const sessionId = session.session_id ?? session.session?.session_id ?? session.id;
 await api("POST", "/chat/message", { session_id: sessionId, message: "Buy the test order.", approval_mode: "ask" });
 
-// Answer each card as its button does: the pay card asks the main process (Touch ID) first.
 const answered = [];
 const shown = (approval, label) => approval.presentation?.fields?.find((row) => row.label === label)?.value;
 let history;
@@ -227,42 +215,39 @@ for (let tries = 0; tries < 240; tries++) {
   history = await api("GET", `/session/history?session_id=${encodeURIComponent(sessionId)}&limit=100`);
   for (const approval of history.runtime?.pending_approvals ?? []) {
     if (answered.some((card) => card.tool_id === approval.tool_id)) continue;
-    let main;
+    let mainProcessAnswer;
     if (approval.tool_name === "vault_pay") {
       const [amount, currency] = String(shown(approval, "Amount")).split(" ");
       const request = { sessionId, tabRef: shown(approval, "Tab"), cardId: shown(approval, "Card id"), shop: shown(approval, "Shop"), amount, currency };
-      main = await vault(`payWithCard(${JSON.stringify(request)})`);
+      mainProcessAnswer = await vault(`payWithCard(${JSON.stringify(request)})`);
     } else if (approval.tool_name === "vault_allow_payment_frame") {
       const request = { sessionId, tabRef: shown(approval, "Tab"), cardId: shown(approval, "Card id"), frame: shown(approval, "Frame") };
-      main = await vault(`allowCardFrame(${JSON.stringify(request)})`);
+      mainProcessAnswer = await vault(`allowCardFrame(${JSON.stringify(request)})`);
     }
-    answered.push({ tool_id: approval.tool_id, tool_name: approval.tool_name, title: approval.presentation?.title, main });
-    console.log("card:", approval.tool_name, approval.presentation?.title ?? "", main ?? "");
+    answered.push({ tool_id: approval.tool_id, tool_name: approval.tool_name, title: approval.presentation?.title, mainProcessAnswer });
+    console.log("card:", approval.tool_name, approval.presentation?.title ?? "", mainProcessAnswer ?? "");
     await api("POST", "/tools/result", {
       run_id: approval.run_id,
       tool_id: approval.tool_id,
       result: "",
-      approved: main === undefined || main === "approved" || main === "allowed"
+      approved: mainProcessAnswer === undefined || mainProcessAnswer === "approved" || mainProcessAnswer === "allowed"
     });
   }
   if (JSON.stringify(history).includes('"Done."') && (history.runtime?.pending_approvals ?? []).length === 0) break;
 }
 writeFileSync(path.join(OUT, "history.json"), JSON.stringify(history, null, 2));
 writeFileSync(path.join(OUT, "model-requests.json"), JSON.stringify(modelRequests, null, 2));
-// The agent's own loop: the request that carries the most tool results (the app may send other,
-// shorter requests to the same model afterwards, a summary for example).
 const toolCount = (body) => body.messages.filter((message) => message.role === "tool").length;
-const last =
+const agentLoopRequest =
   modelRequests
     .filter((body) => Array.isArray(body.messages))
     .reduce((best, body) => (toolCount(body) >= toolCount(best) ? body : best), { messages: [] });
-const toolResults = last.messages.filter((message) => message.role === "tool").map(toolText);
+const toolResults = agentLoopRequest.messages.filter((message) => message.role === "tool").map(toolText);
 writeFileSync(path.join(OUT, "tool-results.txt"), toolResults.map((text, index) => `--- ${index}\n${text}`).join("\n"));
-const offset = last.messages.some((message) => (message.tool_calls ?? []).some((call) => call.function?.name === "load_tools")) ? 1 : 0;
+const offset = agentLoopRequest.messages.some((message) => (message.tool_calls ?? []).some((call) => call.function?.name === "load_tools")) ? 1 : 0;
 const after = (index) => toolResults[index + offset] ?? "";
 
-// Each shop's page, as the owner sees it in the pane: what Stripe answered, and a screenshot.
-const pageOf = async (shop) => {
+const stripeAnswerAndPaneStill = async (shop) => {
   const target = (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).find((item) => item.type === "page" && item.url.startsWith(shop));
   if (!target) return { text: "(tab not found)" };
   const tab = new WebSocket(target.webSocketDebuggerUrl);
@@ -281,25 +266,22 @@ const pageOf = async (shop) => {
     if (!text) await sleep(500);
   }
   tab.close();
-  // The picture the owner's pane shows of the tab, taken the app's own way. (A screenshot through
-  // the debugging port waits for a frame that a tab not on screen never paints.)
-  const still = await evaluate(`window.ardenDesktop.browser.captureStill(${JSON.stringify(checkoutTab[shop])})`);
-  const shot = typeof still?.data_url === "string" ? still.data_url.replace(/^data:image\/\w+;base64,/, "") : undefined;
+  const paneStill = await evaluate(`window.ardenDesktop.browser.captureStill(${JSON.stringify(checkoutTab[shop])})`);
+  const shot = typeof paneStill?.data_url === "string" ? still.data_url.replace(/^data:image\/\w+;base64,/, "") : undefined;
   return { text, shot };
 };
 
 check("the run finished", JSON.stringify(history).includes('"Done."'));
 const HANDED = /the tab belongs to the user now/;
-for (const [index, shape] of ["card", "split", "payment"].entries()) {
-  const base = 1 + index * 8;
-  const paid = after(base + 5);
-  const { text, shot } = await pageOf(SHOP[shape]);
+for (const shape of SHAPES) {
+  const paid = after(AT[`${shape}:checkout`]);
+  const { text, shot } = await stripeAnswerAndPaneStill(SHOP[shape]);
   if (shot) writeFileSync(path.join(OUT, `stripe-${shape}.${/^\/9j\//.test(shot) ? "jpg" : "png"}`), Buffer.from(shot, "base64"));
   check(`${shape}: a picture of the tab as the pane shows it was saved`, shot !== undefined);
   check(`${shape}: vault_checkout typed the card into Stripe's frames and clicked Pay`, /Arden typed the card and clicked Pay/.test(paid), paid.slice(0, 200));
   check(`${shape}: Stripe accepted the card (its frame got a valid card)`, /^accepted: visa ending 4242/i.test(text), text);
-  check(`${shape}: the tab is handed over; reading it is refused`, HANDED.test(after(base + 6)), after(base + 6).slice(0, 100));
-  check(`${shape}: the tab list shows only a payment tab and its site`, after(base + 7).includes(`Payment tab at localhost:${ports[shape]}`));
+  check(`${shape}: the tab is handed over; reading it is refused`, HANDED.test(after(AT[`${shape}:readAfterHandover`])), after(AT[`${shape}:readAfterHandover`]).slice(0, 100));
+  check(`${shape}: the tab list shows only a payment tab and its site`, after(AT[`${shape}:tabs`]).includes(`Payment tab at localhost:${ports[shape]}`));
 }
 const everything = JSON.stringify(modelRequests);
 check("nothing the model read holds the number in any spelling", !/4242[ -]?4242[ -]?4242[ -]?4242/.test(everything));

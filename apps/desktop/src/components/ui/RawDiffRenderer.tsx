@@ -4,15 +4,21 @@ import {
   buildDiffLineGroups,
   patchLines,
   type DiffLineGroup,
-  type RawDiffRendererProps
+  type RawDiffRendererProps,
+  DIFF_LINE_GROUP_KIND,
+  PATCH_LINE_KIND,
+  DIFF_REVIEW_LAYOUT
 } from "@/components/ui/diffReviewTypes";
 import { DiffFileHeader } from "@/components/ui/DiffFileHeader";
 import "@/components/layout/diff-layout.css";
 import { withCssVars } from "@/lib/dom/cssVars";
 import { onThemeChange } from "@/lib/theme/themeChanges";
+import { rootThemeIsDark } from "@/lib/theme/rootTheme";
+import { KEY } from "@/lib/dom/keys";
+import { WORD_DIFF_CHANGE } from "@/components/ui/DiffMarkValues";
+import { RELATIVE_SIDE, type RelativeSide } from "@/lib/relativeSide";
 
-type Side = "before" | "after";
-type Change = "removed" | "added";
+type Change = (typeof WORD_DIFF_CHANGE)[keyof typeof WORD_DIFF_CHANGE];
 
 const COLLAPSE_THRESHOLD = 7;
 const LEADING_CONTEXT = 1;
@@ -22,12 +28,8 @@ function lineCount(content: string) {
   return content === "" ? 0 : content.split("\n").length;
 }
 
-function readDarkTheme(): boolean {
-  return document.documentElement.dataset.theme === "dark";
-}
-
 function useDarkTheme() {
-  return useSyncExternalStore(onThemeChange, readDarkTheme);
+  return useSyncExternalStore(onThemeChange, rootThemeIsDark);
 }
 
 function RawCell({
@@ -36,7 +38,7 @@ function RawCell({
   number,
   change
 }: {
-  side: Side;
+  side: RelativeSide;
   line: string | undefined;
   number: number | undefined;
   change: Change | undefined;
@@ -51,8 +53,8 @@ function RawCell({
       aria-label={placeholder ? `No ${side} line` : undefined}
       className={clsx(
         "font-mono text-[length:var(--code-font-size)] leading-[var(--leading-metadata)]",
-        change === "removed" && "bg-bad-soft",
-        change === "added" && "bg-ok-soft",
+        change === WORD_DIFF_CHANGE.removed && "bg-bad-soft",
+        change === WORD_DIFF_CHANGE.added && "bg-ok-soft",
         placeholder && "bg-surface-soft/35"
       )}
     >
@@ -70,8 +72,8 @@ function RawCell({
           data-raw-line
           className={clsx(
             "block min-w-0 break-words text-ink",
-            change === "removed" && "border-l-2 border-bad/70",
-            change === "added" && "border-l-2 border-ok/70"
+            change === WORD_DIFF_CHANGE.removed && "border-l-2 border-bad/70",
+            change === WORD_DIFF_CHANGE.added && "border-l-2 border-ok/70"
           )}
           style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
         >
@@ -82,12 +84,12 @@ function RawCell({
   );
 }
 
-function lineNumber(group: DiffLineGroup, side: Side, index: number) {
-  return (side === "before" ? group.beforeStart : group.afterStart) + index + 1;
+function lineNumber(group: DiffLineGroup, side: RelativeSide, index: number) {
+  return (side === RELATIVE_SIDE.before ? group.beforeStart : group.afterStart) + index + 1;
 }
 
 function pairedLine(group: DiffLineGroup, index: number) {
-  const common = group.kind === "common";
+  const common = group.kind === DIFF_LINE_GROUP_KIND.common;
   return (
     <div
       key={`${group.id}:pair:${index}`}
@@ -157,7 +159,7 @@ function ExpandRow({
           aria-expanded={expanded}
           onClick={onToggle}
           onKeyDown={(event) => {
-            if (event.key !== "Enter" && event.key !== " ") return;
+            if (event.key !== KEY.enter && event.key !== KEY.space) return;
             event.preventDefault();
             onToggle();
           }}
@@ -180,7 +182,8 @@ function PairedGroup({
   onToggle: () => void;
 }) {
   const count = group.beforeLines.length;
-  if (group.kind === "changed" || count < COLLAPSE_THRESHOLD) return <PairedLines group={group} />;
+  if (group.kind === DIFF_LINE_GROUP_KIND.changed || count < COLLAPSE_THRESHOLD)
+    return <PairedLines group={group} />;
   const hidden = count - LEADING_CONTEXT - TRAILING_CONTEXT;
   return (
     <>
@@ -238,9 +241,17 @@ function SplitComparison({
   );
 }
 
-function StackedLine({ group, side, index }: { group: DiffLineGroup; side: Side; index: number }) {
-  const line = side === "before" ? group.beforeLines[index] : group.afterLines[index];
-  const change = group.kind === "changed" ? SIDE_CHANGE[side] : undefined;
+function StackedLine({
+  group,
+  side,
+  index
+}: {
+  group: DiffLineGroup;
+  side: RelativeSide;
+  index: number;
+}) {
+  const line = side === RELATIVE_SIDE.before ? group.beforeLines[index] : group.afterLines[index];
+  const change = group.kind === DIFF_LINE_GROUP_KIND.changed ? SIDE_CHANGE[side] : undefined;
   return (
     <div role="row" key={`${group.id}:${side}:${index}`}>
       <RawCell side={side} line={line} number={lineNumber(group, side, index)} change={change} />
@@ -255,11 +266,11 @@ function StackedLines({
   to
 }: {
   group: DiffLineGroup;
-  side: Side;
+  side: RelativeSide;
   from?: number;
   to?: number;
 }) {
-  const lines = side === "before" ? group.beforeLines : group.afterLines;
+  const lines = side === RELATIVE_SIDE.before ? group.beforeLines : group.afterLines;
   return (
     <>
       {lines.slice(from, to).map((_, offset) => (
@@ -281,12 +292,12 @@ function StackedGroup({
   onToggle
 }: {
   group: DiffLineGroup;
-  side: Side;
+  side: RelativeSide;
   expanded: boolean;
   onToggle: () => void;
 }) {
-  const sideLines = side === "before" ? group.beforeLines : group.afterLines;
-  if (group.kind === "changed" || sideLines.length < COLLAPSE_THRESHOLD)
+  const sideLines = side === RELATIVE_SIDE.before ? group.beforeLines : group.afterLines;
+  if (group.kind === DIFF_LINE_GROUP_KIND.changed || sideLines.length < COLLAPSE_THRESHOLD)
     return <StackedLines group={group} side={side} />;
   const hidden = sideLines.length - LEADING_CONTEXT - TRAILING_CONTEXT;
   return (
@@ -312,16 +323,16 @@ function StackedPane({
   expanded,
   onToggle
 }: {
-  side: Side;
+  side: RelativeSide;
   groups: DiffLineGroup[];
   expanded: ReadonlySet<string>;
   onToggle: (id: string) => void;
 }) {
-  const label = side === "before" ? "Before raw Markdown" : "After raw Markdown";
+  const label = side === RELATIVE_SIDE.before ? "Before raw Markdown" : "After raw Markdown";
   return (
     <section role="table" aria-label={label} className="min-w-0 bg-bg-main">
       <h2 className="scroll-head z-[var(--z-sticky)] border-b border-line bg-surface diff-layout__raw-heading text-2xs font-semibold text-muted">
-        {side === "before" ? "Before" : "After"}
+        {side === RELATIVE_SIDE.before ? "Before" : "After"}
       </h2>
       <div role="rowgroup" data-raw-diff-lines>
         {groups.map((group) => (
@@ -352,16 +363,16 @@ function UnifiedPatch({ patch }: { patch: string }) {
             key={index}
             data-patch-line={line.kind}
             className={clsx(
-              line.kind === "hunk" && "text-muted",
-              line.kind === "added" && "bg-ok-soft",
-              line.kind === "removed" && "bg-bad-soft"
+              line.kind === PATCH_LINE_KIND.hunk && "text-muted",
+              line.kind === PATCH_LINE_KIND.added && "bg-ok-soft",
+              line.kind === PATCH_LINE_KIND.removed && "bg-bad-soft"
             )}
           >
             <code
               role="cell"
               className={clsx(
                 "whitespace-pre-wrap [overflow-wrap:anywhere]",
-                line.kind !== "hunk" && "text-ink"
+                line.kind !== PATCH_LINE_KIND.hunk && "text-ink"
               )}
             >
               {line.text || " "}
@@ -434,7 +445,7 @@ export function RawDiffRenderer({
       )}
       {rawPatch !== undefined && <UnifiedPatch patch={rawPatch} />}
       {rawPatch === undefined &&
-        (layout === "split" ? (
+        (layout === DIFF_REVIEW_LAYOUT.split ? (
           <SplitComparison groups={groups} expanded={expanded} onToggle={toggle} />
         ) : (
           <div className="grid grid-cols-1 divide-y divide-line">
@@ -446,4 +457,7 @@ export function RawDiffRenderer({
   );
 }
 
-const SIDE_CHANGE: Record<Side, "removed" | "added"> = { before: "removed", after: "added" };
+const SIDE_CHANGE: Record<RelativeSide, Change> = {
+  before: WORD_DIFF_CHANGE.removed,
+  after: WORD_DIFF_CHANGE.added
+};

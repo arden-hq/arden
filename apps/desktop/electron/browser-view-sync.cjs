@@ -1,7 +1,7 @@
 const { resolvePlacements, parsePlacements, visiblePanes } = require("./browser-placements.cjs");
 const { CAST_MODE, createScreencast, castMode } = require("./browser-screencast.cjs");
 const { captureBrowserPane, captureBrowserStill } = require("./browser-capture.cjs");
-const { TAB_OWNER } = require("./browser-tab.cjs");
+const { TAB_OWNER } = require("./browser-tab-values.cjs");
 
 const STILL_TIMEOUT_MS = 1500;
 

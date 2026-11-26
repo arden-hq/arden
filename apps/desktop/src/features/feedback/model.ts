@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ValueTable } from "@/lib/valueTable";
 
 export const MAX_CAPTURES = 3;
 export const MAX_NOTES = 50;
@@ -15,6 +16,7 @@ const regionSchema = z.discriminatedUnion("kind", [
   })
 ]);
 export type Region = z.infer<typeof regionSchema>;
+export const REGION_KIND: ValueTable<Region["kind"]> = { point: "point", area: "area" };
 const reportSchema = z.object({
   id: z.uuid(),
   comment: z.string().max(4000),
@@ -56,24 +58,11 @@ export interface FeedbackReceipt {
   id: string;
   comment: string;
   createdAt: string;
-  status: "pending" | "sent";
-}
-interface Area {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-/** @internal */
-export interface FeedbackBridge {
-  list: () => Promise<FeedbackReceipt[]>;
-  submit: (report: Report) => Promise<FeedbackReceipt>;
-  retry: (id: string) => Promise<FeedbackReceipt>;
-  remove: (id: string) => Promise<void>;
-  capture: (area: Area) => Promise<string>;
-  problemLog: () => Promise<string[]>;
+  status: FeedbackReceiptStatus;
 }
 
+export const FEEDBACK_RECEIPT_STATUS = { pending: "pending", sent: "sent" } as const;
+type FeedbackReceiptStatus = (typeof FEEDBACK_RECEIPT_STATUS)[keyof typeof FEEDBACK_RECEIPT_STATUS];
 const noteSchema = z.object({
   capture: z
     .number()

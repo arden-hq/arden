@@ -56,7 +56,6 @@ const SERVER_STATUS = Object.freeze({
   failed: "failed"
 });
 const STOP_REASON = Object.freeze({ quit: "quit", restart: "restart" });
-const RESTART_PHASE = Object.freeze({ draining: "draining", starting: "starting" });
 const SERVER_START_ERROR = Object.freeze({ stopped: "stopped", startFailed: "start_failed" });
 
 class ServerSupervisorError extends Error {
@@ -170,7 +169,6 @@ function resolveSupervisorOptions(options) {
 }
 
 module.exports = {
-  RESTART_PHASE,
   SERVER_START_ERROR,
   SERVER_STATUS,
   STOP_REASON,

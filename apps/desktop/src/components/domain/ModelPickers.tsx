@@ -18,6 +18,7 @@ import { serverModelsRemote } from "@/stores/server-lists";
 import { pickModelName } from "@/components/domain/modelPickerOptions";
 import { CORNER } from "@/components/layout/corners";
 import { useAfterLayout } from "@/lib/react/observeLayout";
+import { type BlockEdge, PLACEMENT } from "@/lib/dom/placement";
 
 const PICKER_POSITIONING = {
   sideOffset: 6,
@@ -57,16 +58,12 @@ function usePickerOverlay(
   return { popupRef: setElement, popup: element, overlayLayer };
 }
 
-/**
- * The side an open picker settled on. An anchored picker flips once, when it opens with no room, and
- * then keeps that side, so the list does not jump across its trigger as a search narrows it.
- */
-function useHeldSide(popup: HTMLDivElement | null): "top" | "bottom" | undefined {
-  const [held, setHeld] = useState<{ popup: HTMLDivElement; side: "top" | "bottom" } | null>(null);
+function useHeldSide(popup: HTMLDivElement | null): BlockEdge | undefined {
+  const [held, setHeld] = useState<{ popup: HTMLDivElement; side: BlockEdge } | null>(null);
   useAfterFrames(
     () => {
       const side = popup?.dataset.side;
-      if (popup && (side === "top" || side === "bottom")) setHeld({ popup, side });
+      if (popup && (side === PLACEMENT.top || side === PLACEMENT.bottom)) setHeld({ popup, side });
     },
     popup ? 2 : null,
     { restartOn: [popup] }
@@ -365,7 +362,7 @@ export function ModelPicker(props: ModelPickerProps): React.JSX.Element {
       currentModel={currentModel}
       groups={groups}
       disabled={disabled}
-      anchored={side === "bottom"}
+      anchored={side === MODEL_PICKER_PROPS_SIDE.bottom}
       side="bottom"
       align="end"
       efforts={efforts}
@@ -374,7 +371,7 @@ export function ModelPicker(props: ModelPickerProps): React.JSX.Element {
       onSelectModel={onSelectModel}
       portalContainer={portalContainer}
       trigger={
-        props.appearance === "setup" ? (
+        props.appearance === MODEL_PICKER_APPEARANCE.setup ? (
           <Combobox.Trigger
             {...SETUP_CHILD_ATTRIBUTES}
             data-appearance="row"
@@ -415,10 +412,12 @@ export function ModelPicker(props: ModelPickerProps): React.JSX.Element {
   );
 }
 
+const MODEL_PICKER_APPEARANCE = { field: "field", setup: "setup" } as const;
+
 type ModelPickerLook =
-  | { appearance: "field" }
+  | { appearance: typeof MODEL_PICKER_APPEARANCE.field }
   | {
-      appearance: "setup";
+      appearance: typeof MODEL_PICKER_APPEARANCE.setup;
       renderTrigger: (text: { name: string; effort: string | null }) => ReactNode;
     };
 
@@ -428,9 +427,12 @@ type ModelPickerProps = ModelPickerLook & {
   efforts: ReadonlyArray<string>;
   groups: ReadonlyArray<ModelProvider>;
   disabled: boolean;
-  side: "bottom";
+  side: ModelPickerPropsSide;
   label?: string;
   portalContainer?: HTMLElement | null;
   onSelectModel: (model: string) => void;
   onSelectEffort: (effort: string | null) => void;
 };
+
+const MODEL_PICKER_PROPS_SIDE = { bottom: "bottom" } as const;
+type ModelPickerPropsSide = (typeof MODEL_PICKER_PROPS_SIDE)[keyof typeof MODEL_PICKER_PROPS_SIDE];

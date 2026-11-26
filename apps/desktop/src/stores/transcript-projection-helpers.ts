@@ -2,11 +2,14 @@ import { UI_ROLE } from "@/stores/message-types";
 import { runFailureText } from "@arden-hq/protocol/chat";
 import { LIVE_WORK_TAIL_ITEMS } from "@/stores/transcript-projection-types";
 import { isActivityContinuationMessage } from "@/domain/chat/messageVisibility";
+import { projectToolCallArguments } from "@/domain/activity/toolCallMetadata";
+import { formatCallTarget } from "@/stores/tool-call-target";
 import {
-  mayCloseJsonContainer,
-  projectToolCallArguments
-} from "@/domain/activity/toolCallMetadata";
-import type { ActivityItem, ActivityItemPatch } from "@/stores/activity-types";
+  ACTIVITY_ITEM_PRESENTATION,
+  type ActivityItem,
+  type ActivityItemPatch,
+  SEMANTIC_KIND
+} from "@/stores/activity-types";
 import type { ActivityMessage, TodoListState, UiMessage } from "@/stores/message-types";
 import { activityItemOf } from "@/stores/activity-item";
 import { mergeSourceRefs } from "@/stores/sourceRefs";
@@ -22,6 +25,8 @@ import { isRecord } from "@arden-hq/std/json";
 import { toolDisplay } from "@/domain/tool-display";
 import { turnMeta } from "@/stores/turn-meta";
 import { activityRow, assistantRow, errorRow } from "@/stores/ui-message";
+import { TOOL_DISPLAY_TRAIL } from "@/lib/protocolValues/tools";
+import { TODO_STATUS } from "@/lib/protocolValues/sessions";
 
 export function turnErrorRow(
   turnId: string,
@@ -37,7 +42,7 @@ export function turnErrorRow(
 }
 
 export function isTodoToolName(name: string | null | undefined): boolean {
-  return name != null && toolDisplay(name).trail === "plan";
+  return name != null && toolDisplay(name).trail === TOOL_DISPLAY_TRAIL.plan;
 }
 
 export function reopenNewestHistoryActivity(
@@ -107,7 +112,12 @@ export function normalizeTodoItems(rawItems: unknown): TodoListState["items"] {
     if (!isRecord(item)) return [];
     const { content, status } = item;
     if (typeof content !== "string" || content.trim().length === 0) return [];
-    if (status !== "pending" && status !== "in_progress" && status !== "completed") return [];
+    if (
+      status !== TODO_STATUS.pending &&
+      status !== TODO_STATUS.inProgress &&
+      status !== TODO_STATUS.completed
+    )
+      return [];
     return [{ content, status }];
   });
 }
@@ -261,7 +271,10 @@ export function activityGroupId(firstItemId: string): string {
 export function conversationPresentation(
   presentation: string | undefined
 ): "conversation" | "status" | null {
-  return presentation === "conversation" || presentation === "status" ? presentation : null;
+  return presentation === ACTIVITY_ITEM_PRESENTATION.conversation ||
+    presentation === ACTIVITY_ITEM_PRESENTATION.status
+    ? presentation
+    : null;
 }
 
 export function activityInsertAnchor(context: ProjectionContext): string | null {
@@ -356,7 +369,7 @@ function activityPatchFromItem(item: ActivityItem): ActivityItemPatch {
     displayTitle: item.displayTitle,
     parentToolId: item.parentToolId,
     semanticKind: item.semanticKind,
-    childAgent: item.semanticKind === "agent" ? item.childAgent : null,
+    childAgent: item.semanticKind === SEMANTIC_KIND.agent ? item.childAgent : null,
     sourceRefs: item.sourceRefs
   };
   if (item.displayName) patch.displayName = item.displayName;
@@ -464,10 +477,13 @@ export function takePendingResultPatch(
   return pendingPatch;
 }
 
+const LABEL = { called: "Called", stopped: "Stopped" } as const;
+type Label = (typeof LABEL)[keyof typeof LABEL];
+
 export function endActivity(
   s: TranscriptProjectionTarget,
-  label: "Called" | "Stopped" = "Called",
-  interrupted: boolean = label === "Stopped"
+  label: Label = "Called",
+  interrupted: boolean = label === LABEL.stopped
 ): void {
   if (s.activeActivityId) {
     s.finalizeActivity(s.activeActivityId, label, interrupted);
@@ -505,26 +521,4 @@ export function endTurn(
     if (Object.keys(settled).length === 0 && Object.keys(work).length === 0) continue;
     s.mutateMessage(id, { turn: { ...msg.turn, ...settled, ...work } });
   }
-}
-
-function toolLabel(name: string, displayName?: string): string {
-  return displayName || name;
-}
-
-function renderArgValue(value: unknown): string {
-  const rendered = JSON.stringify(value);
-  return rendered === undefined ? String(value) : rendered;
-}
-
-export function formatCallTarget(name: string, argsJson: string, displayName?: string): string {
-  const label = toolLabel(name, displayName);
-  if (!mayCloseJsonContainer(argsJson)) return label;
-  const args = parseCallArgs(projectToolCallArguments(argsJson).args);
-  if (!args) return label;
-  const entries = Object.entries(args);
-  if (entries.length === 0) return label;
-  const parts = entries.map(([key, value]) => {
-    return `${key}=${renderArgValue(value)}`;
-  });
-  return `${label}(${parts.join(", ")})`;
 }

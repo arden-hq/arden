@@ -5,9 +5,6 @@ export interface LazyComponent<P extends object> {
   prefetch(): Promise<void>;
 }
 
-/** The one way to split a component into its own chunk. A failed fetch is not
- *  kept: the boundary's Retry mounts the component again and fetches again,
- *  where a bare `React.lazy` would replay the same rejection until reload. */
 export function lazyComponent<P extends object>(
   load: () => Promise<ComponentType<P>>
 ): LazyComponent<P> {

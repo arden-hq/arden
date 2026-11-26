@@ -3,7 +3,6 @@ import { useStore } from "@/stores";
 import { selectReplyTo, type ReplyQuotes } from "@/stores/composer-draft";
 import { showNotice } from "@/lib/toast/toast";
 
-/** Add a quote to the reply being written. The same quote is not added twice. */
 export function quoteInReply(quote: ChatReplyContext): void {
   const state = useStore.getState();
   const quotes = selectReplyTo(state) ?? [];

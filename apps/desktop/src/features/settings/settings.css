@@ -305,11 +305,11 @@
 /* iPhone pairing: the QR code and the line under it. The code stays dark on
    light in both themes: phone scanners read it reliably only that way. */
 .settings-qr-light {
-  fill: #fff;
+  fill: white;
 }
 
 .settings-qr-dark {
-  fill: #000;
+  fill: black;
 }
 
 [data-settings-row="data"] .list-row__detail b {
@@ -340,7 +340,7 @@
 }
 
 .pair-dialog h2 {
-  margin: 0;
+  margin-block: 0;
   color: var(--ink);
   font-size: var(--text-subsection);
   font-weight: var(--weight-semibold);
@@ -348,7 +348,7 @@
 }
 
 .pair-dialog p {
-  margin: 0;
+  margin-block: 0;
   color: var(--muted);
   font-size: var(--text-label);
   line-height: var(--leading-body);

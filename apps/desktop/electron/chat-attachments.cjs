@@ -2,9 +2,11 @@ const { randomUUID } = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { isWithin } = require("./vendor/std.cjs");
-const { errorCode } = require("./unknown.cjs");
+const { isAccessDenied, isMissingFile } = require("./errno-values.cjs");
 
 const MAX_COPY_BYTES = 1024 * 1024 * 1024;
+const ATTACHMENT_ENTRY = Object.freeze({ file: "file", directory: "directory" });
+const ATTACHMENT_PLAN = Object.freeze({ copy: "copy", reference: "reference" });
 
 /**
  * @param {{ home: string, downloads: string, temp: ReadonlyArray<string> }} places
@@ -28,7 +30,7 @@ function temporaryRoots({ home, downloads, temp }) {
  * @returns {"copy" | "reference"}
  */
 function attachmentPlan(file, roots) {
-  if (file.kind !== "file" || file.size > MAX_COPY_BYTES) return "reference";
+  if (file.kind !== ATTACHMENT_ENTRY.file || file.size > MAX_COPY_BYTES) return "reference";
   if (isWithin(roots.uploads, file.path)) return "reference";
   return roots.temporary.some((root) => isWithin(root, file.path)) ? "copy" : "reference";
 }
@@ -86,13 +88,13 @@ async function attachLocalFile(sourcePath, roots) {
       return { kind: "error", name, reason: "unsupported" };
     const kind = info.isFile() ? "file" : "directory";
     const plan = attachmentPlan({ path: resolved, kind, size: info.size }, roots);
-    if (plan === "reference") return { kind: "attached", path: localPath, name, entry: kind };
+    if (plan === ATTACHMENT_PLAN.reference)
+      return { kind: "attached", path: localPath, name, entry: kind };
     return await saveAttachment(name, roots.uploads, (target) => fs.copyFile(resolved, target));
   } catch (error) {
-    const code = errorCode(error);
-    if (code === "ENOENT" && localPath !== undefined)
+    if (isMissingFile(error) && localPath !== undefined)
       return { kind: "error", name, reason: "missing" };
-    if (code === "EACCES" || code === "EPERM") return { kind: "error", name, reason: "permission" };
+    if (isAccessDenied(error)) return { kind: "error", name, reason: "permission" };
     return { kind: "error", name, reason: "failed" };
   }
 }

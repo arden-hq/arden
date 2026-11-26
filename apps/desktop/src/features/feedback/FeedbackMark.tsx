@@ -1,6 +1,19 @@
+import { Button } from "@/components/ui/Button";
+import type { ValueTable } from "@/lib/valueTable";
 import { useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { moveRegion, resizeRegion, type Frame, type Handle } from "./capture";
-import type { Region } from "./model";
+import { REGION_KIND, type Region } from "./model";
+import { KEY } from "@/lib/dom/keys";
+
+type DragHandle = Handle | "move";
+
+const DRAG_HANDLE: ValueTable<DragHandle> = {
+  ne: "ne",
+  nw: "nw",
+  sw: "sw",
+  se: "se",
+  move: "move"
+};
 
 const MINIMUM = 0.008;
 
@@ -23,11 +36,11 @@ export function FeedbackMark({
   onChange: (region: Region) => void;
   onCommit: (region: Region) => void;
 }): React.JSX.Element {
-  const drag = useRef<
-    { x: number; y: number; region: Region; handle: Handle | "move" } | undefined
-  >(undefined);
+  const drag = useRef<{ x: number; y: number; region: Region; handle: DragHandle } | undefined>(
+    undefined
+  );
   const latest = useRef(region);
-  function start(event: ReactPointerEvent<HTMLElement>, handle: Handle | "move"): void {
+  function start(event: ReactPointerEvent<HTMLElement>, handle: DragHandle): void {
     if (disabled || event.button !== 0) return;
     onActivate();
     event.preventDefault();
@@ -43,7 +56,7 @@ export function FeedbackMark({
     const dx = (event.clientX - origin.x) / frame.width;
     const dy = (event.clientY - origin.y) / frame.height;
     const next =
-      origin.handle === "move"
+      origin.handle === DRAG_HANDLE.move
         ? moveRegion(origin.region, dx, dy)
         : resizeRegion(origin.region, origin.handle, dx, dy, MINIMUM);
     latest.current = next;
@@ -56,7 +69,7 @@ export function FeedbackMark({
     if (latest.current !== region) onCommit(latest.current);
   }
   const style =
-    region.kind === "area"
+    region.kind === REGION_KIND.area
       ? {
           left: `${region.x * 100}%`,
           top: `${region.y * 100}%`,
@@ -65,12 +78,12 @@ export function FeedbackMark({
         }
       : { left: `${region.x * 100}%`, top: `${region.y * 100}%` };
   return (
-    <button
-      type="button"
+    <Button
+      variant="bare"
       data-feedback-ui
       data-active={active || undefined}
       className={
-        region.kind === "area"
+        region.kind === REGION_KIND.area
           ? "feedback-mark feedback-mark-area"
           : "feedback-mark feedback-mark-point"
       }
@@ -82,7 +95,7 @@ export function FeedbackMark({
       onPointerUp={finish}
       onPointerCancel={finish}
       onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
+        if (event.key === KEY.enter || event.key === KEY.space) {
           event.preventDefault();
           onActivate();
           return;
@@ -98,7 +111,7 @@ export function FeedbackMark({
       }}
     >
       <span className="feedback-mark-number">{number}</span>
-      {region.kind === "area" &&
+      {region.kind === REGION_KIND.area &&
         active &&
         (["nw", "ne", "sw", "se"] as const).map((handle) => (
           <span
@@ -112,19 +125,19 @@ export function FeedbackMark({
             onPointerCancel={finish}
           />
         ))}
-    </button>
+    </Button>
   );
 }
 
 function arrowDelta(key: string, step: number): { x: number; y: number } {
   switch (key) {
-    case "ArrowLeft":
+    case KEY.arrowLeft:
       return { x: -step, y: 0 };
-    case "ArrowRight":
+    case KEY.arrowRight:
       return { x: step, y: 0 };
-    case "ArrowUp":
+    case KEY.arrowUp:
       return { x: 0, y: -step };
-    case "ArrowDown":
+    case KEY.arrowDown:
       return { x: 0, y: step };
     default:
       return { x: 0, y: 0 };

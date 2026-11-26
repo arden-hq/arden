@@ -1,9 +1,16 @@
+import type { ValueTable } from "@/lib/valueTable";
 export interface DictationClip {
   readonly blob: Blob;
   readonly durationMs: number;
 }
 
-type DictationBlock = "denied" | "unavailable" | "speechDenied" | "noSpeechModel";
+export const DICTATION_BLOCK = {
+  denied: "denied",
+  unavailable: "unavailable",
+  speechDenied: "speechDenied",
+  noSpeechModel: "noSpeechModel"
+} as const;
+type DictationBlock = (typeof DICTATION_BLOCK)[keyof typeof DICTATION_BLOCK];
 
 export type DictationState =
   | { readonly kind: "idle" }
@@ -13,48 +20,83 @@ export type DictationState =
   | { readonly kind: "failed"; readonly clip: DictationClip; readonly told: boolean }
   | { readonly kind: "blocked"; readonly reason: DictationBlock; readonly told: boolean };
 
+export const DICTATION_STATE_KIND: ValueTable<DictationState["kind"]> = {
+  failed: "failed",
+  blocked: "blocked",
+  idle: "idle",
+  starting: "starting",
+  recording: "recording",
+  transcribing: "transcribing"
+};
+
 export type DictationEvent =
   | { readonly type: "start" }
   | { readonly type: "opened"; readonly at: number }
   | { readonly type: "refused"; readonly reason: DictationBlock }
   | { readonly type: "stopped"; readonly clip: DictationClip }
   | { readonly type: "transcribed" }
-  | { readonly type: "unusable"; readonly reason: "speechDenied" | "noSpeechModel" }
+  | {
+      readonly type: "unusable";
+      readonly reason: typeof DICTATION_BLOCK.speechDenied | typeof DICTATION_BLOCK.noSpeechModel;
+    }
   | { readonly type: "failed" }
   | { readonly type: "retry" }
   | { readonly type: "quiet" }
   | { readonly type: "cancel" };
 
+const DICTATION_EVENT_TYPE: ValueTable<DictationEvent["type"]> = {
+  failed: "failed",
+  stopped: "stopped",
+  start: "start",
+  quiet: "quiet",
+  opened: "opened",
+  retry: "retry",
+  cancel: "cancel",
+  refused: "refused",
+  transcribed: "transcribed",
+  unusable: "unusable"
+};
+
 export const DICTATION_IDLE: DictationState = { kind: "idle" };
 
 export function reduceDictation(state: DictationState, event: DictationEvent): DictationState {
   switch (event.type) {
-    case "start":
-      return state.kind === "idle" || state.kind === "blocked" ? { kind: "starting" } : state;
-    case "opened":
-      return state.kind === "starting" ? { kind: "recording", startedAt: event.at } : state;
-    case "refused":
-      return state.kind === "starting"
+    case DICTATION_EVENT_TYPE.start:
+      return state.kind === DICTATION_STATE_KIND.idle || state.kind === DICTATION_STATE_KIND.blocked
+        ? { kind: "starting" }
+        : state;
+    case DICTATION_EVENT_TYPE.opened:
+      return state.kind === DICTATION_STATE_KIND.starting
+        ? { kind: "recording", startedAt: event.at }
+        : state;
+    case DICTATION_EVENT_TYPE.refused:
+      return state.kind === DICTATION_STATE_KIND.starting
         ? { kind: "blocked", reason: event.reason, told: true }
         : state;
-    case "stopped":
-      return state.kind === "recording" ? { kind: "transcribing", clip: event.clip } : state;
-    case "transcribed":
-      return state.kind === "transcribing" ? DICTATION_IDLE : state;
-    case "unusable":
-      return state.kind === "transcribing"
+    case DICTATION_EVENT_TYPE.stopped:
+      return state.kind === DICTATION_STATE_KIND.recording
+        ? { kind: "transcribing", clip: event.clip }
+        : state;
+    case DICTATION_EVENT_TYPE.transcribed:
+      return state.kind === DICTATION_STATE_KIND.transcribing ? DICTATION_IDLE : state;
+    case DICTATION_EVENT_TYPE.unusable:
+      return state.kind === DICTATION_STATE_KIND.transcribing
         ? { kind: "blocked", reason: event.reason, told: true }
         : state;
-    case "failed":
-      return state.kind === "transcribing"
+    case DICTATION_EVENT_TYPE.failed:
+      return state.kind === DICTATION_STATE_KIND.transcribing
         ? { kind: "failed", clip: state.clip, told: true }
         : state;
-    case "retry":
-      return state.kind === "failed" ? { kind: "transcribing", clip: state.clip } : state;
-    case "quiet":
+    case DICTATION_EVENT_TYPE.retry:
+      return state.kind === DICTATION_STATE_KIND.failed
+        ? { kind: "transcribing", clip: state.clip }
+        : state;
+    case DICTATION_EVENT_TYPE.quiet:
       return dictationTold(state) ? { ...state, told: false } : state;
-    case "cancel":
-      return state.kind === "idle" || state.kind === "blocked" ? state : DICTATION_IDLE;
+    case DICTATION_EVENT_TYPE.cancel:
+      return state.kind === DICTATION_STATE_KIND.idle || state.kind === DICTATION_STATE_KIND.blocked
+        ? state
+        : DICTATION_IDLE;
   }
 }
 
@@ -65,5 +107,5 @@ export function dictationTold(
 }
 
 export function dictationTakesEscape(state: DictationState): boolean {
-  return state.kind !== "idle" && state.kind !== "blocked";
+  return state.kind !== DICTATION_STATE_KIND.idle && state.kind !== DICTATION_STATE_KIND.blocked;
 }

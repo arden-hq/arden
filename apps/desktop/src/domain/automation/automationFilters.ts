@@ -1,13 +1,16 @@
 import { countOf, listWords, quoted } from "@arden-hq/std/count";
 import type { Automation, SessionListItem } from "@/api/types";
 import type { AskQuestion } from "@/lib/desktop/ask";
+import { AUTOMATION_CHAT_CHOICE_KIND } from "@/lib/protocolValues/automations";
 
 export function isInternalAutomation(automation: Automation): boolean {
   return automation.builtin;
 }
 
 export function yoursChatId(automation: Pick<Automation, "chat">): string | null {
-  return automation.chat?.kind === "yours" ? automation.chat.session_id : null;
+  return automation.chat?.kind === AUTOMATION_CHAT_CHOICE_KIND.yours
+    ? automation.chat.session_id
+    : null;
 }
 
 function archiveWarning(automations: ReadonlyArray<Automation>, sessionId: string): string | null {

@@ -16,10 +16,13 @@ interface CollapseProps {
   children: ReactNode;
   className?: string | undefined;
   transition?: Transition | undefined;
-  mode?: "reveal" | "height";
+  mode?: CollapsePropsMode;
   lazy?: boolean | undefined;
   onClosed?: (() => void) | undefined;
 }
+
+const COLLAPSE_PROPS_MODE = { reveal: "reveal", height: "height" } as const;
+type CollapsePropsMode = (typeof COLLAPSE_PROPS_MODE)[keyof typeof COLLAPSE_PROPS_MODE];
 
 const CLIP_BLEED = 4;
 const SIDE_BLEED = 10000;
@@ -34,7 +37,7 @@ export function Collapse({
   onClosed
 }: CollapseProps): React.JSX.Element {
   const reducedMotion = useReducedMotionConfig();
-  if (mode === "height") {
+  if (mode === COLLAPSE_PROPS_MODE.height) {
     return (
       <HeightCollapse
         open={open}

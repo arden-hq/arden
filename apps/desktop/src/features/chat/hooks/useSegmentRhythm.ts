@@ -1,9 +1,20 @@
 import { UI_ROLE } from "@/stores/message-types";
 import { useMemo } from "react";
-import { messageSegmentRelation, type MessageSegment } from "@/domain/chat/messageSegments";
+import {
+  messageSegmentRelation,
+  type MessageSegment,
+  MESSAGE_SEGMENT_RELATION
+} from "@/domain/chat/messageSegments";
 import { reportSegmentOnly, reportSegmentStarts } from "@/domain/chat/reportSegments";
 import type { TranscriptDisplayMeta } from "@/stores/transcript-display";
 import type { ChatGapKind } from "@/features/chat/lib/chatVirtualizer";
+
+const SEGMENT_OPENING = {
+  prompt: "prompt",
+  continuation: "continuation",
+  hidden: "hidden"
+} as const;
+type SegmentOpening = (typeof SEGMENT_OPENING)[keyof typeof SEGMENT_OPENING];
 
 export type UseSegmentRhythmResult = {
   continuesListAt: (at: number) => boolean;
@@ -41,7 +52,7 @@ export function useSegmentRhythm({
     };
     const continuesListAt = (at: number) =>
       at > 0 && lineAt(runs[at]?.indexes[0]) && lineAt(runs[at - 1]?.indexes.at(-1));
-    const openingAt = (at: number): "prompt" | "hidden" | "continuation" | undefined => {
+    const openingAt = (at: number): SegmentOpening | undefined => {
       const first = displaySegments[runs[at]?.indexes[0] ?? -1];
       if (at === 0 || continuesListAt(at) || first === undefined) return undefined;
       const previous = runs[at - 1]?.indexes.flatMap((index) => displaySegments[index] ?? []) ?? [];
@@ -50,11 +61,11 @@ export function useSegmentRhythm({
         current: first,
         displayOf: (id) => transcriptDisplay.get(id)
       });
-      if (relation === "same-turn") return "continuation";
+      if (relation === MESSAGE_SEGMENT_RELATION.sameTurn) return SEGMENT_OPENING.continuation;
       if (first.turnId === null) return undefined;
       const promptShown =
         first.userId != null || transcriptDisplay.get(first.turnId)?.role === UI_ROLE.automation;
-      return promptShown ? "prompt" : "hidden";
+      return promptShown ? SEGMENT_OPENING.prompt : SEGMENT_OPENING.hidden;
     };
     const startsReportAt = (at: number) => {
       const first = runs[at]?.indexes[0];
@@ -66,7 +77,8 @@ export function useSegmentRhythm({
       if (continuesListAt(at)) return "group";
       if (startsReportAt(at)) return "block";
       const opening = openingAt(at);
-      if (opening === "continuation" || opening === "hidden") return "block";
+      if (opening === SEGMENT_OPENING.continuation || opening === SEGMENT_OPENING.hidden)
+        return "block";
       return opening === undefined ? "seam" : "turn";
     };
     return { continuesListAt, startsReportAt, gapBeforeAt };

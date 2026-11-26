@@ -22,7 +22,7 @@ const parentPlacement = new Map([
     ['.fact-list[data-layout="document"] .list-row:not(.fact)', ["--row-gap", "margin-block"]]
   ])],
   ["panel-rows.css", new Map([
-    [":scope :is(.list-row, .list-row-line):not(:where(.list-row *, .list-row-line *))", ["--row-pad-inline", "--row-gap", "--row-column-gap", "margin"]]
+    [":scope :is(.list-row, .list-row-line):not(:where(.list-row *, .list-row-line *))", ["--row-pad-inline", "--row-gap", "--row-column-gap", "margin-block"]]
   ])],
   ["rail-list.css", new Map([
     ['.rail-content[data-kind="state"] > .arden-callout', ["--callout-inset"]]

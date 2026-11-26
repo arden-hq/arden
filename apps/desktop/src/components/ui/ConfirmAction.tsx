@@ -25,7 +25,7 @@ interface ConfirmActionProps {
   open?: boolean;
   size?: "xs" | "sm" | "md";
   icon?: ArdenIcon;
-  tone?: "danger" | "neutral";
+  tone?: ConfirmActionPropsTone;
   className?: string;
   tabIndex?: number;
   children?: ReactNode;
@@ -33,6 +33,10 @@ interface ConfirmActionProps {
   triggerSize?: "sm" | "md";
   anchor?: RefObject<HTMLElement | null>;
 }
+
+const CONFIRM_ACTION_PROPS_TONE = { danger: "danger", neutral: "neutral" } as const;
+type ConfirmActionPropsTone =
+  (typeof CONFIRM_ACTION_PROPS_TONE)[keyof typeof CONFIRM_ACTION_PROPS_TONE];
 
 const ICON_SIZE = {
   xs: { footprint: "inline", icon: ICON.XS },
@@ -72,7 +76,13 @@ export function ConfirmAction({
   const answers: ReadonlyArray<ConfirmChoice> =
     choices ??
     (confirmLabel !== undefined && onConfirm !== undefined
-      ? [{ label: confirmLabel, onSelect: onConfirm, ...(tone === "danger" ? { tone } : {}) }]
+      ? [
+          {
+            label: confirmLabel,
+            onSelect: onConfirm,
+            ...(tone === CONFIRM_ACTION_PROPS_TONE.danger ? { tone } : {})
+          }
+        ]
       : []);
   const toggle = () => {
     if (busy || disabled) return;
@@ -98,7 +108,7 @@ export function ConfirmAction({
             iconOnly
             size="sm"
             iconFootprint={sz.footprint}
-            danger={tone === "danger"}
+            danger={tone === CONFIRM_ACTION_PROPS_TONE.danger}
             active={open}
             aria-label={label}
             className={className}
@@ -113,7 +123,7 @@ export function ConfirmAction({
             aria-label={label}
             size={triggerSize}
             variant={triggerVariant}
-            tone={tone === "danger" ? "danger" : undefined}
+            tone={tone === CONFIRM_ACTION_PROPS_TONE.danger ? "danger" : undefined}
             active={open}
             className={className}
           >
@@ -130,9 +140,9 @@ export function ConfirmAction({
         ariaLabel={`${label}?`}
         size={choices === undefined ? "sm" : "md"}
       >
-        <p className="m-0 text-sm font-medium text-ink text-pretty">{label}?</p>
+        <p className="text-sm font-medium text-ink text-pretty">{label}?</p>
         {description !== undefined && (
-          <p className="m-0 mt-1 text-xs leading-[var(--leading-body)] text-muted text-pretty">
+          <p className="mt-1 text-xs leading-[var(--leading-body)] text-muted text-pretty">
             {description}
           </p>
         )}

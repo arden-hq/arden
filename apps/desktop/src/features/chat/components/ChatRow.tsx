@@ -1,5 +1,5 @@
 import { useCallback, type ReactNode } from "react";
-import { CHAT_GAP_CSS, type ChatGapKind } from "@/features/chat/lib/chatVirtualizer";
+import { type ChatGapKind } from "@/features/chat/lib/chatVirtualizer";
 import type { ScrollEngine } from "@/lib/dom/scrollEngineTypes";
 import { observeChatSurfaceBoundaries } from "@/features/chat/lib/chatSurfaceBoundaries";
 
@@ -38,7 +38,6 @@ export function ChatRow({
       data-join-above={joinAbove || undefined}
       data-join-below={joinBelow || undefined}
       className="chat-row"
-      style={{ marginTop: CHAT_GAP_CSS[gap] }}
     >
       {children}
     </div>

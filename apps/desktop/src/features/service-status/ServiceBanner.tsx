@@ -6,13 +6,15 @@ import {
   openProblemReport,
   serviceScreenStore,
   useServiceScreen,
-  type ServiceScreen
+  type ServiceScreen,
+  SERVICE_SCREEN_KIND,
+  SERVICE_OUTAGE_PHASE
 } from "@/lib/desktop/serviceScreen";
 import { Button } from "@/components/ui/Button";
 import { PresenceRise } from "@/components/ui/PresenceRise";
 import { POSE_PORTALED_POPOVER_IN, POSE_PORTALED_POPOVER_OUT } from "@/lib/motion/tokens";
 import { attemptLabel } from "./copy";
-import "./serviceStatus.css";
+import "@/features/service-status/serviceStatus.css";
 import { StatusMark } from "@/components/ui/StatusMark";
 
 const BACK_NOTE_MS = 2_000;
@@ -23,12 +25,15 @@ export function ServiceBanner({
   readonly sidebarHidden: boolean;
 }): React.JSX.Element {
   const screen = useServiceScreen();
-  useTimeout(() => serviceScreenStore.settleBack(), screen.kind === "back" ? BACK_NOTE_MS : null);
+  useTimeout(
+    () => serviceScreenStore.settleBack(),
+    screen.kind === SERVICE_SCREEN_KIND.back ? BACK_NOTE_MS : null
+  );
   return (
     <AnimatePresence>
-      {(screen.kind === "outage" || screen.kind === "back") && (
+      {(screen.kind === SERVICE_SCREEN_KIND.outage || screen.kind === SERVICE_SCREEN_KIND.back) && (
         <PresenceRise
-          key={screen.kind === "outage" ? screen.phase : "back"}
+          key={screen.kind === SERVICE_SCREEN_KIND.outage ? screen.phase : "back"}
           from={POSE_PORTALED_POPOVER_IN}
           to={POSE_PORTALED_POPOVER_OUT}
           className="service-banner"
@@ -47,7 +52,7 @@ function BannerBody({
 }: {
   readonly screen: Extract<ServiceScreen, { kind: "outage" } | { kind: "back" }>;
 }): React.JSX.Element {
-  if (screen.kind === "back")
+  if (screen.kind === SERVICE_SCREEN_KIND.back)
     return (
       <>
         <StatusMark kind="dot" tone="ok" />
@@ -65,7 +70,7 @@ function BannerBody({
     </Button>
   );
   switch (screen.phase) {
-    case "stopped":
+    case SERVICE_OUTAGE_PHASE.stopped:
       return (
         <>
           <StatusMark kind="dot" tone="warn" />
@@ -76,7 +81,7 @@ function BannerBody({
           {restart("Restart")}
         </>
       );
-    case "restarting": {
+    case SERVICE_OUTAGE_PHASE.restarting: {
       const attempt = attemptLabel(screen.attempt);
       return (
         <>
@@ -87,7 +92,7 @@ function BannerBody({
         </>
       );
     }
-    case "gaveup":
+    case SERVICE_OUTAGE_PHASE.gaveup:
       return (
         <>
           <StatusMark kind="dot" tone="warn" />

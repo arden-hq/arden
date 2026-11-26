@@ -23,7 +23,7 @@ export type ApprovalDecisionRowProps = {
   disabled?: boolean | undefined;
   canApprove?: boolean | undefined;
   allowDisabled?: boolean | undefined;
-  focusDecision?: "approve" | "reject" | "always_allow" | undefined;
+  focusDecision?: ApprovalDecisionRowPropsFocusDecision | undefined;
   onDecision: (decision: ApprovalDecision, reason?: string) => void;
   shortcut?: string | readonly string[] | undefined;
   context?: ReactNode;
@@ -49,6 +49,14 @@ export type ApprovalDecisionRowProps = {
       devicePermission: { readonly name: string };
     }
 );
+
+const APPROVAL_DECISION_ROW_PROPS_FOCUS_DECISION = {
+  approve: "approve",
+  reject: "reject",
+  alwaysAllow: "always_allow"
+} as const;
+type ApprovalDecisionRowPropsFocusDecision =
+  (typeof APPROVAL_DECISION_ROW_PROPS_FOCUS_DECISION)[keyof typeof APPROVAL_DECISION_ROW_PROPS_FOCUS_DECISION];
 
 export function ApprovalDecisionRow(props: ApprovalDecisionRowProps): React.JSX.Element {
   return <DecisionRow key={decisionIdentity(props)} {...props} />;
@@ -77,7 +85,7 @@ function DecisionRow({
       size="sm"
       variant="primary"
       disabled={disabled || allowDisabled}
-      autoFocus={focusDecision === "approve"}
+      autoFocus={focusDecision === APPROVAL_DECISION_ROW_PROPS_FOCUS_DECISION.approve}
       shortcut={chordShown ? shortcut : undefined}
       onClick={() => onDecision("approve")}
     >
@@ -89,7 +97,7 @@ function DecisionRow({
       places={choices.always}
       primary={devicePermission !== undefined}
       disabled={disabled || !canApprove || allowDisabled}
-      autoFocus={focusDecision === "always_allow"}
+      autoFocus={focusDecision === APPROVAL_DECISION_ROW_PROPS_FOCUS_DECISION.alwaysAllow}
       covers={approval === undefined ? undefined : commandRuleWords(approval)}
       onDecision={onDecision}
     />
@@ -99,7 +107,7 @@ function DecisionRow({
       size="sm"
       variant="quiet"
       disabled={disabled}
-      autoFocus={focusDecision === "reject"}
+      autoFocus={focusDecision === APPROVAL_DECISION_ROW_PROPS_FOCUS_DECISION.reject}
       onClick={() => onDecision("reject")}
     >
       {labels.reject}

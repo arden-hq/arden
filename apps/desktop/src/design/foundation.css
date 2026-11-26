@@ -342,7 +342,6 @@ button.arden-slider__value {
 .menu-row
   > :is(.arden-context-menu__value, .arden-context-menu__shortcut)
   + .arden-context-menu__sub-glyph {
-  margin-left: 0;
 }
 .menu-row:is(:hover, :focus-visible) .arden-context-menu__sub-glyph:not([data-empty]) {
   color: var(--ink-soft);
@@ -735,7 +734,7 @@ button.arden-slider__value {
   border-radius: var(--surface-radius);
 }
 .dialog__confirm-title {
-  margin: 0;
+  margin-block: 0;
   color: var(--ink);
   font-size: var(--text-subsection);
   font-weight: var(--weight-semibold);
@@ -843,7 +842,7 @@ button.arden-slider__value {
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-2);
-  margin: 0;
+  margin-block: 0;
   padding: var(--space-2) var(--interactive-row-inline-padding);
   color: var(--muted);
   font-size: var(--text-label);
@@ -1288,7 +1287,7 @@ span.arden-button__icon {
   width: 100%;
   min-width: 0;
   height: 100%;
-  margin: 0;
+  margin-block: 0;
   padding-block: 0;
   padding-inline: var(--inline-edit-start, 0) var(--inline-edit-end, 0);
   border: 0;
@@ -2115,7 +2114,7 @@ html[data-corners="square"] .switch-control-knob {
   flex: none;
   width: var(--checkbox-size);
   height: var(--checkbox-size);
-  margin: 0;
+  margin-block: 0;
   display: grid;
   place-items: center;
   appearance: none;

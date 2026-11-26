@@ -1,5 +1,10 @@
 import { create } from "zustand";
-import { isAppSettingsTab, type AppDestinationRef } from "@/lib/navigation/appDestination";
+import {
+  APP_DESTINATION_REF_KIND,
+  LEGACY_APP_DESTINATION_WORK,
+  isAppSettingsTab,
+  type AppDestinationRef
+} from "@/lib/navigation/appDestination";
 import { isRecord } from "@arden-hq/std/json";
 
 export interface NavigationRequest {
@@ -36,34 +41,34 @@ export function navigationRequestFromToolResultData(data: unknown): NavigationRe
 function destinationRefFromData(value: unknown): AppDestinationRef | undefined {
   if (!isRecord(value)) return undefined;
   switch (value["kind"]) {
-    case "home":
+    case APP_DESTINATION_REF_KIND.home:
       return { kind: "home" };
-    case "session": {
+    case APP_DESTINATION_REF_KIND.session: {
       const ref = optionalRef(value["session_ref"]);
       return ref ? { kind: "session", session_ref: ref } : undefined;
     }
-    case "space": {
+    case APP_DESTINATION_REF_KIND.space: {
       const spaceId = optionalRef(value["space_id"]);
       return spaceId ? { kind: "space", space_id: spaceId } : undefined;
     }
-    case "settings": {
+    case APP_DESTINATION_REF_KIND.settings: {
       const tab = value["tab"];
       return {
         kind: "settings",
         tab: typeof tab === "string" && isAppSettingsTab(tab) ? tab : undefined
       };
     }
-    case "automation":
+    case APP_DESTINATION_REF_KIND.automation:
       return { kind: "automation", automation_ref: optionalRef(value["automation_ref"]) };
-    case "task": {
+    case APP_DESTINATION_REF_KIND.task: {
       const itemId = optionalRef(value["item_id"]);
       return itemId ? { kind: "task", item_id: itemId } : undefined;
     }
-    case "work": {
+    case LEGACY_APP_DESTINATION_WORK: {
       const itemId = optionalRef(value["item_id"]);
       return itemId ? { kind: "task", item_id: itemId } : { kind: "home" };
     }
-    case "memory":
+    case APP_DESTINATION_REF_KIND.memory:
       return { kind: "memory", path: optionalRef(value["path"]) };
     default:
       return undefined;

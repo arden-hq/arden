@@ -1,4 +1,5 @@
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
+const { STATUS_STATE } = require("./codex-auth.cjs");
 
 /**
  * @param {() => import("electron").BrowserWindow | null} getWindow
@@ -28,7 +29,7 @@ function registerCodexIpc({ ipcMain, trust, codexAuth, credentialChanged }) {
       status: () => codexAuth.status(),
       signIn: async () => {
         const status = await codexAuth.signIn();
-        if (status.state === "connected") await credentialChanged();
+        if (status.state === STATUS_STATE.connected) await credentialChanged();
         return status;
       },
       signOut: async () => {

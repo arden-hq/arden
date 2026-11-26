@@ -2,18 +2,21 @@ import { rebaseRetainedHistoryResults } from "@/stores/retained-history";
 import { invalidateRunProgress, RUN_PROGRESS_TARGET } from "@/stores/run-progress";
 import { measurePhase } from "@/lib/dom/mainThreadPerformance";
 import { currentChatOpenNavigationId, markChatOpen } from "@/lib/dom/chatOpenPerformance";
+import { snapshotCompacting } from "@/session-sync/snapshotCompacting";
 import { moduleState } from "@/lib/data/moduleState";
 import { oncePerFrame } from "@/lib/dom/schedule";
 import type { ServerEvent, SessionUpdatedEvent } from "@arden-hq/protocol";
-import { isRunTerminalEvent } from "@arden-hq/protocol/chat";
 import { RUN_PROGRESS_EVENT_TYPES } from "@arden-hq/protocol/runs";
-import type { SessionDocumentContent, SessionSemanticEvent } from "@/session-sync/documentTypes";
 import {
-  createSessionUiCursor,
-  projectSessionDocumentUi,
-  type SessionUiCursor
-} from "@/session-sync/uiProjection";
-import type { SessionSyncRuntimeTransition } from "@/session-sync/runtimeTypes";
+  type SessionDocumentContent,
+  type SessionSemanticEvent,
+  SESSION_LIVE_PART_KIND
+} from "@/session-sync/documentTypes";
+import { createSessionUiCursor, type SessionUiCursor } from "@/session-sync/uiProjection";
+import {
+  type SessionSyncRuntimeTransition,
+  SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE
+} from "@/session-sync/runtimeTypes";
 import { getState, setState } from "@/stores";
 import {
   applyAcceptedServerEvent,
@@ -41,6 +44,13 @@ import { clearRetainedHistoryContext } from "@/stores/retained-history";
 import { isStreamedDelta, queueStreamedDelta } from "@/session-sync/streamedDeltas";
 import { holdsLiveEvent, redrawsForRetry, type AnswerRetry } from "@/session-sync/answerRetry";
 import { commitProjectedRows, type RendererSyncState } from "@/session-sync/commitProjection";
+import {
+  SESSION_PROJECTION_KIND,
+  SESSION_RUN_STATE_KIND,
+  SESSION_SYNC_FAILURE_REASON,
+  SESSION_SYNC_STATE_PHASE
+} from "@/session-sync/stateMachineTypes";
+import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
 
 type RendererSyncTransition = SessionSyncRuntimeTransition<SessionDocumentContent, ServerEvent>;
 
@@ -73,18 +83,18 @@ class SessionSyncMaterializer {
 
   readonly transition = (transition: RendererSyncTransition): void => {
     if (transition.current === transition.previous) return;
-    if (transition.frame.type === "snapshot") {
+    if (transition.frame.type === SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.snapshot) {
       const { runtime } = transition.frame.snapshot.document.content.history;
       getState().forgetAnsweredDecisions(transition.sessionId, {
         ...asksFromRuntime(runtime),
         listed: listedDecisions(runtime)
       });
     }
-    if (transition.frame.type === "event")
+    if (transition.frame.type === SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.event)
       getState().hearAsk(liveAskOf(transition.frame.event.payload));
     if (
-      transition.frame.type === "snapshot" ||
-      (transition.frame.type === "event" &&
+      transition.frame.type === SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.snapshot ||
+      (transition.frame.type === SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.event &&
         RUN_PROGRESS_EVENT_TYPES.has(transition.frame.event.payload.type))
     ) {
       invalidateRunProgress({ kind: RUN_PROGRESS_TARGET.session, sessionId: transition.sessionId });
@@ -94,41 +104,45 @@ class SessionSyncMaterializer {
       if (renamed !== undefined) this.#sink.renameSession(renamed);
       return;
     }
-    if (transition.current.phase === "failed") {
+    if (transition.current.phase === SESSION_SYNC_STATE_PHASE.failed) {
       this.#sink.fail(transition.current);
       return;
     }
 
     switch (transition.frame.type) {
-      case "snapshot":
+      case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.snapshot:
         this.#install(transition.current);
         return;
-      case "event":
+      case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.event:
         this.#applyIncremental(transition);
         return;
-      case "live":
+      case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.live:
         this.#reachLive(transition.current);
         return;
-      case "invalidate":
-      case "overflow":
-      case "protocol_error":
-      case "fatal":
-      case "closed":
-      case "activity":
-      case "watchdog":
+      case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.invalidate:
+      case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.overflow:
+      case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.protocolError:
+      case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.fatal:
+      case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.closed:
+      case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.activity:
+      case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.watchdog:
         return;
     }
   };
 
   readonly reconcile = (state: RendererSyncState | undefined): void => {
     if (state === undefined || this.#sink.selectedSessionId() !== state.sessionId) return;
-    if (state.phase === "failed") {
+    if (state.phase === SESSION_SYNC_STATE_PHASE.failed) {
       this.#sink.fail(state);
       return;
     }
-    if (state.phase !== "catching_up" && state.phase !== "live") return;
+    if (
+      state.phase !== SESSION_SYNC_STATE_PHASE.catchingUp &&
+      state.phase !== SESSION_SYNC_STATE_PHASE.live
+    )
+      return;
     if (this.#matches(state)) {
-      if (state.phase === "live") this.#sink.recover();
+      if (state.phase === SESSION_SYNC_STATE_PHASE.live) this.#sink.recover();
       return;
     }
     this.#install(state);
@@ -141,15 +155,18 @@ class SessionSyncMaterializer {
   }
 
   #install(state: RendererSyncState): void {
-    if (state.projection.kind !== "authoritative") return;
+    if (state.projection.kind !== SESSION_PROJECTION_KIND.authoritative) return;
     this.#sink.install(state);
     this.#materialized = cursorOf(state, this.#sink.selectedVisit());
-    if (state.phase === "live") this.#sink.recover();
+    if (state.phase === SESSION_SYNC_STATE_PHASE.live) this.#sink.recover();
   }
 
   #applyIncremental(transition: RendererSyncTransition): void {
-    if (transition.frame.type !== "event") return;
-    if (transition.current.phase !== "catching_up" && transition.current.phase !== "live") {
+    if (transition.frame.type !== SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.event) return;
+    if (
+      transition.current.phase !== SESSION_SYNC_STATE_PHASE.catchingUp &&
+      transition.current.phase !== SESSION_SYNC_STATE_PHASE.live
+    ) {
       return;
     }
     if (
@@ -180,7 +197,11 @@ class SessionSyncMaterializer {
   }
 
   #reachLive(state: RendererSyncState): void {
-    if (state.phase !== "live" || state.projection.kind !== "authoritative") return;
+    if (
+      state.phase !== SESSION_SYNC_STATE_PHASE.live ||
+      state.projection.kind !== SESSION_PROJECTION_KIND.authoritative
+    )
+      return;
     this.#sink.streamLive();
     if (!this.#matches(state, { ignoreSequence: true })) {
       this.#install(state);
@@ -202,23 +223,23 @@ class SessionSyncMaterializer {
 }
 
 function answerRetryOf(state: RendererSyncState): AnswerRetry | undefined {
-  return state.projection.kind === "authoritative"
+  return state.projection.kind === SESSION_PROJECTION_KIND.authoritative
     ? state.projection.document.content.answerRetry
     : undefined;
 }
 
 function renameHeard(transition: RendererSyncTransition): SessionUpdatedEvent | undefined {
-  if (transition.frame.type === "event") {
+  if (transition.frame.type === SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.event) {
     const event = transition.frame.event.payload;
-    return event.type === "session_updated" ? event : undefined;
+    return event.type === SERVER_EVENT_TYPE.sessionUpdated ? event : undefined;
   }
   if (
-    transition.frame.type !== "snapshot" ||
-    transition.current.projection.kind !== "authoritative"
+    transition.frame.type !== SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.snapshot ||
+    transition.current.projection.kind !== SESSION_PROJECTION_KIND.authoritative
   )
     return undefined;
   return transition.current.projection.document.content.semanticEvents.find(
-    (event): event is SessionUpdatedEvent => event.type === "session_updated"
+    (event): event is SessionUpdatedEvent => event.type === SERVER_EVENT_TYPE.sessionUpdated
   );
 }
 
@@ -259,7 +280,7 @@ function flushStreamedDeltas(): void {
     return;
   measurePhase("sync:apply-deltas", () => {
     for (const event of pending.events) applyAcceptedEffects(event);
-    if (pending.state.projection.kind !== "authoritative") return;
+    if (pending.state.projection.kind !== SESSION_PROJECTION_KIND.authoritative) return;
     if (selectedProjectionCursor === null) {
       installSelectedSession(pending.state);
       return;
@@ -267,7 +288,7 @@ function flushStreamedDeltas(): void {
     for (const event of pending.events)
       selectedProjectionCursor.apply(event, pending.state.projection.document.content);
     commitProjectedRows(pending.state, selectedProjectionCursor?.takeChanges());
-    if (pending.events.some((event) => event.type === "REASONING_MESSAGE_CONTENT"))
+    if (pending.events.some((event) => event.type === SERVER_EVENT_TYPE.REASONING_MESSAGE_CONTENT))
       trimSelectedLiveWork(pending.state);
   });
 }
@@ -277,9 +298,9 @@ function applyAcceptedEffects(event: ServerEvent): void {
 }
 
 function trimSelectedLiveWork(state: RendererSyncState): void {
-  if (state.projection.kind !== "authoritative") return;
+  if (state.projection.kind !== SESSION_PROJECTION_KIND.authoritative) return;
   const run = state.projection.document.run;
-  if (run.kind === "running" && run.turnId !== null)
+  if (run.kind === SESSION_RUN_STATE_KIND.running && run.turnId !== null)
     getState().trimLiveWork(run.turnId, LIVE_WORK_TAIL_ITEMS);
 }
 
@@ -304,7 +325,7 @@ const storeSink = {
     observeAcceptedRun(state);
     if (!isStreamedDelta(event)) {
       flushStreamedDeltas();
-      if (event.type === "TOOL_CALL_RESULT" && event.session_id !== undefined)
+      if (event.type === SERVER_EVENT_TYPE.TOOL_CALL_RESULT && event.session_id !== undefined)
         rebaseRetainedHistoryResults({
           sessionId: event.session_id,
           visit: getState().sessionView.historyVisit,
@@ -313,13 +334,16 @@ const storeSink = {
         });
       measurePhase("sync:apply-event", () => {
         applyAcceptedEffects(event);
-        if (state.projection.kind === "authoritative" && selectedProjectionCursor !== null) {
+        if (
+          state.projection.kind === SESSION_PROJECTION_KIND.authoritative &&
+          selectedProjectionCursor !== null
+        ) {
           selectedProjectionCursor.apply(event, state.projection.document.content);
           commitProjectedRows(state, selectedProjectionCursor?.takeChanges());
           if (
-            event.type === "TOOL_CALL_START" ||
-            event.type === "TOOL_CALL_RESULT" ||
-            event.type === "REASONING_MESSAGE_START"
+            event.type === SERVER_EVENT_TYPE.TOOL_CALL_START ||
+            event.type === SERVER_EVENT_TYPE.TOOL_CALL_RESULT ||
+            event.type === SERVER_EVENT_TYPE.REASONING_MESSAGE_START
           )
             trimSelectedLiveWork(state);
         } else installSelectedSession(state, event);
@@ -343,7 +367,7 @@ const storeSink = {
   fail: (state) => {
     flushStreamedDeltas();
     const message =
-      state.failure.reason === "overflow"
+      state.failure.reason === SESSION_SYNC_FAILURE_REASON.overflow
         ? state.failure.message
         : `${state.failure.reason}: ${state.failure.message}`;
     setState((current) => ({
@@ -367,9 +391,9 @@ export const materializeSessionSyncState = (state: RendererSyncState | undefined
   materializer().reconcile(state);
 
 function observeAcceptedRun(state: RendererSyncState): void {
-  if (state.projection.kind !== "authoritative") return;
+  if (state.projection.kind !== SESSION_PROJECTION_KIND.authoritative) return;
   const run = state.projection.document.run;
-  if (run.kind !== "running") return;
+  if (run.kind !== SESSION_RUN_STATE_KIND.running) return;
   const current = getState().acceptedRunObservation;
   if (current?.sessionId === state.sessionId && current.runId === run.runId) return;
   setState({
@@ -382,7 +406,7 @@ function observeAcceptedRun(state: RendererSyncState): void {
 }
 
 function installSelectedSession(state: RendererSyncState, liveEvent?: ServerEvent): void {
-  if (state.projection.kind !== "authoritative") return;
+  if (state.projection.kind !== SESSION_PROJECTION_KIND.authoritative) return;
   observeAcceptedRun(state);
   const document = state.projection.document;
   const { projection, cursor } = createSessionUiCursor(document);
@@ -405,7 +429,7 @@ function installSelectedSession(state: RendererSyncState, liveEvent?: ServerEven
     visit: getState().sessionView.historyVisit,
     history,
     liveResults: selection.liveParts.flatMap((part) =>
-      part.kind === "tool" && part.result !== undefined ? [part.result] : []
+      part.kind === SESSION_LIVE_PART_KIND.tool && part.result !== undefined ? [part.result] : []
     )
   });
   reapplyRetainedHistoryContext({
@@ -426,7 +450,7 @@ function installSelectedSession(state: RendererSyncState, liveEvent?: ServerEven
     };
     return {
       activeActivityId: current.activeActivityId,
-      ...(selection.run.kind === "running"
+      ...(selection.run.kind === SESSION_RUN_STATE_KIND.running
         ? reduceRunStarted(current, {
             runId: selection.run.runId,
             turnId: selection.run.turnId,
@@ -450,34 +474,13 @@ function installSelectedSession(state: RendererSyncState, liveEvent?: ServerEven
 }
 
 function applySnapshotSemanticEvent(event: SessionSemanticEvent): void {
-  if (event.type === "RUN_STARTED") return;
-  if (event.type === "compaction_started" || event.type === "compaction_finished") return;
+  if (event.type === SERVER_EVENT_TYPE.RUN_STARTED) return;
+  if (
+    event.type === SERVER_EVENT_TYPE.compactionStarted ||
+    event.type === SERVER_EVENT_TYPE.compactionFinished
+  )
+    return;
   applyAcceptedEffects({ ...event, replay: true });
-}
-
-function snapshotCompacting(
-  selection: ReturnType<typeof projectSessionDocumentUi>["selection"],
-  activeRunId: string | null
-): boolean {
-  if (activeRunId === null) return false;
-  const lifecycle = selection.semanticEvents.findLast(
-    (event) =>
-      (event.type === "compaction_started" || event.type === "compaction_finished") &&
-      event.run_id === activeRunId
-  );
-  if (lifecycle?.type !== "compaction_started") return false;
-  const startedAt = lifecycle.seq ?? 0;
-  const laterSemanticProof = selection.semanticEvents.some((event) => {
-    if ((event.seq ?? 0) <= startedAt) return false;
-    return (isRunTerminalEvent(event) || event.type === "thinking") && event.run_id === activeRunId;
-  });
-  if (laterSemanticProof) return false;
-  return !selection.liveParts.some((part) => {
-    if (part.kind === "text" || part.kind === "reasoning") {
-      return part.lastSequence > startedAt;
-    }
-    return (part.startEvent?.seq ?? 0) > startedAt;
-  });
 }
 
 function cursorOf(state: RendererSyncState, visit: number): MaterializedCursor {

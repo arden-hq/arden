@@ -12,7 +12,10 @@ import {
 } from "@/components/icons";
 import { IconSwap } from "@/components/ui/IconSwap";
 import { menuUnder, type MenuAt } from "@/components/ui/menuAt";
-import type { MemoryInspectorPane } from "@/features/memory/components/memoryInspectorPane";
+import {
+  type MemoryInspectorPane,
+  INSPECTOR_PANE
+} from "@/features/memory/components/memoryInspectorPane";
 import type { MemoryArtifactDetail } from "@/features/memory/lib/notebookTypes";
 import { useRef, type ReactNode } from "react";
 import { useReducedMotionConfig } from "motion/react";
@@ -85,46 +88,48 @@ export function MemoryInstruments({
           ready={ready}
           reducedMotion={reducedMotion}
         />
-        <button
-          type="button"
+        <Button
+          variant="bare"
           className={clsx(
             "oinst mw-instrument",
-            inspectorOpen && inspectorPane === "links" && "on"
+            inspectorOpen && inspectorPane === INSPECTOR_PANE.links && "on"
           )}
           disabled={reviewPending}
           data-selection-value="links"
           {...CORNER.fill}
           title="Links"
           aria-label={`Links, ${outgoingLinks}`}
-          aria-pressed={inspectorOpen && inspectorPane === "links"}
+          aria-pressed={inspectorOpen && inspectorPane === INSPECTOR_PANE.links}
           onClick={() => {
-            if (inspectorOpen && inspectorPane === "links") setInspectorVisibility(false);
+            if (inspectorOpen && inspectorPane === INSPECTOR_PANE.links)
+              setInspectorVisibility(false);
             else openInspectorPane("links");
           }}
         >
           <Link01 className="mw-instrument-icon" size={ICON.SM} aria-hidden />
           <span>Links</span>
           <span className="oc mw-instrument-count">{outgoingLinks}</span>
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="bare"
           className={clsx(
             "oinst mw-instrument",
-            inspectorOpen && inspectorPane === "activity" && "on"
+            inspectorOpen && inspectorPane === INSPECTOR_PANE.activity && "on"
           )}
           disabled={reviewPending}
           data-selection-value="activity"
           {...CORNER.fill}
           aria-label="Activity"
-          aria-pressed={inspectorOpen && inspectorPane === "activity"}
+          aria-pressed={inspectorOpen && inspectorPane === INSPECTOR_PANE.activity}
           onClick={() => {
-            if (inspectorOpen && inspectorPane === "activity") setInspectorVisibility(false);
+            if (inspectorOpen && inspectorPane === INSPECTOR_PANE.activity)
+              setInspectorVisibility(false);
             else openInspectorPane("activity");
           }}
         >
           <Clock className="mw-instrument-icon" size={ICON.SM} aria-hidden />
           <span>Activity</span>
-        </button>
+        </Button>
         <span className="odiv mw-instrument-divider" aria-hidden />
         <Tooltip
           label={

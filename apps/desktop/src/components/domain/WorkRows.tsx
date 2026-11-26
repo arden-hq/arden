@@ -6,13 +6,13 @@ import { WorkListRow, type WorkMainTrigger } from "@/components/layout/WorkList"
 import { entityHref } from "@/lib/navigation/entityReferences";
 import type { SpaceTask } from "@/api/spaces";
 import { formatRelativePast, formatRelativeUntil } from "@/lib/format/format";
-import { STATE_LABEL, stateOf, type WorkState } from "@/domain/work/workState";
+import { STATE_LABEL, stateOf, type WorkState, WORK_STATE } from "@/domain/work/workState";
 
 const LIVE_STATES = new Set<WorkState>(["needs_you", "stopped", "working", "waiting", "on_hold"]);
 
 function whenOf(item: SpaceTask, state: WorkState): string {
-  if (state === "done") return formatRelativePast(item.completed_at ?? item.updated_at);
-  if (state === "deferred" && item.next_attempt_at)
+  if (state === WORK_STATE.done) return formatRelativePast(item.completed_at ?? item.updated_at);
+  if (state === WORK_STATE.deferred && item.next_attempt_at)
     return `wakes ${formatRelativeUntil(item.next_attempt_at)}`;
   return formatRelativePast(item.updated_at);
 }
@@ -44,7 +44,7 @@ export const WorkRow = memo(function WorkRow({
     <WorkListRow
       id={item.item_id}
       live={LIVE_STATES.has(state)}
-      quiet={state === "done" || state === "deferred"}
+      quiet={state === WORK_STATE.done || state === WORK_STATE.deferred}
       dragging={dragging}
       drag={{
         draggable: true,

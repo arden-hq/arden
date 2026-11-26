@@ -3,6 +3,7 @@ import { QUEUE_CAP } from "@/stores/queue-cap";
 import { listQueuedMessagesApi, reorderQueuedMessagesApi } from "@/api/chat";
 import { getState, setState } from "@/stores";
 import { userErrorText } from "@/lib/format/userErrorText";
+import { QUEUED_STATUS } from "@/stores/queue-types";
 
 const queueWrites = new Map<string, Promise<unknown>>();
 const plannedOrders = new Map<string, readonly string[]>();
@@ -43,7 +44,10 @@ function applyQueueOrder(sessionId: string, clientIds: readonly string[]): void 
 export function persistQueuedMove(clientId: string, toIndex: number): void {
   const state = getState();
   const sessionId = state.currentSessionId;
-  if (sessionId === null || state.queuedMessages.some((message) => message.status === "sending"))
+  if (
+    sessionId === null ||
+    state.queuedMessages.some((message) => message.status === QUEUED_STATUS.sending)
+  )
     return;
   const members = new Set(state.queuedMessages.map((message) => message.clientId));
   const order = (plannedOrders.get(sessionId) ?? []).filter((id) => members.has(id));

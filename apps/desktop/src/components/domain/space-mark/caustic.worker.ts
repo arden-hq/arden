@@ -2,6 +2,7 @@ import { after } from "@/lib/dom/schedule";
 import { CAUSTIC_FRAGMENT } from "./causticShader";
 import type { MarkFrame, MarkWorkerRequest } from "./causticFrames";
 import { findFrame, frameKey, keepFrame, loadFrames } from "./causticCache";
+import { MARK_WORKER_REQUEST_KIND } from "@/components/domain/space-mark/causticFrames";
 
 interface Gl {
   readonly gl: WebGLRenderingContext;
@@ -78,21 +79,21 @@ const targets = new Map<
 self.addEventListener("message", (event: MessageEvent<MarkWorkerRequest>) => {
   const request = event.data;
   switch (request.kind) {
-    case "mount": {
+    case MARK_WORKER_REQUEST_KIND.mount: {
       const context = request.canvas.getContext("bitmaprenderer");
       if (context) targets.set(request.id, { canvas: request.canvas, context });
       return;
     }
-    case "remove":
+    case MARK_WORKER_REQUEST_KIND.remove:
       targets.delete(request.id);
       return;
-    case "warm": {
+    case MARK_WORKER_REQUEST_KIND.warm: {
       void loadFrames();
       context ??= createGl();
       context?.gl.drawArrays(context.gl.TRIANGLES, 0, 3);
       return;
     }
-    case "draw":
+    case MARK_WORKER_REQUEST_KIND.draw:
       drawing = drawing.then(() => drawBatch(request.frames)).catch(rethrowLater);
       return;
   }
@@ -193,7 +194,6 @@ function createGl(): Gl | undefined {
   const canvas = new OffscreenCanvas(1, 1);
   const gl = canvas.getContext("webgl", { premultipliedAlpha: true });
   if (!gl) return undefined;
-  /* A lost context (GPU reset, too many contexts) is dropped; the next frame makes a new one. */
   canvas.addEventListener("webglcontextlost", (event) => {
     event.preventDefault();
     context = undefined;

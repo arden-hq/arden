@@ -1,6 +1,7 @@
 import { useInsertionEffect, useRef, type RefObject } from "react";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
+import { KEY } from "@/lib/dom/keys";
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -15,12 +16,6 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
   const restoreTarget = useRef<HTMLElement | null>(null);
   const wasActive = useRef(false);
 
-  // Capture the origin before anything inside the panel takes focus. React
-  // focuses an `autoFocus` child while committing it, in the layout phase and
-  // children before parents — so a layout effect here already read the input
-  // and focus had nowhere to return. Insertion effects run in the mutation
-  // phase, before any of that. The trap itself stays passive so overlay-stack
-  // cleanup can release inertness before focus returns on its final unmount.
   useInsertionEffect(() => {
     if (active && !wasActive.current) {
       const current = document.activeElement;
@@ -55,7 +50,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
     "keydown",
     (e) => {
       const node = ref.current;
-      if (!node || e.key !== "Tab") return;
+      if (!node || e.key !== KEY.tab) return;
       const focusable = Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
         (el) => el.offsetParent !== null
       );

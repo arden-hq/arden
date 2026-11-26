@@ -2,9 +2,9 @@ import type { ReactNode } from "react";
 import { ChartLayout } from "./ChartLayout";
 import "@/components/ui/charts/charts.css";
 
-function ChartSwatch({ color, shape = "square" }: { color: string; shape?: "square" | "line" }) {
-  const width = shape === "line" ? 12 : 9;
-  const height = shape === "line" ? 2 : 9;
+function ChartSwatch({ color, shape = "square" }: { color: string; shape?: ChartSwatchShape }) {
+  const width = shape === CHART_SWATCH_SHAPE.line ? 12 : 9;
+  const height = shape === CHART_SWATCH_SHAPE.line ? 2 : 9;
   return (
     <svg
       className="chart-swatch"
@@ -13,10 +13,18 @@ function ChartSwatch({ color, shape = "square" }: { color: string; shape?: "squa
       viewBox={`0 0 ${width} ${height}`}
       aria-hidden
     >
-      <rect width={width} height={height} rx={shape === "line" ? 1 : 2} fill={color} />
+      <rect
+        width={width}
+        height={height}
+        rx={shape === CHART_SWATCH_SHAPE.line ? 1 : 2}
+        fill={color}
+      />
     </svg>
   );
 }
+
+const CHART_SWATCH_SHAPE = { square: "square", line: "line" } as const;
+type ChartSwatchShape = (typeof CHART_SWATCH_SHAPE)[keyof typeof CHART_SWATCH_SHAPE];
 
 export function ChartKey({
   color,

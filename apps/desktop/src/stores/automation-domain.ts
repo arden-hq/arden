@@ -1,10 +1,12 @@
-type AutomationStreamPhase =
-  | "idle"
-  | "connecting"
-  | "connected"
-  | "reconnecting"
-  | "stale"
-  | "failed";
+export const AUTOMATION_STREAM_PHASE = {
+  idle: "idle",
+  connecting: "connecting",
+  connected: "connected",
+  reconnecting: "reconnecting",
+  stale: "stale",
+  failed: "failed"
+} as const;
+type AutomationStreamPhase = (typeof AUTOMATION_STREAM_PHASE)[keyof typeof AUTOMATION_STREAM_PHASE];
 
 export interface AutomationStreamDomainState {
   phase: AutomationStreamPhase;
@@ -26,7 +28,7 @@ export function reduceAutomationStreamConnecting(
   state: AutomationStreamDomainState,
   now = Date.now()
 ): AutomationStreamDomainState {
-  const phase = state.phase === "idle" ? "connecting" : "reconnecting";
+  const phase = state.phase === AUTOMATION_STREAM_PHASE.idle ? "connecting" : "reconnecting";
   return { ...state, phase, error: null, updatedAt: now };
 }
 

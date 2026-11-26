@@ -6,8 +6,20 @@ import {
   type ServiceLifecycleState,
   type ServiceMigration
 } from "@/lib/desktop/serviceLifecycle";
+import { SERVICE_STATUS } from "@/lib/desktop/bridgeValues";
+import type { ValueTable } from "@/lib/valueTable";
 
 export type ServiceFailureReason = NonNullable<ServiceLifecycleState["reason"]>;
+
+export const SERVICE_FAILURE_REASON: ValueTable<ServiceFailureReason> = {
+  startFailed: "start_failed",
+  startTimeout: "start_timeout",
+  crashed: "crashed",
+  storageFailed: "storage_failed",
+  dataNewer: "data_newer",
+  schemaConvertFailed: "schema_convert_failed",
+  incompatibleDaemon: "incompatible_daemon"
+};
 
 export const RESTART_ATTEMPTS = 3;
 
@@ -18,22 +30,37 @@ export interface ServiceFailure {
   readonly at: number;
 }
 
+export const SERVICE_SCREEN_KIND = {
+  none: "none",
+  cantStart: "cant-start",
+  outage: "outage",
+  back: "back",
+  updating: "updating"
+} as const;
+
+export const SERVICE_OUTAGE_PHASE = {
+  stopped: "stopped",
+  restarting: "restarting",
+  gaveup: "gaveup"
+} as const;
+type ServiceOutagePhase = (typeof SERVICE_OUTAGE_PHASE)[keyof typeof SERVICE_OUTAGE_PHASE];
+
 export type ServiceScreen =
-  | { readonly kind: "none" }
+  | { readonly kind: typeof SERVICE_SCREEN_KIND.none }
   | {
-      readonly kind: "cant-start";
+      readonly kind: typeof SERVICE_SCREEN_KIND.cantStart;
       readonly failure: ServiceFailure;
       readonly retrying: boolean;
       readonly attempt: number;
     }
   | {
-      readonly kind: "outage";
-      readonly phase: "stopped" | "restarting" | "gaveup";
+      readonly kind: typeof SERVICE_SCREEN_KIND.outage;
+      readonly phase: ServiceOutagePhase;
       readonly failure: ServiceFailure | undefined;
       readonly attempt: number;
     }
-  | { readonly kind: "back" }
-  | { readonly kind: "updating"; readonly migration: ServiceMigration };
+  | { readonly kind: typeof SERVICE_SCREEN_KIND.back }
+  | { readonly kind: typeof SERVICE_SCREEN_KIND.updating; readonly migration: ServiceMigration };
 
 interface ServiceScreenMemory {
   readonly seenReady: boolean;
@@ -47,14 +74,14 @@ const INITIAL_SERVICE_SCREEN: ServiceScreenMemory = {
 
 function isWindowReason(reason: ServiceFailureReason): boolean {
   switch (reason) {
-    case "storage_failed":
-    case "data_newer":
-    case "schema_convert_failed":
-    case "incompatible_daemon":
+    case SERVICE_FAILURE_REASON.storageFailed:
+    case SERVICE_FAILURE_REASON.dataNewer:
+    case SERVICE_FAILURE_REASON.schemaConvertFailed:
+    case SERVICE_FAILURE_REASON.incompatibleDaemon:
       return true;
-    case "start_failed":
-    case "start_timeout":
-    case "crashed":
+    case SERVICE_FAILURE_REASON.startFailed:
+    case SERVICE_FAILURE_REASON.startTimeout:
+    case SERVICE_FAILURE_REASON.crashed:
       return false;
   }
 }
@@ -83,14 +110,21 @@ function nextMemory(
     at: now()
   });
   switch (state.status) {
-    case "ready":
+    case SERVICE_STATUS.ready:
       return {
         seenReady: true,
-        screen: previous.kind === "outage" || previous.kind === "back" ? { kind: "back" } : NONE
+        screen:
+          previous.kind === SERVICE_SCREEN_KIND.outage || previous.kind === SERVICE_SCREEN_KIND.back
+            ? { kind: "back" }
+            : NONE
       };
-    case "failed": {
+    case SERVICE_STATUS.failed: {
       const failure = failureOf(state.reason ?? "start_failed");
-      if (!memory.seenReady || isWindowReason(failure.reason) || previous.kind === "cant-start")
+      if (
+        !memory.seenReady ||
+        isWindowReason(failure.reason) ||
+        previous.kind === SERVICE_SCREEN_KIND.cantStart
+      )
         return {
           ...memory,
           screen: { kind: "cant-start", failure, retrying: false, attempt: state.restartAttempt }
@@ -100,8 +134,8 @@ function nextMemory(
         screen: { kind: "outage", phase: "gaveup", failure, attempt: state.restartAttempt }
       };
     }
-    case "stopped": {
-      if (previous.kind === "cant-start")
+    case SERVICE_STATUS.stopped: {
+      if (previous.kind === SERVICE_SCREEN_KIND.cantStart)
         return { ...memory, screen: { ...previous, retrying: false } };
       if (!memory.seenReady)
         return {
@@ -118,17 +152,17 @@ function nextMemory(
         screen: {
           kind: "outage",
           phase: "stopped",
-          failure: previous.kind === "outage" ? previous.failure : undefined,
+          failure: previous.kind === SERVICE_SCREEN_KIND.outage ? previous.failure : undefined,
           attempt: 0
         }
       };
     }
-    case "starting":
-    case "restarting":
-    case "draining": {
-      if (state.status !== "draining" && state.migration !== null)
+    case SERVICE_STATUS.starting:
+    case SERVICE_STATUS.restarting:
+    case SERVICE_STATUS.draining: {
+      if (state.status !== SERVICE_STATUS.draining && state.migration !== null)
         return { ...memory, screen: { kind: "updating", migration: state.migration } };
-      if (previous.kind === "cant-start")
+      if (previous.kind === SERVICE_SCREEN_KIND.cantStart)
         return {
           ...memory,
           screen: {
@@ -138,7 +172,7 @@ function nextMemory(
             attempt: state.restartAttempt
           }
         };
-      if (previous.kind === "outage")
+      if (previous.kind === SERVICE_SCREEN_KIND.outage)
         return {
           ...memory,
           screen: {
@@ -148,7 +182,7 @@ function nextMemory(
             attempt: state.restartAttempt
           }
         };
-      if (state.status === "restarting" && state.restartAttempt > 0) {
+      if (state.status === SERVICE_STATUS.restarting && state.restartAttempt > 0) {
         const failure = failureOf(state.reason ?? "crashed");
         return {
           ...memory,
@@ -157,7 +191,7 @@ function nextMemory(
             : { kind: "cant-start", failure, retrying: true, attempt: state.restartAttempt }
         };
       }
-      return { ...memory, screen: previous.kind === "back" ? previous : NONE };
+      return { ...memory, screen: previous.kind === SERVICE_SCREEN_KIND.back ? previous : NONE };
     }
   }
 }
@@ -173,7 +207,9 @@ function sameScreen(a: ServiceScreen, b: ServiceScreen): boolean {
 }
 
 function serviceOutage(screen: ServiceScreen): boolean {
-  return screen.kind === "outage" || screen.kind === "cant-start";
+  return (
+    screen.kind === SERVICE_SCREEN_KIND.outage || screen.kind === SERVICE_SCREEN_KIND.cantStart
+  );
 }
 
 interface ServiceScreenStore {
@@ -212,7 +248,7 @@ function createServiceScreenStore({
     },
     getSnapshot: () => memory.screen,
     settleBack: () => {
-      if (memory.screen.kind === "back") publish({ ...memory, screen: NONE });
+      if (memory.screen.kind === SERVICE_SCREEN_KIND.back) publish({ ...memory, screen: NONE });
     }
   };
 }

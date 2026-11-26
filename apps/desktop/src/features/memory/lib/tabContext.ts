@@ -1,4 +1,11 @@
-export type MemoryTabCloseAction = "close-tab" | "close-others" | "close-right" | "close-all";
+const MEMORY_TAB_CLOSE_ACTION = {
+  closeTab: "close-tab",
+  closeOthers: "close-others",
+  closeRight: "close-right",
+  closeAll: "close-all"
+} as const;
+export type MemoryTabCloseAction =
+  (typeof MEMORY_TAB_CLOSE_ACTION)[keyof typeof MEMORY_TAB_CLOSE_ACTION];
 
 export interface MemoryTabClosePlan {
   changed: boolean;
@@ -44,16 +51,16 @@ export function planMemoryTabClose(
     return { changed: false, tabs: [...tabs], activeTab, empty: tabs.length === 0 };
   }
 
-  if (action === "close-all") {
+  if (action === MEMORY_TAB_CLOSE_ACTION.closeAll) {
     return { changed: tabs.length > 0, tabs: [], activeTab: 0, empty: true };
   }
 
-  if (action === "close-others") {
+  if (action === MEMORY_TAB_CLOSE_ACTION.closeOthers) {
     if (tabs.length === 1) return { changed: false, tabs: [...tabs], activeTab, empty: false };
     return { changed: true, tabs: [target], activeTab: 0, empty: false };
   }
 
-  if (action === "close-right") {
+  if (action === MEMORY_TAB_CLOSE_ACTION.closeRight) {
     if (targetIndex >= tabs.length - 1)
       return { changed: false, tabs: [...tabs], activeTab, empty: false };
     return {

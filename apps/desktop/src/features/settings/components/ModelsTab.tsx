@@ -44,7 +44,7 @@ export function ModelsTab(): React.JSX.Element {
 export function ModelDefaults({
   only = "chat"
 }: {
-  only?: "chat" | "background-helper";
+  only?: ModelDefaultsOnly;
 }): React.JSX.Element | null {
   const { value: config, error: configError } = serverConfigRemote.useEntry();
   const { value: models, error: modelsError } = serverModelsRemote.useEntry();
@@ -91,11 +91,15 @@ export function ModelDefaults({
     );
   }
 
-  if (only !== "chat" && !SETTINGS_MODEL_KINDS.some((kind) => cfg.roles[kind].modelId)) return null;
+  if (
+    only !== MODEL_DEFAULTS_ONLY.chat &&
+    !SETTINGS_MODEL_KINDS.some((kind) => cfg.roles[kind].modelId)
+  )
+    return null;
 
   return (
     <>
-      {only === "chat" && (
+      {only === MODEL_DEFAULTS_ONLY.chat && (
         <SettingsPageAction>
           <RestoreDefaultsButton
             disabled={cfg.atDefaults.chat}
@@ -105,9 +109,9 @@ export function ModelDefaults({
           />
         </SettingsPageAction>
       )}
-      <Section label={only === "chat" ? "Default models" : "Models"}>
+      <Section label={only === MODEL_DEFAULTS_ONLY.chat ? "Default models" : "Models"}>
         <SettingsRows>
-          {only === "chat" && (
+          {only === MODEL_DEFAULTS_ONLY.chat && (
             <ModelSetting
               title={NEW_CHATS.title}
               current={chatModel}
@@ -133,7 +137,7 @@ export function ModelDefaults({
             />
           )}
 
-          {(only === "chat" ? [] : SETTINGS_MODEL_KINDS).map((kind) => {
+          {(only === MODEL_DEFAULTS_ONLY.chat ? [] : SETTINGS_MODEL_KINDS).map((kind) => {
             const setup = cfg.roles[kind];
             const current = setup.modelId;
             if (!current) return null;
@@ -170,6 +174,9 @@ export function ModelDefaults({
     </>
   );
 }
+
+const MODEL_DEFAULTS_ONLY = { chat: "chat", backgroundHelper: "background-helper" } as const;
+type ModelDefaultsOnly = (typeof MODEL_DEFAULTS_ONLY)[keyof typeof MODEL_DEFAULTS_ONLY];
 
 function ModelSetting({
   title,

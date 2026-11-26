@@ -28,7 +28,6 @@ export const familyOfProperty = (property) => {
   if (property === "box-shadow") return ["shadow"];
   if (/^(flex-grow|flex-shrink|flex-basis|flex)$/.test(property)) return ["flex"];
   if (/^transition/.test(property)) return ["transition"];
-  if (/^(transform|translate|scale|rotate)$/.test(property)) return [property]; // individual transform properties compose, they do not override
   if (/^(width|height|min-width|max-width|min-height|max-height)$/.test(property)) return [property];
   return [property];
 }

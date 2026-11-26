@@ -6,6 +6,7 @@ import { modelTail } from "@/lib/models/modelNames";
 import { chatName } from "@/domain/chat/sessionPresentation";
 import { effectiveBackgroundLimit } from "@arden-hq/protocol/settings";
 import { usePlanLimitsStore } from "@/stores/plan-limits";
+import { AUTOMATION_CHAT_CHOICE_KIND } from "@/lib/protocolValues/automations";
 
 const BACKGROUND_MODEL_LABEL = "Background model";
 
@@ -47,6 +48,6 @@ export function useAutomationPlanLimits(automationId: string): PlanLimits | null
 }
 
 export function chatRowLabel(choice: AutomationChatChoice, chosen: SessionListItem | null): string {
-  if (choice.kind === "own") return "Its own chat";
+  if (choice.kind === AUTOMATION_CHAT_CHOICE_KIND.own) return "Its own chat";
   return chosen === null ? "One of your chats" : chatName(chosen);
 }

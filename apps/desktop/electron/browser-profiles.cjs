@@ -1,4 +1,5 @@
 const { mayLoadFile } = require("./browser-url-policy.cjs");
+const { ELECTRON_PERMISSION } = require("./permission-values.cjs");
 const { isOneOf } = require("./unknown.cjs");
 const { isSecureServerUrl } = require("./vendor/std.cjs");
 
@@ -7,6 +8,7 @@ const { isSecureServerUrl } = require("./vendor/std.cjs");
 
 const SAFE_PROFILE_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const ELECTRON_USER_AGENT_TOKEN = /\sElectron\/\S+(?=\s|$)/g;
+const HTTP_HEADER = Object.freeze({ userAgent: "user-agent" });
 const WEBAUTHN_PERMISSIONS = new Set(
   /** @type {const} */ (["publickey-credentials-create", "publickey-credentials-get"])
 );
@@ -54,22 +56,19 @@ function createProfile(
   if (userAgent) browserSession.setUserAgent(userAgent);
   browserSession.webRequest.onBeforeSendHeaders((details, callback) => {
     const headers = details.requestHeaders ?? {};
-    const key = Object.keys(headers).find((name) => name.toLowerCase() === "user-agent");
+    const key = Object.keys(headers).find((name) => name.toLowerCase() === HTTP_HEADER.userAgent);
     if (!key) return callback({});
     const normalized = normalizeBrowserUserAgent(headers[key]);
     if (normalized === headers[key]) return callback({});
     callback({ requestHeaders: { ...headers, [key]: normalized } });
   });
-  // Navigation checks see only frames navigating; an <img>, <script> or
-  // fetch of a file comes through here, from any frame of any tab, and reads
-  // only inside its own tab's folder (the person's click and the agent alike).
   browserSession.webRequest.onBeforeRequest({ urls: ["file:///*"] }, (details, callback) => {
     callback({ cancel: !mayLoadFile(tabOf(details.webContents), details.url) });
   });
   browserSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
     const site = permissions.check(webContents, permission, requestingOrigin, details);
     if (site !== undefined) return site;
-    if (permission === "storage-access") {
+    if (permission === ELECTRON_PERMISSION.storageAccess) {
       return isSecureBrowserUrl(requestingOrigin) && isSecureBrowserUrl(details?.embeddingOrigin);
     }
     if (isOneOf(WEBAUTHN_PERMISSIONS, permission)) {
@@ -79,7 +78,7 @@ function createProfile(
   });
   browserSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
     if (permissions.request(webContents, permission, details, callback)) return;
-    if (permission === "storage-access") {
+    if (permission === ELECTRON_PERMISSION.storageAccess) {
       callback(
         isSecureBrowserUrl(details?.requestingUrl) && isSecureBrowserUrl(webContents?.getURL())
       );

@@ -30,8 +30,13 @@ import { answerText, continuityRecordKey, OFFER_CLOSE } from "@/components/domai
 import { InlineError } from "@/components/ui/InlineError";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
 import { ChoiceRows } from "@/components/domain/AskChoiceRows";
-import { type OtherRow } from "@/components/domain/askChoiceModel";
 import { continuationStatus } from "@/components/domain/askContinuation";
+import { OTHER_ROW_KIND, type OtherRow } from "@/components/domain/askChoiceModel";
+import { KEY } from "@/lib/dom/keys";
+import { RUN_QUESTION_STATUS, RUN_QUESTION_TIMER_STATUS } from "@/lib/protocolValues/runs";
+
+const SKIP_LABEL = "Skip";
+const OTHER_TARGET = "other";
 
 type Answer = Parameters<typeof resolveQuestion>[1];
 
@@ -70,7 +75,9 @@ export function AskBlock({
     () => questionContext(question.content.detail),
     [question.content.detail]
   );
-  const timed = question.status === "open" && question.timer?.status === "pending";
+  const timed =
+    question.status === RUN_QUESTION_STATUS.open &&
+    question.timer?.status === RUN_QUESTION_TIMER_STATUS.pending;
   const now = useTimeTicker(timed ? 1000 : null);
   const remaining =
     question.timer === undefined
@@ -102,10 +109,11 @@ export function AskBlock({
   const onTask = taskId !== undefined;
   const offering = question.permission_offer !== null;
   const holds = onTask && !offering && proposal === undefined;
-  let closeLabel = holds ? "Keep on hold" : "Skip";
+  let closeLabel = holds ? "Keep on hold" : SKIP_LABEL;
   if (offering) closeLabel = OFFER_CLOSE;
   const choices = question.content.choices.filter(
-    (choice) => closeLabel !== "Skip" || choice.label.trim().toLowerCase() !== "skip"
+    (choice) =>
+      closeLabel !== SKIP_LABEL || choice.label.trim().toLowerCase() !== SKIP_LABEL.toLowerCase()
   );
 
   const taskSource = named ? (
@@ -120,7 +128,7 @@ export function AskBlock({
   if (question.focus_choice !== null) {
     return <FocusAsk question={question} mutable={mutable} head={headFor} record={record} />;
   }
-  const actionable = mutable && question.status === "open";
+  const actionable = mutable && question.status === RUN_QUESTION_STATUS.open;
   const explained = choices.some((choice) => choice.detail !== undefined);
   const multiple = question.content.multiple === true && choices.length > 0;
   const togglePick = (choiceId: string) => {
@@ -161,7 +169,7 @@ export function AskBlock({
     const answer = pickedAnswer(question, picked, words);
     if (answer !== undefined && actionable && !busy) void submit(answer);
   };
-  if (question.status === "resolved") {
+  if (question.status === RUN_QUESTION_STATUS.resolved) {
     const status = offer ? null : continuationStatus(question);
     return (
       <AskShell
@@ -189,8 +197,8 @@ export function AskBlock({
     );
   }
 
-  if (question.status !== "open") {
-    const paused = question.status === "suspended";
+  if (question.status !== RUN_QUESTION_STATUS.open) {
+    const paused = question.status === RUN_QUESTION_STATUS.suspended;
     return (
       <AskShell
         state="resolved"
@@ -225,7 +233,7 @@ export function AskBlock({
       autoFocus
       onChange={(event) => setQuestionDraft(question.question_id, event.target.value)}
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || onCancel === null) return;
+        if (event.key !== KEY.escape || onCancel === null) return;
         event.preventDefault();
         onCancel();
       }}
@@ -277,7 +285,7 @@ export function AskBlock({
         disabled={!freeEnabled}
         onChange={(event) => setQuestionDraft(question.question_id, event.target.value)}
         onKeyDown={(event) => {
-          if (event.key !== "Escape") return;
+          if (event.key !== KEY.escape) return;
           event.preventDefault();
           event.currentTarget.blur();
         }}
@@ -299,20 +307,20 @@ export function AskBlock({
   let other: OtherRow = null;
   if (writes)
     other = inlineOther
-      ? { kind: "field", filled: draft.trim() !== "", field: otherField }
-      : { kind: "button", open: answering, onOpen: writeAnswer };
+      ? { kind: OTHER_ROW_KIND.field, filled: draft.trim() !== "", field: otherField }
+      : { kind: OTHER_ROW_KIND.button, open: answering, onOpen: writeAnswer };
   const choiceCount = choices.length;
-  const digitTarget = (event: KeyboardEvent): string | "other" | undefined => {
+  const digitTarget = (event: KeyboardEvent): string | typeof OTHER_TARGET | undefined => {
     const n = Number(event.key);
     if (!freeEnabled || editing) return undefined;
     if (n >= 1 && n <= choiceCount) return choices[n - 1]?.id;
-    return n === choiceCount + 1 && other !== null && choiceCount > 0 ? "other" : undefined;
+    return n === choiceCount + 1 && other !== null && choiceCount > 0 ? OTHER_TARGET : undefined;
   };
   const pickByDigit = (event: KeyboardEvent) => {
     const target = digitTarget(event);
     if (target === undefined) return;
-    if (target === "other") {
-      if (other?.kind === "field") otherInput.current?.focus();
+    if (target === OTHER_TARGET) {
+      if (other?.kind === OTHER_ROW_KIND.field) otherInput.current?.focus();
       else writeAnswer();
     } else if (multiple) togglePick(target);
     else void submit({ kind: "choice", choice_id: target });

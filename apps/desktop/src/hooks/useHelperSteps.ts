@@ -6,25 +6,19 @@ import { isPeekStep } from "@/domain/work/workPeek";
 import { toolDisplay } from "@/domain/tool-display";
 import { activityItemsOf } from "@/stores/activity-item";
 import type { ActivityItem } from "@/stores/activity-types";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
-// Enough messages to include the child's newest message; only its turn id is read from them.
 const NEWEST_TURN_LOOKUP = 20;
 
 interface Loaded {
   readonly childSessionId: string;
   readonly kind: "loading" | "ready" | "failed";
   readonly turnId: string | null;
-  /** The newest page of the turn's work, oldest first; a push reloads it. */
   readonly newest: readonly ActivityItem[];
-  /** Pages the person asked for with `loadEarlier`, oldest first. */
   readonly earlier: readonly ActivityItem[];
-  /** Cursor for the next earlier page; null when the turn has no earlier work. */
   readonly cursor: string | null;
 }
 
-/** A helper's steps for its newest turn, read from saved history. It starts no session stream,
- *  so a helper nobody looks at costs nothing. The screen changes `refreshKey` when a push says
- *  the helper moved. */
 export function useHelperSteps({
   childSessionId,
   refreshKey
@@ -32,7 +26,7 @@ export function useHelperSteps({
   readonly childSessionId: string | null;
   readonly refreshKey: string;
 }): {
-  readonly kind: "loading" | "ready" | "failed";
+  readonly kind: UseHelperStepsKind;
   readonly turnId: string | null;
   readonly steps: readonly ActivityItem[];
   readonly hasEarlier: boolean;
@@ -108,6 +102,11 @@ export function useHelperSteps({
   };
 }
 
+type UseHelperStepsKind =
+  | typeof LOAD_PHASE.loading
+  | typeof LOAD_PHASE.ready
+  | typeof LOAD_PHASE.failed;
+
 export interface HelperRead {
   readonly childSessionId: string;
   readonly refreshKey: string;
@@ -168,9 +167,6 @@ function newestTurnId(
   return newest?.turn_id;
 }
 
-/** A reload replaces the newest page. Earlier pages the person loaded stay only when the new
- *  page overlaps the old one: then nothing sits between them. Otherwise the turn grew past a
- *  page (or it is a new turn), and keeping them would leave a hidden gap. */
 function withNewest(
   previous: Loaded | undefined,
   childSessionId: string,

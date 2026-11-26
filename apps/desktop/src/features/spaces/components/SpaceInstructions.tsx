@@ -10,6 +10,7 @@ import { getState, useStore } from "@/stores";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import { useMutationState } from "@/hooks/useMutationState";
 import { reportActionFailure } from "@/lib/format/actionFailure";
+import { SPACE_INSTRUCTIONS_SOURCE } from "@/lib/protocolValues/spaces";
 
 async function drainQueuedSaves(
   queued: { current: string | undefined },
@@ -75,10 +76,10 @@ export function SpaceInstructions({ spaceKey }: { spaceKey: string }): JSX.Eleme
     );
   };
 
-  const offered = source === "generated" || !stored.trim();
+  const offered = source === SPACE_INSTRUCTIONS_SOURCE.generated || !stored.trim();
 
   const draftedNote =
-    source === "generated" && stored.trim()
+    source === SPACE_INSTRUCTIONS_SOURCE.generated && stored.trim()
       ? "Arden drafted these from your Memory. Adjust anything it missed."
       : undefined;
   const note = error || (writing ? "Writing from this Space’s Memory…" : draftedNote);

@@ -2,6 +2,7 @@ import { isToastedAgentStatus, type ToastedAgentStatus } from "@/domain/run/agen
 import { MOTION } from "@/lib/motion/tokens";
 import type { AppDestination } from "@/api/navigation";
 import type { BackgroundAgent } from "@/stores/background-agent-domain";
+import { BACKGROUND_AGENT_STATUS } from "@/stores/activity-types";
 
 export const TOAST_LIFETIME_MS = MOTION.toastLifetime * 1_000;
 
@@ -10,10 +11,16 @@ export const TOAST_VISIBLE = 3;
 export type ToastTerminalStatus = ToastedAgentStatus;
 export type ToastStatus = ToastTerminalStatus | "info";
 
+export const TOAST_TARGET_KIND = {
+  session: "session",
+  automation: "automation",
+  destination: "destination"
+} as const;
+
 type ToastTarget =
-  | { kind: "session"; sessionId: string }
-  | { kind: "automation"; taskId?: string }
-  | { kind: "destination"; destination: AppDestination };
+  | { kind: typeof TOAST_TARGET_KIND.session; sessionId: string }
+  | { kind: typeof TOAST_TARGET_KIND.automation; taskId?: string }
+  | { kind: typeof TOAST_TARGET_KIND.destination; destination: AppDestination };
 
 export interface Toast {
   id: string;
@@ -32,7 +39,7 @@ export function backgroundAgentToast(
   currentSessionId: string | null
 ): Toast | null {
   if (!isTerminalStatus(agent.status)) return null;
-  if (agent.status === "completed") return null;
+  if (agent.status === BACKGROUND_AGENT_STATUS.completed) return null;
   if (agent.sessionId === currentSessionId) return null;
   return {
     id: `bg:${agent.sessionId}:${agent.taskId}`,

@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/Button";
 import { prefetchSession } from "@/actions/prefetch";
 import { useStore } from "@/stores";
 import { navigateToSession } from "@/actions/navigation";
@@ -18,14 +19,14 @@ export function SideChatHeading({
   return (
     <span className="flex items-baseline gap-1 min-w-0">
       <span className="shrink-0">Side chat from</span>
-      <button
-        type="button"
+      <Button
+        variant="bare"
         className="text-accent truncate hover:underline min-w-0"
         onClick={() => void navigateToSession(sourceSessionId)}
         {...preview.triggerProps}
       >
         {name}
-      </button>
+      </Button>
       {preview.card}
     </span>
   );

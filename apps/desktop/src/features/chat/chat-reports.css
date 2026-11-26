@@ -15,12 +15,12 @@
   inline-size: var(--trail-gutter);
   block-size: var(--trail-gutter);
   flex: none;
-  margin-inline-end: calc(var(--trail-gap) - var(--space-1));
+  margin-inline-end: var(--report-icon-end, calc(var(--trail-gap) - var(--space-1)));
 }
 .report-sentence__icon > svg {
   inline-size: var(--trail-glyph);
   block-size: var(--trail-glyph);
-  margin: 0;
+  margin-block: 0;
   vertical-align: initial;
 }
 .report-sentence__name {
@@ -53,7 +53,7 @@
 .board-chat .board-message-actions :is(svg, .t-icon-swap, .t-icon) {
   inline-size: var(--chat-action-glyph);
   block-size: var(--chat-action-glyph);
-  margin: 0;
+  margin-block: 0;
 }
 .board-chat
   :is(
@@ -66,11 +66,12 @@
   inline-size: var(--trail-gutter);
   block-size: var(--trail-gutter);
   flex: none;
+  --report-icon-end: 0px;
 }
 .board-chat :is(.report-sentence__icon, .chat-reference-line .destination-link__icon) > svg {
   inline-size: var(--trail-glyph);
   block-size: var(--trail-glyph);
-  margin: 0;
+  margin-block: 0;
 }
 .board-chat .md.typeset .chat-reference-line > .destination-link {
   display: inline-block;
@@ -93,7 +94,6 @@
     row-gap: 0;
   }
   .report-sentence__icon {
-    margin-inline-end: 0;
     align-self: start;
     margin-block-start: calc((1lh - var(--trail-gutter)) / 2);
   }

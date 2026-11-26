@@ -9,12 +9,12 @@ import {
 } from "@/session-sync/documentRetention";
 import { commitTransient } from "@/session-sync/documentMutation";
 import {
-  PART_KIND,
   type SessionDocumentContent,
   type SessionLivePart,
   type SessionReasoningPart,
   type SessionTextPart,
-  type SessionToolPart
+  type SessionToolPart,
+  SESSION_LIVE_PART_KIND
 } from "@/session-sync/documentTypes";
 function missingActiveTurn(
   part: SessionLivePart["kind"],
@@ -43,7 +43,7 @@ export function upsertTextPart(
     key,
     (existing) =>
       update(
-        existing?.kind === PART_KIND.text
+        existing?.kind === SESSION_LIVE_PART_KIND.text
           ? existing
           : {
               kind: "text",
@@ -63,7 +63,7 @@ export function upsertTextPart(
       ),
     { reviveMessageId: messageId },
     typeof retainedByteDelta === "function"
-      ? (part) => (part.kind === PART_KIND.text ? retainedByteDelta(part) : 0)
+      ? (part) => (part.kind === SESSION_LIVE_PART_KIND.text ? retainedByteDelta(part) : 0)
       : retainedByteDelta
   );
 }
@@ -84,7 +84,7 @@ export function upsertReasoningPart(
     key,
     (existing) =>
       update(
-        existing?.kind === PART_KIND.reasoning
+        existing?.kind === SESSION_LIVE_PART_KIND.reasoning
           ? existing
           : {
               kind: "reasoning",
@@ -121,7 +121,8 @@ export function upsertToolPart(
 ): SessionProjectionResult<SessionDocumentContent> {
   const key = toolPartKey(event);
   const existing = content.liveParts.find((part) => part.key === key);
-  const turnId = existing?.kind === PART_KIND.tool ? existing.turnId : content.activeTurnId;
+  const turnId =
+    existing?.kind === SESSION_LIVE_PART_KIND.tool ? existing.turnId : content.activeTurnId;
   if (turnId === null) return missingActiveTurn("tool", event.tool_call_id);
   const execution = event.execution ?? "runtime";
   return upsertPart(
@@ -130,7 +131,7 @@ export function upsertToolPart(
     key,
     (existing) =>
       update(
-        existing?.kind === PART_KIND.tool
+        existing?.kind === SESSION_LIVE_PART_KIND.tool
           ? existing
           : {
               kind: "tool",
@@ -162,7 +163,7 @@ export function upsertToolPart(
       ),
     { reviveToolCallId: event.tool_call_id },
     typeof retainedByteDelta === "function"
-      ? (part) => (part.kind === PART_KIND.tool ? retainedByteDelta(part) : 0)
+      ? (part) => (part.kind === SESSION_LIVE_PART_KIND.tool ? retainedByteDelta(part) : 0)
       : retainedByteDelta
   );
 }
@@ -182,7 +183,7 @@ function upsertPart(
     previous === undefined ? undefined : retainedBytesOf(previous, retainedByteDelta);
   const nextPart = {
     ...updated,
-    ...(updated.kind === PART_KIND.tool
+    ...(updated.kind === SESSION_LIVE_PART_KIND.tool
       ? {}
       : {
           firstVisibleSequence:

@@ -1,5 +1,3 @@
-// Drives the real Arden dev app (throwaway profile) through its debugging port and
-// checks the Vault page end to end: add, list, edit, delete. Uses test values only.
 import { writeFileSync } from "node:fs";
 
 const PORT = Number(process.argv[2] ?? 9333);
@@ -37,7 +35,6 @@ const shot = async (name) => {
   const { data } = await send("Page.captureScreenshot", { format: "png" });
   writeFileSync(`${OUT}/${name}.png`, Buffer.from(data, "base64"));
 };
-// Click the first visible element whose own text matches.
 const clickText = (text, tag = "*") =>
   evaluate(`(() => {
     const want = ${JSON.stringify(text)};
@@ -76,7 +73,6 @@ if ((await evaluate(`(JSON.parse(localStorage.getItem("arden.desktop.prefs") ?? 
 report.bridge = await evaluate(`typeof window.ardenDesktop?.browser?.listSiteSecrets`);
 report.startList = await evaluate(`window.ardenDesktop.browser.listSiteSecrets().then((r) => JSON.stringify(r))`);
 
-// Open Settings on the Vault tab.
 const key = async (k, code, vk, modifiers = 0) => {
   await send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: k, code, windowsVirtualKeyCode: vk, modifiers });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk, modifiers });
@@ -102,7 +98,6 @@ await shot("live-01-vault-empty");
 text = await visibleText();
 report.emptyHasAddRow = /Add a password/.test(text);
 
-// Add.
 report.clickAdd = await clickText("Add", "button");
 await sleep(600);
 await typeInto("Site", "github.com");
@@ -122,7 +117,6 @@ report.rowShown = /github\.com/.test(text) && /alexmorgan/.test(text);
 report.listAfterAdd = await evaluate(`window.ardenDesktop.browser.listSiteSecrets().then((r) => JSON.stringify(r))`);
 report.listLeaksValue = /test-pass-123/.test(report.listAfterAdd);
 
-// Refuse a non-https site.
 await clickText("Add", "button");
 await sleep(500);
 await typeInto("Site", "http://plain.example.com");
@@ -135,7 +129,6 @@ report.listAfterHttp = await evaluate(`window.ardenDesktop.browser.listSiteSecre
 await clickText("Cancel", "button");
 await sleep(400);
 
-// A second password for the same site must be refused, and the first must survive.
 await clickText("Add", "button");
 await sleep(500);
 await typeInto("Site", "github.com");
@@ -149,7 +142,6 @@ report.listAfterDuplicate = await evaluate(`window.ardenDesktop.browser.listSite
 await clickText("Cancel", "button");
 await sleep(400);
 
-// Edit: change the user name, leave the password.
 report.openRow = await clickText("github.com");
 await sleep(600);
 await shot("live-06-edit");
@@ -161,7 +153,6 @@ await sleep(1000);
 report.listAfterEdit = await evaluate(`window.ardenDesktop.browser.listSiteSecrets().then((r) => JSON.stringify(r))`);
 await shot("live-07-after-edit");
 
-// Delete.
 await clickText("github.com");
 await sleep(600);
 report.clickDelete = await clickText("Delete password", "button");
@@ -172,7 +163,6 @@ await sleep(1000);
 report.listAfterDelete = await evaluate(`window.ardenDesktop.browser.listSiteSecrets().then((r) => JSON.stringify(r))`);
 await shot("live-09-after-delete");
 
-// The Permissions tab no longer lists passwords.
 await clickText("Permissions");
 await sleep(700);
 report.permissionsHasPasswords = /Saved site passwords/.test(await visibleText());

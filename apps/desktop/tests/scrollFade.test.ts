@@ -10,9 +10,6 @@ afterAll(async () => {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
-// A height Collapse ends by setting `hidden` on its box. The scroll height
-// drops, but the scroller and its children keep their size and no node is
-// added or removed, so only the attribute change can tell the fade to measure.
 test("the bottom fade clears when a hidden fold drops the scroll height", async () => {
   const { createScrollFadeRuntime } = await import("@/components/ui/scrollFadeRuntime");
   const { watchFade } = createScrollFadeRuntime({ className: "scroll-fade" });

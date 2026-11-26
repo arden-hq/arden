@@ -19,17 +19,9 @@ import { ICON } from "@/lib/theme/icons";
 import { NOTCH_TILE } from "./notchGeometry";
 import { useAfterLayout } from "@/lib/react/observeLayout";
 
-/** The sizes a place's small mark is drawn at: beside the camera's row of tabs, and in a list row. */
 const HOME_SIZE = { tab: 18, row: 28 } as const;
-/** How near the end a conversation must be scrolled to follow a new message. */
-const NEAR_END = 32;
+const FOLLOW_NEW_MESSAGE_WITHIN_PX = 32;
 
-/**
- * A place's mark at tile size: a box the mark fills. A Space's own mark is drawn larger
- * than the box and clipped by whatever holds it, so the tile is a rounded square of it and
- * a small mark a round one. `soft` is the face of a chat on no Space: a quiet fill behind
- * the house mark.
- */
 export function NotchFace({
   soft = false,
   children
@@ -44,10 +36,6 @@ export function NotchFace({
   );
 }
 
-/**
- * A place's small mark: the same face as its tile, scaled down. It is the tile's home: the
- * tile grows out of it and shrinks back onto it (`NotchShapeHandle.move` finds it by `place`).
- */
 export function NotchHome({
   place,
   size,
@@ -72,7 +60,6 @@ export function NotchHome({
   );
 }
 
-/** One working place at the open card's top left. A press makes it the card. */
 export function NotchTab({
   name,
   current,
@@ -97,7 +84,6 @@ export function NotchTab({
   );
 }
 
-/** The arrow at the open card's top left that returns to the list. */
 export function NotchBack({
   label,
   onBack
@@ -112,19 +98,14 @@ export function NotchBack({
   );
 }
 
-/**
- * The signal on the right of the camera: an amber dot while Arden waits on the owner, a
- * red exclamation mark when work fails. Work that ends well has no mark: the body glows
- * (`NotchShape`'s `glow`). It never says so in words; `label` is its accessible name.
- */
 export function NotchSignal({
   kind,
   label
 }: {
-  readonly kind: "asks" | "failed";
+  readonly kind: NotchSignalKind;
   readonly label: string;
 }): ReactElement {
-  if (kind === "asks") return <StatusMark kind="dot" tone="warn" label={label} />;
+  if (kind === NOTCH_SIGNAL_KIND.asks) return <StatusMark kind="dot" tone="warn" label={label} />;
   return (
     <svg className="notch-glyph" viewBox="0 0 24 24" role="img" aria-label={label}>
       <path d="M12 5v8.5M12 18.6v.4" />
@@ -132,11 +113,9 @@ export function NotchSignal({
   );
 }
 
-/**
- * The card's first block, beside the tile: the place's name, then one line in the place's
- * colour saying what Arden is doing with a thin bar moving under it, or the question Arden
- * asks. `small` is the chat's, beside the small tile.
- */
+const NOTCH_SIGNAL_KIND = { asks: "asks", failed: "failed" } as const;
+type NotchSignalKind = (typeof NOTCH_SIGNAL_KIND)[keyof typeof NOTCH_SIGNAL_KIND];
+
 export function NotchInfo({
   name,
   line,
@@ -162,7 +141,6 @@ export function NotchInfo({
   );
 }
 
-/** Words on the card: Arden's last line, held to three lines, or a quieter detail. */
 export function NotchSaid({
   quiet = false,
   children
@@ -177,7 +155,6 @@ export function NotchSaid({
   );
 }
 
-/** What an approval would do, whole: it scrolls inside its own capped box. */
 export function NotchPayload({
   mono = false,
   children
@@ -194,16 +171,13 @@ export function NotchPayload({
 
 export interface NotchLine {
   readonly key: string;
-  /** `me` is the owner's, a bubble on the right; `arden` is a reply; `note` is what arrived from elsewhere. */
-  readonly kind: "me" | "arden" | "note";
+  readonly kind: NotchLineKind;
   readonly text: string;
 }
 
-/**
- * The whole conversation, scrollable, starting at the latest message. A line that arrives
- * later is the only thing that moves: it rises in, and the scroller follows it when the
- * owner sent it or was already at the end.
- */
+const NOTCH_LINE_KIND = { me: "me", arden: "arden", note: "note" } as const;
+type NotchLineKind = (typeof NOTCH_LINE_KIND)[keyof typeof NOTCH_LINE_KIND];
+
 export function NotchTalk({ lines }: { readonly lines: readonly NotchLine[] }): ReactElement {
   const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
@@ -211,7 +185,7 @@ export function NotchTalk({ lines }: { readonly lines: readonly NotchLine[] }): 
   const [first] = useState(() => new Set(lines.map((line) => line.key)));
   const last = lines.at(-1);
   const lastKey = last?.key;
-  const mine = last?.kind === "me";
+  const mine = last?.kind === NOTCH_LINE_KIND.me;
   useAfterLayout(() => {
     const box = scroller.current;
     if (box === null) return;
@@ -230,7 +204,8 @@ export function NotchTalk({ lines }: { readonly lines: readonly NotchLine[] }): 
       className="notch-talk"
       onScroll={(event) => {
         const box = event.currentTarget;
-        atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < NEAR_END;
+        atEnd.current =
+          box.scrollHeight - box.scrollTop - box.clientHeight < FOLLOW_NEW_MESSAGE_WITHIN_PX;
       }}
     >
       {lines.map((line) => (
@@ -242,12 +217,6 @@ export function NotchTalk({ lines }: { readonly lines: readonly NotchLine[] }): 
   );
 }
 
-/**
- * The composer: one field, always there, with the small stop button inside it while Arden
- * works. The field is the house's bare one (`Input appearance="contained"`); this holder
- * paints its pill. A send that failed shows as one shake and the field's own tint, never as a line of
- * text; `failed` holds the words for a screen reader.
- */
 export function NotchReply({
   ref,
   label,
@@ -271,7 +240,6 @@ export function NotchReply({
   readonly onSend: () => void;
   readonly onPointerDown: PointerEventHandler<HTMLInputElement>;
   readonly onBlur: FocusEventHandler<HTMLInputElement>;
-  /** Given while Arden works in this chat: the stop button shows. */
   readonly onStop?: (() => void) | undefined;
 }): ReactElement {
   return (
@@ -312,7 +280,6 @@ export function NotchReply({
   );
 }
 
-/** The list the notch opens with when nothing runs: one row per place. */
 export function NotchRows({
   label,
   children
@@ -327,7 +294,6 @@ export function NotchRows({
   );
 }
 
-/** A place in the list: its mark and its name. The whole row is the button. */
 export function NotchRow({
   mark,
   name,
@@ -349,14 +315,12 @@ export function NotchRow({
   );
 }
 
-/** A question's choices, as rows. */
 export function NotchChoices({
   label,
   failed,
   children
 }: {
   readonly label: string;
-  /** The answer did not go through: the rows shake once. The words are for a screen reader. */
   readonly failed?: string | undefined;
   readonly children: ReactNode;
 }): ReactElement {
@@ -373,7 +337,6 @@ export function NotchChoices({
   );
 }
 
-/** One choice. Picked, its detail gives way to a check. */
 export function NotchChoice({
   label,
   detail,
@@ -407,12 +370,10 @@ export function NotchChoice({
   );
 }
 
-/** The card's last line: its round buttons, at the end. */
 export function NotchFoot({
   failed,
   children
 }: {
-  /** The decision did not go through: the buttons shake once. The words are for a screen reader. */
   readonly failed?: string | undefined;
   readonly children: ReactNode;
 }): ReactElement {
@@ -424,14 +385,13 @@ export function NotchFoot({
   );
 }
 
-/** A round glyph button with no words: deny (a cross) or send (an arrow up). `label` names it. */
 export function NotchRound({
   kind,
   label,
   disabled = false,
   onPress
 }: {
-  readonly kind: "deny" | "send";
+  readonly kind: NotchRoundKind;
   readonly label: string;
   readonly disabled?: boolean;
   readonly onPress: () => void;
@@ -445,7 +405,10 @@ export function NotchRound({
       disabled={disabled}
       onClick={onPress}
     >
-      {kind === "deny" ? <X size={ICON.XL} /> : <ArrowUp size={ICON.XL} />}
+      {kind === NOTCH_ROUND_KIND.deny ? <X size={ICON.XL} /> : <ArrowUp size={ICON.XL} />}
     </button>
   );
 }
+
+const NOTCH_ROUND_KIND = { deny: "deny", send: "send" } as const;
+type NotchRoundKind = (typeof NOTCH_ROUND_KIND)[keyof typeof NOTCH_ROUND_KIND];

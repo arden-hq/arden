@@ -21,6 +21,7 @@ import { Section } from "@/components/layout/Layout";
 import { SettingsDataRow, SettingsError, SettingsSettingRow } from "./SettingsPage";
 import "@/features/settings/settings.css";
 import { useOnMount } from "@/lib/react/useOnMount";
+import { RELAY_CONNECTION } from "@/lib/protocolValues/relay";
 
 const POLL_MS = 1_500;
 
@@ -65,7 +66,7 @@ export function IphoneTab(): React.JSX.Element {
     });
   };
 
-  const unavailable = status?.connection === "unavailable";
+  const unavailable = status?.connection === RELAY_CONNECTION.unavailable;
 
   return (
     <>

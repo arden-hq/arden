@@ -14,7 +14,11 @@ import {
   type SpaceWorkPage
 } from "@arden-hq/protocol/spaces/work";
 import { fetchBinary } from "@/api/core";
-import { attachmentTextFormat, type AttachmentTextFormat } from "@/domain/work/attachmentFormat";
+import {
+  attachmentTextFormat,
+  type AttachmentTextFormat,
+  ATTACHMENT_TEXT_FORMAT
+} from "@/domain/work/attachmentFormat";
 import { createSpaceTaskAttachment } from "@/api/spaces";
 import { clearTaskPeekFile, refreshTasks, useTaskStore } from "@/stores/tasks";
 import { Download, File01 } from "@/components/icons";
@@ -26,6 +30,7 @@ import { ICON } from "@/lib/theme/icons";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { InlineError } from "@/components/ui/InlineError";
 import { formatBytes } from "@arden-hq/std/count";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 export interface TaskEvidenceHandle {
   pick(): void;
@@ -166,8 +171,6 @@ function AttachmentRow({
   const format = attachmentTextFormat(attachment);
   return (
     <li>
-      {/* The row takes the fill; its name opens the file and Download stands
-          at its end, two buttons in one row. */}
       <PanelRow
         as="button"
         disabled={busy && !format}
@@ -287,8 +290,8 @@ function AttachmentPreview({
     [attachment.attachment_id, request]
   );
 
-  if (state.status === "loading") return <Skeleton height="6rem" />;
-  if (state.status === "error")
+  if (state.status === LOAD_PHASE.loading) return <Skeleton height="6rem" />;
+  if (state.status === LOAD_PHASE.error)
     return (
       <InlineError onRetry={() => setAttempt((value) => value + 1)}>
         Couldn’t load this file.
@@ -308,7 +311,7 @@ function AttachmentPreview({
           aria-label={attachment.name}
           tabIndex={0}
         >
-          {format === "markdown" ? (
+          {format === ATTACHMENT_TEXT_FORMAT.markdown ? (
             <WikiLinks>
               <MarkdownDocument content={state.content} className="typeset-compact" />
             </WikiLinks>

@@ -1,3 +1,4 @@
+import type { ValueTable } from "@/lib/valueTable";
 import type { SessionRunUsage } from "@arden-hq/protocol/runs";
 
 export type TurnCall =
@@ -9,10 +10,14 @@ export type TurnCall =
       readonly durationMs: number | undefined;
       readonly contextWindow: number | undefined;
     }
-  /** Admitted, and its Run still works: the response may yet come. */
   | { readonly state: "waiting" }
-  /** Admitted, but its Run ended without recording a response. */
   | { readonly state: "missing" };
+
+export const TURN_CALL_STATE: ValueTable<TurnCall["state"]> = {
+  waiting: "waiting",
+  answered: "answered",
+  missing: "missing"
+};
 
 interface TurnTokens {
   readonly input: number;
@@ -60,7 +65,9 @@ export function turnUsage(runs: ReadonlyArray<SessionRunUsage>): TurnUsage[] {
   }
   return [...byTurn].map(([turnId, turnRuns]) => {
     const calls = turnRuns.flatMap((run) => run.calls.map((call) => callOf(run, call)));
-    const answered = calls.flatMap((call) => (call.state === "answered" ? [call] : []));
+    const answered = calls.flatMap((call) =>
+      call.state === TURN_CALL_STATE.answered ? [call] : []
+    );
     const running = turnRuns.some((run) => !runEnded(run));
     const timed = turnRuns.flatMap((run) => (run.timing === null ? [] : [run.timing]));
     const latest = turnRuns.at(-1);

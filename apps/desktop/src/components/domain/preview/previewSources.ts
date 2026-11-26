@@ -19,11 +19,15 @@ import { automationsRemote } from "@/stores/server-lists";
 import { sessionById, sessionByRef } from "@/stores/session-sets";
 import { useTaskStore } from "@/stores/tasks";
 import { previewKey, type PreviewTarget } from "./previewTarget";
+import { PREVIEW_KIND } from "@/components/domain/preview/previewTarget";
+import { SPACE_TASK_STATUS } from "@/lib/protocolValues/spaces";
+
+export const PREVIEW_DATA_KIND = { object: "object", agent: "agent" } as const;
 
 export type PreviewData =
-  | { readonly kind: "agent"; readonly session: SessionListItem }
+  | { readonly kind: typeof PREVIEW_DATA_KIND.agent; readonly session: SessionListItem }
   | {
-      readonly kind: "object";
+      readonly kind: typeof PREVIEW_DATA_KIND.object;
       readonly title: string;
       readonly meta: string | undefined;
       readonly body: string | undefined;
@@ -91,7 +95,7 @@ function missingOn404(error: unknown): never {
 
 async function read(target: PreviewTarget): Promise<PreviewResult> {
   switch (target.kind) {
-    case "session": {
+    case PREVIEW_KIND.session: {
       const { sessions } = getState();
       const known = sessionByRef(sessions, target.ref) ?? sessionById(sessions, target.ref);
       const session =
@@ -99,10 +103,10 @@ async function read(target: PreviewTarget): Promise<PreviewResult> {
           ? known
           : await resolveSessionRef(target.ref);
       if (session === null) throw new PreviewMissing();
-      if (isAgentSession(session)) return { kind: "agent", session };
+      if (isAgentSession(session)) return { kind: PREVIEW_DATA_KIND.agent, session };
       const day = lastActiveDay.format(new Date(session.last_activity));
       return {
-        kind: "object",
+        kind: PREVIEW_DATA_KIND.object,
         title: session.name?.trim() || "Untitled chat",
         meta: undefined,
         body: plain(session.summary, session.name?.trim()),
@@ -110,7 +114,7 @@ async function read(target: PreviewTarget): Promise<PreviewResult> {
         where: day
       };
     }
-    case "task": {
+    case PREVIEW_KIND.task: {
       const task =
         useTaskStore.getState().tasks.get(target.id) ??
         (await fetchWorkPage({ limit: 1, targetItemId: target.id })).items.find(
@@ -118,7 +122,7 @@ async function read(target: PreviewTarget): Promise<PreviewResult> {
         );
       if (task === undefined) throw new PreviewMissing();
       return {
-        kind: "object",
+        kind: PREVIEW_DATA_KIND.object,
         title: task.text,
         meta: `${STATE_LABEL[stateOf(task)]}, ${formatRelativePastAgo(task.updated_at)}`,
         body: plain(task.body, task.text),
@@ -126,7 +130,7 @@ async function read(target: PreviewTarget): Promise<PreviewResult> {
         where: undefined
       };
     }
-    case "task_file": {
+    case PREVIEW_KIND.taskFile: {
       const page = await fetchWorkPage({ limit: 1, targetItemId: target.itemId });
       const file = page.attachments.find((entry) => entry.attachment_id === target.attachmentId);
       if (file === undefined) throw new PreviewMissing();
@@ -141,35 +145,37 @@ async function read(target: PreviewTarget): Promise<PreviewResult> {
               .text();
       const task = page.items.find((item) => item.item_id === target.itemId);
       return {
-        kind: "object",
+        kind: PREVIEW_DATA_KIND.object,
         title: file.name,
         meta: `${formatBytes(file.size)}, saved ${formatRelativePastAgo(file.created_at)}`,
         body: plain(head, file.name),
         where: task?.text
       };
     }
-    case "space": {
+    case PREVIEW_KIND.space: {
       const held = () => getState().spaces.detailByKey[target.key];
       if (held() === undefined) await prefetchSpace(target.key);
       const detail = held();
       if (detail === undefined) throw new Error("The Space did not load.");
-      const open = detail.work.work_items.filter((task) => task.status === "open").length;
+      const open = detail.work.work_items.filter(
+        (task) => task.status === SPACE_TASK_STATUS.open
+      ).length;
       return {
-        kind: "object",
+        kind: PREVIEW_DATA_KIND.object,
         title: detail.title,
         meta: undefined,
         body: undefined,
         where: `${count(open, "open Task", "open Tasks")}, ${count(detail.sessions.length, "chat", "chats")}`
       };
     }
-    case "automation": {
+    case PREVIEW_KIND.automation: {
       if (automationsRemote.get() === null) await automationsRemote.read();
       const automation = automationsRemote
         .get()
         ?.find((candidate) => candidate.automation_ref === target.ref);
       if (automation === undefined) throw new PreviewMissing();
       return {
-        kind: "object",
+        kind: PREVIEW_DATA_KIND.object,
         title: automation.name,
         meta: automation.enabled ? automationScheduleLabel(automation) : "Paused",
         body:
@@ -180,10 +186,10 @@ async function read(target: PreviewTarget): Promise<PreviewResult> {
           : undefined
       };
     }
-    case "memory": {
+    case PREVIEW_KIND.memory: {
       const { artifact } = await readMemoryArtifactDetail(target.path).catch(missingOn404);
       return {
-        kind: "object",
+        kind: PREVIEW_DATA_KIND.object,
         title: artifact.title,
         meta: artifact.updatedAt
           ? `Edited ${formatRelativePastAgo(artifact.updatedAt)}`
@@ -206,10 +212,10 @@ export function loadPreview(target: PreviewTarget): Promise<PreviewResult> {
   cache.set(key, entry);
   entry.promise.then(
     (result) => {
-      if (result?.kind === "agent") cache.delete(key);
+      if (result?.kind === PREVIEW_DATA_KIND.agent) cache.delete(key);
       else {
         entry.settled = { result };
-        if (target.kind === "memory") entry.version = memoryStamp(target.path);
+        if (target.kind === PREVIEW_KIND.memory) entry.version = memoryStamp(target.path);
       }
     },
     () => cache.delete(key)
@@ -227,7 +233,7 @@ function fresh(target: PreviewTarget): CacheEntry | undefined {
   const hit = cache.get(previewKey(target));
   if (hit === undefined || Date.now() - hit.at >= TTL_MS) return undefined;
   if (
-    target.kind === "memory" &&
+    target.kind === PREVIEW_KIND.memory &&
     hit.settled &&
     (hit.version === undefined || hit.version !== memoryStamp(target.path))
   )

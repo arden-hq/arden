@@ -13,12 +13,14 @@ export interface ProjectedToolCallArguments {
 const sanitizeToolDisplayTitle = (value: unknown): string | undefined =>
   toolDisplayTitle(value, MAX_TOOL_DISPLAY_TITLE_LENGTH);
 
+const JSON_CLOSERS: ReadonlySet<string> = new Set(["}", "]"]);
+const JSON_WHITESPACE: ReadonlySet<string> = new Set([" ", "\n", "\r", "\t"]);
+
 export function mayCloseJsonContainer(text: string): boolean {
   for (let at = text.length - 1; at >= 0; at -= 1) {
-    const character = text[at];
-    if (character === "}" || character === "]") return true;
-    if (character !== " " && character !== "\n" && character !== "\r" && character !== "\t")
-      return false;
+    const character = text.charAt(at);
+    if (JSON_CLOSERS.has(character)) return true;
+    if (!JSON_WHITESPACE.has(character)) return false;
   }
   return false;
 }

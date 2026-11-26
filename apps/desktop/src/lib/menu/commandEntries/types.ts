@@ -2,16 +2,7 @@ import type { ArdenIcon } from "@/components/icons";
 
 export interface CommandEntry {
   id: string;
-  section:
-    | "suggested"
-    | "open"
-    | "space"
-    | "automation"
-    | "session"
-    | "provider"
-    | "model"
-    | "appearance"
-    | "system";
+  section: CommandEntrySection;
   label: string;
   hint?: string | undefined;
   shortcut?: string | undefined;
@@ -21,6 +12,19 @@ export interface CommandEntry {
   children?: (() => CommandView) | undefined;
   search: string;
 }
+
+export const COMMAND_ENTRY_SECTION = {
+  suggested: "suggested",
+  open: "open",
+  space: "space",
+  automation: "automation",
+  session: "session",
+  provider: "provider",
+  model: "model",
+  appearance: "appearance",
+  system: "system"
+} as const;
+type CommandEntrySection = (typeof COMMAND_ENTRY_SECTION)[keyof typeof COMMAND_ENTRY_SECTION];
 
 export interface CommandView {
   placeholder: string;
@@ -45,13 +49,13 @@ export const SECTION_LABEL: Record<CommandEntry["section"], string> = {
 };
 
 export const SECTION_ORDER: CommandEntry["section"][] = [
-  "suggested",
-  "open",
-  "space",
-  "automation",
-  "appearance",
-  "provider",
-  "model",
-  "session",
-  "system"
+  COMMAND_ENTRY_SECTION.suggested,
+  COMMAND_ENTRY_SECTION.open,
+  COMMAND_ENTRY_SECTION.space,
+  COMMAND_ENTRY_SECTION.automation,
+  COMMAND_ENTRY_SECTION.appearance,
+  COMMAND_ENTRY_SECTION.provider,
+  COMMAND_ENTRY_SECTION.model,
+  COMMAND_ENTRY_SECTION.session,
+  COMMAND_ENTRY_SECTION.system
 ];

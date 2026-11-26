@@ -1,8 +1,3 @@
-// Architecture rules for the desktop app. `bun run depcruise` fails on a
-// violation that .dependency-cruiser-known-violations.json does not list.
-// Layer rules count type-only imports too (direction, not load order);
-// only the cycle rule is limited to runtime edges.
-
 const desktop = "^apps/desktop/src/"
 
 /** @type {import("dependency-cruiser").IConfiguration} */

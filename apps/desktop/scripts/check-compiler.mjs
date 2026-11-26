@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
@@ -6,17 +5,10 @@ import { dirname, join, relative } from "node:path";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 import { transformSync } from "@babel/core";
 
-// Lint holds most of this (oxlint.config.ts, react-hooks-js), but the lint
-// plugin bundles its own copy of the compiler, and the two disagree: a `?.`,
-// `??` or ternary inside a try block bails here and passes there. So this
-// runs the build's compiler itself.
-
 const src = join(import.meta.dirname, "../src");
-// The build's own filter (@vitejs/plugin-react's reactCompilerPreset).
-const CANDIDATE = /forwardRef|memo|\b(?:[A-Z]|use[A-Z0-9])/;
+const REACT_COMPILER_PRESET_FILTER = /forwardRef|memo|\b(?:[A-Z]|use[A-Z0-9])/;
 const REF_DECISION = "Refs";
 
-/** The functions the compiler skips in one file, as `path:line  reason`. */
 const bailoutsIn = (path, code) => {
   const file = join(src, path);
   const bailouts = [];
@@ -50,7 +42,6 @@ const bailoutsIn = (path, code) => {
   return bailouts;
 };
 
-/** Each file's bailouts, in the order given. */
 const check = (work) => work.map(({ path, code }) => bailoutsIn(path, code));
 
 if (!isMainThread) {
@@ -60,9 +51,6 @@ if (!isMainThread) {
     (path) => /\.tsx?$/.test(path) && !path.endsWith(".d.ts")
   );
 
-  // The compiler reads one file at a time, so a file that compiled clean stays clean until its
-  // text, a dependency or this script changes. bun.lock names every installed version and patch
-  // (the compiler, Babel and its parser), so it and this script make the key. Only clean files are kept.
   const sha = (text) => createHash("sha256").update(text).digest("hex");
   const lock = readFileSync(join(import.meta.dirname, "../../../bun.lock"), "utf8");
   const scriptKey = sha(`${lock}\n${readFileSync(new URL(import.meta.url), "utf8")}`);
@@ -70,26 +58,27 @@ if (!isMainThread) {
     import.meta.dirname,
     "../../../node_modules/.cache/check-compiler/clean.json"
   );
-  let cached = { key: "", clean: [] };
-  try {
-    cached = JSON.parse(readFileSync(cachePath, "utf8"));
-  } catch {
-    // No cache yet, or an unreadable one: compile everything.
-  }
+  const noCache = { key: "", clean: [] };
+  const readCache = () => {
+    try {
+      return JSON.parse(readFileSync(cachePath, "utf8"));
+    } catch {
+      return noCache;
+    }
+  };
+  const cached = readCache();
   const knownClean = new Set(cached.key === scriptKey ? cached.clean : []);
 
   const clean = [];
   const work = [];
   for (const path of files) {
     const code = readFileSync(join(src, path), "utf8");
-    if (!CANDIDATE.test(code)) continue;
+    if (!REACT_COMPILER_PRESET_FILTER.test(code)) continue;
     const hash = sha(`${path}\n${code}`);
     if (knownClean.has(hash)) clean.push(hash);
     else work.push({ path, code, hash });
   }
 
-  // One thread compiled every file in 19 s. A thread starts cold, so more than four gained nothing,
-  // and a short list is faster on this thread than a thread is to start.
   const threads =
     work.length < 64 ? 1 : Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2)));
   const shares = Array.from({ length: threads }, (_, share) =>

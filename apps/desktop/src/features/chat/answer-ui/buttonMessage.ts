@@ -1,3 +1,5 @@
+import { ACTION_STEPS } from "@openuidev/react-lang";
+
 export function buttonMessage(label: string, action: unknown): string | undefined {
   const message = action === undefined || action === null ? label : firstMessage(action);
   if (message === undefined) return undefined;
@@ -14,7 +16,7 @@ function firstMessage(action: unknown): string | undefined {
       typeof step === "object" &&
       step !== null &&
       "type" in step &&
-      step.type === "continue_conversation" &&
+      step.type === ACTION_STEPS.ToAssistant &&
       "message" in step &&
       typeof step.message === "string"
     )

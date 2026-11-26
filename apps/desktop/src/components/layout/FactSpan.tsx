@@ -8,13 +8,15 @@ export function FactSpan({
   ref,
   children
 }: {
-  kind?: "block" | "columns";
+  kind?: FactSpanKind;
   reveal?: boolean;
   ref?: Ref<HTMLDivElement> | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   const className =
-    kind === "columns" ? "layout-fact-span layout-fact-span--columns" : "layout-fact-span";
+    kind === FACT_SPAN_KIND.columns
+      ? "layout-fact-span layout-fact-span--columns"
+      : "layout-fact-span";
   return reveal ? (
     <Reveal ref={ref} className={className}>
       {children}
@@ -25,3 +27,6 @@ export function FactSpan({
     </div>
   );
 }
+
+const FACT_SPAN_KIND = { block: "block", columns: "columns" } as const;
+type FactSpanKind = (typeof FACT_SPAN_KIND)[keyof typeof FACT_SPAN_KIND];

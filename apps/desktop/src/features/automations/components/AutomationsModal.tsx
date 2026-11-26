@@ -1,3 +1,4 @@
+import type { ValueTable } from "@/lib/valueTable";
 import { EmptyMessage } from "@/components/layout/EmptyMessage";
 import { useMutationState } from "@/hooks/useMutationState";
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
@@ -8,7 +9,7 @@ import { useViewStore } from "@/stores/view";
 import { automationsRemote } from "@/stores/server-lists";
 import { ArrowLeft02, TimeSchedule } from "@/components/icons";
 import { useStore } from "@/stores";
-import { panelOf } from "@/stores/workspace";
+import { panelOf, AUTOMATION_TARGET_RUN } from "@/stores/workspace";
 import {
   deleteAutomation,
   duplicateAutomation,
@@ -30,7 +31,7 @@ import { AutomationRail } from "@/features/automations/components/AutomationRail
 import { groupAutomations } from "@/features/automations/components/automationGroups";
 import { AutomationsPlaceHead } from "@/features/automations/components/AutomationsPlaceHead";
 import { AutomationDetail } from "@/features/automations/components/AutomationDetail";
-import type { DetailSeed } from "@/features/automations/hooks/useAutomationForm";
+import { type DetailSeed, DETAIL_SEED_KIND } from "@/features/automations/hooks/useAutomationForm";
 import {
   AutomationRunPeek,
   type RunPeek
@@ -44,11 +45,11 @@ import { SidebarPlacePortal } from "@/components/workspace/SidebarPlaceSlot";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useLatest } from "@/lib/react/useLatest";
 import { ICON } from "@/lib/theme/icons";
-import "./automations-workspace.css";
+import "@/features/automations/components/automations-workspace.css";
 import { showToast } from "@/lib/toast/toast";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
-import { ROW_REACH } from "@/components/ui/ListRow";
+import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { useOnMount } from "@/lib/react/useOnMount";
 
 type Draft = { key: number; preset: CreateAutomationInput | null };
@@ -60,11 +61,19 @@ type Intent =
   | { kind: "discard-draft" }
   | { kind: "new"; preset: CreateAutomationInput | null }
   | { kind: "select"; taskId: string }
-  /* The pane with nothing selected: the Automations overview, not the app Home. */
   | { kind: "overview" }
-  // Navigation that started outside this route (⌘[, Escape, the shell's back
-  // control) and was held by the unsaved-draft guard. Confirming replays it.
   | { kind: "leave"; resume: () => void };
+
+const INTENT_KIND: ValueTable<Intent["kind"]> = {
+  channel: "channel",
+  back: "back",
+  overview: "overview",
+  select: "select",
+  new: "new",
+  close: "close",
+  discardDraft: "discard-draft",
+  leave: "leave"
+};
 
 const RUNS_READ = 50;
 
@@ -138,31 +147,31 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
       setPendingIntent(null);
       setRunPeek(null);
 
-      if (intent.kind === "back") {
+      if (intent.kind === INTENT_KIND.back) {
         setCompactDetail(false);
         return;
       }
       setDetailDirty(false);
-      if (intent.kind === "close") {
+      if (intent.kind === INTENT_KIND.close) {
         void goBack();
         return;
       }
-      if (intent.kind === "leave") {
+      if (intent.kind === INTENT_KIND.leave) {
         intent.resume();
         return;
       }
-      if (intent.kind === "channel") {
+      if (intent.kind === INTENT_KIND.channel) {
         void switchSession(intent.sessionId);
         return;
       }
-      if (intent.kind === "discard-draft") {
+      if (intent.kind === INTENT_KIND.discardDraft) {
         setDetailAxis("y");
         setDetailDirection(1);
         setDraft(null);
         setCompactDetail(false);
         return;
       }
-      if (intent.kind === "overview") {
+      if (intent.kind === INTENT_KIND.overview) {
         setDetailAxis("y");
         setDetailDirection(-1);
         setDraft(null);
@@ -170,7 +179,7 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
         setCompactDetail(false);
         return;
       }
-      if (intent.kind === "select") {
+      if (intent.kind === INTENT_KIND.select) {
         const currentIndex =
           automations?.findIndex((automation) => automation.task_id === selectedId) ?? -1;
         const nextIndex =
@@ -194,7 +203,7 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
 
   const requestIntent = useCallback(
     (intent: Intent) => {
-      if (intent.kind === "back") {
+      if (intent.kind === INTENT_KIND.back) {
         executeIntent(intent);
         return;
       }
@@ -336,7 +345,7 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
     setDetailDirection(1);
     setSelectedId(target.id);
     setCompactDetail(true);
-    setOpenLatestRun(target.run === "latest");
+    setOpenLatestRun(target.run === AUTOMATION_TARGET_RUN.latest);
     clearPanelTarget("automations");
   }, [automations, clearPanelTarget, target]);
 
@@ -381,9 +390,6 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
       ref={workspaceRef}
       className={`automation-workspace${compactDetail ? " automation-workspace--detail" : ""}`}
     >
-      {/* The list is the sidebar's Automations place (owner-approved draft,
-          2026-09-26): it draws under the sidebar's tabs, and this page keeps
-          its selection, search and unsaved-draft guard. */}
       <SidebarPlacePortal>
         <div className="automations-place">
           <AutomationsPlaceHead
@@ -394,7 +400,7 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
             search={search}
             onSearch={setSearch}
           />
-          <EdgeScroll className={`sidebar-place__scroll workspace-rail__scroll ${ROW_REACH}`}>
+          <EdgeScroll look={EDGE_SCROLL_LOOK.rail}>
             <AutomationRail
               automations={automations}
               selectedId={draft ? null : selectedId}
@@ -441,7 +447,7 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
               onOpenChannel={(sessionId) => requestIntent({ kind: "channel", sessionId })}
               onOpenRunChannel={(sessionId) => requestIntent({ kind: "channel", sessionId })}
               onDuplicate={
-                seed.kind === "existing"
+                seed.kind === DETAIL_SEED_KIND.existing
                   ? () => void duplicateRailAutomation(seed.automation)
                   : undefined
               }

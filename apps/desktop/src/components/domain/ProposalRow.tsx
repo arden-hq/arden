@@ -25,7 +25,8 @@ import {
   skipProposal,
   offerTakesChoice,
   useProposalReview,
-  useProposalStore
+  useProposalStore,
+  PROPOSAL_START_STATE
 } from "@/stores/proposals";
 import { usePreview } from "@/components/domain/preview/usePreview";
 import type { PreviewTarget } from "@/components/domain/preview/previewTarget";
@@ -33,6 +34,12 @@ import { useUsableSpaces } from "./proposalSpaces";
 import { keepFocusInDockCard } from "./dockFocus";
 import { SpacePill } from "./SpacePill";
 import "@/components/ui/ask.css";
+import {
+  TASK_PROPOSAL_PLACE,
+  TASK_PROPOSAL_RETIREMENT_EVIDENCE_KIND
+} from "@/lib/protocolValues/proposals";
+import { SPACE_TASK_OWNER, SPACE_TASK_SOURCE_KIND } from "@/lib/protocolValues/spaces";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 export function ProposalRow({
   proposal,
@@ -49,30 +56,32 @@ export function ProposalRow({
   const usable = useUsableSpaces();
   const conflict = useProposalStore((s) => s.conflicts.get(proposal.proposal_id));
   const failed = useProposalStore((s) => s.failed.has(proposal.proposal_id));
-  const reviewEntry = useProposalReview(proposal.place === "space" ? proposal.proposal_id : null);
-  const activeReview = proposal.place === "space" ? reviewEntry : undefined;
+  const reviewEntry = useProposalReview(
+    proposal.place === TASK_PROPOSAL_PLACE.space ? proposal.proposal_id : null
+  );
+  const activeReview = proposal.place === TASK_PROPOSAL_PLACE.space ? reviewEntry : undefined;
   const startState = proposalStartState(
     proposal,
-    proposal.place === "space" ? conflict : undefined,
+    proposal.place === TASK_PROPOSAL_PLACE.space ? conflict : undefined,
     activeReview
   );
   let issue = proposalIssueMessage(proposal, conflict, activeReview);
   if (failed)
     issue =
-      startState === "blocked"
+      startState === PROPOSAL_START_STATE.blocked
         ? "Couldn’t recheck that. Try again."
         : "Couldn’t save that. Try again.";
   const busy = !offerTakesChoice(state);
-  const runs = proposal.owner === "worker";
+  const runs = proposal.owner === SPACE_TASK_OWNER.worker;
   const verb = runs ? "Start" : "Add";
   const pending = runs ? "Starting…" : "Adding…";
   let actionLabel = verb;
-  if (startState === "blocked")
-    actionLabel = activeReview?.phase === "error" ? "Retry check" : "Recheck suggestion";
-  else if (startState === "rechecking") actionLabel = "Checking…";
-  const spaces = proposal.place === "space" ? [] : usable;
+  if (startState === PROPOSAL_START_STATE.blocked)
+    actionLabel = activeReview?.phase === LOAD_PHASE.error ? "Retry check" : "Recheck suggestion";
+  else if (startState === PROPOSAL_START_STATE.rechecking) actionLabel = "Checking…";
+  const spaces = proposal.place === TASK_PROPOSAL_PLACE.space ? [] : usable;
   const spaceId = (spaces.find((space) => space.space_id === picked) ?? spaces[0])?.space_id;
-  const needsSpace = proposal.place !== "space";
+  const needsSpace = proposal.place !== TASK_PROPOSAL_PLACE.space;
   return (
     <div
       className="proposal-offer"
@@ -104,13 +113,13 @@ export function ProposalRow({
               disabled={
                 !mutable ||
                 busy ||
-                startState === "rechecking" ||
-                (startState === "ready" && needsSpace && spaceId === undefined)
+                startState === PROPOSAL_START_STATE.rechecking ||
+                (startState === PROPOSAL_START_STATE.ready && needsSpace && spaceId === undefined)
               }
               onClick={() =>
-                startState === "blocked"
+                startState === PROPOSAL_START_STATE.blocked
                   ? void (
-                      activeReview?.phase === "error"
+                      activeReview?.phase === LOAD_PHASE.error
                         ? refreshProposalReview(proposal.proposal_id)
                         : recheckProposal(proposal)
                     ).catch(() => undefined)
@@ -200,12 +209,12 @@ function SourceButton({
 
 function RetirementLink({ record }: { record: TaskProposalRetirementEvidence }) {
   const chatName = useStore((state) =>
-    record.kind === "chat"
+    record.kind === TASK_PROPOSAL_RETIREMENT_EVIDENCE_KIND.chat
       ? sessionById(state.sessions, record.session_id)?.name?.trim()
       : undefined
   );
   switch (record.kind) {
-    case "chat":
+    case TASK_PROPOSAL_RETIREMENT_EVIDENCE_KIND.chat:
       return (
         <SourceButton
           target={{ kind: "session", ref: record.session_id }}
@@ -221,9 +230,9 @@ function RetirementLink({ record }: { record: TaskProposalRetirementEvidence }) 
           {chatName || record.label || "a chat"}
         </SourceButton>
       );
-    case "memory":
+    case TASK_PROPOSAL_RETIREMENT_EVIDENCE_KIND.memory:
       return <MemorySourceName pageRef={record.page_ref} />;
-    case "task":
+    case TASK_PROPOSAL_RETIREMENT_EVIDENCE_KIND.task:
       return (
         <SourceButton
           target={{ kind: "task", id: record.item_id }}
@@ -232,7 +241,7 @@ function RetirementLink({ record }: { record: TaskProposalRetirementEvidence }) 
           {record.label}
         </SourceButton>
       );
-    case "connection_item": {
+    case TASK_PROPOSAL_RETIREMENT_EVIDENCE_KIND.connectionItem: {
       const url = record.url;
       if (url === null) return <>{record.label}</>;
       return (
@@ -304,12 +313,12 @@ function MemorySourceName({ pageRef }: { pageRef: string }) {
 
 function SourceName({ source }: { source: SpaceTaskSource }) {
   const chatName = useStore((state) =>
-    source.kind === "chat"
+    source.kind === SPACE_TASK_SOURCE_KIND.chat
       ? sessionById(state.sessions, source.session_id)?.name?.trim()
       : undefined
   );
   switch (source.kind) {
-    case "chat":
+    case SPACE_TASK_SOURCE_KIND.chat:
       return (
         <SourceButton
           target={{ kind: "session", ref: source.session_id }}
@@ -318,9 +327,9 @@ function SourceName({ source }: { source: SpaceTaskSource }) {
           {chatName || "a chat"}
         </SourceButton>
       );
-    case "memory":
+    case SPACE_TASK_SOURCE_KIND.memory:
       return <MemorySourceName pageRef={source.page_ref} />;
-    case "task":
+    case SPACE_TASK_SOURCE_KIND.task:
       return (
         <SourceButton
           target={{ kind: "task", id: source.item_id }}
@@ -329,9 +338,9 @@ function SourceName({ source }: { source: SpaceTaskSource }) {
           a Task
         </SourceButton>
       );
-    case "space":
+    case SPACE_TASK_SOURCE_KIND.space:
       return <>this Space</>;
-    case "connection_item":
+    case SPACE_TASK_SOURCE_KIND.connectionItem:
       return <>an item from your connections</>;
   }
 }

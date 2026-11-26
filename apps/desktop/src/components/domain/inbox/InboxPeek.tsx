@@ -15,6 +15,8 @@ import { useStore } from "@/stores";
 import { InboxRow } from "@/components/domain/inbox/InboxRow";
 import { dismissInboxGroup, dismissInboxItem } from "@/actions/inbox";
 import { groupsFor, inboxLookupOf, type InboxLookup } from "@/domain/inbox/inboxView";
+import { INBOX_ITEM_SOURCE } from "@/lib/protocolValues/inbox";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 function clockTime(value: string): string {
   const at = new Date(value);
@@ -81,7 +83,7 @@ export function InboxPeek({
   onDismissGroup = dismissInboxGroup
 }: {
   view: InboxView | null;
-  phase: "idle" | "loading" | "ready" | "error";
+  phase: InboxPeekPhase;
   extra?: { readonly title: string; readonly rows: ReactNode } | undefined;
   lane?: "kind" | "dot";
   onOpenItem: (item: InboxItem) => void;
@@ -91,7 +93,7 @@ export function InboxPeek({
 }): React.JSX.Element {
   const lookup = useInboxLookup();
 
-  const stale = phase === "error";
+  const stale = phase === LOAD_PHASE.error;
   const groups = view ? groupsFor(view) : [];
 
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(() => new Set());
@@ -124,12 +126,12 @@ export function InboxPeek({
         <GooglePermissionIssues
           approvals={groups.flatMap((group) =>
             group.items.flatMap((item) =>
-              item.source === "approval"
+              item.source === INBOX_ITEM_SOURCE.approval
                 ? [{ toolName: item.tool_name, presentation: item.presentation }]
                 : []
             )
           )}
-          mutable={phase === "ready"}
+          mutable={phase === LOAD_PHASE.ready}
         />
         {groups.map((group) => (
           <div
@@ -148,7 +150,7 @@ export function InboxPeek({
                     size="sm"
                     data-reveal
                     aria-label={`Clear ${group.title}`}
-                    disabled={phase !== "ready"}
+                    disabled={phase !== LOAD_PHASE.ready}
                     onClick={() => void leaveThen(groupKeys(group), () => onDismissGroup(group))}
                   >
                     Clear
@@ -167,7 +169,7 @@ export function InboxPeek({
                     leaving={leaving.has(item.key)}
                     lane={lane}
                     actionsEnabled
-                    mutable={phase === "ready"}
+                    mutable={phase === LOAD_PHASE.ready}
                   />
                 ))}
               </ul>
@@ -189,3 +191,9 @@ export function InboxPeek({
     </div>
   );
 }
+
+type InboxPeekPhase =
+  | typeof LOAD_PHASE.idle
+  | typeof LOAD_PHASE.loading
+  | typeof LOAD_PHASE.ready
+  | typeof LOAD_PHASE.error;

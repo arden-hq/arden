@@ -20,6 +20,7 @@ import {
 } from "motion/react";
 import clsx from "clsx";
 import { useMergedRef } from "@/hooks/useMergedRef";
+import { KEY } from "@/lib/dom/keys";
 import { Kbd } from "@/components/ui/Kbd";
 import {
   EXIT_FAST,
@@ -160,7 +161,7 @@ export function Tooltip({
       }}
       onKeyDown={(e: unknown) => {
         call(childProps.onKeyDown, e);
-        if ((e as { key?: unknown }).key === "Escape") hide();
+        if ((e as { key?: unknown }).key === KEY.escape) hide();
       }}
       aria-describedby={shown ? tipId : childProps["aria-describedby"]}
     />

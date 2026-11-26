@@ -46,8 +46,6 @@ export function ActivityPreviewShell({
       {...shellProps}
       {...dragHandlers}
       {...presence}
-      /* Opacity only: the card frames a native view that cannot follow a
-         transform, so a rise or a scale would slide the chrome off the page. */
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0, transition: reducedMotion ? { duration: MOTION.reduced } : EXIT_FAST }}

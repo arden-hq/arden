@@ -1,5 +1,3 @@
-#!/usr/bin/env node
-
 const [major = 0, minor = 0, patch = 0] = process.versions.node
   .split(".")
   .map((part) => Number.parseInt(part, 10));

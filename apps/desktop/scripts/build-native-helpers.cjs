@@ -7,9 +7,7 @@ const NATIVE_HELPERS = Object.freeze([
   { name: "settings-window-tracker", source: "SettingsWindowTracker.swift" },
   { name: "hand-capture", source: "HandCapture.swift" },
   { name: "speech-to-text", source: "SpeechToText.swift" },
-  // The trackpad tick when the notch opens under the pointer (electron/notch-window.cjs).
   { name: "haptic", source: "Haptic.swift" },
-  // The engine's Calendar, Reminders and Contacts tools run it (electron/daemon-environment.cjs).
   { name: "arden-apple", source: "AppleApps.swift" }
 ]);
 

@@ -1,4 +1,7 @@
-import { ROLE } from "@arden-hq/std/message-vocabulary";
+import type { ValueTable } from "@/lib/valueTable";
+import { CHILD_CHAT_PHASE } from "@/stores/peek-types";
+import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
+import { INTERACTION_KIND, ROLE } from "@arden-hq/std/message-vocabulary";
 import { UI_ROLE } from "@/stores/message-types";
 import { CONTENT_LINE } from "@/components/ui/ListRow";
 import { SurfaceHead } from "@/components/layout/Layout";
@@ -21,14 +24,18 @@ import { LiveTraceRowView } from "@/features/chat/components/LiveTraceRow";
 import { DelegatedWorkRow } from "@/features/chat/components/DelegatedWorkRow";
 import { ongoingTopLevelCall } from "@/features/chat/lib/workingLabel";
 import { agentPeekState } from "@/components/domain/preview/agentPeekState";
-import { compactingControl, type LiveFacts } from "@/domain/run/liveStatus";
+import {
+  compactingControl,
+  type LiveFacts,
+  PRIMARY_RUN_CONTROL_KIND
+} from "@/domain/run/liveStatus";
 import type { AgentChatPeekState, ChildChatDraftState } from "@/stores/peek-types";
 import { getChatHistoryApi, type HistoryMessage } from "@/api/chat";
 import { dismissChildChat } from "@/actions/child-chat";
 import { isRunCopy } from "@/domain/chat/sessionPresentation";
 import { useConversationReadMarker } from "@/features/chat/hooks/useConversationReadMarker";
 import { navigateToMessage } from "@/actions/navigation";
-import { resolveAgentChatPeekTitle } from "@/features/chat/lib/header";
+import { AGENT_FALLBACK_TITLE, resolveAgentChatPeekTitle } from "@/features/chat/lib/header";
 import { forkedParentName } from "@/features/chat/lib/fork";
 import { navigateToSession } from "@/actions/navigation";
 import { selectSessionDocument } from "@/session-sync/document";
@@ -42,10 +49,8 @@ import { Badge } from "@/components/ui/Badge";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { AgentChatPeekTranscript } from "@/features/chat/components/AgentChatPeekTranscript";
-import { CHILD_CHAT_PHASE } from "@/stores/child-chat-draft";
 import {
   PEEK_ROLE,
-  SESSION_VIEW,
   agentChatTranscript,
   spawnTask,
   type AgentSessionView
@@ -55,6 +60,7 @@ import { X } from "@/components/icons";
 import { ComposerField } from "@/components/ui/ComposerField";
 import { InlineError } from "@/components/ui/InlineError";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { ActivityLane } from "@/features/chat/components/ActivityLane";
 import { readAttachments } from "@/features/chat/lib/composerAttachments";
 import { withAddedFiles } from "@/stores/composer-draft";
@@ -63,6 +69,12 @@ import {
   type AgentPeekComposerState,
   type SideDraft
 } from "@/features/chat/lib/useAgentPeekComposer";
+import {
+  SESSION_PROJECTION_KIND,
+  SESSION_RUN_STATE_KIND,
+  SESSION_SYNC_STATE_PHASE
+} from "@/session-sync/stateMachineTypes";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 type FetchedPrompt = { readonly sessionId: string; readonly prompt: string | null };
 
@@ -70,12 +82,14 @@ const emptyMessages: ReadonlyArray<HistoryMessage> = [];
 
 function peekAriaLabel(childChat: boolean, title: string): string {
   if (childChat) return `Side chat: ${title}`;
-  return title === "Agent" ? "Agent chat" : `Agent chat: ${title}`;
+  return title === AGENT_FALLBACK_TITLE ? "Agent chat" : `Agent chat: ${title}`;
 }
 
 type PeekTarget =
   | { readonly kind: "agent"; readonly peek: AgentChatPeekState }
   | { readonly kind: "side"; readonly draft: Exclude<ChildChatDraftState, { phase: "closing" }> };
+
+const PEEK_TARGET_KIND: ValueTable<PeekTarget["kind"]> = { agent: "agent", side: "side" };
 
 export function AgentChatPeek(): React.JSX.Element | null {
   const peek = useStore((s) => s.agentChatPeek);
@@ -91,11 +105,13 @@ export function AgentChatPeek(): React.JSX.Element | null {
 
 function AgentChatPeekContent({ target }: { target: PeekTarget }) {
   const setAgentChatPeek = useStore((s) => s.setAgentChatPeek);
-  const side = target.kind === "side" ? target.draft : undefined;
-  const peek = target.kind === "agent" ? target.peek : undefined;
+  const side = target.kind === PEEK_TARGET_KIND.side ? target.draft : undefined;
+  const peek = target.kind === PEEK_TARGET_KIND.agent ? target.peek : undefined;
   const disposable = side !== undefined;
   const sessionId =
-    target.kind === "agent" ? target.peek.sessionId : (target.draft.sessionId ?? null);
+    target.kind === PEEK_TARGET_KIND.agent
+      ? target.peek.sessionId
+      : (target.draft.sessionId ?? null);
   const childChat = side?.sourceSessionId !== undefined;
   const { engine, attachScroller } = useScrollEngine();
   const { attachContent } = engine;
@@ -108,9 +124,11 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
   const { submittedText, sending, preparing } = composer;
   const sync = useSessionSync({ sessionId });
   const sessionView = useMemo<AgentSessionView>(() => {
-    if (sync?.projection.kind === "authoritative")
+    if (sync?.projection.kind === SESSION_PROJECTION_KIND.authoritative)
       return { kind: "ready", selection: selectSessionDocument(sync.projection.document) };
-    return sync?.phase === "failed" ? { kind: "failed" } : { kind: "loading" };
+    return sync?.phase === SESSION_SYNC_STATE_PHASE.failed
+      ? { kind: "failed" }
+      : { kind: "loading" };
   }, [sync]);
   const currentSessionId = useStore((s) => s.currentSessionId);
   const root = useStore((s) =>
@@ -133,9 +151,9 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
   );
   const paneTitle = disposable ? "Side chat" : storedTitle;
   const sideSource = side?.sourceSessionId;
-  const selection = sessionView.kind === SESSION_VIEW.ready ? sessionView.selection : undefined;
+  const selection = sessionView.kind === LOAD_PHASE.ready ? sessionView.selection : undefined;
   const messages = selection?.messages ?? emptyMessages;
-  const running = selection?.run.kind === "running";
+  const running = selection?.run.kind === SESSION_RUN_STATE_KIND.running;
   const terminalEventKey = useMemo(() => {
     let key: string | undefined;
     for (const event of selection?.semanticEvents ?? []) {
@@ -160,7 +178,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
     (side?.phase === CHILD_CHAT_PHASE.open &&
       submittedText !== undefined &&
       replies.length === 0 &&
-      sessionView.kind !== SESSION_VIEW.failed);
+      sessionView.kind !== LOAD_PHASE.failed);
   const liveStands = firstSendPending || sending || running;
   const liveSegment =
     liveStands && lastReply?.role === PEEK_ROLE.assistant && !lastReply.content.trim()
@@ -169,18 +187,22 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
   const liveSteps = useMemo(() => liveSegment?.trace ?? [], [liveSegment]);
   const shownReplies = replies.filter((reply) => reply !== liveSegment);
   const liveRunId =
-    sync?.phase === "live" && selection?.run.kind === "running" ? selection.run.runId : undefined;
+    sync?.phase === SESSION_SYNC_STATE_PHASE.live &&
+    selection?.run.kind === SESSION_RUN_STATE_KIND.running
+      ? selection.run.runId
+      : undefined;
   const liveFacts = useMemo(() => {
     const ongoing = ongoingTopLevelCall(liveSteps);
     const compaction = selection?.semanticEvents.findLast(
       (event) =>
-        (event.type === "compaction_started" || event.type === "compaction_finished") &&
+        (event.type === SERVER_EVENT_TYPE.compactionStarted ||
+          event.type === SERVER_EVENT_TYPE.compactionFinished) &&
         event.run_id === liveRunId
     );
     return {
       control:
-        resolvedRun.control.kind === "none"
-          ? compactingControl(compaction?.type === "compaction_started")
+        resolvedRun.control.kind === PRIMARY_RUN_CONTROL_KIND.none
+          ? compactingControl(compaction?.type === SERVER_EVENT_TYPE.compactionStarted)
           : resolvedRun.control,
       reading,
       work: ongoing !== null ? "tool" : "model",
@@ -223,7 +245,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
   const needsFetchedPrompt =
     !disposable &&
     !spawnPrompt &&
-    sessionView.kind === SESSION_VIEW.ready &&
+    sessionView.kind === LOAD_PHASE.ready &&
     replies.length > 0 &&
     replies[0]?.role !== PEEK_ROLE.user;
   useAsyncWork(
@@ -236,7 +258,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
           const first = history.messages.find(
             (message) =>
               message.role === ROLE.interaction &&
-              message.kind === "assignment" &&
+              message.kind === INTERACTION_KIND.assignment &&
               message.content.trim()
           );
           setFetchedPrompt({ sessionId, prompt: first?.content ?? null });
@@ -271,7 +293,6 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
       <RunContextDisclosure
         skills={loadedSkills}
         sources={displayedRun?.local_instructions ?? []}
-        className="agent-chat-peek__context"
       />
     </>
   );
@@ -351,16 +372,13 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
               <span className="agent-chat-peek__root-text">{stripPreview}</span>
             )}
             {root && (
-              <button type="button" className="agent-chat-peek__jump" onClick={showInChat}>
+              <Button variant="bare" className="agent-chat-peek__jump" onClick={showInChat}>
                 Show in chat
-              </button>
+              </Button>
             )}
           </div>
         )}
-        <EdgeScroll
-          className="agent-chat-peek__scroll flex-1 min-h-0 overflow-y-auto"
-          ref={attachScroller}
-        >
+        <EdgeScroll look={EDGE_SCROLL_LOOK.peek} ref={attachScroller}>
           <ActivityLane
             ref={attachContent}
             className="agent-chat-peek__messages flex flex-col"
@@ -368,14 +386,12 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
             activity={
               liveStands && (firstSendPending || sending || liveActivity.visible) ? (
                 <LiveTraceRowView
-                  connected={sync?.phase === "live"}
+                  connected={sync?.phase === SESSION_SYNC_STATE_PHASE.live}
                   readout={liveActivity.readout}
                 />
               ) : (
                 !running &&
-                sessionView.kind === SESSION_VIEW.ready && (
-                  <DelegatedWorkRow sessionId={sessionId} />
-                )
+                sessionView.kind === LOAD_PHASE.ready && <DelegatedWorkRow sessionId={sessionId} />
               )
             }
           >
@@ -428,21 +444,21 @@ function AgentPeekComposer({
       {(images.length > 0 || files.length > 0) && (
         <ComposerAttachments>
           {images.map((_image, index) => (
-            <button
+            <Button
+              variant="bare"
               key={index}
-              type="button"
               className="agent-chat-peek__attachment"
               title="Remove image"
               disabled={retry !== null}
               onClick={() => setImages((current) => current.filter((_, i) => i !== index))}
             >
               Image {index + 1} <X size={ICON.XS} aria-hidden />
-            </button>
+            </Button>
           ))}
           {files.map((file) => (
-            <button
+            <Button
+              variant="bare"
               key={file.path}
-              type="button"
               className="agent-chat-peek__attachment"
               title={file.path}
               aria-label={`Remove attached file ${file.name}`}
@@ -453,7 +469,7 @@ function AgentPeekComposer({
             >
               <span className="max-w-[24ch] truncate">{file.name}</span>
               <X size={ICON.XS} aria-hidden />
-            </button>
+            </Button>
           ))}
         </ComposerAttachments>
       )}

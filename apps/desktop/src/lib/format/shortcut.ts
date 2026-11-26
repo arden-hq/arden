@@ -1,11 +1,22 @@
 const MODIFIERS = /[⌘⇧⌥⌃]/g;
+const SHORTCUT_SEPARATOR = { spacedPlus: " + ", space: " ", plus: "+" } as const;
+type ShortcutSeparator = (typeof SHORTCUT_SEPARATOR)[keyof typeof SHORTCUT_SEPARATOR];
+const SPLIT_FIRST: readonly ShortcutSeparator[] = [
+  SHORTCUT_SEPARATOR.spacedPlus,
+  SHORTCUT_SEPARATOR.space
+];
 
 export function shortcutKeys(shortcut: string | undefined): string[] {
   if (!shortcut) return [];
-  if (shortcut.includes(" + ")) return shortcut.split(" + ").filter(Boolean);
-  if (shortcut.includes(" ")) return shortcut.split(" ").filter(Boolean);
-  if (shortcut.length > 1 && shortcut.includes("+") && !shortcut.endsWith("++") && shortcut !== "+")
-    return shortcut.split("+").filter(Boolean);
+  for (const separator of SPLIT_FIRST)
+    if (shortcut.includes(separator)) return shortcut.split(separator).filter(Boolean);
+  if (
+    shortcut.length > 1 &&
+    shortcut.includes(SHORTCUT_SEPARATOR.plus) &&
+    !shortcut.endsWith(SHORTCUT_SEPARATOR.plus.repeat(2)) &&
+    shortcut !== SHORTCUT_SEPARATOR.plus
+  )
+    return shortcut.split(SHORTCUT_SEPARATOR.plus).filter(Boolean);
   const modifiers = shortcut.match(MODIFIERS) ?? [];
   const key = shortcut.replace(MODIFIERS, "");
   return key ? [...modifiers, key] : modifiers;

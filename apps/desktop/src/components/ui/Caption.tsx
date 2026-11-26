@@ -8,15 +8,15 @@ export function Caption({
   className
 }: {
   children: ReactNode;
-  tone?: "faint" | "muted";
+  tone?: CaptionTone;
   as?: "h3" | "div";
   className?: string;
 }): React.JSX.Element {
   return (
     <Tag
       className={clsx(
-        "m-0 text-xs font-medium",
-        tone === "muted" ? "text-muted" : "text-muted",
+        "text-xs font-medium",
+        tone === CAPTION_TONE.muted ? "text-muted" : "text-muted",
         className
       )}
     >
@@ -24,3 +24,6 @@ export function Caption({
     </Tag>
   );
 }
+
+const CAPTION_TONE = { faint: "faint", muted: "muted" } as const;
+type CaptionTone = (typeof CAPTION_TONE)[keyof typeof CAPTION_TONE];

@@ -2,11 +2,7 @@ const path = require("node:path");
 const { tmpdir } = require("node:os");
 const { nativeHelper } = require("./native-helpers.cjs");
 
-/**
- * The profile folder this desktop runs on (installed, development build or a throwaway one), which
- * the engine keeps from sandboxed commands; none outside Electron.
- * @returns {Record<string, string>}
- */
+/** @returns {Record<string, string>} */
 function desktopProfile() {
   try {
     const { app } = require("electron");
@@ -19,8 +15,6 @@ function desktopProfile() {
 }
 
 /**
- * The program the engine's Calendar, Reminders and Contacts tools run (native/AppleApps.swift).
- * None outside Electron.
  * @param {{ packaged: boolean | undefined }} options
  * @returns {Record<string, string>}
  */

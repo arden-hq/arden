@@ -4,6 +4,8 @@ const os = require("node:os");
 const path = require("node:path");
 const { promisify } = require("node:util");
 const { createCdpBridge } = require("./browser-cdp-bridge.cjs");
+const { ERRNO } = require("./errno-values.cjs");
+const { TAB_OWNER } = require("./browser-tab-values.cjs");
 const { fieldOf, isRecord, parseJsonText } = require("./unknown.cjs");
 const { cutText, sleep } = require("./vendor/std.cjs");
 
@@ -19,25 +21,27 @@ const { cutText, sleep } = require("./vendor/std.cjs");
 /** @typedef {{ signal?: AbortSignal, timeoutMs?: number, maxOutputChars?: number }} ExecuteOptions */
 
 const execFileAsync = promisify(execFile);
-const ALLOWED_COMMANDS = new Set([
-  "check",
-  "click",
-  "dblclick",
-  "fill",
-  "find",
-  "focus",
-  "hover",
-  "press",
-  "read",
-  "screenshot",
-  "scroll",
-  "select",
-  "snapshot",
-  "type",
-  "uncheck",
-  "upload",
-  "wait"
-]);
+const AGENT_BROWSER_COMMAND = Object.freeze({
+  check: "check",
+  click: "click",
+  dblclick: "dblclick",
+  fill: "fill",
+  find: "find",
+  focus: "focus",
+  hover: "hover",
+  press: "press",
+  read: "read",
+  screenshot: "screenshot",
+  scroll: "scroll",
+  select: "select",
+  snapshot: "snapshot",
+  type: "type",
+  uncheck: "uncheck",
+  upload: "upload",
+  wait: "wait"
+});
+/** @type {ReadonlySet<string>} */
+const ALLOWED_COMMANDS = new Set(Object.values(AGENT_BROWSER_COMMAND));
 const LOCATOR_POLICY_ACTIONS = [
   "getbyalttext",
   "getbylabel",
@@ -47,8 +51,6 @@ const LOCATOR_POLICY_ACTIONS = [
   "getbytext",
   "getbytitle"
 ];
-// "close" ends a tab's session process when the tab is handed over to the owner (`endSession`);
-// the agent cannot send it, since `execute` takes only ALLOWED_COMMANDS.
 const INTERNAL_POLICY_ACTIONS = [
   "boundingbox",
   "close",
@@ -59,9 +61,6 @@ const INTERNAL_POLICY_ACTIONS = [
 ];
 const ACTION_POLICY = Object.freeze({
   default: "deny",
-  // These names are emitted internally by the CLI while attaching to Arden's
-  // CDP target, resolving semantic locators, or translating supported waits.
-  // None is exposed as a raw Arden tool command.
   allow: [
     ...new Set([...ALLOWED_COMMANDS, ...INTERNAL_POLICY_ACTIONS, ...LOCATOR_POLICY_ACTIONS])
   ].sort(),
@@ -70,14 +69,9 @@ const ACTION_POLICY = Object.freeze({
 });
 const DAEMON_STARTUP_FAILURE = "Daemon process exited during startup";
 
-/** The agent-browser session that drives one tab. */
 const sessionName = (/** @type {string} */ tabRef) =>
   `arden-${tabRef.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
 
-/**
- * Where agent-browser keeps each session's socket, process id and files. Arden runs it without
- * AGENT_BROWSER_SOCKET_DIR or AGENT_BROWSER_NAMESPACE (`daemonEnv`), so it is always this folder.
- */
 const SESSION_FOLDER = path.join(os.homedir(), ".agent-browser");
 
 /** @param {Record<string, string>} settings */
@@ -94,7 +88,7 @@ function running(pid) {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    return fieldOf(error, "code") === "EPERM";
+    return fieldOf(error, "code") === ERRNO.eperm;
   }
 }
 
@@ -135,28 +129,37 @@ function titleCaseAction(value) {
   return label ? `${label[0].toUpperCase()}${label.slice(1)}` : "Working";
 }
 
+/** @param {readonly string[]} args */
+function describeFind(args) {
+  const action = args[2] ?? "interact";
+  const nameIndex = args.indexOf("--name");
+  const target = nameIndex >= 0 ? args[nameIndex + 1] : args[1];
+  const verb = titleCaseAction(
+    action === AGENT_BROWSER_COMMAND.dblclick ? "double-clicking" : `${action}ing`
+  ).replace("Typeing", "Typing");
+  return target ? `${verb} ${cutText(String(target), 80)}` : verb;
+}
+
+/** @type {ReadonlyMap<string, (args: readonly string[]) => string>} */
+const COMMAND_ACTIVITY = new Map([
+  [AGENT_BROWSER_COMMAND.find, describeFind],
+  [AGENT_BROWSER_COMMAND.snapshot, () => "Reading page"],
+  [AGENT_BROWSER_COMMAND.read, () => "Reading page"],
+  [AGENT_BROWSER_COMMAND.screenshot, () => "Capturing page"],
+  [AGENT_BROWSER_COMMAND.upload, () => "Uploading file"],
+  [AGENT_BROWSER_COMMAND.scroll, (args) => `Scrolling ${args[0] ?? "page"}`],
+  [AGENT_BROWSER_COMMAND.wait, () => "Waiting for page"],
+  [AGENT_BROWSER_COMMAND.press, (args) => `Pressing ${cutText(String(args[0] ?? "key"), 32)}`],
+  [AGENT_BROWSER_COMMAND.dblclick, () => "Double-clicking"],
+  [AGENT_BROWSER_COMMAND.click, () => "Clicking"],
+  [AGENT_BROWSER_COMMAND.fill, () => "Filling field"],
+  [AGENT_BROWSER_COMMAND.type, () => "Typing"]
+]);
+
 /** @param {string} command @param {readonly string[]} [args] */
 function describeAgentActivity(command, args = []) {
-  if (command === "find") {
-    const action = args[2] ?? "interact";
-    const nameIndex = args.indexOf("--name");
-    const target = nameIndex >= 0 ? args[nameIndex + 1] : args[1];
-    const verb = titleCaseAction(
-      action === "dblclick" ? "double-clicking" : `${action}ing`
-    ).replace("Typeing", "Typing");
-    return target ? `${verb} ${cutText(String(target), 80)}` : verb;
-  }
-  if (command === "snapshot" || command === "read") return "Reading page";
-  if (command === "screenshot") return "Capturing page";
-  if (command === "upload") return "Uploading file";
-  if (command === "scroll") return `Scrolling ${args[0] ?? "page"}`;
-  if (command === "wait") return "Waiting for page";
-  if (command === "press") return `Pressing ${cutText(String(args[0] ?? "key"), 32)}`;
-  if (command === "dblclick") return "Double-clicking";
-  if (command === "click") return "Clicking";
-  if (command === "fill") return "Filling field";
-  if (command === "type") return "Typing";
-  return titleCaseAction(command);
+  const describe = COMMAND_ACTIVITY.get(command);
+  return describe ? describe(args) : titleCaseAction(command);
 }
 
 class AgentBrowserAdapter {
@@ -236,7 +239,7 @@ class AgentBrowserAdapter {
       throw new Error("Browser max output must be an integer between 1000 and 50000 characters");
     }
     const tab = this._browserManager.requireTab(tabRef);
-    if (tab.ownership !== "agent")
+    if (tab.ownership !== TAB_OWNER.agent)
       throw new Error("Browser control belongs to the user; resume agent control first");
     const releaseActivity = this._browserManager.acquireAgentActivity(
       tabRef,
@@ -311,8 +314,6 @@ class AgentBrowserAdapter {
           commandArgs,
           executeOptions
         ).catch((error) => {
-          // The CLI reports structured failures on stdout with exit code 1.
-          // Killed/timed-out processes have an unknown outcome and must not retry.
           if (error.code === 1 && !error.killed && !error.signal && error.stdout?.trim())
             return error;
           throw error;
@@ -326,8 +327,6 @@ class AgentBrowserAdapter {
         }
       };
 
-      // Always provide --cdp, even while cached: a worker may expire between
-      // calls. Omitting it lets its replacement launch an unrelated Chrome.
       let result = await run();
       if (
         (isTransientDaemonStartupResult(result) || isRecoverableConnectionResult(result)) &&
@@ -390,13 +389,7 @@ class AgentBrowserAdapter {
     this._connections.delete(tabRef);
   }
 
-  /**
-   * Ends the agent-browser process that drives a tab, for a tab handed over to the owner: its
-   * connection to the tab is closed, the process is shut down with the CLI's own `close` (and
-   * killed if it lingers), and its files (socket, process id, stream port, the tab's last address)
-   * are removed. Resolves only once the process is confirmed gone; otherwise it throws.
-   * @param {string} tabRef
-   */
+  /** @param {string} tabRef */
   async endSession(tabRef) {
     this.release(tabRef);
     const session = sessionName(tabRef);

@@ -3,23 +3,16 @@ const { app, globalShortcut } = require("electron");
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
 const { ardenWindowArguments } = require("./renderer-frames.cjs");
 const { notchDecisionHandlers } = require("./notch-decisions.cjs");
+const { FLOAT_OVER_FULLSCREEN_KEEPING_DOCK_ICON } = require("./quick-window.cjs");
 
 const WINDOW_WIDTH = 600;
 const WINDOW_HEIGHT = 440;
 const NOTCH_WIDTH = 185;
-/**
- * Above the menu bar. boring.notch puts its panel at `.mainMenu + 3`
- * (`BoringNotchWindow.swift`); this is the same level. To go back: `{ level: "screen-saver", relative: 0 }`.
- * @type {{ level: "main-menu" | "screen-saver", relative: number }}
- */
+/** @type {{ level: "main-menu" | "screen-saver", relative: number }} */
 const WINDOW_LEVEL = { level: "main-menu", relative: 3 };
-/** The menu bar's height on a display that reports no inset (hidden menu bar, non-macOS). */
 const MENU_BAR_HEIGHT = 33;
 
-/**
- * Where the window sits on a display, and the hardware notch the page draws around.
- * @param {Pick<import("electron").Display, "bounds" | "workArea">} display
- */
+/** @param {Pick<import("electron").Display, "bounds" | "workArea">} display */
 function notchPlacement({ bounds, workArea }) {
   const inset = workArea.y - bounds.y;
   return {
@@ -33,13 +26,15 @@ function notchPlacement({ bounds, workArea }) {
   };
 }
 
+const NOTCH_WINDOW_STEP = Object.freeze({ create: "create", destroy: "destroy", keep: "keep" });
+
 /**
  * @param {{ shown: boolean, exists: boolean }} state
- * @returns {"create" | "destroy" | "keep"}
+ * @returns {(typeof NOTCH_WINDOW_STEP)[keyof typeof NOTCH_WINDOW_STEP]}
  */
 function notchWindowStep({ shown, exists }) {
-  if (shown === exists) return "keep";
-  return shown ? "create" : "destroy";
+  if (shown === exists) return NOTCH_WINDOW_STEP.keep;
+  return shown ? NOTCH_WINDOW_STEP.create : NOTCH_WINDOW_STEP.destroy;
 }
 
 /**
@@ -61,7 +56,6 @@ function createNotchWindow({ BrowserWindow, screen, url, openChat, getMainWindow
     escapeClaimed = false;
   };
 
-  // The window takes the keyboard only while the owner types in one of its fields.
   /** @param {boolean} typing */
   function setTyping(typing) {
     const win = notchWindow;
@@ -75,7 +69,6 @@ function createNotchWindow({ BrowserWindow, screen, url, openChat, getMainWindow
     win.setFocusable(true);
     win.focus();
     win.webContents.focus();
-    // AppKit consumes Esc before a panel's page sees it: claim it while a field has the keys.
     if (!escapeClaimed)
       escapeClaimed = globalShortcut.register("Escape", () => {
         if (notchWindow && !notchWindow.isDestroyed())
@@ -100,7 +93,6 @@ function createNotchWindow({ BrowserWindow, screen, url, openChat, getMainWindow
       transparent: true,
       resizable: false,
       movable: false,
-      // It never takes the keyboard from the app the owner is in.
       focusable: false,
       acceptFirstMouse: true,
       skipTaskbar: true,
@@ -108,7 +100,6 @@ function createNotchWindow({ BrowserWindow, screen, url, openChat, getMainWindow
       alwaysOnTop: true,
       fullscreenable: false,
       hasShadow: false,
-      // Without this macOS moves a new window down to the work area, under the menu bar.
       enableLargerThanScreen: true,
       backgroundColor: "#00000000",
       webPreferences: {
@@ -121,19 +112,12 @@ function createNotchWindow({ BrowserWindow, screen, url, openChat, getMainWindow
     });
     notchWindow = win;
     win.setAlwaysOnTop(true, WINDOW_LEVEL.level, WINDOW_LEVEL.relative);
-    // Over fullscreen apps and every Space, without dropping the Dock icon
-    // (see quick-window.cjs for why skipTransformProcessType is load-bearing).
-    win.setVisibleOnAllWorkspaces(true, {
-      visibleOnFullScreen: true,
-      skipTransformProcessType: true
-    });
-    // Clicks pass to the app below until the page says the pointer is on the shape.
+    win.setVisibleOnAllWorkspaces(true, FLOAT_OVER_FULLSCREEN_KEEPING_DOCK_ICON);
     win.setIgnoreMouseEvents(true, { forward: true });
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("did-finish-load", () => {
       win.setIgnoreMouseEvents(true, { forward: true });
       win.showInactive();
-      // Placed after it shows: bounds set on a hidden window are clamped to the work area.
       place();
     });
     screen.on("display-metrics-changed", place);
@@ -163,8 +147,8 @@ function createNotchWindow({ BrowserWindow, screen, url, openChat, getMainWindow
         setShown: (_event, shown) => {
           const exists = notchWindow !== null && !notchWindow.isDestroyed();
           const step = notchWindowStep({ shown: shown === true, exists });
-          if (step === "create") start();
-          else if (step === "destroy") notchWindow?.destroy();
+          if (step === NOTCH_WINDOW_STEP.create) start();
+          else if (step === NOTCH_WINDOW_STEP.destroy) notchWindow?.destroy();
         },
         setHit: (event, overShape) => {
           if (!notchWindow || notchWindow.isDestroyed()) return;

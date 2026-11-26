@@ -3,7 +3,7 @@ import { useOverlayFootprint } from "@/lib/dom/overlayFootprint";
 import { fractionOf, regionBetween, type Frame } from "./capture";
 import { FeedbackMark } from "./FeedbackMark";
 import { FeedbackNoteCard } from "./FeedbackNoteCard";
-import type { FeedbackNote, Region } from "./model";
+import { REGION_KIND, type FeedbackNote, type Region } from "./model";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useResizeObserver } from "@/lib/react/observeLayout";
 
@@ -104,8 +104,8 @@ export function FeedbackCanvas({
             style={{
               left: `${drawing.x * 100}%`,
               top: `${drawing.y * 100}%`,
-              width: `${(drawing.kind === "area" ? drawing.width : 0) * 100}%`,
-              height: `${(drawing.kind === "area" ? drawing.height : 0) * 100}%`
+              width: `${(drawing.kind === REGION_KIND.area ? drawing.width : 0) * 100}%`,
+              height: `${(drawing.kind === REGION_KIND.area ? drawing.height : 0) * 100}%`
             }}
           />
         )}

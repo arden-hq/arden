@@ -8,6 +8,7 @@ import type {
 } from "@arden-hq/protocol/models";
 import { patchModelSettings, resetModelSettings } from "@/api/settings";
 import { serverConfigRemote, serverModelsRemote } from "@/stores/server-lists";
+import { MODEL_RESET_SCOPE } from "@/lib/protocolValues/models";
 
 interface ConfigPatch {
   readonly owner: "models";
@@ -116,7 +117,7 @@ function previousModelScope(
   scope: ModelResetScope,
   current: ModelSettingsResponse
 ): ModelSettingsPatch {
-  if (scope === "roles") return { roles: current.roles };
+  if (scope === MODEL_RESET_SCOPE.roles) return { roles: current.roles };
   const chatModel = current.chat.modelId;
   if (chatModel === null) return {};
   return {

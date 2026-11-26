@@ -6,7 +6,8 @@ import {
   reduceRunStopCleared,
   reduceRunStopRequested
 } from "@/stores/run-lifecycle";
-import { BACKGROUND_AGENT_STATUS, backgroundAgentKey } from "@/stores/background-agent-domain";
+import { backgroundAgentKey } from "@/stores/background-agent-domain";
+import { BACKGROUND_AGENT_STATUS } from "@/stores/activity-types";
 import { endTurn } from "@/stores/transcript-projection-helpers";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { reportActionFailure } from "@/lib/format/actionFailure";

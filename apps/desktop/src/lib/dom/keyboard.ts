@@ -1,7 +1,15 @@
+import { KEY } from "@/lib/dom/keys";
+import { HTML_TAG } from "@/lib/dom/htmlTags";
+const TEXT_ENTRY_TAGS: ReadonlySet<string> = new Set([
+  HTML_TAG.input,
+  HTML_TAG.textarea,
+  HTML_TAG.select
+]);
+
 export function isTextEntry(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
-    (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+    (target.isContentEditable || TEXT_ENTRY_TAGS.has(target.tagName))
   );
 }
 
@@ -28,7 +36,7 @@ export function redirectsTypingToComposer(event: KeyboardEvent, focused: Element
     return false;
   if (event.key.length !== 1) return false;
   if (isTextEntry(focused)) return false;
-  if (event.key === " " && spaceActivates(focused)) return false;
+  if (event.key === KEY.space && spaceActivates(focused)) return false;
   return true;
 }
 
@@ -43,15 +51,12 @@ export function rovingIndex({
   count: number;
   forward: string;
 }): number {
-  if (key === "Home") return 0;
-  if (key === "End") return count - 1;
+  if (key === KEY.home) return 0;
+  if (key === KEY.end) return count - 1;
   if (key === forward) return (current + 1) % count;
   return (current - 1 + count) % count;
 }
 
-/** A key an input method consumed (a composition in progress): Enter confirms
- *  the candidate and Escape cancels it, so neither is the field's own key.
- *  229 is what Chromium reports for a key the IME took. */
 export function isImeKey(event: { nativeEvent: KeyboardEvent }): boolean {
   return event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
 }

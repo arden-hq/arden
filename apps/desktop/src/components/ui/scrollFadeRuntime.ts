@@ -1,3 +1,5 @@
+import { MUTATION_RECORD_TYPE } from "@/lib/desktop/bridgeValues";
+import { CSS_FLEX_DIRECTION } from "@/lib/dom/cssValues";
 interface FadeReach {
   readonly start?: number | undefined;
   readonly end?: number | undefined;
@@ -87,7 +89,7 @@ export function createScrollFadeRuntime({
       const styles = getComputedStyle(scroller);
       start = parseFloat(styles.getPropertyValue("--scroll-edge-start")) || 0;
       end = parseFloat(styles.getPropertyValue("--scroll-edge-end")) || 0;
-      reversed = styles.flexDirection === "column-reverse";
+      reversed = styles.flexDirection === CSS_FLEX_DIRECTION.columnReverse;
       write();
     };
     const resize = new ResizeObserver(measure);
@@ -97,13 +99,15 @@ export function createScrollFadeRuntime({
       for (const child of scroller.children) resize.observe(child);
     };
     const rows = new MutationObserver((records) => {
-      if (records.some((record) => record.type === "childList" && record.target === scroller))
+      if (
+        records.some(
+          (record) => record.type === MUTATION_RECORD_TYPE.childList && record.target === scroller
+        )
+      )
         watch();
       measure();
     });
     watch();
-    // `hidden` is watched too: a height Collapse ends by hiding its box, which
-    // drops the scroll height without resizing the scroller or its children.
     rows.observe(scroller, {
       childList: true,
       subtree: true,

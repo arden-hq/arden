@@ -7,12 +7,12 @@ interface ViewportRect {
   height: number;
 }
 
-export type ViewportSurface = "pane";
+export const VIEWPORT_SURFACE = { pane: "pane" } as const;
+export type ViewportSurface = (typeof VIEWPORT_SURFACE)[keyof typeof VIEWPORT_SURFACE];
 
 export interface Placement {
   tabRef: string;
   rect: ViewportRect;
-  /** Corner radius of the frame in CSS pixels (a native view ignores CSS). */
   radius?: number;
   scale?: number;
 }

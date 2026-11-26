@@ -24,12 +24,19 @@ import {
   Sparkles,
   X
 } from "@/components/icons";
+import {
+  SESSION_PROJECTION_KIND,
+  SESSION_RUN_STATE_KIND,
+  SESSION_SYNC_STATE_PHASE
+} from "@/session-sync/stateMachineTypes";
+import { AGENT_PEEK_STATUS } from "@/components/domain/preview/agentPeekState";
+import { ACTIVITY_ITEM_STATUS } from "@/stores/activity-types";
 
 export function AgentLinkPeek({ session }: { session: SessionListItem }): React.JSX.Element {
   const sync = useSessionSync({ sessionId: session.session_id });
   const projection = useMemo(
     () =>
-      sync?.projection.kind === "authoritative"
+      sync?.projection.kind === SESSION_PROJECTION_KIND.authoritative
         ? projectSessionDocumentUi(sync.projection.document)
         : undefined,
     [sync]
@@ -38,20 +45,27 @@ export function AgentLinkPeek({ session }: { session: SessionListItem }): React.
   const current = agentPeekState(selection, session.run_status);
   const runId = current.runId ?? session.latest_run_id ?? session.active_run_id;
   const detail = useRunDetail(runId, {
-    epoch: current.status === "running" || current.status === "waiting"
+    epoch:
+      current.status === AGENT_PEEK_STATUS.running || current.status === AGENT_PEEK_STATUS.waiting
   });
   const run = detail?.run_id === runId ? detail : undefined;
   const presentation = agentPeekState(selection, run?.status ?? session.run_status);
   const status = presentation.status;
   const running = isExecutingRunStatus(status);
-  const liveStatus = running || status === "waiting";
+  const liveStatus = running || status === AGENT_PEEK_STATUS.waiting;
   const catalog = serverModelsRemote.useValue();
   const steps =
     projection?.items
-      .filter((item) => selection?.run.kind === "running" && item.turnId === selection.run.turnId)
+      .filter(
+        (item) =>
+          selection?.run.kind === SESSION_RUN_STATE_KIND.running &&
+          item.turnId === selection.run.turnId
+      )
       .flatMap(activityItemsOf) ?? [];
   const call = liveStatus
-    ? steps.findLast((item) => !item.parentToolId && activityItemStatus(item) === "ongoing")
+    ? steps.findLast(
+        (item) => !item.parentToolId && activityItemStatus(item) === ACTIVITY_ITEM_STATUS.ongoing
+      )
     : undefined;
   const live = useSessionLiveStatus({
     sessionId: session.session_id,
@@ -68,7 +82,9 @@ export function AgentLinkPeek({ session }: { session: SessionListItem }): React.
   const statusText = agentStatusText(status);
   const activity = liveStatus ? live.readout.text : undefined;
   const text =
-    sync?.phase === "failed" ? "Couldn’t load current activity" : (activity ?? statusText);
+    sync?.phase === SESSION_SYNC_STATE_PHASE.failed
+      ? "Couldn’t load current activity"
+      : (activity ?? statusText);
   const model = runId ? run?.model_id : session.chat_model;
   const StatusIcon = statusIcons[status];
   return (
@@ -84,7 +100,7 @@ export function AgentLinkPeek({ session }: { session: SessionListItem }): React.
       <div className="agent-link-peek__meta">
         <div className="agent-link-peek__row text-ink-soft">
           <Activity01 size={ICON.XS} aria-hidden />
-          {status === "unknown" && !activity ? (
+          {status === AGENT_PEEK_STATUS.unknown && !activity ? (
             <Spinner label="Loading activity" />
           ) : (
             <span>{text}</span>
@@ -120,21 +136,21 @@ const statusIcons = {
 
 function agentStatusText(status: AgentPeekStatus): string {
   switch (status) {
-    case "running":
+    case AGENT_PEEK_STATUS.running:
       return "Replying";
-    case "pending":
+    case AGENT_PEEK_STATUS.pending:
       return "Queued";
-    case "waiting":
+    case AGENT_PEEK_STATUS.waiting:
       return "Asking";
-    case "completed":
+    case AGENT_PEEK_STATUS.completed:
       return "Finished";
-    case "cancelled":
+    case AGENT_PEEK_STATUS.cancelled:
       return "Stopped";
-    case "interrupted":
+    case AGENT_PEEK_STATUS.interrupted:
       return "Interrupted";
-    case "error":
+    case AGENT_PEEK_STATUS.error:
       return "Failed";
-    case "unknown":
+    case AGENT_PEEK_STATUS.unknown:
       return "Not known yet";
   }
 }

@@ -1,4 +1,5 @@
 import type { AutomationEventType } from "@arden-hq/protocol/automations";
+import { AUTOMATION_EVENT_TYPE } from "@/lib/protocolValues/automations";
 
 interface TriggerMenuGroup {
   readonly id: string;
@@ -35,5 +36,8 @@ export function triggerMenuGroups(offered: readonly AutomationEventType[]): {
     events: group.events.filter((event) => offered.includes(event))
   })).filter((group) => group.events.length > 1);
   const grouped = new Set(groups.flatMap((group) => group.events));
-  return { groups, flat: offered.filter((event) => !grouped.has(event) && event !== "mcp.event") };
+  return {
+    groups,
+    flat: offered.filter((event) => !grouped.has(event) && event !== AUTOMATION_EVENT_TYPE.mcpEvent)
+  };
 }

@@ -1,8 +1,11 @@
 const api = window.permissionHelper;
+const OWNER_KIND = Object.freeze({ unavailable: "unavailable" });
+const HELPER_STATE = Object.freeze({ following: "following" });
+const KEY = Object.freeze({ escape: "Escape" });
 const element = (id) => document.getElementById(id);
 function render(value) {
-  const available = value.owner.kind !== "unavailable";
-  const into = value.helper === "following" ? "the list above" : value.guide.list;
+  const available = value.owner.kind !== OWNER_KIND.unavailable;
+  const into = value.helper === HELPER_STATE.following ? "the list above" : value.guide.list;
   element("instructions").textContent = `Drag Arden into ${into}, then turn on its switch.`;
   element("name").textContent = value.owner.name;
   element("bundle").disabled = !available;
@@ -33,7 +36,7 @@ element("bundle").addEventListener("click", reveal);
 element("reveal").addEventListener("click", reveal);
 element("dismiss").addEventListener("click", () => act(api.dismiss));
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") void act(api.dismiss);
+  if (event.key === KEY.escape) void act(api.dismiss);
 });
 const unsubscribe = api.onChanged(render);
 const unsubscribeDrag = api.onDragFailed(() => {

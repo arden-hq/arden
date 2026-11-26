@@ -8,6 +8,10 @@ const QUICK_WIDTH = 656;
 const QUICK_HEIGHT = 560;
 const QUICK_VISIBLE_BOTTOM_GUTTER = 36;
 const QUICK_BOTTOM_FRACTION = 0.15;
+const FLOAT_OVER_FULLSCREEN_KEEPING_DOCK_ICON = {
+  visibleOnFullScreen: true,
+  skipTransformProcessType: true
+};
 
 /**
  * @param {{ x: number, y: number, width: number, height: number }} workArea
@@ -50,11 +54,6 @@ function createQuickWindow({
     if (quickWindow && !quickWindow.isDestroyed()) return quickWindow;
 
     const win = new BrowserWindow({
-      // macOS: a non-activating NSPanel. The composer takes keyboard focus
-      // WITHOUT activating arden — the user's current app stays active, its
-      // menu bar stays up, and dismissal hands focus straight back. This is
-      // what lets dismiss be a plain hide() instead of the old app.hide()
-      // hack that vanished the main window along with the panel.
       type: "panel",
       width: QUICK_WIDTH,
       height: QUICK_HEIGHT,
@@ -66,10 +65,6 @@ function createQuickWindow({
       show: false,
       alwaysOnTop: true,
       fullscreenable: false,
-      // No vibrancy here — combining it with `transparent: true` produced
-      // a visible dark frame around the card on macOS (the vibrancy layer
-      // showed through wherever the renderer was transparent). We want
-      // the card itself to be the entire visible surface.
       hasShadow: false,
       backgroundColor: "#00000000",
       webPreferences: {
@@ -78,28 +73,12 @@ function createQuickWindow({
         nodeIntegration: false,
         contextIsolation: true,
         sandbox: true,
-        // This window is created once at boot and lives HIDDEN between
-        // summons. With Chromium's default throttling its renderer is
-        // suspended while hidden — which silently stalls Vite's HMR socket,
-        // so in dev the panel kept presenting the code it booted with no
-        // matter what changed on disk. It also lets the summon paint from a
-        // warm renderer instead of a throttled one.
         backgroundThrottling: false
       }
     });
     quickWindow = win;
 
-    // Floats across all spaces / above fullscreen apps on macOS. Without
-    // this the window is invisible if the user is in a fullscreen Chrome
-    // tab when they hit the shortcut. skipTransformProcessType is load-
-    // bearing: without it, visibleOnFullScreen flips the app's process
-    // type to UIElementApplication — which REMOVES the arden icon from the
-    // Dock. The panel window type already floats over fullscreen, so the
-    // transformation is pure downside.
-    win.setVisibleOnAllWorkspaces(true, {
-      visibleOnFullScreen: true,
-      skipTransformProcessType: true
-    });
+    win.setVisibleOnAllWorkspaces(true, FLOAT_OVER_FULLSCREEN_KEEPING_DOCK_ICON);
 
     contextMenus.install(win.webContents);
     win.webContents.setWindowOpenHandler(({ url: target }) => {
@@ -162,15 +141,7 @@ function createQuickWindow({
     win.setBounds(quickWindowBounds(display.workArea));
     win.show();
     win.focus();
-    // Non-activating panels become the key window without activating the
-    // app, but Chromium doesn't route keyboard focus into the page on its
-    // own in that state — without this, keystrokes reach the window and
-    // die before the <input>.
     win.webContents.focus();
-    // Esc NEVER reaches Chromium in a non-activating panel (AppKit consumes
-    // it at the NSPanel layer — verified: before-input-event sees every key
-    // EXCEPT Escape). Claim it as a global shortcut for exactly the lifetime
-    // of the panel being visible; dismiss releases it.
     globalShortcut.register("Escape", () => {
       if (quickWindow && !quickWindow.isDestroyed()) {
         quickWindow.webContents.send(ipc.quickCapture.onDismiss.channel);
@@ -179,17 +150,13 @@ function createQuickWindow({
     win.webContents.send(ipc.quickCapture.onSummon.channel);
   }
 
-  /** Hide the quick window. As a non-activating panel it never stole app
-   *  activation, so macOS hands focus straight back to whatever app the
-   *  user was in — no app.hide() (which would hide the main window too). */
   function dismiss() {
     globalShortcut.unregister("Escape");
     if (!quickWindow || quickWindow.isDestroyed() || !quickWindow.isVisible()) return;
     quickWindow.hide();
   }
 
-  /**
-   *  @param {string | null | undefined} accelerator */
+  /** @param {string | null | undefined} accelerator */
   function setShortcut(accelerator) {
     const target = accelerator || "";
     if (registeredShortcut === (target || null)) return true;
@@ -244,4 +211,8 @@ function createQuickWindow({
   };
 }
 
-module.exports = { DEFAULT_QUICK_SHORTCUT, createQuickWindow };
+module.exports = {
+  DEFAULT_QUICK_SHORTCUT,
+  FLOAT_OVER_FULLSCREEN_KEEPING_DOCK_ICON,
+  createQuickWindow
+};

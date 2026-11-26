@@ -35,7 +35,7 @@ import { useEventListener } from "@/lib/react/useEventListener";
 import { draftOfMessage } from "@/features/chat/lib/composerHelpers";
 import { pasteIntoComposer } from "@/features/chat/lib/composerAttachments";
 import { usePromptHistory } from "@/features/chat/hooks/usePromptHistory";
-import { carriesDragPayload, readDragPayload } from "@/lib/dom/drag";
+import { carriesDragPayload, readDragPayload, DRAG_PAYLOAD_KIND } from "@/lib/dom/drag";
 import {
   caretOffset,
   insertChatMention,
@@ -60,6 +60,7 @@ import { useComposerPicker } from "@/features/chat/hooks/useComposerPicker";
 import { useComposerSend } from "@/features/chat/hooks/useComposerSend";
 import { handleComposerKey } from "@/features/chat/lib/composerKeys";
 import { ComposerBanners } from "@/features/chat/components/ComposerBanners";
+import { INPUT_EVENT_TYPE } from "@/lib/dom/inputEventType";
 
 export function Composer(): React.JSX.Element {
   const sessionId = useStore((state) => state.currentSessionId);
@@ -236,7 +237,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
               if (!el) return;
               for (const item of dropped) {
                 const end = serializeEditor(el).length;
-                if (item.kind === "chat") {
+                if (item.kind === DRAG_PAYLOAD_KIND.chat) {
                   const session = sessionById(sessions, item.session_id);
                   if (session?.public_ref) insertChatMention(el, end, end, session);
                 } else {
@@ -250,11 +251,6 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
             void attachFiles(Array.from(e.dataTransfer.files));
           }}
           onPointerDown={(e) => {
-            // Controls and the editor itself keep their own press. React
-            // bubbles through portals, so a press inside a popup the toolbar
-            // opened (the model picker's effort slider, its model rows)
-            // arrives here too; it is not the panel's, and pulling focus to
-            // the editor would close that popup under the hand.
             const target = e.target as HTMLElement;
             if (
               !e.currentTarget.contains(target) ||
@@ -343,7 +339,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
                       const at = caretOffset(el);
                       const native = e.nativeEvent;
                       if (
-                        native.inputType === "insertText" &&
+                        native.inputType === INPUT_EVENT_TYPE.insertText &&
                         native.data &&
                         /\s/.test(native.data)
                       ) {
@@ -367,7 +363,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
                     onBlur={flushDraft}
                     onBeforeInput={(e) => {
                       const native = e.nativeEvent;
-                      if (native.inputType === "insertParagraph") {
+                      if (native.inputType === INPUT_EVENT_TYPE.insertParagraph) {
                         e.preventDefault();
                         document.execCommand("insertLineBreak");
                       }

@@ -1,8 +1,10 @@
+import type { ValueTable } from "@/lib/valueTable";
 import type { ChatProjectionEvent, ServerEvent } from "@arden-hq/protocol";
 import { chatDecoders } from "@arden-hq/protocol/chat";
 import { createSessionDocument, createSessionStreamEvent } from "@/session-sync/document";
 import { type SessionDocumentContent } from "@/session-sync/documentTypes";
 import type { SessionSyncTransportFrame } from "@/session-sync/runtimeTypes";
+import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
 
 type SessionSyncProtocolFrame = SessionSyncTransportFrame<SessionDocumentContent, ServerEvent>;
 
@@ -14,6 +16,11 @@ export type SessionSyncProtocolResult =
       readonly latestSequence: number;
     };
 
+export const SESSION_SYNC_PROTOCOL_RESULT_KIND: ValueTable<SessionSyncProtocolResult["kind"]> = {
+  frame: "frame",
+  ignored: "ignored"
+};
+
 export function decodeSessionSyncProtocolFrame({
   sessionId,
   raw
@@ -24,7 +31,7 @@ export function decodeSessionSyncProtocolFrame({
   const event = chatDecoders.event(raw);
 
   switch (event.type) {
-    case "stream_snapshot": {
+    case SERVER_EVENT_TYPE.streamSnapshot: {
       validateControlIdentity({
         expectedSessionId: sessionId,
         actualSessionId: event.session_id,
@@ -55,7 +62,7 @@ export function decodeSessionSyncProtocolFrame({
         }
       };
     }
-    case "stream_live":
+    case SERVER_EVENT_TYPE.streamLive:
       validateControlIdentity({
         expectedSessionId: sessionId,
         actualSessionId: event.session_id,
@@ -69,7 +76,7 @@ export function decodeSessionSyncProtocolFrame({
         kind: "frame",
         frame: { type: "live", caughtUpThrough: event.caught_up_through }
       };
-    case "stream_overflow":
+    case SERVER_EVENT_TYPE.streamOverflow:
       validateControlIdentity({
         expectedSessionId: sessionId,
         actualSessionId: event.session_id,
@@ -83,7 +90,7 @@ export function decodeSessionSyncProtocolFrame({
         kind: "frame",
         frame: { type: "overflow", reason: event.reason, cursor: event.cursor }
       };
-    case "transcript_changed":
+    case SERVER_EVENT_TYPE.transcriptChanged:
       const sequence = validateControlIdentity({
         expectedSessionId: sessionId,
         actualSessionId: event.session_id,
@@ -91,7 +98,7 @@ export function decodeSessionSyncProtocolFrame({
         type: event.type
       });
       return { kind: "frame", frame: { type: "invalidate", sequence } };
-    case "stream_keepalive":
+    case SERVER_EVENT_TYPE.streamKeepalive:
       validateControlIdentity({
         expectedSessionId: sessionId,
         actualSessionId: event.session_id,
@@ -106,60 +113,60 @@ export function decodeSessionSyncProtocolFrame({
         reason: "keepalive",
         latestSequence: event.latest_seq
       };
-    case "RUN_STARTED":
-    case "session_updated":
-    case "RUN_FINISHED":
-    case "run_cancelled":
-    case "RUN_ERROR":
-    case "token_usage":
-    case "thinking":
-    case "input_taken":
-    case "run_activity":
-    case "stream_retry":
-    case "TEXT_MESSAGE_START":
-    case "TEXT_MESSAGE_CONTENT":
-    case "TEXT_MESSAGE_END":
-    case "TEXT_MESSAGE_PHASE":
-    case "TOOL_CALL_START":
-    case "TOOL_CALL_ARGS":
-    case "TOOL_CALL_OUTPUT_DELTA":
-    case "TOOL_CALL_PROGRESS":
-    case "TOOL_CALL_WAITING":
-    case "TOOL_CALL_END":
-    case "TOOL_CALL_RESULT":
-    case "REASONING_MESSAGE_START":
-    case "REASONING_MESSAGE_CONTENT":
-    case "REASONING_MESSAGE_END":
-    case "model_response_reset":
-    case "final_text_superseded":
-    case "approval_needed":
-    case "approval_resolved":
-    case "connection_needed":
-    case "connection_resolved":
-    case "message_ingested":
-    case "compaction_started":
-    case "compaction_finished":
-    case "focus_updated":
-    case "focus_cleared":
-    case "todo_updated":
+    case SERVER_EVENT_TYPE.RUN_STARTED:
+    case SERVER_EVENT_TYPE.sessionUpdated:
+    case SERVER_EVENT_TYPE.RUN_FINISHED:
+    case SERVER_EVENT_TYPE.runCancelled:
+    case SERVER_EVENT_TYPE.RUN_ERROR:
+    case SERVER_EVENT_TYPE.tokenUsage:
+    case SERVER_EVENT_TYPE.thinking:
+    case SERVER_EVENT_TYPE.inputTaken:
+    case SERVER_EVENT_TYPE.runActivity:
+    case SERVER_EVENT_TYPE.streamRetry:
+    case SERVER_EVENT_TYPE.TEXT_MESSAGE_START:
+    case SERVER_EVENT_TYPE.TEXT_MESSAGE_CONTENT:
+    case SERVER_EVENT_TYPE.TEXT_MESSAGE_END:
+    case SERVER_EVENT_TYPE.TEXT_MESSAGE_PHASE:
+    case SERVER_EVENT_TYPE.TOOL_CALL_START:
+    case SERVER_EVENT_TYPE.TOOL_CALL_ARGS:
+    case SERVER_EVENT_TYPE.TOOL_CALL_OUTPUT_DELTA:
+    case SERVER_EVENT_TYPE.TOOL_CALL_PROGRESS:
+    case SERVER_EVENT_TYPE.TOOL_CALL_WAITING:
+    case SERVER_EVENT_TYPE.TOOL_CALL_END:
+    case SERVER_EVENT_TYPE.TOOL_CALL_RESULT:
+    case SERVER_EVENT_TYPE.REASONING_MESSAGE_START:
+    case SERVER_EVENT_TYPE.REASONING_MESSAGE_CONTENT:
+    case SERVER_EVENT_TYPE.REASONING_MESSAGE_END:
+    case SERVER_EVENT_TYPE.modelResponseReset:
+    case SERVER_EVENT_TYPE.finalTextSuperseded:
+    case SERVER_EVENT_TYPE.approvalNeeded:
+    case SERVER_EVENT_TYPE.approvalResolved:
+    case SERVER_EVENT_TYPE.connectionNeeded:
+    case SERVER_EVENT_TYPE.connectionResolved:
+    case SERVER_EVENT_TYPE.messageIngested:
+    case SERVER_EVENT_TYPE.compactionStarted:
+    case SERVER_EVENT_TYPE.compactionFinished:
+    case SERVER_EVENT_TYPE.focusUpdated:
+    case SERVER_EVENT_TYPE.focusCleared:
+    case SERVER_EVENT_TYPE.todoUpdated:
       return projectionResult(sessionId, event);
-    case "stream_reset":
-    case "automation_progress":
-    case "automation_finished":
-    case "record_told":
-    case "session_created":
-    case "session_activity":
-    case "session_blocking_work":
-    case "navigation_requested":
-    case "mcp_server_changed":
-    case "entity_changed":
-    case "task_visibility_changed":
-    case "chat_input_committed":
-    case "work_changed":
-    case "question_changed":
-    case "task_work_changed":
-    case "task_proposal_changed":
-    case "focus_choice_changed":
+    case SERVER_EVENT_TYPE.streamReset:
+    case SERVER_EVENT_TYPE.automationProgress:
+    case SERVER_EVENT_TYPE.automationFinished:
+    case SERVER_EVENT_TYPE.recordTold:
+    case SERVER_EVENT_TYPE.sessionCreated:
+    case SERVER_EVENT_TYPE.sessionActivity:
+    case SERVER_EVENT_TYPE.sessionBlockingWork:
+    case SERVER_EVENT_TYPE.navigationRequested:
+    case SERVER_EVENT_TYPE.mcpServerChanged:
+    case SERVER_EVENT_TYPE.entityChanged:
+    case SERVER_EVENT_TYPE.taskVisibilityChanged:
+    case SERVER_EVENT_TYPE.chatInputCommitted:
+    case SERVER_EVENT_TYPE.workChanged:
+    case SERVER_EVENT_TYPE.questionChanged:
+    case SERVER_EVENT_TYPE.taskWorkChanged:
+    case SERVER_EVENT_TYPE.taskProposalChanged:
+    case SERVER_EVENT_TYPE.focusChoiceChanged:
       throw new Error(`Unexpected ${event.type} event on Session ${sessionId} stream`);
   }
 }

@@ -5,7 +5,12 @@ import { Badge } from "@/components/ui/Badge";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import { Fact, FactList } from "@/components/ui/FactList";
 import { InlineEditField } from "@/components/ui/InlineEditField";
-import type { MailApproval, MailWords } from "@/domain/approval/approvalMail";
+import {
+  type MailApproval,
+  type MailWords,
+  MAIL_HEADER_KIND
+} from "@/domain/approval/approvalMail";
+import { DOCUMENT_FIELD_LABEL } from "@/domain/approval/documentFieldLabel";
 import "@/components/ui/approval-document.css";
 import "@/components/layout/approval-facts.css";
 
@@ -26,9 +31,11 @@ export function ApprovalMailDetails({
   editing?: MailEditing | undefined;
 }): React.JSX.Element {
   const edits = editing;
-  const headers = showFrom ? mail.headers : mail.headers.filter((row) => row.label !== "From");
-  const subjectHeader = mail.headers.find((row) => row.label === "Subject");
-  const subject = subjectHeader?.kind === "text" ? subjectHeader.value : "";
+  const headers = showFrom
+    ? mail.headers
+    : mail.headers.filter((row) => row.label !== DOCUMENT_FIELD_LABEL.from);
+  const subjectHeader = mail.headers.find((row) => row.label === DOCUMENT_FIELD_LABEL.subject);
+  const subject = subjectHeader?.kind === MAIL_HEADER_KIND.text ? subjectHeader.value : "";
   const subjectField: ReactNode = edits?.fields.includes("subject") ? (
     <span className="inline-edit-host block h-[1lh] text-base font-semibold">
       <InlineEditField
@@ -46,10 +53,14 @@ export function ApprovalMailDetails({
     <div className="approval-mail" data-approval-mail>
       <FactList>
         {headers
-          .filter((row) => row.label !== "Subject")
+          .filter((row) => row.label !== DOCUMENT_FIELD_LABEL.subject)
           .map((row) => (
-            <Fact key={row.label} label={row.label} kind={row.kind === "text" ? "text" : "chips"}>
-              {row.kind === "text"
+            <Fact
+              key={row.label}
+              label={row.label}
+              kind={row.kind === MAIL_HEADER_KIND.text ? "text" : "chips"}
+            >
+              {row.kind === MAIL_HEADER_KIND.text
                 ? row.value
                 : row.addresses.map((address) => <Recipient key={address} address={address} />)}
             </Fact>
@@ -73,7 +84,7 @@ export function ApprovalMailDetails({
               onChange={(event) => edits.onChange({ ...edits.words, body: event.target.value })}
             />
           ) : (
-            <p className="m-0 whitespace-pre-wrap break-words text-ink">{mail.body}</p>
+            <p className="whitespace-pre-wrap break-words text-ink">{mail.body}</p>
           )}
         </EdgeScroll>
       </div>

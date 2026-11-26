@@ -1,6 +1,8 @@
 const path = require("node:path");
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
 const { ardenWindowArguments } = require("./renderer-frames.cjs");
+const { FLOAT_OVER_FULLSCREEN_KEEPING_DOCK_ICON } = require("./quick-window.cjs");
+const { HAND_CAPTURE_KIND } = require("./hand-capture.cjs");
 
 const NOTE_WIDTH = 380;
 const NOTE_HEIGHT = 380;
@@ -69,12 +71,7 @@ function createHandNoteWindow({
       }
     });
     noteWindow = win;
-    // Over fullscreen apps and every Space, without dropping the Dock icon
-    // (see quick-window.cjs for why skipTransformProcessType is load-bearing).
-    win.setVisibleOnAllWorkspaces(true, {
-      visibleOnFullScreen: true,
-      skipTransformProcessType: true
-    });
+    win.setVisibleOnAllWorkspaces(true, FLOAT_OVER_FULLSCREEN_KEEPING_DOCK_ICON);
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.on("closed", () => {
       noteWindow = null;
@@ -93,12 +90,10 @@ function createHandNoteWindow({
   function show(win, value) {
     const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     win.setBounds(noteBounds(display.workArea));
-    if (value.kind === "captured") {
-      // The note field takes keys; a panel becomes key without activating Arden.
+    if (value.kind === HAND_CAPTURE_KIND.captured) {
       win.show();
       win.focus();
       win.webContents.focus();
-      // AppKit consumes Esc before a panel's page sees it: claim it while the field is up.
       if (!escapeClaimed)
         escapeClaimed = globalShortcut.register("Escape", () => {
           if (noteWindow && !noteWindow.isDestroyed())

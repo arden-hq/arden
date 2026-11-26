@@ -1,7 +1,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
-const { errorCode } = require("./unknown.cjs");
+const { isAccessDenied, isMissingFile } = require("./errno-values.cjs");
 const { attachLocalFile, temporaryRoots } = require("./chat-attachments.cjs");
 const { isZoomLevel } = require("./interface-zoom.cjs");
 
@@ -66,12 +66,6 @@ function registerHostIpc({
         const win = BrowserWindow.fromWebContents(event.sender);
         return win?.isFullScreen() ?? false;
       },
-      // Page zoom (Cmd+= / Cmd+-) scales the renderer's CSS pixels but not the
-      // native buttons, which keep their 14px. The same split Codex makes: the
-      // cluster stays at its physical x and is centered vertically in the title
-      // bar the zoomed chrome draws; the renderer, told the zoom factor, reserves
-      // the cluster's width in physical pixels (design/shell-chrome.css --chrome-light-*), so
-      // zooming out cannot slide the shell controls into the lights.
       syncZoom: (event) => {
         const zoom = event.sender.getZoomFactor();
         const titlebarHeight = (trafficLights.inset.y + trafficLights.size / 2) * 2;
@@ -122,7 +116,6 @@ function registerHostIpc({
       openPath: async (_event, targetPath) => {
         if (typeof targetPath !== "string" || targetPath.length === 0) return "Invalid path";
         if (!path.isAbsolute(targetPath)) return "Path must be absolute";
-        // shell.openPath returns "" on success, an error string otherwise.
         return shell.openPath(targetPath);
       },
       showItemInFolder: (_event, targetPath) => {
@@ -159,9 +152,8 @@ function registerHostIpc({
           }
           return { kind: "text", content };
         } catch (error) {
-          const code = errorCode(error);
-          const missing = code === "ENOENT";
-          if (code === "EACCES" || code === "EPERM") {
+          const missing = isMissingFile(error);
+          if (isAccessDenied(error)) {
             return {
               kind: "error",
               reason: "permission",

@@ -4,6 +4,8 @@ const { createDaemonLog } = require("./daemon-log.cjs");
 const { redactText } = require("./problem-report.cjs");
 const { fieldOf } = require("./unknown.cjs");
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
+const { STARTUP_PHASE } = require("./daemon-messages.cjs");
+const { PROCESS_GONE_REASON } = require("./process-gone-values.cjs");
 
 const DESKTOP_LOG = "desktop.jsonl";
 const MAX_LOG_BYTES = 512 * 1024;
@@ -13,6 +15,8 @@ const MEMORY_SAMPLE_MS = 60_000;
 const GIB_KB = 1024 * 1024;
 const BOOT_CAP_MS = 60_000;
 const MAX_VERSION_CHARS = 64;
+const MEMORY_LEVEL = Object.freeze({ normal: "normal", high: "high" });
+const CONSOLE_LEVEL = Object.freeze({ error: "error" });
 
 /**
  * @param {Pick<import("electron").App, "isPackaged" | "getPath">} app
@@ -79,8 +83,8 @@ function startupFailureRecord({ error, phase, version, system, home }) {
  * @returns {Record<string, unknown> | undefined}
  */
 function processGoneRecord(details, { quitting }) {
-  if (details.reason === "clean-exit") return undefined;
-  if (quitting && details.reason === "killed") return undefined;
+  if (details.reason === PROCESS_GONE_REASON.cleanExit) return undefined;
+  if (quitting && details.reason === PROCESS_GONE_REASON.killed) return undefined;
   return {
     event: "process_gone",
     type: details.type,
@@ -175,7 +179,7 @@ function rendererBootMark(value) {
 function memoryLevel({ appKb, totalKb }, previous) {
   const line = Math.min(6 * GIB_KB, totalKb * 0.25);
   if (appKb >= line) return "high";
-  if (previous === "high" && appKb >= line * 0.8) return "high";
+  if (previous === MEMORY_LEVEL.high && appKb >= line * 0.8) return "high";
   return "normal";
 }
 
@@ -235,7 +239,7 @@ function createDesktopRecords({ logsDir, app, version }) {
       if (next === memory) return;
       memory = next;
       log.append({
-        event: next === "high" ? "memory_high" : "memory_normal",
+        event: next === MEMORY_LEVEL.high ? "memory_high" : "memory_normal",
         appMb: mb(appKb),
         totalMb: mb(total),
         freeMb: mb(free)
@@ -286,7 +290,8 @@ function createDesktopRecords({ logsDir, app, version }) {
     serverStartupPhase({ phase, launchedAtMs, elapsedMs }) {
       if (bootWritten || bootMarks.has("server_http_ready")) return;
       bootMarks.set("server_spawn", launchedAtMs);
-      if (phase === "http_ready") markBoot("server_http_ready", launchedAtMs + elapsedMs);
+      if (phase === STARTUP_PHASE.httpReady)
+        markBoot("server_http_ready", launchedAtMs + elapsedMs);
     },
     /**
      * @param {import("electron").IpcMain} ipcMain
@@ -322,7 +327,7 @@ function createDesktopRecords({ logsDir, app, version }) {
         page.lastError = undefined;
       });
       contents.on("console-message", (event) => {
-        if (fieldOf(event, "level") !== "error") return;
+        if (fieldOf(event, "level") !== CONSOLE_LEVEL.error) return;
         const message = fieldOf(event, "message");
         if (typeof message !== "string") return;
         page.lastError = {

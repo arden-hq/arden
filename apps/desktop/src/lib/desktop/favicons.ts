@@ -1,5 +1,6 @@
 import { getDomain } from "tldts";
 import { faviconsBridge } from "@/lib/desktop/bridge";
+import { isWebProtocol, URL_PROTOCOL } from "@/lib/dom/urlProtocol";
 
 const resolved = new Map<string, string | null>();
 const inFlight = new Map<string, Promise<string | null>>();
@@ -9,7 +10,7 @@ export function faviconHost(url: string | undefined): string | null {
   if (!url) return null;
   try {
     const { protocol, hostname } = new URL(url);
-    if (protocol !== "https:" && protocol !== "http:") return null;
+    if (!isWebProtocol(protocol)) return null;
     return hostname.replace(/^www\./, "").toLowerCase() || null;
   } catch {
     return null;
@@ -20,7 +21,7 @@ export function linkFaviconDomain(href: string | undefined): string | null {
   if (!href) return null;
   try {
     const { protocol, hostname } = new URL(href);
-    return protocol === "https:" ? getDomain(hostname) : null;
+    return protocol === URL_PROTOCOL.https ? getDomain(hostname) : null;
   } catch {
     return null;
   }
@@ -73,7 +74,7 @@ async function visibleIcon(icon: string | null): Promise<string | null> {
   const image = new Image();
   image.src = icon;
   await image.decode();
-  context.fillStyle = "#ffffff";
+  context.fillStyle = "white";
   context.fillRect(0, 0, side, side);
   context.drawImage(image, 0, 0, side, side);
   const { data } = context.getImageData(0, 0, side, side);

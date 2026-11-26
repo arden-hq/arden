@@ -9,7 +9,7 @@ export function tableMarkdown({ head, rows }: TableText): string {
   return [line(head), `| ${head.map(() => "---").join(" | ")} |`, ...rows.map(line)].join("\n");
 }
 
-/** The table as CSV (RFC 4180 quoting), for a spreadsheet. */
+// RFC 4180 quoting.
 export function tableCsv({ head, rows }: TableText): string {
   const line = (cells: readonly string[]): string =>
     head.map((_, index) => csvCell(cells[index] ?? "")).join(",");

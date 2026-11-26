@@ -5,6 +5,8 @@ import { InlineError } from "@/components/ui/InlineError";
 import { splitFrontmatter } from "@/lib/markdown/frontmatter";
 import { useScrollFade } from "@/components/ui/scrollFade";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { KEY } from "@/lib/dom/keys";
 
 export function MemoryEditor({
   path,
@@ -28,6 +30,12 @@ export function MemoryEditor({
   const scrollerRef = useRef<HTMLElement>(null);
   useScrollFade(scrollerRef, true);
   const sourceRef = useRef<HTMLTextAreaElement>(null);
+  useEventListener(sourceRef, "keydown", (event) => {
+    if (event.key !== KEY.escape) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onClose();
+  });
   const { frontmatter, body } = splitFrontmatter(value);
   const dirty = value !== baseContent;
   const hintId = `memory-editor-hint-${path.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
@@ -81,12 +89,6 @@ export function MemoryEditor({
             onChange={(event) => {
               onChange(frontmatter + event.currentTarget.value);
               autosize();
-            }}
-            onKeyDown={(event) => {
-              if (event.key !== "Escape") return;
-              event.preventDefault();
-              event.stopPropagation();
-              onClose();
             }}
           />
           {error && (

@@ -4,7 +4,6 @@ import { Zap } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
 import { InlineMarkup } from "@/components/ui/InlineMarkup";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
-import { activatesRow } from "@/lib/dom/rowButton";
 import { outcomeLabel } from "@/domain/automation/automationOutcome";
 import { RailRow } from "@/components/workspace/RailRow";
 import { RailList } from "@/components/layout/RailList";
@@ -24,16 +23,10 @@ export function AutomationUpdates({
             density="detail"
             as="div"
             key={automation.task_id}
-            role="button"
-            tabIndex={0}
-            className="sidebar-update"
+            pressable
+            look="update"
             title={`${name}: ${inlineLabel(line)}`}
             onClick={() => void navigateToAutomations(automation.task_id)}
-            onKeyDown={(event) => {
-              if (!activatesRow(event)) return;
-              event.preventDefault();
-              void navigateToAutomations(automation.task_id);
-            }}
             mark={<Zap size={ICON.SM} />}
             markData={{ "data-state": "ask" }}
             label={name}

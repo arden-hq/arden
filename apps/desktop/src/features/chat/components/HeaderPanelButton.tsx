@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/Button";
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import clsx from "clsx";
 
@@ -13,14 +14,14 @@ export function HeaderPanelButton({
   ref?: Ref<HTMLButtonElement>;
 }): React.JSX.Element {
   return (
-    <button
+    <Button
+      variant="bare"
       ref={ref}
-      type="button"
       {...rest}
       data-active={active || undefined}
       className={clsx("board-chat__panel-button chat-pill", className)}
     >
       {children}
-    </button>
+    </Button>
   );
 }

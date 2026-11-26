@@ -1,4 +1,5 @@
 import { mcpServersState, type McpEvent, type McpServer } from "@arden-hq/protocol/mcp";
+import { MCP_SERVERS_STATE } from "@/lib/protocolValues/mcp";
 
 export interface AppEventChoice {
   readonly server: string;
@@ -8,7 +9,7 @@ export interface AppEventChoice {
 
 export function appEventChoices(servers: ReadonlyArray<McpServer> | null): AppEventChoice[] {
   return (servers ?? [])
-    .filter((server) => mcpServersState([server]) === "ready")
+    .filter((server) => mcpServersState([server]) === MCP_SERVERS_STATE.ready)
     .flatMap((server) =>
       server.events.map((event) => {
         const required = event.inputSchema["required"];

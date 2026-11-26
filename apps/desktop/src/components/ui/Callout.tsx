@@ -22,8 +22,6 @@ const TONE: Record<CalloutTone, { box: string; fg: string }> = {
   neutral: { box: "bg-surface-soft border-line", fg: "text-muted" }
 };
 
-// Errors/warnings are assertive (interrupt the screen reader); ok/neutral are
-// passive info and must NOT announce as "alert" — they're a polite status region.
 const TONE_ROLE: Record<CalloutTone, "alert" | "status"> = {
   bad: "alert",
   warn: "alert",

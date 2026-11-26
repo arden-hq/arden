@@ -72,6 +72,17 @@ export const ACCENT_PALETTES: AccentPalette[] = [
 
 export const DEFAULT_ACCENT = "slate";
 
+export const INSPECT_PIN_COLOURS = [
+  "#168cff",
+  "#a855f7",
+  "#16a36a",
+  "#f97316",
+  "#e5484d",
+  "#eab308"
+] as const;
+export const INSPECT_HOVER_COLOUR = "#94a3b8";
+export const REDACTION_FILL = "#171717";
+
 const STYLE_ID = "arden-accent";
 const mix = (hex: string, pct: number) => `color-mix(in srgb, ${hex} ${pct}%, transparent)`;
 

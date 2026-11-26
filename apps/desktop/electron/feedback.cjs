@@ -3,7 +3,9 @@ const path = require("node:path");
 const { backoffDelayMs, resolveArdenDir, writeAtomic } = require("./vendor/std.cjs");
 const { ipcContract, defineHandlers, mainFrameTrust } = require("./ipc-contract.cjs");
 const { withPane } = require("./image-composite.cjs");
-const { errorCode, fieldOf, isRecord, parseJsonText, readJsonBody } = require("./unknown.cjs");
+const { fieldOf, isOneOf, isRecord, parseJsonText, readJsonBody } = require("./unknown.cjs");
+const { isMissingFile } = require("./errno-values.cjs");
+const { CONTENT_TYPE, HTTP_METHOD } = require("./http-values.cjs");
 const {
   mergeProblemLogs,
   normalizeProblem,
@@ -12,6 +14,12 @@ const {
 } = require("./problem-report.cjs");
 
 const ENDPOINT = "https://arden-website-rosy.vercel.app/api/feedback";
+const FEEDBACK_CATEGORY = Object.freeze({ general: "general", bug: "bug", idea: "idea" });
+const FEEDBACK_CATEGORIES = new Set(Object.values(FEEDBACK_CATEGORY));
+const FEEDBACK_REGION_KIND = Object.freeze({ point: "point", area: "area" });
+const FEEDBACK_REGION_KINDS = new Set(Object.values(FEEDBACK_REGION_KIND));
+const FEEDBACK_STATUS = Object.freeze({ pending: "pending", sent: "sent" });
+const RECEIPT_STATUS = Object.freeze({ received: "received" });
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 
 /** @typedef {{ kind: "point", x: number, y: number } | { kind: "area", x: number, y: number, width: number, height: number }} FeedbackRegion */
@@ -30,6 +38,16 @@ const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{1
  */
 /** @typedef {{ id: string, comment: string, createdAt: string, status: "pending" | "sent", payload?: unknown }} FeedbackEntry */
 /** @typedef {(url: string, init: RequestInit) => Promise<Response>} FetchLike */
+
+/** @param {{ status: FeedbackEntry["status"] }} entry @returns {boolean} */
+function isPending(entry) {
+  return entry.status === FEEDBACK_STATUS.pending;
+}
+
+/** @param {{ status: FeedbackEntry["status"] }} entry @returns {boolean} */
+function isSent(entry) {
+  return entry.status === FEEDBACK_STATUS.sent;
+}
 
 /** @param {unknown} value @returns {value is number} */
 function isUnitFraction(value) {
@@ -64,10 +82,10 @@ function parseAnnotations(value, screenshots) {
     /** @type {FeedbackRegion | undefined} */
     let parsed;
     if (region !== undefined) {
-      if (!isRecord(region) || (region.kind !== "point" && region.kind !== "area"))
+      if (!isRecord(region) || !isOneOf(FEEDBACK_REGION_KINDS, region.kind))
         throw new Error("Invalid region");
       const { x, y } = region;
-      if (region.kind === "area") {
+      if (region.kind === FEEDBACK_REGION_KIND.area) {
         const { width, height } = region;
         if (
           !isUnitFraction(x) ||
@@ -103,7 +121,7 @@ function normalizeReport(value, options) {
     typeof value.email !== "string" ||
     value.email.length > 254 ||
     (value.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.email.trim())) ||
-    (value.category !== "general" && value.category !== "bug" && value.category !== "idea")
+    !isOneOf(FEEDBACK_CATEGORIES, value.category)
   )
     throw new Error("Invalid feedback");
   const screenshots = value.screenshots;
@@ -151,7 +169,7 @@ function createFeedback({ directory, home, fetch: send = fetch, diagnostics }) {
       if (!Array.isArray(entries)) throw new TypeError("The feedback outbox is not a list");
       return /** @type {FeedbackEntry[]} */ (entries);
     } catch (error) {
-      if (errorCode(error) === "ENOENT") return [];
+      if (isMissingFile(error)) return [];
       throw error;
     }
   }
@@ -190,14 +208,14 @@ function createFeedback({ directory, home, fetch: send = fetch, diagnostics }) {
         const existing = entries.find((item) => item.id === report.id);
         if (existing) {
           if (
-            existing.status === "pending" &&
+            isPending(existing) &&
             JSON.stringify(normalizeReport(existing.payload, { home })) !== JSON.stringify(report)
           ) {
             throw new Error("Retry the saved report before editing it");
           }
           return existing;
         }
-        if (entries.filter((item) => item.status === "pending").length >= 20)
+        if (entries.filter(isPending).length >= 20)
           throw new Error("Retry or remove a pending report first");
         /** @type {FeedbackEntry} */
         const added = {
@@ -214,25 +232,28 @@ function createFeedback({ directory, home, fetch: send = fetch, diagnostics }) {
         };
         entries.push(added);
         while (entries.length > 50) {
-          const index = entries.findIndex((item) => item.status === "sent");
+          const index = entries.findIndex(isSent);
           if (index < 0) break;
           entries.splice(index, 1);
         }
         return added;
       });
-      if (entry.status === "sent") return summary(entry);
+      if (isSent(entry)) return summary(entry);
       try {
         const body = JSON.stringify(entry.payload);
         const response = await send(ENDPOINT, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
+          method: HTTP_METHOD.post,
+          headers: { "Content-Type": CONTENT_TYPE.json },
           body,
           signal: AbortSignal.timeout(20000),
           redirect: "error"
         });
         if (!response.ok) return summary(entry);
         const receipt = await readJsonBody(response);
-        if (fieldOf(receipt, "id") !== report.id || fieldOf(receipt, "status") !== "received")
+        if (
+          fieldOf(receipt, "id") !== report.id ||
+          fieldOf(receipt, "status") !== RECEIPT_STATUS.received
+        )
           return summary(entry);
         return await update((entries) => {
           const saved = entries.find((item) => item.id === report.id);
@@ -258,7 +279,7 @@ function createFeedback({ directory, home, fetch: send = fetch, diagnostics }) {
       await serial;
       const entries = await read();
       for (const entry of entries) {
-        if (entry.status !== "pending") continue;
+        if (!isPending(entry)) continue;
         await submit(entry.payload).catch(() => {});
       }
     },
@@ -268,14 +289,14 @@ function createFeedback({ directory, home, fetch: send = fetch, diagnostics }) {
     },
     pendingCount: async () => {
       await serial;
-      return (await read()).filter((entry) => entry.status === "pending").length;
+      return (await read()).filter(isPending).length;
     },
     /** @param {unknown} id */
     retry: async (id) => {
       await serial;
       const entry = (await read()).find((item) => item.id === id);
       if (!entry) throw new Error("Report not found");
-      return entry.status === "sent" ? summary(entry) : submit(entry.payload);
+      return isSent(entry) ? summary(entry) : submit(entry.payload);
     },
     /** @param {unknown} id */
     remove: (id) =>
@@ -402,7 +423,7 @@ function registerFeedback({
       list: () => feedback.list(),
       submit: async (_event, value) => {
         const receipt = await feedback.submit(value);
-        if (receipt.status === "pending") outboxRetry.kick();
+        if (isPending(receipt)) outboxRetry.kick();
         return receipt;
       },
       problemLog: async () => {
@@ -435,7 +456,6 @@ function registerFeedback({
         };
         const captured = await event.sender.capturePage(area);
         if (captured.isEmpty()) throw new Error("Could not capture this area");
-        // The page in the browser pane is a native view, absent from that capture.
         const pane = await capturePane().catch(() => null);
         const image = pane
           ? withPane(captured, area, pane, require("electron").nativeImage)

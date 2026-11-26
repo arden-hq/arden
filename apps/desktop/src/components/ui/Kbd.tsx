@@ -4,9 +4,12 @@ import { shortcutKeys } from "@/lib/format/shortcut";
 
 interface KbdProps extends Omit<HTMLAttributes<HTMLElement>, "children"> {
   keys: ShortcutKeys;
-  variant?: "key" | "text";
+  variant?: KbdPropsVariant;
   joint?: boolean;
 }
+
+const KBD_PROPS_VARIANT = { key: "key", text: "text" } as const;
+type KbdPropsVariant = (typeof KBD_PROPS_VARIANT)[keyof typeof KBD_PROPS_VARIANT];
 
 export function Kbd({
   keys,
@@ -17,11 +20,11 @@ export function Kbd({
 }: KbdProps): React.JSX.Element | null {
   const caps = typeof keys === "string" ? shortcutKeys(keys) : keys;
   if (caps.length === 0) return null;
-  if (variant === "text" || joint || caps.length === 1) {
+  if (variant === KBD_PROPS_VARIANT.text || joint || caps.length === 1) {
     return (
       <kbd
         className={clsx("kbd", className)}
-        data-variant={variant === "text" ? "text" : undefined}
+        data-variant={variant === KBD_PROPS_VARIANT.text ? "text" : undefined}
         data-joint={joint || undefined}
         {...rest}
       >

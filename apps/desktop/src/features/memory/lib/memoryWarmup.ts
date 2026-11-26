@@ -6,6 +6,7 @@ import { runWhenQuiet } from "@/lib/data/whenQuiet";
 import { WORKSPACE_ROUTES } from "@/lib/navigation/workspaceRoutes";
 import { getState, useStore } from "@/stores";
 import { selectWorkingSessionIds } from "@/stores/session-sets";
+import { DOM_EXCEPTION_NAME, isAbortError } from "@/lib/dom/domErrors";
 
 const MEMORY_WARM_SETTLE_MS = 5_000;
 let memoryWarmed = false;
@@ -26,9 +27,9 @@ async function warmMemory(signal: AbortSignal): Promise<void> {
     }
     if (!signal.aborted) void WORKSPACE_ROUTES.memory.route.prepare().catch(() => undefined);
   } catch (error: unknown) {
-    if (signal.aborted) throw signal.reason ?? new DOMException("Aborted", "AbortError");
-    if (error instanceof Error && error.name === "AbortError") throw error;
-    // A warm-up that misses leaves the open to read.
+    if (signal.aborted)
+      throw signal.reason ?? new DOMException("Aborted", DOM_EXCEPTION_NAME.abortError);
+    if (isAbortError(error)) throw error;
   }
 }
 

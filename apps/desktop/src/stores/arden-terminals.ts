@@ -1,5 +1,12 @@
 import { create } from "zustand";
 import { listSessionTerminalsApi, type SessionTerminal } from "@/api/terminals";
+import { SESSION_TERMINAL_STATE } from "@/lib/protocolValues/sessions";
+
+const TERMINAL_INPUT_KEY: Readonly<Record<"carriageReturn" | "interrupt" | "delete", string>> = {
+  carriageReturn: "\r",
+  interrupt: "\u0003",
+  delete: "\u007f"
+};
 
 interface TypedInput {
   readonly command: string;
@@ -44,7 +51,10 @@ export async function refreshArdenTerminals(sessionId: string): Promise<void> {
 }
 
 export function hasRunningArdenTerminal(state: ArdenTerminalsState, sessionId: string): boolean {
-  return state.sessionId === sessionId && state.terminals.some((item) => item.state === "running");
+  return (
+    state.sessionId === sessionId &&
+    state.terminals.some((item) => item.state === SESSION_TERMINAL_STATE.running)
+  );
 }
 
 export function recordTerminalInput(
@@ -60,19 +70,19 @@ export function recordTerminalInput(
       pending: ""
     };
     for (const key of data) {
-      if (key === "\r") {
+      if (key === TERMINAL_INPUT_KEY.carriageReturn) {
         current = {
           ...current,
           entries: [...current.entries, current.pending || "⏎"],
           pending: ""
         };
-      } else if (key === "\u0003") {
+      } else if (key === TERMINAL_INPUT_KEY.interrupt) {
         current = {
           ...current,
           entries: [...current.entries, ...(current.pending ? [current.pending] : []), "⌃C"],
           pending: ""
         };
-      } else if (key === "\u007f") {
+      } else if (key === TERMINAL_INPUT_KEY.delete) {
         current = { ...current, pending: current.pending.slice(0, -1) };
       } else if (key >= " ") {
         current = { ...current, pending: current.pending + key };

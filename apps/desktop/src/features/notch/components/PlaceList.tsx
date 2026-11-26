@@ -2,7 +2,6 @@ import { NotchHome, NotchRow, NotchRows } from "@/components/layout/NotchParts";
 import type { NotchPlace } from "../lib/notchView";
 import { PlaceFace } from "./PlaceFace";
 
-/** Nothing runs: every place by its mark and its name. One press on a row opens its whole chat. */
 export function PlaceList({
   places,
   onOpen

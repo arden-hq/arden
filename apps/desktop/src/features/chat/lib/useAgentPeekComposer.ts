@@ -1,3 +1,4 @@
+import { CHILD_CHAT_PHASE } from "@/stores/peek-types";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import type { ChatApprovalMode } from "@arden-hq/protocol/chat";
 import { useMutationState } from "@/hooks/useMutationState";
@@ -6,7 +7,6 @@ import { sendChildChatDraft } from "@/actions/child-chat";
 import { sendSessionChatMessage } from "@/actions/session-chat";
 import { withAttachedFiles } from "@/features/chat/lib/composerHelpers";
 import { refreshSessionSync } from "@/session-sync/client";
-import { CHILD_CHAT_PHASE } from "@/stores/child-chat-draft";
 import { type AttachedFile } from "@/stores/composer-draft";
 import type { ChildChatDraftState } from "@/stores/peek-types";
 import type { UiMessageImage } from "@/stores/message-types";

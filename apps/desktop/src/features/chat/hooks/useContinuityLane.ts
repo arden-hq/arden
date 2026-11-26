@@ -1,3 +1,4 @@
+import type { ValueTable } from "@/lib/valueTable";
 import { after, oncePerFrame, type Cancel } from "@/lib/dom/schedule";
 import { useMemo, useRef, useState, type RefObject } from "react";
 import { sessionById } from "@/stores/session-sets";
@@ -27,6 +28,8 @@ import { mutationTouches } from "@/lib/dom/mutationTouches";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useElementBinding, useMutationObserver } from "@/lib/react/observeLayout";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { DOCUMENT_VISIBILITY_STATE } from "@/lib/desktop/bridgeValues";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 const NONE: readonly LaneRecord[] = [];
 const NO_DRAWN: readonly never[] = [];
@@ -38,8 +41,10 @@ export interface MarkerHost {
   readonly place: LanePlace;
 }
 export type NewLineAnchor = LaneRecord | MarkerHost;
+
+const MARKER_HOST_KIND: ValueTable<MarkerHost["kind"]> = { host: "host" };
 export const isHost = (anchor: NewLineAnchor): anchor is MarkerHost =>
-  "kind" in anchor && anchor.kind === "host";
+  "kind" in anchor && anchor.kind === MARKER_HOST_KIND.host;
 
 export interface ContinuityLane {
   readonly ready: boolean;
@@ -107,7 +112,7 @@ export function useContinuityLane(sessionId: string | null): ContinuityLane {
   const pin = advancePin(held, sessionId, lane, state);
   if (pin !== held) setHeld(pin);
   return {
-    ready: spaceId === null || (entry !== null && entry.phase !== "loading"),
+    ready: spaceId === null || (entry !== null && entry.phase !== LOAD_PHASE.loading),
     newLineBefore: pin.before,
     newLineLabel: pin.label,
     unseen: lane.unseen.length === 0 ? NONE : lane.unseen,
@@ -199,7 +204,7 @@ export function useAcknowledgeContinuity(
         retries = 0;
       };
       const currentPrefix = (): readonly LaneRecord[] =>
-        document.visibilityState === "visible"
+        document.visibilityState === DOCUMENT_VISIBILITY_STATE.visible
           ? seenPrefix(unseen, visibleContinuityKeys(root))
           : NONE;
       const signatureOf = (prefix: readonly LaneRecord[]): string =>

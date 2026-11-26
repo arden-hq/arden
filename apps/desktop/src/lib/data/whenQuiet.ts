@@ -1,3 +1,4 @@
+import { isAbortError } from "@/lib/dom/domErrors";
 export interface QuietMoments {
   readonly isQuiet: () => boolean;
   readonly subscribe: (listener: () => void) => () => void;
@@ -44,8 +45,7 @@ export function runWhenQuiet(
     cancelWait = unsubscribe;
     void task(controller.signal)
       .catch((error: unknown) => {
-        if (active !== controller || !(error instanceof Error) || error.name !== "AbortError")
-          return;
+        if (active !== controller || !isAbortError(error)) return;
         unsubscribe();
         active = undefined;
         awaitQuiet();

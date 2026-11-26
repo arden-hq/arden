@@ -11,8 +11,17 @@ import {
   SCRIPT_DATA_KIND,
   codeModeTraceFromData,
   type CodeModeTrace,
-  type CodeModeTraceAgent
+  type CodeModeTraceAgent,
+  CODE_MODE_TRACE_AGENT_STATUS
 } from "@/stores/code-mode";
+
+const AGENT_EXECUTION_STATUS: {
+  readonly invalidOutput: "invalid_output";
+  readonly unavailable: "unavailable";
+} = {
+  invalidOutput: "invalid_output",
+  unavailable: "unavailable"
+};
 
 export interface PeekWorkflowRun {
   itemId: string;
@@ -124,8 +133,9 @@ function settledAgents(
       return [
         {
           ...agent,
-          ...(agent.status === "running" && !isLiveWorkflowRun({ status })
-            ? { executionStatus: "unavailable" }
+          ...(agent.status === CODE_MODE_TRACE_AGENT_STATUS.running &&
+          !isLiveWorkflowRun({ status })
+            ? { executionStatus: AGENT_EXECUTION_STATUS.unavailable }
             : {})
         }
       ];
@@ -138,8 +148,8 @@ function settledAgents(
     let childStatus = session.status;
     if (selected) {
       childStatus = "failed";
-      if (selected.status === "completed") childStatus = "completed";
-      else if (selected.status === "running") childStatus = "running";
+      if (selected.status === CODE_MODE_TRACE_AGENT_STATUS.completed) childStatus = "completed";
+      else if (selected.status === CODE_MODE_TRACE_AGENT_STATUS.running) childStatus = "running";
     }
     return [
       {
@@ -148,10 +158,10 @@ function settledAgents(
         sessionRef: selected?.session_ref ?? session.session_ref,
         ...(selected?.run_id ? { runId: selected.run_id } : {}),
         executionStatus:
-          agent.executionStatus === "invalid_output"
-            ? "invalid_output"
-            : (selected?.status ?? "unavailable"),
-        status: agent.status === "failed" ? "failed" : childStatus
+          agent.executionStatus === AGENT_EXECUTION_STATUS.invalidOutput
+            ? AGENT_EXECUTION_STATUS.invalidOutput
+            : (selected?.status ?? AGENT_EXECUTION_STATUS.unavailable),
+        status: agent.status === CODE_MODE_TRACE_AGENT_STATUS.failed ? "failed" : childStatus
       }
     ];
   });
@@ -169,7 +179,7 @@ function settledAgents(
       sessionRef: session.session_ref,
       runId: selected?.run_id || null,
       reusedToolCallId: null,
-      executionStatus: selected?.status ?? "unavailable"
+      executionStatus: selected?.status ?? AGENT_EXECUTION_STATUS.unavailable
     });
   }
   return agents;

@@ -111,7 +111,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1-5);
-  margin: 0;
+  margin-block: 0;
   padding: 0;
   list-style: none;
 }
@@ -280,7 +280,7 @@
   margin: var(--space-1) 0 0;
 }
 .approval-sections[data-kind="automation"] > .layout-approval-facts {
-  margin: 0;
+  margin-block: 0;
 }
 .approval-sections[data-kind="automation"] {
   --automation-field-interior: calc(var(--field-small-pad-inline) + var(--border-width));
@@ -288,7 +288,6 @@
       --automation-field-interior
     );
   column-gap: 0;
-  margin-inline: 0;
 }
 .approval-sections[data-kind="automation"] > * {
   grid-column: 2;
@@ -411,7 +410,7 @@
 .board-capability {
   --surface-radius: var(--r-panel);
   --surface-inset: var(--space-4);
-  margin: 0;
+  margin-block: 0;
   padding: var(--card-content-inset);
 }
 .board-capability > :first-child {
@@ -425,7 +424,7 @@
   --security-choice-lead: 30px;
   --security-choice-gap: var(--space-2-5);
   --security-choice-inline: var(--space-3);
-  margin: 0;
+  margin-block: 0;
   padding: 0;
   display: grid;
   gap: var(--space-2);
@@ -451,7 +450,6 @@
   .board-capability__list .board-capability__action {
     grid-column: 2;
     justify-self: start;
-    margin-inline-start: 0;
   }
 }
 

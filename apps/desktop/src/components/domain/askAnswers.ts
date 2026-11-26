@@ -1,6 +1,7 @@
 import { questionRecord, recordKey } from "@/domain/chat/continuity";
 import { answerSaid, answerWords, type RunQuestion as Question } from "@arden-hq/protocol/runs";
 import { savedPlace } from "@/lib/format/savedIn";
+import { RUN_QUESTION_ANSWER_KIND } from "@/lib/protocolValues/runs";
 
 export const OFFER_CLOSE = "Not now";
 
@@ -11,20 +12,20 @@ export function answerText(question: Question): string {
   if (saved) return `Saved ${savedPlace(saved)}`;
   const said = answerSaid(question.content.choices, answer);
   if (said !== undefined) return answerWords(said);
-  if (answer.kind === "hold") return "Kept on hold";
+  if (answer.kind === RUN_QUESTION_ANSWER_KIND.hold) return "Kept on hold";
   return question.permission_offer === null ? "Skipped" : OFFER_CLOSE;
 }
 
 export function chosenIds(question: Question): readonly string[] {
   const answer = question.resolution?.answer;
   switch (answer?.kind) {
-    case "choice":
+    case RUN_QUESTION_ANSWER_KIND.choice:
       return [answer.choice_id];
-    case "choices":
+    case RUN_QUESTION_ANSWER_KIND.choices:
       return answer.choice_ids;
-    case "text":
-    case "hold":
-    case "dismiss":
+    case RUN_QUESTION_ANSWER_KIND.text:
+    case RUN_QUESTION_ANSWER_KIND.hold:
+    case RUN_QUESTION_ANSWER_KIND.dismiss:
     case undefined:
       return [];
   }

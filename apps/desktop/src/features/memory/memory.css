@@ -283,7 +283,7 @@
   color: var(--ink-soft);
 }
 .memory-surface .mw-empty-workspace h1 {
-  margin: 0;
+  margin-block: 0;
   color: var(--ink);
   font-size: var(--text-section);
   font-weight: var(--weight-semibold);
@@ -291,7 +291,7 @@
   text-wrap: balance;
 }
 .memory-surface .mw-empty-workspace p {
-  margin: 0;
+  margin-block: 0;
   color: var(--muted);
   font-size: var(--text-body);
   line-height: var(--leading-body);
@@ -325,7 +325,7 @@
 }
 
 .memory-surface .mw-note-title {
-  margin: 0;
+  margin-block: 0;
   color: var(--ink);
   font: var(--type-display-title);
   letter-spacing: var(--tracking-title);
@@ -353,7 +353,7 @@
   bottom: 3rem;
   width: var(--mw-ctx-w);
   min-width: 0;
-  margin: 0;
+  margin-block: 0;
   display: block;
   overflow: visible;
   color: var(--ink-soft);
@@ -423,7 +423,7 @@
 
 .wiki-rename-sheet__current {
   max-width: 65ch;
-  margin: 0;
+  margin-block: 0;
   color: var(--muted);
   font-size: var(--text-body);
   line-height: var(--leading-body);

@@ -1,3 +1,4 @@
+import type { ValueTable } from "@/lib/valueTable";
 import { useCallback, useRef, useState } from "react";
 import { useMirror } from "@/lib/react/useMirror";
 import { useLatest } from "@/lib/react/useLatest";
@@ -5,7 +6,7 @@ import { attempt } from "@arden-hq/std/attempt";
 import { readStored, writeStored } from "@/lib/data/storage";
 import { useShortcut } from "@/lib/shell/shortcutLayer";
 import { feedbackBridge } from "@/lib/desktop/bridge";
-import { createPortal } from "react-dom";
+import { Portal } from "@/components/ui/Portal";
 import { AnimatePresence, useReducedMotionConfig } from "motion/react";
 import { useExitDeadline } from "@/lib/motion/presence";
 import { Button } from "@/components/ui/Button";
@@ -34,7 +35,7 @@ import {
   type FeedbackDraft,
   type Region
 } from "./model";
-import "./feedback.css";
+import "@/features/feedback/feedback.css";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { ICON } from "@/lib/theme/icons";
 import { FeedbackBody } from "@/components/layout/FeedbackLayout";
@@ -43,13 +44,28 @@ import { useOnMount } from "@/lib/react/useOnMount";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
 import { SwapBranch } from "./FeedbackSwap";
 import { FeedbackReviewForm } from "./FeedbackReviewForm";
+import { FEEDBACK_RECEIPT_STATUS } from "@/features/feedback/model";
 
 const draftKey = "arden.feedback.draft.v3";
-type Phase = "closed" | "capturing" | "review" | "editing" | "sent" | "queued";
+const PHASE = {
+  closed: "closed",
+  capturing: "capturing",
+  review: "review",
+  editing: "editing",
+  sent: "sent",
+  queued: "queued"
+} as const;
+type Phase = (typeof PHASE)[keyof typeof PHASE];
 type Operation =
   | { kind: "idle" }
   | { kind: "busy"; label: string }
   | { kind: "error"; message: string };
+
+const OPERATION_KIND: ValueTable<Operation["kind"]> = {
+  error: "error",
+  busy: "busy",
+  idle: "idle"
+};
 
 export function FeedbackPanel(): React.JSX.Element | null {
   const [phase, setPhase] = useState<Phase>("closed");
@@ -83,7 +99,7 @@ export function FeedbackPanel(): React.JSX.Element | null {
   const nested = useHasBlockingOverlay();
   const image = draft.captures[capture];
   const [shown, setShown] = useState<Phase>(phase);
-  if (shown !== phase && phase !== "sent" && phase !== "queued") setShown(phase);
+  if (shown !== phase && phase !== PHASE.sent && phase !== PHASE.queued) setShown(phase);
   const bodyExit = useExitDeadline(phase, shown !== phase, ROUTE_FADE_TRANSITION.duration, () =>
     setShown(phase)
   );
@@ -98,13 +114,18 @@ export function FeedbackPanel(): React.JSX.Element | null {
     opener.current?.focus();
   }, []);
   const escape = useCallback(() => {
-    if (phase === "editing") setPhase("review");
+    if (phase === PHASE.editing) setPhase("review");
     else if (note !== undefined) setNote(undefined);
     else close();
   }, [close, note, phase]);
-  const overlayLayer = useOverlayLayer(panel, phase !== "closed" && phase !== "capturing", escape, {
-    blocksInput: false
-  });
+  const overlayLayer = useOverlayLayer(
+    panel,
+    phase !== PHASE.closed && phase !== PHASE.capturing,
+    escape,
+    {
+      blocksInput: false
+    }
+  );
   useMirror(draft, (next) => setSaved(writeStored(draftKey, next)));
   const takeCapture = useCallback(async () => {
     if (!bridge || busyCapture.current) return;
@@ -153,7 +174,7 @@ export function FeedbackPanel(): React.JSX.Element | null {
         .then((receipts) =>
           Promise.all(
             receipts
-              .filter((receipt) => receipt.status === "pending")
+              .filter((receipt) => receipt.status === FEEDBACK_RECEIPT_STATUS.pending)
               .map((receipt) => bridge.retry(receipt.id))
           )
         )
@@ -162,7 +183,9 @@ export function FeedbackPanel(): React.JSX.Element | null {
     else setCapture((value) => Math.min(value, Math.max(0, draft.captures.length - 1)));
   }
   useEventListener(window, "arden:feedback", open);
-  useFocusWhen(phase === "review" && !image && note === undefined, () => message.current?.focus());
+  useFocusWhen(phase === PHASE.review && !image && note === undefined, () =>
+    message.current?.focus()
+  );
   useFocusWhen(replyOpen, () => {
     if (replyOpenedWithDraft.current) replyOpenedWithDraft.current = false;
     else emailField.current?.focus();
@@ -233,7 +256,7 @@ export function FeedbackPanel(): React.JSX.Element | null {
         setCapture(0);
         setNote(undefined);
         setReplyOpen(false);
-        setPhase(receipt.status === "sent" ? "sent" : "queued");
+        setPhase(receipt.status === FEEDBACK_RECEIPT_STATUS.sent ? "sent" : "queued");
         setOperation({ kind: "idle" });
       })
       .catch((error: unknown) => {
@@ -248,22 +271,22 @@ export function FeedbackPanel(): React.JSX.Element | null {
   useShortcut(
     "sendFeedback",
     (event) => {
-      if (!sendable || operation.kind === "busy") return false;
+      if (!sendable || operation.kind === OPERATION_KIND.busy) return false;
       event.preventDefault();
       void send();
       return true;
     },
-    phase === "review"
+    phase === PHASE.review
   );
-  if (phase === "closed" || phase === "capturing") return null;
-  const busy = operation.kind === "busy";
-  const composing = phase === "review" || phase === "editing";
+  if (phase === PHASE.closed || phase === PHASE.capturing) return null;
+  const busy = operation.kind === OPERATION_KIND.busy;
+  const composing = phase === PHASE.review || phase === PHASE.editing;
   let placeholder = "Write your feedback…";
   if (draft.notes.length) placeholder = "Anything else?";
   else if (image) placeholder = "Write your feedback, or click the screen to mark a spot";
-  return createPortal(
-    <>
-      {shown === "review" && image && (
+  return (
+    <Portal>
+      {shown === PHASE.review && image && (
         <FeedbackCanvas
           image={image}
           capture={capture}
@@ -285,19 +308,18 @@ export function FeedbackPanel(): React.JSX.Element | null {
           data-phase={shown}
           data-overlay-depth={nested ? "nested" : "page"}
           data-feedback-ui
-          role="dialog"
+          dialog
           aria-label="Feedback"
-          aria-modal="false"
           initial={reducedMotion ? false : POSE_PORTALED_POPOVER_IN}
           animate={POSE_PORTALED_POPOVER_VISIBLE}
           transition={POPOVER_ENTER_TRANSITION}
         >
-          <FeedbackBody ref={body} compact={shown === "sent" || shown === "queued"}>
-            {shown !== "sent" && shown !== "queued" && (
+          <FeedbackBody ref={body} compact={shown === PHASE.sent || shown === PHASE.queued}>
+            {shown !== PHASE.sent && shown !== PHASE.queued && (
               <CardHead
                 title={
                   <h2 className="feedback-panel__title chat-card-title">
-                    {shown === "editing" && (
+                    {shown === PHASE.editing && (
                       <Button
                         iconOnly
                         size="xs"
@@ -307,7 +329,7 @@ export function FeedbackPanel(): React.JSX.Element | null {
                         <ArrowLeft size={ICON.SM} />
                       </Button>
                     )}
-                    {shown === "editing" ? "Screenshot" : "Feedback"}
+                    {shown === PHASE.editing ? "Screenshot" : "Feedback"}
                   </h2>
                 }
                 trail={
@@ -317,9 +339,6 @@ export function FeedbackPanel(): React.JSX.Element | null {
                 }
               />
             )}
-            {/* The body carries one reading at a time: the composer, the editor, or
-            the confirmation. Each waits for the last to leave, and the panel is
-            already open when they trade, so nothing animates on the first paint. */}
             <AnimatePresence
               mode="wait"
               initial={false}
@@ -327,11 +346,11 @@ export function FeedbackPanel(): React.JSX.Element | null {
               key={bodyExit.generation}
               onExitComplete={bodyExit.onExitComplete}
             >
-              {(phase === "sent" || phase === "queued") && (
+              {(phase === PHASE.sent || phase === PHASE.queued) && (
                 <Reveal key="success" className="feedback-success">
                   <Check size={ICON.SM} />
                   <p role="status">
-                    {phase === "sent"
+                    {phase === PHASE.sent
                       ? "Thanks, it’s with us."
                       : "Saved. We’ll send it when you’re online."}
                   </p>
@@ -343,7 +362,7 @@ export function FeedbackPanel(): React.JSX.Element | null {
                   </Button>
                 </Reveal>
               )}
-              {phase === "editing" && image && (
+              {phase === PHASE.editing && image && (
                 <SwapBranch key="editing">
                   <ScreenshotEditor
                     image={image}
@@ -353,7 +372,7 @@ export function FeedbackPanel(): React.JSX.Element | null {
                   />
                 </SwapBranch>
               )}
-              {phase !== "sent" && phase !== "queued" && phase !== "editing" && (
+              {phase !== PHASE.sent && phase !== PHASE.queued && phase !== PHASE.editing && (
                 <SwapBranch
                   key="review"
                   form
@@ -374,7 +393,7 @@ export function FeedbackPanel(): React.JSX.Element | null {
                     setReplyOpen={setReplyOpen}
                     emailField={emailField}
                     message={message}
-                    busyLabel={operation.kind === "busy" ? operation.label : undefined}
+                    busyLabel={operation.kind === OPERATION_KIND.busy ? operation.label : undefined}
                     change={change}
                     selectCapture={(index) => {
                       setCapture(index);
@@ -390,7 +409,7 @@ export function FeedbackPanel(): React.JSX.Element | null {
                 </SwapBranch>
               )}
             </AnimatePresence>
-            {shown === "review" && image && draft.notes.length >= MAX_NOTES && (
+            {shown === PHASE.review && image && draft.notes.length >= MAX_NOTES && (
               <InlineError tone="muted">
                 That’s the {MAX_NOTES} comments one report carries
               </InlineError>
@@ -401,11 +420,12 @@ export function FeedbackPanel(): React.JSX.Element | null {
             {composing && !bridge && (
               <InlineError tone="muted">Restart Arden to send feedback.</InlineError>
             )}
-            {operation.kind === "error" && <InlineError>{operation.message}</InlineError>}
+            {operation.kind === OPERATION_KIND.error && (
+              <InlineError>{operation.message}</InlineError>
+            )}
           </FeedbackBody>
         </PopoverPanel>
       </OverlayLayerScope>
-    </>,
-    document.body
+    </Portal>
   );
 }

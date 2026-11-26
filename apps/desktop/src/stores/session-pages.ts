@@ -6,9 +6,11 @@ import type { SessionListItem } from "@/api/types";
 import { getState, useStore } from "@/stores";
 import { isPrimarySessionSuppressed } from "@/stores/suppressed-sessions";
 import { userErrorText } from "@/lib/format/userErrorText";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 export type SessionPageKey = "recent" | `space:${string}`;
 type PageStatus = { kind: "idle" | "loading" | "ready" } | { kind: "error"; message: string };
+
 export interface SessionPageSnapshot {
   readonly status: PageStatus;
   readonly loaded: boolean;
@@ -19,6 +21,9 @@ interface Entry {
   readonly listeners: Set<() => void>;
   request: Promise<void> | null;
 }
+
+const MODE = { next: "next", refresh: "refresh" } as const;
+type Mode = (typeof MODE)[keyof typeof MODE];
 
 class SessionPages {
   private readonly entries = new Map<SessionPageKey, Entry>();
@@ -51,13 +56,13 @@ class SessionPages {
     };
   }
 
-  load(key: SessionPageKey, mode: "next" | "refresh" = "next"): Promise<void> {
+  load(key: SessionPageKey, mode: Mode = "next"): Promise<void> {
     const entry = this.entry(key);
     if (entry.request) return entry.request;
     const before = entry.snapshot;
-    if (mode === "next" && before.loaded && before.cursor === null) return Promise.resolve();
+    if (mode === MODE.next && before.loaded && before.cursor === null) return Promise.resolve();
     const baseline = this.readRows();
-    const cursor = mode === "next" ? before.cursor : null;
+    const cursor = mode === MODE.next ? before.cursor : null;
     const options: SessionListOptions = {
       scope: "primary",
       limit: 64,
@@ -82,7 +87,7 @@ class SessionPages {
         return {
           loaded: true,
           status: { kind: "ready" },
-          cursor: mode === "refresh" && before.loaded ? before.cursor : page.nextCursor
+          cursor: mode === MODE.refresh && before.loaded ? before.cursor : page.nextCursor
         } satisfies SessionPageSnapshot;
       })
       .catch((error: unknown) => {
@@ -138,7 +143,12 @@ export function useSessionPage(key: SessionPageKey, remaining: number): SessionP
   const read = useCallback(() => sessionPages.snapshot(key), [key]);
   const page = useSyncExternalStore(subscribe, read);
   useAsyncWork(() => {
-    if (!connected || page.status.kind === "loading" || page.status.kind === "error") return;
+    if (
+      !connected ||
+      page.status.kind === LOAD_PHASE.loading ||
+      page.status.kind === LOAD_PHASE.error
+    )
+      return;
     if (!page.loaded || (page.cursor && remaining <= 10)) void sessionPages.load(key);
   }, [connected, key, page, remaining]);
   return page;
@@ -147,7 +157,7 @@ export function useSessionPage(key: SessionPageKey, remaining: number): SessionP
 export function useSessionPageOnOpen(key: SessionPageKey | undefined, open: boolean): void {
   const connected = useStore((state) => state.connected);
   useAsyncWork(() => {
-    if (key && open && connected && sessionPages.snapshot(key).status.kind === "error") {
+    if (key && open && connected && sessionPages.snapshot(key).status.kind === LOAD_PHASE.error) {
       void sessionPages.load(key, "refresh");
     }
   }, [connected, key, open]);

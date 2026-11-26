@@ -1,6 +1,12 @@
+export const DAEMON_ACCESS_STATUS = { ready: "ready", unavailable: "unavailable" } as const;
+
 export type DaemonAccess =
-  | { readonly status: "ready"; readonly serverUrl: string; readonly capability: string }
-  | { readonly status: "unavailable"; readonly message: string };
+  | {
+      readonly status: typeof DAEMON_ACCESS_STATUS.ready;
+      readonly serverUrl: string;
+      readonly capability: string;
+    }
+  | { readonly status: typeof DAEMON_ACCESS_STATUS.unavailable; readonly message: string };
 
 export interface DaemonAccessBridge {
   readonly access: () => Promise<DaemonAccess>;
@@ -48,25 +54,6 @@ export function daemonHeaders(capability: string, body?: string): Record<string,
     : { [DAEMON_CAPABILITY_HEADER]: capability, "content-type": "application/json" };
 }
 
-/**
- * No redirects, no cookies. The cache mode stays the default: the daemon's
- * responses carry no validators, so nothing is reused, and any other mode
- * makes Chromium skip its preflight cache and preflight every request.
- */
-export const DAEMON_FETCH_INIT = {
-  redirect: "error",
-  credentials: "omit"
-} as const satisfies RequestInit;
+export const DAEMON_FETCH_INIT: RequestInit = { redirect: "error", credentials: "omit" };
 
-/**
- * Event streams stay open, and Chromium allows six HTTP/1.1 sockets per pool,
- * so they must not share the API reads' pool. A pool is keyed by host, port
- * and credentials mode, so streams send credentials (the daemon sets no
- * cookies) and reads do not. Never split them by host name: `localhost`
- * reaches `[::1]` first, where another process can listen on the daemon's
- * port and collect the capability.
- */
-export const DAEMON_STREAM_FETCH_INIT = {
-  redirect: "error",
-  credentials: "include"
-} as const satisfies RequestInit;
+export const DAEMON_STREAM_FETCH_INIT: RequestInit = { redirect: "error", credentials: "include" };

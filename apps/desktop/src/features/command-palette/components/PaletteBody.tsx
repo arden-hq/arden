@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef } from "react";
 import { emptyLineClass } from "@/components/ui/emptyLineClass";
-import { Command } from "cmdk";
+import { PaletteCommand as Command } from "@/components/ui/PaletteCommand";
 import { PaletteBreadcrumbs } from "@/components/ui/PaletteBreadcrumbs";
 import { Row } from "@/features/command-palette/components/Row";
 import { filterEntries, groupBySection } from "@/lib/menu/commandEntries/filter";
@@ -14,7 +14,10 @@ import {
   spaceActionsOffered,
   type SpaceActionContext,
   type SpaceActionTarget,
-  type SpaceOfferedAction
+  type SpaceOfferedAction,
+  SPACE_ACTION_AVAILABILITY_STATE,
+  SPACE_ACTION_KIND,
+  SPACE_PANEL
 } from "@/domain/space/spaceActions";
 import { formatRelativePast } from "@/lib/format/format";
 import { useStore } from "@/stores";
@@ -35,6 +38,7 @@ import {
 import { chatName } from "@/domain/chat/sessionPresentation";
 import { useScrollFade } from "@/components/ui/scrollFade";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
+import { KEY } from "@/lib/dom/keys";
 
 const LIST_ID = "command-palette-listbox";
 const optionId = (entryId: string) => `${LIST_ID}-opt-${entryId}`;
@@ -44,7 +48,7 @@ function spacePaletteRow(
   space: SpaceActionTarget,
   chats: readonly SessionListItem[]
 ): CommandEntry | null {
-  if (action.availability.state === "disabled") return null;
+  if (action.availability.state === SPACE_ACTION_AVAILABILITY_STATE.disabled) return null;
   const shared = {
     id: `space-action:${action.id}`,
     section: "suggested" as const,
@@ -55,17 +59,18 @@ function spacePaletteRow(
     search: `${action.keywords.join(" ")} ${space.title.toLowerCase()}`
   };
   switch (action.kind) {
-    case "destination":
-    case "async":
+    case SPACE_ACTION_KIND.destination:
+    case SPACE_ACTION_KIND.async:
       return {
         ...shared,
-        shortcut: action.kind === "async" ? action.trailing?.keys.join("") : undefined,
+        shortcut:
+          action.kind === SPACE_ACTION_KIND.async ? action.trailing?.keys.join("") : undefined,
         run: () => performSpaceAction(action, space)
       };
-    case "inline-edit":
+    case SPACE_ACTION_KIND.inlineEdit:
       return { ...shared, run: () => askToRenameSpace(space) };
-    case "panel":
-      return action.panel === "chats"
+    case SPACE_ACTION_KIND.panel:
+      return action.panel === SPACE_PANEL.chats
         ? { ...shared, children: () => spaceChatsView(space, chats) }
         : null;
   }
@@ -271,7 +276,7 @@ export function PaletteBody({
             value={query}
             onValueChange={changeQuery}
             onKeyDown={(e) => {
-              if (e.key === "Backspace" && query.length === 0 && liveCrumbs.length > 0) {
+              if (e.key === KEY.backspace && query.length === 0 && liveCrumbs.length > 0) {
                 e.preventDefault();
                 popCrumb();
                 return;
@@ -284,8 +289,6 @@ export function PaletteBody({
         </div>
       </div>
 
-      {/* cmdk owns list semantics and selection; Arden keeps its ranked filter
-          and nested-view direction. */}
       <Command.List ref={listRef} id={LIST_ID} className="picker-layout__results scroll-thin">
         <div>
           {filtered.length === 0 ? (

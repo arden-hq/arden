@@ -1,9 +1,13 @@
 const { isRecord } = require("./unknown.cjs");
 const { BrowserToolHostError } = require("./browser-tool-errors.cjs");
 
+const BROWSER_SCOPE_KIND = Object.freeze({ home: "home", space: "space" });
+
 /** @param {import("@arden-hq/protocol/browser-scope").BrowserScope} scope */
 function scopeKey(scope) {
-  return scope.kind === "home" ? "home" : `space:${scope.spaceId}`;
+  return scope.kind === BROWSER_SCOPE_KIND.home
+    ? BROWSER_SCOPE_KIND.home
+    : `space:${scope.spaceId}`;
 }
 
 /** @param {unknown} value @returns {import("@arden-hq/protocol/browser-scope").BrowserScopeSnapshot} */
@@ -20,16 +24,16 @@ function parseScopeSnapshot(value) {
       /** @returns {id is string} */ (id) => typeof id === "string" && id.length > 0
     );
     if (sessionIds.length === value.sessionIds.length) {
-      if (value.scope.kind === "home")
-        return { revision: value.revision, scope: { kind: "home" }, sessionIds };
+      if (value.scope.kind === BROWSER_SCOPE_KIND.home)
+        return { revision: value.revision, scope: { kind: BROWSER_SCOPE_KIND.home }, sessionIds };
       if (
-        value.scope.kind === "space" &&
+        value.scope.kind === BROWSER_SCOPE_KIND.space &&
         typeof value.scope.spaceId === "string" &&
         value.scope.spaceId.length > 0
       ) {
         return {
           revision: value.revision,
-          scope: { kind: "space", spaceId: value.scope.spaceId },
+          scope: { kind: BROWSER_SCOPE_KIND.space, spaceId: value.scope.spaceId },
           sessionIds
         };
       }

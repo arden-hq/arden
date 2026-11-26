@@ -17,9 +17,12 @@ export function codeModeCallsFromToolResultData(data: unknown): ReadonlyArray<st
   return names;
 }
 
+const STATE = { running: "running", done: "done" } as const;
+type State = (typeof STATE)[keyof typeof STATE];
+
 export function codeModeCallSummary(
   calls: ReadonlyArray<string> | undefined,
-  state: "running" | "done"
+  state: State
 ): string | undefined {
   if (!calls || calls.length === 0) return undefined;
   const kinds = new Map<string, { verb: string; noun: string | null; count: number }>();
@@ -35,7 +38,7 @@ export function codeModeCallSummary(
       noun === null
         ? `${verb}${count > 1 ? ` ×${count}` : ""}`
         : `${verb.split(" ")[0]} ${countOf(count, noun)}`;
-    return state === "running" ? runningVerb(done) : done;
+    return state === STATE.running ? runningVerb(done) : done;
   });
   const shown = phrases.slice(0, SUMMARY_KINDS);
   const more = phrases.length - shown.length;
@@ -71,8 +74,16 @@ export interface CodeModeTraceAgent {
   index: number;
   label: string;
   mode: NonNullable<ScriptAgent["mode"]>;
-  status: "running" | "completed" | "failed";
+  status: CodeModeTraceAgentStatus;
 }
+
+export const CODE_MODE_TRACE_AGENT_STATUS = {
+  running: "running",
+  completed: "completed",
+  failed: "failed"
+} as const;
+type CodeModeTraceAgentStatus =
+  (typeof CODE_MODE_TRACE_AGENT_STATUS)[keyof typeof CODE_MODE_TRACE_AGENT_STATUS];
 
 interface DetachedScript {
   workflowRef: string;
@@ -90,11 +101,17 @@ export interface CodeModeTrace {
 
 // oxlint-disable-next-line arden/source-contracts -- data tags that share the tools' names, not a tool check
 export const SCRIPT_DATA_KIND = { script: "code_mode", workflow: "dynamic_workflow" } as const;
+type ScriptDataKind = (typeof SCRIPT_DATA_KIND)[keyof typeof SCRIPT_DATA_KIND];
+const SCRIPT_DATA_KINDS: ReadonlySet<unknown> = new Set(Object.values(SCRIPT_DATA_KIND));
+
+function isScriptDataKind(value: unknown): value is ScriptDataKind {
+  return SCRIPT_DATA_KINDS.has(value);
+}
 
 export function codeModeTraceFromData(data: unknown): CodeModeTrace | undefined {
   if (!isRecord(data)) return undefined;
   const kind = data["kind"];
-  if (kind !== SCRIPT_DATA_KIND.script && kind !== SCRIPT_DATA_KIND.workflow) return undefined;
+  if (!isScriptDataKind(kind)) return undefined;
   const detachedData = kind === SCRIPT_DATA_KIND.workflow ? data : data["detached"];
   const detached = detachedData === undefined ? null : detachedScript(detachedData);
   if (detachedData !== undefined && detached === null) return undefined;
@@ -204,8 +221,10 @@ function traceAgent(value: unknown): CodeModeTraceAgent[] {
   ];
 }
 
-function isRunStatus(value: unknown): value is "running" | "completed" | "failed" {
-  return value === "running" || value === "completed" || value === "failed";
+const RUN_STATUSES: ReadonlySet<unknown> = new Set(Object.values(CODE_MODE_TRACE_AGENT_STATUS));
+
+function isRunStatus(value: unknown): value is CodeModeTraceAgentStatus {
+  return RUN_STATUSES.has(value);
 }
 
 function stringArray(value: unknown): string[] {

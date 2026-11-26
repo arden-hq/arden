@@ -1,12 +1,11 @@
 import { useAfterFrames } from "@/lib/react/useFrames";
-import { isMenuKey, menuAtPointer, menuAtRow } from "@/components/ui/rowMenu";
 import { useCallback, useRef, useState } from "react";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useMirror } from "@/lib/react/useMirror";
 import { readStoredText, writeStoredText } from "@/lib/data/storage";
 import { useStore } from "@/stores";
-import { panelOf } from "@/stores/workspace";
+import { panelOf, WORKSPACE_PANEL } from "@/stores/workspace";
 import { isAppSettingsTab } from "@/lib/navigation/appDestination";
 import { copyLinkEntry } from "@/lib/menu/menuEntries";
 import { fetchServerConfig } from "@/actions/server";
@@ -21,6 +20,7 @@ import { useTabDirection } from "@/components/ui/useTabDirection";
 import { ContextMenu, type ContextMenuPosition } from "@/components/ui/ContextMenu";
 import "@/features/settings/settings.css";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import {
   SETTINGS_NAV_GROUPS,
   SETTINGS_TABS,
@@ -52,7 +52,7 @@ function loadLastTab(): TabId | null {
 
 export function SettingsModal(): React.JSX.Element {
   const requestedTab = useStore((s) => panelOf(s.workspace, "settings")?.tab ?? null);
-  const open = useStore((s) => s.workspace?.panel === "settings");
+  const open = useStore((s) => s.workspace?.panel === WORKSPACE_PANEL.settings);
   const closePanel = useStore((s) => s.closePanel);
   const closeSettings = useCallback(() => closePanel("settings"), [closePanel]);
   const contentRef = useRef<HTMLElement>(null);
@@ -87,7 +87,7 @@ export function SettingsModal(): React.JSX.Element {
       <div className="board-settings">
         <aside className="settings-nav flex flex-col overflow-hidden">
           <SurfaceHead title="Settings" row />
-          <EdgeScroll className="settings-nav-scroll scroll-thin" data-surface-line="surface">
+          <EdgeScroll look={EDGE_SCROLL_LOOK.navigation} data-surface-line="surface">
             <Tabs
               value={active}
               onChange={selectSection}
@@ -100,35 +100,16 @@ export function SettingsModal(): React.JSX.Element {
                   {group.tabs.map((tab) => {
                     const Icon = tab.icon;
                     return (
-                      <div
+                      <TabItem
                         key={tab.id}
-                        className="contents"
-                        onContextMenu={(event) => {
-                          event.preventDefault();
-                          const trigger =
-                            event.target instanceof Element
-                              ? event.target.closest<HTMLElement>('[role="tab"]')
-                              : null;
-                          if (trigger) openNavContextMenu(tab.id, menuAtPointer(event, trigger));
-                        }}
-                        onKeyDown={(event) => {
-                          if (!isMenuKey(event)) return;
-                          const trigger =
-                            event.target instanceof Element
-                              ? event.target.closest<HTMLElement>('[role="tab"]')
-                              : null;
-                          if (!trigger) return;
-                          event.preventDefault();
-                          openNavContextMenu(tab.id, menuAtRow(trigger));
-                        }}
+                        value={tab.id}
+                        onMenu={(at) => openNavContextMenu(tab.id, at)}
                       >
-                        <TabItem value={tab.id}>
-                          <span className="grid h-4 w-4 shrink-0 place-items-center">
-                            <Icon size={ICON.LG} />
-                          </span>
-                          <span className="truncate">{tab.label}</span>
-                        </TabItem>
-                      </div>
+                        <span className="grid h-4 w-4 shrink-0 place-items-center">
+                          <Icon size={ICON.LG} />
+                        </span>
+                        <span className="truncate">{tab.label}</span>
+                      </TabItem>
                     );
                   })}
                 </TabsGroup>

@@ -1,6 +1,9 @@
 import clsx from "clsx";
 import { AddBtn, RemoveBtn } from "@/features/settings/components/mcp/atoms";
-import type { McpSecretDraft } from "@/features/settings/components/mcp/payload";
+import {
+  type McpSecretDraft,
+  MCP_SECRET_DRAFT_KIND
+} from "@/features/settings/components/mcp/payload";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 
@@ -72,7 +75,7 @@ export function SecretEditor({
   return (
     <div className="grid gap-1.5">
       {drafts.map((draft, index) =>
-        draft.kind === "retain" ? (
+        draft.kind === MCP_SECRET_DRAFT_KIND.retain ? (
           <div
             key={`${draft.name}:${index}`}
             className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-1.5"

@@ -10,6 +10,7 @@ import {
   type ReactNode,
   type RefObject
 } from "react";
+import { KEY } from "@/lib/dom/keys";
 
 export type ScrimTone = "default" | "media";
 
@@ -100,9 +101,6 @@ function topSharedScrimTone(): ScrimTone {
   return lastScrimTone;
 }
 
-/** Any portaled overlay at all. The browser pane subscribes to this to freeze
- *  its native web view to a still (paneFreeze.ts), since the view otherwise
- *  paints above ALL renderer DOM and swallows anything overlapping its rectangle. */
 function hasAnyOverlay(): boolean {
   return stack.length > 0;
 }
@@ -188,9 +186,6 @@ function hideDismissed(element: HTMLElement): void {
   if (!dismissedStyle.has(element))
     dismissedStyle.set(element, { visibility: element.style.visibility, inert: element.inert });
   element.style.visibility = "hidden";
-  // `inert`, not aria-hidden: the layer can still hold focus (the menu item
-  // that opened the takeover), and aria-hidden over focus is refused.
-  // Inert also moves that focus out.
   element.inert = true;
 }
 
@@ -314,7 +309,7 @@ function escapeLayer(): OverlayEntry | undefined {
 }
 
 function onKeyDown(event: KeyboardEvent): void {
-  if (event.key !== "Escape") return;
+  if (event.key !== KEY.escape) return;
   const top = escapeLayer();
   if (!top) return;
   if (claimsEscape(event.target, top)) return;
@@ -325,7 +320,7 @@ function onKeyDown(event: KeyboardEvent): void {
 }
 
 function onEscapeUnclaimed(event: KeyboardEvent): void {
-  if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+  if (event.key !== KEY.escape || event.defaultPrevented || event.isComposing) return;
   const top = escapeLayer();
   if (!top || top.dismissDisabled) return;
   if (ownsPress(top, event.target instanceof Node ? event.target : null)) return;

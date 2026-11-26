@@ -18,7 +18,15 @@ import { ariaShortcut } from "@/lib/format/shortcut";
 import { Kbd } from "@/components/ui/Kbd";
 import { ICON } from "@/lib/theme/icons";
 
-type ButtonVariant = "primary" | "secondary" | "ghost" | "quiet" | "danger";
+const BUTTON_VARIANT = {
+  primary: "primary",
+  secondary: "secondary",
+  ghost: "ghost",
+  quiet: "quiet",
+  danger: "danger",
+  bare: "bare"
+} as const;
+type ButtonVariant = (typeof BUTTON_VARIANT)[keyof typeof BUTTON_VARIANT];
 type ButtonSize = "2xs" | "xs" | "sm" | "md" | "lg";
 type IconTone = "muted" | "faint" | "primary" | "secondary";
 type ButtonIcon = ArdenIcon | ReactElement;
@@ -29,13 +37,13 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   tone?: "danger" | "accent" | undefined;
   size?: ButtonSize | undefined;
   animateLabelWidth?: boolean | undefined;
-  textRole?: "metadata" | "inline" | "add" | "toolbar" | undefined;
+  textRole?: ButtonPropsTextRole | undefined;
   leadingIcon?: ButtonIcon | undefined;
   trailingIcon?: ButtonIcon | undefined;
   active?: boolean | undefined;
   children?: ReactNode | undefined;
   iconOnly?: boolean | undefined;
-  iconFootprint?: "inline" | "row" | "padded" | undefined;
+  iconFootprint?: ButtonPropsIconFootprint | undefined;
   iconTone?: IconTone | undefined;
   shape?: "square" | "circle" | undefined;
   danger?: boolean | undefined;
@@ -49,6 +57,18 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   tooltipDisabled?: boolean | undefined;
   tooltipOpen?: boolean | undefined;
 }
+
+const BUTTON_PROPS_ICON_FOOTPRINT = { inline: "inline", row: "row", padded: "padded" } as const;
+type ButtonPropsIconFootprint =
+  (typeof BUTTON_PROPS_ICON_FOOTPRINT)[keyof typeof BUTTON_PROPS_ICON_FOOTPRINT];
+
+const BUTTON_PROPS_TEXT_ROLE = {
+  metadata: "metadata",
+  inline: "inline",
+  add: "add",
+  toolbar: "toolbar"
+} as const;
+type ButtonPropsTextRole = (typeof BUTTON_PROPS_TEXT_ROLE)[keyof typeof BUTTON_PROPS_TEXT_ROLE];
 
 const BUTTON_ICON_PX = ICON.MD;
 
@@ -91,7 +111,8 @@ export function Button({
   onClick,
   ...rest
 }: ButtonProps): React.JSX.Element {
-  const widthRef = useLabelWidth<HTMLButtonElement>(animateLabelWidth);
+  const bare = variant === BUTTON_VARIANT.bare;
+  const widthRef = useLabelWidth<HTMLButtonElement>(animateLabelWidth && !bare);
   const [cutRef, whole] = useTruncatedWithin<HTMLButtonElement>(
     typeof children === "string" ? children : ""
   );
@@ -108,11 +129,25 @@ export function Button({
   const cut = !iconOnly && !tipped && whole !== null;
   const pressed = active || undefined;
   const content =
-    textRole === "toolbar" ? (
+    textRole === BUTTON_PROPS_TEXT_ROLE.toolbar ? (
       <span className="arden-button__toolbar-label">{children}</span>
     ) : (
       children
     );
+  if (bare) {
+    const plain = (
+      <button
+        ref={widthRef}
+        type={type ?? "button"}
+        className={className}
+        onClick={onClick}
+        {...rest}
+      >
+        {children}
+      </button>
+    );
+    return title === undefined ? plain : <Tooltip label={title}>{plain}</Tooltip>;
+  }
   const press: ButtonHTMLAttributes<HTMLButtonElement>["onClick"] = (event) => {
     if (busy || unavailable) {
       event.preventDefault();
@@ -134,7 +169,12 @@ export function Button({
       data-tone={iconTone}
       data-shape={shape}
       data-icon-footprint={iconFootprint}
-      data-hit={iconFootprint === "inline" || iconFootprint === "row" ? "24" : undefined}
+      data-hit={
+        iconFootprint === BUTTON_PROPS_ICON_FOOTPRINT.inline ||
+        iconFootprint === BUTTON_PROPS_ICON_FOOTPRINT.row
+          ? "24"
+          : undefined
+      }
       data-danger={danger ? "true" : undefined}
       className={clsx("arden-icon-button", className)}
       onClick={press}
@@ -148,7 +188,7 @@ export function Button({
       type={type ?? "button"}
       data-text-role={textRole}
       data-variant={variant}
-      data-surface={variant === "primary" ? "inverse" : undefined}
+      data-surface={variant === BUTTON_VARIANT.primary ? "inverse" : undefined}
       data-tone={tone}
       data-size={size}
       data-active={pressed}

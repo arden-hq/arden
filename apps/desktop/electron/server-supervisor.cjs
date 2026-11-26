@@ -5,7 +5,6 @@ const { fieldOf } = require("./unknown.cjs");
 const { launchDaemon } = require("./daemon-launch.cjs");
 const { createRequestRelay } = require("./daemon-request-relay.cjs");
 const {
-  RESTART_PHASE,
   SERVER_START_ERROR,
   SERVER_STATUS,
   STOP_REASON,
@@ -241,7 +240,7 @@ function createServerSupervisor(options) {
    *  @param {{ between?: boolean, reason?: "quit" | "restart" }} [options]
    *  @returns {Promise<void>} */
   function stop({ between = false, reason = STOP_REASON.quit } = {}) {
-    if (!between && restartPromise !== null && restartPhase === RESTART_PHASE.draining) {
+    if (!between && restartPromise !== null && restartPhase === SERVER_STATUS.draining) {
       quitDuringRestart = true;
       return restartPromise.then(
         () => undefined,
@@ -315,14 +314,14 @@ function createServerSupervisor(options) {
       reason: null,
       detail: null
     });
-    restartPhase = RESTART_PHASE.draining;
+    restartPhase = SERVER_STATUS.draining;
     const restarting = (async () => {
       await stop({ between: true });
       if (quitDuringRestart) {
         publish({ status: SERVER_STATUS.stopped, restartAttempt: 0, reason: null, detail: null });
         return;
       }
-      restartPhase = RESTART_PHASE.starting;
+      restartPhase = SERVER_STATUS.starting;
       await start();
     })();
     restartPromise = restarting;

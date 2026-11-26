@@ -1,3 +1,4 @@
+import type { ValueTable } from "@/lib/valueTable";
 import { isMenuKey, menuAtPointer, menuAtRow } from "@/components/ui/rowMenu";
 import { useState, type ReactNode } from "react";
 import { EmptyLine } from "@/components/ui/EmptyLine";
@@ -24,8 +25,24 @@ import type { StatusTone } from "@/lib/theme/statusTone";
 import { formatDuration } from "@arden-hq/std/time";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
 import { runStampParts } from "@/features/automations/components/runStampParts";
-import { skippedEventWords, type LedgerEntry } from "@/features/automations/lib/skippedRuns";
+import {
+  skippedEventWords,
+  type LedgerEntry,
+  LEDGER_ENTRY_KIND
+} from "@/features/automations/lib/skippedRuns";
 import { ICON } from "@/lib/theme/icons";
+
+type RunGlyphStatus = AutomationRun["status"] | "skipped";
+
+const RUN_GLYPH_STATUS: ValueTable<RunGlyphStatus> = {
+  failed: "failed",
+  cancelled: "cancelled",
+  running: "running",
+  interrupted: "interrupted",
+  completed: "completed",
+  blocked: "blocked",
+  skipped: "skipped"
+};
 
 interface RowHandlers {
   summarize: (run: AutomationRun) => string;
@@ -97,7 +114,7 @@ export function AutomationActivityLedger({
   return (
     <RowList columns={LEDGER_COLUMNS} rowSize="comfortable">
       {ledger.map((entry) =>
-        entry.kind === "run" ? (
+        entry.kind === LEDGER_ENTRY_KIND.run ? (
           <RunRow key={entry.run.id} run={entry.run} {...handlers} />
         ) : (
           <SkipFold
@@ -129,8 +146,7 @@ function RunRow({
   const summary = skipped === null ? summarize(run) : `${skipped.subject} ${skipped.predicate}`;
   return (
     <ListRow
-      role="button"
-      tabIndex={0}
+      pressable
       data-automation-activity-row=""
       data-status={skipped === null ? run.status : "skipped"}
       data-run-peek-owner=""
@@ -150,11 +166,6 @@ function RunRow({
       }
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return;
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onOpenRun(run, runTitle);
-          return;
-        }
         if (!canOpenRunMenu(run)) return;
         if (!isMenuKey(event)) return;
         event.preventDefault();
@@ -246,7 +257,7 @@ const RUN_STATUS_ICONS: Record<AutomationRun["status"], typeof CheckCircle2> = {
   interrupted: AlertCircle
 };
 
-const RUN_STATUS_TONES: Record<AutomationRun["status"] | "skipped", StatusTone> = {
+const RUN_STATUS_TONES: Record<RunGlyphStatus, StatusTone> = {
   completed: "ok",
   failed: "bad",
   blocked: "warn",
@@ -256,8 +267,8 @@ const RUN_STATUS_TONES: Record<AutomationRun["status"] | "skipped", StatusTone> 
   skipped: "neutral"
 };
 
-function RunStatusGlyph({ status }: { status: AutomationRun["status"] | "skipped" }) {
-  if (status === "skipped") {
+function RunStatusGlyph({ status }: { status: RunGlyphStatus }) {
+  if (status === RUN_GLYPH_STATUS.skipped) {
     return (
       <StatusMark kind="glyph" tone={RUN_STATUS_TONES.skipped}>
         <DashedCircle size={ICON.SM} aria-hidden />
@@ -267,7 +278,11 @@ function RunStatusGlyph({ status }: { status: AutomationRun["status"] | "skipped
   const StatusIcon = RUN_STATUS_ICONS[status];
   return (
     <StatusMark kind="glyph" tone={RUN_STATUS_TONES[status]}>
-      <StatusIcon size={ICON.SM} spin={status === "running" ? "loader" : undefined} aria-hidden />
+      <StatusIcon
+        size={ICON.SM}
+        spin={status === RUN_GLYPH_STATUS.running ? "loader" : undefined}
+        aria-hidden
+      />
     </StatusMark>
   );
 }

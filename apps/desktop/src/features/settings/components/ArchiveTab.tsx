@@ -322,16 +322,16 @@ function ArchivedRow({
         columns="archive"
         selected={selected}
         lead={
-          <button
-            type="button"
-            className="settings-select-mark"
+          <Button
+            variant="bare"
             aria-pressed={selected}
             aria-label={selected ? `Deselect ${name}` : `Select ${name}`}
             disabled={disabled}
+            className="settings-select-mark"
             onClick={onToggle}
           >
             <Check size={ICON.XS} />
-          </button>
+          </Button>
         }
         title={name}
         sub={error ?? entry.line}

@@ -95,9 +95,9 @@ function draw(
   g.globalAlpha = 1;
   g.globalCompositeOperation = "destination-in";
   const fade = g.createLinearGradient(0, 0, width, 0);
-  fade.addColorStop(0, "rgba(0,0,0,0)");
-  fade.addColorStop(Math.min(0.5, FADE_PX / width), "rgba(0,0,0,1)");
-  fade.addColorStop(1, "rgba(0,0,0,1)");
+  fade.addColorStop(0, "transparent");
+  fade.addColorStop(Math.min(0.5, FADE_PX / width), "black");
+  fade.addColorStop(1, "black");
   g.fillStyle = fade;
   g.fillRect(0, 0, width, height);
   g.globalCompositeOperation = "source-over";

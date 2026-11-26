@@ -1,5 +1,6 @@
 const { isOneOf, fieldOf, errorMessage } = require("./unknown.cjs");
 const { cutText } = require("./vendor/std.cjs");
+const { ERROR_NAME } = require("./error-name-values.cjs");
 /** @template T @typedef {T extends ReadonlySet<infer M> ? M : never} MemberOf */
 /** @typedef {MemberOf<typeof ERROR_CODES>} BrowserErrorCode */
 const ERROR_CODES = new Set(
@@ -55,7 +56,7 @@ function safeDetail(cause, fallback) {
  */
 function hostError(cause, code, fallback, options = {}) {
   if (cause instanceof BrowserToolHostError) return cause;
-  if (fieldOf(cause, "name") === "AbortError") {
+  if (fieldOf(cause, "name") === ERROR_NAME.abortError) {
     return new BrowserToolHostError("browser_cancelled", "Browser request was cancelled", {
       retryable: true
     });

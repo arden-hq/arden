@@ -1,25 +1,18 @@
 const { randomUUID } = require("node:crypto");
 const { formatBytes } = require("./vendor/std.cjs");
-const { createHandCapture } = require("./hand-capture.cjs");
+const { HAND_CAPTURE_KIND, createHandCapture } = require("./hand-capture.cjs");
 const { nativeHelper } = require("./native-helpers.cjs");
-
-const CAPTURE = Object.freeze({
-  captured: "captured",
-  permissionNeeded: "permission-needed",
-  failed: "failed",
-  noWindow: "no-window"
-});
 
 /** @param {import("./hand-capture.cjs").HandCaptureResult} result */
 function describeHandCapture(result) {
   switch (result.kind) {
-    case CAPTURE.captured:
+    case HAND_CAPTURE_KIND.captured:
       return `captured: ${result.appName || "unknown app"}, ${formatBytes(Math.round((result.image.data.length * 3) / 4))}`;
-    case CAPTURE.permissionNeeded:
+    case HAND_CAPTURE_KIND.permissionNeeded:
       return `permission-needed: screen recording ${result.access}`;
-    case CAPTURE.failed:
+    case HAND_CAPTURE_KIND.failed:
       return `failed: ${result.reason}`;
-    case CAPTURE.noWindow:
+    case HAND_CAPTURE_KIND.noWindow:
       return "no-window";
   }
 }
@@ -40,15 +33,15 @@ function createHandCaptureHost({ app, systemPreferences, globalShortcut, handNot
     onPressed: () => {
       void handCapture.capture().then((result) => {
         console.info(`[arden hand-capture] ${describeHandCapture(result)}`);
-        if (result.kind === CAPTURE.captured)
+        if (result.kind === HAND_CAPTURE_KIND.captured)
           handNote.present({
-            kind: CAPTURE.captured,
+            kind: HAND_CAPTURE_KIND.captured,
             captureId: randomUUID(),
             image: result.image,
             appName: result.appName
           });
-        else if (result.kind === CAPTURE.permissionNeeded)
-          handNote.present({ kind: CAPTURE.permissionNeeded, access: result.access });
+        else if (result.kind === HAND_CAPTURE_KIND.permissionNeeded)
+          handNote.present({ kind: HAND_CAPTURE_KIND.permissionNeeded, access: result.access });
       });
     }
   });

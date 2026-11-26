@@ -1,3 +1,4 @@
+import { ASSISTANT_TEXT_PHASE, HISTORY_TOOL_CALL_EXECUTION } from "@/lib/protocolValues/chat";
 import { UI_ROLE } from "@/stores/message-types";
 import { isShellCommandTool } from "@/domain/approval/approvalCommand";
 import { equalChatGroupMarks, type ChatGroupMark } from "@/domain/chat/chatGroups";
@@ -11,14 +12,21 @@ import {
 import { hasVisibleTurnWork } from "@/domain/chat/turnWorkVisibility";
 import { isAskCall } from "@arden-hq/protocol/views";
 import type { AssistantMessage, Role, UiMessage, UiMessageOf } from "@/stores/message-types";
+import { ACTIVITY_ITEM_PRESENTATION } from "@/stores/activity-types";
 
-type TranscriptPhaseRole = "card" | "input" | "work" | "report" | "message";
+export const TRANSCRIPT_PHASE_ROLE = {
+  card: "card",
+  input: "input",
+  work: "work",
+  report: "report",
+  message: "message"
+} as const;
+type TranscriptPhaseRole = (typeof TRANSCRIPT_PHASE_ROLE)[keyof typeof TRANSCRIPT_PHASE_ROLE];
 
 export interface TranscriptDisplayMeta {
   groupMark: ChatGroupMark;
   role: Role;
   turnId: string | null;
-  /** A prompt row that draws nothing (see `isHiddenUserRow`). */
   hiddenPrompt: boolean;
   startsTurn: boolean;
   hasAssistantText: boolean;
@@ -48,8 +56,8 @@ export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta
   const hasWorkItems =
     activity?.items.some(
       (item) =>
-        item.presentation !== "conversation" &&
-        item.presentation !== "status" &&
+        item.presentation !== ACTIVITY_ITEM_PRESENTATION.conversation &&
+        item.presentation !== ACTIVITY_ITEM_PRESENTATION.status &&
         !isAskCall(item.kind)
     ) ?? false;
   const correspondence = isInternalWork(message);
@@ -77,7 +85,10 @@ export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta
       (message.role === UI_ROLE.assistant && message.content.trim().length > 0) ||
       message.role === UI_ROLE.error ||
       message.role === UI_ROLE.status ||
-      (activity?.items.some((item) => item.presentation === "conversation") ?? false),
+      (activity?.items.some(
+        (item) => item.presentation === ACTIVITY_ITEM_PRESENTATION.conversation
+      ) ??
+        false),
     hasTraceContent:
       !correspondence && (hasWorkItems || (hiddenPrompt && sender) || hasPagedToolWork),
     phaseRole,
@@ -95,7 +106,9 @@ export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta
     questionAnswerId: message.role === UI_ROLE.user ? steeredAnswerId(message) : null,
     agentTerminalCount:
       activity?.items.filter(
-        (item) => isShellCommandTool(item.kind) && item.toolExecution !== "provider"
+        (item) =>
+          isShellCommandTool(item.kind) &&
+          item.toolExecution !== HISTORY_TOOL_CALL_EXECUTION.provider
       ).length ?? 0
   };
 }
@@ -109,23 +122,18 @@ export function messageChatGroupMark(
     turnId: message.turnId ?? null,
     at: message.turn?.startedAt ?? null,
     until:
-      message.role === UI_ROLE.assistant && message.assistantPhase !== "commentary"
+      message.role === UI_ROLE.assistant &&
+      message.assistantPhase !== ASSISTANT_TEXT_PHASE.commentary
         ? (message.turn?.endedAt ?? null)
         : null,
     continues
   };
 }
 
-/** A prompt row that draws nothing in the chat: one that brings nothing to
- *  draw, or work input kept for the main agent. */
 export function isHiddenUserRow(message: UiMessage): boolean {
   return message.role === UI_ROLE.user && (isInternalWork(message) || bringsNothingToDraw(message));
 }
 
-/** A prompt row with nothing of its own to draw: a notice (a letter or an
- *  update), a turn's stand-in, an answer that opened its own turn, or a row the
- *  person did not write whose payload and sender have no row. The person's own
- *  words always draw. */
 export function bringsNothingToDraw(message: UiMessageOf<typeof UI_ROLE.user>): boolean {
   if (message.communication !== null || message.update !== null) return true;
   const sender = message.sender;
@@ -142,8 +150,6 @@ export function bringsNothingToDraw(message: UiMessageOf<typeof UI_ROLE.user>): 
   );
 }
 
-/** The question an answer taken into a running turn settles: it draws as that
- *  question's answered card. */
 export function steeredAnswerId(message: UiMessageOf<typeof UI_ROLE.user>): string | null {
   return message.startsTurn === false ? message.questionAnswerId : null;
 }

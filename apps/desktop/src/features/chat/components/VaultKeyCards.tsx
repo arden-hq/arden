@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Textarea";
 import { useMutationState } from "@/hooks/useMutationState";
 import { respondToApproval } from "@/actions/approvals";
-import { standingGrantOf } from "@/domain/approval/approvalDecision";
+import { standingGrantOf, APPROVAL_DECISION } from "@/domain/approval/approvalDecision";
 import { keyAddressesSaid, type VaultKeyApproval } from "@/domain/approval/vaultKeyApproval";
 import { SAVE_FAILED } from "@/domain/vault/vaultWords";
 import {
@@ -14,10 +14,12 @@ import {
   addressesShown,
   keyExists,
   localAddressLine,
-  readAskAddresses
+  readAskAddresses,
+  KEY_READ_KIND
 } from "@/domain/vault/vaultKeys";
 import { vaultBridge } from "@/lib/desktop/bridge";
 import type { ApprovalState } from "@/stores";
+import { VAULT_SAVE_ANSWER, type VaultSaveAnswer } from "@/lib/desktop/bridgeValues";
 
 interface CardProps {
   approval: ApprovalState;
@@ -38,7 +40,6 @@ function Title({ approval, fallback }: { approval: ApprovalState; fallback: stri
   );
 }
 
-/** "Use your Todoist key?": where Arden sends it, the agent's reason, Allow once / Always allow / Deny. */
 export function KeyUseCard({
   approval,
   vaultKey,
@@ -63,10 +64,10 @@ export function KeyUseCard({
           </ApprovalSections>
         }
         onDecision={(decision) =>
-          onDismissWith(decision === "reject" ? "reject" : "approve", () =>
+          onDismissWith(decision === APPROVAL_DECISION.reject ? "reject" : "approve", () =>
             respondToApproval(
               approval.toolId,
-              decision !== "reject",
+              decision !== APPROVAL_DECISION.reject,
               "",
               standingGrantOf(decision),
               approval.runId
@@ -78,12 +79,6 @@ export function KeyUseCard({
   );
 }
 
-/**
- * "Add a Todoist key": the user pastes the key into a masked field and checks where it may go.
- * "Send only to" starts with the agent's suggestion; only what the user leaves there is saved.
- * Arden saves it from the renderer's own bridge; the agent learns only that it was saved, and
- * the run may use it (the engine allows it for this run only, never as a standing rule).
- */
 export function KeyAskCard({
   approval,
   vaultKey,
@@ -97,12 +92,12 @@ export function KeyAskCard({
   const [dismissing, setDismissing] = useState(false);
   const saving = busy || dismissing;
   const addresses = readAskAddresses(sendTo);
-  const ready = value.trim().length > 0 && addresses.kind === "ok" && !taken;
-  const local = localAddressLine(addresses.kind === "ok" ? addresses.addresses : []);
+  const ready = value.trim().length > 0 && addresses.kind === KEY_READ_KIND.ok && !taken;
+  const local = localAddressLine(addresses.kind === KEY_READ_KIND.ok ? addresses.addresses : []);
   const save = async (event?: FormEvent) => {
     event?.preventDefault();
-    if (!ready || addresses.kind !== "ok" || saving) return;
-    const reply: { answer?: "saved" | "exists" } = {};
+    if (!ready || addresses.kind !== KEY_READ_KIND.ok || saving) return;
+    const reply: { answer?: VaultSaveAnswer } = {};
     const saved = await run(async () => {
       reply.answer = await vaultBridge().saveKey({
         name: vaultKey.name,
@@ -113,7 +108,7 @@ export function KeyAskCard({
       });
     });
     if (!saved) return;
-    if (reply.answer === "exists") {
+    if (reply.answer === VAULT_SAVE_ANSWER.exists) {
       setTaken(true);
       return;
     }
@@ -160,7 +155,6 @@ export function KeyAskCard({
               />
             </div>
             <div className="approval-secret-field">
-              {/* Wraps, so every address the agent suggested is in plain sight. */}
               <Textarea
                 rows={1}
                 tabIndex={live ? 0 : -1}
@@ -172,7 +166,7 @@ export function KeyAskCard({
                 disabled={saving}
                 error={
                   addressError(addresses) ??
-                  (addresses.kind === "incomplete" ? NO_ADDRESS : undefined)
+                  (addresses.kind === KEY_READ_KIND.incomplete ? NO_ADDRESS : undefined)
                 }
                 onChange={(event) => {
                   reset();
@@ -185,8 +179,8 @@ export function KeyAskCard({
         disabled={!live || saving}
         allowDisabled={!ready}
         onDecision={(decision) => {
-          if (decision === "approve") void save();
-          else if (decision === "reject")
+          if (decision === APPROVAL_DECISION.approve) void save();
+          else if (decision === APPROVAL_DECISION.reject)
             onDismissWith("reject", () =>
               respondToApproval(approval.toolId, false, "", "none", approval.runId)
             );

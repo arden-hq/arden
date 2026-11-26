@@ -14,7 +14,8 @@ import { Section } from "@/components/layout/Layout";
 import { InlineMarkup } from "@/components/ui/InlineMarkup";
 import { Markdown } from "@/components/ui/Markdown";
 import { MoreRow } from "@/components/ui/PanelRows";
-import { TASK_STATUS, WORK_STATE, type WorkState } from "@/domain/work/workState";
+import { WORK_STATE, type WorkState } from "@/domain/work/workState";
+import { SPACE_TASK_STATUS } from "@/lib/protocolValues/spaces";
 import { HistoryList } from "./HistoryList";
 import { TaskEvidence, type TaskEvidenceHandle } from "./TaskEvidence";
 import { TaskMoveChat } from "./TaskMoveChat";
@@ -80,7 +81,7 @@ export function TaskPeekUpdates({
         <section className="task-peek__result" data-hangs="">
           {latest !== null &&
             taskLatestUpdate({
-              title: item.status === TASK_STATUS.done ? "Result" : "Latest update",
+              title: item.status === SPACE_TASK_STATUS.done ? "Result" : "Latest update",
               at: latest.at,
               copied,
               onCopy: () => onCopy(latest.text),

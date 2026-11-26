@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import clsx from "clsx";
 import { Button } from "@/components/ui/Button";
+import { TEXT_TONE, type TextTone } from "@/lib/theme/textTone";
 
 export function InlineError({
   children,
@@ -12,7 +13,7 @@ export function InlineError({
   role
 }: {
   readonly id?: string | undefined;
-  readonly tone?: "bad" | "muted";
+  readonly tone?: TextTone;
   readonly role?: "alert" | "status";
   readonly children: ReactNode;
   readonly onRetry?: () => void;
@@ -22,7 +23,7 @@ export function InlineError({
   return (
     <p
       id={id}
-      role={role ?? (tone === "bad" ? "alert" : "status")}
+      role={role ?? (tone === TEXT_TONE.bad ? "alert" : "status")}
       data-tone={tone}
       className={clsx("inline-error", className)}
     >

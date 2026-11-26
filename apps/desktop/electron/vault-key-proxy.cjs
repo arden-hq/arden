@@ -1,17 +1,3 @@
-// The key proxy: how a command uses a saved key without anyone but this process holding it.
-//
-// A command gets a fake value in its environment and this proxy in HTTPS_PROXY / HTTP_PROXY.
-// A connection to an address listed on one of the run's keys is opened here (with the proxy's
-// own certificate authority, `vault-key-certs.cjs`), and the fake value in a request header is
-// swapped for the real key as the request leaves. Every other connection is passed through
-// untouched, so it only ever carries the fake. Anything the proxy cannot do safely is refused,
-// never sent another way.
-//
-// The boundary: THE REAL KEY IS ONLY EVER SENT TO THE ADDRESSES THE OWNER LISTED. Swapping the
-// real key back to the fake in a listed address's answer (and refusing answers it cannot read:
-// compressed, encoded in transfer, in parts) is a best-effort last guard, not a promise: a listed
-// service that hands the key back in another form (base64, an escape) would reveal it.
-
 const crypto = require("node:crypto");
 const dns = require("node:dns/promises");
 const http = require("node:http");
@@ -39,12 +25,22 @@ const {
   originForm,
   targetOf
 } = require("./key-proxy-targets.cjs");
+const { CONTENT_TYPE, URL_PROTOCOL } = require("./http-values.cjs");
+const { KEY_REACH } = require("./credential-vault-values.cjs");
 
 const PROXY_USER = "arden";
 const MAX_SESSIONS = 256;
-/** A run's keys end with the run (`end`); these bound a run that never says it ended. */
 const SESSION_IDLE_MS = 60 * 60 * 1_000;
 const SESSION_LIFETIME_MS = 6 * 60 * 60 * 1_000;
+const HTTP_HEADER = Object.freeze({
+  host: "host",
+  connection: "connection",
+  keepAlive: "keep-alive",
+  transferEncoding: "transfer-encoding",
+  contentLength: "content-length"
+});
+const CONTENT_ENCODING = Object.freeze({ identity: "identity" });
+const TRANSFER_ENCODING = Object.freeze({ chunked: "chunked" });
 const HOP_BY_HOP = new Set([
   "proxy-authorization",
   "proxy-connection",
@@ -58,11 +54,7 @@ const HOP_BY_HOP = new Set([
 /**
  * @typedef {{ id: string, name: string, value: string, addresses: string[] }} ProxyKey
  * @typedef {{ resolve(ids: readonly string[]): Promise<ProxyKey[]> }} ProxyKeySource
- *   by the key's id: a key deleted and added again under its name has a new id, so a run allowed
- *   the old one never gets the new one
- * @typedef {"all" | "remote"} ProxyReach
- *   all: the command may reach this machine's own services anyway (host access).
- *   remote: a sandboxed command that may not; only a local address listed on its key is let through.
+ * @typedef {(typeof KEY_REACH)[keyof typeof KEY_REACH]} ProxyReach
  * @typedef {{
  *   runId: string,
  *   tokens: Partial<Record<ProxyReach, string>>,
@@ -70,9 +62,8 @@ const HOP_BY_HOP = new Set([
  *   usedAt: number,
  *   createdAt: number,
  *   sockets: Set<import("node:stream").Duplex>,
- * }} RunKeys one run's fakes by key id, a proxy token for each reach its commands asked for, and the
- *   connections opened with them (closed when the run's session ends)
- * @typedef {{ run: RunKeys, reach: ProxyReach }} Session what a token stands for
+ * }} RunKeys
+ * @typedef {{ run: RunKeys, reach: ProxyReach }} Session
  * @typedef {{
  *   keys: { id: string, name: string, fake: string }[],
  *   missing: string[],
@@ -90,8 +81,6 @@ const HOP_BY_HOP = new Set([
  *   now?: () => number,
  *   openTunnel?: (port: number, host: string) => net.Socket,
  * }} options
- *   `directory` holds the certificate files commands read; `upstreamCa` adds roots for the
- *   real servers (tests); `lookup` resolves a host for the local-address check; `now` is the clock; `openTunnel` opens a passed-through connection (tests).
  */
 function createKeyProxy({
   keys,
@@ -121,8 +110,6 @@ function createKeyProxy({
   });
 
   /**
-   * Where one request goes: the host and port it named, and the address the proxy checked and
-   * connects to (undefined: connect by name, for a command that may reach this machine anyway).
    * @typedef {{ host: string, port: number, secure: boolean, session: Session, address: string | undefined }} Target
    */
 
@@ -154,8 +141,6 @@ function createKeyProxy({
   }
 
   /**
-   * The fake values and proxy details for a run's keys. The same run gets the same fakes, so a
-   * command still running keeps working. Ids with no saved key come back in `missing`.
    * @param {{ runId: string, ids: readonly string[], reach: ProxyReach }} input
    * @returns {Promise<KeySession>}
    */
@@ -196,7 +181,7 @@ function createKeyProxy({
     };
   }
 
-  /** Every run's session ends: the engine that asked for them is gone. @returns {number} */
+  /** @returns {number} */
   function endAll() {
     const runIds = [...sessions.keys()];
     for (const runId of runIds) end(runId);
@@ -213,17 +198,12 @@ function createKeyProxy({
     if (held === undefined) return false;
     sessions.delete(runId);
     for (const token of Object.values(held.tokens)) if (token !== undefined) byToken.delete(token);
-    // A connection kept alive past the end must not carry the key again.
     for (const socket of held.sockets) socket.destroy();
     held.sockets.clear();
     return true;
   }
 
-  /**
-   * Whether a session a connection was opened with is still the run's, and in time. Checked on
-   * every request, so a kept-alive connection stops with its run.
-   * @param {Session} held
-   */
+  /** @param {Session} held */
   function live(held) {
     const at = now();
     if (sessions.get(held.run.runId) !== held.run) return false;
@@ -255,7 +235,6 @@ function createKeyProxy({
     const colon = decoded.indexOf(":");
     if (colon < 0 || decoded.slice(0, colon) !== PROXY_USER) return undefined;
     const token = decoded.slice(colon + 1);
-    // A Map lookup by the token; the token is 48 random hex characters, so timing reveals nothing usable.
     const held = byToken.get(token);
     if (held === undefined) return undefined;
     const at = now();
@@ -267,11 +246,7 @@ function createKeyProxy({
     return held;
   }
 
-  /**
-   * Whether a run's key covers this host and port, read fresh from the vault so a key deleted or
-   * re-addressed in Settings stops at once.
-   * @param {Session} held @param {{ host: string, port: number, secure: boolean }} at
-   */
+  /** @param {Session} held @param {{ host: string, port: number, secure: boolean }} at */
   async function coveredKeys(held, at) {
     const ids = [...held.run.fakes.keys()];
     if (ids.length === 0) return [];
@@ -280,14 +255,11 @@ function createKeyProxy({
   }
 
   /**
-   * A sandboxed command may not reach this machine's services through the proxy, except an
-   * address its own key lists. The name is resolved once, and the proxy connects to the address
-   * it checked, so a second lookup cannot point it elsewhere.
    * @param {Session} held @param {string} host @param {boolean} listed
    * @returns {Promise<{ reachable: false } | { reachable: true, address: string | undefined }>}
    */
   async function reach(held, host, listed) {
-    if (held.reach === "all" || listed) return { reachable: true, address: undefined };
+    if (held.reach === KEY_REACH.all || listed) return { reachable: true, address: undefined };
     const bare = host.replace(/^\[|\]$/g, "");
     if (isLoopbackHost(host.toLowerCase())) return { reachable: false };
     const address = net.isIP(bare) ? bare : await lookup(bare).catch(() => undefined);
@@ -347,7 +319,7 @@ function createKeyProxy({
     socket.on("close", () => upstream.destroy());
   }
 
-  /** A plain-http request through the proxy (absolute-form URL). @param {http.IncomingMessage} request @param {http.ServerResponse} response */
+  /** @param {http.IncomingMessage} request @param {http.ServerResponse} response */
   async function plain(request, response) {
     const held = sessionOf(request);
     if (held === undefined) {
@@ -357,18 +329,14 @@ function createKeyProxy({
     if (!URL.canParse(request.url ?? ""))
       return refuse(response, 400, "The key proxy needs a full http address.");
     const url = new URL(request.url ?? "");
-    if (url.protocol !== "http:")
+    if (url.protocol !== URL_PROTOCOL.http)
       return refuse(response, 400, "The key proxy needs a full http address.");
     const at = targetOf(url.host, 80);
     if (at === undefined) return refuse(response, 400, "The key proxy needs a full http address.");
     return forward(request, response, { ...at, secure: false, session: held, address: undefined });
   }
 
-  /**
-   * Sends one request on, with the fake swapped for the real key where the key's addresses cover
-   * this host, and the real key swapped back to the fake in the response.
-   * @param {http.IncomingMessage} request @param {http.ServerResponse} response @param {Target} target
-   */
+  /** @param {http.IncomingMessage} request @param {http.ServerResponse} response @param {Target} target */
   async function forward(request, response, target) {
     const held = target.session;
     if (!live(held)) {
@@ -390,7 +358,6 @@ function createKeyProxy({
       : await reach(held, target.host, covered.length > 0);
     if (!checked.reachable)
       return refuse(response, 403, "A sandboxed command cannot reach this machine's services.");
-    // Origin form only: the target is the one checked above, whatever the request line names.
     const pathAndQuery = originForm(request.url ?? "");
     if (pathAndQuery === undefined)
       return refuse(response, 400, "The key proxy sends a request to a path on its host only.");
@@ -402,8 +369,8 @@ function createKeyProxy({
         [value ?? ""].flat().some((text) => text.includes(fake))
       );
       if (key === undefined) {
-        // Deleted since the command started: its fake must not reach a listed address unswapped.
-        if (inHeaders && !found.some((candidate) => candidate.id === id)) {
+        const deletedSinceStart = !found.some((candidate) => candidate.id === id);
+        if (inHeaders && deletedSinceStart) {
           return refuse(response, 403, `The ${name} key is no longer saved.`);
         }
         continue;
@@ -418,7 +385,6 @@ function createKeyProxy({
         );
       if (inHeaders) swaps.push({ name, fake, value: key.value });
     }
-    // Every key this host may get is swapped back to its fake in the answer, sent or not.
     const answered = covered.flatMap((key) => {
       const fake = held.run.fakes.get(key.id)?.fake;
       return fake === undefined || fake.length !== key.value.length
@@ -428,13 +394,11 @@ function createKeyProxy({
     /** @type {http.OutgoingHttpHeaders} */
     const headers = {};
     for (const [header, value] of Object.entries(request.headers)) {
-      if (HOP_BY_HOP.has(header) || header === "host" || value === undefined) continue;
+      if (HOP_BY_HOP.has(header) || header === HTTP_HEADER.host || value === undefined) continue;
       headers[header] = swapped(value, swaps, SWAP_SIDE.fake);
     }
     headers.host = hostHeader(target);
     if (answered.length > 0) {
-      // Best effort only: the boundary is that the key goes only to its listed addresses. The answer
-      // is still read for the key, so it must come whole and uncompressed.
       headers["accept-encoding"] = "identity";
       delete headers.range;
       delete headers["if-range"];
@@ -457,7 +421,7 @@ function createKeyProxy({
       const transfer = String(incoming.headers["transfer-encoding"] ?? "chunked")
         .trim()
         .toLowerCase();
-      if (answered.length > 0 && encoding !== "identity" && encoding !== "") {
+      if (answered.length > 0 && encoding !== CONTENT_ENCODING.identity && encoding !== "") {
         incoming.destroy();
         return refuse(
           response,
@@ -465,7 +429,10 @@ function createKeyProxy({
           "The address answered compressed, so Arden could not check the answer for the key."
         );
       }
-      if (answered.length > 0 && (transfer !== "chunked" || incoming.statusCode === 206)) {
+      if (
+        answered.length > 0 &&
+        (transfer !== TRANSFER_ENCODING.chunked || incoming.statusCode === 206)
+      ) {
         incoming.destroy();
         return refuse(
           response,
@@ -476,10 +443,14 @@ function createKeyProxy({
       /** @type {http.OutgoingHttpHeaders} */
       const back = {};
       for (const [header, value] of Object.entries(incoming.headers)) {
-        if (value === undefined || header === "connection" || header === "keep-alive") continue;
-        // The proxy frames the answer itself: it may change as it is read.
-        if (header === "transfer-encoding") continue;
-        if (answered.length > 0 && header === "content-length") continue;
+        if (
+          value === undefined ||
+          header === HTTP_HEADER.connection ||
+          header === HTTP_HEADER.keepAlive
+        )
+          continue;
+        if (header === HTTP_HEADER.transferEncoding) continue;
+        if (answered.length > 0 && header === HTTP_HEADER.contentLength) continue;
         back[header] = swapped(value, answered, SWAP_SIDE.real);
       }
       response.writeHead(incoming.statusCode ?? 502, incoming.statusMessage, back);
@@ -511,7 +482,7 @@ function statusLine(status, message) {
 /** @param {http.ServerResponse} response @param {number} status @param {string} message */
 function refuse(response, status, message) {
   if (response.headersSent) return response.destroy();
-  response.writeHead(status, { "content-type": "text/plain", connection: "close" });
+  response.writeHead(status, { "content-type": CONTENT_TYPE.textPlain, connection: "close" });
   response.end(`${message}\n`);
 }
 

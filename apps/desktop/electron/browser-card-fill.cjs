@@ -3,7 +3,10 @@ const { targetMiss } = require("./browser-targets.cjs");
 const { cardPlaces, frameDecision } = require("./vault-card-pay.cjs");
 const { isOneOf, isRecord } = require("./unknown.cjs");
 const { onLeavingPage } = require("./leaving-page.cjs");
+const { TAB_OWNER } = require("./browser-tab-values.cjs");
+const { CDP_METHOD } = require("./cdp-values.cjs");
 const {
+  FIELD_KIND,
   checkFocus,
   clickElement,
   elementOf,
@@ -15,33 +18,28 @@ const {
   typedIntoChecked
 } = require("./browser-field-check.cjs");
 
-/**
- * The guarded card fill, in two parts with the handover between them. First, while the agent's
- * connection is still there, Arden puts the focus on each card field and on the Pay button by the
- * agent's refs, checks each field (VAULT_RESEARCH 6a) and keeps it by the node id the browser
- * gives it; nothing is typed. Then the tab is handed over and the agent's connection is gone.
- * Last, with Arden's own debugger only, Arden finds each kept field again, checks it again, types
- * it and clicks Pay. Every fact it decides on is read in a private script world (the page cannot
- * fake it) or from the browser itself. Passwords never take this path.
- */
-
-/** Which kinds of card field each requested field may go into. */
-const FIELD_KINDS = Object.freeze({
-  number: ["number"],
-  expiry: ["exp", "month", "year"],
-  security_code: ["csc"],
-  name: ["name"]
+const CARD_INPUT_KIND = Object.freeze({
+  number: "number",
+  exp: "exp",
+  month: "month",
+  year: "year",
+  csc: "csc",
+  name: "name"
 });
+/** @type {Readonly<Record<"number" | "expiry" | "security_code" | "name", readonly string[]>>} */
+const FIELD_KINDS = Object.freeze({
+  number: [CARD_INPUT_KIND.number],
+  expiry: [CARD_INPUT_KIND.exp, CARD_INPUT_KIND.month, CARD_INPUT_KIND.year],
+  security_code: [CARD_INPUT_KIND.csc],
+  name: [CARD_INPUT_KIND.name]
+});
+const LOCATED_KIND = Object.freeze({ ok: "ok", refused: "refused" });
 
 const CARD_ID = /^[0-9a-f]{24}$/;
 /** @type {ReadonlySet<"number" | "expiry" | "security_code" | "name">} */
 const CARD_FIELDS = new Set(["number", "expiry", "security_code", "name"]);
 
-/**
- * The checkout with a saved card: the card fields to type, by refs from the snapshot taken before
- * the first card field, and the Pay button to click after them.
- * @typedef {{ type: "card_checkout", tabRef: string, profileRef: string, origin: string, expectedRevision: number, card: string, fields: { nodeRef: string, field: CardFill["field"] }[], payRef: string }} CardCheckout
- */
+/** @typedef {{ type: "card_checkout", tabRef: string, profileRef: string, origin: string, expectedRevision: number, card: string, fields: { nodeRef: string, field: CardFill["field"] }[], payRef: string }} CardCheckout */
 
 const NODE_REF = /^@e[1-9][0-9]{0,8}$/;
 
@@ -108,9 +106,6 @@ const unknownFrame = (origin) =>
 const refuse = (reason) => new BrowserToolHostError("browser_action_failed", CARD_REFUSALS[reason]);
 
 /**
- * What to type for the expiry, by the field's shape: a month field gets "08"; a year field gets
- * "28", or "2028" when it holds four digits; one field gets "08/28", "08 / 28" when its
- * placeholder spaces the slash, or "08/2028" when it asks for a four-digit year.
  * @param {{ month: number, year: number }} expiry
  * @param {{ kind: string, placeholder?: unknown, maxLength?: unknown }} field
  */
@@ -119,36 +114,24 @@ function expiryTyped(expiry, field) {
   const short = String(expiry.year % 100).padStart(2, "0");
   const placeholder = typeof field.placeholder === "string" ? field.placeholder : "";
   const maxLength = typeof field.maxLength === "number" ? field.maxLength : -1;
-  if (field.kind === "month") return month;
-  if (field.kind === "year")
+  if (field.kind === CARD_INPUT_KIND.month) return month;
+  if (field.kind === CARD_INPUT_KIND.year)
     return maxLength === 4 || /yyyy/i.test(placeholder) ? String(expiry.year) : short;
   if (/yyyy/i.test(placeholder)) return `${month}/${expiry.year}`;
   return /\s\/\s/.test(placeholder) ? `${month} / ${short}` : `${month}/${short}`;
 }
 
 /**
- * @param {import("./vendor/std.cjs").CardDetails} card
- * @param {keyof typeof FIELD_KINDS} field
- * @param {{ kind: string, placeholder?: unknown, maxLength?: unknown }} focused
+ * @type {Readonly<Record<keyof typeof FIELD_KINDS, (card: import("./vendor/std.cjs").CardDetails, focused: { kind: string, placeholder?: unknown, maxLength?: unknown }) => string>>}
  */
-function typedFor(card, field, focused) {
-  switch (field) {
-    case "number":
-      return card.number;
-    case "expiry":
-      return expiryTyped(card.expiry, focused);
-    case "security_code":
-      return card.securityCode;
-    case "name":
-      return card.nameOnCard;
-  }
-}
+const TYPED_FOR = Object.freeze({
+  number: (card) => card.number,
+  expiry: (card, focused) => expiryTyped(card.expiry, focused),
+  security_code: (card) => card.securityCode,
+  name: (card) => card.nameOnCard
+});
 
-/**
- * Arden's own debugger on the tab's page, attached if nothing holds it (after the handover the
- * agent's connection is gone, and with it the attachment it made).
- * @param {import("./browser-tab.cjs").BrowserTab} tab
- */
+/** @param {import("./browser-tab.cjs").BrowserTab} tab */
 function ownDebugger(tab) {
   const contents = tab.guest;
   if (!contents || contents.isDestroyed()) return undefined;
@@ -162,8 +145,6 @@ function ownDebugger(tab) {
 }
 
 /**
- * Puts the browser tool on an element by the agent's ref (a click on a card field, a focus on the
- * Pay button), before the handover: the only use of the agent's connection in a checkout.
  * @param {import("./browser-tool-host.cjs").BrowserToolAdapter} adapter
  * @param {import("./browser-tab.cjs").BrowserTab} tab
  * @param {"click" | "focus"} command @param {string} nodeRef @param {AbortSignal | undefined} signal
@@ -182,15 +163,11 @@ async function pointAt(adapter, tab, command, nodeRef, signal) {
 }
 
 /**
- * A card field found by the agent's ref and checked under the 6a rule, kept by the node id the
- * browser gives it, so Arden alone can find it again after the handover.
  * @typedef {{ field: keyof typeof FIELD_KINDS, kind: string, place: string, frameId: string, node: number, placeholder?: unknown, maxLength?: unknown }} CardField
  * @typedef {{ frameId: string, node: number }} PayButton
  */
 
 /**
- * Before the handover: puts the focus on each card field by its ref, checks it (6a: the shop, the
- * frame, the kind, where each field may go) and keeps it. Nothing is typed.
  * @param {{
  *   adapter: import("./browser-tool-host.cjs").BrowserToolAdapter,
  *   tab: import("./browser-tab.cjs").BrowserTab,
@@ -208,12 +185,16 @@ async function findCardFields({ adapter, tab, shop, grant, fields, signal }) {
     await pointAt(adapter, tab, "click", nodeRef, signal);
     const own = ownDebugger(tab);
     if (!own) throw refuse("unavailable");
-    if (tab.ownership !== "agent") throw refuse("user");
+    if (tab.ownership !== TAB_OWNER.agent) throw refuse("user");
     const located = await locateCardField(own.contents, own.debuggerApi, shop, grant.allowedFrames);
-    if (located.kind === "refused") throw located.error;
+    if (located.kind === LOCATED_KIND.refused) throw located.error;
     const facts = located.focus.facts;
     const kind = facts?.kind;
-    if (facts?.field !== "input" || typeof kind !== "string" || !FIELD_KINDS[field].includes(kind))
+    if (
+      facts?.field !== FIELD_KIND.input ||
+      typeof kind !== "string" ||
+      !FIELD_KINDS[field].includes(kind)
+    )
       throw refuse("field");
     const node = await nodeOf(own.debuggerApi, located.session, located.focus.element);
     if (node === undefined) throw refuse("field");
@@ -227,7 +208,6 @@ async function findCardFields({ adapter, tab, shop, grant, fields, signal }) {
       maxLength: facts.maxLength
     });
   }
-  // Checked over every field before any is typed; the number's and code's place is then fixed.
   const places = cardPlaces(grant, found);
   if (!places.ok) throw refuse("place");
   if (places.place !== undefined) grant.place = places.place;
@@ -235,8 +215,6 @@ async function findCardFields({ adapter, tab, shop, grant, fields, signal }) {
 }
 
 /**
- * Before the handover: puts the focus on the Pay button by its ref and keeps it by node id.
- * Nothing is clicked.
  * @param {{ adapter: import("./browser-tool-host.cjs").BrowserToolAdapter, tab: import("./browser-tab.cjs").BrowserTab, payRef: string, signal: AbortSignal | undefined }} input
  * @returns {Promise<PayButton>}
  */
@@ -247,18 +225,17 @@ async function findPayButton({ adapter, tab, payRef, signal }) {
   const focused = await focusedIn(own.contents, own.debuggerApi);
   const shown = focused?.focus.facts?.field;
   const node =
-    focused === undefined || shown === undefined || shown === "none" || shown === "frame"
+    focused === undefined ||
+    shown === undefined ||
+    shown === FIELD_KIND.none ||
+    shown === FIELD_KIND.frame
       ? undefined
       : await nodeOf(own.debuggerApi, focused.session, focused.focus.element);
   if (focused === undefined || node === undefined) throw refuse("pay");
   return { frameId: focused.frameId, node };
 }
 
-/**
- * After the handover, with Arden's own debugger only: a kept element found again by its node id,
- * in a fresh private world of its frame, or undefined when it is gone.
- * @param {import("./browser-tab.cjs").BrowserTab} tab @param {{ frameId: string, node: number }} kept
- */
+/** @param {import("./browser-tab.cjs").BrowserTab} tab @param {{ frameId: string, node: number }} kept */
 async function findKept(tab, kept) {
   const own = ownDebugger(tab);
   if (!own) return undefined;
@@ -274,7 +251,6 @@ async function findKept(tab, kept) {
     own,
     session,
     element,
-    /** Clicks it with the mouse, as a person would; false when a click would not land on it. */
     click: () =>
       clickElement(own.debuggerApi, {
         topFrame,
@@ -287,9 +263,6 @@ async function findKept(tab, kept) {
 }
 
 /**
- * After the handover: types one kept card field, with Arden's own debugger only. The field must
- * still be there and still be the card field it was (read again in a private world), a mouse
- * click on it must give it the focus, and the 6a check runs again right before the text goes in.
  * @param {{
  *   tab: import("./browser-tab.cjs").BrowserTab,
  *   shop: string,
@@ -315,18 +288,17 @@ async function typeCardField({
   left,
   onKeystroke
 }) {
-  if (tab.ownership !== "agent") throw refuse("user");
+  if (tab.ownership !== TAB_OWNER.agent) throw refuse("user");
   const found = await findKept(tab, kept);
   if (found === undefined) throw refuse("moved");
   const { own } = found;
   const facts = await factsOf(own.debuggerApi, found.session, found.element);
-  if (facts?.field !== "input" || facts.kind !== kept.kind) throw refuse("moved");
+  if (facts?.field !== FIELD_KIND.input || facts.kind !== kept.kind) throw refuse("moved");
   if (!(await found.click())) throw refuse("moved");
-  /** The focus is on the kept field, in the same place, and 6a still holds there. */
   const stillThere = async () => {
     const located = await locateCardField(own.contents, own.debuggerApi, shop, grant.allowedFrames);
     if (
-      located.kind !== "ok" ||
+      located.kind !== LOCATED_KIND.ok ||
       located.frameId !== kept.frameId ||
       located.place !== kept.place ||
       located.focus.facts?.kind !== kept.kind ||
@@ -338,27 +310,22 @@ async function typeCardField({
   };
   if ((await stillThere()) === undefined) throw refuse("moved");
   if (!cardPlaces(grant, [kept]).ok) throw refuse("place");
-  if (tab.ownership !== "agent") throw refuse("user");
+  if (tab.ownership !== TAB_OWNER.agent) throw refuse("user");
   try {
     await beforeTyping();
   } catch {
     throw refuse("unavailable");
   }
-  // The page may have moved focus or sent the frame elsewhere while the mark was planted: check
-  // again, right before typing, that the same field in the same place has the focus.
   const again = await stillThere();
   if (again === undefined) throw refuse("moved");
-  const text = typedFor(card, kept.field, kept);
-  // The tab's page started to go elsewhere: not one more keystroke.
+  const text = TYPED_FOR[kept.field](card, kept);
   if (left()) throw unconfirmed();
   onKeystroke();
   let typed = false;
   try {
-    await own.debuggerApi.sendCommand("Input.insertText", { text }, again.session);
+    await own.debuggerApi.sendCommand(CDP_METHOD.insertText, { text }, again.session);
     typed = true;
   } catch {}
-  // The text must have gone into the very element checked (a frame or script could take the
-  // focus between the check and the typing), and the page must still be the one marked.
   const landed =
     typed &&
     (await typedIntoChecked(own.debuggerApi, again.session, again.focus.element, text, {
@@ -368,14 +335,12 @@ async function typeCardField({
 }
 
 /**
- * After the handover: clicks the kept Pay button, with Arden's own debugger only, when it is
- * still the same element and a click lands on it.
  * @param {import("./browser-tab.cjs").BrowserTab} tab @param {PayButton} pay
  * @param {() => boolean} left
  */
 async function clickPay(tab, pay, left) {
   const found = await findKept(tab, pay);
-  if (found === undefined || tab.ownership !== "agent" || left() || !(await found.click()))
+  if (found === undefined || tab.ownership !== TAB_OWNER.agent || left() || !(await found.click()))
     throw unconfirmed();
 }
 
@@ -390,13 +355,7 @@ function watchLeaving(guest) {
   return { left: () => left || guest.isDestroyed(), stop };
 }
 
-/**
- * What a checkout that fails after the handover tells the agent, decided here for every case:
- * before any character of the card was sent, nothing was typed but the tab is the user's now;
- * once one was, the typing could not be confirmed. (Before the handover, each refusal says
- * nothing was typed and the tab is still the agent's.)
- * @param {boolean} started whether a character of the card was sent to the page
- */
+/** @param {boolean} started */
 const afterHandover = (started) =>
   started
     ? unconfirmed()
@@ -413,8 +372,6 @@ const unconfirmed = () =>
   );
 
 /**
- * What the focus is on: the top page's focused element, or, when that is a frame, the focused
- * element inside that frame (through its own session for a frame from another site).
  * @param {object} contents @param {import("./browser-field-check.cjs").Debugger} debuggerApi
  * @returns {Promise<{ top: import("./browser-field-check.cjs").Focus, focus: import("./browser-field-check.cjs").Focus, frameId: string, session: string | undefined } | undefined>}
  */
@@ -422,7 +379,7 @@ async function focusedIn(contents, debuggerApi) {
   const topFrame = await topFrameId(debuggerApi);
   if (topFrame === undefined) return undefined;
   const top = await checkFocus(debuggerApi, topFrame, undefined);
-  if (top.facts?.field !== "frame")
+  if (top.facts?.field !== FIELD_KIND.frame)
     return { top, focus: top, frameId: topFrame, session: undefined };
   const frameId = await frameOf(debuggerApi, top.element);
   if (frameId === undefined) return undefined;
@@ -431,8 +388,6 @@ async function focusedIn(contents, debuggerApi) {
 }
 
 /**
- * Where the focused card field is: the shop's own page, or a frame placed directly in it that the
- * 6a rule lets have the card (a payment company on the list, or one the owner allowed once).
  * @param {object} contents
  * @param {import("./browser-field-check.cjs").Debugger} debuggerApi
  * @param {string} shop
@@ -444,7 +399,7 @@ async function focusedIn(contents, debuggerApi) {
  */
 async function locateCardField(contents, debuggerApi, shop, allowed) {
   const refused = (/** @type {keyof typeof CARD_REFUSALS} */ reason) => ({
-    kind: /** @type {const} */ ("refused"),
+    kind: LOCATED_KIND.refused,
     error: refuse(reason)
   });
   const focused = await focusedIn(contents, debuggerApi);
@@ -456,29 +411,27 @@ async function locateCardField(contents, debuggerApi, shop, allowed) {
     top.facts.ancestors.length !== 0
   )
     return refused("origin");
-  if (top.facts.field !== "frame") return { kind: "ok", focus, place: shop, frameId, session };
-  if (focus.facts?.field === "frame") return refused("nested");
+  if (top.facts.field !== FIELD_KIND.frame)
+    return { kind: LOCATED_KIND.ok, focus, place: shop, frameId, session };
+  if (focus.facts?.field === FIELD_KIND.frame) return refused("nested");
   const decision = frameDecision({
     shop,
     frameOrigin: focus.facts?.origin,
     ancestors: focus.facts?.ancestors,
     allowed
   });
-  if (decision.kind === "refused") {
-    if (decision.reason !== "unknown") return refused(decision.reason);
+  if ("reason" in decision) {
+    if (!("origin" in decision)) return refused(decision.reason);
     return {
-      kind: "refused",
+      kind: LOCATED_KIND.refused,
       error: new BrowserToolHostError("browser_action_failed", unknownFrame(decision.origin)),
       frame: { origin: decision.origin, frameId }
     };
   }
-  return { kind: "ok", focus, place: decision.origin, frameId, session };
+  return { kind: LOCATED_KIND.ok, focus, place: decision.origin, frameId, session };
 }
 
 /**
- * Whether the focused field of the tab is a card field in a frame from `frame`, placed directly
- * in the shop's page: what the "Give your card to …?" card says, checked before it is raised and
- * again when the owner allows it.
  * @param {import("./browser-tab.cjs").BrowserTab} tab
  * @param {string} shop
  * @param {string} frame
@@ -489,9 +442,9 @@ async function focusedCardFrameIs(tab, shop, frame) {
   if (!contents || !debuggerApi?.isAttached()) return false;
   const located = await locateCardField(contents, debuggerApi, shop, new Set([frame]));
   return (
-    located.kind === "ok" &&
+    located.kind === LOCATED_KIND.ok &&
     located.place === frame &&
-    located.focus.facts?.field === "input" &&
+    located.focus.facts?.field === FIELD_KIND.input &&
     typeof located.focus.facts.kind === "string"
   );
 }

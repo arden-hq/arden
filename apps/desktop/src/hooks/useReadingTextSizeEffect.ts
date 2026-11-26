@@ -1,5 +1,6 @@
 import { useMirror } from "@/lib/react/useMirror";
 import { useStore, type ReadingTextSize } from "@/stores";
+import { READING_TEXT_SIZE } from "@/stores/pref-types";
 
 export const READING_TEXT_SIZES: { id: ReadingTextSize; label: string }[] = [
   { id: "small", label: "Small" },
@@ -12,7 +13,7 @@ export function useReadingTextSizeEffect(): void {
 
   useMirror(readingTextSize, (size) => {
     const root = document.documentElement;
-    if (size === "default") delete root.dataset.readingSize;
+    if (size === READING_TEXT_SIZE.default) delete root.dataset.readingSize;
     else root.dataset.readingSize = size;
   });
 }

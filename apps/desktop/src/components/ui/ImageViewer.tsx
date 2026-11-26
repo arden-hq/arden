@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, X } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
+import { KEY } from "@/lib/dom/keys";
 
 interface ImageViewerAction {
   readonly id: string;
@@ -56,8 +57,8 @@ export function ImageViewer({
       if (step === undefined || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
         return;
       let target: number | undefined;
-      if (event.key === "ArrowLeft") target = previous;
-      else if (event.key === "ArrowRight") target = next;
+      if (event.key === KEY.arrowLeft) target = previous;
+      else if (event.key === KEY.arrowRight) target = next;
       if (target === undefined) return;
       event.preventDefault();
       step.go(target);

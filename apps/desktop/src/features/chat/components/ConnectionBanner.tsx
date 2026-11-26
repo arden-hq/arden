@@ -7,6 +7,7 @@ import { resolveConnection } from "@/actions/connections";
 import { connectionTitle } from "@/domain/approval/connectionSnapshot";
 import { useStore, type PendingConnection } from "@/stores";
 import { ICON } from "@/lib/theme/icons";
+import { GOOGLE_SERVICE_ID } from "@/lib/protocolValues/google";
 import { useTaskConnections } from "./dockPages";
 
 export function ConnectionBanner(): React.JSX.Element {
@@ -33,7 +34,7 @@ export function ConnectionBanner(): React.JSX.Element {
 
 function ConnectionBannerRequest({ connection }: { connection: PendingConnection }) {
   const isPresent = useIsPresent();
-  const Icon = connection.integrationId === "gmail" ? Mail : Plug;
+  const Icon = connection.integrationId === GOOGLE_SERVICE_ID.gmail ? Mail : Plug;
   return (
     <PresenceRise
       as="section"

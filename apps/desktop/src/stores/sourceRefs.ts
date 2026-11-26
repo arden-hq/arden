@@ -1,12 +1,17 @@
 import { isPublicWebUrl, publicWebUrl } from "@arden-hq/std/url";
 import type { SourceRef } from "@/stores/activity-types";
 import { isRecord } from "@arden-hq/std/json";
+import { PUBLIC_WEB_URL_KIND, WEB_URL_ISSUE } from "@/lib/protocolValues/std-url";
 
 const PROVIDER_MAX_CHARS = 64;
 const KIND_MAX_CHARS = 64;
 const REF_MAX_CHARS = 2048;
 const TITLE_MAX_CHARS = 256;
 const SOURCE_REFS_MAX = 50;
+const MANAGED_OUTPUT_SOURCE: { readonly provider: "arden"; readonly kind: "managed_output" } = {
+  provider: "arden",
+  kind: "managed_output"
+};
 
 export function normalizeSourceRefs(raw: unknown): SourceRef[] {
   if (!Array.isArray(raw)) return [];
@@ -31,7 +36,7 @@ export function normalizeSourceRefs(raw: unknown): SourceRef[] {
       continue;
     }
     if (hasHttpCredentials(ref)) continue;
-    if (provider === "arden" && kind === "managed_output") continue;
+    if (isManagedOutputSource(provider, kind)) continue;
     const safeTitle = hasHttpCredentials(title) ? ref : title;
 
     const identity = sourceIdentity(provider, ref);
@@ -87,7 +92,7 @@ export function browserOpenableSourceUrl(value: unknown): string | undefined {
 function hasHttpCredentials(value: string): boolean {
   if (!value.includes("@")) return false;
   const page = publicWebUrl(value);
-  return page.kind === "refused" && page.issue === "credentials";
+  return page.kind === PUBLIC_WEB_URL_KIND.refused && page.issue === WEB_URL_ISSUE.credentials;
 }
 
 function codePointLength(value: string): number {
@@ -104,4 +109,8 @@ function sourceIdentity(provider: string, ref: string): string {
 
 function trimmedString(value: unknown): string | undefined {
   return typeof value === "string" ? value.trim() : undefined;
+}
+
+function isManagedOutputSource(provider: string, kind: string): boolean {
+  return provider === MANAGED_OUTPUT_SOURCE.provider && kind === MANAGED_OUTPUT_SOURCE.kind;
 }

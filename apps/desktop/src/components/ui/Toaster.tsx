@@ -1,8 +1,5 @@
 import { createPortal } from "react-dom";
 import { Toaster as SonnerToaster, useSonner } from "sonner";
-/* Sonner gates only its visual chrome behind `[data-styled='true']`, which
-   `unstyled` turns off. Positioning, stacking and the swipe transforms live in
-   this sheet ungated, so it stays even though the card is entirely Arden's. */
 import "sonner/dist/styles.css";
 import { useOverlayFootprint, type OverlayRect } from "@/lib/dom/overlayFootprint";
 import { TOAST_LIFETIME_MS, TOAST_VISIBLE } from "@/lib/toast/taskToast";

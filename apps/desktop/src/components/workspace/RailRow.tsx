@@ -2,13 +2,27 @@ import { EndSlot } from "@/components/ui/EndSlot";
 import { endMarks } from "@/components/ui/lineEnd";
 import { createElement, type HTMLAttributes, type ReactNode } from "react";
 import clsx from "clsx";
-import { LIST_ROW } from "@/components/ui/ListRow";
+import { LIST_ROW, type RowBinding } from "@/components/ui/ListRow";
 import { RowShortcut, type ShortcutKeys } from "@/components/ui/Kbd";
+import { RAIL_LANE } from "@/components/workspace/railLane";
+import { pressableRow } from "@/lib/dom/rowButton";
+import { ELEMENT_NAME, type ElementName } from "@/lib/dom/htmlTags";
+
+const RAIL_ROW_LOOK = {
+  update: "sidebar-update",
+  automation: "sidebar-update automation-rail__row",
+  automationResult: "automation-rail__row automation-rail__result",
+  memoryResult: "memory-search__row",
+  space: "spaces__row"
+} as const;
+type RailRowLook = keyof typeof RAIL_ROW_LOOK;
 
 type DataAttributes = { readonly [name: `data-${string}`]: string | undefined };
 
 export function RailRow({
   kind = "session",
+  look,
+  bind,
   density = "regular",
   as = "button",
   mark,
@@ -20,17 +34,21 @@ export function RailRow({
   shortcut,
   active,
   editing = false,
+  pressable = false,
   className,
   children,
   ...rest
 }: Omit<HTMLAttributes<HTMLElement>, "children" | "style"> &
   DataAttributes & {
-    kind?: "session" | "nav";
+    kind?: RailRowKind;
+    look?: RailRowLook | undefined;
+    bind?: Omit<RowBinding, "ref"> | undefined;
     density?: "regular" | "space" | "detail";
     ref?: ((element: HTMLElement | null) => void) | undefined;
-    as?: "button" | "div";
+    as?: ElementName;
     mark?: ReactNode;
     markData?: DataAttributes | undefined;
+    pressable?: boolean | undefined;
     label?: ReactNode;
     detail?: ReactNode;
     detailTone?: string | undefined;
@@ -41,20 +59,22 @@ export function RailRow({
     children?: ReactNode;
   }): React.JSX.Element {
   const rowClassName = clsx(
-    kind === "nav" && !editing ? "workspace-rail__nav-row" : "workspace-rail__session",
+    kind === RAIL_ROW_KIND.nav && !editing ? "workspace-rail__nav-row" : "workspace-rail__session",
     LIST_ROW,
     "rail-track-row",
     editing && "workspace-rail__session--rename inline-edit-host",
+    look && RAIL_ROW_LOOK[look],
     className
   );
   if (editing)
     return (
       <div
+        {...bind}
         {...rest}
         className={rowClassName}
         data-rail-density={density}
         data-rail-mark={mark !== undefined ? "" : undefined}
-        data-rail-dot={markData?.["data-lane"] === "dot" ? "" : undefined}
+        data-rail-dot={markData?.["data-lane"] === RAIL_LANE.dot ? "" : undefined}
       >
         {mark !== undefined && (
           <span className="workspace-rail__session-mark list-row__lead" aria-hidden {...markData}>
@@ -64,7 +84,7 @@ export function RailRow({
         {children}
       </div>
     );
-  const nav = kind === "nav";
+  const nav = kind === RAIL_ROW_KIND.nav;
   let title: ReactNode;
   if (nav) title = <span className="truncate">{label}</span>;
   else if (detail === undefined)
@@ -79,8 +99,10 @@ export function RailRow({
   return createElement(
     as,
     {
+      ...bind,
       ...rest,
-      ...(as === "button" ? { type: "button" } : {}),
+      ...(pressable ? pressableRow(rest.onKeyDown) : {}),
+      ...(as === ELEMENT_NAME.button ? { type: "button" } : {}),
       ...(active === undefined
         ? {}
         : {
@@ -90,7 +112,7 @@ export function RailRow({
       ...endMarks(trailing === undefined ? undefined : { kind: "value", node: trailing }),
       "data-rail-density": density,
       "data-rail-mark": mark !== undefined ? "" : undefined,
-      "data-rail-dot": markData?.["data-lane"] === "dot" ? "" : undefined,
+      "data-rail-dot": markData?.["data-lane"] === RAIL_LANE.dot ? "" : undefined,
       "data-rail-end": trailing !== undefined || shortcut !== undefined ? "" : undefined,
       className: rowClassName
     },
@@ -120,3 +142,6 @@ export function RailRow({
     )
   );
 }
+
+const RAIL_ROW_KIND = { session: "session", nav: "nav" } as const;
+type RailRowKind = (typeof RAIL_ROW_KIND)[keyof typeof RAIL_ROW_KIND];

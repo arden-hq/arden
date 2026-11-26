@@ -3,7 +3,11 @@ import { useMutationState } from "@/hooks/useMutationState";
 import { googleBridge } from "@/lib/desktop/bridge";
 import { Button } from "@/components/ui/Button";
 import { openAuthorization } from "@/lib/desktop/openAuthorization";
-import { googleSetupError } from "@/features/settings/lib/googleSetup";
+import {
+  CLIENT_IMPORT_RECEIPT_STATUS,
+  type GoogleClientImportReceipt,
+  googleSetupError
+} from "@/features/settings/lib/googleSetup";
 import { SettingsError } from "./SettingsPage";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 
@@ -21,9 +25,10 @@ export function GoogleClientSetup({
     onBusyChange?.(true);
     await run(
       async () => {
-        const receipt = await googleBridge().importClient();
-        if (receipt.status === "failed") fail(googleSetupError(receipt.reason));
-        if (receipt.status === "configured") await onConfigured();
+        const receipt: GoogleClientImportReceipt = await googleBridge().importClient();
+        if (receipt.status === CLIENT_IMPORT_RECEIPT_STATUS.failed)
+          fail(googleSetupError(receipt.reason));
+        if (receipt.status === CLIENT_IMPORT_RECEIPT_STATUS.configured) await onConfigured();
       },
       (error) =>
         `Google setup couldn’t finish. ${reportActionFailure("import Google client", error)}`
@@ -31,7 +36,7 @@ export function GoogleClientSetup({
   };
   return (
     <CardBlock>
-      <p className="m-0">
+      <p>
         Create a Desktop app OAuth client, download its JSON file, then import it here. You’ll sign
         in to Google afterward.
       </p>

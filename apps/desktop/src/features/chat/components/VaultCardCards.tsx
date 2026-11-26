@@ -15,6 +15,7 @@ import { useMutationState } from "@/hooks/useMutationState";
 import { vaultBridge } from "@/lib/desktop/bridge";
 import type { ApprovalState } from "@/stores";
 import { useOnMount } from "@/lib/react/useOnMount";
+import { APPROVAL_DECISION } from "@/domain/approval/approvalDecision";
 
 interface CardProps<Kind extends VaultCardApproval["kind"]> {
   approval: ApprovalState;
@@ -35,10 +36,6 @@ function Title({ approval, fallback }: { approval: ApprovalState; fallback: stri
   );
 }
 
-/**
- * One payment step on a card: the main process does it (Touch ID, or allowing a frame) and only
- * then is the agent told yes. When it opens nothing, the card stays with the reason under it.
- */
 function useCardStep(
   approval: ApprovalState,
   shopHost: string,
@@ -85,11 +82,6 @@ const REFUSALS: ReadonlySet<string> = new Set<CardPaymentRefusal>([
 ]);
 const isRefusal = (answer: string): answer is CardPaymentRefusal => REFUSALS.has(answer);
 
-/**
- * "Pay $84.20 at booking.com?": the card, the agent's reason, Pay with Touch ID / Deny. The
- * main process prompts Touch ID with the shop and the amount; without Touch ID on this Mac the
- * card says so and offers only Deny.
- */
 export function PayCard({
   approval,
   card,
@@ -140,13 +132,12 @@ export function PayCard({
             {step.refused && <InlineError>{step.refused}</InlineError>}
           </ApprovalSections>
         }
-        onDecision={(decision) => (decision === "reject" ? step.deny() : pay())}
+        onDecision={(decision) => (decision === APPROVAL_DECISION.reject ? step.deny() : pay())}
       />
     </div>
   );
 }
 
-/** "Give your card to pay.example.com?": a payment frame Arden does not know. Allow once / Deny. */
 export function FrameCard({
   approval,
   card,
@@ -178,7 +169,7 @@ export function FrameCard({
             {step.refused && <InlineError>{step.refused}</InlineError>}
           </ApprovalSections>
         }
-        onDecision={(decision) => (decision === "reject" ? step.deny() : allow())}
+        onDecision={(decision) => (decision === APPROVAL_DECISION.reject ? step.deny() : allow())}
       />
     </div>
   );

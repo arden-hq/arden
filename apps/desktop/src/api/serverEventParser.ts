@@ -3,6 +3,13 @@ import { decodeJsonText } from "@/lib/data/jsonText";
 
 const MAX_EVENT_CHARS = 10 * 1024 * 1024;
 const LINE_BREAK = /\r\n|\r|\n/g;
+const CARRIAGE_RETURN = "\r";
+type SseField = "data" | "event" | "id";
+const SSE_FIELD: { readonly [Field in SseField]: Field } = {
+  data: "data",
+  event: "event",
+  id: "id"
+};
 
 export interface ServerEventParser {
   readonly push: (chunk: Uint8Array) => ReadonlyArray<unknown>;
@@ -71,13 +78,13 @@ export function createServerEventParser({
     const value =
       colon < 0 ? "" : text.slice(text.charCodeAt(colon + 1) === 32 ? colon + 2 : colon + 1);
     switch (field) {
-      case "data":
+      case SSE_FIELD.data:
         data = data === undefined ? value : `${data}\n${value}`;
         return;
-      case "event":
+      case SSE_FIELD.event:
         eventName = value;
         return;
-      case "id":
+      case SSE_FIELD.id:
         if (!value.includes("\u0000")) lastEventId = value;
         return;
     }
@@ -101,7 +108,7 @@ export function createServerEventParser({
       pending = [];
       pendingChars = 0;
       start = match.index + match[0].length;
-      if (match[0] === "\r" && start === text.length) skipLineFeed = true;
+      if (match[0] === CARRIAGE_RETURN && start === text.length) skipLineFeed = true;
     }
     if (start < text.length) {
       pending.push(text.slice(start));

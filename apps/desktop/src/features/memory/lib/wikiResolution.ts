@@ -1,6 +1,7 @@
 import { resolveMemoryPath } from "@/api/memoryPath";
 import type { MemoryArtifactSummary, PageLinks } from "@/features/memory/lib/notebookTypes";
 import type { WikiLinkHandlers } from "@/lib/markdown/wikilink";
+import { MEMORY_LINK_STATUS } from "@/api/memoryArtifactTypes";
 
 export function isMissingArtifactError(error: unknown): boolean {
   return (
@@ -25,11 +26,15 @@ function resolveWikiTarget(links: PageLinks | null, target: string): ResolvedWik
   const matches = links.outgoing.filter((link) => linkKey(link.target) === targetKey);
   const paths = new Set(
     matches.flatMap((link) =>
-      link.status === "resolved" && link.resolvedPath ? [link.resolvedPath] : []
+      link.status === MEMORY_LINK_STATUS.resolved && link.resolvedPath ? [link.resolvedPath] : []
     )
   );
   const [path] = paths;
-  if (path === undefined || paths.size !== 1 || matches.some((link) => link.status !== "resolved"))
+  if (
+    path === undefined ||
+    paths.size !== 1 ||
+    matches.some((link) => link.status !== MEMORY_LINK_STATUS.resolved)
+  )
     return null;
   const hash = target.indexOf("#");
   const anchor = hash < 0 ? null : target.slice(hash + 1).trim() || null;

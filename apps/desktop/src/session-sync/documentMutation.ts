@@ -1,8 +1,12 @@
-import type { SessionProjectionResult } from "@/session-sync/stateMachineTypes";
-import type {
-  SessionDocumentContent,
-  SessionLivePart,
-  SessionSemanticEvent
+import {
+  type SessionProjectionResult,
+  SESSION_PROJECTION_RESULT_KIND
+} from "@/session-sync/stateMachineTypes";
+import {
+  type SessionDocumentContent,
+  type SessionLivePart,
+  type SessionSemanticEvent,
+  SESSION_LIVE_PART_KIND
 } from "@/session-sync/documentTypes";
 import {
   nextAnswerRetry,
@@ -21,10 +25,10 @@ export function applyModelResponseReset(
   const discardedTools = new Set([...content.discardedToolCallIds, ...toolCallIds]);
   const liveParts = content.liveParts.filter((part) => {
     switch (part.kind) {
-      case "text":
-      case "reasoning":
+      case SESSION_LIVE_PART_KIND.text:
+      case SESSION_LIVE_PART_KIND.reasoning:
         return !discardedMessages.has(part.messageId);
-      case "tool":
+      case SESSION_LIVE_PART_KIND.tool:
         return !discardedTools.has(part.toolCallId);
     }
   });
@@ -53,7 +57,7 @@ export function withAnswerRetry(
   current: AnswerRetry | undefined,
   event: AnswerRetryEvent
 ): SessionProjectionResult<SessionDocumentContent> {
-  return result.kind === "failed"
+  return result.kind === SESSION_PROJECTION_RESULT_KIND.failed
     ? result
     : {
         kind: "applied",

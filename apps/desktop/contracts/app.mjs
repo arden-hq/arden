@@ -19,7 +19,8 @@ export default [
   },
   {
     files: ["src/app/shell/useBrowserShell.ts"],
-    require: "BinaryExpression[left.name='workspace'][right.value='space']",
+    require:
+      "BinaryExpression[left.name='workspace'][right.object.name='SHELL_WORKSPACE'][right.property.name='space']",
     message: 'A Space room counts as a chat surface (workspace === "space").'
   },
   {

@@ -32,8 +32,15 @@ import {
   withEndpointService,
   type DecisionFormat,
   type EndpointForm,
-  type EndpointService
+  type EndpointService,
+  ENDPOINT_CHECK_KIND,
+  ENDPOINT_SERVICE
 } from "@/features/settings/lib/endpointForm";
+import {
+  MODEL_ENDPOINT_INPUT,
+  MODEL_ENDPOINT_KIND,
+  MODEL_ENDPOINT_SAVE_RESULT
+} from "@/lib/protocolValues/model-endpoints";
 
 const { Tabs: FormatTabs, Tab: FormatTab } = createTabs<DecisionFormat>();
 
@@ -54,26 +61,26 @@ function checkLine(
   filled: boolean
 ): CheckWords | undefined {
   switch (form.check.kind) {
-    case "checking":
+    case ENDPOINT_CHECK_KIND.checking:
       return CHECKING;
-    case "works":
-      if (kind === "search") return hintWords("Works. Reads text pages.");
+    case ENDPOINT_CHECK_KIND.works:
+      if (kind === MODEL_ENDPOINT_KIND.search) return hintWords("Works. Reads text pages.");
       return hintWords(
-        form.check.input === "text+image"
+        form.check.input === MODEL_ENDPOINT_INPUT.textImage
           ? "Works. Reads images too."
           : "Text works. Image check failed."
       );
-    case "refused":
+    case ENDPOINT_CHECK_KIND.refused:
       return KEY_REFUSED;
-    case "format":
+    case ENDPOINT_CHECK_KIND.format:
       return badWords(
-        kind === "search"
+        kind === MODEL_ENDPOINT_KIND.search
           ? "The answer was not in the OpenAI embeddings format."
           : "The answer was not in this format."
       );
-    case "unreachable":
+    case ENDPOINT_CHECK_KIND.unreachable:
       return unreachableWords(hostOf(form.url));
-    case "empty":
+    case ENDPOINT_CHECK_KIND.empty:
       if (filled) return undefined;
       if (form.url === "" || form.model === "") return missingWords(["the address", "the model"]);
       return missingWords([form.header ? "the header" : "the key"]);
@@ -103,7 +110,7 @@ export function EndpointFormBlock({
     saveModelEndpointApi(kind, draft).then(
       (result) => {
         onChange({ ...form, check: checkOf(result) });
-        if (result.result === "saved") onSaved(result.endpoint);
+        if (result.result === MODEL_ENDPOINT_SAVE_RESULT.saved) onSaved(result.endpoint);
       },
       () => onChange({ ...form, check: { kind: "unreachable" } })
     );
@@ -116,8 +123,7 @@ export function EndpointFormBlock({
         value={form.service}
         onChange={(service) => onChange(withEndpointService(form, kind, service, saved))}
       />
-      {/* A preset fills the address and the format; only a custom service asks for them. */}
-      {form.service === "custom" && (
+      {form.service === ENDPOINT_SERVICE.custom && (
         <>
           <Input
             label="Address"
@@ -127,7 +133,7 @@ export function EndpointFormBlock({
             value={form.url}
             onChange={(e) => edit({ url: e.currentTarget.value })}
           />
-          {kind === "search" ? (
+          {kind === MODEL_ENDPOINT_KIND.search ? (
             <Input label="Format" size="sm" readOnly value="OpenAI embeddings" />
           ) : (
             <LabeledField label="Format">
@@ -190,7 +196,11 @@ export function EndpointFormBlock({
         <SettingsLink onClick={() => edit({ header: !form.header })}>
           {form.header ? "Use a key" : "Use a header"}
         </SettingsLink>
-        <Button size="sm" disabled={!filled || form.check.kind === "checking"} onClick={check}>
+        <Button
+          size="sm"
+          disabled={!filled || form.check.kind === ENDPOINT_CHECK_KIND.checking}
+          onClick={check}
+        >
           Check
         </Button>
       </div>

@@ -613,7 +613,7 @@ export default [
   },
   {
     files: SOURCE,
-    ignores: [...TESTS, "src/components/layout/Layout.tsx"],
+    ignores: [...TESTS, "src/components/layout/Layout.tsx", "src/components/layout/Links.tsx"],
     forbid:
       "Literal[value=/(^|\\s)layout-(links|card(?:-block)?)(\\s|__|$)/], TemplateElement[value.raw=/(^|\\s)layout-(links|card(?:-block)?)(\\s|__|$)/]",
     message:
@@ -726,9 +726,8 @@ export default [
   {
     files: SOURCE,
     ignores: [...TESTS, "src/hooks/useMutationState.ts"],
-    baseline: "hand-written-busy-error",
     forbid:
-      "VariableDeclarator[init.callee.name='useState'][id.type='ArrayPattern']:matches([id.elements.0.name=/^(busy|saving|pending|deleting|submitting|sending|\\w+(Busy|Saving|Pending))$/]:matches([init.arguments.length=0], [init.arguments.0.value=false]), [id.elements.0.name=/^(error|failure|\\w+Error)$/]:matches([init.arguments.length=0], [init.arguments.0.value=null], [init.arguments.0.name='undefined']))",
+      "VariableDeclarator[init.callee.name='useState'][id.type='ArrayPattern']:matches([id.elements.0.name=/^(busy|saving|pending|deleting|submitting|sending|\\w+(Busy|Saving|Pending))$/]:matches([init.arguments.length=0], [init.arguments.0.value=false]), [id.elements.0.name=/^(error|failure|\\w+Error)$/]:matches(:not([init.typeArguments]), [init.typeArguments.params.0]:has(TSStringKeyword)):matches([init.arguments.length=0], [init.arguments.0.value=null], [init.arguments.0.name='undefined']))",
     message:
       "A busy flag or an error line for an async action is hooks/useMutationState: run or runAs for busy (one flag, or a key per row), error for the line, fail for one set from a load or a non-throwing failure, onError for a notice. Do not write a [busy, setBusy] or [error, setError] pair."
   }

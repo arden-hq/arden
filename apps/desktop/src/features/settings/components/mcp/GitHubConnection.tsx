@@ -42,6 +42,10 @@ import {
 } from "@/features/settings/components/SettingsPage";
 import { openAuthorization } from "@/lib/desktop/openAuthorization";
 import { useMutationState } from "@/hooks/useMutationState";
+import {
+  GIT_HUB_CONNECTION_STATE_CONNECTION_SOURCE,
+  MCP_CONNECTION_STATUS
+} from "@/lib/protocolValues/mcp";
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_]{20,512}$/;
 
@@ -124,7 +128,10 @@ function accountLine(
   github: GitHubConnectionState | undefined
 ): string {
   const login = accountLogin(servers);
-  const method = github?.connection?.source === "app" ? "GitHub App" : "token";
+  const method =
+    github?.connection?.source === GIT_HUB_CONNECTION_STATE_CONNECTION_SOURCE.app
+      ? "GitHub App"
+      : "token";
   const parts = [login, method, github?.connection?.readOnly === false ? undefined : "Read-only"];
   return parts.filter((part) => part !== undefined).join(", ");
 }
@@ -154,7 +161,9 @@ export function GitHubManage({
   const failure = connected ? connectionFailure(servers) : null;
   const login = accountLogin(servers);
   const connectionLabel =
-    connection?.source === "app" ? "GitHub App" : "Personal access token, ••••••••";
+    connection?.source === GIT_HUB_CONNECTION_STATE_CONNECTION_SOURCE.app
+      ? "GitHub App"
+      : "Personal access token, ••••••••";
   const readOnly = readOnlyPending ?? connection?.readOnly ?? true;
 
   function retry(): void {
@@ -190,7 +199,9 @@ export function GitHubManage({
           end={
             <>
               {(!connected || servers.some(mcpServerNeedsSignIn)) && signIn}
-              {servers.some((server) => server.enabled && server.status === "failed") && (
+              {servers.some(
+                (server) => server.enabled && server.status === MCP_CONNECTION_STATUS.failed
+              ) && (
                 <Button size="sm" disabled={busy} onClick={retry}>
                   Retry
                 </Button>
@@ -296,9 +307,7 @@ function TokenForm({
 
   return (
     <CardBlock as="form" onSubmit={submit}>
-      <p className="m-0">
-        Paste a GitHub personal access token. Arden keeps it in this Mac’s secure storage.
-      </p>
+      <p>Paste a GitHub personal access token. Arden keeps it in this Mac’s secure storage.</p>
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <Input

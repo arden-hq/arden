@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/Input";
 import { Spinner } from "@/components/ui/Spinner";
 import { ICON } from "@/lib/theme/icons";
 import { DynamicIconSwap } from "@/components/ui/IconSwap";
+import { KEY } from "@/lib/dom/keys";
 
 interface SearchInputProps {
   value: string;
@@ -16,13 +17,20 @@ interface SearchInputProps {
   inputRef?: Ref<HTMLInputElement>;
   trailing?: ReactNode;
   className?: string;
-  size?: "default" | "compact" | "command";
+  size?: SearchInputPropsSize;
   onClose?: () => void;
   inputProps?: Omit<
     InputHTMLAttributes<HTMLInputElement>,
     "value" | "onChange" | "type" | "size" | "placeholder"
   >;
 }
+
+const SEARCH_INPUT_PROPS_SIZE = {
+  default: "default",
+  compact: "compact",
+  command: "command"
+} as const;
+type SearchInputPropsSize = (typeof SEARCH_INPUT_PROPS_SIZE)[keyof typeof SEARCH_INPUT_PROPS_SIZE];
 
 export function SearchInput({
   value,
@@ -39,7 +47,7 @@ export function SearchInput({
   onClose,
   inputProps
 }: SearchInputProps): React.JSX.Element {
-  const command = size === "command";
+  const command = size === SEARCH_INPUT_PROPS_SIZE.command;
   return (
     <Input
       {...(inputRef === undefined ? {} : { ref: inputRef })}
@@ -50,7 +58,7 @@ export function SearchInput({
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(event) => {
         inputProps?.onKeyDown?.(event);
-        if (onClose === undefined || event.key !== "Escape") return;
+        if (onClose === undefined || event.key !== KEY.escape) return;
         event.preventDefault();
         event.stopPropagation();
         onClose();
@@ -60,7 +68,7 @@ export function SearchInput({
       aria-busy={busy || undefined}
       autoFocus={autoFocus}
       spellCheck={false}
-      size={size === "default" ? "md" : size}
+      size={size === SEARCH_INPUT_PROPS_SIZE.default ? "md" : size}
       className={className}
       slotStart={
         command ? undefined : (

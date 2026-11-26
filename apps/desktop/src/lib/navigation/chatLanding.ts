@@ -8,6 +8,7 @@ import { turnAt, type TurnStart } from "@/domain/chat/proposalPlacement";
 import type { ScrollEngine, ScrollInset } from "@/lib/dom/scrollEngineTypes";
 import { after, afterFrames } from "@/lib/dom/schedule";
 import { compareOptionalIndex } from "@/lib/compareOptionalIndex";
+import { RUN_ORIGIN_KIND, RUN_QUESTION_STATUS } from "@/lib/protocolValues/runs";
 
 export interface ChatBlock {
   readonly key: string;
@@ -47,14 +48,18 @@ function taskQuestionsDrawn(questions: readonly Question[]): Question[] {
   return questions
     .filter(
       (question) =>
-        question.status === "open" || settledQuestionDrawn(question) || timerTook(question)
+        question.status === RUN_QUESTION_STATUS.open ||
+        settledQuestionDrawn(question) ||
+        timerTook(question)
     )
     .sort(askedOrder);
 }
 
+export const DRAWN_PLACE_KIND = { head: "head", segment: "segment" } as const;
+
 export type DrawnPlace =
-  | { readonly kind: "segment"; readonly turnKey: string }
-  | { readonly kind: "head" };
+  | { readonly kind: typeof DRAWN_PLACE_KIND.segment; readonly turnKey: string }
+  | { readonly kind: typeof DRAWN_PLACE_KIND.head };
 
 export interface DrawnQuestion {
   readonly question: Question;
@@ -81,8 +86,9 @@ export function drawnQuestions({
   const questions = [...supplied].sort(askedOrder);
   const asks: DrawnQuestion[] = [];
   const news = (question: Question) => {
-    if (settledSeenThrough === undefined || question.status === "open") return true;
-    if (question.status === "resolved") return seenOpen.has(question.question_id);
+    if (settledSeenThrough === undefined || question.status === RUN_QUESTION_STATUS.open)
+      return true;
+    if (question.status === RUN_QUESTION_STATUS.resolved) return seenOpen.has(question.question_id);
     return (
       settledSeenThrough !== null &&
       question.continuity_revision !== null &&
@@ -111,13 +117,14 @@ export function drawnQuestions({
         viaRequest: false,
         foreign: false
       });
-    else if (question.status === "open") inTime(question, false, false);
+    else if (question.status === RUN_QUESTION_STATUS.open) inTime(question, false, false);
   }
   for (const question of questions) {
     if (question.context.task !== null) continue;
     const own = question.session_id === sessionId;
     const origin = question.context.origin;
-    const viaOrigin = !own && origin.kind === "chat" && origin.session_id === sessionId;
+    const viaOrigin =
+      !own && origin.kind === RUN_ORIGIN_KIND.chat && origin.session_id === sessionId;
     if (!own && !viaOrigin) {
       inTime(question, true, question.destination_session_id === sessionId);
       continue;
@@ -130,7 +137,7 @@ export function drawnQuestions({
         viaRequest: !own,
         foreign: false
       });
-    else if (!own || question.status === "open") inTime(question, false, false);
+    else if (!own || question.status === RUN_QUESTION_STATUS.open) inTime(question, false, false);
   }
   return asks.sort((left, right) => askedOrder(left.question, right.question));
 }
@@ -142,14 +149,14 @@ export function asksUnderTurn(
 ): DrawnQuestion[] {
   return drawn.filter(
     (item) =>
-      item.place.kind === "segment" &&
+      item.place.kind === DRAWN_PLACE_KIND.segment &&
       (item.place.turnKey === turnId ||
         (item.viaRequest && userId !== null && item.place.turnKey === userId))
   );
 }
 
 export function asksAtHead(drawn: readonly DrawnQuestion[]): DrawnQuestion[] {
-  return drawn.filter((item) => item.place.kind === "head");
+  return drawn.filter((item) => item.place.kind === DRAWN_PLACE_KIND.head);
 }
 
 export function chatBlocks({
@@ -161,7 +168,7 @@ export function chatBlocks({
 }): ChatBlock[] {
   const placed = new Set(drawn.map((item) => item.question.question_id));
   return questions.flatMap((question): ChatBlock[] =>
-    question.status === "open" && placed.has(question.question_id)
+    question.status === RUN_QUESTION_STATUS.open && placed.has(question.question_id)
       ? [
           {
             key: question.question_id,
@@ -177,7 +184,8 @@ export function chatBlocks({
 
 export function turnsHostingBlocks(drawn: readonly DrawnQuestion[]): ReadonlySet<string> {
   const turns = new Set<string>();
-  for (const item of drawn) if (item.place.kind === "segment") turns.add(item.place.turnKey);
+  for (const item of drawn)
+    if (item.place.kind === DRAWN_PLACE_KIND.segment) turns.add(item.place.turnKey);
   return turns;
 }
 

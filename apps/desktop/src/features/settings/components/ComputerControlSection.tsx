@@ -11,12 +11,18 @@ import { Meter } from "@/components/ui/Meter";
 import { Section } from "@/components/layout/Layout";
 import { SettingsSettingRow } from "./SettingsPage";
 import { formatBytes } from "@arden-hq/std/count";
+import {
+  COMPUTER_SETUP_INSTALLATION_KIND,
+  COMPUTER_SETUP_PERMISSIONS_KIND,
+  COMPUTER_STATUS_MODE
+} from "@/lib/protocolValues/computer";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 const setupRunning = (setup: ComputerSetup): boolean =>
-  setup.permissions.kind === "running" ||
-  setup.installation.kind === "downloading" ||
-  setup.installation.kind === "verifying" ||
-  setup.installation.kind === "waiting";
+  setup.permissions.kind === COMPUTER_SETUP_PERMISSIONS_KIND.running ||
+  setup.installation.kind === COMPUTER_SETUP_INSTALLATION_KIND.downloading ||
+  setup.installation.kind === COMPUTER_SETUP_INSTALLATION_KIND.verifying ||
+  setup.installation.kind === COMPUTER_SETUP_INSTALLATION_KIND.waiting;
 
 type SetupAction = "install" | "stopInstall" | "permissions";
 
@@ -25,32 +31,32 @@ function setupParts(setup: ComputerSetup): {
   readonly control: { readonly label: string; readonly action: SetupAction } | undefined;
 } {
   const state = setup.installation;
-  if (state.kind === "installed") {
-    if (setup.permissions.kind === "granted")
+  if (state.kind === COMPUTER_SETUP_INSTALLATION_KIND.installed) {
+    if (setup.permissions.kind === COMPUTER_SETUP_PERMISSIONS_KIND.granted)
       return {
         detail: "Permissions granted",
         control: { label: "Check permissions", action: "permissions" }
       };
-    if (setup.permissions.kind === "running")
+    if (setup.permissions.kind === COMPUTER_SETUP_PERMISSIONS_KIND.running)
       return {
         detail: "Waiting for permissions in System Settings",
         control: undefined
       };
-    if (setup.permissions.kind === "failed")
+    if (setup.permissions.kind === COMPUTER_SETUP_PERMISSIONS_KIND.failed)
       return {
         detail: setup.permissions.message,
         control: { label: "Set permissions", action: "permissions" }
       };
   }
   switch (state.kind) {
-    case "unsupported":
+    case COMPUTER_SETUP_INSTALLATION_KIND.unsupported:
       return { detail: "Available on macOS", control: undefined };
-    case "disabled":
+    case COMPUTER_SETUP_INSTALLATION_KIND.disabled:
       return {
         detail: "Off",
         control: { label: "Enable computer use", action: "install" }
       };
-    case "downloading":
+    case COMPUTER_SETUP_INSTALLATION_KIND.downloading:
       return {
         detail: (
           <span className="model-progress">
@@ -68,19 +74,19 @@ function setupParts(setup: ComputerSetup): {
         ),
         control: { label: "Stop download", action: "stopInstall" }
       };
-    case "verifying":
+    case COMPUTER_SETUP_INSTALLATION_KIND.verifying:
       return {
         detail: "Verifying and installing…",
         control: { label: "Stop", action: "stopInstall" }
       };
-    case "waiting":
+    case COMPUTER_SETUP_INSTALLATION_KIND.waiting:
       return {
         detail: "Waiting for computer use to be idle",
         control: { label: "Stop update", action: "stopInstall" }
       };
-    case "failed":
+    case COMPUTER_SETUP_INSTALLATION_KIND.failed:
       return { detail: state.message, control: { label: "Retry", action: "install" } };
-    case "installed":
+    case COMPUTER_SETUP_INSTALLATION_KIND.installed:
       return {
         detail: `Cua Driver ${setup.version} installed`,
         control: { label: "Set permissions", action: "permissions" }
@@ -92,7 +98,7 @@ export function ComputerControlSection(): React.JSX.Element {
   const control = useComputerControl();
   const setup = usePolledRead({ read: readComputerSetup, running: setupRunning, everyMs: 1000 });
   const { busy: pending, error, run } = useMutationState();
-  const parts = setup.state.kind === "ready" ? setupParts(setup.state.value) : undefined;
+  const parts = setup.state.kind === LOAD_PHASE.ready ? setupParts(setup.state.value) : undefined;
   const perform = async (action: SetupAction) => {
     if (pending) return;
     await run(
@@ -108,7 +114,7 @@ export function ComputerControlSection(): React.JSX.Element {
         {pending ? "Updating…" : label}
       </Button>
     );
-  } else if (setup.state.kind === "failed") {
+  } else if (setup.state.kind === LOAD_PHASE.failed) {
     helperControl = (
       <Button size="sm" variant="secondary" onClick={setup.retry}>
         Retry
@@ -122,12 +128,16 @@ export function ComputerControlSection(): React.JSX.Element {
           title="Native helper"
           detail={
             parts?.detail ??
-            (setup.state.kind === "failed" ? setup.state.message : "Checking setup…")
+            (setup.state.kind === LOAD_PHASE.failed ? setup.state.message : "Checking setup…")
           }
           control={helperControl}
         />
         <SettingsSettingRow
-          title={control.status?.mode === "paused" ? "Paused by you" : "Native app control"}
+          title={
+            control.status?.mode === COMPUTER_STATUS_MODE.paused
+              ? "Paused by you"
+              : "Native app control"
+          }
           control={
             <Button
               size="sm"

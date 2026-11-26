@@ -1,3 +1,8 @@
+import {
+  MOBILE_CONVERSATION_ITEM_KIND,
+  MOBILE_STATE_LINE_TONE,
+  MOBILE_ASK_KIND
+} from "@/lib/protocolValues/mobile";
 import type { RecordToldEvent } from "@arden-hq/protocol";
 import { markdownWords } from "@arden-hq/protocol/chat";
 import type {
@@ -10,22 +15,16 @@ import { noticeOfEvent, noticeTier, notifyOwner } from "@arden-hq/protocol/notif
 import { isActiveRunStatus } from "@arden-hq/protocol/runs";
 import type { SessionListItem } from "@arden-hq/protocol/sessions";
 import { isSystemRun } from "@arden-hq/protocol/views";
+import { NOTICE_TIER } from "@/lib/protocolValues/notifications";
+import { RECORD_TOLD_STATUS } from "@/lib/protocolValues/events";
 
-/** What the engine's phone views say now. */
 export interface NotchSnapshot {
   readonly home: MobileHome;
   readonly spaces: MobileSpaces;
-  /** The conversations the notch has read, by chat. */
   readonly conversations: ReadonlyMap<string, MobileConversation>;
-  /**
-   * The chat that runs in each working Space, by Space id. The engine calls a Space working
-   * when any chat in it runs, which is often not the Space's own conversation; the notch
-   * shows the one that runs, so its card says what Arden is doing.
-   */
   readonly running: ReadonlyMap<string, string>;
 }
 
-/** The chat that runs in each Space, by Space id: the most recent one, as the engine lists them. */
 export function runningChatsOf(
   sessions: ReadonlyArray<
     Pick<SessionListItem, "session_id" | "space_id" | "run_status" | "presentation">
@@ -41,14 +40,10 @@ export function runningChatsOf(
   return running;
 }
 
-/** A Space, or a chat on no Space: what a tile, a tab and a list row stand for. */
 export interface NotchPlace {
-  /** `space:<id>` or `chat:<session id>`. */
   readonly key: string;
   readonly name: string;
-  /** The Space whose mark it wears; undefined for a chat on no Space. */
   readonly spaceKey: string | undefined;
-  /** The chat it opens; undefined for a Space that has no conversation yet. */
   readonly sessionId: string | undefined;
   readonly working: boolean;
 }
@@ -56,16 +51,13 @@ export interface NotchPlace {
 export interface NotchAsk {
   readonly key: string;
   readonly ask: MobileAsk;
-  /** Where it was asked, under the name the engine gives it. */
   readonly place: NotchPlace;
 }
 
 export interface NotchView {
   readonly places: readonly NotchPlace[];
   readonly listed: readonly NotchPlace[];
-  /** The places that work now. */
   readonly working: readonly NotchPlace[];
-  /** Every ask, in the order the engine lists them. */
   readonly asks: readonly NotchAsk[];
 }
 
@@ -80,7 +72,9 @@ const spaceKey = (id: string): string => `space:${id}`;
 const chatKey = (sessionId: string): string => `chat:${sessionId}`;
 
 const askKey = (ask: MobileAsk): string =>
-  ask.kind === "question" ? `question:${ask.question_id}` : `approval:${ask.run_id}:${ask.tool_id}`;
+  ask.kind === MOBILE_ASK_KIND.question
+    ? `question:${ask.question_id}`
+    : `approval:${ask.run_id}:${ask.tool_id}`;
 
 export function notchView({
   home,
@@ -92,12 +86,13 @@ export function notchView({
       key: spaceKey(space.id),
       name: space.name,
       spaceKey: space.id,
-      // A working Space opens on the chat that runs in it.
       sessionId:
-        (space.state_line.tone === "working" ? running.get(space.id) : undefined) ??
+        (space.state_line.tone === MOBILE_STATE_LINE_TONE.working
+          ? running.get(space.id)
+          : undefined) ??
         space.conversation_session_id ??
         undefined,
-      working: space.state_line.tone === "working"
+      working: space.state_line.tone === MOBILE_STATE_LINE_TONE.working
     }))
   ];
   const asks = home.asks.map((ask) => {
@@ -122,7 +117,6 @@ export function notchView({
   };
 }
 
-/** The place a chat belongs to: its Space when it is filed on one, else the chat itself. */
 export function placeOfSession(
   { spaces, conversations }: Pick<NotchSnapshot, "spaces" | "conversations">,
   sessionId: string
@@ -141,14 +135,8 @@ export function noticePlace(
   return notice.session === undefined ? notice.place : placeOfSession(snapshot, notice.session);
 }
 
-/** How many quiet chats are read ahead while the list is open, so a row opens onto a ready chat. */
-const QUIET_READ = 8;
+const QUIET_CHATS_READ_AHEAD = 8;
 
-/**
- * The chats whose conversation the notch reads: every one that waits or works, `extra`,
- * and, while the list is open, the first few quiet ones. `busy` says something waits or
- * works, so the views are read often.
- */
 export function notchSessions(
   {
     home,
@@ -160,16 +148,16 @@ export function notchSessions(
   const active = [
     ...home.asks.map((ask) => ask.session_id),
     ...spaces.spaces
-      .filter((space) => space.state_line.tone !== "quiet")
+      .filter((space) => space.state_line.tone !== MOBILE_STATE_LINE_TONE.quiet)
       .flatMap((space) => running.get(space.id) ?? space.conversation_session_id ?? [])
   ];
   const known = new Set([...active, ...extra]);
   const quiet = list
     ? spaces.spaces
-        .filter((space) => space.state_line.tone === "quiet")
+        .filter((space) => space.state_line.tone === MOBILE_STATE_LINE_TONE.quiet)
         .flatMap((space) => space.conversation_session_id ?? [])
         .filter((id) => !known.has(id))
-        .slice(0, QUIET_READ)
+        .slice(0, QUIET_CHATS_READ_AHEAD)
     : [];
   return { ids: [...known, ...quiet], busy: active.length > 0 };
 }
@@ -191,37 +179,35 @@ export function finishedOfEvent(
   if (event.replay === true || sessionId == null) return undefined;
   const record = noticeOfEvent(event);
   const tier = noticeTier(record);
-  if (tier === undefined || (tier === "needs_you" && !NEEDS_YOU_NEWS.has(event.status)))
+  if (tier === undefined || (tier === NOTICE_TIER.needsYou && !NEEDS_YOU_NEWS.has(event.status)))
     return undefined;
   return {
     id: event.key,
     sessionId,
-    failed: event.status === "failed",
+    failed: event.status === RECORD_TOLD_STATUS.failed,
     opens: notifyOwner({ record, level: "everything", inFront })
   };
 }
 
-/** A message the owner sent from the notch, shown at once and until the engine lists it. */
 export interface NotchSent {
   readonly sessionId: string;
   readonly clientId: string;
   readonly text: string;
 }
 
-/** The short card's words for a chat: what Arden is doing now, and the last thing it said. */
 export function chatNow(conversation: MobileConversation | undefined): {
-  /** The running turn's live line; undefined when nothing runs in this chat. */
   readonly doing: string | undefined;
-  /** A turn runs in this chat, so it can be stopped here. */
   readonly running: boolean;
   readonly said: string;
 } {
   const live = conversation?.live_row ?? undefined;
-  const reply = conversation?.items.findLast((item) => item.kind === "reply");
+  const reply = conversation?.items.findLast(
+    (item) => item.kind === MOBILE_CONVERSATION_ITEM_KIND.reply
+  );
   return {
     doing: live === undefined || live.text === "" ? undefined : live.text,
     running: live !== undefined,
-    said: reply?.kind === "reply" ? markdownWords(reply.markdown) : ""
+    said: reply?.kind === MOBILE_CONVERSATION_ITEM_KIND.reply ? markdownWords(reply.markdown) : ""
   };
 }
 
@@ -231,11 +217,6 @@ export interface NotchTalkLine {
   readonly text: string;
 }
 
-/**
- * A conversation as the notch's lines, oldest first. The owner's message keeps one key from
- * the moment it is sent to the moment the engine lists it, so its bubble is never redrawn.
- * A line for a chat Arden sent to (`sent`) is left out: it says nothing that is not in the reply.
- */
 export function talkLines(
   conversation: MobileConversation | undefined,
   sent: readonly NotchSent[]
@@ -243,20 +224,22 @@ export function talkLines(
   const items = conversation?.items ?? [];
   const listed = new Set(
     items.flatMap((item) =>
-      item.kind === "user" && item.client_id !== null ? [item.client_id] : []
+      item.kind === MOBILE_CONVERSATION_ITEM_KIND.user && item.client_id !== null
+        ? [item.client_id]
+        : []
     )
   );
   const lines = items.flatMap((item): NotchTalkLine[] => {
     switch (item.kind) {
-      case "user":
+      case MOBILE_CONVERSATION_ITEM_KIND.user:
         return [{ key: sentKey(item.client_id) ?? item.id, kind: "me", text: item.text }];
-      case "reply":
+      case MOBILE_CONVERSATION_ITEM_KIND.reply:
         return [{ key: item.id, kind: "arden", text: markdownWords(item.markdown) }];
-      case "handoff":
+      case MOBILE_CONVERSATION_ITEM_KIND.handoff:
         return [{ key: item.id, kind: "note", text: markdownWords(item.markdown) }];
-      case "sender":
+      case MOBILE_CONVERSATION_ITEM_KIND.sender:
         return [{ key: item.id, kind: "note", text: markdownWords(item.preview) }];
-      case "sent":
+      case MOBILE_CONVERSATION_ITEM_KIND.sent:
         return [];
     }
   });
@@ -275,7 +258,6 @@ export function talkLines(
 const sentKey = (clientId: string | null): string | undefined =>
   clientId === null ? undefined : `sent:${clientId}`;
 
-/** The sent messages the engine does not list yet. */
 export function unlisted(
   sent: readonly NotchSent[],
   conversations: NotchSnapshot["conversations"]
@@ -284,7 +266,10 @@ export function unlisted(
     (message) =>
       !conversations
         .get(message.sessionId)
-        ?.items.some((item) => item.kind === "user" && item.client_id === message.clientId)
+        ?.items.some(
+          (item) =>
+            item.kind === MOBILE_CONVERSATION_ITEM_KIND.user && item.client_id === message.clientId
+        )
   );
   return kept.length === sent.length ? sent : kept;
 }

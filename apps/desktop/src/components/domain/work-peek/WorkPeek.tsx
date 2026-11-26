@@ -12,7 +12,13 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { PeekSurface } from "@/components/workspace/PeekSurface";
 import { useRetainedPeek } from "@/components/workspace/useRetainedPeek";
 import { peekChanges } from "@/domain/work/peekChanges";
-import { WORK_PEEK_SHOWN, helperRefreshKey, peekHelpers, stepState } from "@/domain/work/workPeek";
+import {
+  WORK_PEEK_SHOWN,
+  helperRefreshKey,
+  peekHelpers,
+  stepState,
+  STEP_STATE
+} from "@/domain/work/workPeek";
 import { useHelperSteps, useHelpersSteps } from "@/hooks/useHelperSteps";
 import { elapsedSince, useTimeTicker } from "@/hooks/useTimeTicker";
 import { ICON } from "@/lib/theme/icons";
@@ -29,25 +35,30 @@ import {
 } from "@/stores/work-peek";
 import { useWorkingStripText } from "@/stores/working-strip-text";
 import type { ActivityItem } from "@/stores/activity-types";
-import type { TurnMeta } from "@/stores/message-types";
+import { type TurnMeta } from "@/stores/message-types";
 import type { WorkPeekState } from "@/stores/peek-types";
 import { HelperBody, StepBody, type ResultAddress } from "./PeekDetail";
 import { ChangeRows, HelperRows, StepRows } from "./PeekRows";
 import { stepLabel } from "./stepLabel";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
-/** The first view, a helper's steps, or one step. A step opened from a helper names that helper. */
+const PEEK_VIEW_KIND = { helper: "helper", first: "first", step: "step" } as const;
+
 type View =
-  | { readonly kind: "first" }
-  | { readonly kind: "helper"; readonly child: string }
-  | { readonly kind: "step"; readonly id: string; readonly child: string | null };
+  | { readonly kind: typeof PEEK_VIEW_KIND.first }
+  | { readonly kind: typeof PEEK_VIEW_KIND.helper; readonly child: string }
+  | {
+      readonly kind: typeof PEEK_VIEW_KIND.step;
+      readonly id: string;
+      readonly child: string | null;
+    };
 
-const FIRST: View = { kind: "first" };
+const FIRST: View = { kind: PEEK_VIEW_KIND.first };
 
 export function WorkPeek(): React.JSX.Element | null {
   const peek = useStore((state) => state.workPeek);
   const currentSessionId = useStore((state) => state.currentSessionId);
   const { shown, onExited } = useRetainedPeek(peek);
-  // After navigating away the peek stays for its exit, but its selectors would read the new chat.
   return shown && shown.sessionId === currentSessionId ? (
     <PeekTurn
       key={[shown.sessionId, shown.turnId, shown.replyId].join(":")}
@@ -81,19 +92,16 @@ function PeekTurn({
     spawnedChildIds: spawned,
     latestTurn: latest
   });
-  // The chat's live line, while this turn runs and neither a step nor a helper of its own is
-  // working: the model is thinking, so the first view says what the chat says, not nothing.
   const running = useStore((state) => selectPeekRunning(state, peek));
   const runId = useStore((state) => state.currentRunId);
   const said = useWorkingStripText({ sessionId, runId });
   const stepLive = steps.some((item) => {
     const state = stepState(item);
-    return state === "running" || state === "waiting";
+    return state === STEP_STATE.running || state === STEP_STATE.waiting;
   });
   const live = running && !stepLive && helpers.working.length === 0 ? (said ?? null) : null;
-  const child = view.kind === "first" ? null : view.child;
-  // A peek can hold steps of several runs; a step's stored result is read from its own run.
-  const ownStep = view.kind === "step" && view.child === null ? view.id : null;
+  const child = view.kind === PEEK_VIEW_KIND.first ? null : view.child;
+  const ownStep = view.kind === PEEK_VIEW_KIND.step && view.child === null ? view.id : null;
   const stepTurnId = useStore((state) =>
     ownStep === null ? undefined : selectStepTurnId(state, ownStep)
   );
@@ -111,26 +119,27 @@ function PeekTurn({
   const changes = peekChanges([...steps, ...helperSteps]);
 
   const found =
-    view.kind === "step"
+    view.kind === PEEK_VIEW_KIND.step
       ? (view.child === null ? steps : helper.steps).find((item) => item.id === view.id)
       : undefined;
-  // A step that left the list (its turn was reloaded, its helper refetched) goes back to where it was opened.
   let shown: View = view;
-  if (view.kind === "step" && found === undefined)
-    shown = view.child === null ? FIRST : { kind: "helper", child: view.child };
+  if (view.kind === PEEK_VIEW_KIND.step && found === undefined)
+    shown = view.child === null ? FIRST : { kind: PEEK_VIEW_KIND.helper, child: view.child };
   const toFirst = () => setView(FIRST);
   const openStep = (item: ActivityItem, from: string | null) =>
-    setView({ kind: "step", id: item.id, child: from });
+    setView({ kind: PEEK_VIEW_KIND.step, id: item.id, child: from });
 
   let head: ReactNode;
   let body: ReactNode;
-  if (shown.kind === "step" && found !== undefined) {
+  if (shown.kind === PEEK_VIEW_KIND.step && found !== undefined) {
     const from = shown.child;
     head = (
       <SurfaceHead
         back={
           <BackButton
-            onBack={from === null ? toFirst : () => setView({ kind: "helper", child: from })}
+            onBack={
+              from === null ? toFirst : () => setView({ kind: PEEK_VIEW_KIND.helper, child: from })
+            }
           />
         }
         title={stepLabel(found)}
@@ -141,7 +150,7 @@ function PeekTurn({
     if (from !== null)
       origin = helper.turnId === null ? null : { sessionId: from, turnId: helper.turnId };
     body = <StepBody key={found.id} item={found} origin={origin} />;
-  } else if (shown.kind === "helper") {
+  } else if (shown.kind === PEEK_VIEW_KIND.helper) {
     const from = shown.child;
     head = (
       <SurfaceHead
@@ -165,18 +174,18 @@ function PeekTurn({
     head = (
       <FirstHead
         turn={turn}
-        waiting={steps.some((item) => stepState(item) === "waiting")}
+        waiting={steps.some((item) => stepState(item) === STEP_STATE.waiting)}
         active={running || stepLive || helpers.working.length > 0}
       />
     );
     const work = (
       <>
-        {steps.length === 0 && load === "loading" && (
+        {steps.length === 0 && load === LOAD_PHASE.loading && (
           <ListState>
             <Skeleton height="6rem" />
           </ListState>
         )}
-        {steps.length === 0 && load === "failed" && (
+        {steps.length === 0 && load === LOAD_PHASE.failed && (
           <ListState>
             <InlineError onRetry={retryWorkPeek}>Couldn’t load the steps.</InlineError>
           </ListState>
@@ -193,7 +202,7 @@ function PeekTurn({
           working={helpers.working}
           finished={helpers.finished}
           onOpen={(row) => {
-            setView({ kind: "helper", child: row.childSessionId });
+            setView({ kind: PEEK_VIEW_KIND.helper, child: row.childSessionId });
           }}
         />
       </>
@@ -238,7 +247,6 @@ function BackButton({ onBack }: { readonly onBack: () => void }) {
   );
 }
 
-/** The state word and the running time, so the head reads the same whatever the steps are. */
 function FirstHead({
   turn,
   waiting,
@@ -246,11 +254,9 @@ function FirstHead({
 }: {
   readonly turn: TurnMeta | undefined;
   readonly waiting: boolean;
-  /** Something in the peek still runs: a step, or a helper after Arden's own run ended. */
   readonly active: boolean;
 }) {
   const endedAt = turn?.endedAt ?? null;
-  // "Worked for" is said only when nothing below it still runs.
   const finished = turn !== undefined && endedAt !== null && !active;
   const now = useTimeTicker(finished ? null : 1_000);
   let time: string | undefined;

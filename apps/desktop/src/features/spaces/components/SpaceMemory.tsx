@@ -4,7 +4,7 @@ import { SpaceMark } from "@/components/domain/SpaceMark";
 import { AlertCircle, Clock } from "@/components/icons";
 import { PanelRow, PanelRows } from "@/components/ui/PanelRows";
 import { Card, Section } from "@/components/layout/Layout";
-import { spaceFacts, type SpaceFactMark } from "@/domain/space/spaceActions";
+import { spaceFacts, type SpaceFactMark, SPACE_FACT_MARK } from "@/domain/space/spaceActions";
 import { ICON } from "@/lib/theme/icons";
 
 export function SpaceMemory({ detail }: { detail: SpaceDetail }): React.JSX.Element | null {
@@ -35,11 +35,11 @@ export function SpaceMemory({ detail }: { detail: SpaceDetail }): React.JSX.Elem
 
 function FactMark({ mark }: { mark: SpaceFactMark }) {
   switch (mark) {
-    case "working":
+    case SPACE_FACT_MARK.working:
       return <SpaceMark state="working" size={ICON.SM} />;
-    case "failed":
+    case SPACE_FACT_MARK.failed:
       return <AlertCircle size={ICON.SM} aria-hidden />;
-    case "scheduled":
+    case SPACE_FACT_MARK.scheduled:
       return <Clock size={ICON.SM} aria-hidden />;
   }
 }

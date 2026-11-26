@@ -11,7 +11,12 @@ import { createKeyedSelector } from "@/lib/data/keyedSelector";
 import { compareProjectedItems } from "@/stores/history-response";
 import { recordRender } from "@/lib/dom/devRenderCounts";
 import { TurnPhaseView, type WorkPagingProps } from "@/features/chat/components/TurnPhase";
-import { buildTurnPhases, turnEnded, turnQuestionsPlace } from "@/features/chat/lib/turnPhases";
+import {
+  buildTurnPhases,
+  turnEnded,
+  turnQuestionsPlace,
+  TURN_QUESTIONS_PLACE_KIND
+} from "@/features/chat/lib/turnPhases";
 import { turnAnswerId } from "@/domain/chat/turnAnswer";
 import {
   type ConversationCard,
@@ -24,6 +29,7 @@ import { useContinuedTargets } from "@/features/chat/components/chatQuestionHook
 import { repeatedDoors } from "@/domain/chat/sentDoors";
 import { hasVisibleTurnWork } from "@/domain/chat/turnWorkVisibility";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 const NO_IDS: readonly string[] = [];
 
@@ -47,8 +53,8 @@ export const TurnGroup = memo(function TurnGroup({
     request: activeRequest
   } = useStore(useShallow((state) => selectTurnWork(state, turnId)));
   const hydratedWorkIds = hydratedPage?.ids ?? NO_IDS;
-  const workLoading = activeRequest?.phase === "loading";
-  const workError = activeRequest?.phase === "failed" ? activeRequest.error : null;
+  const workLoading = activeRequest?.phase === LOAD_PHASE.loading;
+  const workError = activeRequest?.phase === LOAD_PHASE.failed ? activeRequest.error : null;
   const workLoaded = hydratedPage !== null || authorityBefore.known;
 
   const candidateIds = useMemo(
@@ -79,7 +85,7 @@ export const TurnGroup = memo(function TurnGroup({
     () =>
       buildTurnPhases(
         turnId,
-        userId ?? (ownerRole === "automation" ? turnId : null),
+        userId ?? (ownerRole === UI_ROLE.automation ? turnId : null),
         turnItemIds,
         (id) => displayById.get(id),
         { ended, answered: finalAssistantId !== null }
@@ -161,11 +167,15 @@ export const TurnGroup = memo(function TurnGroup({
           physicalTurnDone={isDone}
           workPaging={pagingOwnerKey === phase.key ? ownerPaging : otherPaging}
           hideOwner={false}
-          drawsTurnQuestions={questionsAt.kind === "stretch" && questionsAt.index === index}
+          drawsTurnQuestions={
+            questionsAt.kind === TURN_QUESTIONS_PLACE_KIND.stretch && questionsAt.index === index
+          }
           userId={userId}
         />
       ))}
-      {questionsAt.kind === "after" && <TurnQuestions turnId={turnId} userId={userId} />}
+      {questionsAt.kind === TURN_QUESTIONS_PLACE_KIND.after && (
+        <TurnQuestions turnId={turnId} userId={userId} />
+      )}
     </section>
   );
 });

@@ -6,6 +6,7 @@ import {
   type PermissionRuleSubject
 } from "@arden-hq/protocol/permissions";
 import { toolDisplayName } from "@/domain/activity/toolTitle";
+import { PERMISSION_RULE_SUBJECT_KIND } from "@/lib/protocolValues/permissions";
 
 export interface RuleSentence {
   readonly before: string;
@@ -17,29 +18,29 @@ const plain = (text: string): RuleSentence => ({ before: text, code: null, after
 
 export function ruleSentence(subject: PermissionRuleSubject): RuleSentence {
   switch (subject.kind) {
-    case "tool": {
+    case PERMISSION_RULE_SUBJECT_KIND.tool: {
       const title = toolDisplayName(subject.title, subject.server_title);
       const server = subject.server_title;
       const named = server === null || title.toLowerCase().includes(server.toLowerCase());
       return plain(named ? title : `${title} on ${server}`);
     }
-    case "site":
+    case PERMISSION_RULE_SUBJECT_KIND.site:
       return plain(`${toolDisplayName(subject.title)} on ${siteHost(subject.origin)}`);
-    case "connector":
+    case PERMISSION_RULE_SUBJECT_KIND.connector:
       return plain(`${RULE_ACTION.use} ${subject.title}`);
-    case "command":
+    case PERMISSION_RULE_SUBJECT_KIND.command:
       return {
         before: `${RULE_ACTION.run} `,
         code: subject.words,
         after: subject.words.includes(" ") ? "" : " commands"
       };
-    case "host_commands":
+    case PERMISSION_RULE_SUBJECT_KIND.hostCommands:
       return plain(RULE_ACTION.hostCommands);
-    case "words":
+    case PERMISSION_RULE_SUBJECT_KIND.words:
       return plain(subject.text);
-    case "path":
+    case PERMISSION_RULE_SUBJECT_KIND.path:
       return plain(`${PATH_ACTION[subject.access]} ${homeRelative(subject.path)}`);
-    case "vault_key":
+    case PERMISSION_RULE_SUBJECT_KIND.vaultKey:
       return plain(`${RULE_ACTION.use} the ${subject.name} key`);
   }
 }
@@ -53,6 +54,8 @@ export function ruleText(sentence: RuleSentence): string {
 }
 
 export function ruleDecisions(subject: PermissionRuleSubject): readonly PermissionRuleDecision[] {
-  if (subject.kind === "host_commands") return ["ask"];
-  return subject.kind === "path" ? ["allow", "never"] : ["allow", "ask", "never"];
+  if (subject.kind === PERMISSION_RULE_SUBJECT_KIND.hostCommands) return ["ask"];
+  return subject.kind === PERMISSION_RULE_SUBJECT_KIND.path
+    ? ["allow", "never"]
+    : ["allow", "ask", "never"];
 }

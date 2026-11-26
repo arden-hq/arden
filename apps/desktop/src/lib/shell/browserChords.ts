@@ -1,5 +1,7 @@
 import { SHORTCUTS } from "@/lib/shell/shortcutTable";
 
+const KEY_DOWN_INPUT_TYPES: ReadonlySet<string> = new Set(["keyDown", "rawKeyDown"]);
+
 export interface AppChord {
   key: string;
   shift: boolean;
@@ -30,11 +32,7 @@ const PLAIN_KEYS = pageKeys(false);
 const SHIFT_KEYS = pageKeys(true);
 
 export function appChord(input: ChordInput): AppChord | undefined {
-  if (
-    (input.type !== "keyDown" && input.type !== "rawKeyDown") ||
-    input.alt ||
-    input.isAutoRepeat
-  ) {
+  if (!KEY_DOWN_INPUT_TYPES.has(input.type) || input.alt || input.isAutoRepeat) {
     return undefined;
   }
   if (!input.meta || input.control) return undefined;

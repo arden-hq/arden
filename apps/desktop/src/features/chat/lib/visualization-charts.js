@@ -1,4 +1,13 @@
-const CHART_KIND = Object.freeze({ bar: "bar", area: "area", scatter: "scatter", hbar: "hbar" });
+const CHART_KIND = Object.freeze({
+  bar: "bar",
+  hbar: "hbar",
+  line: "line",
+  area: "area",
+  scatter: "scatter",
+  timeline: "timeline",
+  histogram: "histogram",
+  heatmap: "heatmap"
+});
 const CHART_AXIS = Object.freeze({ x: "x", y: "y" });
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -28,16 +37,24 @@ function chart(target, input) {
 
 function drawChart(host, specification, state, measuredLeft) {
   pruneTooltips(host);
-  const own = { timeline: drawTimeline, histogram: drawHistogram, heatmap: drawHeatmap }[
-    specification.kind
-  ];
+  const own = {
+    [CHART_KIND.timeline]: drawTimeline,
+    [CHART_KIND.histogram]: drawHistogram,
+    [CHART_KIND.heatmap]: drawHeatmap
+  }[specification.kind];
   if (own !== undefined) {
     own(host, specification);
     return;
   }
-  const kind = ["bar", "hbar", "line", "area", "scatter"].includes(specification.kind)
+  const kind = [
+    CHART_KIND.bar,
+    CHART_KIND.hbar,
+    CHART_KIND.line,
+    CHART_KIND.area,
+    CHART_KIND.scatter
+  ].includes(specification.kind)
     ? specification.kind
-    : "bar";
+    : CHART_KIND.bar;
   const series = normalizeSeries(specification.series, kind);
   const visible = series.filter((_, index) => !state.hidden.has(index));
   if (visible.length === 0 || visible.every((item) => item.values.length === 0)) {
@@ -59,7 +76,7 @@ function drawChart(host, specification, state, measuredLeft) {
       ? Math.max(...visible.map((item) => item.values.length))
       : visible.reduce((total, item) => total + item.values.length, 0);
   const height =
-    kind === "hbar"
+    kind === CHART_KIND.hbar
       ? Math.max(180, rows * 25 + 44)
       : Math.max(190, Number(specification.height) || 230);
   const svg = svgElement("svg", {
@@ -75,7 +92,7 @@ function drawChart(host, specification, state, measuredLeft) {
     right: 14,
     bottom: specification.xLabel ? 48 : 34,
     left:
-      kind === "hbar"
+      kind === CHART_KIND.hbar
         ? Math.min(180, Math.max(72, width * 0.3))
         : Math.max(measuredLeft ?? 0, yLabelMargin(specification))
   };
@@ -85,14 +102,14 @@ function drawChart(host, specification, state, measuredLeft) {
     width: Math.max(40, width - margins.left - margins.right),
     height: Math.max(40, height - margins.top - margins.bottom)
   };
-  if (kind === "scatter") drawScatter(svg, frame, visible, specification);
-  else if (kind === "hbar") drawHorizontalBars(svg, frame, visible, specification);
+  if (kind === CHART_KIND.scatter) drawScatter(svg, frame, visible, specification);
+  else if (kind === CHART_KIND.hbar) drawHorizontalBars(svg, frame, visible, specification);
   else drawCartesian(svg, frame, visible, specification, kind);
   const children = [svg];
   if (series.length > 1)
     children.push(chartLegend(series, state, () => drawChart(host, specification, state)));
   host.replaceChildren(...children);
-  if (kind !== "hbar" && measuredLeft === undefined) {
+  if (kind !== CHART_KIND.hbar && measuredLeft === undefined) {
     const widest = Math.max(
       0,
       ...[...svg.querySelectorAll(".chart-axis[data-axis='y']")].map((tick) =>
@@ -116,7 +133,7 @@ function normalizeSeries(rawSeries, kind) {
   if (!Array.isArray(rawSeries)) return [];
   return rawSeries.slice(0, SERIES_COLORS.length).map((raw, index) => {
     const values = [raw?.values, raw?.data].find(Array.isArray) ?? [];
-    if (kind === "scatter") {
+    if (kind === CHART_KIND.scatter) {
       return {
         name: typeof raw?.name === "string" ? raw.name : `Series ${index + 1}`,
         color: SERIES_COLORS[index % SERIES_COLORS.length],
@@ -131,7 +148,6 @@ function normalizeSeries(rawSeries, kind) {
     return {
       name: typeof raw?.name === "string" ? raw.name : `Series ${index + 1}`,
       color: SERIES_COLORS[index % SERIES_COLORS.length],
-      // Number(null) is 0: a missing value must stay missing, never become zero.
       values: values
         .map((value) => (value == null || value === "" ? null : Number(value)))
         .map((value) => (Number.isFinite(value) ? value : null))
@@ -163,9 +179,9 @@ function fromRows(specification) {
   const unique = (field) => [...new Set(rows.map((row) => String(row[field])))];
   const fields = Array.isArray(specification.y) ? specification.y : [specification.y];
   const y = specification.y == null ? undefined : fields;
-  if (kind === "timeline") return { ...specification, items: rows };
-  if (kind === "histogram") return { ...specification, values: rows.map((row) => row[x]) };
-  if (kind === "heatmap") {
+  if (kind === CHART_KIND.timeline) return { ...specification, items: rows };
+  if (kind === CHART_KIND.histogram) return { ...specification, values: rows.map((row) => row[x]) };
+  if (kind === CHART_KIND.heatmap) {
     const columns = unique(x);
     const names = unique(fields[0]);
     const values = names.map(() => columns.map(() => null));
@@ -175,7 +191,7 @@ function fromRows(specification) {
     }
     return { ...specification, rows: names, columns, values };
   }
-  if (kind === "scatter") {
+  if (kind === CHART_KIND.scatter) {
     const names = group === undefined ? [y?.[0] ?? "Values"] : unique(group);
     return {
       ...specification,

@@ -1,8 +1,8 @@
 import { INTERACTION_SOURCE } from "@arden-hq/std/message-vocabulary";
 import type { InteractionSender } from "@arden-hq/protocol/chat";
+import { CHAT_ROLE, type ChatRole } from "@/domain/chat/chatRole";
 
 const CHAT_GROUP_WINDOW_MS = 5 * 60_000;
-// How long after a turn ends a turn that continues its work still joins it.
 const CHAT_CONTINUES_WINDOW_MS = 15 * 60_000;
 
 export interface ChatGroupMark {
@@ -40,8 +40,6 @@ export function sameChatGroup(
 ): boolean {
   if (above == null || below == null) return true;
   if (below.continues && below.turnId !== above.turnId) {
-    // A turn that continues earlier work joins it only while it is recent: a
-    // reply that arrives days later is a new block. Unknown times still join.
     const ended = above.until ?? above.at;
     return ended === null || below.at === null || below.at - ended <= CHAT_CONTINUES_WINDOW_MS;
   }
@@ -56,12 +54,14 @@ export function sameChatGroup(
 }
 
 export function joinsChatSurfaces(
-  aboveRole: "user" | "agent" | "system",
-  belowRole: "user" | "agent" | "system",
+  aboveRole: ChatRole,
+  belowRole: ChatRole,
   above: ChatGroupMark | null | undefined,
   below: ChatGroupMark | null | undefined
 ): boolean {
-  return (aboveRole === "user") === (belowRole === "user") && sameChatGroup(above, below);
+  return (
+    (aboveRole === CHAT_ROLE.user) === (belowRole === CHAT_ROLE.user) && sameChatGroup(above, below)
+  );
 }
 
 export function chatGroupAttributes(
@@ -92,7 +92,6 @@ export function readChatGroupMark(element: Element): ChatGroupMark | null {
   };
 }
 
-/** A turn Arden opened to go on with work: an answer, a report, or an agent's message. */
 export function continuesArdenWork(opener: {
   readonly question_answer: unknown;
   readonly agent_result: unknown;

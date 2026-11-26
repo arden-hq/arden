@@ -13,29 +13,26 @@ import { useMutationState } from "@/hooks/useMutationState";
 import { SAVE_FAILED } from "@/domain/vault/vaultWords";
 import { vaultBridge } from "@/lib/desktop/bridge";
 import {
-  billingChoices,
   CARD_EXISTS,
   CARD_FIELD_LABEL,
-  cardForm,
-  readCardForm,
   type CardForm,
-  type CardFormRead
+  type CardFormRead,
+  VAULT_FORM_READ_KIND,
+  billingChoices,
+  cardForm,
+  readCardForm
 } from "@/domain/vault/vaultCards";
+import { CARD_FIELD } from "@/lib/protocolValues/std-vault-card";
+import { VAULT_SAVE_ANSWER, type VaultSaveAnswer } from "@/lib/desktop/bridgeValues";
 
 interface DialogProps {
   open: boolean;
   onClose: () => void;
-  /** The list changed: read it again. Called also when a save lands after Cancel. */
   onChanged: () => void;
 }
 
 const readContacts = (): Promise<SavedVaultContact[]> => vaultBridge().listContacts();
 
-/**
- * Settings → Vault → Cards: Add (no `saved`: number, expiry, security code, name on card and
- * billing address) or a row's card (`saved`: "Visa ending 4242" as the title; the number is fixed,
- * so only Expires, Name on card and Billing address change; Delete card).
- */
 export function CardDialog({
   open,
   onClose,
@@ -45,7 +42,6 @@ export function CardDialog({
   const formId = useId();
   const contacts = useCachedRead("vault-contacts", readContacts);
   const [form, setForm] = useState<CardForm>(() => cardForm(saved));
-  // A field's error shows once the field was left, or Save was pressed.
   const [left, setLeft] = useState<ReadonlySet<CardField>>(new Set());
   const [exists, setExists] = useState(false);
   const saving = useMutationState();
@@ -55,16 +51,16 @@ export function CardDialog({
   const title = saved === undefined ? "Add a card" : cardTitle(saved);
   const edit = (field: CardField, value: string) => {
     saving.reset();
-    if (field === "number") setExists(false);
+    if (field === CARD_FIELD.number) setExists(false);
     setForm({ ...form, [field]: value });
   };
 
   const save = async () => {
-    if (read.kind === "refused")
+    if (read.kind === VAULT_FORM_READ_KIND.refused)
       setLeft(new Set([...left, ...(Object.keys(read.messages) as CardField[])]));
-    if (read.kind !== "ready" || busy || exists) return;
+    if (read.kind !== VAULT_FORM_READ_KIND.ready || busy || exists) return;
     const { card } = read;
-    const answer: { value?: "saved" | "exists" } = {};
+    const answer: { value?: VaultSaveAnswer } = {};
     const done = await saving.run(async () => {
       answer.value =
         saved === undefined
@@ -79,7 +75,7 @@ export function CardDialog({
             });
     });
     if (!done) return;
-    if (answer.value === "exists") {
+    if (answer.value === VAULT_SAVE_ANSWER.exists) {
       setExists(true);
       return;
     }
@@ -111,7 +107,7 @@ export function CardDialog({
       spellCheck={false}
       autoComplete="off"
       value={form[name]}
-      error={name === "number" && exists ? CARD_EXISTS : shownError(left, read, name)}
+      error={name === CARD_FIELD.number && exists ? CARD_EXISTS : shownError(left, read, name)}
       onBlur={() => setLeft(new Set([...left, name]))}
       onChange={(event) => edit(name, event.currentTarget.value)}
       {...extra}
@@ -148,7 +144,12 @@ export function CardDialog({
             variant="primary"
             type="submit"
             form={formId}
-            disabled={read.kind === "incomplete" || read.kind === "unchanged" || busy || exists}
+            disabled={
+              read.kind === VAULT_FORM_READ_KIND.incomplete ||
+              read.kind === VAULT_FORM_READ_KIND.unchanged ||
+              busy ||
+              exists
+            }
           >
             Save card
           </Button>
@@ -185,10 +186,9 @@ export function CardDialog({
   );
 }
 
-/** A refused field's message, once the field was left or Save was pressed. */
 const shownError = (
   left: ReadonlySet<CardField>,
   read: CardFormRead,
   name: CardField
 ): string | undefined =>
-  left.has(name) && read.kind === "refused" ? read.messages[name] : undefined;
+  left.has(name) && read.kind === VAULT_FORM_READ_KIND.refused ? read.messages[name] : undefined;

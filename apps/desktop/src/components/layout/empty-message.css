@@ -7,7 +7,7 @@
   min-width: 0;
 }
 .empty-message-layout__copy > :is(h1, h2, p) {
-  margin: 0;
+  margin-block: 0;
 }
 .empty-message-layout[data-empty-kind="automation"] {
   height: 100%;

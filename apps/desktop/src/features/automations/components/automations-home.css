@@ -368,7 +368,7 @@ button.automation-home__link {
   z-index: 3;
   cursor: grabbing;
   box-shadow:
-    0 18px 40px -18px rgb(0 0 0 / 0.45),
+    0 18px 40px -18px var(--shade-45),
     0 0 0 1px var(--edge-strong);
   scale: 1.02;
 }

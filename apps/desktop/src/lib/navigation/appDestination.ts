@@ -1,17 +1,38 @@
 import { defaultUrlTransform } from "react-markdown";
 import type { AppSettingsTabId } from "@arden-hq/protocol";
 
+export const APP_DESTINATION_REF_KIND = {
+  task: "task",
+  space: "space",
+  session: "session",
+  automation: "automation",
+  memory: "memory",
+  settings: "settings",
+  home: "home",
+  taskFile: "task_file"
+} as const;
+
+type Kinds = typeof APP_DESTINATION_REF_KIND;
+
 export type AppDestinationRef =
-  | { readonly kind: "home" }
-  | { readonly kind: "space"; readonly space_id: string }
-  | { readonly kind: "automation"; readonly automation_ref: string | undefined }
-  | { readonly kind: "task"; readonly item_id: string }
-  | { readonly kind: "task_file"; readonly item_id: string; readonly attachment_id: number }
-  | { readonly kind: "session"; readonly session_ref: string; readonly turn_id?: string }
-  | { readonly kind: "memory"; readonly path: string | undefined }
-  | { readonly kind: "settings"; readonly tab: AppSettingsTabId | undefined };
+  | { readonly kind: Kinds["home"] }
+  | { readonly kind: Kinds["space"]; readonly space_id: string }
+  | { readonly kind: Kinds["automation"]; readonly automation_ref: string | undefined }
+  | { readonly kind: Kinds["task"]; readonly item_id: string }
+  | {
+      readonly kind: Kinds["taskFile"];
+      readonly item_id: string;
+      readonly attachment_id: number;
+    }
+  | { readonly kind: Kinds["session"]; readonly session_ref: string; readonly turn_id?: string }
+  | { readonly kind: Kinds["memory"]; readonly path: string | undefined }
+  | { readonly kind: Kinds["settings"]; readonly tab: AppSettingsTabId | undefined };
 
 const SCHEME = "arden:";
+
+export const LEGACY_APP_DESTINATION_WORK = "work";
+
+const TASK_FILE_SEGMENT = "file";
 
 const LINKABLE_SETTINGS_TABS: Record<AppSettingsTabId, true> = {
   integrations: true,
@@ -31,23 +52,23 @@ export const isAppSettingsTab = (tab: string): tab is AppSettingsTabId =>
 
 export function appDestinationHref(destination: AppDestinationRef): string {
   switch (destination.kind) {
-    case "home":
+    case APP_DESTINATION_REF_KIND.home:
       return `${SCHEME}home`;
-    case "space":
+    case APP_DESTINATION_REF_KIND.space:
       return `${SCHEME}space/${encodePart(destination.space_id)}`;
-    case "automation":
+    case APP_DESTINATION_REF_KIND.automation:
       return optionalPart("automation", destination.automation_ref);
-    case "task":
+    case APP_DESTINATION_REF_KIND.task:
       return `${SCHEME}task/${encodePart(destination.item_id)}`;
-    case "task_file":
+    case APP_DESTINATION_REF_KIND.taskFile:
       return `${SCHEME}task/${encodePart(destination.item_id)}/file/${destination.attachment_id}`;
-    case "session":
+    case APP_DESTINATION_REF_KIND.session:
       return destination.turn_id === undefined
         ? `${SCHEME}session/${encodePart(destination.session_ref)}`
         : `${SCHEME}session/${encodePart(destination.session_ref)}/${encodePart(destination.turn_id)}`;
-    case "memory":
+    case APP_DESTINATION_REF_KIND.memory:
       return optionalPart("memory", destination.path);
-    case "settings":
+    case APP_DESTINATION_REF_KIND.settings:
       return optionalPart("settings", destination.tab);
   }
 }
@@ -67,18 +88,19 @@ export const appDestinationBody = (href: string): string =>
 export function parseAppDestinationHref(href: string | undefined): AppDestinationRef | null {
   if (!href || !href.startsWith(SCHEME)) return null;
   const body = href.slice(SCHEME.length);
-  if (body === "home") return { kind: "home" };
-  if (body === "automation") return { kind: "automation", automation_ref: undefined };
-  if (body === "work") return { kind: "home" };
-  if (body === "memory") return { kind: "memory", path: undefined };
-  if (body === "settings") return { kind: "settings", tab: undefined };
+  if (body === APP_DESTINATION_REF_KIND.home) return { kind: "home" };
+  if (body === APP_DESTINATION_REF_KIND.automation)
+    return { kind: "automation", automation_ref: undefined };
+  if (body === LEGACY_APP_DESTINATION_WORK) return { kind: "home" };
+  if (body === APP_DESTINATION_REF_KIND.memory) return { kind: "memory", path: undefined };
+  if (body === APP_DESTINATION_REF_KIND.settings) return { kind: "settings", tab: undefined };
 
   const separator = body.indexOf("/");
   if (separator <= 0) return null;
   const kind = body.slice(0, separator);
   let rest: string;
   try {
-    if (kind === "session") {
+    if (kind === APP_DESTINATION_REF_KIND.session) {
       const [ref, turn, ...extra] = body.slice(separator + 1).split("/");
       if (!ref || turn === "" || extra.length > 0) return null;
       const session_ref = decodeURIComponent(ref);
@@ -86,9 +108,15 @@ export function parseAppDestinationHref(href: string | undefined): AppDestinatio
         ? { kind: "session", session_ref }
         : { kind: "session", session_ref, turn_id: decodeURIComponent(turn) };
     }
-    if (kind === "task" && body.indexOf("/", separator + 1) >= 0) {
+    if (kind === APP_DESTINATION_REF_KIND.task && body.indexOf("/", separator + 1) >= 0) {
       const [ref, word, id, ...extra] = body.slice(separator + 1).split("/");
-      if (!ref || word !== "file" || !id || !/^[1-9]\d{0,15}$/.test(id) || extra.length > 0)
+      if (
+        !ref ||
+        word !== TASK_FILE_SEGMENT ||
+        !id ||
+        !/^[1-9]\d{0,15}$/.test(id) ||
+        extra.length > 0
+      )
         return null;
       return { kind: "task_file", item_id: decodeURIComponent(ref), attachment_id: Number(id) };
     }
@@ -99,16 +127,16 @@ export function parseAppDestinationHref(href: string | undefined): AppDestinatio
   if (rest.length === 0) return null;
 
   switch (kind) {
-    case "space":
+    case APP_DESTINATION_REF_KIND.space:
       return { kind: "space", space_id: rest };
-    case "automation":
+    case APP_DESTINATION_REF_KIND.automation:
       return { kind: "automation", automation_ref: rest };
-    case "work":
-    case "task":
+    case LEGACY_APP_DESTINATION_WORK:
+    case APP_DESTINATION_REF_KIND.task:
       return { kind: "task", item_id: rest };
-    case "memory":
+    case APP_DESTINATION_REF_KIND.memory:
       return { kind: "memory", path: rest };
-    case "settings":
+    case APP_DESTINATION_REF_KIND.settings:
       return isAppSettingsTab(rest) ? { kind: "settings", tab: rest } : null;
     default:
       return null;
@@ -123,9 +151,18 @@ export const INLINE_CHART_FENCE = "arden:chart";
 export const INLINE_ROWS_MAX_LINES = 50;
 const INLINE_ROWS_MAX_BYTES = 4_000;
 
+export const INLINE_ROW_REF_KIND = {
+  ref: "ref",
+  unreadable: "unreadable"
+} as const;
+
 export type InlineRowRef =
-  | { readonly kind: "ref"; readonly href: string; readonly destination: AppDestinationRef }
-  | { readonly kind: "unreadable"; readonly text: string };
+  | {
+      readonly kind: typeof INLINE_ROW_REF_KIND.ref;
+      readonly href: string;
+      readonly destination: AppDestinationRef;
+    }
+  | { readonly kind: typeof INLINE_ROW_REF_KIND.unreadable; readonly text: string };
 
 export function parseInlineRows(body: string): readonly InlineRowRef[] | null {
   if (body.length > INLINE_ROWS_MAX_BYTES) return null;
@@ -144,8 +181,6 @@ export function parseInlineRows(body: string): readonly InlineRowRef[] | null {
 
 const PLACEHOLDER = /(?:<|%3C)[a-z_][\w.-]*(?:>|%3E)/i;
 
-/** react-markdown drops any href whose protocol it does not know, before the
- *  rehype schema ever sees it. */
 export function markdownUrlTransform(url: string): string {
   if (PLACEHOLDER.test(url)) return "";
   return url.startsWith(SCHEME) || /^file:/i.test(url) ? url : defaultUrlTransform(url);

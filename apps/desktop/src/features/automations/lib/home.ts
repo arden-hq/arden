@@ -1,9 +1,16 @@
-import { dayWordsInSentence, formatClock, formatDayClock, formatDayWord } from "@arden-hq/std/time";
+import {
+  dayWordsInSentence,
+  formatClock,
+  formatDayClock,
+  localDayOf,
+  machineTimeZone
+} from "@arden-hq/std/time";
 import type { Automation } from "@/api/types";
 import { automationState } from "@arden-hq/protocol/automations";
 import { formatTrigger } from "@/domain/automation/agentRun";
 import { pausedLine } from "@/domain/automation/automationOutcome";
 import { formatRelativeFromNow } from "@/lib/format/format";
+import { AUTOMATION_STATE } from "@/lib/protocolValues/automations";
 
 const AUTOMATION_BLOCKED = "blocked";
 const AUTOMATION_FAILED = "failed";
@@ -57,7 +64,7 @@ const isIdle = (a: Automation): boolean =>
 function wroteSince(a: Automation, seenAt: number): boolean {
   if (!a.last_result || !a.last_run_at) return false;
   const left = automationState({ ...a, waiting_on: null, running_since: null });
-  if (left === "failed" || left === "blocked") return false;
+  if (left === AUTOMATION_STATE.failed || left === AUTOMATION_STATE.blocked) return false;
   const at = Date.parse(a.last_run_at);
   return Number.isFinite(at) && at > seenAt;
 }
@@ -85,9 +92,14 @@ function countdown(iso: string, now: number): { numeral: string; unit: string } 
   return { numeral: String(hours), unit: hours === 1 ? "hour" : "hours" };
 }
 
+function sameLocalDay(at: number, now: number): boolean {
+  const zone = machineTimeZone();
+  return localDayOf(at, zone) === localDayOf(now, zone);
+}
+
 export function dueLine(iso: string, now: number): string {
   const at = Date.parse(iso);
-  return formatDayWord(at, now) === "Today"
+  return sameLocalDay(at, now)
     ? `at ${formatClock(at)}`
     : dayWordsInSentence(formatDayClock(at, now));
 }
@@ -200,7 +212,7 @@ export function deriveHome(
 }
 
 export function sinceLabel(seenAt: number, now: number): string {
-  if (formatDayWord(seenAt, now) !== "Today") {
+  if (!sameLocalDay(seenAt, now)) {
     return `since ${dayWordsInSentence(formatDayClock(seenAt, now))}`;
   }
   return seenAt === startOfToday(now) ? "since midnight" : `since ${formatClock(seenAt)}`;

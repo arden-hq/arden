@@ -1,3 +1,8 @@
+import {
+  MOBILE_DIFF_LINE_KIND,
+  MOBILE_CHANGE_KIND,
+  MOBILE_ASK_KIND
+} from "@/lib/protocolValues/mobile";
 import { useState } from "react";
 import type { MobileAsk } from "@arden-hq/protocol/mobile";
 import { DECISION_WORD } from "@arden-hq/protocol/permissions";
@@ -27,12 +32,6 @@ type Answer = Parameters<typeof answerQuestion>[1]["answer"];
 const DIFF_LINES = 12;
 const FAILED = "Couldn’t send your answer. Open the chat in Arden to answer there.";
 
-/**
- * The card the notch opens with when Arden waits on the owner. A question: its words and
- * its choices as rows; picking one answers it. An approval: what Arden would do, and two
- * round buttons, deny and allow. `onSettled` says the answer reached the engine; `sent`
- * is true for an approval that was allowed.
- */
 export function AskCard({
   shown: { ask },
   onSettled,
@@ -44,10 +43,8 @@ export function AskCard({
 }): React.JSX.Element {
   const answering = useMutationState();
   const [picked, setPicked] = useState<readonly string[]>([]);
-  // Sent: the card is on its way out and takes no second answer.
   const busy = answering.busy || answering.saved;
   const failed = answering.error !== null;
-  /** True when the answer reached the engine. */
   const settle = async (send: () => Promise<unknown>, sent: boolean): Promise<boolean> => {
     const ok = await answering.run(async () => {
       await send();
@@ -56,7 +53,7 @@ export function AskCard({
     if (!ok) setPicked([]);
     return ok;
   };
-  if (ask.kind === "approval") {
+  if (ask.kind === MOBILE_ASK_KIND.approval) {
     const decide = (approved: boolean) => {
       const attempt = crypto.randomUUID();
       const tell = (phase: DecisionPhase) =>
@@ -100,7 +97,6 @@ export function AskCard({
   }
   const answer = (value: Answer) =>
     settle(
-      // The picked row keeps its check for a moment before the card closes.
       () =>
         Promise.all([
           answerQuestion(ask.question_id, { client_id: crypto.randomUUID(), answer: value }),
@@ -147,7 +143,6 @@ export function AskCard({
           label={answerLabel(ask)}
           placeholder="Answer"
           onSend={async (text) => {
-            // The field shakes and takes the words back when the answer did not go through.
             if (!(await answer({ kind: "text", text }))) throw new Error(FAILED);
           }}
           onTyping={onTyping}
@@ -159,20 +154,19 @@ export function AskCard({
 
 const answerLabel = (ask: Question): string => `Answer ${ask.place}`;
 
-/** What the approval would do, as the engine gives it: the words, the command, or the changed lines. */
 function changeText(ask: Approval): { readonly text: string; readonly mono: boolean } | undefined {
   const { change } = ask;
   switch (change.kind) {
-    case "summary":
+    case MOBILE_CHANGE_KIND.summary:
       return change.text === ask.title ? undefined : { text: change.text, mono: false };
-    case "command":
+    case MOBILE_CHANGE_KIND.command:
       return { text: change.command, mono: true };
-    case "diff": {
+    case MOBILE_CHANGE_KIND.diff: {
       const lines = change.files.flatMap((file) => [
         file.file,
         ...file.lines
-          .filter((line) => line.kind !== "context")
-          .map((line) => `${line.kind === "added" ? "+" : "-"} ${line.text}`)
+          .filter((line) => line.kind !== MOBILE_DIFF_LINE_KIND.context)
+          .map((line) => `${line.kind === MOBILE_DIFF_LINE_KIND.added ? "+" : "-"} ${line.text}`)
       ]);
       return { text: lines.slice(0, DIFF_LINES).join("\n"), mono: true };
     }

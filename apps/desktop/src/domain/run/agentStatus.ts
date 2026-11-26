@@ -20,6 +20,7 @@ type AgentStatusWhere<Flag extends "active" | "terminal" | "toasted"> = {
 }[BackgroundAgentStatus];
 
 export type TerminalAgentStatus = AgentStatusWhere<"terminal">;
+
 export type ToastedAgentStatus = AgentStatusWhere<"toasted">;
 
 function known(status: string): status is BackgroundAgentStatus {

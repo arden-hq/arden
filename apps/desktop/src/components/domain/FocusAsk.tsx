@@ -1,15 +1,25 @@
+import { FOCUS_DECISION } from "@/lib/protocolValues/focus";
 import type { ReactNode } from "react";
 import { useMutationState } from "@/hooks/useMutationState";
 import type { RunQuestion as Question } from "@arden-hq/protocol/runs";
 import { focusOpenLabel, type FocusChoice } from "@arden-hq/protocol/sessions/focus-choices";
 import { navigateToAppDestinationRef } from "@/actions/navigation";
+import { APP_NAVIGATION_FAILURE_REASON } from "@/actions/navigationResult";
 import { Button } from "@/components/ui/Button";
 import { formatMessageTime, formatPastInWords } from "@/lib/format/format";
-import { focusDecisions, settleFocusChoice, useFocusChoice } from "@/stores/focusChoices";
+import {
+  focusDecisions,
+  settleFocusChoice,
+  useFocusChoice,
+  type FocusDecision
+} from "@/stores/focusChoices";
+import { RUN_QUESTION_STATUS } from "@/lib/protocolValues/runs";
 import { CardFoot } from "@/components/ui/CardParts";
 import { AskPart, AskShell, type AskHead } from "@/components/ui/AskShell";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { InlineError } from "@/components/ui/InlineError";
+import { FOCUS_CHOICE_STATUS } from "@/lib/protocolValues/sessions";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 function openLabel(choice: FocusChoice): string {
   return focusOpenLabel(choice.target);
@@ -17,12 +27,12 @@ function openLabel(choice: FocusChoice): string {
 
 function settledAnswer(choice: FocusChoice | null): string {
   if (choice === null) return "Answered";
-  return choice.decision === "continue_here" ? "Continue here" : openLabel(choice);
+  return choice.decision === FOCUS_DECISION.continueHere ? "Continue here" : openLabel(choice);
 }
 
 function openFailure(result: Awaited<ReturnType<typeof navigateToAppDestinationRef>>) {
   if (result.ok) return null;
-  return result.reason === "unavailable"
+  return result.reason === APP_NAVIGATION_FAILURE_REASON.unavailable
     ? result.error
     : "Couldn’t open that chat. Press Open again.";
 }
@@ -42,14 +52,15 @@ export function FocusAsk({
   const busy = focusDecisions.useStore((state) => state.settling.has(question.question_id));
   const { error, fail: setError } = useMutationState();
   const choice = entry?.value ?? null;
-  const settledChoice = choice !== null && choice.status === "settled" ? choice : null;
-  const open = async (decision: "continue_here" | "open_target") => {
+  const settledChoice =
+    choice !== null && choice.status === FOCUS_CHOICE_STATUS.settled ? choice : null;
+  const open = async (decision: FocusDecision) => {
     if (choice === null) return;
     setError(null);
     let failure: string | null = null;
     try {
       const receipt = await settleFocusChoice(question, choice, decision);
-      if (decision === "open_target") {
+      if (decision === FOCUS_DECISION.openTarget) {
         if (receipt !== null) {
           const result = await navigateToAppDestinationRef({
             kind: "session",
@@ -64,9 +75,11 @@ export function FocusAsk({
     if (failure !== null) setError(failure);
   };
 
-  if (settledChoice !== null || question.status === "resolved") {
+  if (settledChoice !== null || question.status === RUN_QUESTION_STATUS.resolved) {
     const openedRef =
-      settledChoice?.decision === "open_target" ? settledChoice.result_session_ref : null;
+      settledChoice?.decision === FOCUS_DECISION.openTarget
+        ? settledChoice.result_session_ref
+        : null;
     return (
       <AskShell
         state="resolved"
@@ -107,8 +120,8 @@ export function FocusAsk({
     );
   }
 
-  if (question.status !== "open") {
-    const paused = question.status === "suspended";
+  if (question.status !== RUN_QUESTION_STATUS.open) {
+    const paused = question.status === RUN_QUESTION_STATUS.suspended;
     return (
       <AskShell
         state="resolved"
@@ -125,9 +138,9 @@ export function FocusAsk({
       />
     );
   }
-  const actionable = mutable && choice !== null && entry?.phase === "ready" && !busy;
+  const actionable = mutable && choice !== null && entry?.phase === LOAD_PHASE.ready && !busy;
   const failure =
-    entry?.phase === "error"
+    entry?.phase === LOAD_PHASE.error
       ? "Couldn’t confirm where this would open. The doors reopen once it is read again."
       : error;
   return (

@@ -1,7 +1,15 @@
 const crypto = require("node:crypto");
 const http = require("node:http");
 const { WebSocketServer } = require("ws");
-const { errorText, isRecord, parseJsonText } = require("./unknown.cjs");
+const {
+  CDP_METHOD,
+  CDP_METHOD_PREFIX,
+  CDP_MOUSE_BUTTON,
+  CDP_MOUSE_EVENT,
+  CDP_TARGET_TYPE
+} = require("./cdp-values.cjs");
+const { errorText, isOneOf, isRecord, parseJsonText } = require("./unknown.cjs");
+const { CONTENT_TYPE, HTTP_STATUS } = require("./http-values.cjs");
 
 /** @typedef {{ x: number, y: number, type: "move" | "press" | "release" | "scroll", button: unknown }} AgentInput */
 /**
@@ -15,22 +23,19 @@ const { errorText, isRecord, parseJsonText } = require("./unknown.cjs");
 
 /** @type {ReadonlyMap<unknown, AgentInput["type"]>} */
 const POINTER_TYPES = new Map([
-  ["mouseMoved", "move"],
-  ["mousePressed", "press"],
-  ["mouseReleased", "release"],
-  ["mouseWheel", "scroll"]
+  [CDP_MOUSE_EVENT.mouseMoved, "move"],
+  [CDP_MOUSE_EVENT.mousePressed, "press"],
+  [CDP_MOUSE_EVENT.mouseReleased, "release"],
+  [CDP_MOUSE_EVENT.mouseWheel, "scroll"]
 ]);
 
 const MAX_MESSAGE_BYTES = 1_048_576;
-// Pointer input addressed in page CSS pixels. A view drawn smaller than its
-// layout (the corner card) takes pointer input in view pixels, so these are
-// scaled on the way in; wheel deltas are page pixels either way.
 const POINTER_POSITION_METHODS = new Set([
-  "Input.dispatchMouseEvent",
-  "Input.dispatchDragEvent",
-  "Input.synthesizeTapGesture",
-  "Input.synthesizeScrollGesture",
-  "Input.synthesizePinchGesture"
+  CDP_METHOD.dispatchMouseEvent,
+  CDP_METHOD.dispatchDragEvent,
+  CDP_METHOD.synthesizeTapGesture,
+  CDP_METHOD.synthesizeScrollGesture,
+  CDP_METHOD.synthesizePinchGesture
 ]);
 
 /**
@@ -41,9 +46,9 @@ function scaleInputParams(method, params, scale) {
   if (scale === 1 || !Number.isFinite(scale) || scale <= 0) return params;
   /** @param {unknown} value */
   const moved = (value) => (typeof value === "number" ? value * scale : value);
-  if (POINTER_POSITION_METHODS.has(method))
+  if (isOneOf(POINTER_POSITION_METHODS, method))
     return { ...params, x: moved(params.x), y: moved(params.y) };
-  if (method === "Input.dispatchTouchEvent" && Array.isArray(params.touchPoints)) {
+  if (method === CDP_METHOD.dispatchTouchEvent && Array.isArray(params.touchPoints)) {
     return {
       ...params,
       touchPoints: params.touchPoints.map((/** @type {unknown} */ point) =>
@@ -57,12 +62,12 @@ function scaleInputParams(method, params, scale) {
 }
 
 const DENIED_METHODS = new Set([
-  "Browser.close",
-  "Browser.setDownloadBehavior",
-  "Target.closeTarget",
-  "Target.createBrowserContext",
-  "Target.createTarget",
-  "Target.disposeBrowserContext"
+  CDP_METHOD.close,
+  CDP_METHOD.setDownloadBehavior,
+  CDP_METHOD.closeTarget,
+  CDP_METHOD.createBrowserContext,
+  CDP_METHOD.createTarget,
+  CDP_METHOD.disposeBrowserContext
 ]);
 
 /** @param {unknown} id @param {string} message */
@@ -70,24 +75,14 @@ function protocolError(id, message) {
   return JSON.stringify({ id, error: { code: -32000, message } });
 }
 
-/**
- * The web contents handed over to the owner (a card is about to be typed in them), and the
- * connections open to each web contents. This module is the only place a connection is made, so
- * the check lives here: no connection is issued for a handed-over web contents, by any bridge or
- * caller, and handing one over closes every connection it has.
- * @type {WeakSet<object>}
- */
+/** @type {WeakSet<object>} */
 const handedOver = new WeakSet();
 /** @type {WeakMap<object, Set<() => void>>} */
 const live = new WeakMap();
 
 const HANDED_OVER = "This browser tab belongs to the user";
 
-/**
- * Hands a web contents over to the owner: every connection to it closes now, and none is issued
- * again. Idempotent.
- * @param {object} webContents
- */
+/** @param {object} webContents */
 function handOver(webContents) {
   handedOver.add(webContents);
   for (const close of live.get(webContents) ?? []) close();
@@ -109,12 +104,8 @@ function createCdpBridge({ ttlMs = 30_000, port = 0 } = {}) {
       debuggerApi.attach("1.3");
       attachedHere = true;
     }
-    // A hidden or unfocused page reports document.hasFocus() === false, which
-    // real forms read: fields skip autofocus, dropdowns close, validation fires
-    // on a blur the page never had. Codex sets this before every Input command;
-    // once per attachment is enough, and it costs nothing when the tab is shown.
-    await debuggerApi.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
-    const { targetInfo } = await debuggerApi.sendCommand("Target.getTargetInfo");
+    await debuggerApi.sendCommand(CDP_METHOD.setFocusEmulationEnabled, { enabled: true });
+    const { targetInfo } = await debuggerApi.sendCommand(CDP_METHOD.getTargetInfo);
     const token = crypto.randomBytes(32).toString("base64url");
     /** @type {Map<string, string>} */
     const sessions = new Map();
@@ -140,7 +131,10 @@ function createCdpBridge({ ttlMs = 30_000, port = 0 } = {}) {
     let closed = false;
 
     const server = http.createServer((_request, response) => {
-      response.writeHead(404, { "content-type": "text/plain", "cache-control": "no-store" });
+      response.writeHead(HTTP_STATUS.notFound, {
+        "content-type": CONTENT_TYPE.textPlain,
+        "cache-control": "no-store"
+      });
       response.end("Not found");
     });
     const wsServer = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
@@ -150,7 +144,6 @@ function createCdpBridge({ ttlMs = 30_000, port = 0 } = {}) {
       closed = true;
       live.get(webContents)?.delete(close);
       clearTimeout(expiry);
-      // Cut at once: a closing handshake would leave the peer able to send until it answers.
       socket?.terminate();
       wsServer.close();
       server.close();
@@ -168,24 +161,27 @@ function createCdpBridge({ ttlMs = 30_000, port = 0 } = {}) {
      */
     const onDebuggerMessage = (_event, method, params, sessionId) => {
       if (!socket || socket.readyState !== 1) return;
-      if (method.startsWith("Page.screencast")) return;
+      if (method.startsWith(CDP_METHOD_PREFIX.screencast)) return;
       if (sessionId && !sessions.has(sessionId)) return;
-      if (method === "Target.attachedToTarget") {
+      if (method === CDP_METHOD.attachedToTarget) {
         const child = params?.targetInfo;
         if (
           child?.targetId !== targetInfo.targetId &&
-          (child?.type !== "iframe" || (!sessionId && !targets.has(child.parentId)))
+          (child?.type !== CDP_TARGET_TYPE.iframe || (!sessionId && !targets.has(child.parentId)))
         )
           return;
         if (typeof params?.sessionId !== "string" || typeof child?.targetId !== "string") return;
         sessions.set(params.sessionId, child.targetId);
         if (sessionId) parents.set(params.sessionId, sessionId);
         targets.add(child.targetId);
-      } else if (method === "Target.detachedFromTarget") {
+      } else if (method === CDP_METHOD.detachedFromTarget) {
         const child = sessions.get(params?.sessionId ?? "");
         if (!child) return;
         forgetSession(params?.sessionId ?? "");
-      } else if (method.startsWith("Target.") && !targets.has(params?.targetInfo?.targetId)) {
+      } else if (
+        method.startsWith(CDP_METHOD_PREFIX.target) &&
+        !targets.has(params?.targetInfo?.targetId)
+      ) {
         return;
       }
       socket.send(JSON.stringify({ method, params, ...(sessionId ? { sessionId } : {}) }));
@@ -218,19 +214,19 @@ function createCdpBridge({ ttlMs = 30_000, port = 0 } = {}) {
         if (
           (sessionId && !sessions.has(sessionId)) ||
           (params.targetId && !targets.has(params.targetId)) ||
-          (method === "Target.detachFromTarget" && !sessions.has(params.sessionId))
+          (method === CDP_METHOD.detachFromTarget && !sessions.has(params.sessionId))
         ) {
           connection.send(protocolError(id, "target is outside this Arden browser tab"));
           return;
         }
-        if (DENIED_METHODS.has(method)) {
+        if (isOneOf(DENIED_METHODS, method)) {
           connection.send(protocolError(id, `CDP method ${method} is owned by Arden`));
           return;
         }
         try {
           const pointerType = POINTER_TYPES.get(params.type);
           if (
-            method === "Input.dispatchMouseEvent" &&
+            method === CDP_METHOD.dispatchMouseEvent &&
             pointerType !== undefined &&
             Number.isFinite(params.x) &&
             Number.isFinite(params.y)
@@ -240,12 +236,12 @@ function createCdpBridge({ ttlMs = 30_000, port = 0 } = {}) {
                 x: params.x,
                 y: params.y,
                 type: pointerType,
-                button: params.button ?? "none"
+                button: params.button ?? CDP_MOUSE_BUTTON.none
               });
             } catch {}
           }
           let result;
-          if (method === "Target.getTargets") {
+          if (method === CDP_METHOD.getTargets) {
             result = { targetInfos: [targetInfo] };
           } else {
             result = await debuggerApi.sendCommand(
@@ -301,7 +297,6 @@ function createCdpBridge({ ttlMs = 30_000, port = 0 } = {}) {
     const connections = live.get(webContents) ?? new Set();
     live.set(webContents, connections);
     connections.add(close);
-    // Handed over while this connection was being made: it never leaves this function.
     if (handedOver.has(webContents)) {
       close();
       throw new Error(HANDED_OVER);
@@ -310,19 +305,16 @@ function createCdpBridge({ ttlMs = 30_000, port = 0 } = {}) {
     return {
       url: `ws://127.0.0.1:${address.port}/cdp/${token}`,
       targetId: targetInfo.targetId,
-      // The pinned daemon subscribes to target events after connecting. Re-arm
-      // child discovery after its read-only handshake so pre-existing OOPIFs
-      // are delivered to that subscriber too.
       refreshFrames: async () => {
         const roots = [...sessions].filter(([, id]) => id === targetInfo.targetId);
         for (const [sessionId] of roots) {
           await debuggerApi.sendCommand(
-            "Target.setAutoAttach",
+            CDP_METHOD.setAutoAttach,
             { autoAttach: false, waitForDebuggerOnStart: false, flatten: true },
             sessionId
           );
           await debuggerApi.sendCommand(
-            "Target.setAutoAttach",
+            CDP_METHOD.setAutoAttach,
             { autoAttach: true, waitForDebuggerOnStart: false, flatten: true },
             sessionId
           );

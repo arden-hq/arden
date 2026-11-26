@@ -10,13 +10,17 @@ import { installMcpPreset, reconnectMcpServer, startMcpOAuth } from "@/api/mcp";
 import { BrandMark } from "@/components/brand/BrandMark";
 import {
   ConnectionAction,
-  ConnectionStatus,
-  type ConnectionActionLabel
+  ConnectionStatus
 } from "@/features/settings/components/mcp/connectionStatus";
 import { connectionSummary } from "@/features/settings/components/mcp/connectionFailure";
 import { SettingsDataRow } from "@/features/settings/components/SettingsPage";
 import { openAuthorization } from "@/lib/desktop/openAuthorization";
 import { useMutationState } from "@/hooks/useMutationState";
+import { MCP_PRESET_ID, MCP_SERVERS_STATE } from "@/lib/protocolValues/mcp";
+import {
+  CONNECTION_ACTION_LABEL,
+  type ConnectionActionLabel
+} from "@/features/settings/components/mcp/connectionStatusValues";
 
 const PRESET_BRANDS: Record<McpPresetId, string> = {
   github: "github",
@@ -69,9 +73,9 @@ export function McpPresetRow({
   function presetAction(): { label: ConnectionActionLabel; run: () => void } {
     if (!installed) return { label: "Connect", run: connect };
     const state = mcpServersState(servers);
-    if (state === "needs_auth")
+    if (state === MCP_SERVERS_STATE.needsAuth)
       return { label: MCP_SIGN_IN_ACTION, run: () => void run(() => authorize(servers)) };
-    if (state === "failed") return { label: "Retry", run: reconnect };
+    if (state === MCP_SERVERS_STATE.failed) return { label: "Retry", run: reconnect };
     return { label: "Manage", run: onManage };
   }
 
@@ -90,7 +94,7 @@ export function McpPresetRow({
             disabled={busy}
             onClick={action.run}
           />
-          {preset.id === "slack" && action.label !== "Manage" && (
+          {preset.id === MCP_PRESET_ID.slack && action.label !== CONNECTION_ACTION_LABEL.manage && (
             <ConnectionAction
               label="Manage"
               title={preset.title}

@@ -33,10 +33,18 @@ import {
   isMap,
   listOf,
   parsePropertyJson,
-  propType
+  propType,
+  PROP_KIND
 } from "@/components/ui/propertyModel";
 import { AddPropertyButton, AddPropertyRow } from "@/components/ui/PropertyAdd";
 import { NestedRows } from "@/components/ui/PropertyNested";
+import { KEY } from "@/lib/dom/keys";
+
+const EDIT_STATE_MODE = { edit: "edit", items: "items", append: "append" } as const;
+
+type EditState =
+  | { key: string; mode: typeof EDIT_STATE_MODE.edit | typeof EDIT_STATE_MODE.append }
+  | { key: string; mode: typeof EDIT_STATE_MODE.items; source: FrontmatterValue };
 
 export function Properties({
   frontmatter,
@@ -51,11 +59,7 @@ export function Properties({
   defaultOpen?: boolean;
   onChange?: ((next: Frontmatter) => void) | undefined;
 }): React.JSX.Element | null {
-  const [editState, setEdit] = useState<
-    | { key: string; mode: "edit" | "append" }
-    | { key: string; mode: "items"; source: FrontmatterValue }
-    | null
-  >(null);
+  const [editState, setEdit] = useState<EditState | null>(null);
   const { error: editError, fail: setEditError } = useMutationState();
   const [adding, setAdding] = useState(false);
   const addKeyRef = useRef<HTMLInputElement>(null);
@@ -65,7 +69,7 @@ export function Properties({
   const itemsRef = useRef<FrontmatterValue[]>([]);
   const itemsInputRef = useRef<HTMLInputElement>(null);
   const invalidItems =
-    editState?.mode === "items" &&
+    editState?.mode === EDIT_STATE_MODE.items &&
     (!editable ||
       hidden?.has(editState.key) ||
       isWikiProducerField({ metadata: frontmatter, key: editState.key }) ||
@@ -114,7 +118,7 @@ export function Properties({
     setItemsDraft(items);
     setAdding(false);
     setEditError(null);
-    setEdit({ key, mode: "items", source: value });
+    setEdit({ key, mode: EDIT_STATE_MODE.items, source: value });
   };
   const changeItems = (key: string, items: FrontmatterValue[]) => {
     itemsRef.current = items;
@@ -150,12 +154,12 @@ export function Properties({
           spellCheck={false}
           onFocus={(e) => e.currentTarget.select()}
           onKeyDown={(e) => {
-            if (e.key === "Escape") {
+            if (e.key === KEY.escape) {
               e.stopPropagation();
               setEdit(null);
               return;
             }
-            if (e.key !== "Enter") return;
+            if (e.key !== KEY.enter) return;
             const raw = e.currentTarget.value;
             if (typeof value === "string") {
               save(raw);
@@ -192,7 +196,7 @@ export function Properties({
       onEdit={() => {
         setEditError(null);
         setAdding(false);
-        setEdit({ key: id, mode: "edit" });
+        setEdit({ key: id, mode: EDIT_STATE_MODE.edit });
       }}
     >
       {body}
@@ -206,7 +210,7 @@ export function Properties({
   ): ReactNode => {
     if (!canEdit) return <PropertyValue value={value} />;
     const id = path.join("\u0000");
-    if (edit?.key === id && edit.mode === "edit")
+    if (edit?.key === id && edit.mode === EDIT_STATE_MODE.edit)
       return valueEditor(
         path.join("."),
         value,
@@ -217,7 +221,7 @@ export function Properties({
   };
 
   const renderValue = (key: string, value: FrontmatterValue, kind: PropKind, canEdit: boolean) => {
-    if (canEdit && edit?.key === key && edit.mode === "edit")
+    if (canEdit && edit?.key === key && edit.mode === EDIT_STATE_MODE.edit)
       return valueEditor(
         key,
         value,
@@ -240,13 +244,13 @@ export function Properties({
         />
       );
     if (
-      kind === "list" &&
+      kind === PROP_KIND.list &&
       isWikiProducerField({ metadata: frontmatter, key }) &&
       key === WIKI_REPORT_FIELDS.sources
     )
       return <SourceReferences references={listOf(value).map(frontmatterValueText)} />;
-    if (kind === "tags") {
-      const editing = canEdit && edit?.key === key && edit.mode === "items";
+    if (kind === PROP_KIND.tags) {
+      const editing = canEdit && edit?.key === key && edit.mode === EDIT_STATE_MODE.items;
       const items = editing ? itemsDraft : listOf(value);
       return (
         <FactValue
@@ -286,17 +290,17 @@ export function Properties({
                 autoFocus
                 spellCheck={false}
                 onKeyDown={(e) => {
-                  if (e.key === "Escape") {
+                  if (e.key === KEY.escape) {
                     e.stopPropagation();
                     setEdit(null);
                     return;
                   }
-                  if (e.key === "Backspace" && e.currentTarget.value === "") {
+                  if (e.key === KEY.backspace && e.currentTarget.value === "") {
                     e.preventDefault();
                     changeItems(key, itemsRef.current.slice(0, -1));
                     return;
                   }
-                  if (e.key !== "Enter") return;
+                  if (e.key !== KEY.enter) return;
                   e.preventDefault();
                   const item = e.currentTarget.value.trim();
                   if (item === "") return;
@@ -310,8 +314,8 @@ export function Properties({
         </FactValue>
       );
     }
-    if (kind === "list") {
-      const editing = canEdit && edit?.key === key && edit.mode === "append";
+    if (kind === PROP_KIND.list) {
+      const editing = canEdit && edit?.key === key && edit.mode === EDIT_STATE_MODE.append;
       return (
         <FactValue kind="list">
           <PropertyValueList
@@ -329,12 +333,12 @@ export function Properties({
                   autoFocus
                   spellCheck={false}
                   onKeyDown={(e) => {
-                    if (e.key === "Escape") {
+                    if (e.key === KEY.escape) {
                       e.stopPropagation();
                       setEdit(null);
                       return;
                     }
-                    if (e.key !== "Enter") return;
+                    if (e.key !== KEY.enter) return;
                     const item = e.currentTarget.value.trim();
                     if (item === "") {
                       setEdit(null);
@@ -346,14 +350,17 @@ export function Properties({
                 />
               </FactField>
             ) : (
-              <FactValue label={`Add to ${key}`} onEdit={() => setEdit({ key, mode: "append" })}>
+              <FactValue
+                label={`Add to ${key}`}
+                onEdit={() => setEdit({ key, mode: EDIT_STATE_MODE.append })}
+              >
                 <Plus size={ICON.XS} aria-hidden /> Add item
               </FactValue>
             ))}
         </FactValue>
       );
     }
-    if (kind === "checkbox") {
+    if (kind === PROP_KIND.checkbox) {
       const className = clsx("doc-prop-check", value && "on");
       return canEdit ? (
         <button
@@ -396,7 +403,7 @@ export function Properties({
           <Fact
             label={label}
             editing={canEdit && edit?.key === key}
-            kind={kind === "tags" ? "chips" : "text"}
+            kind={kind === PROP_KIND.tags ? "chips" : "text"}
             onBlur={(e) => {
               if (!e.currentTarget.contains(e.relatedTarget)) setEdit(null);
             }}

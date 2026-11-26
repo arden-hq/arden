@@ -6,8 +6,18 @@ const { execFile } = require("node:child_process");
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
 const { fieldOf, isRecord, parseJsonText } = require("./unknown.cjs");
 
+const SPEECH_FAILURE_KIND = Object.freeze({
+  unavailable: "unavailable",
+  denied: "denied",
+  failed: "failed"
+});
+/** @type {ReadonlySet<unknown>} */
+const SPEECH_FAILURE_KINDS = new Set(Object.values(SPEECH_FAILURE_KIND));
+const SPEECH_MODE = Object.freeze({ prepare: "prepare", transcribe: "transcribe" });
+const WAV_TAG = Object.freeze({ riff: "RIFF", wave: "WAVE" });
+
 /**
- * @typedef {"unavailable" | "denied" | "failed"} SpeechFailureKind
+ * @typedef {(typeof SPEECH_FAILURE_KIND)[keyof typeof SPEECH_FAILURE_KIND]} SpeechFailureKind
  * @typedef {{ kind: "ready", locale: string }
  *   | { kind: "text", text: string, locale: string }
  *   | { kind: SpeechFailureKind, message: string }} SpeechResult
@@ -18,8 +28,16 @@ const PREPARE_TIMEOUT_MS = 10 * 60_000;
 const TRANSCRIBE_TIMEOUT_MS = 5 * 60_000;
 
 /**
+ * @param {unknown} value
+ * @returns {value is SpeechFailureKind}
+ */
+function isSpeechFailureKind(value) {
+  return SPEECH_FAILURE_KINDS.has(value);
+}
+
+/**
  * @param {string} stdout
- * @param {"prepare" | "transcribe"} mode
+ * @param {(typeof SPEECH_MODE)[keyof typeof SPEECH_MODE]} mode
  * @returns {SpeechResult}
  */
 function parseSpeechOutput(stdout, mode) {
@@ -34,13 +52,13 @@ function parseSpeechOutput(stdout, mode) {
   if (!isRecord(value)) return { kind: "failed", message: "The speech helper gave no answer." };
   const error = fieldOf(value, "error");
   const message = fieldOf(value, "message");
-  if (error === "unavailable" || error === "denied" || error === "failed")
+  if (isSpeechFailureKind(error))
     return { kind: error, message: typeof message === "string" ? message : "" };
   const locale = fieldOf(value, "locale");
   const text = fieldOf(value, "text");
   if (typeof locale !== "string")
     return { kind: "failed", message: "The speech helper gave no answer." };
-  if (mode === "prepare") return { kind: "ready", locale };
+  if (mode === SPEECH_MODE.prepare) return { kind: "ready", locale };
   if (typeof text !== "string")
     return { kind: "failed", message: "The speech helper gave no text." };
   return { kind: "text", text, locale };
@@ -52,7 +70,7 @@ function wavBytes(value) {
     return undefined;
   const tag = (/** @type {number} */ offset) =>
     String.fromCharCode(...value.subarray(offset, offset + 4));
-  return tag(0) === "RIFF" && tag(8) === "WAVE" ? value : undefined;
+  return tag(0) === WAV_TAG.riff && tag(8) === WAV_TAG.wave ? value : undefined;
 }
 
 /**
@@ -70,7 +88,10 @@ function createSpeechToText({ binary }) {
     });
   /** @returns {Promise<SpeechResult>} */
   const prepare = async () => {
-    return parseSpeechOutput(await run(binary, ["--prepare"], PREPARE_TIMEOUT_MS), "prepare");
+    return parseSpeechOutput(
+      await run(binary, ["--prepare"], PREPARE_TIMEOUT_MS),
+      SPEECH_MODE.prepare
+    );
   };
 
   /** @param {unknown} value @returns {Promise<SpeechResult>} */
@@ -82,7 +103,7 @@ function createSpeechToText({ binary }) {
     try {
       return parseSpeechOutput(
         await run(binary, ["--transcribe", file], TRANSCRIBE_TIMEOUT_MS),
-        "transcribe"
+        SPEECH_MODE.transcribe
       );
     } finally {
       await fs.rm(file, { force: true });

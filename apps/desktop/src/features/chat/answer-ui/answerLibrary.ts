@@ -96,14 +96,6 @@ export const answerLibrary = createLibrary({
   }))
 });
 
-/** What every part of a block is wrapped in, so no part handles it:
- *  - it draws nothing in its block's unpainted first render, when react-lang's
- *    store is still empty (`AnswerBlockReadyContext`);
- *  - the children it renders through `renderNode` are keyed by the statement
- *    they came from. react-lang keys a list by position, and a statement not
- *    drawn yet is left out of it, so a statement that lands out of order would
- *    shift the ones after it onto other keys: their state lost, their entry
- *    animation played again. */
 function inBlock<R extends ComponentRenderer<never>>(Part: R): R {
   const part: ComponentRenderer<never> = Part;
   const InBlock: ComponentRenderer<never> = (props) =>

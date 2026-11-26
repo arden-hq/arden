@@ -188,7 +188,6 @@ export function overlayLocalRows(
   };
 }
 
-/** Applies the local open-turn timing to an owned row map. */
 export function applyOpenedTurns(
   local: LocalTranscript,
   rows: Map<string, UiMessage>,

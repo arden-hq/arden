@@ -1,3 +1,11 @@
+@property --row-end-start {
+  syntax: "*";
+  inherits: false;
+}
+@property --row-lead-end {
+  syntax: "*";
+  inherits: false;
+}
 :root {
   --row-gap-tight: var(--space-1-5);
   --row-gap-regular: var(--space-2);
@@ -194,7 +202,7 @@
 }
 .list-row__end {
   width: var(--row-end-width);
-  margin-inline-start: auto;
+  margin-inline-start: var(--row-end-start, auto);
 }
 
 .list-row__swap {
@@ -311,7 +319,7 @@
   --row-end-start: inherit;
   --row-end-end: inherit;
   width: 100%;
-  margin: 0;
+  margin-block: 0;
 }
 .list-row-line[data-end-over] > .line__main > .list-row .list-row__meta {
   opacity: calc(1 - var(--reveal, 0));
@@ -361,7 +369,10 @@
 }
 
 .list-row__lead {
-  margin-inline-end: calc(var(--row-lead-hang, 0px) + var(--row-gap) - var(--row-column-gap));
+  margin-inline-end: var(
+    --row-lead-end,
+    calc(var(--row-lead-hang, 0px) + var(--row-gap) - var(--row-column-gap))
+  );
 }
 
 .row-list--columns {
@@ -396,7 +407,7 @@
     grid-template-columns: subgrid;
     column-gap: 0;
     width: 100%;
-    margin: 0;
+    margin-block: 0;
     padding-inline: 0;
   }
   .list-row[data-end]:not(:where(:scope .list-row *)) {
@@ -482,4 +493,24 @@
 .list-row[data-sizing="content"] {
   width: fit-content;
   max-width: calc(100% + 2 * var(--row-pad-inline));
+}
+
+.disclosure[data-skin="trail"] .disclosure__head.list-row {
+  --row-edge: var(--row-inset);
+  width: 100%;
+  --row-height: auto;
+  --row-pad-block: 0px;
+  --row-pad-inline: 0px;
+  --row-gap: var(--row-gap-tight);
+  --row-tag-gap: var(--space-1-5);
+  --r-cap: 0px;
+  --row-hover-bg: transparent;
+}
+
+.disclosure[data-skin="section"] .disclosure__head.list-row {
+  --row-height: var(--section-label-height);
+  --row-pad-block: 0px;
+  --row-gap: var(--row-gap-tight);
+  --row-tag-gap: var(--space-1-5);
+  --row-ink: var(--muted);
 }

@@ -61,7 +61,6 @@ export function RestoreDefaultsButton({
     <div className="flex items-center gap-3">
       {error && <InlineError>{error}</InlineError>}
       {status && <SaveStatus busy={status.busy} saved={status.saved} />}
-      {/* md: page-header controls share the 30px row with Refresh and search. */}
       <Button
         size="md"
         variant="quiet"

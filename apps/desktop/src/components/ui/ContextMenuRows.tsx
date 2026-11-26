@@ -7,7 +7,8 @@ import {
   type MenuAction,
   type MenuDivider,
   type MenuEntry,
-  type MenuSubmenu
+  type MenuSubmenu,
+  MENU_DIVIDER_TYPE
 } from "@/lib/menu/model";
 import { ICON } from "@/lib/theme/icons";
 
@@ -50,11 +51,11 @@ export function ContextMenuRows({
 
 export function EntryDivider({ entry }: { entry: MenuDivider }): React.JSX.Element {
   switch (entry.type) {
-    case "separator":
+    case MENU_DIVIDER_TYPE.separator:
       return <div className="arden-context-menu__separator" role="separator" />;
-    case "heading":
+    case MENU_DIVIDER_TYPE.heading:
       return <MenuHeading>{entry.label}</MenuHeading>;
-    case "field":
+    case MENU_DIVIDER_TYPE.field:
       return <>{entry.node}</>;
   }
 }

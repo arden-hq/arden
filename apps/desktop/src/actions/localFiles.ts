@@ -6,8 +6,21 @@ import { getState } from "@/stores";
 import { localFileView } from "@/lib/navigation/localFileView";
 import { copy } from "@/lib/menu/fileMenuItems";
 import { fileName } from "@/lib/navigation/fileLocation";
+import { LINK_OPEN_BEHAVIOR } from "@/stores/pref-types";
+import {
+  LOCAL_FILE_READ_ERROR,
+  LOCAL_FILE_READ_KIND,
+  type LocalFileRead
+} from "@/lib/desktop/localFileRead";
 
-export type LocalFileFailure = { reason: string; message: string };
+export const LOCAL_FILE_FAILURE_REASON = {
+  ...LOCAL_FILE_READ_ERROR,
+  openFailed: "open_failed"
+} as const;
+export type LocalFileFailureReason =
+  (typeof LOCAL_FILE_FAILURE_REASON)[keyof typeof LOCAL_FILE_FAILURE_REASON];
+
+export type LocalFileFailure = { reason: LocalFileFailureReason; message: string };
 
 const isHtmlPage = (path: string): boolean => /\.html?$/i.test(path);
 
@@ -21,36 +34,47 @@ export async function openLocalPath(
   return openLocal(path, isViewable(path) ? "page" : "source", signal);
 }
 
+const AS = { page: "page", source: "source" } as const;
+type As = (typeof AS)[keyof typeof AS];
+
 async function openLocal(
   path: string,
-  as: "page" | "source",
+  as: As,
   signal?: AbortSignal
 ): Promise<LocalFileFailure | null> {
   signal?.throwIfAborted();
-  const result = await filesBridge().readText(path);
+  const result: LocalFileRead = await filesBridge().readText(path);
   signal?.throwIfAborted();
   if (
-    as === "page" &&
-    (result.kind === "text" ||
-      (result.kind === "error" && (result.reason === "too_large" || result.reason === "binary")))
+    as === AS.page &&
+    (result.kind === LOCAL_FILE_READ_KIND.text ||
+      (result.kind === LOCAL_FILE_READ_KIND.error &&
+        (result.reason === LOCAL_FILE_READ_ERROR.tooLarge ||
+          result.reason === LOCAL_FILE_READ_ERROR.binary)))
   ) {
     return openPage(path);
   }
-  if (result.kind === "text") {
+  if (result.kind === LOCAL_FILE_READ_KIND.text) {
     viewState().setViewingMarkdown(localFileView(path, result.content));
     return null;
   }
-  if (result.kind === "directory" || result.reason === "binary" || result.reason === "too_large") {
+  if (
+    result.kind === LOCAL_FILE_READ_KIND.directory ||
+    result.reason === LOCAL_FILE_READ_ERROR.binary ||
+    result.reason === LOCAL_FILE_READ_ERROR.tooLarge
+  ) {
     const message = await shellBridge().openPath(path);
-    return message ? { reason: "open_failed", message } : null;
+    return message ? { reason: LOCAL_FILE_FAILURE_REASON.openFailed, message } : null;
   }
-  if (result.reason === "permission") throw new LocalFilePermissionError(result.message);
+  if (result.reason === LOCAL_FILE_READ_ERROR.permission)
+    throw new LocalFilePermissionError(result.message);
   return { reason: result.reason, message: result.message };
 }
 
 async function openPage(path: string): Promise<LocalFileFailure | null> {
   try {
-    if ((await linksBridge().openLocalPage(path)) === "arden") getState().showBrowserPane();
+    if ((await linksBridge().openLocalPage(path)) === LINK_OPEN_BEHAVIOR.arden)
+      getState().showBrowserPane();
     return null;
   } catch {
     return openLocalPathWithDefaultApp(path);
@@ -59,7 +83,7 @@ async function openPage(path: string): Promise<LocalFileFailure | null> {
 
 async function openLocalPathWithDefaultApp(path: string): Promise<LocalFileFailure | null> {
   const message = await shellBridge().openPath(path);
-  return message ? { reason: "open_failed", message } : null;
+  return message ? { reason: LOCAL_FILE_FAILURE_REASON.openFailed, message } : null;
 }
 
 export function revealLocalPath(path: string): Promise<boolean> {

@@ -2,11 +2,12 @@ import { useCallback, useRef, useState } from "react";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { whenVisible } from "@/lib/dom/visiblePoll";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 export type PolledRead<T> =
-  | { readonly kind: "loading" }
-  | { readonly kind: "failed"; readonly message: string }
-  | { readonly kind: "ready"; readonly value: T };
+  | { readonly kind: typeof LOAD_PHASE.loading }
+  | { readonly kind: typeof LOAD_PHASE.failed; readonly message: string }
+  | { readonly kind: typeof LOAD_PHASE.ready; readonly value: T };
 
 export function usePolledRead<T>({
   read,
@@ -24,7 +25,7 @@ export function usePolledRead<T>({
   const [state, setState] = useState<PolledRead<T>>({ kind: "loading" });
   const [asked, setAsked] = useState(0);
   const movingSince = useRef<number | undefined>(undefined);
-  const moving = state.kind === "ready" && running(state.value);
+  const moving = state.kind === LOAD_PHASE.ready && running(state.value);
 
   useSubscription(() => {
     let live = true;
@@ -48,7 +49,8 @@ export function usePolledRead<T>({
         }
       );
     };
-    if (moving && state.kind === "ready") cancelNext = whenVisible(ask, delay(state.value));
+    if (moving && state.kind === LOAD_PHASE.ready)
+      cancelNext = whenVisible(ask, delay(state.value));
     else ask();
     return () => {
       live = false;

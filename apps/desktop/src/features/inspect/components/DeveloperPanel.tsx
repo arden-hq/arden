@@ -9,27 +9,31 @@ import { InlineError } from "@/components/ui/InlineError";
 import { useShortcut } from "@/lib/shell/shortcutLayer";
 import { useOverlayFootprint } from "@/lib/dom/overlayFootprint";
 import { developerBridge } from "@/lib/desktop/bridge";
-import { createPortal } from "react-dom";
+import { NonModalDialog } from "@/components/ui/NonModalDialog";
+import { Portal } from "@/components/ui/Portal";
+import { PORTAL_TARGET } from "@/components/ui/PortalValues";
 import { Button } from "@/components/ui/Button";
 import { SurfaceBody, SurfaceHead, SurfaceNav, Section, Stack } from "@/components/layout/Layout";
 import { CORNER } from "@/components/layout/corners";
 import { SurfaceKindScope } from "@/components/layout/SurfaceKind";
 import { Inspect } from "@/features/inspect/components/Inspect";
 import { TurnUsageSection } from "@/features/inspect/components/TurnUsageSection";
-import type {
-  DeveloperCommand,
-  DeveloperState,
-  DeveloperView
+import {
+  type DeveloperCommand,
+  type DeveloperState,
+  type DeveloperView,
+  DEVELOPER_VIEW
 } from "@/features/inspect/lib/developer";
 import { userErrorText } from "@/lib/format/userErrorText";
-import "./developer-panel.css";
+import "@/features/inspect/components/developer-panel.css";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
+import { KEY } from "@/lib/dom/keys";
 
 const { Tabs, Tab } = createTabs<DeveloperView>();
 
-export function DeveloperPanel(): React.ReactPortal | null {
+export function DeveloperPanel(): React.JSX.Element | null {
   const [view, setView] = useState<DeveloperView>("controls");
   const [open, setOpen] = useState(false);
   const openRef = useRef(false);
@@ -73,7 +77,7 @@ export function DeveloperPanel(): React.ReactPortal | null {
     window,
     "keydown",
     (event) => {
-      if (event.repeat || event.key !== "Escape" || !openRef.current) return;
+      if (event.repeat || event.key !== KEY.escape || !openRef.current) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       close();
@@ -85,49 +89,46 @@ export function DeveloperPanel(): React.ReactPortal | null {
 
   useAfterLayout(() => body.current?.scrollTo({ top: 0 }), [view]);
 
-  const root = document.querySelector("#app");
-  if (!root) return null;
-  return createPortal(
-    <section
-      ref={panel}
-      hidden={!open}
-      className="developer-panel surface-peek scroll-frame"
-      {...CORNER.shell}
-      data-developer-panel
-      data-inspect-ui
-      role="dialog"
-      aria-label="Developer tools"
-      aria-modal="false"
-    >
-      <SurfaceKindScope kind="peek">
-        <SurfaceHead
-          title="Developer"
-          onClose={close}
-          closeRef={closeButton}
-          closeLabel="Close developer panel"
-        />
-        <SurfaceNav>
-          <Tabs label="Developer views" value={view} onChange={setView}>
-            <Tab value="controls">Controls</Tab>
-            <Tab value="turns">Turns</Tab>
-          </Tabs>
-        </SurfaceNav>
-        <SurfaceBody ref={body} kind="plain">
-          <TurnUsageSection
-            active={open}
-            view={view}
-            controls={
-              <Section label="Display" variant="plain">
-                <Stack>
-                  <DeveloperControls visible={open && view === "controls"} />
-                </Stack>
-              </Section>
-            }
+  return (
+    <Portal into={PORTAL_TARGET.app}>
+      <NonModalDialog
+        ref={panel}
+        hidden={!open}
+        className="developer-panel surface-peek scroll-frame"
+        {...CORNER.shell}
+        data-developer-panel
+        data-inspect-ui
+        aria-label="Developer tools"
+      >
+        <SurfaceKindScope kind="peek">
+          <SurfaceHead
+            title="Developer"
+            onClose={close}
+            closeRef={closeButton}
+            closeLabel="Close developer panel"
           />
-        </SurfaceBody>
-      </SurfaceKindScope>
-    </section>,
-    root
+          <SurfaceNav>
+            <Tabs label="Developer views" value={view} onChange={setView}>
+              <Tab value="controls">Controls</Tab>
+              <Tab value="turns">Turns</Tab>
+            </Tabs>
+          </SurfaceNav>
+          <SurfaceBody ref={body} kind="plain">
+            <TurnUsageSection
+              active={open}
+              view={view}
+              controls={
+                <Section label="Display" variant="plain">
+                  <Stack>
+                    <DeveloperControls visible={open && view === DEVELOPER_VIEW.controls} />
+                  </Stack>
+                </Section>
+              }
+            />
+          </SurfaceBody>
+        </SurfaceKindScope>
+      </NonModalDialog>
+    </Portal>
   );
 }
 

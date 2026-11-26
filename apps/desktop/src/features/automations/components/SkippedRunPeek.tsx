@@ -6,9 +6,16 @@ import { Button } from "@/components/ui/Button";
 import { useLocalModels } from "@/hooks/useModelReads";
 import { linksBridge } from "@/lib/desktop/bridge";
 import { openTaskPeek } from "@/stores/tasks";
-import { runStampParts } from "@/features/automations/components/runStampParts";
-import { checkedBy, skipActions, skippedEventWords } from "@/features/automations/lib/skippedRuns";
+import { RUN_STAMP_TODAY, runStampParts } from "@/features/automations/components/runStampParts";
+import {
+  checkedBy,
+  skipActions,
+  skippedEventWords,
+  SKIP_ACTION
+} from "@/features/automations/lib/skippedRuns";
 import { quoted } from "@arden-hq/std/count";
+import { AUTOMATION_EVENT_LINK_KIND } from "@/lib/protocolValues/automations";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 export function SkippedRunPeekBody({
   skip,
@@ -25,7 +32,7 @@ export function SkippedRunPeekBody({
 }): JSX.Element {
   const { busy, run } = useMutationState();
   const read = useLocalModels().state;
-  const models = read.kind === "ready" ? read.value.models : [];
+  const models = read.kind === LOAD_PHASE.ready ? read.value.models : [];
   const { subject, predicate } = skippedEventWords(skip.event);
   const sentences = skip.asked;
   const link = skip.event.link;
@@ -55,7 +62,7 @@ export function SkippedRunPeekBody({
       <div className="automation-result-peek__actions">
         {skipActions(skip).map((action) => {
           switch (action) {
-            case "run_with_event":
+            case SKIP_ACTION.runWithEvent:
               return (
                 <Button
                   key={action}
@@ -67,7 +74,7 @@ export function SkippedRunPeekBody({
                   Run with this event
                 </Button>
               );
-            case "open_run": {
+            case SKIP_ACTION.openRun: {
               const runId = ran?.run_id;
               return (
                 runId != null && (
@@ -83,9 +90,9 @@ export function SkippedRunPeekBody({
                 )
               );
             }
-            case "open_chat":
+            case SKIP_ACTION.openChat:
               return (
-                link?.kind === "chat" && (
+                link?.kind === AUTOMATION_EVENT_LINK_KIND.chat && (
                   <Button
                     key={action}
                     size="sm"
@@ -97,9 +104,9 @@ export function SkippedRunPeekBody({
                   </Button>
                 )
               );
-            case "open_page":
+            case SKIP_ACTION.openPage:
               return (
-                link?.kind === "memory_page" && (
+                link?.kind === AUTOMATION_EVENT_LINK_KIND.memoryPage && (
                   <Button
                     key={action}
                     size="sm"
@@ -111,9 +118,9 @@ export function SkippedRunPeekBody({
                   </Button>
                 )
               );
-            case "open_task":
+            case SKIP_ACTION.openTask:
               return (
-                link?.kind === "task" && (
+                link?.kind === AUTOMATION_EVENT_LINK_KIND.task && (
                   <Button
                     key={action}
                     size="sm"
@@ -125,8 +132,9 @@ export function SkippedRunPeekBody({
                   </Button>
                 )
               );
-            case "open_item": {
-              const url = link?.kind === "connection_item" ? link.url : null;
+            case SKIP_ACTION.openItem: {
+              const url =
+                link?.kind === AUTOMATION_EVENT_LINK_KIND.connectionItem ? link.url : null;
               return (
                 url !== null && (
                   <Button
@@ -150,5 +158,5 @@ export function SkippedRunPeekBody({
 
 function ranWhen(iso: string): string {
   const stamp = runStampParts(iso);
-  return stamp.day === "today" ? `at ${stamp.time}` : `on ${stamp.day} at ${stamp.time}`;
+  return stamp.day === RUN_STAMP_TODAY ? `at ${stamp.time}` : `on ${stamp.day} at ${stamp.time}`;
 }

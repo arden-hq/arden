@@ -1,3 +1,4 @@
+const { TAB_OWNER } = require("./browser-tab-values.cjs");
 const { isSecureServerUrl, listWords, writeAtomicSync } = require("./vendor/std.cjs");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -5,9 +6,18 @@ const path = require("node:path");
 const { BrowserToolHostError } = require("./browser-tool-errors.cjs");
 const { fieldOf, isOneOf, isRecord } = require("./unknown.cjs");
 const { parseJsonText } = require("./api-response.cjs");
+const { ELECTRON_PERMISSION, MEDIA_TYPE } = require("./permission-values.cjs");
 
-/** @typedef {"camera" | "microphone" | "location"} SitePermission */
-/** @typedef {"once" | "always" | "deny"} PermissionAnswer */
+const SITE_PERMISSION = Object.freeze({
+  camera: "camera",
+  microphone: "microphone",
+  location: "location"
+});
+const PERMISSION_ANSWER = Object.freeze({ once: "once", always: "always", deny: "deny" });
+const PERMISSION_VERDICT = Object.freeze({ allow: "allow", deny: "deny", ask: "ask" });
+
+/** @typedef {(typeof SITE_PERMISSION)[keyof typeof SITE_PERMISSION]} SitePermission */
+/** @typedef {(typeof PERMISSION_ANSWER)[keyof typeof PERMISSION_ANSWER]} PermissionAnswer */
 /**
  * @typedef {{
  *   id: string,
@@ -26,12 +36,12 @@ const { parseJsonText } = require("./api-response.cjs");
  * }} PermissionTab
  */
 
-const SITE_PERMISSIONS = new Set(/** @type {const} */ (["camera", "microphone", "location"]));
+const SITE_PERMISSIONS = new Set(Object.values(SITE_PERMISSION));
 /**
  * @type {ReadonlySet<SitePermission>}
  */
-const ASKABLE = new Set(["location"]);
-const PERMISSION_ANSWERS = new Set(/** @type {const} */ (["once", "always", "deny"]));
+const ASKABLE = new Set([SITE_PERMISSION.location]);
+const PERMISSION_ANSWERS = new Set(Object.values(PERMISSION_ANSWER));
 const PERMISSION_REF = /^permission-[a-f0-9]{1,64}$/;
 const TAB_REF = /^[A-Za-z0-9_-]{1,128}$/;
 const PERMISSION_REQUEST_TIMEOUT_MS = 5 * 60_000;
@@ -43,14 +53,14 @@ const MAX_RESULT_CHARS = 50_000;
  * @returns {SitePermission[] | null}
  */
 function requestedSitePermissions(permission, details) {
-  if (permission === "geolocation") return ["location"];
-  if (permission !== "media") return null;
+  if (permission === ELECTRON_PERMISSION.geolocation) return [SITE_PERMISSION.location];
+  if (permission !== ELECTRON_PERMISSION.media) return null;
   const types = fieldOf(details, "mediaTypes");
   const media = Array.isArray(types) ? types : [];
   /** @type {SitePermission[]} */
   const asked = [];
-  if (media.includes("video")) asked.push("camera");
-  if (media.includes("audio")) asked.push("microphone");
+  if (media.includes(MEDIA_TYPE.video)) asked.push(SITE_PERMISSION.camera);
+  if (media.includes(MEDIA_TYPE.audio)) asked.push(SITE_PERMISSION.microphone);
   return asked.length > 0 ? asked : null;
 }
 
@@ -60,12 +70,17 @@ function requestedSitePermissions(permission, details) {
  * @returns {SitePermission | null}
  */
 function checkedSitePermission(permission, details) {
-  if (permission === "geolocation") return "location";
-  if (permission !== "media") return null;
+  if (permission === ELECTRON_PERMISSION.geolocation) return SITE_PERMISSION.location;
+  if (permission !== ELECTRON_PERMISSION.media) return null;
   const type = fieldOf(details, "mediaType");
-  if (type === "video") return "camera";
-  if (type === "audio") return "microphone";
+  if (type === MEDIA_TYPE.video) return SITE_PERMISSION.camera;
+  if (type === MEDIA_TYPE.audio) return SITE_PERMISSION.microphone;
   return null;
+}
+
+/** @param {string} ownership @returns {boolean} */
+function isAgentOwned(ownership) {
+  return ownership === TAB_OWNER.agent;
 }
 
 /** @param {string | null | undefined} value @returns {URL | null} */
@@ -97,12 +112,15 @@ function requestOrigin(pageUrl, requestingUrl) {
  *   requested: readonly SitePermission[] | null,
  *   granted: ReadonlySet<SitePermission>,
  * }} input
- * @returns {"allow" | "deny" | "ask"}
+ * @returns {(typeof PERMISSION_VERDICT)[keyof typeof PERMISSION_VERDICT]}
  */
 function sitePermissionVerdict({ managed, origin, requested, granted }) {
-  if (!managed || origin === null || requested === null || requested.length === 0) return "deny";
-  if (!requested.every((permission) => ASKABLE.has(permission))) return "deny";
-  return requested.every((permission) => granted.has(permission)) ? "allow" : "ask";
+  if (!managed || origin === null || requested === null || requested.length === 0)
+    return PERMISSION_VERDICT.deny;
+  if (!requested.every((permission) => ASKABLE.has(permission))) return PERMISSION_VERDICT.deny;
+  return requested.every((permission) => granted.has(permission))
+    ? PERMISSION_VERDICT.allow
+    : PERMISSION_VERDICT.ask;
 }
 
 /** @param {unknown} value @returns {SitePermission[]} */
@@ -223,7 +241,7 @@ function createPermissionSpace(tabs, emit, grants = createSiteGrants()) {
      */
     request(contents, permission, details, callback) {
       const requested = requestedSitePermissions(permission, details);
-      if (requested === null && permission !== "media") return false;
+      if (requested === null && permission !== ELECTRON_PERMISSION.media) return false;
       const tab = tabFor(contents);
       const requestingUrl = fieldOf(details, "requestingUrl");
       const origin = tab
@@ -238,8 +256,14 @@ function createPermissionSpace(tabs, emit, grants = createSiteGrants()) {
         requested,
         granted: tab && origin ? grantedIn(tab, origin) : new Set()
       });
-      if (verdict !== "ask" || !tab || !origin || !requested || tab.permissionRequest?.respond) {
-        callback(verdict === "allow");
+      if (
+        verdict !== PERMISSION_VERDICT.ask ||
+        !tab ||
+        !origin ||
+        !requested ||
+        tab.permissionRequest?.respond
+      ) {
+        callback(verdict === PERMISSION_VERDICT.allow);
         return true;
       }
       end(tab);
@@ -281,15 +305,16 @@ function createPermissionSpace(tabs, emit, grants = createSiteGrants()) {
       }
       if (request.timer) clearTimeout(request.timer);
       tab.permissionRequest = null;
-      if (answer === "always") grants.remember(tab.profileId, request.origin, request.permissions);
-      if (answer === "once") {
+      if (answer === PERMISSION_ANSWER.always)
+        grants.remember(tab.profileId, request.origin, request.permissions);
+      if (answer === PERMISSION_ANSWER.once) {
         const kept =
           tab.onceGrant?.origin === request.origin ? tab.onceGrant.permissions : new Set();
         for (const permission of request.permissions) kept.add(permission);
         tab.onceGrant = { origin: request.origin, permissions: kept };
       }
       const delivered = request.respond !== null;
-      request.respond?.(answer !== "deny");
+      request.respond?.(answer !== PERMISSION_ANSWER.deny);
       emit();
       return { answer, origin: request.origin, permissions: [...request.permissions], delivered };
     },
@@ -360,7 +385,7 @@ function answerForAgent(manager, { sessionId, operation }) {
   let answered;
   try {
     const tab = manager.requireTab(operation.tabRef);
-    if (!manager.hasSessionTab(sessionId, operation.tabRef) || tab.ownership !== "agent")
+    if (!manager.hasSessionTab(sessionId, operation.tabRef) || !isAgentOwned(tab.ownership))
       throw new Error("not this agent's");
     answered = manager.permissions.answer(tab, operation);
   } catch {
@@ -371,16 +396,16 @@ function answerForAgent(manager, { sessionId, operation }) {
   }
   const words = listWords(answered.permissions);
   const result =
-    answered.answer === "deny"
+    answered.answer === PERMISSION_ANSWER.deny
       ? `Denied ${words} for ${answered.origin}.`
-      : `Allowed ${words} for ${answered.origin}${answered.answer === "always" ? " from now on" : " in this tab"}.${
+      : `Allowed ${words} for ${answered.origin}${answered.answer === PERMISSION_ANSWER.always ? " from now on" : " in this tab"}.${
           answered.delivered
             ? ""
             : " The page had stopped waiting, so do the step that asks again (for example, press its join or locate button)."
         }`;
   return {
     result: `${result}\nTab: ${operation.tabRef}`,
-    preview: answered.answer === "deny" ? `Denied ${words}` : `Allowed ${words}`,
+    preview: answered.answer === PERMISSION_ANSWER.deny ? `Denied ${words}` : `Allowed ${words}`,
     data: { tab_ref: operation.tabRef, ...answered }
   };
 }
@@ -393,7 +418,7 @@ function answerForAgent(manager, { sessionId, operation }) {
  */
 function withPermissionRequests(output, tabs) {
   const asks = tabs.flatMap((tab) =>
-    tab.ownership === "agent" && tab.permission_request
+    isAgentOwned(tab.ownership) && tab.permission_request
       ? [{ tab_ref: tab.tab_ref, ...tab.permission_request }]
       : []
   );

@@ -40,7 +40,7 @@
 }
 
 html {
-  margin: 0;
+  margin-block: 0;
   padding: 0;
   background: transparent;
   overflow-x: hidden;
@@ -48,7 +48,7 @@ html {
 }
 
 body {
-  margin: 0;
+  margin-block: 0;
   padding: 0;
   overflow-x: hidden;
   overflow-wrap: anywhere;
@@ -523,7 +523,7 @@ th:is(.num, .text-end) button {
   display: grid;
   gap: 6px;
   min-inline-size: 0;
-  margin: 0;
+  margin-block: 0;
 }
 
 .form-label {
@@ -535,7 +535,7 @@ th:is(.num, .text-end) button {
 }
 
 .field > .form-label {
-  margin: 0;
+  margin-block: 0;
 }
 
 .viz-controls > .field {
@@ -551,7 +551,7 @@ th:is(.num, .text-end) button {
 }
 
 .field-heading > .form-label {
-  margin: 0;
+  margin-block: 0;
 }
 
 .field-heading > output {
@@ -614,7 +614,7 @@ input[type="range"] {
   inline-size: 100%;
   block-size: var(--viz-control-height);
   min-block-size: var(--viz-control-height);
-  margin: 0;
+  margin-block: 0;
   padding: 0;
   border: 0;
   background: transparent;
@@ -709,7 +709,7 @@ input[type="range"]:disabled {
 .form-check-input {
   inline-size: 16px;
   block-size: 16px;
-  margin: 0;
+  margin-block: 0;
   accent-color: var(--color-accent);
 }
 
@@ -721,7 +721,7 @@ input:is([type="checkbox"], [type="radio"]):not(.form-switch *) {
   flex: none;
   inline-size: 16px;
   block-size: 16px;
-  margin: 0;
+  margin-block: 0;
   vertical-align: -3px;
   border: 0;
   border-radius: 5px;
@@ -757,7 +757,7 @@ input[type="checkbox"]:not(.form-switch *):checked::before {
   content: "";
   inline-size: 100%;
   block-size: 100%;
-  background: var(--on-accent, #fff);
+  background: var(--on-accent, white);
   mask: var(--tick-mask) center / contain no-repeat;
 }
 
@@ -766,7 +766,7 @@ input[type="checkbox"]:not(.form-switch *):indeterminate::before {
   inline-size: 8px;
   block-size: 1.75px;
   border-radius: 1px;
-  background: var(--on-accent, #fff);
+  background: var(--on-accent, white);
 }
 
 input[type="radio"]:not(.form-switch *):checked::before {
@@ -774,7 +774,7 @@ input[type="radio"]:not(.form-switch *):checked::before {
   inline-size: 6px;
   block-size: 6px;
   border-radius: 50%;
-  background: var(--on-accent, #fff);
+  background: var(--on-accent, white);
 }
 
 input:is([type="checkbox"], [type="radio"]):disabled {
@@ -832,14 +832,14 @@ label:has(> input:is([type="checkbox"], [type="radio"])) {
 
 .kv dt,
 .kv > :nth-child(odd) {
-  margin: 0;
+  margin-block: 0;
   color: var(--muted-foreground);
   font-size: 13px;
 }
 
 .kv dd {
   min-inline-size: 0;
-  margin: 0;
+  margin-block: 0;
 }
 
 .bar {
@@ -910,7 +910,7 @@ label:has(> input:is([type="checkbox"], [type="radio"])) {
 }
 
 .steps {
-  margin: 0;
+  margin-block: 0;
   padding: 0;
   list-style: none;
   counter-reset: step;

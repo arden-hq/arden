@@ -4,7 +4,11 @@ import type {
   SpaceTaskWaitingOn,
   UpdateSpaceTaskPatch
 } from "@/api/spaces";
-import type { SpaceTaskOwner } from "@arden-hq/protocol/spaces/work";
+import {
+  SPACE_TASK_ACTIVITY,
+  SPACE_TASK_STATUS,
+  SPACE_TASK_STOP_KIND
+} from "@/lib/protocolValues/spaces";
 
 export const WORK_STATE = {
   needsYou: "needs_you",
@@ -17,30 +21,19 @@ export const WORK_STATE = {
   done: "done",
   cancelled: "cancelled"
 } as const;
-export const TASK_OWNER = {
-  worker: "worker",
-  user: "user",
-  external: "external"
-} as const satisfies Record<SpaceTaskOwner, SpaceTaskOwner>;
-export const TASK_STATUS = {
-  open: "open",
-  deferred: "deferred",
-  done: "done",
-  cancelled: "cancelled"
-} as const satisfies Record<SpaceTaskStatus, SpaceTaskStatus>;
 
 export type WorkState = (typeof WORK_STATE)[keyof typeof WORK_STATE];
 
 const STATE_ORDER: WorkState[] = [
-  "needs_you",
-  "stopped",
-  "working",
-  "waiting",
-  "on_hold",
-  "open",
-  "deferred",
-  "done",
-  "cancelled"
+  WORK_STATE.needsYou,
+  WORK_STATE.stopped,
+  WORK_STATE.working,
+  WORK_STATE.waiting,
+  WORK_STATE.onHold,
+  WORK_STATE.open,
+  WORK_STATE.deferred,
+  WORK_STATE.done,
+  WORK_STATE.cancelled
 ];
 export const STATE_LABEL: Record<WorkState, string> = {
   on_hold: "On hold",
@@ -55,15 +48,15 @@ export const STATE_LABEL: Record<WorkState, string> = {
 };
 
 export const STATE_PATCH: Record<SpaceTaskStatus, UpdateSpaceTaskPatch> = {
-  open: { status: "open" },
-  deferred: { status: "deferred" },
-  done: { status: "done", blocked: false },
-  cancelled: { status: "cancelled", blocked: false }
+  open: { status: SPACE_TASK_STATUS.open },
+  deferred: { status: SPACE_TASK_STATUS.deferred },
+  done: { status: SPACE_TASK_STATUS.done, blocked: false },
+  cancelled: { status: SPACE_TASK_STATUS.cancelled, blocked: false }
 };
 
 export function stateOf(item: SpaceTask): WorkState {
-  if (item.status !== "open") return item.status;
-  return item.activity === "idle" ? "open" : item.activity;
+  if (item.status !== SPACE_TASK_STATUS.open) return item.status;
+  return item.activity === SPACE_TASK_ACTIVITY.idle ? WORK_STATE.open : item.activity;
 }
 
 export function byState(a: SpaceTask, b: SpaceTask): number {
@@ -74,16 +67,21 @@ export function byState(a: SpaceTask, b: SpaceTask): number {
 }
 
 export function waitOf(item: SpaceTask): SpaceTaskWaitingOn | null {
-  return item.blocked && stateOf(item) !== "on_hold" ? item.waiting_on : null;
+  return item.blocked && stateOf(item) !== WORK_STATE.onHold ? item.waiting_on : null;
 }
 
 export function stateTone(
   state: WorkState,
   stopKind: SpaceTask["stop_kind"]
 ): "neutral" | "accent" | "ok" | "bad" {
-  if (state === "working") return "accent";
-  if (state === "done") return "ok";
-  if (state === "stopped" && stopKind !== "restart" && stopKind !== "cancelled") return "bad";
+  if (state === WORK_STATE.working) return "accent";
+  if (state === WORK_STATE.done) return "ok";
+  if (
+    state === WORK_STATE.stopped &&
+    stopKind !== SPACE_TASK_STOP_KIND.restart &&
+    stopKind !== SPACE_TASK_STOP_KIND.cancelled
+  )
+    return "bad";
   return "neutral";
 }
 

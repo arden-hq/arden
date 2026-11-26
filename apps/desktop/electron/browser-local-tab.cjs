@@ -1,4 +1,5 @@
 const { htmlPagePath, mayLoadFile, tabUrl } = require("./browser-url-policy.cjs");
+const { URL_PROTOCOL } = require("./http-values.cjs");
 
 /**
  * @param {import("electron").WebContents} contents
@@ -6,10 +7,11 @@ const { htmlPagePath, mayLoadFile, tabUrl } = require("./browser-url-policy.cjs"
  */
 function bindLocalTab(contents, tab) {
   contents.on("did-navigate", (_event, url) => {
-    if (!url.startsWith("file:")) tab.localRoot = null;
+    if (!url.startsWith(URL_PROTOCOL.file)) tab.localRoot = null;
   });
   contents.on("will-frame-navigate", (event) => {
-    if (event.url.startsWith("file:") && !mayLoadFile(tab, event.url)) event.preventDefault();
+    if (event.url.startsWith(URL_PROTOCOL.file) && !mayLoadFile(tab, event.url))
+      event.preventDefault();
   });
 }
 
@@ -18,7 +20,7 @@ function bindLocalTab(contents, tab) {
  */
 function navigationUrl(tab, value) {
   const url = tabUrl(tab, value);
-  if (url.startsWith("file:")) htmlPagePath(url);
+  if (url.startsWith(URL_PROTOCOL.file)) htmlPagePath(url);
   return url;
 }
 

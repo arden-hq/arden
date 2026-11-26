@@ -1,4 +1,16 @@
-export type LoadView = "error" | "loading" | "empty" | "ready";
+export const LOAD_PHASE = {
+  idle: "idle",
+  loading: "loading",
+  ready: "ready",
+  empty: "empty",
+  error: "error",
+  failed: "failed"
+} as const;
+export type LoadView =
+  | typeof LOAD_PHASE.error
+  | typeof LOAD_PHASE.loading
+  | typeof LOAD_PHASE.empty
+  | typeof LOAD_PHASE.ready;
 
 export function loadView({
   error,
@@ -9,7 +21,7 @@ export function loadView({
   loading: boolean;
   empty?: boolean;
 }): LoadView {
-  if (error) return "error";
-  if (loading) return "loading";
-  return empty ? "empty" : "ready";
+  if (error) return LOAD_PHASE.error;
+  if (loading) return LOAD_PHASE.loading;
+  return empty ? LOAD_PHASE.empty : LOAD_PHASE.ready;
 }

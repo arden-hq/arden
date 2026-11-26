@@ -1,4 +1,10 @@
 import type { ResolveRunQuestionInput, RunQuestion } from "@arden-hq/protocol/runs";
+import {
+  RUN_QUESTION_ANSWER_KIND,
+  RUN_QUESTION_CONTINUATION_KIND,
+  RUN_QUESTION_TIMER_STATUS,
+  RUN_QUESTION_WITHDRAWAL_REASON
+} from "@/lib/protocolValues/runs";
 
 export function mergeRunQuestion(
   existing: RunQuestion | undefined,
@@ -6,9 +12,9 @@ export function mergeRunQuestion(
 ): RunQuestion {
   if (
     existing?.timer !== undefined &&
-    existing.timer.status !== "pending" &&
+    existing.timer.status !== RUN_QUESTION_TIMER_STATUS.pending &&
     !incoming.resolution &&
-    (incoming.timer === undefined || incoming.timer.status === "pending")
+    (incoming.timer === undefined || incoming.timer.status === RUN_QUESTION_TIMER_STATUS.pending)
   )
     return existing;
   if (!existing?.resolution) return incoming;
@@ -19,7 +25,10 @@ export function mergeRunQuestion(
 }
 
 function isWaiting(continuation: NonNullable<RunQuestion["continuation"]>): boolean {
-  return continuation.kind === "queued" || continuation.kind === "steering";
+  return (
+    continuation.kind === RUN_QUESTION_CONTINUATION_KIND.queued ||
+    continuation.kind === RUN_QUESTION_CONTINUATION_KIND.steering
+  );
 }
 
 export function pickedAnswer(
@@ -39,7 +48,8 @@ export function questionAnswerFailureMessage(
   answer: ResolveRunQuestionInput["answer"],
   reason: string
 ): string {
-  return answer.kind === "text" || (answer.kind === "choices" && answer.text !== undefined)
+  return answer.kind === RUN_QUESTION_ANSWER_KIND.text ||
+    (answer.kind === RUN_QUESTION_ANSWER_KIND.choices && answer.text !== undefined)
     ? `Couldn’t save your answer. ${reason} Your text is still here.`
     : `Couldn’t save your answer. ${reason}`;
 }
@@ -47,16 +57,18 @@ export function questionAnswerFailureMessage(
 export function continuationText(
   continuation: Exclude<NonNullable<RunQuestion["continuation"]>, { kind: "started" | "steered" }>
 ): string {
-  if (continuation.kind === "queued") return "Saved. Arden is finishing another step first.";
-  if (continuation.kind === "steering") return "Saved. Arden reads it after its current step.";
+  if (continuation.kind === RUN_QUESTION_CONTINUATION_KIND.queued)
+    return "Saved. Arden is finishing another step first.";
+  if (continuation.kind === RUN_QUESTION_CONTINUATION_KIND.steering)
+    return "Saved. Arden reads it after its current step.";
   switch (continuation.reason) {
-    case "execution_allowance_unavailable":
+    case RUN_QUESTION_WITHDRAWAL_REASON.executionAllowanceUnavailable:
       return "Your answer is saved, but Arden can no longer continue this run.";
-    case "destination_deleted":
+    case RUN_QUESTION_WITHDRAWAL_REASON.destinationDeleted:
       return "Your answer is saved, but the Chat was deleted. Start a new Chat to continue.";
-    case "task_changed":
+    case RUN_QUESTION_WITHDRAWAL_REASON.taskChanged:
       return "Your answer is saved. The Task changed, so review it before starting work again.";
-    case "space_policy_changed":
+    case RUN_QUESTION_WITHDRAWAL_REASON.spacePolicyChanged:
       return "Your answer is saved. The Space changed, so check it before starting work again.";
   }
 }

@@ -6,6 +6,7 @@ import type { ChatReplyContext, ChatSentFrom } from "@arden-hq/protocol/chat";
 import { readStored, removeStored, writeStored } from "@/lib/data/storage";
 import { isRecord } from "@arden-hq/std/json";
 import { turnMeta } from "@/stores/turn-meta";
+import { CHAT_SENT_FROM, HISTORY_IMAGE_MEDIA_TYPE } from "@/lib/protocolValues/chat";
 
 const STORAGE_KEY = "arden.desktop.pendingSteers";
 const STORAGE_VERSION = 3;
@@ -218,7 +219,9 @@ function decodeStoredPendingSteer(stored: unknown): PendingSteer | undefined {
       images,
       replyTo: replyTo ?? null,
       sentFrom:
-        value.sentFrom === "answer" || value.sentFrom === "visualization" ? value.sentFrom : null
+        value.sentFrom === CHAT_SENT_FROM.answer || value.sentFrom === CHAT_SENT_FROM.visualization
+          ? value.sentFrom
+          : null
     })
   };
 }
@@ -248,7 +251,8 @@ function decodeImages(value: unknown): UiMessageImage[] | undefined {
   for (const image of value) {
     if (
       !isRecord(image) ||
-      (image.mediaType !== "image/png" && image.mediaType !== "image/jpeg") ||
+      (image.mediaType !== HISTORY_IMAGE_MEDIA_TYPE.imagePng &&
+        image.mediaType !== HISTORY_IMAGE_MEDIA_TYPE.imageJpeg) ||
       typeof image.data !== "string" ||
       image.data.length === 0
     ) {

@@ -13,7 +13,7 @@
     .first-run__foot,
     .inline-error
   ) {
-  margin: 0;
+  margin-block: 0;
 }
 .first-run-column > .first-run__line {
   padding-block-start: var(--space-2);
@@ -35,7 +35,7 @@
   padding-inline: 0;
 }
 .first-run-column > .first-run__status .settings-setting-detail {
-  margin: 0;
+  margin-block: 0;
   padding-block-start: var(--space-1);
 }
 .first-run-column > .first-run__foot {
@@ -84,13 +84,13 @@
   row-gap: var(--space-1);
 }
 .tour-text-layout > .tour__count {
-  margin: 0;
+  margin-block: 0;
 }
 .tour-text-layout .tour__title {
-  margin: 0;
+  margin-block: 0;
 }
 .tour-text-layout .tour__body {
-  margin: 0;
+  margin-block: 0;
   padding-block-start: var(--space-1);
 }
 

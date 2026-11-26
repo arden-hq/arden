@@ -44,7 +44,6 @@ await run("bun", [
   "--target=node",
   "--format=esm",
   ...releaseFlags,
-  // --outdir, not --outfile: Bun writes external source maps only in outdir mode.
   `--outdir=${outputDirectory}`,
   `--entry-naming=${path.basename(outputFile)}`
 ]);
@@ -74,8 +73,6 @@ if (release) {
     await rename(path.join(outputDirectory, name), path.join(sourceMapDirectory, name));
   }
 }
-// Bun bundles QuickJS's Emscripten loader into daemon.mjs, where import.meta.url
-// points at dist/server. Its separately shipped WASM must remain beside that bundle.
 await copyFile(quickJsWasmSource, quickJsWasmOutput);
 await cp(authoredPromptsSource, authoredPromptsOutput, { recursive: true });
 const { rgPath } = serverRequire("@vscode/ripgrep");

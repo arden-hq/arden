@@ -62,6 +62,7 @@ import { chatName, isListedChat } from "@/domain/chat/sessionPresentation";
 import { showToast } from "@/lib/toast/toast";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { sessionById } from "@/stores/session-sets";
+import { CONTEXT_COMPACTION_RESPONSE_STATUS } from "@/lib/protocolValues/context";
 
 const THEME_ICON: Record<ThemeChoice, typeof Monitor> = { dark: Moon, light: Sun, system: Monitor };
 
@@ -153,7 +154,7 @@ export function useEntries(): CommandEntry[] {
           attempt(() => compactSessionApi(currentSessionId))
             .then((result) => {
               if (
-                result.status === "compacted" &&
+                result.status === CONTEXT_COMPACTION_RESPONSE_STATUS.compacted &&
                 getState().currentSessionId === currentSessionId
               ) {
                 refreshSessionSync({ sessionId: currentSessionId });

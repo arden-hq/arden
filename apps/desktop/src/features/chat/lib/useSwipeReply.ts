@@ -15,7 +15,13 @@ const RELEASE_IDLE_MS = 140;
 const DESKTOP_RELEASE_FALLBACK_MS = 1000;
 const REPLY_COOLDOWN_MS = 400;
 
-type Phase = "idle" | "deciding" | "tracking" | "ignored";
+const PHASE = {
+  idle: "idle",
+  deciding: "deciding",
+  tracking: "tracking",
+  ignored: "ignored"
+} as const;
+type Phase = (typeof PHASE)[keyof typeof PHASE];
 
 interface Row {
   readonly hosted: HostedRow;
@@ -68,7 +74,7 @@ export function useSwipeReply(scrollRef: RefObject<HTMLElement | null>): void {
     let quiet: Cancel | undefined;
     let quietMs = releaseIdleMs;
     const paint = () => {
-      if (!row || phase !== "tracking") return;
+      if (!row || phase !== PHASE.tracking) return;
       const offset = offsetFor(travel);
       const progress = Math.min(offset / ARM_PX, 1);
       row.box.style.transform = `translate3d(${-row.sign * offset}px, 0, 0)`;
@@ -91,7 +97,7 @@ export function useSwipeReply(scrollRef: RefObject<HTMLElement | null>): void {
     };
 
     const release = () => {
-      const moved = phase === "tracking" ? row : null;
+      const moved = phase === PHASE.tracking ? row : null;
       const replied = moved !== null && armed;
       row = null;
       deltas = [];
@@ -118,22 +124,22 @@ export function useSwipeReply(scrollRef: RefObject<HTMLElement | null>): void {
       quiet?.();
       step(event, scroller);
       quiet?.();
-      if (phase !== "idle")
-        quiet = after(phase === "tracking" ? quietMs : RELEASE_IDLE_MS, release);
+      if (phase !== PHASE.idle)
+        quiet = after(phase === PHASE.tracking ? quietMs : RELEASE_IDLE_MS, release);
     };
 
     const step = (event: WheelEvent, scroller: Element) => {
       if (event.deltaMode !== 0) {
-        if (phase === "idle") phase = "ignored";
+        if (phase === PHASE.idle) phase = "ignored";
         return;
       }
-      if (phase === "idle") {
+      if (phase === PHASE.idle) {
         row = rowAt(event.target, scroller);
         phase = row ? "deciding" : "ignored";
       }
-      if (phase === "ignored" || !row) return;
+      if (phase === PHASE.ignored || !row) return;
       const delta = row.sign * event.deltaX;
-      if (phase === "tracking") {
+      if (phase === PHASE.tracking) {
         deltas = [...deltas.slice(1 - MOMENTUM_SAMPLE_SIZE), delta];
         const lifted = (event.deltaX === 0 && event.deltaY === 0) || isMomentumTail(deltas);
         if (lifted && armed) return lift();
@@ -159,13 +165,13 @@ export function useSwipeReply(scrollRef: RefObject<HTMLElement | null>): void {
     };
 
     const offBegin = desktop?.onTrackpadScrollBegin(() => {
-      if (phase !== "ignored" || quietMs === REPLY_COOLDOWN_MS) return;
+      if (phase !== PHASE.ignored || quietMs === REPLY_COOLDOWN_MS) return;
       quiet?.();
       phase = "idle";
       quietMs = releaseIdleMs;
     });
     const offEnd = desktop?.onTrackpadScrollEnd(() => {
-      if (phase === "tracking") lift();
+      if (phase === PHASE.tracking) lift();
     });
 
     document.addEventListener("wheel", onWheel, { passive: true });

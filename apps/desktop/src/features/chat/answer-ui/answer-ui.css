@@ -39,7 +39,7 @@
   padding-block: var(--au-inset-block);
 }
 .au-block :where(ol, li, figure, figcaption, img, .remote-image) {
-  margin: 0;
+  margin-block: 0;
   padding: 0;
   list-style: none;
   text-align: start;
@@ -99,7 +99,7 @@
   color: var(--muted);
 }
 .au-block .au-summary {
-  margin: 0;
+  margin-block: 0;
 }
 .au-block .au-metric__hint {
   margin-top: var(--space-0-5);
@@ -317,7 +317,7 @@
 .au-block .au-option {
   appearance: none;
   border: 0;
-  margin: 0;
+  margin-block: 0;
   font: inherit;
   color: inherit;
   text-align: left;
@@ -529,7 +529,7 @@
   appearance: none;
   border: 0;
   padding: 0;
-  margin: 0;
+  margin-block: 0;
   cursor: zoom-in;
   overflow: hidden;
   border-radius: var(--r-panel);
@@ -574,8 +574,8 @@
   max-width: calc(100% - var(--space-4));
   padding: 0 var(--space-1-5);
   border-radius: var(--r-control);
-  background: rgb(0 0 0 / 45%);
-  color: #fff;
+  background: var(--shade-45);
+  color: white;
   font: var(--type-meta);
   white-space: nowrap;
   overflow: hidden;
@@ -651,7 +651,7 @@
   appearance: none;
   border: 0;
   background: none;
-  margin: 0;
+  margin-block: 0;
   padding: var(--space-2-5) 0;
   display: grid;
   grid-template-columns: 18px 3.5rem minmax(0, 1fr);

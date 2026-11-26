@@ -4,6 +4,7 @@ import { View, ViewOff, X } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
 import { FieldGroup } from "@/components/ui/FieldGroup";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
+import { INPUT_APPEARANCE, INPUT_SIZE, type InputSize } from "@/components/ui/InputValues";
 
 interface InputBaseProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "size"> {
   ref?: Ref<HTMLInputElement>;
@@ -14,25 +15,24 @@ interface InputBaseProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "si
 
 type InputProps = InputBaseProps & (InputField | SentenceInput | ContainedInput);
 
+const PASSWORD_INPUT_TYPE = "password";
+
+type CompactSize = typeof INPUT_SIZE.sm | typeof INPUT_SIZE.md;
+
 interface InputField {
-  appearance?: "field";
-  size?: "sm" | "md" | "compact" | "command";
+  appearance?: typeof INPUT_APPEARANCE.field;
+  size?: InputSize;
   slotStart?: ReactNode;
   slotEnd?: ReactNode;
   clearable?: boolean;
   onClear?: () => void;
   clearLabel?: string;
-  /**
-   * For a password field that stands for a saved secret: while the field is empty, the eye asks
-   * for the saved one (the main process asks for Touch ID) and shows it here, selected and read-only,
-   * until the eye is pressed again. Nothing can be typed while it is asked for or shown. Undefined when it was not given.
-   */
   showSaved?: () => Promise<string | undefined>;
 }
 
 interface ContainedInput {
-  appearance: "contained";
-  size?: "sm" | "md";
+  appearance: typeof INPUT_APPEARANCE.contained;
+  size?: CompactSize;
   slotStart?: never;
   slotEnd?: never;
   clearable?: never;
@@ -42,8 +42,8 @@ interface ContainedInput {
 }
 
 interface SentenceInput {
-  appearance: "sentence-number" | "sentence-time";
-  size?: "sm" | "md";
+  appearance: typeof INPUT_APPEARANCE.sentenceNumber | typeof INPUT_APPEARANCE.sentenceTime;
+  size?: CompactSize;
   slotStart?: never;
   slotEnd?: never;
   clearable?: never;
@@ -57,8 +57,8 @@ export function Input({
   label,
   help,
   error,
-  size = "md",
-  appearance = "field",
+  size = INPUT_SIZE.md,
+  appearance = INPUT_APPEARANCE.field,
   slotStart,
   slotEnd,
   clearable = false,
@@ -71,15 +71,12 @@ export function Input({
   ...rest
 }: InputProps): React.JSX.Element {
   const [revealed, setRevealed] = useState(false);
-  // The saved secret the owner asked to see (`showSaved`); held only while it is on screen.
   const [saved, setSaved] = useState<string>();
   const [asking, setAsking] = useState(false);
   const shellRef = useRef<HTMLDivElement>(null);
-  // Every password field has the eye: it shows and hides what was typed into this field. It can
-  // show a saved secret only where the field's owner passes `showSaved`.
-  const revealable = rest.type === "password" && appearance === "field";
+  const revealable = rest.type === PASSWORD_INPUT_TYPE && appearance === INPUT_APPEARANCE.field;
   const shelled =
-    size === "command" || slotStart != null || slotEnd != null || clearable || revealable;
+    size === INPUT_SIZE.command || slotStart != null || slotEnd != null || clearable || revealable;
   const hasValue = typeof rest.value === "string" ? rest.value !== "" : false;
   const showClear = clearable && hasValue && onClear !== undefined;
   const savedShown = !hasValue && saved !== undefined;
@@ -117,7 +114,7 @@ export function Input({
             data-size={shelled ? undefined : size}
             data-appearance={appearance}
             {...rest}
-            {...(revealable ? { type: shown ? "text" : "password" } : {})}
+            {...(revealable ? { type: shown ? "text" : PASSWORD_INPUT_TYPE } : {})}
             {...(savedShown ? { value: saved } : {})}
             {...(savedShown || asking ? { readOnly: true } : {})}
           />

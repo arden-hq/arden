@@ -1,4 +1,5 @@
 import type { GoogleAccount, GoogleServiceId } from "@arden-hq/protocol/google";
+import { GOOGLE_SERVICE_ID } from "@/lib/protocolValues/google";
 
 export interface GoogleServiceMeta {
   readonly brand: string;
@@ -8,9 +9,9 @@ export interface GoogleServiceMeta {
 }
 
 export const GOOGLE_SERVICES = [
-  "gmail",
-  "calendar",
-  "google_drive"
+  GOOGLE_SERVICE_ID.gmail,
+  GOOGLE_SERVICE_ID.calendar,
+  GOOGLE_SERVICE_ID.googleDrive
 ] as const satisfies ReadonlyArray<GoogleServiceId>;
 
 export const GOOGLE_SERVICE_META: Record<GoogleServiceId, GoogleServiceMeta> = {

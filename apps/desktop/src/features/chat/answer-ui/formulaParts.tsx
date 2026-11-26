@@ -12,6 +12,8 @@ import {
 import { AnswerBlockSnapContext } from "@/features/chat/answer-ui/blockHost";
 import { LinePlot } from "@/components/ui/charts/LinePlot";
 import { Figure } from "@/features/chat/answer-ui/partKit";
+import { FORMULA_VALUE_KIND } from "@/lib/protocolValues/answer-ui-formula";
+import { PLOT_DATA_KIND } from "@/lib/protocolValues/answer-ui-plot";
 
 export const FormulaPart: ComponentRenderer<PartProps<"Formula">> = ({ props }) => {
   const value = formulaValue(props.fn, props.vars ?? {});
@@ -20,9 +22,11 @@ export const FormulaPart: ComponentRenderer<PartProps<"Formula">> = ({ props }) 
       <div className="inline-summary__label">{props.label}</div>
       <div
         className="inline-summary__value"
-        title={value.kind === "invalid" ? `Can’t compute: ${value.reason}` : undefined}
+        title={
+          value.kind === FORMULA_VALUE_KIND.invalid ? `Can’t compute: ${value.reason}` : undefined
+        }
       >
-        {value.kind === "value" ? (
+        {value.kind === FORMULA_VALUE_KIND.value ? (
           <Figure value={value.value} format={props.format ?? "number"} />
         ) : (
           "—"
@@ -37,9 +41,6 @@ const PLOT_W = 600;
 const DEFAULT_HEIGHT = 180;
 const MIN_HEIGHT = 120;
 const MAX_HEIGHT = 360;
-/** Every path holds this many points, so a path whose range gains or loses
- *  points still morphs (CSS `d` interpolates only paths of one shape): the
- *  extra points sit on the last one. */
 const PATH_POINTS = 200;
 const Y_TICKS = 4;
 const X_TICKS = 5;
@@ -77,7 +78,7 @@ function plotProblem(
 ): string | undefined {
   if (checked !== undefined && !checked.success)
     return checked.error.issues[0]?.message ?? "the spec does not read";
-  return data?.kind === "invalid" ? data.reason : undefined;
+  return data?.kind === PLOT_DATA_KIND.invalid ? data.reason : undefined;
 }
 
 export const PlotPart: ComponentRenderer<PartProps<"Plot">> = ({ props }) => {
@@ -88,7 +89,7 @@ export const PlotPart: ComponentRenderer<PartProps<"Plot">> = ({ props }) => {
   const data = spec === undefined || streaming ? undefined : plotData(spec);
   const height = Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, spec?.height ?? DEFAULT_HEIGHT));
   const format: Format = spec?.format ?? "number";
-  const drawn = data?.kind === "plot" ? data : undefined;
+  const drawn = data?.kind === PLOT_DATA_KIND.plot ? data : undefined;
   const values = drawn?.series.flatMap((s) => s.values.filter((v) => v !== undefined)) ?? [];
   const [lo, hi] = values.length > 0 ? yRange(values, spec?.min, spec?.max) : [0, 1];
   const y = (v: number) => height - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * height;

@@ -1,4 +1,5 @@
 import type { KeyboardEvent } from "react";
+import { KEY } from "@/lib/dom/keys";
 
 export function radioGroupKeyDown(
   e: KeyboardEvent<HTMLElement>,
@@ -14,8 +15,8 @@ export function radioGroupKeyDown(
   let next = idx;
   if (["ArrowDown", "ArrowRight"].includes(e.key)) next = (idx + 1) % items.length;
   else if (["ArrowUp", "ArrowLeft"].includes(e.key)) next = (idx - 1 + items.length) % items.length;
-  else if (e.key === "Home") next = 0;
-  else if (e.key === "End") next = items.length - 1;
+  else if (e.key === KEY.home) next = 0;
+  else if (e.key === KEY.end) next = items.length - 1;
   const target = items[next];
   if (target === undefined) return;
   target.focus();

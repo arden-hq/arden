@@ -1,7 +1,11 @@
 import { nextReadingRunId } from "@/lib/readingMessage";
 import type { ServerEvent } from "@arden-hq/protocol";
 import type { HistoryResponse } from "@arden-hq/protocol/chat";
-import type { SessionDocument, SessionProjectionResult } from "@/session-sync/stateMachineTypes";
+import {
+  type SessionDocument,
+  type SessionProjectionResult,
+  SESSION_PROJECTION_RESULT_KIND
+} from "@/session-sync/stateMachineTypes";
 import { isForegroundRunStatus } from "@arden-hq/protocol/runs";
 import { appendLiveToolOutput } from "@/domain/activity/toolOutput";
 import { nextCodeModeTrace } from "@/stores/code-mode";
@@ -26,6 +30,8 @@ import {
   upsertTextPart,
   upsertToolPart
 } from "@/session-sync/documentParts";
+import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
+import { ANSWER_RETRY_STATE } from "@/session-sync/answerRetry";
 
 export { selectSessionDocument } from "@/session-sync/documentSelectors";
 export { createSessionStreamEvent } from "@/session-sync/documentStream";
@@ -89,7 +95,8 @@ export function createSessionDocument({
       );
     }
     const projected = applySessionDocumentEvent(document.content, event);
-    if (projected.kind === "failed") throw new Error(projected.message);
+    if (projected.kind === SESSION_PROJECTION_RESULT_KIND.failed)
+      throw new Error(projected.message);
     document = { ...document, content: projected.content };
   }
 
@@ -119,7 +126,7 @@ export function applySessionDocumentEvent(
 
   const semanticEvents = content.semanticEvents.filter(
     (candidate) =>
-      candidate.type !== "input_taken" ||
+      candidate.type !== SERVER_EVENT_TYPE.inputTaken ||
       nextReadingRunId({ current: candidate.run_id, currentRunId: candidate.run_id, event }) ===
         candidate.run_id
   );
@@ -135,7 +142,7 @@ export function applySessionDocumentEvent(
   }
 
   switch (event.type) {
-    case "TEXT_MESSAGE_START":
+    case SERVER_EVENT_TYPE.TEXT_MESSAGE_START:
       return upsertTextPart(
         content,
         { seq: event.seq, timestamp: event.timestamp },
@@ -145,7 +152,7 @@ export function applySessionDocumentEvent(
           status: "streaming"
         })
       );
-    case "TEXT_MESSAGE_CONTENT":
+    case SERVER_EVENT_TYPE.TEXT_MESSAGE_CONTENT:
       return upsertTextPart(
         content,
         { seq: event.seq, timestamp: event.timestamp },
@@ -156,7 +163,7 @@ export function applySessionDocumentEvent(
         }),
         stringBytes(event.delta)
       );
-    case "TEXT_MESSAGE_END":
+    case SERVER_EVENT_TYPE.TEXT_MESSAGE_END:
       return upsertTextPart(
         content,
         { seq: event.seq, timestamp: event.timestamp },
@@ -169,7 +176,7 @@ export function applySessionDocumentEvent(
           endedAt: event.timestamp ?? 0
         })
       );
-    case "TEXT_MESSAGE_PHASE":
+    case SERVER_EVENT_TYPE.TEXT_MESSAGE_PHASE:
       return upsertTextPart(
         content,
         { seq: event.seq, timestamp: event.timestamp },
@@ -180,12 +187,12 @@ export function applySessionDocumentEvent(
         }),
         (part) => stringBytes(event.phase) - stringBytes(part.phase ?? "")
       );
-    case "REASONING_MESSAGE_START":
+    case SERVER_EVENT_TYPE.REASONING_MESSAGE_START:
       return upsertReasoningPart(content, event.seq, event.message_id, (part) => ({
         ...part,
         status: "streaming"
       }));
-    case "REASONING_MESSAGE_CONTENT":
+    case SERVER_EVENT_TYPE.REASONING_MESSAGE_CONTENT:
       return upsertReasoningPart(
         content,
         event.seq,
@@ -196,14 +203,14 @@ export function applySessionDocumentEvent(
         }),
         stringBytes(event.delta)
       );
-    case "REASONING_MESSAGE_END":
+    case SERVER_EVENT_TYPE.REASONING_MESSAGE_END:
       return upsertReasoningPart(content, event.seq, event.message_id, (part) => ({
         ...part,
         content: event.content ?? part.content,
         firstVisibleSequence: event.content_start_seq ?? part.firstVisibleSequence,
         status: "complete"
       }));
-    case "TOOL_CALL_START":
+    case SERVER_EVENT_TYPE.TOOL_CALL_START:
       return upsertToolPart(content, event.seq, event, (part) => ({
         ...part,
         name: event.tool_call_name,
@@ -213,7 +220,7 @@ export function applySessionDocumentEvent(
         startEvent: event,
         status: "running"
       }));
-    case "TOOL_CALL_ARGS":
+    case SERVER_EVENT_TYPE.TOOL_CALL_ARGS:
       return upsertToolPart(
         content,
         event.seq,
@@ -224,7 +231,7 @@ export function applySessionDocumentEvent(
         }),
         stringBytes(event.delta)
       );
-    case "TOOL_CALL_OUTPUT_DELTA": {
+    case SERVER_EVENT_TYPE.TOOL_CALL_OUTPUT_DELTA: {
       let appended: ReturnType<typeof appendLiveToolOutput> | undefined;
       return upsertToolPart(
         content,
@@ -246,7 +253,7 @@ export function applySessionDocumentEvent(
         }
       );
     }
-    case "TOOL_CALL_PROGRESS": {
+    case SERVER_EVENT_TYPE.TOOL_CALL_PROGRESS: {
       if (content.activeTurnId === null && !hasToolPart(content, event)) {
         return { kind: "applied", content: { ...content, throughSequence: event.seq } };
       }
@@ -263,13 +270,13 @@ export function applySessionDocumentEvent(
         undefined
       );
     }
-    case "TOOL_CALL_WAITING":
-    case "TOOL_CALL_END":
+    case SERVER_EVENT_TYPE.TOOL_CALL_WAITING:
+    case SERVER_EVENT_TYPE.TOOL_CALL_END:
       return upsertToolPart(content, event.seq, event, (part) => ({
         ...part,
-        status: event.type === "TOOL_CALL_END" ? "ended" : "waiting"
+        status: event.type === SERVER_EVENT_TYPE.TOOL_CALL_END ? "ended" : "waiting"
       }));
-    case "TOOL_CALL_RESULT":
+    case SERVER_EVENT_TYPE.TOOL_CALL_RESULT:
       return upsertToolPart(content, event.seq, event, (part) => ({
         ...part,
         name: event.name,
@@ -290,85 +297,85 @@ export function applySessionDocumentEvent(
         },
         status: "result"
       }));
-    case "model_response_reset":
+    case SERVER_EVENT_TYPE.modelResponseReset:
       return applyModelResponseReset(content, event.seq, event.message_ids, event.tool_call_ids);
-    case "final_text_superseded":
+    case SERVER_EVENT_TYPE.finalTextSuperseded:
       return withAnswerRetry(
-        event.state === "retrying"
+        event.state === ANSWER_RETRY_STATE.retrying
           ? { kind: "applied", content: { ...content, throughSequence: event.seq } }
           : applyModelResponseReset(content, event.seq, event.message_ids, []),
         content.answerRetry,
         event
       );
-    case "RUN_STARTED": {
+    case SERVER_EVENT_TYPE.RUN_STARTED: {
       const projected = withAnswerRetry(
         upsertSemanticEvent(content, event.seq, event),
         content.answerRetry,
         event
       );
-      return projected.kind === "failed"
+      return projected.kind === SESSION_PROJECTION_RESULT_KIND.failed
         ? projected
         : {
             kind: "applied",
             content: { ...projected.content, activeTurnId: event.turn_id }
           };
     }
-    case "RUN_FINISHED":
-    case "run_cancelled":
-    case "RUN_ERROR":
+    case SERVER_EVENT_TYPE.RUN_FINISHED:
+    case SERVER_EVENT_TYPE.runCancelled:
+    case SERVER_EVENT_TYPE.RUN_ERROR:
       return withAnswerRetry(
         upsertSemanticEvent(content, event.seq, event),
         content.answerRetry,
         event
       );
-    case "approval_needed":
-    case "connection_needed":
+    case SERVER_EVENT_TYPE.approvalNeeded:
+    case SERVER_EVENT_TYPE.connectionNeeded:
       return withAnswerRetry(
         upsertSemanticEvent(content, event.seq, event),
         content.answerRetry,
         event
       );
-    case "session_updated":
-    case "token_usage":
-    case "thinking":
-    case "run_activity":
-    case "approval_resolved":
-    case "connection_resolved":
-    case "message_ingested":
-    case "compaction_started":
-    case "compaction_finished":
-    case "focus_updated":
-    case "focus_cleared":
-    case "todo_updated":
+    case SERVER_EVENT_TYPE.sessionUpdated:
+    case SERVER_EVENT_TYPE.tokenUsage:
+    case SERVER_EVENT_TYPE.thinking:
+    case SERVER_EVENT_TYPE.runActivity:
+    case SERVER_EVENT_TYPE.approvalResolved:
+    case SERVER_EVENT_TYPE.connectionResolved:
+    case SERVER_EVENT_TYPE.messageIngested:
+    case SERVER_EVENT_TYPE.compactionStarted:
+    case SERVER_EVENT_TYPE.compactionFinished:
+    case SERVER_EVENT_TYPE.focusUpdated:
+    case SERVER_EVENT_TYPE.focusCleared:
+    case SERVER_EVENT_TYPE.todoUpdated:
       return upsertSemanticEvent(content, event.seq, event);
-    case "input_taken":
+    case SERVER_EVENT_TYPE.inputTaken:
       return nextReadingRunId({ current: undefined, currentRunId: event.run_id, event }) ===
         undefined
         ? { kind: "applied", content: { ...content, throughSequence: event.seq } }
         : upsertSemanticEvent(content, event.seq, event);
-    case "stream_retry":
-    case "transcript_changed":
-    case "stream_reset":
-    case "stream_keepalive":
-    case "stream_snapshot":
-    case "stream_live":
-    case "stream_overflow":
-    case "automation_progress":
-    case "automation_finished":
-    case "record_told":
-    case "session_created":
-    case "session_activity":
-    case "chat_input_committed":
-    case "session_blocking_work":
-    case "navigation_requested":
-    case "mcp_server_changed":
-    case "entity_changed":
-    case "task_visibility_changed":
-    case "work_changed":
-    case "question_changed":
-    case "task_work_changed":
-    case "task_proposal_changed":
-    case "focus_choice_changed":
+    case SERVER_EVENT_TYPE.streamRetry:
+    case SERVER_EVENT_TYPE.transcriptChanged:
+    case SERVER_EVENT_TYPE.streamReset:
+    case SERVER_EVENT_TYPE.streamKeepalive:
+    case SERVER_EVENT_TYPE.streamSnapshot:
+    case SERVER_EVENT_TYPE.streamLive:
+    case SERVER_EVENT_TYPE.streamOverflow:
+    case SERVER_EVENT_TYPE.automationProgress:
+    case SERVER_EVENT_TYPE.automationFinished:
+    case SERVER_EVENT_TYPE.recordTold:
+    case SERVER_EVENT_TYPE.sessionCreated:
+    case SERVER_EVENT_TYPE.sessionActivity:
+    case SERVER_EVENT_TYPE.chatInputCommitted:
+    case SERVER_EVENT_TYPE.sessionBlockingWork:
+    case SERVER_EVENT_TYPE.navigationRequested:
+    case SERVER_EVENT_TYPE.mcpServerChanged:
+    case SERVER_EVENT_TYPE.entityChanged:
+    case SERVER_EVENT_TYPE.taskVisibilityChanged:
+    case SERVER_EVENT_TYPE.workChanged:
+    case SERVER_EVENT_TYPE.questionChanged:
+    case SERVER_EVENT_TYPE.taskWorkChanged:
+    case SERVER_EVENT_TYPE.taskProposalChanged:
+    case SERVER_EVENT_TYPE.focusChoiceChanged:
       return { kind: "applied", content: { ...content, throughSequence: event.seq } };
     default: {
       const unhandled: never = event;

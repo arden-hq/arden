@@ -3,6 +3,9 @@ import type { SessionOwner } from "@arden-hq/protocol";
 import type { Space, SessionListItem } from "@/api/types";
 import type { BackgroundAgent } from "@/stores/activity-types";
 import { chatName, isAgentSession } from "@/domain/chat/sessionPresentation";
+import { SESSION_OWNER_KIND, SESSION_PRESENTATION_KIND } from "@/lib/protocolValues/sessions";
+
+export const AGENT_FALLBACK_TITLE = "Agent";
 
 interface ChatHeaderSpace {
   key: string;
@@ -28,7 +31,7 @@ export function resolveAgentChatPeekTitle(
   const agentName = Object.values(agentRows)
     .find((row) => row.childSessionId === sessionId)
     ?.command.trim();
-  return agentName || "Agent";
+  return agentName || AGENT_FALLBACK_TITLE;
 }
 
 export function resolveChatHeader(
@@ -44,7 +47,10 @@ export function resolveChatHeader(
     : undefined;
   const isAgent = !!agent || isAgentSession(session);
   const agentTitle = sessionId ? agent?.command.trim() || null : null;
-  const execution = session?.presentation?.kind === "execution" ? session.presentation : null;
+  const execution =
+    session?.presentation?.kind === SESSION_PRESENTATION_KIND.execution
+      ? session.presentation
+      : null;
   const title =
     execution?.title ||
     session?.name?.trim() ||
@@ -57,15 +63,19 @@ export function resolveChatHeader(
   const parentName =
     (parentId ? sessionById(sessions, parentId)?.name : null)?.trim() || "parent Chat";
 
-  const conversation = session?.presentation?.kind === "conversation" ? session.presentation : null;
+  const conversation =
+    session?.presentation?.kind === SESSION_PRESENTATION_KIND.conversation
+      ? session.presentation
+      : null;
   const conversationSpace =
     conversation && session?.space_id ? spaces[session.space_id] : undefined;
   const runOwner = execution?.owner ?? null;
   let space: ChatHeaderSpace | null = null;
-  if (runOwner?.kind === "space") space = { key: runOwner.id, name: runOwner.name };
+  if (runOwner?.kind === SESSION_OWNER_KIND.space)
+    space = { key: runOwner.id, name: runOwner.name };
   else if (conversationSpace)
     space = { key: conversationSpace.space_id, name: conversationSpace.name };
-  const owner = runOwner?.kind === "space" ? null : runOwner;
+  const owner = runOwner?.kind === SESSION_OWNER_KIND.space ? null : runOwner;
   const label = execution?.label ?? null;
 
   return { title, parentId, parentName, owner, space, label };

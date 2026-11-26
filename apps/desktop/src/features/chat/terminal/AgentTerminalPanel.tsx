@@ -1,11 +1,15 @@
+import { Button } from "@/components/ui/Button";
+import { TabPanel } from "@/components/ui/TabPanels";
+import { TAB_PANEL_KIND } from "@/components/ui/TabPanelsValues";
 import { useCopy } from "@/hooks/useCopy";
 import { useState } from "react";
 import { useScrollEngine } from "@/hooks/useScrollEngine";
 import { EmptyLine } from "@/components/ui/EmptyLine";
-import { type AgentTerminalEntry } from "@/features/chat/lib/agentTerminal";
+import { type AgentTerminalEntry, AGENT_TERMINAL_STATUS } from "@/features/chat/lib/agentTerminal";
 import { formatDurationFine } from "@arden-hq/std/time";
 import { fileName } from "@/lib/navigation/fileLocation";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 
 const FOLDED_LINES = 8;
 
@@ -30,19 +34,18 @@ export function AgentTerminalPanel({
   };
 
   return (
-    <div
-      className="chat-agent-terminal"
-      hidden={!visible}
+    <TabPanel
+      kind={TAB_PANEL_KIND.agentTerminal}
+      active={visible}
       id="agent-terminal-panel"
-      role="tabpanel"
-      aria-label="History"
+      label="History"
     >
       {visible && entries.length === 0 && <EmptyLine>No commands in this chat yet.</EmptyLine>}
       {visible && entries.length > 0 && (
         <>
           <EdgeScroll
             ref={attachScroller}
-            className="chat-agent-terminal__scroll"
+            look={EDGE_SCROLL_LOOK.terminalHistory}
             tabIndex={0}
             aria-label="Command history"
           >
@@ -68,7 +71,7 @@ export function AgentTerminalPanel({
                       )}
                       <span className="chat-agent-terminal__source">
                         {entry.command ??
-                          (entry.status === "running"
+                          (entry.status === AGENT_TERMINAL_STATUS.running
                             ? "Receiving command…"
                             : "Command unavailable.")}
                       </span>
@@ -87,13 +90,13 @@ export function AgentTerminalPanel({
                       </pre>
                     )}
                     {lines.length > FOLDED_LINES && (
-                      <button
-                        type="button"
+                      <Button
+                        variant="bare"
                         className="chat-agent-terminal__more"
                         onClick={() => toggle(entry.key)}
                       >
                         {folded ? `Show ${lines.length - FOLDED_LINES} more lines` : "Show less"}
-                      </button>
+                      </Button>
                     )}
                   </section>
                 );
@@ -102,7 +105,7 @@ export function AgentTerminalPanel({
           </EdgeScroll>
         </>
       )}
-    </div>
+    </TabPanel>
   );
 }
 
@@ -111,20 +114,20 @@ function entryMeta(entry: AgentTerminalEntry): { text: string; tone: "quiet" | "
   const join = (...parts: Array<string | undefined>) => parts.filter(Boolean).join(", ");
   if (entry.leftRunning) return { text: "left running in its own tab", tone: "live" };
   switch (entry.status) {
-    case "running":
+    case AGENT_TERMINAL_STATUS.running:
       return { text: "running", tone: "live" };
-    case "needs approval":
+    case AGENT_TERMINAL_STATUS.needsApproval:
       return { text: "waiting for approval", tone: "quiet" };
-    case "succeeded":
+    case AGENT_TERMINAL_STATUS.succeeded:
       return { text: join(`exit ${entry.exitCode ?? 0}`, took), tone: "quiet" };
-    case "failed":
+    case AGENT_TERMINAL_STATUS.failed:
       return {
         text: join(entry.exitCode === undefined ? "failed" : `exit ${entry.exitCode}`, took),
         tone: "failed"
       };
-    case "cancelled":
+    case AGENT_TERMINAL_STATUS.cancelled:
       return { text: join("stopped", took), tone: "quiet" };
-    case "unknown":
+    case AGENT_TERMINAL_STATUS.unknown:
       return { text: "outcome unknown", tone: "quiet" };
   }
 }
@@ -132,8 +135,8 @@ function entryMeta(entry: AgentTerminalEntry): { text: string; tone: "quiet" | "
 function CopyLink({ text }: { text: string }) {
   const [copied, copy] = useCopy();
   return (
-    <button type="button" onClick={() => void copy(text)}>
+    <Button variant="bare" onClick={() => void copy(text)}>
       {copied ? "Copied" : "Copy"}
-    </button>
+    </Button>
   );
 }

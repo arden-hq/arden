@@ -1,5 +1,6 @@
 const { parseJsonText } = require("./unknown.cjs");
 
+const KEY_REACH = Object.freeze({ all: "all", remote: "remote" });
 const MAX_JSON_DEPTH = 16;
 const MAX_JSON_NODES = 10_000;
 const MAX_JSON_STRING = 65_536;
@@ -49,4 +50,4 @@ function cloneJson(value, fail) {
   }
 }
 
-module.exports = { cloneJson, isPlainObject, validateJson };
+module.exports = { KEY_REACH, cloneJson, isPlainObject, validateJson };

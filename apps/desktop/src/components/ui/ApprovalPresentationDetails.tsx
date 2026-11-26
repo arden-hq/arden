@@ -13,6 +13,7 @@ import { ApprovalMailDetails } from "@/components/ui/ApprovalMail";
 import { ApprovalFields } from "@/components/ui/ApprovalFields";
 import { ApprovalCalendar } from "@/components/ui/ApprovalCalendar";
 import { toolDisplay } from "@/domain/tool-display";
+import { TOOL_DISPLAY_CARD } from "@/lib/protocolValues/tools";
 
 interface ApprovalPresentationDetailsProps {
   toolName: string;
@@ -33,7 +34,7 @@ export function ApprovalPresentationDetails({
   if (mail)
     return <ApprovalMailDetails mail={mail} showFrom={mailShowFrom} editing={mailEditing} />;
 
-  if (toolDisplay(toolName).card === "calendar")
+  if (toolDisplay(toolName).card === TOOL_DISPLAY_CARD.calendar)
     return <ApprovalCalendar presentation={presentation} />;
 
   if (!presentationSays(presentation)) return null;
@@ -41,7 +42,7 @@ export function ApprovalPresentationDetails({
   return (
     <ApprovalSections kind="details">
       {presentation.subject ? (
-        <p className="m-0 text-sm font-medium text-ink [overflow-wrap:anywhere]">
+        <p className="text-sm font-medium text-ink [overflow-wrap:anywhere]">
           {presentation.subject}
         </p>
       ) : null}
@@ -57,7 +58,7 @@ function ApprovalImage({ image }: { image: NonNullable<ApprovalPresentation["ima
   return (
     <div className="relative justify-self-start max-w-full overflow-hidden rounded-inner border border-line leading-none">
       <img
-        className="block h-auto w-[420px] max-w-full"
+        className="block h-auto w-[var(--approval-image-width)] max-w-full"
         src={image.src}
         width={image.width}
         height={image.height}

@@ -1,5 +1,3 @@
-// esbuild, not `bun build --no-bundle`: Bun inlines __dirname as the build
-// machine's absolute path.
 import { cp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

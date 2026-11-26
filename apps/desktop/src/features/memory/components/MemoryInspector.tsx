@@ -13,7 +13,7 @@ import { EmptyLine } from "@/components/ui/EmptyLine";
 import { InlineError } from "@/components/ui/InlineError";
 import { navigateToAppDestinationRef } from "@/actions/navigation";
 import { chatPlaceLine } from "@/domain/chat/chatPlace";
-import { loadView } from "@/lib/data/loadView";
+import { LOAD_PHASE, loadView } from "@/lib/data/loadView";
 import { formatMessageTime } from "@/lib/format/format";
 import { MessageCircle } from "@/components/icons";
 import { BlurSwap } from "@/components/ui/BlurSwap";
@@ -32,12 +32,21 @@ import type {
 } from "@/features/memory/lib/notebookTypes";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
-import { type MemoryInspectorPane } from "@/features/memory/components/memoryInspectorPane";
+import {
+  type MemoryInspectorPane,
+  INSPECTOR_PANE
+} from "@/features/memory/components/memoryInspectorPane";
 import { ICON } from "@/lib/theme/icons";
 
-const PANE_ORDER: readonly MemoryInspectorPane[] = ["links", "activity"];
-const LINK_DIRECTION_ORDER = ["outgoing", "incoming", "chats"] as const;
-type LinkDirection = (typeof LINK_DIRECTION_ORDER)[number];
+const PANE_ORDER: readonly MemoryInspectorPane[] = [INSPECTOR_PANE.links, INSPECTOR_PANE.activity];
+const LINK_DIRECTION = { chats: "chats", outgoing: "outgoing", incoming: "incoming" } as const;
+type LinkDirection = (typeof LINK_DIRECTION)[keyof typeof LINK_DIRECTION];
+const LINK_DIRECTION_ORDER: readonly LinkDirection[] = [
+  LINK_DIRECTION.outgoing,
+  LINK_DIRECTION.incoming,
+  LINK_DIRECTION.chats
+];
+
 const { Tabs, Tab } = createTabs<LinkDirection>();
 const ACTIVITY_PREVIEW = 8;
 
@@ -193,7 +202,7 @@ export function MemoryInspector({
       );
     return (
       <TabPanels value={linkDirection} direction={linkDirectionMotion}>
-        {linkDirection === "outgoing" && (
+        {linkDirection === LINK_DIRECTION.outgoing && (
           <ReferenceList>
             {outgoing.length === 0 && <EmptyLine>No outgoing links.</EmptyLine>}
             {outgoing.map((link) => {
@@ -210,7 +219,7 @@ export function MemoryInspector({
             })}
           </ReferenceList>
         )}
-        {linkDirection === "chats" && (
+        {linkDirection === LINK_DIRECTION.chats && (
           <div>
             {cameFrom.length === 0 && (
               <ListState>
@@ -242,7 +251,7 @@ export function MemoryInspector({
             )}
           </div>
         )}
-        {linkDirection === "incoming" && (
+        {linkDirection === LINK_DIRECTION.incoming && (
           <ReferenceList>
             {backlinkGroups.length === 0 && <EmptyLine>No incoming links.</EmptyLine>}
             {backlinkGroups.map(([sourcePath, group]) => (
@@ -266,10 +275,12 @@ export function MemoryInspector({
     <>
       <SurfaceHead
         title={
-          pane === "activity" ? <BlurSwap swapKey={pane}>{upperFirst(pane)}</BlurSwap> : undefined
+          pane === INSPECTOR_PANE.activity ? (
+            <BlurSwap swapKey={pane}>{upperFirst(pane)}</BlurSwap>
+          ) : undefined
         }
         nav={
-          pane === "links" ? (
+          pane === INSPECTOR_PANE.links ? (
             <Tabs
               value={linkDirection}
               onChange={setLinkDirection}
@@ -288,26 +299,26 @@ export function MemoryInspector({
 
       <SurfaceBody kind="peek" ref={contentRef}>
         <TabPanels value={pane} direction={paneDirection}>
-          {pane === "links" && linkBody}
+          {pane === INSPECTOR_PANE.links && linkBody}
 
-          {pane === "activity" && (
+          {pane === INSPECTOR_PANE.activity && (
             <div>
-              {historyView === "error" && (
+              {historyView === LOAD_PHASE.error && (
                 <ListState>
                   <InlineError>{historyError}</InlineError>
                 </ListState>
               )}
-              {historyView === "loading" && (
+              {historyView === LOAD_PHASE.loading && (
                 <ListState>
                   <Skeleton height="2rem" />
                 </ListState>
               )}
-              {historyView === "empty" && (
+              {historyView === LOAD_PHASE.empty && (
                 <ListState>
                   <EmptyLine>No edits recorded.</EmptyLine>
                 </ListState>
               )}
-              {historyView === "ready" && (
+              {historyView === LOAD_PHASE.ready && (
                 <HistoryRows
                   toggle={
                     events.length > ACTIVITY_PREVIEW

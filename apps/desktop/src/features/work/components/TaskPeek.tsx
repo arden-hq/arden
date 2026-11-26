@@ -1,3 +1,5 @@
+import { Button } from "@/components/ui/Button";
+import { RUN_QUESTION_STATUS } from "@/lib/protocolValues/runs";
 import { useId, useMemo, useRef, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import type {
@@ -6,7 +8,8 @@ import type {
   UpdateSpaceTaskPatch
 } from "@arden-hq/protocol/spaces/work";
 import { iconKeyForText } from "@arden-hq/protocol/views";
-import { Card, Links, SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
+import { Card, SurfaceBody } from "@/components/layout/Layout";
+import { Links } from "@/components/layout/Links";
 import { History, MessageSquare } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
 import { TaskState } from "@/components/layout/TaskState";
@@ -16,15 +19,11 @@ import { InlineError } from "@/components/ui/InlineError";
 import { CONTENT_LINE } from "@/components/ui/ListRow";
 import { Markdown } from "@/components/ui/Markdown";
 import { PresenceRise } from "@/components/ui/PresenceRise";
-import { Skeleton } from "@/components/ui/Skeleton";
-import { Spinner } from "@/components/ui/Spinner";
 import { createTabs } from "@/components/ui/Tabs";
+import { TabPanel } from "@/components/ui/TabPanels";
+import { TAB_PANEL_KIND } from "@/components/ui/TabPanelsValues";
 import { useFold } from "@/components/ui/useFold";
-import { PeekSurface } from "@/components/workspace/PeekSurface";
-import { WorkspaceResizeHandle } from "@/components/workspace/WorkspaceResizeHandle";
-import { useRetainedPeek } from "@/components/workspace/useRetainedPeek";
 import { useCopy } from "@/hooks/useCopy";
-import { localWidth } from "@/hooks/useDragWidth";
 import { useMutationState } from "@/hooks/useMutationState";
 import { useRefReader } from "@/hooks/useRefReader";
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
@@ -35,14 +34,13 @@ import { ROUTE_FADE_TRANSITION } from "@/lib/motion/tokens";
 import { toggleTaskItem } from "@/lib/markdown/markdownTasks";
 import { useStore } from "@/stores";
 import { useQuestionScope } from "@/stores/questions";
-import { sessionById } from "@/stores/session-sets";
 import {
   changeTask,
   closeTaskPeek,
   stopFailure,
   stopTask,
-  useTaskPage,
-  useTaskStore
+  useTaskStore,
+  TASK_STOP_STATE_PHASE
 } from "@/stores/tasks";
 import {
   navigateToRun,
@@ -50,13 +48,11 @@ import {
   navigateToTaskAnswer,
   navigateToTaskSource
 } from "@/actions/navigation";
-import type { SessionListItem } from "@/api/types";
-import { isSpaceConversation } from "@/domain/chat/sessionPresentation";
-import { taskMeaning, taskViewTruth } from "@/domain/task/taskTruth";
+import { taskMeaning, TASK_MEANING_KIND } from "@/domain/task/taskTruth";
 import { WORK_STATE } from "@/domain/work/workState";
 import "@/features/work/task-chat.css";
 import { parseTaskNote, unrepeatedRunWords } from "@/features/work/lib/taskNote";
-import { type TaskHistoryRow, taskHistoryRows, taskHomeName } from "./taskPeekText";
+import { type TaskHistoryRow, taskHistoryRows } from "./taskPeekText";
 import type { TaskEvidenceHandle } from "./TaskEvidence";
 import { TaskPeekRule } from "./TaskPeekParts";
 import {
@@ -68,98 +64,22 @@ import {
 } from "./TaskPeekSections";
 import { TaskPeekStateRow } from "./TaskPeekStateRow";
 import { TaskPeekUpdates } from "./TaskPeekUpdates";
-
-export function TaskPeek(): React.JSX.Element | null {
-  const itemId = useTaskStore((state) => state.peekId);
-  const { shown, onExited } = useRetainedPeek(itemId);
-  return shown ? (
-    <TaskPeekQuery key={shown} itemId={shown} open={itemId !== null} onExited={onExited} />
-  ) : null;
-}
-
-const TICKET_REST = 416;
-const TICKET_MIN = TICKET_REST;
-const TICKET_MAX = 640;
-const TICKET_WIDTH = localWidth("arden.desktop.work.ticketWidth", TICKET_REST);
-const documentRoot = () => document.documentElement;
-
-function TaskPeekQuery({
-  itemId,
-  open,
-  onExited
-}: {
-  itemId: string;
-  open: boolean;
-  onExited: () => void;
-}) {
-  const { page, phase, retry } = useTaskPage({ itemId });
-  const item = page?.items.find((task) => task.item_id === itemId);
-  const home = useStore((state) =>
-    item ? taskHomeName(item, state.spaces.overview?.spaces, state.sessions) : null
-  );
-  const seed = useTaskStore((state) =>
-    state.peekSeed?.item_id === itemId ? state.peekSeed : state.tasks.get(itemId)
-  );
-  const known = item ?? seed;
-  const truth = taskViewTruth({ phase, hasItem: Boolean(item && page) });
-  const [titleOpen, setTitleOpen] = useState(false);
-  return (
-    <div className="task-peek-host">
-      <PeekSurface
-        open={open}
-        onClose={closeTaskPeek}
-        onExited={onExited}
-        layer="task-peek"
-        ariaLabel={known ? `Task: ${known.text}` : "Task"}
-        className="peek-ticket work-ticket absolute"
-      >
-        <WorkspaceResizeHandle
-          target={documentRoot}
-          cssVar="--work-ticket-w"
-          store={TICKET_WIDTH}
-          min={TICKET_MIN}
-          max={TICKET_MAX}
-          edge="start"
-          label="Resize task panel"
-          className="max-[900px]:hidden"
-        />
-        <SurfaceHead
-          title={known?.text ?? "Task"}
-          wrap={titleOpen ? "open" : "clamped"}
-          onTitleClick={() => setTitleOpen((current) => !current)}
-          onClose={closeTaskPeek}
-          closeLabel="Close task panel"
-        />
-        {truth.kind === "refreshing" && <Spinner label="Refreshing Task" />}
-        {(truth.kind === "failed" || truth.kind === "stale") && (
-          <TaskState>
-            <InlineError onRetry={retry}>{truth.message}</InlineError>
-          </TaskState>
-        )}
-        {item && page && (
-          <TaskPeekContent
-            key={itemId}
-            item={item}
-            page={page}
-            home={home}
-            mutable={truth.mutable}
-          />
-        )}
-        {!(item && page) && truth.kind === "loading" && <Skeleton height="6rem" />}
-        {!(item && page) && truth.kind === "unavailable" && (
-          <TaskState>
-            <InlineError tone="muted">{truth.message}</InlineError>
-          </TaskState>
-        )}
-      </PeekSurface>
-    </div>
-  );
-}
-
-type TaskPeekTab = "updates" | "note";
+import {
+  SPACE_TASK_OWNER,
+  SPACE_TASK_SOURCE_KIND,
+  SPACE_TASK_STATUS
+} from "@/lib/protocolValues/spaces";
+import {
+  TASK_PEEK_TAB,
+  type TaskPeekTab,
+  TASK_PEEK_CONTENT_TO,
+  type TaskPeekContentTo,
+  isSpaceChat
+} from "@/features/work/components/taskPeekValues";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 const { Tabs, Tab } = createTabs<TaskPeekTab>();
 
-function TaskPeekContent({
+export function TaskPeekContent({
   item,
   page,
   home,
@@ -177,17 +97,19 @@ function TaskPeekContent({
     retry: retryQuestions
   } = useQuestionScope({ item_id: item.item_id, state: "all" });
   const questionsHeld = useHeldForOutage({
-    failed: questionPhase === "error",
+    failed: questionPhase === LOAD_PHASE.error,
     retry: retryQuestions
   });
-  const pendingQuestions = questions.filter((question) => question.status === "open");
+  const pendingQuestions = questions.filter(
+    (question) => question.status === RUN_QUESTION_STATUS.open
+  );
   const taskApprovals = page.approvals.filter((approval) => approval.item_id === item.item_id);
   const busy = useTaskStore((state) => state.busy.has(item.item_id));
   const { error, fail: setError } = useMutationState();
   const [copied, copy] = useCopy();
   const [choosingChat, setChoosingChat] = useState(false);
   const [tab, setTab] = useState<TaskPeekTab>("updates");
-  const [jump, setJump] = useState<{ readonly to: "steps" | "criteria"; readonly n: number }>({
+  const [jump, setJump] = useState<{ readonly to: TaskPeekContentTo; readonly n: number }>({
     to: "steps",
     n: 0
   });
@@ -197,7 +119,7 @@ function TaskPeekContent({
   const bodyRef = useRef<HTMLDivElement>(null);
   const stepsRef = useRef<HTMLDivElement>(null);
   const criteriaRef = useRef<HTMLDivElement>(null);
-  const origin = item.sources.find((source) => source.kind === "chat");
+  const origin = item.sources.find((source) => source.kind === SPACE_TASK_SOURCE_KIND.chat);
   const run = page.runs.find((attempt) => attempt.item_id === item.item_id);
   const meaning = recordNextMeaning(
     item,
@@ -210,7 +132,7 @@ function TaskPeekContent({
     })
   );
   const state = meaning.state;
-  const asking = meaning.kind === "actionable";
+  const asking = meaning.kind === TASK_MEANING_KIND.actionable;
   const pending = asking ? pendingQuestions : [];
   const approvals = asking ? taskApprovals : [];
   const result = page.results.find((entry) => entry.item_id === item.item_id);
@@ -257,17 +179,21 @@ function TaskPeekContent({
   const latest = record ?? (result ? { text: result.text, at: result.created_at } : null);
   const runs = run?.attempt_count ?? 0;
   const next =
-    item.owner === "worker" && item.status === "open" && !item.blocked
+    item.owner === SPACE_TASK_OWNER.worker &&
+    item.status === SPACE_TASK_STATUS.open &&
+    !item.blocked
       ? item.next_attempt_at
       : null;
   const stepsDone = note.steps.filter((step) => step.done).length;
   const stopState = useTaskStore((state) => state.stops.get(item.item_id));
-  const stopInFlight = stopState?.phase === "requested";
-  const stopLocked = stopInFlight || stopState?.phase === "acknowledged";
+  const stopInFlight = stopState?.phase === TASK_STOP_STATE_PHASE.requested;
+  const stopLocked = stopInFlight || stopState?.phase === TASK_STOP_STATE_PHASE.acknowledged;
   useAfterLayout(() => bodyRef.current?.scrollTo({ top: 0 }), [item.item_id]);
   useAfterLayout(() => {
     if (jump.n > 0)
-      (jump.to === "steps" ? stepsRef : criteriaRef).current?.scrollIntoView({ block: "start" });
+      (jump.to === TASK_PEEK_CONTENT_TO.steps ? stepsRef : criteriaRef).current?.scrollIntoView({
+        block: "start"
+      });
   }, [jump]);
   const update = async (patch: UpdateSpaceTaskPatch) => {
     if (!mutable || busy) return;
@@ -293,7 +219,7 @@ function TaskPeekContent({
     void navigation.then(closeTaskPeek).catch(failed);
   };
   const locked = !mutable || busy;
-  const chrome = pending.length > 0 || questionPhase === "error";
+  const chrome = pending.length > 0 || questionPhase === LOAD_PHASE.error;
   return (
     <>
       <div className={`task-peek__meaning-region ${CONTENT_LINE}`}>
@@ -365,7 +291,7 @@ function TaskPeekContent({
         asking={asking}
         run={run}
         locked={locked}
-        questionsReady={questionPhase === "ready"}
+        questionsReady={questionPhase === LOAD_PHASE.ready}
         stopState={stopState}
         stopInFlight={stopInFlight}
         stopLocked={stopLocked}
@@ -405,8 +331,8 @@ function TaskPeekContent({
                     data-question-id={question.question_id}
                   >
                     <span className="task-peek__ask-prompt">{question.content.prompt}</span>
-                    <button
-                      type="button"
+                    <Button
+                      variant="bare"
                       className="task-peek__ask-door"
                       onClick={() => {
                         void navigateToTaskAnswer(question).then((opened) => {
@@ -417,12 +343,12 @@ function TaskPeekContent({
                       {isSpaceChat(sessions, question.destination_session_id)
                         ? "Answer in the Space chat ›"
                         : "Answer in the chat ›"}
-                    </button>
+                    </Button>
                   </p>
                 ))}
               </section>
             )}
-            {questionPhase === "error" && !questionsHeld && (
+            {questionPhase === LOAD_PHASE.error && !questionsHeld && (
               <LoadFailure kind="questions" onRetry={retryQuestions} />
             )}
           </PresenceRise>
@@ -439,11 +365,11 @@ function TaskPeekContent({
         </Tabs>
       </div>
       <SurfaceBody kind="peek" ref={bodyRef}>
-        <div
+        <TabPanel
           id={`${panelId}-updates`}
-          role="tabpanel"
-          className="task-peek__panel"
-          hidden={tab !== "updates"}
+          label="Updates"
+          kind={TAB_PANEL_KIND.task}
+          active={tab === TASK_PEEK_TAB.updates}
         >
           <TaskPeekUpdates
             item={item}
@@ -464,12 +390,12 @@ function TaskPeekContent({
             choosingChat={choosingChat}
             closeMove={() => setChoosingChat(false)}
           />
-        </div>
-        <div
+        </TabPanel>
+        <TabPanel
           id={`${panelId}-note`}
-          role="tabpanel"
-          className="task-peek__panel"
-          hidden={tab !== "note"}
+          label="Description"
+          kind={TAB_PANEL_KIND.task}
+          active={tab === TASK_PEEK_TAB.note}
         >
           {taskNoteSection({
             item,
@@ -481,7 +407,7 @@ function TaskPeekContent({
             onToggleStep: (index, checked) =>
               void update({ body: toggleTaskItem(item.body ?? "", index, checked) })
           })}
-        </div>
+        </TabPanel>
       </SurfaceBody>
       {error && (
         <TaskState>
@@ -490,9 +416,4 @@ function TaskPeekContent({
       )}
     </>
   );
-}
-
-function isSpaceChat(sessions: readonly SessionListItem[], sessionId: string): boolean {
-  const chat = sessionById(sessions, sessionId);
-  return chat !== undefined && isSpaceConversation(chat);
 }

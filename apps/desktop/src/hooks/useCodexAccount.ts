@@ -3,6 +3,7 @@ import { useMutationState } from "@/hooks/useMutationState";
 import { codexBridge } from "@/lib/desktop/bridge";
 import { fetchServerConfig } from "@/actions/server";
 import { useSubscription } from "@/lib/react/useSubscription";
+import { CODEX_AUTH_STATE } from "@/lib/desktop/bridgeValues";
 
 const CONNECT_FAILED: CodexAuthStatus = {
   state: "disconnected",
@@ -37,7 +38,7 @@ export function useCodexAccount(): CodexAccount {
   }, [bridge]);
 
   const state = status?.state;
-  const busy = mutation.busy || state === "signing_in" || status === null;
+  const busy = mutation.busy || state === CODEX_AUTH_STATE.signingIn || status === null;
 
   async function run(action: () => Promise<CodexAuthStatus>): Promise<void> {
     await mutation.run(
@@ -53,13 +54,16 @@ export function useCodexAccount(): CodexAccount {
     status,
     busy,
     changeConnection: async () => {
-      if (busy || (state === "unavailable" && !status?.canReset)) return;
+      if (busy || (state === CODEX_AUTH_STATE.unavailable && !status?.canReset)) return;
       await run(() =>
-        state === "connected" || status?.canReset ? bridge.signOut() : bridge.signIn()
+        state === CODEX_AUTH_STATE.connected || status?.canReset
+          ? bridge.signOut()
+          : bridge.signIn()
       );
     },
     signIn: async () => {
-      if (busy || state === "connected" || state === "unavailable") return;
+      if (busy || state === CODEX_AUTH_STATE.connected || state === CODEX_AUTH_STATE.unavailable)
+        return;
       await run(() => bridge.signIn());
     },
     cancelSignIn: () => {
@@ -70,7 +74,8 @@ export function useCodexAccount(): CodexAccount {
 
 export function codexHint(status: CodexAuthStatus | null): string {
   if (status === null) return "";
-  if (status.state === "connected") return "Connected. Your sign-in is stored on this Mac.";
-  if (status.state === "signing_in") return "Finish signing in in your browser.";
+  if (status.state === CODEX_AUTH_STATE.connected)
+    return "Connected. Your sign-in is stored on this Mac.";
+  if (status.state === CODEX_AUTH_STATE.signingIn) return "Finish signing in in your browser.";
   return status.message ?? "Sign in to use the models in your plan.";
 }

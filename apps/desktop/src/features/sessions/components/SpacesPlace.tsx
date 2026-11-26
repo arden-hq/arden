@@ -38,11 +38,13 @@ import { NewSpaceModal } from "@/features/sessions/components/NewSpaceModal";
 import { SpaceLookPicker } from "@/features/sessions/components/SpaceLookPicker";
 import { useSpaces, type SpaceItem } from "@/features/sessions/lib/useSpaces";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { railDot, type RailStatus } from "@/components/workspace/RailDot";
 import { RailRow } from "@/components/workspace/RailRow";
 import { RailList } from "@/components/layout/RailList";
-import { ROW_REACH } from "@/components/ui/ListRow";
 import { CORNER } from "@/components/layout/corners";
+import { SPACE_KIND } from "@/lib/protocolValues/spaces";
+import { SPACE_MARK_STATE } from "@/components/domain/space-mark/causticRenderer";
 
 export function SpacesPlace(): React.JSX.Element {
   const settledSessionId = useStore((s) => s.currentSessionId);
@@ -126,7 +128,6 @@ export function SpacesPlace(): React.JSX.Element {
   return (
     <>
       <RailActions>
-        {/* Search is a rail row: its fill, magnifier and word sit on the rail's own lines. */}
         <RailRow
           kind="nav"
           data-tour="search"
@@ -173,10 +174,10 @@ export function SpacesPlace(): React.JSX.Element {
           slot={dragged !== null && !dragged.space.pinned}
           openMenu={openMenu}
         />
-        <EdgeScroll className={`sidebar-place__scroll workspace-rail__scroll ${ROW_REACH}`}>
+        <EdgeScroll look={EDGE_SCROLL_LOOK.rail}>
           <SpaceList>
             {rest.map((space) =>
-              space.space.kind === "main" ? (
+              space.space.kind === SPACE_KIND.main ? (
                 <SpaceRow
                   key={space.space.key}
                   space={space}
@@ -209,7 +210,6 @@ export function SpacesPlace(): React.JSX.Element {
         state={spaceMenu}
         onClose={() => setSpaceMenu(null)}
         entries={spaceMenuList}
-        className="space-row-menu"
         ariaLabel="Space actions"
       />
       {lookPicker && (
@@ -355,8 +355,8 @@ function SpaceRow({
   drag?: SpaceRowDrag;
 }) {
   const { space, ask, state, active, unread } = item;
-  const blocked = state === "blocked";
-  const working = state === "working" || blocked;
+  const blocked = state === SPACE_MARK_STATE.blocked;
+  const working = state === SPACE_MARK_STATE.working || blocked;
   let detailTone = ask ? "need" : undefined;
   if (working) detailTone = blocked ? "need" : "live";
   let dot: RailStatus | undefined = unread ? "unread" : undefined;
@@ -364,10 +364,9 @@ function SpaceRow({
   return (
     <RailRow
       ref={drag?.setNodeRef}
-      {...drag?.attributes}
-      {...drag?.listeners}
+      bind={{ ...drag?.attributes, ...drag?.listeners }}
       density="space"
-      className="spaces__row"
+      look="space"
       data-dragging={drag?.isDragging || undefined}
       data-space-key={space.key}
       data-tour={`space:${space.key}`}

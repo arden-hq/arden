@@ -31,8 +31,19 @@ export interface MarkFrame {
   readonly first: boolean;
 }
 
+export const MARK_WORKER_REQUEST_KIND = {
+  remove: "remove",
+  draw: "draw",
+  mount: "mount",
+  warm: "warm"
+} as const;
+
 export type MarkWorkerRequest =
-  | { readonly kind: "mount"; readonly id: number; readonly canvas: OffscreenCanvas }
-  | { readonly kind: "remove"; readonly id: number }
-  | { readonly kind: "warm" }
-  | { readonly kind: "draw"; readonly frames: readonly MarkFrame[] };
+  | {
+      readonly kind: typeof MARK_WORKER_REQUEST_KIND.mount;
+      readonly id: number;
+      readonly canvas: OffscreenCanvas;
+    }
+  | { readonly kind: typeof MARK_WORKER_REQUEST_KIND.remove; readonly id: number }
+  | { readonly kind: typeof MARK_WORKER_REQUEST_KIND.warm }
+  | { readonly kind: typeof MARK_WORKER_REQUEST_KIND.draw; readonly frames: readonly MarkFrame[] };

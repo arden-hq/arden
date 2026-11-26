@@ -18,8 +18,9 @@ import {
   type ApprovalAddress
 } from "@/domain/approval/approvalSnapshot";
 import { approvalControls } from "@/domain/approval/approvalControls";
-import type { StandingGrant } from "@/domain/approval/approvalDecision";
+import { type StandingGrant, STANDING_GRANT } from "@/domain/approval/approvalDecision";
 import { userErrorText } from "@/lib/format/userErrorText";
+import { INBOX_ITEM_SOURCE } from "@/lib/protocolValues/inbox";
 
 interface ApprovalResolution {
   readonly approved: boolean;
@@ -39,7 +40,7 @@ function runApprovalAt(
   for (const group of inbox?.groups ?? [])
     for (const item of group.items)
       if (
-        item.source === "approval" &&
+        item.source === INBOX_ITEM_SOURCE.approval &&
         item.run_id === address.runId &&
         item.tool_call_id === address.toolId
       )
@@ -66,7 +67,7 @@ async function submitApprovalResolution(
     pending &&
     !approvalControls(pending).extras &&
     (resolution.feedback.trim().length > 0 ||
-      (resolution.standing !== "none" && pending.rulePlaces.length === 0) ||
+      (resolution.standing !== STANDING_GRANT.none && pending.rulePlaces.length === 0) ||
       resolution.attachFolderToSpace ||
       resolution.editedArguments !== undefined ||
       resolution.alternative !== undefined)
@@ -102,8 +103,10 @@ async function submitApprovalResolution(
           tool_id: address.toolId,
           result: resolution.feedback,
           approved: resolution.approved,
-          grant_standing: resolution.standing !== "none",
-          ...(resolution.standing === "everywhere" ? { grant_list: "global" as const } : {}),
+          grant_standing: resolution.standing !== STANDING_GRANT.none,
+          ...(resolution.standing === STANDING_GRANT.everywhere
+            ? { grant_list: "global" as const }
+            : {}),
           ...(resolution.attachFolderToSpace ? { attach_folder_to_space: true } : {}),
           ...(resolution.editedArguments === undefined
             ? {}

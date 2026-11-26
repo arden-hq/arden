@@ -5,14 +5,17 @@ import type { StoreApi } from "zustand";
 import { readStored, removeStored, writeStored } from "@/lib/data/storage";
 import type { Actions, State } from "@/stores/types";
 import type { UiMessageImage } from "@/stores/message-types";
+import { HISTORY_IMAGE_MEDIA_TYPE } from "@/lib/protocolValues/chat";
 
 export interface AttachedFile {
   readonly path: string;
   readonly name: string;
-  readonly entry: "file" | "directory";
+  readonly entry: AttachedFileEntry;
 }
 
-/** The messages a reply quotes, in the order they were quoted. Never empty. */
+export const ATTACHED_FILE_ENTRY = { file: "file", directory: "directory" } as const;
+type AttachedFileEntry = (typeof ATTACHED_FILE_ENTRY)[keyof typeof ATTACHED_FILE_ENTRY];
+
 export type ReplyQuotes = ReadonlyArray<ChatReplyContext>;
 
 export interface ComposerDraft {
@@ -21,7 +24,6 @@ export interface ComposerDraft {
   readonly files: ReadonlyArray<AttachedFile>;
   readonly replyTo: ReplyQuotes | null;
   readonly answerText: string | null;
-  /** When the draft last changed, in ms. Retention reads it. */
   readonly editedAt: number;
 }
 
@@ -115,9 +117,6 @@ export function selectReplyTo(
 
 const STORAGE_KEY = "arden.desktop.composerDrafts.v1";
 
-/** Saved drafts are not kept for ever (owner decision, 2026-11-12: "if we save
- *  something we need a retention policy or cap"). A draft untouched for 30 days
- *  is dropped, and only the 100 most recently edited are kept. */
 const DRAFT_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 const DRAFTS_KEPT = 100;
 
@@ -131,16 +130,16 @@ function retained(
     .slice(0, DRAFTS_KEPT);
 }
 
-/** Drafts survive a restart (owner decision, 2026-11-11). Images are inline
- *  base64, so a write that does not fit the storage quota is repeated without
- *  them: the text is never lost to a large image. */
+const IMAGES = { kept: "kept", dropped: "dropped" } as const;
+type Images = (typeof IMAGES)[keyof typeof IMAGES];
+
 function storedDrafts(
   composers: State["composers"],
-  images: "kept" | "dropped"
+  images: Images
 ): Record<string, ComposerDraft> {
   const drafts: Record<string, ComposerDraft> = {};
   for (const [key, draft] of retained([...composers], Date.now())) {
-    const kept = images === "kept" ? draft : { ...draft, images: [] };
+    const kept = images === IMAGES.kept ? draft : { ...draft, images: [] };
     if (
       kept.text.length > 0 ||
       kept.images.length > 0 ||
@@ -172,7 +171,6 @@ function decodeComposerDrafts(value: unknown): Map<string, ComposerDraft> | unde
   return new Map(retained(drafts, now));
 }
 
-/** A draft saved before multi-quote holds one quote, not a list. */
 function decodeReplyTo(value: unknown): ReplyQuotes | null {
   const quotes = (Array.isArray(value) ? value : [value]).flatMap((quote) => {
     const decoded = decodeReplyQuote(quote);
@@ -189,7 +187,6 @@ function decodeReplyQuote(value: unknown): ChatReplyContext | null {
   return { messageId, role, content };
 }
 
-/** A draft saved before retention has no time: its clock starts at this load. */
 function decodeComposerDraft(value: unknown, now: number): ComposerDraft | undefined {
   if (!isRecord(value)) return undefined;
   const text = value["text"];
@@ -200,7 +197,7 @@ function decodeComposerDraft(value: unknown, now: number): ComposerDraft | undef
     const { path, name, entry } = file;
     return typeof path === "string" &&
       typeof name === "string" &&
-      (entry === "file" || entry === "directory")
+      (entry === ATTACHED_FILE_ENTRY.file || entry === ATTACHED_FILE_ENTRY.directory)
       ? [{ path, name, entry }]
       : [];
   });
@@ -209,7 +206,9 @@ function decodeComposerDraft(value: unknown, now: number): ComposerDraft | undef
     (image): UiMessageImage[] => {
       if (!isRecord(image)) return [];
       const { mediaType, data } = image;
-      return (mediaType === "image/png" || mediaType === "image/jpeg") && typeof data === "string"
+      return (mediaType === HISTORY_IMAGE_MEDIA_TYPE.imagePng ||
+        mediaType === HISTORY_IMAGE_MEDIA_TYPE.imageJpeg) &&
+        typeof data === "string"
         ? [{ mediaType, data }]
         : [];
     }

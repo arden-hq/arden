@@ -1,12 +1,20 @@
 import type { UiMessage } from "@/stores/message-types";
 
 export interface MessageSourceFocus {
-  readonly phase: "loading" | "ready" | "settled";
+  readonly phase: MessageSourceFocusPhase;
   readonly sessionId: string;
   readonly messageId: string;
   readonly rowId: string | null;
   readonly nonce: number;
 }
+
+export const MESSAGE_SOURCE_FOCUS_PHASE = {
+  loading: "loading",
+  ready: "ready",
+  settled: "settled"
+} as const;
+type MessageSourceFocusPhase =
+  (typeof MESSAGE_SOURCE_FOCUS_PHASE)[keyof typeof MESSAGE_SOURCE_FOCUS_PHASE];
 
 export type SourceIndexedMessage = Pick<UiMessage, "sourceMessageId">;
 

@@ -21,6 +21,12 @@ import { isAgentInstruction } from "@arden-hq/protocol/views";
 import { toolDisplay } from "@/domain/tool-display";
 import { turnMeta } from "@/stores/turn-meta";
 import { automationRow, userRow } from "@/stores/ui-message";
+import { TOOL_DISPLAY_TRAIL } from "@/lib/protocolValues/tools";
+import {
+  HISTORY_ASSISTANT_OUTPUT_PART_TYPE,
+  HISTORY_TOOL_CALL_EXECUTION
+} from "@/lib/protocolValues/chat";
+import { INTERACTION_KIND } from "@arden-hq/std/message-vocabulary";
 
 export function rebuildTranscriptFromHistory(
   messages: ReadonlyArray<HistoryMessage>,
@@ -106,8 +112,6 @@ export function rebuildTranscriptFromHistory(
       const sender = msg.role === ROLE.interaction ? senderOf(msg) : null;
       const questionAnswerId =
         msg.role === ROLE.user ? (msg.question_answer?.question_id ?? null) : null;
-      // The person's words always open a display turn; a row they did not
-      // write opens one only when it starts its turn or draws as a handoff.
       const opensDisplayTurn =
         msg.role === ROLE.user ||
         startsDurableTurn ||
@@ -233,7 +237,7 @@ export function rebuildTranscriptFromHistory(
       });
     };
     const appendToolCall = (call: HistoryToolCall, sourcePartIndex?: number): void => {
-      if (toolDisplay(call.name).trail === "hidden") return;
+      if (toolDisplay(call.name).trail === TOOL_DISPLAY_TRAIL.hidden) return;
       partSource(sourcePartIndex);
       if (isTodoToolName(call.name)) {
         const todo = todoStateFromArgs(call.arguments);
@@ -265,14 +269,18 @@ export function rebuildTranscriptFromHistory(
       });
       apply({ type: "TOOL_CALL_ARGS", tool_call_id: call.id, execution, delta: call.arguments });
       apply({ type: "TOOL_CALL_END", tool_call_id: call.id, execution });
-      const result = execution === "runtime" ? (resultsById.get(call.id) ?? null) : null;
+      const result =
+        execution === HISTORY_TOOL_CALL_EXECUTION.runtime
+          ? (resultsById.get(call.id) ?? null)
+          : null;
       const resultEvent = historyCallResultEvent({ call, result });
       if (resultEvent !== undefined) {
         apply(resultEvent);
       } else if (options.waitingToolCallIds.has(call.id)) {
         apply({ type: "TOOL_CALL_WAITING", tool_call_id: call.id, execution });
       }
-      const itemId = execution === "provider" ? `provider:${call.id}` : call.id;
+      const itemId =
+        execution === HISTORY_TOOL_CALL_EXECUTION.provider ? `provider:${call.id}` : call.id;
       if (sourceIndex !== undefined)
         callSources.set(itemId, {
           sourceIndex,
@@ -299,11 +307,15 @@ export function rebuildTranscriptFromHistory(
         const matching = toolCallsById.get(toolCall.id) ?? [];
         toolCallsById.set(toolCall.id, [...matching, toolCall]);
       }
-      const stableTextPartIndex = outputParts.findIndex((part) => part.type === "text");
+      const stableTextPartIndex = outputParts.findIndex(
+        (part) => part.type === HISTORY_ASSISTANT_OUTPUT_PART_TYPE.text
+      );
       if (import.meta.env.DEV) {
         const referenced = new Set(
           outputParts.flatMap((part) =>
-            part.type === "tool_call" ? [`${part.execution}:${part.tool_call_id}`] : []
+            part.type === HISTORY_ASSISTANT_OUTPUT_PART_TYPE.toolCall
+              ? [`${part.execution}:${part.tool_call_id}`]
+              : []
           )
         );
         for (const toolCall of msg.tool_calls ?? []) {
@@ -316,13 +328,13 @@ export function rebuildTranscriptFromHistory(
       }
       for (const [partIndex, part] of outputParts.entries()) {
         switch (part.type) {
-          case "reasoning":
+          case HISTORY_ASSISTANT_OUTPUT_PART_TYPE.reasoning:
             appendReasoning(part.text, part.source_index);
             break;
-          case "text":
+          case HISTORY_ASSISTANT_OUTPUT_PART_TYPE.text:
             appendText(part.text, partIndex === stableTextPartIndex, part.phase, part.source_index);
             break;
-          case "tool_call": {
+          case HISTORY_ASSISTANT_OUTPUT_PART_TYPE.toolCall: {
             const sameIdCalls = toolCallsById.get(part.tool_call_id) ?? [];
             const toolCall =
               toolCallsByKey.get(`${part.execution}:${part.tool_call_id}`) ??
@@ -414,7 +426,6 @@ function isBetween(row: SourcePosition, after: SourcePosition, before: SourcePos
   return comparePositions(after, row) < 0 && comparePositions(row, before) < 0;
 }
 
-/** The sender fields of an `interaction` row, without the row around them. */
 function senderOf(
   row: Extract<HistoryMessage, { role: typeof ROLE.interaction }>
 ): InteractionSender {
@@ -424,7 +435,7 @@ function senderOf(
     ...(row.preview === undefined ? {} : { preview: row.preview }),
     ...(row.caused_by === undefined ? {} : { caused_by: row.caused_by })
   };
-  return row.kind === "completion"
+  return row.kind === INTERACTION_KIND.completion
     ? { ...parties, kind: row.kind, outcome: row.outcome }
     : { ...parties, kind: row.kind };
 }

@@ -5,8 +5,10 @@ export interface DiffReviewFile {
   content: string;
 }
 
-export type DiffReviewLayout = "split" | "stacked";
-export type DiffReviewMode = "rendered" | "raw";
+export const DIFF_REVIEW_LAYOUT = { split: "split", stacked: "stacked" } as const;
+export type DiffReviewLayout = (typeof DIFF_REVIEW_LAYOUT)[keyof typeof DIFF_REVIEW_LAYOUT];
+export const DIFF_REVIEW_MODE = { rendered: "rendered", raw: "raw" } as const;
+export type DiffReviewMode = (typeof DIFF_REVIEW_MODE)[keyof typeof DIFF_REVIEW_MODE];
 
 export interface RawDiffRendererProps {
   before: DiffReviewFile;
@@ -90,9 +92,17 @@ export function parseUnifiedPatch(patch: string): UnifiedPatchHunk[] {
 }
 
 export interface PatchLine {
-  kind: "hunk" | "added" | "removed" | "context";
+  kind: PatchLineKind;
   text: string;
 }
+
+export const PATCH_LINE_KIND = {
+  hunk: "hunk",
+  added: "added",
+  removed: "removed",
+  context: "context"
+} as const;
+type PatchLineKind = (typeof PATCH_LINE_KIND)[keyof typeof PATCH_LINE_KIND];
 
 export function patchLines(patch: string): PatchLine[] {
   const lines: PatchLine[] = [];
@@ -120,7 +130,7 @@ export function patchLines(patch: string): PatchLine[] {
       lines.push({ kind: "context", text });
     }
   }
-  while (lines.at(-1)?.kind === "context" && lines.at(-1)?.text === "") lines.pop();
+  while (lines.at(-1)?.kind === PATCH_LINE_KIND.context && lines.at(-1)?.text === "") lines.pop();
   return lines;
 }
 
@@ -137,12 +147,15 @@ export function patchChangedLines(patch: string): number {
 
 export interface DiffLineGroup {
   id: string;
-  kind: "common" | "changed";
+  kind: DiffLineGroupKind;
   beforeStart: number;
   afterStart: number;
   beforeLines: string[];
   afterLines: string[];
 }
+
+export const DIFF_LINE_GROUP_KIND = { common: "common", changed: "changed" } as const;
+type DiffLineGroupKind = (typeof DIFF_LINE_GROUP_KIND)[keyof typeof DIFF_LINE_GROUP_KIND];
 
 function lines(content: string): string[] {
   return content === "" ? [] : content.split("\n");

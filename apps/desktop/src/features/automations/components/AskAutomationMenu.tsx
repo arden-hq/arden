@@ -1,3 +1,4 @@
+import type { ValueTable } from "@/lib/valueTable";
 import { useRef, useState } from "react";
 import { askArden } from "@/actions/navigation";
 import { AUTOMATION_QUESTIONS } from "@/actions/automationMenu";
@@ -5,7 +6,7 @@ import { Activity01, AiMagic, History, MessageCircle, type ArdenIcon } from "@/c
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { Button } from "@/components/ui/Button";
 import { MenuItem } from "@/components/ui/MenuItem";
-import type { AutomationQuestion } from "@/domain/work/askArden";
+import { type AutomationQuestion, AUTOMATION_QUESTION } from "@/domain/work/askArden";
 import { ICON } from "@/lib/theme/icons";
 
 const ICONS: Record<AutomationQuestion, ArdenIcon> = {
@@ -20,6 +21,11 @@ type AskAutomationMenuProps = { disabled: boolean } & (
   | { scope: "single"; automationRef: string; name: string }
 );
 
+const ASK_AUTOMATION_MENU_PROPS_SCOPE: ValueTable<AskAutomationMenuProps["scope"]> = {
+  all: "all",
+  single: "single"
+};
+
 export function AskAutomationMenu(props: AskAutomationMenuProps): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
@@ -29,7 +35,11 @@ export function AskAutomationMenu(props: AskAutomationMenuProps): React.JSX.Elem
       <Button
         iconOnly
         ref={anchor}
-        title={props.scope === "all" ? "Ask Arden about all automations" : "Ask Arden"}
+        title={
+          props.scope === ASK_AUTOMATION_MENU_PROPS_SCOPE.all
+            ? "Ask Arden about all automations"
+            : "Ask Arden"
+        }
         disabled={props.disabled}
         active={open}
         aria-haspopup="menu"
@@ -45,22 +55,21 @@ export function AskAutomationMenu(props: AskAutomationMenuProps): React.JSX.Elem
         variant="menu"
         align="end"
         ariaLabel={
-          props.scope === "all"
+          props.scope === ASK_AUTOMATION_MENU_PROPS_SCOPE.all
             ? "Ask Arden about all automations"
             : "Ask Arden about this automation"
         }
-        className="automation-detail__more-menu"
+        menuSize="min"
       >
         {QUESTIONS.map(({ question, label, icon: QuestionIcon }) => (
           <MenuItem
             key={question}
             leading={<QuestionIcon size={ICON.SM} aria-hidden="true" />}
-            role="menuitem"
             disabled={props.disabled}
             onClick={() => {
               setOpen(false);
               void askArden(
-                props.scope === "all"
+                props.scope === ASK_AUTOMATION_MENU_PROPS_SCOPE.all
                   ? { kind: "automations", question }
                   : {
                       kind: "automation",
@@ -71,7 +80,10 @@ export function AskAutomationMenu(props: AskAutomationMenuProps): React.JSX.Elem
               );
             }}
           >
-            {props.scope === "all" && question === "status" ? "Review all automations" : label}
+            {props.scope === ASK_AUTOMATION_MENU_PROPS_SCOPE.all &&
+            question === AUTOMATION_QUESTION.status
+              ? "Review all automations"
+              : label}
           </MenuItem>
         ))}
       </AnchoredPopover>

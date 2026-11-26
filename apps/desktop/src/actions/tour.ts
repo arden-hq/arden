@@ -1,13 +1,17 @@
-export type TourRequest = "getting_around" | "your_work" | "talking" | "you" | "all";
+export const TOUR_REQUEST = {
+  gettingAround: "getting_around",
+  yourWork: "your_work",
+  talking: "talking",
+  you: "you",
+  all: "all"
+} as const;
+export type TourRequest = (typeof TOUR_REQUEST)[keyof typeof TOUR_REQUEST];
 
 const TOUR_EVENT = "arden:tour";
 
-export const isTourRequest = (value: unknown): value is TourRequest =>
-  value === "getting_around" ||
-  value === "your_work" ||
-  value === "talking" ||
-  value === "you" ||
-  value === "all";
+const TOUR_REQUESTS: ReadonlySet<unknown> = new Set(Object.values(TOUR_REQUEST));
+
+export const isTourRequest = (value: unknown): value is TourRequest => TOUR_REQUESTS.has(value);
 
 export function startTour(request: TourRequest): void {
   window.dispatchEvent(new CustomEvent<TourRequest>(TOUR_EVENT, { detail: request }));

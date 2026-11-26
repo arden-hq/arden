@@ -20,6 +20,7 @@ import {
   type AttachFailure
 } from "@/features/chat/lib/composerHelpers";
 import { pasteEditorText, serializeEditor } from "@/features/chat/lib/mentionEditor";
+import { FILE_ATTACH_KIND, PROMISE_SETTLED_STATUS } from "@/lib/desktop/bridgeValues";
 
 export interface ReadAttachments {
   readonly images: UiMessageImage[];
@@ -27,9 +28,8 @@ export interface ReadAttachments {
   readonly failure: string | undefined;
 }
 
-/** A paste longer than this becomes a "Pasted text" file instead of composer
- *  text. Owner decision, 2026-11-11: 32k; the 16k another app uses was too low. */
 const PASTE_AS_FILE_LENGTH = 32_000;
+const BASE64_BYTES_PER_CHAR = 3 / 4;
 
 export function pasteIntoComposer(
   event: ClipboardEvent<HTMLElement>,
@@ -68,11 +68,9 @@ function attachmentRoom(): number {
   return Math.max(0, MAX_ATTACHMENTS - held);
 }
 
-/** The images that fit the size limits; each one that does not is a failure. */
 function admittedImages(offered: ReadonlyArray<File>, failures: AttachFailure[]): File[] {
-  // Held images are base64: three bytes for every four characters.
   let total = selectPendingImages(useStore.getState()).reduce(
-    (bytes, image) => bytes + image.data.length * 0.75,
+    (bytes, image) => bytes + image.data.length * BASE64_BYTES_PER_CHAR,
     0
   );
   return offered.filter((file) => {
@@ -103,7 +101,7 @@ export async function readAttachments(
   );
   const imageResults = await Promise.allSettled(imageFiles.map(fileToImageBlock));
   const images = imageResults.flatMap((result, index) => {
-    if (result.status === "fulfilled") return [result.value];
+    if (result.status === PROMISE_SETTLED_STATUS.fulfilled) return [result.value];
     failures.push({ name: imageFiles[index]?.name ?? "", reason: "unreadable" });
     return [];
   });
@@ -122,7 +120,7 @@ export async function readAttachments(
           name,
           reason: "failed" as const
         }));
-        if (result.kind === "attached")
+        if (result.kind === FILE_ATTACH_KIND.attached)
           return { path: result.path, name: result.name, entry: result.entry };
         failures.push({ name: result.name || name, reason: result.reason });
         return undefined;

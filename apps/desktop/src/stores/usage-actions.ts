@@ -1,14 +1,13 @@
 import type { StoreSet } from "@/stores/store-set";
 import type { Actions } from "@/stores/types";
 import { initialUsage } from "@/stores/session-cache";
+import { TOKEN_USAGE_SCOPE } from "@/lib/protocolValues/chat";
 
 function contextReading(next: number | null, current: number): number {
   return next ?? current;
 }
 
 type UsageActions = Pick<Actions, "resetUsage" | "accumulateUsage" | "updateLiveUsage">;
-
-const USAGE_SCOPE = { run: "run", tool: "tool" } as const;
 
 export function createUsageActions(set: StoreSet): UsageActions {
   return {
@@ -44,7 +43,7 @@ export function createUsageActions(set: StoreSet): UsageActions {
     updateLiveUsage: (usage) =>
       set((state) => ({
         usage:
-          usage.scope === USAGE_SCOPE.tool
+          usage.scope === TOKEN_USAGE_SCOPE.tool
             ? {
                 ...state.usage,
                 observedPromptTokens: state.usage.observedPromptTokens + usage.prompt,

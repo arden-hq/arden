@@ -5,6 +5,7 @@ import { ListEditor, SecretEditor } from "@/features/settings/components/mcp/edi
 import { createTabs } from "@/components/ui/Tabs";
 import { Input } from "@/components/ui/Input";
 import type { McpSecretDraft } from "@/features/settings/components/mcp/payload";
+import { MCP_AUTH_MODE } from "@/lib/protocolValues/mcp";
 
 export type McpAuthMode = McpHttpTransportInput["auth"];
 const { Tabs, Tab } = createTabs<McpAuthMode>();
@@ -95,7 +96,7 @@ export function HttpFields({
         </Tabs>
       </LabeledField>
 
-      {auth === "headers" ? (
+      {auth === MCP_AUTH_MODE.headers ? (
         <LabeledField label="Headers">
           <SecretEditor
             drafts={headers}
@@ -106,7 +107,7 @@ export function HttpFields({
         </LabeledField>
       ) : null}
 
-      {auth === "oauth" ? oauthSection : null}
+      {auth === MCP_AUTH_MODE.oauth ? oauthSection : null}
     </>
   );
 }

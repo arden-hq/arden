@@ -19,7 +19,6 @@ export function Palette({
   open: boolean;
   onClose: () => void;
   label: string;
-  /** "command": one-line rows; "detailed": rows with a title and a detail line. */
   kind: "command" | "detailed";
   children: ReactNode;
 }): React.ReactPortal | null {

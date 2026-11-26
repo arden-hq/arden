@@ -10,19 +10,11 @@ interface RootRuleSheet {
   readonly on: (root: DOMStringMap) => boolean;
 }
 
-/**
- * Rules that reach every element and its ::before/::after while a switch on
- * `<html>` is on. In the page's own sheets such a rule is matched against
- * every element on every style pass even while its switch is off (Chromium
- * cannot reject it early: the gate is an ancestor attribute), which cost a
- * chat switch 6–9 ms of style. So each lives in its own sheet, attached only
- * while its switch is on, in the layer the cascade table gives it.
- */
 const SHEETS: readonly RootRuleSheet[] = [
   {
     file: "design/reduced-motion.css",
     css: reducedMotionCss,
-    on: (root) => root.reduceMotion === "true"
+    on: (root) => root.reduceMotion === String(true)
   },
   {
     file: "design/transitions-held.css",

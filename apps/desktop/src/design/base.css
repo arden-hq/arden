@@ -362,3 +362,30 @@ html[data-corners="square"] {
   --surface-bg: var(--ramp-8);
   --surface-depth: var(--shadow-sheet);
 }
+
+:root {
+  --shade-20: rgb(0 0 0 / 20%);
+  --shade-24: rgb(0 0 0 / 24%);
+  --shade-30: rgb(0 0 0 / 30%);
+  --shade-35: rgb(0 0 0 / 35%);
+  --shade-38: rgb(0 0 0 / 38%);
+  --shade-40: rgb(0 0 0 / 40%);
+  --shade-45: rgb(0 0 0 / 45%);
+  --shade-50: rgb(0 0 0 / 50%);
+  --shade-60: rgb(0 0 0 / 60%);
+  --media-ground: #0d0d0d;
+  --media-scrim-ground: rgb(13 13 13 / 58%);
+  --annotation-ink: #5b55ee;
+}
+
+:root {
+  --measure-document: 46rem;
+  --measure-sheet: 34rem;
+  --setting-error-measure: 260px;
+  --review-pane-height: 280px;
+  --chat-image-height: 180px;
+  --chat-image-width: 220px;
+  --crumb-measure: 180px;
+  --approval-image-width: 420px;
+  --select-measure: 12rem;
+}

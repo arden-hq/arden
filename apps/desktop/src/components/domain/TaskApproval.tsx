@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/Button";
 import { useMutationState } from "@/hooks/useMutationState";
 import { AnimatePresence } from "motion/react";
+import { RUN_APPROVAL_KIND } from "@/lib/protocolValues/runs";
 import type { RunApproval } from "@arden-hq/protocol/runs";
 import {
   openRunApproval,
@@ -65,7 +66,7 @@ export function TaskApproval({
       );
   };
   const what = approvalHeadline({
-    verifiesOutcome: approval.kind === "tool_outcome",
+    verifiesOutcome: approval.kind === RUN_APPROVAL_KIND.toolOutcome,
     fileChange: null,
     title: approval.presentation?.title ?? approval.preview ?? approval.description ?? null,
     toolLabel

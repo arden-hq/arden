@@ -1,6 +1,12 @@
+import type { ValueTable } from "@/lib/valueTable";
 export type SessionRunState =
   | { readonly kind: "idle" }
   | { readonly kind: "running"; readonly runId: string; readonly turnId: string | null };
+
+export const SESSION_RUN_STATE_KIND: ValueTable<SessionRunState["kind"]> = {
+  running: "running",
+  idle: "idle"
+};
 
 export interface SessionDocument<Content> {
   readonly content: Content;
@@ -12,10 +18,22 @@ type SessionProjection<Content> =
   | { readonly kind: "preview"; readonly document: SessionDocument<Content> }
   | { readonly kind: "authoritative"; readonly document: SessionDocument<Content> };
 
+export const SESSION_PROJECTION_KIND: ValueTable<SessionProjection<unknown>["kind"]> = {
+  preview: "preview",
+  empty: "empty",
+  authoritative: "authoritative"
+};
+
 export type SessionRunTransition =
   | { readonly kind: "unchanged" }
   | { readonly kind: "started"; readonly runId: string; readonly turnId: string | null }
   | { readonly kind: "terminal"; readonly runId: string; readonly turnId: string | null };
+
+export const SESSION_RUN_TRANSITION_KIND: ValueTable<SessionRunTransition["kind"]> = {
+  terminal: "terminal",
+  started: "started",
+  unchanged: "unchanged"
+};
 
 export interface SessionStreamEvent<Event> {
   readonly sequence: number;
@@ -32,11 +50,25 @@ export type SessionProjectionResult<Content> =
   | { readonly kind: "applied"; readonly content: Content }
   | { readonly kind: "failed"; readonly message: string };
 
+export const SESSION_PROJECTION_RESULT_KIND: ValueTable<SessionProjectionResult<unknown>["kind"]> =
+  { failed: "failed", applied: "applied" };
+
 export type SessionSyncTransportFailure =
   | { readonly reason: "transport"; readonly kind: "error"; readonly message: string }
   | { readonly reason: "transport"; readonly kind: "closed"; readonly message: string };
 
-export type SessionSyncOverflowSource = "follower_buffer" | "active_projection";
+export const SESSION_SYNC_TRANSPORT_FAILURE_KIND: ValueTable<SessionSyncTransportFailure["kind"]> =
+  {
+    closed: "closed",
+    error: "error"
+  };
+
+export const SESSION_SYNC_OVERFLOW_SOURCE = {
+  followerBuffer: "follower_buffer",
+  activeProjection: "active_projection"
+} as const;
+export type SessionSyncOverflowSource =
+  (typeof SESSION_SYNC_OVERFLOW_SOURCE)[keyof typeof SESSION_SYNC_OVERFLOW_SOURCE];
 
 export type SessionSyncFailure =
   | SessionSyncTransportFailure
@@ -45,7 +77,17 @@ export type SessionSyncFailure =
   | { readonly reason: "protocol"; readonly message: string }
   | { readonly reason: "http"; readonly status: number; readonly message: string };
 
-export type SessionSyncResumeMode = "incremental" | "cold";
+export const SESSION_SYNC_FAILURE_REASON: ValueTable<SessionSyncFailure["reason"]> = {
+  http: "http",
+  transport: "transport",
+  overflow: "overflow",
+  projection: "projection",
+  protocol: "protocol"
+};
+
+export const SESSION_SYNC_RESUME_MODE = { incremental: "incremental", cold: "cold" } as const;
+export type SessionSyncResumeMode =
+  (typeof SESSION_SYNC_RESUME_MODE)[keyof typeof SESSION_SYNC_RESUME_MODE];
 
 interface SessionSyncStateBase<Content> {
   readonly sessionId: string;
@@ -92,9 +134,22 @@ export type SessionSyncState<Content, Event> =
   | LiveSessionSyncState<Content>
   | FailedSessionSyncState<Content>;
 
+export const SESSION_SYNC_STATE_PHASE: ValueTable<SessionSyncState<unknown, unknown>["phase"]> = {
+  failed: "failed",
+  closed: "closed",
+  resuming: "resuming",
+  catchingUp: "catching_up",
+  live: "live"
+};
+
 export type PendingStreamItem<Event> =
   | { readonly kind: "event"; readonly event: SessionStreamEvent<Event> }
   | { readonly kind: "live"; readonly caughtUpThrough: number };
+
+export const PENDING_STREAM_ITEM_KIND: ValueTable<PendingStreamItem<unknown>["kind"]> = {
+  event: "event",
+  live: "live"
+};
 
 interface SessionInputBase {
   readonly sessionId: string;
@@ -154,6 +209,23 @@ export type SessionSyncInput<Content, Event> =
     })
   | (GenerationInputBase & { readonly type: "watchdog_fired" });
 
+export const SESSION_SYNC_INPUT_TYPE: ValueTable<SessionSyncInput<unknown, unknown>["type"]> = {
+  snapshotReceived: "snapshot_received",
+  observerAcquired: "observer_acquired",
+  observerReleased: "observer_released",
+  refreshRequested: "refresh_requested",
+  liveReceived: "live_received",
+  invalidationReceived: "invalidation_received",
+  overflowReceived: "overflow_received",
+  protocolErrorReceived: "protocol_error_received",
+  projectionErrorReceived: "projection_error_received",
+  transportClosed: "transport_closed",
+  recoveryFailed: "recovery_failed",
+  watchdogFired: "watchdog_fired",
+  cachePreviewReceived: "cache_preview_received",
+  eventReceived: "event_received"
+};
+
 export type SessionSyncCommand =
   | {
       readonly type: "resume";
@@ -177,6 +249,13 @@ export type SessionSyncCommand =
       readonly generation: number;
     };
 
+export const SESSION_SYNC_COMMAND_TYPE: ValueTable<SessionSyncCommand["type"]> = {
+  resume: "resume",
+  closeTransport: "close_transport",
+  armWatchdog: "arm_watchdog",
+  cancelWatchdog: "cancel_watchdog"
+};
+
 export interface SessionSyncTransition<Content, Event> {
   readonly state: SessionSyncState<Content, Event>;
   readonly commands: ReadonlyArray<SessionSyncCommand>;
@@ -193,9 +272,3 @@ export type SessionSyncReducer<Content, Event> = (
   state: SessionSyncState<Content, Event>,
   input: SessionSyncInput<Content, Event>
 ) => SessionSyncTransition<Content, Event>;
-
-export const PROJECTION_KIND = {
-  empty: "empty",
-  preview: "preview",
-  authoritative: "authoritative"
-} as const;

@@ -2,7 +2,11 @@ import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
 import { toggleWorkPeek } from "@/actions/workPeek";
 import { useStore } from "@/stores";
 import { selectLatestTurnId } from "@/stores/work-peek";
-import { delegatedWorkState, selectAgentActivityRows } from "@/stores/background-agent-domain";
+import {
+  delegatedWorkState,
+  selectAgentActivityRows,
+  DELEGATED_WORK_STATE
+} from "@/stores/background-agent-domain";
 import { LiveTraceRowView } from "@/features/chat/components/LiveTraceRow";
 
 export function DelegatedWorkRow({
@@ -19,7 +23,10 @@ export function DelegatedWorkRow({
     sessionId,
     runId: null,
     live: {
-      control: status === undefined || status === "running" ? { kind: "none" } : { kind: status },
+      control:
+        status === undefined || status === DELEGATED_WORK_STATE.running
+          ? { kind: "none" }
+          : { kind: status },
       work: "tool",
       reading: false,
       call: null,
@@ -27,7 +34,6 @@ export function DelegatedWorkRow({
       answering: false
     }
   });
-  // Only this chat's own row opens its newest turn's steps; the helper chat peek shows another session.
   const turnId = useStore((state) =>
     sessionId !== null && state.currentSessionId === sessionId ? selectLatestTurnId(state) : null
   );

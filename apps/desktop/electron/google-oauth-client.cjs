@@ -1,7 +1,18 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { errorCode, isRecord } = require("./unknown.cjs");
+const { isRecord } = require("./unknown.cjs");
+const { isMissingFile } = require("./errno-values.cjs");
 const { parseJsonText } = require("./api-response.cjs");
+const {
+  CLIENT_IMPORT_FAILURE,
+  CLIENT_IMPORT_STATUS,
+  OAUTH_CLIENT_FIELDS
+} = require("./oauth-client-values.cjs");
+
+const GOOGLE_CLIENT_CONFIGURED_STATUS = Object.freeze({
+  configured: "configured",
+  blocked: "blocked"
+});
 
 /** @typedef {import("@arden-hq/protocol/google").GoogleOAuthClient} GoogleOAuthClient */
 
@@ -20,7 +31,7 @@ function decodeGoogleOAuthClient(value) {
     throw new TypeError("Google OAuth client must be an object");
   }
   const clientKeys = Object.keys(client).sort();
-  if (!clientKeys.every((key) => ["clientId", "clientSecret"].includes(key))) {
+  if (!clientKeys.every((key) => OAUTH_CLIENT_FIELDS.includes(key))) {
     throw new TypeError("Google OAuth client has invalid fields");
   }
   if (
@@ -60,7 +71,7 @@ async function loadGoogleOAuthClient({ isPackaged, resourcesPath, appRoot }) {
   try {
     raw = await fs.readFile(filename, "utf8");
   } catch (error) {
-    if (errorCode(error) === "ENOENT") return null;
+    if (isMissingFile(error)) return null;
     throw error;
   }
   return decodeGoogleOAuthClient(parseJsonText(raw));
@@ -75,7 +86,7 @@ async function loadGoogleOAuthClient({ isPackaged, resourcesPath, appRoot }) {
  */
 async function importGoogleOAuthClient({ chooseFile, decodeClient, configure }) {
   const filename = await chooseFile();
-  if (filename === undefined) return { status: "cancelled" };
+  if (filename === undefined) return { status: CLIENT_IMPORT_STATUS.cancelled };
   /** @type {{ clientId: string, clientSecret: string }} */
   let client;
   try {
@@ -88,7 +99,8 @@ async function importGoogleOAuthClient({ chooseFile, decodeClient, configure }) 
         if (chunk.bytesRead === 0) break;
         bytesRead += chunk.bytesRead;
       }
-      if (bytesRead > 65_536) return { status: "failed", reason: "invalid_file" };
+      if (bytesRead > 65_536)
+        return { status: CLIENT_IMPORT_STATUS.failed, reason: CLIENT_IMPORT_FAILURE.invalidFile };
       const downloaded = decodeClient(
         parseJsonText(buffer.subarray(0, bytesRead).toString("utf8"))
       );
@@ -100,14 +112,15 @@ async function importGoogleOAuthClient({ chooseFile, decodeClient, configure }) 
       await file.close();
     }
   } catch {
-    return { status: "failed", reason: "invalid_file" };
+    return { status: CLIENT_IMPORT_STATUS.failed, reason: CLIENT_IMPORT_FAILURE.invalidFile };
   }
   try {
     const receipt = await configure(client);
-    if (receipt.status === "blocked") return { status: "failed", reason: receipt.reason };
-    return { status: "configured" };
+    if (receipt.status === GOOGLE_CLIENT_CONFIGURED_STATUS.blocked)
+      return { status: CLIENT_IMPORT_STATUS.failed, reason: receipt.reason };
+    return { status: CLIENT_IMPORT_STATUS.configured };
   } catch {
-    return { status: "failed", reason: "storage" };
+    return { status: CLIENT_IMPORT_STATUS.failed, reason: CLIENT_IMPORT_FAILURE.storage };
   }
 }
 

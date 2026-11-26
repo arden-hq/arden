@@ -17,6 +17,7 @@ import { rovingIndex } from "@/lib/dom/keyboard";
 import { ICON } from "@/lib/theme/icons";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
+import { KEY } from "@/lib/dom/keys";
 
 export interface DocumentTab {
   id: string;
@@ -123,7 +124,7 @@ export function DocumentTabs({
       raiseMenu(tab.id, menuAtRow(event.target as HTMLElement));
       return;
     }
-    if (event.key === "Delete" && tab.closeLabel !== undefined) {
+    if (event.key === KEY.delete && tab.closeLabel !== undefined) {
       event.preventDefault();
       close(tab.id, true);
       return;

@@ -12,6 +12,7 @@ import { formatRelativePastAgo } from "@/lib/format/format";
 import { formatClock } from "@arden-hq/std/time";
 import type { SpaceDetail } from "@/api/spaces";
 import type { SpaceKind } from "@arden-hq/protocol/spaces";
+import { SPACE_KIND } from "@/lib/protocolValues/spaces";
 
 function clock(value: string): string {
   return formatClock(new Date(value));
@@ -25,22 +26,51 @@ export function isDangerAction(action: { readonly band: SpaceActionBand }): bool
   return action.band === DANGER_BAND;
 }
 
+export const SPACE_ACTION_AVAILABILITY_STATE = {
+  absent: "absent",
+  disabled: "disabled",
+  available: "available"
+} as const;
+
 type SpaceActionAvailability =
-  | { readonly state: "available" }
-  | { readonly state: "disabled"; readonly reason: string }
-  | { readonly state: "absent" };
+  | { readonly state: typeof SPACE_ACTION_AVAILABILITY_STATE.available }
+  | { readonly state: typeof SPACE_ACTION_AVAILABILITY_STATE.disabled; readonly reason: string }
+  | { readonly state: typeof SPACE_ACTION_AVAILABILITY_STATE.absent };
 
 interface SpaceActionShortcut {
   readonly keys: readonly string[];
 }
 
-type SpacePanel = "chats" | "mark";
+export const SPACE_PANEL = { chats: "chats", mark: "mark" } as const;
+type SpacePanel = (typeof SPACE_PANEL)[keyof typeof SPACE_PANEL];
 
-type SpaceReach = "aimed" | "typed";
+const SPACE_REACH = { aimed: "aimed", typed: "typed" } as const;
+type SpaceReach = (typeof SPACE_REACH)[keyof typeof SPACE_REACH];
 
-type SpaceDestinationId = "open-space" | "open-memory";
-type SpaceAsyncId = "copy-link" | "new-chat" | "archive";
-type SpaceActionId = SpaceDestinationId | SpaceAsyncId | SpacePanel | "rename";
+export const SPACE_ACTION_ID = {
+  archive: "archive",
+  mark: "mark",
+  chats: "chats",
+  openSpace: "open-space",
+  openMemory: "open-memory",
+  copyLink: "copy-link",
+  newChat: "new-chat",
+  rename: "rename"
+} as const;
+
+type SpaceActionId = (typeof SPACE_ACTION_ID)[keyof typeof SPACE_ACTION_ID];
+type SpaceDestinationId = typeof SPACE_ACTION_ID.openSpace | typeof SPACE_ACTION_ID.openMemory;
+type SpaceAsyncId =
+  | typeof SPACE_ACTION_ID.copyLink
+  | typeof SPACE_ACTION_ID.newChat
+  | typeof SPACE_ACTION_ID.archive;
+
+export const SPACE_ACTION_KIND = {
+  destination: "destination",
+  panel: "panel",
+  async: "async",
+  inlineEdit: "inline-edit"
+} as const;
 
 interface SpaceActionShape {
   readonly id: SpaceActionId;
@@ -54,26 +84,32 @@ interface SpaceActionShape {
 
 type SpaceAction =
   | (SpaceActionShape & {
-      readonly kind: "destination";
+      readonly kind: typeof SPACE_ACTION_KIND.destination;
       readonly id: SpaceDestinationId;
     })
   | (SpaceActionShape & {
-      readonly kind: "panel";
+      readonly kind: typeof SPACE_ACTION_KIND.panel;
       readonly panel: SpacePanel;
     })
-  | (SpaceActionShape & { readonly kind: "inline-edit"; readonly edits: "name" })
   | (SpaceActionShape & {
-      readonly kind: "async";
+      readonly kind: typeof SPACE_ACTION_KIND.inlineEdit;
+      readonly edits: "name";
+    })
+  | (SpaceActionShape & {
+      readonly kind: typeof SPACE_ACTION_KIND.async;
       readonly id: SpaceAsyncId;
       readonly trailing: SpaceActionShortcut | null;
     });
 
 export type SpaceOfferedAction = Exclude<
   SpaceAction,
-  { readonly availability: { readonly state: "absent" } }
+  { readonly availability: { readonly state: typeof SPACE_ACTION_AVAILABILITY_STATE.absent } }
 >;
 
-export type SpaceEffectAction = Extract<SpaceOfferedAction, { kind: "destination" | "async" }>;
+export type SpaceEffectAction = Extract<
+  SpaceOfferedAction,
+  { kind: typeof SPACE_ACTION_KIND.destination | typeof SPACE_ACTION_KIND.async }
+>;
 
 export interface SpaceActionTarget {
   readonly key: string;
@@ -101,7 +137,12 @@ export function spaceActionTarget(
   return { key: space.key, kind, title: space.title, page_path: space.page_path };
 }
 
-export type SpaceFactMark = "working" | "failed" | "scheduled";
+export const SPACE_FACT_MARK = {
+  working: "working",
+  failed: "failed",
+  scheduled: "scheduled"
+} as const;
+export type SpaceFactMark = (typeof SPACE_FACT_MARK)[keyof typeof SPACE_FACT_MARK];
 
 export interface SpaceFact {
   readonly label: string;
@@ -238,7 +279,7 @@ function spaceActions(context: SpaceActionContext): readonly SpaceAction[] {
   });
 
   const archiveAvailability: SpaceActionAvailability =
-    reach === "typed" || space.kind === "main" ? { state: "absent" } : writable;
+    reach === SPACE_REACH.typed || space.kind === SPACE_KIND.main ? { state: "absent" } : writable;
   actions.push({
     kind: "async",
     id: "archive",
@@ -259,7 +300,8 @@ function spaceActions(context: SpaceActionContext): readonly SpaceAction[] {
 
 export function spaceActionsOffered(context: SpaceActionContext): readonly SpaceOfferedAction[] {
   return spaceActions(context).filter(
-    (action): action is SpaceOfferedAction => action.availability.state !== "absent"
+    (action): action is SpaceOfferedAction =>
+      action.availability.state !== SPACE_ACTION_AVAILABILITY_STATE.absent
   );
 }
 

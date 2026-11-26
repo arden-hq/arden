@@ -3,7 +3,7 @@ import type { ChatReplyContext } from "@arden-hq/protocol/chat";
 import type { CommandEntry } from "@/features/chat/lib/commands";
 import { serializeEditor } from "@/features/chat/lib/mentionEditor";
 import {
-  COMPOSER_EDIT,
+  COMPOSER_EDIT_KIND,
   editMessage,
   previousComposerEdit
 } from "@/features/chat/lib/messageActions";
@@ -93,7 +93,7 @@ export function handleComposerKey(e: KeyboardEvent<HTMLElement>, ctx: ComposerKe
     const previous = previousComposerEdit(useStore.getState());
     if (previous) {
       e.preventDefault();
-      if (previous.kind === COMPOSER_EDIT.queued) ctx.editQueuedMessage(previous.message);
+      if (previous.kind === COMPOSER_EDIT_KIND.queued) ctx.editQueuedMessage(previous.message);
       else editMessage(previous.id);
       return;
     }

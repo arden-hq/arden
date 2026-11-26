@@ -113,10 +113,6 @@ export function MemoryDocumentTabs({
     if (!hasOverflow || next.hiddenCount === 0) setMenuOpen(false);
   }, []);
 
-  // Coalesce scroll/resize/ResizeObserver bursts onto a single rAF: a
-  // ResizeObserver delivery on root/list/instruments can itself follow from
-  // updateOverflow's own width write, so without this a resize can recurse
-  // into multiple synchronous passes per frame.
   const overflowFrame = useOncePerFrame(updateOverflow);
   const scheduleUpdateOverflow = overflowFrame.request;
 
@@ -200,12 +196,8 @@ export function MemoryDocumentTabs({
         variant="menu"
         ariaLabel="Open pages"
         cap="min(22rem, calc(100vh - 2rem))"
-        className="mw-tab-menu"
+        menuSize="narrow"
       >
-        {/* The overflow list is a choice among the open pages, so it says which
-            one you are on the way every other menu in the app does: a trailing
-            check on that row. The fill stays with the pointer and the roving
-            keyboard, which is the only thing that moves. */}
         {paths.map((path, index) => (
           <ContextMenuItem
             key={path}

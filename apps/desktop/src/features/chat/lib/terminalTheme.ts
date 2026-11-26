@@ -1,9 +1,6 @@
 import { oncePerFrame } from "@/lib/dom/schedule";
 import type { ITheme } from "@xterm/xterm";
 
-/** The drawer's colors as xterm can read them. A token is stored as written
- *  (`--paper` is `light-dark(…)`, which xterm cannot parse and draws black),
- *  so each one is resolved through a probe element's computed color. */
 function terminalTheme(element: HTMLElement): ITheme {
   const probe = document.createElement("span");
   probe.style.display = "none";
@@ -27,8 +24,6 @@ export type TerminalThemeFollower = {
   dispose: () => void;
 };
 
-/** Apply the initial theme before output is parsed. Subscription pauses keep
- * the applied identity: reapplying an unchanged theme resets program colors. */
 export function followTerminalTheme({
   element,
   apply,

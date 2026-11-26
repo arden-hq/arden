@@ -3,18 +3,22 @@ import {
   type ServiceLifecycle,
   type ServiceLifecycleState
 } from "@/lib/desktop/serviceLifecycle";
+import { SERVICE_STATUS } from "@/lib/desktop/bridgeValues";
 
-function writeAdmission(state: ServiceLifecycleState | undefined): "send" | "wait" {
-  if (state === undefined || state.suspended) return "wait";
+const WRITE_ADMISSION = { send: "send", wait: "wait" } as const;
+type WriteAdmission = (typeof WRITE_ADMISSION)[keyof typeof WRITE_ADMISSION];
+
+function writeAdmission(state: ServiceLifecycleState | undefined): WriteAdmission {
+  if (state === undefined || state.suspended) return WRITE_ADMISSION.wait;
   switch (state.status) {
-    case "ready":
-    case "failed":
-    case "stopped":
-      return "send";
-    case "starting":
-    case "draining":
-    case "restarting":
-      return "wait";
+    case SERVICE_STATUS.ready:
+    case SERVICE_STATUS.failed:
+    case SERVICE_STATUS.stopped:
+      return WRITE_ADMISSION.send;
+    case SERVICE_STATUS.starting:
+    case SERVICE_STATUS.draining:
+    case SERVICE_STATUS.restarting:
+      return WRITE_ADMISSION.wait;
   }
 }
 
@@ -38,7 +42,7 @@ export function admitWrite({
     const abort = (): void => finish(() => reject(signal?.reason));
     const check = (): void => {
       if (lifecycle.getError() !== undefined) finish(resolve);
-      else if (writeAdmission(lifecycle.getSnapshot()) === "send") finish(resolve);
+      else if (writeAdmission(lifecycle.getSnapshot()) === WRITE_ADMISSION.send) finish(resolve);
     };
     if (signal?.aborted) {
       reject(signal.reason);

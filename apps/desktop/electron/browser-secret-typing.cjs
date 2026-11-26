@@ -7,7 +7,8 @@ const {
   topFrameId,
   typedIntoChecked
 } = require("./browser-field-check.cjs");
-const { TAB_OWNER } = require("./browser-tab.cjs");
+const { TAB_OWNER } = require("./browser-tab-values.cjs");
+const { CDP_METHOD } = require("./cdp-values.cjs");
 
 const SECRET_REFUSALS = {
   origin:
@@ -112,7 +113,7 @@ async function typeSiteSecret({
   }
   let typed = false;
   try {
-    await debuggerApi.sendCommand("Input.insertText", { text: value });
+    await debuggerApi.sendCommand(CDP_METHOD.insertText, { text: value });
     typed = true;
   } catch {
   } finally {

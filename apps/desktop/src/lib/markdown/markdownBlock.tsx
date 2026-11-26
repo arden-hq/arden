@@ -2,6 +2,8 @@ import { cloneElement, isValidElement, type ReactNode } from "react";
 import type { Element, Root } from "hast";
 import type { Root as MarkdownRoot } from "mdast";
 import type { MarkdownProcessor } from "@/lib/markdown/markdownProcessor";
+import { ROOT_CONTENT_TYPE } from "@/lib/protocolValues/misc";
+import { HAST_TAG, HAST_NODE_TYPE } from "@/lib/markdown/hastTags";
 
 interface TableRow {
   readonly source: string;
@@ -16,7 +18,7 @@ interface TableBlock {
 }
 
 const elements = (node: Root | Element): Element[] =>
-  node.children.flatMap((child) => (child.type === "element" ? [child] : []));
+  node.children.flatMap((child) => (child.type === HAST_NODE_TYPE.element ? [child] : []));
 
 export function createMarkdownBlock(
   processor: MarkdownProcessor
@@ -42,18 +44,18 @@ export function createMarkdownBlock(
     const { syntax, tree: html } = processor.process(source, { syntax: preparsed, cacheKey });
     const first = syntax.children[0];
     const headerEnd =
-      first?.type === "table" && first.children[0]?.position
+      first?.type === ROOT_CONTENT_TYPE.table && first.children[0]?.position
         ? source.indexOf("\n", first.children[0].position.end.offset ?? 0)
         : -1;
     const delimiterEnd = headerEnd < 0 ? -1 : source.indexOf("\n", headerEnd + 1);
     const node = elements(html)[0];
-    const head = node && elements(node).find((child) => child.tagName === "thead");
-    const body = node && elements(node).find((child) => child.tagName === "tbody");
+    const head = node && elements(node).find((child) => child.tagName === HAST_TAG.thead);
+    const body = node && elements(node).find((child) => child.tagName === HAST_TAG.tbody);
     table = undefined;
     if (
       syntax.children.length === 1 &&
-      first?.type === "table" &&
-      node?.tagName === "table" &&
+      first?.type === ROOT_CONTENT_TYPE.table &&
+      node?.tagName === HAST_TAG.table &&
       head &&
       body &&
       delimiterEnd >= 0
@@ -91,12 +93,16 @@ export function createMarkdownBlock(
       const rowSource = table.header + line;
       const syntax = processor.parse(rowSource);
       const first = syntax.children[0];
-      if (syntax.children.length !== 1 || first?.type !== "table" || first.children.length !== 2)
+      if (
+        syntax.children.length !== 1 ||
+        first?.type !== ROOT_CONTENT_TYPE.table ||
+        first.children.length !== 2
+      )
         return parse(source);
       const html = processor.process(rowSource, { syntax }).tree;
       const body = elements(html)
         .flatMap(elements)
-        .find((node) => node.tagName === "tbody");
+        .find((node) => node.tagName === HAST_TAG.tbody);
       const row = body && elements(body)[0];
       if (!row) throw new Error("Parsed GFM row did not produce a table row");
       rows.push({ source: line, view: rowView(row, index) });

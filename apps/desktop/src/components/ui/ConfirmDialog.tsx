@@ -4,6 +4,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { isImeKey } from "@/lib/dom/keyboard";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
+import { KEY } from "@/lib/dom/keys";
 
 interface ConfirmField {
   label: string;
@@ -93,7 +94,7 @@ function ConfirmDialogField({
       spellCheck={false}
       onChange={(event) => field.onChange(event.currentTarget.value)}
       onKeyDown={(event) => {
-        if (event.key !== "Enter" || isImeKey(event)) return;
+        if (event.key !== KEY.enter || isImeKey(event)) return;
         event.preventDefault();
         onEnter?.();
       }}

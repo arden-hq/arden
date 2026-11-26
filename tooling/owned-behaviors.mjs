@@ -7,9 +7,7 @@
  *   exemptDirs?: string[]
  *   nodeOnly?: boolean
  *   rendererOnly?: boolean
- * }} OwnedBehavior `selector`: an ESLint selector. `pattern`: a case-insensitive
- * regex over each string's whole text, a template's quasis joined with `${}`
- * (tooling/lint-plugin.mjs).
+ * }} OwnedBehavior
  */
 const rendererFiles = "apps/desktop/src/"
 /** @param {string} file */

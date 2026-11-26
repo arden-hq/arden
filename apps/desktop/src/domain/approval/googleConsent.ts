@@ -14,9 +14,18 @@ export class GooglePermissionIssue extends Error {
   }
 }
 
+export const GOOGLE_CONSENT_STATE_KIND = {
+  failed: "failed",
+  waiting: "waiting"
+} as const;
+
 export type GoogleConsentState =
-  | { readonly kind: "waiting"; readonly need: GrantNeed }
-  | { readonly kind: "failed"; readonly need: GrantNeed; readonly issue: GooglePermissionIssue };
+  | { readonly kind: typeof GOOGLE_CONSENT_STATE_KIND.waiting; readonly need: GrantNeed }
+  | {
+      readonly kind: typeof GOOGLE_CONSENT_STATE_KIND.failed;
+      readonly need: GrantNeed;
+      readonly issue: GooglePermissionIssue;
+    };
 
 export function googleConsentKey(need: GrantNeed): string {
   return JSON.stringify([need.account.toLowerCase(), need.grant]);

@@ -2,7 +2,12 @@ import { UI_ROLE } from "@/stores/message-types";
 import { isTerminalAgentStatus, type TerminalAgentStatus } from "@/domain/run/agentStatus";
 import { isAgent } from "@/domain/activity/agent";
 import { findBackgroundAgentForActivityItem } from "@/stores/background-agent-domain";
-import type { ActivityItem, BackgroundAgent } from "@/stores/activity-types";
+import {
+  type ActivityItem,
+  type BackgroundAgent,
+  ACTIVITY_ITEM_TASK_STATUS,
+  BACKGROUND_AGENT_STATUS
+} from "@/stores/activity-types";
 import type { UiMessage } from "@/stores/message-types";
 
 function terminalTaskStatus(status: BackgroundAgent["status"]): TerminalAgentStatus | null {
@@ -27,7 +32,12 @@ export function syncTranscriptAgentsFromRoster(
       if (!agent) continue;
       const terminal = terminalTaskStatus(agent.status);
       if (!terminal || item.taskStatus === terminal) continue;
-      if (item.taskStatus && item.taskStatus !== "running" && terminal === "interrupted") continue;
+      if (
+        item.taskStatus &&
+        item.taskStatus !== ACTIVITY_ITEM_TASK_STATUS.running &&
+        terminal === BACKGROUND_AGENT_STATUS.interrupted
+      )
+        continue;
       items = items ?? message.activity.items.slice();
       items[index] = {
         ...item,

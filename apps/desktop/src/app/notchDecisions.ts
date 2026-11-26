@@ -1,6 +1,10 @@
 import { notchDecisionsBridge, notchListeningBridge } from "@/lib/desktop/bridge";
 import { tellDecision } from "@/actions/decisions";
-import type { DecisionAttempt, DecisionPhase } from "@/stores/decision-receipts";
+import {
+  isDecisionPhase,
+  type DecisionAttempt,
+  type DecisionPhase
+} from "@/stores/decision-receipts";
 import { useSubscription } from "@/lib/react/useSubscription";
 
 export function applyNotchDecision(value: unknown): void {
@@ -26,7 +30,7 @@ function notchDecision(
   const toolId = Reflect.get(value, "toolId");
   const sessionId = Reflect.get(value, "sessionId");
   const askedAt = Reflect.get(value, "askedAt");
-  if (phase !== "start" && phase !== "answered" && phase !== "failed") return undefined;
+  if (!isDecisionPhase(phase)) return undefined;
   if (!filled(attempt) || !filled(runId) || !filled(toolId)) return undefined;
   if (sessionId !== undefined && !filled(sessionId)) return undefined;
   if (askedAt !== undefined && !filled(askedAt)) return undefined;

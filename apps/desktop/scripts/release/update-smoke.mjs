@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
@@ -38,11 +37,7 @@ export function compareVersions(left, right) {
   return 0;
 }
 
-/**
- * The version a channel file (`<channel>-mac.yml`) offers and its arm64 zip,
- * the file electron-updater downloads on Apple Silicon.
- * @param {string} text
- */
+/** @param {string} text */
 export function feedRelease(text) {
   const document = parse(text);
   const version = document?.version;
@@ -90,11 +85,7 @@ export function stagedFrom({ to, live }) {
   return live.beta !== undefined && compareVersions(live.beta, to) < 0 ? live.beta : undefined;
 }
 
-/**
- * electron-updater's download folder on macOS: ~/Library/Caches/<updaterCacheDirName>/pending,
- * the name the build writes into Contents/Resources/app-update.yml.
- * @param {{ home: string, appUpdateYml: string }} input
- */
+/** @param {{ home: string, appUpdateYml: string }} input */
 export function updaterPendingDir({ home, appUpdateYml }) {
   const name = parse(appUpdateYml)?.updaterCacheDirName;
   if (typeof name !== "string" || name === "" || name.includes("/") || name.startsWith(".")) {
@@ -106,9 +97,6 @@ export function updaterPendingDir({ home, appUpdateYml }) {
 }
 
 /**
- * Where a download stands, from the pending folder's entries. electron-updater
- * writes `temp-<zip>` while downloading, renames it to `<zip>` and then writes
- * update-info.json naming it.
  * @param {{ entries: ReadonlyArray<{ name: string, size: number }>, zip: { name: string, size: number } }} input
  * @returns {{ state: "none" | "downloading" | "complete" | "wrong-size", bytes: number }}
  */
@@ -217,7 +205,6 @@ async function stage(name, body) {
 async function screenshot(name) {
   await mkdir(screensDir, { recursive: true });
   const file = path.join(screensDir, `${Date.now()}-${name}.png`);
-  // Best effort: a runner without Screen Recording access gets the wallpaper or nothing.
   const result = attempt("screencapture", ["-x", file], { stdio: "ignore", timeout: 20_000 });
   if (result.status !== 0) log(`screenshot ${name} failed`);
 }
@@ -422,7 +409,6 @@ async function quitInstallCommand() {
   await stage("quit installs TO", async () => {
     const plan = await readPlan();
     if (!appRunning()) throw new Error("Arden is not running");
-    // An Apple Event quit, like Arden › Quit: the quit finds work idle and hands the update to Squirrel.
     const quit = attempt("osascript", ["-e", `quit app "${PROCESS_NAME}"`], {
       encoding: "utf8",
       timeout: 60_000
@@ -486,7 +472,6 @@ async function collectCommand() {
     if (!existsSync(source)) continue;
     await cp(source, path.join(logsDir, name), {
       recursive: true,
-      // The ShipIt folder also holds the staged app; only its logs and state are wanted.
       filter: (file) => !file.includes(".app") && !file.endsWith(".zip")
     }).catch((error) => log(`copy ${source}: ${error.message}`));
   }

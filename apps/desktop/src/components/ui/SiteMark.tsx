@@ -1,6 +1,7 @@
 import { File01 } from "@/components/icons";
 import { StatusMark } from "@/components/ui/StatusMark";
 import { ICON } from "@/lib/theme/icons";
+import { URL_PROTOCOL } from "@/lib/dom/urlProtocol";
 
 export function SiteMark({
   url,
@@ -33,7 +34,7 @@ function SiteGlyph({ url, favicon }: { url: string; favicon: string | null }) {
   try {
     const parsed = new URL(url);
     host = parsed.hostname.replace(/^www\./, "");
-    local = parsed.protocol === "file:";
+    local = parsed.protocol === URL_PROTOCOL.file;
   } catch {
     host = "";
   }

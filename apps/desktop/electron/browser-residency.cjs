@@ -1,4 +1,5 @@
 const { hostError } = require("./browser-tool-errors.cjs");
+const { TAB_OWNER } = require("./browser-tab-values.cjs");
 
 const RESIDENCY_LIMITS = Object.freeze({
   maxIdleLive: 8,
@@ -66,7 +67,7 @@ function residentTabs(tabs, shown) {
       lastUsedAt: tab.lastUsedAt,
       shown: tab === shown,
       toolCall: tab.agentActive || tab.loads > 0 || tab.waking !== null,
-      userControl: tab.ownership === "user",
+      userControl: tab.ownership === TAB_OWNER.user,
       media: guest !== null && guest.isCurrentlyAudible(),
       linked: linked.includes(tab) || openers.has(tab.id)
     };

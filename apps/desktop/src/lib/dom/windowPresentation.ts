@@ -1,5 +1,6 @@
 import { windowBridge } from "@/lib/desktop/bridge";
 import { moduleState } from "@/lib/data/moduleState";
+import { DOCUMENT_VISIBILITY_STATE } from "@/lib/desktop/bridgeValues";
 
 const state = moduleState<{ native: boolean | undefined; listeners: Set<() => void> }>(() => ({
   native: undefined,
@@ -7,7 +8,7 @@ const state = moduleState<{ native: boolean | undefined; listeners: Set<() => vo
 }));
 
 export function isWindowPresented(): boolean {
-  return (state().native ?? true) && document.visibilityState === "visible";
+  return (state().native ?? true) && document.visibilityState === DOCUMENT_VISIBILITY_STATE.visible;
 }
 
 export function subscribeWindowPresentation(listener: () => void): () => void {

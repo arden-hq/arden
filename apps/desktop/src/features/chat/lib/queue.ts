@@ -1,4 +1,4 @@
-import type { QueuedMessage } from "@/stores/queue-types";
+import { QUEUED_STATUS, type QueuedMessage } from "@/stores/queue-types";
 import { SPRING_DISCLOSURE } from "@/lib/motion/tokens";
 
 export const QUEUE_MIRROR_MS = 2000;
@@ -12,7 +12,7 @@ export const QUEUE_STACK_MAX_PEEKS = 2;
 export const QUEUE_SPRING = SPRING_DISCLOSURE;
 
 export function isWaitingQueuedMessage(message: QueuedMessage): boolean {
-  return message.status !== "sending";
+  return message.status !== QUEUED_STATUS.sending;
 }
 
 export function queueStackExtentPx(total: number): number {

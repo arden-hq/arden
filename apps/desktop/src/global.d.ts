@@ -13,15 +13,21 @@ interface Window {
     chatOpens?: () => readonly import("@/lib/dom/chatOpenPerformance").ChatOpenTrace[];
     resetChatOpens?: () => void;
   };
-  /** The preload bridge, built from electron/ipc-contract.cjs; the payload
-   *  types are the renderer's, in `ArdenDesktopSignatures`. A .d.ts is not
-   *  checked (skipLibCheck), so lib/desktop/bridge.ts checks the pair. */
   ardenDesktop: import("../electron/ipc-contract-types.cjs").ArdenDesktopBridge<ArdenDesktopSignatures>;
   __ardenStore?: typeof import("@/stores/index").useStore;
 }
 
 interface ArdenDesktopSignatures {
-  feedback: import("@/features/feedback/model").FeedbackBridge;
+  feedback: {
+    list: () => Promise<import("@/features/feedback/model").FeedbackReceipt[]>;
+    submit: (
+      report: import("@/features/feedback/model").Report
+    ) => Promise<import("@/features/feedback/model").FeedbackReceipt>;
+    retry: (id: string) => Promise<import("@/features/feedback/model").FeedbackReceipt>;
+    remove: (id: string) => Promise<void>;
+    capture: (area: { x: number; y: number; width: number; height: number }) => Promise<string>;
+    problemLog: () => Promise<string[]>;
+  };
   developer: {
     state: () => Promise<import("@/features/inspect/lib/developer").DeveloperState>;
     command: (
@@ -38,7 +44,15 @@ interface ArdenDesktopSignatures {
     openAtLogin: () => Promise<boolean>;
     setOpenAtLogin: (open: boolean) => Promise<boolean>;
   };
-  permissions: import("@/lib/desktop/systemPermissions").SystemPermissionsBridge;
+  permissions: {
+    status: () => Promise<unknown>;
+    guide: (id: import("@/lib/desktop/systemPermissions").SystemPermissionId) => Promise<unknown>;
+    recheck: () => Promise<unknown>;
+    dismiss: () => Promise<unknown>;
+    ask: (id: import("@/lib/desktop/systemPermissions").GuardedFolderId) => Promise<unknown>;
+    reopen: () => Promise<unknown>;
+    onChanged: (callback: (value: unknown) => void) => () => void;
+  };
   service: {
     state: () => Promise<import("@/lib/desktop/serviceLifecycle").ServiceLifecycleState>;
     onState: (
@@ -98,15 +112,7 @@ interface ArdenDesktopSignatures {
     showItemInFolder: (path: string) => Promise<boolean>;
   };
   files: {
-    readText: (path: string) => Promise<
-      | { kind: "text"; content: string }
-      | { kind: "directory" }
-      | {
-          kind: "error";
-          reason: "binary" | "too_large" | "missing" | "invalid" | "permission";
-          message: string;
-        }
-    >;
+    readText: (path: string) => Promise<import("@/lib/desktop/localFileRead").LocalFileRead>;
     attach: (
       source: string | { text: string }
     ) => Promise<
@@ -156,8 +162,6 @@ interface ArdenDesktopSignatures {
       }
     ) => Promise<unknown>;
     clearProfile: (profileRef: string) => Promise<boolean>;
-    /** Saves a password; without `value` the saved one stays and only the user name changes.
-     *  With `onlyNew`, a site that already has one keeps it and the answer is "exists". */
     saveSiteSecret: (request: {
       origin: string;
       name: string;
@@ -173,33 +177,24 @@ interface ArdenDesktopSignatures {
     onPointer: (callback: (updates: BrowserPointerUpdate[]) => void) => () => void;
   };
   vault: {
-    /** The saved keys without their values. */
     listKeys: () => Promise<SavedVaultKey[]>;
-    /** Adds a key, or changes a saved one (without `value` the saved key stays). With `onlyNew`,
-     *  a name whose variable another key has answers "exists" and nothing is written. */
     saveKey: (request: {
       name: string;
       value?: string;
       addresses: string[];
       onlyNew?: boolean;
-      /** From the chat's add-a-key card: at most 3 addresses of at most 80 characters. */
       fromCard?: boolean;
     }) => Promise<"saved" | "exists">;
     deleteKey: (name: string) => Promise<boolean>;
-    /** The owner looks at a key or a password they saved. Touch ID is asked every time. */
     showSaved: (
       request: { kind: "key"; name: string } | { kind: "password"; origin: string; name: string }
     ) => Promise<
       { kind: "shown"; value: string } | { kind: "missing" | "no-touch-id" | "cancelled" }
     >;
-    /** The saved contact details, every field. They are not secret. */
     listContacts: () => Promise<SavedVaultContact[]>;
-    /** Adds an item (no `id`) or replaces every field of the saved one with that `id`. */
     saveContact: (request: { id?: string; contact: VaultContactFields }) => Promise<"saved">;
     deleteContact: (id: string) => Promise<boolean>;
-    /** The saved cards' safe fields: never the number or the security code. */
     listCards: () => Promise<SavedVaultCard[]>;
-    /** Adds a card. A number already saved answers "exists" and nothing is written. */
     addCard: (request: {
       number: string;
       expiry: string;
@@ -207,17 +202,12 @@ interface ArdenDesktopSignatures {
       nameOnCard: string;
       billingContactId: string;
     }) => Promise<"saved" | "exists">;
-    /** Changes a saved card's expiry, name on card and billing address ("" for none). */
     changeCard: (request: {
       id: string;
       change: { expiry: string; nameOnCard: string; billingContactId: string };
     }) => Promise<"saved">;
     deleteCard: (id: string) => Promise<boolean>;
-    /** Whether this Mac can ask for Touch ID; without it a saved card cannot be used. */
     canPayWithCard: () => Promise<boolean>;
-    /** "Pay with Touch ID": prompts Touch ID for this shop and amount, then lets Arden type this
-     *  card on that tab for 10 minutes or until the tab leaves the shop. Any other answer says
-     *  why nothing was opened. */
     payWithCard: (request: {
       sessionId: string;
       tabRef: string;
@@ -226,8 +216,6 @@ interface ArdenDesktopSignatures {
       amount: string;
       currency: string;
     }) => Promise<"approved" | CardPaymentRefusal>;
-    /** "Allow once" on "Give your card to …?": that frame address may get the card during the
-     *  open payment on that tab. */
     allowCardFrame: (request: {
       sessionId: string;
       tabRef: string;
@@ -246,16 +234,15 @@ interface ArdenDesktopSignatures {
     close: () => Promise<void>;
     setShortcut: (accelerator: string) => Promise<boolean>;
     onSummon: (callback: () => void) => () => void;
-    /** Fires in the QUICK window when main catches Esc (AppKit consumes
-     *  the key at the NSPanel layer, so main claims it as a global
-     *  shortcut while the panel is visible) — the signal to run the
-     *  cancel exit. Returns an unsubscribe function. */
     onDismiss: (callback: () => void) => () => void;
   };
   handCapture: {
     setShortcut: (shortcut: string) => Promise<boolean>;
   };
-  speech: import("@/lib/desktop/speech").SpeechBridge;
+  speech: {
+    prepare: () => Promise<unknown>;
+    transcribe: (wav: Uint8Array) => Promise<unknown>;
+  };
   handNote: {
     settle: () => Promise<void>;
     close: () => Promise<void>;
@@ -418,27 +405,20 @@ interface BrowserTab {
 type BrowserSitePermission = "camera" | "microphone" | "location";
 
 interface SavedVaultKey {
-  /** New each time a key is added, kept while it is edited. */
   id: string;
   name: string;
-  /** The environment variable a command reads it from, such as TODOIST_API_KEY. */
   variable: string;
   addresses: string[];
   savedAt: string;
 }
 
-/** One contact item's fields, as `@arden-hq/std/vault-contact` reads them. Only `name` is required. */
 type VaultContactFields = import("@arden-hq/std/vault-contact").ContactDetails;
 
 interface SavedVaultContact extends VaultContactFields {
-  /** New when the item is added, kept while it is edited. */
   readonly id: string;
   readonly savedAt: string;
 }
 
-/** Why a payment step opened nothing: no Touch ID on this Mac, the card is gone, the tab is gone
- *  or not on the shop, the amount is unreadable, Touch ID did not confirm, no payment is open,
- *  or the focused card field is not in a frame from the address the card names. */
 type CardPaymentRefusal =
   | "no_touch_id"
   | "no_card"
@@ -449,9 +429,7 @@ type CardPaymentRefusal =
   | "no_approval"
   | "frame";
 
-/** A saved card as the renderer sees it: `@arden-hq/std/vault-card`'s safe fields. */
 type SavedVaultCard = import("@arden-hq/std/vault-card").CardSafeFields & {
-  /** New when the card is added, kept while it is edited. */
   readonly id: string;
   readonly savedAt: string;
 };

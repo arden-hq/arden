@@ -4,16 +4,18 @@ import { BlurSwap } from "@/components/ui/BlurSwap";
 import { SpaceName } from "@/components/domain/space-mark/SpaceName";
 import { Skeleton, SkeletonGroup } from "@/components/ui/Skeleton";
 import { AgentLinkPeek } from "./AgentLinkPeek";
-import type { PreviewData } from "./previewSources";
 import type { PreviewKind } from "./previewTarget";
+import {
+  PREVIEW_PHASE_KIND,
+  type PreviewPhase
+} from "@/components/domain/preview/PreviewCardValues";
+import { PREVIEW_DATA_KIND } from "@/components/domain/preview/previewSources";
 
 export interface PreviewCitation {
-  /** The link as written in the source page, e.g. `[[target|alias]]`. */
   readonly link: string;
   readonly mention: string;
 }
 
-/** The source line that holds the link, as plain words; undefined until the page is loaded or when the line is gone. */
 function citedLine(source: string | undefined, citation: PreviewCitation): string | undefined {
   const target = citation.link.replace(/^\[\[/, "").replace(/(\|.*)?\]\]$/, "");
   const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -25,7 +27,6 @@ function citedLine(source: string | undefined, citation: PreviewCitation): strin
 const CITATION_LEAD = 28;
 const CITATION_TAIL = 140;
 
-/** The source's own words around the mention; the mention is marked inline and a cut end reads "…". */
 function citedText(context: string, mention: string): ReactNode {
   const text = context.replace(/\s+/g, " ").trim();
   const needle = mention.trim();
@@ -49,13 +50,6 @@ function citedText(context: string, mention: string): ReactNode {
   );
 }
 
-export type PreviewPhase =
-  | { readonly kind: "loading" }
-  | { readonly kind: "ready"; readonly data: PreviewData }
-  | { readonly kind: "none" }
-  | { readonly kind: "missing" }
-  | { readonly kind: "error" };
-
 const NOUN: Record<PreviewKind, string> = {
   session: "chat",
   task: "Task",
@@ -76,9 +70,12 @@ export function PreviewCard({
   phase: PreviewPhase;
   citations?: readonly PreviewCitation[] | undefined;
 }): React.JSX.Element {
-  if (phase.kind === "ready" && phase.data.kind === "agent")
+  if (phase.kind === PREVIEW_PHASE_KIND.ready && phase.data.kind === PREVIEW_DATA_KIND.agent)
     return <AgentLinkPeek key={phase.data.session.session_id} session={phase.data.session} />;
-  const data = phase.kind === "ready" && phase.data.kind === "object" ? phase.data : undefined;
+  const data =
+    phase.kind === PREVIEW_PHASE_KIND.ready && phase.data.kind === PREVIEW_DATA_KIND.object
+      ? phase.data
+      : undefined;
   const cited = (citations ?? []).flatMap((citation) => {
     const line = citedLine(data?.source, citation);
     return line === undefined ? [] : [{ line, mention: citation.mention }];
@@ -100,16 +97,16 @@ export function PreviewCard({
       ))}
       {cited.length === 0 && (data === undefined || data.body !== undefined) && (
         <BlurSwap variant="block" swapKey={phase.kind}>
-          {phase.kind === "loading" && (
+          {phase.kind === PREVIEW_PHASE_KIND.loading && (
             <SkeletonGroup className="object-preview__lines">
               <Skeleton height="0.75rem" />
               <Skeleton height="0.75rem" width="72%" />
             </SkeletonGroup>
           )}
-          {phase.kind === "missing" && (
+          {phase.kind === PREVIEW_PHASE_KIND.missing && (
             <p className="object-preview__state">Couldn’t find this {NOUN[kind]}.</p>
           )}
-          {phase.kind === "error" && (
+          {phase.kind === PREVIEW_PHASE_KIND.error && (
             <p className="object-preview__state">Couldn’t load this {NOUN[kind]}.</p>
           )}
           {data?.body && <p className="object-preview__excerpt">{data.body}</p>}

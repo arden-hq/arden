@@ -1,4 +1,5 @@
 import type { RunApproval } from "@arden-hq/protocol/runs";
+import { RUN_APPROVAL_KIND } from "@/lib/protocolValues/runs";
 import { getChatHistoryApi } from "@/api/chat";
 import { respondToApprovalAt, respondToApprovalForSpaceAt } from "@/actions/approvals";
 import { navigateToSession } from "@/actions/navigation";
@@ -15,7 +16,7 @@ import {
 import {
   approvalDecisionChoices,
   standingGrantOf,
-  type ApprovalDecision
+  APPROVAL_DECISION
 } from "@/domain/approval/approvalDecision";
 import type { PlacedApproval } from "@/lib/notifications/approvalTarget";
 import { showNotice } from "@/lib/toast/toast";
@@ -24,40 +25,49 @@ import { isApiStatus } from "@/api/core";
 import { refreshTasks } from "@/stores/tasks";
 import { fetchInbox } from "@/actions/inbox-view";
 
-export type RunApprovalDecision = ApprovalDecision | "check_connection" | "decline_connection";
+const RUN_APPROVAL_DECISION = {
+  ...APPROVAL_DECISION,
+  checkConnection: "check_connection",
+  declineConnection: "decline_connection"
+} as const;
+export type RunApprovalDecision =
+  (typeof RUN_APPROVAL_DECISION)[keyof typeof RUN_APPROVAL_DECISION];
 
 function runApprovalMutation(
   item: RunApproval,
   decision: RunApprovalDecision
 ): () => Promise<void> {
-  if (decision === "check_connection" || decision === "decline_connection") {
-    if (item.kind !== "integration_connection" || item.connection === null)
+  if (
+    decision === RUN_APPROVAL_DECISION.checkConnection ||
+    decision === RUN_APPROVAL_DECISION.declineConnection
+  ) {
+    if (item.kind !== RUN_APPROVAL_KIND.integrationConnection || item.connection === null)
       throw new Error("This request is not a connection decision.");
     const connection = pendingConnectionFromSnapshot(item.connection);
     return () =>
       resolveConnection(
         { ...connection, decisionDelivery: item.decision_delivery ?? connection.decisionDelivery },
-        decision === "check_connection"
+        decision === RUN_APPROVAL_DECISION.checkConnection
       );
   }
   if (item.connection !== null)
     throw new Error("Use the connection controls to answer this request.");
   const choices = approvalDecisionChoices(approvalFromRun(item));
   if (
-    decision !== "approve" &&
-    decision !== "reject" &&
+    decision !== RUN_APPROVAL_DECISION.approve &&
+    decision !== RUN_APPROVAL_DECISION.reject &&
     !choices.always.some((place) => place.decision === decision)
   ) {
     throw new Error("This approval does not offer that decision.");
   }
   const address = { runId: item.run_id, toolId: item.tool_call_id };
   const mutation =
-    decision === "allow_for_space"
+    decision === RUN_APPROVAL_DECISION.allowForSpace
       ? () => respondToApprovalForSpaceAt(address)
       : () =>
           respondToApprovalAt(
             address,
-            decision !== "reject",
+            decision !== RUN_APPROVAL_DECISION.reject,
             "",
             standingGrantOf(decision),
             item.presentation?.needs_grant
@@ -101,7 +111,8 @@ export async function resolveRunApproval(
   decision: RunApprovalDecision
 ): Promise<void> {
   const mutate = runApprovalMutation(item, decision);
-  if (item.kind === "integration_connection") await reconcileConnection(item, mutate);
+  if (item.kind === RUN_APPROVAL_KIND.integrationConnection)
+    await reconcileConnection(item, mutate);
   else await mutate();
 }
 

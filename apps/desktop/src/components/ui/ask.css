@@ -26,7 +26,7 @@
   font-weight: var(--weight-medium);
 }
 .ask-stack > [data-new-line] {
-  margin: 0;
+  margin-block: 0;
   padding: var(--space-2) var(--space-4) 0;
 }
 .ask-stack > [data-new-line] + .ask-block {
@@ -44,7 +44,7 @@
 }
 
 .ask-block__heading {
-  margin: 0;
+  margin-block: 0;
   max-width: 60ch;
   color: var(--ink);
   font: var(--type-body);
@@ -62,7 +62,7 @@
   --typeset-size: var(--text-label);
   --typeset-leading: var(--leading-reading);
   --typeset-ink: var(--muted);
-  margin: 0;
+  margin-block: 0;
   max-width: 64ch;
   color: var(--muted);
   font: var(--type-chat-detail);
@@ -112,7 +112,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   align-items: baseline;
   column-gap: var(--space-1-5);
-  margin: 0;
+  margin-block: 0;
   font: var(--type-chat-detail);
 }
 .ask-block__answer-label {
@@ -209,7 +209,7 @@
   overflow-wrap: anywhere;
 }
 .proposal-offer__sum {
-  margin: 0;
+  margin-block: 0;
   font: var(--type-body);
   color: var(--ink-soft);
   text-wrap: pretty;
@@ -235,7 +235,7 @@
 .proposal-offer__inst ul {
   display: grid;
   gap: var(--space-1);
-  margin: 0;
+  margin-block: 0;
   padding: 0;
   list-style: none;
 }
@@ -257,7 +257,7 @@
   align-items: center;
   gap: var(--space-1-5);
   min-width: 0;
-  margin: 0;
+  margin-block: 0;
   font: var(--type-meta);
   color: var(--muted);
 }
@@ -308,7 +308,7 @@
   color: var(--ink);
 }
 .proposal-fold__note {
-  margin: 0;
+  margin-block: 0;
   font: var(--type-meta);
   color: var(--muted);
 }
@@ -326,7 +326,7 @@
   margin-inline-end: var(--space-2);
 }
 .ask-fold__task {
-  margin: 0;
+  margin-block: 0;
   padding: 0;
   max-width: 100%;
   overflow: hidden;
@@ -336,12 +336,12 @@
   text-overflow: ellipsis;
 }
 .ask-fold__note {
-  margin: 0;
+  margin-block: 0;
   color: var(--muted);
   font: var(--type-meta);
 }
 .ask-fold__question {
-  margin: 0;
+  margin-block: 0;
   color: var(--muted);
   font: var(--type-chat-detail);
   text-wrap: pretty;
@@ -358,7 +358,7 @@
   position: relative;
   width: fit-content;
   max-inline-size: var(--bubble-measure);
-  margin: 0;
+  margin-block: 0;
   padding: var(--space-1) var(--space-2-5);
   border-radius: var(--r-card);
   background: var(--settled-fill);
@@ -409,12 +409,12 @@
   text-underline-offset: 3px;
 }
 .ask-fold__list {
-  margin: 0;
+  margin-block: 0;
   padding: 0 0 0 1.4em;
   list-style: decimal outside;
 }
 .ask-fold__list > li {
-  margin: 0;
+  margin-block: 0;
   padding-left: var(--space-0-5);
   line-height: var(--leading-reading);
 }

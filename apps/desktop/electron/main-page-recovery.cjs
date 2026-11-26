@@ -1,8 +1,10 @@
+const { PROCESS_GONE_REASON } = require("./process-gone-values.cjs");
+
 const RELOAD_INTERVAL_MS = 30_000;
 
 /** @param {string} reason Electron's `render-process-gone` reason */
 function reloadsAfterGone(reason) {
-  return reason !== "clean-exit";
+  return reason !== PROCESS_GONE_REASON.cleanExit;
 }
 
 function createReloadThrottle() {

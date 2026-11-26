@@ -10,6 +10,8 @@ import { normalizeTodoItems } from "@/stores/transcript-projection-helpers";
 import type { ActivityItemPatch } from "@/stores/activity-types";
 import type { TodoMessage } from "@/stores/message-types";
 import { isRecord } from "@arden-hq/std/json";
+import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
+import { HISTORY_TOOL_CALL_EXECUTION, TOOL_CALL_RESULT_KIND } from "@/lib/protocolValues/chat";
 
 type ProjectableEvent = Extract<
   ServerEvent,
@@ -31,13 +33,13 @@ export function applyTranscriptUiEvent(
   event: ProjectableEvent
 ): void {
   switch (event.type) {
-    case "TOOL_CALL_RESULT":
+    case SERVER_EVENT_TYPE.TOOL_CALL_RESULT:
       target.mergeActivityItem(
         [activityToolId(event.tool_call_id, event.execution)],
         toolResultPatchFrom(event)
       );
       return;
-    case "todo_updated":
+    case SERVER_EVENT_TYPE.todoUpdated:
       target.upsertTodo(
         todoRow({
           id:
@@ -57,13 +59,12 @@ export function applyTranscriptUiEvent(
 }
 
 function activityToolId(toolCallId: string, execution: unknown): string {
-  return execution === "provider" ? `provider:${toolCallId}` : toolCallId;
+  return execution === HISTORY_TOOL_CALL_EXECUTION.provider ? `provider:${toolCallId}` : toolCallId;
 }
 
 export function toolResultPatchFrom(event: ToolResultEvent): ActivityItemPatch {
   const patch: ActivityItemPatch = {
     result: event.content ?? event.preview ?? "",
-    // `result` falls back to the short line, so only `preview` tells a short line from full text.
     ...(event.preview === undefined || event.preview === "" ? {} : { preview: event.preview }),
     status: "executed",
     liveOutput: null,
@@ -73,7 +74,7 @@ export function toolResultPatchFrom(event: ToolResultEvent): ActivityItemPatch {
   if (sourceRefs.length > 0) patch.sourceRefs = sourceRefs;
   const semanticKind = semanticKindOf(event.kind, event.name);
   if (semanticKind) patch.semanticKind = semanticKind;
-  if (event.display_name && (!event.kind || event.kind === "tool"))
+  if (event.display_name && (!event.kind || event.kind === TOOL_CALL_RESULT_KIND.tool))
     patch.displayName = event.display_name;
   if (typeof event.parent_id === "string" && event.parent_id) {
     patch.parentToolId = event.parent_id;
@@ -141,6 +142,6 @@ export function historyCallResultEvent({
     toolCallId: call.id,
     name: call.name,
     call,
-    row: call.execution === "provider" ? null : result
+    row: call.execution === HISTORY_TOOL_CALL_EXECUTION.provider ? null : result
   });
 }

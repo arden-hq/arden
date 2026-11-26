@@ -28,7 +28,11 @@ import {
   runtimeTriggersOnly,
   triggerSummary
 } from "@/domain/automation/triggerSchedule";
-import { useAutomationForm, type DetailSeed } from "@/features/automations/hooks/useAutomationForm";
+import {
+  useAutomationForm,
+  type DetailSeed,
+  DETAIL_SEED_KIND
+} from "@/features/automations/hooks/useAutomationForm";
 import { useAutomationLedger } from "@/features/automations/hooks/useAutomationLedger";
 import { useAutomationPermission } from "@/features/automations/hooks/useAutomationPermission";
 import { ContextMenu } from "@/components/ui/ContextMenu";
@@ -56,8 +60,15 @@ import {
 import { useAutomationRunMenus } from "@/features/automations/hooks/useAutomationRunMenus";
 import {
   useAutomationActions,
-  type BusyAction
+  type BusyAction,
+  BUSY_ACTION
 } from "@/features/automations/hooks/useAutomationActions";
+import {
+  AUTOMATION_CHAT_CHOICE_KIND,
+  AUTOMATION_RUN_STATUS
+} from "@/lib/protocolValues/automations";
+import { UNTITLED_AUTOMATION_NAME } from "@/domain/automation/automationName";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 export function AutomationDetail({
   mutable = true,
@@ -92,7 +103,7 @@ export function AutomationDetail({
   openLatestRun?: boolean | undefined;
   onLatestRunConsumed?: (() => void) | undefined;
 }): React.JSX.Element {
-  const automation = seed.kind === "existing" ? seed.automation : null;
+  const automation = seed.kind === DETAIL_SEED_KIND.existing ? seed.automation : null;
   const foldKey = automation?.task_id ?? "new";
   const builtin = Boolean(automation?.builtin);
   const system = automation?.system ?? null;
@@ -148,7 +159,8 @@ export function AutomationDetail({
     ? (sessions.find((session) => session.origin_automation_id === automation.task_id) ?? null)
     : null;
   const setup = form.setup;
-  const yourChatId = setup?.chat.kind === "yours" ? setup.chat.session_id : null;
+  const yourChatId =
+    setup?.chat.kind === AUTOMATION_CHAT_CHOICE_KIND.yours ? setup.chat.session_id : null;
   const sharedChat = followsChatModel(setup);
   const draftPermissionChatId = sharedChat ? yourChatId : null;
   const permissionChatId = automation
@@ -180,16 +192,16 @@ export function AutomationDetail({
     restartOn: [running]
   });
 
-  const liveRun = runs?.find((row) => row.status === "running") ?? null;
+  const liveRun = runs?.find((row) => row.status === AUTOMATION_RUN_STATUS.running) ?? null;
   const stopTarget = stopTargetOf(liveRun, automation?.chat?.session_id);
   const [stopSent, setStopSent] = useState(false);
   if (runningChanged && !running) setStopSent(false);
   const canStop = running && !waiting && mutable && stopTarget !== null;
   const toggleLabel = automation?.enabled ? "Pause" : "Resume";
-  const pauseLabel = busy === "toggle" ? "Updating" : toggleLabel;
-  const activeState = running || busy === "run" ? "running" : "idle";
+  const pauseLabel = busy === BUSY_ACTION.toggle ? "Updating" : toggleLabel;
+  const activeState = running || busy === BUSY_ACTION.run ? "running" : "idle";
   const runVisualState = runCompleted ? "completed" : activeState;
-  const stopping = stopSent || busy === "stop";
+  const stopping = stopSent || busy === BUSY_ACTION.stop;
   const runLabel = runButtonLabel({
     state: runVisualState,
     waitingOn: automation?.waiting_on ?? null,
@@ -202,7 +214,7 @@ export function AutomationDetail({
 
   const { persist, create, toggle, run, stop, reset, remove } = useAutomationActions({
     mutable,
-    existing: seed.kind === "existing",
+    existing: seed.kind === DETAIL_SEED_KIND.existing,
     automation,
     taskId,
     form,
@@ -268,10 +280,14 @@ export function AutomationDetail({
     : [];
 
   const pendingDescription =
-    descriptionState === "loading" ? "Writing a short description…" : "Description unavailable.";
+    descriptionState === LOAD_PHASE.loading
+      ? "Writing a short description…"
+      : "Description unavailable.";
   const summaryText =
     form.description?.trim() ||
-    (seed.kind === "draft" ? "Choose instructions and a trigger." : pendingDescription);
+    (seed.kind === DETAIL_SEED_KIND.draft
+      ? "Choose instructions and a trigger."
+      : pendingDescription);
   const trigger = triggerSummary(form.schedule, automation?.next_run_at);
   const planHold = useAutomationPlanHold(automation?.task_id ?? null);
   const timing = automation ? automationTimingStatus(automation, trigger, planHold) : null;
@@ -285,17 +301,17 @@ export function AutomationDetail({
             id="automation-detail-title"
             label="Automation name"
             value={form.name}
-            placeholder="Untitled automation"
+            placeholder={UNTITLED_AUTOMATION_NAME}
             onChange={(name) => updateForm({ name })}
             onCommit={() => {
-              if (seed.kind === "existing" && dirty && !saving) void persist({});
+              if (seed.kind === DETAIL_SEED_KIND.existing && dirty && !saving) void persist({});
             }}
             readOnly={builtin}
-            autoFocus={seed.kind === "draft" && !seed.preset}
+            autoFocus={seed.kind === DETAIL_SEED_KIND.draft && !seed.preset}
           />
         }
         actions={
-          seed.kind === "existing" ? (
+          seed.kind === DETAIL_SEED_KIND.existing ? (
             <AutomationDetailActions
               automation={automation}
               busy={Boolean(busy)}
@@ -316,7 +332,7 @@ export function AutomationDetail({
                     unsaved ||
                     Boolean(busy)
               }
-              stopGlyph={canStop && !stopSent && busy !== "stop"}
+              stopGlyph={canStop && !stopSent && busy !== BUSY_ACTION.stop}
               runVisualState={runVisualState}
               runLabel={runLabel}
               onRunOrStop={() => void (canStop ? stop() : run())}
@@ -327,7 +343,6 @@ export function AutomationDetail({
 
       <SurfaceBody>
         <div className="automation-detail__intro">
-          {/* "Writing a short description…" becomes the paragraph: a block swap. */}
           <BlurSwap variant="block" swapKey={summaryText}>
             <p className="automation-detail__summary">{summaryText}</p>
           </BlurSwap>
@@ -353,7 +368,7 @@ export function AutomationDetail({
         {system !== null && (
           <p className="automation-detail__read-only-note">{systemNote(system)}</p>
         )}
-        {seed.kind === "draft" && !form.prompt.trim() && (
+        {seed.kind === DETAIL_SEED_KIND.draft && !form.prompt.trim() && (
           <AutomationTemplates
             templates={templates}
             onPick={(template) => {
@@ -430,11 +445,9 @@ export function AutomationDetail({
         </AnimatePresence>
       </SurfaceBody>
 
-      {/* Changes save as they are picked; only a new automation has something
-        to commit, so only a draft has a footer. */}
-      {seed.kind === "draft" && (
+      {seed.kind === DETAIL_SEED_KIND.draft && (
         <AutomationDraftFoot
-          creating={busy === "create"}
+          creating={busy === BUSY_ACTION.create}
           canCreate={mutable && valid}
           onDiscard={onDiscardDraft}
           onCreate={() => void create()}
@@ -456,7 +469,7 @@ export function AutomationDetail({
 
       <AutomationDeleteDialog
         open={deleteConfirmOpen}
-        deleting={busy === "delete"}
+        deleting={busy === BUSY_ACTION.delete}
         mutable={mutable}
         onCancel={() => setDeleteConfirmOpen(false)}
         onConfirm={() => void remove()}

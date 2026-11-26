@@ -3,7 +3,10 @@ import { CodeWell } from "@/components/ui/CodeWell";
 import { ProseHunkDiff } from "@/components/ui/ProseHunkDiff";
 import { StreamingCode } from "@/components/ui/StreamingCode";
 import { useCodeHighlighter } from "@/hooks/useCodeHighlighter";
-import type { FileChangeApproval } from "@/domain/approval/approvalFileChange";
+import {
+  type FileChangeApproval,
+  FILE_CHANGE_APPROVAL_KIND
+} from "@/domain/approval/approvalFileChange";
 import { Stack } from "@/components/layout/Layout";
 
 export function ApprovalFileChangeDetails({
@@ -14,7 +17,7 @@ export function ApprovalFileChangeDetails({
   return (
     <div className="grid gap-2.5" data-approval-file-change>
       <ApprovalMetaLine where={change.directory} what={change.meta} />
-      {change.kind === "created" ? (
+      {change.kind === FILE_CHANGE_APPROVAL_KIND.created ? (
         <NewFile name={change.name} content={change.content} />
       ) : (
         <ProseHunkDiff patch={change.patch} maxRows={Number.POSITIVE_INFINITY} />

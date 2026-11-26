@@ -2,7 +2,13 @@ import { LIST_ROW } from "@/components/ui/ListRow";
 import { endMarks, type EndKind } from "@/components/ui/lineEnd";
 import "./setup-rows.css";
 
-export type SetupRole = "group" | "child" | "trigger" | "add";
+export const SETUP_ROLE = {
+  group: "group",
+  child: "child",
+  trigger: "trigger",
+  add: "add"
+} as const;
+export type SetupRole = (typeof SETUP_ROLE)[keyof typeof SETUP_ROLE];
 
 export type SetupRowAttributesResult = {
   "data-end"?: EndKind;
@@ -27,7 +33,7 @@ export function setupRowAttributes({
     add: "automation-setup-add"
   }[role];
   return {
-    className: `${LIST_ROW} automation-setup-row ${role === "group" ? "" : "automation-setup-row--child"} ${skin}`,
+    className: `${LIST_ROW} automation-setup-row ${role === SETUP_ROLE.group ? "" : "automation-setup-row--child"} ${skin}`,
     "data-static": fixed ? "" : undefined,
     ...endMarks(chevron ? { kind: "chevron", node: undefined } : undefined)
   };

@@ -1,9 +1,16 @@
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import clsx from "clsx";
+import { CHIP_SIZE, type ChipSize } from "@/components/ui/ChipValues";
 
-type ChipVariant = "ghost" | "filled" | "outline" | "well";
-type ChipTone = "neutral" | "accent" | "ink";
-type ChipSize = "sm" | "md";
+const CHIP_VARIANT = {
+  ghost: "ghost",
+  filled: "filled",
+  outline: "outline",
+  well: "well"
+} as const;
+type ChipVariant = (typeof CHIP_VARIANT)[keyof typeof CHIP_VARIANT];
+const CHIP_TONE = { neutral: "neutral", accent: "accent", ink: "ink" } as const;
+type ChipTone = (typeof CHIP_TONE)[keyof typeof CHIP_TONE];
 
 interface ChipProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children" | "type"> {
   children: ReactNode;
@@ -21,25 +28,26 @@ const sizeClass: Record<ChipSize, string> = {
   md: "h-[var(--control-size-md)] text-[length:var(--text-label)] gap-1.5 rounded-control"
 };
 
-const TEXT_SIDE = { left: "pl-2.5", right: "pr-2.5" } as const;
-const ICON_SIDE = { left: "pl-[7px]", right: "pr-[7px]" } as const;
+type ChipSide = "left" | "right";
+const TEXT_SIDE: Record<ChipSide, string> = { left: "pl-2.5", right: "pr-2.5" };
+const ICON_SIDE: Record<ChipSide, string> = { left: "pl-[7px]", right: "pr-[7px]" };
 
 function styleFor(variant: ChipVariant, tone: ChipTone, active: boolean): string {
-  if (variant === "outline")
+  if (variant === CHIP_VARIANT.outline)
     return "text-muted shadow-[inset_0_0_0_var(--border-width)_var(--line-strong)] hover:bg-fill-hover hover:text-ink";
-  if (variant === "well")
+  if (variant === CHIP_VARIANT.well)
     return "bg-[var(--panel-soft)] text-ink hover:bg-[var(--state-selected-bg)]";
-  if (variant === "filled") {
-    if (tone === "accent" || tone === "ink")
+  if (variant === CHIP_VARIANT.filled) {
+    if (tone === CHIP_TONE.accent || tone === CHIP_TONE.ink)
       return "bg-[var(--badge-solid)] text-[var(--badge-on)]";
     return "bg-surface text-ink border border-line";
   }
   if (!active) {
     return "border border-transparent text-muted hover:bg-fill-hover hover:text-ink";
   }
-  if (tone === "accent")
+  if (tone === CHIP_TONE.accent)
     return "border border-transparent bg-[var(--badge-fill)] text-[var(--badge-ink)] hover:opacity-90";
-  if (tone === "ink") return "border border-transparent bg-ink text-on-ink";
+  if (tone === CHIP_TONE.ink) return "border border-transparent bg-ink text-on-ink";
   return "bg-surface text-ink shadow-[var(--shadow-sm)] border border-line";
 }
 
@@ -48,7 +56,7 @@ export function Chip({
   active = false,
   variant = "ghost",
   tone = "neutral",
-  size = "sm",
+  size = CHIP_SIZE.sm,
   leading,
   trailing,
   disabled,

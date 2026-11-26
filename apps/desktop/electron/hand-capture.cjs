@@ -1,5 +1,3 @@
-// Electron's globalShortcut cannot register a modifier-only chord, so a native helper watches the modifier flags.
-
 const path = require("node:path");
 const os = require("node:os");
 const fs = require("node:fs/promises");
@@ -7,12 +5,34 @@ const { randomUUID } = require("node:crypto");
 const { spawn, execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const { createInterface } = require("node:readline");
-const { errorMessage, errorText, fieldOf, isRecord, parseJsonText } = require("./unknown.cjs");
+const {
+  errorMessage,
+  errorText,
+  fieldOf,
+  isOneOf,
+  isRecord,
+  parseJsonText
+} = require("./unknown.cjs");
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
+const { SYSTEM_PERMISSION_STATUS } = require("./system-permission-values.cjs");
 
 const MAX_SIDE = 1600;
 const WATCH_RESTART_MS = 5_000;
 const BOTH_COMMAND_SHORTCUT = "Shift+BothCommand";
+const HAND_CAPTURE_KIND = Object.freeze({
+  captured: "captured",
+  permissionNeeded: "permission-needed",
+  noWindow: "no-window",
+  failed: "failed"
+});
+const WATCH_SIGNAL = Object.freeze({
+  ready: "ready",
+  down: "down",
+  up: "up",
+  unavailable: "unavailable"
+});
+const WATCH_SIGNALS = new Set(Object.values(WATCH_SIGNAL));
+const FRONT_WINDOW_KIND = Object.freeze({ window: "window" });
 
 /** @typedef {"granted" | "denied" | "notDetermined" | "unavailable"} ScreenAccess */
 /** @typedef {"ready" | "down" | "up" | "unavailable"} WatchSignal */
@@ -27,14 +47,12 @@ const BOTH_COMMAND_SHORTCUT = "Shift+BothCommand";
 /** @param {string} line @returns {WatchSignal | undefined} */
 function parseWatchLine(line) {
   const word = line.trim();
-  return word === "ready" || word === "down" || word === "up" || word === "unavailable"
-    ? word
-    : undefined;
+  return isOneOf(WATCH_SIGNALS, word) ? word : undefined;
 }
 
 /** @param {unknown} value @returns {FrontWindow | undefined} */
 function parseFrontWindow(value) {
-  if (!isRecord(value) || fieldOf(value, "kind") !== "window") return undefined;
+  if (!isRecord(value) || fieldOf(value, "kind") !== FRONT_WINDOW_KIND.window) return undefined;
   const windowId = fieldOf(value, "windowId");
   const appName = fieldOf(value, "appName");
   if (typeof windowId !== "number" || !Number.isInteger(windowId) || windowId <= 0)
@@ -42,19 +60,17 @@ function parseFrontWindow(value) {
   return { windowId, appName: typeof appName === "string" ? appName : "" };
 }
 
+/** @type {ReadonlyMap<string, ScreenAccess>} */
+const SCREEN_ACCESS_BY_STATUS = new Map([
+  ["granted", SYSTEM_PERMISSION_STATUS.granted],
+  ["denied", SYSTEM_PERMISSION_STATUS.denied],
+  ["restricted", SYSTEM_PERMISSION_STATUS.denied],
+  ["not-determined", SYSTEM_PERMISSION_STATUS.notDetermined]
+]);
+
 /** @param {string} status @returns {ScreenAccess} */
 function screenAccessOf(status) {
-  switch (status) {
-    case "granted":
-      return "granted";
-    case "denied":
-    case "restricted":
-      return "denied";
-    case "not-determined":
-      return "notDetermined";
-    default:
-      return "unavailable";
-  }
+  return SCREEN_ACCESS_BY_STATUS.get(status) ?? SYSTEM_PERMISSION_STATUS.unavailable;
 }
 
 /** @param {string} file @param {string[]} args */
@@ -92,9 +108,9 @@ function createHandCapture({ binary, systemPreferences, onPressed, globalShortcu
     if (child.stdout)
       createInterface({ input: child.stdout }).on("line", (line) => {
         const signal = parseWatchLine(line);
-        if (signal === "ready") ready = true;
-        else if (signal === "down") onPressed();
-        else if (signal === "unavailable") warn("the modifier monitor is unavailable");
+        if (signal === WATCH_SIGNAL.ready) ready = true;
+        else if (signal === WATCH_SIGNAL.down) onPressed();
+        else if (signal === WATCH_SIGNAL.unavailable) warn("the modifier monitor is unavailable");
       });
     child.on("error", (error) => warn(`helper failed: ${error.message}`));
     child.on("exit", () => {
@@ -153,8 +169,8 @@ function createHandCapture({ binary, systemPreferences, onPressed, globalShortcu
   /** @returns {Promise<HandCaptureResult>} */
   const capture = async () => {
     const access = screenAccess();
-    if (access !== "granted") {
-      if (access === "notDetermined") await requestScreenAccess();
+    if (access !== SYSTEM_PERMISSION_STATUS.granted) {
+      if (access === SYSTEM_PERMISSION_STATUS.notDetermined) await requestScreenAccess();
       return { kind: "permission-needed", access: screenAccess() };
     }
     /** @type {FrontWindow | undefined} */
@@ -213,6 +229,7 @@ function createHandCapture({ binary, systemPreferences, onPressed, globalShortcu
 }
 
 module.exports = {
+  HAND_CAPTURE_KIND,
   createHandCapture,
   screenAccessOf
 };

@@ -5,6 +5,7 @@ import type { ComputerStatus } from "@arden-hq/protocol/computer";
 import { attempt } from "@arden-hq/std/attempt";
 import { changeComputerControl, readComputerStatus } from "@/api/computer";
 import { userErrorText } from "@/lib/format/userErrorText";
+import { COMPUTER_STATUS_MODE } from "@/lib/protocolValues/computer";
 
 export interface ComputerControlState {
   status: ComputerStatus | undefined;
@@ -40,8 +41,10 @@ export function useComputerControl(): ComputerControlState {
     });
   };
   const change = () =>
-    perform(() => changeComputerControl(status?.mode === "paused" ? "resume" : "pause"));
-  const action = status?.mode === "paused" ? "Give back" : "Take control";
+    perform(() =>
+      changeComputerControl(status?.mode === COMPUTER_STATUS_MODE.paused ? "resume" : "pause")
+    );
+  const action = status?.mode === COMPUTER_STATUS_MODE.paused ? "Give back" : "Take control";
   return {
     status,
     error: error ?? undefined,

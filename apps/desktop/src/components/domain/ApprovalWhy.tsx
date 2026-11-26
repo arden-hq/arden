@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { HelpCircle } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
+import { KEY } from "@/lib/dom/keys";
 
 export function ApprovalWhy({ why }: { why: string | undefined }): React.JSX.Element | null {
   const [pinned, setPinned] = useState(false);
@@ -16,7 +17,7 @@ export function ApprovalWhy({ why }: { why: string | undefined }): React.JSX.Ele
       tooltipOpen={pinned}
       onClick={() => setPinned((open) => !open)}
       onKeyDown={(event) => {
-        if (event.key === "Escape") setPinned(false);
+        if (event.key === KEY.escape) setPinned(false);
       }}
       onBlur={() => setPinned(false)}
     >

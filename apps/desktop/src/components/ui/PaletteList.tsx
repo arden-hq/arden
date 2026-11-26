@@ -4,8 +4,8 @@ import { ListRow } from "@/components/ui/ListRow";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { useScrollFade } from "@/components/ui/scrollFade";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
+import { KEY } from "@/lib/dom/keys";
 
-/** What one result row shows: the shared ListRow parts. */
 export interface PaletteListRow {
   readonly lead?: ReactNode;
   readonly label: ReactNode;
@@ -13,9 +13,6 @@ export interface PaletteListRow {
   readonly meta?: ReactNode;
 }
 
-/** The search line and keyboard-driven result list of a Palette: arrows move the
- * highlight (stopping at the ends), Enter or a click opens the highlighted row, and
- * the input is a combobox over a listbox of options for screen readers. */
 export function PaletteList<T>({
   label,
   placeholder,
@@ -40,9 +37,7 @@ export function PaletteList<T>({
   readonly itemKey: (item: T) => string;
   readonly row: (item: T) => PaletteListRow;
   readonly onOpen: (item: T) => void;
-  /** Shown in place of the rows when there are none. */
   readonly empty?: ReactNode;
-  /** Shown after the rows. */
   readonly foot?: ReactNode;
 }): React.JSX.Element {
   const [highlighted, setHighlighted] = useState(0);
@@ -76,13 +71,13 @@ export function PaletteList<T>({
             "aria-activedescendant": current === undefined ? undefined : optionId(current),
             spellCheck: false,
             onKeyDown: (event) => {
-              if (event.key === "ArrowDown") {
+              if (event.key === KEY.arrowDown) {
                 event.preventDefault();
                 setHighlighted(Math.min(active + 1, Math.max(0, items.length - 1)));
-              } else if (event.key === "ArrowUp") {
+              } else if (event.key === KEY.arrowUp) {
                 event.preventDefault();
                 setHighlighted(Math.max(active - 1, 0));
-              } else if (event.key === "Enter") {
+              } else if (event.key === KEY.enter) {
                 event.preventDefault();
                 if (current !== undefined) onOpen(current);
               }

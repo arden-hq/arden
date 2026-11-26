@@ -20,8 +20,9 @@ import { passwordKey, secretNameShown, siteLabel } from "@/features/settings/lib
 import { addressesShown } from "@/domain/vault/vaultKeys";
 import { contactSub } from "@/domain/vault/vaultContacts";
 import { SettingsDataRow, SettingsError, SettingsSkeleton } from "./SettingsPage";
+import { CHAT_MODEL_ENDPOINT_AUTH_KIND } from "@/lib/protocolValues/model-endpoints";
+import { DIALOG_MODE } from "@/features/settings/lib/dialogMode";
 
-/** Settings → Vault: what Arden keeps for you. Passwords, keys, cards and contact details. */
 export function VaultTab(): React.JSX.Element {
   return (
     <>
@@ -33,10 +34,6 @@ export function VaultTab(): React.JSX.Element {
   );
 }
 
-/**
- * One Vault section: its saved rows, then the Add row. While the list is read it shows one
- * skeleton row and a skeleton for Add; when the read fails, only the error with Retry.
- */
 function VaultSection({
   failed,
   loading,
@@ -45,7 +42,6 @@ function VaultSection({
   onRetry,
   children
 }: {
-  /** "the passwords": what the error says it could not list. */
   failed: string | undefined;
   loading: boolean;
   addLabel: string;
@@ -91,21 +87,15 @@ function VaultSection({
   );
 }
 
-/** A saved row's end: when it was saved. */
 const savedCell = (savedAt: string | undefined) =>
   savedAt === undefined ? null : (
     <span className="settings-recipe-where">{`Saved ${formatRelativePastAgo(savedAt)}`}</span>
   );
 
-/** Which dialog a section has open: a new item, or the saved one its row named. */
 type ItemDialogTarget<Saved> =
   | { readonly kind: "add" }
   | { readonly kind: "edit"; readonly saved: Saved };
 
-/**
- * One section's dialog: which one is open, and a key that is new each time one opens, so a
- * closing dialog keeps its look while it leaves and a late close never shuts one opened since.
- */
 function useItemDialog<Saved>() {
   const [dialog, setDialog] = useState<{
     target: ItemDialogTarget<Saved>;
@@ -148,7 +138,7 @@ function PasswordsSection() {
         ))}
       </VaultSection>
       {dialog !== undefined &&
-        (dialog.target.kind === "add" ? (
+        (dialog.target.kind === DIALOG_MODE.add ? (
           <AddPasswordDialog
             key={dialog.key}
             open={dialog.open}
@@ -170,7 +160,6 @@ function PasswordsSection() {
 
 const readKeys = (): Promise<SavedVaultKey[]> => vaultBridge().listKeys();
 
-/** A model server's key, as the Keys section lists it: Arden's own, never offered to the agent. */
 interface ModelServerKey {
   readonly id: string;
   readonly title: string;
@@ -182,7 +171,7 @@ const readModelServerKeys = async (): Promise<ModelServerKey[]> => {
     endpoint === null ? [] : [{ id: endpoint.kind, title: siteLabel(endpoint.baseUrl) }]
   );
   const chat = endpoints.chat
-    .filter((server) => server.auth.kind === "bearer")
+    .filter((server) => server.auth.kind === CHAT_MODEL_ENDPOINT_AUTH_KIND.bearer)
     .map((server) => ({ id: `chat:${server.id}`, title: server.group }));
   return [...chat, ...own];
 };
@@ -224,7 +213,7 @@ function KeysSection() {
         ))}
       </VaultSection>
       {dialog !== undefined &&
-        (dialog.target.kind === "add" ? (
+        (dialog.target.kind === DIALOG_MODE.add ? (
           <AddKeyDialog
             key={dialog.key}
             open={dialog.open}
@@ -275,7 +264,7 @@ function CardsSection() {
         <CardDialog
           key={dialog.key}
           open={dialog.open}
-          {...(dialog.target.kind === "edit" ? { saved: dialog.target.saved } : {})}
+          {...(dialog.target.kind === DIALOG_MODE.edit ? { saved: dialog.target.saved } : {})}
           onClose={() => close(dialog.key)}
           onChanged={reread}
         />
@@ -315,7 +304,7 @@ function ContactsSection() {
         <ContactDialog
           key={dialog.key}
           open={dialog.open}
-          {...(dialog.target.kind === "edit" ? { saved: dialog.target.saved } : {})}
+          {...(dialog.target.kind === DIALOG_MODE.edit ? { saved: dialog.target.saved } : {})}
           onClose={() => close(dialog.key)}
           onChanged={reread}
         />

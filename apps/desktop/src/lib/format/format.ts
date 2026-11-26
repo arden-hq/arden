@@ -1,10 +1,12 @@
 import { compactSpan, formatClock, relativeLabel, spanWords } from "@arden-hq/std/time";
 
+const RELATIVE_PAST_NOW = "now";
+
 export function formatRelativePast(value: string): string {
   const at = new Date(value).getTime();
   if (Number.isNaN(at)) return "";
   const delta = Date.now() - at;
-  return delta < 60_000 ? "now" : compactSpan(delta);
+  return delta < 60_000 ? RELATIVE_PAST_NOW : compactSpan(delta);
 }
 
 export function formatRelativeUntil(value: string): string {
@@ -19,7 +21,7 @@ export function formatRelativeFromNow(value: string): string {
 
 export function formatRelativePastAgo(value: string): string {
   const past = formatRelativePast(value);
-  return past === "now" ? "just now" : `${past} ago`;
+  return past === RELATIVE_PAST_NOW ? "just now" : `${past} ago`;
 }
 
 export function formatPastInWords(value: string): string {

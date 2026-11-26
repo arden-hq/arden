@@ -217,9 +217,9 @@ export function SettingsLink({
   onClick: () => void;
 }): React.JSX.Element {
   return (
-    <button type="button" className="settings-link" onClick={onClick}>
+    <Button variant="bare" className="settings-link" onClick={onClick}>
       {children}
-    </button>
+    </Button>
   );
 }
 

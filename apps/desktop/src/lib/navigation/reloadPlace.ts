@@ -1,4 +1,5 @@
 import { readStored, sessionArea, writeStored } from "@/lib/data/storage";
+import { NAVIGATION_TIMING_TYPE } from "@/lib/desktop/bridgeValues";
 
 const PLACE_KEY = "arden:reload-place";
 const RESTORED_KEY = "arden:reload-place-restored-at";
@@ -35,7 +36,9 @@ export function takeReloadPlace(now = Date.now()): string | undefined {
 function isReload(): boolean {
   try {
     const [entry] = performance.getEntriesByType("navigation");
-    return entry instanceof PerformanceNavigationTiming && entry.type === "reload";
+    return (
+      entry instanceof PerformanceNavigationTiming && entry.type === NAVIGATION_TIMING_TYPE.reload
+    );
   } catch {
     return false;
   }

@@ -12,11 +12,12 @@ import { TaskStateGlyph } from "@/components/domain/TaskStateGlyph";
 import { Plus } from "@/components/icons";
 import { Disclosure } from "@/components/ui/Disclosure";
 import { ICON } from "@/lib/theme/icons";
-import { STATE_LABEL, stateOf } from "@/domain/work/workState";
+import { STATE_LABEL, stateOf, WORK_STATE } from "@/domain/work/workState";
 import { useQuestionScope } from "@/stores/questions";
 import { useHeldForOutage } from "@/lib/desktop/serviceScreen";
 import { useStore } from "@/stores";
 import { openTaskPeek } from "@/stores/tasks";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 function SpaceStatusFailure({ title, onRetry }: { title: string; onRetry: () => void }) {
   return (
@@ -49,7 +50,7 @@ export function SpaceHomeStatus({
 }): React.JSX.Element | null {
   const { phase, retry } = useQuestionScope({ space_id: spaceKey });
   const spaceHeld = useHeldForOutage({ failed: coldFailure || refreshFailed, retry: onRetry });
-  const questionsHeld = useHeldForOutage({ failed: phase === "error", retry });
+  const questionsHeld = useHeldForOutage({ failed: phase === LOAD_PHASE.error, retry });
 
   if (!loaded) {
     return coldFailure && !spaceHeld ? (
@@ -61,7 +62,9 @@ export function SpaceHomeStatus({
       {refreshFailed && !spaceHeld && (
         <SpaceStatusFailure title="Couldn’t update this Space." onRetry={onRetry} />
       )}
-      {phase === "error" && !questionsHeld && <LoadFailure kind="questions" onRetry={retry} />}
+      {phase === LOAD_PHASE.error && !questionsHeld && (
+        <LoadFailure kind="questions" onRetry={retry} />
+      )}
     </>
   );
 }
@@ -142,15 +145,15 @@ function SpaceTaskRow({ item, onOpen }: { readonly item: SpaceTask; readonly onO
         lead={<TaskStateGlyph state={state} />}
         label={item.text}
         meta={
-          state === "needs_you" || state === "waiting" ? (
+          state === WORK_STATE.needsYou || state === WORK_STATE.waiting ? (
             <StatusMark kind="word" tone="warn">
               {STATE_LABEL[state]}
             </StatusMark>
           ) : (
-            state !== "open" && STATE_LABEL[state]
+            state !== WORK_STATE.open && STATE_LABEL[state]
           )
         }
-        {...preview.triggerProps}
+        bind={preview.triggerProps}
         onClick={onOpen}
       />
       {preview.card}

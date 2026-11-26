@@ -1,17 +1,26 @@
+import { ExternalLink } from "@/components/ui/ExternalLink";
+import type { ValueTable } from "@/lib/valueTable";
 import { ICON } from "@/lib/theme/icons";
 import { useState, type ReactNode } from "react";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { FirstRunColumn, FirstRunPage } from "@/components/layout/OnboardingLayout";
 import "@/features/onboarding/onboarding.css";
 import { AiBrain01, Monitor, ShieldCheck } from "@/components/icons";
-import { codexBridge, linksBridge } from "@/lib/desktop/bridge";
+import { codexBridge } from "@/lib/desktop/bridge";
 import { useStore } from "@/stores";
 import type { OnboardingStep } from "@/stores/pref-types";
 import { ChatGptStep } from "@/features/onboarding/components/ChatGptStep";
 import { ModelsStep } from "@/features/onboarding/components/ModelsStep";
 import { PrimaryAction } from "@/features/onboarding/components/FirstRunParts";
+import { CODEX_AUTH_STATE } from "@/lib/desktop/bridgeValues";
 
 type FirstRunStep = Exclude<OnboardingStep, "kickoff" | "done">;
+
+const FIRST_RUN_STEP: ValueTable<FirstRunStep> = {
+  models: "models",
+  chatgpt: "chatgpt",
+  privacy: "privacy"
+};
 
 const PRIVACY_POLICY_URL = "https://fromarden.com/privacy";
 
@@ -19,8 +28,6 @@ export function FirstRun({ step }: { readonly step: FirstRunStep }): React.JSX.E
   const known = useExistingInstallCheck(step);
   return (
     <div className="first-run scroll-frame">
-      {/* One page element while the install check runs and after, so the
-          edge stays on the box that scrolls. */}
       <FirstRunPage known={known}>
         {known && (
           <FirstRunColumn key={step}>
@@ -34,11 +41,11 @@ export function FirstRun({ step }: { readonly step: FirstRunStep }): React.JSX.E
 
 function StepBody({ step }: { readonly step: FirstRunStep }) {
   switch (step) {
-    case "privacy":
+    case FIRST_RUN_STEP.privacy:
       return <PrivacyStep />;
-    case "chatgpt":
+    case FIRST_RUN_STEP.chatgpt:
       return <ChatGptStep />;
-    case "models":
+    case FIRST_RUN_STEP.models:
       return <ModelsStep />;
   }
 }
@@ -68,16 +75,9 @@ function PrivacyStep() {
         <div className="first-run__slot">
           <PrimaryAction onActivate={next}>Continue</PrimaryAction>
         </div>
-        <a
-          href={PRIVACY_POLICY_URL}
-          className="first-run__link"
-          onClick={(event) => {
-            event.preventDefault();
-            void linksBridge().openExternal(PRIVACY_POLICY_URL);
-          }}
-        >
+        <ExternalLink href={PRIVACY_POLICY_URL} className="first-run__link">
           Privacy policy
-        </a>
+        </ExternalLink>
       </div>
     </>
   );
@@ -94,15 +94,15 @@ function Fact({ icon, children }: { readonly icon: ReactNode; readonly children:
 
 function useExistingInstallCheck(step: FirstRunStep): boolean {
   const setPref = useStore((s) => s.setPref);
-  const [known, setKnown] = useState(step !== "privacy");
+  const [known, setKnown] = useState(step !== FIRST_RUN_STEP.privacy);
   useAsyncWork(
     (signal) => {
-      if (step !== "privacy") return;
+      if (step !== FIRST_RUN_STEP.privacy) return;
       return codexBridge()
         .status()
         .then((status) => {
           if (signal.aborted) return;
-          if (status.state === "connected") setPref("onboarding", "done");
+          if (status.state === CODEX_AUTH_STATE.connected) setPref("onboarding", "done");
           else setKnown(true);
         })
         .catch(() => {

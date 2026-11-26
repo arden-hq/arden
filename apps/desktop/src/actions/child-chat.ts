@@ -1,4 +1,5 @@
 import { archiveSessionApi, permanentlyDeleteSessionApi, branchSessionApi } from "@/api/sessions";
+import { RUN_APPROVAL_ACTION } from "@/lib/protocolValues/runs";
 import { hideToast, showNotice } from "@/lib/toast/toast";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { isApiStatus } from "@/api/core";
@@ -6,10 +7,11 @@ import { getState } from "@/stores";
 import { refreshSessionSync } from "@/session-sync/client";
 import { sendSessionChatMessage } from "@/actions/session-chat";
 import { getChatHistoryApi } from "@/api/chat";
+import { CHILD_CHAT_PHASE } from "@/stores/peek-types";
 
 export function openChildChatDraft(): void {
   const state = getState();
-  if (state.childChatDraft?.phase === "closing") {
+  if (state.childChatDraft?.phase === CHILD_CHAT_PHASE.closing) {
     void closeChildChatDraft().then(openChildChatDraft).catch(reportCloseFailure);
     return;
   }
@@ -47,17 +49,18 @@ async function submitChildChatDraft(): Promise<void> {
   const draft = state.childChatDraft;
   if (
     !draft ||
-    draft.phase === "open" ||
-    draft.phase === "closing" ||
-    draft.phase === "sending" ||
+    draft.phase === CHILD_CHAT_PHASE.open ||
+    draft.phase === CHILD_CHAT_PHASE.closing ||
+    draft.phase === CHILD_CHAT_PHASE.sending ||
     !draft.text.trim()
   )
     return;
-  const clientId = draft.phase === "retry" ? draft.clientId : crypto.randomUUID();
-  const submittedText = draft.phase === "retry" ? draft.submittedText : draft.text.trim();
+  const clientId = draft.phase === CHILD_CHAT_PHASE.retry ? draft.clientId : crypto.randomUUID();
+  const submittedText =
+    draft.phase === CHILD_CHAT_PHASE.retry ? draft.submittedText : draft.text.trim();
   const approvalMode = "ask";
   state.setChildChatDraft({ ...draft, phase: "sending", clientId, submittedText, approvalMode });
-  if (getState().childChatDraft?.phase !== "sending")
+  if (getState().childChatDraft?.phase !== CHILD_CHAT_PHASE.sending)
     throw new Error("Could not save side chat state");
 
   try {
@@ -73,12 +76,12 @@ async function submitChildChatDraft(): Promise<void> {
       getState().setChildChatDraft({ ...currentDraft, sessionId: childSessionId });
     }
 
-    if (getState().childChatDraft?.phase === "closing") return;
+    if (getState().childChatDraft?.phase === CHILD_CHAT_PHASE.closing) return;
     await sendSessionChatMessage(childSessionId, submittedText, { clientId, approvalMode });
     refreshSessionSync({ sessionId: childSessionId });
     if (
       getState().childChatDraft?.requestId === draft.requestId &&
-      getState().childChatDraft?.phase !== "closing"
+      getState().childChatDraft?.phase !== CHILD_CHAT_PHASE.closing
     ) {
       getState().setChildChatDraft({
         sourceSessionId: draft.sourceSessionId,
@@ -89,7 +92,10 @@ async function submitChildChatDraft(): Promise<void> {
     }
   } finally {
     const currentDraft = getState().childChatDraft;
-    if (currentDraft?.requestId === draft.requestId && currentDraft.phase === "sending") {
+    if (
+      currentDraft?.requestId === draft.requestId &&
+      currentDraft.phase === CHILD_CHAT_PHASE.sending
+    ) {
       getState().setChildChatDraft({ ...currentDraft, phase: "retry" });
     }
   }
@@ -128,14 +134,14 @@ async function closeChildChatDraft(): Promise<void> {
 async function deleteChildChatDraft(): Promise<void> {
   const draft = getState().childChatDraft;
   if (!draft) return;
-  if (draft.phase !== "editing") {
+  if (draft.phase !== CHILD_CHAT_PHASE.editing) {
     getState().setChildChatDraft({
       sourceSessionId: draft.sourceSessionId,
       requestId: draft.requestId,
       phase: "closing",
       sessionId: draft.sessionId
     });
-    if (getState().childChatDraft?.phase !== "closing")
+    if (getState().childChatDraft?.phase !== CHILD_CHAT_PHASE.closing)
       throw new Error("Could not save side chat state");
     await pendingSend?.catch(() => undefined);
     const current = getState().childChatDraft;
@@ -159,7 +165,9 @@ async function deleteChildChatDraft(): Promise<void> {
       return null;
     });
     if (
-      !history?.runtime.pending_approvals.some((approval) => approval.action === "verify_outcome")
+      !history?.runtime.pending_approvals.some(
+        (approval) => approval.action === RUN_APPROVAL_ACTION.verifyOutcome
+      )
     )
       await permanentlyDeleteSessionApi(sessionId, { stop: true }).catch(ignoreMissing);
     getState().setSessions(

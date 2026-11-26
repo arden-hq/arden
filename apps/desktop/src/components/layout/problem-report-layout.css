@@ -3,10 +3,10 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .problem-report-layout > form > h4 {
-  margin: 0;
+  margin-block: 0;
 }
 .problem-report-layout > form > .problem-sheet__sub {
-  margin: 0;
+  margin-block: 0;
   padding-block: var(--space-1) var(--space-4);
 }
 .problem-report-layout > form > .problem-sheet__label {

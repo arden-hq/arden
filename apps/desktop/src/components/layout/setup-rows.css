@@ -267,7 +267,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
 }
 .automation-setup-row[data-end="value"] > .list-row__end {
-  margin-inline-start: 0;
+  --row-end-start: 0px;
 }
 .automation-setup-add .automation-setup-row__label b {
   color: var(--muted);
@@ -293,6 +293,6 @@
 }
 
 .automation-setup-row > .list-row__end {
-  margin-inline-start: 0;
+  --row-end-start: 0px;
   justify-self: end;
 }

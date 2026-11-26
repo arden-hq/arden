@@ -1,12 +1,7 @@
 const crypto = require("node:crypto");
 const { cardSafeFields, expiryCurrent, readCard, readCardChange } = require("./vendor/std.cjs");
+const { isStdReadOk } = require("./std-values.cjs");
 
-/**
- * The vault document that holds payment cards. The number and the security code are stored here,
- * encrypted with the rest of the vault, and never leave the main process: the engine's broker may
- * not read or write the document, `list` returns the safe fields only, and only the guarded card
- * fill reads a value (`resolve`).
- */
 const VAULT_CARDS_DOCUMENT_KEY = "vault-cards";
 const TARGET = Object.freeze({ documentKey: VAULT_CARDS_DOCUMENT_KEY, binding: "vault-cards.v1" });
 const FORMAT_VERSION = 1;
@@ -61,7 +56,6 @@ function parseDocument(document) {
       Number(year) > 2200
     )
       throw new VaultCardError(UNREADABLE);
-    // Read with the rules of a new card as of its own expiry month: a saved card may run out.
     const read = readCard(
       {
         number: stored.number,
@@ -73,7 +67,7 @@ function parseDocument(document) {
       new Date(Number(year), Number(month) - 1, 1)
     );
     if (
-      read.kind !== "ok" ||
+      !isStdReadOk(read) ||
       Object.keys(stored).some(
         (field) =>
           !["number", "expiry", "securityCode", "nameOnCard", "billingContactId"].includes(field)
@@ -97,11 +91,7 @@ const entryOf = (saved) => ({
   savedAt: saved.savedAt
 });
 
-/**
- * Payment cards: added from the Vault page only, edited without the number or the security code,
- * listed by their safe fields.
- * @param {{ vault: VaultCardStorage, now?: () => Date, newId?: () => string }} options
- */
+/** @param {{ vault: VaultCardStorage, now?: () => Date, newId?: () => string }} options */
 function createVaultCards({
   vault,
   now = () => new Date(),
@@ -128,13 +118,12 @@ function createVaultCards({
   const write = (cards) => vault.writeDocument(TARGET, { version: FORMAT_VERSION, cards });
 
   /**
-   * Adds a card. A number already saved is not added again: the answer is "exists".
    * @param {unknown} input
    * @returns {Promise<"saved" | "exists">}
    */
   async function add(input) {
     const checked = readCard(isRecord(input) ? input : {}, now());
-    if (checked.kind !== "ok")
+    if (!isStdReadOk(checked))
       throw new VaultCardError(`Card refused: ${Object.keys(checked.issues).join(", ")}`);
     return exclusive(async () => {
       const cards = await read();
@@ -147,8 +136,6 @@ function createVaultCards({
   }
 
   /**
-   * Changes a saved card's expiry, name on card and billing address. The number and the security
-   * code stay as saved.
    * @param {unknown} id @param {unknown} input
    * @returns {Promise<"saved">}
    */
@@ -156,7 +143,7 @@ function createVaultCards({
     if (typeof id !== "string" || !CARD_ID.test(id))
       throw new VaultCardError("There is no saved card to change");
     const checked = readCardChange(isRecord(input) ? input : {}, now());
-    if (checked.kind !== "ok")
+    if (!isStdReadOk(checked))
       throw new VaultCardError(`Card refused: ${Object.keys(checked.issues).join(", ")}`);
     return exclusive(async () => {
       const cards = await read();
@@ -180,7 +167,6 @@ function createVaultCards({
   }
 
   /**
-   * One card's number and security code, for the guarded fill only. An expired card is not given.
    * @param {unknown} id
    * @returns {Promise<{ entry: VaultCardEntry, card: CardDetails } | undefined>}
    */

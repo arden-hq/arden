@@ -12,6 +12,12 @@ import {
 } from "react";
 import { AnimatePresence, useIsPresent } from "motion/react";
 import { useMergedRef } from "@/hooks/useMergedRef";
+import {
+  CSS_COLUMN_GAP,
+  CSS_DISPLAY,
+  CSS_GRID_LINE,
+  CSS_GRID_TEMPLATE_COLUMNS
+} from "@/lib/dom/cssValues";
 
 interface PoppedBox {
   readonly width: number;
@@ -23,8 +29,6 @@ interface PoppedBox {
 
 const PINNED = ["position", "width", "height", "left", "top"] as const;
 
-/** Reads the leaving child's box before React mutates the DOM: the snapshot
- *  lifecycle is the only point where it still stands where it did. */
 class PopMeasure extends Component<{
   present: boolean;
   node: RefObject<HTMLElement | null>;
@@ -39,18 +43,20 @@ class PopMeasure extends Component<{
       const columnOwner =
         parent &&
         style.gridTemplateColumns.startsWith("subgrid") &&
-        style.gridColumnStart === "1" &&
-        style.gridColumnEnd === "-1"
+        style.gridColumnStart === CSS_GRID_LINE.first &&
+        style.gridColumnEnd === CSS_GRID_LINE.last
           ? getComputedStyle(parent)
           : undefined;
       const columns =
         columnOwner &&
-        (columnOwner.display === "grid" || columnOwner.display === "inline-grid") &&
-        columnOwner.gridTemplateColumns !== "none" &&
+        (columnOwner.display === CSS_DISPLAY.grid ||
+          columnOwner.display === CSS_DISPLAY.inlineGrid) &&
+        columnOwner.gridTemplateColumns !== CSS_GRID_TEMPLATE_COLUMNS.none &&
         !columnOwner.gridTemplateColumns.startsWith("subgrid")
           ? {
               template: columnOwner.gridTemplateColumns,
-              gap: style.columnGap === "normal" ? columnOwner.columnGap : style.columnGap
+              gap:
+                style.columnGap === CSS_COLUMN_GAP.normal ? columnOwner.columnGap : style.columnGap
             }
           : undefined;
       this.props.box.current = {
@@ -106,13 +112,6 @@ function PopChild({ children }: { children: ReactElement<{ ref?: Ref<HTMLElement
   );
 }
 
-/**
- * AnimatePresence in its popLayout sense: a leaving child is taken out of flow
- * at the box it had while it animates out, and what replaces it lays out as if
- * it were gone. Motion's own popLayout pins the child with a `<style>` it adds
- * to `<head>` and removes when the exit ends, and each of those restyles the
- * whole window (two passes over ~1,200 elements per chat switch).
- */
 export function PopPresence({
   children,
   initial = false

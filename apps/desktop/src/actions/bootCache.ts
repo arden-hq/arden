@@ -5,17 +5,15 @@ import { readStored, writeStored } from "@/lib/data/storage";
 import { after, type Cancel } from "@/lib/dom/schedule";
 import { getState, useStore } from "@/stores";
 
-const KEYS = {
-  sessions: "arden.boot.sessions.v1",
-  overview: "arden.boot.spacesOverview.v2"
-} as const;
+const SESSIONS_KEY = "arden.boot.sessions.v1";
+const OVERVIEW_KEY = "arden.boot.spacesOverview.v2";
 const WRITE_DELAY_MS = 1_000;
 
 export function paintBootCache(): void {
   const state = getState();
-  const sessions = readStored(KEYS.sessions, sessionDecoders.listResponse);
+  const sessions = readStored(SESSIONS_KEY, sessionDecoders.listResponse);
   if (sessions && state.sessions.length === 0) state.setSessions([...sessions.sessions]);
-  const overview = readStored(KEYS.overview, spaceDecoders.overview);
+  const overview = readStored(OVERVIEW_KEY, spaceDecoders.overview);
   if (overview && !state.spaces.overview) state.spacesOverviewLoaded(overview);
 }
 
@@ -27,11 +25,11 @@ export function persistBootCache(): () => void {
     cancelWrite?.();
     cancelWrite = after(WRITE_DELAY_MS, () => {
       const state = getState();
-      write(KEYS.sessions, {
+      write(SESSIONS_KEY, {
         sessions: state.sessions.slice(0, SESSION_FIRST_PAGE_SIZE),
         next_cursor: null
       });
-      if (state.spaces.overview) write(KEYS.overview, state.spaces.overview);
+      if (state.spaces.overview) write(OVERVIEW_KEY, state.spaces.overview);
     });
   });
   return () => {

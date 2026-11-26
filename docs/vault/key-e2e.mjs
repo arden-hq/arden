@@ -1,16 +1,3 @@
-// Vault step 2, end to end on the real dev app with a throwaway profile. No real service and no
-// real key: a scripted local model server stands in for the model, and two local echo servers
-// stand in for the service (one on the key's listed address, one elsewhere).
-//
-//   cd apps/desktop && bun run dev --ephemeral --remote-debugging-port=9334   (in another shell)
-//   node docs/vault/key-e2e.mjs 9334 <output folder>
-//
-// It saves a test key "Todoist" bound to the listed echo server through the app's own Vault
-// bridge, adds the scripted model server, opens a chat on it and sends one message. The scripted
-// model then calls vault_list, vault_use_key (the card is answered Allow once, as its button does)
-// and one exec_command that prints the variable, sends it to both echo servers and prints a file
-// that holds the real test value. It checks that the listed server got the real value, the other
-// only the fake, and that nothing the agent read holds the real value.
 import { execFile } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -21,8 +8,10 @@ import path from "node:path";
 const PORT = Number(process.argv[2] ?? 9334);
 const OUT = path.resolve(process.argv[3] ?? mkdtempSync(path.join(tmpdir(), "arden-key-e2e-")));
 const TEST_VALUE = `tdk_e2eTEST${Date.now()}abcdefXYZ`;
-// A model id is on one server only: a fresh one each run.
-const MODEL = `fake-agent-${Date.now()}`;
+const MODEL_ID_UNIQUE_TO_THIS_RUN = `fake-agent-${Date.now()}`;
+const NEVER_ASK_CHAT_MARKER = "ALLOW MODE CHECK";
+const START_THE_APP_FIRST =
+  "start the dev app first: cd apps/desktop && bun run dev --ephemeral --remote-debugging-port=9334, then node docs/vault/key-e2e.mjs 9334 <output folder>";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const results = [];
 const check = (name, pass, detail = "") => {
@@ -30,7 +19,6 @@ const check = (name, pass, detail = "") => {
   console.log(`${pass ? "PASS" : "FAIL"} ${name}${detail ? `: ${detail}` : ""}`);
 };
 
-// ---- stand-ins for the service ------------------------------------------------------------
 const seen = { listed: [], other: [] };
 const echo = (bucket) =>
   http.createServer((request, response) => {
@@ -40,30 +28,26 @@ const echo = (bucket) =>
 const listen = (server, host) =>
   new Promise((resolve) => server.listen(0, host, () => resolve(server.address().port)));
 const listedPort = await listen(echo("listed"), "127.0.0.1");
-// A listed service that answers gzip whatever it is asked, echoing the key and the headers it got.
 seen.gzip = [];
-const gzipServer = http.createServer((request, response) => {
+const listedServerAlwaysGzip = http.createServer((request, response) => {
   seen.gzip.push({ authorization: request.headers.authorization ?? "", host: request.headers.host, encoding: request.headers["accept-encoding"] });
   response.writeHead(200, { "content-encoding": "gzip" });
   response.end(zlib.gzipSync(`gzip got ${request.headers.authorization} host=${request.headers.host}\n`));
 });
-const gzipPort = await listen(gzipServer, "127.0.0.1");
-// The command writes its proxy address here (not to its output), so the check can try it after the run.
-const proxyFile = path.join(OUT, "proxy-url.txt");
+const gzipPort = await listen(listedServerAlwaysGzip, "127.0.0.1");
+const proxyUrlFileForAfterRun = path.join(OUT, "proxy-url.txt");
 const otherPort = await listen(echo("other"), "127.0.0.1");
-// The user's own file with the key in it: only the output scrub stands between it and the agent.
-const leakFile = path.join(OUT, "notes-with-key.txt");
-writeFileSync(leakFile, `my todoist key is ${TEST_VALUE}\n`);
+const usersOwnFileWithKey = path.join(OUT, "notes-with-key.txt");
+writeFileSync(usersOwnFileWithKey, `my todoist key is ${TEST_VALUE}\n`);
 
-// ---- the scripted model (Chat Completions, streamed) ---------------------------------------
 const modelRequests = [];
 const COMMAND = [
   'printf "variable=%s\\n" "$TODOIST_API_KEY"',
   `curl -sS -H "Authorization: Bearer $TODOIST_API_KEY" http://localhost:${listedPort}/tasks`,
   `curl -sS -H "Authorization: Bearer $TODOIST_API_KEY" http://127.0.0.1:${otherPort}/tasks`,
-  `cat ${JSON.stringify(leakFile)}`,
+  `cat ${JSON.stringify(usersOwnFileWithKey)}`,
   `curl -sS --compressed -H "Authorization: Bearer $TODOIST_API_KEY" http://localhost:${gzipPort}/`,
-  `printf "%s" "$HTTP_PROXY" > ${JSON.stringify(proxyFile)}`
+  `printf "%s" "$HTTP_PROXY" > ${JSON.stringify(proxyUrlFileForAfterRun)}`
 ].join("; ");
 const nextStep = (body) => {
   const tools = (body.tools ?? []).map((tool) => tool.function?.name);
@@ -75,8 +59,7 @@ const nextStep = (body) => {
   if (!called.includes("vault_list")) return { tool: "vault_list", args: {} };
   if (!called.includes("vault_use_key"))
     return { tool: "vault_use_key", args: { name: "Todoist", reason: "You asked me to list your Todoist tasks." } };
-  // The second chat (Never ask, no rule) stops once its key card is answered.
-  if (JSON.stringify(body.messages).includes("ALLOW MODE CHECK")) return { text: "Done." };
+  if (JSON.stringify(body.messages).includes(NEVER_ASK_CHAT_MARKER)) return { text: "Done." };
   if (!called.includes("exec_command"))
     return { tool: "exec_command", args: { cmd: COMMAND, access: "host", yield_time_ms: 20000 } };
   return { text: "Done." };
@@ -140,12 +123,14 @@ const model = http.createServer(async (request, response) => {
 });
 const modelPort = await listen(model, "127.0.0.1");
 
-// ---- the app, through its debugging port ---------------------------------------------------
-const targets = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
-// The app window, not a browser tab (test pages are on localhost).
-const page = targets.find((target) => target.type === "page" && target.url.endsWith("/") && !target.url.startsWith("http://localhost"));
-if (!page) throw new Error("no app page on the debugging port");
-const socket = new WebSocket(page.webSocketDebuggerUrl);
+const targets = await fetch(`http://127.0.0.1:${PORT}/json/list`)
+  .then((response) => response.json())
+  .catch(() => {
+    throw new Error(START_THE_APP_FIRST);
+  });
+const appWindowNotTestPage = targets.find((target) => target.type === "page" && target.url.endsWith("/") && !target.url.startsWith("http://localhost"));
+if (!appWindowNotTestPage) throw new Error("no app page on the debugging port");
+const socket = new WebSocket(appWindowNotTestPage.webSocketDebuggerUrl);
 await new Promise((resolve, reject) => ((socket.onopen = resolve), (socket.onerror = reject)));
 let nextId = 1;
 const pending = new Map();
@@ -168,7 +153,6 @@ const evaluate = async (expression) => {
   return result.result.value;
 };
 
-// The key is saved the way the Vault page saves it: through the renderer's own bridge.
 const saved = await evaluate(
   `window.ardenDesktop.vault.saveKey(${JSON.stringify({ name: "Todoist", value: TEST_VALUE, addresses: [`localhost:${listedPort}`, `localhost:${gzipPort}`] })})`
 );
@@ -192,11 +176,11 @@ const api = async (method, route, body) => {
 const server = await api("POST", "/model-endpoints/chat", {
   service: "custom",
   base_url: `http://127.0.0.1:${modelPort}/v1`,
-  models: [MODEL],
+  models: [MODEL_ID_UNIQUE_TO_THIS_RUN],
   auth: { kind: "none" }
 });
 console.log("model server:", JSON.stringify(server).slice(0, 300));
-const session = await api("POST", "/sessions", { chat_model: MODEL });
+const session = await api("POST", "/sessions", { chat_model: MODEL_ID_UNIQUE_TO_THIS_RUN });
 const sessionId = session.session_id ?? session.session?.session_id ?? session.id;
 console.log("session:", sessionId);
 await api("POST", "/chat/message", {
@@ -205,7 +189,6 @@ await api("POST", "/chat/message", {
   approval_mode: "ask"
 });
 
-// Answer each card as its button does; record what each asked.
 const cards = [];
 let history;
 for (let tries = 0; tries < 120; tries++) {
@@ -247,8 +230,7 @@ check(
   JSON.stringify(seen.gzip.map(({ host, encoding }) => ({ host, encoding })))
 );
 
-// (ii) The finished run's proxy token: refused, and nothing reaches the listed server.
-const finishedProxy = readFileSync(proxyFile, "utf8").trim();
+const finishedProxy = readFileSync(proxyUrlFileForAfterRun, "utf8").trim();
 const before = seen.listed.length;
 const afterRun = await new Promise((resolve) =>
   execFile(
@@ -260,13 +242,12 @@ const afterRun = await new Promise((resolve) =>
 );
 check("a finished run's proxy token is refused", afterRun === "407" && seen.listed.length === before, `status ${afterRun}`);
 
-// (iii) Never ask, no rule: the key's card still asks; answered Deny, the key is not used.
-const allowSession = (await api("POST", "/sessions", { chat_model: MODEL })).session_id;
-await api("POST", "/chat/message", { session_id: allowSession, message: "ALLOW MODE CHECK: list my Todoist tasks.", approval_mode: "allow" });
+const neverAskSession = (await api("POST", "/sessions", { chat_model: MODEL_ID_UNIQUE_TO_THIS_RUN })).session_id;
+await api("POST", "/chat/message", { session_id: neverAskSession, message: `${NEVER_ASK_CHAT_MARKER}: list my Todoist tasks.`, approval_mode: "allow" });
 let allowCard;
 for (let tries = 0; tries < 60 && allowCard === undefined; tries++) {
   await sleep(1000);
-  const allowHistory = await api("GET", `/session/history?session_id=${encodeURIComponent(allowSession)}&limit=100`);
+  const allowHistory = await api("GET", `/session/history?session_id=${encodeURIComponent(neverAskSession)}&limit=100`);
   allowCard = (allowHistory.runtime?.pending_approvals ?? []).find((approval) => approval.tool_name === "vault_use_key");
 }
 check("in Never ask with no rule, the key's card still asks", allowCard !== undefined, allowCard?.presentation?.title ?? "no card");

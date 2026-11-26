@@ -1,7 +1,7 @@
 const path = require("node:path");
 const { downloadUrl } = require("./release-channel.cjs");
 const { serviceTrayItems } = require("./service-tray.cjs");
-const { UPDATE_ASKED_FROM } = require("./main-updates.cjs");
+const { UPDATE_ASKED_FROM } = require("./update-values.cjs");
 
 const TRAY_ICON_PATH = path.join(__dirname, "icons", "trayTemplate.png");
 const TRAY_ACTION = Object.freeze({ retry: "retry", download: "download", report: "report" });

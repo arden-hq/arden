@@ -1,10 +1,14 @@
+import type { ValueTable } from "@/lib/valueTable";
 import type { MessageSegment } from "@/domain/chat/messageSegments";
 import type { SenderRun } from "@/domain/chat/senderRuns";
 import { useCallback, useMemo, useState } from "react";
 import { useTimeout } from "@/lib/react/useTimeout";
 import { abandonMessageJump, completeMessageJump } from "@/actions/messageJump";
-import type { MessageSourceFocus } from "@/domain/chat/messageSourceFocus";
-import type { Landing } from "@/domain/chat/continuity";
+import {
+  type MessageSourceFocus,
+  MESSAGE_SOURCE_FOCUS_PHASE
+} from "@/domain/chat/messageSourceFocus";
+import { type Landing, LANDING_KIND } from "@/domain/chat/continuity";
 import type { LandCommand } from "@/lib/dom/scrollEngineTypes";
 
 const CONTINUITY_WAIT_MS = 1_200;
@@ -22,6 +26,14 @@ type ChatEntryDestination =
       readonly index: number | undefined;
       readonly land: ChatTarget;
     };
+
+export const CHAT_ENTRY_DESTINATION_KIND: ValueTable<ChatEntryDestination["kind"]> = {
+  pending: "pending",
+  target: "target",
+  tail: "tail",
+  navigationLoading: "navigation-loading",
+  navigationPending: "navigation-pending"
+};
 
 export type UseChatEntryDestinationResult = {
   entryDestination: ChatEntryDestination;
@@ -89,10 +101,14 @@ export function useChatEntryDestination({
       onInterrupted: () => abandonMessageJump(sourceFocus)
     };
   }, [currentSessionId, sourceFocus, sourceFocusKey]);
-  const newLineRowKey = newLineLanding.kind === "row" ? runs[newLineLanding.index]?.key : undefined;
+  const newLineRowKey =
+    newLineLanding.kind === LANDING_KIND.row ? runs[newLineLanding.index]?.key : undefined;
   const entryDestination = useMemo<ChatEntryDestination>(() => {
-    if (sourceFocus?.sessionId === currentSessionId && sourceFocus.phase !== "settled") {
-      if (sourceFocus.phase === "loading")
+    if (
+      sourceFocus?.sessionId === currentSessionId &&
+      sourceFocus.phase !== MESSAGE_SOURCE_FOCUS_PHASE.settled
+    ) {
+      if (sourceFocus.phase === MESSAGE_SOURCE_FOCUS_PHASE.loading)
         return {
           kind: "navigation-loading",
           key: `source:${sourceFocus.nonce}`,
@@ -112,11 +128,11 @@ export function useChatEntryDestination({
       };
     }
     if (!continuityReady) return continuityExpired ? { kind: "tail" } : { kind: "pending" };
-    if (newLineLanding.kind === "none") return { kind: "tail" };
+    if (newLineLanding.kind === LANDING_KIND.none) return { kind: "tail" };
     return {
       kind: "target",
       key: `unread:${newLineKey}`,
-      index: newLineLanding.kind === "row" ? newLineLanding.index : undefined,
+      index: newLineLanding.kind === LANDING_KIND.row ? newLineLanding.index : undefined,
       land: {
         key: newLineRowKey,
         find: (content) => content.querySelector("[data-new-line]") ?? undefined,

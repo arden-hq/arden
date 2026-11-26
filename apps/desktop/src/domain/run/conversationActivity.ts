@@ -6,6 +6,7 @@ import {
   selectAgentActivityRows
 } from "@/stores/background-agent-domain";
 import type { RunActivity } from "@arden-hq/protocol/chat";
+import { BACKGROUND_AGENT_STATUS } from "@/stores/activity-types";
 
 export type ConversationActivityState = Pick<
   State,
@@ -29,7 +30,7 @@ function sessionActivity(
   const child = Object.values(selectAgentActivityRows(state)).find(
     (agent) => agent.childSessionId === sessionId
   );
-  return child?.status === "running" &&
+  return child?.status === BACKGROUND_AGENT_STATUS.running &&
     child.activeRunId === runId &&
     child.currentActivity?.run_id === runId
     ? child.currentActivity
@@ -60,7 +61,7 @@ export function conversationActivity({
     };
   const rows = selectAgentActivityRows(state);
   const agents = agentsWorkingFor(rows, sessionId, "nearest");
-  const active = agents.filter((agent) => agent.status === "running");
+  const active = agents.filter((agent) => agent.status === BACKGROUND_AGENT_STATUS.running);
   const child =
     active.find(
       (agent) =>

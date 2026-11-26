@@ -1,10 +1,12 @@
-// Squirrel replaces the app where it runs, so a disk image or a quarantined copy cannot update.
-
 const fs = require("node:fs");
 const path = require("node:path");
 const { releaseChannel } = require("./release-channel.cjs");
 const { fieldOf } = require("./unknown.cjs");
 const { parseJsonText } = require("./api-response.cjs");
+const { isMissingFile } = require("./errno-values.cjs");
+
+const MOVE_OFFER_KIND = Object.freeze({ offer: "offer", skip: "skip" });
+const INSTALLED_VERSION = Object.freeze({ unreadable: "unreadable" });
 
 /**
  * @typedef {{ kind: "offer" }
@@ -38,7 +40,7 @@ function moveOffer({ packaged, version, inApplications, declined, installed }) {
   if (inApplications) return { kind: "skip", reason: "in-applications" };
   if (declined) return { kind: "skip", reason: "declined" };
   if (installed !== undefined) {
-    const existing = installed === "unreadable" ? undefined : releaseKey(installed);
+    const existing = installed === INSTALLED_VERSION.unreadable ? undefined : releaseKey(installed);
     if (existing === undefined || compareKeys(existing, current) >= 0)
       return { kind: "skip", reason: "installed-copy" };
   }
@@ -64,10 +66,10 @@ function installedVersion(bundlePath) {
   try {
     plist = fs.readFileSync(path.join(bundlePath, "Contents", "Info.plist"), "utf8");
   } catch (error) {
-    return fieldOf(error, "code") === "ENOENT" ? undefined : "unreadable";
+    return isMissingFile(error) ? undefined : INSTALLED_VERSION.unreadable;
   }
   const match = /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/.exec(plist);
-  return match?.[1] ?? "unreadable";
+  return match?.[1] ?? INSTALLED_VERSION.unreadable;
 }
 
 /**
@@ -92,7 +94,7 @@ async function offerMoveToApplications({ app, dialog, bundleName, choiceFile }) 
     declined,
     installed: installedVersion(path.join("/Applications", bundleName))
   });
-  if (offer.kind === "skip") return false;
+  if (offer.kind === MOVE_OFFER_KIND.skip) return false;
   const { response } = await dialog.showMessageBox({
     type: "question",
     message: "Move Arden to your Applications folder?",

@@ -1,11 +1,7 @@
 const crypto = require("node:crypto");
 const { readContact } = require("./vendor/std.cjs");
+const { isStdReadOk } = require("./std-values.cjs");
 
-/**
- * The vault document that holds contact details. They are not secret (the agent reads them in
- * full through `list_vault`), but they live in the same encrypted vault as the keys and the
- * engine's broker may not read or write the document itself.
- */
 const VAULT_CONTACTS_DOCUMENT_KEY = "vault-contacts";
 const TARGET = Object.freeze({
   documentKey: VAULT_CONTACTS_DOCUMENT_KEY,
@@ -49,8 +45,7 @@ function parseDocument(document) {
     const { id, savedAt, ...fields } = entry;
     const read = readContact(fields);
     if (
-      read.kind !== "ok" ||
-      // Stored as saved: every field already in its read form, none blank or unknown.
+      !isStdReadOk(read) ||
       Object.keys(fields).length !== Object.keys(read.contact).length ||
       Object.entries(read.contact).some(([field, value]) => fields[field] !== value) ||
       typeof id !== "string" ||
@@ -63,11 +58,7 @@ function parseDocument(document) {
   });
 }
 
-/**
- * Contact details the agent may type into forms: name, email, phone and an address. Only the
- * main process writes them; `list` returns every field.
- * @param {{ vault: VaultContactStorage, now?: () => Date, newId?: () => string }} options
- */
+/** @param {{ vault: VaultContactStorage, now?: () => Date, newId?: () => string }} options */
 function createVaultContacts({
   vault,
   now = () => new Date(),
@@ -94,14 +85,12 @@ function createVaultContacts({
   const write = (contacts) => vault.writeDocument(TARGET, { version: FORMAT_VERSION, contacts });
 
   /**
-   * Adds an item (no `id`), or replaces the fields of the saved one with that `id`. Every field
-   * is given each time: one left out or blank is removed.
    * @param {{ id?: unknown, contact: unknown }} input
    * @returns {Promise<"saved">}
    */
   async function save(input) {
     const checked = readContact(isRecord(input?.contact) ? input.contact : {});
-    if (checked.kind !== "ok")
+    if (!isStdReadOk(checked))
       throw new VaultContactError(`Contact details refused: ${checked.field} (${checked.issue})`);
     const id = input?.id;
     if (id !== undefined && (typeof id !== "string" || !CONTACT_ID.test(id)))

@@ -1,6 +1,33 @@
 (() => {
   "use strict";
 
+  const JSON_RPC_VERSION = "2.0";
+  const HOST_METHOD = Object.freeze({
+    hostContextChanged: "ui/host-context-changed",
+    specChanged: "ui/spec-changed"
+  });
+  const HOST_THEME = Object.freeze({ light: "light", dark: "dark" });
+  const SPEC_KIND = Object.freeze({ chart: "chart", diagram: "diagram" });
+  const LIBRARY = Object.freeze({ d3: "d3" });
+  const INPUT_TYPE = Object.freeze({ range: "range" });
+  const MUTATION_TYPE = Object.freeze({ childList: "childList" });
+  const MUTATED_ATTRIBUTE = Object.freeze({ value: "value" });
+  const READY_STATE = Object.freeze({ loading: "loading" });
+  const POINTER_TYPE = Object.freeze({ touch: "touch" });
+  const TOOLTIP_PLACEMENT = Object.freeze({
+    top: "top",
+    right: "right",
+    bottom: "bottom",
+    left: "left"
+  });
+  const KEY = Object.freeze({
+    escape: "Escape",
+    arrowLeft: "ArrowLeft",
+    arrowRight: "ArrowRight",
+    home: "Home",
+    end: "End"
+  });
+
   let prompted = false;
   let currentContext = null;
   document.documentElement.dataset.reduceMotion = String(
@@ -8,13 +35,13 @@
   );
 
   const send = (method, params) => {
-    parent.postMessage({ jsonrpc: "2.0", method, params }, "*");
+    parent.postMessage({ jsonrpc: JSON_RPC_VERSION, method, params }, "*");
   };
 
   const applyContext = (context) => {
     if (context == null || typeof context !== "object") return;
     const root = document.documentElement;
-    if (context.theme === "light" || context.theme === "dark") {
+    if (context.theme === HOST_THEME.light || context.theme === HOST_THEME.dark) {
       root.style.colorScheme = context.theme;
       root.dataset.theme = context.theme;
     }
@@ -43,11 +70,6 @@
   );
   const reportSize = () => sizeReport.request();
 
-  /** The content's height, not the document's: the root's scrollHeight is
-   *  never less than the frame itself, so a frame measured by it grows but
-   *  never shrinks. The body is a scroll container (overflow-x: hidden), so
-   *  its children's margins stay inside it and its scrollHeight takes in
-   *  content that overflows it. */
   const contentHeight = () => {
     const body = document.body;
     if (body == null) return 0;
@@ -66,7 +88,7 @@
   document.addEventListener(
     "input",
     (event) => {
-      if (event.target instanceof HTMLInputElement && event.target.type === "range")
+      if (event.target instanceof HTMLInputElement && event.target.type === INPUT_TYPE.range)
         syncRange(event.target);
     },
     true
@@ -90,7 +112,7 @@
       return currentContext;
     },
     d3: window.d3 ?? null,
-    hasLibrary: (name) => name === "d3" && window.d3 != null,
+    hasLibrary: (name) => name === LIBRARY.d3 && window.d3 != null,
     prompt: proposePrompt,
     openLink,
     chart,
@@ -103,10 +125,13 @@
   window.addEventListener("message", (event) => {
     if (event.source !== parent) return;
     const message = event.data;
-    if (message?.jsonrpc === "2.0" && message.method === "ui/host-context-changed") {
+    if (
+      message?.jsonrpc === JSON_RPC_VERSION &&
+      message.method === HOST_METHOD.hostContextChanged
+    ) {
       applyContext(message.params);
     }
-    if (message?.jsonrpc === "2.0" && message.method === "ui/spec-changed") {
+    if (message?.jsonrpc === JSON_RPC_VERSION && message.method === HOST_METHOD.specChanged) {
       drawSpec(message.params);
     }
   });
@@ -114,8 +139,8 @@
   function drawSpec(params) {
     const host = document.getElementById("arden-spec");
     if (host == null || params == null || typeof params !== "object") return;
-    if (params.kind === "chart") chart(host, params.spec);
-    else if (params.kind === "diagram") diagram(host, params.spec);
+    if (params.kind === SPEC_KIND.chart) chart(host, params.spec);
+    else if (params.kind === SPEC_KIND.diagram) diagram(host, params.spec);
     send("ui/spec-drawn", {});
   }
   window.addEventListener("error", (event) => {
@@ -147,8 +172,14 @@
   const initializeDocument = () => {
     new ResizeObserver(reportSize).observe(document.body);
     new MutationObserver((records) => {
-      if (records.some((record) => record.type === "childList")) pruneTooltips();
-      if (records.some((record) => record.type === "childList" || record.attributeName === "value"))
+      if (records.some((record) => record.type === MUTATION_TYPE.childList)) pruneTooltips();
+      if (
+        records.some(
+          (record) =>
+            record.type === MUTATION_TYPE.childList ||
+            record.attributeName === MUTATED_ATTRIBUTE.value
+        )
+      )
         syncRanges();
       dropHeaderArrows();
       reportSize();
@@ -166,7 +197,7 @@
     reportSize();
     send("ui/document-ready", {});
   };
-  if (document.readyState === "loading") {
+  if (document.readyState === READY_STATE.loading) {
     document.addEventListener("DOMContentLoaded", initializeDocument, { once: true });
   } else {
     initializeDocument();
@@ -259,24 +290,32 @@
       const triggerRect = trigger.getBoundingClientRect();
       const tipRect = tooltip.getBoundingClientRect();
       const gap = 6;
-      const requested = trigger.getAttribute("data-tooltip-placement") ?? "top";
+      const requested = trigger.getAttribute("data-tooltip-placement") ?? TOOLTIP_PLACEMENT.top;
       const space = {
         top: triggerRect.top,
         right: innerWidth - triggerRect.right,
         bottom: innerHeight - triggerRect.bottom,
         left: triggerRect.left
       };
-      const vertical = requested === "top" || requested === "bottom";
+      const vertical =
+        requested === TOOLTIP_PLACEMENT.top || requested === TOOLTIP_PLACEMENT.bottom;
       const required = vertical ? tipRect.height : tipRect.width;
-      const opposite = { top: "bottom", right: "left", bottom: "top", left: "right" };
+      const opposite = {
+        top: TOOLTIP_PLACEMENT.bottom,
+        right: TOOLTIP_PLACEMENT.left,
+        bottom: TOOLTIP_PLACEMENT.top,
+        left: TOOLTIP_PLACEMENT.right
+      };
       const placement =
-        space[requested] >= required + gap ? requested : (opposite[requested] ?? "top");
+        space[requested] >= required + gap
+          ? requested
+          : (opposite[requested] ?? TOOLTIP_PLACEMENT.top);
       let x = triggerRect.left + (triggerRect.width - tipRect.width) / 2;
       let y = triggerRect.top + (triggerRect.height - tipRect.height) / 2;
-      if (placement === "top") y = triggerRect.top - tipRect.height - gap;
-      if (placement === "bottom") y = triggerRect.bottom + gap;
-      if (placement === "left") x = triggerRect.left - tipRect.width - gap;
-      if (placement === "right") x = triggerRect.right + gap;
+      if (placement === TOOLTIP_PLACEMENT.top) y = triggerRect.top - tipRect.height - gap;
+      if (placement === TOOLTIP_PLACEMENT.bottom) y = triggerRect.bottom + gap;
+      if (placement === TOOLTIP_PLACEMENT.left) x = triggerRect.left - tipRect.width - gap;
+      if (placement === TOOLTIP_PLACEMENT.right) x = triggerRect.right + gap;
       placeTooltip(tooltip, { x, y });
     };
     const open = (trigger) => {
@@ -312,7 +351,7 @@
     };
 
     document.addEventListener("pointerover", (event) => {
-      if (event.pointerType === "touch") return;
+      if (event.pointerType === POINTER_TYPE.touch) return;
       const trigger = triggerFor(event.target);
       if (trigger != null && !trigger.contains(event.relatedTarget)) {
         requestOpen(trigger, false);
@@ -332,7 +371,7 @@
       if (trigger != null && !trigger.contains(event.relatedTarget)) close();
     });
     document.addEventListener("click", (event) => {
-      if (!(event instanceof PointerEvent) || event.pointerType !== "touch") return;
+      if (!(event instanceof PointerEvent) || event.pointerType !== POINTER_TYPE.touch) return;
       const trigger = triggerFor(event.target);
       if (trigger == null || (touchPinned && trigger === active)) {
         close();
@@ -342,7 +381,7 @@
       touchPinned = true;
     });
     document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") close();
+      if (event.key === KEY.escape) close();
     });
     window.addEventListener("resize", () => {
       if (active != null) position(active);
@@ -359,7 +398,8 @@
   function installTabs() {
     const tabsFor = (tab) =>
       [...tab.closest('[role="tablist"]').querySelectorAll('[role="tab"]')].filter(
-        (candidate) => !candidate.disabled && candidate.getAttribute("aria-disabled") !== "true"
+        (candidate) =>
+          !candidate.disabled && candidate.getAttribute("aria-disabled") !== String(true)
       );
     const select = (tab) => {
       const list = tab.closest('[role="tablist"]');
@@ -377,21 +417,21 @@
     };
     document.addEventListener("click", (event) => {
       const tab = event.target instanceof Element ? event.target.closest('[role="tab"]') : null;
-      if (tab != null && !tab.disabled && tab.getAttribute("aria-disabled") !== "true") {
+      if (tab != null && !tab.disabled && tab.getAttribute("aria-disabled") !== String(true)) {
         select(tab);
       }
     });
     document.addEventListener("keydown", (event) => {
       const tab = event.target instanceof Element ? event.target.closest('[role="tab"]') : null;
-      if (tab == null || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+      if (tab == null || ![KEY.arrowLeft, KEY.arrowRight, KEY.home, KEY.end].includes(event.key)) {
         return;
       }
       const tabs = tabsFor(tab);
       const current = tabs.indexOf(tab);
       if (current < 0 || tabs.length === 0) return;
       event.preventDefault();
-      const step = event.key === "ArrowRight" ? 1 : -1;
-      const nextByKey = { Home: 0, End: tabs.length - 1 };
+      const step = event.key === KEY.arrowRight ? 1 : -1;
+      const nextByKey = { [KEY.home]: 0, [KEY.end]: tabs.length - 1 };
       const next = nextByKey[event.key] ?? (current + step + tabs.length) % tabs.length;
       tabs[next].focus();
       select(tabs[next]);

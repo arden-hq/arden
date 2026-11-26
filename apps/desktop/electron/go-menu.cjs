@@ -1,12 +1,7 @@
-/**
- * The shortcuts are shown, not registered: a registered one would take the key
- * before the page sees it, and the page's key handler is the one that does the
- * work (and the ⌘ hold that opens the Space switcher must see the digit).
- */
-
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
 const { fieldOf } = require("./unknown.cjs");
 const { clipLine, cutText } = require("./vendor/std.cjs");
+const { MENU_ITEM_TYPE, MENU_ROLE } = require("./menu-values.cjs");
 
 const GO_MENU_ID = "go";
 const NAME_MAX = 40;
@@ -102,7 +97,7 @@ function createGoMenu({ Menu, MenuItem, showMainWindow }) {
       label: "Go",
       submenu: Menu.buildFromTemplate(
         items.map((entry) =>
-          entry.type === "separator"
+          entry.type === MENU_ITEM_TYPE.separator
             ? { type: "separator" }
             : {
                 label: entry.label,
@@ -114,12 +109,9 @@ function createGoMenu({ Menu, MenuItem, showMainWindow }) {
         )
       )
     });
-    // A built menu cannot drop an item, so the bar is rebuilt around the same
-    // top-level items: the other menus keep their identity and their state.
     const rest = menu.items.filter((entry) => entry.id !== GO_MENU_ID);
-    // The built menu reports the role lower-cased, not as the template spells it.
     const view = rest.findIndex(
-      (entry) => /** @type {string | undefined} */ (entry.role) === "viewmenu"
+      (entry) => /** @type {string | undefined} */ (entry.role) === MENU_ROLE.viewmenu
     );
     const at = view === -1 ? rest.length : view + 1;
     Menu.setApplicationMenu(Menu.buildFromTemplate([...rest.slice(0, at), go, ...rest.slice(at)]));

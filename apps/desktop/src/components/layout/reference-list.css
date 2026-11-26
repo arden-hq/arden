@@ -5,7 +5,7 @@
   gap: var(--space-2-5);
 }
 .reference-list__heading {
-  margin: 0;
+  margin-block: 0;
   padding-inline: var(--row-content-inset);
   color: var(--muted);
   font: var(--type-meta);

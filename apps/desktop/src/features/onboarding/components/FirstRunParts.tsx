@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import { useEventListener } from "@/lib/react/useEventListener";
+import { KEY } from "@/lib/dom/keys";
 
 export function PrimaryAction({
   onActivate,
@@ -16,7 +17,7 @@ export function PrimaryAction({
     window,
     "keydown",
     (event) => {
-      if (event.key !== "Enter" || event.defaultPrevented || event.repeat) return;
+      if (event.key !== KEY.enter || event.defaultPrevented || event.repeat) return;
       if (event.target instanceof Element && event.target.closest("a, button, input, textarea"))
         return;
       event.preventDefault();

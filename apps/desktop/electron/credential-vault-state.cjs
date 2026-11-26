@@ -33,6 +33,14 @@ const SECRET_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,127}$/;
  * }} VaultSafeStorage
  */
 
+const CREDENTIAL_VAULT_ERROR_CODE = Object.freeze({
+  unavailable: "unavailable",
+  corrupt: "corrupt",
+  operation: "operation",
+  invalid: "invalid",
+  identity: "identity"
+});
+
 /** @type {Readonly<VaultState>} */
 const EMPTY_STATE = Object.freeze({
   version: FORMAT_VERSION,
@@ -266,6 +274,7 @@ function assertUnique(values) {
 }
 
 module.exports = {
+  CREDENTIAL_VAULT_ERROR_CODE,
   CredentialVaultError,
   EMPTY_STATE,
   FORMAT_VERSION,

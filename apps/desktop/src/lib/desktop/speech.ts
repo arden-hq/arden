@@ -1,26 +1,31 @@
 import { isRecord } from "@arden-hq/std/json";
 
-export type SpeechResult =
-  | { readonly kind: "ready"; readonly locale: string }
-  | { readonly kind: "text"; readonly text: string }
-  | { readonly kind: "unavailable"; readonly message: string }
-  /** macOS refused speech recognition (only before macOS 26). */
-  | { readonly kind: "denied"; readonly message: string }
-  | { readonly kind: "failed"; readonly message: string };
+export const SPEECH_RESULT_KIND = {
+  text: "text",
+  failed: "failed",
+  unavailable: "unavailable",
+  ready: "ready",
+  denied: "denied"
+} as const;
 
-/** @internal */
-export interface SpeechBridge {
-  prepare: () => Promise<unknown>;
-  transcribe: (wav: Uint8Array) => Promise<unknown>;
-}
+type Kind = typeof SPEECH_RESULT_KIND;
+
+export type SpeechResult =
+  | { readonly kind: Kind["ready"]; readonly locale: string }
+  | { readonly kind: Kind["text"]; readonly text: string }
+  | { readonly kind: Kind["unavailable"]; readonly message: string }
+  | { readonly kind: Kind["denied"]; readonly message: string }
+  | { readonly kind: Kind["failed"]; readonly message: string };
 
 export function readSpeechResult(value: unknown): SpeechResult {
   if (!isRecord(value)) return { kind: "failed", message: "No answer from speech recognition." };
   const { kind, text, locale, message } = value;
-  if (kind === "ready" && typeof locale === "string") return { kind, locale };
-  if (kind === "text" && typeof text === "string") return { kind, text };
+  if (kind === SPEECH_RESULT_KIND.ready && typeof locale === "string") return { kind, locale };
+  if (kind === SPEECH_RESULT_KIND.text && typeof text === "string") return { kind, text };
   if (
-    (kind === "unavailable" || kind === "denied" || kind === "failed") &&
+    (kind === SPEECH_RESULT_KIND.unavailable ||
+      kind === SPEECH_RESULT_KIND.denied ||
+      kind === SPEECH_RESULT_KIND.failed) &&
     typeof message === "string"
   )
     return { kind, message };

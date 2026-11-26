@@ -9,6 +9,7 @@ import { ICON } from "@/lib/theme/icons";
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { FieldGroup } from "@/components/ui/FieldGroup";
 import "@/components/layout/field-controls.css";
+import { KEY } from "@/lib/dom/keys";
 
 interface SelectOption<T extends string> {
   value: T;
@@ -21,14 +22,16 @@ interface SelectProps<T extends string> {
   onChange: (value: T) => void;
   options: ReadonlyArray<SelectOption<T>>;
   "aria-label"?: string;
-  /** A visible label above a boxed field, on the field's text line like an Input's. */
   label?: string;
   placeholder?: string;
   className?: string;
   disabled?: boolean;
   size?: "sm" | "md";
-  appearance?: "field" | "sentence-word";
+  appearance?: SelectPropsAppearance;
 }
+
+const SELECT_PROPS_APPEARANCE = { field: "field", sentenceWord: "sentence-word" } as const;
+type SelectPropsAppearance = (typeof SELECT_PROPS_APPEARANCE)[keyof typeof SELECT_PROPS_APPEARANCE];
 
 export function Select<T extends string>({
   value,
@@ -74,7 +77,10 @@ export function Select<T extends string>({
   const onTriggerKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (
       !open &&
-      (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter" || e.key === " ")
+      (e.key === KEY.arrowDown ||
+        e.key === KEY.arrowUp ||
+        e.key === KEY.enter ||
+        e.key === KEY.space)
     ) {
       e.preventDefault();
       setOpen(true);
@@ -94,19 +100,19 @@ export function Select<T extends string>({
     );
     const idx = current === -1 ? 0 : current;
 
-    if (e.key === "ArrowDown") {
+    if (e.key === KEY.arrowDown) {
       e.preventDefault();
       focusOption((idx + 1) % count);
-    } else if (e.key === "ArrowUp") {
+    } else if (e.key === KEY.arrowUp) {
       e.preventDefault();
       focusOption((idx - 1 + count) % count);
-    } else if (e.key === "Home") {
+    } else if (e.key === KEY.home) {
       e.preventDefault();
       focusOption(0);
-    } else if (e.key === "End") {
+    } else if (e.key === KEY.end) {
       e.preventDefault();
       focusOption(count - 1);
-    } else if (e.key === "Enter" || e.key === " ") {
+    } else if (e.key === KEY.enter || e.key === KEY.space) {
       e.preventDefault();
       const option = options[current];
       if (option !== undefined) select(option.value);
@@ -155,7 +161,7 @@ export function Select<T extends string>({
 
   return (
     <>
-      {label === undefined || appearance !== "field" ? (
+      {label === undefined || appearance !== SELECT_PROPS_APPEARANCE.field ? (
         trigger()
       ) : (
         <FieldGroup kind="input" size={size} appearance="field" label={label}>
@@ -170,7 +176,7 @@ export function Select<T extends string>({
         {...(listName === undefined ? {} : { ariaLabel: listName })}
         cap="min(20rem, 60vh)"
         padding="tight"
-        className="min-w-[12rem]"
+        className="min-w-[var(--select-measure)]"
       >
         <div
           ref={listRef}

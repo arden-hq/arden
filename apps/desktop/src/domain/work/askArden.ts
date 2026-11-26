@@ -1,11 +1,22 @@
 import { appDestinationHref } from "@/lib/navigation/appDestination";
 import { entityHref, referenceMarkdown } from "@/lib/navigation/entityReferences";
 
-export type AutomationQuestion = "status" | "runs" | "improvements";
+export const AUTOMATION_QUESTION = {
+  status: "status",
+  runs: "runs",
+  improvements: "improvements"
+} as const;
+export type AutomationQuestion = (typeof AUTOMATION_QUESTION)[keyof typeof AUTOMATION_QUESTION];
+
+const ASK_ARDEN_CONTEXT_KIND = {
+  automation: "automation",
+  usage: "usage",
+  automations: "automations"
+} as const;
 
 export type AskArdenContext =
   | {
-      readonly kind: "usage";
+      readonly kind: typeof ASK_ARDEN_CONTEXT_KIND.usage;
       readonly since: string;
       readonly throughDay: string;
       readonly days: number;
@@ -13,11 +24,11 @@ export type AskArdenContext =
       readonly metric: "total" | "uncached" | "output";
     }
   | {
-      readonly kind: "automations";
+      readonly kind: typeof ASK_ARDEN_CONTEXT_KIND.automations;
       readonly question: AutomationQuestion;
     }
   | {
-      readonly kind: "automation";
+      readonly kind: typeof ASK_ARDEN_CONTEXT_KIND.automation;
       readonly question: AutomationQuestion;
       readonly automationRef: string;
       readonly name: string;
@@ -25,14 +36,14 @@ export type AskArdenContext =
 
 export function askArdenPrompt(context: AskArdenContext): string {
   switch (context.kind) {
-    case "usage":
+    case ASK_ARDEN_CONTEXT_KIND.usage:
       return `Help me understand this [usage](${appDestinationHref({ kind: "settings", tab: "usage" })}) and suggest ways to reduce it.\n\n${context.since} through ${context.throughDay} (UTC), ${context.days} day(s), grouped by ${context.groupBy}, showing ${context.metric} tokens.`;
-    case "automations":
+    case ASK_ARDEN_CONTEXT_KIND.automations:
       return ALL_AUTOMATION_QUESTIONS[context.question].replace(
         "my automations",
         `my [automations](${appDestinationHref({ kind: "automation", automation_ref: undefined })})`
       );
-    case "automation":
+    case ASK_ARDEN_CONTEXT_KIND.automation:
       return AUTOMATION_QUESTIONS[context.question].replace(
         "this automation",
         referenceMarkdown({
@@ -59,11 +70,11 @@ const ALL_AUTOMATION_QUESTIONS: Record<AutomationQuestion, string> = {
 
 export function askArdenTitle(context: AskArdenContext): string {
   switch (context.kind) {
-    case "usage":
+    case ASK_ARDEN_CONTEXT_KIND.usage:
       return "Review usage";
-    case "automation":
+    case ASK_ARDEN_CONTEXT_KIND.automation:
       return `Review ${context.name}`;
-    case "automations":
+    case ASK_ARDEN_CONTEXT_KIND.automations:
       return "Review automations";
   }
 }

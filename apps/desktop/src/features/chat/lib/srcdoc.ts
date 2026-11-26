@@ -4,12 +4,14 @@ import {
   chartTipShellAttributes
 } from "@/components/ui/charts/chartLayoutRecipe";
 import { ROW_LIST_HAIRLINES } from "@/components/ui/ListRow";
+import { ROOT_THEME, type RootTheme } from "@/lib/theme/rootTheme";
 import { createScrollFadeRuntime, SCROLL_FADE } from "@/components/ui/scrollFadeRuntime";
 import { after, oncePerFrame } from "@/lib/dom/schedule";
 import { VISUALIZATION_RUNTIME_VERSION, type VisualizationLibrary } from "@arden-hq/protocol";
-import visualizationStyles from "./visualization.css?raw";
+import visualizationStyles from "@/features/chat/lib/visualization.css?raw";
 import cornerStyles from "@/components/layout/corners.css?raw";
 import chartLayoutStyles from "@/components/layout/chart-layout.css?raw";
+import chartPalette from "@/design/chart-palette.css?raw";
 import chartStyles from "@/components/ui/charts/charts.css?raw";
 import rowStyles from "@/components/layout/row-list.css?raw";
 import rowHairlines from "@/components/layout/row-hairlines.css?raw";
@@ -97,7 +99,7 @@ const VISUALIZATION_CSP_META = `<meta http-equiv="Content-Security-Policy" conte
 
 export interface VisualizationHostContext {
   readonly reduceMotion: boolean;
-  readonly theme: "light" | "dark";
+  readonly theme: RootTheme;
   readonly themeVars: string;
   readonly maxHeight: number;
 }
@@ -105,7 +107,7 @@ export interface VisualizationHostContext {
 export interface BuildVisualizationDocumentOptions {
   readonly html: string;
   readonly themeVars: string;
-  readonly theme?: "light" | "dark";
+  readonly theme?: RootTheme;
   readonly libraries: ReadonlyArray<VisualizationLibrary>;
   readonly librarySources: VisualizationLibrarySources;
   readonly fontFaces?: string;
@@ -123,8 +125,8 @@ export function snapshotThemeVars(root: Element): string {
     .join(";");
 }
 
-export function hostTheme(root: Element): "light" | "dark" {
-  return root.getAttribute("data-theme") === "dark" ? "dark" : "light";
+export function hostTheme(root: Element): RootTheme {
+  return root.getAttribute("data-theme") === ROOT_THEME.dark ? ROOT_THEME.dark : ROOT_THEME.light;
 }
 
 export function hostContext(root: Element, maxHeight: number): VisualizationHostContext {
@@ -132,7 +134,7 @@ export function hostContext(root: Element, maxHeight: number): VisualizationHost
     theme: hostTheme(root),
     themeVars: snapshotThemeVars(root),
     maxHeight,
-    reduceMotion: root.getAttribute("data-reduce-motion") === "true"
+    reduceMotion: root.getAttribute("data-reduce-motion") === String(true)
   };
 }
 
@@ -161,7 +163,7 @@ const oncePerFrame = ${oncePerFrame.toString()};`;
   return (
     `<!doctype html><html style="color-scheme:${theme}" data-visualization-runtime="${VISUALIZATION_RUNTIME_VERSION}">` +
     `<head><meta charset="utf-8">${VISUALIZATION_CSP_META}` +
-    `<style>${fontFaces}:root{${themeVars};--tick-mask:url("${tickMask}")}${visualizationStyles}${chartStyles}${layoutStyles}${chartLayoutStyles}${cornerStyles}${rowStyles}${rowHairlines}${scrollStyles}${reducedMotionStyles}</style>${librariesSource}${script(`(() => {\n"use strict";\n${chartLayoutSource}\n${scheduleSource}\n${scrollFadeSource}\n${visualizationCharts}\n${visualizationChartMarks}\n${visualizationChartAxes}\n${visualizationChartCursor}\n${visualizationChartSvg}\n${visualizationTip}\n${visualizationTimeline}\n${visualizationHistogram}\n${visualizationHeatmap}\n${visualizationDiagram}\n${visualizationRuntime}\n})();`)}` +
+    `<style>${fontFaces}:root{${themeVars};--tick-mask:url("${tickMask}")}${visualizationStyles}${chartPalette}${chartStyles}${layoutStyles}${chartLayoutStyles}${cornerStyles}${rowStyles}${rowHairlines}${scrollStyles}${reducedMotionStyles}</style>${librariesSource}${script(`(() => {\n"use strict";\n${chartLayoutSource}\n${scheduleSource}\n${scrollFadeSource}\n${visualizationCharts}\n${visualizationChartMarks}\n${visualizationChartAxes}\n${visualizationChartCursor}\n${visualizationChartSvg}\n${visualizationTip}\n${visualizationTimeline}\n${visualizationHistogram}\n${visualizationHeatmap}\n${visualizationDiagram}\n${visualizationRuntime}\n})();`)}` +
     `</head><body>${html}</body></html>`
   );
 }

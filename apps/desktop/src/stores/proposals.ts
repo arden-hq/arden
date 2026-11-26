@@ -1,3 +1,4 @@
+import { TASK_PROPOSAL_DECISION } from "@/lib/protocolValues/proposals";
 import { create } from "zustand";
 import {
   fetchTaskProposalReview,
@@ -23,8 +24,16 @@ import { subscribeWindowPresentation } from "@/lib/dom/windowPresentation";
 import { moduleState } from "@/lib/data/moduleState";
 import { refreshTasks } from "@/stores/tasks";
 import { useOnMount } from "@/lib/react/useOnMount";
+import {
+  TASK_PROPOSAL_CONFLICT_KIND,
+  TASK_PROPOSAL_PLACE,
+  TASK_PROPOSAL_REVIEW_STATE,
+  TASK_PROPOSAL_STATUS
+} from "@/lib/protocolValues/proposals";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 export type ProposalDecision = ResolveTaskProposalInput["decision"];
+
 export type ProposalReviewEntry = RemoteEntry<TaskProposalReview | null>;
 export interface ProposalConflictState {
   readonly revision: number;
@@ -119,8 +128,9 @@ const proposalReviews = createRemoteCollection<string, TaskProposalReview | null
 function updateReviewPolling(proposalId: string, review: TaskProposalReview | null): void {
   const timers = reviewPollers();
   const pending =
-    review?.proposal.status === "offered" &&
-    (review.state === "queued" || review.state === "running");
+    review?.proposal.status === TASK_PROPOSAL_STATUS.offered &&
+    (review.state === TASK_PROPOSAL_REVIEW_STATE.queued ||
+      review.state === TASK_PROPOSAL_REVIEW_STATE.running);
   const current = timers.get(proposalId);
   if (pending && current === undefined) {
     timers.set(
@@ -145,7 +155,8 @@ function landReviewedProposal(proposal: TaskProposal): void {
   const staleOrSettled =
     current !== undefined &&
     (current.revision > proposal.revision ||
-      (current.status !== "offered" && proposal.status === "offered"));
+      (current.status !== TASK_PROPOSAL_STATUS.offered &&
+        proposal.status === TASK_PROPOSAL_STATUS.offered));
   const alreadyCurrent =
     current !== undefined &&
     current.revision === proposal.revision &&
@@ -165,7 +176,7 @@ function landReviewedProposal(proposal: TaskProposal): void {
   useProposalStore.setState((state) => {
     const conflict = state.conflicts.get(proposal.proposal_id);
     return conflict !== undefined &&
-      (proposal.status !== "offered" || proposal.revision > conflict.revision)
+      (proposal.status !== TASK_PROPOSAL_STATUS.offered || proposal.revision > conflict.revision)
       ? { conflicts: withoutMap(state.conflicts, proposal.proposal_id) }
       : {};
   });
@@ -179,8 +190,11 @@ function landReview(review: TaskProposalReview): void {
 
 function readReviews(proposals: readonly TaskProposal[]): void {
   for (const proposal of proposals) {
-    if (proposal.place !== "space") continue;
-    if (proposal.status === "offered" || reviewPollers().has(proposal.proposal_id)) {
+    if (proposal.place !== TASK_PROPOSAL_PLACE.space) continue;
+    if (
+      proposal.status === TASK_PROPOSAL_STATUS.offered ||
+      reviewPollers().has(proposal.proposal_id)
+    ) {
       void proposalReviews.refresh(proposal.proposal_id);
     } else {
       updateReviewPolling(proposal.proposal_id, null);
@@ -196,7 +210,8 @@ function reconcileProposalConflicts(proposals: readonly TaskProposal[]): void {
         const proposal = current.get(id);
         return (
           proposal === undefined ||
-          (proposal.status === "offered" && proposal.revision <= conflict.revision)
+          (proposal.status === TASK_PROPOSAL_STATUS.offered &&
+            proposal.revision <= conflict.revision)
         );
       })
     );
@@ -209,9 +224,9 @@ type ProposalListKey = `space:${string}` | `chat:${string}`;
 
 function listKey(scope: ProposalScope): ProposalListKey {
   switch (scope.place) {
-    case "space":
+    case TASK_PROPOSAL_PLACE.space:
       return `space:${scope.spaceId}`;
-    case "chat":
+    case TASK_PROPOSAL_PLACE.chat:
       return `chat:${scope.sessionId}`;
   }
 }
@@ -265,19 +280,30 @@ export function refreshProposalReview(proposalId: string): Promise<void> {
   return proposalReviews.refresh(proposalId);
 }
 
+export const PROPOSAL_START_STATE = {
+  ready: "ready",
+  blocked: "blocked",
+  rechecking: "rechecking"
+} as const;
+type ProposalStartState = (typeof PROPOSAL_START_STATE)[keyof typeof PROPOSAL_START_STATE];
+
 export function proposalStartState(
   proposal: TaskProposal,
   conflictState: ProposalConflictState | undefined,
   reviewEntry: ProposalReviewEntry | null | undefined
-): "ready" | "blocked" | "rechecking" {
+): ProposalStartState {
   const sourceConflict =
-    (conflictState?.conflict.kind === "source_changed" ||
-      conflictState?.conflict.kind === "source_unavailable") &&
+    (conflictState?.conflict.kind === TASK_PROPOSAL_CONFLICT_KIND.sourceChanged ||
+      conflictState?.conflict.kind === TASK_PROPOSAL_CONFLICT_KIND.sourceUnavailable) &&
     proposal.revision <= conflictState.revision;
-  if (reviewEntry === null || reviewEntry?.phase === "loading") return "rechecking";
-  if (reviewEntry?.phase === "error") return "blocked";
+  if (reviewEntry === null || reviewEntry?.phase === LOAD_PHASE.loading) return "rechecking";
+  if (reviewEntry?.phase === LOAD_PHASE.error) return "blocked";
   const review = reviewEntry?.value;
-  if (review?.state === "queued" || review?.state === "running") return "rechecking";
+  if (
+    review?.state === TASK_PROPOSAL_REVIEW_STATE.queued ||
+    review?.state === TASK_PROPOSAL_REVIEW_STATE.running
+  )
+    return "rechecking";
   if (sourceConflict) return "blocked";
   if (review !== undefined && review !== null) {
     return proposal.revision > review.expected_revision ? "ready" : "blocked";
@@ -290,12 +316,16 @@ export function proposalIssueMessage(
   conflictState: ProposalConflictState | undefined,
   reviewEntry: ProposalReviewEntry | null | undefined
 ): string | undefined {
-  if (reviewEntry?.phase === "error") return "Couldn’t check this suggestion. Try again.";
+  if (reviewEntry?.phase === LOAD_PHASE.error) return "Couldn’t check this suggestion. Try again.";
   const review = reviewEntry?.value;
-  if (review?.state === "queued" || review?.state === "running") return review.message;
   if (
-    (conflictState?.conflict.kind === "source_changed" ||
-      conflictState?.conflict.kind === "source_unavailable") &&
+    review?.state === TASK_PROPOSAL_REVIEW_STATE.queued ||
+    review?.state === TASK_PROPOSAL_REVIEW_STATE.running
+  )
+    return review.message;
+  if (
+    (conflictState?.conflict.kind === TASK_PROPOSAL_CONFLICT_KIND.sourceChanged ||
+      conflictState?.conflict.kind === TASK_PROPOSAL_CONFLICT_KIND.sourceUnavailable) &&
     proposal.revision <= conflictState.revision
   )
     return conflictState.conflict.message;
@@ -391,15 +421,17 @@ function withoutMap<K, V>(map: ReadonlyMap<K, V>, key: K): ReadonlyMap<K, V> {
   return next;
 }
 
-export type ProposalRowState =
-  | "offered"
-  | "starting"
-  | "later"
-  | "skipping"
-  | "started"
-  | "skipped"
-  | "expired"
-  | "retired";
+export const PROPOSAL_ROW_STATE = {
+  offered: "offered",
+  starting: "starting",
+  later: "later",
+  skipping: "skipping",
+  started: "started",
+  skipped: "skipped",
+  expired: "expired",
+  retired: "retired"
+} as const;
+export type ProposalRowState = (typeof PROPOSAL_ROW_STATE)[keyof typeof PROPOSAL_ROW_STATE];
 
 export interface ProposalRowView {
   readonly proposal: TaskProposal;
@@ -414,14 +446,14 @@ function proposalRowState(
   },
   now: number
 ): ProposalRowState {
-  if (proposal.status === "accepted") return "started";
-  if (proposal.status === "retired") return "retired";
-  if (proposal.status === "rejected") return "skipped";
-  if (proposal.status === "expired") return "expired";
+  if (proposal.status === TASK_PROPOSAL_STATUS.accepted) return "started";
+  if (proposal.status === TASK_PROPOSAL_STATUS.retired) return "retired";
+  if (proposal.status === TASK_PROPOSAL_STATUS.rejected) return "skipped";
+  if (proposal.status === TASK_PROPOSAL_STATUS.expired) return "expired";
   if (local.skipping.has(proposal.proposal_id)) return "skipping";
-  if (local.settling === "reject") return "skipped";
-  if (local.settling === "accept") return "starting";
-  if (local.settling === "later") return "later";
+  if (local.settling === TASK_PROPOSAL_DECISION.reject) return "skipped";
+  if (local.settling === TASK_PROPOSAL_DECISION.accept) return "starting";
+  if (local.settling === TASK_PROPOSAL_DECISION.later) return "later";
   return putOffUntil(proposal) > now ? "later" : "offered";
 }
 
@@ -462,14 +494,12 @@ function watchPutOffClock(): () => void {
   };
 }
 
-/** Start, Not now and Skip take a click only while the offer waits for an answer. */
 export function offerTakesChoice(state: ProposalRowState): boolean {
-  return state === "offered";
+  return state === PROPOSAL_ROW_STATE.offered;
 }
 
 export const OFFER_EXPIRED_NOTE = "Expired without an answer";
 
-/** Each offer's row state; a put-off offer reads `later` until the engine's `put_off_until`. */
 export function useProposalRows(proposals: readonly TaskProposal[]): readonly ProposalRowView[] {
   const skipping = useProposalStore((state) => state.skipping);
   const settling = proposalDecisions.useStore((state) => state.settling);

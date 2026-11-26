@@ -1,10 +1,9 @@
 import clsx from "clsx";
 import { DOT_LOADER_STRIPS } from "@/components/ui/dot-loader/strips";
 import { withCssVars } from "@/lib/dom/cssVars";
+import { DOT_LOADER_CHROMA, type DotLoaderChroma } from "@/components/ui/DotLoaderValues";
 
 export type DotLoaderVariant = keyof typeof DOT_LOADER_STRIPS;
-
-export type DotLoaderChroma = "none" | "motion" | "radial";
 
 type DotLoaderSize = 16 | 20;
 
@@ -40,7 +39,7 @@ export function DotLoader({
     "--dot-loader-start": `${-phase * strip.durationMs}ms`,
     "--dot-loader-strip": `url("${strip.urls[size]}")`
   });
-  const layers = chroma === "none" ? [undefined] : CHANNELS;
+  const layers = chroma === DOT_LOADER_CHROMA.none ? [undefined] : CHANNELS;
   return (
     <span
       aria-hidden
@@ -61,8 +60,10 @@ export function DotLoader({
             channel &&
             withCssVars({
               "--dot-loader-delay":
-                chroma === "motion" ? `${channel.lagMs - CHANNELS[2].lagMs}ms` : "0ms",
-              "--dot-loader-scale": chroma === "radial" ? channel.scale : 1
+                chroma === DOT_LOADER_CHROMA.motion
+                  ? `${channel.lagMs - CHANNELS[2].lagMs}ms`
+                  : "0ms",
+              "--dot-loader-scale": chroma === DOT_LOADER_CHROMA.radial ? channel.scale : 1
             })
           }
         >

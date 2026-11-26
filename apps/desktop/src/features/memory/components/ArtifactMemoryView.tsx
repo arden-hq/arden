@@ -22,7 +22,7 @@ import { MemoryDocumentTabs } from "@/features/memory/components/MemoryDocumentT
 import { MemoryInstruments } from "@/features/memory/components/MemoryInstruments";
 import { WikiRenameDialog } from "@/features/memory/components/WikiRenameDialog";
 import { useMemoryVaultReconciliation } from "@/features/memory/hooks/useMemoryVaultReconciliation";
-import { useMemoryEditing } from "@/features/memory/hooks/useMemoryEditing";
+import { useMemoryEditing, REVIEW_STATE_KIND } from "@/features/memory/hooks/useMemoryEditing";
 import { useMemoryDocument } from "@/features/memory/hooks/useMemoryDocument";
 import { useMemoryInspector } from "@/features/memory/hooks/useMemoryInspector";
 import { useInstrumentsFit } from "@/features/memory/hooks/useInstrumentsFit";
@@ -482,14 +482,16 @@ export function ArtifactMemoryView(): React.JSX.Element {
           <MemoryEditReview
             kind={editReview.kind}
             reviewId={
-              editReview.kind === "preview"
+              editReview.kind === REVIEW_STATE_KIND.preview
                 ? editReview.preview.id
                 : `conflict:${editReview.conflict.currentRevision}`
             }
             path={reviewPresentation.path}
             baseContent={reviewPresentation.baseContent}
             draftContent={reviewPresentation.draftContent}
-            conflict={editReview.kind === "conflict" ? editReview.conflict : undefined}
+            conflict={
+              editReview.kind === REVIEW_STATE_KIND.conflict ? editReview.conflict : undefined
+            }
             pending={reviewPending}
             error={editError}
             closing={reviewClosing}

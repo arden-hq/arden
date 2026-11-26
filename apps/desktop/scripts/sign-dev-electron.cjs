@@ -1,15 +1,3 @@
-/**
- * Signs the dev Electron.app with the developer's own Apple Development identity.
- *
- * Since Electron 42, macOS notifications go through UNUserNotificationCenter, which refuses an
- * ad-hoc signed app (the `failed` event, UNErrorDomain 1). The release build is signed with the
- * Developer ID (scripts/release/macos.mjs); this does the same for `bun run dev` so notifications
- * can be tried locally. A stable team signature also keeps macOS privacy grants (Screen Recording)
- * across Electron reinstalls, where an ad-hoc cdhash changes each time.
- *
- * Skips quietly off macOS, with ARDEN_SKIP_DEV_SIGN=1, when no Apple Development identity is in
- * the keychain, or when the app already carries a team signature. Never fails the dev start.
- */
 const { execFileSync } = require("node:child_process");
 const path = require("node:path");
 const { errorMessage } = require("../electron/unknown.cjs");
@@ -25,7 +13,6 @@ function developmentIdentity() {
 
 /** @param {string} app */
 function teamSigned(app) {
-  // codesign prints its details on stderr.
   const details = execFileSync("sh", ["-c", 'codesign -dv "$0" 2>&1 || true', app], {
     encoding: "utf8"
   });

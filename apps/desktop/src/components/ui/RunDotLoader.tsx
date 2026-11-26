@@ -11,7 +11,14 @@ const CHANNEL_LAG_MS = 132;
 const easeInOut = (t: number): number =>
   t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 
-type RunMotion = Extract<DotLoaderVariant, "drip" | "click" | "tighten" | "breathe">;
+const RUN_MOTION = {
+  drip: "drip",
+  click: "click",
+  tighten: "tighten",
+  breathe: "breathe"
+} as const satisfies Record<string, DotLoaderVariant>;
+
+type RunMotion = (typeof RUN_MOTION)[keyof typeof RUN_MOTION];
 
 const SHAPES: Record<
   RunMotion,
@@ -77,7 +84,7 @@ export function RunDotLoader({
     },
     {
       enabled: shown.motion !== motion,
-      firstMs: motion === "drip" ? FLIP_MS : 0,
+      firstMs: motion === RUN_MOTION.drip ? FLIP_MS : 0,
       restartOn: [motion, shown]
     }
   );

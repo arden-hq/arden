@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { loadView } from "@/lib/data/loadView";
+import { LOAD_PHASE, loadView } from "@/lib/data/loadView";
 import { FileText } from "@/components/icons";
 import { Markdown } from "@/components/ui/Markdown";
 import { LoadingMark } from "@/components/domain/LoadingMark";
@@ -18,6 +18,7 @@ import type {
 } from "@/features/memory/lib/notebookTypes";
 import { displayTitle } from "@/features/memory/lib/workspaceTree";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 
 const SYSTEM_PROPS: ReadonlySet<string> = new Set([
   "type",
@@ -97,11 +98,7 @@ export function MemoryNote({
       className="relative flex h-full min-h-0 flex-col outline-none"
     >
       <MemoryFindBar scrollerRef={scrollerRef} />
-      <EdgeScroll
-        ref={scrollerRef}
-        data-memory-note-scroll
-        className="mw-scroller scroll-thin min-w-0"
-      >
+      <EdgeScroll ref={scrollerRef} data-memory-note-scroll look={EDGE_SCROLL_LOOK.note}>
         <div className="mw-page reading-column">
           <div className="mw-note-crumb" data-memory-note-crumb>
             {crumbOf(summary.path)}
@@ -126,13 +123,13 @@ export function MemoryNote({
               )
             }
           >
-            {noteView === "error" && contentError && (
+            {noteView === LOAD_PHASE.error && contentError && (
               <ListError title="Couldn’t load this note" message={contentError} onRetry={onRetry} />
             )}
-            {noteView === "loading" && (
+            {noteView === LOAD_PHASE.loading && (
               <LoadingMark shown={noteSlot.shown} label="Loading the note…" block />
             )}
-            {noteView === "ready" && (
+            {noteView === LOAD_PHASE.ready && (
               <>
                 <WikiLinkContext.Provider value={wikiHandlers}>
                   <Markdown

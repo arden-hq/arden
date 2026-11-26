@@ -24,12 +24,15 @@ function runningWorkWords(running: ChatRunningWork): string {
   ]);
 }
 
+const ACTION = { archive: "archive", delete: "delete" } as const;
+type Action = (typeof ACTION)[keyof typeof ACTION];
+
 export function stopRunningQuestion(
   chats: ReadonlyArray<BusyChat>,
-  action: "archive" | "delete",
+  action: Action,
   space?: string
 ): AskQuestion {
-  const confirmLabel = action === "archive" ? "Stop and archive" : "Stop and delete";
+  const confirmLabel = action === ACTION.archive ? "Stop and archive" : "Stop and delete";
   const [only] = chats;
   if (space !== undefined) {
     const named = chats.slice(0, NAMED_CHATS).map((chat) => quoted(chat.name));
@@ -46,7 +49,7 @@ export function stopRunningQuestion(
   if (chats.length === 1 && only !== undefined) {
     return {
       title:
-        action === "archive"
+        action === ACTION.archive
           ? `Stop running work and archive ${quoted(only.name)}?`
           : `Stop running work and delete ${quoted(only.name)} for good?`,
       message: `Still running: ${runningWorkWords(only.running)}.`,
@@ -58,7 +61,7 @@ export function stopRunningQuestion(
   const names = more === 0 ? named : [...named, `${more} more`];
   return {
     title:
-      action === "archive"
+      action === ACTION.archive
         ? `Stop running work and archive ${chats.length} chats?`
         : `Stop running work and delete ${chats.length} chats for good?`,
     message: `Still running in ${chats.length} chats: ${listWords(names)}.`,

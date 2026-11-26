@@ -13,6 +13,7 @@ import { sessionPages, useSessionPage, type SessionPageKey } from "@/stores/sess
 import { isListedChat } from "@/domain/chat/sessionPresentation";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { InlineError } from "@/components/ui/InlineError";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 export function TaskMoveChat({
   task,
@@ -110,13 +111,13 @@ function ChatPicker({
           </li>
         ))}
       </ul>
-      {page.status.kind === "loading" && <Skeleton height="2rem" />}
-      {page.status.kind === "error" && (
+      {page.status.kind === LOAD_PHASE.loading && <Skeleton height="2rem" />}
+      {page.status.kind === LOAD_PHASE.error && (
         <InlineError onRetry={() => void sessionPages.load(pageKey)}>
           Couldn’t load Chats.
         </InlineError>
       )}
-      {page.status.kind === "ready" && available.length === 0 && (
+      {page.status.kind === LOAD_PHASE.ready && available.length === 0 && (
         <p className="task-peek__muted">
           {query
             ? "No matching Chats in this list."
@@ -128,7 +129,7 @@ function ChatPicker({
           <Button
             size="sm"
             variant="ghost"
-            disabled={page.status.kind === "loading"}
+            disabled={page.status.kind === LOAD_PHASE.loading}
             onClick={() => void sessionPages.load(pageKey)}
           >
             Load more Chats

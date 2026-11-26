@@ -5,21 +5,18 @@ import { navigateToRun } from "@/actions/navigation";
 import { continuationText } from "@/domain/run/runQuestion";
 import { Check, Clock } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
+import {
+  RUN_QUESTION_ANSWER_KIND,
+  RUN_QUESTION_CONTINUATION_KIND
+} from "@/lib/protocolValues/runs";
 
 const CONTINUATION_IS_NEWS_MS = 10 * 60_000;
 
-const CONTINUATION = {
-  withdrawn: "withdrawn",
-  steered: "steered",
-  queued: "queued",
-  steering: "steering"
-} as const;
-const ANSWER_HOLD = "hold";
-
 export function continuationStatus(question: Question): { key: string; line: ReactNode } | null {
   const continuation = question.continuation;
-  if (continuation === null || question.resolution?.answer.kind === ANSWER_HOLD) return null;
-  if (continuation.kind === CONTINUATION.withdrawn)
+  if (continuation === null || question.resolution?.answer.kind === RUN_QUESTION_ANSWER_KIND.hold)
+    return null;
+  if (continuation.kind === RUN_QUESTION_CONTINUATION_KIND.withdrawn)
     return {
       key: "withdrawn",
       line: (
@@ -29,8 +26,11 @@ export function continuationStatus(question: Question): { key: string; line: Rea
       )
     };
   if (!continuationIsNews(question)) return null;
-  if (continuation.kind === CONTINUATION.steered) return null;
-  if (continuation.kind === CONTINUATION.queued || continuation.kind === CONTINUATION.steering)
+  if (continuation.kind === RUN_QUESTION_CONTINUATION_KIND.steered) return null;
+  if (
+    continuation.kind === RUN_QUESTION_CONTINUATION_KIND.queued ||
+    continuation.kind === RUN_QUESTION_CONTINUATION_KIND.steering
+  )
     return {
       key: continuation.kind,
       line: (

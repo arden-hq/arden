@@ -22,14 +22,14 @@ export function RailList({
   ref,
   children,
   ...data
-}: RailListProps & { as?: "nav" | "div"; label?: string; ref?: Ref<HTMLElement> }): ReactNode {
+}: RailListProps & { as?: RailListAs; label?: string; ref?: Ref<HTMLElement> }): ReactNode {
   const shared = {
     className: `rail-list ${ROW_LIST}`,
     "data-kind": kind,
     "data-fill": fill || undefined,
     ...data
   };
-  return as === "nav" ? (
+  return as === RAIL_LIST_AS.nav ? (
     <nav {...shared} ref={ref} aria-label={label}>
       {children}
     </nav>
@@ -39,3 +39,6 @@ export function RailList({
     </div>
   );
 }
+
+const RAIL_LIST_AS = { nav: "nav", div: "div" } as const;
+type RailListAs = (typeof RAIL_LIST_AS)[keyof typeof RAIL_LIST_AS];

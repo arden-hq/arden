@@ -1,7 +1,11 @@
 import type { CSSProperties } from "react";
-import { measureElement, type ElementMetrics } from "@/features/inspect/lib/measure";
+import {
+  measureElement,
+  type ElementMetrics,
+  GAP_STRIP_AXIS
+} from "@/features/inspect/lib/measure";
 
-type ColorVarStyle = CSSProperties & { "--inspect-color": string };
+type ColorVarStyle = CSSProperties & { "--inspect-color": string; "--inspect-radius": string };
 
 export interface InspectTarget {
   el: Element;
@@ -43,7 +47,10 @@ function elementKey(el: Element): string {
 function InspectTargetView({ target, centers }: { target: InspectTarget; centers: boolean }) {
   const metrics = measureElement(target.el);
   const { rect } = metrics;
-  const style: ColorVarStyle = { "--inspect-color": target.color };
+  const style: ColorVarStyle = {
+    "--inspect-color": target.color,
+    "--inspect-radius": metrics.borderRadius
+  };
 
   return (
     <div className="inspect-target" style={style} data-inspect-ui>
@@ -54,8 +61,7 @@ function InspectTargetView({ target, centers }: { target: InspectTarget; centers
           left: rect.left,
           top: rect.top,
           width: rect.width,
-          height: rect.height,
-          borderRadius: metrics.borderRadius
+          height: rect.height
         }}
       />
       <PaddingStrips metrics={metrics} />
@@ -167,7 +173,7 @@ function GapStrips({ metrics }: { metrics: ElementMetrics }) {
           className="inspect-gap-strip"
           style={{ left: g.rect.left, top: g.rect.top, width: g.rect.width, height: g.rect.height }}
         >
-          {(g.axis === "row" ? g.rect.width > 18 : g.rect.height > 14) && (
+          {(g.axis === GAP_STRIP_AXIS.row ? g.rect.width > 18 : g.rect.height > 14) && (
             <span className="inspect-strip-label">{Number(g.size.toFixed(2))}</span>
           )}
         </div>

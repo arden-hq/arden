@@ -35,13 +35,8 @@ export const setDecisionSourceApi = (source: DecisionSource): Promise<DecisionSt
     body: modelEndpointRequests.decisionSource(source)
   });
 
-/**
- * A model server's check asks its model list (up to 15 s) and sends one chat request (up to
- * 60 s: a llama.cpp router loads the model first), so it may outlast the default timeout.
- */
 const SERVER_CHECK_TIMEOUT_MS = 90_000;
 
-/** Adds a model server; the engine checks it first and saves only one that works. */
 export const addModelServerApi = (draft: ChatEndpointDraft): Promise<ChatEndpointSaveResult> =>
   apiDecoded(modelEndpointRoutes.chatServers, modelEndpointDecoders.chatSave, {
     method: "POST",
@@ -49,7 +44,6 @@ export const addModelServerApi = (draft: ChatEndpointDraft): Promise<ChatEndpoin
     timeout: SERVER_CHECK_TIMEOUT_MS
   });
 
-/** Replaces the saved model server `id` after the same check. */
 export const replaceModelServerApi = (
   id: string,
   draft: ChatEndpointDraft
@@ -60,7 +54,6 @@ export const replaceModelServerApi = (
     timeout: SERVER_CHECK_TIMEOUT_MS
   });
 
-/** Removes the saved model server `id` and its key. */
 export const removeModelServerApi = (id: string): Promise<ModelEndpoints> =>
   apiDecoded(modelEndpointRoutes.chatServer(id), modelEndpointDecoders.endpoints, {
     method: "DELETE"

@@ -9,6 +9,11 @@ const MAX_TERMINALS = 12;
 const MAX_REPLAY = 512 * 1024;
 const MAX_WRITE = 64 * 1024;
 
+const TERMINAL_STATE_KIND = Object.freeze({
+  running: "running",
+  exited: "exited",
+  closed: "closed"
+});
 /** @typedef {{ kind: "running" } | { kind: "exited", exitCode: number } | { kind: "closed" }} TerminalState */
 /**
  * @typedef {{ type: "data", id: string, data: string, start: number, cursor: number }
@@ -123,7 +128,7 @@ function createUserTerminalRegistry({ send }) {
     /** @type {import("./event-batch.cjs").EventBatch<{ data: string, start: number }>} */
     const output = coalesceOncePerFrame({
       send: (chunks) => {
-        if (entry.state.kind === "closed") return;
+        if (entry.state.kind === TERMINAL_STATE_KIND.closed) return;
         const start = chunks[0]?.start ?? entry.cursor;
         const data = chunks.map((chunk) => chunk.data).join("");
         send(owner, { type: "data", id, data, start, cursor: start + data.length });
@@ -145,13 +150,13 @@ function createUserTerminalRegistry({ send }) {
     };
     terminals.set(id, entry);
     pty.onData((data) => {
-      if (entry.state.kind === "closed") return;
+      if (entry.state.kind === TERMINAL_STATE_KIND.closed) return;
       output.push({ data, start: entry.cursor });
       entry.cursor += data.length;
       entry.replay.push(data);
     });
     pty.onExit(({ exitCode }) => {
-      if (entry.state.kind !== "running") return;
+      if (entry.state.kind !== TERMINAL_STATE_KIND.running) return;
       output.flush();
       entry.state = { kind: "exited", exitCode };
       send(owner, { type: "exit", id, exitCode });
@@ -171,7 +176,7 @@ function createUserTerminalRegistry({ send }) {
   /** @param {O} owner @param {unknown} id @param {unknown} data */
   function write(owner, id, data) {
     const entry = owned(owner, id);
-    if (entry.state.kind !== "running") throw new Error("Terminal has exited");
+    if (entry.state.kind !== TERMINAL_STATE_KIND.running) throw new Error("Terminal has exited");
     if (typeof data !== "string" || !data.length || data.length > MAX_WRITE)
       throw new Error("Invalid terminal input");
     entry.pty.write(data);
@@ -180,7 +185,7 @@ function createUserTerminalRegistry({ send }) {
   /** @param {O} owner @param {unknown} id @param {unknown} cols @param {unknown} rows */
   function resize(owner, id, cols, rows) {
     const entry = owned(owner, id);
-    if (entry.state.kind !== "running") throw new Error("Terminal has exited");
+    if (entry.state.kind !== TERMINAL_STATE_KIND.running) throw new Error("Terminal has exited");
     const size = dimensions(cols, rows);
     entry.pty.resize(size.cols, size.rows);
     entry.cols = size.cols;
@@ -195,7 +200,7 @@ function createUserTerminalRegistry({ send }) {
     if (!entry) return;
     if (entry.owner !== owner) throw new Error("Terminal unavailable");
     terminals.delete(id);
-    const wasRunning = entry.state.kind === "running";
+    const wasRunning = entry.state.kind === TERMINAL_STATE_KIND.running;
     entry.state = { kind: "closed" };
     if (wasRunning) entry.pty.kill();
   }
@@ -209,7 +214,7 @@ function createUserTerminalRegistry({ send }) {
 
   function dispose() {
     for (const entry of terminals.values()) {
-      const wasRunning = entry.state.kind === "running";
+      const wasRunning = entry.state.kind === TERMINAL_STATE_KIND.running;
       entry.state = { kind: "closed" };
       if (wasRunning) entry.pty.kill();
     }

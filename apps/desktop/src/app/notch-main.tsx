@@ -13,14 +13,11 @@ if (!host) throw new Error("Missing #app");
 
 installBoardMotion(loadPrefs().reduceMotion);
 
-// The notch is black in both themes, so its page always reads the dark tokens.
 document.documentElement.dataset.theme = "dark";
 document.body.classList.add("notch-mode");
 
 const root = createRoot(host);
 
-// Main sends the geometry when the page has loaded and on every display change;
-// subscribing here, before the first render, means the first one is never missed.
 notchBridge().onGeometry((value) => {
   const geometry = parseNotchGeometry(value);
   if (geometry === undefined) return;

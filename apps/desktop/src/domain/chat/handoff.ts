@@ -30,6 +30,8 @@ export function bareChatRefs(text: string): ReadonlySet<string> {
   return refs;
 }
 
+const PAREN: Readonly<Record<"open" | "close", string>> = { open: "(", close: ")" };
+
 export function linkChatRefs(text: string, nameOf: (ref: string) => string | undefined): string {
   let out = "";
   let cursor = 0;
@@ -40,7 +42,7 @@ export function linkChatRefs(text: string, nameOf: (ref: string) => string | und
     const link = `[${escapeLabel(name)}](${appDestinationHref({ kind: "session", session_ref: ref })})`;
     let start = match.index;
     let end = start + ref.length;
-    const wrapped = text[start - 1] === "(" && text[end] === ")";
+    const wrapped = text[start - 1] === PAREN.open && text[end] === PAREN.close;
     if (wrapped) {
       const before = text.slice(cursor, start - 1).replace(/\s+$/, "");
       if (before.toLowerCase().endsWith(name.toLowerCase())) {

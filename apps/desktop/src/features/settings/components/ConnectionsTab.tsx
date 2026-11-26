@@ -1,3 +1,4 @@
+import type { ValueTable } from "@/lib/valueTable";
 import { SettingsRows } from "@/components/layout/SettingsRows";
 import { useMutationState } from "@/hooks/useMutationState";
 import { isWindowPresented, subscribeWindowPresentation } from "@/lib/dom/windowPresentation";
@@ -52,6 +53,8 @@ import { userErrorText } from "@/lib/format/userErrorText";
 import { quoted } from "@arden-hq/std/count";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useSubscription } from "@/lib/react/useSubscription";
+import { CLI_TOOL_SKILL_KIND } from "@/lib/protocolValues/cli-tools";
+import { MCP_PRESET_O_AUTH_TYPE, MCP_TRANSPORT_TYPE } from "@/lib/protocolValues/mcp";
 
 type View =
   | { kind: "list" }
@@ -60,6 +63,15 @@ type View =
   | { kind: "google"; service: GoogleServiceId }
   | { kind: "googleClient" }
   | { kind: "preset"; id: McpPresetId };
+
+const VIEW_KIND: ValueTable<View["kind"]> = {
+  google: "google",
+  add: "add",
+  edit: "edit",
+  list: "list",
+  preset: "preset",
+  googleClient: "googleClient"
+};
 
 interface Connections {
   readonly google: GoogleAccountListResponse;
@@ -132,9 +144,9 @@ export function ConnectionsTab(): React.JSX.Element {
 
   const loaded = read.value !== undefined;
   const editing =
-    view.kind === "edit" ? servers.find((server) => server.name === view.name) : undefined;
+    view.kind === VIEW_KIND.edit ? servers.find((server) => server.name === view.name) : undefined;
   const managedPreset =
-    view.kind === "preset" ? presets.find((preset) => preset.id === view.id) : undefined;
+    view.kind === VIEW_KIND.preset ? presets.find((preset) => preset.id === view.id) : undefined;
   const customServers = servers.filter((server) => server.presetId === null);
   const needle = query.trim().toLowerCase();
   const visibleGoogleServices = GOOGLE_SERVICES.filter((service) => {
@@ -146,11 +158,13 @@ export function ConnectionsTab(): React.JSX.Element {
   );
   const visibleCustomServers = customServers.filter((server) => {
     const endpoint =
-      server.transport.type === "http" ? server.transport.url : server.transport.command;
+      server.transport.type === MCP_TRANSPORT_TYPE.http
+        ? server.transport.url
+        : server.transport.command;
     return `${server.name} ${endpoint} ${server.detail ?? ""}`.toLowerCase().includes(needle);
   });
   const visibleCliTools = (cliTools?.tools ?? []).filter((tool) => {
-    const skill = tool.skill.kind === "none" ? "" : tool.skill.name;
+    const skill = tool.skill.kind === CLI_TOOL_SKILL_KIND.none ? "" : tool.skill.name;
     return `${tool.name} ${tool.command} ${tool.description} ${skill}`
       .toLowerCase()
       .includes(needle);
@@ -262,7 +276,7 @@ export function ConnectionsTab(): React.JSX.Element {
           <Section label="Services" meta={`${visiblePresets.length}`}>
             <SettingsRows>
               {visiblePresets.map((preset) =>
-                preset.auth.type === "token" ? (
+                preset.auth.type === MCP_PRESET_O_AUTH_TYPE.token ? (
                   <GitHubRow
                     key={preset.id}
                     preset={preset}
@@ -311,7 +325,7 @@ export function ConnectionsTab(): React.JSX.Element {
   };
 
   const renderView = (): ReactNode => {
-    if (view.kind === "add") {
+    if (view.kind === VIEW_KIND.add) {
       return (
         <ServerForm
           mode="add"
@@ -323,7 +337,7 @@ export function ConnectionsTab(): React.JSX.Element {
         />
       );
     }
-    if (view.kind === "edit" && editing) {
+    if (view.kind === VIEW_KIND.edit && editing) {
       return (
         <ServerForm
           mode="edit"
@@ -337,11 +351,11 @@ export function ConnectionsTab(): React.JSX.Element {
         />
       );
     }
-    if (view.kind === "google" || view.kind === "googleClient") {
+    if (view.kind === VIEW_KIND.google || view.kind === VIEW_KIND.googleClient) {
       return (
         <GoogleConnectionManage
-          service={view.kind === "google" ? view.service : "gmail"}
-          clientSettings={view.kind === "googleClient"}
+          service={view.kind === VIEW_KIND.google ? view.service : "gmail"}
+          clientSettings={view.kind === VIEW_KIND.googleClient}
           accounts={google?.accounts ?? []}
           oauthConfigured={google?.oauthConfigured ?? false}
           pendingOAuth={google?.pendingOAuth ?? []}
@@ -350,7 +364,10 @@ export function ConnectionsTab(): React.JSX.Element {
         />
       );
     }
-    if (view.kind === "preset" && managedPreset?.auth.type === "token") {
+    if (
+      view.kind === VIEW_KIND.preset &&
+      managedPreset?.auth.type === MCP_PRESET_O_AUTH_TYPE.token
+    ) {
       return (
         <GitHubManage
           preset={managedPreset}
@@ -361,7 +378,7 @@ export function ConnectionsTab(): React.JSX.Element {
         />
       );
     }
-    if (view.kind === "preset" && managedPreset) {
+    if (view.kind === VIEW_KIND.preset && managedPreset) {
       return (
         <McpPresetManage
           preset={managedPreset}
@@ -401,7 +418,7 @@ export function ConnectionsTab(): React.JSX.Element {
   };
 
   return (
-    <TabPanels value={viewKey(view)} direction={view.kind === "list" ? -1 : 1}>
+    <TabPanels value={viewKey(view)} direction={view.kind === VIEW_KIND.list ? -1 : 1}>
       {renderView()}
     </TabPanels>
   );
@@ -409,15 +426,15 @@ export function ConnectionsTab(): React.JSX.Element {
 
 function viewKey(view: View): string {
   switch (view.kind) {
-    case "list":
-    case "add":
-    case "googleClient":
+    case VIEW_KIND.list:
+    case VIEW_KIND.add:
+    case VIEW_KIND.googleClient:
       return view.kind;
-    case "edit":
+    case VIEW_KIND.edit:
       return `edit:${view.name}`;
-    case "google":
+    case VIEW_KIND.google:
       return `google:${view.service}`;
-    case "preset":
+    case VIEW_KIND.preset:
       return `preset:${view.id}`;
   }
 }

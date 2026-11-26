@@ -1,5 +1,5 @@
 const { BrowserToolHostError, safeDetail } = require("./browser-tool-errors.cjs");
-const { TAB_OWNER } = require("./browser-tab.cjs");
+const { TAB_OWNER } = require("./browser-tab-values.cjs");
 
 /** @typedef {import("./browser-tab.cjs").BrowserTab} BrowserTab */
 /** @typedef {Pick<import("./browser-tool-host.cjs").BrowserToolManager, "requireTab" | "hasSessionTab" | "listTabs">} SessionTabs */

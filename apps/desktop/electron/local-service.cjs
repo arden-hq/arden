@@ -9,6 +9,8 @@ const {
   serviceUnavailableResponse,
   serviceUrl
 } = require("./local-service-transport.cjs");
+const { SERVER_STATUS } = require("./server-supervisor-config.cjs");
+const { STATUS_STATE } = require("./codex-auth.cjs");
 
 /** @param {{ packaged: boolean, resourcesPath: string, appRoot: string }} install */
 function serviceResources({ packaged, resourcesPath, appRoot }) {
@@ -113,7 +115,10 @@ function createLocalService({
         return (await codexAuth.getCredential(credentialRequest)) ?? null;
       } catch (error) {
         const status = await codexAuth.status().catch(() => null);
-        if (status?.state === "disconnected" && supervisor?.getState().status === "ready") {
+        if (
+          status?.state === STATUS_STATE.disconnected &&
+          supervisor?.getState().status === SERVER_STATUS.ready
+        ) {
           setImmediate(() => {
             void restart().catch(() => {});
           });
@@ -145,7 +150,7 @@ function createLocalService({
       onStateChange: (state) => {
         lifecycle.observe(state);
         onStateChange(state);
-        if (state.status === "failed" && state.detail) {
+        if (state.status === SERVER_STATUS.failed && state.detail) {
           console.error(`[arden server] ${state.detail}`);
         }
       }
@@ -156,7 +161,7 @@ function createLocalService({
   }
 
   async function activeRuns() {
-    if (supervisor?.getState().status === "stopped") return 0;
+    if (supervisor?.getState().status === SERVER_STATUS.stopped) return 0;
     const response = await request({ path: "/chat/runs/status", method: "GET", timeout: 2_000 });
     if (!response.ok) return undefined;
     const { chatDecoders } = await import("@arden-hq/protocol/chat");

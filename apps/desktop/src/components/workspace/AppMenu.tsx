@@ -29,15 +29,18 @@ import { BlurSwap } from "@/components/ui/BlurSwap";
 import { actOnUpdate, useUpdateState } from "@/lib/desktop/appUpdate";
 import { useReleaseHistory } from "@/lib/desktop/releaseHistory";
 import { StatusMark } from "@/components/ui/StatusMark";
+import { UPDATE_ROW_ICON, UPDATE_STATE_KIND } from "@/lib/desktop/bridgeValues";
+import { SIDEBAR_DOCK_SIDE, THEME_CHOICE } from "@/stores/pref-types";
 
-const NEXT_THEME = { dark: "light", light: "system", system: "dark" } as const satisfies Record<
-  ThemeChoice,
-  ThemeChoice
->;
-const THEME_LABEL = { dark: "Dark", light: "Light", system: "System" } as const;
+const NEXT_THEME: Record<ThemeChoice, ThemeChoice> = {
+  dark: THEME_CHOICE.light,
+  light: THEME_CHOICE.system,
+  system: THEME_CHOICE.dark
+};
+
+const THEME_LABEL: Record<ThemeChoice, string> = { dark: "Dark", light: "Light", system: "System" };
 
 const MENU_GROUP = "app-menu";
-/** The tour stops this menu answers: Settings, and the two pages it opens. */
 const MENU_TOUR = "settings automations memory";
 
 const UPDATE_ICON = {
@@ -63,7 +66,7 @@ export function AppMenu({
   const isDark = useIsDark();
   const { state: updateState, row: update } = useUpdateState();
   const readyLine =
-    updateState.kind === "ready"
+    updateState.kind === UPDATE_STATE_KIND.ready
       ? `Arden ${updateState.version} is ready. Restart to update`
       : undefined;
 
@@ -73,8 +76,6 @@ export function AppMenu({
       className={compact ? "sidebar-card__app" : "workspace-rail__app-trigger"}
       data-tour={compact ? undefined : MENU_TOUR}
     >
-      {/* On the collapsed card the row is its mark alone, and the menu opens
-          beside the card rather than under it. */}
       {compact ? (
         <Button
           iconOnly
@@ -82,7 +83,7 @@ export function AppMenu({
           className="sidebar-card__button"
           data-tour={MENU_TOUR}
           title={readyLine ?? "Arden"}
-          tooltipSide={dockSide === "left" ? "right" : "left"}
+          tooltipSide={dockSide === SIDEBAR_DOCK_SIDE.left ? "right" : "left"}
           tooltipDisabled={open}
           aria-expanded={open}
           active={open}
@@ -90,12 +91,7 @@ export function AppMenu({
         >
           <ArdenMark size={ICON.LG} />
           {readyLine !== undefined && (
-            <StatusMark
-              kind="dot"
-              tone="accent"
-              ringed
-              className="absolute top-[0.1875rem] right-[0.1875rem]"
-            />
+            <StatusMark kind="dot" tone="accent" ringed className="absolute top-0.75 right-0.75" />
           )}
         </Button>
       ) : (
@@ -106,7 +102,6 @@ export function AppMenu({
             active={open}
             onClick={() => setOpen((current) => !current)}
           />
-          {/* Inside the anchor, so the menu's right edge is the pill's. */}
           <UpdatePill />
         </>
       )}
@@ -142,7 +137,7 @@ export function AppMenu({
             tabIndex={-1}
             className="app-menu__update"
             data-attention={update.attention || undefined}
-            data-tone={update.icon === "alert" ? "danger" : undefined}
+            data-tone={update.icon === UPDATE_ROW_ICON.alert ? "danger" : undefined}
             leading={
               <span className="app-menu__update-icon">
                 <DynamicIconSwap swapKey={update.icon}>
@@ -169,8 +164,6 @@ export function AppMenu({
             <BlurSwap swapKey={update.label} className="app-menu__update-label">
               {update.label}
             </BlurSwap>
-            {/* Why the row is off (development) is read, not hovered: a
-              disabled button's tooltip never shows. */}
             {update.enabled || update.title === undefined ? null : (
               <span className="app-menu__update-hint">{update.title}</span>
             )}

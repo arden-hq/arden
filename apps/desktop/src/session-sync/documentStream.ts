@@ -1,6 +1,7 @@
 import type { ServerEvent } from "@arden-hq/protocol";
 import { isRunTerminalEvent } from "@arden-hq/protocol/chat";
 import type { SessionRunTransition, SessionStreamEvent } from "@/session-sync/stateMachineTypes";
+import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
 
 export function validSequence(sequence: number): boolean {
   return Number.isSafeInteger(sequence) && sequence >= 0;
@@ -29,7 +30,7 @@ export function createSessionStreamEvent({
 }
 
 function sessionRunTransition(event: ServerEvent): SessionRunTransition {
-  if (event.type === "RUN_STARTED")
+  if (event.type === SERVER_EVENT_TYPE.RUN_STARTED)
     return { kind: "started", runId: event.run_id, turnId: event.turn_id };
   if (isRunTerminalEvent(event))
     return { kind: "terminal", runId: event.run_id, turnId: event.turn_id };

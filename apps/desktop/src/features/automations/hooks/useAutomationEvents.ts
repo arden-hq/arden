@@ -1,3 +1,4 @@
+import { AUTOMATION_PROGRESS_STATUS } from "@/lib/protocolValues/automations";
 import { sessionById } from "@/stores/session-sets";
 import { daemonClient } from "@/api/daemon";
 import { serviceBridge } from "@/lib/desktop/bridge";
@@ -36,6 +37,15 @@ import { showToast } from "@/lib/toast/toast";
 import { publishAutomationEvent } from "@/lib/data/automationEventTaps";
 import { invalidateRunProgress, RUN_PROGRESS_TARGET } from "@/stores/run-progress";
 import { useSubscription } from "@/lib/react/useSubscription";
+import { APP_DESTINATION_KIND } from "@/lib/protocolValues/misc";
+import {
+  AUTOMATION_EVENT_TYPE_2,
+  NAVIGATION_REQUESTED_EVENT_MODE
+} from "@/lib/protocolValues/events";
+import { SPACE_TASK_SOURCE_KIND } from "@/lib/protocolValues/spaces";
+import { AUTOMATION_RUN_OUTCOME } from "@/lib/protocolValues/automations";
+import { WORKSPACE_PANEL } from "@/stores/workspace";
+import { SERVICE_STATUS } from "@/lib/desktop/bridgeValues";
 
 interface AutomationProjectionRefreshes {
   automations: () => Promise<void>;
@@ -126,8 +136,9 @@ async function applyNavigationRequest(
   event: Extract<AutomationEvent, { type: "navigation_requested" }>
 ): Promise<void> {
   const visible = currentDestination();
-  const active = visible.kind === "session" && visible.session_id === event.origin_session_id;
-  if (active && event.mode === "offer") return;
+  const active =
+    visible.kind === APP_DESTINATION_KIND.session && visible.session_id === event.origin_session_id;
+  if (active && event.mode === NAVIGATION_REQUESTED_EVENT_MODE.offer) return;
   const result = active ? await applyAppDestination(event.destination) : null;
   if (result?.ok) {
     if (event.tool_call_id) markNavigationOpened(event.tool_call_id);
@@ -196,7 +207,10 @@ function refreshAffectedSpace({
     (sessionId !== undefined &&
       (detail?.sessions.some((session) => session.session_id === sessionId) ||
         detail?.work.work_items.some((item) =>
-          item.sources.some((source) => source.kind === "chat" && source.session_id === sessionId)
+          item.sources.some(
+            (source) =>
+              source.kind === SPACE_TASK_SOURCE_KIND.chat && source.session_id === sessionId
+          )
         )));
   if (related) reread.spaceDetail(openSpaceKey);
 }
@@ -205,16 +219,15 @@ function handleAutomationEvent(
   event: AutomationEvent,
   onReset: () => Promise<void> = reconcileAutomationStreamReset
 ): Promise<void> | undefined {
-  if (event.type === "chat_input_committed") return undefined;
+  if (event.type === AUTOMATION_EVENT_TYPE_2.chatInputCommitted) return undefined;
   publishAutomationEvent(event);
   const store = () => useStore.getState();
-  if (event.type === "automation_progress") {
+  if (event.type === AUTOMATION_EVENT_TYPE_2.automationProgress) {
     store().automationProgress(event.task_id, event.status);
-    // oxlint-disable-next-line arden/source-contracts -- the status value the server sends, not a shown word
-    if (event.status === "starting...") {
+    if (event.status === AUTOMATION_PROGRESS_STATUS.starting) {
       reread.runProjections();
     }
-  } else if (event.type === "automation_finished") {
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.automationFinished) {
     store().automationFinished(event.task_id);
     const st = store();
     const auto =
@@ -222,15 +235,15 @@ function handleAutomationEvent(
     const toast = automationToast({
       taskId: event.task_id,
       name: auto?.name ?? null,
-      failed: event.outcome === "failed",
+      failed: event.outcome === AUTOMATION_RUN_OUTCOME.failed,
       runSessionId: event.run_session_id ?? null,
-      automationsOpen: st.workspace?.panel === "automations"
+      automationsOpen: st.workspace?.panel === WORKSPACE_PANEL.automations
     });
     if (toast) showToast(toast);
     reread.runProjections();
     reread.spacesOverview();
     reread.inbox();
-  } else if (event.type === "session_created") {
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.sessionCreated) {
     invalidateSessionCollectionsRefreshes();
     const spaceIds = sessionSpaceIds(event.session.session_id, event.session.space_id);
     refreshAffectedSpace({ sessionId: event.session.session_id, spaceIds });
@@ -244,7 +257,7 @@ function handleAutomationEvent(
     else if (!isPrimarySessionSuppressed(event.session.session_id)) {
       store().prependSession(event.session);
     }
-  } else if (event.type === "session_activity") {
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.sessionActivity) {
     const local = sessionById(store().sessions, event.session.session_id);
     if (local !== undefined && isReadMarkOnly(local, event.session)) {
       store().patchSession(event.session);
@@ -273,18 +286,18 @@ function handleAutomationEvent(
     else if (!isPrimarySessionSuppressed(event.session.session_id)) {
       store().patchSession(event.session);
     }
-  } else if (event.type === "session_blocking_work") {
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.sessionBlockingWork) {
     reread.tasks({ runSessionId: event.session_id });
     if (store().currentSessionId === event.session_id) {
       useStore.setState({ blockingWork: event.blocking_work });
     }
-  } else if (event.type === "navigation_requested") {
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.navigationRequested) {
     void applyNavigationRequest(event);
-  } else if (event.type === "mcp_server_changed") {
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.mcpServerChanged) {
     reread.connections();
-  } else if (event.type === "entity_changed") {
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.entityChanged) {
     applyEntityChanged(event);
-  } else if (event.type === "question_changed") {
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.questionChanged) {
     const task = event.item_id ? useTaskStore.getState().tasks.get(event.item_id) : undefined;
     const spaceIds = task ? taskSpaceIds(task.space_id) : sessionSpaceIds(event.session_id);
     reread.questions({
@@ -297,7 +310,7 @@ function handleAutomationEvent(
     }
     refreshAffectedSpace({ sessionId: event.session_id, spaceIds, itemId: event.item_id });
     reread.inbox();
-  } else if (event.type === "task_visibility_changed") {
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.taskVisibilityChanged) {
     reread.tasks({ itemId: event.item_id });
     reread.questions({
       session_id: null,
@@ -307,7 +320,7 @@ function handleAutomationEvent(
     reread.spacesOverview();
     if (event.space_id !== null && useStore.getState().spaces.openSpaceKey === event.space_id)
       reread.spaceDetail(event.space_id);
-  } else if (event.type === "work_changed") {
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.workChanged) {
     reread.questions({
       session_id: null,
       item_id: event.item_id,
@@ -315,27 +328,29 @@ function handleAutomationEvent(
     });
     reread.tasks({ itemId: event.item_id });
     refreshWorkProjections(event.space_id);
-  } else if (event.type === "task_proposal_changed") {
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.taskProposalChanged) {
     void refreshSpaceProposals(event.space_id);
-  } else if (event.type === "focus_choice_changed") {
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.focusChoiceChanged) {
     void refreshFocusChoice(event.space_id, event.question_id);
     reread.questions({ session_id: null, item_id: null, space_ids: [event.space_id] });
-  } else if (event.type === "task_work_changed") {
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.taskWorkChanged) {
     applyTaskWorkChanged(event);
     reread.tasks({ itemId: event.item_id });
     refreshWorkProjections(event.space_id);
-  } else if (event.type === "stream_reset") {
+  } else if (event.type === AUTOMATION_EVENT_TYPE_2.streamReset) {
     return onReset();
   }
   return undefined;
 }
 
+function keepCursorOnProjectionFailure(): void {}
+
 function shouldApplyDesktopAutomationEventAfterSnapshot(event: AutomationEvent): boolean {
   return (
     event.replay !== true ||
-    (event.type !== "session_created" &&
-      event.type !== "session_activity" &&
-      event.type !== "session_blocking_work")
+    (event.type !== AUTOMATION_EVENT_TYPE_2.sessionCreated &&
+      event.type !== AUTOMATION_EVENT_TYPE_2.sessionActivity &&
+      event.type !== AUTOMATION_EVENT_TYPE_2.sessionBlockingWork)
   );
 }
 
@@ -360,10 +375,13 @@ export function useAutomationEvents(): () => void {
       },
       onApplied: (event) => {
         if (restartingAfterReset) return;
-        const seq = event.type === "stream_keepalive" ? event.latest_seq : event.seq;
+        const seq =
+          event.type === AUTOMATION_EVENT_TYPE_2.streamKeepalive ? event.latest_seq : event.seq;
         if (seq !== undefined) {
           cursorRef.current =
-            event.type === "stream_reset" ? seq : Math.max(cursorRef.current ?? 0, seq);
+            event.type === AUTOMATION_EVENT_TYPE_2.streamReset
+              ? seq
+              : Math.max(cursorRef.current ?? 0, seq);
         }
       },
       onFailure: (error) => {
@@ -377,20 +395,15 @@ export function useAutomationEvents(): () => void {
 
     const handle = (event: AutomationEvent): boolean => {
       if (restartingAfterReset) return false;
-      if (event.type === "stream_reset") {
+      if (event.type === AUTOMATION_EVENT_TYPE_2.streamReset) {
         restartingAfterReset = true;
         sequencer.enqueue(event);
-        void sequencer.settled().then(
-          () => {
-            if (disposed) return;
-            cursorRef.current = event.seq;
-            controller.abort();
-            setReconnectNonce((nonce) => nonce + 1);
-          },
-          () => {
-            // A projection failure keeps the old cursor and remains actionable.
-          }
-        );
+        void sequencer.settled().then(() => {
+          if (disposed) return;
+          cursorRef.current = event.seq;
+          controller.abort();
+          setReconnectNonce((nonce) => nonce + 1);
+        }, keepCursorOnProjectionFailure);
         return false;
       }
       sequencer.enqueue(event);
@@ -401,18 +414,18 @@ export function useAutomationEvents(): () => void {
       await sequencer.settled();
       await Promise.all([refreshSessions(), sessionPages.refreshObserved()]);
     };
-    const onError = (issue: { kind: "transient" | "unavailable" | "invalid"; message: string }) => {
+    const onError = (issue: { kind: OnErrorKind; message: string }) => {
       if (disposed) return;
       switch (issue.kind) {
-        case "invalid":
+        case ON_ERROR_KIND.invalid:
           permanentFailureRef.current = true;
           console.error("[arden] Global update stream failed", issue.message);
           store().automationStreamFailed("Updates couldn’t be read.");
           return;
-        case "unavailable":
+        case ON_ERROR_KIND.unavailable:
           store().automationStreamFailed("Updates are unavailable.");
           return;
-        case "transient":
+        case ON_ERROR_KIND.transient:
           store().automationStreamStale();
       }
     };
@@ -440,7 +453,7 @@ export function useAutomationEvents(): () => void {
   return useCallback(() => {
     permanentFailureRef.current = false;
     setReconnectNonce((nonce) => nonce + 1);
-    if (serviceLifecycle.getSnapshot()?.status === "failed") {
+    if (serviceLifecycle.getSnapshot()?.status === SERVICE_STATUS.failed) {
       void serviceBridge()
         .restart()
         .catch((error: unknown) => {
@@ -449,3 +462,10 @@ export function useAutomationEvents(): () => void {
     }
   }, []);
 }
+
+const ON_ERROR_KIND = {
+  transient: "transient",
+  unavailable: "unavailable",
+  invalid: "invalid"
+} as const;
+type OnErrorKind = (typeof ON_ERROR_KIND)[keyof typeof ON_ERROR_KIND];

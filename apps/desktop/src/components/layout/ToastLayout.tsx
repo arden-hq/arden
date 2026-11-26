@@ -1,7 +1,12 @@
 import type { ReactElement, ReactNode } from "react";
 import "./toast-layout.css";
 
-type ToastActions = { kind: "lane"; controls: ReactNode } | { kind: "flow"; controls: ReactNode };
+const TOAST_ACTIONS_KIND = { lane: "lane", flow: "flow" } as const;
+
+type ToastActions = {
+  kind: (typeof TOAST_ACTIONS_KIND)[keyof typeof TOAST_ACTIONS_KIND];
+  controls: ReactNode;
+};
 
 export function ToastLayout({
   tone,
@@ -23,7 +28,7 @@ export function ToastLayout({
       title={title}
       detail={detail}
       status={status}
-      revealStatus={actions.kind === "lane"}
+      revealStatus={actions.kind === TOAST_ACTIONS_KIND.lane}
     />
   );
   return (
@@ -35,7 +40,7 @@ export function ToastLayout({
       ) : (
         <div className="arden-toast__body">{content}</div>
       )}
-      {actions.kind === "lane" ? (
+      {actions.kind === TOAST_ACTIONS_KIND.lane ? (
         <span className="arden-toast__lane" data-reveal>
           {actions.controls}
         </span>

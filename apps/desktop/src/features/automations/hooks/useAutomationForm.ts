@@ -1,3 +1,4 @@
+import type { ValueTable } from "@/lib/valueTable";
 import { useMemo, useRef, useState } from "react";
 import { useLatest } from "@/lib/react/useLatest";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
@@ -11,12 +12,22 @@ import {
   formFromPreset,
   type FormState
 } from "@/features/automations/lib/schedule";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 export type DetailSeed =
   | { kind: "existing"; automation: Automation }
   | { kind: "draft"; preset: CreateAutomationInput | null };
 
-type DescriptionState = "idle" | "loading" | "ready" | "error";
+export const DETAIL_SEED_KIND: ValueTable<DetailSeed["kind"]> = {
+  draft: "draft",
+  existing: "existing"
+};
+
+type DescriptionState =
+  | typeof LOAD_PHASE.idle
+  | typeof LOAD_PHASE.loading
+  | typeof LOAD_PHASE.ready
+  | typeof LOAD_PHASE.error;
 
 export interface AutomationForm {
   readonly form: FormState;
@@ -33,7 +44,7 @@ function cloneForm(form: FormState): FormState {
 }
 
 function seedForm(seed: DetailSeed): FormState {
-  if (seed.kind === "existing") return formFromAutomation(seed.automation);
+  if (seed.kind === DETAIL_SEED_KIND.existing) return formFromAutomation(seed.automation);
   return seed.preset ? formFromPreset(seed.preset) : emptyForm();
 }
 
@@ -42,7 +53,7 @@ function samePayload(left: FormState, right: FormState): boolean {
 }
 
 export function useAutomationForm(seed: DetailSeed, mutable: boolean): AutomationForm {
-  const automation = seed.kind === "existing" ? seed.automation : null;
+  const automation = seed.kind === DETAIL_SEED_KIND.existing ? seed.automation : null;
   const taskId = automation?.task_id ?? null;
   const [forms, setForms] = useState(() => {
     const seeded = seedForm(seed);
@@ -67,7 +78,7 @@ export function useAutomationForm(seed: DetailSeed, mutable: boolean): Automatio
     if (
       !mutable ||
       !taskId ||
-      seed.kind !== "existing" ||
+      seed.kind !== DETAIL_SEED_KIND.existing ||
       form.description ||
       descriptionRequestTaskRef.current === taskId
     )

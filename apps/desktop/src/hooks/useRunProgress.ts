@@ -5,8 +5,6 @@ import {
   subscribeRunProgress
 } from "@/stores/run-progress";
 
-// One second: a watcher is a person looking at the line, who sees a change within a second.
-// Every other subscriber keeps the store's slower check.
 const WATCH_INTERVAL_MS = 1_000;
 
 export function useRunProgress(

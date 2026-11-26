@@ -1,7 +1,9 @@
-import type {
-  UserTerminalBridge,
-  UserTerminalEvent,
-  UserTerminalSnapshot
+import {
+  type UserTerminalBridge,
+  type UserTerminalEvent,
+  type UserTerminalSnapshot,
+  USER_TERMINAL_EVENT_TYPE,
+  USER_TERMINAL_STATE_KIND
 } from "@/lib/desktop/userTerminal";
 
 export function connectTerminalStream({
@@ -28,7 +30,7 @@ export function connectTerminalStream({
       pending.push(event);
       return;
     }
-    if (event.type === "exit") {
+    if (event.type === USER_TERMINAL_EVENT_TYPE.exit) {
       onExit(event.exitCode);
       return;
     }
@@ -48,7 +50,7 @@ export function connectTerminalStream({
         write("[Earlier terminal output is no longer available.]\r\n");
       write(snapshot.output);
       cursor = snapshot.cursor;
-      if (snapshot.state.kind === "exited") onExit(snapshot.state.exitCode);
+      if (snapshot.state.kind === USER_TERMINAL_STATE_KIND.exited) onExit(snapshot.state.exitCode);
       for (const event of pending) accept(event);
       pending.length = 0;
     })

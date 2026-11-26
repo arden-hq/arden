@@ -1,12 +1,10 @@
 import { ChevronRight } from "@/components/icons";
-import { Command } from "cmdk";
+import { PaletteCommand as Command } from "@/components/ui/PaletteCommand";
 import { ICON } from "@/lib/theme/icons";
 import { SpaceName, SpaceStateMark } from "@/components/domain/space-mark/SpaceName";
 import { ListRow } from "@/components/ui/ListRow";
 import type { CommandEntry } from "@/lib/menu/commandEntries/types";
 
-/** One palette entry: the list row (cmdk owns the pointer and the keyboard
- *  cursor, and says which row is current in `data-selected`). */
 export function Row({
   entry,
   optionId,
@@ -27,7 +25,7 @@ export function Row({
       onSelect={onClick}
     >
       <ListRow
-        className="command-palette__row"
+        look="palette"
         lead={
           entry.space !== undefined && !entry.hint ? (
             <SpaceStateMark spaceKey={entry.space} size={ICON.MD} />

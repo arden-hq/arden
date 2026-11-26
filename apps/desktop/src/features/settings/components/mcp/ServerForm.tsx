@@ -37,8 +37,10 @@ import { ToolsSection } from "@/features/settings/components/mcp/ToolsSection";
 import { EventsSection } from "@/features/settings/components/mcp/EventsSection";
 import { mcpToolSource } from "@/features/settings/components/mcp/toolSource";
 import { Stack } from "@/components/layout/Layout";
+import { MCP_AUTH_MODE, MCP_TRANSPORT_TYPE } from "@/lib/protocolValues/mcp";
+import { DIALOG_MODE, type DialogMode } from "@/features/settings/lib/dialogMode";
 
-type TransportType = "stdio" | "http";
+type TransportType = (typeof MCP_TRANSPORT_TYPE)[keyof typeof MCP_TRANSPORT_TYPE];
 const { Tabs, Tab } = createTabs<TransportType>();
 
 export function ServerForm({
@@ -48,7 +50,7 @@ export function ServerForm({
   onSaved,
   onRemoved
 }: {
-  mode: "add" | "edit";
+  mode: DialogMode;
   server?: McpServer;
   onClose: () => void;
   onSaved: () => Promise<void>;
@@ -60,37 +62,39 @@ export function ServerForm({
   const [name, setName] = useState(server?.name ?? "");
   const [transport, setTransport] = useState<TransportType>(initialTransport?.type ?? "http");
   const [command, setCommand] = useState(
-    initialTransport?.type === "stdio" ? initialTransport.command : ""
+    initialTransport?.type === MCP_TRANSPORT_TYPE.stdio ? initialTransport.command : ""
   );
   const [argsList, setArgsList] = useState<string[]>(
-    initialTransport?.type === "stdio" && initialTransport.args.length > 0
+    initialTransport?.type === MCP_TRANSPORT_TYPE.stdio && initialTransport.args.length > 0
       ? [...initialTransport.args]
       : [""]
   );
   const [environment, setEnvironment] = useState<McpSecretDraft[]>(
-    initialTransport?.type === "stdio"
+    initialTransport?.type === MCP_TRANSPORT_TYPE.stdio
       ? retainedSecretDrafts(initialTransport.environmentKeys)
       : [emptySecretDraft()]
   );
-  const [url, setUrl] = useState(initialTransport?.type === "http" ? initialTransport.url : "");
+  const [url, setUrl] = useState(
+    initialTransport?.type === MCP_TRANSPORT_TYPE.http ? initialTransport.url : ""
+  );
   const [auth, setAuth] = useState<McpAuthMode>(
-    initialTransport?.type === "http" ? initialTransport.auth : "none"
+    initialTransport?.type === MCP_TRANSPORT_TYPE.http ? initialTransport.auth : "none"
   );
   const [headers, setHeaders] = useState<McpSecretDraft[]>(
-    initialTransport?.type === "http"
+    initialTransport?.type === MCP_TRANSPORT_TYPE.http
       ? retainedSecretDrafts(initialTransport.headerKeys)
       : [emptySecretDraft()]
   );
 
   const nameValid = /^[a-z][a-z0-9_-]{0,31}$/.test(name.trim());
   const transportValid =
-    transport === "stdio"
+    transport === MCP_TRANSPORT_TYPE.stdio
       ? command.trim().length > 0 && secretDraftsValid(environment)
-      : url.trim().length > 0 && (auth !== "headers" || secretDraftsValid(headers));
+      : url.trim().length > 0 && (auth !== MCP_AUTH_MODE.headers || secretDraftsValid(headers));
   const valid = nameValid && transportValid;
 
   function transportInput() {
-    return transport === "stdio"
+    return transport === MCP_TRANSPORT_TYPE.stdio
       ? buildMcpTransportInput({
           type: "stdio",
           command,
@@ -103,7 +107,7 @@ export function ServerForm({
   async function save() {
     if (!valid) return;
     await run(async () => {
-      if (mode === "add") {
+      if (mode === DIALOG_MODE.add) {
         await createMcpServer({ name: name.trim(), transport: transportInput() });
       } else if (server) {
         await updateMcpServer(server.name, { transport: transportInput() });
@@ -141,11 +145,11 @@ export function ServerForm({
   return (
     <div className="settings-subview">
       <SettingsSubPage
-        title={mode === "add" ? "Add a connection" : (server?.name ?? "Connection")}
+        title={mode === DIALOG_MODE.add ? "Add a connection" : (server?.name ?? "Connection")}
         backLabel="Connections"
         onBack={onClose}
       />
-      {mode === "edit" && server && (
+      {mode === DIALOG_MODE.edit && server && (
         <SettingsPageAction>
           <ConfirmAction
             label={`Remove ${server.name}`}
@@ -159,7 +163,7 @@ export function ServerForm({
           </ConfirmAction>
         </SettingsPageAction>
       )}
-      {mode === "edit" && server && (
+      {mode === DIALOG_MODE.edit && server && (
         <ConnectionSwitch title={server.name} servers={[server]} onChanged={onSaved} />
       )}
 
@@ -169,7 +173,7 @@ export function ServerForm({
           size="sm"
           value={name}
           onChange={(event) => setName(event.target.value)}
-          disabled={mode === "edit"}
+          disabled={mode === DIALOG_MODE.edit}
           placeholder="local_tools"
           spellCheck={false}
           className="font-mono"
@@ -185,7 +189,7 @@ export function ServerForm({
           <Tab value="http">Streamable HTTP</Tab>
         </Tabs>
 
-        {transport === "stdio" ? (
+        {transport === MCP_TRANSPORT_TYPE.stdio ? (
           <StdioFields
             command={command}
             onCommand={setCommand}
@@ -203,7 +207,7 @@ export function ServerForm({
             auth={auth}
             onAuth={setAuth}
             oauthSection={
-              mode === "edit" && server ? (
+              mode === DIALOG_MODE.edit && server ? (
                 <OAuthStatus
                   server={server}
                   busy={busy}
@@ -215,14 +219,16 @@ export function ServerForm({
         )}
       </Stack>
 
-      {mode === "edit" && server && <ToolsSection sources={[mcpToolSource(server.name)]} />}
-      {mode === "edit" && server && <EventsSection server={server.name} />}
+      {mode === DIALOG_MODE.edit && server && (
+        <ToolsSection sources={[mcpToolSource(server.name)]} />
+      )}
+      {mode === DIALOG_MODE.edit && server && <EventsSection server={server.name} />}
 
       {error && <SettingsError title="Couldn’t update connection" message={error} />}
 
       <div className="flex items-center justify-end gap-3 pt-1">
         <SaveStatus busy={busy} saved={saved} />
-        {mode === "edit" && (
+        {mode === DIALOG_MODE.edit && (
           <Button size="md" onClick={() => void reconnect()} disabled={busy}>
             Reconnect
           </Button>

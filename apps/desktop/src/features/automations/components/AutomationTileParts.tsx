@@ -14,7 +14,7 @@ import {
 import { lastCompletedLine } from "@/domain/automation/agentRun";
 import { headline } from "@/domain/automation/automationOutcome";
 import { formatRelativeFromNow } from "@/lib/format/format";
-import "./automations-home.css";
+import "@/features/automations/components/automations-home.css";
 import { HOME_TAG, isBlocked, latestFailed } from "@/features/automations/lib/home";
 
 const WAITING_ON_CONNECTION = "connection";

@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/Button";
 import { acceptTriage, closeTriageReceipt, dismissTriage, undoTriage } from "@/actions/triage";
 import { selectSettledSession } from "@/stores/session-sets";
 import { X } from "@/components/icons";
@@ -5,7 +6,7 @@ import { SpaceName } from "@/components/domain/space-mark/SpaceName";
 import { Collapse } from "@/components/ui/Collapse";
 import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores";
-import { triageSuggestion } from "@/stores/triage-domain";
+import { triageSuggestion, TRIAGE_SUGGESTION_KIND } from "@/stores/triage-domain";
 import { selectMainSpaceId } from "@/stores/session-space";
 
 export function TriageChip(): React.JSX.Element {
@@ -31,27 +32,29 @@ export function TriageChip(): React.JSX.Element {
                     {filed.title}
                   </SpaceName>
                 </span>
-                <button
-                  type="button"
+                <Button
+                  variant="bare"
                   onClick={() => void undoTriage(sessionId)}
-                  className="shrink-0 rounded-control px-1.5 transition-colors hover:bg-fill-hover hover:text-ink"
+                  className="triage-chip__undo"
                 >
                   Undo
-                </button>
+                </Button>
               </>
             ) : (
               suggestion !== undefined && (
-                <button
-                  type="button"
+                <Button
+                  variant="bare"
                   onClick={() => void acceptTriage(sessionId)}
                   title={suggestion.rationale}
-                  className="inline-flex min-w-0 items-center gap-1 transition-transform hover:text-ink active:scale-[0.98]"
+                  className="triage-chip__accept"
                 >
                   <span className="shrink-0">
-                    {suggestion.kind === "move" ? "Move to" : "Make it a space:"}
+                    {suggestion.kind === TRIAGE_SUGGESTION_KIND.move
+                      ? "Move to"
+                      : "Make it a space:"}
                   </span>
                   <span className="flex min-w-0">
-                    {suggestion.kind === "move" ? (
+                    {suggestion.kind === TRIAGE_SUGGESTION_KIND.move ? (
                       <SpaceName spaceKey={suggestion.spaceId} className="font-medium text-ink">
                         {suggestion.title}
                       </SpaceName>
@@ -59,23 +62,25 @@ export function TriageChip(): React.JSX.Element {
                       <span className="truncate font-medium text-ink">{suggestion.title}</span>
                     )}
                     <span className="truncate">
-                      ?{suggestion.kind === "move" && " Uses that Space’s local folders."}
+                      ?
+                      {suggestion.kind === TRIAGE_SUGGESTION_KIND.move &&
+                        " Uses that Space’s local folders."}
                     </span>
                   </span>
-                </button>
+                </Button>
               )
             )}
-            <button
-              type="button"
+            <Button
+              variant="bare"
               onClick={() =>
                 filed !== undefined ? closeTriageReceipt(sessionId) : dismissTriage(sessionId)
               }
               aria-label={filed !== undefined ? "Close" : "Dismiss suggestion"}
               data-hit="24"
-              className="grid size-5 shrink-0 place-items-center rounded-control text-whisper transition-colors hover:bg-fill-hover hover:text-ink-soft"
+              className="triage-chip__dismiss"
             >
               <X size={ICON.XS} />
-            </button>
+            </Button>
           </div>
         )}
       </div>

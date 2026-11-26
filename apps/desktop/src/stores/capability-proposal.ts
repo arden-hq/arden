@@ -1,5 +1,7 @@
 import type { CapabilityCandidate, CapabilityProposal } from "@arden-hq/protocol/chat";
 import { isRecord } from "@arden-hq/std/json";
+import { CAPABILITY_CANDIDATE_KIND } from "@/lib/protocolValues/chat";
+import { MCP_AUTH_MODE } from "@/lib/protocolValues/mcp";
 
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 const orNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
@@ -25,7 +27,7 @@ export function capabilityProposalFromToolResultData(
     if (typeof id !== "string" || id.length === 0) continue;
     if (typeof title !== "string" || title.length === 0) continue;
 
-    if (kind === "mcp_preset") {
+    if (kind === CAPABILITY_CANDIDATE_KIND.mcpPreset) {
       rows.push({
         kind,
         id,
@@ -35,11 +37,16 @@ export function capabilityProposalFromToolResultData(
       });
       continue;
     }
-    if (kind === "mcp_custom") {
+    if (kind === CAPABILITY_CANDIDATE_KIND.mcpCustom) {
       const url = candidate["url"];
       const auth = candidate["auth"];
       if (!isServerUrl(url)) continue;
-      if (auth !== "oauth" && auth !== "none" && auth !== "headers") continue;
+      if (
+        auth !== MCP_AUTH_MODE.oauth &&
+        auth !== MCP_AUTH_MODE.none &&
+        auth !== MCP_AUTH_MODE.headers
+      )
+        continue;
       rows.push({ kind, id, title, url, auth });
     }
   }

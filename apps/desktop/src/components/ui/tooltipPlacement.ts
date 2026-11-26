@@ -1,6 +1,11 @@
 import { flipsToOpposite } from "@/components/ui/flipSide";
+import { PLACEMENT } from "@/lib/dom/placement";
 
-export type TooltipSide = "top" | "bottom" | "left" | "right";
+export type TooltipSide =
+  | typeof PLACEMENT.top
+  | typeof PLACEMENT.bottom
+  | typeof PLACEMENT.left
+  | typeof PLACEMENT.right;
 
 export interface TooltipRect {
   top: number;
@@ -59,11 +64,11 @@ export function calculateTooltipPlacement({
     right: viewport.width - trigger.right - gap - safeMargin
   };
 
-  if (preferredSide === "top" || preferredSide === "bottom") {
-    const opposite = preferredSide === "top" ? "bottom" : "top";
+  if (preferredSide === PLACEMENT.top || preferredSide === PLACEMENT.bottom) {
+    const opposite = preferredSide === PLACEMENT.top ? "bottom" : "top";
     if (flipsToOpposite(tooltip.height, room[preferredSide], room[opposite])) side = opposite;
   } else {
-    const opposite = preferredSide === "left" ? "right" : "left";
+    const opposite = preferredSide === PLACEMENT.left ? "right" : "left";
     if (flipsToOpposite(tooltip.width, room[preferredSide], room[opposite])) side = opposite;
   }
 
@@ -83,13 +88,13 @@ export function calculateTooltipPlacement({
     end: trigger.top + trigger.height - tooltip.height
   }[align];
 
-  if (side === "top") {
+  if (side === PLACEMENT.top) {
     top = trigger.top - gap - tooltip.height;
     left = alongX;
-  } else if (side === "bottom") {
+  } else if (side === PLACEMENT.bottom) {
     top = trigger.bottom + gap;
     left = alongX;
-  } else if (side === "left") {
+  } else if (side === PLACEMENT.left) {
     top = alongY;
     left = trigger.left - gap - tooltip.width;
   } else {

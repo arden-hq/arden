@@ -1,8 +1,10 @@
 import { countOf, nounFor } from "@arden-hq/std/count";
 import { parseIntervalMinutes } from "@arden-hq/protocol/automations";
 import { wallClockWords } from "@arden-hq/std/time";
+import { DAY_LABELS } from "@/lib/format/calendarWords";
 
-export type IntervalUnit = "minutes" | "hours" | "days";
+export const INTERVAL_UNIT = { minutes: "minutes", hours: "hours", days: "days" } as const;
+export type IntervalUnit = (typeof INTERVAL_UNIT)[keyof typeof INTERVAL_UNIT];
 
 export interface Interval {
   readonly n: number;
@@ -11,13 +13,22 @@ export interface Interval {
 
 const MINUTES_PER: Record<IntervalUnit, number> = { minutes: 1, hours: 60, days: 1_440 };
 const UNIT_WORD: Record<IntervalUnit, string> = { minutes: "minute", hours: "hour", days: "day" };
-export const INTERVAL_UNITS: readonly IntervalUnit[] = ["minutes", "hours", "days"];
+export const INTERVAL_UNITS: readonly IntervalUnit[] = [
+  INTERVAL_UNIT.minutes,
+  INTERVAL_UNIT.hours,
+  INTERVAL_UNIT.days
+];
 
 export const DAY_MINUTES = 1_440;
 const DAY_NAMES = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
-export const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 const EVERY_DAY: readonly number[] = [0, 1, 2, 3, 4, 5, 6];
 const WEEKDAYS: readonly number[] = [0, 1, 2, 3, 4];
+const DAYS_SPEC: Readonly<Record<"daily" | "any" | "weekdays" | "weekends", string>> = {
+  daily: "daily",
+  any: "*",
+  weekdays: "weekdays",
+  weekends: "weekends"
+};
 
 export function intervalOf(every: string): Interval | undefined {
   const minutes = parseIntervalMinutes(every);
@@ -39,9 +50,9 @@ export function everyPhrase(interval: Interval): string {
 
 export function parseDays(days: string): Set<number> {
   const value = days.trim().toLowerCase();
-  if (!value || value === "daily" || value === "*") return new Set(EVERY_DAY);
-  if (value === "weekdays") return new Set(WEEKDAYS);
-  if (value === "weekends") return new Set([5, 6]);
+  if (!value || value === DAYS_SPEC.daily || value === DAYS_SPEC.any) return new Set(EVERY_DAY);
+  if (value === DAYS_SPEC.weekdays) return new Set(WEEKDAYS);
+  if (value === DAYS_SPEC.weekends) return new Set([5, 6]);
   const out = new Set<number>();
   for (const part of value.split(",")) {
     const index = DAY_NAMES.findIndex((name) => part.trim().startsWith(name));
@@ -51,9 +62,9 @@ export function parseDays(days: string): Set<number> {
 }
 
 export function serializeDays(days: ReadonlySet<number>): string {
-  if (days.size === 7) return "daily";
-  if (days.size === 5 && WEEKDAYS.every((day) => days.has(day))) return "weekdays";
-  if (days.size === 2 && days.has(5) && days.has(6)) return "weekends";
+  if (days.size === 7) return DAYS_SPEC.daily;
+  if (days.size === 5 && WEEKDAYS.every((day) => days.has(day))) return DAYS_SPEC.weekdays;
+  if (days.size === 2 && days.has(5) && days.has(6)) return DAYS_SPEC.weekends;
   return [...days]
     .sort((a, b) => a - b)
     .map((day) => DAY_NAMES[day])
@@ -64,7 +75,7 @@ export function daysPhrase(days: string): string {
   const set = parseDays(days);
   if (set.size === 7) return "";
   const stored = serializeDays(set);
-  if (stored === "weekdays" || stored === "weekends") return stored;
+  if (stored === DAYS_SPEC.weekdays || stored === DAYS_SPEC.weekends) return stored;
   return [...set]
     .sort((a, b) => a - b)
     .map((day) => DAY_LABELS[day])
@@ -85,10 +96,17 @@ export function clockOf(minute: number): string {
 
 export const clockWords = (minute: number): string => wallClockWords(clockOf(minute));
 
+export const TIME_CADENCE_MODE = { every: "every", at: "at" } as const;
+
 export type TimeCadence =
-  | { readonly mode: "at"; readonly at: string; readonly days: string; readonly on: string }
   | {
-      readonly mode: "every";
+      readonly mode: typeof TIME_CADENCE_MODE.at;
+      readonly at: string;
+      readonly days: string;
+      readonly on: string;
+    }
+  | {
+      readonly mode: typeof TIME_CADENCE_MODE.every;
       readonly every: string;
       readonly days: string;
       readonly start: string;
@@ -96,12 +114,12 @@ export type TimeCadence =
     };
 
 export function fireMinutes(cadence: TimeCadence, anchor?: number): number[] {
-  if (cadence.mode === "at") {
+  if (cadence.mode === TIME_CADENCE_MODE.at) {
     const at = minuteOf(cadence.at);
     return at === undefined ? [] : [at];
   }
   const interval = intervalOf(cadence.every);
-  if (interval === undefined || interval.unit === "days") return [];
+  if (interval === undefined || interval.unit === INTERVAL_UNIT.days) return [];
   const step = interval.n * MINUTES_PER[interval.unit];
   const allDay = !cadence.start && !cadence.end;
   const from = allDay ? 0 : (minuteOf(cadence.start) ?? 0);
@@ -119,7 +137,7 @@ export interface FireSentence {
 }
 
 export function fireSentence(cadence: TimeCadence, anchor?: number): FireSentence {
-  if (cadence.mode === "at") {
+  if (cadence.mode === TIME_CADENCE_MODE.at) {
     if (cadence.on)
       return {
         before: `Runs once on ${cadence.on}, at `,
@@ -135,7 +153,7 @@ export function fireSentence(cadence: TimeCadence, anchor?: number): FireSentenc
     };
   }
   const interval = intervalOf(cadence.every);
-  if (interval?.unit === "days") {
+  if (interval?.unit === INTERVAL_UNIT.days) {
     return {
       before: `Runs every ${countOf(interval.n, "day")}, counted from the last run.`,
       strong: "",
@@ -160,3 +178,14 @@ function onDays(days: string): string {
   const phrase = daysPhrase(days);
   return phrase ? `on ${phrase}` : "every day";
 }
+
+export const INTERVAL_UNIT_SUFFIX: Record<IntervalUnit, string> = {
+  minutes: "m",
+  hours: "h",
+  days: "d"
+};
+export const INTERVAL_UNIT_BY_SUFFIX: Record<string, IntervalUnit> = {
+  m: "minutes",
+  h: "hours",
+  d: "days"
+};

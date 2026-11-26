@@ -141,15 +141,16 @@ export async function resolveSessionId(sessionId: string): Promise<SessionListIt
 }
 
 const ROSTER_SCOPE = { full: "full", parent: "parent" } as const;
+type RosterScope = (typeof ROSTER_SCOPE)[keyof typeof ROSTER_SCOPE];
 const ROSTER_WAIT = "wait";
 
 export async function hydrateAgentRoster({
-  scope: requested = "full"
-}: { scope?: "full" | "parent" } = {}): Promise<void> {
+  scope: requested = ROSTER_SCOPE.full
+}: { scope?: RosterScope } = {}): Promise<void> {
   const scope =
     requested === ROSTER_SCOPE.parent && rosterParentId !== undefined && fullRosterReads === 0
-      ? "parent"
-      : "full";
+      ? ROSTER_SCOPE.parent
+      : ROSTER_SCOPE.full;
   const currentSessionId = getState().currentSessionId;
   if (scope === ROSTER_SCOPE.parent && rosterParentId === currentSessionId) return;
   if (scope === ROSTER_SCOPE.full) fullRosterReads += 1;
@@ -160,10 +161,7 @@ export async function hydrateAgentRoster({
   }
 }
 
-async function readAgentRoster(
-  scope: "full" | "parent",
-  currentSessionId: string | null
-): Promise<void> {
+async function readAgentRoster(scope: RosterScope, currentSessionId: string | null): Promise<void> {
   const generation = ++rosterGeneration;
   const collections = sessionCollectionsRequestEpoch;
   const baseRead =

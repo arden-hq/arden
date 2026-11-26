@@ -1,19 +1,3 @@
-// Which engine the desktop uses.
-//
-// The desktop reads the engine packages (@arden-hq/*) from `.engine`, a folder git ignores.
-// package.json names them by path (link:../../.engine/…), so package.json and bun.lock stay the
-// same whichever engine is in use. `.engine` is a symlink to one of two places:
-//
-//   just engine sync    the commit in .engine-pin, checked out and built once per machine under
-//                       ~/.cache/arden-engine/<commit> (`just install` and CI run this)
-//   just engine local   your ../engine checkout, to change both repos together
-//   just engine pin     write ../engine's HEAD (or the ref you give) to .engine-pin
-//   just engine check   fail unless the engine in use is exactly the pinned commit, with no
-//                       uncommitted change (`just check` and CI run this)
-//
-// The engine releases to npm on its own schedule; the app never waits for a release. To use a
-// newer engine, push the engine commit to the engine's main on GitHub and run `just engine pin`.
-
 import { execFileSync } from "node:child_process"
 import {
   existsSync,
@@ -37,8 +21,6 @@ const root = path.resolve(import.meta.dirname, "..")
 const manifestPath = path.join(root, "apps/desktop/package.json")
 const pinPath = path.join(root, ".engine-pin")
 const enginePath = path.join(root, ".engine")
-// The engine checkout sits beside the app's main checkout. A git worktree of the app lives somewhere
-// else, so the place is found from the folder that holds the app's .git, not from this folder.
 const mainCheckout = () => {
   try {
     return path.dirname(
@@ -57,7 +39,6 @@ const cacheRoot =
   process.env.ARDEN_ENGINE_CACHE ?? path.join(process.env.XDG_CACHE_HOME ?? path.join(homedir(), ".cache"), "arden-engine")
 const ENGINE_URL = "https://github.com/arden-hq/arden-engine.git"
 
-/** Every engine package the desktop may name, and its folder in the engine repo. */
 const ENGINE_PACKAGES = {
   "@arden-hq/answer-ui": "libs/answer-ui",
   "@arden-hq/protocol": "libs/protocol",
@@ -101,7 +82,6 @@ const isLocal = () =>
   existsSync(enginePath) && existsSync(siblingEngine) && realpathSync(enginePath) === realpathSync(siblingEngine)
 
 const PRUNE_AFTER_DAYS = 14
-/** A built engine is about 400 MB. Drop the ones no sync has used for two weeks, and work folders a failed build left. */
 const prune = (keep) => {
   const old = Date.now() - PRUNE_AFTER_DAYS * 24 * 60 * 60 * 1000
   for (const name of readdirSync(cacheRoot)) {
@@ -115,14 +95,12 @@ const prune = (keep) => {
   }
 }
 
-/** The pinned commit, checked out and built in the machine's cache; returns its folder. */
 const pinnedCheckout = (pin) => {
   const checkout = path.join(cacheRoot, pin)
   const built = `${checkout}.built`
   const ready = () => existsSync(built) && existsSync(path.join(checkout, ".git"))
   mkdirSync(cacheRoot, { recursive: true })
   if (!ready()) {
-    // Built beside the final folder and renamed into place, so a second worktree never links a half-built engine.
     const work = `${checkout}.${process.pid}.tmp`
     rmSync(work, { recursive: true, force: true })
     try {
@@ -137,7 +115,6 @@ const pinnedCheckout = (pin) => {
       run(work, "bun", "install", "--frozen-lockfile")
       run(work, "bun", "run", "build:libs")
       run(work, "bun", "run", "build:server")
-      // Another sync may have finished this commit meanwhile, and a worktree may already link it: keep that one.
       if (!ready()) {
         rmSync(built, { force: true })
         rmSync(checkout, { recursive: true, force: true })
@@ -172,8 +149,6 @@ const pin = (ref = "HEAD") => {
   if (!existsSync(path.join(siblingEngine, ".git"))) fail("No engine checkout at ../engine.")
   if (!gitOk(siblingEngine, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`)) fail(`../engine has no commit "${ref}".`)
   const commit = git(siblingEngine, "rev-parse", `${ref}^{commit}`)
-  // main keeps its commits. A commit only on a branch is gone when the branch is deleted or rebased,
-  // and then no one can build the app commit that pinned it.
   run(siblingEngine, "git", "fetch", "--quiet", "origin", "main")
   if (!gitOk(siblingEngine, "merge-base", "--is-ancestor", commit, "origin/main"))
     fail(
@@ -207,8 +182,6 @@ const check = () => {
   const dirty = git(enginePath, "status", "--porcelain")
   if (dirty !== "")
     fail(`The engine in use has uncommitted changes, so this check did not test the pinned commit:\n${dirty}\nCommit and push them in the engine, then \`just engine pin\`.`)
-  // The renderer bundles one copy of each package it shares with the engine (vite.config.ts dedupes
-  // them to the app's), so the engine must have been built and tested on the same version.
   const split = sharedRendererDependencies().filter(({ engine, app }) => engine !== app)
   if (split.length > 0)
     fail(

@@ -43,11 +43,7 @@ function truncateText(text, max) {
 }
 
 /**
- * agent-browser does not apply --max-output to --json results: a snapshot's
- * text, its ref map and read's page text come back whole. Hold the page text
- * to the caller's budget and drop the ref map; every ref already sits in the
- * snapshot text, and agent-browser keeps its own map for actions.
- * @param {unknown} value an agentData() result
+ * @param {unknown} value
  * @param {number} maxChars
  * @returns {unknown}
  */
@@ -90,7 +86,7 @@ function renderAgentData(value) {
 }
 
 /**
- * @param {unknown} value an agentData() result
+ * @param {unknown} value
  * @returns {Record<string, string>}
  */
 function snapshotTargets(value) {

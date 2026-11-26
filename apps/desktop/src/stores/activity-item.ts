@@ -1,13 +1,15 @@
 import { UI_ROLE } from "@/stores/message-types";
 import { SEMANTIC_KIND_AGENT, SEMANTIC_KIND_CODE } from "@/domain/activity/agent";
-import type {
-  ActivityItem,
-  ActivityItemDraft,
-  ScriptCallItem,
-  SemanticKind
+import {
+  type ActivityItem,
+  type ActivityItemDraft,
+  type ScriptCallItem,
+  type SemanticKind,
+  SEMANTIC_KIND
 } from "@/stores/activity-types";
 import type { ActivityMessage, UiMessage } from "@/stores/message-types";
 import { toolDisplay } from "@/domain/tool-display";
+import { TOOL_DISPLAY_ROW } from "@/lib/protocolValues/tools";
 
 export function semanticKindOf(
   kind: string | undefined,
@@ -15,7 +17,8 @@ export function semanticKindOf(
 ): SemanticKind | null {
   if (kind === SEMANTIC_KIND_AGENT) return SEMANTIC_KIND_AGENT;
   if (kind === SEMANTIC_KIND_CODE) return SEMANTIC_KIND_CODE;
-  if (toolName !== undefined && toolDisplay(toolName).row === "code") return SEMANTIC_KIND_CODE;
+  if (toolName !== undefined && toolDisplay(toolName).row === TOOL_DISPLAY_ROW.code)
+    return SEMANTIC_KIND_CODE;
   return null;
 }
 
@@ -72,7 +75,7 @@ export function activityItemOf(draft: ActivityItemDraft): ActivityItem {
     taskStatus: null,
     ...draft
   };
-  if (semanticKind === "agent") {
+  if (semanticKind === SEMANTIC_KIND.agent) {
     return {
       ...base,
       semanticKind,
@@ -80,7 +83,7 @@ export function activityItemOf(draft: ActivityItemDraft): ActivityItem {
       taskStatus
     };
   }
-  if (semanticKind === "code") return { ...base, semanticKind };
+  if (semanticKind === SEMANTIC_KIND.code) return { ...base, semanticKind };
   return { ...base, semanticKind };
 }
 

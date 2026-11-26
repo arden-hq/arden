@@ -14,12 +14,13 @@ import { appendError, appendStatus } from "@/actions/_shared";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { sendMessage } from "@/actions/send-message";
 import { STATE_LABEL, stateOf } from "@/domain/work/workState";
+import { SPACE_TASK_RUNS_IN } from "@/lib/protocolValues/spaces";
 
 function chatTaskOf(tasks: Iterable<SpaceTask>, sessionId: string | null): SpaceTask | undefined {
   if (sessionId === null) return undefined;
   for (const task of tasks)
     if (
-      task.runs_in === "chat" &&
+      task.runs_in === SPACE_TASK_RUNS_IN.chat &&
       task.home_session_id === sessionId &&
       isTaskUnfinished(task.status)
     )
@@ -51,7 +52,7 @@ export async function startChatTask(request: string): Promise<void> {
       body: workRequests.createChatTask({ request: request.trim() })
     });
     await refreshTasks({ sessionId });
-    if (task.runs_in === "background")
+    if (task.runs_in === SPACE_TASK_RUNS_IN.background)
       appendStatus(`Started ${quoted(task.text)}. Arden works on it in the background.`);
   } catch (error) {
     appendError(userErrorText(error));
@@ -69,9 +70,15 @@ export async function askToKeepGoing(): Promise<void> {
   await sendMessage(KEEP_GOING_REQUEST);
 }
 
-export async function changeChatTask(
-  change: "pause" | "resume" | "complete" | "clear"
-): Promise<void> {
+const CHANGE = { pause: "pause", resume: "resume", complete: "complete", clear: "clear" } as const;
+type Change = (typeof CHANGE)[keyof typeof CHANGE];
+const CHANGES: ReadonlySet<unknown> = new Set(Object.values(CHANGE));
+
+export function isChatTaskChange(value: unknown): value is Change {
+  return CHANGES.has(value);
+}
+
+export async function changeChatTask(change: Change): Promise<void> {
   const current = currentChatTask();
   if (!current) {
     appendStatus("This chat works on no Task. Start one with /goal and what to work on.");
@@ -79,13 +86,13 @@ export async function changeChatTask(
   }
   const patch: UpdateSpaceTaskPatch = (() => {
     switch (change) {
-      case "pause":
+      case CHANGE.pause:
         return { status: "deferred" };
-      case "resume":
+      case CHANGE.resume:
         return current.blocked ? { status: "open", blocked: false } : { status: "open" };
-      case "complete":
+      case CHANGE.complete:
         return { status: "done" };
-      case "clear":
+      case CHANGE.clear:
         return { status: "cancelled" };
     }
   })();

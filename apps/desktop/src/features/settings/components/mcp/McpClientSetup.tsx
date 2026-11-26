@@ -7,10 +7,18 @@ import { Button } from "@/components/ui/Button";
 import { mcpBridge } from "@/lib/desktop/bridge";
 import { openAuthorization } from "@/lib/desktop/openAuthorization";
 import { useCachedRead } from "@/hooks/useCachedRead";
-import type { McpClientImportReceipt } from "@/features/settings/lib/mcpSetup";
+import {
+  MCP_CLIENT_APP,
+  type McpClientApp,
+  type McpClientImportReceipt,
+  mcpClientImportError
+} from "@/features/settings/lib/mcpSetup";
 import { useMutationState } from "@/hooks/useMutationState";
 import { CardBlock, Section } from "@/components/layout/Layout";
 import { SettingsError, SettingsSettingRow } from "../SettingsPage";
+import { MCP_PRESET_ID, MCP_PRESET_O_AUTH_TYPE } from "@/lib/protocolValues/mcp";
+import { MCP_CLIENT_SOURCE } from "@/lib/desktop/bridgeValues";
+import { CLIENT_IMPORT_RECEIPT_STATUS } from "@/features/settings/lib/googleSetup";
 
 export function McpClientSetup({
   preset,
@@ -27,7 +35,8 @@ export function McpClientSetup({
 }): JSX.Element {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [copied, copy] = useCopy();
-  const appId = preset.id === "github" ? "github" : "slack";
+  const appId: McpClientApp =
+    preset.id === MCP_PRESET_ID.github ? MCP_CLIENT_APP.github : MCP_CLIENT_APP.slack;
   const title = preset.title;
   const read = useCachedRead(`${title} app`, () => mcpBridge().clientState(appId));
   const source = read.value?.source;
@@ -48,11 +57,11 @@ export function McpClientSetup({
   };
   const importClient = (): void => {
     void run(async () => {
-      const receipt = await mcpBridge().importClient(appId);
-      if (receipt.status === "failed") {
-        throw new Error(importFailure(receipt.reason, title));
+      const receipt: McpClientImportReceipt = await mcpBridge().importClient(appId);
+      if (receipt.status === CLIENT_IMPORT_RECEIPT_STATUS.failed) {
+        throw new Error(mcpClientImportError(receipt.reason, title));
       }
-      if (receipt.status === "cancelled") return;
+      if (receipt.status === CLIENT_IMPORT_RECEIPT_STATUS.cancelled) return;
       await read.refresh();
       await onChanged();
       await connect();
@@ -60,7 +69,7 @@ export function McpClientSetup({
   };
   const copyManifest = (): void => {
     void run(async () => {
-      if (preset.auth.type !== "oauth") return;
+      if (preset.auth.type !== MCP_PRESET_O_AUTH_TYPE.oauth) return;
       const written = await copy(
         JSON.stringify(
           {
@@ -108,7 +117,7 @@ export function McpClientSetup({
           size="sm"
           disabled={busy || source === undefined}
           onClick={() => {
-            if (source === "missing") {
+            if (source === MCP_CLIENT_SOURCE.missing) {
               setAdvancedOpen(true);
               return;
             }
@@ -129,11 +138,12 @@ export function McpClientSetup({
             detail={appDetail(source, title)}
             control={
               <div className="flex flex-wrap gap-2">
-                {hasAccount && (source === "arden" || source === "custom") && (
-                  <Button size="sm" disabled={busy} onClick={() => void run(connect)}>
-                    Sign in again
-                  </Button>
-                )}
+                {hasAccount &&
+                  (source === MCP_CLIENT_SOURCE.arden || source === MCP_CLIENT_SOURCE.custom) && (
+                    <Button size="sm" disabled={busy} onClick={() => void run(connect)}>
+                      Sign in again
+                    </Button>
+                  )}
                 <Button size="sm" disabled={busy || source === undefined} onClick={importClient}>
                   {busy ? "Setting up…" : appAction(source)}
                 </Button>
@@ -141,14 +151,16 @@ export function McpClientSetup({
             }
           />
           <CardBlock>
-            <p className="m-0">
-              {appId === "github"
+            <p>
+              {appId === MCP_CLIENT_APP.github
                 ? "Create a GitHub App with read access to Contents, Issues, Pull requests, Actions, Checks and Commit statuses. Disable webhooks, add this callback URL, then install it on the repositories Arden should read."
                 : "Create an app from this manifest, or paste it over the app you already made. Slack will not install an app that has no bot user."}
             </p>
-            {appId === "github" && <pre className="m-0 overflow-x-auto">{mcpOAuthRedirectUri}</pre>}
+            {appId === MCP_CLIENT_APP.github && (
+              <pre className="overflow-x-auto">{mcpOAuthRedirectUri}</pre>
+            )}
             <div className="flex flex-wrap gap-2">
-              {appId === "slack" && (
+              {appId === MCP_CLIENT_APP.slack && (
                 <Button size="sm" variant="quiet" disabled={busy} onClick={copyManifest}>
                   {copied ? "Copied" : "Copy app manifest"}
                 </Button>
@@ -160,7 +172,7 @@ export function McpClientSetup({
                 onClick={() =>
                   void run(() =>
                     openAuthorization(
-                      appId === "github"
+                      appId === MCP_CLIENT_APP.github
                         ? "https://github.com/settings/apps"
                         : "https://api.slack.com/apps"
                     )
@@ -170,16 +182,16 @@ export function McpClientSetup({
                 Open {title} apps
               </Button>
             </div>
-            <p className="m-0">
-              {appId === "github"
+            <p>
+              {appId === MCP_CLIENT_APP.github
                 ? "Copy the Client ID from General and create a Client Secret under Credentials."
                 : "Copy the Client ID and Client Secret from Basic Information."}{" "}
               Save them in a JSON file:
             </p>
-            <pre className="m-0 overflow-x-auto">
+            <pre className="overflow-x-auto">
               {'{ "clientId": "YOUR_CLIENT_ID", "clientSecret": "YOUR_CLIENT_SECRET" }'}
             </pre>
-            <p className="m-0">Import the file above. Arden will open {title} to sign in.</p>
+            <p>Import the file above. Arden will open {title} to sign in.</p>
           </CardBlock>
           {advanced}
         </SettingsRows>
@@ -188,48 +200,35 @@ export function McpClientSetup({
   );
 }
 
-function signInAction(source: "missing" | "arden" | "custom" | undefined): string {
-  return source === "missing" ? "Set up app" : "Sign in";
+type Source = (typeof MCP_CLIENT_SOURCE)[keyof typeof MCP_CLIENT_SOURCE];
+
+function signInAction(source: Source | undefined): string {
+  return source === MCP_CLIENT_SOURCE.missing ? "Set up app" : "Sign in";
 }
 
-function appTitle(source: "missing" | "arden" | "custom" | undefined, title: string): string {
+function appTitle(source: Source | undefined, title: string): string {
   switch (source) {
-    case "custom":
+    case MCP_CLIENT_SOURCE.custom:
       return `Your ${title} app`;
-    case "arden":
+    case MCP_CLIENT_SOURCE.arden:
       return `Arden’s ${title} app`;
-    case "missing":
+    case MCP_CLIENT_SOURCE.missing:
     case undefined:
       return `${title} app`;
   }
 }
-function appDetail(
-  source: "missing" | "arden" | "custom" | undefined,
-  title: string
-): string | undefined {
+function appDetail(source: Source | undefined, title: string): string | undefined {
   switch (source) {
     case undefined:
       return "Checking app credentials…";
-    case "missing":
+    case MCP_CLIENT_SOURCE.missing:
       return `This version of Arden is missing its ${title} connection. Update Arden and try again.`;
-    case "custom":
+    case MCP_CLIENT_SOURCE.custom:
       return "Credentials saved";
-    case "arden":
+    case MCP_CLIENT_SOURCE.arden:
       return undefined;
   }
 }
-function appAction(source: "missing" | "arden" | "custom" | undefined): string {
-  return source === "custom" ? "Replace app" : "Use your own app";
-}
-
-function importFailure(
-  reason: Extract<McpClientImportReceipt, { status: "failed" }>["reason"],
-  title: string
-): string {
-  switch (reason) {
-    case "invalid_file":
-      return `Choose a JSON file with "clientId" and "clientSecret" from your ${title} app.`;
-    case "storage":
-      return "App credentials couldn’t be saved. Restart Arden and try again.";
-  }
+function appAction(source: Source | undefined): string {
+  return source === MCP_CLIENT_SOURCE.custom ? "Replace app" : "Use your own app";
 }

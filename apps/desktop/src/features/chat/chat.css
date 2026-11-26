@@ -251,7 +251,7 @@
   box-shadow:
     0 0 0 1px var(--line-strong),
     var(--shadow-3),
-    0 10px 30px -10px rgb(0 0 0 / 0.6);
+    0 10px 30px -10px var(--shade-60);
   cursor: default;
 }
 .board-selection-reply:hover {
@@ -344,7 +344,7 @@
   position: relative;
   width: 100%;
   max-inline-size: none;
-  margin: 0;
+  margin-block: 0;
   display: grid;
   grid-template-columns: minmax(0, max-content) 1fr;
   align-items: start;
@@ -1015,8 +1015,6 @@
   display: none;
 }
 .agent-chat-peek__context {
-  color: var(--muted);
-  font-size: var(--text-metadata);
   line-height: var(--leading-reading);
 }
 
@@ -1204,7 +1202,7 @@
   font-weight: var(--weight-semibold);
 }
 .board-capability__copy > p {
-  margin: 0;
+  margin-block: 0;
   color: var(--muted);
   line-height: var(--leading-reading);
 }
@@ -1312,8 +1310,10 @@
   line-height: var(--leading-body);
 }
 
-.board-capability__action {
+.board-capability__action:not(:where(.board-capability__list *)) {
   margin-left: auto;
+}
+.board-capability__action {
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -1337,7 +1337,7 @@
   align-self: center;
   display: flex;
   gap: var(--space-2);
-  margin-inline-start: var(--space-2);
+  margin-inline-start: var(--redirect-actions-start, var(--space-2));
 }
 .board-redirect__card > .board-redirect__status {
   grid-column: 2 / -1;
@@ -1351,7 +1351,7 @@
     grid-column: 2;
     grid-row: auto;
     justify-content: flex-start;
-    margin-inline-start: 0;
+    --redirect-actions-start: 0px;
     margin-block-start: var(--space-1);
   }
 }
@@ -1375,7 +1375,8 @@
 .board-event {
   display: block;
   max-inline-size: min(36rem, 100%);
-  margin: 0 auto;
+  margin-block: 0;
+  margin-inline: var(--board-event-start, auto) auto;
   padding: calc((var(--control-size-sm) - 1lh) / 2) var(--space-2-5)
     calc((var(--control-size-sm) - 1lh) / 2) var(--event-pad-start, var(--space-2-5));
   border: 0;
@@ -1399,7 +1400,6 @@
   block-size: 14px;
 }
 .board-event .destination-link__icon > svg {
-  margin-inline-end: 0;
 }
 .board-event .destination-link__icon {
   vertical-align: calc((1cap - 14px) / 2);

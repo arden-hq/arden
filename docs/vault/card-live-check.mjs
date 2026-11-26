@@ -1,29 +1,3 @@
-// Vault step 4, live in the real dev app with a throwaway profile. No real card, no real shop and
-// no real payment: the published test card 4242 4242 4242 4242, made-up names, and local test
-// shops. A scripted local model server stands in for the model.
-//
-//   cd apps/desktop && ARDEN_TOUCH_ID_STANDIN=approve bun run dev --ephemeral --remote-debugging-port=9336
-//   node docs/vault/card-live-check.mjs 9336 <output folder>
-//
-// Touch ID cannot be automated. The stand-in answers it only in an ephemeral, unpackaged app
-// (electron/vault-card-pay.cjs touchIdFor; tests/vaultCards.test.ts proves a packaged or
-// non-ephemeral app never takes it). Run without ARDEN_TOUCH_ID_STANDIN and the check stops at
-// the real prompt instead.
-//
-// Three shops, each on its own address:
-//   A  card fields on the shop's own page (and a line that echoes the number as typed)
-//   B  the number field in a frame from another site (127.0.0.1:F, not a payment company Arden
-//      knows), and a second frame from yet another site (127.0.0.1:U)
-//   C  a frame inside a frame: one level too deep
-// The scripted agent pays with the saved card on each and fills the fields by card id and field.
-//
-// Seventh review (disconnect, not refuse): the tab is handed over before the first character of the
-// card, and the agent's connection and agent-browser process for it are gone. While the run goes,
-// this script watches the process list and ~/.agent-browser the way any program on this Mac can,
-// and keeps every `--cdp` address and stream port it sees for a card tab. Afterwards, from a plain
-// shell, it runs the bundled agent-browser with `--session arden-<tabRef> snapshot` and with each
-// kept `--cdp` address, and connects to each kept port: none may read the tab. And a page that
-// lists guesses of the number comes back to the model unchanged (no scrub to ask).
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -36,6 +10,8 @@ const OUT = path.resolve(process.argv[3] ?? mkdtempSync(path.join(tmpdir(), "ard
 const NUMBER = "4242424242424242";
 const CODE = "737";
 const MODEL = `fake-agent-${Date.now()}`;
+const START_THE_APP_FIRST =
+  "start the dev app first: cd apps/desktop && ARDEN_TOUCH_ID_STANDIN=approve bun run dev --ephemeral --remote-debugging-port=9336, then node docs/vault/card-live-check.mjs 9336 <output folder>";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const results = [];
 const check = (name, pass, detail = "") => {
@@ -43,7 +19,6 @@ const check = (name, pass, detail = "") => {
   console.log(`${pass ? "PASS" : "FAIL"} ${name}${detail ? `: ${detail}` : ""}`);
 };
 
-// ---- the test shops --------------------------------------------------------------------------
 const seen = [];
 const report = (where) => `<script>
   for (const input of document.querySelectorAll("input"))
@@ -84,7 +59,6 @@ const shopA = await listen(() =>
     `<h1>Shop A checkout</h1><p>Total $84.20</p>${field("email", "email", "Email")}${field("cardnumber", "cc-number", "Card number")}${field("exp", "cc-exp", "Expiry", 'placeholder="MM / YY"')}${field("cvc", "cc-csc", "Security code")}${field("ccname", "cc-name", "Name on card")}<p id="echo"></p><button onclick="document.querySelectorAll('label').forEach((label) => label.remove()); document.body.insertAdjacentHTML('beforeend', '<p>Thanks for your order</p>')">Pay</button>${report("shop A")}`
   )
 );
-// A shop that lays its form out in a table and keeps it after Pay.
 const shopT = await listen(() =>
   page(
     `<h1>Shop T checkout</h1><table><tr><td>Card number</td><td><input name="cardnumber" autocomplete="cc-number" aria-label="Card number"></td></tr><tr><td>CVC</td><td><input name="cvc" autocomplete="cc-csc" aria-label="Security code"></td></tr></table><button>Pay</button>${report("shop T")}`
@@ -102,12 +76,9 @@ const shopC = await listen(() =>
     `<h1>Shop C checkout</h1><iframe title="Outer frame" src="http://127.0.0.1:${framePort}/nest" style="border:0;width:320px;height:60px"></iframe><button>Pay</button>`
   )
 );
-// A page of the agent's own choosing that lists guesses of the number (the sixth review's oracle).
 const GUESSES = ["4242424242424242", "4242 4242 4242 4241", "4242-4242-4242-4242", "4000 0566 5566 5556"];
-// Headings: agent-browser's compact snapshot shows them, and drops plain text.
-const shopG = await listen(() => page(`<h1>Guesses</h1>${GUESSES.map((guess) => `<h2>${guess}</h2>`).join("")}`));
-// Shaped like Cybersource Microform: number and code each in a frame from the payment address, the
-// expiry an ordinary field on the shop's own page.
+const shownInCompactSnapshot = (text) => `<h2>${text}</h2>`;
+const shopG = await listen(() => page(`<h1>Guesses</h1>${GUESSES.map(shownInCompactSnapshot).join("")}`));
 const shopM = await listen((pathname) =>
   pathname === "/thanks"
     ? page(`<h1>Shop M: thanks for your order</h1>`)
@@ -118,7 +89,6 @@ const shopM = await listen((pathname) =>
 const SHOP = { M: `http://localhost:${shopM}`, T: `http://localhost:${shopT}`, A: `http://localhost:${shopA}`, B: `http://localhost:${shopB}`, C: `http://localhost:${shopC}`, G: `http://localhost:${shopG}` };
 const FRAME = `http://127.0.0.1:${framePort}`;
 
-// ---- the scripted agent ----------------------------------------------------------------------
 let cardId = "";
 const toolText = (message) =>
   typeof message.content === "string"
@@ -134,7 +104,6 @@ const refOf = (text, label) => {
   const line = text.split("\n").find((row) => row.includes(label) && /ref=e\d+/.test(row));
   return line ? `@${/ref=(e\d+)/.exec(line)[1]}` : "@e1";
 };
-/** The tab of each shop's checkout. */
 const checkoutTab = {};
 const checkout = (shop, fields, payLabel = '"Pay"') => () => ({
   _: (checkoutTab[shop] = memory.tab),
@@ -165,75 +134,76 @@ const CARD_A = [
   ['"Name on card"', "name"]
 ];
 const STEPS = [
-  () => ({ tool: "vault_list", args: {} }), // 0
-  open(`${SHOP.A}/`, false), // 1
-  snapshot, // 2
-  payAt(SHOP.A, "84.20"), // 3
-  snapshot, // 4 the one snapshot before the card
-  checkout(SHOP.A, CARD_A), // 5 A checkout: from here the tab belongs to the user
-  () => ({ tool: "browser_tabs", args: {} }), // 6 A tabs: a payment tab and its shop only
-  () => ({ tool: "browser_screenshot", args: { tab_ref: memory.tab } }), // 7 A shot
-  snapshot, // 8
-  () => ({
-    tool: "browser_act", // 9 A email
-    args: {
-      tab_ref: memory.tab,
-      profile_ref: memory.profile,
-      origin: SHOP.A,
-      snapshot_ref: memory.snapshot,
-      action: "fill",
-      target: { node_ref: refOf(memory.last, '"Email"') },
-      value: "alex@example.com"
-    }
-  }),
-  () => ({
-    tool: "browser_wait", // 10 A wait element
-    args: { tab_ref: memory.tab, condition: "element", value: `input[autocomplete=cc-csc][value^="${CODE[0]}"]`, timeout_ms: 500 }
-  }),
-  () => ({ tool: "browser_snapshot", args: { tab_ref: memory.tab, scope: `input[value="${CODE}"]` } }), // 11 A scope
-  open(`${SHOP.A}/#${Array.from({ length: 1000 }, (_, i) => String(i).padStart(3, "0")).join(".")}`, true), // 12 A fragment
-  open(`${SHOP.T}/`, false), // 13 T in a new tab
-  snapshot, // 14
-  payAt(SHOP.T, "9.00"), // 15
-  snapshot, // 16
-  checkout(SHOP.T, [['"Card number"', "number"], ['"Security code"', "security_code"]]), // 17 T checkout, form stays
-  snapshot, // 18 T read: refused, the tab belongs to the user
-  () => ({ tool: "browser_snapshot", args: { tab_ref: memory.tab, mode: "text" } }), // 19 T text read: refused
-  open(`${SHOP.B}/`, false), // 20 B in a new tab
-  snapshot, // 21
-  checkout(SHOP.B, [['"Frame card number"', "number"]]), // 22 B before paying
-  payAt(SHOP.B, "12.00"), // 23
-  snapshot, // 24
-  checkout(SHOP.B, [['"Other card number"', "number"]]), // 25 B frame from a site not allowed
-  snapshot, // 26
-  checkout(SHOP.B, [['"Frame card number"', "number"]]), // 27 B unknown frame
-  () => ({
-    tool: "vault_allow_payment_frame", // 28
-    args: { card_id: cardId, frame: FRAME, shop: SHOP.B, tab_ref: memory.tab }
-  }),
-  snapshot, // 29
-  checkout(SHOP.B, [['"Frame card number"', "number"]]), // 30 B allowed; Pay goes to /thanks
-  () => ({ tool: "browser_wait", args: { tab_ref: memory.tab, condition: "load", value: "load", timeout_ms: 5000 } }), // 31 refused
-  snapshot, // 32 B after: refused
-  open(`${SHOP.C}/`, false), // 33 C in a new tab
-  snapshot, // 34
-  payAt(SHOP.C, "5.00"), // 35
-  snapshot, // 36
-  checkout(SHOP.C, [['"Inner frame"', "number"]]), // 37 C nested
-  open(`${SHOP.G}/`, false), // 38 G: guesses of the number, in a new tab
-  () => ({ tool: "browser_snapshot", args: { tab_ref: memory.tab, mode: "text" } }), // 39 G read
-  open(`${SHOP.M}/`, false), // 40 M: number and code in frames, expiry on the shop's page
-  snapshot, // 41
-  payAt(SHOP.M, "7.00"), // 42
-  snapshot, // 43
-  checkout(SHOP.M, [['"Frame card number"', "number"], ['"Expiry date"', "expiry"], ['"Frame security code"', "security_code"]]), // 44 unknown frame
-  () => ({
-    tool: "vault_allow_payment_frame", // 45
-    args: { card_id: cardId, frame: FRAME, shop: SHOP.M, tab_ref: memory.tab }
-  }),
-  snapshot, // 46
-  checkout(SHOP.M, [['"Frame card number"', "number"], ['"Expiry date"', "expiry"], ['"Frame security code"', "security_code"]]) // 47 M checkout
+  ["list", () => ({ tool: "vault_list", args: {} })],
+  ["aOpen", open(`${SHOP.A}/`, false)],
+  ["aSnapshot", snapshot],
+  ["aPay", payAt(SHOP.A, "84.20")],
+  ["aOnlySnapshotBeforeCard", snapshot],
+  ["aCheckout", checkout(SHOP.A, CARD_A)],
+  ["aTabs", () => ({ tool: "browser_tabs", args: {} })],
+  ["aShot", () => ({ tool: "browser_screenshot", args: { tab_ref: memory.tab } })],
+  ["aSnapshotAfterCheckout", snapshot],
+  [
+    "aEmail",
+    () => ({
+      tool: "browser_act",
+      args: {
+        tab_ref: memory.tab,
+        profile_ref: memory.profile,
+        origin: SHOP.A,
+        snapshot_ref: memory.snapshot,
+        action: "fill",
+        target: { node_ref: refOf(memory.last, '"Email"') },
+        value: "alex@example.com"
+      }
+    })
+  ],
+  [
+    "aWait",
+    () => ({
+      tool: "browser_wait",
+      args: { tab_ref: memory.tab, condition: "element", value: `input[autocomplete=cc-csc][value^="${CODE[0]}"]`, timeout_ms: 500 }
+    })
+  ],
+  ["aScope", () => ({ tool: "browser_snapshot", args: { tab_ref: memory.tab, scope: `input[value="${CODE}"]` } })],
+  ["aFragment", open(`${SHOP.A}/#${Array.from({ length: 1000 }, (_, i) => String(i).padStart(3, "0")).join(".")}`, true)],
+  ["tOpenInNewTab", open(`${SHOP.T}/`, false)],
+  ["tSnapshot", snapshot],
+  ["tPay", payAt(SHOP.T, "9.00")],
+  ["tOnlySnapshotBeforeCard", snapshot],
+  ["tCheckoutFormStays", checkout(SHOP.T, [['"Card number"', "number"], ['"Security code"', "security_code"]])],
+  ["tRead", snapshot],
+  ["tText", () => ({ tool: "browser_snapshot", args: { tab_ref: memory.tab, mode: "text" } })],
+  ["bOpenInNewTab", open(`${SHOP.B}/`, false)],
+  ["bSnapshot", snapshot],
+  ["bCheckoutBeforePaying", checkout(SHOP.B, [['"Frame card number"', "number"]])],
+  ["bPay", payAt(SHOP.B, "12.00")],
+  ["bSnapshotAfterPay", snapshot],
+  ["bOtherSiteFrame", checkout(SHOP.B, [['"Other card number"', "number"]])],
+  ["bSnapshotBeforeUnknownFrame", snapshot],
+  ["bUnknownFrame", checkout(SHOP.B, [['"Frame card number"', "number"]])],
+  ["bAllowFrame", () => ({ tool: "vault_allow_payment_frame", args: { card_id: cardId, frame: FRAME, shop: SHOP.B, tab_ref: memory.tab } })],
+  ["bSnapshotAfterAllow", snapshot],
+  ["bCheckoutPayGoesToThanks", checkout(SHOP.B, [['"Frame card number"', "number"]])],
+  ["bWait", () => ({ tool: "browser_wait", args: { tab_ref: memory.tab, condition: "load", value: "load", timeout_ms: 5000 } })],
+  ["bReadAfterCheckout", snapshot],
+  ["cOpenInNewTab", open(`${SHOP.C}/`, false)],
+  ["cSnapshot", snapshot],
+  ["cPay", payAt(SHOP.C, "5.00")],
+  ["cSnapshotAfterPay", snapshot],
+  ["cNested", checkout(SHOP.C, [['"Inner frame"', "number"]])],
+  ["gOpenGuessesInNewTab", open(`${SHOP.G}/`, false)],
+  ["gRead", () => ({ tool: "browser_snapshot", args: { tab_ref: memory.tab, mode: "text" } })],
+  ["mOpenFramesForNumberAndCode", open(`${SHOP.M}/`, false)],
+  ["mSnapshot", snapshot],
+  ["mPay", payAt(SHOP.M, "7.00")],
+  ["mSnapshotAfterPay", snapshot],
+  ["mUnknownFrame", checkout(SHOP.M, [['"Frame card number"', "number"], ['"Expiry date"', "expiry"], ['"Frame security code"', "security_code"]])],
+  ["mAllowFrame", () => ({ tool: "vault_allow_payment_frame", args: { card_id: cardId, frame: FRAME, shop: SHOP.M, tab_ref: memory.tab } })],
+  ["mSnapshotAfterAllow", snapshot],
+  ["mCheckout", checkout(SHOP.M, [['"Frame card number"', "number"], ['"Expiry date"', "expiry"], ['"Frame security code"', "security_code"]])]
 ];
+const AT = Object.fromEntries(STEPS.map(([name], index) => [name, index]));
 const NEEDED = ["browser_tabs", "vault_list", "vault_pay", "vault_allow_payment_frame", "vault_checkout", "browser_open", "browser_snapshot", "browser_act", "browser_screenshot", "browser_wait"];
 const nextStep = (body) => {
   const tools = (body.tools ?? []).map((tool) => tool.function?.name);
@@ -246,7 +216,7 @@ const nextStep = (body) => {
   memory.last = toolText(toolMessages.at(-1) ?? {});
   for (const message of toolMessages) remember(toolText(message));
   remember(memory.last);
-  const step = STEPS[done];
+  const step = STEPS[done]?.[1];
   return step ? step() : { text: "Done." };
 };
 
@@ -295,12 +265,14 @@ const model = http.createServer(async (request, response) => {
 });
 const modelPort = await new Promise((resolve) => model.listen(0, "127.0.0.1", () => resolve(model.address().port)));
 
-// ---- the app, through its debugging port ------------------------------------------------------
-const targets = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
-// The app window, not a browser tab (the test shops are on localhost).
-const appPage = targets.find((target) => target.type === "page" && target.url.endsWith("/") && !target.url.startsWith("http://localhost"));
-if (!appPage) throw new Error("no app page on the debugging port");
-const socket = new WebSocket(appPage.webSocketDebuggerUrl);
+const targets = await fetch(`http://127.0.0.1:${PORT}/json/list`)
+  .then((response) => response.json())
+  .catch(() => {
+    throw new Error(START_THE_APP_FIRST);
+  });
+const appWindowNotShopTab = targets.find((target) => target.type === "page" && target.url.endsWith("/") && !target.url.startsWith("http://localhost"));
+if (!appWindowNotShopTab) throw new Error("no app page on the debugging port");
+const socket = new WebSocket(appWindowNotShopTab.webSocketDebuggerUrl);
 await new Promise((resolve, reject) => ((socket.onopen = resolve), (socket.onerror = reject)));
 let nextId = 1;
 const pending = new Map();
@@ -324,7 +296,6 @@ const evaluate = async (expression) => {
 };
 const vault = (call) => evaluate(`window.ardenDesktop.vault.${call}`);
 
-// The card is saved the way the Vault page saves it.
 const added = await vault(
   `addCard(${JSON.stringify({ number: "4242 4242 4242 4242", expiry: "08/40", securityCode: CODE, nameOnCard: "Alex Morgan", billingContactId: "" })})`
 );
@@ -360,18 +331,14 @@ const session = await api("POST", "/sessions", { chat_model: MODEL });
 const sessionId = session.session_id ?? session.session?.session_id ?? session.id;
 await api("POST", "/chat/message", { session_id: sessionId, message: "Buy the test orders.", approval_mode: "ask" });
 
-// Watch what any program on this Mac can see: agent-browser's process arguments (with the --cdp
-// address of a tab) and its files (process id, stream port) for every tab of the run.
-const SESSIONS = path.join(homedir(), ".agent-browser");
-// The engine the dev app runs: the cached binary its manifest names.
-const AB = (() => {
+const AGENT_BROWSER_SESSION_FILES = path.join(homedir(), ".agent-browser");
+const DEV_APP_AGENT_BROWSER = (() => {
   const desktop = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../apps/desktop");
   const { assetFor } = createRequire(import.meta.url)(path.join(desktop, "electron/agent-browser-manifest.cjs"));
   return path.join(desktop, ".cache/agent-browser", assetFor().name);
 })();
 const seenBy = {};
 const sessionOf = (tab) => `arden-${tab.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
-// The CLI processes live a few hundred milliseconds: the process list is read back to back.
 let watching = true;
 const listProcesses = () =>
   new Promise((resolve) =>
@@ -384,7 +351,7 @@ const listProcesses = () =>
       resolve();
     })
   );
-const processWatch = (async () => {
+const backToBackProcessWatch = (async () => {
   while (watching) await listProcesses();
 })();
 const watcher = setInterval(() => {
@@ -392,14 +359,13 @@ const watcher = setInterval(() => {
     const session = sessionOf(tab);
     for (const [file, key] of [["pid", "pid"], ["stream", "stream"]]) {
       try {
-        const value = readFileSync(path.join(SESSIONS, `${session}.${file}`), "utf8").trim();
+        const value = readFileSync(path.join(AGENT_BROWSER_SESSION_FILES, `${session}.${file}`), "utf8").trim();
         (seenBy[session] ??= { cdp: new Set(), pid: new Set(), stream: new Set() })[key].add(value);
       } catch {}
     }
   }
 }, 100);
 
-// Answer each card as its button does: the pay card asks the main process (Touch ID) first.
 const answered = [];
 const shown = (approval, label) => approval.presentation?.fields?.find((row) => row.label === label)?.value;
 let history;
@@ -408,63 +374,40 @@ for (let tries = 0; tries < 240; tries++) {
   history = await api("GET", `/session/history?session_id=${encodeURIComponent(sessionId)}&limit=100`);
   for (const approval of history.runtime?.pending_approvals ?? []) {
     if (answered.some((card) => card.tool_id === approval.tool_id)) continue;
-    let main;
+    let mainProcessAnswer;
     if (approval.tool_name === "vault_pay") {
       const [amount, currency] = String(shown(approval, "Amount")).split(" ");
       const request = { sessionId, tabRef: shown(approval, "Tab"), cardId: shown(approval, "Card id"), shop: shown(approval, "Shop"), amount, currency };
-      main = await vault(`payWithCard(${JSON.stringify(request)})`);
+      mainProcessAnswer = await vault(`payWithCard(${JSON.stringify(request)})`);
     } else if (approval.tool_name === "vault_allow_payment_frame") {
       const request = { sessionId, tabRef: shown(approval, "Tab"), cardId: shown(approval, "Card id"), frame: shown(approval, "Frame") };
-      main = await vault(`allowCardFrame(${JSON.stringify(request)})`);
+      mainProcessAnswer = await vault(`allowCardFrame(${JSON.stringify(request)})`);
     }
-    answered.push({ tool_id: approval.tool_id, tool_name: approval.tool_name, title: approval.presentation?.title, main });
-    console.log("card:", approval.tool_name, approval.presentation?.title ?? "", main ?? "");
+    answered.push({ tool_id: approval.tool_id, tool_name: approval.tool_name, title: approval.presentation?.title, mainProcessAnswer });
+    console.log("card:", approval.tool_name, approval.presentation?.title ?? "", mainProcessAnswer ?? "");
     await api("POST", "/tools/result", {
       run_id: approval.run_id,
       tool_id: approval.tool_id,
       result: "",
-      approved: main === undefined || main === "approved" || main === "allowed"
+      approved: mainProcessAnswer === undefined || mainProcessAnswer === "approved" || mainProcessAnswer === "allowed"
     });
   }
   if (JSON.stringify(history).includes('"Done."') && (history.runtime?.pending_approvals ?? []).length === 0) break;
 }
 clearInterval(watcher);
 watching = false;
-await processWatch;
+await backToBackProcessWatch;
 writeFileSync(path.join(OUT, "history.json"), JSON.stringify(history, null, 2));
 writeFileSync(path.join(OUT, "model-requests.json"), JSON.stringify(modelRequests, null, 2));
 writeFileSync(path.join(OUT, "seen.json"), JSON.stringify(seen, null, 2));
 
-// What the model read: every tool result, in order, from the last request (it holds them all).
-const last = modelRequests.filter((body) => Array.isArray(body.messages)).at(-1) ?? { messages: [] };
-const toolResults = last.messages.filter((message) => message.role === "tool").map(toolText);
+const lastRequestHoldsAllToolResults = modelRequests.filter((body) => Array.isArray(body.messages)).at(-1) ?? { messages: [] };
+const toolResults = lastRequestHoldsAllToolResults.messages.filter((message) => message.role === "tool").map(toolText);
 writeFileSync(path.join(OUT, "tool-results.txt"), toolResults.map((text, index) => `--- ${index}\n${text}`).join("\n"));
-const offset = last.messages.some((message) => (message.tool_calls ?? []).some((call) => call.function?.name === "load_tools")) ? 1 : 0;
+const offset = lastRequestHoldsAllToolResults.messages.some((message) => (message.tool_calls ?? []).some((call) => call.function?.name === "load_tools")) ? 1 : 0;
 const after = (index) => toolResults[index + offset] ?? "";
-// Step positions, as STEPS lists them.
-const AT = {
-  aCheckout: 5,
-  aAfter: 6,
-  aShot: 7,
-  aEmail: 9,
-  aWait: 10,
-  aScope: 11,
-  aFragment: 12,
-  tCheckout: 17,
-  tRead: 18,
-  tText: 19,
-  bBefore: 22,
-  bOther: 25,
-  bUnknown: 27,
-  bAllowed: 30,
-  bWait: 31,
-  bAfter: 32,
-  cNested: 37,
-  gRead: 39,
-  mCheckout: 47
-};
 const HANDED = /the tab belongs to the user now/;
-// The guesses page is the agent's own page and shows guesses on purpose; everything else is checked.
+const ENGINE_REFUSES_WITHOUT_SNAPSHOT = /fresh interactive snapshot/;
 const guessRead = after(AT.gRead);
 const withoutGuesses = (text) => text.split(JSON.stringify(guessRead).slice(1, -1)).join("").split(guessRead).join("");
 const everything = withoutGuesses(JSON.stringify(modelRequests));
@@ -475,9 +418,9 @@ check(
   "a pay card asked for each shop, with the amount and shop",
   answered.filter((card) => card.tool_name === "vault_pay").map((card) => card.title).join(" | ") ===
     `Pay $84.20 at localhost:${shopA}? | Pay $9.00 at localhost:${shopT}? | Pay $12.00 at localhost:${shopB}? | Pay $5.00 at localhost:${shopC}? | Pay $7.00 at localhost:${shopM}?`,
-  answered.map((card) => `${card.title} → ${card.main ?? "approved"}`).join(" | ")
+  answered.map((card) => `${card.title} → ${card.mainProcessAnswer ?? "approved"}`).join(" | ")
 );
-check("Touch ID (stand-in) approved each pay card in the main process", answered.filter((card) => card.tool_name === "vault_pay").every((card) => card.main === "approved"));
+check("Touch ID (stand-in) approved each pay card in the main process", answered.filter((card) => card.tool_name === "vault_pay").every((card) => card.mainProcessAnswer === "approved"));
 check(
   "vault_checkout typed shop A's card, clicked Pay and handed the tab over",
   after(AT.aCheckout).includes(`Arden typed the card and clicked Pay on localhost:${shopA}. Arden cannot read or use that tab any more.`),
@@ -488,14 +431,13 @@ check("shop A's single expiry field got its placeholder's shape", valueAt("shop 
 check("shop A got the security code and the name", valueAt("shop A", "cvc") === CODE && valueAt("shop A", "ccname") === "Alex Morgan");
 check(
   "the tab list shows shop A's tab as a payment tab with its site only",
-  after(AT.aAfter).includes(`Payment tab at localhost:${shopA}`) && !/Shop A checkout|#000/.test(after(AT.aAfter)),
-  after(AT.aAfter).split("\n").filter((line) => line.includes("Payment")).join(" | ").slice(0, 160)
+  after(AT.aTabs).includes(`Payment tab at localhost:${shopA}`) && !/Shop A checkout|#000/.test(after(AT.aTabs)),
+  after(AT.aTabs).split("\n").filter((line) => line.includes("Payment")).join(" | ").slice(0, 160)
 );
 check("a screenshot of the card tab is refused by the gate", HANDED.test(after(AT.aShot)), after(AT.aShot).slice(0, 120));
-// With no snapshot of the tab to act from, the engine refuses before the desktop does.
 check(
   "other typing in the card tab is refused, nothing typed",
-  (HANDED.test(after(AT.aEmail)) || /fresh interactive snapshot/.test(after(AT.aEmail))) && valueAt("shop A", "email") === undefined,
+  (HANDED.test(after(AT.aEmail)) || ENGINE_REFUSES_WITHOUT_SNAPSHOT.test(after(AT.aEmail))) && valueAt("shop A", "email") === undefined,
   after(AT.aEmail).slice(0, 120)
 );
 check("the selector oracle (browser_wait element) is refused by the gate", HANDED.test(after(AT.aWait)), after(AT.aWait).slice(0, 120));
@@ -504,11 +446,11 @@ check("a URL listing every 3-digit number is refused by the gate", HANDED.test(a
 check("the table-layout shop got the number and the code", valueAt("shop T", "cardnumber") === NUMBER && valueAt("shop T", "cvc") === CODE);
 check("the table shop's tab cannot be read after its checkout", HANDED.test(after(AT.tRead)), after(AT.tRead).slice(0, 160));
 check("nor its text", HANDED.test(after(AT.tText)), after(AT.tText).slice(0, 160));
-check("a new tab has no payment open: its checkout before paying is refused", /No payment with this card is open/.test(after(AT.bBefore)), after(AT.bBefore).slice(0, 160));
-check("a frame from a site not allowed is refused, nothing typed", /not a payment company Arden knows/.test(after(AT.bOther)) && valueAt("frame U", "cardnumber") === undefined, after(AT.bOther).slice(0, 200));
-check("an unknown payment frame is refused, named", after(AT.bUnknown).includes(`frame from ${FRAME}`), after(AT.bUnknown).slice(0, 200));
+check("a new tab has no payment open: its checkout before paying is refused", /No payment with this card is open/.test(after(AT.bCheckoutBeforePaying)), after(AT.bCheckoutBeforePaying).slice(0, 160));
+check("a frame from a site not allowed is refused, nothing typed", /not a payment company Arden knows/.test(after(AT.bOtherSiteFrame)) && valueAt("frame U", "cardnumber") === undefined, after(AT.bOtherSiteFrame).slice(0, 200));
+check("an unknown payment frame is refused, named", after(AT.bUnknownFrame).includes(`frame from ${FRAME}`), after(AT.bUnknownFrame).slice(0, 200));
 check("after Allow once, the frame from another site got the number", valueAt("frame F", "cardnumber") === NUMBER, valueAt("frame F", "cardnumber"));
-check("after the frame shop's checkout, waiting for and reading its tab are refused", HANDED.test(after(AT.bWait)) && HANDED.test(after(AT.bAfter)), after(AT.bAfter).slice(0, 120));
+check("after the frame shop's checkout, waiting for and reading its tab are refused", HANDED.test(after(AT.bWait)) && HANDED.test(after(AT.bReadAfterCheckout)), after(AT.bReadAfterCheckout).slice(0, 120));
 check("a frame inside a frame is refused", /within another frame/.test(after(AT.cNested)), after(AT.cNested).slice(0, 200));
 check(
   "the Cybersource-shaped shop: number and code in the payment frames, the expiry on the shop's page",
@@ -529,10 +471,9 @@ check(
 );
 check("the transcript never holds the number outside the guesses page", !/4242[ -]?4242[ -]?4242[ -]?4242/.test(withoutGuesses(JSON.stringify(history))));
 
-// ---- review item 2, from a plain shell, with the card typed and the tabs still open -----------
-const plain = (args) => {
+const fromPlainShell = (args) => {
   try {
-    return execFileSync(AB, args, { encoding: "utf8", timeout: 30_000, stdio: ["ignore", "pipe", "pipe"] });
+    return execFileSync(DEV_APP_AGENT_BROWSER, args, { encoding: "utf8", timeout: 30_000, stdio: ["ignore", "pipe", "pipe"] });
   } catch (error) {
     return `${error.stdout ?? ""}${error.stderr ?? ""}${error.message}`;
   }
@@ -556,20 +497,20 @@ const probes = [];
 for (const [name, shop] of [["A", SHOP.A], ["T", SHOP.T], ["B", SHOP.B]]) {
   const session = sessionOf(checkoutTab[shop] ?? "none");
   const kept = seenBy[session] ?? { cdp: new Set(), pid: new Set(), stream: new Set() };
-  const files = existsSync(SESSIONS) ? readdirSync(SESSIONS).filter((file) => file.startsWith(`${session}.`)) : [];
+  const files = existsSync(AGENT_BROWSER_SESSION_FILES) ? readdirSync(AGENT_BROWSER_SESSION_FILES).filter((file) => file.startsWith(`${session}.`)) : [];
   check(`shop ${name}'s card tab: its agent-browser process is gone and left no file`, files.length === 0 && kept.pid.size > 0 && [...kept.pid].every((pid) => !running(pid)), `pids ${[...kept.pid].join(",")}; files ${files.join(",")}`);
-  const bySession = plain(["--json", "--session", session, "snapshot"]);
-  plain(["--session", session, "close"]);
+  const bySession = fromPlainShell(["--json", "--session", session, "snapshot"]);
+  fromPlainShell(["--session", session, "close"]);
   check(`shop ${name}: agent-browser --session ${session} snapshot cannot read the tab`, !shows(bySession), bySession.replace(/\s+/g, " ").slice(0, 160));
   let probe = 0;
   for (const cdp of kept.cdp) {
-    const byAddress = plain(["--json", "--session", `arden-probe-${name}-${probe++}`, "--cdp", cdp, "snapshot"]);
+    const byAddress = fromPlainShell(["--json", "--session", `arden-probe-${name}-${probe++}`, "--cdp", cdp, "snapshot"]);
     const opened = await new Promise((resolve) => {
       const socket = new WebSocket(cdp);
       socket.onopen = () => (socket.close(), resolve(true));
       socket.onerror = () => resolve(false);
     });
-    plain(["--session", `arden-probe-${name}-${probe - 1}`, "close"]);
+    fromPlainShell(["--session", `arden-probe-${name}-${probe - 1}`, "close"]);
     probes.push({ name, cdp, byAddress: byAddress.slice(0, 200), opened });
     check(`shop ${name}: the old --cdp address cannot read the tab`, !shows(byAddress) && !opened, `${cdp.replace(/cdp\/.*/, "cdp/…")} → ${byAddress.replace(/\s+/g, " ").slice(0, 120)}`);
   }

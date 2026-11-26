@@ -23,6 +23,12 @@ import { useOnMount } from "@/lib/react/useOnMount";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { useMirror } from "@/lib/react/useMirror";
 
+const TRACE_DEMO_HASH = "#trace-demo";
+
+export function isTraceDemoHash(hash: string): boolean {
+  return hash === TRACE_DEMO_HASH;
+}
+
 export function useHash(): string {
   const [hash, setHash] = useState(() => window.location.hash);
   useEventListener(window, "hashchange", () => setHash(window.location.hash));
@@ -34,7 +40,7 @@ export function useAppServices(hash: string): { readonly retryLiveUpdates: () =>
   useOnMount(prefetchMemoryWhenIdle);
 
   useSubscription(() => {
-    if (hash === "#trace-demo") return;
+    if (isTraceDemoHash(hash)) return;
     const stopPolling = startServerConnectionPolling();
     const stopPlanLimits = startPlanLimitsPolling();
     void bootstrap();

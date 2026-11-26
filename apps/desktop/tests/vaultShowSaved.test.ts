@@ -1,5 +1,3 @@
-// Run: bun test (from apps/desktop). The owner's look at a saved key or password in Settings
-// (vault-host.cjs `showSaved`): Touch ID every time, the main window only, never the engine.
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";

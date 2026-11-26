@@ -1,16 +1,27 @@
-import type { ConnectionAction, ConnectionState, ToolOutcome } from "@arden-hq/protocol";
+import type { ValueTable } from "@/lib/valueTable";
+import type {
+  ApprovalNeededEvent,
+  ConnectionAction,
+  ConnectionState,
+  ToolOutcome
+} from "@arden-hq/protocol";
 import type { AgentMode, ApprovalPresentation } from "@arden-hq/protocol/chat";
 import type { RuleSavedIn, RunApprovalWork } from "@arden-hq/protocol/runs";
 import type { AgentExtensionMap, CallExtensionMap } from "@/stores/tool-result-extensions";
+import { HISTORY_TOOL_CALL_EXECUTION } from "@/lib/protocolValues/chat";
+import { RUN_APPROVAL_DECISION_DELIVERY } from "@/lib/protocolValues/runs";
 
+export const BACKGROUND_AGENT_STATUS = {
+  running: "running",
+  waiting: "waiting",
+  completed: "completed",
+  failed: "failed",
+  cancelled: "cancelled",
+  interrupted: "interrupted",
+  cancelRequested: "cancel_requested"
+} as const;
 export type BackgroundAgentStatus =
-  | "running"
-  | "waiting"
-  | "completed"
-  | "failed"
-  | "cancelled"
-  | "interrupted"
-  | "cancel_requested";
+  (typeof BACKGROUND_AGENT_STATUS)[keyof typeof BACKGROUND_AGENT_STATUS];
 
 export interface BackgroundAgent {
   currentActivity: import("@arden-hq/protocol/chat").RunActivity | null;
@@ -49,9 +60,9 @@ export type Nullable<T> = { [K in keyof T]: T[K] | null };
 
 interface ActivityItemBase extends Nullable<CallExtensionMap> {
   id: string;
-  presentation: "work" | "conversation" | "status" | null;
+  presentation: ActivityItemPresentation | null;
   toolCallId: string | null;
-  toolExecution: "runtime" | "provider" | null;
+  toolExecution: ActivityItemToolExecution | null;
   kind: string;
   displayName: string | null;
   displayTitle: string | null;
@@ -66,7 +77,7 @@ interface ActivityItemBase extends Nullable<CallExtensionMap> {
   historyAddress: { sessionId: string; turnId: string; toolCallId: string } | null;
   liveOutput: string | null;
   liveOutputTruncated: boolean | null;
-  status: "ongoing" | "executed";
+  status: ActivityItemStatus;
   waiting: boolean | null;
   startedAt: number | null;
   runId: string | null;
@@ -78,13 +89,37 @@ interface ActivityItemBase extends Nullable<CallExtensionMap> {
   sourceRefs: SourceRef[];
 }
 
+export const ACTIVITY_ITEM_STATUS = { ongoing: "ongoing", executed: "executed" } as const;
+type ActivityItemStatus = (typeof ACTIVITY_ITEM_STATUS)[keyof typeof ACTIVITY_ITEM_STATUS];
+
+type ActivityItemToolExecution =
+  (typeof HISTORY_TOOL_CALL_EXECUTION)[keyof typeof HISTORY_TOOL_CALL_EXECUTION];
+
+export const ACTIVITY_ITEM_PRESENTATION = {
+  work: "work",
+  conversation: "conversation",
+  status: "status"
+} as const;
+type ActivityItemPresentation =
+  (typeof ACTIVITY_ITEM_PRESENTATION)[keyof typeof ACTIVITY_ITEM_PRESENTATION];
+
 interface ToolCallItem extends ActivityItemBase {
   semanticKind: null;
 }
 
+export const ACTIVITY_ITEM_TASK_STATUS = {
+  running: "running",
+  failed: "failed",
+  cancelled: "cancelled",
+  interrupted: "interrupted",
+  completed: "completed"
+} as const;
+type ActivityItemTaskStatus =
+  (typeof ACTIVITY_ITEM_TASK_STATUS)[keyof typeof ACTIVITY_ITEM_TASK_STATUS];
+
 export interface AgentCallItem extends ActivityItemBase, Nullable<AgentExtensionMap> {
   semanticKind: "agent";
-  taskStatus: "running" | "completed" | "failed" | "cancelled" | "interrupted" | null;
+  taskStatus: ActivityItemTaskStatus | null;
 }
 
 export interface ScriptCallItem extends ActivityItemBase {
@@ -94,6 +129,8 @@ export interface ScriptCallItem extends ActivityItemBase {
 export type ActivityItem = ToolCallItem | AgentCallItem | ScriptCallItem;
 
 export type SemanticKind = NonNullable<ActivityItem["semanticKind"]>;
+
+export const SEMANTIC_KIND: ValueTable<SemanticKind> = { code: "code", agent: "agent" };
 
 type ActivityItemFields = ActivityItemBase &
   Partial<Omit<AgentCallItem, keyof ActivityItemBase | "semanticKind">> & {
@@ -107,13 +144,16 @@ export type ActivityItemDraft = Pick<ActivityItemFields, ActivityItemIdentity> &
 
 export type ActivityItemPatch = Partial<ActivityItemFields>;
 
-export type ActivityLabel = "Calling" | "Called" | "Stopped";
+export const ACTIVITY_LABEL = { calling: "Calling", called: "Called", stopped: "Stopped" } as const;
+export type ActivityLabel = (typeof ACTIVITY_LABEL)[keyof typeof ACTIVITY_LABEL];
 
 export interface ActivityState {
   items: ActivityItem[];
   label: ActivityLabel;
   done: boolean;
 }
+
+type ApprovalSource = NonNullable<ApprovalNeededEvent["decision_route"]>["source_kind"];
 
 export interface ApprovalState {
   toolId: string;
@@ -123,7 +163,7 @@ export interface ApprovalState {
   diff: string | null;
   preview: string | null;
   status: "pending";
-  source: "run" | "deferred" | null;
+  source: ApprovalSource | null;
   askedAt: string | null;
   runId: string | null;
   sessionId: string | null;
@@ -135,7 +175,7 @@ export interface ApprovalState {
 
 export interface PendingConnection {
   runId: string;
-  decisionDelivery: "blocking" | "deferred";
+  decisionDelivery: PendingConnectionDecisionDelivery;
   sessionId: string | null;
   toolId: string;
   integrationId: string;
@@ -147,6 +187,16 @@ export interface PendingConnection {
   action: ConnectionAction;
   settingsTab: string;
   requiredScopes: string[];
-  source: "recovery" | "suggestion";
+  source: PendingConnectionSource;
   accountRef: string | null;
 }
+
+type PendingConnectionDecisionDelivery =
+  (typeof RUN_APPROVAL_DECISION_DELIVERY)[keyof typeof RUN_APPROVAL_DECISION_DELIVERY];
+
+export const PENDING_CONNECTION_SOURCE = {
+  recovery: "recovery",
+  suggestion: "suggestion"
+} as const;
+type PendingConnectionSource =
+  (typeof PENDING_CONNECTION_SOURCE)[keyof typeof PENDING_CONNECTION_SOURCE];

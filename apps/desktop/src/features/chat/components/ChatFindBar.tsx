@@ -43,14 +43,12 @@ interface Target {
   readonly occurrence: number;
 }
 
-/** Find in the open chat. A find across all chats is ChatSearchPalette. */
 export function ChatFindBar({ sessionId }: { sessionId: string | null }): React.JSX.Element | null {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<Found | undefined>(undefined);
   const [active, setActive] = useState(0);
   const [target, setTarget] = useState<Target | undefined>(undefined);
-  /** A message the find opened for: it lands there, not on the newest match. */
   const [landOn, setLandOn] = useState<{ readonly messageId: string } | undefined>(undefined);
   const inputRef = useRef<HTMLInputElement>(null);
   const cancelLandingRef = useRef<(() => void) | undefined>(undefined);

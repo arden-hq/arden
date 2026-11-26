@@ -1,3 +1,4 @@
+import type { ValueTable } from "@/lib/valueTable";
 import { isApprovalMode, type ApprovalMode } from "@arden-hq/protocol/permissions";
 import { isStoredAbsent, readStored, writeStored } from "@/lib/data/storage";
 import {
@@ -6,17 +7,51 @@ import {
   isReduceMotion,
   isReadingWidth,
   isSidebarDock,
+  DICTATION_ENGINE,
+  LINK_OPEN_BEHAVIOR,
+  ONBOARDING_STEP,
+  THEME_CHOICE,
   type ImageSite,
   type DictationEngine,
+  type LinkOpenBehavior,
   type OnboardingStep,
   type Prefs,
   type SidebarDock
 } from "@/stores/pref-types";
 import { type NotificationLevel } from "@/stores/pref-types";
 import { DEFAULT_ACCENT } from "@/lib/theme/palettes";
+import { NOTIFICATION_LEVEL } from "@/lib/protocolValues/notifications";
 import type { StoreApi } from "zustand";
 import { isRecord } from "@arden-hq/std/json";
 import { INITIAL_APPROVE_CHORD_HINT, isApproveChordHint } from "@/domain/approval/approveChordHint";
+
+const KEY: ValueTable<keyof Prefs> = {
+  onboarding: "onboarding",
+  reduceMotion: "reduceMotion",
+  accent: "accent",
+  sidebarWidth: "sidebarWidth",
+  browserPaneWidth: "browserPaneWidth",
+  theme: "theme",
+  cornerProfile: "cornerProfile",
+  readingWidth: "readingWidth",
+  readingTextSize: "readingTextSize",
+  linkOpenBehavior: "linkOpenBehavior",
+  quickCaptureShortcut: "quickCaptureShortcut",
+  handCaptureShortcut: "handCaptureShortcut",
+  notificationLevel: "notificationLevel",
+  dictationEngine: "dictationEngine",
+  automaticUpdates: "automaticUpdates",
+  pinnedSessionIds: "pinnedSessionIds",
+  lastSpaceKey: "lastSpaceKey",
+  collapsedGroupKeys: "collapsedGroupKeys",
+  sidebarHidden: "sidebarHidden",
+  sidebarDock: "sidebarDock",
+  browserAutoScale: "browserAutoScale",
+  browserPreviewPosition: "browserPreviewPosition",
+  showInNotch: "showInNotch",
+  approveChordHint: "approveChordHint",
+  imageSites: "imageSites"
+};
 
 export const SIDEBAR_MIN_WIDTH = 200;
 export const SIDEBAR_MAX_WIDTH = 380;
@@ -70,21 +105,30 @@ const FIRST_RUN_PREFS: Prefs = {
   onboarding: "privacy"
 };
 
-const isOnboardingStep = (value: unknown): value is OnboardingStep =>
-  value === "privacy" ||
-  value === "chatgpt" ||
-  value === "models" ||
-  value === "kickoff" ||
-  value === "done";
+const LEGACY_PREF_VALUE: { readonly squircle: "squircle"; readonly space: "space" } = {
+  squircle: "squircle",
+  space: "space"
+};
+
+const ONBOARDING_STEPS: ReadonlySet<unknown> = new Set(Object.values(ONBOARDING_STEP));
+const LINK_OPEN_BEHAVIORS: ReadonlySet<unknown> = new Set(Object.values(LINK_OPEN_BEHAVIOR));
+const NOTIFICATION_LEVELS: ReadonlySet<unknown> = new Set(Object.values(NOTIFICATION_LEVEL));
+const DICTATION_ENGINES: ReadonlySet<unknown> = new Set(Object.values(DICTATION_ENGINE));
+
+const isOnboardingStep = (value: unknown): value is OnboardingStep => ONBOARDING_STEPS.has(value);
+
+const isLinkOpenBehavior = (value: unknown): value is LinkOpenBehavior =>
+  LINK_OPEN_BEHAVIORS.has(value);
 
 function onboardingStepOf(value: unknown): OnboardingStep {
-  if (value === "space") return "kickoff";
+  if (value === LEGACY_PREF_VALUE.space) return "kickoff";
   return isOnboardingStep(value) ? value : "done";
 }
 
 function decodePrefs(value: unknown): Prefs | undefined {
   if (!isRecord(value) || value.prefsVersion !== PREFS_VERSION) return undefined;
-  const cornerProfile = value.cornerProfile === "squircle" ? "round" : value.cornerProfile;
+  const cornerProfile =
+    value.cornerProfile === LEGACY_PREF_VALUE.squircle ? "round" : value.cornerProfile;
   if (
     !["light", "dark", "system"].includes(String(value.theme)) ||
     typeof value.accent !== "string" ||
@@ -96,13 +140,16 @@ function decodePrefs(value: unknown): Prefs | undefined {
     typeof value.sidebarWidth !== "number" ||
     typeof value.browserPaneWidth !== "number" ||
     typeof value.browserAutoScale !== "boolean" ||
-    (value.linkOpenBehavior !== "system" && value.linkOpenBehavior !== "arden") ||
+    !isLinkOpenBehavior(value.linkOpenBehavior) ||
     !isBrowserPreviewPosition(value.browserPreviewPosition) ||
     typeof value.quickCaptureShortcut !== "string"
   )
     return undefined;
   return {
-    theme: value.theme === "light" || value.theme === "dark" ? value.theme : "system",
+    theme:
+      value.theme === THEME_CHOICE.light || value.theme === THEME_CHOICE.dark
+        ? value.theme
+        : "system",
     accent: value.accent,
     cornerProfile,
     readingWidth: value.readingWidth,
@@ -144,11 +191,11 @@ function isImageSite(value: unknown): value is ImageSite {
 }
 
 function isNotificationLevel(value: unknown): value is NotificationLevel {
-  return value === "off" || value === "needs_you" || value === "everything";
+  return NOTIFICATION_LEVELS.has(value);
 }
 
 function isDictationEngine(value: unknown): value is DictationEngine {
-  return value === "chatgpt" || value === "mac";
+  return DICTATION_ENGINES.has(value);
 }
 
 function isBrowserPreviewPosition(value: unknown): value is { x: number; y: number } | null {
@@ -163,21 +210,21 @@ function isBrowserPreviewPosition(value: unknown): value is { x: number; y: numb
 }
 
 export function isValidPrefValue(key: keyof Prefs, value: unknown): boolean {
-  if (key === "readingWidth") return isReadingWidth(value);
-  if (key === "readingTextSize") return isReadingTextSize(value);
-  if (key === "reduceMotion") return isReduceMotion(value);
-  if (key === "cornerProfile") return isCornerProfile(value);
-  if (key === "linkOpenBehavior") return value === "system" || value === "arden";
-  if (key === "onboarding") return isOnboardingStep(value);
-  if (key === "notificationLevel") return isNotificationLevel(value);
-  if (key === "dictationEngine") return isDictationEngine(value);
-  if (key === "approveChordHint") return isApproveChordHint(value);
-  if (key === "imageSites") return Array.isArray(value) && value.every(isImageSite);
-  if (key === "sidebarDock") return isSidebarDock(value);
-  if (key === "lastSpaceKey") return value === null || typeof value === "string";
-  if (key === "collapsedGroupKeys")
+  if (key === KEY.readingWidth) return isReadingWidth(value);
+  if (key === KEY.readingTextSize) return isReadingTextSize(value);
+  if (key === KEY.reduceMotion) return isReduceMotion(value);
+  if (key === KEY.cornerProfile) return isCornerProfile(value);
+  if (key === KEY.linkOpenBehavior) return isLinkOpenBehavior(value);
+  if (key === KEY.onboarding) return isOnboardingStep(value);
+  if (key === KEY.notificationLevel) return isNotificationLevel(value);
+  if (key === KEY.dictationEngine) return isDictationEngine(value);
+  if (key === KEY.approveChordHint) return isApproveChordHint(value);
+  if (key === KEY.imageSites) return Array.isArray(value) && value.every(isImageSite);
+  if (key === KEY.sidebarDock) return isSidebarDock(value);
+  if (key === KEY.lastSpaceKey) return value === null || typeof value === "string";
+  if (key === KEY.collapsedGroupKeys)
     return Array.isArray(value) && value.every((key) => typeof key === "string");
-  if (key === "browserPreviewPosition") {
+  if (key === KEY.browserPreviewPosition) {
     return (
       value === null || (isRecord(value) && Number.isFinite(value.x) && Number.isFinite(value.y))
     );

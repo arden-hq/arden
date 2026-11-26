@@ -19,33 +19,54 @@ import { useThemeEffect } from "@/hooks/useThemeEffect";
 import { useCornerProfileEffect } from "@/hooks/useCornerProfileEffect";
 import { cancelRun, getChatHistoryApi } from "@/api/chat";
 import { archiveSessionApi, handCaptureApi, revertSessionApi } from "@/api/sessions";
-import { captureOutcome, type CaptureForward } from "@/app/handNoteOutcome";
+import { captureOutcome, type CaptureForward, CAPTURE_OUTCOME_KIND } from "@/app/handNoteOutcome";
 import { useStore } from "@/stores";
 import { loadPrefs } from "@/stores/prefs";
 import { useSubscription } from "@/lib/react/useSubscription";
+import { HAND_CAPTURE_RESPONSE_KIND } from "@/lib/protocolValues/sessions";
+import { KEY } from "@/lib/dom/keys";
+
+const HAND_NOTE_PRESENTATION_KIND = {
+  captured: "captured",
+  permissionNeeded: "permission-needed"
+} as const;
+type HandNotePresentationKind =
+  (typeof HAND_NOTE_PRESENTATION_KIND)[keyof typeof HAND_NOTE_PRESENTATION_KIND];
+const CAPTURE_MEDIA_TYPE = "image/jpeg";
 
 type Capture = {
   captureId: string;
-  image: { mediaType: "image/jpeg"; data: string };
+  image: { mediaType: typeof CAPTURE_MEDIA_TYPE; data: string };
   appName: string;
 };
 
+const NOTE_KIND = {
+  failed: "failed",
+  idle: "idle",
+  permission: "permission",
+  answered: "answered",
+  field: "field",
+  sending: "sending",
+  looking: "looking",
+  undone: "undone"
+} as const;
+
 type Note =
-  | { kind: "idle" }
-  | { kind: "permission" }
-  | { kind: "field"; capture: Capture }
-  | { kind: "sending"; capture: Capture }
-  | { kind: "looking"; capture: Capture; sessionId: string }
+  | { kind: typeof NOTE_KIND.idle }
+  | { kind: typeof NOTE_KIND.permission }
+  | { kind: typeof NOTE_KIND.field; capture: Capture }
+  | { kind: typeof NOTE_KIND.sending; capture: Capture }
+  | { kind: typeof NOTE_KIND.looking; capture: Capture; sessionId: string }
   | {
-      kind: "answered";
+      kind: typeof NOTE_KIND.answered;
       capture: Capture;
       sessionId: string;
       line: string;
       forwarded: CaptureForward | undefined;
       stopped: boolean;
     }
-  | { kind: "failed"; capture: Capture; message: string }
-  | { kind: "undone"; capture: Capture; forwarded: CaptureForward | undefined };
+  | { kind: typeof NOTE_KIND.failed; capture: Capture; message: string }
+  | { kind: typeof NOTE_KIND.undone; capture: Capture; forwarded: CaptureForward | undefined };
 
 const FIELD_MS = 2_000;
 const POLL_MS = 1_000;
@@ -55,23 +76,30 @@ const ANSWER_SHOWN_MS = 9_000;
 const UNDONE_SHOWN_MS = 1_800;
 const REVERT_ATTEMPTS = 6;
 const REVERT_RETRY_MS = 500;
+const PANEL_FOCUS_RACE_RETRY_FRAMES = 60;
 
-function parseCapture(value: unknown): Capture | "permission" | undefined {
+function parseCapture(
+  value: unknown
+): Extract<Note, { kind: typeof NOTE_KIND.permission | typeof NOTE_KIND.field }> | undefined {
   if (typeof value !== "object" || value === null) return undefined;
-  const record = value as Record<string, unknown>;
-  if (record.kind === "permission-needed") return "permission";
+  const record = value as Record<string, unknown> & { kind?: HandNotePresentationKind };
+  if (record.kind === HAND_NOTE_PRESENTATION_KIND.permissionNeeded)
+    return { kind: NOTE_KIND.permission };
   const image = record.image as Record<string, unknown> | undefined;
   if (
-    record.kind !== "captured" ||
+    record.kind !== HAND_NOTE_PRESENTATION_KIND.captured ||
     typeof record.captureId !== "string" ||
     typeof image?.data !== "string" ||
-    image.mediaType !== "image/jpeg"
+    image.mediaType !== CAPTURE_MEDIA_TYPE
   )
     return undefined;
   return {
-    captureId: record.captureId,
-    image: { mediaType: "image/jpeg", data: image.data },
-    appName: typeof record.appName === "string" ? record.appName : ""
+    kind: NOTE_KIND.field,
+    capture: {
+      captureId: record.captureId,
+      image: { mediaType: CAPTURE_MEDIA_TYPE, data: image.data },
+      appName: typeof record.appName === "string" ? record.appName : ""
+    }
   };
 }
 
@@ -79,7 +107,7 @@ export function HandNote(): React.JSX.Element {
   useThemeEffect();
   useCornerProfileEffect();
   const bridge = handNoteBridge();
-  const [note, setNote] = useState<Note>({ kind: "idle" });
+  const [note, setNote] = useState<Note>({ kind: NOTE_KIND.idle });
   const [text, setText] = useState("");
   const [deadline, setDeadline] = useState<{ at: number; ms: number } | undefined>();
   const [hovered, setHovered] = useState(false);
@@ -89,15 +117,15 @@ export function HandNote(): React.JSX.Element {
 
   const close = useCallback(() => {
     generation.current += 1;
-    if (noteKindRef.current === "idle") void bridge.close();
-    setNote({ kind: "idle" });
+    if (noteKindRef.current === NOTE_KIND.idle) void bridge.close();
+    setNote({ kind: NOTE_KIND.idle });
   }, [bridge, noteKindRef]);
   const hideWhenGone = () => {
-    if (noteKindRef.current === "idle") void bridge.close();
+    if (noteKindRef.current === NOTE_KIND.idle) void bridge.close();
   };
   const exit = useExitDeadline(
-    note.kind === "idle",
-    note.kind === "idle",
+    note.kind === NOTE_KIND.idle,
+    note.kind === NOTE_KIND.idle,
     EXIT_FAST.duration,
     hideWhenGone
   );
@@ -110,18 +138,18 @@ export function HandNote(): React.JSX.Element {
   useSubscription(
     () =>
       bridge.onPresent((value) => {
-        const capture = parseCapture(value);
-        if (!capture) return;
+        const next = parseCapture(value);
+        if (!next) return;
         generation.current += 1;
         useStore.setState({ prefs: loadPrefs() });
         setText("");
         setHovered(false);
-        if (capture === "permission") {
+        if (next.kind === NOTE_KIND.permission) {
           setDeadline(undefined);
-          setNote({ kind: "permission" });
+          setNote(next);
           return;
         }
-        setNote({ kind: "field", capture });
+        setNote(next);
         setDeadline({ at: Date.now() + FIELD_MS, ms: FIELD_MS });
       }),
     [bridge]
@@ -133,7 +161,7 @@ export function HandNote(): React.JSX.Element {
     async (capture: Capture, message: string) => {
       const mine = generation.current;
       setDeadline(undefined);
-      setNote({ kind: "sending", capture });
+      setNote({ kind: NOTE_KIND.sending, capture });
       void bridge.settle();
       try {
         const routed = await handCaptureApi({
@@ -142,9 +170,9 @@ export function HandNote(): React.JSX.Element {
           note: message.trim()
         });
         if (mine !== generation.current) return;
-        if (routed.kind === "moved")
+        if (routed.kind === HAND_CAPTURE_RESPONSE_KIND.moved)
           setNote({
-            kind: "answered",
+            kind: NOTE_KIND.answered,
             capture,
             sessionId: routed.session_id,
             line: routed.line,
@@ -157,22 +185,22 @@ export function HandNote(): React.JSX.Element {
           });
         else if (routed.line !== null)
           setNote({
-            kind: "answered",
+            kind: NOTE_KIND.answered,
             capture,
             sessionId: routed.session_id,
             line: routed.line,
             forwarded: undefined,
             stopped: false
           });
-        else setNote({ kind: "looking", capture, sessionId: routed.session_id });
+        else setNote({ kind: NOTE_KIND.looking, capture, sessionId: routed.session_id });
       } catch {
-        if (mine === generation.current) setNote({ kind: "failed", capture, message });
+        if (mine === generation.current) setNote({ kind: NOTE_KIND.failed, capture, message });
       }
     },
     [bridge]
   );
 
-  const fieldCapture = note.kind === "field" ? note.capture : undefined;
+  const fieldCapture = note.kind === NOTE_KIND.field ? note.capture : undefined;
   useTimeout(
     () => {
       if (fieldCapture) void send(fieldCapture, text);
@@ -180,13 +208,12 @@ export function HandNote(): React.JSX.Element {
     fieldCapture && deadline ? { at: deadline.at } : null
   );
 
-  // Keys into the field: the panel is key before Chromium's page is, so retry focus.
   useFrameRetry(
     () => inputRef.current !== null && focusHolds(inputRef.current, (el) => el.focus()),
-    note.kind === "field" ? 60 : null
+    note.kind === NOTE_KIND.field ? PANEL_FOCUS_RACE_RETRY_FRAMES : null
   );
 
-  const looking = note.kind === "looking" ? note : undefined;
+  const looking = note.kind === NOTE_KIND.looking ? note : undefined;
   usePollLoop(
     () => {
       if (!looking) return () => null;
@@ -197,7 +224,7 @@ export function HandNote(): React.JSX.Element {
       const stop = (line: string) => {
         if (mine === generation.current)
           setNote({
-            kind: "answered",
+            kind: NOTE_KIND.answered,
             capture,
             sessionId,
             line,
@@ -213,12 +240,12 @@ export function HandNote(): React.JSX.Element {
             runOpen: history.runtime.active_run !== null,
             approvals: history.runtime.pending_approvals.length
           });
-          if (outcome.kind === "stalled") stalledPolls = stalledPolls + 1;
+          if (outcome.kind === CAPTURE_OUTCOME_KIND.stalled) stalledPolls = stalledPolls + 1;
           else stalledPolls = 0;
-          if (outcome.kind === "answered") {
+          if (outcome.kind === CAPTURE_OUTCOME_KIND.answered) {
             if (mine === generation.current)
               setNote({
-                kind: "answered",
+                kind: NOTE_KIND.answered,
                 capture,
                 sessionId,
                 line: outcome.line,
@@ -227,7 +254,7 @@ export function HandNote(): React.JSX.Element {
               });
             return null;
           }
-          if (outcome.kind === "waiting") {
+          if (outcome.kind === CAPTURE_OUTCOME_KIND.waiting) {
             stop("Arden asked before going on. Open the chat to answer.");
             return null;
           }
@@ -246,8 +273,8 @@ export function HandNote(): React.JSX.Element {
     { enabled: looking !== undefined, firstMs: POLL_MS, restartOn: [note] }
   );
 
-  const shownMs = note.kind === "answered" ? ANSWER_SHOWN_MS : UNDONE_SHOWN_MS;
-  const closing = (note.kind === "answered" || note.kind === "undone") && !hovered;
+  const shownMs = note.kind === NOTE_KIND.answered ? ANSWER_SHOWN_MS : UNDONE_SHOWN_MS;
+  const closing = (note.kind === NOTE_KIND.answered || note.kind === NOTE_KIND.undone) && !hovered;
   useTimeout(() => close(), closing ? shownMs : null, { restartOn: [note.kind] });
 
   const undo = async (
@@ -256,7 +283,7 @@ export function HandNote(): React.JSX.Element {
     forwarded: CaptureForward | undefined
   ) => {
     generation.current += 1;
-    setNote({ kind: "undone", capture, forwarded });
+    setNote({ kind: NOTE_KIND.undone, capture, forwarded });
     if (forwarded === undefined) {
       await archiveSessionApi(sessionId, { stop: true }).catch(() => undefined);
       return;
@@ -279,9 +306,9 @@ export function HandNote(): React.JSX.Element {
     setDeadline(undefined);
   };
 
-  if (note.kind === "idle") return presence();
+  if (note.kind === NOTE_KIND.idle) return presence();
 
-  if (note.kind === "permission")
+  if (note.kind === NOTE_KIND.permission)
     return presence(
       <HandNoteHost key="permission">
         <section className="hand-note__card hand-note__answer" data-plain="true">
@@ -318,7 +345,7 @@ export function HandNote(): React.JSX.Element {
 
   const src = `data:${note.capture.image.mediaType};base64,${note.capture.image.data}`;
 
-  if (note.kind === "field")
+  if (note.kind === NOTE_KIND.field)
     return presence(
       <HandNoteHost key="field">
         <img
@@ -335,7 +362,7 @@ export function HandNote(): React.JSX.Element {
               aria-label="Note for Arden"
               onChange={(event) => onType(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter") void send(note.capture, text);
+                if (event.key === KEY.enter) void send(note.capture, text);
               }}
             />
             {deadline && (
@@ -352,7 +379,8 @@ export function HandNote(): React.JSX.Element {
       </HandNoteHost>
     );
 
-  const where = note.kind === "answered" && !note.stopped ? destination(note.forwarded) : undefined;
+  const where =
+    note.kind === NOTE_KIND.answered && !note.stopped ? destination(note.forwarded) : undefined;
   return presence(
     <HandNoteHost key="answer">
       <section
@@ -370,14 +398,14 @@ export function HandNote(): React.JSX.Element {
                   <NoteBody
                     note={note}
                     onRetry={() =>
-                      void send(note.capture, note.kind === "failed" ? note.message : "")
+                      void send(note.capture, note.kind === NOTE_KIND.failed ? note.message : "")
                     }
                   />
                 </BlurSwap>
               </div>
             }
             actions={
-              note.kind === "answered" && (
+              note.kind === NOTE_KIND.answered && (
                 <div className="hand-note__actions">
                   <Button
                     size="2xs"
@@ -426,16 +454,19 @@ function NoteBody({
   note,
   onRetry
 }: {
-  note: Exclude<Note, { kind: "idle" } | { kind: "permission" } | { kind: "field" }>;
+  note: Exclude<
+    Note,
+    { kind: typeof NOTE_KIND.idle | typeof NOTE_KIND.permission | typeof NOTE_KIND.field }
+  >;
   onRetry: () => void;
 }) {
   switch (note.kind) {
-    case "sending":
-    case "looking":
+    case NOTE_KIND.sending:
+    case NOTE_KIND.looking:
       return <span className="hand-note__looking">Looking</span>;
-    case "answered":
+    case NOTE_KIND.answered:
       return <span>{note.line}</span>;
-    case "failed":
+    case NOTE_KIND.failed:
       return (
         <span>
           Couldn’t hand it over.{" "}
@@ -444,7 +475,7 @@ function NoteBody({
           </Button>
         </span>
       );
-    case "undone":
+    case NOTE_KIND.undone:
       return note.forwarded === undefined ? (
         <span>Undone. The chat was removed.</span>
       ) : (

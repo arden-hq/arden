@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/Button";
 import { prefetchSession } from "@/actions/prefetch";
 import { useRowMenu } from "@/components/ui/rowMenu";
 import { SpaceName } from "@/components/domain/space-mark/SpaceName";
@@ -13,7 +14,9 @@ import { automationsRemote } from "@/stores/server-lists";
 import {
   INLINE_ROWS_MAX_LINES,
   parseInlineRows,
-  type InlineRowRef
+  type InlineRowRef,
+  INLINE_ROW_REF_KIND,
+  APP_DESTINATION_REF_KIND
 } from "@/lib/navigation/appDestination";
 import { entityHref } from "@/lib/navigation/entityReferences";
 import {
@@ -27,7 +30,7 @@ import { sessionMenuEntries } from "@/components/domain/session-menu/SessionCont
 import { sessionMenuHandlers } from "@/components/domain/session-menu/useSessionMenu";
 import { taskMenuEntries, type TaskMenuHandlers } from "@/actions/taskMenu";
 import { copyLinkEntry } from "@/lib/menu/menuEntries";
-import { stateOf } from "@/domain/work/workState";
+import { stateOf, WORK_STATE } from "@/domain/work/workState";
 import { chatSpaceName } from "@/domain/chat/chatPlace";
 import { showNotice } from "@/lib/toast/toast";
 import { switchSession } from "@/actions/sessions";
@@ -41,6 +44,12 @@ import { useLatest } from "@/lib/react/useLatest";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { CORNER } from "@/components/layout/corners";
 import { useMirror } from "@/lib/react/useMirror";
+import { SPACE_TASK_SOURCE_KIND } from "@/lib/protocolValues/spaces";
+import {
+  SESSION_MENU_ENTRY_ID,
+  isSessionMenuEntry
+} from "@/components/domain/session-menu/sessionMenuEntryId";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 const PAGE_ROWS = 10;
 
@@ -111,8 +120,8 @@ export const InlineRows = memo(function InlineRows({ body }: { readonly body: st
   return (
     <RowNames value={report}>
       <div className="inline-rows" {...CORNER.menu} data-reveal-scope>
-        <button
-          type="button"
+        <Button
+          variant="bare"
           className="inline-rows__grip"
           data-reveal
           aria-label={`Drag all ${refs.length} rows`}
@@ -121,10 +130,10 @@ export const InlineRows = memo(function InlineRows({ body }: { readonly body: st
             const sessions = useStore.getState().sessions;
             const carried = refs.flatMap(
               (ref): { readonly item: DragPayload; readonly label: string }[] => {
-                if (ref.kind !== "ref") return [];
+                if (ref.kind !== INLINE_ROW_REF_KIND.ref) return [];
                 const destination = ref.destination;
                 const label = names.current.get(ref.href) ?? ref.href;
-                if (destination.kind !== "session")
+                if (destination.kind !== APP_DESTINATION_REF_KIND.session)
                   return [{ item: { kind: "ref", label, href: ref.href }, label }];
                 const session = sessionByRef(sessions, destination.session_ref);
                 return session
@@ -140,11 +149,11 @@ export const InlineRows = memo(function InlineRows({ body }: { readonly body: st
           }}
         >
           <DragDropVertical aria-hidden />
-        </button>
+        </Button>
         <WorkList ref={scroller}>
           {shown.map((ref, index) => (
             <InlineRow
-              key={ref.kind === "ref" ? `${ref.href}:${index}` : `bad:${index}`}
+              key={ref.kind === INLINE_ROW_REF_KIND.ref ? `${ref.href}:${index}` : `bad:${index}`}
               row={ref}
             />
           ))}
@@ -155,14 +164,21 @@ export const InlineRows = memo(function InlineRows({ body }: { readonly body: st
 });
 
 function InlineRow({ row }: { readonly row: InlineRowRef }) {
-  if (row.kind === "unreadable") return <UnresolvedRow label={row.text} state="Unreadable" />;
-  if (row.destination.kind === "task" || row.destination.kind === "task_file") {
+  if (row.kind === INLINE_ROW_REF_KIND.unreadable)
+    return <UnresolvedRow label={row.text} state="Unreadable" />;
+  if (
+    row.destination.kind === APP_DESTINATION_REF_KIND.task ||
+    row.destination.kind === APP_DESTINATION_REF_KIND.taskFile
+  ) {
     return <InlineWorkRow itemId={row.destination.item_id} />;
   }
-  if (row.destination.kind === "automation" && row.destination.automation_ref !== undefined) {
+  if (
+    row.destination.kind === APP_DESTINATION_REF_KIND.automation &&
+    row.destination.automation_ref !== undefined
+  ) {
     return <InlineAutomationRow automationRef={row.destination.automation_ref} />;
   }
-  if (row.destination.kind === "session") {
+  if (row.destination.kind === APP_DESTINATION_REF_KIND.session) {
     return <InlineSessionRow sessionRef={row.destination.session_ref} />;
   }
   return <UnresolvedRow label="A place in Arden" state="Not shown" />;
@@ -200,7 +216,7 @@ function inlineTaskHandlers(item: SpaceTask): TaskMenuHandlers {
         }
       }),
     openSource: () => {
-      const origin = item.sources.find((source) => source.kind === "chat");
+      const origin = item.sources.find((source) => source.kind === SPACE_TASK_SOURCE_KIND.chat);
       if (origin) void navigateToTaskSource(origin);
     }
   };
@@ -222,7 +238,7 @@ function InlineWorkRow({ itemId }: { readonly itemId: string }) {
   });
   useRowName(entityHref("task", itemId), item?.text);
   if (item === undefined) {
-    return phase === "loading" ? (
+    return phase === LOAD_PHASE.loading ? (
       <div className="inline-rows__skeleton" {...CORNER.fill} aria-hidden />
     ) : (
       <UnresolvedRow label="A Task" state="Archived" />
@@ -247,7 +263,7 @@ function InlineWorkRow({ itemId }: { readonly itemId: string }) {
             ? taskMenuEntries({
                 item,
                 state: stateOf(item),
-                running: stateOf(item) === "working",
+                running: stateOf(item) === WORK_STATE.working,
                 surface: "elsewhere",
                 mutable: true,
                 handlers: inlineTaskHandlers(item)
@@ -324,7 +340,7 @@ function InlineSessionRow({ sessionRef }: { readonly sessionRef: string }) {
                 },
                 spaces: spaceRecords(),
                 handlers: sessionMenuHandlers(session.session_id, { rename: () => undefined })
-              }).filter((entry) => entry.id !== "rename")
+              }).filter((entry) => !isSessionMenuEntry(entry, SESSION_MENU_ENTRY_ID.rename))
             : []
         }
       />

@@ -1,7 +1,8 @@
-import type { SessionDocument } from "@/session-sync/stateMachineTypes";
-import type {
-  SessionDocumentContent,
-  SessionDocumentSelection
+import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
+import { type SessionDocument, SESSION_RUN_STATE_KIND } from "@/session-sync/stateMachineTypes";
+import {
+  type SessionDocumentContent,
+  type SessionDocumentSelection
 } from "@/session-sync/documentTypes";
 
 export function selectSessionDocument(
@@ -22,9 +23,9 @@ export function selectSessionDocument(
 }
 
 export function selectReadingMessage(selection: SessionDocumentSelection): boolean {
-  if (selection.run.kind !== "running") return false;
+  if (selection.run.kind !== SESSION_RUN_STATE_KIND.running) return false;
   const runId = selection.run.runId;
   return selection.semanticEvents.some(
-    (event) => event.type === "input_taken" && event.run_id === runId
+    (event) => event.type === SERVER_EVENT_TYPE.inputTaken && event.run_id === runId
   );
 }

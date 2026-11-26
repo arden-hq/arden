@@ -10,11 +10,11 @@ import { PeekUserContent } from "@/features/chat/components/PeekUserContent";
 import { WorkflowDelivery } from "@/features/chat/components/WorkflowWork";
 import {
   PEEK_ROLE,
-  SESSION_VIEW,
   looksLikeJson,
   type AgentChatReply,
   type AgentSessionView
 } from "@/features/chat/lib/agentChatTranscript";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 export function AgentChatPeekTranscript({
   sessionId,
@@ -105,11 +105,11 @@ export function AgentChatPeekTranscript({
           </div>
         );
       })}
-      {empty && sessionViewKind === SESSION_VIEW.loading && <Skeleton height="4rem" />}
-      {empty && sessionViewKind === SESSION_VIEW.failed && (
+      {empty && sessionViewKind === LOAD_PHASE.loading && <Skeleton height="4rem" />}
+      {empty && sessionViewKind === LOAD_PHASE.failed && (
         <InlineError>Couldn’t load replies.</InlineError>
       )}
-      {empty && sessionViewKind === SESSION_VIEW.ready && (
+      {empty && sessionViewKind === LOAD_PHASE.ready && (
         <ListState>
           <EmptyLine>No replies yet.</EmptyLine>
         </ListState>

@@ -16,6 +16,8 @@ import { putInComposer } from "@/actions/composer";
 import { AnswerBlockHostContext, useControlsOff } from "@/features/chat/answer-ui/blockHost";
 import { buttonMessage } from "@/features/chat/answer-ui/buttonMessage";
 import { BlockStack, Choice, Glyph } from "@/features/chat/answer-ui/partKit";
+import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/ChoiceCard";
+import { CHOICE_KIND } from "@/components/ui/ChoiceCardValues";
 import { Badge } from "@/components/ui/Badge";
 
 function useImageGate(addresses: readonly (string | undefined)[]) {
@@ -45,18 +47,12 @@ export const VisualCardsPart: ComponentRenderer<PartProps<"VisualCards">> = ({ p
         name={props.name}
         value={props.value}
         render={(current, pick, off) => (
-          <div
-            className="au-choice-grid"
-            data-choice-grid="visual"
-            role="radiogroup"
-            aria-label={props.name}
-          >
+          <ChoiceCardGroup className="au-choice-grid" data-choice-grid="visual" label={props.name}>
             {cards.map((c) => (
-              <button
+              <ChoiceCard
                 key={c.value}
-                type="button"
-                role="radio"
-                aria-checked={current === c.value}
+                kind={CHOICE_KIND.radio}
+                checked={current === c.value}
                 disabled={off}
                 className="au-vcard"
                 onClick={() => pick(c.value)}
@@ -71,9 +67,9 @@ export const VisualCardsPart: ComponentRenderer<PartProps<"VisualCards">> = ({ p
                   <span className="au-vcard__title">{c.title}</span>
                   {c.body ? <span className="au-vcard__text">{c.body}</span> : null}
                 </span>
-              </button>
+              </ChoiceCard>
             ))}
-          </div>
+          </ChoiceCardGroup>
         )}
       />
     </div>
@@ -85,20 +81,14 @@ export const OptionCardsPart: ComponentRenderer<PartProps<"OptionCards">> = ({ p
     name={props.name}
     value={props.value}
     render={(current, pick, off) => (
-      <div
-        className="au-choice-grid"
-        data-choice-grid="option"
-        role="radiogroup"
-        aria-label={props.name}
-      >
+      <ChoiceCardGroup className="au-choice-grid" data-choice-grid="option" label={props.name}>
         {props.options
           .map((o) => o.props)
           .map((c) => (
-            <button
+            <ChoiceCard
               key={c.value}
-              type="button"
-              role="radio"
-              aria-checked={current === c.value}
+              kind={CHOICE_KIND.radio}
+              checked={current === c.value}
               disabled={off}
               className="au-option"
               onClick={() => pick(c.value)}
@@ -112,9 +102,9 @@ export const OptionCardsPart: ComponentRenderer<PartProps<"OptionCards">> = ({ p
               <span className="au-option__title">{c.title}</span>
               {c.body ? <span className="au-option__text">{c.body}</span> : null}
               {c.tag ? <Badge>{c.tag}</Badge> : null}
-            </button>
+            </ChoiceCard>
           ))}
-      </div>
+      </ChoiceCardGroup>
     )}
   />
 );
@@ -184,9 +174,9 @@ function GalleryPhoto({
 }) {
   const { ref, open } = useImageGroupMember({ src, alt: caption || "Photo" });
   return (
-    <button
+    <Button
+      variant="bare"
       ref={ref}
-      type="button"
       className="au-gallery__item"
       data-reveal-scope
       onClick={open}
@@ -198,7 +188,7 @@ function GalleryPhoto({
           {caption}
         </span>
       ) : null}
-    </button>
+    </Button>
   );
 }
 

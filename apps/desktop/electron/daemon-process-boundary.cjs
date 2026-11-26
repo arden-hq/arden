@@ -1,7 +1,10 @@
 const { isRecord } = require("./unknown.cjs");
 const { clipLine, cutText } = require("./vendor/std.cjs");
+const { DAEMON_MESSAGE_TYPE } = require("./daemon-message-values.cjs");
 
 const READY_KIND = Object.freeze({ ready: "ready", failure: "failure" });
+
+const DAEMON_HOST = "127.0.0.1";
 
 const MAX_LOG_LINE_LENGTH = 16_384;
 
@@ -18,13 +21,23 @@ const EXPECTED_DAEMON_HANDSHAKE = Object.freeze({
 
 /** @typedef {"start_failed" | "start_timeout" | "crashed" | "storage_failed" | "data_newer" | "schema_convert_failed" | "incompatible_daemon"} LaunchFailureReason */
 
+/** @type {ReadonlyMap<string, LaunchFailureReason>} */
+const START_FAILURE_REASONS = new Map([
+  ["storage_failed", "storage_failed"],
+  ["data_newer", "data_newer"],
+  ["schema_convert_failed", "schema_convert_failed"],
+  ["start_failed", "start_failed"],
+  ["invalid_start", "incompatible_daemon"],
+  ["incompatible_daemon", "incompatible_daemon"]
+]);
+
 /**
  * @param {unknown} message
  * @param {string} appVersion
  * @returns {{ kind: "ready", serverUrl: string } | { kind: "failure", reason: LaunchFailureReason, detail: string } | null}
  */
 function daemonReady(message, appVersion) {
-  if (!isRecord(message) || message.type !== "ready") return null;
+  if (!isRecord(message) || message.type !== DAEMON_MESSAGE_TYPE.ready) return null;
   const capabilities = message.capabilities;
 
   if (
@@ -37,7 +50,7 @@ function daemonReady(message, appVersion) {
     capabilities.sessionEvents !== EXPECTED_DAEMON_HANDSHAKE.capabilities.sessionEvents ||
     capabilities.automationEvents !== EXPECTED_DAEMON_HANDSHAKE.capabilities.automationEvents ||
     Object.keys(capabilities).length !== 3 ||
-    message.hostname !== "127.0.0.1" ||
+    message.hostname !== DAEMON_HOST ||
     typeof message.port !== "number" ||
     !Number.isInteger(message.port) ||
     message.port < 1 ||
@@ -53,7 +66,7 @@ function daemonReady(message, appVersion) {
 
   try {
     const url = new URL(message.serverUrl);
-    if (url.href !== `http://127.0.0.1:${message.port}/`) {
+    if (url.href !== `http://${DAEMON_HOST}:${message.port}/`) {
       return {
         kind: READY_KIND.failure,
         reason: "incompatible_daemon",
@@ -75,23 +88,11 @@ function daemonReady(message, appVersion) {
  * @returns {{ reason: LaunchFailureReason, detail: string | null } | null}
  */
 function daemonStartFailure(message) {
-  if (!isRecord(message) || message.type !== "error") return null;
+  if (!isRecord(message) || message.type !== DAEMON_MESSAGE_TYPE.error) return null;
   const detail = diagnosticDetail(message.detail);
-  switch (message.code) {
-    case "storage_failed":
-      return { reason: "storage_failed", detail };
-    case "data_newer":
-      return { reason: "data_newer", detail };
-    case "schema_convert_failed":
-      return { reason: "schema_convert_failed", detail };
-    case "start_failed":
-      return { reason: "start_failed", detail };
-    case "invalid_start":
-    case "incompatible_daemon":
-      return { reason: "incompatible_daemon", detail };
-    default:
-      return { reason: "start_failed", detail };
-  }
+  const reason =
+    typeof message.code === "string" ? START_FAILURE_REASONS.get(message.code) : undefined;
+  return { reason: reason ?? "start_failed", detail };
 }
 
 /** @param {unknown} value @returns {string | null} */

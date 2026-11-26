@@ -5,6 +5,7 @@ import { AnimatedValue } from "@/components/ui/AnimatedValue";
 import { ICON } from "@/lib/theme/icons";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
 import { useLatest } from "@/lib/react/useLatest";
+import { KEY } from "@/lib/dom/keys";
 
 export function FindBar({
   label,
@@ -27,7 +28,6 @@ export function FindBar({
   inputRef: RefObject<HTMLInputElement | null>;
   onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => boolean;
   returnFocus?: () => HTMLElement | null;
-  /** Controls between the match arrows and the close button. */
   actions?: ReactNode;
 }): React.JSX.Element {
   const [opener] = useState(() =>
@@ -60,7 +60,7 @@ export function FindBar({
       className="find-bar"
       data-escape-scope
       onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
+        if (event.key !== KEY.escape) return;
         event.preventDefault();
         event.stopPropagation();
         onClose();
@@ -77,7 +77,7 @@ export function FindBar({
           onChange={(event) => onQueryChange(event.target.value)}
           onKeyDown={(event) => {
             if (onKeyDown?.(event)) return;
-            if (event.key !== "Enter") return;
+            if (event.key !== KEY.enter) return;
             event.preventDefault();
             onStep(event.shiftKey ? -1 : 1);
           }}

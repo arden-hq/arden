@@ -1,8 +1,10 @@
+import type { ValueTable } from "@/lib/valueTable";
 import type { ChatProjectionEvent, ServerEvent } from "@arden-hq/protocol";
 import type { HistoryMessage, HistoryResponse } from "@arden-hq/protocol/chat";
 import type { SessionRunState } from "@/session-sync/stateMachineTypes";
 import { type CodeModeTrace } from "@/stores/code-mode";
 import type { AnswerRetry } from "@/session-sync/answerRetry";
+import { HISTORY_TOOL_CALL_EXECUTION } from "@/lib/protocolValues/chat";
 
 type ToolResultEvent = Extract<ServerEvent, { readonly type: "TOOL_CALL_RESULT" }>;
 
@@ -10,7 +12,7 @@ type ToolStartEvent = Extract<ServerEvent, { readonly type: "TOOL_CALL_START" }>
 
 type ToolProgressEvent = Extract<ServerEvent, { readonly type: "TOOL_CALL_PROGRESS" }>;
 
-type ToolExecution = "runtime" | "provider";
+type ToolExecution = (typeof HISTORY_TOOL_CALL_EXECUTION)[keyof typeof HISTORY_TOOL_CALL_EXECUTION];
 
 type TranscriptEvent = Extract<
   ChatProjectionEvent,
@@ -40,8 +42,6 @@ export type SessionSemanticEvent = Exclude<
   ChatProjectionEvent,
   TranscriptEvent | SessionControlEvent
 >;
-
-export const PART_KIND = { text: "text", reasoning: "reasoning", tool: "tool" } as const;
 
 interface LivePartBase {
   readonly key: string;
@@ -90,6 +90,21 @@ export interface SessionToolPart extends LivePartBase {
 }
 
 export type SessionLivePart = SessionTextPart | SessionReasoningPart | SessionToolPart;
+
+export const SESSION_LIVE_PART_STATUS: ValueTable<SessionLivePart["status"]> = {
+  running: "running",
+  result: "result",
+  complete: "complete",
+  waiting: "waiting",
+  ended: "ended",
+  streaming: "streaming"
+};
+
+export const SESSION_LIVE_PART_KIND: ValueTable<SessionLivePart["kind"]> = {
+  text: "text",
+  tool: "tool",
+  reasoning: "reasoning"
+};
 
 export interface SessionDocumentLimits {
   readonly maxTransientBytes: number;

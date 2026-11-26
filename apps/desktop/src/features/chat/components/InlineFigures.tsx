@@ -4,6 +4,9 @@ import { ChartTip } from "@/components/ui/charts/ChartTip";
 import { useChartHover } from "@/components/ui/charts/useChartHover";
 import "@/features/chat/components/inline-figures.css";
 
+const INLINE_CHART_SHAPE = { line: "line", bar: "bar" } as const;
+type InlineChartShape = (typeof INLINE_CHART_SHAPE)[keyof typeof INLINE_CHART_SHAPE];
+
 const MAX_POINTS = 24;
 
 export interface FigureRow {
@@ -42,14 +45,15 @@ export const InlineSummary = memo(function InlineSummary({ body }: { readonly bo
 
 export const InlineChart = memo(function InlineChart({ body }: { readonly body: string }) {
   const [first = "", ...rest] = body.split("\n");
-  const shape = first.trim() === "line" ? "line" : "bar";
+  const shape: InlineChartShape =
+    first.trim() === INLINE_CHART_SHAPE.line ? INLINE_CHART_SHAPE.line : INLINE_CHART_SHAPE.bar;
   const rows = readRows(rest.join("\n"));
   const points = rows
     .map((row) => ({ ...row, number: Number(row.value.replace(/[^0-9.-]/g, "")) }))
     .filter((point) => Number.isFinite(point.number));
   if (points.length < 2) return null;
   const peak = Math.max(...points.map((point) => point.number)) || 1;
-  return shape === "line" ? (
+  return shape === INLINE_CHART_SHAPE.line ? (
     <LineChart points={points} peak={peak} />
   ) : (
     <BarChart points={points} peak={peak} />

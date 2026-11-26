@@ -3,11 +3,6 @@ import { NotchInfo, NotchSaid, NotchTalk } from "@/components/layout/NotchParts"
 import { chatNow, talkLines, type NotchPlace, type NotchSent } from "../lib/notchView";
 import { Composer } from "./Composer";
 
-/**
- * One place, open. The short card: its name, what Arden is doing, Arden's last line. The
- * chat: the whole conversation. The composer is the same field in both, so a message sent
- * from the short card opens the chat with the keys still in it.
- */
 export function PlaceCard({
   place,
   chat,
@@ -20,7 +15,6 @@ export function PlaceCard({
   readonly place: NotchPlace;
   readonly chat: boolean;
   readonly conversation: MobileConversation | undefined;
-  /** The messages sent from here that the engine does not list yet. */
   readonly sent: readonly NotchSent[];
   readonly onSend: (text: string) => Promise<void>;
   readonly onStop: () => void;
@@ -35,7 +29,6 @@ export function PlaceCard({
         bar={!chat && (now.doing !== undefined || place.working)}
       />
       {chat ? (
-        // The conversation arrives after the chat opens: its lines are then all old ones.
         <NotchTalk
           key={conversation === undefined ? "unread" : "read"}
           lines={talkLines(conversation, sent)}

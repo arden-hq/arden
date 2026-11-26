@@ -1,3 +1,4 @@
+import type { ValueTable } from "@/lib/valueTable";
 import { useCallback, useMemo, useRef, useState, type RefObject } from "react";
 import { useShortcut } from "@/lib/shell/shortcutLayer";
 import { wikiRevisionConflict } from "@/api/wiki";
@@ -26,6 +27,7 @@ import { useEventListener } from "@/lib/react/useEventListener";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { useNoteFocusReturn } from "@/features/memory/hooks/useNoteFocusReturn";
 import { useMounted } from "@/lib/react/useMounted";
+import { KEY } from "@/lib/dom/keys";
 
 interface EditingSession {
   path: string;
@@ -38,6 +40,11 @@ interface EditingSession {
 type ReviewState =
   | { kind: "preview"; generation: number; snapshot: EditSnapshot; preview: PageEditPreview }
   | { kind: "conflict"; generation: number; snapshot: EditSnapshot; conflict: MemoryConflict };
+
+export const REVIEW_STATE_KIND: ValueTable<ReviewState["kind"]> = {
+  preview: "preview",
+  conflict: "conflict"
+};
 
 interface EditSnapshot {
   requestGeneration: number;
@@ -151,8 +158,8 @@ export function useMemoryEditing({
   const [editing, setEditing] = useState<EditingSession | null>(null);
   const [review, setReview] = useState<ReviewState | null>(null);
   const [reviewClosing, setReviewClosing] = useState(false);
-  const [editPending, setEditPending] = useState(false);
   const { busy: reviewPending, error, fail: setError, run: runApply } = useMutationState();
+  const { busy: editPending, run: runPreview } = useMutationState();
 
   const editingRef = useLatest(editing);
   const reviewRef = useLatest(review);
@@ -177,7 +184,6 @@ export function useMemoryEditing({
   const closeEditor = useCallback(() => {
     requestGeneration.current += 1;
     previewController.current?.abort();
-    setEditPending(false);
     setEditing(null);
   }, []);
 
@@ -208,7 +214,6 @@ export function useMemoryEditing({
       if (!current) return;
       requestGeneration.current += 1;
       previewController.current?.abort();
-      setEditPending(false);
       if (draftContent === current.baseContent) clearDraft(current.path, current.baseRevision);
       else setDraft(current.path, current.baseRevision, draftContent);
       setEditing({ ...current, draftContent });
@@ -238,7 +243,8 @@ export function useMemoryEditing({
       return;
     }
     setReview((current) =>
-      current?.kind === "conflict" && current.conflict.currentRevision === detail.revision
+      current?.kind === REVIEW_STATE_KIND.conflict &&
+      current.conflict.currentRevision === detail.revision
         ? current
         : conflictFromDrift(editing, detail, requestGeneration.current, ++reviewGeneration.current)
     );
@@ -249,7 +255,6 @@ export function useMemoryEditing({
       previewController.current?.abort();
       const controller = new AbortController();
       previewController.current = controller;
-      setEditPending(true);
       setError(null);
       const superseded = () =>
         controller.signal.aborted ||
@@ -281,12 +286,9 @@ export function useMemoryEditing({
           else setError(userErrorText(reason));
         }
       };
-      await perform().finally(() => {
-        if (!controller.signal.aborted && requestGeneration.current === snapshot.requestGeneration)
-          setEditPending(false);
-      });
+      await runPreview(perform);
     },
-    [editingRef, setError, mountedRef]
+    [editingRef, setError, mountedRef, runPreview]
   );
 
   const saveFrontmatter = useCallback(
@@ -382,7 +384,7 @@ export function useMemoryEditing({
   }, [requestReviewExit, reviewPending, setError]);
 
   const rebaseConflict = useCallback(() => {
-    if (!editing || review?.kind !== "conflict") return;
+    if (!editing || review?.kind !== REVIEW_STATE_KIND.conflict) return;
     const { currentRevision, currentContent } = review.conflict;
     const { snapshot } = review;
     requestReviewExit(() => {
@@ -402,7 +404,12 @@ export function useMemoryEditing({
 
   const applyReview = useCallback(async () => {
     const activeReview = reviewRef.current;
-    if (!activeReview || activeReview.kind === "conflict" || mutationPendingRef.current) return;
+    if (
+      !activeReview ||
+      activeReview.kind === REVIEW_STATE_KIND.conflict ||
+      mutationPendingRef.current
+    )
+      return;
     const transactionGeneration = ++applyGeneration.current;
     const activeReviewGeneration = activeReview.generation;
     mutationPendingRef.current = true;
@@ -448,7 +455,7 @@ export function useMemoryEditing({
     window,
     "keydown",
     (event) => {
-      if (event.key !== "Escape" || !editingRef.current || reviewRef.current) return;
+      if (event.key !== KEY.escape || !editingRef.current || reviewRef.current) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       closeEditor();

@@ -10,13 +10,23 @@ import { isCommandArrival, isInternalWorkMessage, isSenderArrival } from "@arden
 import { endKindOf, isQuietEnd } from "@arden-hq/protocol/runs";
 import type { UiMessage } from "@/stores/message-types";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
+import { INTERACTION_REFERENCE_TYPE, INTERACTION_SENDER_KIND } from "@/lib/protocolValues/chat";
+import { INTERACTION_OUTCOME } from "@arden-hq/std/message-vocabulary";
+import type { AutomationContextMode } from "@arden-hq/protocol/automations";
 
-const CONTEXT_LABEL = {
+const AUTOMATION_CONTEXT_LABEL: Record<AutomationContextMode, string> = {
   fresh: "Fresh context",
   continue: "Continuing conversation",
   fork: "A copy of the chat"
+};
+
+export const SENDER_KIND = {
+  agent: "agent",
+  automation: "automation",
+  workflow: "workflow",
+  command: "command"
 } as const;
-type SenderKind = "agent" | "automation" | "workflow" | "command";
+type SenderKind = (typeof SENDER_KIND)[keyof typeof SENDER_KIND];
 
 export interface SenderRowModel {
   readonly kind: SenderKind;
@@ -46,25 +56,19 @@ function arrivalKind(sender: InteractionSender): SenderKind {
   return sender.from.source === INTERACTION_SOURCE.workflow ? "workflow" : "agent";
 }
 
-/** Whether a row the person did not write draws in the chat, by who sent it:
- *  an agent's message, report or assignment (the handoff), a Workflow's or a
- *  command's arrival. An automation's prompt draws as its own automation row;
- *  the harness's notices draw nothing. Payloads that draw on their own (a
- *  report, a handoff, a connection) are decided by the caller. */
 export function senderDrawsRow(sender: InteractionSender): boolean {
   switch (sender.from.source) {
     case INTERACTION_SOURCE.agent:
       return true;
     case INTERACTION_SOURCE.workflow:
     case INTERACTION_SOURCE.tool:
-      return sender.kind !== "assignment";
+      return sender.kind !== INTERACTION_SENDER_KIND.assignment;
     case INTERACTION_SOURCE.automation:
     case INTERACTION_SOURCE.harness:
       return false;
   }
 }
 
-/** Work input kept for the main agent and never drawn as a row of its own. */
 export function isInternalWork(message: UiMessage | undefined): boolean {
   if (message?.role !== UI_ROLE.user || message.sender === null) return false;
   return isInternalWorkMessage({
@@ -83,16 +87,16 @@ export function agentVerb(
 ): string {
   switch (sender.outcome) {
     case null:
-    case "completed":
+    case INTERACTION_OUTCOME.completed:
       if (sender.isReport) return "finished";
       return sender.isProgress ? "sent an update" : "messaged";
-    case "failed":
+    case INTERACTION_OUTCOME.failed:
       return "failed";
-    case "cancelled":
+    case INTERACTION_OUTCOME.cancelled:
       return "was stopped";
-    case "needs_attention":
+    case INTERACTION_OUTCOME.needsAttention:
       return "stopped before finishing";
-    case "interrupted":
+    case INTERACTION_OUTCOME.interrupted:
       return "stopped at a restart";
   }
 }
@@ -100,7 +104,8 @@ export function agentVerb(
 export function workflowStopReason(
   sender: Pick<SenderRowModel, "kind" | "outcome" | "preview">
 ): string | null {
-  if (sender.kind !== "workflow" || sender.outcome !== "failed") return null;
+  if (sender.kind !== SENDER_KIND.workflow || sender.outcome !== INTERACTION_OUTCOME.failed)
+    return null;
   return inlineLabel(sender.preview);
 }
 
@@ -109,8 +114,8 @@ export function senderTone(outcome: InteractionOutcome | null): "danger" | undef
 }
 
 function outcomeOf(sender: InteractionSender | null): InteractionOutcome | null {
-  if (sender?.kind !== "completion") return null;
-  return sender.outcome === "completed" ? null : sender.outcome;
+  if (sender?.kind !== INTERACTION_SENDER_KIND.completion) return null;
+  return sender.outcome === INTERACTION_OUTCOME.completed ? null : sender.outcome;
 }
 
 function senderPreviewLine(text: string): string {
@@ -141,7 +146,7 @@ export function senderRowModel(message: UiMessage | undefined): SenderRowModel |
       sessionId: null,
       sessionRef: null,
       taskId: automation.taskId,
-      contextLabel: CONTEXT_LABEL[automation.contextMode],
+      contextLabel: AUTOMATION_CONTEXT_LABEL[automation.contextMode],
       workflowRef: null
     };
   }
@@ -152,17 +157,19 @@ export function senderRowModel(message: UiMessage | undefined): SenderRowModel |
   return {
     kind,
     label: LABEL[kind],
-    name: kind === "workflow" ? "" : sender.from.name?.trim() || sender.from.id,
-    isReport: sender.kind === "completion",
-    isProgress: sender.kind === "message" && sender.caused_by?.type === "run",
+    name: kind === SENDER_KIND.workflow ? "" : sender.from.name?.trim() || sender.from.id,
+    isReport: sender.kind === INTERACTION_SENDER_KIND.completion,
+    isProgress:
+      sender.kind === INTERACTION_SENDER_KIND.message &&
+      sender.caused_by?.type === INTERACTION_REFERENCE_TYPE.run,
     preview: senderPreviewLine(sender.preview?.trim() || body),
     body,
     outcome,
     sessionId: null,
-    sessionRef: kind === "agent" ? sender.from.id : null,
+    sessionRef: kind === SENDER_KIND.agent ? sender.from.id : null,
     taskId: null,
     contextLabel: null,
-    workflowRef: kind === "workflow" ? sender.from.id : null
+    workflowRef: kind === SENDER_KIND.workflow ? sender.from.id : null
   };
 }
 
@@ -177,7 +184,7 @@ export function isRoutineCompletion(message: UiMessage | undefined): boolean {
   const sender = message.sender;
   return (
     isSenderArrival(sender ?? undefined) &&
-    sender?.kind === "completion" &&
+    sender?.kind === INTERACTION_SENDER_KIND.completion &&
     senderTone(outcomeOf(sender)) === undefined
   );
 }

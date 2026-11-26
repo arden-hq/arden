@@ -3,12 +3,14 @@ const path = require("node:path");
 const { ipcContract, defineHandlers } = require("./ipc-contract.cjs");
 const { parseJsonText } = require("./api-response.cjs");
 const { fieldOf } = require("./unknown.cjs");
+const { URL_PROTOCOL } = require("./http-values.cjs");
 
 const HIT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MISS_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 const MAX_ICON_BYTES = 128 * 1024;
 const MAX_HTML_BYTES = 512 * 1024;
 const REQUEST_TIMEOUT_MS = 6000;
+const LOCALHOST = "localhost";
 /** @typedef {(url: string, init: RequestInit) => Promise<Response>} FetchLike */
 /** @typedef {{ buffer: Buffer, type: string, url: string }} FetchedBody */
 const MAX_IN_FLIGHT = 6;
@@ -33,7 +35,7 @@ function publicHost(value) {
   if (host.startsWith(".") || host.endsWith(".") || host.includes("..")) return null;
   if (!host.includes(".")) return null;
   if (/^[0-9.]+$/.test(host)) return null;
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return null;
+  if (host === LOCALHOST || host.endsWith(".localhost") || host.endsWith(".local")) return null;
   if (host.endsWith(".internal") || host.endsWith(".home.arpa")) return null;
   return host;
 }
@@ -143,7 +145,8 @@ async function resolveIcon(fetchImpl, host) {
   } catch {
     return null;
   }
-  if (declared.protocol !== "https:" && declared.protocol !== "http:") return null;
+  if (declared.protocol !== URL_PROTOCOL.https && declared.protocol !== URL_PROTOCOL.http)
+    return null;
 
   return asDataUrl(await fetchBounded(fetchImpl, declared.toString(), MAX_ICON_BYTES));
 }

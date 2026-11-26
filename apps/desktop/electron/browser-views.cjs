@@ -1,19 +1,3 @@
-/**
- * The native views that show browser tabs. Each live tab is its own
- * top-level WebContentsView in the main window's contentView, so Chromium
- * routes keystrokes to the page it belongs to (a <webview> tag shared its
- * embedder's focus, which is why a typing agent used to land in the composer).
- *
- * A tab nobody is looking at is `setVisible(false)`, never detached and never
- * moved to a hidden window: both stop Chromium painting, and a screenshot of
- * such a page then stalls or throws.
- *
- * A pane narrower than the page's comfortable width draws the page smaller
- * (auto-fit) with `webContents.enableDeviceEmulation`: it is per view, unlike
- * `setZoomFactor`, which is per origin and would shrink every other tab on that
- * site.
- */
-
 const { layoutFor } = require("./browser-placements.cjs");
 
 const PARKED_BOUNDS = Object.freeze({ x: 0, y: 0, width: 1280, height: 720 });
@@ -41,8 +25,6 @@ function createBrowserViews({ WebContentsView }) {
 
   /** @param {import("electron").WebContentsView} view */
   function attach(view) {
-    // Adding a child that is already there moves it to the top, which is the
-    // z-order a freshly placed view should have.
     try {
       usable(window)?.contentView.addChildView(view);
       for (const overlay of overlays) usable(window)?.contentView.addChildView(overlay);
@@ -59,8 +41,7 @@ function createBrowserViews({ WebContentsView }) {
   return {
     /**
      * @param {import("electron").WebPreferences} webPreferences
-     * @param {import("electron").WebContents} [adopted] a page Chromium made
-     *   for `window.open`, kept so it stays linked to its opener
+     * @param {import("electron").WebContents} [adopted]
      * @returns {BrowserSurface}
      */
     create(webPreferences, adopted) {
@@ -80,8 +61,6 @@ function createBrowserViews({ WebContentsView }) {
       /** @type {ReturnType<typeof layoutFor>} */
       let layout = null;
       let emulated = false;
-      // A view that has not committed a page has no render widget yet, and
-      // Electron crashes enabling emulation on it. The first commit applies it.
       let committed = false;
 
       const emulate = () => {
@@ -103,18 +82,11 @@ function createBrowserViews({ WebContentsView }) {
         });
         emulated = true;
       };
-      // A navigation that swaps the render process drops the emulation; the
-      // commit is early enough that the page's first layout already sees it.
       contents.on("did-navigate", () => {
         committed = true;
         if (layout !== null) emulate();
       });
 
-      // Chromium does not lay a hidden view out again: bounds set after
-      // `setVisible(false)` never reach the page. So a hidden tab is resized to the
-      // full-size viewport an agent tab gets BEFORE it is hidden, in the same tick,
-      // and its pane auto-fit emulation is dropped first too (emulation changed
-      // while hidden reaches innerWidth but not the frames).
       const hide = () => {
         if (bounds.width !== PARKED_BOUNDS.width || bounds.height !== PARKED_BOUNDS.height) {
           bounds = { ...PARKED_BOUNDS };
@@ -135,10 +107,6 @@ function createBrowserViews({ WebContentsView }) {
             hide();
             return;
           }
-          // Shown BEFORE it is sized: Chromium applies bounds and emulation to
-          // a hidden view without laying it out (see `hide`), so a view
-          // resized first would reappear with the old frames, painting
-          // nothing until something hid and showed it again.
           view.setVisible(true);
           const next = placement.bounds;
           if (

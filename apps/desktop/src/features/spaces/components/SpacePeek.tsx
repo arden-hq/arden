@@ -3,7 +3,8 @@ import { useStore } from "@/stores";
 import { selectSpaceWritable } from "@/stores/session-space";
 import type { SpaceDetail } from "@arden-hq/protocol/spaces";
 import { NestedViews } from "@/components/ui/NestedViews";
-import { Links, SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
+import { SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
+import { Links } from "@/components/layout/Links";
 import { createTabs } from "@/components/ui/Tabs";
 import { PeekSurface } from "@/components/workspace/PeekSurface";
 import { Button } from "@/components/ui/Button";
@@ -21,9 +22,17 @@ import { SpaceMutationContext } from "./SpaceMutationContext";
 import { SpaceRules } from "./SpaceSetup";
 import { useSpaceLinks } from "./useSpaceLinks";
 import { SpaceLoadState } from "./SpaceLoadState";
+import { SPACE_TASK_STATUS } from "@/lib/protocolValues/spaces";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
-type SpaceTab = "general" | "chats" | "tasks" | "automations";
-const SPACE_TABS: readonly SpaceTab[] = ["general", "chats", "tasks", "automations"];
+const SPACE_TAB = {
+  general: "general",
+  chats: "chats",
+  tasks: "tasks",
+  automations: "automations"
+} as const;
+type SpaceTab = (typeof SPACE_TAB)[keyof typeof SPACE_TAB];
+const SPACE_TABS: readonly SpaceTab[] = Object.values(SPACE_TAB);
 const { Tabs: SpaceTabs, Tab: SpaceTabItem } = createTabs<SpaceTab>();
 const tabKey = (spaceKey: string) => `arden.desktop.space.${spaceKey}.tab`;
 const storedTab = (spaceKey: string): SpaceTab =>
@@ -42,7 +51,9 @@ export function SpacePeek({
 }): React.JSX.Element {
   useSessionPageOnOpen(`space:${spaceKey}`, open);
   const detail = useStore((s) => s.spaces.detailByKey[spaceKey]);
-  const failed = useStore((s) => (s.spaces.detailPhaseByKey[spaceKey] ?? "idle") === "error");
+  const failed = useStore(
+    (s) => (s.spaces.detailPhaseByKey[spaceKey] ?? "idle") === LOAD_PHASE.error
+  );
   const mutable = useStore((s) => selectSpaceWritable(s, spaceKey));
   const [picked, setPicked] = useState<{ key: string; tab: SpaceTab } | null>(null);
   const tab = picked?.key === spaceKey ? picked.tab : storedTab(spaceKey);
@@ -129,17 +140,18 @@ function SpaceTabBody({
   const { current, finished } = useMemo(() => {
     const tasks = detail.work.work_items.toSorted(byState);
     return {
-      current: tasks.filter((item) => item.status === "open"),
-      finished: tasks.filter((item) => item.status !== "open")
+      current: tasks.filter((item) => item.status === SPACE_TASK_STATUS.open),
+      finished: tasks.filter((item) => item.status !== SPACE_TASK_STATUS.open)
     };
   }, [detail]);
-  if (tab === "chats")
+  if (tab === SPACE_TAB.chats)
     return <SpaceChatsList detail={detail} mutable={mutable} onClose={onClose} />;
-  if (tab === "tasks")
+  if (tab === SPACE_TAB.tasks)
     return (
       <SpaceTasksList tasks={current} finished={finished} mutable={mutable} onClose={onClose} />
     );
-  if (tab === "automations") return <SpaceAutomationsList detail={detail} onClose={onClose} />;
+  if (tab === SPACE_TAB.automations)
+    return <SpaceAutomationsList detail={detail} onClose={onClose} />;
   return (
     <SurfaceBody>
       <SpaceInstructions key={detail.key} spaceKey={detail.key} />

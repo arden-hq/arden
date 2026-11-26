@@ -18,20 +18,31 @@ import { navigateToAppDestinationRef } from "@/actions/navigation";
 import { DESTINATION_ICONS } from "@/components/domain/DestinationLink";
 import { useLocalFileOpener } from "@/components/domain/localFileOpener";
 import { PermissionRecovery } from "@/components/permissions/PermissionRecovery";
-import type { ChangeOpen, ChangedDomain, PeekChange } from "@/domain/work/peekChanges";
+import {
+  type ChangeOpen,
+  type ChangedDomain,
+  type PeekChange,
+  CHANGED_DOMAIN,
+  CHANGE_MADE,
+  CHANGE_OPEN_KIND
+} from "@/domain/work/peekChanges";
 import { linksBridge } from "@/lib/desktop/bridge";
 import { ListRow } from "@/components/ui/ListRow";
 import { MotionMark } from "@/components/ui/MotionMark";
 import { operationLabel } from "@/domain/activity/operationLabel";
 import { stepLabel } from "./stepLabel";
-import { WORK_PEEK_SHOWN, foldTail, stepState } from "@/domain/work/workPeek";
+import { WORK_PEEK_SHOWN, foldTail, stepState, STEP_STATE } from "@/domain/work/workPeek";
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
 import { ICON } from "@/lib/theme/icons";
 import { useQuestionStore } from "@/stores/questions";
-import type { ActivityItem, BackgroundAgent } from "@/stores/activity-types";
+import { RUN_QUESTION_STATUS } from "@/lib/protocolValues/runs";
+import {
+  type ActivityItem,
+  type BackgroundAgent,
+  BACKGROUND_AGENT_STATUS
+} from "@/stores/activity-types";
 
-/** Longest result line a done step shows at its row end. */
-const PREVIEW_MAX = 28;
+const ROW_END_RESULT_MAX_CHARS = 28;
 
 function FoldRow({
   open,
@@ -60,34 +71,41 @@ function StepRow({ item, onOpen }: { item: ActivityItem; onOpen: () => void }) {
   const state = stepState(item);
   const { iconKey } = operationLabel(item);
   const runId = item.runId;
-  // The question the step waits on, as the ask card words it.
   const prompt = useQuestionStore((store) => {
-    if (state !== "waiting" || runId === null) return null;
+    if (state !== STEP_STATE.waiting || runId === null) return null;
     for (const record of store.records.values()) {
-      if (record.status === "open" && record.run_id === runId) return record.content.prompt;
+      if (record.status === RUN_QUESTION_STATUS.open && record.run_id === runId)
+        return record.content.prompt;
     }
     return null;
   });
-  const words = state === "waiting" ? (prompt ?? stepLabel(item)) : stepLabel(item);
+  const words = state === STEP_STATE.waiting ? (prompt ?? stepLabel(item)) : stepLabel(item);
   const preview = item.preview;
   const meta =
-    state === "done" && preview !== null && preview !== "" && preview.length <= PREVIEW_MAX
+    state === STEP_STATE.done &&
+    preview !== null &&
+    preview !== "" &&
+    preview.length <= ROW_END_RESULT_MAX_CHARS
       ? preview
       : undefined;
-  let lead = <StepGlyph iconKey={iconKey} errored={state === "failed"} />;
-  if (state === "running")
+  let lead = <StepGlyph iconKey={iconKey} errored={state === STEP_STATE.failed} />;
+  if (state === STEP_STATE.running)
     lead = <MotionMark motion="relay" size={ICON.XS} className="text-accent" />;
-  if (state === "waiting")
+  if (state === STEP_STATE.waiting)
     lead = <MotionMark motion="breathe" size={ICON.XS} className="text-accent" />;
-  const live = state === "running" || state === "waiting";
+  const live = state === STEP_STATE.running || state === STEP_STATE.waiting;
   return (
     <ListRow
       as="button"
-      tone={state === "failed" ? "danger" : undefined}
+      tone={state === STEP_STATE.failed ? "danger" : undefined}
       lead={lead}
       label={
         live ? (
-          <span className={state === "waiting" ? "font-medium text-warn" : "font-medium text-ink"}>
+          <span
+            className={
+              state === STEP_STATE.waiting ? "font-medium text-warn" : "font-medium text-ink"
+            }
+          >
             {words}
           </span>
         ) : (
@@ -100,8 +118,6 @@ function StepRow({ item, onOpen }: { item: ActivityItem; onOpen: () => void }) {
   );
 }
 
-/** One card of steps, newest `cap` shown, the rest behind "N earlier". `live` is a running line
- *  that has no step of its own yet; it is the last row. */
 export function StepRows({
   steps,
   cap,
@@ -147,7 +163,6 @@ function WorkingHelper({ agent, onOpen }: { agent: BackgroundAgent; onOpen: () =
   const status = useSessionLiveStatus({
     sessionId: child,
     runId: agent.activeRunId ?? null,
-    // The first view loads nothing new: the words come from the pushed session row, not run progress.
     observeProgress: false
   });
   return (
@@ -157,7 +172,7 @@ function WorkingHelper({ agent, onOpen }: { agent: BackgroundAgent; onOpen: () =
       disabled={child === null}
       lead={
         <MotionMark
-          motion={agent.status === "waiting" ? "breathe" : "relay"}
+          motion={agent.status === BACKGROUND_AGENT_STATUS.waiting ? "breathe" : "relay"}
           size={ICON.XS}
           className="text-accent"
         />
@@ -169,7 +184,6 @@ function WorkingHelper({ agent, onOpen }: { agent: BackgroundAgent; onOpen: () =
   );
 }
 
-/** The helpers of the turn in one card: working ones first, then finished ones folded at three. */
 export function HelperRows({
   working,
   finished,
@@ -192,9 +206,9 @@ export function HelperRows({
           key={agent.taskId}
           as="button"
           quiet
-          tone={agent.status === "failed" ? "danger" : undefined}
+          tone={agent.status === BACKGROUND_AGENT_STATUS.failed ? "danger" : undefined}
           lead={
-            agent.status === "failed" ? (
+            agent.status === BACKGROUND_AGENT_STATUS.failed ? (
               <AlertCircle size={ICON.XS} />
             ) : (
               <CheckCircle2 size={ICON.XS} />
@@ -229,13 +243,13 @@ const CHANGE_ICONS: Readonly<Record<Exclude<ChangedDomain, "file">, ArdenIcon>> 
 };
 
 function ChangeGlyph({ change }: { readonly change: PeekChange }) {
-  let Icon = change.made === "created" ? FilePlus2 : FileText;
-  if (change.domain !== "file") Icon = CHANGE_ICONS[change.domain];
+  let Icon = change.made === CHANGE_MADE.created ? FilePlus2 : FileText;
+  if (change.domain !== CHANGED_DOMAIN.file) Icon = CHANGE_ICONS[change.domain];
   return <Icon size={ICON.XS} />;
 }
 
 function openChange(open: Exclude<ChangeOpen, { readonly kind: "file" }>): void {
-  if (open.kind === "app") void navigateToAppDestinationRef(open.destination);
+  if (open.kind === CHANGE_OPEN_KIND.app) void navigateToAppDestinationRef(open.destination);
   else void linksBridge().openExternal(open.url);
 }
 
@@ -276,7 +290,7 @@ export function ChangeRows({
     <Card kind="rows">
       {changes.map((change) => {
         const { open } = change;
-        if (open?.kind === "file")
+        if (open?.kind === CHANGE_OPEN_KIND.file)
           return <FileChangeRow key={change.ref} change={change} path={open.path} />;
         return (
           <ChangeRow

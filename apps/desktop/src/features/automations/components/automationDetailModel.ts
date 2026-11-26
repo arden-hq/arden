@@ -12,6 +12,8 @@ import type {
   AutomationWaitingOn,
   SystemAutomationSettings
 } from "@arden-hq/protocol/automations";
+import { AUTOMATION_RUN_STATUS, AUTOMATION_WAITING_ON } from "@/lib/protocolValues/automations";
+import { LEDGER_ENTRY_KIND } from "@/features/automations/lib/skippedRuns";
 
 export function groupLabel(automation: Automation | null): string {
   if (!automation) return "automations / new";
@@ -52,7 +54,7 @@ export function runMenuEntries({
           copyLinkEntry({ kind: "session", session_ref: publicRef })
         ]
       : []),
-    ...(menuRun.status === "running" && (menuRun.chat_run_id || sessionId)
+    ...(menuRun.status === AUTOMATION_RUN_STATUS.running && (menuRun.chat_run_id || sessionId)
       ? [
           { id: "divider:stop", type: "separator" as const },
           {
@@ -94,7 +96,7 @@ export function ledgerKeyOf({
   return (
     ledger
       .map((entry) =>
-        entry.kind === "skips"
+        entry.kind === LEDGER_ENTRY_KIND.skips
           ? `${entry.key}:${entry.runs.length}`
           : `run:${entry.run.id}:${entry.run.status}:${entry.run.ended_at ?? ""}`
       )
@@ -117,15 +119,22 @@ export function runButtonLabel({
   canStop,
   stopping
 }: {
-  state: "completed" | "running" | "idle";
+  state: RunButtonLabelState;
   waitingOn: AutomationWaitingOn | null;
   canStop: boolean;
   stopping: boolean;
 }): string {
-  if (state === "completed") return "Completed";
-  if (waitingOn === "approval") return "Review";
-  if (waitingOn === "connection") return "Reconnect";
-  if (state === "idle") return "Run now";
+  if (state === RUN_BUTTON_LABEL_STATE.completed) return "Completed";
+  if (waitingOn === AUTOMATION_WAITING_ON.approval) return "Review";
+  if (waitingOn === AUTOMATION_WAITING_ON.connection) return "Reconnect";
+  if (state === RUN_BUTTON_LABEL_STATE.idle) return "Run now";
   if (!canStop) return "Running";
   return stopping ? "Stopping" : "Stop";
 }
+
+export const RUN_BUTTON_LABEL_STATE = {
+  completed: "completed",
+  running: "running",
+  idle: "idle"
+} as const;
+type RunButtonLabelState = (typeof RUN_BUTTON_LABEL_STATE)[keyof typeof RUN_BUTTON_LABEL_STATE];

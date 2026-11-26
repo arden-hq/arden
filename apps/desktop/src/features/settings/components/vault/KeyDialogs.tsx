@@ -16,43 +16,42 @@ import {
   nameTaken,
   readAddKeyForm,
   readEditKeyForm,
-  type AddKeyForm
+  type AddKeyForm,
+  KEY_READ_KIND
 } from "@/domain/vault/vaultKeys";
+import { VAULT_SAVE_ANSWER, type VaultSaveAnswer } from "@/lib/desktop/bridgeValues";
 
 interface DialogProps {
   open: boolean;
   onClose: () => void;
-  /** The list changed: read it again. Called also when a save lands after Cancel. */
   onChanged: () => void;
 }
 
 const ADDRESS_PLACEHOLDER = "api.todoist.com, todoist.com";
 
-/** Settings → Vault → Keys → Add: Name, Key with the eye, and Send only to. */
 export function AddKeyDialog({ open, onClose, onChanged }: DialogProps): React.JSX.Element {
   const formId = useId();
   const [form, setForm] = useState<AddKeyForm>({ name: "", key: "", addresses: "" });
   const [addressesTouched, setAddressesTouched] = useState(false);
-  // The name the main process said is taken; cleared when the name changes.
-  const [taken, setTaken] = useState<string>();
+  const [takenName, setTakenName] = useState<string>();
   const saving = useMutationState();
   const read = readAddKeyForm(form);
   const edit = (patch: Partial<AddKeyForm>) => {
     saving.reset();
-    if (patch.name !== undefined) setTaken(undefined);
+    if (patch.name !== undefined) setTakenName(undefined);
     setForm({ ...form, ...patch });
   };
 
   const save = async () => {
-    if (read.kind !== "ready" || saving.busy) return;
+    if (read.kind !== KEY_READ_KIND.ready || saving.busy) return;
     const { request } = read;
-    const reply: { answer?: "saved" | "exists" } = {};
+    const reply: { answer?: VaultSaveAnswer } = {};
     const done = await saving.run(async () => {
       reply.answer = await vaultBridge().saveKey({ ...request, addresses: [...request.addresses] });
     });
     if (!done) return;
-    if (reply.answer === "exists") {
-      setTaken(request.name);
+    if (reply.answer === VAULT_SAVE_ANSWER.exists) {
+      setTakenName(request.name);
       return;
     }
     onChanged();
@@ -74,7 +73,7 @@ export function AddKeyDialog({ open, onClose, onChanged }: DialogProps): React.J
             variant="primary"
             type="submit"
             form={formId}
-            disabled={read.kind !== "ready" || saving.busy || taken !== undefined}
+            disabled={read.kind !== KEY_READ_KIND.ready || saving.busy || takenName !== undefined}
           >
             Save key
           </Button>
@@ -98,7 +97,7 @@ export function AddKeyDialog({ open, onClose, onChanged }: DialogProps): React.J
           spellCheck={false}
           autoComplete="off"
           value={form.name}
-          error={taken === undefined ? undefined : nameTaken(taken)}
+          error={takenName === undefined ? undefined : nameTaken(takenName)}
           onChange={(event) => edit({ name: event.currentTarget.value })}
         />
         <Input
@@ -127,10 +126,6 @@ export function AddKeyDialog({ open, onClose, onChanged }: DialogProps): React.J
   );
 }
 
-/**
- * Settings → Vault → Keys → a row: the saved key named by `saved`. The eye shows the saved key
- * after Touch ID; pasting a new one replaces it, and an empty field keeps it.
- */
 export function EditKeyDialog({
   open,
   saved,
@@ -150,7 +145,7 @@ export function EditKeyDialog({
   };
 
   const save = async () => {
-    if (read.kind !== "ready" || busy) return;
+    if (read.kind !== KEY_READ_KIND.ready || busy) return;
     const { request } = read;
     const done = await saving.run(async () => {
       await vaultBridge().saveKey({ ...request, addresses: [...request.addresses] });
@@ -196,7 +191,7 @@ export function EditKeyDialog({
             variant="primary"
             type="submit"
             form={formId}
-            disabled={read.kind !== "ready" || busy}
+            disabled={read.kind !== KEY_READ_KIND.ready || busy}
           >
             Save key
           </Button>

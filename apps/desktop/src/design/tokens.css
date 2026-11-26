@@ -1,4 +1,5 @@
 @import "./base.css";
+@import "./chart-palette.css";
 @import "./shell-chrome.css";
 
 :root {

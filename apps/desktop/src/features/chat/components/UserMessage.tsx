@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/Button";
 import { UI_ROLE } from "@/stores/message-types";
 import { prefetchSession } from "@/actions/prefetch";
 import { Bubble, BubbleLabel, MessageContent } from "@/components/layout/MessageContent";
@@ -7,7 +8,7 @@ import { CHAT_ROLE, chatRole } from "@/domain/chat/chatRole";
 import { sessionByRef } from "@/stores/session-sets";
 import { SEPARATOR } from "@/lib/menu/model";
 import { copyEntry } from "@/lib/menu/menuEntries";
-import { inlineReferences } from "@/lib/navigation/entityReferences";
+import { inlineReferences, type InlineReference } from "@/lib/navigation/entityReferences";
 import { DestinationLink } from "@/components/domain/DestinationLink";
 import { usePreview } from "@/components/domain/preview/usePreview";
 import { memo, useCallback, useMemo } from "react";
@@ -25,7 +26,8 @@ import { ImageGroup } from "@/components/ui/ImageGroup";
 import type { SessionListItem } from "@/api/types";
 import { viewSkill } from "@/actions/skills";
 import { navigateToSession } from "@/actions/navigation";
-import { chatRefsIn, splitMentions } from "@/features/chat/lib/chatMentions";
+import { chatRefsIn, splitMentions, type MentionSegment } from "@/features/chat/lib/chatMentions";
+import type { ValueTable } from "@/lib/valueTable";
 import { ICON } from "@/lib/theme/icons";
 import { MessageFrame } from "@/features/chat/components/MessageActions";
 import { useNativeMenu } from "@/lib/menu/nativeContextMenu";
@@ -38,6 +40,17 @@ import {
   useRoleMessage,
   useSourceFocused
 } from "@/features/chat/lib/messageShared";
+import { HISTORY_IMAGE_MEDIA_TYPE } from "@/lib/protocolValues/chat";
+
+type MessageSegment =
+  | MentionSegment
+  | { readonly kind: "reference"; readonly reference: InlineReference };
+
+const MESSAGE_SEGMENT_KIND: ValueTable<Exclude<MessageSegment, string>["kind"]> = {
+  chat: "chat",
+  skill: "skill",
+  reference: "reference"
+};
 
 function ChatInlineToken({ session }: { session: SessionListItem }) {
   const label = (session.name ?? "").trim() || "untitled chat";
@@ -70,18 +83,18 @@ function ChatInlineToken({ session }: { session: SessionListItem }) {
   );
   return (
     <>
-      <button
-        type="button"
+      <Button
+        variant="bare"
         onClick={() => void navigateToSession(session.session_id)}
-        className="inline-flex max-w-full items-baseline gap-1.5 align-baseline text-ink-soft font-medium hover:text-ink transition-colors"
+        className="session-ref-token"
         {...preview.triggerProps}
         ref={ref}
       >
-        <MessageCircle size={ICON.SM} className="relative top-[1px] shrink-0" />
+        <MessageCircle size={ICON.SM} className="relative top-px shrink-0" />
         <span className="underline decoration-[color-mix(in_oklab,currentColor_30%,transparent)] underline-offset-2 hover:decoration-current">
           {label}
         </span>
-      </button>
+      </Button>
       {preview.card}
     </>
   );
@@ -93,18 +106,18 @@ function SkillInlineToken({ skill }: { skill: Skill }) {
     { id: "copy-name", label: "Copy name", run: () => copy(skill.name) }
   ]);
   return (
-    <button
+    <Button
+      variant="bare"
       ref={menuRef}
-      type="button"
       onClick={() => void viewSkill(skill.name)}
       title={skill.name}
-      className="inline-flex max-w-full items-baseline gap-1.5 align-baseline text-ink-soft font-medium hover:text-ink transition-colors"
+      className="session-ref-token"
     >
-      <Box size={ICON.SM} className="relative top-[1px] shrink-0" />
+      <Box size={ICON.SM} className="relative top-px shrink-0" />
       <span className="capitalize underline decoration-[color-mix(in_oklab,currentColor_30%,transparent)] underline-offset-2 hover:decoration-current">
         {skill.name.replace(/[_-]/g, " ")}
       </span>
-    </button>
+    </Button>
   );
 }
 
@@ -122,9 +135,9 @@ function ChatTaskMessageBubble({ request }: { request: string }) {
 
 function imageSource(image: UiMessageImage): string {
   switch (image.mediaType) {
-    case "image/png":
+    case HISTORY_IMAGE_MEDIA_TYPE.imagePng:
       return `data:image/png;base64,${image.data}`;
-    case "image/jpeg":
+    case HISTORY_IMAGE_MEDIA_TYPE.imageJpeg:
       return `data:image/jpeg;base64,${image.data}`;
   }
 }
@@ -143,7 +156,7 @@ const UserMessageImages = memo(function UserMessageImages({
             key={index}
             src={src}
             alt={`Attached image ${index + 1} of ${images.length}`}
-            className="image-edge max-h-[180px] max-w-[220px] object-cover"
+            className="image-edge max-h-[var(--chat-image-height)] max-w-[var(--chat-image-width)] object-cover"
           />
         ))}
       </div>
@@ -151,7 +164,11 @@ const UserMessageImages = memo(function UserMessageImages({
   );
 });
 
-function mentionSegmentsOf(content: string, skills: Skill[], sessions: SessionListItem[]) {
+function mentionSegmentsOf(
+  content: string,
+  skills: Skill[],
+  sessions: SessionListItem[]
+): MessageSegment[] | null {
   const references = inlineReferences(content);
   if (references.length === 0) return splitMentions(content, skills, sessions);
   const pieces = references.flatMap((reference, index) => {
@@ -163,7 +180,9 @@ function mentionSegmentsOf(content: string, skills: Skill[], sessions: SessionLi
   });
   const tail = content.slice(references.at(-1)?.end ?? 0);
   const segments = [...pieces, ...(splitMentions(tail, skills, sessions) ?? [tail])];
-  return segments.some((segment) => typeof segment !== "string" && segment.kind !== "reference")
+  return segments.some(
+    (segment) => typeof segment !== "string" && segment.kind !== MESSAGE_SEGMENT_KIND.reference
+  )
     ? segments
     : null;
 }
@@ -253,7 +272,7 @@ export const UserMessage = memo(function UserMessage({ id }: { id: string }) {
                         {mentionSegments.map((segment, i) => {
                           if (typeof segment === "string") return <span key={i}>{segment}</span>;
                           switch (segment.kind) {
-                            case "reference":
+                            case MESSAGE_SEGMENT_KIND.reference:
                               return (
                                 <DestinationLink
                                   key={i}
@@ -263,9 +282,9 @@ export const UserMessage = memo(function UserMessage({ id }: { id: string }) {
                                   {segment.reference.label}
                                 </DestinationLink>
                               );
-                            case "skill":
+                            case MESSAGE_SEGMENT_KIND.skill:
                               return <SkillInlineToken key={i} skill={segment.skill} />;
-                            case "chat":
+                            case MESSAGE_SEGMENT_KIND.chat:
                               return <ChatInlineToken key={i} session={segment.session} />;
                           }
                         })}

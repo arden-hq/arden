@@ -1,6 +1,7 @@
-// The preload is sandboxed and cannot require this file, so main hands it the surface as a window argument.
-
 /** @typedef {import("./ipc-contract-types.cjs").Trust} Trust */
+
+const IPC_KIND = Object.freeze({ invoke: "invoke", send: "send", event: "event" });
+const HELPER_DOMAIN = /** @type {const} */ ("permissionHelper");
 
 /**
  * @template {number} A
@@ -11,7 +12,7 @@
  * @returns {import("./ipc-contract-types.cjs").Invoke<A, T>}
  */
 const invoke = (channel, arity, trust) => ({
-  kind: "invoke",
+  kind: IPC_KIND.invoke,
   channel,
   arity,
   trust: trust ?? /** @type {T} */ ("app")
@@ -26,7 +27,7 @@ const invoke = (channel, arity, trust) => ({
  * @returns {import("./ipc-contract-types.cjs").Send<A, T>}
  */
 const send = (channel, arity, trust) => ({
-  kind: "send",
+  kind: IPC_KIND.send,
   channel,
   arity,
   trust: trust ?? /** @type {T} */ ("app")
@@ -36,7 +37,7 @@ const send = (channel, arity, trust) => ({
  * @param {string} channel
  * @returns {import("./ipc-contract-types.cjs").Push}
  */
-const event = (channel) => ({ kind: "event", channel });
+const event = (channel) => ({ kind: IPC_KIND.event, channel });
 
 /** @type {import("./ipc-contract-types.cjs").DesktopContract} */
 const ipcContract = {
@@ -210,7 +211,6 @@ const ipcContract = {
     openChat: invoke("hand:open-chat", 1),
     openScreenRecording: invoke("hand:open-screen-recording", 0),
     onPresent: event("hand:present"),
-    /** Main → note window: Esc, which AppKit never lets reach a panel's page. */
     onCancel: event("hand:cancel")
   },
   haptic: {
@@ -251,10 +251,10 @@ const surfaces = {
   ardenDesktop: {
     flat: false,
     domains: /** @type {(keyof typeof ipcContract)[]} */ (Object.keys(ipcContract)).filter(
-      (domain) => domain !== "permissionHelper"
+      (domain) => domain !== HELPER_DOMAIN
     )
   },
-  permissionHelper: { flat: true, domains: ["permissions", "permissionHelper"] }
+  permissionHelper: { flat: true, domains: ["permissions", HELPER_DOMAIN] }
 };
 
 const SURFACE_ARGUMENT = "--arden-ipc-surface=";
@@ -268,7 +268,9 @@ function surfaceArgument(name) {
       Object.fromEntries(
         Object.entries(ipcContract[domain]).map(([method, spec]) => [
           method,
-          spec.kind === "event" ? [spec.kind, spec.channel] : [spec.kind, spec.channel, spec.arity]
+          spec.kind === IPC_KIND.event
+            ? [spec.kind, spec.channel]
+            : [spec.kind, spec.channel, spec.arity]
         ])
       )
     ])
@@ -290,7 +292,7 @@ const defineHandlers = (ipcMain, domain, handlers, trust) => {
   /** @type {[string, import("./ipc-contract-types.cjs").Request][]} */
   const requests = [];
   for (const [method, spec] of Object.entries(domain)) {
-    if (spec.kind !== "event") requests.push([method, spec]);
+    if (spec.kind !== IPC_KIND.event) requests.push([method, spec]);
   }
   const missing = requests
     .filter(([method]) => typeof byMethod[method] !== "function")
@@ -308,7 +310,7 @@ const defineHandlers = (ipcMain, domain, handlers, trust) => {
     if (typeof admit !== "function")
       throw new Error(`No "${spec.trust}" trust policy for ${spec.channel}`);
     const handler = byMethod[method];
-    if (spec.kind === "invoke") {
+    if (spec.kind === IPC_KIND.invoke) {
       ipcMain.handle(spec.channel, (event, ...args) => {
         admit(event);
         return handler(event, ...args);

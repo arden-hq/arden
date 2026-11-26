@@ -1,4 +1,3 @@
-import { UI_ROLE } from "@/stores/message-types";
 import { isAgent, isCodeMode } from "@/domain/activity/agent";
 import { isActiveAgentStatus, isTerminalAgentStatus } from "@/domain/run/agentStatus";
 import { isPeekStep, isPeekTool, startedByStep } from "@/domain/work/workPeek";
@@ -10,39 +9,29 @@ import { isHiddenUserRow } from "@/stores/transcript-display";
 import { selectTurnWork } from "@/stores/turn-work";
 import type { ActivityItem } from "@/stores/activity-types";
 import type { State } from "@/stores/types";
-import type { TurnMeta, UiMessage } from "@/stores/message-types";
+import {
+  UI_ROLE,
+  type TurnMeta,
+  type TurnWorkRequestState,
+  type UiMessage
+} from "@/stores/message-types";
 import type { WorkPeekState } from "@/stores/peek-types";
 import { turnMeta } from "@/stores/turn-meta";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
-// What a Work peek covers. There are two rules, and both read the chat by position:
-//
-//   A request  (opened from the live line)  everything since the owner's message.
-//   A reply    (opened from a reply)        everything since the reply before it.
-//
-// One request can take many engine runs: each time a helper reports, a new run starts. Neither
-// rule stops at a run's edge, so the owner never has to know what a run is.
-//
-// Callers wrap the array and object results in `useShallow`: each call returns a new one.
-
-/** The part of a peek that says what it covers. */
 export type PeekTarget = Pick<WorkPeekState, "turnId" | "replyId">;
 
-/** A row that is a reply the owner can read. */
 function isReply(row: UiMessage): boolean {
   return row.role === UI_ROLE.assistant && row.content.trim() !== "";
 }
 
-/** The runs of the request `turnId` is part of, oldest first: from the run the owner's (or an
- *  Automation's) message opened, to the last run before the next such message. */
 function requestTurnIds(state: State, turnId: string): readonly string[] {
   const runs: { readonly id: string; opens: boolean }[] = [];
   const seen = new Map<string, (typeof runs)[number]>();
-  // A message the owner just sent has no run yet: the next run to appear is the one it opens.
   let asked = false;
   for (const id of state.order) {
     const row = state.messages.get(id);
     if (row === undefined) continue;
-    // A message sent while Arden works steers the run it lands in; it opens no request.
     const asks =
       row.role === UI_ROLE.automation ||
       (row.role === UI_ROLE.user && !isHiddenUserRow(row) && row.startsTurn !== false);
@@ -68,9 +57,6 @@ function requestTurnIds(state: State, turnId: string): readonly string[] {
   return runs.slice(first, last + 1).map((run) => run.id);
 }
 
-/** The rows of some runs in transcript order. A finished run's work lives in `messages`
- *  outside `order` (it is paged in on demand), so each such row is put at its place among the
- *  rows of the window, by its position in the stored chat. */
 function rowsOf(state: State, turnIds: readonly string[]): UiMessage[] {
   const wanted = new Set(turnIds);
   const rows = state.order.flatMap((id) => {
@@ -83,8 +69,6 @@ function rowsOf(state: State, turnIds: readonly string[]): UiMessage[] {
       const paged = state.messages.get(id);
       if (paged === undefined || paged.turnId !== turnId || held.has(id)) continue;
       held.add(id);
-      // After the last stored row that comes before it. Rows of a run that is still live carry
-      // no position yet; they are the newest, so a stored row never lands behind them.
       const before = rows.findLastIndex(
         (row) => row.sourceIndex !== null && compareProjectedItems(row, paged) <= 0
       );
@@ -94,13 +78,9 @@ function rowsOf(state: State, turnIds: readonly string[]): UiMessage[] {
   return rows;
 }
 
-/** What one peek covers. */
 interface Span {
-  /** The rows between the two ends, in transcript order. */
   readonly rows: readonly UiMessage[];
-  /** The runs those rows can belong to, oldest first: the ones to read stored steps for. */
   readonly turnIds: readonly string[];
-  /** The row the span starts after and the reply it ends at; a request has neither. */
   readonly from: UiMessage | null;
   readonly reply: UiMessage | null;
 }
@@ -116,8 +96,6 @@ let lastSpan:
     }
   | undefined;
 
-/** The span of a peek. The last answer is kept: the selectors of one render all ask for the
- *  same peek, and a commit replaces `messages`, `order` or `turnWork`. */
 function spanOf(state: State, { turnId, replyId }: PeekTarget): Span {
   const { messages, order, turnWork } = state;
   if (
@@ -142,18 +120,15 @@ function readSpan(state: State, turnId: string, replyId: string | null): Span {
   const start = all.findLastIndex((row, index) => index < end && isReply(row));
   const from = all[start] ?? null;
   const reply = all[end] ?? null;
-  // Work after the earlier reply can sit in that reply's own run, so its run is read too.
   const first = Math.max(0, request.indexOf(from?.turnId ?? ""));
   const last = request.indexOf(reply?.turnId ?? turnId);
   return { rows: all.slice(start + 1, end), turnIds: request.slice(first, last + 1), from, reply };
 }
 
-/** The runs whose stored steps the peek may need, oldest first. */
 export function selectPeekTurnIds(state: State, peek: PeekTarget): readonly string[] {
   return spanOf(state, peek).turnIds;
 }
 
-/** One run's own steps: what `openWorkPeek` checks before it asks the server for them. */
 export function selectRunSteps(state: State, turnId: string): readonly ActivityItem[] {
   return rowsOf(state, [turnId])
     .flatMap(activityItemsOf)
@@ -168,8 +143,6 @@ export function selectTurnSteps(state: State, peek: PeekTarget): readonly Activi
   return spanItems(state, peek).filter((item) => isPeekStep(item, toolDisplay));
 }
 
-/** When the peek's work began and ended; `endedAt` is null while Arden still works on it.
- *  A reply's work runs from the reply before it (or the request's start) to that reply. */
 export function selectPeekTurn(state: State, peek: PeekTarget): TurnMeta | undefined {
   const { turnIds, from, reply } = spanOf(state, peek);
   const first = state.messages.get(turnIds[0] ?? peek.turnId)?.turn;
@@ -185,7 +158,6 @@ export function selectPeekTurn(state: State, peek: PeekTarget): TurnMeta | undef
   });
 }
 
-/** True while Arden works on what the peek covers. A reply's work is over once it is written. */
 export function selectPeekRunning(state: State, peek: PeekTarget): boolean {
   const now = state.currentTurnId;
   return (
@@ -196,9 +168,6 @@ export function selectPeekRunning(state: State, peek: PeekTarget): boolean {
   );
 }
 
-/** The helpers behind the peek's work: started by its agent calls or its workflow steps, or
- *  begun or reported for this chat during it (a helper started before one reply reports before
- *  a later one). A reply's peek leaves out a helper that still runs. */
 export function selectTurnSpawnedChildIds(state: State, peek: PeekTarget): readonly string[] {
   const items = spanItems(state, peek);
   const workflows = items.filter(isCodeMode);
@@ -206,8 +175,6 @@ export function selectTurnSpawnedChildIds(state: State, peek: PeekTarget): reado
   const agents = Object.values(selectAgentActivityRows(state));
   const fromRows = agents.flatMap((agent) => {
     const started = workflows.some((item) => startedByStep(agent, item));
-    // A helper is behind the work it began in and the work it reported into, and nothing
-    // between: one still at work has not reported, so it is not behind every later reply.
     const end = time?.endedAt ?? Infinity;
     const began = time !== undefined && agent.createdAt >= time.startedAt && agent.createdAt < end;
     const reported =
@@ -227,17 +194,12 @@ export function selectTurnSpawnedChildIds(state: State, peek: PeekTarget): reado
     ])
   ];
   if (peek.replyId === null) return ids;
-  // A reply's peek is a record ("Worked for"): nothing in it still runs. A helper at work is in
-  // the request's own peek, the one the live line opens, until it finishes.
   const atWork = new Set(
     agents.flatMap((agent) => (isActiveAgentStatus(agent.status) ? [agent.childSessionId] : []))
   );
   return ids.filter((id) => !atWork.has(id));
 }
 
-/** True when a reply has work behind it worth showing: a step or a helper since the reply
- *  before it. A finished run's steps are not in the store until they are paged in, so for such
- *  a run the answer comes from where the server says its tool calls sit (`toolCalls.seqs`). */
 export function selectReplyHasWork(state: State, replyId: string): boolean {
   const turnId = state.messages.get(replyId)?.turnId;
   if (turnId === undefined || turnId === null) return false;
@@ -259,19 +221,19 @@ export function selectReplyHasWork(state: State, replyId: string): boolean {
   );
 }
 
-/** Whether the peek still waits for a run's stored steps, or one of those reads failed. */
-export function selectPeekLoad(state: State, peek: PeekTarget): "loading" | "failed" | null {
+export function selectPeekLoad(
+  state: State,
+  peek: PeekTarget
+): TurnWorkRequestState["phase"] | null {
   const phases = spanOf(state, peek).turnIds.map((id) => selectTurnWork(state, id).request?.phase);
-  if (phases.includes("loading")) return "loading";
-  return phases.includes("failed") ? "failed" : null;
+  if (phases.includes(LOAD_PHASE.loading)) return LOAD_PHASE.loading;
+  return phases.includes(LOAD_PHASE.failed) ? LOAD_PHASE.failed : null;
 }
 
-/** The run a step belongs to: a peek can show steps of several. */
 export function selectStepTurnId(state: State, itemId: string): string | undefined {
   return state.messages.get(state.activityItemIndex.get(itemId) ?? "")?.turnId ?? undefined;
 }
 
-/** The turn the chat's newest row belongs to. */
 export function selectLatestTurnId(state: State): string | null {
   for (let index = state.order.length - 1; index >= 0; index -= 1) {
     const id = state.order[index];
@@ -281,8 +243,6 @@ export function selectLatestTurnId(state: State): string | null {
   return null;
 }
 
-/** True for a request's peek when that request is the chat's newest: every helper still at
- *  work under the chat then belongs in it. */
 export function selectIsLatestRequest(state: State, peek: PeekTarget): boolean {
   return peek.replyId === null && spanOf(state, peek).turnIds.at(-1) === selectLatestTurnId(state);
 }

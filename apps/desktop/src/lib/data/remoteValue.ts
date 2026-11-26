@@ -1,5 +1,6 @@
 import { useShallow } from "zustand/react/shallow";
 import { createRemoteCollection, type RemoteEntry } from "@/lib/data/remoteCollection";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 type RemoteValueEntry<V> = RemoteEntry<V | null>;
 
@@ -54,7 +55,7 @@ export function createRemoteValue<V>(spec: RemoteValueSpec<V>): RemoteValue<V> {
     async read() {
       await collection.refresh(KEY);
       const { phase, error } = entry();
-      if (phase !== "ready") throw new Error(error ?? "Arden isn’t ready yet. Try again.");
+      if (phase !== LOAD_PHASE.ready) throw new Error(error ?? "Arden isn’t ready yet. Try again.");
     },
     set(value) {
       const held = entry().value;

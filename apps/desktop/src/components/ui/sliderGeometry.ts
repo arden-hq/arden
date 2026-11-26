@@ -31,11 +31,15 @@ function sliderMarkerCenter(ratio: number, width: number, travelInset: number): 
   return travelInset + clamp(ratio, 0, 1) * Math.max(0, width - travelInset * 2);
 }
 
-export type SliderUnit = "count" | "percent" | { readonly spelled: string; readonly one?: string };
+export const SLIDER_UNIT = { count: "count", percent: "percent" } as const;
+
+export type SliderUnit =
+  | (typeof SLIDER_UNIT)[keyof typeof SLIDER_UNIT]
+  | { readonly spelled: string; readonly one?: string };
 
 export function formatSliderValue(value: number, unit: SliderUnit): string {
-  if (unit === "count") return `${value}`;
-  if (unit === "percent") return `${value}%`;
+  if (unit === SLIDER_UNIT.count) return `${value}`;
+  if (unit === SLIDER_UNIT.percent) return `${value}%`;
   return countOf(value, unit.one ?? unit.spelled, unit.spelled);
 }
 

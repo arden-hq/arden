@@ -1,3 +1,4 @@
+import type { ValueTable } from "@/lib/valueTable";
 import { RecoveryDeadline } from "@/lib/data/recoveryPolicy";
 import { type ServiceLifecycle } from "@/lib/desktop/serviceLifecycle";
 import type { SessionSync } from "@/session-sync/registry";
@@ -28,6 +29,21 @@ export type SessionSyncTransportFrame<Content, EventPayload> =
 export type SessionSyncRuntimeTransitionFrame<Content, EventPayload> =
   | SessionSyncTransportFrame<Content, EventPayload>
   | { readonly type: "watchdog" };
+
+export const SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE: ValueTable<
+  SessionSyncRuntimeTransitionFrame<unknown, unknown>["type"]
+> = {
+  closed: "closed",
+  event: "event",
+  activity: "activity",
+  snapshot: "snapshot",
+  overflow: "overflow",
+  live: "live",
+  invalidate: "invalidate",
+  protocolError: "protocol_error",
+  fatal: "fatal",
+  watchdog: "watchdog"
+};
 
 export interface SessionSyncTransportOpenOptions<Content, EventPayload> {
   readonly sessionId: string;
@@ -74,6 +90,12 @@ type TransportSlotState<Connection> =
   | { readonly kind: "opening" }
   | { readonly kind: "open"; readonly connection: Connection }
   | { readonly kind: "failed" };
+
+export const TRANSPORT_SLOT_STATE_KIND: ValueTable<TransportSlotState<unknown>["kind"]> = {
+  failed: "failed",
+  opening: "opening",
+  open: "open"
+};
 
 export interface SessionSyncSlot<Content, EventPayload> {
   readonly sessionId: string;

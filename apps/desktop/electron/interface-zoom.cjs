@@ -1,10 +1,7 @@
-// Chromium shares zoom per origin; Electron does not keep it on disk.
-
 const fs = require("node:fs");
 const path = require("node:path");
 const { parseJsonText } = require("./api-response.cjs");
 
-/** Chromium draws 25%–500%; past these levels Arden's chrome stops fitting. */
 const MIN_LEVEL = -3;
 const MAX_LEVEL = 4;
 
@@ -32,9 +29,7 @@ function createInterfaceZoom(app) {
   let applied = false;
   return {
     factor: () => 1.2 ** level,
-    /** That factor is only the window's default. The level set on the loaded
-     *  page is the origin's zoom, which Arden's other windows share.
-     *  @param {import("electron").WebContents} contents */
+    /** @param {import("electron").WebContents} contents */
     attach(contents) {
       contents.on("did-finish-load", () => {
         if (contents.isDestroyed()) return;

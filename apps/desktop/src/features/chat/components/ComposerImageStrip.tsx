@@ -2,7 +2,7 @@ import { motion, useReducedMotionConfig } from "motion/react";
 import { X } from "@/components/icons";
 import { AttachedFileChip } from "@/features/chat/components/AttachedFileChip";
 import type { UiMessageImage } from "@/stores";
-import type { AttachedFile } from "@/stores/composer-draft";
+import { type AttachedFile, ATTACHED_FILE_ENTRY } from "@/stores/composer-draft";
 import { ICON } from "@/lib/theme/icons";
 import { AttachedImageThumb } from "@/components/ui/AttachedImageThumb";
 import { composerSectionMotion } from "@/features/chat/lib/composerMotion";
@@ -39,7 +39,7 @@ export function ComposerImageStrip({
           key={file.path}
           name={file.name}
           path={file.path}
-          directory={file.entry === "directory"}
+          directory={file.entry === ATTACHED_FILE_ENTRY.directory}
           trailing={<X size={ICON.XS} aria-hidden />}
           onClick={() => onRemoveFile(index)}
           aria-label={`Remove attached file ${file.name}`}

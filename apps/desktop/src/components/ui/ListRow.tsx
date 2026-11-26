@@ -14,7 +14,9 @@ import { endMarks, type LineEnd } from "@/components/ui/lineEnd";
 import { RowShortcut, type ShortcutKeys } from "@/components/ui/Kbd";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { useTruncatedWithin } from "@/hooks/useTruncated";
+import { pressableRow } from "@/lib/dom/rowButton";
 import { withCssVars } from "@/lib/dom/cssVars";
+import { LIST_ROW_PROPS_SIZING, type ListRowPropsSizing } from "@/components/ui/ListRowValues";
 
 type DataAttributes = { readonly [name: `data-${string}`]: string | undefined };
 
@@ -30,14 +32,25 @@ export const LIST_ROWS_CAP = 5;
 const has = (node: ReactNode): boolean =>
   node !== undefined && node !== null && node !== false && node !== "";
 
-type ListRowDensity = "compact" | "regular" | "tall";
+type RowElement = "button" | "a";
+const ROW_ELEMENT: { readonly [Name in RowElement]: Name } = { button: "button", a: "a" };
+
+const LIST_ROW_DENSITY = { compact: "compact", regular: "regular", tall: "tall" } as const;
+type ListRowDensity = (typeof LIST_ROW_DENSITY)[keyof typeof LIST_ROW_DENSITY];
+
+export type RowBinding = HTMLAttributes<HTMLElement> & { ref?: Ref<HTMLElement> | undefined };
+
+const LIST_ROW_LOOK = { palette: "command-palette__row" } as const;
+type ListRowLook = keyof typeof LIST_ROW_LOOK;
 
 export type ListRowProps = Omit<HTMLAttributes<HTMLElement>, "children"> &
   DataAttributes & {
     ref?: Ref<HTMLElement> | undefined;
     as?: ElementType;
+    bind?: RowBinding | undefined;
+    look?: ListRowLook | undefined;
     density?: ListRowDensity;
-    sizing?: "fill" | "content" | undefined;
+    sizing?: ListRowPropsSizing | undefined;
     lead?: ReactNode;
     before?: readonly ReactNode[];
     label?: ReactNode;
@@ -53,6 +66,7 @@ export type ListRowProps = Omit<HTMLAttributes<HTMLElement>, "children"> &
     tone?: "danger" | undefined;
     quiet?: boolean | undefined;
     interactive?: boolean | undefined;
+    pressable?: boolean | undefined;
     disabled?: boolean | undefined;
     href?: string | undefined;
     type?: "button" | "submit" | undefined;
@@ -86,6 +100,8 @@ export function ListRow({
   tone,
   quiet,
   interactive,
+  pressable = false,
+  onKeyDown,
   reveal,
   disabled,
   type,
@@ -96,6 +112,8 @@ export function ListRow({
   hang = false,
   className,
   onClick,
+  bind,
+  look,
   children,
   ...rest
 }: ListRowProps): React.JSX.Element {
@@ -112,30 +130,36 @@ export function ListRow({
     ) : (
       (whole ?? tooltip)
     );
-  const acts = as === "button" || as === "a" || onClick !== undefined || interactive === true;
+  const acts =
+    as === ROW_ELEMENT.button ||
+    as === ROW_ELEMENT.a ||
+    onClick !== undefined ||
+    interactive === true;
   const beside = end?.place !== undefined;
   const inRow = beside ? undefined : end;
   const own = {
-    ...(as === "button" ? { type: type ?? "button", disabled } : {}),
-    ...(as !== "button" && disabled ? { "aria-disabled": true } : {}),
+    ...(as === ROW_ELEMENT.button ? { type: type ?? "button", disabled } : {}),
+    ...(as !== ROW_ELEMENT.button && disabled ? { "aria-disabled": true } : {}),
     onClick,
+    ...(pressable ? pressableRow(onKeyDown) : { onKeyDown }),
     "data-reveal-scope": reveal && !has(panel) && !beside ? "" : undefined,
     "data-wrap": wrap || undefined,
-    "data-density": density === "regular" ? undefined : density,
-    "data-sizing": sizing === "content" ? sizing : undefined,
+    "data-density": density === LIST_ROW_DENSITY.regular ? undefined : density,
+    "data-sizing": sizing === LIST_ROW_PROPS_SIZING.content ? sizing : undefined,
     "data-selected": selected ? "true" : undefined,
     "data-highlighted": highlighted ? "" : undefined,
     "data-tone": tone,
     "data-quiet": quiet ? "" : undefined,
-    "data-interactive": acts && as !== "button" && as !== "a" ? "" : undefined,
+    "data-interactive": acts && as !== ROW_ELEMENT.button && as !== ROW_ELEMENT.a ? "" : undefined,
     ...endMarks(inRow)
   };
   const rowEl = createElement(
     as,
     {
+      ...bind,
       ...rest,
       ...Object.fromEntries(Object.entries(own).filter(([, value]) => value !== undefined)),
-      className: clsx(LIST_ROW, hang && !beside && ROW_HANG, className)
+      className: clsx(LIST_ROW, hang && !beside && ROW_HANG, look && LIST_ROW_LOOK[look], className)
     },
     has(lead) && <span className="list-row__lead">{lead}</span>,
     before?.map((node, index) => (

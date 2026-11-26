@@ -9,6 +9,7 @@ import { browserBridge } from "@/lib/desktop/bridge";
 import type { ShellWorkspace } from "@/lib/shell/shellOwnership";
 import { useStore } from "@/stores";
 import { selectMainSpaceId } from "@/stores/session-space";
+import { SHELL_WORKSPACE } from "@/lib/shell/shellOwnership";
 
 export type UseBrowserShellResult = {
   state: BrowserState;
@@ -119,11 +120,12 @@ export function useBrowserShell({
     [currentSessionId, input, scope.generation, membership, connected]
   );
 
-  const chatSurfaceActive = workspace === "chat" || workspace === "space";
+  const chatSurfaceActive =
+    workspace === SHELL_WORKSPACE.chat || workspace === SHELL_WORKSPACE.space;
   const available =
     connected &&
     readyScope === scope.generation &&
-    (chatSurfaceActive || workspace === "home") &&
+    (chatSurfaceActive || workspace === SHELL_WORKSPACE.home) &&
     !settingsOpen &&
     state.available &&
     state.tabs.length > 0;
@@ -145,6 +147,7 @@ export function browserScopeInput(
   fallbackSpaceId: string | null
 ): BrowserScopeInput | null {
   if (sessionId !== null) return { kind: "session", sessionId };
-  const spaceId = workspace === "space" && spaceKey !== null ? spaceKey : fallbackSpaceId;
+  const spaceId =
+    workspace === SHELL_WORKSPACE.space && spaceKey !== null ? spaceKey : fallbackSpaceId;
   return spaceId === null ? null : { kind: "space", spaceId };
 }

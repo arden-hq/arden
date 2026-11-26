@@ -30,6 +30,10 @@ import { openAuthorization } from "@/lib/desktop/openAuthorization";
 import { useMutationState } from "@/hooks/useMutationState";
 import { CardBlock, Stack, Section } from "@/components/layout/Layout";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
+import {
+  GOOGLE_AUTHORIZATION_STATUS,
+  GOOGLE_CLIENT_REPLACEMENT_STATUS
+} from "@/lib/protocolValues/google";
 
 function authorizationFor(account: GoogleAccount, service: GoogleServiceId) {
   return account.authorizations.find((authorization) => authorization.service === service);
@@ -80,7 +84,7 @@ export function GoogleConnectionManage({
     void run(async () => {
       const receipt = await prepareGoogleClientReplacement(accounts.length > 0);
       await onChanged();
-      if (receipt.status === "blocked")
+      if (receipt.status === GOOGLE_CLIENT_REPLACEMENT_STATUS.blocked)
         throw new Error("Google connections changed. Review the accounts and try again.");
       setSettingUpClient(true);
     });
@@ -138,7 +142,8 @@ export function GoogleConnectionManage({
             )}
             <SettingsRows>
               {(clientSettings ? [] : bound).map((account) => {
-                const lapsed = authorizationFor(account, service)?.status !== "ready";
+                const lapsed =
+                  authorizationFor(account, service)?.status !== GOOGLE_AUTHORIZATION_STATUS.ready;
                 return (
                   <SettingsDataRow
                     key={account.id}
@@ -190,9 +195,7 @@ export function GoogleConnectionManage({
                   <>
                     {clientSettings && (
                       <CardBlock>
-                        <p className="m-0">
-                          Client updated. Reconnect the Google services you use.
-                        </p>
+                        <p>Client updated. Reconnect the Google services you use.</p>
                         <div className="flex flex-wrap gap-2">
                           {GOOGLE_SERVICES.map((target) => (
                             <Button

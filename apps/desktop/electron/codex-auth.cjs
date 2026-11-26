@@ -7,6 +7,7 @@ const {
 } = require("./codex-tokens.cjs");
 const { createCodexTokenStore } = require("./codex-token-store.cjs");
 const { createCodexTokenRequests } = require("./codex-token-requests.cjs");
+const { HTTP_METHOD, HTTP_STATUS } = require("./http-values.cjs");
 const {
   CALLBACK_PATH,
   authorizeUrl,
@@ -24,9 +25,6 @@ const STATUS_STATE = Object.freeze({
   unavailable: "unavailable",
   signingIn: "signing_in"
 });
-const NOT_FOUND = 404;
-const CONFLICT = 409;
-const METHOD_GET = "GET";
 
 /** @typedef {import("./codex-tokens.cjs").CodexTokens} CodexTokens */
 /** @typedef {import("./codex-tokens.cjs").CodexStatus} CodexStatus */
@@ -187,23 +185,23 @@ function createCodexAuth(options) {
   /** @param {import("node:http").IncomingMessage} request @param {import("node:http").ServerResponse} response */
   async function handleCallback(request, response) {
     const target = pending;
-    if (!target || request.method !== METHOD_GET) {
-      response.writeHead(NOT_FOUND).end();
+    if (!target || request.method !== HTTP_METHOD.get) {
+      response.writeHead(HTTP_STATUS.notFound).end();
       return;
     }
     let callback;
     try {
       callback = new URL(String(request.url), target.redirectUri);
     } catch {
-      response.writeHead(NOT_FOUND).end();
+      response.writeHead(HTTP_STATUS.notFound).end();
       return;
     }
     if (callback.pathname !== CALLBACK_PATH) {
-      response.writeHead(NOT_FOUND).end();
+      response.writeHead(HTTP_STATUS.notFound).end();
       return;
     }
     if (target.completing) {
-      response.writeHead(CONFLICT).end();
+      response.writeHead(HTTP_STATUS.conflict).end();
       return;
     }
     target.completing = true;
@@ -402,5 +400,6 @@ function createCodexAuth(options) {
 }
 
 module.exports = {
+  STATUS_STATE,
   createCodexAuth
 };

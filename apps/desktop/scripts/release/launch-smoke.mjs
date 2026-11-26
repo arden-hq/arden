@@ -1,9 +1,3 @@
-#!/usr/bin/env node
-// Installs the app `just package` built and checks that it starts: its server reports
-// ready for this version, and the app is still running 20 seconds later. It then quits the app.
-// The update smoke tests a published build at release time; this one tests what main would
-// package today (the Packaged launch workflow, nightly). It needs a Mac with no Arden data, so it
-// refuses to run where Arden is installed or ~/.arden exists: never on a developer's machine.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -16,8 +10,6 @@ const { errorText } = createRequire(import.meta.url)("../../electron/unknown.cjs
 const PROCESS_NAME = "Arden";
 const desktop = path.resolve(import.meta.dirname, "../..");
 const built = path.join(desktop, "release/mac-arm64/Arden.app");
-// Outside Applications the app first asks to be moved there (electron/move-to-applications.cjs),
-// so it is installed as a person installs it.
 const app = "/Applications/Arden.app";
 const dataRoot = path.join(homedir(), ".arden");
 const serverLog = path.join(dataRoot, "logs", "server.jsonl");
@@ -27,7 +19,6 @@ const { version } = JSON.parse(readFileSync(path.join(desktop, "package.json"), 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const log = (message) =>
   console.log(`[launch-smoke ${new Date().toISOString().slice(11, 19)}] ${message}`);
-// System tools, as update-smoke.mjs runs them.
 const attempt = (command, args) => spawnSync(command, args, { stdio: "ignore" });
 const run = (command, args) => execFileSync(command, args, { stdio: "inherit" });
 const appRunning = () => attempt("pgrep", ["-x", PROCESS_NAME]).status === 0;
@@ -79,7 +70,6 @@ async function main() {
   log("quit cleanly");
 }
 
-// A failure leaves the app as it is: the runner is thrown away, and this never closes an app.
 main().catch((error) => {
   console.error(errorText(error));
   process.exitCode = 1;

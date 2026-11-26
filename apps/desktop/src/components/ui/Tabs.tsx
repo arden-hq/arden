@@ -1,3 +1,5 @@
+import type { ContextMenuPosition } from "@/components/ui/ContextMenu";
+import { rowMenuTriggers } from "@/components/ui/rowMenu";
 import {
   createContext,
   use,
@@ -19,8 +21,15 @@ import "@/components/layout/navigation.css";
 import "@/components/layout/rail-list.css";
 import { CORNER } from "@/components/layout/corners";
 
-type Variant = "plain" | "segmented" | "pill" | "sidebar";
-type Orientation = "horizontal" | "vertical";
+const VARIANT = {
+  plain: "plain",
+  segmented: "segmented",
+  pill: "pill",
+  sidebar: "sidebar"
+} as const;
+type Variant = (typeof VARIANT)[keyof typeof VARIANT];
+const ORIENTATION = { horizontal: "horizontal", vertical: "vertical" } as const;
+type Orientation = (typeof ORIENTATION)[keyof typeof ORIENTATION];
 
 const LIST_CLASS: Record<Variant, string> = {
   plain: "flex",
@@ -69,6 +78,7 @@ type TabBase<T extends string> = {
   disabled?: boolean | undefined;
   title?: string | undefined;
   shortcut?: string | undefined;
+  onMenu?: ((at: ContextMenuPosition) => void) | undefined;
 };
 
 export type TabProps<T extends string> = TabBase<T> &
@@ -120,8 +130,8 @@ export function createTabs<T extends string>(): {
     const reducedMotion = useReducedMotionConfig() ?? false;
     const { geometry, ready } = useSelectionIndicator({
       containerRef: listRef,
-      value: variant === "plain" || variant === "pill" ? undefined : value,
-      kind: variant === "sidebar" ? "sidebar" : "segmented"
+      value: variant === VARIANT.plain || variant === VARIANT.pill ? undefined : value,
+      kind: variant === VARIANT.sidebar ? "sidebar" : "segmented"
     });
     const [tabValues] = useState(() => new WeakMap<HTMLElement, T>());
     const select = useCallback(
@@ -143,15 +153,15 @@ export function createTabs<T extends string>(): {
           data-size={size}
           data-fill={fill ? "true" : undefined}
           data-tabs-overflow={overflow}
-          data-selection-track={variant === "segmented" ? "segmented" : undefined}
-          {...(variant === "segmented" ? CORNER.control : {})}
+          data-selection-track={variant === VARIANT.segmented ? "segmented" : undefined}
+          {...(variant === VARIANT.segmented ? CORNER.control : {})}
           className={clsx(
             "arden-tabs",
             LIST_CLASS[variant],
-            orientation === "vertical" && "flex-col"
+            orientation === ORIENTATION.vertical && "flex-col"
           )}
         >
-          {variant !== "plain" && variant !== "pill" && (
+          {variant !== VARIANT.plain && variant !== VARIANT.pill && (
             <TabIndicator
               variant={variant}
               geometry={geometry}
@@ -200,6 +210,7 @@ export function createTabs<T extends string>(): {
     disabled,
     title,
     shortcut,
+    onMenu,
     children
   }: TabProps<T>) {
     const ctx = useTabsContext();
@@ -208,8 +219,10 @@ export function createTabs<T extends string>(): {
     const fullLabel = tabName(labelText, count);
     const [labelRef, labelCut] = useTruncated<HTMLSpanElement>(labelText ?? "");
 
+    const menu = onMenu ? rowMenuTriggers(onMenu) : undefined;
     const onKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
-      const horizontal = ctx.orientation === "horizontal";
+      menu?.onKeyDown(event);
+      const horizontal = ctx.orientation === ORIENTATION.horizontal;
       const nextKey = horizontal ? "ArrowRight" : "ArrowDown";
       const prevKey = horizontal ? "ArrowLeft" : "ArrowUp";
       if (![nextKey, prevKey, "Home", "End"].includes(event.key)) return;
@@ -252,11 +265,12 @@ export function createTabs<T extends string>(): {
         disabled={disabled}
         onClick={() => ctx.select(value)}
         onKeyDown={onKeyDown}
-        {...(ctx.variant === "segmented" ? CORNER.fill : {})}
+        onContextMenu={menu?.onContextMenu}
+        {...(ctx.variant === VARIANT.segmented ? CORNER.fill : {})}
         className={clsx(
           "arden-tab group",
-          ctx.variant === "segmented" && "arden-segmented-tab",
-          ctx.variant === "pill" && "arden-pill-tab"
+          ctx.variant === VARIANT.segmented && "arden-segmented-tab",
+          ctx.variant === VARIANT.pill && "arden-pill-tab"
         )}
       >
         <span className="arden-tab-content relative z-[var(--z-control-content)]">

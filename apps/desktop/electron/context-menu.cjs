@@ -1,15 +1,8 @@
-/**
- * The native right-click menu for text, links and images. Electron shows no
- * menu unless the host builds one.
- *
- * What only the renderer knows about the spot under the cursor — a file, a
- * Task, a message — it reports as its own items on the DOM contextmenu event,
- * which reaches main before the native context-menu event for that click.
- */
-
 const { quoted } = require("./vendor/std.cjs");
 const { ipcContract, defineHandlers } = require("./ipc-contract.cjs");
 const { isRecord } = require("./unknown.cjs");
+const { MENU_ITEM_TYPE } = require("./menu-values.cjs");
+const { MEDIA_TYPE } = require("./permission-values.cjs");
 
 /** @typedef {import("electron").MenuItemConstructorOptions} MenuEntry */
 /**
@@ -52,7 +45,7 @@ function appItems(items, command, depth = 0) {
   return items.slice(0, MAX_APP_ITEMS).flatMap(
     /** @returns {MenuEntry[]} */ (/** @type {unknown} */ item) => {
       if (!isRecord(item)) return [];
-      if (item.type === "separator") return [{ type: "separator" }];
+      if (item.type === MENU_ITEM_TYPE.separator) return [{ type: "separator" }];
       if (typeof item.label !== "string" || !item.label) return [];
       if (Array.isArray(item.submenu)) {
         const submenu = appItems(item.submenu, command, depth + 1);
@@ -136,7 +129,7 @@ function contextMenuTemplate(params, actions, { items = [], browserAvailable = f
     ]);
   }
 
-  if (params.mediaType === "image" && params.hasImageContents) {
+  if (params.mediaType === MEDIA_TYPE.image && params.hasImageContents) {
     groups.push([
       { label: "Copy Image", click: () => actions.copyImageAt(params.x, params.y) },
       ...(WEB_LINK.test(params.srcURL ?? "")
@@ -215,7 +208,6 @@ function createContextMenus({ Menu, clipboard, openLink, browserAvailable }) {
           },
           copyText: (text) => clipboard.writeText(text),
           copyImageAt: (x, y) => webContents.copyImageAt(x, y),
-          // With no will-download handler, Electron asks where to save.
           saveImage: (url) => webContents.downloadURL(url),
           lookUp: () => webContents.showDefinitionForSelection(),
           replaceMisspelling: (word) => webContents.replaceMisspelling(word),

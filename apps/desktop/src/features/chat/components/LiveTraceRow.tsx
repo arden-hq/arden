@@ -1,5 +1,6 @@
+import { Button } from "@/components/ui/Button";
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
-import { foregroundRunControl, type LiveReadout } from "@/domain/run/liveStatus";
+import { foregroundRunControl, LIVE_STEP, type LiveReadout } from "@/domain/run/liveStatus";
 import clsx from "clsx";
 import { useState } from "react";
 import { useTimeout } from "@/lib/react/useTimeout";
@@ -93,7 +94,7 @@ export function LiveTraceRow({
 }
 
 const RECONNECTING_READOUT: LiveReadout = {
-  step: "reconnecting",
+  step: LIVE_STEP.reconnecting,
   text: "Reconnecting…",
   work: "model",
   waiting: true,
@@ -110,7 +111,6 @@ export function LiveTraceRowView({
   readout: LiveReadout;
   connected?: boolean;
   mirror?: WorkingStripTarget | undefined;
-  /** Opens the turn's steps. Without it the row only reports. */
   onOpen?: (() => void) | undefined;
 }): React.JSX.Element {
   const foregroundConnected = useStore((state) => state.connected);
@@ -122,8 +122,8 @@ export function LiveTraceRowView({
   const [visible, setVisible] = useState(false);
   useTimeout(() => setVisible(true), APPEAR_DELAY_MS);
   return (
-    <button
-      type="button"
+    <Button
+      variant="bare"
       disabled={onOpen === undefined}
       onClick={onOpen}
       aria-label={label}
@@ -147,7 +147,7 @@ export function LiveTraceRowView({
           </BlurSwap>
         )}
       </span>
-    </button>
+    </Button>
   );
 }
 
@@ -159,7 +159,7 @@ function LiveNeedRow({ item, mirror }: { item: ActivityItem; mirror: WorkingStri
   usePublishWorkingStripText(mirror, label);
   return (
     <div className="board-live-row board-live-row--need" data-active="true">
-      <button type="button" className="board-live-row__toggle" disabled aria-label={label}>
+      <Button variant="bare" className="board-live-row__toggle" disabled aria-label={label}>
         <span className="board-live-row__glyph">
           <Clock size={ICON.SM} className="text-warn" />
         </span>
@@ -173,7 +173,7 @@ function LiveNeedRow({ item, mirror }: { item: ActivityItem; mirror: WorkingStri
             />
           )}
         </span>
-      </button>
+      </Button>
       <ReviewJump toolId={item.id} />
     </div>
   );

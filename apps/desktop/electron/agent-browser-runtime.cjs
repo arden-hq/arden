@@ -4,9 +4,9 @@ const fs = require("node:fs");
 const { pipeline } = require("node:stream/promises");
 const path = require("node:path");
 const { assetFor } = require("./agent-browser-manifest.cjs");
+const { APPLE_TEAM_ID } = require("./app-identity-values.cjs");
 
-const MAC_SIGNING_REQUIREMENT =
-  '=anchor apple generic and certificate leaf[subject.OU] = "95656N7448"';
+const MAC_SIGNING_REQUIREMENT = `=anchor apple generic and certificate leaf[subject.OU] = "${APPLE_TEAM_ID}"`;
 
 /** @param {string} filePath */
 async function sha256(filePath) {

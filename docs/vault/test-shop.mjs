@@ -1,6 +1,3 @@
-// A local test checkout for trying a card payment by hand. No real shop, no real payment:
-// the page keeps what is typed in the browser and sends it nowhere.
-// Run: node docs/vault/test-shop.mjs   then open http://localhost:8842
 import http from "node:http";
 
 const PORT = Number(process.argv[2] ?? 8842);

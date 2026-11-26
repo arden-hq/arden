@@ -27,7 +27,6 @@ export function RichTextField({
   ref?: Ref<HTMLDivElement> | undefined;
   empty?: boolean;
   placeholder?: string | undefined;
-  /** Muted text shown after the last character: the rest of a suggestion. */
   completion?: string | undefined;
   onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
   onPaste?: (event: ClipboardEvent<HTMLDivElement>) => void;

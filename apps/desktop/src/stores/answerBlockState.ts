@@ -18,10 +18,13 @@ const READ_WAIT_MS = 250;
 
 interface ChatValues {
   readonly blocks: Map<string, AnswerBlockValues>;
-  read: "none" | "reading" | "done";
+  read: ChatValuesRead;
   wait: Promise<void> | null;
   version: number;
 }
+
+const CHAT_VALUES_READ = { none: "none", reading: "reading", done: "done" } as const;
+type ChatValuesRead = (typeof CHAT_VALUES_READ)[keyof typeof CHAT_VALUES_READ];
 
 const chats = new Map<string, ChatValues>();
 const listeners = new Set<() => void>();
@@ -48,7 +51,7 @@ const chatValues = (sessionId: string): ChatValues => {
 
 export async function loadAnswerBlockStates(sessionId: string): Promise<void> {
   const chat = chatValues(sessionId);
-  if (chat.read !== "none") return;
+  if (chat.read !== CHAT_VALUES_READ.none) return;
   chat.read = "reading";
   const read = fetchAnswerBlockStates(sessionId);
   chat.wait = Promise.race([
@@ -74,7 +77,7 @@ export async function loadAnswerBlockStates(sessionId: string): Promise<void> {
 
 export function answerBlockRead(sessionId: string): Promise<void> | undefined {
   const chat = chats.get(sessionId);
-  return chat?.read === "reading" ? (chat.wait ?? undefined) : undefined;
+  return chat?.read === CHAT_VALUES_READ.reading ? (chat.wait ?? undefined) : undefined;
 }
 
 export function savedAnswerBlock(address: AnswerBlockAddress): AnswerBlockValues | undefined {

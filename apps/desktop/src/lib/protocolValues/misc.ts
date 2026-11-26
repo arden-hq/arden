@@ -1,0 +1,93 @@
+import type { AppDestination } from "@arden-hq/protocol";
+
+export const ROOT_CONTENT_TYPE = {
+  text: "text",
+  list: "list",
+  image: "image",
+  table: "table",
+  link: "link",
+  code: "code",
+  blockquote: "blockquote",
+  break: "break",
+  definition: "definition",
+  delete: "delete",
+  emphasis: "emphasis",
+  footnoteDefinition: "footnoteDefinition",
+  footnoteReference: "footnoteReference",
+  heading: "heading",
+  html: "html",
+  imageReference: "imageReference",
+  inlineCode: "inlineCode",
+  linkReference: "linkReference",
+  listItem: "listItem",
+  paragraph: "paragraph",
+  strong: "strong",
+  tableCell: "tableCell",
+  tableRow: "tableRow",
+  thematicBreak: "thematicBreak",
+  yaml: "yaml",
+  mdxJsxFlowElement: "mdxJsxFlowElement",
+  mdxJsxTextElement: "mdxJsxTextElement",
+  inlineMath: "inlineMath",
+  math: "math"
+} as const;
+
+export const PHRASING_CONTENT_TYPE = {
+  text: "text",
+  image: "image",
+  link: "link",
+  break: "break",
+  delete: "delete",
+  emphasis: "emphasis",
+  footnoteReference: "footnoteReference",
+  html: "html",
+  imageReference: "imageReference",
+  inlineCode: "inlineCode",
+  linkReference: "linkReference",
+  strong: "strong",
+  mdxJsxTextElement: "mdxJsxTextElement",
+  inlineMath: "inlineMath"
+} as const;
+
+export const ROOT_TYPE = {
+  text: "text",
+  list: "list",
+  image: "image",
+  table: "table",
+  link: "link",
+  code: "code",
+  blockquote: "blockquote",
+  break: "break",
+  definition: "definition",
+  delete: "delete",
+  emphasis: "emphasis",
+  footnoteDefinition: "footnoteDefinition",
+  footnoteReference: "footnoteReference",
+  heading: "heading",
+  html: "html",
+  imageReference: "imageReference",
+  inlineCode: "inlineCode",
+  linkReference: "linkReference",
+  listItem: "listItem",
+  paragraph: "paragraph",
+  strong: "strong",
+  tableCell: "tableCell",
+  tableRow: "tableRow",
+  thematicBreak: "thematicBreak",
+  yaml: "yaml",
+  mdxJsxFlowElement: "mdxJsxFlowElement",
+  mdxJsxTextElement: "mdxJsxTextElement",
+  inlineMath: "inlineMath",
+  math: "math",
+  root: "root"
+} as const;
+
+export const APP_DESTINATION_KIND = {
+  task: "task",
+  space: "space",
+  session: "session",
+  automation: "automation",
+  memory: "memory",
+  settings: "settings",
+  home: "home"
+} as const satisfies Record<string, AppDestination["kind"]>;

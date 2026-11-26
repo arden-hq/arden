@@ -32,6 +32,7 @@ import {
 } from "@arden-hq/protocol/sessions";
 import { apiDecoded, isApiStatus } from "@/api/core";
 import type { Space, SessionListItem } from "@/api/types";
+import { SESSION_TYPE } from "@/lib/protocolValues/sessions";
 
 export const SESSION_PAGE_SIZE = 100;
 
@@ -57,8 +58,8 @@ export interface SessionCollections {
 
 export function splitSessionCollections(sessions: readonly SessionListItem[]): SessionCollections {
   return {
-    primary: sessions.filter((session) => session.session_type !== "agent"),
-    agents: sessions.filter((session) => session.session_type === "agent")
+    primary: sessions.filter((session) => session.session_type !== SESSION_TYPE.agent),
+    agents: sessions.filter((session) => session.session_type === SESSION_TYPE.agent)
   };
 }
 

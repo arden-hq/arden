@@ -2,17 +2,40 @@ import { useRef, type ComponentPropsWithRef } from "react";
 import { useElementBinding } from "@/lib/react/observeLayout";
 import { useMergedRef } from "@/hooks/useMergedRef";
 import { SCROLL_FADE, watchFade } from "@/components/ui/scrollFade";
+import { EDGE_SCROLL_LOOK, type EdgeScrollLook } from "@/components/ui/EdgeScrollValues";
+import { CHAT_BOTTOM_READER } from "@/components/ui/chatBottomReader";
+import { ROW_REACH } from "@/components/ui/ListRow";
+
+const LOOK_CLASS: Record<EdgeScrollLook, string | undefined> = {
+  plain: undefined,
+  peek: "agent-chat-peek__scroll flex-1 min-h-0 overflow-y-auto",
+  picker: "composer-picker-scroll scroll-thin",
+  transcript: "board-chat__scroll",
+  terminalHistory: "chat-agent-terminal__scroll",
+  note: "mw-scroller scroll-thin min-w-0",
+  conflict: "memory-edit-review__conflict grid min-w-0 flex-1 overflow-auto lg:grid-cols-2",
+  navigation: "settings-nav-scroll scroll-thin",
+  rail: `sidebar-place__scroll workspace-rail__scroll ${ROW_REACH}`,
+  memoryRail: `sidebar-place__scroll workspace-rail__scroll memory-place__scroll ${ROW_REACH}`,
+  logBody: "problem-sheet__log-body scroll-frame__body",
+  events: "developer-events",
+  dockPage: "ask-dock__page",
+  instructionsPreview: "automation-instructions-editor__preview",
+  tabStrip: "browser-preview__tabs"
+};
 
 export function EdgeScroll({
   children,
-  className,
   ref,
   horizontal = false,
-  protect,
+  look = EDGE_SCROLL_LOOK.plain,
+  className,
   style,
+  protect,
   ...props
 }: ComponentPropsWithRef<"div"> & {
   horizontal?: boolean;
+  look?: EdgeScrollLook;
   protect?: () => HTMLElement | undefined;
 }): React.JSX.Element {
   const scroller = useRef<HTMLDivElement | null>(null);
@@ -23,11 +46,16 @@ export function EdgeScroll({
     [horizontal, protect],
     { beforePaint: true }
   );
+  const lookClass = [LOOK_CLASS[look], className].filter(Boolean).join(" ");
   return (
     <div
       ref={attach}
-      className={className ? `${SCROLL_FADE} ${className}` : SCROLL_FADE}
-      style={horizontal ? { ...style, overflowX: "auto" } : style}
+      className={lookClass ? `${SCROLL_FADE} ${lookClass}` : SCROLL_FADE}
+      style={{
+        ...(horizontal ? { ...style, overflowX: "auto" } : style),
+        ...(look === EDGE_SCROLL_LOOK.conflict ? { gap: "var(--space-3)" } : undefined)
+      }}
+      {...(look === EDGE_SCROLL_LOOK.transcript ? CHAT_BOTTOM_READER : undefined)}
       {...props}
     >
       {children}

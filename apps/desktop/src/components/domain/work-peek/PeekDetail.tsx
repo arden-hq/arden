@@ -12,12 +12,24 @@ import { operationLabel } from "@/domain/activity/operationLabel";
 import { activityItemStatus } from "@/domain/activity/agent";
 import { isActiveAgentStatus } from "@/domain/run/agentStatus";
 import { hasStoredResult } from "@/domain/work/workPeek";
-import type { useHelperSteps } from "@/hooks/useHelperSteps";
+import { type useHelperSteps } from "@/hooks/useHelperSteps";
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
-import type { ActivityItem, BackgroundAgent } from "@/stores/activity-types";
+import {
+  ACTIVITY_ITEM_STATUS,
+  type ActivityItem,
+  type BackgroundAgent
+} from "@/stores/activity-types";
 import { StepRows } from "./PeekRows";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
-/** Steps a helper's list shows before the rest fold. */
+type ToolResultView =
+  | {
+      readonly kind: typeof LOAD_PHASE.ready;
+      readonly retry: number;
+      readonly text: string;
+    }
+  | { readonly kind: typeof LOAD_PHASE.failed; readonly retry: number };
+
 const HELPER_STEPS_SHOWN = 8;
 
 export function HelperBody({
@@ -35,14 +47,13 @@ export function HelperBody({
     runId: active ? (agent.activeRunId ?? null) : null,
     watch: true
   });
-  if (steps.kind === "loading")
+  if (steps.kind === LOAD_PHASE.loading)
     return (
       <ListState>
         <Skeleton height="6rem" />
       </ListState>
     );
-  // A failed refresh keeps the list it already has.
-  if (steps.kind === "failed" && steps.steps.length === 0)
+  if (steps.kind === LOAD_PHASE.failed && steps.steps.length === 0)
     return (
       <ListState>
         <InlineError onRetry={steps.retry}>Couldn’t load the steps.</InlineError>
@@ -59,7 +70,6 @@ export function HelperBody({
   );
 }
 
-/** Where a step's stored result is fetched from when the step does not carry it. */
 export interface ResultAddress {
   readonly sessionId: string;
   readonly turnId: string;
@@ -78,13 +88,12 @@ export function StepBody({
     (source, _index, all) => !(all.length === 1 && source.title === preview)
   );
   const address = item.historyAddress ?? origin;
-  // A compact row's result is the short line, so it is not the full text.
   const held =
     item.compact !== true &&
     item.result !== null &&
     item.result !== "" &&
     item.result !== item.preview;
-  const finished = activityItemStatus(item) !== "ongoing";
+  const finished = activityItemStatus(item) !== ACTIVITY_ITEM_STATUS.ongoing;
   return (
     <SectionGroup>
       <Card kind="text">
@@ -159,19 +168,17 @@ function FetchedResult({
   readonly toolCallId: string;
 }) {
   const [retry, setRetry] = useState(0);
-  const [view, setView] = useState<
-    | { readonly kind: "ready"; readonly retry: number; readonly text: string }
-    | { readonly kind: "failed"; readonly retry: number }
-  >();
+  const [view, setView] = useState<ToolResultView>();
   const { sessionId, turnId } = address;
   useAsyncWork(
     (signal) =>
       getToolCallApi({ sessionId, turnId, toolCallId }, { signal })
         .then((response) => {
-          if (!signal.aborted) setView({ kind: "ready", retry, text: response.result ?? "" });
+          if (!signal.aborted)
+            setView({ kind: LOAD_PHASE.ready, retry, text: response.result ?? "" });
         })
         .catch(() => {
-          if (!signal.aborted) setView({ kind: "failed", retry });
+          if (!signal.aborted) setView({ kind: LOAD_PHASE.failed, retry });
         }),
     [retry, sessionId, turnId, toolCallId]
   );
@@ -181,7 +188,7 @@ function FetchedResult({
         <Skeleton height="4rem" />
       </ListState>
     );
-  if (view.kind === "failed")
+  if (view.kind === LOAD_PHASE.failed)
     return (
       <ListState>
         <InlineError onRetry={() => setRetry(retry + 1)}>Couldn’t load the result.</InlineError>

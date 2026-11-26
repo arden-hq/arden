@@ -1,11 +1,29 @@
 import type { RunQuestion as Question } from "@arden-hq/protocol/runs";
+import { FOCUS_DECISION } from "@/lib/protocolValues/focus";
+import {
+  RUN_QUESTION_ANSWER_KIND,
+  RUN_QUESTION_STATUS,
+  RUN_QUESTION_TIMER_STATUS
+} from "@/lib/protocolValues/runs";
 
-export type QuestionPiece =
-  | { readonly kind: "answered"; readonly key: string; readonly questions: readonly Question[] }
-  | { readonly kind: "cards"; readonly key: string; readonly questions: readonly Question[] };
+export const QUESTION_PIECE_KIND = {
+  answered: "answered",
+  cards: "cards"
+} as const;
+
+type QuestionPieceKind = (typeof QUESTION_PIECE_KIND)[keyof typeof QUESTION_PIECE_KIND];
+
+export type QuestionPiece = {
+  readonly kind: QuestionPieceKind;
+  readonly key: string;
+  readonly questions: readonly Question[];
+};
 
 export function timerTook(question: Question): boolean {
-  return question.status === "closed" && question.timer?.status === "elapsed";
+  return (
+    question.status === RUN_QUESTION_STATUS.closed &&
+    question.timer?.status === RUN_QUESTION_TIMER_STATUS.elapsed
+  );
 }
 
 export function questionPieces(
@@ -16,17 +34,23 @@ export function questionPieces(
   let joinable = false;
   for (const question of [...questions].sort(askedOrder)) {
     const last = pieces.at(-1);
-    if (question.status === "resolved" && answeredElsewhere.has(question.question_id)) {
+    if (
+      question.status === RUN_QUESTION_STATUS.resolved &&
+      answeredElsewhere.has(question.question_id)
+    ) {
       joinable = false;
       continue;
     }
-    if (question.status === "open" || answeredElsewhere.has(question.question_id)) {
+    if (
+      question.status === RUN_QUESTION_STATUS.open ||
+      answeredElsewhere.has(question.question_id)
+    ) {
       joinable = false;
       continue;
     }
-    if (question.status === "resolved" || timerTook(question)) {
+    if (question.status === RUN_QUESTION_STATUS.resolved || timerTook(question)) {
       const apart = continuedElsewhere(question);
-      if (last?.kind === "answered" && joinable && !apart)
+      if (last?.kind === QUESTION_PIECE_KIND.answered && joinable && !apart)
         pieces[pieces.length - 1] = { ...last, questions: [...last.questions, question] };
       else
         pieces.push({
@@ -37,7 +61,7 @@ export function questionPieces(
       joinable = !apart;
       continue;
     }
-    if (last?.kind === "cards")
+    if (last?.kind === QUESTION_PIECE_KIND.cards)
       pieces[pieces.length - 1] = { ...last, questions: [...last.questions, question] };
     else
       pieces.push({ kind: "cards", key: `cards:${question.question_id}`, questions: [question] });
@@ -50,8 +74,8 @@ export function continuedElsewhere(question: Question): boolean {
   const answer = question.resolution?.answer;
   return (
     question.focus_choice !== null &&
-    answer?.kind === "choice" &&
-    answer.choice_id === "open_target"
+    answer?.kind === RUN_QUESTION_ANSWER_KIND.choice &&
+    answer.choice_id === FOCUS_DECISION.openTarget
   );
 }
 

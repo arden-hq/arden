@@ -1,5 +1,7 @@
 import type { ShellWorkspace } from "@/lib/shell/shellOwnership";
 import type { RoutePanel, WorkspacePanel } from "@/stores/workspace";
+import { WORKSPACE_PANEL } from "@/stores/workspace";
+import { SHELL_WORKSPACE } from "@/lib/shell/shellOwnership";
 
 export interface Route {
   readonly workspace: ShellWorkspace;
@@ -21,9 +23,9 @@ export function selectRoute(state: RouteSource): Route {
   const { currentSessionId: sessionId, newChatOpen: newChat } = state;
   const spaceKey = state.spaces.openSpaceKey;
   const open = state.workspace?.panel ?? null;
-  const panel = open === "settings" ? null : open;
+  const panel = open === WORKSPACE_PANEL.settings ? null : open;
   const page = sessionId === null && !newChat ? "home" : "chat";
   const workspace: ShellWorkspace = panel ?? (spaceKey ? "space" : page);
-  const key = spaceKey && workspace === "space" ? `space:${spaceKey}` : workspace;
+  const key = spaceKey && workspace === SHELL_WORKSPACE.space ? `space:${spaceKey}` : workspace;
   return { workspace, key, panel, spaceKey, sessionId, newChat };
 }

@@ -27,6 +27,8 @@ import { outcomeLabel } from "@/domain/automation/automationOutcome";
 import { RailRow } from "@/components/workspace/RailRow";
 import { RailList } from "@/components/layout/RailList";
 import { Section } from "@/components/layout/Layout";
+import { AUTOMATION_STATE } from "@/lib/protocolValues/automations";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 interface AutomationContextMenuState extends ContextMenuPosition {
   automation: Automation;
@@ -42,13 +44,13 @@ function outcomeTone(automation: Automation): "live" | "need" | undefined {
   const state = automationState(automation);
   if (
     automation.pending_approvals !== null ||
-    state === "asking_connection" ||
-    state === "asking_approval" ||
-    state === "failed" ||
-    state === "blocked"
+    state === AUTOMATION_STATE.askingConnection ||
+    state === AUTOMATION_STATE.askingApproval ||
+    state === AUTOMATION_STATE.failed ||
+    state === AUTOMATION_STATE.blocked
   )
     return "need";
-  if (state === "running") return "live";
+  if (state === AUTOMATION_STATE.running) return "live";
   return undefined;
 }
 
@@ -107,11 +109,11 @@ function AutomationRow({
     <RailRow
       density="detail"
       as="div"
-      {...rowHandlers(automation, onSelect, onMenu)}
+      bind={rowHandlers(automation, onSelect, onMenu)}
       active={selected}
       data-paused={automation.enabled ? undefined : "true"}
       title={automationScheduleLabel(automation)}
-      className="sidebar-update automation-rail__row"
+      look="automation"
       mark={<Zap size={ICON.SM} />}
       markData={{ "data-running": automation.running_since != null ? "true" : undefined }}
       label={nameOf(automation)}
@@ -161,10 +163,10 @@ function ResultRow({
   return (
     <RailRow
       as="div"
-      {...rowHandlers(automation, onSelect, onMenu)}
+      bind={rowHandlers(automation, onSelect, onMenu)}
       active={selected}
       title={name}
-      className="automation-rail__row automation-rail__result"
+      look="automationResult"
       mark={<Zap size={ICON.SM} />}
       label={<Highlighted text={name} word={word} />}
       trailing={
@@ -195,7 +197,10 @@ function stableOrder(
   return ordered;
 }
 
-type Section = { label: "Yours" | "System"; items: Automation[] };
+type Section = { label: SectionLabel; items: Automation[] };
+
+const SECTION_LABEL = { yours: "Yours", system: "System" } as const;
+type SectionLabel = (typeof SECTION_LABEL)[keyof typeof SECTION_LABEL];
 
 export function AutomationRail({
   automations,
@@ -230,7 +235,9 @@ export function AutomationRail({
   const groups = useMemo(() => (automations ? groupAutomations(automations) : null), [automations]);
   const listStatus = automationsRemote.useStatus();
   const loadError =
-    listStatus.phase === "error" ? listStatus.error || "Arden didn’t answer. Try again." : null;
+    listStatus.phase === LOAD_PHASE.error
+      ? listStatus.error || "Arden didn’t answer. Try again."
+      : null;
 
   const selectionInSystem =
     Boolean(selectedId) && groups !== null && groups.system.some((a) => a.task_id === selectedId);
@@ -366,8 +373,6 @@ export function AutomationRail({
 
   return (
     <RailList as="nav" label="Automation list" kind="sections">
-      {/* Builtins but nothing of the user's own: say it where the missing
-          rows would be — above the System fold, not beneath it. */}
       {groups.user.length === 0 && groups.system.length > 0 && (
         <RailContent>
           <EmptyLine>You haven’t made an automation yet.</EmptyLine>
@@ -379,7 +384,11 @@ export function AutomationRail({
           label={label}
           meta={items.length}
           variant="rail"
-          fold={label === "System" ? { open: systemOpen, onOpenChange: setSystemOpen } : undefined}
+          fold={
+            label === SECTION_LABEL.system
+              ? { open: systemOpen, onOpenChange: setSystemOpen }
+              : undefined
+          }
         >
           {rows(items)}
         </Section>

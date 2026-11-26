@@ -2,12 +2,11 @@ const crypto = require("node:crypto");
 const http = require("node:http");
 const { base64Url } = require("./codex-tokens.cjs");
 const { CLIENT_ID, DEFAULT_ISSUER } = require("./codex-token-requests.cjs");
+const { HTTP_STATUS } = require("./http-values.cjs");
 
 const CALLBACK_HOST = "127.0.0.1";
 const CALLBACK_PORT = 1455;
 const CALLBACK_PATH = "/auth/callback";
-const OK = 200;
-const BAD_REQUEST = 400;
 
 /** @param {boolean} ok */
 function successPage(ok) {
@@ -22,7 +21,7 @@ function successPage(ok) {
 function respond(response, ok) {
   if (response.headersSent) return;
   const body = successPage(ok);
-  response.writeHead(ok ? OK : BAD_REQUEST, {
+  response.writeHead(ok ? HTTP_STATUS.ok : HTTP_STATUS.badRequest, {
     "Content-Type": "text/html; charset=utf-8",
     "Content-Length": Buffer.byteLength(body),
     "Cache-Control": "no-store",

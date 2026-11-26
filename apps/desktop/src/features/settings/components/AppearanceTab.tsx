@@ -36,6 +36,8 @@ import {
   SettingsPageAction,
   SettingsSettingRow
 } from "@/features/settings/components/SettingsPage";
+import { KEY } from "@/lib/dom/keys";
+import { SLIDER_UNIT } from "@/components/ui/sliderGeometry";
 
 const APPEARANCE_KEYS = [
   "theme",
@@ -80,7 +82,8 @@ const DICTATION_ENGINES: { id: DictationEngine; label: string }[] = [
   { id: "mac", label: "On this Mac" }
 ];
 
-type HandShortcutMode = "both" | "custom" | "off";
+const HAND_SHORTCUT_MODE = { both: "both", custom: "custom", off: "off" } as const;
+type HandShortcutMode = (typeof HAND_SHORTCUT_MODE)[keyof typeof HAND_SHORTCUT_MODE];
 const HAND_SHORTCUT_MODES: { id: HandShortcutMode; label: string }[] = [
   { id: "both", label: "⇧ + both ⌘" },
   { id: "custom", label: "Custom" },
@@ -252,7 +255,7 @@ export function AppearanceTab(): React.JSX.Element {
                 min={INTERFACE_SIZE_RANGE.min}
                 max={INTERFACE_SIZE_RANGE.max}
                 step={INTERFACE_SIZE_RANGE.step}
-                unit="percent"
+                unit={SLIDER_UNIT.percent}
                 onChange={interfaceZoom.setPercent}
               />
             }
@@ -363,15 +366,6 @@ export function AppearanceTab(): React.JSX.Element {
   );
 }
 
-/** Click-to-record input for the global quick-capture shortcut.
- *
- *  Crucial detail: globally-registered chords are intercepted by the OS
- *  *before* the renderer gets a keydown event. If we left the current
- *  chord bound while recording, the user couldn't press it (or any
- *  other already-bound chord) — the keystroke would summon the quick
- *  window instead of reaching our handler. So we explicitly unregister
- *  during the recording window, then re-register either the new chord
- *  (on success) or the previous one (on cancel / failure). */
 function ShortcutRecorder({
   value,
   bind,
@@ -397,12 +391,12 @@ function ShortcutRecorder({
     let active = true;
     let submitting = false;
 
-    const ready = bind("").catch(() => false);
+    const globalChordReleased = bind("").catch(() => false);
 
     const record = async (event: KeyboardEvent) => {
       event.preventDefault();
       event.stopPropagation();
-      if (event.key === "Escape") {
+      if (event.key === KEY.escape) {
         setRecording(false);
         onDone?.(false);
         return;
@@ -411,7 +405,7 @@ function ShortcutRecorder({
       const accelerator = eventToAccelerator(event);
       if (!accelerator) return;
       submitting = true;
-      const unregistered = await ready;
+      const unregistered = await globalChordReleased;
       if (!active) return;
       const ok = unregistered && (await bind(accelerator).catch(() => false));
       if (!active) return;
@@ -446,7 +440,11 @@ function ShortcutRecorder({
           {recording ? "Press a shortcut…" : <ShortcutKeys accelerator={value} />}
         </BlurSwap>
       </Button>
-      {error && <InlineError className="text-right max-w-[260px]">{error}</InlineError>}
+      {error && (
+        <InlineError className="text-right max-w-[var(--setting-error-measure)]">
+          {error}
+        </InlineError>
+      )}
     </div>
   );
 }
@@ -465,13 +463,13 @@ function HandCaptureShortcut() {
   const mode = choosingCustom ? "custom" : bound;
 
   const choose = async (next: HandShortcutMode) => {
-    if (next === "custom") {
+    if (next === HAND_SHORTCUT_MODE.custom) {
       reset();
-      if (bound !== "custom") setChoosingCustom(true);
+      if (bound !== HAND_SHORTCUT_MODE.custom) setChoosingCustom(true);
       return;
     }
     setChoosingCustom(false);
-    const shortcut = next === "both" ? HAND_CAPTURE_BOTH_COMMAND : "";
+    const shortcut = next === HAND_SHORTCUT_MODE.both ? HAND_CAPTURE_BOTH_COMMAND : "";
     await run(async () => {
       if (!(await bindHandCapture(shortcut).catch(() => false)))
         throw new Error("The shortcut could not be set.");
@@ -494,7 +492,7 @@ function HandCaptureShortcut() {
           </HandShortcutTabs.Tab>
         ))}
       </HandShortcutTabs.Tabs>
-      {mode === "custom" && (
+      {mode === HAND_SHORTCUT_MODE.custom && (
         <ShortcutRecorder
           key={choosingCustom ? "choosing" : "bound"}
           value={value}
@@ -504,7 +502,11 @@ function HandCaptureShortcut() {
           onDone={() => setChoosingCustom(false)}
         />
       )}
-      {error && <InlineError className="text-right max-w-[260px]">{error}</InlineError>}
+      {error && (
+        <InlineError className="text-right max-w-[var(--setting-error-measure)]">
+          {error}
+        </InlineError>
+      )}
     </div>
   );
 }

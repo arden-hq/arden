@@ -9,6 +9,8 @@ const MAX_BULLETS = 6;
 const MAX_BULLET = 160;
 const COMMIT_HASH = /\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const FRONTMATTER_FENCE = "---";
+const DRAFT_VALUE = Object.freeze({ true: "true", false: "false" });
 
 /**
  * @typedef {{
@@ -61,8 +63,9 @@ function collectSections(lines) {
  */
 function parseReleaseNotes(text) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
-  if (lines[0] !== "---") throw new Error("Release notes start with a --- frontmatter block");
-  const end = lines.indexOf("---", 1);
+  if (lines[0] !== FRONTMATTER_FENCE)
+    throw new Error("Release notes start with a --- frontmatter block");
+  const end = lines.indexOf(FRONTMATTER_FENCE, 1);
   if (end === -1) throw new Error("Release notes frontmatter has no closing ---");
   /** @type {Map<string, string>} */
   const fields = new Map();
@@ -79,7 +82,11 @@ function parseReleaseNotes(text) {
   const date = fields.get("date") ?? "";
   if (!DATE.test(date)) throw new Error("Frontmatter needs date: YYYY-MM-DD");
   const draftField = fields.get("draft");
-  if (draftField !== undefined && draftField !== "true" && draftField !== "false")
+  if (
+    draftField !== undefined &&
+    draftField !== DRAFT_VALUE.true &&
+    draftField !== DRAFT_VALUE.false
+  )
     throw new Error("draft is true or false");
 
   const { bullets, seen } = collectSections(lines.slice(end + 1));
@@ -88,12 +95,17 @@ function parseReleaseNotes(text) {
     throw new Error(`Release notes hold ${MIN_BULLETS}–${MAX_BULLETS} bullets (found ${count})`);
   for (const name of seen)
     if (bullets[name].length === 0) throw new Error(`## ${name} has no bullets; remove it`);
-  return { version, date, draft: draftField === "true", new: bullets.New, fixed: bullets.Fixed };
+  return {
+    version,
+    date,
+    draft: draftField === DRAFT_VALUE.true,
+    new: bullets.New,
+    fixed: bullets.Fixed
+  };
 }
 
 /**
  * @param {{ version: string, text: string | undefined, tracked: boolean }} input
- *   text: the file's contents (undefined when missing); tracked: committed and unchanged
  * @returns {string | undefined}
  */
 function releaseNotesProblem({ version, text, tracked }) {
@@ -137,7 +149,6 @@ function releaseNotesBody(notes) {
 /**
  * @param {string} body
  * @returns {{ new: ReadonlyArray<string>, fixed: ReadonlyArray<string> } | undefined}
- *   undefined when the body is not in the notes format or holds no bullet
  */
 function parseReleaseNotesBody(body) {
   try {
@@ -150,9 +161,6 @@ function parseReleaseNotesBody(body) {
 }
 
 /**
- * The notes of an update from electron-updater's update info. `releaseNotes`
- * is the feed's string; it may also be a list of per-version notes or null,
- * which this does not read.
  * @param {{ releaseNotes?: unknown, releaseDate?: unknown }} info
  * @returns {UpdateNotes | undefined}
  */

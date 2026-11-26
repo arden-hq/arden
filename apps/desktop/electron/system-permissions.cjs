@@ -20,6 +20,13 @@ const {
   readAnswered,
   resolvePermissionOwner
 } = require("./system-permission-targets.cjs");
+const {
+  SYSTEM_PERMISSION_ID,
+  SYSTEM_PERMISSION_STATUS,
+  isOwnerAvailable
+} = require("./system-permission-values.cjs");
+
+const TRACKER_EVENT_KIND = Object.freeze({ closed: "closed", frame: "frame" });
 
 /** @typedef {import("./system-permission-targets.cjs").PermissionId} PermissionId */
 /** @typedef {import("./system-permission-targets.cjs").FolderId} FolderId */
@@ -27,6 +34,11 @@ const {
 /** @typedef {import("./system-permission-targets.cjs").GuidedPermissionId} GuidedPermissionId */
 /** @typedef {import("./system-permission-targets.cjs").SenderEvent} SenderEvent */
 /** @typedef {import("./permission-helper-layout.cjs").Rect} Rect */
+
+/** @param {PermissionId} id @returns {id is GuidedPermissionId} */
+function isGuidedPermission(id) {
+  return Object.hasOwn(GUIDES, id);
+}
 /**
  * @param {{
  *   app: Pick<import("electron").App, "isPackaged" | "on" | "off">,
@@ -58,10 +70,8 @@ function createSystemPermissions({
   nativeTheme,
   isTrustedAppSender,
   restart,
-  // Unlike Files and Full Disk Access, macOS reports Screen Recording to the app.
   screenAccess = () => "unavailable",
   requestScreenAccess = async () => "unavailable",
-  // The microphone, for dictation in the composer. macOS reports it and asks for it.
   microphoneAccess = () => "unavailable",
   requestMicrophoneAccess = async () => "unavailable",
   answeredFile,
@@ -87,7 +97,6 @@ function createSystemPermissions({
   let following = false;
   /** @type {GuidedPermissionId} */
   let guiding = "fullDiskAccess";
-  /** macOS has answered for these, so listing them never shows its prompt. */
   const answered = new Set(readAnswered(answeredFile));
   /** @type {Record<FolderId, FolderAccess>} */
   const folders = {
@@ -100,7 +109,7 @@ function createSystemPermissions({
   /** @type {"granted" | "denied" | "unknown"} */
   let fullDisk = "unknown";
   /** @type {Set<GuidedPermissionId>} */
-  /** Settings was opened to turn these on; macOS applies that after Arden reopens. @type {Set<GuidedPermissionId>} */
+  /** @type {Set<GuidedPermissionId>} */
   const reopen = new Set();
   const helperBackground = () => (nativeTheme?.shouldUseDarkColors ? "#1E1E1E" : "#FCFCFC");
   const helperState = () => {
@@ -110,8 +119,8 @@ function createSystemPermissions({
   const snapshot = () => {
     const screenStatus = screenAccess();
     const granted = {
-      fullDiskAccess: fullDisk === "granted",
-      screenRecording: screenStatus === "granted"
+      fullDiskAccess: fullDisk === SYSTEM_PERMISSION_STATUS.granted,
+      screenRecording: screenStatus === SYSTEM_PERMISSION_STATUS.granted
     };
     return {
       owner,
@@ -120,7 +129,6 @@ function createSystemPermissions({
         { id: "fullDiskAccess", status: fullDisk },
         { id: "screenRecording", status: screenStatus },
         { id: "notifications", status: notificationAccess() },
-        // Electron reports no Location state, and asking for one would prompt.
         { id: "location", status: "unknown" },
         { id: "microphone", status: microphoneAccess() }
       ],
@@ -141,17 +149,17 @@ function createSystemPermissions({
     const notification = refreshNotificationAccess();
     const checks = [...answered].map(async (id) => {
       const result = await probe(path.join(os.homedir(), FOLDERS[id]));
-      if (result !== "unknown" && asking !== id) folders[id] = result;
+      if (result !== SYSTEM_PERMISSION_STATUS.unknown && asking !== id) folders[id] = result;
     });
     /** @type {typeof fullDisk} */
     let disk = "unknown";
     for (const target of FULL_DISK_PROBES) {
       const result = await probe(path.join(os.homedir(), target));
-      if (result === "granted") {
-        disk = "granted";
+      if (result === SYSTEM_PERMISSION_STATUS.granted) {
+        disk = SYSTEM_PERMISSION_STATUS.granted;
         break;
       }
-      if (result === "denied") disk = "denied";
+      if (result === SYSTEM_PERMISSION_STATUS.denied) disk = SYSTEM_PERMISSION_STATUS.denied;
     }
     fullDisk = disk;
     await Promise.all([...checks, notification]);
@@ -228,11 +236,11 @@ function createSystemPermissions({
         return;
       }
       const kind = fieldOf(value, "kind");
-      if (kind === "closed") {
+      if (kind === TRACKER_EVENT_KIND.closed) {
         close();
         return;
       }
-      if (kind !== "frame" || !isRecord(value)) {
+      if (kind !== TRACKER_EVENT_KIND.frame || !isRecord(value)) {
         fallback();
         return;
       }
@@ -252,28 +260,27 @@ function createSystemPermissions({
   const open = async (id) => {
     const permission = permissionId(id);
     if (disposed) throw new Error("macOS permissions are unavailable");
-    if (permission === "screenRecording" && screenAccess() === "notDetermined") {
+    if (
+      permission === SYSTEM_PERMISSION_ID.screenRecording &&
+      screenAccess() === SYSTEM_PERMISSION_STATUS.notDetermined
+    ) {
       await requestScreenAccess();
       return broadcast();
     }
-    if (permission === "microphone" && microphoneAccess() === "notDetermined") {
+    if (
+      permission === SYSTEM_PERMISSION_ID.microphone &&
+      microphoneAccess() === SYSTEM_PERMISSION_STATUS.notDetermined
+    ) {
       await requestMicrophoneAccess();
       return broadcast();
     }
     await shell.openExternal(
-      permission === "notifications" && bundleId
+      permission === SYSTEM_PERMISSION_ID.notifications && bundleId
         ? `${PANES.notifications}?id=${encodeURIComponent(bundleId)}`
         : PANES[permission]
     );
     if (disposed) return snapshot();
-    // Files & Folders, Notifications, Location and Microphone take no dragged
-    // app: macOS lists an app once it has asked (or posted).
-    if (
-      permission === "files" ||
-      permission === "notifications" ||
-      permission === "location" ||
-      permission === "microphone"
-    ) {
+    if (!isGuidedPermission(permission)) {
       close();
       return snapshot();
     }
@@ -337,7 +344,10 @@ function createSystemPermissions({
     broadcast();
     try {
       const result = await probe(path.join(os.homedir(), FOLDERS[id]));
-      if (result === "granted" || result === "denied") {
+      if (
+        result === SYSTEM_PERMISSION_STATUS.granted ||
+        result === SYSTEM_PERMISSION_STATUS.denied
+      ) {
         answered.add(id);
         if (answeredFile) {
           try {
@@ -345,7 +355,7 @@ function createSystemPermissions({
           } catch {}
         }
       }
-      if (result !== "unknown") folders[id] = result;
+      if (result !== SYSTEM_PERMISSION_STATUS.unknown) folders[id] = result;
     } finally {
       asking = undefined;
     }
@@ -394,12 +404,12 @@ function createSystemPermissions({
     ipcContract.permissionHelper,
     {
       reveal: (event) => {
-        if (!isHelper(event) || owner.kind === "unavailable")
+        if (!isHelper(event) || !isOwnerAvailable(owner))
           throw new Error("No permission bundle to reveal");
         shell.showItemInFolder(owner.bundlePath);
       },
       drag: (event) => {
-        if (owner.kind === "unavailable") return;
+        if (!isOwnerAvailable(owner)) return;
         try {
           const icon = nativeImage.createFromPath(
             path.join(__dirname, "icons/arden-icon-composer-1024.png")
@@ -415,8 +425,6 @@ function createSystemPermissions({
     },
     trust
   );
-  // The window paints before its page: match the card's own light/dark background
-  // (style.css) so it never flashes the other theme.
   const repaint = () => {
     if (helper && !helper.isDestroyed()) helper.setBackgroundColor(helperBackground());
   };

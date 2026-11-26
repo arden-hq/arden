@@ -83,6 +83,7 @@ export function MenuItem({
       data-density={rowDensity(dense, tall)}
       data-appearance={appearance}
       data-rich={rich || undefined}
+      role="menuitem"
       className={clsx(LIST_ROW, "menu-row", className)}
       {...rest}
       {...(checked === undefined ? {} : { role: "menuitemradio", "aria-checked": checked })}

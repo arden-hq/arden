@@ -3,37 +3,36 @@ import { parseAppDestinationHref, type AppDestinationRef } from "@/lib/navigatio
 import { filePlace } from "@/lib/navigation/fileLocation";
 import { parseLocalFileHref } from "@/lib/navigation/localFileHref";
 import type { ActivityItem } from "@/stores/activity-types";
+import { CHANGE_ENTRY_OUTCOME, CHANGE_ENTRY_VERSION_KIND } from "@/lib/protocolValues/chat";
 
 type ChangeDomain = ChangeEntry["domain"];
 
-const SHOWN = {
-  file: true,
-  memory: true,
-  email: true,
-  calendar: true,
-  document: true,
-  automation: true,
-  task: true,
-  space: true,
-  proposal: true,
-  other: true,
-  session: false,
-  resource: false,
-  command: false,
-  browser: false,
-  app: false
-} as const satisfies Record<ChangeDomain, boolean>;
+export const CHANGED_DOMAIN = {
+  task: "task",
+  proposal: "proposal",
+  space: "space",
+  automation: "automation",
+  file: "file",
+  memory: "memory",
+  email: "email",
+  calendar: "calendar",
+  document: "document",
+  other: "other"
+} as const satisfies Record<string, ChangeDomain>;
 
-export type ChangedDomain = {
-  [K in ChangeDomain]: (typeof SHOWN)[K] extends true ? K : never;
-}[ChangeDomain];
+export type ChangedDomain = (typeof CHANGED_DOMAIN)[keyof typeof CHANGED_DOMAIN];
 
-type ChangeMade = "created" | "edited";
+const SHOWN_DOMAINS: ReadonlySet<ChangeDomain> = new Set(Object.values(CHANGED_DOMAIN));
+
+export const CHANGE_MADE = { created: "created", edited: "edited" } as const;
+type ChangeMade = (typeof CHANGE_MADE)[keyof typeof CHANGE_MADE];
+
+export const CHANGE_OPEN_KIND = { app: "app", web: "web", file: "file" } as const;
 
 export type ChangeOpen =
-  | { readonly kind: "file"; readonly path: string }
-  | { readonly kind: "app"; readonly destination: AppDestinationRef }
-  | { readonly kind: "web"; readonly url: string };
+  | { readonly kind: typeof CHANGE_OPEN_KIND.file; readonly path: string }
+  | { readonly kind: typeof CHANGE_OPEN_KIND.app; readonly destination: AppDestinationRef }
+  | { readonly kind: typeof CHANGE_OPEN_KIND.web; readonly url: string };
 
 export interface PeekChange {
   readonly ref: string;
@@ -45,7 +44,7 @@ export interface PeekChange {
 }
 
 function isShown(domain: ChangeDomain): domain is ChangedDomain {
-  return SHOWN[domain];
+  return SHOWN_DOMAINS.has(domain);
 }
 
 function evidenceOf(item: ActivityItem): readonly ChangeEvidence[] {
@@ -66,7 +65,7 @@ function described(
   entry: ChangeEntry & { readonly domain: ChangedDomain }
 ): Omit<PeekChange, "made"> | null {
   const linked = hrefOpen(entry.href);
-  if (entry.domain === "file") {
+  if (entry.domain === CHANGED_DOMAIN.file) {
     const path = parseLocalFileHref(entry.resource_ref);
     if (path === null) return null;
     const place = filePlace(path);
@@ -92,14 +91,17 @@ export function peekChanges(steps: readonly ActivityItem[]): readonly PeekChange
   const rows = new Map<string, PeekChange>();
   for (const evidence of steps.flatMap(evidenceOf)) {
     for (const entry of evidence.entries) {
-      if (entry.outcome !== "applied") continue;
+      if (entry.outcome !== CHANGE_ENTRY_OUTCOME.applied) continue;
       const { domain } = entry;
       if (!isShown(domain)) continue;
       const row = described({ ...entry, domain });
       if (row === null) continue;
       const first = rows.get(row.ref);
       const made: ChangeMade =
-        first?.made ?? (entry.before.kind === "absent" ? "created" : "edited");
+        first?.made ??
+        (entry.before.kind === CHANGE_ENTRY_VERSION_KIND.absent
+          ? CHANGE_MADE.created
+          : CHANGE_MADE.edited);
       rows.set(row.ref, { ...row, made });
     }
   }

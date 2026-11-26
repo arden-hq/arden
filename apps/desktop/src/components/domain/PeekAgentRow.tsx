@@ -11,11 +11,21 @@ import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
 import type { BackgroundAgent } from "@/stores";
 import { openAgentChat } from "@/actions/agentChat";
 import { PeekRowLine } from "@/components/domain/PeekRowLine";
+import { BACKGROUND_AGENT_STATUS } from "@/stores/activity-types";
+import { KEY } from "@/lib/dom/keys";
 
 export interface RowStop {
-  readonly state: "idle" | "pending" | "sent" | "failed";
+  readonly state: RowStopState;
   readonly run: () => void;
 }
+
+const ROW_STOP_STATE = {
+  idle: "idle",
+  pending: "pending",
+  sent: "sent",
+  failed: "failed"
+} as const;
+type RowStopState = (typeof ROW_STOP_STATE)[keyof typeof ROW_STOP_STATE];
 
 export function PeekAgentRow({
   agent,
@@ -27,12 +37,12 @@ export function PeekAgentRow({
   onOpen?: (() => void) | undefined;
 }): React.JSX.Element {
   const running = isActiveAgentStatus(agent.status);
-  const failed = agent.status === "failed";
+  const failed = agent.status === BACKGROUND_AGENT_STATUS.failed;
   const progress = useSessionLiveStatus({
     sessionId: agent.childSessionId,
     runId: running ? (agent.activeRunId ?? null) : null
   });
-  const canStop = agent.status === "running" && !!agent.childSessionId;
+  const canStop = agent.status === BACKGROUND_AGENT_STATUS.running && !!agent.childSessionId;
   const now = useTimeTicker(running ? 1_000 : null);
 
   const startedAt = progress.startedAt ? Date.parse(progress.startedAt) : undefined;
@@ -41,7 +51,8 @@ export function PeekAgentRow({
   const open = () => (onOpen ? onOpen() : openAgentChat(agent));
   const press = (event: React.MouseEvent) => {
     event.stopPropagation();
-    if (stop.state === "pending" || stop.state === "sent" || !canStop) return;
+    if (stop.state === ROW_STOP_STATE.pending || stop.state === ROW_STOP_STATE.sent || !canStop)
+      return;
     stop.run();
   };
 
@@ -51,7 +62,10 @@ export function PeekAgentRow({
       tabIndex={0}
       onClick={open}
       onKeyDown={(event) => {
-        if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " "))
+        if (
+          event.target === event.currentTarget &&
+          (event.key === KEY.enter || event.key === KEY.space)
+        )
           open();
       }}
       reveal
@@ -67,9 +81,11 @@ export function PeekAgentRow({
               {canStop && (
                 <button
                   type="button"
-                  aria-label={stop.state === "failed" ? "Retry Stop" : "Stop agent"}
-                  title={stop.state === "failed" ? "Retry Stop" : "Stop agent"}
-                  disabled={stop.state === "pending" || stop.state === "sent"}
+                  aria-label={stop.state === ROW_STOP_STATE.failed ? "Retry Stop" : "Stop agent"}
+                  title={stop.state === ROW_STOP_STATE.failed ? "Retry Stop" : "Stop agent"}
+                  disabled={
+                    stop.state === ROW_STOP_STATE.pending || stop.state === ROW_STOP_STATE.sent
+                  }
                   onClick={press}
                   data-reveal
                   className="absolute inset-0 grid place-items-center rounded-mark text-muted hover:text-bad"
@@ -91,7 +107,7 @@ export function PeekAgentRow({
         title={agent.command}
       >
         {agent.command}
-        {stop.state === "failed" && canStop ? (
+        {stop.state === ROW_STOP_STATE.failed && canStop ? (
           <PeekRowLine text="Stop failed. Retry" tone="bad" />
         ) : (
           progress.line && <PeekRowLine text={progress.line} tone="muted" title={progress.line} />
@@ -112,7 +128,8 @@ const STATUS_WORD: Record<BackgroundAgent["status"], string> = {
 };
 
 function StateMark({ status }: { status: BackgroundAgent["status"] }) {
-  if (status === "completed") return <CheckCircle2 size={ICON.XS} aria-hidden />;
-  if (status === "failed") return <AlertCircle size={ICON.XS} aria-hidden />;
+  if (status === BACKGROUND_AGENT_STATUS.completed)
+    return <CheckCircle2 size={ICON.XS} aria-hidden />;
+  if (status === BACKGROUND_AGENT_STATUS.failed) return <AlertCircle size={ICON.XS} aria-hidden />;
   return <Minus size={ICON.XS} aria-hidden />;
 }

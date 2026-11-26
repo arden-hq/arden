@@ -10,8 +10,6 @@ import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
 const DRAG_THRESHOLD_PX = 4;
 const ms = (seconds: number) => Math.round(seconds * 1000);
 
-/** The collapsed sidebar's card: it holds what it is given, sits where it is
-    docked, and can be dragged to either edge. */
 export function SidebarCard({
   collapsed,
   dock,

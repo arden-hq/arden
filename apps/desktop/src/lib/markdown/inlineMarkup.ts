@@ -1,13 +1,42 @@
 import { stripCitationMarkers } from "@arden-hq/protocol/chat";
 import { markdownUrlTransform } from "@/lib/navigation/appDestination";
 
-export type InlineNode =
-  | { readonly kind: "text"; readonly text: string }
-  | { readonly kind: "code"; readonly text: string }
-  | { readonly kind: "strong"; readonly children: readonly InlineNode[] }
-  | { readonly kind: "em"; readonly children: readonly InlineNode[] }
-  | { readonly kind: "link"; readonly href: string; readonly children: readonly InlineNode[] };
+export const INLINE_NODE_KIND = {
+  code: "code",
+  em: "em",
+  link: "link",
+  strong: "strong",
+  text: "text"
+} as const;
 
+type Kind = typeof INLINE_NODE_KIND;
+
+export type InlineNode =
+  | { readonly kind: Kind["text"]; readonly text: string }
+  | { readonly kind: Kind["code"]; readonly text: string }
+  | { readonly kind: Kind["strong"]; readonly children: readonly InlineNode[] }
+  | { readonly kind: Kind["em"]; readonly children: readonly InlineNode[] }
+  | {
+      readonly kind: Kind["link"];
+      readonly href: string;
+      readonly children: readonly InlineNode[];
+    };
+
+const INLINE_MARKUP_CHAR = {
+  backslash: "\\",
+  backtick: "`",
+  openBracket: "[",
+  closeBracket: "]",
+  openParen: "(",
+  closeParen: ")",
+  lessThan: "<",
+  star: "*",
+  underscore: "_",
+  tilde: "~",
+  h: "h",
+  upperH: "H"
+} as const;
+type InlineMarkupChar = (typeof INLINE_MARKUP_CHAR)[keyof typeof INLINE_MARKUP_CHAR];
 const ESCAPABLE = /[\\`*_{}[\]()#+\-.!|~<>:"']/;
 const BARE_URL = /^https?:\/\/[^\s<>]+/;
 const URL_TRAIL = /[.,;:!?'"]+$/;
@@ -25,7 +54,9 @@ export function parseInline(source: string): readonly InlineNode[] {
 function inlinePlainText(nodes: readonly InlineNode[]): string {
   return nodes
     .map((node) =>
-      node.kind === "text" || node.kind === "code" ? node.text : inlinePlainText(node.children)
+      node.kind === INLINE_NODE_KIND.text || node.kind === INLINE_NODE_KIND.code
+        ? node.text
+        : inlinePlainText(node.children)
     )
     .join("");
 }
@@ -45,7 +76,7 @@ function take(nodes: readonly InlineNode[], budget: number): InlineNode[] {
   let left = budget;
   for (const node of nodes) {
     if (left <= 0) break;
-    if (node.kind === "text" || node.kind === "code") {
+    if (node.kind === INLINE_NODE_KIND.text || node.kind === INLINE_NODE_KIND.code) {
       const text = node.text.slice(0, left);
       left -= text.length;
       out.push({ ...node, text });
@@ -60,7 +91,7 @@ function take(nodes: readonly InlineNode[], budget: number): InlineNode[] {
 
 function trimTrailingSpace(nodes: InlineNode[]): InlineNode[] {
   const last = nodes.at(-1);
-  if (last?.kind !== "text") return nodes;
+  if (last?.kind !== INLINE_NODE_KIND.text) return nodes;
   const text = last.text.trimEnd();
   return text.length === 0 ? nodes.slice(0, -1) : [...nodes.slice(0, -1), { kind: "text", text }];
 }
@@ -77,16 +108,19 @@ function parseRun(source: string, links: boolean): InlineNode[] {
     const char = source[index] ?? "";
     const rest = source.slice(index);
 
-    if (char === "\\" && ESCAPABLE.test(source[index + 1] ?? "")) {
+    if (char === INLINE_MARKUP_CHAR.backslash && ESCAPABLE.test(source[index + 1] ?? "")) {
       text += source[index + 1];
       index += 2;
       continue;
     }
 
-    if (char === "`") {
-      const fence = /^`+/.exec(rest)?.[0] ?? "`";
+    if (char === INLINE_MARKUP_CHAR.backtick) {
+      const fence = /^`+/.exec(rest)?.[0] ?? INLINE_MARKUP_CHAR.backtick;
       const close = source.indexOf(fence, index + fence.length);
-      if (close > index + fence.length - 1 && source[close + fence.length] !== "`") {
+      if (
+        close > index + fence.length - 1 &&
+        source[close + fence.length] !== INLINE_MARKUP_CHAR.backtick
+      ) {
         const body = source.slice(index + fence.length, close);
         if (body.trim().length > 0) {
           flush();
@@ -100,7 +134,7 @@ function parseRun(source: string, links: boolean): InlineNode[] {
       continue;
     }
 
-    if (links && char === "[") {
+    if (links && char === INLINE_MARKUP_CHAR.openBracket) {
       const link = readLink(source, index);
       if (link !== null) {
         flush();
@@ -113,7 +147,7 @@ function parseRun(source: string, links: boolean): InlineNode[] {
       }
     }
 
-    if (links && char === "<") {
+    if (links && char === INLINE_MARKUP_CHAR.lessThan) {
       const auto = /^<((?:https?|mailto|arden):[^\s<>]+)>/.exec(rest);
       const href = auto?.[1] === undefined ? null : safeHref(auto[1]);
       if (auto !== null && href !== null) {
@@ -124,7 +158,11 @@ function parseRun(source: string, links: boolean): InlineNode[] {
       }
     }
 
-    if (links && (char === "h" || char === "H") && wordStart(source, index)) {
+    if (
+      links &&
+      (char === INLINE_MARKUP_CHAR.h || char === INLINE_MARKUP_CHAR.upperH) &&
+      wordStart(source, index)
+    ) {
       const bare = BARE_URL.exec(rest)?.[0].replace(URL_TRAIL, "");
       const href = bare === undefined ? null : safeHref(balanceParens(bare));
       if (href !== null) {
@@ -135,12 +173,16 @@ function parseRun(source: string, links: boolean): InlineNode[] {
       }
     }
 
-    if (char === "*" || char === "_" || char === "~") {
+    if (
+      char === INLINE_MARKUP_CHAR.star ||
+      char === INLINE_MARKUP_CHAR.underscore ||
+      char === INLINE_MARKUP_CHAR.tilde
+    ) {
       const span = readEmphasis(source, index);
       if (span !== null) {
         flush();
         const children = parseRun(span.inner, links);
-        if (span.kind === "del") out.push(...children);
+        if (span.kind === EMPHASIS_KIND.del) out.push(...children);
         else out.push({ kind: span.kind, children });
         index = span.end;
         continue;
@@ -162,9 +204,19 @@ function readLink(
   source: string,
   start: number
 ): { readonly label: string; readonly href: string; readonly end: number } | null {
-  const labelEnd = balanced(source, start, "[", "]");
-  if (labelEnd === null || source[labelEnd + 1] !== "(") return null;
-  const hrefEnd = balanced(source, labelEnd + 1, "(", ")");
+  const labelEnd = balanced(
+    source,
+    start,
+    INLINE_MARKUP_CHAR.openBracket,
+    INLINE_MARKUP_CHAR.closeBracket
+  );
+  if (labelEnd === null || source[labelEnd + 1] !== INLINE_MARKUP_CHAR.openParen) return null;
+  const hrefEnd = balanced(
+    source,
+    labelEnd + 1,
+    INLINE_MARKUP_CHAR.openParen,
+    INLINE_MARKUP_CHAR.closeParen
+  );
   if (hrefEnd === null) return null;
   const label = source.slice(start + 1, labelEnd);
   if (label.trim().length === 0) return null;
@@ -174,11 +226,16 @@ function readLink(
   return { label, href, end: hrefEnd + 1 };
 }
 
-function balanced(source: string, start: number, open: string, close: string): number | null {
+function balanced(
+  source: string,
+  start: number,
+  open: InlineMarkupChar,
+  close: InlineMarkupChar
+): number | null {
   let depth = 0;
   for (let index = start; index < source.length; index += 1) {
     const char = source[index];
-    if (char === "\\") {
+    if (char === INLINE_MARKUP_CHAR.backslash) {
       index += 1;
       continue;
     }
@@ -191,7 +248,8 @@ function balanced(source: string, start: number, open: string, close: string): n
   return null;
 }
 
-type EmphasisKind = "strong" | "em" | "del";
+const EMPHASIS_KIND = { strong: "strong", em: "em", del: "del" } as const;
+type EmphasisKind = (typeof EMPHASIS_KIND)[keyof typeof EMPHASIS_KIND];
 
 function readEmphasis(
   source: string,
@@ -199,12 +257,13 @@ function readEmphasis(
 ): { readonly kind: EmphasisKind; readonly inner: string; readonly end: number } | null {
   const char = source[start] ?? "";
   const run = /^([*_~])\1*/.exec(source.slice(start))?.[0] ?? "";
-  const width = char === "~" ? 2 : Math.min(run.length, 2);
-  if (char === "~" && run.length < 2) return null;
+  const width = char === INLINE_MARKUP_CHAR.tilde ? 2 : Math.min(run.length, 2);
+  if (char === INLINE_MARKUP_CHAR.tilde && run.length < 2) return null;
   const marker = char.repeat(width);
   const after = source[start + width] ?? "";
   if (after === "" || /\s/.test(after)) return null;
-  if (char === "_" && /[A-Za-z0-9]/.test(source[start - 1] ?? "")) return null;
+  if (char === INLINE_MARKUP_CHAR.underscore && /[A-Za-z0-9]/.test(source[start - 1] ?? ""))
+    return null;
   let search = start + width + 1;
   while (search <= source.length) {
     const close = source.indexOf(marker, search);
@@ -213,9 +272,9 @@ function readEmphasis(
     const next = source[close + width] ?? "";
     const closes =
       !/\s/.test(before) &&
-      before !== "\\" &&
+      before !== INLINE_MARKUP_CHAR.backslash &&
       next !== char &&
-      !(char === "_" && /[A-Za-z0-9]/.test(next));
+      !(char === INLINE_MARKUP_CHAR.underscore && /[A-Za-z0-9]/.test(next));
     if (closes) {
       return {
         kind: emphasisKind(char, width),
@@ -229,8 +288,8 @@ function readEmphasis(
 }
 
 function emphasisKind(char: string, width: number): EmphasisKind {
-  if (char === "~") return "del";
-  return width === 2 ? "strong" : "em";
+  if (char === INLINE_MARKUP_CHAR.tilde) return EMPHASIS_KIND.del;
+  return width === 2 ? EMPHASIS_KIND.strong : EMPHASIS_KIND.em;
 }
 
 function wordStart(source: string, index: number): boolean {
@@ -262,9 +321,9 @@ function merge(nodes: readonly InlineNode[]): InlineNode[] {
   const out: InlineNode[] = [];
   for (const node of nodes) {
     const last = out.at(-1);
-    if (node.kind === "text" && last?.kind === "text") {
+    if (node.kind === INLINE_NODE_KIND.text && last?.kind === INLINE_NODE_KIND.text) {
       out[out.length - 1] = { kind: "text", text: last.text + node.text };
-    } else if (node.kind === "text" && node.text.length === 0) {
+    } else if (node.kind === INLINE_NODE_KIND.text && node.text.length === 0) {
       continue;
     } else {
       out.push(node);

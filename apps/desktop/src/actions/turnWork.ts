@@ -5,6 +5,7 @@ import { getState, type UiMessage } from "@/stores";
 import type { TurnWorkRequestState } from "@/stores/message-types";
 import { appendTurnWorkPage, selectTurnWork } from "@/stores/turn-work";
 import { userErrorText } from "@/lib/format/userErrorText";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 const TURN_WORK_PAGE_LIMIT = 100;
 
@@ -90,7 +91,7 @@ export async function loadTurnWork(turnId: string): Promise<void> {
 export async function retryTurnWork(turnId: string): Promise<void> {
   const state = getState();
   const failed = selectTurnWork(state, turnId).request;
-  if (failed?.phase !== "failed") return;
+  if (failed?.phase !== LOAD_PHASE.failed) return;
   await requestPage(turnId, {
     sessionId: failed.sessionId,
     visit: failed.visit,

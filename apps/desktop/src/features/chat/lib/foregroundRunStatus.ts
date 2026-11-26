@@ -1,3 +1,4 @@
+import { ASSISTANT_TEXT_PHASE } from "@/lib/protocolValues/chat";
 import { UI_ROLE } from "@/stores/message-types";
 import type { State, UiMessage } from "@/stores";
 
@@ -32,7 +33,7 @@ export function isAnsweringMessage(message: UiMessage | undefined): boolean {
   return (
     message?.role === UI_ROLE.assistant &&
     message.content.trim().length > 0 &&
-    message.assistantPhase !== "commentary" &&
-    (message.turn?.endedAt == null || message.assistantPhase === "final_answer")
+    message.assistantPhase !== ASSISTANT_TEXT_PHASE.commentary &&
+    (message.turn?.endedAt == null || message.assistantPhase === ASSISTANT_TEXT_PHASE.finalAnswer)
   );
 }

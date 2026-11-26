@@ -18,6 +18,7 @@ import {
   navigateToQuestion,
   navigateToRun
 } from "@/actions/navigation";
+import { INBOX_ITEM_SOURCE } from "@/lib/protocolValues/inbox";
 
 export async function markInboxRead(keys: string[] | null): Promise<void> {
   const s = getState();
@@ -74,25 +75,25 @@ async function runExists(runId: string): Promise<boolean> {
 export async function openInboxItem(item: InboxItem): Promise<void> {
   void markInboxRead([item.key]);
   switch (item.source) {
-    case "question":
+    case INBOX_ITEM_SOURCE.question:
       await navigateToQuestion(item.question);
       return;
-    case "blocked_task":
+    case INBOX_ITEM_SOURCE.blockedTask:
       openTaskPeek(item.item_id);
       return;
-    case "approval":
+    case INBOX_ITEM_SOURCE.approval:
       await openRunApprovalAt(item);
       return;
-    case "failure":
+    case INBOX_ITEM_SOURCE.failure:
       if (item.run_id) await navigateToRun(item.run_id, { position: "latest" });
       else if (item.automation_task_id)
         await navigateToAutomationTarget(item.automation_task_id, { run: "latest" });
       return;
-    case "incident":
+    case INBOX_ITEM_SOURCE.incident:
       if (await runExists(item.source_run_id))
         await navigateToRun(item.source_run_id, { position: "latest" });
       return;
-    case "plan_limit":
+    case INBOX_ITEM_SOURCE.planLimit:
       useStore.getState().openPanel({ panel: "settings", tab: "usage" });
       return;
   }

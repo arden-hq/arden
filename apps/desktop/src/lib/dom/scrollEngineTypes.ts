@@ -10,15 +10,18 @@ export interface LandCommand {
   readonly find?: ScrollAnchor["find"];
   readonly align: "start" | "center";
   readonly focus?: boolean | undefined;
-  readonly motion: "instant" | "glide";
+  readonly motion: ScrollCommandMotion;
   readonly onSettled?: (() => void) | undefined;
   readonly onInterrupted?: (() => void) | undefined;
   readonly onUnavailable?: (() => void) | undefined;
   readonly opening?: boolean | undefined;
 }
 
+export const SCROLL_COMMAND_MOTION = { instant: "instant", glide: "glide" } as const;
+type ScrollCommandMotion = (typeof SCROLL_COMMAND_MOTION)[keyof typeof SCROLL_COMMAND_MOTION];
+
 export interface FollowCommand {
-  readonly motion: "instant" | "glide";
+  readonly motion: ScrollCommandMotion;
 }
 
 export interface ScrollWindowPort {
@@ -58,8 +61,11 @@ export interface ScrollEngine {
 
 export interface Landing {
   readonly command: LandCommand;
-  reached: "none" | "key" | "target";
+  reached: LandingReached;
 }
+
+export const LANDING_REACHED = { none: "none", key: "key", target: "target" } as const;
+type LandingReached = (typeof LANDING_REACHED)[keyof typeof LANDING_REACHED];
 
 export interface Gliding {
   state: Glide;

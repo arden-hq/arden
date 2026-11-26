@@ -20,7 +20,8 @@ import {
 } from "@/features/settings/components/SettingsPage";
 import { restoreModelScope } from "@/actions/server";
 import { serverConfigRemote } from "@/stores/server-lists";
-import { useAutosave } from "@/features/settings/lib/useAutosave";
+import { useAutosave, AUTOSAVE_STATUS_KIND } from "@/features/settings/lib/useAutosave";
+import { SLIDER_UNIT } from "@/components/ui/sliderGeometry";
 
 const ADVANCED_KEYS = [
   "maxAgentDepth",
@@ -39,7 +40,7 @@ export function AdvancedTab(): React.JSX.Element {
     load: getIntelligenceSettingsApi,
     save: updateIntelligenceSettingsApi
   });
-  if (settings.status.kind === "unavailable") {
+  if (settings.status.kind === AUTOSAVE_STATUS_KIND.unavailable) {
     return (
       <SettingsError
         title="Couldn’t load advanced settings"
@@ -102,7 +103,7 @@ export function AdvancedTab(): React.JSX.Element {
                   value={draft.maxConcurrentAgents}
                   min={1}
                   max={10}
-                  unit="count"
+                  unit={SLIDER_UNIT.count}
                   onChange={(maxConcurrentAgents) => settings.edit({ maxConcurrentAgents })}
                 />
               )
@@ -123,7 +124,7 @@ export function AdvancedTab(): React.JSX.Element {
                   value={draft.maxConcurrentWorkers}
                   min={1}
                   max={32}
-                  unit="count"
+                  unit={SLIDER_UNIT.count}
                   onChange={(maxConcurrentWorkers) => settings.edit({ maxConcurrentWorkers })}
                 />
               )
@@ -145,7 +146,7 @@ export function AdvancedTab(): React.JSX.Element {
                   min={10}
                   max={100}
                   step={5}
-                  unit="percent"
+                  unit={SLIDER_UNIT.percent}
                   onChange={(percent) => settings.edit({ compactionThreshold: percent / 100 })}
                 />
               )
@@ -163,7 +164,7 @@ export function AdvancedTab(): React.JSX.Element {
                   min={5}
                   max={100}
                   step={5}
-                  unit="percent"
+                  unit={SLIDER_UNIT.percent}
                   onChange={(percent) => settings.edit({ compactionKeepRatio: percent / 100 })}
                 />
               )

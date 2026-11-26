@@ -2,10 +2,6 @@ import { CHAT_JUMP_WASH_MS } from "@/actions/messageJump";
 import { cubicBezierCss, EASE_OUT, MOTION } from "@/lib/motion/tokens";
 import { reduceMotion } from "@/lib/motion/reduceMotion";
 
-/** The words a reply quotes, found again inside the rendered original.
- *  Text nodes are walked as one string so an excerpt that crosses a bold
- *  or a link still matches; the CSS Custom Highlight API paints it without
- *  touching the DOM. Browsers without the API get the message wash alone. */
 function rangeOfText(container: Element, text: string): Range | null {
   const needle = text.replace(/\s+/g, " ").trim();
   if (needle.length === 0) return null;

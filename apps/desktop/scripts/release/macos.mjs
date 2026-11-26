@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync, realpathSync } from "node:fs";
@@ -126,7 +125,6 @@ const notaryArgs = (auth) =>
     ? ["--keychain-profile", auth.profile]
     : ["--key", auth.path, "--key-id", auth.id, "--issuer", auth.issuer];
 
-/** The variables electron-builder's notarize step reads for each kind. */
 const notaryEnv = (auth) =>
   auth.kind === "profile"
     ? { APPLE_KEYCHAIN_PROFILE: auth.profile }
@@ -139,9 +137,6 @@ export function assertReleaseTag({ tag, version }) {
     );
 }
 
-/** electron-builder's own YAML reader. Bun's isolated install links only direct
- *  dependencies into apps/desktop/node_modules, so it is found through
- *  electron-builder → app-builder-lib, not beside them. */
 function builderYaml(desktop) {
   const builder = realpathSync(path.join(desktop, "node_modules/electron-builder/package.json"));
   const library = createRequire(builder).resolve("app-builder-lib/package.json");
@@ -182,12 +177,6 @@ export async function archiveSource({ ref, destination, sourceRepository = repos
   return { source, commit };
 }
 
-/**
- * Programs that sit loose in Resources: the llama.cpp helper and its dylibs (they ship ad-hoc
- * signed) and the app's own compiled helpers. electron-builder re-signs them with the rest of
- * Contents, but `--deep` does not reach loose Mach-O files there, so each one is checked here:
- * our team and the hardened runtime.
- */
 async function verifyLooseSignatures(app) {
   const resources = path.join(app, "Contents", "Resources");
   const llama = (await readdir(path.join(resources, "server", "llama"))).filter(
@@ -212,7 +201,6 @@ async function verifyLooseSignatures(app) {
       );
     }
   }
-  // arden-apple reads Calendar, Reminders and Contacts itself, so it carries those entitlements.
   const entitlements = spawnSync(
     "codesign",
     ["-d", "--entitlements", "-", "--xml", path.join(resources, "native", "arden-apple")],
@@ -235,21 +223,10 @@ async function verifyApple(app) {
   run("spctl", ["--assess", "--type", "execute", "--verbose=2", app]);
 }
 
-/**
- * Touch ID passkeys in the browser (electron/browser-passkeys.cjs) need the
- * `keychain-access-groups` entitlement, which macOS accepts only with a
- * Developer ID provisioning profile for com.arden.desktop; an app signed with
- * it and no profile does not launch. The profile lives in the repository
- * (electron/signing/; it holds no private key, only the team, the App ID and
- * the certificate's public part). The entitlements are the app's own plus the
- * three the profile grants.
- */
 async function passkeySigning({ desktop, temporary }) {
   const profile = path.join(desktop, "electron/signing/arden-developer-id.provisionprofile");
   if (!KEYCHAIN_ACCESS_GROUP.startsWith(`${team}.`))
     throw new Error("The passkey keychain group must belong to the signing team");
-  // A profile that does not grant these, or has expired, signs an app macOS
-  // refuses to launch: refuse it here, before anything is built or notarized.
   const granted = JSON.parse(
     capture("/bin/sh", [
       "-c",
@@ -392,9 +369,6 @@ async function build({ ref, profile, output, tag }) {
     );
     for (const app of ["slack", "github"])
       run("node", [`scripts/stage-${app}-oauth.mjs`, "--required"], { cwd: desktop, env });
-    // The archived source has no .engine. A release builds the pinned engine fresh from GitHub, in
-    // its own folder: the machine's shared copy could have been edited. A tag from before
-    // .engine-pin took the engine from npm and has nothing to sync.
     const pinned = existsSync(path.join(source, ".engine-pin"));
     const engineEnv = { ...env, ARDEN_ENGINE_CACHE: path.join(temporary, "engine") };
     if (pinned) run("node", ["tooling/engine-source.mjs", "sync"], { cwd: source, env: engineEnv });
@@ -523,7 +497,6 @@ export function stagePlan(version) {
 
 /**
  * @param {{ version: string, liveBeta: string | undefined }} input
- *   liveBeta: what `mac/beta/beta-mac.yml` offers now, undefined when there is none
  * @returns {ReadonlyArray<"latest" | "beta">}
  */
 export function publishChannels({ version, liveBeta }) {

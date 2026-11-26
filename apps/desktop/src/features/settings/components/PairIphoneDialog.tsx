@@ -16,6 +16,7 @@ import { reportActionFailure } from "@/lib/format/actionFailure";
 import { showNotice } from "@/lib/toast/toast";
 import { PageModal } from "@/components/ui/PageModal";
 import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
+import { APPROVAL_DECISION } from "@/domain/approval/approvalDecision";
 
 const POLL_MS = 1_000;
 const REFRESH_BEFORE_MS = 30_000;
@@ -160,8 +161,8 @@ function PairStep({
           focusDecision="always_allow"
           disabled={busy}
           onDecision={(decision) => {
-            if (decision === "always_allow") decide(true);
-            if (decision === "reject") decide(false);
+            if (decision === APPROVAL_DECISION.alwaysAllow) decide(true);
+            if (decision === APPROVAL_DECISION.reject) decide(false);
           }}
         />
       </>

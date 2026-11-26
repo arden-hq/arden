@@ -1,26 +1,36 @@
 import { traceChatScrollWrite } from "@/lib/dom/chatOpenPerformance";
-import { observeScrollIntent, type ScrollIntent } from "@/lib/dom/scrollIntent";
+import {
+  observeScrollIntent,
+  type ScrollIntent,
+  SCROLL_INTENT_KIND,
+  SCROLL_INTENT_DIRECTION
+} from "@/lib/dom/scrollIntent";
 import { scrollTailTop } from "@/lib/dom/scrollTail";
 import {
   glideStep,
-  landingEdgePx,
   nextScrollMode,
   plannedScrollTop,
   type ScrollAnchor,
   type ScrollEvent,
-  type ScrollMode
+  type ScrollMode,
+  SCROLL_MODE_KIND
 } from "@/lib/dom/scrollPlan";
-import { anchorTopOf as anchorTopFor, captureAnchor } from "@/lib/dom/scrollAnchor";
+import {
+  anchorTopOf as anchorTopFor,
+  captureAnchor,
+  landingAnchor,
+  type AnchorEdge
+} from "@/lib/dom/scrollAnchor";
 import type {
   FollowCommand,
   Gliding,
   Landing,
-  LandCommand,
   ScrollEngine,
   ScrollInset,
   ScrollView,
   ScrollWindowPort
 } from "@/lib/dom/scrollEngineTypes";
+import { LANDING_REACHED, SCROLL_COMMAND_MOTION } from "@/lib/dom/scrollEngineTypes";
 
 const NEAR_TAIL_PX = 70;
 
@@ -83,9 +93,9 @@ export function createScrollEngine({
     if (!element || element.clientHeight === 0) return;
     const reached = resolveLanding(element);
     if (
-      mode.kind === "following" &&
+      mode.kind === SCROLL_MODE_KIND.following &&
       glide === undefined &&
-      followMotion === "glide" &&
+      followMotion === SCROLL_COMMAND_MOTION.glide &&
       !reducedMotion()
     ) {
       const anchorTop = followedAnchor && anchorTopOf(element, followedAnchor);
@@ -107,8 +117,9 @@ export function createScrollEngine({
     }
     const holding: ScrollMode =
       glide === undefined ? mode : { kind: "reading", anchor: glide.held };
-    const anchorTop = holding.kind === "reading" ? anchorTopOf(element, holding.anchor) : undefined;
-    if (holding.kind === "reading" && anchorTop === undefined) {
+    const anchorTop =
+      holding.kind === SCROLL_MODE_KIND.reading ? anchorTopOf(element, holding.anchor) : undefined;
+    if (holding.kind === SCROLL_MODE_KIND.reading && anchorTop === undefined) {
       const anchor = capture(element);
       if (glide === undefined) transition({ kind: "anchor-lost", anchor });
       else glide.held = anchor;
@@ -127,13 +138,13 @@ export function createScrollEngine({
 
   function resolveLanding(element: HTMLElement): boolean {
     const job = landing;
-    if (!job || job.reached === "target") return false;
+    if (!job || job.reached === LANDING_REACHED.target) return false;
     const command = job.command;
     const row = keyed(element, command.key);
     if (!row) return false;
     const target = command.find?.(content ?? element);
     if (command.find !== undefined && target === undefined) {
-      if (job.reached === "none") {
+      if (job.reached === LANDING_REACHED.none) {
         job.reached = "key";
         transition({ kind: "land", anchor: landingAnchor(element, command, row, undefined) });
       }
@@ -144,32 +155,11 @@ export function createScrollEngine({
       kind: "land",
       anchor: landingAnchor(element, command, target ?? row, command.find)
     });
-    if (command.motion === "glide" && !reducedMotion()) {
+    if (command.motion === SCROLL_COMMAND_MOTION.glide && !reducedMotion()) {
       startGlide(element);
       return false;
     }
     return true;
-  }
-
-  function landingAnchor(
-    element: HTMLElement,
-    command: LandCommand,
-    box: Element | Range,
-    find: LandCommand["find"]
-  ): ScrollAnchor {
-    const style = getComputedStyle(element);
-    return {
-      key: command.key,
-      innerId: undefined,
-      find,
-      edgePx: landingEdgePx({
-        align: command.align,
-        clientHeight: element.clientHeight,
-        clearancePx: Number.parseFloat(style.scrollPaddingTop) || 0,
-        bottomInsetPx: Number.parseFloat(style.getPropertyValue("--chat-bottom-h")) || 0,
-        targetHeightPx: box.getBoundingClientRect().height
-      })
-    };
   }
 
   function settle(): void {
@@ -194,7 +184,7 @@ export function createScrollEngine({
 
   function settleAtTail(element: HTMLElement): void {
     if (
-      mode.kind !== "reading" ||
+      mode.kind !== SCROLL_MODE_KIND.reading ||
       gesture ||
       pointer ||
       landing !== undefined ||
@@ -208,24 +198,26 @@ export function createScrollEngine({
 
   function moved(element: HTMLElement, flush: boolean): void {
     settleAtTail(element);
-    followedAnchor = mode.kind === "following" ? capture(element, "bottom") : undefined;
+    followedAnchor =
+      mode.kind === SCROLL_MODE_KIND.following ? capture(element, "bottom") : undefined;
     const keep: string[] = [];
     if (landing && landing.command.key !== undefined) keep.push(landing.command.key);
-    if (mode.kind === "reading" && mode.anchor.key !== undefined) keep.push(mode.anchor.key);
+    if (mode.kind === SCROLL_MODE_KIND.reading && mode.anchor.key !== undefined)
+      keep.push(mode.anchor.key);
     if (glide && glide.held.key !== undefined) keep.push(glide.held.key);
     port?.viewportMoved({ scroller: element, flush, keep });
     publish(element);
   }
 
   function publish(element: HTMLElement): void {
-    const following = mode.kind === "following";
+    const following = mode.kind === SCROLL_MODE_KIND.following;
     const nearTail = scrollTailTop(element) - element.scrollTop <= NEAR_TAIL_PX;
     if (view.following === following && view.nearTail === nearTail) return;
     view = { following, nearTail };
     for (const listener of listeners) listener();
   }
 
-  function capture(element: HTMLElement, at: "top" | "bottom" = "top"): ScrollAnchor {
+  function capture(element: HTMLElement, at?: AnchorEdge): ScrollAnchor {
     return captureAnchor(element, content ?? element, at);
   }
 
@@ -246,7 +238,7 @@ export function createScrollEngine({
 
   function startGlide(element: HTMLElement): void {
     stopGlide();
-    const anchor = mode.kind === "following" ? followedAnchor : undefined;
+    const anchor = mode.kind === SCROLL_MODE_KIND.following ? followedAnchor : undefined;
     const position = anchor && anchorTopOf(element, anchor);
     glide = {
       state: { velocity: 0 },
@@ -255,7 +247,7 @@ export function createScrollEngine({
       held:
         anchor && position !== undefined
           ? { ...anchor, edgePx: position - element.scrollTop }
-          : capture(element, mode.kind === "following" ? "bottom" : "top")
+          : capture(element, mode.kind === SCROLL_MODE_KIND.following ? "bottom" : "top")
     };
   }
 
@@ -275,10 +267,11 @@ export function createScrollEngine({
       scrollTop: element.scrollTop,
       scrollHeight: element.scrollHeight,
       clientHeight: element.clientHeight,
-      anchorTop: mode.kind === "reading" ? anchorTopOf(element, mode.anchor) : undefined
+      anchorTop:
+        mode.kind === SCROLL_MODE_KIND.reading ? anchorTopOf(element, mode.anchor) : undefined
     });
     const gap = target === undefined ? 0 : target - element.scrollTop;
-    const following = mode.kind === "following";
+    const following = mode.kind === SCROLL_MODE_KIND.following;
     const reach = following ? element.clientHeight / 2 : element.clientHeight;
     let arrived = target === undefined;
     if (target !== undefined && following && (gap < 0 || gap > reach)) {
@@ -299,7 +292,7 @@ export function createScrollEngine({
       const position = anchorTopOf(element, current.held);
       current.held =
         position === undefined
-          ? capture(element, mode.kind === "following" ? "bottom" : "top")
+          ? capture(element, mode.kind === SCROLL_MODE_KIND.following ? "bottom" : "top")
           : { ...current.held, edgePx: position - element.scrollTop };
       current.frame = requestAnimationFrame(tick);
     }
@@ -321,9 +314,11 @@ export function createScrollEngine({
 
   function intent(element: HTMLElement, event: ScrollIntent): void {
     if (
-      (event.kind === "wheel" || event.kind === "touch" || event.kind === "key") &&
-      event.direction !== "end" &&
-      (event.direction === "up"
+      (event.kind === SCROLL_INTENT_KIND.wheel ||
+        event.kind === SCROLL_INTENT_KIND.touch ||
+        event.kind === SCROLL_INTENT_KIND.key) &&
+      event.direction !== SCROLL_INTENT_DIRECTION.end &&
+      (event.direction === SCROLL_INTENT_DIRECTION.up
         ? element.scrollTop <= 0
         : scrollTailTop(element) - element.scrollTop <= 1)
     ) {
@@ -332,34 +327,34 @@ export function createScrollEngine({
       return;
     }
     switch (event.kind) {
-      case "wheel":
+      case SCROLL_INTENT_KIND.wheel:
         if (element.scrollHeight <= element.clientHeight) return;
         gesture = true;
         if (
-          event.direction === "up" ||
+          event.direction === SCROLL_INTENT_DIRECTION.up ||
           landing !== undefined ||
-          (glide !== undefined && mode.kind === "reading")
+          (glide !== undefined && mode.kind === SCROLL_MODE_KIND.reading)
         )
           interrupt();
         return;
-      case "key":
-        if (event.direction === "end") {
+      case SCROLL_INTENT_KIND.key:
+        if (event.direction === SCROLL_INTENT_DIRECTION.end) {
           follow({ motion: "instant" });
           return;
         }
         gesture = true;
         interrupt();
         return;
-      case "touch":
+      case SCROLL_INTENT_KIND.touch:
         gesture = true;
         interrupt();
         return;
-      case "pointer":
+      case SCROLL_INTENT_KIND.pointer:
         pointer = true;
         gesture = true;
         interrupt();
         return;
-      case "selection":
+      case SCROLL_INTENT_KIND.selection:
         interrupt();
         return;
     }
@@ -372,7 +367,7 @@ export function createScrollEngine({
     transition({ kind: "follow" });
     followMotion = command.motion;
     const element = scroller;
-    if (element && command.motion === "glide" && !reducedMotion()) {
+    if (element && command.motion === SCROLL_COMMAND_MOTION.glide && !reducedMotion()) {
       const gap = scrollTailTop(element) - element.scrollTop;
       if (gap >= 0 && gap <= element.clientHeight / 2) {
         startGlide(element);
@@ -407,7 +402,7 @@ export function createScrollEngine({
       }
       lastWrite = undefined;
       gesture = false;
-      if (mode.kind === "reading")
+      if (mode.kind === SCROLL_MODE_KIND.reading)
         transition({
           kind: "user-scroll",
           anchor: capture(node)

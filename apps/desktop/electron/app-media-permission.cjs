@@ -1,3 +1,5 @@
+const { ELECTRON_PERMISSION, MEDIA_TYPE } = require("./permission-values.cjs");
+
 /**
  * @param {{
  *   permission: string,
@@ -15,9 +17,9 @@ function allowsAppMicrophone({
   fromMainWindow,
   isAppDocument
 }) {
-  if (permission !== "media" || !fromMainWindow) return false;
+  if (permission !== ELECTRON_PERMISSION.media || !fromMainWindow) return false;
   if (mediaTypes === undefined || mediaTypes.length === 0) return false;
-  return mediaTypes.every((type) => type === "audio") && isAppDocument(requestingUrl);
+  return mediaTypes.every((type) => type === MEDIA_TYPE.audio) && isAppDocument(requestingUrl);
 }
 
 /**

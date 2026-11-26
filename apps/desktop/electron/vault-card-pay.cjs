@@ -1,41 +1,23 @@
-/**
- * Payments with a saved card: the owner's approval (Touch ID in this process), the window it opens
- * on one shop's tab, and the rule for typing a card into a payment frame (VAULT_RESEARCH 6a).
- *
- * One approval covers one checkout: after Touch ID succeeds, Arden may type that card's fields
- * on that tab for 10 minutes, or until the tab leaves the shop's address, whichever is first.
- * Nothing here is reachable from the engine: an approval is made only from the main window, and
- * the engine's broker has no operation that opens one.
- */
-
 const { cardTitle, isLoopbackHost, readAmount } = require("./vendor/std.cjs");
+const { URL_PROTOCOL } = require("./http-values.cjs");
+const { isStdReadOk } = require("./std-values.cjs");
 
-/** How long one approval lets Arden type the card on the shop's tab. */
+const TOUCH_ID_STANDIN = Object.freeze({ approve: "approve", deny: "deny" });
+
 const APPROVAL_WINDOW_MS = 10 * 60 * 1000;
 
-/**
- * Payment companies whose card frames Arden types into without asking. Each entry is a frame's
- * origin, with where it was confirmed. A frame from any other address needs the owner's
- * "Give your card to …?" card first.
- */
-const PAYMENT_FRAME_ORIGINS = new Set([
-  // Stripe Elements. Stripe's own loader, @stripe/stripe-js 7.10.0, loads from
-  // "https://js.stripe.com" and recognises its card frames ("__privateStripeFrame…") by that
-  // origin (bundled in ~/src/refs/codex-desktop-26.1013/app/webview/assets/pure-*.js).
-  "https://js.stripe.com"
-]);
+const STRIPE_ELEMENTS_FRAME_ORIGIN = "https://js.stripe.com";
+const PAYMENT_FRAME_ORIGINS = new Set([STRIPE_ELEMENTS_FRAME_ORIGIN]);
 
-/**
- * An origin a card may be typed on: https, or plain http on this Mac (localhost, 127.0.0.1, ::1),
- * which browsers also treat as secure. Returns the origin, or undefined.
- * @param {unknown} value
- */
+/** @param {unknown} value */
 function secureOrigin(value) {
   if (typeof value !== "string" || !URL.canParse(value)) return undefined;
   const url = new URL(value);
   if (url.origin !== value) return undefined;
-  if (url.protocol === "https:") return url.origin;
-  return url.protocol === "http:" && isLoopbackHost(url.hostname) ? url.origin : undefined;
+  if (url.protocol === URL_PROTOCOL.https) return url.origin;
+  return url.protocol === URL_PROTOCOL.http && isLoopbackHost(url.hostname)
+    ? url.origin
+    : undefined;
 }
 
 /**
@@ -47,8 +29,6 @@ function secureOrigin(value) {
  */
 
 /**
- * Whether a card field may be typed into the frame the focus is in. The facts come from the
- * frame's own private script world and from the browser, never from the shop's page.
  * @param {{
  *   shop: string,
  *   frameOrigin: unknown,
@@ -67,18 +47,12 @@ function frameDecision({ shop, frameOrigin, ancestors, allowed }) {
   return { kind: "ok", origin };
 }
 
-/** The fields that are secret: the agent never sees them, so they go to one place only. */
 const SECRET_FIELDS = new Set(["number", "security_code"]);
 
 /**
- * Where the fields of a checkout may go (VAULT_RESEARCH 6a): the number and the security code to
- * one place, the shop's page or frames of one address; the expiry and the name on the card to that
- * place or to the approved shop's own page (they are not secret: the agent reads them in
- * vault_list). A frame of any other address gets none of them. Cybersource Microform needs this:
- * number and code in its frames, the expiry an ordinary field on the shop's page.
- * @param {CardGrant} grant the approval; its `place` is the number's and code's place once fixed
+ * @param {CardGrant} grant
  * @param {{ field: CardFieldName, place: string }[]} fields
- * @returns {{ ok: true, place: string | undefined } | { ok: false }} the place of the number and code
+ * @returns {{ ok: true, place: string | undefined } | { ok: false }}
  */
 function cardPlaces(grant, fields) {
   const secret = new Set([
@@ -95,10 +69,6 @@ function cardPlaces(grant, fields) {
 }
 
 /**
- * The Touch ID the payments use: always the system's, except in a development run whose profile
- * main actually moved to a throwaway folder (`ephemeral-profile.cjs`), which may set
- * ARDEN_TOUCH_ID_STANDIN to "approve" or "deny" so the live check can answer the prompt. A
- * packaged app, the owner's own profile or a kept profile never gets the stand-in.
  * @param {{
  *   systemPreferences: Pick<import("electron").SystemPreferences, "canPromptTouchID" | "promptTouchID">,
  *   throwaway: boolean,
@@ -109,12 +79,12 @@ function cardPlaces(grant, fields) {
  */
 function touchIdFor({ systemPreferences, throwaway, env, log = () => {} }) {
   const answer = env.ARDEN_TOUCH_ID_STANDIN;
-  if (throwaway && (answer === "approve" || answer === "deny")) {
+  if (throwaway && (answer === TOUCH_ID_STANDIN.approve || answer === TOUCH_ID_STANDIN.deny)) {
     return {
       canPrompt: () => true,
       prompt: async (reason) => {
         log(`[arden vault] Touch ID stand-in (${answer}): ${reason}`);
-        if (answer === "deny") throw new Error("Touch ID was cancelled");
+        if (answer === TOUCH_ID_STANDIN.deny) throw new Error("Touch ID was cancelled");
       }
     };
   }
@@ -158,7 +128,6 @@ function createCardPayments({
   const watch = (guest) => {
     if (watched.has(guest)) return;
     watched.add(guest);
-    // Leaving the shop ends the approval; a page of the same shop keeps it.
     guest.on("did-navigate", (_event, url) => {
       const grant = grants.get(guest);
       if (grant === undefined) return;
@@ -168,8 +137,6 @@ function createCardPayments({
   };
 
   /**
-   * The owner pressed "Pay with Touch ID". Checks the card, the tab and the shop, prompts Touch ID
-   * with the shop and the amount, and only then opens the window on that tab.
    * @param {{ sessionId: unknown, tabRef: unknown, cardId: unknown, shop: unknown, amount: unknown, currency: unknown }} request
    * @returns {Promise<"approved">}
    */
@@ -182,7 +149,7 @@ function createCardPayments({
       typeof request.amount === "string" && typeof request.currency === "string"
         ? readAmount(request.amount, request.currency)
         : undefined;
-    if (amount === undefined || amount.kind !== "ok")
+    if (amount === undefined || !isStdReadOk(amount))
       throw new CardPaymentError("amount", "The amount is not readable");
     const card = (await cards.list()).find((saved) => saved.id === request.cardId);
     if (card === undefined) throw new CardPaymentError("no_card", "That card is not saved");
@@ -198,9 +165,12 @@ function createCardPayments({
     } catch {
       throw new CardPaymentError("cancelled", "Touch ID did not confirm");
     }
-    // The tab may have moved while the prompt was up.
-    const after = findTab(String(request.sessionId), String(request.tabRef));
-    if (after === undefined || after.guest !== tab.guest || after.origin !== shop)
+    const tabAfterPrompt = findTab(String(request.sessionId), String(request.tabRef));
+    if (
+      tabAfterPrompt === undefined ||
+      tabAfterPrompt.guest !== tab.guest ||
+      tabAfterPrompt.origin !== shop
+    )
       throw new CardPaymentError("shop", "The tab left the shop");
     watch(tab.guest);
     grants.set(tab.guest, {
@@ -215,11 +185,7 @@ function createCardPayments({
     return "approved";
   }
 
-  /**
-   * The approval open on this tab for this card, or undefined: none, another card, past its
-   * 10 minutes, or the tab is not on the shop.
-   * @param {import("electron").WebContents} guest @param {string} origin @param {string} cardId
-   */
+  /** @param {import("electron").WebContents} guest @param {string} origin @param {string} cardId */
   function grantFor(guest, origin, cardId) {
     const grant = grants.get(guest);
     if (grant === undefined) return undefined;
@@ -231,9 +197,6 @@ function createCardPayments({
   }
 
   /**
-   * The owner pressed "Allow once" on "Give your card to pay.example.com?": that frame address may
-   * get this card during the open approval only, and only when the focused card field of that
-   * tab really is in a frame from that address placed directly in the shop's page.
    * @param {{ sessionId: unknown, tabRef: unknown, cardId: unknown, frame: unknown }} request
    * @returns {Promise<"allowed">}
    */
@@ -261,9 +224,7 @@ function createCardPayments({
     approve,
     allowFrame,
     grantFor,
-    /** A card's number and security code, for the guarded fill in this process only. */
     resolveCard: (/** @type {string} */ id) => cards.resolve(id),
-    /** Whether the pay card can offer "Pay with Touch ID". */
     canPay: () => touchId.canPrompt()
   });
 }

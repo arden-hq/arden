@@ -8,7 +8,8 @@ import {
   encodeWav,
   readSpeechResult,
   SPEECH_SAMPLE_RATE,
-  type SpeechResult
+  type SpeechResult,
+  SPEECH_RESULT_KIND
 } from "@/lib/desktop/speech";
 import { renderDraft } from "@/features/chat/lib/mentionEditor";
 import { placeCaretAtEnd } from "@/lib/dom/caret";
@@ -19,7 +20,8 @@ import {
   dictationTold,
   reduceDictation,
   type DictationClip,
-  type DictationState
+  type DictationState,
+  DICTATION_STATE_KIND
 } from "@/features/chat/lib/dictation";
 import { registerDictationHost } from "@/features/chat/lib/dictationRequest";
 import { useEventListener } from "@/lib/react/useEventListener";
@@ -28,10 +30,13 @@ import { useSubscription } from "@/lib/react/useSubscription";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { useLatest } from "@/lib/react/useLatest";
 import { useOnMount } from "@/lib/react/useOnMount";
+import { DICTATION_ENGINE } from "@/stores/pref-types";
+import { RECORDING_STATE } from "@/lib/desktop/bridgeValues";
+import { KEY } from "@/lib/dom/keys";
+import { DOM_EXCEPTION_NAME } from "@/lib/dom/domErrors";
 
 const PREPARING_AFTER_MS = 600;
 const TOLD_MS = 4_000;
-/** What Chromium records into; main gets it as 16 kHz WAV (encodeWav). */
 const RECORD_TYPE = "audio/webm;codecs=opus";
 
 export interface Dictation {
@@ -66,9 +71,9 @@ export function useDictation(
     caret.current = caretIn(editor.current);
     try {
       const recording = await openRecording();
-      if (stateRef.current.kind !== "starting") return recording.close();
+      if (stateRef.current.kind !== DICTATION_STATE_KIND.starting) return recording.close();
       live.current = recording;
-      if (useStore.getState().prefs.dictationEngine === "mac")
+      if (useStore.getState().prefs.dictationEngine === DICTATION_ENGINE.mac)
         if (prepared.current === undefined) prepared.current = prepareSpeech();
       dispatch({ type: "opened", at: performance.now() });
     } catch (error) {
@@ -79,7 +84,7 @@ export function useDictation(
   const stop = useCallback(async () => {
     const recording = live.current;
     const now = stateRef.current;
-    if (!recording || now.kind !== "recording") return;
+    if (!recording || now.kind !== DICTATION_STATE_KIND.recording) return;
     live.current = undefined;
     const clip = await recording.finish(performance.now() - now.startedAt);
     dispatch({ type: "stopped", clip });
@@ -87,18 +92,18 @@ export function useDictation(
 
   const press = useCallback(() => {
     switch (stateRef.current.kind) {
-      case "idle":
-      case "blocked":
+      case DICTATION_STATE_KIND.idle:
+      case DICTATION_STATE_KIND.blocked:
         void start();
         return;
-      case "recording":
+      case DICTATION_STATE_KIND.recording:
         void stop();
         return;
-      case "failed":
+      case DICTATION_STATE_KIND.failed:
         dispatch({ type: "retry" });
         return;
-      case "starting":
-      case "transcribing":
+      case DICTATION_STATE_KIND.starting:
+      case DICTATION_STATE_KIND.transcribing:
         return;
     }
   }, [start, stop, stateRef]);
@@ -108,13 +113,13 @@ export function useDictation(
     dispatch({ type: "cancel" });
   }, [release]);
 
-  const clip = state.kind === "transcribing" ? state.clip : undefined;
+  const clip = state.kind === DICTATION_STATE_KIND.transcribing ? state.clip : undefined;
   useAsyncWork(
     (signal) => {
       if (!clip) return;
       signal.addEventListener("abort", () => setPreparing(false));
       const answer = async (): Promise<SpeechResult> => {
-        if (useStore.getState().prefs.dictationEngine === "chatgpt")
+        if (useStore.getState().prefs.dictationEngine === DICTATION_ENGINE.chatgpt)
           return transcribeWithChatGpt(clip, signal);
         const ready = prepared.current ?? prepareSpeech();
         prepared.current = ready;
@@ -124,7 +129,7 @@ export function useDictation(
         const readiness = await ready;
         slow();
         if (!signal.aborted) setPreparing(false);
-        if (readiness.kind !== "ready") {
+        if (readiness.kind !== SPEECH_RESULT_KIND.ready) {
           prepared.current = undefined;
           return readiness;
         }
@@ -133,19 +138,19 @@ export function useDictation(
       return answer().then((result) => {
         if (signal.aborted) return;
         switch (result.kind) {
-          case "text":
+          case SPEECH_RESULT_KIND.text:
             dispatch({ type: "transcribed" });
             if (result.text.trim()) insertAt(editor.current, caret.current, result.text.trim());
             return;
-          case "denied":
-          case "unavailable":
+          case SPEECH_RESULT_KIND.denied:
+          case SPEECH_RESULT_KIND.unavailable:
             dispatch({
               type: "unusable",
-              reason: result.kind === "denied" ? "speechDenied" : "noSpeechModel"
+              reason: result.kind === SPEECH_RESULT_KIND.denied ? "speechDenied" : "noSpeechModel"
             });
             break;
-          case "ready":
-          case "failed":
+          case SPEECH_RESULT_KIND.ready:
+          case SPEECH_RESULT_KIND.failed:
             dispatch({ type: "failed" });
             break;
         }
@@ -159,7 +164,7 @@ export function useDictation(
     window,
     "keydown",
     (event) => {
-      if (event.key !== "Escape" || event.isComposing) return;
+      if (event.key !== KEY.escape || event.isComposing) return;
       event.preventDefault();
       event.stopPropagation();
       cancel();
@@ -171,7 +176,11 @@ export function useDictation(
     if (!enabled) return;
     return registerDictationHost(() => {
       const el = editor.current;
-      if (el && document.activeElement !== el && stateRef.current.kind === "idle") {
+      if (
+        el &&
+        document.activeElement !== el &&
+        stateRef.current.kind === DICTATION_STATE_KIND.idle
+      ) {
         el.focus();
         placeCaretAtEnd(el);
       }
@@ -207,7 +216,7 @@ async function openRecording(): Promise<Recording> {
   const samples = new Float32Array(analyser.fftSize);
   recorder.start();
   const close = () => {
-    if (recorder.state !== "inactive") recorder.stop();
+    if (recorder.state !== RECORDING_STATE.inactive) recorder.stop();
     for (const track of stream.getTracks()) track.stop();
     void context.close();
   };
@@ -231,7 +240,8 @@ async function openRecording(): Promise<Recording> {
 
 function refusalOf(error: unknown) {
   return error instanceof DOMException &&
-    (error.name === "NotAllowedError" || error.name === "SecurityError")
+    (error.name === DOM_EXCEPTION_NAME.notAllowedError ||
+      error.name === DOM_EXCEPTION_NAME.securityError)
     ? ("denied" as const)
     : ("unavailable" as const);
 }

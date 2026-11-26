@@ -1,7 +1,3 @@
-// Drives the real Arden dev app (throwaway profile, Touch ID stand-in) through its debugging
-// port: saves a test key and a test password, opens each in Settings → Vault and presses the eye.
-// Run: ARDEN_TOUCH_ID_STANDIN=approve bun run dev --ephemeral --remote-debugging-port=9341
-//      node docs/vault/show-saved-live-check.mjs 9341 <folder for screenshots>
 import { writeFileSync } from "node:fs";
 
 const PORT = Number(process.argv[2] ?? 9341);
@@ -9,9 +5,15 @@ const OUT = process.argv[3] ?? ".";
 const KEY = "rpa_TESTKEY0123456789ABCDEFGHIJKLMNOP";
 const PASSWORD = "test-pass-482-not-real";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const targets = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
+const START_THE_APP_FIRST =
+  "start the dev app first: cd apps/desktop && ARDEN_TOUCH_ID_STANDIN=approve bun run dev --ephemeral --remote-debugging-port=9341, then node docs/vault/show-saved-live-check.mjs 9341 <folder for screenshots>";
+const targets = await fetch(`http://127.0.0.1:${PORT}/json/list`)
+  .then((response) => response.json())
+  .catch(() => {
+    throw new Error(START_THE_APP_FIRST);
+  });
 const page = targets.find((t) => t.type === "page" && t.url.endsWith("/"));
-if (!page) throw new Error("no page target");
+if (!page) throw new Error(`no page target; ${START_THE_APP_FIRST}`);
 const socket = new WebSocket(page.webSocketDebuggerUrl);
 await new Promise((resolve, reject) => ((socket.onopen = resolve), (socket.onerror = reject)));
 let nextId = 1;
@@ -49,8 +51,7 @@ const click = (text) =>
     (el.closest("button, [role=button], a, [role=tab], [role=menuitem]") ?? el).click();
     return true;
   })()`);
-// The open item dialog: where its title, labels and field text start, and its secret field.
-const dialogState = () =>
+const itemDialogLayoutAndSecret = () =>
   evaluate(`(() => {
     const d = [...document.querySelectorAll('[role=dialog]:not([aria-label=Settings])')].pop();
     if (!d) return null;
@@ -72,7 +73,6 @@ const check = (name, ok, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? `: ${detail}` : ""}`);
 };
 
-// A fresh throwaway profile starts on the first-run screens: mark them done.
 if ((await evaluate(`(JSON.parse(localStorage.getItem("arden.desktop.prefs") ?? "{}").onboarding ?? "privacy")`)) !== "done") {
   await evaluate(`(() => { const raw = localStorage.getItem("arden.desktop.prefs"); const prefs = raw ? JSON.parse(raw) : {}; prefs.onboarding = "done"; localStorage.setItem("arden.desktop.prefs", JSON.stringify(prefs)); return true; })()`);
   await send("Page.reload");
@@ -100,17 +100,17 @@ await sleep(1200);
 for (const [row, value, name] of [["Runpod", KEY, "key"], ["news.example.com", PASSWORD, "password"]]) {
   check(`${name}: row opens`, await click(row));
   await sleep(900);
-  const before = await dialogState();
+  const before = await itemDialogLayoutAndSecret();
   check(`${name}: title, labels on one line`, before !== null && before.labels.every((x) => x === before.title), JSON.stringify(before));
   check(`${name}: nothing shown before the eye`, before?.secret === "" && before?.type === "password");
   await click("Show password");
   await sleep(900);
-  const shown = await dialogState();
+  const shown = await itemDialogLayoutAndSecret();
   check(`${name}: the eye shows the saved value, focused, selected, read-only`, shown?.secret === value && shown?.type === "text" && shown?.selected === value.length && shown?.focused === true && shown?.readOnly === true, JSON.stringify({ ...shown, secret: shown?.secret === value ? "(the saved value)" : shown?.secret }));
   await shot(`${name}-shown`);
   await click("Hide password");
   await sleep(400);
-  const hidden = await dialogState();
+  const hidden = await itemDialogLayoutAndSecret();
   check(`${name}: the eye hides it again`, hidden?.secret === "" && hidden?.type === "password");
   await click("Cancel");
   await sleep(700);

@@ -100,10 +100,16 @@ export function ToolsTab(): React.JSX.Element {
   );
 }
 
+const TOOL_SOURCE_LABEL: ReadonlyMap<string, string> = new Map([
+  ["builtin", "Built in"],
+  ["built_in", "Built in"],
+  ["sessions", "Chats"]
+]);
+
 function formatSource(source: string): string {
   const normalized = source.replace(/^_+/, "");
-  if (normalized === "builtin" || normalized === "built_in") return "Built in";
-  if (normalized === "sessions") return "Chats";
+  const known = TOOL_SOURCE_LABEL.get(normalized);
+  if (known !== undefined) return known;
   const label = normalized.replaceAll("_", " ");
   return label ? `${label.charAt(0).toUpperCase()}${label.slice(1)}` : "Unknown";
 }

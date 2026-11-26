@@ -18,6 +18,7 @@ import type {
 } from "@arden-hq/protocol/sessions/focus-choices";
 import { readStored, writeStored } from "@/lib/data/storage";
 import { isRecord } from "@arden-hq/std/json";
+import { RUN_QUESTION_STATUS } from "@/lib/protocolValues/runs";
 
 const OWN_FOCUS_OUTCOMES_KEY = "arden.desktop.ownFocusOutcomes.v1";
 
@@ -66,13 +67,14 @@ function ingest(questions: readonly RunQuestion[]): void {
     for (const question of questions) {
       const held = records.get(question.question_id);
       records.set(question.question_id, replaceEqualDeep(held, mergeRunQuestion(held, question)));
-      if (question.status !== "open") drafts.delete(question.question_id);
+      if (question.status !== RUN_QUESTION_STATUS.open) drafts.delete(question.question_id);
     }
     const answering =
       state.answering !== null &&
       questions.some(
         (question) =>
-          question.question_id === state.answering?.questionId && question.status !== "open"
+          question.question_id === state.answering?.questionId &&
+          question.status !== RUN_QUESTION_STATUS.open
       )
         ? null
         : state.answering;

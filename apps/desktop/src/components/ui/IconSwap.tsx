@@ -3,8 +3,7 @@ import { motion, useIsPresent, useReducedMotionConfig } from "motion/react";
 import clsx from "clsx";
 import { PopPresence } from "@/components/ui/PopPresence";
 import { BLUR, EASE_MOVE, MOTION, SCALE } from "@/lib/motion/tokens";
-
-export type IconSwapState = "a" | "b";
+import { ICON_SWAP_STATE, type IconSwapState } from "@/components/ui/IconSwapValues";
 
 export function IconSwap({
   state,
@@ -19,10 +18,18 @@ export function IconSwap({
 }): React.JSX.Element {
   return (
     <span className={clsx("t-icon-swap", className)} data-state={state} aria-hidden>
-      <span className="t-icon" data-icon="a" data-glyph-hidden={state !== "a" ? "" : undefined}>
+      <span
+        className="t-icon"
+        data-icon="a"
+        data-glyph-hidden={state !== ICON_SWAP_STATE.a ? "" : undefined}
+      >
         {iconA}
       </span>
-      <span className="t-icon" data-icon="b" data-glyph-hidden={state !== "b" ? "" : undefined}>
+      <span
+        className="t-icon"
+        data-icon="b"
+        data-glyph-hidden={state !== ICON_SWAP_STATE.b ? "" : undefined}
+      >
         {iconB}
       </span>
     </span>

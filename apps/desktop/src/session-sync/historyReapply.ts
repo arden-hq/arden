@@ -3,7 +3,11 @@ import type { HistoryMessage, HistoryResponse } from "@/api/chat";
 import { getState } from "@/stores";
 import { activityItemsOf } from "@/stores/activity-item";
 import { projectHistoryResponse, type HistoryProjection } from "@/stores/history-response";
-import { retainedHistoryPages, type RetainedHistoryMode } from "@/stores/retained-history";
+import {
+  retainedHistoryPages,
+  type RetainedHistoryMode,
+  RETAINED_HISTORY_MODE
+} from "@/stores/retained-history";
 import { isTodoToolName } from "@/stores/transcript-projection-helpers";
 import { historyToolResultEvent, toolResultPatchFrom } from "@/stores/transcript-ui-event";
 import type { ActivityItem } from "@/stores/activity-types";
@@ -75,9 +79,9 @@ export function applyHistoryPage({
   const store = getState();
   const { page } = history;
   const { items } = projection ?? projectHistoryResponse(history, false);
-  if (mode === "prepend") {
+  if (mode === RETAINED_HISTORY_MODE.prepend) {
     store.prependHistory(items, page);
-  } else if (mode === "append") {
+  } else if (mode === RETAINED_HISTORY_MODE.append) {
     store.appendHistoryPage(items, page, null);
   }
 }

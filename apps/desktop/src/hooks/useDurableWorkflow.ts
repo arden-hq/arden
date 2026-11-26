@@ -7,6 +7,7 @@ import {
 } from "@arden-hq/protocol/workflows";
 import { fetchWorkflow, reconcileWorkflowDetail } from "@/actions/workflows";
 import type { PeekWorkflowRun } from "@/stores/workflow-trace";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 interface ObservedWorkflow {
   readonly itemId: string;
@@ -17,9 +18,9 @@ interface ObservedWorkflow {
 }
 
 export type WorkflowRead =
-  | { readonly kind: "loading"; readonly detail: ScriptDetail | undefined }
-  | { readonly kind: "error"; readonly detail: ScriptDetail | undefined }
-  | { readonly kind: "ready"; readonly detail: ScriptDetail };
+  | { readonly kind: typeof LOAD_PHASE.loading; readonly detail: ScriptDetail | undefined }
+  | { readonly kind: typeof LOAD_PHASE.error; readonly detail: ScriptDetail | undefined }
+  | { readonly kind: typeof LOAD_PHASE.ready; readonly detail: ScriptDetail };
 
 interface WorkflowReadState {
   readonly key: string;

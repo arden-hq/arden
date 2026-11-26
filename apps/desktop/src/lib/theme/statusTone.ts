@@ -1,14 +1,22 @@
 export type StatusTone = "ok" | "warn" | "bad" | "accent" | "neutral" | "quiet" | "ink";
 
-export function statusToneOf(tone: "success" | "warning" | "danger" | "neutral"): StatusTone {
+const TONE = {
+  success: "success",
+  warning: "warning",
+  danger: "danger",
+  neutral: "neutral"
+} as const;
+type Tone = (typeof TONE)[keyof typeof TONE];
+
+export function statusToneOf(tone: Tone): StatusTone {
   switch (tone) {
-    case "success":
+    case TONE.success:
       return "ok";
-    case "warning":
+    case TONE.warning:
       return "warn";
-    case "danger":
+    case TONE.danger:
       return "bad";
-    case "neutral":
+    case TONE.neutral:
       return "neutral";
   }
 }

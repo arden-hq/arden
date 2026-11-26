@@ -5,11 +5,11 @@
   text-align: center;
 }
 .service-status-column > h1 {
-  margin: 0;
+  margin-block: 0;
   padding-block-start: var(--space-5);
 }
 .service-status-column > .service-fail__what {
-  margin: 0;
+  margin-block: 0;
   padding-block-start: var(--space-2);
 }
 .service-status-column

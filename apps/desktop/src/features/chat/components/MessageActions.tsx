@@ -6,7 +6,7 @@ import {
   type RefObject,
   type ComponentPropsWithoutRef
 } from "react";
-import { createPortal } from "react-dom";
+import { Portal } from "@/components/ui/Portal";
 import { LeftToRightListBullet, PencilEdit02, Reply } from "@/components/icons";
 import { MessageBox } from "@/components/layout/MessageBox";
 import { RepliesCount, ReplyLines } from "@/features/chat/components/MessageReplies";
@@ -90,7 +90,7 @@ export function MessageActionsHost({
   scrollRef
 }: {
   scrollRef: RefObject<HTMLElement | null>;
-}): React.ReactPortal | null {
+}): React.JSX.Element | null {
   const [row, setRow] = useState<HostedRow | undefined>(undefined);
   const current = useRef<HostedRow | undefined>(undefined);
   const inChat = (target: EventTarget | null): target is Node =>
@@ -119,7 +119,11 @@ export function MessageActionsHost({
     if (inChat(event.target)) fill(slotIn(event.target), { force: true });
   });
   if (row === undefined || !row.slot.isConnected) return null;
-  return createPortal(<MessageActionButtons key={row.id} id={row.id} role={row.role} />, row.slot);
+  return (
+    <Portal into={row.slot}>
+      <MessageActionButtons key={row.id} id={row.id} role={row.role} />
+    </Portal>
+  );
 }
 
 function MessageActionButtons({ id, role }: { id: string; role: MessageRole }) {
@@ -131,7 +135,6 @@ function MessageActionButtons({ id, role }: { id: string; role: MessageRole }) {
     );
   });
 
-  // Any reply with work behind it shows its steps: what Arden did since the reply before it.
   const hasWork = useStore((s) => role === UI_ROLE.assistant && selectReplyHasWork(s, id));
 
   return (

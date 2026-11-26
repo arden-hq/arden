@@ -1,11 +1,3 @@
-// Vault step 4: Arden's real tool host and guarded checkout on Stripe's real card frames
-// (js.stripe.com, Stripe test mode, the public sample test key, the test card 4242 4242 4242 4242),
-// in headless Chrome with a throwaway profile. Only the agent's own clicks by ref are stood in for:
-// the shipped agent-browser shows nothing inside Stripe's frames (they carry role="presentation",
-// and its snapshot expands only nodes whose role is Iframe), so the agent has no refs for them.
-// Everything Arden does is real: the 6a checks, the handover, its own clicks and typing, Pay.
-//
-//   node docs/vault/stripe-fill-check.mjs [output folder]      (from the app repo root)
 import { spawn } from "node:child_process";
 import fs from "node:fs"; import os from "node:os"; import path from "node:path";
 import { EventEmitter } from "node:events";
@@ -36,9 +28,8 @@ let current = "about:blank";
 const guest = Object.assign(new EventEmitter(), { isDestroyed: () => false, getURL: () => current, debugger: debuggerApi,
   executeJavaScriptInIsolatedWorld: async (_w, [{ code }]) => (await raw("Runtime.evaluate", { expression: code, returnByValue: true }, ps)).result.value });
 const tab = { id: "browser-tab-1", profileId: "default", ownership: "agent", revision: 1, cardShop: null, openerTabId: null, sleeping: null, viewScale: 1, guest };
-// The agent's ref clicks: focus the element the ref names, in its own frame.
 let refs = {};
-const focusRef = async (ref) => {
+const focusRefInItsFrame = async (ref) => {
   const { label, top } = refs[ref];
   const find = `(() => { const el = [...document.querySelectorAll("input,button")].find(e => e.getAttribute("aria-label") === ${JSON.stringify(label)} || e.textContent === ${JSON.stringify(label)}); if (!el) return false; el.focus(); return true; })()`;
   if (top) return (await raw("Runtime.evaluate", { expression: find, returnByValue: true }, ps)).result.value;
@@ -54,7 +45,7 @@ const CARD_ID = "c".repeat(24);
 const host = createBrowserToolHost({
   manager: agentManager({ requireTab: (r) => { if (r !== tab.id) throw new Error("no tab"); return tab; }, hasSessionTab: () => true,
     listTabs: () => [{ tab_ref: tab.id, title: "Checkout", url: current }], selectTab() {}, closeTab() {}, noteAgentUse() {}, wake: () => undefined, applyScope() {} }),
-  adapter: { release() {}, endSession: async () => {}, execute: async (_t, command, [ref]) => ({ success: await focusRef(ref), error: "no element" }) },
+  adapter: { release() {}, endSession: async () => {}, execute: async (_t, command, [ref]) => ({ success: await focusRefInItsFrame(ref), error: "no element" }) },
   cardPayments: () => ({
     grantFor: (_g, origin, id) => (id === CARD_ID && origin === new URL(current).origin ? grant : undefined),
     resolveCard: async () => ({ entry: { brand: "Visa", last4: "4242" }, card: { number: "4242424242424242", expiry: { month: 8, year: 2040 }, securityCode: "737", nameOnCard: "Test Card" } })

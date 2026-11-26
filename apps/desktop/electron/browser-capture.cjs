@@ -18,7 +18,6 @@ async function captureBrowserScreenshot({ tab, adapter, pointer, annotated, orig
   const filePath = path.join(directory, "page.png");
   try {
     const before = await pointer.beforeCapture(tab);
-    // Full-page tiling repeats a tab view's visible pixels; capture its viewport.
     const args = annotated ? [filePath, "--annotate"] : [filePath];
     await adapter.execute(tab.id, "screenshot", args, { signal, timeoutMs: 30_000 });
     const bytes = await fs.readFile(filePath);

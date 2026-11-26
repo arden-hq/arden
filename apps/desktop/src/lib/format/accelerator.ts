@@ -1,9 +1,4 @@
-/** Helpers for working with Electron accelerator strings (the format
- *  used by `globalShortcut.register`, e.g. "CommandOrControl+Shift+Space"). */
-
-// Map DOM `event.key` values to the names Electron expects in
-// accelerator strings. Most letters/digits pass through unchanged;
-// special keys need explicit mapping.
+import { KEY } from "@/lib/dom/keys";
 const KEY_NAME_FOR_EVENT_KEY: Record<string, string> = {
   " ": "Space",
   Spacebar: "Space",
@@ -24,13 +19,9 @@ const KEY_NAME_FOR_EVENT_KEY: Record<string, string> = {
   "+": "Plus"
 };
 
-/** Build an Electron accelerator from a KeyboardEvent, or return null
- *  if the chord isn't valid for a global shortcut. Rules:
- *  - Must have at least one non-shift modifier (Cmd/Ctrl/Alt) — the OS
- *    won't register plain letters / Shift-only chords globally. */
 export function eventToAccelerator(event: KeyboardEvent): string | null {
   const k = event.key;
-  if (k === "Control" || k === "Meta" || k === "Alt" || k === "Shift") return null;
+  if (k === KEY.control || k === KEY.meta || k === KEY.alt || k === KEY.shift) return null;
 
   const mods: string[] = [];
   if (event.metaKey) mods.push("CommandOrControl");

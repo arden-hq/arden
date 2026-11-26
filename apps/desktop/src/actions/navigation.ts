@@ -10,9 +10,10 @@ import type { PreparedRoute } from "@/lib/navigation/preparedRoute";
 import { beginNavigation } from "@/lib/navigation/navigationIntent";
 import { selectRoute } from "@/lib/shell/route";
 import { routeDestination, WORKSPACE_ROUTES } from "@/lib/navigation/workspaceRoutes";
-import type { PanelOpen, RoutePanel } from "@/stores/workspace";
+import { type PanelOpen, type RoutePanel, WORKSPACE_PANEL } from "@/stores/workspace";
 import type { AppDestination } from "@/api/navigation";
-import type { AppDestinationRef } from "@/lib/navigation/appDestination";
+import { APP_DESTINATION_KIND } from "@/lib/protocolValues/misc";
+import { type AppDestinationRef, APP_DESTINATION_REF_KIND } from "@/lib/navigation/appDestination";
 import type { LoadHistoryOptions } from "@/actions/history";
 import { goToNewSessionHome, provisionSession, switchSession } from "@/actions/sessions";
 import { resolveSessionId, resolveSessionRef } from "@/actions/session-roster";
@@ -24,10 +25,19 @@ import { getState, setState } from "@/stores";
 import { automationsRemote } from "@/stores/server-lists";
 import { composerDraftKey } from "@/stores/composer-draft";
 import type { State } from "@/stores/types";
-import { openMainSpace, openSpace, type SpaceOpening } from "@/actions/spaces/detail";
+import {
+  openMainSpace,
+  openSpace,
+  type SpaceOpening,
+  SPACE_OPENING
+} from "@/actions/spaces/detail";
 import { landOnChatKey } from "@/lib/navigation/chatLanding";
 import { showToast } from "@/lib/toast/toast";
 import { reportActionFailure } from "@/lib/format/actionFailure";
+import {
+  APP_NAVIGATION_FAILURE_REASON,
+  type AppNavigationResult
+} from "@/actions/navigationResult";
 
 async function enterPreparedRoute(route: PreparedRoute, enter: () => void): Promise<void> {
   const intent = beginNavigation();
@@ -58,14 +68,10 @@ const memoryOpen = (path: string | null | undefined, anchor?: string): PanelOpen
   target: path ? { path, anchor: anchor || null } : null
 });
 
-export type AppNavigationResult =
-  | { ok: true }
-  | { ok: false; error: string; reason?: "unavailable" | "resolve_failed" };
-
 export function currentDestination(): AppDestination {
   const state = getState();
   const route = selectRoute(state);
-  if (route.panel && state.workspace && state.workspace.panel !== "settings")
+  if (route.panel && state.workspace && state.workspace.panel !== WORKSPACE_PANEL.settings)
     return routeDestination(state.workspace);
   if (route.sessionId) return { kind: "session", session_id: route.sessionId };
   if (route.spaceKey) return { kind: "space", space_id: route.spaceKey };
@@ -86,17 +92,17 @@ function resolveAppDestinationRefIn(
   reference: AppDestinationRef
 ): AppDestination | undefined {
   switch (reference.kind) {
-    case "home":
+    case APP_DESTINATION_REF_KIND.home:
       return { kind: "home" };
-    case "settings":
+    case APP_DESTINATION_REF_KIND.settings:
       return reference.tab === undefined
         ? { kind: "settings" }
         : { kind: "settings", tab: reference.tab };
-    case "memory":
+    case APP_DESTINATION_REF_KIND.memory:
       return reference.path === undefined
         ? { kind: "memory" }
         : { kind: "memory", path: reference.path };
-    case "session": {
+    case APP_DESTINATION_REF_KIND.session: {
       const turn = reference.turn_id === undefined ? {} : { turn_id: reference.turn_id };
       const session = sessionByRef(state.sessions, reference.session_ref);
       if (session !== undefined)
@@ -109,7 +115,7 @@ function resolveAppDestinationRefIn(
         ? undefined
         : { kind: "session", session_id: agentSessionId, ...turn };
     }
-    case "automation": {
+    case APP_DESTINATION_REF_KIND.automation: {
       if (reference.automation_ref === undefined) return { kind: "automation" };
       const automation = automationsRemote
         .get()
@@ -118,11 +124,11 @@ function resolveAppDestinationRefIn(
         ? undefined
         : { kind: "automation", task_id: automation.task_id };
     }
-    case "task":
+    case APP_DESTINATION_REF_KIND.task:
       return { kind: "task", item_id: reference.item_id };
-    case "task_file":
+    case APP_DESTINATION_REF_KIND.taskFile:
       return { kind: "task", item_id: reference.item_id, file: reference.attachment_id };
-    case "space":
+    case APP_DESTINATION_REF_KIND.space:
       return Object.hasOwn(state.spaces.recordsById, reference.space_id)
         ? { kind: "space", space_id: reference.space_id }
         : undefined;
@@ -138,11 +144,14 @@ async function resolveAppDestinationRef(
 ): Promise<AppDestination | undefined> {
   const projected = resolveAppDestinationRefIn(getState(), reference);
   if (projected !== undefined) return projected;
-  if (reference.kind === "automation" && reference.automation_ref !== undefined) {
+  if (
+    reference.kind === APP_DESTINATION_REF_KIND.automation &&
+    reference.automation_ref !== undefined
+  ) {
     await automationsRemote.read();
     return resolveAppDestinationRefIn(getState(), reference);
   }
-  if (reference.kind === "session") {
+  if (reference.kind === APP_DESTINATION_REF_KIND.session) {
     const session = await resolveSessionRef(reference.session_ref);
     return session === null
       ? undefined
@@ -166,7 +175,7 @@ export async function applyAppDestination(
 }
 
 function arrivalOf(opening: SpaceOpening): AppNavigationResult {
-  return opening === "failed"
+  return opening === SPACE_OPENING.failed
     ? { ok: false, error: "That space did not open.", reason: "resolve_failed" }
     : { ok: true };
 }
@@ -175,12 +184,12 @@ async function applyDestination(destination: AppDestination): Promise<AppNavigat
   const intent = beginNavigation();
   const state = getState();
   switch (destination.kind) {
-    case "home":
+    case APP_DESTINATION_KIND.home:
       if (destination.newChatSpaceId === undefined) return arrivalOf(await openMainSpace());
       goToNewSessionHome(destination.newChatSpaceId);
       setState({ newChatOpen: true });
       return { ok: true };
-    case "session":
+    case APP_DESTINATION_KIND.session:
       if (!isKnownSessionId(destination.session_id)) {
         try {
           if ((await resolveSessionId(destination.session_id)) === null) {
@@ -198,10 +207,10 @@ async function applyDestination(destination: AppDestination): Promise<AppNavigat
           : { around: destination.turn_id, focusMessageId: destination.turn_id }
       );
       return { ok: true };
-    case "settings":
+    case APP_DESTINATION_KIND.settings:
       state.openPanel({ panel: "settings", tab: destination.tab ?? null });
       return { ok: true };
-    case "automation":
+    case APP_DESTINATION_KIND.automation:
       if (
         destination.task_id &&
         !automationsRemote.get()?.some((automation) => automation.task_id === destination.task_id)
@@ -215,13 +224,13 @@ async function applyDestination(destination: AppDestination): Promise<AppNavigat
       if (destination.task_id) await openAutomationTarget(destination.task_id);
       else await enterPanel(WORKSPACE_ROUTES.automations.home);
       return { ok: true };
-    case "task":
+    case APP_DESTINATION_KIND.task:
       openTaskPeek(destination.item_id, null, destination.file ?? null);
       return { ok: true };
-    case "memory":
+    case APP_DESTINATION_KIND.memory:
       await enterPanel(memoryOpen(destination.path));
       return { ok: true };
-    case "space":
+    case APP_DESTINATION_KIND.space:
       if (!state.spaces.recordsById[destination.space_id]) {
         return { ok: false, error: "That space is no longer available.", reason: "unavailable" };
       }
@@ -246,7 +255,7 @@ function spaceOfSession(sessionId: string): string | null | undefined {
 
 export function recordCurrentDestination(): void {
   const now = currentDestination();
-  rememberReloadPlace(now.kind === "session" ? now.session_id : undefined);
+  rememberReloadPlace(now.kind === APP_DESTINATION_KIND.session ? now.session_id : undefined);
   const current = appHistory.current;
   if (current && sameDestination(current, now)) return;
   if (current && replacesHistoryEntry(current, now, spaceOfSession)) {
@@ -258,14 +267,17 @@ export function recordCurrentDestination(): void {
   publishHistory();
 }
 
-async function step(movement: "back" | "forward"): Promise<void> {
-  const target = movement === "back" ? appHistory.back() : appHistory.forward();
+const MOVEMENT = { back: "back", forward: "forward" } as const;
+type Movement = (typeof MOVEMENT)[keyof typeof MOVEMENT];
+
+async function step(movement: Movement): Promise<void> {
+  const target = movement === MOVEMENT.back ? appHistory.back() : appHistory.forward();
   if (!target) return;
   const result = await applyAppDestination(target);
   if (!result.ok) {
-    if (result.reason === "unavailable") await step(movement);
+    if (result.reason === APP_NAVIGATION_FAILURE_REASON.unavailable) await step(movement);
     else {
-      if (movement === "back") appHistory.forward();
+      if (movement === MOVEMENT.back) appHistory.forward();
       else appHistory.back();
       publishHistory();
       throw new Error(result.error);
@@ -432,9 +444,9 @@ export function navigateToRun(runId: string, options?: { position: "latest" }): 
     if (intent.aborted) return;
     await switchSession(
       run.session_id,
-      options?.position === "latest" ? {} : { around: run.turn_id, focusMessageId: run.turn_id }
+      options ? {} : { around: run.turn_id, focusMessageId: run.turn_id }
     );
-    if (options?.position === "latest" && getState().currentSessionId === run.session_id) {
+    if (options && getState().currentSessionId === run.session_id) {
       jumpToLatest("instant");
     }
   });

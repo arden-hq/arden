@@ -1,3 +1,4 @@
+import { PROMISE_SETTLED_STATUS } from "@/lib/desktop/bridgeValues";
 import { after, type Cancel } from "@/lib/dom/schedule";
 import type { RecordToldEvent } from "@arden-hq/protocol";
 import { decodeAutomationEvent } from "@/api/automationEvents";
@@ -10,26 +11,16 @@ import {
   runningChatsOf,
   type NotchSnapshot
 } from "./notchView";
+import { AUTOMATION_EVENT_TYPE_2 } from "@/lib/protocolValues/events";
 
-/** How many recent chats are read to find the one that runs in each Space. */
 const RECENT_CHATS = 64;
 
 const BUSY_MS = 3_000;
 const IDLE_MS = 15_000;
 const NUDGE_MS = 500;
 
-/** What the notch asks to read: `notchSessions`' input, and the chat it shows, if any. */
 type NotchReads = Parameters<typeof notchSessions>[1] & { readonly shown: string | undefined };
 
-/**
- * Keeps the notch's snapshot current until `stop`. It reads the phone views
- * (home, Spaces, and the conversation of every chat `reads` asks for: see `notchSessions`),
- * reads them again when the engine reports activity, and on a timer in case a stream is
- * down: every 3 s while something works or asks, a chat is shown, or the engine did not
- * answer; every 15 s otherwise. Activity is the engine's bus, plus the shown chat's own
- * stream: the bus does not carry a chat's messages, so without it a reply in a quiet chat
- * showed up to 15 s late. `onTold` gets each `record_told` event the bus carries.
- */
 export function watchNotchWork({
   onSnapshot,
   onTold,
@@ -57,13 +48,11 @@ export function watchNotchWork({
       const [home, spaces, sessions] = await Promise.all([
         fetchMobileHome(),
         fetchMobileSpaces(),
-        // Without the list a working Space still shows, on its own conversation.
         listRecentPrimarySessionsApi(RECENT_CHATS).catch(() => [])
       ]);
       const running = runningChatsOf(sessions);
       const asked = reads();
       const { ids, busy: active } = notchSessions({ home, spaces, running }, asked);
-      // A chat that cannot be read (deleted meanwhile) only loses its words.
       const read = await Promise.allSettled(ids.map((id) => fetchMobileConversation(id)));
       if (stopped) return;
       onSnapshot({
@@ -73,7 +62,7 @@ export function watchNotchWork({
         conversations: new Map(
           read.flatMap((result, index) => {
             const id = ids[index];
-            return result.status === "fulfilled" && id !== undefined
+            return result.status === PROMISE_SETTLED_STATUS.fulfilled && id !== undefined
               ? [[id, result.value] as const]
               : [];
           })
@@ -83,7 +72,6 @@ export function watchNotchWork({
       activity.listen(spaces.cursor);
       activity.follow(asked.shown);
     } catch {
-      // The engine is starting or restarting: show nothing and ask again soon.
       if (!stopped) onSnapshot(EMPTY_NOTCH_SNAPSHOT);
     } finally {
       loading = false;
@@ -117,10 +105,6 @@ export function watchNotchWork({
   };
 }
 
-/**
- * This window's event streams: the engine's bus, and the stream of the one chat the notch
- * shows. A stream that ends is opened again by the next `listen` or `follow`.
- */
 function engineActivity(onActivity: (told: RecordToldEvent | undefined) => void): {
   readonly listen: (afterSeq: number) => void;
   readonly follow: (sessionId: string | undefined) => void;
@@ -139,14 +123,13 @@ function engineActivity(onActivity: (told: RecordToldEvent | undefined) => void)
       return;
     }
     for (const raw of payload.events ?? []) {
-      // The chat's events are its own kind, not the bus's: any one of them is activity.
       if (fromChat) {
         onActivity(undefined);
         continue;
       }
       const event = decoded(raw);
-      if (event === undefined || event.type === "stream_keepalive") continue;
-      onActivity(event.type === "record_told" ? event : undefined);
+      if (event === undefined || event.type === AUTOMATION_EVENT_TYPE_2.streamKeepalive) continue;
+      onActivity(event.type === AUTOMATION_EVENT_TYPE_2.recordTold ? event : undefined);
     }
   });
   const close = (id: string | undefined) => {
@@ -191,7 +174,6 @@ function decoded(raw: unknown): ReturnType<typeof decodeAutomationEvent> | undef
   try {
     return decodeAutomationEvent(raw);
   } catch {
-    // An event this build does not know is still activity elsewhere; it is not the notch's news.
     return undefined;
   }
 }

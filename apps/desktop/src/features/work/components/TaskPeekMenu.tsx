@@ -11,7 +11,8 @@ import { ContextMenuRows } from "@/components/ui/ContextMenuRows";
 import { NestedViews } from "@/components/ui/NestedViews";
 import { contextMenuViews } from "@/components/ui/contextMenuViews";
 import { taskMenuEntries } from "@/actions/taskMenu";
-import { TASK_STATUS, type WorkState } from "@/domain/work/workState";
+import type { WorkState } from "@/domain/work/workState";
+import { SPACE_TASK_STATUS } from "@/lib/protocolValues/spaces";
 import { ICON } from "@/lib/theme/icons";
 import { taskTokenCapChoices, taskWakeForm } from "./TaskPeekSections";
 
@@ -93,7 +94,9 @@ export function TaskPeekMenu({
     save: (timestamp) => {
       void update({
         next_attempt_at: new Date(timestamp).toISOString(),
-        ...(item.status === TASK_STATUS.deferred ? {} : { status: TASK_STATUS.deferred })
+        ...(item.status === SPACE_TASK_STATUS.deferred
+          ? {}
+          : { status: SPACE_TASK_STATUS.deferred })
       });
       setMenuOpen(false);
     },

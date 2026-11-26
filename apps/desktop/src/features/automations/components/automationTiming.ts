@@ -5,6 +5,7 @@ import {
   type Automation
 } from "@arden-hq/protocol/automations";
 import { countOf } from "@arden-hq/std/count";
+import { AUTOMATION_STATE } from "@/lib/protocolValues/automations";
 
 export function automationTimingStatus(
   automation: Automation,
@@ -16,7 +17,7 @@ export function automationTimingStatus(
     return `${countOf(count, "request")} to review`;
   }
   const state = automationState(automation);
-  if (state === "asking_connection" || state === "asking_approval")
+  if (state === AUTOMATION_STATE.askingConnection || state === AUTOMATION_STATE.askingApproval)
     return AUTOMATION_STATE_WORDS[state];
   if (automation.enabled && planResumes !== undefined)
     return `paused on your plan limit, resumes ${planResumes}`;

@@ -1,14 +1,19 @@
 import { getState } from "@/stores";
-import { withDecision, type DecisionAttempt, type DecisionPhase } from "@/stores/decision-receipts";
+import {
+  withDecision,
+  type DecisionAttempt,
+  type DecisionPhase,
+  DECISION_PHASE
+} from "@/stores/decision-receipts";
 
 export function tellDecision(phase: DecisionPhase, attempt: DecisionAttempt): void {
   const state = getState();
   switch (phase) {
-    case "start":
+    case DECISION_PHASE.start:
       return state.startDecision(attempt);
-    case "answered":
+    case DECISION_PHASE.answered:
       return state.answerDecision(attempt);
-    case "failed":
+    case DECISION_PHASE.failed:
       return state.failDecision(attempt);
   }
 }

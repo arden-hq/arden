@@ -1,4 +1,10 @@
-import type { ActivityItem, AgentCallItem, ScriptCallItem } from "@/stores/activity-types";
+import {
+  ACTIVITY_ITEM_STATUS,
+  ACTIVITY_ITEM_TASK_STATUS,
+  type ActivityItem,
+  type AgentCallItem,
+  type ScriptCallItem
+} from "@/stores/activity-types";
 
 export const SEMANTIC_KIND_AGENT = "agent" as const;
 export const SEMANTIC_KIND_CODE = "code" as const;
@@ -15,10 +21,10 @@ export function agentTaskStatus(item: ActivityItem): AgentCallItem["taskStatus"]
   return isAgent(item) ? item.taskStatus : null;
 }
 
-export function activityItemStatus(item: ActivityItem): "ongoing" | "executed" {
+export function activityItemStatus(item: ActivityItem): ActivityItem["status"] {
   if (item.status) return item.status;
   const taskStatus = agentTaskStatus(item);
-  if (taskStatus === "running") return "ongoing";
-  if (taskStatus != null) return "executed";
-  return item.result == null ? "ongoing" : "executed";
+  if (taskStatus === ACTIVITY_ITEM_TASK_STATUS.running) return ACTIVITY_ITEM_STATUS.ongoing;
+  if (taskStatus != null) return ACTIVITY_ITEM_STATUS.executed;
+  return item.result == null ? ACTIVITY_ITEM_STATUS.ongoing : ACTIVITY_ITEM_STATUS.executed;
 }

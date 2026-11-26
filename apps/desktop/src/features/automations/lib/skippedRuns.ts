@@ -1,9 +1,14 @@
+import type { ValueTable } from "@/lib/valueTable";
 import type {
   AutomationEventType,
   AutomationRunSkip,
   AutomationSkippedEvent
 } from "@arden-hq/protocol/automations";
 import type { AutomationRun } from "@/api/types";
+import {
+  AUTOMATION_EVENT_LINK_KIND,
+  AUTOMATION_RUN_SKIP_BACKEND
+} from "@/lib/protocolValues/automations";
 
 type SkippedRun = AutomationRun & { readonly skipped: AutomationRunSkip };
 
@@ -18,6 +23,8 @@ export type LedgerEntry =
       readonly key: string;
       readonly runs: readonly [SkippedRun, SkippedRun, ...SkippedRun[]];
     };
+
+export const LEDGER_ENTRY_KIND: ValueTable<LedgerEntry["kind"]> = { run: "run", skips: "skips" };
 
 export function foldSkips(runs: readonly AutomationRun[]): LedgerEntry[] {
   const entries: LedgerEntry[] = [];
@@ -65,26 +72,28 @@ export function skippedEventWords(event: AutomationSkippedEvent): {
   return { subject: event.title, predicate: EVENT_PREDICATE[event.event_type] };
 }
 
-export type SkipAction =
-  | "run_with_event"
-  | "open_run"
-  | "open_chat"
-  | "open_page"
-  | "open_task"
-  | "open_item";
+export const SKIP_ACTION = {
+  runWithEvent: "run_with_event",
+  openRun: "open_run",
+  openChat: "open_chat",
+  openPage: "open_page",
+  openTask: "open_task",
+  openItem: "open_item"
+} as const;
+export type SkipAction = (typeof SKIP_ACTION)[keyof typeof SKIP_ACTION];
 
 export function skipActions(skip: AutomationRunSkip): SkipAction[] {
   const run = ranActions(skip.ran);
   const link = skip.event.link;
   if (link === null) return run;
   switch (link.kind) {
-    case "chat":
+    case AUTOMATION_EVENT_LINK_KIND.chat:
       return [...run, "open_chat"];
-    case "memory_page":
+    case AUTOMATION_EVENT_LINK_KIND.memoryPage:
       return [...run, "open_page"];
-    case "task":
+    case AUTOMATION_EVENT_LINK_KIND.task:
       return [...run, "open_task"];
-    case "connection_item":
+    case AUTOMATION_EVENT_LINK_KIND.connectionItem:
       return link.url === null ? run : [...run, "open_item"];
   }
 }
@@ -98,7 +107,7 @@ export function checkedBy(
   backend: string,
   localModels: ReadonlyArray<{ readonly id: string; readonly name: string }>
 ): string {
-  if (backend === "llm") return "the Helper";
-  if (backend === "endpoint") return "your endpoint";
+  if (backend === AUTOMATION_RUN_SKIP_BACKEND.llm) return "the Helper";
+  if (backend === AUTOMATION_RUN_SKIP_BACKEND.endpoint) return "your endpoint";
   return localModels.find((model) => model.id === backend)?.name ?? "the decision model";
 }

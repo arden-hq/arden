@@ -4,6 +4,7 @@ import { useRef, type ReactNode } from "react";
 import { useReducedMotionConfig } from "motion/react";
 import { cubicBezierCss, MOTION, ROUTE_FADE_TRANSITION } from "@/lib/motion/tokens";
 import { useAfterLayout } from "@/lib/react/observeLayout";
+import { CSS_OPACITY } from "@/lib/dom/cssValues";
 
 type Ghost = { element: HTMLElement; place(stage: HTMLElement): void };
 
@@ -95,7 +96,7 @@ function snapshot(page: HTMLDivElement): Ghost {
   }
   const box = page.getBoundingClientRect();
   const mid = getComputedStyle(page).opacity;
-  if (mid !== "1") clone.style.opacity = mid;
+  if (mid !== CSS_OPACITY.one) clone.style.opacity = mid;
   clone.removeAttribute("id");
   clone.setAttribute("aria-hidden", "true");
   clone.setAttribute("inert", "");

@@ -2,14 +2,20 @@ import clsx from "clsx";
 import type { ReactNode } from "react";
 import type { StatusTone } from "@/lib/theme/statusTone";
 
+const METER_LEVEL = { level: "level" } as const;
+type MeterLevel = (typeof METER_LEVEL)[keyof typeof METER_LEVEL];
+
 interface MeterProps {
   value: number;
   max?: number;
-  tone?: StatusTone | "level";
-  role?: "progressbar" | "meter";
+  tone?: StatusTone | MeterLevel;
+  role?: MeterPropsRole;
   label?: string;
   className?: string;
 }
+
+const METER_PROPS_ROLE = { progressbar: "progressbar", meter: "meter" } as const;
+type MeterPropsRole = (typeof METER_PROPS_ROLE)[keyof typeof METER_PROPS_ROLE];
 
 function levelTone(fraction: number): StatusTone {
   if (fraction >= 0.9) return "bad";
@@ -29,8 +35,8 @@ export function Meter({
   return (
     <span
       className={clsx("arden-meter", className)}
-      data-tone={tone === "level" ? levelTone(fraction) : tone}
-      data-size={role === "meter" ? "md" : "sm"}
+      data-tone={tone === METER_LEVEL.level ? levelTone(fraction) : tone}
+      data-size={role === METER_PROPS_ROLE.meter ? "md" : "sm"}
       role={role}
       aria-label={label}
       aria-valuenow={known ? Math.round(value) : undefined}

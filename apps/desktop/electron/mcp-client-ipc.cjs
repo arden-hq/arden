@@ -2,6 +2,14 @@ const { showMessageBox } = require("./message-box.cjs");
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
 const { importMcpOAuthClient } = require("./mcp-oauth-client.cjs");
 
+const SIGN_IN_APP_TITLE = Object.freeze({ slack: "Slack", github: "GitHub" });
+/** @typedef {keyof typeof SIGN_IN_APP_TITLE} SignInApp */
+
+/** @param {unknown} value @returns {value is SignInApp} */
+function isSignInApp(value) {
+  return typeof value === "string" && Object.hasOwn(SIGN_IN_APP_TITLE, value);
+}
+
 /**
  * @param {{
  * ipcMain: import("electron").IpcMain,
@@ -25,7 +33,7 @@ function registerMcpClientIpc({ ipcMain, trust, BrowserWindow, dialog, vault, ap
       },
       importClient: async (event, preset) => {
         const { reference } = appFor(apps, preset);
-        const title = preset === "github" ? "GitHub" : "Slack";
+        const title = isSignInApp(preset) ? SIGN_IN_APP_TITLE[preset] : SIGN_IN_APP_TITLE.slack;
         const { mcpDecoders, mcpRoutes } = await import("@arden-hq/protocol/mcp");
         const owner = BrowserWindow.fromWebContents(event.sender);
         return importMcpOAuthClient({
@@ -85,6 +93,6 @@ function bundledSource(bundled) {
 
 /** @param {Record<"slack" | "github", { reference: { clientIdReference: string, clientSecretReference: string }, bundled: { clientId: string, clientSecret: string } | null }>} apps @param {unknown} preset */
 function appFor(apps, preset) {
-  if (preset !== "slack" && preset !== "github") throw new TypeError("Unsupported sign-in app");
+  if (!isSignInApp(preset)) throw new TypeError("Unsupported sign-in app");
   return apps[preset];
 }

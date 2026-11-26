@@ -1,3 +1,4 @@
+import type { SessionType } from "@arden-hq/protocol";
 import { SettingsRows } from "@/components/layout/SettingsRows";
 import type { UsageDailyCell, UsageReport } from "@arden-hq/protocol/runs";
 import { PlanLimitsSection } from "@/features/settings/components/PlanLimitsSection";
@@ -10,6 +11,7 @@ import { getUsageReportApi } from "@/api/usage";
 import { useCachedRead } from "@/hooks/useCachedRead";
 import { createReadCache } from "@/lib/data/readCache";
 import { Button } from "@/components/ui/Button";
+import { PressTarget } from "@/components/ui/PressTarget";
 import { createTabs } from "@/components/ui/Tabs";
 import { Section, Stack } from "@/components/layout/Layout";
 import {
@@ -36,6 +38,7 @@ import {
 import { CompositionBar, StackedChart } from "./UsageCharts";
 import { compactCount, groupedCount } from "@arden-hq/std/count";
 import "@/features/settings/usage.css";
+import { MODEL_CALL_KIND, USAGE_DAILY_CELL_ORIGIN } from "@/lib/protocolValues/runs";
 
 const RANGES: ReadonlyArray<{ days: RangeDays; label: string }> = [
   { days: 1, label: "Today" },
@@ -67,7 +70,8 @@ interface BackgroundRow {
 function backgroundWork(daily: ReadonlyArray<UsageDailyCell>): BackgroundRow[] {
   const byPlace = new Map<string, BackgroundRow>();
   for (const cell of daily) {
-    if (cell.origin !== "automation" || cell.kind !== "chat") continue;
+    if (cell.origin !== USAGE_DAILY_CELL_ORIGIN.automation || cell.kind !== MODEL_CALL_KIND.chat)
+      continue;
     const name = cell.space_name ?? "Outside Spaces";
     const current = byPlace.get(name) ?? { spaceId: cell.space_id, name, total: 0, runs: 0 };
     byPlace.set(name, {
@@ -80,7 +84,11 @@ function backgroundWork(daily: ReadonlyArray<UsageDailyCell>): BackgroundRow[] {
   return [...byPlace.values()].sort((left, right) => right.total - left.total);
 }
 
-const SESSION_KIND = { chat: "Chat", channel: "Automation", agent: "Agent" } as const;
+const SESSION_TYPE_LABEL: Record<SessionType, string> = {
+  chat: "Chat",
+  channel: "Automation",
+  agent: "Agent"
+};
 
 export function UsageTab(): React.JSX.Element {
   const closePanel = useStore((state) => state.closePanel);
@@ -237,25 +245,19 @@ export function UsageTab(): React.JSX.Element {
                 const toggle = () =>
                   setPickedKey((current) => (current === entry.key ? null : entry.key));
                 return (
-                  <tr
+                  <PressTarget
+                    as="tr"
                     key={entry.key}
-                    role="button"
-                    tabIndex={0}
-                    aria-pressed={picked}
+                    pressed={picked}
                     aria-label={`Show only ${entry.label}`}
-                    onClick={toggle}
-                    onKeyDown={(event) => {
-                      if (event.key !== "Enter" && event.key !== " ") return;
-                      event.preventDefault();
-                      toggle();
-                    }}
+                    onPress={toggle}
                   >
                     <td>
                       <ChartKey color={seriesColor(index)}>{entry.label}</ChartKey>
                     </td>
                     <td className="settings-num">{compactCount(value)}</td>
                     <td className="settings-num settings-share">{share(value, scopedTotal)}</td>
-                  </tr>
+                  </PressTarget>
                 );
               })}
             </tbody>
@@ -263,8 +265,6 @@ export function UsageTab(): React.JSX.Element {
         </SettingsRows>
       </Section>
 
-      {/* Which chats spent the most, so a limit has somewhere to point
-          (owner asked it back after the Settings port, 2026-09-27). */}
       <Section label="Top chats">
         <SettingsRows>
           <SettingsTable aria-label="Top chats by usage">
@@ -300,29 +300,23 @@ export function UsageTab(): React.JSX.Element {
                   void navigateToSession(row.session_id);
                 };
                 return (
-                  <tr
+                  <PressTarget
+                    as="tr"
                     key={row.session_id}
-                    role="button"
-                    tabIndex={0}
                     aria-label={`Open ${row.name ?? "Untitled"}`}
-                    onClick={open}
-                    onKeyDown={(event) => {
-                      if (event.key !== "Enter" && event.key !== " ") return;
-                      event.preventDefault();
-                      open();
-                    }}
+                    onPress={open}
                   >
                     <td>{row.name ?? "Untitled"}</td>
                     <td>
                       {row.space_name !== null && row.space_id !== null ? (
                         <SpaceName spaceKey={row.space_id}>{row.space_name}</SpaceName>
                       ) : (
-                        (row.space_name ?? SESSION_KIND[row.session_type])
+                        (row.space_name ?? SESSION_TYPE_LABEL[row.session_type])
                       )}
                     </td>
                     <td className="settings-num">{compactCount(row.total)}</td>
                     <td className="settings-num">{groupedCount(row.runs)}</td>
-                  </tr>
+                  </PressTarget>
                 );
               })}
             </tbody>

@@ -1,3 +1,4 @@
+import { SettingsLink } from "@/features/settings/components/SettingsPage";
 import { SettingsRows } from "@/components/layout/SettingsRows";
 import { appEventLabel } from "@/domain/automation/appEvents";
 import { type JSX } from "react";
@@ -8,6 +9,7 @@ import { Section, Stack } from "@/components/layout/Layout";
 import { SettingsDataRow, SettingsTableHead } from "@/features/settings/components/SettingsPage";
 import { ToolDescription } from "@/features/settings/components/ToolDescription";
 import { useAutomations, useMcpServers } from "@/stores/server-lists";
+import { AUTOMATION_TRIGGER_TYPE } from "@/lib/protocolValues/automations";
 
 const formatEventCount = (count: number): string => `${count} ${count === 1 ? "event" : "events"}`;
 
@@ -19,7 +21,7 @@ const listeners = (
   automations.filter((automation) =>
     automation.triggers.some(
       (trigger) =>
-        trigger.type === "event" &&
+        trigger.type === AUTOMATION_TRIGGER_TYPE.event &&
         trigger.mcp_event?.server === server &&
         trigger.mcp_event.event === event
     )
@@ -44,14 +46,12 @@ function EventRow({
         automations.length === 0 ? undefined : (
           <Stack row nowrap gap="md">
             {automations.map((automation) => (
-              <button
+              <SettingsLink
                 key={automation.task_id}
-                type="button"
-                className="settings-link"
                 onClick={() => void navigateToAutomations(automation.task_id)}
               >
                 {automation.name}
-              </button>
+              </SettingsLink>
             ))}
           </Stack>
         )

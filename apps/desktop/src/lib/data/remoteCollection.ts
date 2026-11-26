@@ -2,13 +2,21 @@ import { useInitialRead } from "@/lib/data/useInitialRead";
 import { useCallback } from "react";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
-import { TrailingReads } from "@/lib/data/trailingRead";
+import {
+  TRAILING_READ_STALE,
+  TrailingReads,
+  type TrailingReadResult
+} from "@/lib/data/trailingRead";
 import { moduleState } from "@/lib/data/moduleState";
 import { whenServerBootChanges } from "@/lib/data/serverBoot";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { waitForServiceReady, serviceNotReady } from "@/lib/desktop/serviceLifecycle";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
-type RemotePhase = "loading" | "ready" | "error";
+export type RemotePhase =
+  | typeof LOAD_PHASE.loading
+  | typeof LOAD_PHASE.ready
+  | typeof LOAD_PHASE.error;
 export interface RemoteEntry<V> {
   readonly value: V;
   readonly phase: RemotePhase;
@@ -27,10 +35,14 @@ export interface RemoteCollectionSpec<R, V> {
   readonly keyOf: (request: R) => string;
   readonly read: (request: R) => Promise<V>;
   readonly initial: V;
-  readonly refreshing: "loading" | "held";
+  readonly refreshing: RemoteCollectionSpecRefreshing;
   readonly onReady?: (value: V) => void;
   readonly share?: (held: V, landed: V) => V;
 }
+
+const REMOTE_COLLECTION_SPEC_REFRESHING = { loading: "loading", held: "held" } as const;
+type RemoteCollectionSpecRefreshing =
+  (typeof REMOTE_COLLECTION_SPEC_REFRESHING)[keyof typeof REMOTE_COLLECTION_SPEC_REFRESHING];
 
 export interface RemoteCollection<R, V> {
   readonly useStore: UseBoundStore<StoreApi<RemoteCollectionState<V>>>;
@@ -65,19 +77,20 @@ export function createRemoteCollection<R, V>(
 
   const reads = moduleState(
     () =>
-      new TrailingReads<string>(async (id): Promise<void | "stale"> => {
+      new TrailingReads<string>(async (id): Promise<TrailingReadResult> => {
         const owner = index();
         const request = owner.requests.get(id);
         if (request === undefined) return;
         const before = get(id);
         if (!before) put(id, { value: spec.initial, phase: "loading" });
-        else if (spec.refreshing === "loading") put(id, { value: before.value, phase: "loading" });
+        else if (spec.refreshing === REMOTE_COLLECTION_SPEC_REFRESHING.loading)
+          put(id, { value: before.value, phase: "loading" });
         const fence = owner.receipts.get(id) ?? 0;
         while (!owner.controller.signal.aborted) {
           try {
             const landed = await spec.read(request);
             owner.controller.signal.throwIfAborted();
-            if ((owner.receipts.get(id) ?? 0) !== fence) return "stale";
+            if ((owner.receipts.get(id) ?? 0) !== fence) return TRAILING_READ_STALE;
             const held = get(id);
             const value = held && spec.share ? spec.share(held.value, landed) : landed;
             spec.onReady?.(value);
@@ -85,7 +98,7 @@ export function createRemoteCollection<R, V>(
             return;
           } catch (cause) {
             owner.controller.signal.throwIfAborted();
-            if ((owner.receipts.get(id) ?? 0) !== fence) return "stale";
+            if ((owner.receipts.get(id) ?? 0) !== fence) return TRAILING_READ_STALE;
             if (serviceNotReady()) {
               try {
                 await waitForServiceReady({ signal: owner.controller.signal });
@@ -127,7 +140,7 @@ export function createRemoteCollection<R, V>(
 
   const resync = async (held: readonly R[] = heldRequests()): Promise<boolean> => {
     await Promise.all(held.map(refresh));
-    return held.every((request) => get(spec.keyOf(request))?.phase === "ready");
+    return held.every((request) => get(spec.keyOf(request))?.phase === LOAD_PHASE.ready);
   };
   whenServerBootChanges(() => void resync());
 

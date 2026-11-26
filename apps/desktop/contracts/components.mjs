@@ -5,8 +5,6 @@ const classNameHas = (pattern) => [
   `:has(> JSXOpeningElement:has(JSXAttribute[name.name='className'] Literal[value=${pattern}]))`,
   `:has(> JSXOpeningElement:has(JSXAttribute[name.name='className'] TemplateElement[value.raw=${pattern}]))`
 ];
-// The same test as a selector of its own. It names `JSXElement`, the only node with a
-// JSXOpeningElement child: a bare `:has` is tried on every node of every file.
 const elementWithClassName = (pattern) => classNameHas(pattern).map((has) => `JSXElement${has}`);
 
 const zLiteral = "/\\bz-(?:\\d+|\\[\\d+\\])/";

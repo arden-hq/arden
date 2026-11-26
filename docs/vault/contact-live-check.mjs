@@ -1,15 +1,16 @@
-// Drives the real Arden dev app (throwaway profile) through its debugging port and checks the
-// Vault's Contact details end to end: add, list, edit, delete, through the page and the bridge.
-// Run: bun run dev --ephemeral --remote-debugging-port=9335 (apps/desktop), then
-//   node docs/vault/contact-live-check.mjs 9335 <folder for screenshots>
-// Uses made-up test details only.
 import { writeFileSync } from "node:fs";
 
 const PORT = Number(process.argv[2] ?? 9335);
 const OUT = process.argv[3] ?? ".";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const targets = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
+const START_THE_APP_FIRST =
+  "start the dev app first: cd apps/desktop && bun run dev --ephemeral --remote-debugging-port=9335, then node docs/vault/contact-live-check.mjs 9335 <folder for screenshots>";
+const targets = await fetch(`http://127.0.0.1:${PORT}/json/list`)
+  .then((response) => response.json())
+  .catch(() => {
+    throw new Error(START_THE_APP_FIRST);
+  });
 const page = targets.find((t) => t.type === "page" && t.url.endsWith("/"));
 if (!page) throw new Error(`no page target: ${JSON.stringify(targets.map((t) => [t.type, t.url]))}`);
 console.log("page:", page.url);
@@ -40,8 +41,7 @@ const shot = async (name) => {
   const { data } = await send("Page.captureScreenshot", { format: "png" });
   writeFileSync(`${OUT}/${name}.png`, Buffer.from(data, "base64"));
 };
-// Click the first visible element whose own text matches.
-const clickText = (text, tag = "*") =>
+const clickLastVisibleText = (text, tag = "*") =>
   evaluate(`(() => {
     const want = ${JSON.stringify(text)};
     const nodes = [...document.querySelectorAll(${JSON.stringify(tag)})].filter((el) => {
@@ -93,12 +93,12 @@ await sleep(500);
 await key(",", "Comma", 188, 4);
 await sleep(1000);
 if (!/Appearance/.test(await visibleText())) {
-  await clickText("Arden");
+  await clickLastVisibleText("Arden");
   await sleep(600);
-  await clickText("Settings");
+  await clickLastVisibleText("Settings");
   await sleep(1000);
 }
-await clickText("Vault");
+await clickLastVisibleText("Vault");
 await sleep(800);
 await evaluate(`[...document.querySelectorAll(".layout-section__label")].find((el) => el.textContent === "Contact details")?.scrollIntoView()`);
 await sleep(300);
@@ -106,8 +106,7 @@ await shot("contact-01-empty");
 let text = await visibleText();
 check("the section shows with its Add row", /Contact details/.test(text) && /Add contact details/.test(text));
 
-// Add. The Add button of this section is the last one on the page.
-await clickText("Add", "button");
+await clickLastVisibleText("Add", "button");
 await sleep(600);
 const fields = {
   Name: "Alex Morgan",
@@ -120,7 +119,7 @@ const fields = {
 };
 for (const [label, value] of Object.entries(fields)) await typeInto(label, value);
 await shot("contact-02-add-filled");
-await clickText("Save details", "button");
+await clickLastVisibleText("Save details", "button");
 await sleep(1200);
 await shot("contact-03-after-add");
 text = await visibleText();
@@ -132,20 +131,18 @@ check(
   JSON.stringify(added)
 );
 
-// A refused email keeps Save from writing.
-await clickText("Add", "button");
+await clickLastVisibleText("Add", "button");
 await sleep(500);
 await typeInto("Name", "Sam Lee");
 await typeInto("Email", "sam.example.com");
-await clickText("Save details", "button");
+await clickLastVisibleText("Save details", "button");
 await sleep(600);
 await shot("contact-04-email-refused");
 check("an email without @ is refused and nothing is written", /Use an email address/.test(await visibleText()) && JSON.parse(await listContacts()).length === 1);
-await clickText("Cancel", "button");
+await clickLastVisibleText("Cancel", "button");
 await sleep(400);
 
-// Edit: add line 2 and the region, clear the phone.
-await clickText("Alex Morgan");
+await clickLastVisibleText("Alex Morgan");
 await sleep(600);
 await shot("contact-05-edit");
 await typeInto("Address line 2", "Flat 2");
@@ -153,7 +150,7 @@ await typeInto("State or region", "England");
 await typeInto("Phone", "");
 await key("Backspace", "Backspace", 8);
 await sleep(100);
-await clickText("Save details", "button");
+await clickLastVisibleText("Save details", "button");
 await sleep(1000);
 const edited = JSON.parse(await listContacts());
 check(
@@ -164,14 +161,13 @@ check(
 await shot("contact-06-after-edit");
 check("the row shows the edited address", /12 Marsh Lane, Flat 2, Bristol BS1 4DJ, England, United Kingdom/.test(await visibleText()));
 
-// Delete.
-await clickText("Alex Morgan");
+await clickLastVisibleText("Alex Morgan");
 await sleep(600);
-await clickText("Delete details", "button");
+await clickLastVisibleText("Delete details", "button");
 await sleep(500);
 await shot("contact-07-delete-confirm");
 check("the confirm names the item", /Delete “Alex Morgan”\?/.test(await visibleText()) && /Arden can’t fill in forms with these details again\./.test(await visibleText()));
-await clickText("Delete", "button");
+await clickLastVisibleText("Delete", "button");
 await sleep(1000);
 await shot("contact-08-after-delete");
 check("deleting removes it", (await listContacts()) === "[]");

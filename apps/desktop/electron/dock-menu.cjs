@@ -1,6 +1,7 @@
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
 const { fieldOf } = require("./unknown.cjs");
 const { clipLine, cutText } = require("./vendor/std.cjs");
+const { MENU_ITEM_TYPE } = require("./menu-values.cjs");
 
 const path = require("node:path");
 
@@ -10,6 +11,7 @@ const DARK_DOCK_ICON_PATH = path.join(ICON_DIR, "arden-dock-dark-1024.png");
 const MAX_CHATS = 5;
 const NAME_MAX = 40;
 const MAX_WIRE_CHATS = 50;
+const DOCK_ACTION_KIND = Object.freeze({ newChat: "new-chat" });
 
 /**
  * @typedef {Readonly<{ id: string, name: string }>} DockChat
@@ -89,7 +91,7 @@ function createDockMenu({ dock, Menu, showMainWindow }) {
 
   /** @param {import("electron").WebContents} contents @param {DockAction} action */
   function deliver(contents, action) {
-    if (action.kind === "new-chat") contents.send(ipc.dock.onNewChat.channel);
+    if (action.kind === DOCK_ACTION_KIND.newChat) contents.send(ipc.dock.onNewChat.channel);
     else contents.send(ipc.dock.onOpenChat.channel, action.sessionId);
   }
 
@@ -111,7 +113,7 @@ function createDockMenu({ dock, Menu, showMainWindow }) {
     dock.setMenu(
       Menu.buildFromTemplate(
         items.map((item) =>
-          item.type === "separator"
+          item.type === MENU_ITEM_TYPE.separator
             ? { type: "separator" }
             : { label: item.label, click: () => act(item.action) }
         )

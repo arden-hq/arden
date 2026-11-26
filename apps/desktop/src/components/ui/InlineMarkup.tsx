@@ -1,7 +1,12 @@
 import { useMemo, type ReactNode, type SyntheticEvent } from "react";
 import clsx from "clsx";
 import { ProseLink } from "@/components/ui/Markdown";
-import { parseInline, truncateInline, type InlineNode } from "@/lib/markdown/inlineMarkup";
+import {
+  parseInline,
+  truncateInline,
+  type InlineNode,
+  INLINE_NODE_KIND
+} from "@/lib/markdown/inlineMarkup";
 
 export function InlineMarkup({
   text,
@@ -22,15 +27,15 @@ export function InlineMarkup({
 function renderNodes(nodes: readonly InlineNode[]): ReactNode[] {
   return nodes.map((node, index) => {
     switch (node.kind) {
-      case "text":
+      case INLINE_NODE_KIND.text:
         return node.text;
-      case "code":
+      case INLINE_NODE_KIND.code:
         return <code key={index}>{node.text}</code>;
-      case "strong":
+      case INLINE_NODE_KIND.strong:
         return <strong key={index}>{renderNodes(node.children)}</strong>;
-      case "em":
+      case INLINE_NODE_KIND.em:
         return <em key={index}>{renderNodes(node.children)}</em>;
-      case "link":
+      case INLINE_NODE_KIND.link:
         return (
           <span key={index} className="inline-markup__link" onClick={keepOwnClick}>
             <ProseLink href={node.href}>{renderNodes(node.children)}</ProseLink>

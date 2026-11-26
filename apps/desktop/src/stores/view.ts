@@ -6,7 +6,6 @@ interface ViewState {
   commandPickerIndex: number;
   viewingMarkdown: MarkdownViewState | null;
   paletteOpen: boolean;
-  /** The find across all chats, with the text it opened with; null while closed. */
   chatSearch: { readonly query: string } | null;
   newAutomationRequested: boolean;
   modalOrigin: { x: number; y: number } | null;

@@ -72,10 +72,24 @@ export function frontmatterValue(value: unknown): FrontmatterValue {
   throw new Error(`Unsupported frontmatter value: ${typeof value}`);
 }
 
+export const MARKDOWN_FILE_KIND = {
+  invalid: "invalid",
+  plain: "plain",
+  properties: "properties"
+} as const;
+
 export type MarkdownFile =
-  | { readonly kind: "plain"; readonly body: string }
-  | { readonly kind: "properties"; readonly properties: Frontmatter; readonly body: string }
-  | { readonly kind: "invalid"; readonly yaml: string; readonly body: string };
+  | { readonly kind: typeof MARKDOWN_FILE_KIND.plain; readonly body: string }
+  | {
+      readonly kind: typeof MARKDOWN_FILE_KIND.properties;
+      readonly properties: Frontmatter;
+      readonly body: string;
+    }
+  | {
+      readonly kind: typeof MARKDOWN_FILE_KIND.invalid;
+      readonly yaml: string;
+      readonly body: string;
+    };
 
 export function parseMarkdownFile(source: string): MarkdownFile {
   const text = source.replace(/^\uFEFF/, "");

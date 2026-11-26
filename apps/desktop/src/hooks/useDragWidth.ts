@@ -9,14 +9,19 @@ import { readStored, removeStored, writeStored } from "@/lib/data/storage";
 import { endPaneResize, startPaneResize } from "@/lib/dom/paneResizing";
 import { DEFAULT_PREFS, useStore } from "@/stores";
 import { useAfterLayout } from "@/lib/react/observeLayout";
+import { KEY } from "@/lib/dom/keys";
+import { type InlineEdge, PLACEMENT } from "@/lib/dom/placement";
 
 export interface WidthStore {
-  readonly origin: "prefs" | "local";
+  readonly origin: WidthStoreOrigin;
   readonly defaultWidth: number;
   read(): number | undefined;
   write(width: number): void;
   reset(): void;
 }
+
+const WIDTH_STORE_ORIGIN = { prefs: "prefs", local: "local" } as const;
+type WidthStoreOrigin = (typeof WIDTH_STORE_ORIGIN)[keyof typeof WIDTH_STORE_ORIGIN];
 
 type PrefsWidthKey = "sidebarWidth" | "browserPaneWidth";
 
@@ -50,7 +55,7 @@ export function localWidth(key: string, defaultWidth: number): WidthStore {
 export interface DragWidthOptions {
   target: () => HTMLElement | null;
   cssVar: `--${string}`;
-  edge: "start" | "end";
+  edge: InlineEdge;
   min: number;
   max: number | (() => number);
   snap?: { points: readonly number[]; threshold: number };
@@ -70,10 +75,10 @@ function widthAfterKey(
   current: number,
   limits: { min: number; max: number; step: number }
 ): number | undefined {
-  if (key === "Home") return limits.min;
-  if (key === "End") return limits.max;
-  if (key !== "ArrowLeft" && key !== "ArrowRight") return undefined;
-  const grows = (key === "ArrowRight") === (edge === "end");
+  if (key === KEY.home) return limits.min;
+  if (key === KEY.end) return limits.max;
+  if (key !== KEY.arrowLeft && key !== KEY.arrowRight) return undefined;
+  const grows = (key === KEY.arrowRight) === (edge === PLACEMENT.end);
   return clamp(current + (grows ? limits.step : -limits.step), limits.min, limits.max);
 }
 
@@ -113,7 +118,7 @@ export function useDragWidth({
   measure: () => { width: number; min: number; max: number };
 } {
   useAfterLayout(() => {
-    if (store.origin !== "local") return;
+    if (store.origin !== WIDTH_STORE_ORIGIN.local) return;
     const restore = (): void => {
       const element = target();
       const stored = store.read();
@@ -123,8 +128,6 @@ export function useDragWidth({
         px(clamp(stored, min, typeof max === "number" ? max : max()))
       );
     };
-    // An ancestor pane's ref attaches after its children's layout effects;
-    // a microtask still lands before the first paint.
     if (target()) restore();
     else queueMicrotask(restore);
   }, []);
@@ -132,7 +135,8 @@ export function useDragWidth({
   const maxNow = useCallback(() => (typeof max === "number" ? max : max()), [max]);
   const widthNow = useCallback(
     (element: HTMLElement): number =>
-      (store.origin === "prefs" ? store.read() : readWidth(element, cssVar)) ?? store.defaultWidth,
+      (store.origin === WIDTH_STORE_ORIGIN.prefs ? store.read() : readWidth(element, cssVar)) ??
+      store.defaultWidth,
     [cssVar, store]
   );
   const measure = useCallback(() => {
@@ -164,7 +168,7 @@ export function useDragWidth({
       const frame = oncePerFrame(paint);
       const onMove = (moveEvent: MouseEvent) => {
         const dx = moveEvent.clientX - startX;
-        live = clamp(edge === "end" ? startWidth + dx : startWidth - dx, min, maxWidth);
+        live = clamp(edge === PLACEMENT.end ? startWidth + dx : startWidth - dx, min, maxWidth);
         frame.request();
       };
       const end = () => {
@@ -185,7 +189,7 @@ export function useDragWidth({
         store.write(final);
       };
       const onKey = (keyEvent: KeyboardEvent) => {
-        if (keyEvent.key !== "Escape") return;
+        if (keyEvent.key !== KEY.escape) return;
         keyEvent.preventDefault();
         keyEvent.stopPropagation();
         end();

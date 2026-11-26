@@ -2,10 +2,7 @@ const { createAutoUpdater, localUpdateFeed } = require("./auto-updater.cjs");
 const { releaseChannel } = require("./release-channel.cjs");
 const { publishUpdateStatus, sendUpdateNotice } = require("./update-ipc.cjs");
 const { installAppMenuUpdateItem, updateMenuItem, updateNoticeText } = require("./update-menu.cjs");
-
-const UPDATE_ACTION = Object.freeze({ check: "check", follow: "follow", install: "install" });
-const UPDATE_ASKED_FROM = Object.freeze({ row: "row", notice: "notice" });
-const UPDATE_STATE_KIND = Object.freeze({ error: "error" });
+const { UPDATE_ACTION, UPDATE_ASKED_FROM, UPDATE_STATE_KIND } = require("./update-values.cjs");
 
 /**
  * @param {{
@@ -113,4 +110,4 @@ function createUpdateHost({
   };
 }
 
-module.exports = { UPDATE_ASKED_FROM, createUpdateHost };
+module.exports = { createUpdateHost };

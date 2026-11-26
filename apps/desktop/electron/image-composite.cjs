@@ -1,9 +1,3 @@
-/**
- * A native view (a browser page) is not
- * part of `webContents.capturePage`, so a screenshot of the window has a hole
- * where the page is; these put the page's own capture into it.
- */
-
 /** @typedef {{ x: number, y: number, width: number, height: number }} Box */
 
 /**

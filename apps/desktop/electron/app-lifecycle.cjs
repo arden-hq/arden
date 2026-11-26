@@ -1,3 +1,5 @@
+const LIFECYCLE_PHASE = Object.freeze({ open: "open", stopping: "stopping", allowed: "allowed" });
+
 /**
  * @param {{
  *   stop: (reason: "quit" | "restart") => Promise<void>,
@@ -7,24 +9,24 @@
  * }} options
  */
 function createAppLifecycle({ stop, quit, relaunch, onError = () => {} }) {
-  /** @type {"open" | "stopping" | "allowed"} */
-  let phase = "open";
+  /** @type {(typeof LIFECYCLE_PHASE)[keyof typeof LIFECYCLE_PHASE]} */
+  let phase = LIFECYCLE_PHASE.open;
   /** @type {Promise<void> | null} */
   let pending = null;
   /**
    * @param {{ complete?: () => void, reason?: "quit" | "restart" }} [request]
    */
   const requestQuit = ({ complete = quit, reason = "quit" } = {}) => {
-    if (phase === "allowed") return Promise.resolve();
+    if (phase === LIFECYCLE_PHASE.allowed) return Promise.resolve();
     if (pending) return pending;
-    phase = "stopping";
+    phase = LIFECYCLE_PHASE.stopping;
     pending = (async () => {
       try {
         await stop(reason);
       } catch (error) {
         onError(error);
       }
-      phase = "allowed";
+      phase = LIFECYCLE_PHASE.allowed;
       complete();
     })().finally(() => {
       pending = null;
@@ -33,7 +35,7 @@ function createAppLifecycle({ stop, quit, relaunch, onError = () => {} }) {
   };
   return {
     requestQuit,
-    isOpen: () => phase === "open",
+    isOpen: () => phase === LIFECYCLE_PHASE.open,
     requestRestart: () => requestQuit({ complete: relaunch, reason: "restart" }),
     /**
      *  @param {{ graceMs: number, exit: () => void }} options
@@ -44,13 +46,13 @@ function createAppLifecycle({ stop, quit, relaunch, onError = () => {} }) {
     },
     /** @param {{ preventDefault(): void }} event */
     beforeQuit: (event) => {
-      if (phase === "allowed") return;
+      if (phase === LIFECYCLE_PHASE.allowed) return;
       event.preventDefault();
       void requestQuit();
     },
     /** @param {{ event: { preventDefault(): void }, window: { hide(): void } }} close */
     closeWindow: ({ event, window }) => {
-      if (phase !== "open") return;
+      if (phase !== LIFECYCLE_PHASE.open) return;
       event.preventDefault();
       window.hide();
     }

@@ -5,7 +5,9 @@ import { recordChordApproval } from "@/hooks/useApproveChordHint";
 import {
   decideCardChord,
   type CardChordAnswer,
-  type CardChordKind
+  type CardChordKind,
+  CARD_CHORD_DECISION_KIND,
+  CARD_CHORD_KIND
 } from "@/features/chat/lib/cardChord";
 import { useSubscription } from "@/lib/react/useSubscription";
 
@@ -43,11 +45,11 @@ function onKeyDown(event: KeyboardEvent): void {
     views,
     overlayOwnsPress(event.target) || viewState().commandPickerOpen
   );
-  if (decision.kind === "pass") return;
+  if (decision.kind === CARD_CHORD_DECISION_KIND.pass) return;
   event.preventDefault();
   event.stopPropagation();
-  if (decision.kind !== "fire") return;
-  if (decision.claim.claim.kind === "approval") recordChordApproval();
+  if (decision.kind !== CARD_CHORD_DECISION_KIND.fire) return;
+  if (decision.claim.claim.kind === CARD_CHORD_KIND.approval) recordChordApproval();
   decision.claim.claim.fire(event);
 }
 

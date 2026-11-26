@@ -1,7 +1,14 @@
+import type { ValueTable } from "@/lib/valueTable";
 export type Selected =
   | { kind: "agent" }
   | { kind: "arden"; id: number }
   | { kind: "manual"; id: string };
+
+export const SELECTED_KIND: ValueTable<Selected["kind"]> = {
+  agent: "agent",
+  manual: "manual",
+  arden: "arden"
+};
 
 export function selectionFor(
   ardenTerminals: readonly { readonly id: number }[],

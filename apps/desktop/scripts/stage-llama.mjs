@@ -8,23 +8,6 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 
-/**
- * Stage the pinned llama.cpp `llama-server` (local models: Wiki search
- * embeddings and the decision model) into dist/server/llama for this Mac's
- * architecture. The release archive is checked against the size and SHA-256 in
- * resources/llama/manifest.json (the GitHub release API publishes the digest).
- *
- * Only `llama-server`, the dylibs it loads through `@rpath` (read with otool,
- * transitively) and the licence are copied, as plain files under the install
- * names the binaries ask for, so the folder holds no symlinks. The binaries
- * find the dylibs with `@loader_path`, so they stay in one folder.
- *
- * Signing: the archive is ad-hoc linker-signed. dist/server ships as
- * extraResources, and electron-builder's signer (@electron/osx-sign walkAsync)
- * signs every Mach-O file under Contents with the Developer ID, hardened
- * runtime and a timestamp.
- */
-
 const desktopRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const manifest = JSON.parse(
   await readFile(path.join(desktopRoot, "resources", "llama", "manifest.json"), "utf8")

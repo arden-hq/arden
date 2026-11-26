@@ -8,6 +8,7 @@ import type {
   UiMessage
 } from "@/stores/message-types";
 import { sameAuthority, UNKNOWN_AUTHORITY, type WorkAuthority } from "@/stores/work-authority";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 export type SelectTurnWorkResult = {
   authorityBefore: WorkAuthority;
@@ -58,7 +59,7 @@ export function carryTurnWorkRequests(
 ): State["turnWorkRequests"] {
   const kept = new Map<string, TurnWorkRequestState>();
   for (const [turnId, request] of requests) {
-    if (request.phase !== "loading") continue;
+    if (request.phase !== LOAD_PHASE.loading) continue;
     const turn = messages.get(turnId)?.turn;
     if (turn == null || !sameAuthority(turn.workBefore, request.authorityBefore)) continue;
     kept.set(turnId, request);

@@ -1,10 +1,3 @@
-// Vault step 4, seventh round: an agent-supplied `wait` or `find` value cannot become
-// agent-browser's `wait --fn <js>` and run script, and Arden's policy refuses the script form
-// itself. Runs the shipped agent-browser with the policy file the app writes, against headless
-// Chrome on a data: page with a throwaway profile. A policy change that lets script through fails
-// here.
-//
-//   node docs/vault/wait-fn-check.mjs            (from the app repo root)
 import { spawn, execFile } from "node:child_process";
 import { createRequire } from "node:module";
 import fs from "node:fs";
@@ -17,8 +10,7 @@ const require = createRequire(path.join(DESKTOP, "electron/x.cjs"));
 const { AgentBrowserAdapter } = require("./agent-browser-adapter.cjs");
 const run = promisify(execFile);
 const CACHE = path.join(DESKTOP, ".cache/agent-browser");
-// The engine the dev app runs: the cached binary its manifest names.
-const BIN = path.join(CACHE, require("./agent-browser-manifest.cjs").assetFor().name);
+const DEV_APP_AGENT_BROWSER = path.join(CACHE, require("./agent-browser-manifest.cjs").assetFor().name);
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "waitfn-"));
 const port = 9400 + Math.floor(Math.random() * 400);
@@ -31,15 +23,14 @@ for (let i = 0; i < 50 && !version; i++) {
 }
 const title = async () => (await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json())).find((t) => t.type === "page")?.title;
 
-// The same policy file the app writes.
-const adapter = new AgentBrowserAdapter({ binaryPath: BIN, browserManager: {}, userDataPath: work, bridge: { issue() {} } });
+const adapter = new AgentBrowserAdapter({ binaryPath: DEV_APP_AGENT_BROWSER, browserManager: {}, userDataPath: work, bridge: { issue() {} } });
 await adapter.initialize();
-const policy = path.join(work, "browser", "agent-browser-policy.json");
+const appPolicy = path.join(work, "browser", "agent-browser-policy.json");
 const session = `poc-${process.pid}`;
-const base = ["--json", "--session", session, "--content-boundaries", "--max-output", "50000", "--idle-timeout", "1m", "--action-policy", policy, "--cdp", version.webSocketDebuggerUrl];
-const env = { ...process.env, AGENT_BROWSER_ACTION_POLICY: policy, AGENT_BROWSER_CONTENT_BOUNDARIES: "1" };
+const base = ["--json", "--session", session, "--content-boundaries", "--max-output", "50000", "--idle-timeout", "1m", "--action-policy", appPolicy, "--cdp", version.webSocketDebuggerUrl];
+const env = { ...process.env, AGENT_BROWSER_ACTION_POLICY: appPolicy, AGENT_BROWSER_CONTENT_BOUNDARIES: "1" };
 const call = async (args) => {
-  const out = await run(BIN, [...base, ...args], { env, timeout: 20000 }).catch((e) => e);
+  const out = await run(DEV_APP_AGENT_BROWSER, [...base, ...args], { env, timeout: 20000 }).catch((e) => e);
   return String(out.stdout ?? "").trim().slice(0, 300) || String(out.stderr ?? out.message).trim().slice(0, 300);
 };
 
@@ -51,18 +42,16 @@ const check = (name, pass, detail = "") => {
 for (let i = 0; i < 25 && (await title()) !== "clean"; i++) await sleep(200);
 check("the page starts clean", (await title()) === "clean");
 check("the browser tool reaches the page (the check is live)", /data:text\/html/.test(await call(["get", "url"])));
-// What the tool host builds for wait: element → [value, "--timeout", n]; text → ["--text", value, …]
-const tries = [
+const scriptTries = [
   ["wait", "--fn=document.title='PWNED1'", "--timeout", "2000"],
   ["wait", "--fn", "--timeout", "2000"],
   ["wait", "-f=document.title='PWNED2'", "--timeout", "2000"],
   ["wait", "--text", "--fn=document.title='PWNED3'", "--timeout", "2000"],
   ["wait", "--url", "--fn=document.title='PWNED4'", "--timeout", "2000"],
-  // The direct form, to see what the policy says about the action itself.
   ["wait", "--fn", "document.title='PWNED5'", "--timeout", "2000"],
   ["find", "text", "--fn=document.title='PWNED6'", "click"]
 ];
-for (const args of tries) {
+for (const args of scriptTries) {
   const out = await call(args);
   const now = await title();
   check(`${JSON.stringify(args.slice(0, 3))} runs no script`, now === "clean", `${out.replace(/\s+/g, " ").slice(0, 120)} | title: ${now}`);

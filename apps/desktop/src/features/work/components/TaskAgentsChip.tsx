@@ -16,6 +16,7 @@ import {
   selectAgentActivityRows
 } from "@/stores/background-agent-domain";
 import { closeTaskPeek } from "@/stores/tasks";
+import { BACKGROUND_AGENT_STATUS } from "@/stores/activity-types";
 
 export function TaskAgentsChip({ sessionId }: { sessionId: string }): React.JSX.Element | null {
   const agents = useStore(
@@ -47,11 +48,10 @@ export function TaskAgentsChip({ sessionId }: { sessionId: string }): React.JSX.
         onClose={() => setOpen(false)}
         anchor={anchor}
         align="end"
-        role="dialog"
+        dialog
         ariaLabel="Working for this Task"
         size="md"
         padding="tight"
-        className="task-peek__agents"
         closeOnScroll
       >
         <PanelRows
@@ -59,7 +59,9 @@ export function TaskAgentsChip({ sessionId }: { sessionId: string }): React.JSX.
           rows={agents.map((agent) => {
             const key = backgroundAgentKey(agent.sessionId, agent.taskId);
             const stop: RowStop = {
-              state: stops.get(key) ?? (agent.status === "running" ? "idle" : "sent"),
+              state:
+                stops.get(key) ??
+                (agent.status === BACKGROUND_AGENT_STATUS.running ? "idle" : "sent"),
               run: () => {
                 setStops((prior) => new Map(prior).set(key, "pending"));
                 void cancelAgent(agent).then((ok) =>

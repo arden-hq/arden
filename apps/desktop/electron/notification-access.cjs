@@ -2,12 +2,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { fieldOf } = require("./unknown.cjs");
 const { nativeHelper } = require("./native-helpers.cjs");
+const { APP_BUNDLE_ID } = require("./app-identity-values.cjs");
 
 /** @typedef {import("./ipc-payloads.cjs").SystemPermissionStatus} NotificationAccess */
 
 /**
- * Queries the OS in the same process that owns Electron Notification delivery.
- * A sidecar executable would have a different notification identity.
  * @param {{ packaged: boolean }} options
  * @returns {() => Promise<NotificationAccess>}
  */
@@ -48,7 +47,7 @@ function createNotificationSettingsQuery({ packaged }) {
         bundleId.length === 0 ||
         typeof bundlePath !== "string" ||
         fs.realpathSync(bundlePath) !== ownerPath ||
-        (packaged && bundleId !== "com.arden.desktop")
+        (packaged && bundleId !== APP_BUNDLE_ID)
       )
         return failed("notification owner identity mismatch", "unknown");
       switch (fieldOf(result, "authorization")) {
@@ -57,7 +56,7 @@ function createNotificationSettingsQuery({ packaged }) {
         case 1:
           return "denied";
         case 2:
-        case 3: // Provisional authorization permits quiet delivery, not alerts.
+        case 3:
           return "granted";
         default:
           return failed("unrecognized OS authorization", "unknown");

@@ -1,14 +1,15 @@
 import { setRootSwitch } from "@/lib/dom/rootRules";
 
-export type ReduceMotionPref = "system" | "reduce";
+export const REDUCE_MOTION_PREF = { system: "system", reduce: "reduce" } as const;
+export type ReduceMotionPref = (typeof REDUCE_MOTION_PREF)[keyof typeof REDUCE_MOTION_PREF];
 
 const OS_QUERY = "(prefers-reduced-motion: reduce)";
 
 function isMotionReduced(pref: ReduceMotionPref, systemReduces: boolean): boolean {
-  return pref === "reduce" || systemReduces;
+  return pref === REDUCE_MOTION_PREF.reduce || systemReduces;
 }
 
-let pref: ReduceMotionPref = "system";
+let pref: ReduceMotionPref = REDUCE_MOTION_PREF.system;
 const listeners = new Set<() => void>();
 
 const systemReduces = (): boolean =>

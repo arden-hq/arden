@@ -1,11 +1,5 @@
+import type { ValueTable } from "@/lib/valueTable";
 import type { MarketplaceSkill } from "@arden-hq/protocol/skills";
-
-export const MARKETPLACE_KIND = {
-  tooShort: "too_short",
-  loading: "loading",
-  ready: "ready",
-  error: "error"
-} as const;
 
 export type MarketplaceResult =
   | {
@@ -26,14 +20,21 @@ export type MarketplaceState =
   | { readonly kind: "loading"; readonly query: string }
   | MarketplaceResult;
 
+export const MARKETPLACE_STATE_KIND: ValueTable<MarketplaceState["kind"]> = {
+  ready: "ready",
+  error: "error",
+  loading: "loading",
+  tooShort: "too_short"
+};
+
 export function shownMarketplace(
   result: MarketplaceResult | null,
   query: string,
   attempt: number
 ): MarketplaceState {
-  if (query.length < 2) return { kind: MARKETPLACE_KIND.tooShort, query };
+  if (query.length < 2) return { kind: MARKETPLACE_STATE_KIND.tooShort, query };
   if (result !== null && result.attempt === attempt) return result;
-  return { kind: MARKETPLACE_KIND.loading, query };
+  return { kind: MARKETPLACE_STATE_KIND.loading, query };
 }
 
 export const MARKETPLACE_SEARCH_DELAY_MS = 300;

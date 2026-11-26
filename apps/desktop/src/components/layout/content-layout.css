@@ -11,7 +11,7 @@
   overflow-x: auto;
 }
 .md.typeset .code-block > pre {
-  margin: 0;
+  margin-block: 0;
   background: none;
 }
 .md .code-block:has(.code-block-copy.copied) > [data-reveal] {
@@ -23,10 +23,10 @@
   min-width: 0;
   max-width: 100%;
   max-block-size: min(40vh, 24rem);
-  margin: 0;
+  margin-block: 0;
 }
 .arden-code-well__body {
-  margin: 0;
+  margin-block: 0;
   border-radius: inherit;
   overscroll-behavior: inherit;
   padding: var(--code-well-pad);

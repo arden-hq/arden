@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/Button";
 import "@/components/layout/table-layout.css";
 import { useRef, useState } from "react";
 import { useIsStreaming, type ComponentRenderer } from "@openuidev/react-lang";
@@ -9,8 +10,14 @@ import { BlockHeader } from "@/features/chat/answer-ui/blockHeader";
 import { Figure, Glyph } from "@/features/chat/answer-ui/partKit";
 import { asNumber, useRowKeys, useRowMotion } from "@/features/chat/answer-ui/rows";
 import { isLongCell, isWholeToken } from "@/lib/table/longCell";
-import { sortedRowOrder, type SortDirection } from "@/features/chat/answer-ui/tableSort";
+import {
+  sortedRowOrder,
+  type SortDirection,
+  SORT_DIRECTION
+} from "@/features/chat/answer-ui/tableSort";
 import { useAfterLayout } from "@/lib/react/observeLayout";
+import { FORMAT } from "@/lib/protocolValues/answer-ui-format";
+import { BAR_CHART_HIGHLIGHT } from "@/lib/protocolValues/answer-ui-parts";
 
 export const HeaderPart: ComponentRenderer<PartProps<"Header">> = ({ props }) => (
   <BlockHeader title={props.title} subtitle={props.subtitle} />
@@ -32,7 +39,8 @@ export const SummaryPart: ComponentRenderer<PartProps<"Summary">> = ({ props, re
 
 export const BarChartPart: ComponentRenderer<PartProps<"BarChart">> = ({ props }) => {
   const values = props.values.map(asNumber);
-  const mark = props.highlight === "max" ? Math.max(...values) : Math.min(...values);
+  const mark =
+    props.highlight === BAR_CHART_HIGHLIGHT.max ? Math.max(...values) : Math.min(...values);
   const keys = useRowKeys(props.labels);
   const rowMotion = useRowMotion(keys);
   const peak = Math.max(...values, 0) || 1;
@@ -66,7 +74,7 @@ export const BarChartPart: ComponentRenderer<PartProps<"BarChart">> = ({ props }
 
 const NUMERIC = /^[\s$€£¥−+-]*\d[\d,.\s]*(%|[a-z ]{0,6})?$/i;
 const isNumericCol = (cells: readonly unknown[], format: Format | undefined) =>
-  (format !== undefined && format !== "text") ||
+  (format !== undefined && format !== FORMAT.text) ||
   (cells.length > 0 && cells.every((c) => typeof c === "number" || NUMERIC.test(String(c))));
 
 interface TableSort {
@@ -76,7 +84,9 @@ interface TableSort {
 
 const nextSort = (current: TableSort | undefined, column: number): TableSort | undefined => {
   if (current?.column !== column) return { column, direction: "ascending" };
-  return current.direction === "ascending" ? { column, direction: "descending" } : undefined;
+  return current.direction === SORT_DIRECTION.ascending
+    ? { column, direction: "descending" }
+    : undefined;
 };
 
 function useLockedColumns(labels: readonly string[], rows: string) {
@@ -151,17 +161,17 @@ export const TablePart: ComponentRenderer<PartProps<"Table">> = ({ props }) => {
                     data-whole={isWholeToken(c.label) ? "" : undefined}
                   >
                     {sortable && c.label !== "" ? (
-                      <button
-                        type="button"
+                      <Button
+                        variant="bare"
                         className="au-table__sort"
                         onClick={() => setSort((current) => nextSort(current, i))}
                       >
                         {numeric[i] ? null : c.label}
                         <span className="au-table__arrow" aria-hidden>
-                          {direction === "descending" ? "↓" : "↑"}
+                          {direction === SORT_DIRECTION.descending ? "↓" : "↑"}
                         </span>
                         {numeric[i] ? c.label : null}
-                      </button>
+                      </Button>
                     ) : (
                       c.label
                     )}

@@ -17,6 +17,8 @@ import {
   type StepIconKey
 } from "@arden-hq/protocol/views";
 import { toolDisplay } from "@/domain/tool-display";
+import { TOOL_DISPLAY_ROW } from "@/lib/protocolValues/tools";
+import { ACTIVITY_ITEM_STATUS } from "@/stores/activity-types";
 
 export interface OperationLabel {
   verb: string;
@@ -60,7 +62,7 @@ function callWords(item: ActivityItem): CallWordsInput {
 function callTitle(item: ActivityItem): string | null {
   const t = item.displayTitle;
   if (typeof t !== "string" || !t.trim()) return null;
-  return activityItemStatus(item) === "ongoing" ? truncate(t) : null;
+  return activityItemStatus(item) === ACTIVITY_ITEM_STATUS.ongoing ? truncate(t) : null;
 }
 
 function operationKindLabel(item: ActivityItem): {
@@ -76,7 +78,6 @@ export function operationLabel(item: ActivityItem): OperationLabel {
   const title = callTitle(item);
   const script = isCodeMode(item);
   const summary = script ? codeModeCallSummary(item.codeModeCalls ?? undefined, "done") : undefined;
-  // A workflow that went on in the background: say who did the work, when that is known.
   const agents = script ? (item.codeModeTrace?.agents.length ?? 0) : 0;
   let moved: string | undefined;
   if (script && item.codeModeTrace?.detached !== null)
@@ -104,7 +105,8 @@ export function operationLabel(item: ActivityItem): OperationLabel {
   let subject: CallSubject | null = null;
   if (summary) subject = words(truncate(summary));
   else if (moved !== undefined) subject = words(moved);
-  else if (toolDisplay(item.kind.toLowerCase()).row === "chat_read") subject = chatSubject(item);
+  else if (toolDisplay(item.kind.toLowerCase()).row === TOOL_DISPLAY_ROW.chatRead)
+    subject = chatSubject(item);
   else if (!script) subject = callSubject(callWords(item), MAX_DETAIL);
   return { verb: title ?? base.verb, subject, iconKey: base.iconKey, noun: base.noun };
 }

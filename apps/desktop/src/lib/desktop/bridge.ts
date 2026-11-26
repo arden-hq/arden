@@ -1,9 +1,6 @@
 import type { ArdenDesktopBridge } from "../../../electron/ipc-contract-types.cjs";
 
-type Bridge = Window["ardenDesktop"];
-
-/** @internal */
-export type ArdenDesktopAgrees = ArdenDesktopBridge<ArdenDesktopSignatures>;
+type Bridge = ArdenDesktopBridge<ArdenDesktopSignatures>;
 
 export const appBridge = (): Bridge["app"] => window.ardenDesktop.app;
 export const windowBridge = (): Bridge["window"] => window.ardenDesktop.window;

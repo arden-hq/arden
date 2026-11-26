@@ -1,7 +1,8 @@
 import { getState } from "@/stores";
 
-export type NavigationMode = "person" | "automatic";
+const NAVIGATION_MODE = { person: "person", automatic: "automatic" } as const;
+export type NavigationMode = (typeof NAVIGATION_MODE)[keyof typeof NAVIGATION_MODE];
 
 export function navigationYields(intent: AbortSignal, mode: NavigationMode): boolean {
-  return intent.aborted || (mode === "automatic" && getState().workspace !== null);
+  return intent.aborted || (mode === NAVIGATION_MODE.automatic && getState().workspace !== null);
 }

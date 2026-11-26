@@ -12,7 +12,7 @@ import {
 } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
 
-type RuleKind = PermissionRuleItem["subject"]["kind"];
+export type RuleKind = PermissionRuleItem["subject"]["kind"];
 
 export const RULE_ICON: Record<RuleKind, ArdenIcon> = {
   words: Text,

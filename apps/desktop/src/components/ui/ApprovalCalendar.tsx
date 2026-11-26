@@ -3,6 +3,7 @@ import { ApprovalAttachments } from "@/components/ui/ApprovalAttachments";
 import type { ApprovalPresentation } from "@arden-hq/protocol/chat";
 import { ApprovalFields } from "@/components/ui/ApprovalFields";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { DOCUMENT_FIELD_LABEL } from "@/domain/approval/documentFieldLabel";
 
 export function ApprovalCalendar({
   presentation
@@ -10,13 +11,15 @@ export function ApprovalCalendar({
   presentation: ApprovalPresentation;
 }): React.JSX.Element {
   const heading =
-    presentation.fields.find((field) => field.label === "Event") ??
-    presentation.fields.find((field) => field.label === "Title" && field.from === undefined);
+    presentation.fields.find((field) => field.label === DOCUMENT_FIELD_LABEL.event) ??
+    presentation.fields.find(
+      (field) => field.label === DOCUMENT_FIELD_LABEL.title && field.from === undefined
+    );
   const fields = presentation.fields.filter((field) => field !== heading);
   return (
     <section className="approval-calendar" data-approval-calendar>
       <div className="approval-calendar__heading">
-        <h2 className="m-0 text-xl leading-snug font-semibold text-ink [overflow-wrap:anywhere]">
+        <h2 className="text-xl leading-snug font-semibold text-ink [overflow-wrap:anywhere]">
           {heading?.value ?? presentation.subject ?? presentation.title}
         </h2>
       </div>

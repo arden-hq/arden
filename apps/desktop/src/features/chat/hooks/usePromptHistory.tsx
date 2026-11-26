@@ -6,13 +6,12 @@ import {
   promptCompletion,
   rememberPrompt
 } from "@/features/chat/lib/promptHistory";
+import { KEY } from "@/lib/dom/keys";
 
 interface PromptHistory {
-  /** True when the key was used for the suggestion or the recent list. */
   readonly onKeyDown: (event: KeyboardEvent<HTMLElement>) => boolean;
   readonly remember: (sent: string) => void;
   readonly picker: ReactNode;
-  /** The rest of the suggested prompt, for the field to show after the caret. */
   readonly completion: string | undefined;
 }
 
@@ -43,39 +42,38 @@ export function usePromptHistory({
   const onKeyDown = (event: KeyboardEvent<HTMLElement>): boolean => {
     if (event.altKey || event.shiftKey) return false;
     if (event.metaKey || event.ctrlKey) {
-      // Cmd-Right takes the next word of the suggestion, as it moves by a word in text.
       const word = rest === undefined ? null : /^\s*\S+/.exec(rest);
-      if (event.key !== "ArrowRight" || word === null) return false;
+      if (event.key !== KEY.arrowRight || word === null) return false;
       event.preventDefault();
       fill(draft + word[0]);
       return true;
     }
     if (listed) {
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (event.key === KEY.arrowDown || event.key === KEY.arrowUp) {
         event.preventDefault();
-        const step = event.key === "ArrowDown" ? 1 : -1;
+        const step = event.key === KEY.arrowDown ? 1 : -1;
         setIndex((index + step + recent.length) % recent.length);
         return true;
       }
-      if (event.key === "Enter" || event.key === "Tab") {
+      if (event.key === KEY.enter || event.key === KEY.tab) {
         event.preventDefault();
         const picked = recent[index];
         if (picked !== undefined) fill(picked);
         return true;
       }
-      if (event.key === "Escape") {
+      if (event.key === KEY.escape) {
         event.preventDefault();
         setRecentOpen(false);
         return true;
       }
       return false;
     }
-    if (rest !== undefined && (event.key === "Tab" || event.key === "ArrowRight")) {
+    if (rest !== undefined && (event.key === KEY.tab || event.key === KEY.arrowRight)) {
       event.preventDefault();
       fill(draft + rest);
       return true;
     }
-    if (event.key === "ArrowDown" && !blocked && draft.length === 0 && recent.length > 0) {
+    if (event.key === KEY.arrowDown && !blocked && draft.length === 0 && recent.length > 0) {
       event.preventDefault();
       setIndex(0);
       setRecentOpen(true);

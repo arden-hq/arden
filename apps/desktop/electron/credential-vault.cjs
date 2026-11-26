@@ -1,9 +1,11 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { writeAtomic } = require("./vendor/std.cjs");
-const { errorCode, parseJsonText } = require("./unknown.cjs");
+const { parseJsonText } = require("./unknown.cjs");
+const { isMissingFile } = require("./errno-values.cjs");
 const { cloneJson, isPlainObject, validateJson } = require("./credential-vault-values.cjs");
 const {
+  CREDENTIAL_VAULT_ERROR_CODE,
   CredentialVaultError,
   EMPTY_STATE,
   FORMAT_VERSION,
@@ -77,7 +79,7 @@ function createCredentialVault(options) {
     try {
       handle = await fs.open(encryptedPath, "r");
     } catch (error) {
-      if (errorCode(error) === "ENOENT") return EMPTY_STATE;
+      if (isMissingFile(error)) return EMPTY_STATE;
       throw new CredentialVaultError("operation");
     }
     try {
@@ -94,7 +96,11 @@ function createCredentialVault(options) {
         throw new CredentialVaultError("corrupt");
       return parseState(parseJsonText(plaintext));
     } catch (error) {
-      if (error instanceof CredentialVaultError && error.code === "corrupt") throw error;
+      if (
+        error instanceof CredentialVaultError &&
+        error.code === CREDENTIAL_VAULT_ERROR_CODE.corrupt
+      )
+        throw error;
       throw new CredentialVaultError("corrupt");
     } finally {
       await handle.close().catch(() => {});

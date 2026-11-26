@@ -1,3 +1,4 @@
+import type { ValueTable } from "@/lib/valueTable";
 import { after, type Cancel } from "@/lib/dom/schedule";
 import { useMemo, useRef, useState } from "react";
 import { useMirror } from "@/lib/react/useMirror";
@@ -7,7 +8,8 @@ import {
   BEAT_S,
   spaceMarkState,
   type SpaceMarkBeat,
-  type SpaceMarkState
+  type SpaceMarkState,
+  SPACE_MARK_STATE
 } from "@/components/domain/space-mark/causticRenderer";
 import { approvalsOf } from "@/features/inbox";
 import { spaceState, isSystemRun } from "@arden-hq/protocol/views";
@@ -22,6 +24,16 @@ import {
 } from "@/stores/session-sets";
 import { indexSpaceSessions } from "@/features/sessions/lib/spaceSessionIndex";
 import { useOnMount } from "@/lib/react/useOnMount";
+import { RUNTIME_RUN_STATUS } from "@/lib/protocolValues/chat";
+import { MOBILE_STATE_LINE_TONE } from "@/lib/protocolValues/mobile";
+
+type RunEndBeat = SpaceMarkBeat | "none";
+
+const RUN_END_BEAT: ValueTable<RunEndBeat> = {
+  failed: "failed",
+  finished: "finished",
+  none: "none"
+};
 
 export interface SpaceItem {
   readonly space: SpaceSummary;
@@ -62,20 +74,20 @@ function waitingSessionIds(
   return waiting;
 }
 
-function beatOf(row: SessionListItem | undefined): SpaceMarkBeat | "none" | undefined {
+function beatOf(row: SessionListItem | undefined): RunEndBeat | undefined {
   switch (row?.run_status) {
-    case "completed":
-      return "finished";
-    case "error":
-      return "failed";
-    case "pending":
-    case "running":
+    case RUNTIME_RUN_STATUS.completed:
+      return RUN_END_BEAT.finished;
+    case RUNTIME_RUN_STATUS.error:
+      return RUN_END_BEAT.failed;
+    case RUNTIME_RUN_STATUS.pending:
+    case RUNTIME_RUN_STATUS.running:
       return undefined;
-    case "interrupted":
-    case "cancelled":
+    case RUNTIME_RUN_STATUS.interrupted:
+    case RUNTIME_RUN_STATUS.cancelled:
     case null:
     case undefined:
-      return "none";
+      return RUN_END_BEAT.none;
   }
 }
 
@@ -136,9 +148,9 @@ export function useSpaces(): readonly SpaceItem[] {
         workingSessionId: foreground ? foregroundSessionId : (chat?.session_id ?? null),
         workingRunId: foreground ? visibleRunId : listedRunId,
         state: spaceMarkState({
-          working: tone === "working",
+          working: tone === MOBILE_STATE_LINE_TONE.working,
           blocked: blockedSpaces.has(space.key),
-          asking: tone === "asks",
+          asking: tone === MOBILE_STATE_LINE_TONE.asks,
           beat: beats.get(space.key)
         }),
         active: openKey === space.key,
@@ -184,7 +196,7 @@ function useRunEndBeats(
       const ended: [string, SpaceMarkBeat][] = [];
       for (const item of current) {
         const key = item.space.key;
-        if (item.state === "working" || item.state === "blocked") {
+        if (item.state === SPACE_MARK_STATE.working || item.state === SPACE_MARK_STATE.blocked) {
           if (item.workingSessionId)
             runs.current.set(key, { sessionId: item.workingSessionId, stoppedAt: 0 });
           continue;
@@ -195,7 +207,7 @@ function useRunEndBeats(
         const beat = beatOf(sessionById(sessions, run.sessionId));
         if (beat === undefined && now - run.stoppedAt < RUN_END_WAIT_MS) continue;
         runs.current.delete(key);
-        if (beat !== undefined && beat !== "none") ended.push([key, beat]);
+        if (beat !== undefined && beat !== RUN_END_BEAT.none) ended.push([key, beat]);
       }
       if (ended.length === 0) return;
       setBeats((current) => new Map([...current, ...ended]));

@@ -2,6 +2,7 @@ import { daemonClient } from "@/api/daemon";
 import { healthDecoders, healthRoutes } from "@arden-hq/protocol/health";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { isRecord } from "@arden-hq/std/json";
+import { HEALTH_STATUS_VALUE } from "@/lib/protocolValues/health";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -75,8 +76,8 @@ export async function checkHealth(): Promise<HealthCheck> {
   try {
     const health = await apiDecoded(healthRoutes.status, healthDecoders.status, { timeout: 5_000 });
     return {
-      ok: health.status === "ok",
-      error: health.status === "ok" ? null : "Arden is still starting."
+      ok: health.status === HEALTH_STATUS_VALUE.ok,
+      error: health.status === HEALTH_STATUS_VALUE.ok ? null : "Arden is still starting."
     };
   } catch (error) {
     return {

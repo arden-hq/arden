@@ -4,7 +4,6 @@ const path = require("node:path");
 /**
  * @param {{ version: string, packaged: boolean, commit: string | undefined }} build
  * @returns {{ label: string, about: { applicationVersion: string, version: string } }}
- *   `about` fills the macOS About panel, which reads "Version <applicationVersion> (<version>)".
  */
 function buildLabel({ version, packaged, commit }) {
   const short = commit === undefined ? undefined : shortCommit(commit);

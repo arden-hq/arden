@@ -51,7 +51,8 @@ async function spaceConversationId(detail: SpaceDetail): Promise<string> {
   return session_id;
 }
 
-export type SpaceOpening = "opened" | "yielded" | "failed";
+export const SPACE_OPENING = { opened: "opened", yielded: "yielded", failed: "failed" } as const;
+export type SpaceOpening = (typeof SPACE_OPENING)[keyof typeof SPACE_OPENING];
 
 export async function openSpace(
   key: string,

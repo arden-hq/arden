@@ -25,17 +25,26 @@ export function FactList({
   children
 }: {
   kind?: FactKind;
-  layout?: "columns" | "spread" | "headline" | "summary" | "document";
+  layout?: FactListLayout;
   children: ReactNode;
 }): React.JSX.Element {
   return (
-    <FactDocumentContext value={layout === "document"}>
+    <FactDocumentContext value={layout === FACT_LIST_LAYOUT.document}>
       <dl className="fact-list" data-kind={kind} data-layout={layout}>
         {children}
       </dl>
     </FactDocumentContext>
   );
 }
+
+const FACT_LIST_LAYOUT = {
+  columns: "columns",
+  spread: "spread",
+  headline: "headline",
+  summary: "summary",
+  document: "document"
+} as const;
+type FactListLayout = (typeof FACT_LIST_LAYOUT)[keyof typeof FACT_LIST_LAYOUT];
 
 export function Fact({
   label,

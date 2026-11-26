@@ -4,6 +4,7 @@ export const LAYER_ORDER = ["theme", "base", "vendor", "components", "primitives
 export const DESIGN_HOME = new Map([
   ["design/base.css", "theme"],
   ["design/tokens.css", "theme"],
+  ["design/chart-palette.css", "theme"],
   ["design/shell-chrome.css", "theme"],
   ["design/reset.css", "base"],
   ["design/transitions-held.css", "theme"],

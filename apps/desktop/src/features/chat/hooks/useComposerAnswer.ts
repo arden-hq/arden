@@ -1,3 +1,4 @@
+import { RUN_QUESTION_STATUS } from "@/lib/protocolValues/runs";
 import { resolveQuestion } from "@/actions/questions";
 import { useMutationState } from "@/hooks/useMutationState";
 import { pickedAnswer, questionAnswerFailureMessage } from "@/domain/run/runQuestion";
@@ -18,7 +19,7 @@ export function useComposerAnswer(sessionId: string | null): {
   );
   const { error, fail: setError } = useMutationState();
   return {
-    active: answering !== undefined && question?.status === "open",
+    active: answering !== undefined && question?.status === RUN_QUESTION_STATUS.open,
     error,
     stop: () => {
       setError(null);

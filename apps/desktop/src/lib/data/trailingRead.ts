@@ -1,7 +1,10 @@
+export const TRAILING_READ_STALE = "stale";
+export type TrailingReadResult = void | typeof TRAILING_READ_STALE;
+
 export class TrailingReads<K> {
   private readonly inflight = new Map<K, { done: Promise<void>; again: boolean }>();
 
-  constructor(private readonly read: (key: K) => Promise<void | "stale">) {}
+  constructor(private readonly read: (key: K) => Promise<TrailingReadResult>) {}
 
   refresh(key: K): Promise<void> {
     const running = this.inflight.get(key);
@@ -13,7 +16,7 @@ export class TrailingReads<K> {
     entry.done = (async () => {
       let stale = false;
       try {
-        stale = (await this.read(key)) === "stale";
+        stale = (await this.read(key)) === TRAILING_READ_STALE;
       } finally {
         if (this.inflight.get(key) === entry) this.inflight.delete(key);
       }

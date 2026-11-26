@@ -1,3 +1,4 @@
+import { WORKSPACE_PANEL } from "@/stores/workspace";
 import type { Route } from "@/lib/shell/route";
 import { useMirror } from "@/lib/react/useMirror";
 import { recordCurrentDestination } from "@/actions/navigation";
@@ -38,7 +39,7 @@ export type UseShellStateResult = {
 
 export function useShellState(): UseShellStateResult {
   const route = useRoute();
-  const settingsOpen = useStore((s) => s.workspace?.panel === "settings");
+  const settingsOpen = useStore((s) => s.workspace?.panel === WORKSPACE_PANEL.settings);
   const currentSessionId = route.sessionId;
   const compact = useMediaQuery(COMPACT_SHELL_QUERY);
   const sidebar = useSidebarState({

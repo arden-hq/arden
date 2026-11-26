@@ -1,6 +1,6 @@
 import "@/components/ui/work-rows.css";
 import { KEY } from "@/lib/dom/keys";
-import { OTHER_ROW, digitKey, type OtherRow } from "@/components/domain/askChoiceModel";
+import { OTHER_ROW_KIND, digitKey, type OtherRow } from "@/components/domain/askChoiceModel";
 import type { RunQuestion as Question } from "@arden-hq/protocol/runs";
 import { ContextMenuItem, MenuFieldRow } from "@/components/ui/MenuItem";
 import { Check } from "@/components/icons";
@@ -72,7 +72,7 @@ export function ChoiceRows({
         </ContextMenuItem>
       ))}
       {other !== null &&
-        (other.kind === OTHER_ROW.field ? (
+        (other.kind === OTHER_ROW_KIND.field ? (
           <MenuFieldRow
             className="ask-block__choice ask-block__other"
             leading={picked !== undefined ? mark(other.filled) : undefined}

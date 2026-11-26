@@ -1,3 +1,4 @@
+import type { ValueTable } from "@/lib/valueTable";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useCallback, useRef, useState } from "react";
 import { hostContext, hostTheme } from "@/features/chat/lib/srcdoc";
@@ -18,6 +19,30 @@ export type FrameEvent =
   | { readonly kind: "drawn" }
   | { readonly kind: "resized" };
 
+export const FRAME_EVENT_KIND: ValueTable<FrameEvent["kind"]> = {
+  ready: "ready",
+  prompt: "prompt",
+  error: "error",
+  openLink: "open-link",
+  drawn: "drawn",
+  resized: "resized"
+};
+
+const JSON_RPC_VERSION = "2.0";
+
+export const BRIDGE_METHOD = {
+  init: "ui/init",
+  hostContextChanged: "ui/host-context-changed",
+  sizeChanged: "ui/size-changed",
+  error: "ui/error",
+  openLink: "ui/open-link",
+  prompt: "ui/prompt",
+  documentReady: "ui/document-ready",
+  specDrawn: "ui/spec-drawn",
+  specChanged: "ui/spec-changed"
+} as const;
+type BridgeMethod = (typeof BRIDGE_METHOD)[keyof typeof BRIDGE_METHOD];
+
 interface BridgeMessage {
   readonly jsonrpc?: unknown;
   readonly method?: unknown;
@@ -33,7 +58,7 @@ export type UseVisualizationFrameResult = {
   frame: React.RefObject<HTMLIFrameElement | null>;
   height: number | null;
   initialize: () => void;
-  post: (method: string, params: unknown) => void;
+  post: (method: BridgeMethod, params: unknown) => void;
 };
 
 export function useVisualizationFrame({
@@ -56,13 +81,17 @@ export function useVisualizationFrame({
     const context = hostContext(document.documentElement, MAX_HEIGHT);
     if (frame.current) frame.current.style.colorScheme = context.theme;
     frame.current?.contentWindow?.postMessage(
-      { jsonrpc: "2.0", method: "ui/init", params: { srcdoc: srcdocRef.current, ...context } },
+      {
+        jsonrpc: JSON_RPC_VERSION,
+        method: BRIDGE_METHOD.init,
+        params: { srcdoc: srcdocRef.current, ...context }
+      },
       "*"
     );
   }, [srcdocRef]);
 
-  const post = useCallback((method: string, params: unknown) => {
-    frame.current?.contentWindow?.postMessage({ jsonrpc: "2.0", method, params }, "*");
+  const post = useCallback((method: BridgeMethod, params: unknown) => {
+    frame.current?.contentWindow?.postMessage({ jsonrpc: JSON_RPC_VERSION, method, params }, "*");
   }, []);
 
   useMirror(
@@ -79,10 +108,10 @@ export function useVisualizationFrame({
     (event) => {
       if (event.source !== frame.current?.contentWindow) return;
       const message = event.data as BridgeMessage | null;
-      if (message?.jsonrpc !== "2.0") return;
+      if (message?.jsonrpc !== JSON_RPC_VERSION) return;
       const report = onEventRef.current;
       switch (message.method) {
-        case "ui/size-changed": {
+        case BRIDGE_METHOD.sizeChanged: {
           const reported = message.params?.height;
           if (typeof reported === "number" && Number.isFinite(reported)) {
             setHeight(Math.min(Math.max(reported, MIN_HEIGHT), MAX_HEIGHT));
@@ -90,28 +119,28 @@ export function useVisualizationFrame({
           }
           return;
         }
-        case "ui/error": {
+        case BRIDGE_METHOD.error: {
           const text = message.params?.message;
           if (typeof text === "string" && text.trim())
             report({ kind: "error", message: text.trim().slice(0, 500) });
           return;
         }
-        case "ui/open-link": {
+        case BRIDGE_METHOD.openLink: {
           const url = message.params?.url;
           if (typeof url === "string" && /^https?:\/\//.test(url))
             report({ kind: "open-link", url });
           return;
         }
-        case "ui/prompt": {
+        case BRIDGE_METHOD.prompt: {
           const text = message.params?.text;
           if (typeof text === "string" && text.trim())
             report({ kind: "prompt", text: text.trim() });
           return;
         }
-        case "ui/document-ready":
+        case BRIDGE_METHOD.documentReady:
           report({ kind: "ready" });
           return;
-        case "ui/spec-drawn":
+        case BRIDGE_METHOD.specDrawn:
           report({ kind: "drawn" });
       }
     },
@@ -123,7 +152,7 @@ export function useVisualizationFrame({
     () => {
       const root = document.documentElement;
       if (frame.current) frame.current.style.colorScheme = hostTheme(root);
-      post("ui/host-context-changed", hostContext(root, MAX_HEIGHT));
+      post(BRIDGE_METHOD.hostContextChanged, hostContext(root, MAX_HEIGHT));
     },
     {
       attributes: true,

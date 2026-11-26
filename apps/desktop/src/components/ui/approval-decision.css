@@ -1,5 +1,5 @@
 .approval-card__from {
-  margin: 0;
+  margin-block: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -14,7 +14,7 @@
   text-overflow: ellipsis;
 }
 .approval-decision__note {
-  margin: 0;
+  margin-block: 0;
   color: var(--ink-soft);
   font: var(--type-meta);
 }

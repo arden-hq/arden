@@ -1,15 +1,17 @@
 import { ICON } from "@/lib/theme/icons";
+import { ROOT_THEME, rootThemeIsDark } from "@/lib/theme/rootTheme";
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/geist";
 import "@/styles.css";
-import { DotLoader, type DotLoaderChroma, type DotLoaderVariant } from "@/components/ui/DotLoader";
+import { DotLoader, type DotLoaderVariant } from "@/components/ui/DotLoader";
 import { installBoardMotion } from "@/lib/motion/boardMotion";
 import { loadPrefs } from "@/stores/prefs";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import { RunDotLoader } from "@/components/ui/RunDotLoader";
 import { withCssVars } from "@/lib/dom/cssVars";
 import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
+import { DOT_LOADER_CHROMA, type DotLoaderChroma } from "@/components/ui/DotLoaderValues";
 
 installBoardMotion(loadPrefs().reduceMotion);
 
@@ -25,7 +27,7 @@ const VARIANTS: readonly DotLoaderVariant[] = [
   "unread",
   "queue"
 ];
-const CHROMAS: readonly DotLoaderChroma[] = ["none", "motion", "radial"];
+const CHROMAS: readonly DotLoaderChroma[] = Object.values(DOT_LOADER_CHROMA);
 const VERBS: Record<DotLoaderVariant, string> = {
   drip: "Thinking",
   click: "Working",
@@ -39,11 +41,11 @@ const VERBS: Record<DotLoaderVariant, string> = {
   queue: "Queued"
 };
 
-const muted = { color: "var(--muted)" } as const;
+const muted: React.CSSProperties = { color: "var(--muted)" };
 
 document.documentElement.dataset.theme ??= matchMedia("(prefers-color-scheme: dark)").matches
-  ? "dark"
-  : "light";
+  ? ROOT_THEME.dark
+  : ROOT_THEME.light;
 
 function Card({
   variant,
@@ -191,9 +193,9 @@ function InUse(): React.JSX.Element {
 }
 
 function Demo(): React.JSX.Element {
-  const [dark, setDark] = useState(document.documentElement.dataset.theme === "dark");
+  const [dark, setDark] = useState(rootThemeIsDark);
   const flip = () => {
-    document.documentElement.dataset.theme = dark ? "light" : "dark";
+    document.documentElement.dataset.theme = dark ? ROOT_THEME.light : ROOT_THEME.dark;
     setDark(!dark);
   };
   return (

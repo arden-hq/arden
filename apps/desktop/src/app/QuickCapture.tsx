@@ -9,7 +9,7 @@ import { ChoiceCheck } from "@/components/ui/ChoiceCheck";
 import { motion } from "motion/react";
 import { Button } from "@/components/ui/Button";
 import { Collapse } from "@/components/ui/Collapse";
-import { ListRow } from "@/components/ui/ListRow";
+import { PickerList, PickerRow } from "@/components/ui/PickerRow";
 import { ComposerInputRow, ComposerLayout } from "@/components/layout/ComposerLayout";
 import { ComposerControls } from "@/components/layout/ComposerControls";
 import { PlainTextField } from "@/components/ui/PlainTextField";
@@ -34,10 +34,13 @@ import { useReduceMotionPref } from "@/hooks/useReduceMotion";
 import { loadPrefs } from "@/stores/prefs";
 import { chatName, isConversationSession } from "@/domain/chat/sessionPresentation";
 import { useSubscription } from "@/lib/react/useSubscription";
+import { KEY } from "@/lib/dom/keys";
 
-type Phase = "compose" | "exit-submit" | "exit-cancel";
+const PHASE = { compose: "compose", exitSubmit: "exit-submit", exitCancel: "exit-cancel" } as const;
+type Phase = (typeof PHASE)[keyof typeof PHASE];
 
 const MAX_PICKER_SESSIONS = 6;
+const PANEL_FOCUS_RACE_RETRY_FRAMES = 60;
 const DELIVERY_ERROR = "Couldn’t send. Try again.";
 interface PickerItem {
   sessionId: string | null;
@@ -107,19 +110,15 @@ export function QuickCapture(): React.JSX.Element {
     return quickCaptureBridge().onSummon(present);
   }, [clearDeliveryError]);
 
-  // Focus is genuinely racy in a non-activating panel: the window becomes
-  // key before Chromium marks the page focused, so a single .select() can
-  // land in a still-unfocused document and the keystrokes die before the
-  // field. Retry across frames until focus actually sticks.
   useFrameRetry(
     () => inputRef.current !== null && focusHolds(inputRef.current, selectContents),
-    60,
+    PANEL_FOCUS_RACE_RETRY_FRAMES,
     [summonId]
   );
 
   const onSubmit = useCallback(async () => {
     const trimmed = text.trim();
-    if (!trimmed || phase !== "compose" || submitting) return;
+    if (!trimmed || phase !== PHASE.compose || submitting) return;
     const candidateClientId = crypto.randomUUID();
     const deliver = async () => {
       let sessionId = target?.session_id ?? retrySessionIdRef.current;
@@ -146,7 +145,7 @@ export function QuickCapture(): React.JSX.Element {
   }, [text, target, phase, submitting, runSend]);
 
   const onClose = useCallback(() => {
-    if (phase !== "compose" || submitting) return;
+    if (phase !== PHASE.compose || submitting) return;
     if (pickerOpen) {
       closePicker();
       return;
@@ -154,9 +153,6 @@ export function QuickCapture(): React.JSX.Element {
     setPhase("exit-cancel");
   }, [phase, submitting, pickerOpen, closePicker]);
 
-  // Esc arrives via IPC: AppKit consumes the key at the NSPanel layer
-  // before the DOM ever sees it, so main claims it as a global shortcut
-  // while the panel is visible and signals us instead.
   useSubscription(() => quickCaptureBridge().onDismiss(onClose), [onClose]);
 
   const choosePickerItem = useCallback(
@@ -178,7 +174,7 @@ export function QuickCapture(): React.JSX.Element {
   );
 
   const onCardAnimationComplete = useCallback(() => {
-    if (phase === "compose") return;
+    if (phase === PHASE.compose) return;
     setText("");
     setTarget(null);
     retrySessionIdRef.current = null;
@@ -186,7 +182,7 @@ export function QuickCapture(): React.JSX.Element {
     void quickCaptureBridge().close();
   }, [phase]);
 
-  const exiting = phase !== "compose";
+  const exiting = phase !== PHASE.compose;
 
   return (
     <MotionPolicy>
@@ -206,21 +202,15 @@ export function QuickCapture(): React.JSX.Element {
         >
           <div className="flex flex-col">
             <Collapse open={pickerOpen} mode="height">
-              <div
-                className="border-b border-line px-1.5 py-1.5"
-                role="listbox"
-                aria-label="Destination chat"
-              >
+              <PickerList className="border-b border-line px-1.5 py-1.5" label="Destination chat">
                 {items.map((item, index) => (
-                  <ListRow
+                  <PickerRow
                     key={item.sessionId ?? "new"}
-                    as="button"
-                    role="option"
-                    aria-selected={(target?.session_id ?? null) === item.sessionId}
+                    choice={(target?.session_id ?? null) === item.sessionId}
                     tabIndex={pickerOpen ? 0 : -1}
                     onClick={() => choosePickerItem(item)}
                     onMouseEnter={() => setPickerIndex(index)}
-                    selected={index === pickerIndex}
+                    active={index === pickerIndex}
                     quiet={index !== pickerIndex}
                     lead={<>{item.sessionId === null && <Plus size={ICON.XS} />}</>}
                     label={item.label}
@@ -231,7 +221,7 @@ export function QuickCapture(): React.JSX.Element {
                     }
                   />
                 ))}
-              </div>
+              </PickerList>
             </Collapse>
             <ComposerLayout role="capture">
               {deliveryError && <InlineError>{deliveryError}</InlineError>}
@@ -244,19 +234,19 @@ export function QuickCapture(): React.JSX.Element {
                     clearDeliveryError();
                   }}
                   onKeyDown={(e) => {
-                    if (e.key === "Tab" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                    if (e.key === KEY.tab && !e.metaKey && !e.ctrlKey && !e.altKey) {
                       e.preventDefault();
                       if (pickerOpen) closePicker();
                       else openPicker();
                       return;
                     }
-                    if (pickerOpen && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                    if (pickerOpen && (e.key === KEY.arrowDown || e.key === KEY.arrowUp)) {
                       e.preventDefault();
-                      const delta = e.key === "ArrowDown" ? 1 : -1;
+                      const delta = e.key === KEY.arrowDown ? 1 : -1;
                       setPickerIndex((index) => (index + delta + items.length) % items.length);
                       return;
                     }
-                    if (e.key !== "Enter") return;
+                    if (e.key !== KEY.enter) return;
                     if (e.shiftKey && !e.metaKey && !e.ctrlKey) return;
                     e.preventDefault();
                     if (!pickerOpen) {
@@ -289,8 +279,8 @@ export function QuickCapture(): React.JSX.Element {
                   >
                     <span className="truncate">{target ? chatName(target) : "New chat"}</span>
                   </Button>
-                  <button
-                    type="button"
+                  <Button
+                    variant="bare"
                     onClick={() => void onSubmit()}
                     disabled={exiting || submitting || !text.trim()}
                     aria-label="Send"
@@ -298,7 +288,7 @@ export function QuickCapture(): React.JSX.Element {
                     className="board-composer__send hover:opacity-90 active:scale-[0.97]"
                   >
                     <ArrowUp size={ICON.LG} />
-                  </button>
+                  </Button>
                 </ComposerControls>
               </ComposerInputRow>
             </ComposerLayout>

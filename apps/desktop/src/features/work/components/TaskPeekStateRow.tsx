@@ -10,7 +10,6 @@ import { CONTENT_LINE } from "@/components/ui/ListRow";
 import { formatRelativePast } from "@/lib/format/format";
 import {
   STATE_LABEL,
-  TASK_OWNER,
   WAIT_TITLE,
   WORK_STATE,
   stateTone,
@@ -18,6 +17,7 @@ import {
   type WorkState
 } from "@/domain/work/workState";
 import { stopLabel } from "./taskPeekText";
+import { SPACE_TASK_OWNER } from "@/lib/protocolValues/spaces";
 import { StateMark } from "./TaskPeekParts";
 import { TaskPeekMenu } from "./TaskPeekMenu";
 
@@ -95,7 +95,7 @@ export function TaskPeekStateRow({
           Resume Task
         </Button>
       )}
-      {state === WORK_STATE.stopped && item.owner === TASK_OWNER.worker && !asking && (
+      {state === WORK_STATE.stopped && item.owner === SPACE_TASK_OWNER.worker && !asking && (
         <Button
           size="sm"
           variant="ghost"

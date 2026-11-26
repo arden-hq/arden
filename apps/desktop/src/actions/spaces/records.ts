@@ -8,6 +8,7 @@ import { listSpacesApi } from "@/api/sessions";
 import { getState } from "@/stores";
 import { archivedSpacesRemote } from "@/stores/server-lists";
 import { retryWhenServiceReady, serviceNotReady } from "@/lib/desktop/serviceLifecycle";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 let latestOverviewRequestId = 0;
 
@@ -56,7 +57,7 @@ export function fetchSpacesOverview(): Promise<boolean> {
     .invalidate("overview", async () => {
       await loadOverview();
     })
-    .then(() => getState().spaces.overviewPhase === "ready");
+    .then(() => getState().spaces.overviewPhase === LOAD_PHASE.ready);
 }
 
 async function loadOverview(): Promise<boolean> {
@@ -99,7 +100,8 @@ async function loadOverview(): Promise<boolean> {
 export async function fetchSpaceDetail(key: string): Promise<boolean> {
   detailVersions.set(key, (detailVersions.get(key) ?? 0) + 1);
   const state = getState();
-  if (state.spaces.detailPhaseByKey[key] !== "error") state.setSpaceDetailPhase(key, "loading");
+  if (state.spaces.detailPhaseByKey[key] !== LOAD_PHASE.error)
+    state.setSpaceDetailPhase(key, "loading");
   await refreshes.invalidate(`detail:${key}`, async () => {
     const version = detailVersions.get(key);
     try {
@@ -118,7 +120,7 @@ export async function fetchSpaceDetail(key: string): Promise<boolean> {
       getState().setSpaceDetailPhase(key, "error");
     }
   });
-  return getState().spaces.detailPhaseByKey[key] === "ready";
+  return getState().spaces.detailPhaseByKey[key] === LOAD_PHASE.ready;
 }
 
 export async function refreshOpenSpaceDetail(): Promise<void> {

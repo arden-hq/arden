@@ -1,5 +1,6 @@
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
 const { updateMenuItem } = require("./update-menu.cjs");
+const { UPDATE_ASKED_FROM, UPDATE_STATE_KIND } = require("./update-values.cjs");
 
 /**
  * @typedef {Readonly<
@@ -39,7 +40,7 @@ function updateStatus(state) {
  */
 function updateView(state) {
   if (state === undefined) return { kind: "disabled" };
-  if (state.kind === "error") return { kind: "error", manual: state.manual };
+  if (state.kind === UPDATE_STATE_KIND.error) return { kind: "error", manual: state.manual };
   return state;
 }
 
@@ -56,12 +57,12 @@ function publishUpdateStatus(getWindow) {
 }
 
 /**
- * @typedef {"row" | "notice"} UpdateAskedFrom
+ * @typedef {(typeof UPDATE_ASKED_FROM)[keyof typeof UPDATE_ASKED_FROM]} UpdateAskedFrom
  */
 
 /** @param {unknown} value @returns {UpdateAskedFrom} */
 function askedFrom(value) {
-  return value === "notice" ? "notice" : "row";
+  return value === UPDATE_ASKED_FROM.notice ? UPDATE_ASKED_FROM.notice : UPDATE_ASKED_FROM.row;
 }
 
 /**

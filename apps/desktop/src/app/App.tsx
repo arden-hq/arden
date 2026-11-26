@@ -4,7 +4,7 @@ import "@/app/toastOpener";
 import "@/app/serverEffects";
 import { ShellOverlays } from "@/app/overlays";
 import { NativePreview } from "@/app/shell/NativePreview";
-import { useAppServices, useHash } from "@/app/shell/useAppServices";
+import { isTraceDemoHash, useAppServices, useHash } from "@/app/shell/useAppServices";
 import { useNativePreview } from "@/app/shell/useNativePreview";
 import { useShellState } from "@/app/shell/useShellState";
 import { useWindowChrome } from "@/app/shell/useWindowChrome";
@@ -16,10 +16,11 @@ import { Toaster } from "@/components/ui/Toaster";
 import { FirstRun, useOnboardingKickoff } from "@/features/onboarding";
 import { ProblemReport } from "@/features/feedback";
 import { ServiceCantStart, ServiceUpdating } from "@/features/service-status";
-import { useServiceScreen } from "@/lib/desktop/serviceScreen";
+import { useServiceScreen, SERVICE_SCREEN_KIND } from "@/lib/desktop/serviceScreen";
 import { markBoot } from "@/lib/desktop/bootMarks";
 import { useStore } from "@/stores";
 import { useOnMount } from "@/lib/react/useOnMount";
+import { ONBOARDING_STEP } from "@/stores/pref-types";
 
 export function App(): React.JSX.Element {
   useOnMount(() => markBoot("app_mounted"));
@@ -40,7 +41,7 @@ function AppScreens() {
   const native = useNativePreview();
   useOnboardingKickoff();
 
-  if (serviceScreen.kind === "cant-start") {
+  if (serviceScreen.kind === SERVICE_SCREEN_KIND.cantStart) {
     return (
       <>
         <div className="window-drag-region" aria-hidden />
@@ -53,7 +54,7 @@ function AppScreens() {
     );
   }
 
-  if (onboarding !== "done" && onboarding !== "kickoff") {
+  if (onboarding !== ONBOARDING_STEP.done && onboarding !== ONBOARDING_STEP.kickoff) {
     return (
       <>
         <div className="window-drag-region" aria-hidden />
@@ -72,7 +73,7 @@ function AppScreens() {
         native={native}
         serviceScreen={serviceScreen}
         retryLiveUpdates={retryLiveUpdates}
-        syncSessionId={hash === "#trace-demo" ? null : shell.route.sessionId}
+        syncSessionId={isTraceDemoHash(hash) ? null : shell.route.sessionId}
       />
       <ShellOverlays shell={shell} native={native} />
     </SpaceStatesProvider>

@@ -4,12 +4,8 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { isWithin } = require("./vendor/std.cjs");
 
-// The packaged renderer is served from this privileged scheme instead of
-// file://. Chromium keeps no V8 code cache for file://, so every launch
-// recompiled the whole bundle; a standard scheme with `codeCache` does not.
 const RENDERER_SCHEME = "arden-app";
 const RENDERER_HOST = "renderer";
-/** What Chromium sends as the pages' Origin; the daemon answers only it. */
 const RENDERER_ORIGIN = `${RENDERER_SCHEME}://${RENDERER_HOST}`;
 const RENDERER_ROOT = path.join(__dirname, "../dist/renderer");
 
@@ -40,7 +36,6 @@ function rendererPathOf(url) {
   } catch {
     return undefined;
   }
-  // Node's URL treats the custom scheme as non-special: its `origin` is "null".
   if (parsed.protocol !== `${RENDERER_SCHEME}:` || parsed.host !== RENDERER_HOST) return undefined;
   const target = path.resolve(RENDERER_ROOT, `.${decodeURIComponent(parsed.pathname)}`);
   if (target === RENDERER_ROOT || !isWithin(RENDERER_ROOT, target)) return undefined;

@@ -1,6 +1,6 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { errorCode } = require("./unknown.cjs");
+const { isMissingFile } = require("./errno-values.cjs");
 
 const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
 
@@ -39,7 +39,7 @@ function createDaemonLog(options = {}) {
       .stat(logPath)
       .then((stat) => stat.size)
       .catch((error) => {
-        if (errorCode(error) === "ENOENT") return 0;
+        if (isMissingFile(error)) return 0;
         throw error;
       });
     return size;
@@ -49,7 +49,7 @@ function createDaemonLog(options = {}) {
     const backupPath = `${logPath}.1`;
     await fs.rm(backupPath, { force: true });
     await fs.rename(logPath, backupPath).catch((error) => {
-      if (errorCode(error) !== "ENOENT") throw error;
+      if (!isMissingFile(error)) throw error;
     });
     size = 0;
     return size;

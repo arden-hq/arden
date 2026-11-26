@@ -5,15 +5,19 @@ import { lensTerms, MEDIUM_SLOT, type LensTerms } from "./spaceLook";
 import { colourPair, keySeed, spaceHue, STOPPED_GREY, type Rgb } from "./spacePalette";
 import { reduceMotion, subscribeReduceMotion } from "@/lib/motion/reduceMotion";
 import { isWindowPresented, subscribeWindowPresentation } from "@/lib/dom/windowPresentation";
+import { SPACE_MARK_COLOUR, SPACE_MARK_MEDIUM } from "@/lib/protocolValues/spaces";
+import { rootThemeIsDark } from "@/lib/theme/rootTheme";
 
-export type SpaceMarkState =
-  | "idle"
-  | "working"
-  | "blocked"
-  | "asking"
-  | "finished"
-  | "failed"
-  | "stopped";
+export const SPACE_MARK_STATE = {
+  idle: "idle",
+  working: "working",
+  blocked: "blocked",
+  asking: "asking",
+  finished: "finished",
+  failed: "failed",
+  stopped: "stopped"
+} as const;
+export type SpaceMarkState = (typeof SPACE_MARK_STATE)[keyof typeof SPACE_MARK_STATE];
 
 export type SpaceMarkBeat = "finished" | "failed";
 
@@ -52,8 +56,8 @@ const REST_AIM = [0.42, -0.19] as const;
 const WORK_AIM = [-0.34, 0.3] as const;
 const FULL = { active: 1, gain: 1 };
 function monoLift(medium: SpaceMarkMedium, dark: boolean): typeof FULL {
-  if (dark) return { active: 0.5, gain: medium === "pool" ? 1 : 0.5 };
-  return { active: 0.15, gain: medium === "swell" ? 0.2 : 0.45 };
+  if (dark) return { active: 0.5, gain: medium === SPACE_MARK_MEDIUM.pool ? 1 : 0.5 };
+  return { active: 0.15, gain: medium === SPACE_MARK_MEDIUM.swell ? 0.2 : 0.45 };
 }
 const smooth = (weight: number) => weight * weight * (3 - 2 * weight);
 const bump = (since: number, length: number) =>
@@ -67,15 +71,15 @@ const BLOCKED_GREY = 0.3;
 
 function restsAt(state: SpaceMarkState, since: number): boolean {
   switch (state) {
-    case "idle":
-    case "stopped":
-    case "blocked":
+    case SPACE_MARK_STATE.idle:
+    case SPACE_MARK_STATE.stopped:
+    case SPACE_MARK_STATE.blocked:
       return true;
-    case "finished":
-    case "failed":
+    case SPACE_MARK_STATE.finished:
+    case SPACE_MARK_STATE.failed:
       return since >= BEAT_S;
-    case "working":
-    case "asking":
+    case SPACE_MARK_STATE.working:
+    case SPACE_MARK_STATE.asking:
       return false;
   }
 }
@@ -90,10 +94,10 @@ export interface MarkEntry {
   state: SpaceMarkState;
   look: SpaceMarkLook;
   contrast: boolean;
-  readonly surface: MarkSurface;
+  readonly surface: (typeof MARK_SURFACE)[keyof typeof MARK_SURFACE];
 }
 
-type MarkSurface = "page" | "inverse";
+const MARK_SURFACE = { page: "page", inverse: "inverse" } as const;
 
 interface Appearance {
   readonly still: boolean;
@@ -120,7 +124,9 @@ interface Live {
 }
 
 const entries = new Map<MarkEntry, Live>();
-let worker: Worker | "failed" | undefined;
+const WORKER_FAILED = "failed";
+const VISIBILITY_PROPERTY = "visibility";
+let worker: Worker | typeof WORKER_FAILED | undefined;
 let inFlight = false;
 let nextId = 0;
 const canvasIds = new WeakMap<HTMLCanvasElement, number>();
@@ -152,7 +158,7 @@ function observersOf(): Observers {
     start();
   };
   document.addEventListener("transitionend", (event) => {
-    if (event.propertyName === "visibility") refreshVisibility();
+    if (event.propertyName === VISIBILITY_PROPERTY) refreshVisibility();
   });
   new MutationObserver(refreshVisibility).observe(document.documentElement, {
     attributes: true,
@@ -284,7 +290,7 @@ function drawFirstFrames(): void {
 function currentAppearance(): Appearance {
   return {
     still: reduceMotion(),
-    dark: document.documentElement.dataset.theme === "dark",
+    dark: rootThemeIsDark(),
     density: Math.min(2, devicePixelRatio || 1)
   };
 }
@@ -297,7 +303,7 @@ function start(): void {
   if (
     wake !== undefined ||
     inFlight ||
-    worker === "failed" ||
+    worker === WORKER_FAILED ||
     entries.size === 0 ||
     !isWindowPresented()
   )
@@ -314,7 +320,7 @@ function stop(): void {
 }
 
 function workerOf(): Worker | undefined {
-  if (worker === "failed") return undefined;
+  if (worker === WORKER_FAILED) return undefined;
   if (worker !== undefined) return worker;
   const made = new Worker(new URL("./caustic.worker.ts", import.meta.url), { type: "module" });
   made.addEventListener("message", () => {
@@ -325,7 +331,7 @@ function workerOf(): Worker | undefined {
   made.addEventListener("error", () => {
     if (worker !== made) return;
     made.terminate();
-    worker = "failed";
+    worker = WORKER_FAILED;
     inFlight = false;
     stop();
   });
@@ -381,7 +387,7 @@ function draw(
   { still, dark: pageDark, density }: Appearance,
   first: boolean
 ): MarkFrame | undefined {
-  const dark = pageDark !== (entry.surface === "inverse");
+  const dark = pageDark !== (entry.surface === MARK_SURFACE.inverse);
   if (live.width < 2 || !entry.canvas.isConnected) return undefined;
   const slot = SLOT[entry.state];
   const dt = elapsed;
@@ -394,8 +400,8 @@ function draw(
   const [wi = 0, ww = 0, wa = 0, ws = 0, wb = 0] = live.weights.map(smooth);
   const wl = ww + wb;
   const beatAt = still ? SETTLED : live.since;
-  const shiver = state === "failed" ? bump(beatAt, BEAT_SHIVER_S) : 0;
-  const pass = state === "finished" ? bump(beatAt, BEAT_SHEEN_S) : 0;
+  const shiver = state === SPACE_MARK_STATE.failed ? bump(beatAt, BEAT_SHIVER_S) : 0;
+  const pass = state === SPACE_MARK_STATE.finished ? bump(beatAt, BEAT_SHEEN_S) : 0;
   const grey = 0.85 * ws + BLOCKED_GREY * wb + 0.35 * shiver;
   const tint = dark ? blend(own.dark, STOPPED_GREY.dark, grey) : ([1, 1, 1] as const);
   const ink = dark ? ([0, 0, 0] as const) : blend(own.light, STOPPED_GREY.light, grey);
@@ -418,7 +424,7 @@ function draw(
   const settled = (still || live.held || restsAt(state, live.since)) && landed;
   const unchanged = settled && live.resting && live.drawn === signature;
   live.resting = settled;
-  live.steady = state === "working" && landed && live.since >= BEAT_S;
+  live.steady = state === SPACE_MARK_STATE.working && landed && live.since >= BEAT_S;
   if (unchanged) return undefined;
   live.drawn = signature;
   if (!still && !live.held) {
@@ -428,14 +434,18 @@ function draw(
     live.phase += step * flowSpeed(live.weights);
     live.since += dt;
     const crossed = sweep < 0.5 && sheenSweep(live.time) >= 0.5;
-    if (state === "asking" && live.since >= ASK_MOTION_S && crossed) {
+    if (state === SPACE_MARK_STATE.asking && live.since >= ASK_MOTION_S && crossed) {
       live.time -= 2 * (sheenSweep(live.time) - 0.5);
       live.held = true;
     }
   }
-  const dense = look.medium !== "pool";
-  const lift = colour === "mono" && !entry.contrast ? monoLift(look.medium, dark) : FULL;
-  const sharp = live.lens.sharp * (1 + 0.3 * wa - 0.2 * ws) * (look.medium === "swell" ? 0.45 : 1);
+  const dense = look.medium !== SPACE_MARK_MEDIUM.pool;
+  const lift =
+    colour === SPACE_MARK_COLOUR.mono && !entry.contrast ? monoLift(look.medium, dark) : FULL;
+  const sharp =
+    live.lens.sharp *
+    (1 + 0.3 * wa - 0.2 * ws) *
+    (look.medium === SPACE_MARK_MEDIUM.swell ? 0.45 : 1);
   const active = (0.8 * wl + (dark ? 1.3 : 1.1) * wa + 0.3 * ws) * lift.active * (dense ? 0.85 : 1);
   const gain =
     (dark ? 1.5 + 2.9 * active : 1.15 + 1.75 * active) *
@@ -443,7 +453,7 @@ function draw(
     lift.gain *
     (dense && dark ? 0.55 * (1 - 0.4 * ws) : 1) *
     (1 - BLOCKED_GREY * wb);
-  const nudge = still || state !== "asking" ? 0 : bump(live.since, 1.2);
+  const nudge = still || state !== SPACE_MARK_STATE.asking ? 0 : bump(live.since, 1.2);
   const sheenPos =
     pass > 0
       ? -1.5 + 3 * Math.min(1, beatAt / BEAT_SHEEN_S)
@@ -521,6 +531,6 @@ if (import.meta.hot) {
   import.meta.hot.accept(() => window.location.reload());
   import.meta.hot.dispose(() => {
     stop();
-    if (worker !== undefined && worker !== "failed") worker.terminate();
+    if (worker !== undefined && worker !== WORKER_FAILED) worker.terminate();
   });
 }

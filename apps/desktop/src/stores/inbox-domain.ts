@@ -1,6 +1,11 @@
 import type { InboxGroup, InboxItem, InboxView } from "@/api/inbox";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
-export type InboxPhase = "idle" | "loading" | "ready" | "error";
+export type InboxPhase =
+  | typeof LOAD_PHASE.idle
+  | typeof LOAD_PHASE.loading
+  | typeof LOAD_PHASE.ready
+  | typeof LOAD_PHASE.error;
 
 export interface InboxDomainState {
   view: InboxView | null;

@@ -1,14 +1,20 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { errorCode, isRecord } = require("./unknown.cjs");
+const { isRecord } = require("./unknown.cjs");
+const { isMissingFile } = require("./errno-values.cjs");
 const { parseJsonText } = require("./api-response.cjs");
+const {
+  CLIENT_IMPORT_FAILURE,
+  CLIENT_IMPORT_STATUS,
+  OAUTH_CLIENT_FIELDS
+} = require("./oauth-client-values.cjs");
 
 /** @param {unknown} value @returns {{ clientId: string, clientSecret: string }} */
 function decodeMcpOAuthClient(value) {
   if (
     !isRecord(value) ||
     Array.isArray(value) ||
-    Object.keys(value).sort().join(",") !== "clientId,clientSecret" ||
+    Object.keys(value).sort().join(",") !== OAUTH_CLIENT_FIELDS.join(",") ||
     typeof value.clientId !== "string" ||
     typeof value.clientSecret !== "string" ||
     value.clientId.trim() !== value.clientId ||
@@ -50,7 +56,7 @@ async function loadMcpOAuthClient({ isPackaged, resourcesPath, appRoot, preset =
     const value = parseJsonText(await fs.readFile(filename, "utf8"));
     return value === null ? null : decodeMcpOAuthClient(value);
   } catch (error) {
-    if (errorCode(error) === "ENOENT") return null;
+    if (isMissingFile(error)) return null;
     throw error;
   }
 }
@@ -85,19 +91,19 @@ function withMcpOAuthClient(vault, bundled, appReference) {
  */
 async function importMcpOAuthClient({ chooseFile, retireConnection, save }) {
   const filename = await chooseFile();
-  if (filename === undefined) return { status: "cancelled" };
+  if (filename === undefined) return { status: CLIENT_IMPORT_STATUS.cancelled };
   let client;
   try {
     client = await readMcpOAuthClient(filename);
   } catch {
-    return { status: "failed", reason: "invalid_file" };
+    return { status: CLIENT_IMPORT_STATUS.failed, reason: CLIENT_IMPORT_FAILURE.invalidFile };
   }
   try {
-    if (!(await retireConnection())) return { status: "cancelled" };
+    if (!(await retireConnection())) return { status: CLIENT_IMPORT_STATUS.cancelled };
     await save(client);
-    return { status: "configured" };
+    return { status: CLIENT_IMPORT_STATUS.configured };
   } catch {
-    return { status: "failed", reason: "storage" };
+    return { status: CLIENT_IMPORT_STATUS.failed, reason: CLIENT_IMPORT_FAILURE.storage };
   }
 }
 

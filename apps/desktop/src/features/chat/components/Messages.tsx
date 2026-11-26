@@ -1,8 +1,14 @@
-import { buildTurnPhases } from "@/features/chat/lib/turnPhases";
-import { turnAnswerId } from "@/domain/chat/turnAnswer";
+import { liveTurnPhase } from "@/features/chat/lib/liveTurnPhase";
 import { ActivityLane } from "@/features/chat/components/ActivityLane";
-import { chatTurnRows } from "@/features/chat/lib/chatVirtualizer";
-import { useChatEntryDestination } from "@/features/chat/hooks/useChatEntryDestination";
+import {
+  CHAT_WINDOW_SEGMENT_KIND,
+  TAIL_OPENING,
+  chatTurnRows
+} from "@/features/chat/lib/chatVirtualizer";
+import {
+  useChatEntryDestination,
+  CHAT_ENTRY_DESTINATION_KIND
+} from "@/features/chat/hooks/useChatEntryDestination";
 import { abandonMessageJump, jumpToLatest } from "@/actions/messageJump";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { recordRender } from "@/lib/dom/devRenderCounts";
@@ -14,7 +20,10 @@ import { useShallow } from "zustand/react/shallow";
 import { useStore } from "@/stores";
 import { messageSegmentKey } from "@/domain/chat/messageSegments";
 import { createSenderRunsSelector } from "@/domain/chat/senderRuns";
-import { firstMessageIdInSourceFocus } from "@/domain/chat/messageSourceFocus";
+import {
+  firstMessageIdInSourceFocus,
+  MESSAGE_SOURCE_FOCUS_PHASE
+} from "@/domain/chat/messageSourceFocus";
 import { loadNewerHistory, loadOlderHistory } from "@/actions/history";
 import { ForkedFromRow } from "@/features/chat/components/ForkedFromRow";
 import { ThreadFromRow } from "@/features/chat/components/ThreadFromRow";
@@ -40,6 +49,7 @@ import { TurnBoundary } from "@/features/chat/components/TurnBoundary";
 import { ChatRow } from "@/features/chat/components/ChatRow";
 import { ICON } from "@/lib/theme/icons";
 import { useChatWindow } from "@/features/chat/hooks/useChatWindow";
+import type { ProposalPlace } from "@/domain/chat/proposalPlacement";
 import { useScrollEngine } from "@/hooks/useScrollEngine";
 import { shouldLoadOlderPage } from "@/features/chat/lib/chatPaging";
 import { selectChatEmpty } from "@/features/chat/lib/emptyChat";
@@ -61,16 +71,18 @@ import { useChatOpenPaint } from "@/features/chat/hooks/useChatOpenPaint";
 import { useSessionSyncFailed } from "@/session-sync/useSessionSync";
 import { countOf } from "@arden-hq/std/count";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { CHAT_BOTTOM_READER, readChatBottom } from "@/features/chat/lib/chatBottom";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useUnreadCount } from "@/features/chat/hooks/useUnreadCount";
 import { useChatSegments } from "@/features/chat/hooks/useChatSegments";
+import { DRAWN_PLACE_KIND } from "@/lib/navigation/chatLanding";
+import { CHAT_ENTRY_PLACING } from "@/lib/dom/chatOpenPerformance";
 
 const NO_LANDING: Landing = { kind: "none" };
 const NO_IDS: readonly string[] = [];
-const TAIL_OPENING = { kind: "tail" } as const;
-const PROPOSALS_HEAD = { kind: "head" } as const;
+const PROPOSALS_HEAD: ProposalPlace = { kind: "head" };
 
 export function Messages(): React.JSX.Element {
   recordRender("Messages");
@@ -146,25 +158,10 @@ export function Messages(): React.JSX.Element {
     () => ({ display: transcriptDisplay, blocks: blockLayout }),
     [transcriptDisplay, blockLayout]
   );
-  const livePhase = useMemo(() => {
-    if (!running || currentTurnId === null) return null;
-    const segment = segments.find((item) => item.turnId === currentTurnId);
-    if (segment === undefined) return null;
-    const rowOf = (id: string) => transcriptDisplay.get(id);
-    const answerId = turnAnswerId(segment.childIds, rowOf);
-    const phase = buildTurnPhases(currentTurnId, segment.userId, segment.childIds, rowOf, {
-      ended: false,
-      answered: answerId !== null
-    }).at(-1);
-    return phase === undefined
-      ? null
-      : {
-          itemIds: phase.itemIds,
-          answering: phase.entries.some(
-            (entry) => entry.kind === "message" && entry.id === answerId
-          )
-        };
-  }, [running, currentTurnId, segments, transcriptDisplay]);
+  const livePhase = useMemo(
+    () => liveTurnPhase({ running, currentTurnId, segments, transcriptDisplay }),
+    [running, currentTurnId, segments, transcriptDisplay]
+  );
 
   const firstSourceFocusId = useMemo(
     () => firstMessageIdInSourceFocus(order, transcriptDisplay, sourceFocus, currentSessionId),
@@ -224,7 +221,7 @@ export function Messages(): React.JSX.Element {
       ? continuity.newLineBefore
       : null;
   const hostSegmentIndex =
-    host !== null && host.place.kind === "segment"
+    host !== null && host.place.kind === DRAWN_PLACE_KIND.segment
       ? (segmentIndexByTurn.get(host.place.turnKey) ?? -1)
       : -1;
   const lastIndex = runs.length - 1;
@@ -260,26 +257,28 @@ export function Messages(): React.JSX.Element {
     engine,
     pinnedKey: running && activeTurnIndex >= 0 ? runs[activeTurnIndex]?.key : undefined,
     opening:
-      entryDestination.kind === "target" && entryDestination.index !== undefined
+      entryDestination.kind === CHAT_ENTRY_DESTINATION_KIND.target &&
+      entryDestination.index !== undefined
         ? { kind: "row", index: entryDestination.index }
         : TAIL_OPENING
   });
   const waitsForData =
     !sessionReady ||
-    entryDestination.kind === "pending" ||
-    entryDestination.kind === "navigation-loading";
+    entryDestination.kind === CHAT_ENTRY_DESTINATION_KIND.pending ||
+    entryDestination.kind === CHAT_ENTRY_DESTINATION_KIND.navigationLoading;
   const [opened, setOpened] = useState(false);
   if (!opened && !waitsForData) setOpened(true);
   const transcriptSlot = useLoadingSlot(currentSessionId !== null && !syncFailed && !opened);
   const entryKeyRef = useRef<string | undefined>(undefined);
   useAfterLayout(() => {
     if (entryKeyRef.current !== undefined || waitsForData) return;
-    if (entryDestination.kind === "navigation-pending") {
+    if (entryDestination.kind === CHAT_ENTRY_DESTINATION_KIND.navigationPending) {
       entryDestination.onAbandon();
       return;
     }
-    entryKeyRef.current = entryDestination.kind === "target" ? entryDestination.key : "";
-    if (entryDestination.kind !== "target") return;
+    entryKeyRef.current =
+      entryDestination.kind === CHAT_ENTRY_DESTINATION_KIND.target ? entryDestination.key : "";
+    if (entryDestination.kind !== CHAT_ENTRY_DESTINATION_KIND.target) return;
     engine.land({
       ...entryDestination.land,
       motion: "instant",
@@ -361,7 +360,7 @@ export function Messages(): React.JSX.Element {
       entryKeyRef.current === undefined ||
       !sourceFocus ||
       sourceFocus.sessionId !== currentSessionId ||
-      sourceFocus.phase !== "ready" ||
+      sourceFocus.phase !== MESSAGE_SOURCE_FOCUS_PHASE.ready ||
       entryKeyRef.current === `source:${sourceFocus.nonce}`
     )
       return;
@@ -411,9 +410,8 @@ export function Messages(): React.JSX.Element {
       <EdgeScroll
         ref={attachScroller}
         onScroll={handleScroll}
-        data-entry={placed || currentSessionId === null ? undefined : "placing"}
-        {...CHAT_BOTTOM_READER}
-        className="board-chat__scroll"
+        data-entry={placed || currentSessionId === null ? undefined : CHAT_ENTRY_PLACING}
+        look={EDGE_SCROLL_LOOK.transcript}
       >
         <ActivityLane
           ref={attachContent}
@@ -443,13 +441,13 @@ export function Messages(): React.JSX.Element {
             {sessionReady && !historyPaging.hasMoreBefore && <ThreadFromRow />}
             {sessionReady && <ChatHeadAsks />}
             {sessionReady && <ChatProposals at={PROPOSALS_HEAD} />}
-            {sessionReady && host?.place.kind === "head" && (
+            {sessionReady && host?.place.kind === DRAWN_PLACE_KIND.head && (
               <NewLine label={continuity.newLineLabel} />
             )}
             {sessionReady && (
               <div ref={attachWindow} className="flex flex-col">
                 {windowSegments.map((segment) =>
-                  segment.kind === "spacer" ? (
+                  segment.kind === CHAT_WINDOW_SEGMENT_KIND.spacer ? (
                     <div
                       key={segment.key}
                       aria-hidden

@@ -50,13 +50,14 @@ export function CardFoot({
   children,
   end,
   onSubmit,
-  className
+  lifted = false
 }: {
   children?: ReactNode;
   end?: ReactNode | undefined;
   onSubmit?: ((event: FormEvent<HTMLFormElement>) => void) | undefined;
-  className?: string | undefined;
+  lifted?: boolean | undefined;
 }): React.JSX.Element {
+  const className = lifted ? "space-look__foot" : undefined;
   const parts = (
     <>
       {children}
@@ -84,7 +85,7 @@ export function CardContent({
   children,
   actions
 }: {
-  kind: "ask" | "proposal" | "approval" | "security";
+  kind: CardContentKind;
   children?: ReactNode;
   actions?: ReactNode;
 }): ReactElement {
@@ -99,8 +100,10 @@ export function CardContent({
       {said(children) && (
         <EdgeScroll
           className={`card-content__body ${bodyClass}`}
-          data-column={kind === "ask" || kind === "proposal" ? "" : undefined}
-          tabIndex={kind === "approval" ? 0 : undefined}
+          data-column={
+            kind === CARD_CONTENT_KIND.ask || kind === CARD_CONTENT_KIND.proposal ? "" : undefined
+          }
+          tabIndex={kind === CARD_CONTENT_KIND.approval ? 0 : undefined}
         >
           {children}
         </EdgeScroll>
@@ -109,6 +112,14 @@ export function CardContent({
     </>
   );
 }
+
+const CARD_CONTENT_KIND = {
+  ask: "ask",
+  proposal: "proposal",
+  approval: "approval",
+  security: "security"
+} as const;
+type CardContentKind = (typeof CARD_CONTENT_KIND)[keyof typeof CARD_CONTENT_KIND];
 
 export function CardActions({
   children,

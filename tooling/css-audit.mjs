@@ -194,9 +194,6 @@ export function reportLayoutBudgets({ root, css, ts, text, forbidden }) {
       )
 }
 
-// Values written by hand where a token exists, which no rule above sees: a colour literal, a
-// width, height or offset in a Tailwind bracket, and spacing in an inline style. Colour data
-// (logos, the theme palettes, the Space palette) and design/ are where such values live.
 const VALUE_OWNERS =
   /^apps\/desktop\/src\/(?:design\/|dev\/|components\/brand\/logos\.tsx$|lib\/theme\/palettes\.ts$|components\/domain\/space-mark\/spacePalette\.ts$)/
 const RAW_COLOUR =
@@ -209,7 +206,6 @@ const ADHOC_FIX = {
   size: "use a size token (--control-size-*, a layout piece) or add the step to the shared piece",
   "inline spacing": "spacing and corners come from Stack, Card, Section and the corner rungs, never an inline style"
 }
-/** Counts them per file against tooling/baselines/adhoc.json, which only goes down. */
 export function reportAdhocValues({ root, ts, css, text, forbidden }) {
   const adhocCounts = {}
   const adhoc = (kind, name, found) => {
@@ -235,7 +231,6 @@ export function reportAdhocValues({ root, ts, css, text, forbidden }) {
   })
 }
 
-/** Hand-made heads, closes, cards, rows and pushes in feature code, per file, against tooling/baselines/copies.json. */
 export function reportHandMadeCopies({ root, ts, css, text, forbidden }) {
   const inFeature = (name) => FEATURE_CSS.test(name)
   const copyCounts = {}

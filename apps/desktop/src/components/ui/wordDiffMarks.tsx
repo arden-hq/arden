@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { DiffMark, type WordDiffChange } from "@/components/ui/DiffMark";
+import { DiffMark } from "@/components/ui/DiffMark";
+import { WORD_DIFF_CHANGE, type WordDiffChange } from "@/components/ui/DiffMarkValues";
 
 export function wordDiffMarks(
   line: string,
@@ -56,7 +57,7 @@ function changedRun(line: string, otherLine: string) {
 function diffMark(key: string, text: string, change: WordDiffChange, markClassName?: string) {
   return (
     <DiffMark key={key} change={change} className={markClassName}>
-      {text || (change === "added" ? "Added line" : "Removed line")}
+      {text || (change === WORD_DIFF_CHANGE.added ? "Added line" : "Removed line")}
     </DiffMark>
   );
 }

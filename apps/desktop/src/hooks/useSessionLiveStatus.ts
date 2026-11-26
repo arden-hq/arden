@@ -3,13 +3,19 @@ import { useStore } from "@/stores";
 import { useRunProgress } from "@/hooks/useRunProgress";
 import { useHeldLiveReadout } from "@/hooks/useHeldLiveReadout";
 import { conversationActivity } from "@/domain/run/conversationActivity";
-import { agentsWorkingFor, selectAgentActivityRows } from "@/stores/background-agent-domain";
+import {
+  agentsWorkingFor,
+  DELEGATED_WORK_STATE,
+  selectAgentActivityRows
+} from "@/stores/background-agent-domain";
 import {
   foregroundRunControl,
   NO_CONTROL_SIGNALS,
   primaryRunActivity,
-  type LiveFacts
+  type LiveFacts,
+  PRIMARY_RUN_CONTROL_KIND
 } from "@/domain/run/liveStatus";
+import { BACKGROUND_AGENT_STATUS } from "@/stores/activity-types";
 
 export function useSessionLiveStatus({
   sessionId,
@@ -22,7 +28,6 @@ export function useSessionLiveStatus({
   readonly runId: string | null;
   readonly live?: LiveFacts;
   readonly observeProgress?: boolean;
-  /** True while a person is looking at this run: its progress is checked every second. */
   readonly watch?: boolean;
 }): {
   readonly readout: ReturnType<typeof primaryRunActivity>["readout"];
@@ -78,17 +83,19 @@ export function useSessionLiveStatus({
     ...NO_CONTROL_SIGNALS,
     approvalPending,
     connectionLabel: connectionLabel ?? null,
-    stopping: stopping || childStatus === "cancel_requested"
+    stopping: stopping || childStatus === BACKGROUND_AGENT_STATUS.cancelRequested
   });
   const control =
-    inferredControl.kind === "none" && childStatus === "waiting"
+    inferredControl.kind === PRIMARY_RUN_CONTROL_KIND.none &&
+    childStatus === BACKGROUND_AGENT_STATUS.waiting
       ? { kind: "waiting" as const }
       : inferredControl;
   const foreground = live?.control ?? control;
   const selectedControl =
-    foreground.kind === "none" &&
+    foreground.kind === PRIMARY_RUN_CONTROL_KIND.none &&
     live?.answering === true &&
-    (current.delegated === "waiting" || current.delegated === "stopping")
+    (current.delegated === DELEGATED_WORK_STATE.waiting ||
+      current.delegated === DELEGATED_WORK_STATE.stopping)
       ? { kind: current.delegated }
       : foreground;
   const delegatedProgress = useRunProgress(

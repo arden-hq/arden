@@ -2,7 +2,7 @@ import { NoticeSlot } from "@/components/layout/NoticeSlot";
 import type { ApprovalPresentation } from "@arden-hq/protocol/chat";
 import type { GoogleGrant } from "@arden-hq/protocol/google";
 import { googleConsent, useGoogleConsent } from "@/stores/googleConsent";
-import { googleConsentKey } from "@/domain/approval/googleConsent";
+import { googleConsentKey, GOOGLE_CONSENT_STATE_KIND } from "@/domain/approval/googleConsent";
 import { readMailApproval } from "@/domain/approval/approvalMail";
 import { mailDraftAccount } from "@/domain/approval/mailDraft";
 import { InlineError } from "@/components/ui/InlineError";
@@ -46,8 +46,8 @@ export function GooglePermissionIssues({
         return (
           <NoticeSlot key={key} kind="permission-list">
             <InlineError
-              tone={state.kind === "waiting" ? "muted" : "bad"}
-              {...(state.kind === "failed" && mutable
+              tone={state.kind === GOOGLE_CONSENT_STATE_KIND.waiting ? "muted" : "bad"}
+              {...(state.kind === GOOGLE_CONSENT_STATE_KIND.failed && mutable
                 ? {
                     onRetry: () => {
                       void googleConsent()
@@ -58,7 +58,7 @@ export function GooglePermissionIssues({
                 : {})}
             >
               {GRANT_LABELS[state.need.grant]} for {state.need.account}.{" "}
-              {state.kind === "waiting"
+              {state.kind === GOOGLE_CONSENT_STATE_KIND.waiting
                 ? "Complete the permission request in your browser."
                 : state.issue.message}{" "}
               {count === 1 ? "1 approval remains pending." : `${count} approvals remain pending.`}

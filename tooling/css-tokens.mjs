@@ -348,12 +348,6 @@ for (const path of [...css, ...ts]) {
     )
 }
 
-// No CSS scroll-driven animation: on Electron 43 (Chromium 150) one on a
-// scroller that appears or resizes, with text selected, crashed the renderer
-// (a lifecycle update commits the selection, FrameSelection::SelectionHasFocus
-// forces a style update, and the StateAllowsTreeMutations CHECK kills the
-// page). A scroll-linked value is written by the scroll handler, as
-// components/ui/scrollFade.ts does for the fade.
 for (const path of [...css, ...ts]) {
   const body = text(path)
   for (const match of body.matchAll(

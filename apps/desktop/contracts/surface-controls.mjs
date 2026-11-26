@@ -263,11 +263,11 @@ export default [
   })),
   {
     files: SOURCE,
-    ignores: [...TESTS, "src/components/layout/Layout.tsx"],
+    ignores: [...TESTS, "src/components/layout/Layout.tsx", "src/components/layout/Links.tsx"],
     forbid:
       "JSXAttribute[name.name='trailing'] > JSXExpressionContainer > JSXElement > JSXOpeningElement > JSXIdentifier[name='ChevronRight']",
     message:
-      "A row that only opens something else is a door: put it in Links (components/layout/Layout.tsx), which draws a compact wrapping group of labelled destination buttons with counts and chevrons. Never a section and a card around one door (layout-foundation.md, Lone rows)."
+      "A row that only opens something else is a door: put it in Links (components/layout/Links.tsx), which draws a compact wrapping group of labelled destination buttons with counts and chevrons. Never a section and a card around one door (layout-foundation.md, Lone rows)."
   },
   {
     files: SOURCE,
@@ -300,17 +300,12 @@ export default [
       "src/components/ui/Dialog.tsx",
       "src/components/ui/AnchoredPopover.tsx",
       "src/components/ui/Palette.tsx",
-      "src/features/feedback/FeedbackPanel.tsx",
       "src/components/workspace/ReadingPeek.tsx",
       "src/components/ui/Toaster.tsx",
       "src/components/ui/Tooltip.tsx",
+      "src/components/ui/Portal.tsx",
       "src/components/ui/ModalScrim.tsx",
-      "src/features/chat/components/MessageActions.tsx",
-      "src/features/chat/components/SelectionReplyPill.tsx",
-      "src/components/workspace/SidebarPlaceSlot.tsx",
-      "src/features/inspect/components/Inspect.tsx",
-      "src/features/inspect/components/DeveloperPanel.tsx",
-      "src/features/feedback/ScreenshotEditor.tsx"
+      "src/components/workspace/SidebarPlaceSlot.tsx"
     ],
     forbid: "CallExpression[callee.name='createPortal']",
     message:
@@ -329,6 +324,7 @@ export default [
     ignores: [
       ...TESTS,
       "src/components/layout/Layout.tsx",
+      "src/components/layout/Links.tsx",
       "src/components/ui/Disclosure.tsx",
       "src/components/ui/MenuItem.tsx",
       "src/components/ui/Pager.tsx",
@@ -345,7 +341,7 @@ export default [
     forbid:
       "JSXElement[openingElement.name.name=/^(button|Button)$/] JSXOpeningElement[name.name='ChevronRight'], JSXAttribute[name.name='trailingIcon'] > JSXExpressionContainer > Identifier[name='ChevronRight']",
     message:
-      "A control that opens something else and wears a chevron is a door: put it in Links (components/layout/Layout.tsx), a compact wrapping group of labelled destination buttons, without a section or card. A pager, a sort caret or a submenu mark goes on the ignore list above with its reason."
+      "A control that opens something else and wears a chevron is a door: put it in Links (components/layout/Links.tsx), a compact wrapping group of labelled destination buttons, without a section or card. A pager, a sort caret or a submenu mark goes on the ignore list above with its reason."
   },
   {
     files: SOURCE,

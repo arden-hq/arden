@@ -18,6 +18,7 @@ import { useStore } from "@/stores";
 import { sessionPages, useSessionPage } from "@/stores/session-pages";
 import { selectUnreadSessionIds, selectWorkingChatIds } from "@/stores/session-sets";
 import { spaceChats } from "../lib/chatRows";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 export function SpaceChatsList({
   detail,
@@ -48,7 +49,7 @@ export function SpaceChatsList({
   };
   const menuAt = (sessionId: string, position: ContextMenuPosition) =>
     sessionMenu.openMenu(sessionId, position);
-  const failure = page.status.kind === "error" && (
+  const failure = page.status.kind === LOAD_PHASE.error && (
     <InlineError onRetry={() => void sessionPages.load(pageKey, "refresh")}>
       Couldn’t refresh chats.
     </InlineError>
@@ -70,7 +71,6 @@ export function SpaceChatsList({
           );
           return (
             <li key={id}>
-              {/* The rail's own field, in the row it renames. */}
               {sessionMenu.renamingId === id ? (
                 <PanelRow editing lead={lead}>
                   <SessionRenameField
@@ -150,7 +150,7 @@ function SpaceChatItem({
           </>
         }
         end={unread ? { kind: "value", node: railDot("unread").mark } : undefined}
-        {...preview.triggerProps}
+        bind={preview.triggerProps}
         onClick={onOpen}
         onContextMenu={menuTriggers.onContextMenu}
         onKeyDown={menuTriggers.onKeyDown}

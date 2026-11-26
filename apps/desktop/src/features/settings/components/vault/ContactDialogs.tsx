@@ -16,18 +16,14 @@ import {
   type ContactForm,
   type ContactFormRead
 } from "@/domain/vault/vaultContacts";
+import { VAULT_FORM_READ_KIND } from "@/domain/vault/vaultCards";
 
 interface DialogProps {
   open: boolean;
   onClose: () => void;
-  /** The list changed: read it again. Called also when a save lands after Cancel. */
   onChanged: () => void;
 }
 
-/**
- * Settings → Vault → Contact details: Add (no `saved`, every field blank) or a row's item
- * (`saved`: its name as the title, every field editable, Delete details). Only Name is required.
- */
 export function ContactDialog({
   open,
   onClose,
@@ -36,7 +32,6 @@ export function ContactDialog({
 }: DialogProps & { saved?: SavedVaultContact }): React.JSX.Element {
   const formId = useId();
   const [form, setForm] = useState<ContactForm>(() => contactForm(saved));
-  // A field's error shows once the field was left, or Save was pressed.
   const [left, setLeft] = useState<ReadonlySet<ContactField>>(new Set());
   const saving = useMutationState();
   const removal = useMutationState();
@@ -48,9 +43,9 @@ export function ContactDialog({
   };
 
   const save = async () => {
-    if (read.kind === "refused")
+    if (read.kind === VAULT_FORM_READ_KIND.refused)
       setLeft(new Set([...left, ...Object.keys(read.messages)] as ContactField[]));
-    if (read.kind !== "ready" || busy) return;
+    if (read.kind !== VAULT_FORM_READ_KIND.ready || busy) return;
     const { contact } = read;
     const done = await saving.run(async () => {
       await vaultBridge().saveContact(
@@ -118,7 +113,11 @@ export function ContactDialog({
             variant="primary"
             type="submit"
             form={formId}
-            disabled={read.kind === "incomplete" || read.kind === "unchanged" || busy}
+            disabled={
+              read.kind === VAULT_FORM_READ_KIND.incomplete ||
+              read.kind === VAULT_FORM_READ_KIND.unchanged ||
+              busy
+            }
           >
             Save details
           </Button>
@@ -157,4 +156,4 @@ export function ContactDialog({
 }
 
 const fieldError = (read: ContactFormRead, name: ContactField): string | undefined =>
-  read.kind === "refused" ? read.messages[name] : undefined;
+  read.kind === VAULT_FORM_READ_KIND.refused ? read.messages[name] : undefined;

@@ -4,14 +4,17 @@ import { Toolbar } from "@/components/ui/Toolbar";
 import { Button } from "@/components/ui/Button";
 import { createTabs } from "@/components/ui/Tabs";
 import { useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { Portal } from "@/components/ui/Portal";
+import { PORTAL_TARGET } from "@/components/ui/PortalValues";
+import { ReanchorOnViewport } from "@/components/ui/ReanchorOnViewport";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { InspectOverlay, type InspectTarget } from "@/features/inspect/components/InspectOverlay";
-import { useReanchor } from "@/hooks/useReanchor";
 import { useOverlayFootprint } from "@/lib/dom/overlayFootprint";
 import { resolveInspectTarget, type InspectMode } from "@/features/inspect/lib/target";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useOnMount } from "@/lib/react/useOnMount";
+import { KEY } from "@/lib/dom/keys";
+import { INSPECT_HOVER_COLOUR, INSPECT_PIN_COLOURS } from "@/lib/theme/palettes";
 
 const { Tabs, Tab } = createTabs<InspectMode>();
 
@@ -20,8 +23,8 @@ interface Pin {
   color: string;
 }
 
-const PALETTE = ["#168cff", "#a855f7", "#16a36a", "#f97316", "#e5484d", "#eab308"] as const;
-const HOVER_COLOR = "#94a3b8";
+const PALETTE = INSPECT_PIN_COLOURS;
+const HOVER_COLOR = INSPECT_HOVER_COLOUR;
 
 export function Inspect({
   onClose,
@@ -75,15 +78,10 @@ export function Inspect({
     window,
     "keydown",
     (e) => {
-      if (e.key === "Enter" || e.key === " ") pinTarget(e);
+      if (e.key === KEY.enter || e.key === KEY.space) pinTarget(e);
     },
     { capture: true }
   );
-
-  useReanchor({ active: true, onReposition: () => forceRemeasure((n) => n + 1) });
-
-  const root = document.querySelector("#app");
-  if (!root) return null;
 
   const targets: InspectTarget[] = pins
     .filter((p) => p.el.isConnected)
@@ -98,12 +96,12 @@ export function Inspect({
 
   return (
     <>
-      {createPortal(
+      <ReanchorOnViewport onReposition={() => forceRemeasure((n) => n + 1)} />
+      <Portal into={PORTAL_TARGET.app}>
         <div data-overlay-layer="inspect" data-inspect-ui>
           <InspectOverlay targets={targets} centers={centers} />
-        </div>,
-        root
-      )}
+        </div>
+      </Portal>
       <Stack ref={controls} data-inspect-ui role="group" aria-label="Inspect controls">
         <Tabs variant="segmented" size="sm" label="Inspect target" value={mode} onChange={setMode}>
           <Tab value="control">Control</Tab>

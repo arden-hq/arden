@@ -11,15 +11,17 @@ import { useStore } from "@/stores";
 import { useLocalModels } from "@/hooks/useModelReads";
 import { Badge } from "@/components/ui/Badge";
 import { formatBytes } from "@arden-hq/std/count";
+import { LOCAL_MODEL_INFO_KIND } from "@/lib/protocolValues/local-models";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 export function ModelsStep(): React.JSX.Element {
   const { state } = useLocalModels();
   const setPref = useStore((s) => s.setPref);
   const next = () => setPref("onboarding", "kickoff");
   const [choice, setChoice] = useState({ search: true, decision: false });
-  const status = state.kind === "ready" ? state.value : undefined;
-  const search = status?.models.find((model) => model.kind === "embedding");
-  const decision = status?.models.find((model) => model.kind === "decision");
+  const status = state.kind === LOAD_PHASE.ready ? state.value : undefined;
+  const search = status?.models.find((model) => model.kind === LOCAL_MODEL_INFO_KIND.embedding);
+  const decision = status?.models.find((model) => model.kind === LOCAL_MODEL_INFO_KIND.decision);
   const freeBytes = status?.freeBytes ?? undefined;
   const lowSpace =
     decision !== undefined && freeBytes !== undefined && freeBytes < decision.totalBytes;

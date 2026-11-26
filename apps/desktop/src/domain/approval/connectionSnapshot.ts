@@ -1,6 +1,8 @@
 import type { ConnectionNeededEvent } from "@arden-hq/protocol";
 import type { RuntimeConnectionSnapshot } from "@arden-hq/protocol/chat";
 import type { PendingConnection } from "@/stores/activity-types";
+import { DECISION_ROUTE_SOURCE_KIND } from "@/lib/protocolValues/chat";
+import { PENDING_CONNECTION_SOURCE } from "@/stores/activity-types";
 
 export function pendingConnectionFromSnapshot(
   connection: RuntimeConnectionSnapshot
@@ -29,11 +31,14 @@ export function pendingConnectionFromEvent(event: ConnectionNeededEvent): Pendin
   return pendingConnectionFromSnapshot({
     ...event,
     ...(session == null ? {} : { session_id: session }),
-    decision_delivery: event.decision_route?.source_kind === "deferred" ? "deferred" : "blocking"
+    decision_delivery:
+      event.decision_route?.source_kind === DECISION_ROUTE_SOURCE_KIND.deferred
+        ? "deferred"
+        : "blocking"
   });
 }
 
 export const connectionTitle = (connection: PendingConnection): string =>
-  connection.source === "recovery"
+  connection.source === PENDING_CONNECTION_SOURCE.recovery
     ? `${connection.label} needs attention`
     : `Connect ${connection.label}`;

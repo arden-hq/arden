@@ -1,6 +1,7 @@
 import { homeRequests, runDecoders, runRoutes } from "@arden-hq/protocol/runs";
 import { apiDecoded } from "@/api/core";
 import { startVisiblePoll } from "@/lib/dom/visiblePoll";
+import { DOCUMENT_VISIBILITY_STATE } from "@/lib/desktop/bridgeValues";
 
 export function startHomePresence(): () => void {
   const clientId = crypto.randomUUID();
@@ -13,7 +14,8 @@ export function startHomePresence(): () => void {
       timeout: 5_000
     }).catch(() => {});
   };
-  const tick = () => send(document.visibilityState === "visible" && document.hasFocus());
+  const tick = () =>
+    send(document.visibilityState === DOCUMENT_VISIBILITY_STATE.visible && document.hasFocus());
   const stopPoll = startVisiblePoll({
     run: () => {
       if (document.hasFocus()) send(true);

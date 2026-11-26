@@ -1,4 +1,6 @@
 const { fieldOf } = require("./unknown.cjs");
+const { ERROR_NAME } = require("./error-name-values.cjs");
+const { CONTENT_TYPE } = require("./http-values.cjs");
 
 const ALLOWED_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 
@@ -38,19 +40,19 @@ function serviceUrl(connection, requestPath) {
 function apiHeaders(connection, body) {
   /** @type {Record<string, string>} */
   const headers = { "x-arden-local-capability": connection.capability };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (body !== undefined) headers["Content-Type"] = CONTENT_TYPE.json;
   return headers;
 }
 
 /** @param {unknown} error @param {{ method: string, path: string }} request */
 function apiNetworkErrorResponse(error, request) {
   const name = fieldOf(error, "name");
-  const aborted = name === "AbortError" || name === "TimeoutError";
+  const aborted = name === ERROR_NAME.abortError || name === ERROR_NAME.timeoutError;
   return {
     ok: false,
     status: aborted ? 504 : 503,
     statusText: aborted ? "Gateway Timeout" : "Service Unavailable",
-    contentType: "text/plain",
+    contentType: CONTENT_TYPE.textPlain,
     data: null,
     text: aborted
       ? `Request timed out for ${request.method} ${request.path}`
@@ -82,7 +84,7 @@ function serviceUnavailableResponse(state) {
     ok: false,
     status: 503,
     statusText: "Service Unavailable",
-    contentType: "text/plain",
+    contentType: CONTENT_TYPE.textPlain,
     data: null,
     text
   };

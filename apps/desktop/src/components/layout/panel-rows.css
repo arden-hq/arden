@@ -17,7 +17,7 @@
   }
 }
 .panel-list__heading {
-  margin: 0;
+  margin-block: 0;
   padding-block: var(--space-1) var(--space-0-5);
   padding-inline: calc(var(--panel-content-inset) + var(--panel-text-offset))
     var(--panel-content-inset);
@@ -42,7 +42,7 @@
     var(--panel-rows-cap) * var(--panel-row-pitch) + (var(--panel-rows-cap) - 1) * var(--list-gap) +
       2 * var(--space-1)
   );
-  margin: 0;
+  margin-block: 0;
   overflow-x: hidden;
   overflow-y: auto;
   list-style: none;
@@ -61,7 +61,7 @@
     --row-gap: var(--row-gap-wide);
     --row-column-gap: var(--row-column-gap-tight);
     width: 100%;
-    margin: 0;
+    margin-block: 0;
   }
   :where(.row-list, :has(> .list-row, > .list-row-line)):not(
     :where(.list-row, .list-row-line, .list-row *, .list-row-line *)
@@ -82,8 +82,8 @@
     padding-inline-start: calc(var(--row-pad-inline) - var(--row-lead-hang));
   }
   .panel-row > .list-row__lead {
+    --row-lead-end: 0px;
     grid-column: lead;
-    margin-inline: 0;
   }
   .panel-row > .list-row__body {
     grid-column: body;

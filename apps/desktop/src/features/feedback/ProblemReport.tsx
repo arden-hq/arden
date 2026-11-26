@@ -11,7 +11,8 @@ import {
   PROBLEM_REPORT_EVENT,
   serviceScreenStore,
   type ReportedProblem,
-  type ServiceScreen
+  type ServiceScreen,
+  SERVICE_SCREEN_KIND
 } from "@/lib/desktop/serviceScreen";
 import { isRecord } from "@arden-hq/std/json";
 import { MOTION, ROUTE_FADE_TRANSITION } from "@/lib/motion/tokens";
@@ -19,7 +20,7 @@ import { Button } from "@/components/ui/Button";
 import { Check, Cloud } from "@/components/icons";
 import { prepareCapture, settledScreen } from "./capture";
 import type { Report } from "./model";
-import "./problemReport.css";
+import "@/features/feedback/problemReport.css";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { CheckboxRow, CheckboxRows, CheckboxPreview } from "@/components/layout/CheckboxRows";
@@ -29,10 +30,20 @@ import { ProblemReportLayout } from "@/components/layout/ProblemReportLayout";
 import { InlineError } from "@/components/ui/InlineError";
 import { cutText } from "@arden-hq/std/text";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useSubscription } from "@/lib/react/useSubscription";
+import { FEEDBACK_RECEIPT_STATUS } from "@/features/feedback/model";
 
-type Phase = "closed" | "capturing" | "form" | "sending" | "sent" | "queued";
+const PHASE = {
+  closed: "closed",
+  capturing: "capturing",
+  form: "form",
+  sending: "sending",
+  sent: "sent",
+  queued: "queued"
+} as const;
+type Phase = (typeof PHASE)[keyof typeof PHASE];
 type Item = "what" | "app" | "log" | "screenshot";
 
 const DEFAULT_ITEMS: Record<Item, boolean> = {
@@ -61,7 +72,7 @@ export function ProblemReport(): React.JSX.Element | null {
     attemptRef.current += 1;
     setPhase("closed");
   }, []);
-  const shown = phase !== "closed" && phase !== "capturing";
+  const shown = phase !== PHASE.closed && phase !== PHASE.capturing;
   const [lastShown, setLastShown] = useState<Phase>("form");
   if (shown && lastShown !== phase) setLastShown(phase);
 
@@ -104,7 +115,7 @@ export function ProblemReport(): React.JSX.Element | null {
 
   if (!bridge) return null;
   const view = shown ? phase : lastShown;
-  const busy = view === "sending";
+  const busy = view === PHASE.sending;
   const reason = failure?.reason ?? "stopped";
   const detail = failure?.detail ?? "";
   const hasProblem = items.what || items.log;
@@ -136,7 +147,7 @@ export function ProblemReport(): React.JSX.Element | null {
     await attempt(() => bridge.submit(report))
       .then((receipt) => {
         if (attemptRef.current === attemptId)
-          setPhase(receipt.status === "sent" ? "sent" : "queued");
+          setPhase(receipt.status === FEEDBACK_RECEIPT_STATUS.sent ? "sent" : "queued");
       })
       .catch((error: unknown) => {
         if (attemptRef.current !== attemptId) return;
@@ -159,11 +170,11 @@ export function ProblemReport(): React.JSX.Element | null {
     <Dialog open={shown} onClose={close} size="md" ariaLabel="Report a problem">
       <ProblemReportLayout>
         <AnimatePresence initial={false}>
-          {view === "sent" || view === "queued" ? (
+          {view === PHASE.sent || view === PHASE.queued ? (
             <motion.div className="problem-sheet__done" key="done" {...swap}>
               <div className="problem-sheet__ok" role="status">
-                {view === "sent" ? <Check size={ICON.MD} /> : <Cloud size={ICON.MD} />}
-                {view === "sent"
+                {view === PHASE.sent ? <Check size={ICON.MD} /> : <Cloud size={ICON.MD} />}
+                {view === PHASE.sent
                   ? "Thanks, we got it."
                   : "Saved. We’ll send it when you’re online."}
               </div>
@@ -237,8 +248,8 @@ export function ProblemReport(): React.JSX.Element | null {
                   }
                   end={
                     log !== undefined && log.length > 0 ? (
-                      <button
-                        type="button"
+                      <Button
+                        variant="bare"
                         className="problem-sheet__peek"
                         onClick={(event) => {
                           event.preventDefault();
@@ -246,16 +257,13 @@ export function ProblemReport(): React.JSX.Element | null {
                         }}
                       >
                         {preview ? "Hide" : "Preview"}
-                      </button>
+                      </Button>
                     ) : undefined
                   }
                 />
                 {preview && log !== undefined && (
                   <CheckboxPreview>
-                    <EdgeScroll
-                      className="problem-sheet__log-body scroll-frame__body"
-                      aria-label="Log as sent"
-                    >
+                    <EdgeScroll look={EDGE_SCROLL_LOOK.logBody} aria-label="Log as sent">
                       {log.map((line, index) => (
                         <LogLine key={index} line={line} />
                       ))}
@@ -310,7 +318,8 @@ export function ProblemReport(): React.JSX.Element | null {
 }
 
 function serviceProblem(screen: ServiceScreen): ReportedProblem | undefined {
-  if (screen.kind !== "cant-start" && screen.kind !== "outage") return undefined;
+  if (screen.kind !== SERVICE_SCREEN_KIND.cantStart && screen.kind !== SERVICE_SCREEN_KIND.outage)
+    return undefined;
   if (screen.failure === undefined) return undefined;
   return { reason: screen.failure.reason, detail: screen.failure.detail ?? "" };
 }
@@ -323,8 +332,11 @@ function reportedProblem(value: unknown): ReportedProblem | undefined {
     : undefined;
 }
 
-function doneNote(phase: "sent" | "queued", email: string): string {
-  if (phase === "queued") return "It’s kept on this Mac. Nothing else to do.";
+const PHASE_2 = { sent: "sent", queued: "queued" } as const;
+type PhaseValue = (typeof PHASE_2)[keyof typeof PHASE_2];
+
+function doneNote(phase: PhaseValue, email: string): string {
+  if (phase === PHASE_2.queued) return "It’s kept on this Mac. Nothing else to do.";
   return email === "" ? "We’ll look into it." : `We’ll write back to ${email} if we need more.`;
 }
 

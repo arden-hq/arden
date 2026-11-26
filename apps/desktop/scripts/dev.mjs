@@ -82,10 +82,7 @@ function removeStaleProfiles() {
   }
 }
 
-/** Chromium writes into userData on its way out: wait for the Electron that
- *  holds the profile to go, and never remove a profile under a live one — its
- *  server would keep writing into unlinked files. */
-async function removeProfile(root) {
+async function removeProfileOnceReleased(root) {
   for (let waited = 0; waited < 30_000 && profileHolder(root) !== undefined; waited += 250) {
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
@@ -102,10 +99,6 @@ async function removeProfile(root) {
   console.warn(`[arden] could not remove ${root}; the next --ephemeral run will.`);
 }
 
-/** A live pid still running on a profile: the one holding its Chromium
- *  SingletonLock (a symlink to "<host>-<pid>"), else any process with a file
- *  open under it — a profile whose lock was already deleted can still have
- *  its Electron and server writing into it. */
 function profileHolder(root) {
   return lockHolder(root) ?? openFileHolder(root);
 }
@@ -128,7 +121,6 @@ function openFileHolder(root) {
     const pid = Number(pids.split("\n").find((line) => line.trim() !== ""));
     return Number.isInteger(pid) && pid > 0 ? pid : undefined;
   } catch {
-    // lsof exits 1 when nothing is open, and is absent on Windows.
     return undefined;
   }
 }
@@ -320,12 +312,6 @@ function shutdown(code = 0) {
 }
 
 async function stopAll(code) {
-  // SIGTERM every child, then wait for Electron itself: Chromium flushes
-  // localStorage during its shutdown, and the server drains live runs inside
-  // the supervisor's 6s stop budget (Electron's own signal quit gives up at
-  // 10s). Only a hung Electron is killed — its whole process group, since
-  // `electron` is a wrapper around the real app — and the profile is removed
-  // only once nothing runs on it.
   const exits = [];
   for (const child of children) {
     if (child.exitCode !== null || child.signalCode !== null) continue;
@@ -344,7 +330,7 @@ async function stopAll(code) {
   }
   removeDriveFile();
   try {
-    if (ephemeral && !ephemeral.kept) await removeProfile(ephemeral.root);
+    if (ephemeral && !ephemeral.kept) await removeProfileOnceReleased(ephemeral.root);
   } finally {
     process.exit(code);
   }

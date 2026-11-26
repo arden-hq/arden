@@ -1,5 +1,7 @@
+import type { ValueTable } from "@/lib/valueTable";
 import { isMainChat } from "@/domain/chat/sessionPresentation";
 import type { SessionListItem } from "@/api/types";
+import { SESSION_TRIAGE_DECISION } from "@/lib/protocolValues/sessions";
 
 export type TriageSuggestion =
   | {
@@ -9,6 +11,11 @@ export type TriageSuggestion =
       readonly rationale: string;
     }
   | { readonly kind: "create"; readonly title: string; readonly rationale: string };
+
+export const TRIAGE_SUGGESTION_KIND: ValueTable<TriageSuggestion["kind"]> = {
+  create: "create",
+  move: "move"
+};
 
 export interface TriageFiling {
   readonly spaceId: string;
@@ -32,17 +39,17 @@ export function triageSuggestion(
   const triage = session.triage;
   if (triage == null || !isMainChat(session, mainId) || session.is_active) return undefined;
   switch (triage.decision) {
-    case "move":
+    case SESSION_TRIAGE_DECISION.move:
       return {
         kind: "move",
         spaceId: triage.target.space_id,
         title: triage.target.title,
         rationale: triage.rationale
       };
-    case "create":
+    case SESSION_TRIAGE_DECISION.create:
       return { kind: "create", title: triage.new_title, rationale: triage.rationale };
-    case "none":
-    case "moved":
+    case SESSION_TRIAGE_DECISION.none:
+    case SESSION_TRIAGE_DECISION.moved:
       return undefined;
   }
 }

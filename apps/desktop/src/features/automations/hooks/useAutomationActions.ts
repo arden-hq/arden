@@ -21,7 +21,15 @@ import {
 import { runtimeTriggersOnly } from "@/domain/automation/triggerSchedule";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 
-export type BusyAction = "create" | "delete" | "reset" | "run" | "stop" | "toggle";
+export const BUSY_ACTION = {
+  create: "create",
+  delete: "delete",
+  reset: "reset",
+  run: "run",
+  stop: "stop",
+  toggle: "toggle"
+} as const;
+export type BusyAction = (typeof BUSY_ACTION)[keyof typeof BUSY_ACTION];
 
 export interface AutomationActionsContext {
   readonly mutable: boolean;

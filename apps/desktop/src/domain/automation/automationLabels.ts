@@ -2,11 +2,14 @@ import { AUTOMATION_STATE_WORDS, automationState } from "@arden-hq/protocol/auto
 import type { Automation } from "@/api/types";
 import { formatTrigger } from "@/domain/automation/agentRun";
 import { formatRelativeFromNow } from "@/lib/format/format";
+import { AUTOMATION_STATE } from "@/lib/protocolValues/automations";
 
 export function automationStatusWord(automation: Automation): string {
   const state = automationState(automation);
   const resting =
-    state !== "asking_connection" && state !== "asking_approval" && state !== "running";
+    state !== AUTOMATION_STATE.askingConnection &&
+    state !== AUTOMATION_STATE.askingApproval &&
+    state !== AUTOMATION_STATE.running;
   if (resting && !automation.enabled) return "paused";
   return AUTOMATION_STATE_WORDS[state];
 }

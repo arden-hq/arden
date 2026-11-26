@@ -5,9 +5,6 @@ import { MOTION } from "@/lib/motion/tokens";
 
 export type CopySource = string | (() => string | Promise<string>);
 
-/** The copy action and its confirmation. "Copied" shows only when the text
- *  actually landed: copyText reports a real success, where the bare
- *  clipboard call resolves without writing in this webview. */
 export function useCopy(): readonly [boolean, (source: CopySource) => Promise<boolean>] {
   const [copied, flashCopied] = useTimeoutFlag(MOTION.copyFeedback * 1000);
   const copy = useCallback(

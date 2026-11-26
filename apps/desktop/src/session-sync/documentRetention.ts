@@ -1,4 +1,9 @@
-import type { SessionLivePart, SessionSemanticEvent } from "@/session-sync/documentTypes";
+import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
+import {
+  type SessionLivePart,
+  type SessionSemanticEvent,
+  SESSION_LIVE_PART_KIND
+} from "@/session-sync/documentTypes";
 
 const utf8 = new TextEncoder();
 
@@ -33,7 +38,7 @@ export function measureLivePart(part: SessionLivePart): number {
   return (
     livePartOverhead +
     livePartStrings(part).reduce((total, value) => total + stringBytes(value), 0) +
-    (part.kind === "tool"
+    (part.kind === SESSION_LIVE_PART_KIND.tool
       ? optionalEncodedBytes(part.startEvent) +
         optionalEncodedBytes(part.progressEvent) +
         optionalEncodedBytes(part.codeModeTrace) +
@@ -44,11 +49,11 @@ export function measureLivePart(part: SessionLivePart): number {
 
 function livePartStrings(part: SessionLivePart): readonly string[] {
   switch (part.kind) {
-    case "text":
+    case SESSION_LIVE_PART_KIND.text:
       return [part.key, part.messageId, part.content, part.phase ?? ""];
-    case "reasoning":
+    case SESSION_LIVE_PART_KIND.reasoning:
       return [part.key, part.messageId, part.content];
-    case "tool":
+    case SESSION_LIVE_PART_KIND.tool:
       return [
         part.key,
         part.toolCallId,
@@ -73,37 +78,37 @@ export function retainedBytesOf(
 
 export function semanticEventKey(event: SessionSemanticEvent): string {
   switch (event.type) {
-    case "RUN_STARTED":
+    case SERVER_EVENT_TYPE.RUN_STARTED:
       return `run:${event.run_id}:start`;
-    case "RUN_FINISHED":
-    case "run_cancelled":
-    case "RUN_ERROR":
+    case SERVER_EVENT_TYPE.RUN_FINISHED:
+    case SERVER_EVENT_TYPE.runCancelled:
+    case SERVER_EVENT_TYPE.RUN_ERROR:
       return `run:${event.run_id}:terminal`;
-    case "session_updated":
+    case SERVER_EVENT_TYPE.sessionUpdated:
       return `session:${event.session_id}`;
-    case "token_usage":
+    case SERVER_EVENT_TYPE.tokenUsage:
       return ["usage", event.run_id, event.scope, event.task_id].join(":");
-    case "run_activity":
+    case SERVER_EVENT_TYPE.runActivity:
       return `activity:${event.run_id}`;
-    case "thinking":
+    case SERVER_EVENT_TYPE.thinking:
       return `thinking:${event.run_id ?? "session"}`;
-    case "input_taken":
+    case SERVER_EVENT_TYPE.inputTaken:
       return `input-taken:${event.run_id}`;
-    case "approval_needed":
-    case "approval_resolved":
+    case SERVER_EVENT_TYPE.approvalNeeded:
+    case SERVER_EVENT_TYPE.approvalResolved:
       return `approval:${event.tool_id}`;
-    case "connection_needed":
-    case "connection_resolved":
+    case SERVER_EVENT_TYPE.connectionNeeded:
+    case SERVER_EVENT_TYPE.connectionResolved:
       return `connection:${event.tool_id}:${event.connection_id}`;
-    case "message_ingested":
+    case SERVER_EVENT_TYPE.messageIngested:
       return `message:${event.client_id}`;
-    case "compaction_started":
-    case "compaction_finished":
+    case SERVER_EVENT_TYPE.compactionStarted:
+    case SERVER_EVENT_TYPE.compactionFinished:
       return `compaction:${event.run_id}`;
-    case "focus_updated":
-    case "focus_cleared":
+    case SERVER_EVENT_TYPE.focusUpdated:
+    case SERVER_EVENT_TYPE.focusCleared:
       return `focus:${event.session_id}`;
-    case "todo_updated":
+    case SERVER_EVENT_TYPE.todoUpdated:
       return `todo:${event.tool_call_id || event.run_id}`;
     default: {
       const unhandled: never = event;

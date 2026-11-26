@@ -4,10 +4,10 @@
   z-index: calc(var(--z-nested) - 1);
   display: grid;
   place-items: center;
-  background: rgb(0 0 0 / 38%);
-  --mark: #5b55ee;
-  --mark-ink: #fff;
-  --mark-ring: #fff;
+  background: var(--shade-38);
+  --mark: var(--annotation-ink);
+  --mark-ink: white;
+  --mark-ring: white;
 }
 
 .feedback-pending {
@@ -65,7 +65,7 @@
   background: var(--mark);
   box-shadow:
     0 0 0 2px var(--mark-ring),
-    0 1px 3px rgb(0 0 0 / 35%);
+    0 1px 3px var(--shade-35);
   font: var(--type-meta-strong);
   font-variant-numeric: tabular-nums;
 }
@@ -79,7 +79,7 @@
   box-shadow:
     0 0 0 2px var(--mark-ring),
     0 0 0 5px color-mix(in oklab, var(--mark) 32%, transparent),
-    0 1px 3px rgb(0 0 0 / 35%);
+    0 1px 3px var(--shade-35);
 }
 
 .feedback-mark-grip {
@@ -89,7 +89,7 @@
   border: 1px solid var(--mark);
   border-radius: var(--r-mark);
   background: var(--mark-ring);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 30%);
+  box-shadow: 0 1px 2px var(--shade-30);
 }
 
 .feedback-mark-grip[data-handle="nw"] {
@@ -234,7 +234,7 @@
   background: transparent;
   opacity: 1;
   outline: 1px solid var(--paper);
-  box-shadow: 0 0 0 100vmax rgb(0 0 0 / 40%);
+  box-shadow: 0 0 0 100vmax var(--shade-40);
 }
 
 .feedback-editor-actions {

@@ -2,8 +2,12 @@ import { type ReactNode, useMemo } from "react";
 import clsx from "clsx";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import { CodeWell } from "@/components/ui/CodeWell";
-import { buildDiffLineGroups, parseUnifiedPatch } from "@/components/ui/diffReviewTypes";
-import type { WordDiffChange } from "@/components/ui/DiffMark";
+import {
+  buildDiffLineGroups,
+  parseUnifiedPatch,
+  DIFF_LINE_GROUP_KIND
+} from "@/components/ui/diffReviewTypes";
+import type { WordDiffChange } from "@/components/ui/DiffMarkValues";
 import {
   mergedWordDiff,
   sharedWordCount,
@@ -14,7 +18,7 @@ import {
 function HiddenLinesNote({ hidden }: { hidden: number }) {
   if (hidden <= 0) return null;
   return (
-    <p className="m-0 text-xs text-muted">
+    <p className="text-xs text-muted">
       … {hidden} more {hidden === 1 ? "line" : "lines"}
     </p>
   );
@@ -44,7 +48,7 @@ function hunkRowsOf(
   let changed = false;
   for (const [hunkIndex, hunk] of parseUnifiedPatch(patch).entries()) {
     for (const group of buildDiffLineGroups(hunk.before, hunk.after)) {
-      if (group.kind === "common") {
+      if (group.kind === DIFF_LINE_GROUP_KIND.common) {
         for (const [index, line] of group.beforeLines.entries()) {
           if (!shown(line)) continue;
           total += 1;
@@ -105,7 +109,7 @@ export function ProseHunkDiff({
         <p
           key={row.key}
           data-change-line={row.change}
-          className={clsx("m-0 [overflow-wrap:anywhere]", row.change && "text-ink")}
+          className={clsx("[overflow-wrap:anywhere]", row.change && "text-ink")}
         >
           {row.change ? wordDiffMarks(row.line, row.other, row.change) : row.line}
         </p>
@@ -131,7 +135,7 @@ function textSections(before: string, after: string): { rewrite: boolean; sectio
 function textRows(groups: ReturnType<typeof buildDiffLineGroups>): TextRow[] {
   const rows: TextRow[] = [];
   for (const [groupIndex, group] of groups.entries()) {
-    if (group.kind === "common") {
+    if (group.kind === DIFF_LINE_GROUP_KIND.common) {
       const lines = group.afterLines;
       const context = new Set<number>();
       if (groupIndex > 0) context.add(0);
@@ -162,7 +166,7 @@ function rewritten(groups: ReturnType<typeof buildDiffLineGroups>): boolean {
   let kept = 0;
   let total = 0;
   for (const group of groups) {
-    if (group.kind === "common") {
+    if (group.kind === DIFF_LINE_GROUP_KIND.common) {
       const words = wordCount(group.afterLines.join(" "));
       kept += words;
       total += words;
@@ -188,7 +192,7 @@ function sideRows(text: string, change: WordDiffChange): TextRow[] {
 
 function blankLineRows(groups: ReturnType<typeof buildDiffLineGroups>): TextRow[] {
   return groups.flatMap((group) => {
-    if (group.kind === "common") return [];
+    if (group.kind === DIFF_LINE_GROUP_KIND.common) return [];
     const count = Math.max(group.beforeLines.length, group.afterLines.length);
     return Array.from({ length: count }, (_, index) => ({
       key: `${group.id}:${index}`,
@@ -206,7 +210,7 @@ function changedLine(removed: string | undefined, added: string | undefined): Re
 
 function TextRowLines({ rows }: { rows: TextRow[] }) {
   return rows.map((row) => (
-    <p key={row.key} className={clsx("m-0 [overflow-wrap:anywhere]", row.changed && "text-ink")}>
+    <p key={row.key} className={clsx("[overflow-wrap:anywhere]", row.changed && "text-ink")}>
       {row.content}
     </p>
   ));

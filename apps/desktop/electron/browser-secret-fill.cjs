@@ -14,16 +14,12 @@ const { handOverTab, steeredByAnotherSite } = require("./browser-card-gate.cjs")
 const { cardTitle } = require("./vendor/std.cjs");
 const { plantMark, readMark, typeSiteSecret } = require("./browser-secret-typing.cjs");
 const { redactRecord, redactValue } = require("./browser-secret-redact.cjs");
+const { OPERATION_TYPE } = require("./browser-tool-operation.cjs");
+const { ACTION } = require("./browser-tool-act-request.cjs");
 
 const TYPING_REFUSED =
   "Arden did not type this text, so nothing was changed. Take a fresh interactive snapshot, or ask the user to type it with Take control.";
 
-/**
- * What a tool result must not show: the saved passwords typed into the tab's current page. A card
- * is never matched against text: the tab it is typed in is handed over to the owner before the
- * first character, and the agent gets nothing from it (`browser-card-gate.cjs`).
- * @param {string} text @param {readonly string[]} values
- */
 const SCREENSHOT_REFUSED =
   "Arden typed a saved secret on this page, so it takes no screenshot of it until the page loads again. Use browser_snapshot instead.";
 
@@ -109,7 +105,6 @@ function createSiteSecretTools({
   };
 
   /**
-   * The tab an approved fill acts on: still on the snapshot's profile, site and revision.
    * @param {string} sessionId
    * @param {{ tabRef: string, profileRef: string, origin: string, expectedRevision: number }} operation
    */
@@ -133,12 +128,6 @@ function createSiteSecretTools({
   };
 
   /**
-   * The checkout with a saved card, in one call. While the agent's connection is still there,
-   * Arden finds every card field and the Pay button by the agent's refs and checks each field
-   * (approval, place, frame, kind); nothing is typed. Then the tab is handed over to the owner:
-   * the agent's connection and its agent-browser process are gone, and none can be made again,
-   * before the first character of the card. Last, with its own debugger only, Arden types the
-   * fields and clicks Pay. The values never leave this process.
    * @param {string} sessionId
    * @param {import("./browser-card-fill.cjs").CardCheckout} operation
    * @param {AbortSignal | undefined} signal
@@ -179,14 +168,11 @@ function createSiteSecretTools({
       signal
     });
     const pay = await findPayButton({ adapter, tab, payRef: operation.payRef, signal });
-    // The handover, before the first character: from here the agent can only close the tab.
     handOverTab(tab, origin);
     const token = tokenFor(tab);
     let started = false;
-    /** Types each kept field and clicks Pay, stopping before the next keystroke if the page leaves. */
     const typeAndPay = async (/** @type {() => boolean} */ left) => {
       for (const kept of fields) {
-        // The approval is checked again right before each field: it may have run out meanwhile.
         if (approval() !== grant) throw new Error("The payment's approval ended");
         await typeCardField({
           tab,
@@ -218,7 +204,6 @@ function createSiteSecretTools({
     } finally {
       leaving.stop();
     }
-    // The owner sees the payment tab in the browser pane; this does not take focus from another app.
     try {
       manager.selectTab(tab.id);
     } catch {}
@@ -268,11 +253,7 @@ function createSiteSecretTools({
     };
   };
 
-  /**
-   * Whether the tab's focused card field sits in a frame from `frame`, placed directly in the
-   * shop's page: checked before the "Give your card to …?" card is raised.
-   * @param {string} sessionId @param {{ tabRef: string, shop: string, frame: string }} operation
-   */
+  /** @param {string} sessionId @param {{ tabRef: string, shop: string, frame: string }} operation */
   const cardFrame = async (sessionId, operation) => {
     const tab = requireTab(sessionId, operation.tabRef);
     const matches =
@@ -291,7 +272,6 @@ function createSiteSecretTools({
   const names = async (origin) => {
     const store = siteSecrets();
     const saved = store ? await store.names(origin).catch(() => []) : [];
-    // The user name typed with a password is not secret: the agent may type it into the form.
     const listed = store ? await store.list().catch(() => []) : [];
     const users = Object.fromEntries(
       listed.flatMap((entry) =>
@@ -317,12 +297,13 @@ function createSiteSecretTools({
      * @param {AbortSignal | undefined} signal
      */
     execute: (sessionId, operation, signal) => {
-      if (operation.type === "site_secrets") return names(operation.origin);
-      if (operation.type === "act" && operation.secret !== undefined) {
+      if (operation.type === OPERATION_TYPE.siteSecrets) return names(operation.origin);
+      if (operation.type === OPERATION_TYPE.act && operation.secret !== undefined) {
         return fill(sessionId, operation, signal);
       }
-      if (operation.type === "card_checkout") return checkout(sessionId, operation, signal);
-      if (operation.type === "card_frame") return cardFrame(sessionId, operation);
+      if (operation.type === OPERATION_TYPE.cardCheckout)
+        return checkout(sessionId, operation, signal);
+      if (operation.type === OPERATION_TYPE.cardFrame) return cardFrame(sessionId, operation);
       return undefined;
     },
     /** @param {import("./browser-tab.cjs").BrowserTab} tab */
@@ -338,10 +319,13 @@ function createSiteSecretTools({
      */
     refuseTypedSecret: async (sessionId, tab, operation) => {
       const typed = [...(operation.values ?? [])];
-      if (operation.value !== undefined && operation.action !== "scroll")
+      if (operation.value !== undefined && operation.action !== ACTION.scroll)
         typed.push(operation.value);
       if (typed.length === 0) return;
-      if (stopped.has(sessionId) || (operation.action !== "press" && typedInto(tab).length > 0)) {
+      if (
+        stopped.has(sessionId) ||
+        (operation.action !== ACTION.press && typedInto(tab).length > 0)
+      ) {
         throw new BrowserToolHostError("browser_action_failed", TYPING_REFUSED);
       }
       const origin = tabOrigin(tab);
@@ -389,8 +373,6 @@ function createSiteSecretTools({
       };
     },
     /**
-     * Prepares a page read of a tab before it is cut to size, so a cut cannot leave part of a
-     * typed password behind.
      * @param {import("./browser-tab.cjs").BrowserTab} tab
      * @param {unknown} page
      */

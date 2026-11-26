@@ -1,4 +1,15 @@
-const PROPER_NOUNS = new Set(["Arden", "Space", "Gmail", "Google", "Home", "Task"]);
+const PROPER_NOUN = {
+  arden: "Arden",
+  space: "Space",
+  gmail: "Gmail",
+  google: "Google",
+  home: "Home",
+  task: "Task"
+} as const;
+
+type ProperNoun = (typeof PROPER_NOUN)[keyof typeof PROPER_NOUN];
+
+const PROPER_NOUNS: ReadonlySet<string> = new Set<ProperNoun>(Object.values(PROPER_NOUN));
 
 const nameShaped = (word: string): boolean => /\p{Lu}/u.test(word.slice(1));
 
@@ -9,7 +20,8 @@ export function toolDisplayName(name: string, connector: string | null = null): 
     .map((word, index) => {
       if (index === 0)
         return /^\p{Ll}+$/u.test(word) ? word.charAt(0).toUpperCase() + word.slice(1) : word;
-      if (PROPER_NOUNS.has(word) || words[index - 1] === "Google" || nameShaped(word)) return word;
+      if (PROPER_NOUNS.has(word) || words[index - 1] === PROPER_NOUN.google || nameShaped(word))
+        return word;
       return named.has(index) ? word : word.toLowerCase();
     })
     .join(" ");

@@ -38,27 +38,40 @@ const PERMISSION_IDS: ReadonlySet<unknown> = new Set(Object.keys(PERMISSION_ID_L
 const PERMISSION_STATUSES: ReadonlySet<unknown> = new Set(Object.keys(PERMISSION_STATUS_LIST));
 const FOLDER_IDS: ReadonlySet<unknown> = new Set(Object.keys(FOLDER_ID_LIST));
 const FOLDER_STATUSES: ReadonlySet<unknown> = new Set(Object.keys(FOLDER_STATUS_LIST));
+const SYSTEM_PERMISSION_OWNER_KIND = {
+  packaged: "packaged",
+  development: "development",
+  unavailable: "unavailable"
+} as const;
+const SYSTEM_PERMISSION_REOPEN = {
+  fullDiskAccess: "fullDiskAccess",
+  screenRecording: "screenRecording"
+} as const satisfies Record<string, SystemPermissionId>;
+type SystemPermissionReopen =
+  (typeof SYSTEM_PERMISSION_REOPEN)[keyof typeof SYSTEM_PERMISSION_REOPEN];
 export type SystemPermissionSnapshot = {
   owner:
-    | { kind: "packaged" | "development"; name: string; bundlePath: string }
-    | { kind: "unavailable"; name: string };
+    | {
+        kind:
+          | typeof SYSTEM_PERMISSION_OWNER_KIND.packaged
+          | typeof SYSTEM_PERMISSION_OWNER_KIND.development;
+        name: string;
+        bundlePath: string;
+      }
+    | { kind: typeof SYSTEM_PERMISSION_OWNER_KIND.unavailable; name: string };
   permissions: { id: SystemPermissionId; status: SystemPermissionStatus }[];
   folders: { id: GuardedFolderId; path: string; status: GuardedFolderStatus }[];
-  /** Turned on in System Settings this session; macOS applies it after Arden reopens. */
-  reopen: ("fullDiskAccess" | "screenRecording")[];
-  helper: "closed" | "positioned" | "following";
+  reopen: SystemPermissionReopen[];
+  helper: SystemPermissionSnapshotHelper;
 };
 
-/** @internal */
-export interface SystemPermissionsBridge {
-  status: () => Promise<unknown>;
-  guide: (id: SystemPermissionId) => Promise<unknown>;
-  recheck: () => Promise<unknown>;
-  dismiss: () => Promise<unknown>;
-  ask: (id: GuardedFolderId) => Promise<unknown>;
-  reopen: () => Promise<unknown>;
-  onChanged: (callback: (value: unknown) => void) => () => void;
-}
+export const SYSTEM_PERMISSION_SNAPSHOT_HELPER = {
+  closed: "closed",
+  positioned: "positioned",
+  following: "following"
+} as const;
+type SystemPermissionSnapshotHelper =
+  (typeof SYSTEM_PERMISSION_SNAPSHOT_HELPER)[keyof typeof SYSTEM_PERMISSION_SNAPSHOT_HELPER];
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -79,8 +92,9 @@ export function parseSystemPermissions(value: unknown): SystemPermissionSnapshot
   }
   const owner = value.owner;
   if (
-    owner.kind !== "unavailable" &&
-    ((owner.kind !== "packaged" && owner.kind !== "development") ||
+    owner.kind !== SYSTEM_PERMISSION_OWNER_KIND.unavailable &&
+    ((owner.kind !== SYSTEM_PERMISSION_OWNER_KIND.packaged &&
+      owner.kind !== SYSTEM_PERMISSION_OWNER_KIND.development) ||
       typeof owner.bundlePath !== "string")
   )
     throw new Error("Invalid permission owner");
@@ -104,7 +118,11 @@ export function parseSystemPermissions(value: unknown): SystemPermissionSnapshot
   }
   const reopen: readonly unknown[] = value.reopen;
   for (const id of reopen) {
-    if (id !== "fullDiskAccess" && id !== "screenRecording") throw new Error("Invalid reopen");
+    if (
+      id !== SYSTEM_PERMISSION_REOPEN.fullDiskAccess &&
+      id !== SYSTEM_PERMISSION_REOPEN.screenRecording
+    )
+      throw new Error("Invalid reopen");
   }
   return value as SystemPermissionSnapshot;
 }

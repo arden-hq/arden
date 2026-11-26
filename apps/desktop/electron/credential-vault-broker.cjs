@@ -1,20 +1,45 @@
-const { cloneJson, isPlainObject, validateJson } = require("./credential-vault-values.cjs");
+const {
+  KEY_REACH,
+  cloneJson,
+  isPlainObject,
+  validateJson
+} = require("./credential-vault-values.cjs");
+const { isOneOf } = require("./unknown.cjs");
+const { DAEMON_MESSAGE_TYPE } = require("./daemon-message-values.cjs");
 const { SITE_SECRETS_DOCUMENT_KEY } = require("./site-secrets.cjs");
 const { VAULT_KEYS_DOCUMENT_KEY } = require("./vault-keys.cjs");
 const { VAULT_CONTACTS_DOCUMENT_KEY } = require("./vault-contacts.cjs");
 const { VAULT_CARDS_DOCUMENT_KEY } = require("./vault-cards.cjs");
 
-/**
- * Documents only the main process reads or writes. Keys, passwords, card numbers and security codes
- * never cross to the engine; contact details and cards' safe fields reach it through `list_vault`
- * only, and only the owner changes them.
- */
 const HOST_ONLY_DOCUMENTS = new Set([
   SITE_SECRETS_DOCUMENT_KEY,
   VAULT_KEYS_DOCUMENT_KEY,
   VAULT_CONTACTS_DOCUMENT_KEY,
   VAULT_CARDS_DOCUMENT_KEY
 ]);
+
+const VAULT_OPERATION = Object.freeze({
+  read: "read",
+  write: "write",
+  clear: "clear",
+  resolveClient: "resolve_client",
+  readTransportSecrets: "read_transport_secrets",
+  writeTransportSecrets: "write_transport_secrets",
+  clearTransportSecrets: "clear_transport_secrets",
+  readDocument: "read_document",
+  writeDocument: "write_document",
+  clearDocument: "clear_document",
+  listVault: "list_vault",
+  keyEnvironment: "key_environment",
+  findSecrets: "find_secrets",
+  endKeySession: "end_key_session"
+});
+const TARGET_KEY = Object.freeze({
+  credentialKey: "credentialKey",
+  secretKey: "secretKey",
+  documentKey: "documentKey"
+});
+const KEY_REACHES = new Set(Object.values(KEY_REACH));
 
 const MAX_MESSAGE_BYTES = 640 * 1_024;
 const REFERENCE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
@@ -41,7 +66,6 @@ const SECRET_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,127}$/;
  *   | { operation: "end_key_session", requestId: string, runId: string }} CredentialVaultRequest
  */
 /**
- * The Vault's operations, on the vault the main process hands the broker (`vault-host.cjs`).
  * @typedef {{
  *   listVault(): Promise<unknown>,
  *   keyEnvironment(request: { runId: string, ids: string[], reach: "all" | "remote" }): Promise<unknown>,
@@ -51,7 +75,6 @@ const SECRET_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,127}$/;
  */
 const RUN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const MAX_KEY_IDS = 16;
-/** A saved key's id (`vault-keys.cjs`): the engine asks for the keys a run was allowed by id. */
 const KEY_ID_PATTERN = /^[0-9a-f]{24}$/;
 const MAX_FIND_CHARS = 256 * 1_024;
 
@@ -60,7 +83,8 @@ const MAX_FIND_CHARS = 256 * 1_024;
  * @returns {{ kind: "request", request: CredentialVaultRequest } | { kind: "invalid", requestId: string } | null}
  */
 function parseCredentialVaultRequest(input) {
-  if (!isPlainObject(input) || input.type !== "credential_vault_request") return null;
+  if (!isPlainObject(input) || input.type !== DAEMON_MESSAGE_TYPE.credentialVaultRequest)
+    return null;
   if (typeof input.requestId !== "string" || !REQUEST_ID_PATTERN.test(input.requestId)) return null;
   if (serializedSize(input) > MAX_MESSAGE_BYTES) {
     return { kind: "invalid", requestId: input.requestId };
@@ -79,35 +103,35 @@ function parseCredentialVaultRequest(input) {
 async function executeCredentialVaultRequest(vault, request) {
   requireVault(vault);
   switch (request.operation) {
-    case "read":
+    case VAULT_OPERATION.read:
       return normalizeResult(await vault.read(request.target));
-    case "write":
+    case VAULT_OPERATION.write:
       await vault.write(request.target, request.credentials);
       return null;
-    case "clear":
+    case VAULT_OPERATION.clear:
       await vault.clear(request.target);
       return null;
-    case "resolve_client":
+    case VAULT_OPERATION.resolveClient:
       return normalizeResult(await vault.resolveClient(request.reference));
-    case "read_transport_secrets":
+    case VAULT_OPERATION.readTransportSecrets:
       return normalizeResult(await vault.readTransportSecrets(request.target));
-    case "write_transport_secrets":
+    case VAULT_OPERATION.writeTransportSecrets:
       await vault.writeTransportSecrets(request.target, request.secrets);
       return null;
-    case "clear_transport_secrets":
+    case VAULT_OPERATION.clearTransportSecrets:
       await vault.clearTransportSecrets(request.target);
       return null;
-    case "read_document":
+    case VAULT_OPERATION.readDocument:
       return normalizeResult(await vault.readDocument(request.target));
-    case "write_document":
+    case VAULT_OPERATION.writeDocument:
       await vault.writeDocument(request.target, request.value);
       return null;
-    case "clear_document":
+    case VAULT_OPERATION.clearDocument:
       await vault.clearDocument(request.target);
       return null;
-    case "list_vault":
+    case VAULT_OPERATION.listVault:
       return normalizeResult(await vaultHost(vault).listVault());
-    case "key_environment":
+    case VAULT_OPERATION.keyEnvironment:
       return normalizeResult(
         await vaultHost(vault).keyEnvironment({
           runId: request.runId,
@@ -115,9 +139,9 @@ async function executeCredentialVaultRequest(vault, request) {
           reach: request.reach
         })
       );
-    case "find_secrets":
+    case VAULT_OPERATION.findSecrets:
       return normalizeResult(await vaultHost(vault).findSecrets(request.text));
-    case "end_key_session":
+    case VAULT_OPERATION.endKeySession:
       return normalizeResult(await vaultHost(vault).endKeySession(request.runId));
     default:
       throw new TypeError("Invalid credential vault request");
@@ -125,7 +149,6 @@ async function executeCredentialVaultRequest(vault, request) {
 }
 
 /**
- * The Vault's operations, or a refusal: a vault without them (no Vault host) answers nothing.
  * @param {unknown} vault
  * @returns {VaultHostOperations}
  */
@@ -155,65 +178,65 @@ function requireCredentialVault(value) {
 function parseRequest(input, requestId) {
   const operation = input.operation;
   switch (operation) {
-    case "read":
-    case "clear":
+    case VAULT_OPERATION.read:
+    case VAULT_OPERATION.clear:
       requireExactKeys(input, ["type", "requestId", "operation", "target"]);
       return {
         operation,
         requestId,
-        target: parseTarget(input.target, "credentialKey")
+        target: parseTarget(input.target, TARGET_KEY.credentialKey)
       };
-    case "write":
+    case VAULT_OPERATION.write:
       requireExactKeys(input, ["type", "requestId", "operation", "target", "credentials"]);
       return {
         operation,
         requestId,
-        target: parseTarget(input.target, "credentialKey"),
+        target: parseTarget(input.target, TARGET_KEY.credentialKey),
         credentials: parseCredentials(input.credentials)
       };
-    case "resolve_client":
+    case VAULT_OPERATION.resolveClient:
       requireExactKeys(input, ["type", "requestId", "operation", "reference"]);
       return {
         operation,
         requestId,
         reference: parseClientReference(input.reference)
       };
-    case "read_transport_secrets":
-    case "clear_transport_secrets":
+    case VAULT_OPERATION.readTransportSecrets:
+    case VAULT_OPERATION.clearTransportSecrets:
       requireExactKeys(input, ["type", "requestId", "operation", "target"]);
       return {
         operation,
         requestId,
-        target: parseTarget(input.target, "secretKey")
+        target: parseTarget(input.target, TARGET_KEY.secretKey)
       };
-    case "write_transport_secrets":
+    case VAULT_OPERATION.writeTransportSecrets:
       requireExactKeys(input, ["type", "requestId", "operation", "target", "secrets"]);
       return {
         operation,
         requestId,
-        target: parseTarget(input.target, "secretKey"),
+        target: parseTarget(input.target, TARGET_KEY.secretKey),
         secrets: parseTransportSecrets(input.secrets)
       };
-    case "read_document":
-    case "clear_document":
+    case VAULT_OPERATION.readDocument:
+    case VAULT_OPERATION.clearDocument:
       requireExactKeys(input, ["type", "requestId", "operation", "target"]);
       return {
         operation,
         requestId,
-        target: parseTarget(input.target, "documentKey")
+        target: parseTarget(input.target, TARGET_KEY.documentKey)
       };
-    case "write_document":
+    case VAULT_OPERATION.writeDocument:
       requireExactKeys(input, ["type", "requestId", "operation", "target", "value"]);
       return {
         operation,
         requestId,
-        target: parseTarget(input.target, "documentKey"),
+        target: parseTarget(input.target, TARGET_KEY.documentKey),
         value: parseDocument(input.value)
       };
-    case "list_vault":
+    case VAULT_OPERATION.listVault:
       requireExactKeys(input, ["type", "requestId", "operation"]);
       return { operation, requestId };
-    case "key_environment":
+    case VAULT_OPERATION.keyEnvironment:
       requireExactKeys(input, ["type", "requestId", "operation", "runId", "ids", "reach"]);
       return {
         operation,
@@ -222,10 +245,10 @@ function parseRequest(input, requestId) {
         ids: parseKeyIds(input.ids),
         reach: parseReach(input.reach)
       };
-    case "end_key_session":
+    case VAULT_OPERATION.endKeySession:
       requireExactKeys(input, ["type", "requestId", "operation", "runId"]);
       return { operation, requestId, runId: parseRunId(input.runId) };
-    case "find_secrets":
+    case VAULT_OPERATION.findSecrets:
       requireExactKeys(input, ["type", "requestId", "operation", "text"]);
       if (typeof input.text !== "string" || input.text.length > MAX_FIND_CHARS)
         throw invalidRequest();
@@ -252,7 +275,7 @@ function parseKeyIds(value) {
 
 /** @param {unknown} value @returns {"all" | "remote"} */
 function parseReach(value) {
-  if (value !== "all" && value !== "remote") throw invalidRequest();
+  if (!isOneOf(KEY_REACHES, value)) throw invalidRequest();
   return value;
 }
 
@@ -262,7 +285,7 @@ function parseTarget(value, key) {
   const reference = value[key];
   if (
     typeof reference !== "string" ||
-    (key === "documentKey" && HOST_ONLY_DOCUMENTS.has(reference)) ||
+    (key === TARGET_KEY.documentKey && HOST_ONLY_DOCUMENTS.has(reference)) ||
     !REFERENCE_PATTERN.test(reference) ||
     typeof value.binding !== "string" ||
     value.binding.length < 1 ||

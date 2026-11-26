@@ -6,6 +6,7 @@ import { Collapse } from "@/components/ui/Collapse";
 import type { LineEnd } from "@/components/ui/lineEnd";
 import { ListRow } from "@/components/ui/ListRow";
 import { ICON } from "@/lib/theme/icons";
+import { type AxisAlign, PLACEMENT } from "@/lib/dom/placement";
 
 export function Disclosure({
   label,
@@ -26,19 +27,20 @@ export function Disclosure({
   lazy = false,
   className,
   bodyClassName,
+  note = false,
   ref,
   children
 }: {
   label: ReactNode;
   meta?: ReactNode;
-  metaPosition?: "end" | "label" | undefined;
+  metaPosition?: DisclosureMetaPosition | undefined;
   density?: "compact" | "regular" | "tall";
   wrap?: boolean;
   end?: Omit<LineEnd, "place"> | undefined;
   tabIndex?: number | undefined;
-  align?: "start" | "center";
-  skin?: "trail" | "section" | undefined;
-  chevron?: "label" | "end" | undefined;
+  align?: AxisAlign;
+  skin?: DisclosureSkin | undefined;
+  chevron?: DisclosureChevron | undefined;
   disabled?: boolean;
   headingLevel?: 2 | 3;
   open?: boolean | undefined;
@@ -47,6 +49,7 @@ export function Disclosure({
   lazy?: boolean;
   className?: string;
   bodyClassName?: string;
+  note?: boolean;
   ref?: Ref<HTMLDivElement> | undefined;
   children: ReactNode;
 }): React.JSX.Element {
@@ -64,36 +67,38 @@ export function Disclosure({
     </span>
   );
   const tailEnd: LineEnd | undefined =
-    chevron === "end" && end === undefined
+    chevron === DISCLOSURE_PLACE.end && end === undefined
       ? {
           kind: "chevron",
           node: tail
         }
       : undefined;
-  const rowMeta = chevron === "end" ? tail : meta;
+  const rowMeta = chevron === DISCLOSURE_PLACE.end ? tail : meta;
   const head = (
     <ListRow
       as="button"
       density={density}
-      sizing={metaPosition === "label" ? "content" : undefined}
+      sizing={metaPosition === DISCLOSURE_PLACE.label ? "content" : undefined}
       wrap={wrap}
       end={end === undefined ? tailEnd : { ...end, place: "beside" }}
       tabIndex={tabIndex}
-      hang={skin !== "trail"}
+      hang={skin !== DISCLOSURE_SKIN.trail}
       className="disclosure__head"
       aria-expanded={disabled ? undefined : open}
       aria-controls={disabled ? undefined : bodyId}
       disabled={disabled}
       tag={
-        chevron === "label" ? (
+        chevron === DISCLOSURE_PLACE.label ? (
           <>
-            {metaPosition === "label" && <span className="list-row__meta">{meta}</span>}
+            {metaPosition === DISCLOSURE_PLACE.label && (
+              <span className="list-row__meta">{meta}</span>
+            )}
             {arrow}
           </>
         ) : undefined
       }
       label={<span className="disclosure__label">{label}</span>}
-      meta={tailEnd === undefined && metaPosition === "end" ? rowMeta : undefined}
+      meta={tailEnd === undefined && metaPosition === DISCLOSURE_PLACE.end ? rowMeta : undefined}
       onClick={() => setOpen(!open)}
     />
   );
@@ -101,17 +106,33 @@ export function Disclosure({
   return (
     <div
       ref={ref}
-      className={clsx("disclosure", className)}
-      data-align={align === "center" ? "center" : undefined}
+      className={clsx(
+        "disclosure",
+        note && "text-xs text-muted agent-chat-peek__context",
+        className
+      )}
+      data-align={align === PLACEMENT.center ? "center" : undefined}
       data-skin={skin}
       data-chevron={chevron}
     >
       {Heading === undefined ? head : <Heading className="disclosure__heading">{head}</Heading>}
       <Collapse open={open} mode="height" lazy={lazy}>
-        <div id={bodyId} className={clsx("disclosure__body", bodyClassName)}>
+        <div
+          id={bodyId}
+          className={clsx("disclosure__body", bodyClassName)}
+          style={note ? { marginTop: "var(--space-1)" } : undefined}
+        >
           {children}
         </div>
       </Collapse>
     </div>
   );
 }
+
+const DISCLOSURE_SKIN = { trail: "trail", section: "section" } as const;
+type DisclosureSkin = (typeof DISCLOSURE_SKIN)[keyof typeof DISCLOSURE_SKIN];
+
+const DISCLOSURE_PLACE = { end: "end", label: "label" } as const;
+type DisclosureMetaPosition = (typeof DISCLOSURE_PLACE)[keyof typeof DISCLOSURE_PLACE];
+
+type DisclosureChevron = (typeof DISCLOSURE_PLACE)[keyof typeof DISCLOSURE_PLACE];

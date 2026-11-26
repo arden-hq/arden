@@ -1,10 +1,5 @@
 import type { IpcMain, IpcMainEvent, IpcMainInvokeEvent } from "electron";
 
-/** Who may call a method. The module that registers the domain supplies each
- *  policy: `app` is any trusted renderer frame, `main-frame` its top frame,
- *  `main-window` the main window's top frame, `developer` the main window,
- *  `permissions` the helper page or an app window's top frame, and
- *  `permission-helper` the helper page alone. */
 export type Trust =
   | "app"
   | "main-frame"
@@ -13,7 +8,6 @@ export type Trust =
   | "permissions"
   | "permission-helper";
 
-/** The renderer asks and main answers; `A` arguments cross. */
 export interface Invoke<A extends number, T extends Trust = "app"> {
   readonly kind: "invoke";
   readonly channel: string;
@@ -21,7 +15,6 @@ export interface Invoke<A extends number, T extends Trust = "app"> {
   readonly trust: T;
 }
 
-/** The renderer tells main and gets no answer; an untrusted send is dropped. */
 export interface Send<A extends number, T extends Trust = "app"> {
   readonly kind: "send";
   readonly channel: string;
@@ -29,13 +22,11 @@ export interface Send<A extends number, T extends Trust = "app"> {
   readonly trust: T;
 }
 
-/** Main pushes to the renderer on this channel. */
 export interface Push {
   readonly kind: "event";
   readonly channel: string;
 }
 
-/** A method the renderer calls, as opposed to an event main pushes. */
 export type Request = Invoke<number, Trust> | Send<number, Trust>;
 type Method = Request | Push;
 type Domain = { readonly [method: string]: Method };
@@ -261,8 +252,7 @@ type Requests<D extends Domain> = {
 
 type TrustOf<D extends Domain> = Extract<D[keyof D], { readonly trust: Trust }>["trust"];
 
-// Renderer arguments are unchecked input: each handler validates its own.
-// oxlint-disable-next-line typescript/no-explicit-any
+// oxlint-disable-next-line typescript/no-explicit-any -- renderer arguments are unchecked input: each handler validates its own
 type Handler<E> = (event: E, ...args: any[]) => unknown;
 
 export type HandlersOf<D extends Domain> = {
@@ -271,7 +261,6 @@ export type HandlersOf<D extends Domain> = {
   >;
 };
 
-/** A policy admits the sender or throws. */
 export type TrustPolicies<D extends Domain> = {
   readonly [T in TrustOf<D>]: (event: IpcMainInvokeEvent | IpcMainEvent) => void;
 };
@@ -285,9 +274,6 @@ export type DefineHandlers = <D extends Domain>(
 
 type ArityOf<F> = F extends (...args: infer P) => unknown ? P["length"] : never;
 
-/** The renderer signature a method admits: invoke resolves a promise, send
- *  returns nothing, both take exactly the contract's arity; an event is a
- *  subscription that returns its unsubscribe. */
 type Conforms<M, F> =
   M extends Invoke<infer A, Trust>
     ? F extends (...args: never[]) => Promise<unknown>
@@ -305,8 +291,6 @@ type Conforms<M, F> =
         ? F
         : never;
 
-/** What `S` must be for the domains `C`: each method's renderer signature,
- *  exactly the contract's methods, each in the right shape. */
 type SignaturesFor<C extends { readonly [domain: string]: Domain }, S> = {
   readonly [D in keyof C]: {
     readonly [M in keyof C[D]]: D extends keyof S
@@ -317,20 +301,16 @@ type SignaturesFor<C extends { readonly [domain: string]: Domain }, S> = {
   };
 };
 
-/** The renderer's view of a set of domains, with `S` giving the payload types. */
 type BridgeOf<C extends { readonly [domain: string]: Domain }, S extends SignaturesFor<C, S>> = {
   readonly [D in keyof C]: { readonly [M in keyof C[D]]: S[D & keyof S][M & keyof S[D & keyof S]] };
 };
 
 type ArdenDesktopContract = Omit<DesktopContract, "permissionHelper">;
 
-/** `window.ardenDesktop`: every domain but the permission helper's, plus the
- *  Electron version the preload reads itself. */
 export type ArdenDesktopBridge<S extends SignaturesFor<ArdenDesktopContract, S>> = BridgeOf<
   ArdenDesktopContract,
   S
 > & {
   readonly version: () => string;
-  /** The absolute path of a dropped, pasted or picked file; "" when it has none. */
   readonly pathForFile: (file: File) => string;
 };

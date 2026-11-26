@@ -2,15 +2,6 @@ const PEEK_ENTRY_EASING = [0.3, 0.31, 0.13, 1] as const;
 const SHEET_ENTRY_EASING = [0.31, 0.6, 0.01, 1] as const;
 export const SPRING_LAYOUT = { type: "spring", stiffness: 380, damping: 34, mass: 1 } as const;
 export const SPRING_DISCLOSURE = { type: "spring", duration: 0.16, bounce: 0 } as const;
-/**
- * The notch body's two springs, boring.notch's own (`ContentView.swift`): it opens on
- * `spring(response: 0.42, dampingFraction: 0.8)` and closes on
- * `spring(response: 0.45, dampingFraction: 1.0)`. SwiftUI's response is the period of the
- * undamped spring and its damping fraction is the damping ratio, so for mass 1:
- * stiffness = (2π / response)², damping = 4π × ratio / response.
- * Open: (2π / 0.42)² = 223.8, 4π × 0.8 / 0.42 = 23.94.
- * Close: (2π / 0.45)² = 194.96, 4π × 1.0 / 0.45 = 27.93 (critically damped, no overshoot).
- */
 export const SPRING_NOTCH_OPEN = {
   type: "spring",
   stiffness: 223.8,
@@ -114,13 +105,6 @@ export const SCALE = {
   sidebarCard: 0.96
 } as const;
 
-/**
- * The notch's choreography, in seconds: the approved demo's own numbers
- * (research/aside/notch-demo). `flight` is a mark growing into the tile, `land` the tile
- * shrinking back onto its row; `leave` and `arrive` are the card's words going and coming,
- * one `step` (or `rowStep`, for list rows) apart; `swapOut` and `swapIn` cross-fade the card
- * between the short card and the chat.
- */
 export const NOTCH = {
   flight: 0.44,
   land: 0.42,

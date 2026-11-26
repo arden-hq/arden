@@ -73,8 +73,13 @@ const sourceContracts = {
 
 const scriptFile = /\.(?:js|mjs|cjs)$/
 const typeTag = /^@(?:type|typedef|param|returns?|template|satisfies|import|property|prop|callback|overload|this|enum|extends|implements)\b/
+const citesSource = /https?:\/\/(?!localhost|127\.0\.0\.1|\[::1\])\S+|\b[\w.-]+\/[\w.-]+#\d+\b|\bcrbug\s+\d+|\bRFC\s?\d+\b/
+const licenseHeader = /^(?:\*\s*)?(?:@license|SPDX-License-Identifier:|Copyright\b)/
+const formatterIgnore = /^(?:prettier|oxfmt)-ignore\b/
+
 const allowedComment = (comment, filename) => {
   const text = comment.value.trim()
+  if (citesSource.test(text) || licenseHeader.test(text) || formatterIgnore.test(text)) return true
   if (/^(?:oxlint|eslint)-(?:disable|enable)\S*\s.*\s--\s+\S/.test(text)) return true
   if (/^@ts-expect-error\s+\S/.test(text)) return true
   if (comment.type === "Line" && /^\/\s*<reference(?:\s+(?:types|path|lib|no-default-lib|preserve|resolution-mode)=(["'])[^"']*\1)+\s*\/>\s*$/.test(comment.value)) return true
@@ -92,7 +97,7 @@ const allowedComment = (comment, filename) => {
 }
 
 const noCommentsMessage =
-  "No comments in code: put the reason in the commit message or the PR. Allowed: `oxlint-disable… -- reason`, `@ts-expect-error reason`, and JSDoc type tags in .js/.mjs/.cjs files"
+  "No comments in code: put the reason in the commit message or the PR. Allowed: a comment that cites its source (an issue, RFC or vendor link) for a constraint code cannot express, a license header, `prettier-ignore`, `oxlint-disable… -- reason`, `@ts-expect-error reason`, and JSDoc type tags in .js/.mjs/.cjs files"
 const noStringCompareMessage =
   "Compare with a named constant from the value's owner (an `as const` list or object, or its type guard), not a bare string"
 
@@ -182,6 +187,32 @@ const allowsUndefined = (node) => {
 const optionalSchemas = new Set(["optional", "optionalKey", "optionalWith", "NullOr", "UndefinedOr"])
 
 export const baselinedRules = [
+  {
+    rule: "no-orphan-table",
+    files: ["apps/desktop/src/**/*.{ts,tsx}"],
+    ignores: ["apps/desktop/src/lib/protocolValues/**"],
+    baseline: "tooling/baselines/orphan-tables.json",
+    message: "A table of string values owns a type: derive it in the same file with `type Name = (typeof TABLE)[keyof typeof TABLE]` and type the fields that hold the value with it",
+    description: "A top-level as-const string table has a typeof reference in its file.",
+    collect: (context, found) => ({
+      "Program:exit": (program) => {
+        const text = context.sourceCode.getText()
+        for (const statement of program.body) {
+          const declaration = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement
+          if (declaration?.type !== "VariableDeclaration") continue
+          for (const item of declaration.declarations) {
+            if (item.id.type !== "Identifier" || item.init === null) continue
+            const wrapped = item.init.type === "TSSatisfiesExpression" ? item.init.expression : item.init
+            if (wrapped.type !== "TSAsExpression") continue
+            const init = unwrap(item.init)
+            if (init.type !== "ObjectExpression" || init.properties.length === 0) continue
+            if (!init.properties.every((property) => property.type === "Property" && isStringLiteral(property.value))) continue
+            if (!new RegExp(`typeof ${item.id.name}\\b`).test(text)) found.push({ node: item })
+          }
+        }
+      }
+    })
+  },
   {
     rule: "no-comments",
     files: [`**/*.${sources}`],

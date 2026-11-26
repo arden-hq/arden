@@ -6,14 +6,11 @@ import { notchBridge } from "@/lib/desktop/bridge";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { useLatest } from "@/lib/react/useLatest";
 
+const COMPOSER_TYPING = { held: "held", no: "no", taking: "taking" } as const;
+type ComposerTyping = (typeof COMPOSER_TYPING)[keyof typeof COMPOSER_TYPING];
+
 const FOCUS_FRAMES = 60;
 
-/**
- * The notch's field. The window has no key focus until the owner presses into the field;
- * it takes the keys then and gives them back when the field loses them. A send clears the
- * field at once and never takes the keys away. One that fails puts the words back and
- * shakes the field.
- */
 export function Composer({
   label,
   placeholder,
@@ -22,7 +19,6 @@ export function Composer({
   onStop,
   onTyping
 }: {
-  /** The field's accessible name. */
   readonly label: string;
   readonly placeholder: string;
   readonly disabled?: boolean;
@@ -33,30 +29,30 @@ export function Composer({
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const [failed, setFailed] = useState(false);
-  const typing = useRef<"no" | "taking" | "held">("no");
+  const typing = useRef<ComposerTyping>(COMPOSER_TYPING.no);
   const retry = useRef<Cancel | undefined>(undefined);
 
   const release = () => {
     retry.current?.();
-    if (typing.current === "no") return;
-    typing.current = "no";
+    if (typing.current === COMPOSER_TYPING.no) return;
+    typing.current = COMPOSER_TYPING.no;
     onTyping(false);
     void notchBridge().setTyping(false);
   };
   const take = async () => {
-    if (typing.current !== "no") return;
-    typing.current = "taking";
+    if (typing.current !== COMPOSER_TYPING.no) return;
+    typing.current = COMPOSER_TYPING.taking;
     onTyping(true);
     await notchBridge().setTyping(true);
-    // The window becomes key before Chromium marks the page focused: retry until it holds.
-    const attempt = () => {
+    const focusOnceChromiumCatchesUp = () => {
       const field = input.current;
-      if (field === null || typing.current !== "taking") return true;
+      if (field === null || typing.current !== COMPOSER_TYPING.taking) return true;
       if (!focusHolds(field, (held) => held.focus())) return false;
-      typing.current = "held";
+      typing.current = COMPOSER_TYPING.held;
       return true;
     };
-    if (!attempt()) retry.current = retryEachFrame(attempt, FOCUS_FRAMES, release);
+    if (!focusOnceChromiumCatchesUp())
+      retry.current = retryEachFrame(focusOnceChromiumCatchesUp, FOCUS_FRAMES, release);
   };
   const leave = useLatest(release);
   useOnMount(() => () => leave.current());
@@ -85,7 +81,7 @@ export function Composer({
       }}
       onPointerDown={() => void take()}
       onBlur={() => {
-        if (typing.current === "held") release();
+        if (typing.current === COMPOSER_TYPING.held) release();
       }}
       onStop={onStop}
     />

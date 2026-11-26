@@ -1,16 +1,14 @@
 import type { RunLocalInstructionSource } from "@arden-hq/protocol/runs";
-import clsx from "clsx";
 import { Disclosure } from "@/components/ui/Disclosure";
 import { fileName } from "@/lib/navigation/fileLocation";
+import { RUN_LOCAL_INSTRUCTION_SOURCE_STATUS } from "@/lib/protocolValues/runs";
 
 export function RunContextDisclosure({
   skills,
-  sources,
-  className
+  sources
 }: {
   skills: ReadonlyArray<string>;
   sources: ReadonlyArray<RunLocalInstructionSource>;
-  className?: string;
 }): React.JSX.Element | null {
   if (skills.length === 0 && sources.length === 0) return null;
   const [firstSource] = sources;
@@ -24,11 +22,7 @@ export function RunContextDisclosure({
     .filter((part) => part !== null)
     .join(", ");
   return (
-    <Disclosure
-      label={summary}
-      className={clsx("text-xs text-muted", className)}
-      bodyClassName="mt-1"
-    >
+    <Disclosure label={summary} note>
       <ul className="pl-4 list-disc">
         {skills.map((name) => (
           <li key={`skill:${name}`}>/{name}</li>
@@ -36,7 +30,9 @@ export function RunContextDisclosure({
         {sources.map((source) => (
           <li key={source.path}>
             <span className="break-all">{source.path}</span>
-            {source.status !== "loaded" && <span>, {source.status}</span>}
+            {source.status !== RUN_LOCAL_INSTRUCTION_SOURCE_STATUS.loaded && (
+              <span>, {source.status}</span>
+            )}
           </li>
         ))}
       </ul>

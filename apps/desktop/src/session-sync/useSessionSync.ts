@@ -2,7 +2,7 @@ import { useCallback, useSyncExternalStore } from "react";
 import type { ServerEvent } from "@arden-hq/protocol";
 import type { SessionDocumentContent } from "@/session-sync/documentTypes";
 import { acquireSessionSync, getSessionSync } from "@/session-sync/client";
-import type { SessionSyncState } from "@/session-sync/stateMachineTypes";
+import { type SessionSyncState, SESSION_SYNC_STATE_PHASE } from "@/session-sync/stateMachineTypes";
 
 export function useSessionSync({
   sessionId
@@ -26,7 +26,9 @@ export function useSessionSyncFailed({ sessionId }: { sessionId: string | null }
     [sessionId]
   );
   const getSnapshot = useCallback(
-    () => sessionId !== null && getSessionSync({ sessionId })?.getSnapshot().phase === "failed",
+    () =>
+      sessionId !== null &&
+      getSessionSync({ sessionId })?.getSnapshot().phase === SESSION_SYNC_STATE_PHASE.failed,
     [sessionId]
   );
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);

@@ -1,7 +1,6 @@
 const crypto = require("node:crypto");
 const { fitsCard, keyName, storedAddresses, variableOf } = require("./vendor/std.cjs");
 
-/** The vault document that holds the keys. The engine's broker may never read or write it. */
 const VAULT_KEYS_DOCUMENT_KEY = "vault-keys";
 const TARGET = Object.freeze({ documentKey: VAULT_KEYS_DOCUMENT_KEY, binding: "vault-keys.v1" });
 const FORMAT_VERSION = 1;
@@ -20,8 +19,6 @@ class VaultKeyError extends Error {
 
 /**
  * @typedef {{ id: string, name: string, value: string, addresses: string[], savedAt: string }} VaultKey
- *   `id` is new each time a key is added and kept while it is edited, so a rule that allows "this
- *   key" (the engine keys it by id) does not carry over to a new key given an old one's name.
  * @typedef {{ id: string, name: string, variable: string, addresses: string[], savedAt: string }} VaultKeyEntry
  * @typedef {{
  *   readDocument(target: { documentKey: string, binding: string }): Promise<unknown>,
@@ -29,11 +26,7 @@ class VaultKeyError extends Error {
  * }} VaultKeyStorage
  */
 
-/**
- * A key's value: printable ASCII without spaces, 8 to 8,192 characters. A key goes into a request
- * header, so a line break or a control character in it is refused rather than sent.
- * @param {unknown} value
- */
+/** @param {unknown} value */
 function keyValue(value) {
   return typeof value === "string" &&
     value.length >= MIN_VALUE_LENGTH &&
@@ -90,13 +83,7 @@ function parseDocument(document) {
   return keys;
 }
 
-/**
- * API keys the agent's commands may use without reading them. They live in the main process's
- * encrypted vault beside the saved passwords; `list` returns names and addresses only, and only
- * the key proxy (`values`, `resolve`), the output scrub (`values`) and the owner's own look at a
- * key in Settings (`valueOf`, after Touch ID) read a value.
- * @param {{ vault: VaultKeyStorage, now?: () => Date, newId?: () => string }} options
- */
+/** @param {{ vault: VaultKeyStorage, now?: () => Date, newId?: () => string }} options */
 function createVaultKeys({
   vault,
   now = () => new Date(),
@@ -123,10 +110,6 @@ function createVaultKeys({
   const write = (keys) => vault.writeDocument(TARGET, { version: FORMAT_VERSION, keys });
 
   /**
-   * Adds a key, or changes a saved one. A name whose variable another key has is "exists" when
-   * adding (`onlyNew`), so adding never replaces. Changing keeps the value when none is given.
-   * With `fromCard` (the chat's add-a-key card, pre-filled by the agent) the addresses are held to
-   * the card's limit: at most 3, each at most 80 characters, so none can hide in a long field.
    * @param {{ name: unknown, value?: unknown, addresses: unknown, onlyNew?: unknown, fromCard?: unknown }} input
    * @returns {Promise<"saved" | "exists">}
    */
@@ -198,8 +181,6 @@ function createVaultKeys({
   }
 
   /**
-   * The saved keys with these ids, values included. Main process only: the key proxy. By id, so
-   * a key deleted and added again under its name is not the key a run was allowed.
    * @param {readonly string[]} ids
    * @returns {Promise<VaultKey[]>}
    */
@@ -207,15 +188,12 @@ function createVaultKeys({
     return exclusive(async () => (await read()).filter((key) => ids.includes(key.id)));
   }
 
-  /** Every saved value, for the output scrub. @returns {Promise<string[]>} */
+  /** @returns {Promise<string[]>} */
   function values() {
     return exclusive(async () => (await read()).map((key) => key.value));
   }
 
-  /**
-   * One saved key's value, by name. Main process only: the owner asked to see it in Settings.
-   * @param {unknown} name @returns {Promise<string | undefined>}
-   */
+  /** @param {unknown} name @returns {Promise<string | undefined>} */
   function valueOf(name) {
     const wanted = keyName(name);
     if (wanted === undefined) return Promise.resolve(undefined);

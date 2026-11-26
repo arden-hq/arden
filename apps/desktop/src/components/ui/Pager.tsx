@@ -3,7 +3,6 @@ import { Button } from "@/components/ui/Button";
 import { ICON } from "@/lib/theme/icons";
 import "@/components/ui/pager.css";
 
-/** The quiet "1 of 3" turner for several cards that share one place. Nothing with one card. */
 export function Pager({
   index,
   total,

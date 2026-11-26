@@ -1,7 +1,11 @@
 import { useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { Portal } from "@/components/ui/Portal";
 import { Button } from "@/components/ui/Button";
 import { useOverlayFootprint } from "@/lib/dom/overlayFootprint";
+import { REDACTION_FILL } from "@/lib/theme/palettes";
+
+const SCREENSHOT_EDITOR_MODE = { preview: "preview", hide: "hide", crop: "crop" } as const;
+type ScreenshotEditorMode = (typeof SCREENSHOT_EDITOR_MODE)[keyof typeof SCREENSHOT_EDITOR_MODE];
 
 type Point = { x: number; y: number };
 
@@ -16,7 +20,7 @@ export function ScreenshotEditor({
   onRedact: (image: string) => void;
   onDone: () => void;
 }): React.JSX.Element {
-  const [mode, setMode] = useState<"preview" | "crop" | "hide">("preview");
+  const [mode, setMode] = useState<ScreenshotEditorMode>(SCREENSHOT_EDITOR_MODE.preview);
   const [selection, setSelection] = useState<{ start: Point; end: Point }>();
   const [original] = useState(image);
   const picture = useRef<HTMLImageElement>(null);
@@ -32,13 +36,13 @@ export function ScreenshotEditor({
   }
   return (
     <>
-      {createPortal(
+      <Portal>
         <div ref={canvas} className="feedback-canvas" data-feedback-ui>
           <div
             className="feedback-frame feedback-editor"
             data-mode={mode}
             onPointerDown={(event) => {
-              if (mode === "preview") return;
+              if (mode === SCREENSHOT_EDITOR_MODE.preview) return;
               event.preventDefault();
               event.currentTarget.setPointerCapture(event.pointerId);
               const start = point(event.clientX, event.clientY);
@@ -60,19 +64,19 @@ export function ScreenshotEditor({
               setSelection(undefined);
               if (width < 3 || height < 3) return;
               const canvas = document.createElement("canvas");
-              canvas.width = mode === "crop" ? width : source.naturalWidth;
-              canvas.height = mode === "crop" ? height : source.naturalHeight;
+              canvas.width = mode === SCREENSHOT_EDITOR_MODE.crop ? width : source.naturalWidth;
+              canvas.height = mode === SCREENSHOT_EDITOR_MODE.crop ? height : source.naturalHeight;
               const context = canvas.getContext("2d");
               if (!context) return;
-              if (mode === "crop")
+              if (mode === SCREENSHOT_EDITOR_MODE.crop)
                 context.drawImage(source, x, y, width, height, 0, 0, width, height);
               else {
                 context.drawImage(source, 0, 0);
-                context.fillStyle = "#171717";
+                context.fillStyle = REDACTION_FILL;
                 context.fillRect(x, y, width, height);
               }
               const next = canvas.toDataURL("image/jpeg", 0.85);
-              if (mode === "crop") onCrop(next);
+              if (mode === SCREENSHOT_EDITOR_MODE.crop) onCrop(next);
               else onRedact(next);
               setMode("preview");
             }}
@@ -90,23 +94,34 @@ export function ScreenshotEditor({
               />
             )}
           </div>
-        </div>,
-        document.body
-      )}
+        </div>
+      </Portal>
       <div className="feedback-editor-actions">
         <Button
           size="sm"
           variant="ghost"
-          active={mode === "crop"}
-          onClick={() => setMode(mode === "crop" ? "preview" : "crop")}
+          active={mode === SCREENSHOT_EDITOR_MODE.crop}
+          onClick={() =>
+            setMode(
+              mode === SCREENSHOT_EDITOR_MODE.crop
+                ? SCREENSHOT_EDITOR_MODE.preview
+                : SCREENSHOT_EDITOR_MODE.crop
+            )
+          }
         >
           Crop
         </Button>
         <Button
           size="sm"
           variant="ghost"
-          active={mode === "hide"}
-          onClick={() => setMode(mode === "hide" ? "preview" : "hide")}
+          active={mode === SCREENSHOT_EDITOR_MODE.hide}
+          onClick={() =>
+            setMode(
+              mode === SCREENSHOT_EDITOR_MODE.hide
+                ? SCREENSHOT_EDITOR_MODE.preview
+                : SCREENSHOT_EDITOR_MODE.hide
+            )
+          }
         >
           Hide area
         </Button>

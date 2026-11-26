@@ -2,9 +2,7 @@ import { ApprovalSections } from "@/components/layout/ApprovalCardParts";
 import { canDenyApprovalByReply } from "@arden-hq/protocol/chat";
 import { GooglePermissionIssues } from "@/components/domain/GooglePermissionIssues";
 import { useMemo, useState } from "react";
-import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { useSubscription } from "@/lib/react/useSubscription";
-import { useDepsChanged } from "@/hooks/useDepsChanged";
 import { shortcutKeyList } from "@/lib/shell/shortcuts";
 import { getState, setState, useStore, type ApprovalState } from "@/stores";
 import {
@@ -15,7 +13,8 @@ import {
 } from "@/actions/approvals";
 import { Button } from "@/components/ui/Button";
 import { CardHead } from "@/components/ui/CardParts";
-import { standingGrantOf } from "@/domain/approval/approvalDecision";
+import { useGoogleAccountCount } from "@/features/chat/hooks/useGoogleAccountCount";
+import { standingGrantOf, APPROVAL_DECISION } from "@/domain/approval/approvalDecision";
 import { ApprovalDecisionRow } from "@/components/domain/ApprovalDecisionRow";
 import { ApprovalPresentationDetails } from "@/components/ui/ApprovalPresentationDetails";
 import { readCommandApproval } from "@/domain/approval/approvalCommand";
@@ -30,7 +29,6 @@ import {
   readMailApproval,
   type MailWords
 } from "@/domain/approval/approvalMail";
-import { listGoogleAccounts } from "@/api/google";
 import { mailDraftAccount } from "@/domain/approval/mailDraft";
 import { MailDraftButton } from "@/features/chat/components/MailDraftButton";
 import { readFileChangeApproval } from "@/domain/approval/approvalFileChange";
@@ -42,17 +40,21 @@ import { readAutomationApproval } from "@/domain/approval/automationApproval";
 import { AutomationApprovalCard } from "@/features/chat/automation/AutomationApprovalCard";
 import { readSiteSecretApproval } from "@/domain/approval/siteSecretApproval";
 import { SiteSecretCard } from "@/features/chat/components/SiteSecretCard";
-import { readVaultKeyApproval } from "@/domain/approval/vaultKeyApproval";
+import { readVaultKeyApproval, VAULT_KEY_APPROVAL_KIND } from "@/domain/approval/vaultKeyApproval";
 import { KeyAskCard, KeyUseCard } from "@/features/chat/components/VaultKeyCards";
-import { readVaultCardApproval } from "@/domain/approval/vaultCardApproval";
+import {
+  readVaultCardApproval,
+  VAULT_CARD_APPROVAL_KIND
+} from "@/domain/approval/vaultCardApproval";
 import { FrameCard, PayCard } from "@/features/chat/components/VaultCardCards";
 import { useToolTitle } from "@/hooks/useToolTitle";
 import { useCardChord } from "@/features/chat/hooks/useCardChord";
-import { approvalDocumentKind } from "@/domain/approval/approvalDecision";
+import { APPROVAL_DOCUMENT_KIND, approvalDocumentKind } from "@/domain/approval/approvalDecision";
 import { ApprovalMailEditor } from "./ApprovalMailEditor";
 import "@/components/ui/approval-document.css";
 import { Pager } from "@/components/ui/Pager";
-import { useEventListener } from "@/lib/react/useEventListener";
+import { RUN_APPROVAL_ACTION } from "@/lib/protocolValues/runs";
+import { DOCUMENT_FIELD_LABEL } from "@/domain/approval/documentFieldLabel";
 
 export function ApprovalBanner({
   docked
@@ -99,12 +101,14 @@ export function ApprovalBanner({
       : JSON.stringify([selected.runId, selected.toolId, docked?.shortcut !== false]),
     () => {
       if (selected === undefined) return "absent";
-      if (selected.action === "verify_outcome") return "blocked";
+      if (selected.action === RUN_APPROVAL_ACTION.verifyOutcome) return "blocked";
       if (readSiteSecretApproval(selected.toolName, selected.presentation) !== null)
         return "blocked";
-      if (readVaultKeyApproval(selected.toolName, selected.presentation)?.kind === "ask")
+      if (
+        readVaultKeyApproval(selected.toolName, selected.presentation)?.kind ===
+        VAULT_KEY_APPROVAL_KIND.ask
+      )
         return "blocked";
-      // A payment is answered on its own button: Touch ID, or allowing a frame.
       if (readVaultCardApproval(selected.toolName, selected.presentation) !== null)
         return "blocked";
       if (docked?.shortcut === false) return "blocked";
@@ -157,7 +161,7 @@ export function ApprovalBanner({
       className="board-approval-stack"
       data-standalone=""
       aria-label={
-        selected.action === "verify_outcome"
+        selected.action === RUN_APPROVAL_ACTION.verifyOutcome
           ? "Tool outcome confirmation required"
           : "Approval required"
       }
@@ -169,37 +173,6 @@ export function ApprovalBanner({
       </div>
     </section>
   );
-}
-
-function useGoogleAccountCount(wanted: boolean): number | null {
-  const [count, setCount] = useState<number | null>(null);
-  const [round, setRound] = useState(0);
-  const wantedChanged = useDepsChanged([wanted]);
-  if (wantedChanged) setCount(null);
-  useAsyncWork(
-    (signal) => {
-      if (!wanted) return;
-      return listGoogleAccounts().then(
-        (response) => {
-          if (!signal.aborted) setCount(response.accounts.length);
-        },
-        () => {
-          if (!signal.aborted) setCount(null);
-        }
-      );
-    },
-    [wanted, round]
-  );
-  useEventListener(
-    window,
-    "focus",
-    () => {
-      setCount(null);
-      setRound((value) => value + 1);
-    },
-    { enabled: wanted }
-  );
-  return count;
 }
 
 function ApprovalCard({
@@ -241,26 +214,30 @@ function ApprovalCard({
     mailEdit === null || mailWords === null ? undefined : mailEditPatch(mailEdit, mailWords);
   const mailDraft = mailEdit === null ? null : mailDraftAccount(toolName, mailEdit);
   const showFrom = accountCount !== 1;
-  const verifiesOutcome = approval.action === "verify_outcome";
+  const verifiesOutcome = approval.action === RUN_APPROVAL_ACTION.verifyOutcome;
   const approveChord =
     keyed &&
     live &&
     !verifiesOutcome &&
     readSiteSecretApproval(approval.toolName, approval.presentation) === null &&
-    readVaultKeyApproval(approval.toolName, approval.presentation)?.kind !== "ask" &&
+    readVaultKeyApproval(approval.toolName, approval.presentation)?.kind !==
+      VAULT_KEY_APPROVAL_KIND.ask &&
     readVaultCardApproval(approval.toolName, approval.presentation) === null &&
     (mailWords === null || mailWordsSendable(mailWords, mailEdit))
       ? shortcutKeyList("approveRequest")
       : undefined;
   const presentationTitle = presentation?.title ?? path;
   const account = presentation?.fields.find(
-    (field) => field.label === "From" || field.label === "Account"
+    (field) =>
+      field.label === DOCUMENT_FIELD_LABEL.from || field.label === DOCUMENT_FIELD_LABEL.account
   )?.value;
   const contentPresentation =
     documentKind && account && presentation
       ? {
           ...presentation,
-          fields: presentation.fields.filter((field) => field.label !== "Account")
+          fields: presentation.fields.filter(
+            (field) => field.label !== DOCUMENT_FIELD_LABEL.account
+          )
         }
       : presentation;
   const mailEditing =
@@ -287,7 +264,7 @@ function ApprovalCard({
         data-approval-tool-id={toolId}
         className="board-approval-card approval-card surface-panel surface-radius-md overflow-hidden"
       >
-        {vaultCard.kind === "pay" ? (
+        {vaultCard.kind === VAULT_CARD_APPROVAL_KIND.pay ? (
           <PayCard approval={approval} card={vaultCard} live={live} onDismissWith={onDismissWith} />
         ) : (
           <FrameCard
@@ -302,7 +279,7 @@ function ApprovalCard({
   }
 
   if (vaultKey !== null) {
-    const Card = vaultKey.kind === "use" ? KeyUseCard : KeyAskCard;
+    const Card = vaultKey.kind === VAULT_KEY_APPROVAL_KIND.use ? KeyUseCard : KeyAskCard;
     return (
       <div
         aria-hidden={!live || undefined}
@@ -367,7 +344,7 @@ function ApprovalCard({
         )}
         {!presentation && fileChange && <ApprovalFileChangeDetails change={fileChange} />}
         {previewLine && (
-          <p className="approval-card__preview m-0 font-mono text-sm text-ink-soft whitespace-pre-wrap [overflow-wrap:anywhere]">
+          <p className="approval-card__preview font-mono text-sm text-ink-soft whitespace-pre-wrap [overflow-wrap:anywhere]">
             {previewLine}
           </p>
         )}
@@ -383,10 +360,14 @@ function ApprovalCard({
       allowDisabled={mailWords !== null && !mailWordsSendable(mailWords, mailEdit)}
       shortcut={approveChord}
       onDecision={(decision) => {
-        if (decision !== "reject" && mailWords !== null && !mailWordsSendable(mailWords, mailEdit))
+        if (
+          decision !== APPROVAL_DECISION.reject &&
+          mailWords !== null &&
+          !mailWordsSendable(mailWords, mailEdit)
+        )
           return;
-        onDismissWith(decision === "reject" ? "reject" : "approve", () => {
-          if (decision === "reject")
+        onDismissWith(decision === APPROVAL_DECISION.reject ? "reject" : "approve", () => {
+          if (decision === APPROVAL_DECISION.reject)
             return respondToApproval(toolId, false, "", "none", approval.runId);
           if (mailPatch !== undefined)
             return respondToApprovalWithEdits(toolId, mailPatch, approval.runId, {
@@ -436,13 +417,15 @@ function ApprovalCard({
       <div className="approval-card__heading">
         {documentKind ? (
           <CardHead
-            source={documentKind === "mail" ? "Email draft" : presentationTitle}
+            source={
+              documentKind === APPROVAL_DOCUMENT_KIND.mail ? "Email draft" : presentationTitle
+            }
             trail={account}
           />
         ) : (
           <CardHead
             title={
-              <h3 className="m-0 chat-card-title text-ink">
+              <h3 className="chat-card-title text-ink">
                 {approvalHeadline({
                   verifiesOutcome,
                   fileChange,
@@ -479,12 +462,12 @@ function ApprovalCard({
           }
           shortcut={approveChord}
           onDecision={(decision) =>
-            onDismissWith(decision === "reject" ? "reject" : "approve", () =>
-              decision === "allow_for_space"
+            onDismissWith(decision === APPROVAL_DECISION.reject ? "reject" : "approve", () =>
+              decision === APPROVAL_DECISION.allowForSpace
                 ? respondToApprovalForSpace(toolId, approval.runId ?? undefined)
                 : respondToApproval(
                     toolId,
-                    decision !== "reject",
+                    decision !== APPROVAL_DECISION.reject,
                     "",
                     standingGrantOf(decision),
                     approval.runId

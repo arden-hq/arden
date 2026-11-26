@@ -6,20 +6,19 @@ import {
   type CardField,
   type CardIssue
 } from "@arden-hq/std/vault-card";
+import { CARD_FIELD, CARD_ISSUE } from "@/lib/protocolValues/std-vault-card";
 
-/**
- * The pure parts of the Vault's cards, for the Settings dialog: what the fields accept, what each
- * says when it refuses, and what a row shows. The rules live in `@arden-hq/std/vault-card`, which
- * the main process checks again; the number and the security code never come back from it.
- */
+export const VAULT_FORM_READ_KIND = {
+  ready: "ready",
+  refused: "refused",
+  incomplete: "incomplete",
+  unchanged: "unchanged"
+} as const;
 
-/** The dialog's fields as typed. An edit has only Expires, Name on card and Billing address. */
 export type CardForm = Readonly<Record<CardField, string>>;
 
-/** The fields that an edit may change. */
 const CARD_EDIT_FIELDS = ["expiry", "nameOnCard", "billingContactId"] as const;
 
-/** The label each field has in the dialog. */
 export const CARD_FIELD_LABEL: Readonly<Record<CardField, string>> = {
   number: "Card number",
   expiry: "Expires",
@@ -28,7 +27,6 @@ export const CARD_FIELD_LABEL: Readonly<Record<CardField, string>> = {
   billingContactId: "Billing address"
 };
 
-/** Blank for a new card; the saved expiry, name and billing address for an edit. */
 export const cardForm = (saved?: SavedVaultCard): CardForm => ({
   number: "",
   expiry: saved?.expiry ?? "",
@@ -38,19 +36,14 @@ export const cardForm = (saved?: SavedVaultCard): CardForm => ({
 });
 
 export type CardFormRead =
-  | { readonly kind: "incomplete" }
-  | { readonly kind: "unchanged" }
+  | { readonly kind: typeof VAULT_FORM_READ_KIND.incomplete }
+  | { readonly kind: typeof VAULT_FORM_READ_KIND.unchanged }
   | {
-      readonly kind: "refused";
-      /** Every refused field's message, so the dialog shows each one, not only the first. */
+      readonly kind: typeof VAULT_FORM_READ_KIND.refused;
       readonly messages: Readonly<Partial<Record<CardField, string>>>;
     }
-  | { readonly kind: "ready"; readonly card: CardForm };
+  | { readonly kind: typeof VAULT_FORM_READ_KIND.ready; readonly card: CardForm };
 
-/**
- * A new card is ready once every field but the billing address is filled and reads; an edit, once
- * Expires and Name on card read and something differs from the saved card.
- */
 export function readCardForm(form: CardForm, now: Date, saved?: SavedVaultCard): CardFormRead {
   const fields: readonly CardField[] =
     saved === undefined
@@ -62,7 +55,7 @@ export function readCardForm(form: CardForm, now: Date, saved?: SavedVaultCard):
   });
   const messages = Object.fromEntries(
     issues.flatMap(([field, issue]) =>
-      issue === "missing" ? [] : [[field, issueText(field, issue, form.number)]]
+      issue === CARD_ISSUE.missing ? [] : [[field, issueText(field, issue, form.number)]]
     )
   );
   if (Object.keys(messages).length > 0) return { kind: "refused", messages };
@@ -75,36 +68,37 @@ export function readCardForm(form: CardForm, now: Date, saved?: SavedVaultCard):
   return { kind: "ready", card: form };
 }
 
-function issueText(field: CardField, issue: Exclude<CardIssue, "missing">, number: string): string {
+function issueText(
+  field: CardField,
+  issue: Exclude<CardIssue, typeof CARD_ISSUE.missing>,
+  number: string
+): string {
   switch (issue) {
-    case "not_number":
+    case CARD_ISSUE.notNumber:
       return "Use the 12 to 19 digits on the card.";
-    case "not_valid":
-      return field === "billingContactId"
+    case CARD_ISSUE.notValid:
+      return field === CARD_FIELD.billingContactId
         ? "Pick one of your saved contact details."
         : "This is not a valid card number. Check the digits.";
-    case "not_expiry":
+    case CARD_ISSUE.notExpiry:
       return "Use the month and year, such as 08/28.";
-    case "expired":
+    case CARD_ISSUE.expired:
       return "This card has expired.";
-    case "not_code": {
+    case CARD_ISSUE.notCode: {
       const length = securityCodeLength(cardBrand(cardDigits(number.trim()) ?? ""));
       return `Use the ${length} digits of the security code.`;
     }
-    case "too_long":
+    case CARD_ISSUE.tooLong:
       return `${CARD_FIELD_LABEL[field]} is at most 128 characters.`;
-    case "not_one_line":
+    case CARD_ISSUE.notOneLine:
       return `${CARD_FIELD_LABEL[field]} is one line.`;
   }
 }
 
-/** Under a card's title: "Expires 08/28". */
 export const cardSub = (card: SavedVaultCard): string => `Expires ${card.expiry}`;
 
-/** What the add dialog says when the number is saved already. */
 export const CARD_EXISTS = "This card is already saved.";
 
-/** The Billing address choices: None, then each saved contact as "Alex Morgan, 12 Marsh Lane, Bristol". */
 export const billingChoices = (
   contacts: readonly SavedVaultContact[]
 ): ReadonlyArray<{ value: string; label: string }> => [

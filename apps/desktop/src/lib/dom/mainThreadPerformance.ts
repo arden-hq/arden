@@ -88,7 +88,6 @@ function record(name: string, startMs: number, durationMs: number): void {
   if (recording && traceSamples < SAMPLE_LIMIT) {
     const traceName = `arden:${name}`;
     performance.measure(traceName, { start: startMs, duration: durationMs });
-    // Chromium has already copied the entry into its bounded trace buffer.
     performance.clearMeasures(traceName);
     traceSamples += 1;
   }

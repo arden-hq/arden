@@ -1,3 +1,4 @@
+import type { ValueTable } from "@/lib/valueTable";
 import { useAfterFrames } from "@/lib/react/useFrames";
 import { useRef, useState } from "react";
 import { useTimeout } from "@/lib/react/useTimeout";
@@ -16,6 +17,7 @@ import { hasBlockingOverlay } from "@/lib/dom/overlayStack";
 import { useShortcut } from "@/lib/shell/shortcutLayer";
 import { ICON } from "@/lib/theme/icons";
 import { useViewStore } from "@/stores/view";
+import { CHAT_SEARCH_CHAT_MATCH } from "@/lib/protocolValues/sessions";
 
 const SEARCH_DEBOUNCE_MS = 150;
 
@@ -23,8 +25,8 @@ type Searched =
   | { readonly kind: "found"; readonly query: string; readonly response: ChatSearchResponse }
   | { readonly kind: "failed"; readonly query: string };
 
-/** Find across all chats: one row per chat (name, newest matching message, date),
- * chats whose name matches first. Opening a row lands on that message with find open. */
+const SEARCHED_KIND: ValueTable<Searched["kind"]> = { failed: "failed", found: "found" };
+
 export function ChatSearchPalette(): React.JSX.Element {
   const opened = useViewStore((state) => state.chatSearch);
   const openChatSearch = useViewStore((state) => state.openChatSearch);
@@ -58,8 +60,7 @@ function ChatSearchBody({
   const inputRef = useRef<HTMLInputElement>(null);
   const trimmed = query.trim();
   const ready = trimmed.length >= ALL_CHATS_MIN_CHARS;
-  // The last results stay up while the next search runs, so rows never blink out.
-  const response = ready && searched?.kind === "found" ? searched.response : undefined;
+  const response = ready && searched?.kind === SEARCHED_KIND.found ? searched.response : undefined;
 
   useAfterFrames(() => inputRef.current?.select(), 1);
 
@@ -78,7 +79,7 @@ function ChatSearchBody({
 
   const openChat = (chat: ChatSearchChat) => {
     onClose();
-    if (chat.match === "name") {
+    if (chat.match === CHAT_SEARCH_CHAT_MATCH.name) {
       void navigateToSession(chat.session_id);
       return;
     }
@@ -86,7 +87,6 @@ function ChatSearchBody({
       around: chat.hit.message_id,
       focusMessageId: chat.hit.message_id
     });
-    // Find in a chat matches one run of text; carry the word that matched here.
     const [start, end] = chat.hit.ranges[0] ?? [0, 0];
     const word = chat.hit.snippet.slice(start, end) || trimmed;
     carryChatFind({ query: word, messageId: chat.hit.message_id }, opening);
@@ -103,7 +103,7 @@ function ChatSearchBody({
       items={response?.chats ?? []}
       itemKey={(chat) => chat.session_id}
       row={(chat) => {
-        const line = chat.match === "message" ? chat.hit : chat.preview;
+        const line = chat.match === CHAT_SEARCH_CHAT_MATCH.message ? chat.hit : chat.preview;
         return {
           lead: <MessageSquare size={ICON.SM} />,
           label: <Marked text={chatName({ name: chat.session_name })} ranges={chat.name_ranges} />,
@@ -125,7 +125,7 @@ function ChatSearchBody({
 function emptyText(ready: boolean, searched: Searched | undefined, query: string): string {
   if (!ready) return "Type two letters or more to find chats.";
   if (searched === undefined || searched.query !== query) return "Searching…";
-  if (searched.kind === "failed") return "Search failed. Try again.";
+  if (searched.kind === SEARCHED_KIND.failed) return "Search failed. Try again.";
   return "Nothing matches.";
 }
 

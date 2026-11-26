@@ -6,6 +6,7 @@ import { EndSlot } from "@/components/ui/EndSlot";
 import { setupRowAttributes, type SetupRole } from "./setupRowAttributes";
 import { ICON } from "@/lib/theme/icons";
 import { CORNER } from "./corners";
+import { SETUP_ROLE } from "@/components/layout/setupRowAttributes";
 
 export function SetupRows({ children }: { children: ReactNode }): ReactElement {
   return <div className="automation-setup">{children}</div>;
@@ -105,7 +106,8 @@ export function SetupRow({ role = "child", static: fixed, ...props }: SetupRowPr
       {...setupRowAttributes({
         role,
         fixed: fixed ?? false,
-        chevron: role !== "add" && (props.end === undefined || props.end.place !== undefined)
+        chevron:
+          role !== SETUP_ROLE.add && (props.end === undefined || props.end.place !== undefined)
       })}
     />
   );
@@ -120,12 +122,12 @@ export function SetupLabel({
   icon?: ArdenIcon | undefined;
   label: string;
   changed?: boolean | undefined;
-  depth?: "group" | "child";
+  depth?: SetupLabelDepth;
 }): ReactElement {
   return (
     <span className="automation-setup-row__label">
       <span aria-hidden className="automation-setup-row__detail-icon">
-        {Icon && <Icon size={depth === "group" ? ICON.MD : ICON.SM} />}
+        {Icon && <Icon size={depth === SETUP_LABEL_DEPTH.group ? ICON.MD : ICON.SM} />}
       </span>
       <span>
         <b>
@@ -140,6 +142,9 @@ export function SetupLabel({
     </span>
   );
 }
+
+const SETUP_LABEL_DEPTH = { group: "group", child: "child" } as const;
+type SetupLabelDepth = (typeof SETUP_LABEL_DEPTH)[keyof typeof SETUP_LABEL_DEPTH];
 
 export function SetupValue({
   children,

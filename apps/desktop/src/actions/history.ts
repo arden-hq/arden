@@ -5,7 +5,11 @@ import { cachedSessionFromHistory, projectHistoryResponse } from "@/stores/histo
 import { putSessionCache } from "@/stores/session-cache";
 import type { CachedSessionState } from "@/stores/peek-types";
 import { isForegroundRunStatus } from "@arden-hq/protocol/runs";
-import { retainHistoryPage, type RetainedHistoryMode } from "@/stores/retained-history";
+import {
+  retainHistoryPage,
+  type RetainedHistoryMode,
+  RETAINED_HISTORY_MODE
+} from "@/stores/retained-history";
 import {
   applyHistoryPage,
   applyRetainedHistoryToolResults,
@@ -82,11 +86,14 @@ function cachedHistoryRefreshSessionIds(runs: LiveSessionSnapshot[]): string[] {
   return activeCacheSessionIds(runs, getState().currentSessionId);
 }
 
-function historyBoundaryId(s: ReturnType<typeof getState>, edge: "first" | "last"): string | null {
+const EDGE = { first: "first", last: "last" } as const;
+type Edge = (typeof EDGE)[keyof typeof EDGE];
+
+function historyBoundaryId(s: ReturnType<typeof getState>, edge: Edge): string | null {
   const cursor =
-    edge === "first" ? s.sessionView.historyBeforeCursor : s.sessionView.historyAfterCursor;
+    edge === EDGE.first ? s.sessionView.historyBeforeCursor : s.sessionView.historyAfterCursor;
   if (cursor) return cursor;
-  const order = edge === "first" ? s.order : [...s.order].reverse();
+  const order = edge === EDGE.first ? s.order : [...s.order].reverse();
   for (const id of order) {
     const msg = s.messages.get(id);
     if (msg?.sourceMessageId) return msg.sourceMessageId;
@@ -213,7 +220,7 @@ async function loadHistoryPage(sessionId: string, options: LoadHistoryPageOption
   const visit = getState().sessionView.historyVisit;
   const history = await getChatHistoryApi(historyOptions(sessionId, options));
   if (!isCurrentHistoryVisit(sessionId, visit)) return;
-  if (options.mode === "prepend") {
+  if (options.mode === RETAINED_HISTORY_MODE.prepend) {
     await nextTask();
     if (!isCurrentHistoryVisit(sessionId, visit)) return;
     const projection = projectHistoryResponse(history, false);

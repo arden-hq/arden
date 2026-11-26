@@ -1,5 +1,5 @@
 import { isApprovalMode } from "@arden-hq/protocol/permissions";
-import type { ChildChatDraftState } from "@/stores/peek-types";
+import { CHILD_CHAT_PHASE, type ChildChatDraftState } from "@/stores/peek-types";
 import { readStored, removeStored, writeStored } from "@/lib/data/storage";
 import { isRecord } from "@arden-hq/std/json";
 
@@ -20,15 +20,15 @@ function decodeChildChatDraft(value: unknown): ChildChatDraftState | undefined {
       requestId,
       sessionId: typeof value["sessionId"] === "string" ? value["sessionId"] : null
     };
-    if (value["phase"] === "closing") return { ...base, phase: "closing" };
-    if (value["phase"] === "open" && typeof value["sessionId"] === "string") {
+    if (value["phase"] === CHILD_CHAT_PHASE.closing) return { ...base, phase: "closing" };
+    if (value["phase"] === CHILD_CHAT_PHASE.open && typeof value["sessionId"] === "string") {
       return { ...base, phase: "open", sessionId: value["sessionId"] };
     }
-    if (value["phase"] === "editing" && typeof value["text"] === "string") {
+    if (value["phase"] === CHILD_CHAT_PHASE.editing && typeof value["text"] === "string") {
       return { ...base, phase: "editing", text: value["text"] };
     }
     if (
-      (value["phase"] === "sending" || value["phase"] === "retry") &&
+      (value["phase"] === CHILD_CHAT_PHASE.sending || value["phase"] === CHILD_CHAT_PHASE.retry) &&
       typeof value["text"] === "string" &&
       typeof value["clientId"] === "string" &&
       typeof value["submittedText"] === "string" &&
@@ -50,11 +50,3 @@ function decodeChildChatDraft(value: unknown): ChildChatDraftState | undefined {
 export function tryPersistChildChatDraft(draft: ChildChatDraftState | null): boolean {
   return draft === null ? removeStored(STORAGE_KEY) : writeStored(STORAGE_KEY, draft);
 }
-
-export const CHILD_CHAT_PHASE = {
-  closing: "closing",
-  open: "open",
-  editing: "editing",
-  sending: "sending",
-  retry: "retry"
-} as const satisfies Record<ChildChatDraftState["phase"], ChildChatDraftState["phase"]>;

@@ -1,6 +1,7 @@
 import { UI_ROLE } from "@/stores/message-types";
 import type { AssistantMessage, UiMessage } from "@/stores/message-types";
 import type { TranscriptDisplayMeta } from "@/stores/transcript-display";
+import { ASSISTANT_TEXT_PHASE } from "@/lib/protocolValues/chat";
 
 type AnswerRow = UiMessage | TranscriptDisplayMeta;
 
@@ -14,13 +15,13 @@ export function turnAnswerId(
 ): string | null {
   const marked = itemIds.findLast((id) => {
     const row = rowOf(id);
-    return row !== undefined && phaseOf(row) === "final_answer";
+    return row !== undefined && phaseOf(row) === ASSISTANT_TEXT_PHASE.finalAnswer;
   });
   if (marked !== undefined) return marked;
   return (
     itemIds.findLast((id) => {
       const row = rowOf(id);
-      return row?.role === UI_ROLE.assistant && phaseOf(row) !== "commentary";
+      return row?.role === UI_ROLE.assistant && phaseOf(row) !== ASSISTANT_TEXT_PHASE.commentary;
     }) ?? null
   );
 }

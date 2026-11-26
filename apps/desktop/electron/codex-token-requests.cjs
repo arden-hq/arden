@@ -1,4 +1,5 @@
 const { readJsonBody } = require("./unknown.cjs");
+const { CONTENT_TYPE, HTTP_METHOD, HTTP_STATUS } = require("./http-values.cjs");
 const {
   CodexAuthError,
   PERMANENT_REFRESH,
@@ -10,12 +11,7 @@ const {
 const CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
 const DEFAULT_ISSUER = "https://auth.openai.com";
 const TOKEN_TIMEOUT_MS = 30_000;
-const UNAUTHORIZED = 401;
 const GRANT = Object.freeze({ code: "authorization_code", refresh: "refresh_token" });
-const CONTENT_TYPE = Object.freeze({
-  json: "application/json",
-  form: "application/x-www-form-urlencoded"
-});
 
 /** @param {{ fetch: (input: string, init: RequestInit) => Promise<Response> }} options */
 function createCodexTokenRequests({ fetch: fetchImpl }) {
@@ -29,7 +25,7 @@ function createCodexTokenRequests({ fetch: fetchImpl }) {
     try {
       const timeoutSignal = AbortSignal.timeout(TOKEN_TIMEOUT_MS);
       response = await fetchImpl(`${DEFAULT_ISSUER}/oauth/token`, {
-        method: "POST",
+        method: HTTP_METHOD.post,
         headers: { "Content-Type": refresh ? CONTENT_TYPE.json : CONTENT_TYPE.form },
         body: refresh ? JSON.stringify(form) : new URLSearchParams(form),
         redirect: "error",
@@ -41,7 +37,7 @@ function createCodexTokenRequests({ fetch: fetchImpl }) {
     if (!response?.ok) {
       if (refresh) {
         const value = await readJsonBody(response).catch(() => null);
-        if (response?.status === UNAUTHORIZED || hasPermanentRefreshCode(value)) {
+        if (response?.status === HTTP_STATUS.unauthorized || hasPermanentRefreshCode(value)) {
           throw new CodexAuthError(PERMANENT_REFRESH);
         }
       }

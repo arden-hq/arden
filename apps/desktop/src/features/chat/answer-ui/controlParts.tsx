@@ -1,7 +1,11 @@
+import { Button } from "@/components/ui/Button";
 import { useStateField, type ComponentRenderer } from "@openuidev/react-lang";
 import { useControlsOff } from "@/features/chat/answer-ui/blockHost";
 import type { PartProps } from "@arden-hq/answer-ui";
+import { ChoiceCard } from "@/components/ui/ChoiceCard";
+import { CHOICE_KIND } from "@/components/ui/ChoiceCardValues";
 import { Slider } from "@/components/ui/Slider";
+import { SLIDER_UNIT, type SliderUnit } from "@/components/ui/sliderGeometry";
 import { SwitchControl } from "@/components/ui/SwitchControl";
 import { createTabs } from "@/components/ui/Tabs";
 import { BlockStack, Figure } from "@/features/chat/answer-ui/partKit";
@@ -47,10 +51,13 @@ export const SegmentedPart: ComponentRenderer<PartProps<"Segmented">> = ({ props
   );
 };
 
-const unitOf = (unit: string | undefined) => {
-  if (unit === "percent") return "percent" as const;
-  return !unit || unit === "count" ? ("count" as const) : { spelled: unit };
-};
+const NAMED_UNIT: ReadonlyMap<string, SliderUnit> = new Map<string, SliderUnit>([
+  [SLIDER_UNIT.percent, SLIDER_UNIT.percent],
+  [SLIDER_UNIT.count, SLIDER_UNIT.count]
+]);
+
+const unitOf = (unit: string | undefined): SliderUnit =>
+  !unit ? SLIDER_UNIT.count : (NAMED_UNIT.get(unit) ?? { spelled: unit });
 
 export const SliderPart: ComponentRenderer<PartProps<"Slider">> = ({ props }) => {
   const field = useStateField(props.label, props.value);
@@ -112,25 +119,25 @@ export const StepperPart: ComponentRenderer<PartProps<"Stepper">> = ({ props }) 
     <div className="au-field">
       <span className="au-field__label">{props.label}</span>
       <span className="au-stepper">
-        <button
-          type="button"
+        <Button
+          variant="bare"
           className="au-stepper__btn"
           aria-label={`Fewer ${noun}`}
           disabled={off || n <= props.min}
           onClick={() => set(n - 1)}
         >
           −
-        </button>
+        </Button>
         <span className="au-stepper__value tabular-nums">{n}</span>
-        <button
-          type="button"
+        <Button
+          variant="bare"
           className="au-stepper__btn"
           aria-label={`More ${noun}`}
           disabled={off || n >= props.max}
           onClick={() => set(n + 1)}
         >
           +
-        </button>
+        </Button>
       </span>
     </div>
   );
@@ -185,11 +192,10 @@ export const ChecklistPart: ComponentRenderer<PartProps<"Checklist">> = ({ props
       {items.map((i) => {
         const on = done.includes(i.value);
         return (
-          <button
+          <ChoiceCard
             key={i.value}
-            type="button"
-            role="checkbox"
-            aria-checked={on}
+            kind={CHOICE_KIND.checkbox}
+            checked={on}
             className="au-check"
             disabled={off}
             onClick={() => toggle(i.value)}
@@ -200,7 +206,7 @@ export const ChecklistPart: ComponentRenderer<PartProps<"Checklist">> = ({ props
               <span className="au-check__title">{i.title}</span>
               {i.body ? <span className="au-check__body">{i.body}</span> : null}
             </span>
-          </button>
+          </ChoiceCard>
         );
       })}
     </div>

@@ -1,11 +1,20 @@
 import type { ArchivedSession } from "@arden-hq/protocol/sessions";
 import { chatName } from "@arden-hq/protocol/views";
 import type { SessionListItem } from "@/api/types";
+import { UNTITLED_AUTOMATION_NAME } from "@/domain/automation/automationName";
+import {
+  SESSION_LIST_ITEM_ORIGIN,
+  SESSION_OWNER_KIND,
+  SESSION_PRESENTATION_KIND,
+  SESSION_PRESENTATION_ROLE,
+  SESSION_TYPE
+} from "@/lib/protocolValues/sessions";
 
 export function isConversationSession(session: SessionListItem): boolean {
-  if (session.presentation) return session.presentation.kind === "conversation";
+  if (session.presentation)
+    return session.presentation.kind === SESSION_PRESENTATION_KIND.conversation;
   return (
-    (session.session_type ?? "chat") === "chat" &&
+    (session.session_type ?? "chat") === SESSION_TYPE.chat &&
     !session.parent_session_id &&
     !session.parent_message_id
   );
@@ -20,21 +29,24 @@ export function isMainChat(session: SessionListItem, mainId: string | null): boo
     mainId !== null &&
     session.space_id === mainId &&
     isConversationSession(session) &&
-    session.session_type !== "channel" &&
+    session.session_type !== SESSION_TYPE.channel &&
     !isSpaceConversation(session)
   );
 }
 
 export function isAgentSession(session: SessionListItem | undefined): boolean {
-  return session?.session_type === "agent";
+  return session?.session_type === SESSION_TYPE.agent;
 }
 
 export function isOnboardingChat(session: SessionListItem | undefined): boolean {
-  return session?.origin === "onboarding";
+  return session?.origin === SESSION_LIST_ITEM_ORIGIN.onboarding;
 }
 
 export function isSpaceConversation(session: SessionListItem): boolean {
-  return session.presentation?.kind === "conversation" && session.presentation.role === "space";
+  return (
+    session.presentation?.kind === SESSION_PRESENTATION_KIND.conversation &&
+    session.presentation.role === SESSION_PRESENTATION_ROLE.space
+  );
 }
 
 export function isAtSpaceHome(input: {
@@ -66,7 +78,7 @@ export { chatName } from "@arden-hq/protocol/views";
 
 export function archivedChatName(session: ArchivedSession): string {
   const named = session.name?.trim();
-  if (named && named !== "Untitled automation") return named;
+  if (named && named !== UNTITLED_AUTOMATION_NAME) return named;
   return session.first_line ?? chatName(session);
 }
 
@@ -77,10 +89,10 @@ export function isRunCopy(session: SessionListItem): boolean {
 function runCopyOwner(session: SessionListItem): RunCopyHost | null {
   const presentation = session.presentation;
   if (
-    (session.session_type ?? "chat") !== "chat" ||
+    (session.session_type ?? "chat") !== SESSION_TYPE.chat ||
     !session.parent_session_id ||
-    presentation?.kind !== "execution" ||
-    presentation.owner?.kind !== "automation"
+    presentation?.kind !== SESSION_PRESENTATION_KIND.execution ||
+    presentation.owner?.kind !== SESSION_OWNER_KIND.automation
   )
     return null;
   return {

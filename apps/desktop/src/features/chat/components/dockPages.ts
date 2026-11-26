@@ -1,3 +1,5 @@
+import { RUN_QUESTION_STATUS } from "@/lib/protocolValues/runs";
+import type { ValueTable } from "@/lib/valueTable";
 import type { SpaceWorkPage } from "@arden-hq/protocol/spaces/work";
 import type { TaskProposal } from "@arden-hq/protocol/proposals";
 import { useShallow } from "zustand/react/shallow";
@@ -19,13 +21,23 @@ export type DockPage =
     }
   | { readonly kind: "replies"; readonly key: string; readonly messageId: string };
 
+export const DOCK_PAGE_KIND: ValueTable<DockPage["kind"]> = {
+  approval: "approval",
+  offer: "offer",
+  question: "question",
+  taskConnection: "task-connection",
+  replies: "replies"
+};
+
 const NO_OPEN: readonly DrawnQuestion[] = [];
 const NO_TASK_APPROVALS: readonly TaskRunApproval[] = [];
 
 export function useWaitingPages(): DockPage[] {
   const open = useChatWork(
     useShallow((work) =>
-      work === null ? NO_OPEN : work.drawn.filter((item) => item.question.status === "open")
+      work === null
+        ? NO_OPEN
+        : work.drawn.filter((item) => item.question.status === RUN_QUESTION_STATUS.open)
     )
   );
   const taskConnections = useTaskConnections();

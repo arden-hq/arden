@@ -1,5 +1,8 @@
+import { URL_PROTOCOL } from "@/lib/dom/urlProtocol";
+
 const FILE_SCHEME = /^file:/i;
 const WINDOWS_DRIVE_PATH = /^\/[a-z]:\//i;
+const LOCAL_HOST = "localhost";
 
 export function parseLocalFileHref(href: string | undefined): string | null {
   if (!href) return null;
@@ -17,7 +20,8 @@ export function parseLocalFileHref(href: string | undefined): string | null {
 
   try {
     const url = new URL(href);
-    if (url.protocol !== "file:" || (url.hostname && url.hostname !== "localhost")) return null;
+    if (url.protocol !== URL_PROTOCOL.file || (url.hostname && url.hostname !== LOCAL_HOST))
+      return null;
     const decodedPath = decodeURIComponent(url.pathname);
     return WINDOWS_DRIVE_PATH.test(decodedPath) ? decodedPath.slice(1) : decodedPath;
   } catch {

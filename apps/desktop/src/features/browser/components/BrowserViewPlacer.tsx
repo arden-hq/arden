@@ -10,17 +10,6 @@ import { chordEvent, hideSurface, toBrowserPlacements } from "../lib/placements"
 import { useViewportPlacements } from "../lib/viewportRect";
 import { useSubscription } from "@/lib/react/useSubscription";
 
-/**
- * Tells main where each browser page goes. The pages are native views that
- * main owns, one per live tab; they sit above all page DOM and keep their own
- * keyboard focus. This renders nothing: the surfaces (the pane, the corner
- * preview) publish their rects to the viewport registry, and the latest set
- * goes to main once per frame. A tab that is not listed is hidden there.
- *
- * Also the way back for app shortcuts: a chord pressed while a page held the
- * keyboard arrives here (main took it before the page saw it) and runs as the
- * app's own.
- */
 export function BrowserViewPlacer({ autoScale }: { autoScale: boolean }): null {
   const placed = useViewportPlacements();
   const paneFrozen = usePaneFrozen();

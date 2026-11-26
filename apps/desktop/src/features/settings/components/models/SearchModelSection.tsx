@@ -19,12 +19,20 @@ import {
   hostOf,
   openStorage
 } from "@/features/settings/components/models/modelWords";
-import { keyRefused, openForm, type EndpointForm } from "@/features/settings/lib/endpointForm";
+import {
+  keyRefused,
+  openForm,
+  type EndpointForm,
+  ENDPOINT_CHECK_KIND
+} from "@/features/settings/lib/endpointForm";
 import {
   downloadOf,
   searchRowOf,
   type SearchRowAction,
-  type SearchRowStatus
+  type SearchRowStatus,
+  SEARCH_ROW_ACTION,
+  MODEL_DOWNLOAD_KIND,
+  SEARCH_ROW_STATUS
 } from "@/features/settings/lib/localModels";
 import {
   indexEstimate,
@@ -32,9 +40,12 @@ import {
   searchView,
   type SearchSource,
   type SearchReindex,
-  type SearchView
+  type SearchView,
+  SEARCH_REINDEX_KIND
 } from "@/features/settings/lib/searchModel";
 import { formatBytes, groupedCount } from "@arden-hq/std/count";
+import { LOCAL_MODEL_INFO_KIND } from "@/lib/protocolValues/local-models";
+import { MODEL_SOURCE } from "@/lib/protocolValues/model-endpoints";
 
 const SEARCH_MODELS: Record<string, { readonly name: string; readonly sub: string }> = {
   "granite-embedding-97m-multilingual-r2-q8": {
@@ -89,7 +100,7 @@ export function SearchModelSection({
   const tightBy = (modelId: string) => tightFor(view, modelId, freeBytes);
 
   let sourceHint: string | null = null;
-  if (source === "off")
+  if (source === MODEL_SOURCE.off)
     sourceHint = keptOff
       ? `${nameOf(keptOff)} index kept, ${formatBytes(bytesOf(keptOff), { base: 1000 })}.`
       : null;
@@ -134,12 +145,8 @@ export function SearchModelSection({
         Open Storage
       </Button>
     );
-  const statusOf = (modelId: string): ReactNode => {
-    const word = statusWordOf(view, modelId, tightBy(modelId) !== undefined);
-    return word === undefined ? undefined : (
-      <ModelStatus word={word} tone={word === "Not enough space" ? "warn" : undefined} />
-    );
-  };
+  const statusOf = (modelId: string): ReactNode =>
+    rowStatus(endpointStatusOf(view, modelId, tightBy(modelId) !== undefined));
   const tightSub = (modelId: string) => {
     const needs = tightBy(modelId);
     return needs === undefined
@@ -171,13 +178,13 @@ export function SearchModelSection({
         : "";
     const button = (action: SearchRowAction): ReactNode => {
       switch (action) {
-        case "download":
+        case SEARCH_ROW_ACTION.download:
           return (
             <Button size="sm" onClick={onDownload}>
               Download
             </Button>
           );
-        case "stop":
+        case SEARCH_ROW_ACTION.stop:
           return (
             <Button
               size="sm"
@@ -187,22 +194,22 @@ export function SearchModelSection({
               Stop download
             </Button>
           );
-        case "resume":
-        case "retry":
+        case SEARCH_ROW_ACTION.resume:
+        case SEARCH_ROW_ACTION.retry:
           return (
             <Button size="sm" onClick={onDownload}>
-              {action === "resume" ? "Resume" : "Retry"}
+              {action === SEARCH_ROW_ACTION.resume ? "Resume" : "Retry"}
             </Button>
           );
-        case "storage":
+        case SEARCH_ROW_ACTION.storage:
           return (
             <Button size="sm" variant="ghost" onClick={openStorage}>
               Open Storage
             </Button>
           );
-        case "use":
+        case SEARCH_ROW_ACTION.use:
           return choiceButton(model.id);
-        case "remove":
+        case SEARCH_ROW_ACTION.remove:
           return (
             <ConfirmAction
               label={`Remove ${model.name}`}
@@ -213,7 +220,7 @@ export function SearchModelSection({
           );
       }
     };
-    const installed = download.kind === "installed";
+    const installed = download.kind === MODEL_DOWNLOAD_KIND.installed;
     return (
       <ModelRow
         key={model.id}
@@ -233,7 +240,7 @@ export function SearchModelSection({
     );
   };
 
-  const epWorks = form?.check.kind === "works";
+  const epWorks = form?.check.kind === ENDPOINT_CHECK_KIND.works;
   const endpointSub = (): ReactNode => {
     if (broken)
       return (
@@ -288,7 +295,7 @@ export function SearchModelSection({
             }
             control={
               <>
-                {reindex.kind === "run" && (
+                {reindex.kind === SEARCH_REINDEX_KIND.run && (
                   <Button
                     size="sm"
                     onClick={() => runIndex(() => controlEmbeddingIndexApi("pause"))}
@@ -296,12 +303,12 @@ export function SearchModelSection({
                     Pause
                   </Button>
                 )}
-                {reindex.kind !== "run" && (
+                {reindex.kind !== SEARCH_REINDEX_KIND.run && (
                   <Button
                     size="sm"
                     onClick={() => runIndex(() => controlEmbeddingIndexApi("resume"))}
                   >
-                    {reindex.kind === "pause" ? "Resume" : "Retry"}
+                    {reindex.kind === SEARCH_REINDEX_KIND.pause ? "Resume" : "Retry"}
                   </Button>
                 )}
                 <ConfirmAction
@@ -319,13 +326,13 @@ export function SearchModelSection({
               <Meter
                 value={reindex.loading ? 0 : reindex.done}
                 max={reindex.total}
-                tone={reindex.kind === "run" ? "accent" : "neutral"}
+                tone={reindex.kind === SEARCH_REINDEX_KIND.run ? "accent" : "neutral"}
                 label="Re-index"
               />
             }
             detail={
               <>
-                {reindex.kind === "fail" && (
+                {reindex.kind === SEARCH_REINDEX_KIND.fail && (
                   <span className="model-bad">The search model stopped working. </span>
                 )}
                 {reindex.loading ? (
@@ -333,7 +340,7 @@ export function SearchModelSection({
                 ) : (
                   <>
                     {`${groupedCount(reindex.done)} of ${groupedCount(reindex.total)} pages.`}{" "}
-                    {reindex.kind === "run" && reindex.etaSeconds !== undefined
+                    {reindex.kind === SEARCH_REINDEX_KIND.run && reindex.etaSeconds !== undefined
                       ? minutesLeft(reindex.etaSeconds)
                       : null}
                   </>
@@ -359,11 +366,11 @@ export function SearchModelSection({
             </Tabs>
           }
         />
-        {source === "local" &&
+        {source === MODEL_SOURCE.local &&
           (local?.models ?? [])
-            .filter((model) => model.kind === "embedding")
+            .filter((model) => model.kind === LOCAL_MODEL_INFO_KIND.embedding)
             .map((model) => downloadRow(model))}
-        {source === "endpoint" && endpoint !== undefined && (
+        {source === MODEL_SOURCE.endpoint && endpoint !== undefined && (
           <ModelRow
             title="Your endpoint"
             sub={endpointSub()}
@@ -371,7 +378,7 @@ export function SearchModelSection({
             end={endpointEnd()}
           />
         )}
-        {source === "endpoint" && endpoint !== undefined && form !== undefined && (
+        {source === MODEL_SOURCE.endpoint && endpoint !== undefined && form !== undefined && (
           <EndpointFormBlock
             kind="search"
             form={form}
@@ -380,7 +387,7 @@ export function SearchModelSection({
             onSaved={onEndpointSaved}
           />
         )}
-        {source === "off" && active !== undefined && (
+        {source === MODEL_SOURCE.off && active !== undefined && (
           <ModelRow
             title="Off"
             sub={null}
@@ -422,11 +429,16 @@ function tightFor(view: SearchView, modelId: string, freeBytes: number | undefin
   return needs !== undefined && needs > freeBytes ? needs : undefined;
 }
 
-function statusWordOf(view: SearchView, modelId: string, tight: boolean): string | undefined {
-  if (tight) return "Not enough space";
-  if (view.active === modelId) return "In use";
-  if (view.reindex?.to === modelId && view.reindex.kind === "run") return "Indexing";
-  if (view.keptOff === modelId) return "Index kept";
+function endpointStatusOf(
+  view: SearchView,
+  modelId: string,
+  tight: boolean
+): SearchRowStatus | undefined {
+  if (tight) return SEARCH_ROW_STATUS.notEnoughSpace;
+  if (view.active === modelId) return SEARCH_ROW_STATUS.inUse;
+  if (view.reindex?.to === modelId && view.reindex.kind === SEARCH_REINDEX_KIND.run)
+    return SEARCH_ROW_STATUS.indexing;
+  if (view.keptOff === modelId) return SEARCH_ROW_STATUS.indexKept;
   return undefined;
 }
 
@@ -434,17 +446,17 @@ function rowStatus(status: SearchRowStatus | undefined): ReactNode {
   switch (status) {
     case undefined:
       return undefined;
-    case "in_use":
+    case SEARCH_ROW_STATUS.inUse:
       return <ModelStatus word="In use" />;
-    case "indexing":
+    case SEARCH_ROW_STATUS.indexing:
       return <ModelStatus word="Indexing" />;
-    case "index_kept":
+    case SEARCH_ROW_STATUS.indexKept:
       return <ModelStatus word="Index kept" />;
-    case "not_enough_space":
+    case SEARCH_ROW_STATUS.notEnoughSpace:
       return <ModelStatus word="Not enough space" tone="warn" />;
-    case "downloading":
-    case "stopped":
-    case "download_failed":
+    case SEARCH_ROW_STATUS.downloading:
+    case SEARCH_ROW_STATUS.stopped:
+    case SEARCH_ROW_STATUS.downloadFailed:
       return undefined;
   }
 }
@@ -455,11 +467,11 @@ function reindexTitle(
   nameOf: (modelId: string) => string
 ): string {
   switch (reindex.kind) {
-    case "run":
+    case SEARCH_REINDEX_KIND.run:
       return `${verb} Wiki for ${nameOf(reindex.to)}`;
-    case "pause":
+    case SEARCH_REINDEX_KIND.pause:
       return `${verb} paused`;
-    case "fail":
+    case SEARCH_REINDEX_KIND.fail:
       return `${verb} stopped`;
   }
 }

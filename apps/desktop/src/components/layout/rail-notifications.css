@@ -11,7 +11,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--list-gap);
-  margin: 0;
+  margin-block: 0;
   padding: 0;
   list-style: none;
 }
@@ -59,7 +59,7 @@
 .inbox-row-shell[data-leaving] {
   overflow: hidden;
   height: 0 !important;
-  margin: 0;
+  margin-block: 0;
   opacity: 0;
   transform: translateY(calc(-1 * var(--motion-distance-dissolve)));
   pointer-events: none;
@@ -191,7 +191,7 @@
 }
 
 .inbox-peek__state-body {
-  margin: 0;
+  margin-block: 0;
   color: var(--muted);
   font: var(--type-label);
   line-height: var(--leading-body);

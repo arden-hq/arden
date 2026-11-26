@@ -2,6 +2,7 @@ const { agentManager } = require("./browser-card-gate.cjs");
 const path = require("node:path");
 const { BrowserManager } = require("./browser-manager.cjs");
 const { createSiteGrants, withPermissionRequests } = require("./browser-permissions.cjs");
+const { TAB_OWNER } = require("./browser-tab-values.cjs");
 const { createBrowserViews } = require("./browser-views.cjs");
 const { createPasskeyChooser, enablePasskeys } = require("./browser-passkeys.cjs");
 const { createCursorOverlay } = require("./browser-cursor-overlay.cjs");
@@ -115,7 +116,6 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
     manager.view.setPresented(presented);
   }
 
-  /** Shown notices stay referenced until closed, or macOS may drop them. */
   const secretNotices = new Set();
 
   /**
@@ -150,7 +150,6 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
       adapter = agentAdapter;
       await agentAdapter.initialize();
       toolHost = createBrowserToolHost({
-        // The agent sees a tab handed over to the owner only as a payment tab and its shop.
         manager: agentManager(browserManager),
         adapter: agentAdapter,
         siteSecrets: () => siteSecrets,
@@ -195,10 +194,6 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
         state: () => (manager ? { ...manager.state(), available: ready } : HIDDEN_STATE),
         captureStill: async (_event, tabRef) =>
           manager ? manager.view.captureStill(tabRef).catch(() => null) : null,
-        // The renderer measures in its own CSS pixels; window coordinates
-        // differ by the page zoom factor (Cmd+= / Cmd+- persists per origin),
-        // so an unscaled rect puts the native view off from where it was
-        // measured.
         setPlacements: (event, placements) =>
           manager?.view.setPlacements(placements, event.sender.getZoomFactor()),
         setPreviewTab: (_event, tabRef) => manager?.view.setPreviewTab(tabRef),
@@ -210,8 +205,6 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
         },
         open: async (_event, value) => {
           if (!manager) throw new Error("Browser runtime is unavailable");
-          // A tab made from another one (Duplicate tab) is created from it, so a tab handed over
-          // to the owner for a card payment gives a handed-over tab (BrowserManager._registerTab).
           return manager.createTab({
             profile_ref: value?.profile_ref ?? "default",
             url: value?.url ?? "about:blank",
@@ -228,10 +221,12 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
         command: (_event, tabRef, command) => manager?.command(tabRef, command),
         navigate: (_event, tabRef, url) => manager?.navigate(tabRef, url),
         setOwnership: (_event, tabRef, ownership) =>
-          ownership === "user" ? takeControl(tabRef) : manager?.setOwnership(tabRef, ownership),
+          ownership === TAB_OWNER.user
+            ? takeControl(tabRef)
+            : manager?.setOwnership(tabRef, ownership),
         answerPermission: (_event, tabRef, answer) => {
           const tab = manager?.requireTab(tabRef);
-          if (!manager || tab?.ownership !== "user") {
+          if (!manager || tab?.ownership !== TAB_OWNER.user) {
             throw new Error("Only a tab under Take control answers in the browser");
           }
           return manager.permissions.answer(tab, {
@@ -292,11 +287,7 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
     useCardPayments: (payments) => {
       cardPayments = payments;
     },
-    /**
-     * The agent's tab a pay card names, with its current origin, or undefined when it is gone, is
-     * not this chat's, or the user has taken control of it.
-     * @param {string} sessionId @param {string} tabRef
-     */
+    /** @param {string} sessionId @param {string} tabRef */
     findAgentTab: (sessionId, tabRef) => {
       if (!manager || !manager.hasSessionTab(sessionId, tabRef)) return undefined;
       let tab;
@@ -306,7 +297,7 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
         return undefined;
       }
       const guest = tab.guest;
-      if (!guest || guest.isDestroyed() || tab.ownership !== "agent") return undefined;
+      if (!guest || guest.isDestroyed() || tab.ownership !== TAB_OWNER.agent) return undefined;
       return {
         tab,
         guest,

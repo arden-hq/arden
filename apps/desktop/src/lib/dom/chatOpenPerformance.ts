@@ -4,21 +4,24 @@ const DEV = import.meta.env.DEV !== false;
 const TRACE_LIMIT = 200;
 const EVENT_LIMIT = 100;
 const RECORDED_MARKER_LIMIT = 2_000;
+export const CHAT_ENTRY_PLACING = "placing";
 
-export type ChatOpenPhase =
-  | "selected"
-  | "stream_queued"
-  | "stream_attempt"
-  | "stream_connected"
-  | "server_prepared"
-  | "snapshot_received"
-  | "authoritative_installed"
-  | "authoritative_wait_done"
-  | "positioned"
-  | "first_readable_frame"
-  | "stream_failed"
-  | "canceled"
-  | "failed";
+const CHAT_OPEN_PHASE = {
+  selected: "selected",
+  streamQueued: "stream_queued",
+  streamAttempt: "stream_attempt",
+  streamConnected: "stream_connected",
+  serverPrepared: "server_prepared",
+  snapshotReceived: "snapshot_received",
+  authoritativeInstalled: "authoritative_installed",
+  authoritativeWaitDone: "authoritative_wait_done",
+  positioned: "positioned",
+  firstReadableFrame: "first_readable_frame",
+  streamFailed: "stream_failed",
+  canceled: "canceled",
+  failed: "failed"
+} as const;
+export type ChatOpenPhase = (typeof CHAT_OPEN_PHASE)[keyof typeof CHAT_OPEN_PHASE];
 
 interface ChatOpenEvent {
   readonly phase: ChatOpenPhase;
@@ -33,9 +36,17 @@ export interface ChatOpenTrace {
   readonly navigationId: string;
   readonly sessionId: string;
   readonly warm: boolean;
-  status: "opening" | "visible" | "canceled" | "failed";
+  status: ChatOpenTraceStatus;
   readonly events: ChatOpenEvent[];
 }
+
+const CHAT_OPEN_TRACE_STATUS = {
+  opening: "opening",
+  visible: "visible",
+  canceled: "canceled",
+  failed: "failed"
+} as const;
+type ChatOpenTraceStatus = (typeof CHAT_OPEN_TRACE_STATUS)[keyof typeof CHAT_OPEN_TRACE_STATUS];
 
 const traces: ChatOpenTrace[] = [];
 let current: { trace: ChatOpenTrace; startedMs: number; attemptIds: Set<string> } | undefined;
@@ -122,7 +133,8 @@ export function beginChatOpen({
 }
 
 export function currentChatOpenNavigationId(sessionId: string): string | undefined {
-  return current?.trace.sessionId === sessionId && current.trace.status === "opening"
+  return current?.trace.sessionId === sessionId &&
+    current.trace.status === CHAT_OPEN_TRACE_STATUS.opening
     ? current.trace.navigationId
     : undefined;
 }
@@ -137,7 +149,7 @@ export function beginChatOpenAttempt({
   if (
     (!DEV && !recording) ||
     current?.trace.sessionId !== sessionId ||
-    current.trace.status !== "opening"
+    current.trace.status !== CHAT_OPEN_TRACE_STATUS.opening
   )
     return undefined;
   const attemptId = `${current.trace.navigationId}:${generation}:${current.attemptIds.size + 1}`;
@@ -166,7 +178,7 @@ export function markChatOpen({
   if (
     (!DEV && !recording) ||
     current?.trace.sessionId !== sessionId ||
-    current.trace.status !== "opening"
+    current.trace.status !== CHAT_OPEN_TRACE_STATUS.opening
   )
     return;
   if (navigationId !== undefined && navigationId !== current.trace.navigationId) return;
@@ -189,11 +201,11 @@ export function markChatOpen({
     durationMs,
     serverTimingsMs
   });
-  if (phase === "first_readable_frame") current.trace.status = "visible";
+  if (phase === CHAT_OPEN_PHASE.firstReadableFrame) current.trace.status = "visible";
 }
 
 function finishChatOpen(status: "canceled" | "failed"): void {
-  if (current?.trace.status !== "opening") return;
+  if (current?.trace.status !== CHAT_OPEN_TRACE_STATUS.opening) return;
   markChatOpen({
     sessionId: current.trace.sessionId,
     navigationId: current.trace.navigationId,
@@ -206,7 +218,7 @@ export function failChatOpen(sessionId: string, navigationId?: string): void {
   if (
     (!DEV && !recording) ||
     current?.trace.sessionId !== sessionId ||
-    current.trace.status !== "opening"
+    current.trace.status !== CHAT_OPEN_TRACE_STATUS.opening
   )
     return;
   if (navigationId !== undefined && navigationId !== current.trace.navigationId) return;
@@ -247,7 +259,7 @@ export function traceChatScrollWrite({
       to: top,
       height: element.scrollHeight,
       viewport: element.clientHeight,
-      placing: element.dataset.entry === "placing",
+      placing: element.dataset.entry === CHAT_ENTRY_PLACING,
       ghost: element.closest("[data-route-ghost]") !== null
     }
   });

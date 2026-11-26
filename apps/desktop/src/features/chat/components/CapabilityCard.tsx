@@ -1,3 +1,4 @@
+import { MCP_AUTH_MODE, MCP_OFFER_OUTCOME } from "@/lib/protocolValues/mcp";
 import { useState } from "react";
 import { useMutationState } from "@/hooks/useMutationState";
 import { MCP_SIGN_IN_ACTION, type McpServer } from "@arden-hq/protocol/mcp";
@@ -22,9 +23,12 @@ import {
   candidateAction,
   connectedCandidateTitle,
   presetConnectionState,
-  urlConnectionState
+  urlConnectionState,
+  CANDIDATE_CONNECTION_STATE
 } from "@/stores/mcp-connections";
 import { CORNER } from "@/components/layout/corners";
+import { CAPABILITY_CANDIDATE_KIND, CONNECTION_ARRIVAL_OUTCOME } from "@/lib/protocolValues/chat";
+
 export function CapabilityCard({
   toolCallId,
   proposal,
@@ -58,8 +62,8 @@ export function CapabilityCard({
       liveTitle ??
       proposal.candidates.map((candidate) => candidate.title).join(", ");
     let chosen = liveTitle;
-    if (record?.outcome === "connected") chosen = title;
-    if (answer?.outcome === "connected") chosen = answer.server;
+    if (record?.outcome === MCP_OFFER_OUTCOME.connected) chosen = title;
+    if (answer?.outcome === CONNECTION_ARRIVAL_OUTCOME.connected) chosen = answer.server;
     return (
       <OfferedCard
         proposal={proposal}
@@ -82,9 +86,9 @@ export function CapabilityCard({
   const openIntegrations = () => openPanel({ panel: "settings", tab: "integrations" });
   const choice = (candidate: CapabilityCandidate) => {
     switch (candidate.kind) {
-      case "mcp_preset":
+      case CAPABILITY_CANDIDATE_KIND.mcpPreset:
         return <PresetChoice candidate={candidate} servers={servers} connect={connect} />;
-      case "mcp_custom":
+      case CAPABILITY_CANDIDATE_KIND.mcpCustom:
         return (
           <CustomChoice
             candidate={candidate}
@@ -138,7 +142,7 @@ function OfferedCard({
   return (
     <SettledCard fresh={fresh}>
       <SettledCardSection>
-        {outcome === "expired" && (
+        {outcome === MCP_OFFER_OUTCOME.expired && (
           <SettledCardPart kind="note">
             <p className="ask-fold__note">Offer expired</p>
           </SettledCardPart>
@@ -158,7 +162,7 @@ function OfferedCard({
               label: candidate.title,
               chosen: candidate.title === chosen
             })),
-            { label: "Not now", chosen: outcome === "declined" }
+            { label: "Not now", chosen: outcome === MCP_OFFER_OUTCOME.declined }
           ]}
         />
       </SettledCardSection>
@@ -186,8 +190,8 @@ function PresetChoice({
   };
 
   return (
-    <button
-      type="button"
+    <Button
+      variant="bare"
       className="board-capability__choice"
       {...CORNER.fill}
       data-state={state}
@@ -207,7 +211,7 @@ function PresetChoice({
         {connecting ? "Opening…" : action.label}
         {action.interactive && !connecting && <ChevronRight size={ICON.XS} aria-hidden />}
       </span>
-    </button>
+    </Button>
   );
 }
 
@@ -227,7 +231,8 @@ function CustomChoice({
   const { busy: connecting, run } = useMutationState();
   const url = splitUrl(candidate.url);
   const state = urlConnectionState(servers, candidate.url);
-  const connectLabel = state === "needs_auth" ? MCP_SIGN_IN_ACTION : "Connect";
+  const connectLabel =
+    state === CANDIDATE_CONNECTION_STATE.needsAuth ? MCP_SIGN_IN_ACTION : "Connect";
 
   const start = async (auth: "oauth" | "none") => {
     await run(async () => {
@@ -256,7 +261,7 @@ function CustomChoice({
             Not now
           </Button>
         )}
-        {candidate.auth === "headers" ? (
+        {candidate.auth === MCP_AUTH_MODE.headers ? (
           <Button size="sm" onClick={onOpen}>
             Add in Settings
           </Button>
@@ -265,7 +270,7 @@ function CustomChoice({
             size="sm"
             variant="primary"
             disabled={connecting}
-            onClick={() => void start(candidate.auth === "none" ? "none" : "oauth")}
+            onClick={() => void start(candidate.auth === MCP_AUTH_MODE.none ? "none" : "oauth")}
           >
             {connecting ? "Opening…" : connectLabel}
           </Button>

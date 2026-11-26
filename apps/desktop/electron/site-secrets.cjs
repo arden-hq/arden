@@ -69,8 +69,6 @@ function secretValue(value) {
 }
 
 /**
- * The sign-in name typed with a password. It is not secret, so the list returns it.
- * Blank means none; anything else that is not one line of text is refused.
  * @param {unknown} value
  * @returns {string | undefined | null} the user name, undefined for none, null when not valid
  */
@@ -159,11 +157,6 @@ function createSiteSecrets({ vault }) {
   }
 
   /**
-   * Saves a password, or changes a saved one. Without a value, the saved value stays as it is
-   * and only the user name changes; that needs a saved password to change. Without a user name
-   * the saved one stays; an empty one removes it. With `onlyNew` (a password added by hand),
-   * a site that already has a secret under that name keeps it, and the answer is "exists";
-   * without it (the agent's card asking again), a new value replaces the saved one.
    * @param {{ origin: unknown, name: unknown, value?: unknown, userName?: unknown, onlyNew?: unknown }} input
    * @returns {Promise<"saved" | "exists">}
    */
@@ -202,7 +195,6 @@ function createSiteSecrets({ vault }) {
               nextUser,
               new Date().toISOString()
             );
-      // A changed password keeps its place in the list; a new one goes last.
       const written =
         current === undefined
           ? [...kept, next]
@@ -278,8 +270,6 @@ function createSiteSecrets({ vault }) {
   }
 
   /**
-   * One saved password, by its exact site and name. Main process only: the owner asked to see it
-   * in Settings.
    * @param {{ origin: unknown, name: unknown }} input
    * @returns {Promise<string | undefined>}
    */
@@ -297,9 +287,6 @@ function createSiteSecrets({ vault }) {
 }
 
 /**
- * Where any of the secrets appears in the text: sorted [start, end) ranges, overlaps merged.
- * The one search behind every scrub: the browser's after Arden types a password, and the
- * engine's over what the model reads (`vault-host.cjs`).
  * @param {string} text
  * @param {readonly string[]} secrets
  * @returns {[number, number][]}

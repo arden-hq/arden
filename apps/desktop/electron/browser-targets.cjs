@@ -1,4 +1,5 @@
 const { isRecord } = require("./unknown.cjs");
+const { TARGET_KIND } = require("./browser-tool-act-request.cjs");
 
 /** @typedef {import("./browser-tool-act-request.cjs").BrowserTarget} BrowserTarget */
 /** @typedef {Exclude<BrowserTarget["kind"], undefined>} TargetKind */
@@ -17,7 +18,7 @@ function record(value) {
  */
 function targetArgs(target, action, values = []) {
   if (target.nodeRef !== undefined) return { command: action, args: [target.nodeRef, ...values] };
-  if (target.kind === "role") {
+  if (target.kind === TARGET_KIND.role) {
     const args = ["role", target.value, action, ...values];
     if (target.name) args.push("--name", target.name);
     if (target.exact) args.push("--exact");
@@ -28,7 +29,6 @@ function targetArgs(target, action, values = []) {
   return { command: "find", args };
 }
 
-/** agent-browser's own report that a target named no element: nothing reached the page. */
 const TARGET_MISS = /^(?:No element found\b|Unknown ref:|\d+ elements have role\b)/u;
 
 /**

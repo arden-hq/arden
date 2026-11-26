@@ -9,6 +9,7 @@ import { MarkdownContent } from "@/components/ui/MarkdownContent";
 import { createReferenceBlocks } from "@/components/ui/streamingReferenceBlocks";
 import { healStreamingTail } from "@/components/ui/streamingMarkdownTail";
 import { FenceTail } from "@/components/ui/markdownFences";
+import { ROOT_CONTENT_TYPE } from "@/lib/protocolValues/misc";
 
 interface StreamingMarkdownProps {
   readonly components: Components;
@@ -96,7 +97,11 @@ function createStreamingSplitter(processor: MarkdownProcessor) {
       const probe = table.header + source.slice(table.prefix.length);
       const syntax = processor.parse(probe);
       const node = syntax.children[0];
-      if (syntax.children.length === 1 && node?.type === "table" && node.children.length > 1) {
+      if (
+        syntax.children.length === 1 &&
+        node?.type === ROOT_CONTENT_TYPE.table &&
+        node.children.length > 1
+      ) {
         const lastRow = node.children.at(-1)?.position?.start.offset;
         if (lastRow !== undefined) {
           table = {
@@ -190,7 +195,7 @@ function splitStreamingBlocks(
     });
   }
   const last = syntax.children.at(-1);
-  if (last?.type === "table" && last.children.length > 1) {
+  if (last?.type === ROOT_CONTENT_TYPE.table && last.children.length > 1) {
     const tableStart = last.position?.start.offset;
     const rowStart = last.children.at(-1)?.position?.start.offset;
     const headerEnd = source.indexOf("\n", last.children[0]?.position?.end.offset ?? source.length);

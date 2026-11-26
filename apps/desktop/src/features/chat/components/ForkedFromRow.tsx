@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/Button";
 import { useStore } from "@/stores";
 import { selectSettledSession } from "@/stores/session-sets";
 import { navigateToSession } from "@/actions/navigation";
@@ -16,15 +17,15 @@ export function ForkedFromRow(): React.JSX.Element | null {
       <span className="board-chat__forked-text">
         Continues <em>{forkedParentName(sessions, parentId)}</em> from {forkClockTime(fork.at)}
       </span>
-      <button
-        type="button"
+      <Button
+        variant="bare"
         className="board-chat__forked-jump"
         onClick={() =>
           void navigateToSession(parentId, { around: fork.turn_id, focusMessageId: fork.turn_id })
         }
       >
         Open there
-      </button>
+      </Button>
     </div>
   );
 }

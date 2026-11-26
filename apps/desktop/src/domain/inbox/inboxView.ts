@@ -16,6 +16,8 @@ import { ticketLabel } from "@/lib/format/ticket";
 import { toolTitle } from "@/domain/activity/toolTitle";
 import { resetPhrase, windowName } from "@/lib/planLimits";
 import { quoted } from "@arden-hq/std/count";
+import { INBOX_ITEM_SOURCE, INBOX_PLAN_LIMIT_ITEM_LEVEL } from "@/lib/protocolValues/inbox";
+import { RUN_APPROVAL_KIND } from "@/lib/protocolValues/runs";
 
 function isNeededFromYou(item: InboxItem): boolean {
   return item.counted;
@@ -31,7 +33,7 @@ export function groupsFor(view: InboxView): InboxGroup[] {
 }
 
 function isFailure(item: InboxItem): boolean {
-  return item.source === "failure";
+  return item.source === INBOX_ITEM_SOURCE.failure;
 }
 
 export function failuresOf(view: InboxView): InboxView {
@@ -64,7 +66,7 @@ function keepOnly(view: InboxView, keep: (item: InboxItem) => boolean): InboxVie
 export function approvalsOf(view: InboxView): InboxApprovalItem[] {
   return view.groups
     .flatMap((group) => group.items)
-    .filter((item): item is InboxApprovalItem => item.source === "approval")
+    .filter((item): item is InboxApprovalItem => item.source === INBOX_ITEM_SOURCE.approval)
     .sort((left, right) => right.at.localeCompare(left.at));
 }
 
@@ -72,17 +74,17 @@ export type InboxRowKind = "question" | "approval" | "blocked" | "failure" | "in
 
 export function rowKind(item: InboxItem): InboxRowKind {
   switch (item.source) {
-    case "question":
+    case INBOX_ITEM_SOURCE.question:
       return "question";
-    case "approval":
+    case INBOX_ITEM_SOURCE.approval:
       return "approval";
-    case "blocked_task":
+    case INBOX_ITEM_SOURCE.blockedTask:
       return "blocked";
-    case "failure":
+    case INBOX_ITEM_SOURCE.failure:
       return "failure";
-    case "incident":
+    case INBOX_ITEM_SOURCE.incident:
       return "incident";
-    case "plan_limit":
+    case INBOX_ITEM_SOURCE.planLimit:
       return "limit";
   }
 }
@@ -138,20 +140,14 @@ const CONNECTION_VERB: Record<ConnectionState, string> = {
 function approvalFallbackTitle(item: InboxApprovalItem): string {
   const subject = oneLine(item.subject ?? "");
   if (!subject) return `${DECISION_WORD.allow} ${quoted(toolTitle(item.tool_name))}?`;
-  if (item.kind === "integration_connection" && isConnectionState(item.reason)) {
+  if (item.kind === RUN_APPROVAL_KIND.integrationConnection && isConnectionState(item.reason)) {
     return `${CONNECTION_VERB[item.reason]} ${subject}`;
   }
   return subject;
 }
 
 function isConnectionState(value: string | null): value is ConnectionState {
-  return (
-    value === "not_configured" ||
-    value === "disabled" ||
-    value === "auth_required" ||
-    value === "scope_required" ||
-    value === "degraded"
-  );
+  return value !== null && Object.hasOwn(CONNECTION_VERB, value);
 }
 
 function blockedTitle(item: InboxBlockedTaskItem): string {
@@ -226,28 +222,28 @@ function approvalTitle(item: InboxApprovalItem): string {
 function planLimitTitle(item: InboxPlanLimitItem): string {
   const resets = resetPhrase(item.resets_at, Date.parse(item.at));
   switch (item.level) {
-    case "background":
+    case INBOX_PLAN_LIMIT_ITEM_LEVEL.background:
       return `Background work paused at ${item.limit_percent}%, resumes ${resets}`;
-    case "arden":
+    case INBOX_PLAN_LIMIT_ITEM_LEVEL.arden:
       return `Paused at ${item.limit_percent}%, resumes ${resets}`;
-    case "used_up":
+    case INBOX_PLAN_LIMIT_ITEM_LEVEL.usedUp:
       return `Codex limit used up, resumes ${resets}`;
   }
 }
 
 export function rowTitle(item: InboxItem): string {
   switch (item.source) {
-    case "question":
+    case INBOX_ITEM_SOURCE.question:
       return oneLine(item.question.content.prompt);
-    case "blocked_task":
+    case INBOX_ITEM_SOURCE.blockedTask:
       return blockedTitle(item);
-    case "approval":
+    case INBOX_ITEM_SOURCE.approval:
       return approvalTitle(item);
-    case "failure":
+    case INBOX_ITEM_SOURCE.failure:
       return failureTitle(item.cause);
-    case "incident":
+    case INBOX_ITEM_SOURCE.incident:
       return oneLine(item.summary);
-    case "plan_limit":
+    case INBOX_ITEM_SOURCE.planLimit:
       return planLimitTitle(item);
   }
 }
@@ -270,7 +266,7 @@ function runCountLabel(count: number): string {
 
 export function rowMeta(item: InboxItem, lookup: InboxLookup = EMPTY_LOOKUP): InboxMetaPart[] {
   switch (item.source) {
-    case "question": {
+    case INBOX_ITEM_SOURCE.question: {
       const sessionId = item.question.destination_session_id;
       return [
         {
@@ -279,9 +275,9 @@ export function rowMeta(item: InboxItem, lookup: InboxLookup = EMPTY_LOOKUP): In
         }
       ];
     }
-    case "blocked_task":
+    case INBOX_ITEM_SOURCE.blockedTask:
       return [{ text: ticketLabel(item.space_title, item.seq), mono: true }];
-    case "approval": {
+    case INBOX_ITEM_SOURCE.approval: {
       const where = approvalWhere(item, lookup);
       const argument = oneLine(item.presentation?.fields[0]?.value ?? "");
       const mono = argument.length > 0 && !/\s/.test(argument);
@@ -290,17 +286,17 @@ export function rowMeta(item: InboxItem, lookup: InboxLookup = EMPTY_LOOKUP): In
         ...(argument && item.presentation?.title ? [{ text: argument, mono }] : [])
       ];
     }
-    case "failure":
+    case INBOX_ITEM_SOURCE.failure:
       return [
         { text: failureWhere(item, lookup), mono: false },
         ...(item.run_count > 1 ? [{ text: runCountLabel(item.run_count), mono: false }] : [])
       ];
-    case "incident":
+    case INBOX_ITEM_SOURCE.incident:
       return [
         { text: "Delivery", mono: false },
         { text: item.delivery_id, mono: true }
       ];
-    case "plan_limit":
+    case INBOX_ITEM_SOURCE.planLimit:
       return [
         { text: `Codex ${windowName(item)}`, mono: false },
         { text: `${Math.round(item.used_percent)}% used`, mono: false }

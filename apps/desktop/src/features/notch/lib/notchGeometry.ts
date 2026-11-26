@@ -1,7 +1,6 @@
 import { isRecord } from "@arden-hq/std/json";
 import type { NotchGeometry } from "@/components/layout/NotchShape";
 
-/** What main sends on `notch:geometry`; undefined for anything else. */
 export function parseNotchGeometry(value: unknown): NotchGeometry | undefined {
   if (!isRecord(value)) return undefined;
   const { notchWidth, notchHeight } = value;

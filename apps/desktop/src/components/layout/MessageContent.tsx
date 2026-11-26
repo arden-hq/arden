@@ -20,16 +20,13 @@ export function Bubble({
   kind,
   children
 }: {
-  readonly kind:
-    | "user"
-    | "assistant"
-    | "task-request"
-    | "peek-steer"
-    | "peek-brief"
-    | "peek-answer";
+  readonly kind: BubbleKind;
   readonly children: ReactNode;
 }): ReactNode {
-  const compact = kind === "peek-steer" || kind === "peek-brief" || kind === "peek-answer";
+  const compact =
+    kind === BUBBLE_KIND.peekSteer ||
+    kind === BUBBLE_KIND.peekBrief ||
+    kind === BUBBLE_KIND.peekAnswer;
   return (
     <div
       data-column="card"
@@ -37,16 +34,26 @@ export function Bubble({
       className={clsx(
         "layout-message-bubble",
         !compact && "surface-panel text-left break-words",
-        kind === "assistant" || kind === "peek-answer"
+        kind === BUBBLE_KIND.assistant || kind === BUBBLE_KIND.peekAnswer
           ? "board-assistant__bubble"
           : "board-user__bubble",
-        !compact && kind !== "assistant" && "text-ink"
+        !compact && kind !== BUBBLE_KIND.assistant && "text-ink"
       )}
     >
       {children}
     </div>
   );
 }
+
+const BUBBLE_KIND = {
+  user: "user",
+  assistant: "assistant",
+  taskRequest: "task-request",
+  peekSteer: "peek-steer",
+  peekBrief: "peek-brief",
+  peekAnswer: "peek-answer"
+} as const;
+type BubbleKind = (typeof BUBBLE_KIND)[keyof typeof BUBBLE_KIND];
 
 export function BubbleLabel({
   kind,

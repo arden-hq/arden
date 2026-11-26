@@ -1,12 +1,11 @@
 import { sessionById } from "@/stores/session-sets";
 import { serverConfigRemote, serverModelsRemote } from "@/stores/server-lists";
 import { useStore } from "@/stores/index";
-import { type Destination } from "@/domain/approval/automationApproval";
+import { DESTINATION_KIND, type Destination } from "@/domain/approval/automationApproval";
 import { pickModelName } from "@/components/domain/modelPickerOptions";
 import { isMentionableChat } from "@/domain/chat/sessionPresentation";
 import type { MenuEntry } from "@/lib/menu/model";
 
-const DESTINATION = { current: "current", own: "own", chat: "chat" } as const;
 const OFFERED_CHATS = 4;
 
 export function useDestinationEntries({
@@ -29,7 +28,7 @@ export function useDestinationEntries({
     .filter((session) => session.session_id !== here && isMentionableChat(session))
     .slice(0, OFFERED_CHATS);
   const offered =
-    requested.kind === DESTINATION.chat &&
+    requested.kind === DESTINATION_KIND.chat &&
     !others.some((session) => session.public_ref === requested.ref)
       ? [{ ref: requested.ref, name: requested.ref, space: undefined }]
       : [];
@@ -47,14 +46,14 @@ export function useDestinationEntries({
       id: "current",
       label: chatName ? `This chat, ${chatName}` : "This chat",
       hint: "Reports here; shares this chat’s action mode",
-      checked: current.kind === DESTINATION.current,
+      checked: current.kind === DESTINATION_KIND.current,
       run: () => onPick({ kind: "current" })
     },
     {
       id: "own",
       label: "Its own chat",
       hint: "A chat of its own under Automations",
-      checked: current.kind === DESTINATION.own,
+      checked: current.kind === DESTINATION_KIND.own,
       run: () => onPick({ kind: "own" })
     },
     ...rows.map((row) => ({
@@ -62,7 +61,7 @@ export function useDestinationEntries({
       label: row.name,
       suffix: row.space,
       hint: "Reports there; shares that chat’s action mode",
-      checked: current.kind === DESTINATION.chat && current.ref === row.ref,
+      checked: current.kind === DESTINATION_KIND.chat && current.ref === row.ref,
       run: () => onPick({ kind: "chat", ref: row.ref })
     }))
   ];

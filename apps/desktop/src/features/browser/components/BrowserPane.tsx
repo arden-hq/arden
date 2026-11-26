@@ -1,3 +1,4 @@
+import { TOOLBAR_CHROME } from "@/components/ui/ToolbarValues";
 import { useOncePerFrame } from "@/lib/react/useFrames";
 import type { MenuEntry } from "@/lib/menu/model";
 import { Toolbar } from "@/components/ui/Toolbar";
@@ -43,6 +44,7 @@ import { useEventListener } from "@/lib/react/useEventListener";
 import { useAfterLayout, useMutationObserver, useResizeObserver } from "@/lib/react/observeLayout";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
+import { BROWSER_TAB_OWNERSHIP } from "@/lib/desktop/bridgeValues";
 
 function selectedTab(state: BrowserState): BrowserTab | null {
   return state.tabs.find((tab) => tab.selected) ?? state.tabs[0] ?? null;
@@ -154,11 +156,15 @@ export function BrowserPane({
 
   const toggleOwnership = () => {
     if (!tab) return;
-    void browserBridge().setOwnership(tab.tab_ref, tab.ownership === "agent" ? "user" : "agent");
+    void browserBridge().setOwnership(
+      tab.tab_ref,
+      tab.ownership === BROWSER_TAB_OWNERSHIP.agent ? "user" : "agent"
+    );
   };
 
   if (!tab) return null;
-  const takeoverLabel = tab.ownership === "user" ? "Resume agent" : "Take control";
+  const takeoverLabel =
+    tab.ownership === BROWSER_TAB_OWNERSHIP.user ? "Resume agent" : "Take control";
   const fitPage = () => onAutoScaleChange(!autoScale);
   const showProcedures = () => setProceduresOpen(true);
   const newTab = () => void openTabForTyping({ profile_ref: tab.profile_ref });
@@ -189,7 +195,7 @@ export function BrowserPane({
         data-sidebar-dock={sidebarDock}
         data-ownership={tab.ownership}
       >
-        <Toolbar label="Browser" chrome="browser" arrows className="browser-pane__chrome">
+        <Toolbar label="Browser" chrome={TOOLBAR_CHROME.browser} arrows>
           <div className="browser-pane__nav arden-icon-row">
             <Button
               iconOnly
@@ -269,7 +275,7 @@ export function BrowserPane({
               size="sm"
               textRole="toolbar"
               leadingIcon={<UserAdd01 aria-hidden size={ICON.XS} />}
-              active={tab.ownership === "user"}
+              active={tab.ownership === BROWSER_TAB_OWNERSHIP.user}
               aria-label={takeoverLabel}
               title={takeoverLabel}
               onClick={toggleOwnership}
@@ -361,8 +367,6 @@ export function BrowserPane({
           </div>
         </div>
       </aside>
-      {/* Outside the pane: the page's native view draws over every DOM node in
-        the pane, so the strip rides the gap beside it instead. */}
       {!expanded && <RightPanelResizeHandle />}
     </>
   );

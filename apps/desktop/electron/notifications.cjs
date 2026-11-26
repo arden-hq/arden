@@ -37,7 +37,6 @@ function parseNotification(value) {
  * }} options
  */
 function createNotifications({ Notification, getMainWindow }) {
-  /** Shown notifications stay referenced until closed, or macOS may drop their click. */
   const shown = new Set();
 
   let warnedFailure = false;
@@ -66,8 +65,6 @@ function createNotifications({ Notification, getMainWindow }) {
             });
           });
           native.on("close", () => shown.delete(native));
-          // macOS refuses notifications from an unsigned app (UNErrorDomain 1); say so once
-          // instead of failing silently. `bun run dev` signs the dev Electron for this.
           native.on("failed", (_event, error) => {
             shown.delete(native);
             if (warnedFailure) return;

@@ -5,7 +5,8 @@ import {
   type SessionSyncInput,
   type SessionSyncReducer,
   type SessionSyncResumeMode,
-  type SessionSyncState
+  type SessionSyncState,
+  SESSION_SYNC_STATE_PHASE
 } from "@/session-sync/stateMachineTypes";
 import { toError } from "@arden-hq/std/errors";
 import { after, type Cancel } from "@/lib/dom/schedule";
@@ -76,7 +77,7 @@ export class SessionSyncRegistry<Content, Event> {
         released = true;
         entry.sync.dispatch({ type: "observer_released", sessionId });
         const state = entry.sync.getSnapshot();
-        if (state.phase !== "closed" || state.observerCount !== 0) return;
+        if (state.phase !== SESSION_SYNC_STATE_PHASE.closed || state.observerCount !== 0) return;
         if (this.#entries.get(sessionId) !== entry) return;
         this.#lastGenerationBySession.set(sessionId, state.generation);
         this.#entries.delete(sessionId);

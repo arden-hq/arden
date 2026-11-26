@@ -1,15 +1,7 @@
-import { ListRow } from "@/components/ui/ListRow";
-import { Toolbar } from "@/components/ui/Toolbar";
-import {
-  contextParts,
-  type ContextExperimentReport,
-  type ContextRun,
-  type ContextSelection
-} from "@arden-hq/protocol/context";
-import { getContextExperiments, setContextSelection } from "@/api/contextExperiments";
+import { type ContextRun } from "@arden-hq/protocol/context";
+import { getContextExperiments } from "@/api/contextExperiments";
 import { SectionGroup, Section, Stack, FactSummary } from "@/components/layout/Layout";
 import { Disclosure } from "@/components/ui/Disclosure";
-import { Checkbox } from "@/components/ui/Checkbox";
 import { Fact, FactList } from "@/components/ui/FactList";
 import { CodeWell } from "@/components/ui/CodeWell";
 import { useMemo, useRef, useState, type ReactNode } from "react";
@@ -20,7 +12,12 @@ import { getSessionUsageApi } from "@/api/usage";
 import { Button } from "@/components/ui/Button";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { runEventRows } from "@/features/inspect/lib/runEvents";
-import { turnUsage, type TurnCall, type TurnUsage } from "@/features/inspect/lib/turnUsage";
+import {
+  turnUsage,
+  type TurnCall,
+  type TurnUsage,
+  TURN_CALL_STATE
+} from "@/features/inspect/lib/turnUsage";
 import { formatDurationFine } from "@arden-hq/std/time";
 import { useCachedRead } from "@/hooks/useCachedRead";
 import { useThrottledRun } from "@/lib/react/useTimeout";
@@ -28,9 +25,11 @@ import { useMutationState } from "@/hooks/useMutationState";
 import { compactCount } from "@arden-hq/std/count";
 import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores";
-import type { DeveloperView } from "@/features/inspect/lib/developer";
+import { type DeveloperView, DEVELOPER_VIEW } from "@/features/inspect/lib/developer";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { useOnMount } from "@/lib/react/useOnMount";
+import { ContextControls, ContextTiming } from "@/features/inspect/components/ContextControls";
 
 const RUN_LIMIT = 10;
 const LIVE_GAP_MS = 2000;
@@ -66,7 +65,7 @@ export function TurnUsageSection({
   return (
     <>
       {read.error !== null && <InlineError>{read.error.message}</InlineError>}
-      <SectionGroup hidden={view !== "controls"}>
+      <SectionGroup hidden={view !== DEVELOPER_VIEW.controls}>
         {controls}
         {sessionId === null && <p className="developer-hint">Open a chat for context controls.</p>}
         {experiments && (
@@ -77,7 +76,7 @@ export function TurnUsageSection({
           />
         )}
       </SectionGroup>
-      <SectionGroup hidden={view !== "turns"}>
+      <SectionGroup hidden={view !== DEVELOPER_VIEW.turns}>
         <Section
           label="Turns"
           variant="plain"
@@ -203,7 +202,7 @@ function TurnBlock({
           <p className="developer-hint">Call time runs from admission to response.</p>
           <FactList>
             {turn.calls.map((call, index) =>
-              call.state === "answered" && call.contextWindow !== undefined ? (
+              call.state === TURN_CALL_STATE.answered && call.contextWindow !== undefined ? (
                 <Fact key={index} label={`Call ${index + 1} context`}>
                   {compactCount(call.input)}/{compactCount(call.contextWindow)}
                 </Fact>
@@ -224,12 +223,12 @@ function TurnBlock({
 }
 
 function CallRow({ label, call }: { label: string; call: TurnCall }) {
-  if (call.state !== "answered") {
+  if (call.state !== TURN_CALL_STATE.answered) {
     return (
       <tr>
         <td>{label}</td>
         <td className="developer-num" colSpan={4}>
-          {call.state === "waiting" ? "Waiting" : "No response"}
+          {call.state === TURN_CALL_STATE.waiting ? "Waiting" : "No response"}
         </td>
       </tr>
     );
@@ -330,7 +329,7 @@ function RunEvents({ runId, startedAt }: { runId: string; startedAt: string }) {
 
   const rows = pages === undefined ? [] : runEventRows(pages.events, startedAt);
   return (
-    <EdgeScroll className="developer-events" role="group" aria-label="Run events">
+    <EdgeScroll look={EDGE_SCROLL_LOOK.events} role="group" aria-label="Run events">
       {(first.error !== null || moreError !== null) && (
         <InlineError>{moreError ?? first.error?.message}</InlineError>
       )}
@@ -342,8 +341,8 @@ function RunEvents({ runId, startedAt }: { runId: string; startedAt: string }) {
       )}
       {rows.map((row) => (
         <div key={row.firstSequence}>
-          <button
-            type="button"
+          <Button
+            variant="bare"
             className="developer-event"
             aria-expanded={expanded === row.firstSequence}
             onClick={() =>
@@ -356,7 +355,7 @@ function RunEvents({ runId, startedAt }: { runId: string; startedAt: string }) {
             </span>
             {row.count > 1 && <span className="developer-num">{`×${row.count}`}</span>}
             <span className="developer-num">{formatDurationFine(row.offsetMs)}</span>
-          </button>
+          </Button>
           {expanded === row.firstSequence && (
             <CodeWell padded={false}>{JSON.stringify(row.first, null, 2)}</CodeWell>
           )}
@@ -373,143 +372,5 @@ function RunEvents({ runId, startedAt }: { runId: string; startedAt: string }) {
         </Button>
       )}
     </EdgeScroll>
-  );
-}
-
-function ContextControls({
-  report,
-  onSaved
-}: {
-  report: ContextExperimentReport;
-  onSaved: () => Promise<boolean>;
-}) {
-  const { busy: pending, error, run } = useMutationState();
-  const save = async (selection: ContextSelection) => {
-    if (pending) return;
-    await run(async () => {
-      await setContextSelection(report.sessionId, selection);
-      await onSaved();
-    });
-  };
-  return (
-    <Section label="Context" meta="This chat" variant="plain">
-      <Stack>
-        <p className="developer-hint">Optional preparation for the next turn</p>
-        <Stack gap="xs">
-          {contextParts.map((part) => (
-            <ListRow
-              key={part.key}
-              as="label"
-              hang
-              wrap
-              label={part.label}
-              end={{
-                kind: "switch",
-                node: (
-                  <Checkbox
-                    aria-label={part.label}
-                    checked={report.selection[part.key]}
-                    disabled={pending}
-                    onChange={(value) => void save({ ...report.selection, [part.key]: value })}
-                  />
-                )
-              }}
-            />
-          ))}
-        </Stack>
-        <Toolbar align="text" label="Context actions">
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={pending}
-            onClick={() =>
-              void save({
-                memory: false,
-                space: false,
-                threads: false,
-                answers: false,
-                skills: false,
-                cliTools: false
-              })
-            }
-          >
-            Skip optional preparation
-          </Button>
-        </Toolbar>
-        <p className="developer-hint">
-          History, permissions and task instructions stay. Choices reset when the server restarts.
-        </p>
-        {error && <InlineError>{error}</InlineError>}
-      </Stack>
-    </Section>
-  );
-}
-
-function ContextTiming({ run }: { run: ContextRun | undefined }) {
-  if (!run) return <p className="developer-hint">No live timings retained for this run.</p>;
-  const samples = [...new Set(run.phases.map((phase) => phase.sampleId))];
-  return (
-    <Stack>
-      {samples.map((id, index) => {
-        const phases = run.phases.filter((phase) => phase.sampleId === id);
-        const provider = phases.find((phase) => phase.phase === "provider");
-        const preparation = phases.find((phase) => phase.phase === "preparation");
-        return (
-          <Section
-            key={id}
-            label={`Request ${index + 1}`}
-            variant="plain"
-            foot="First text is part of provider total."
-          >
-            <FactList layout="spread">
-              <Fact label="Preparation">
-                {preparation ? formatDurationFine(preparation.durationMs) : "Pending"}
-              </Fact>
-              <Fact label="Provider → text">
-                {provider?.firstTextMs == null
-                  ? "No text measured"
-                  : formatDurationFine(provider.firstTextMs)}
-              </Fact>
-              <Fact label="Provider total">
-                {provider ? formatDurationFine(provider.durationMs) : "Pending"}
-              </Fact>
-            </FactList>
-            <Disclosure label="All phases">
-              <FactList>
-                {phases.map((phase, i) => (
-                  <Fact key={i} label={phase.phase}>
-                    {formatDurationFine(phase.durationMs)}, {phase.outcome}
-                  </Fact>
-                ))}
-              </FactList>
-            </Disclosure>
-          </Section>
-        );
-      })}
-      <Disclosure label="Context used + lookup times">
-        <FactList>
-          {contextParts.map((part) => {
-            const stages = run.stages.filter((stage) => stage.part === part.key);
-            const duration = stages.reduce((sum, stage) => sum + stage.durationMs, 0);
-            let value = "Off";
-            if (run.selection[part.key]) {
-              value = stages.length === 0 ? "Pending" : formatDurationFine(duration);
-              if (stages.some((stage) => stage.outcome === "failed")) value += ", failed";
-            }
-            return (
-              <Fact key={part.key} label={part.label}>
-                {value}
-              </Fact>
-            );
-          })}
-        </FactList>
-        <p className="developer-hint">
-          Lookup times accumulate across preparations, including empty results and recovery
-          fallbacks. Enabled does not guarantee context was found. Compaction is inside preparation.
-          Provider time includes network, reasoning and generation; it is not screen latency.
-          Timings appear when each phase ends.
-        </p>
-      </Disclosure>
-    </Stack>
   );
 }

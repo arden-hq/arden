@@ -8,7 +8,7 @@ function labelText(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
   if (
     node instanceof HTMLElement &&
-    (node.dataset.leaving !== undefined || node.getAttribute("aria-hidden") === "true")
+    (node.dataset.leaving !== undefined || node.getAttribute("aria-hidden") === String(true))
   )
     return "";
   let out = "";

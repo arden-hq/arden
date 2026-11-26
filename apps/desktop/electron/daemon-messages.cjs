@@ -1,7 +1,19 @@
 const { errorText, isRecord } = require("./unknown.cjs");
 const { cutText } = require("./vendor/std.cjs");
+const { DAEMON_MESSAGE_TYPE } = require("./daemon-message-values.cjs");
 
-const STARTUP_PHASE = Object.freeze({ schemaConversionStarted: "schema_conversion_started" });
+const STARTUP_PHASE = Object.freeze({
+  schemaConversionStarted: "schema_conversion_started",
+  schemaMigration: "schema_migration",
+  httpReady: "http_ready"
+});
+const OPERATIONAL_EVENT_CODE = Object.freeze({
+  deliveryUnroutable: "delivery.unroutable",
+  deliveryRetryScheduled: "delivery.retry_scheduled",
+  deliveryRerouted: "delivery.rerouted",
+  automationFiringDeferred: "automation.firing_deferred",
+  storageSchemaDrift: "storage.schema_drift"
+});
 const STARTUP_PHASES = new Set([
   "server_open_started",
   "schema_conversion_started",
@@ -32,10 +44,6 @@ const STARTUP_PHASES = new Set([
 /** @typedef {import("@arden-hq/protocol/daemon").OperationalEventMessage} OperationalEventMessage */
 /** @type {Promise<(message: unknown) => OperationalEventMessage> | null} */
 let operationalDecoder = null;
-/** The protocol's own decoder, loaded the way main.cjs loads every protocol
- *  module. Never `import("effect")` here: the desktop's node_modules holds a
- *  second copy of `effect`, and a schema built on one instance decoded by
- *  another fails every ISO-date check (verified 2026-09-22). */
 function loadOperationalDecoder() {
   operationalDecoder ??= import("@arden-hq/protocol/daemon").then(
     (daemon) => daemon.daemonDecoders.operationalEventMessage
@@ -45,7 +53,7 @@ function loadOperationalDecoder() {
 
 /** @param {unknown} message */
 function isOperationalFrame(message) {
-  return isRecord(message) && message.type === "operational_event";
+  return isRecord(message) && message.type === DAEMON_MESSAGE_TYPE.operationalEvent;
 }
 
 /** @param {unknown} cause */
@@ -57,14 +65,14 @@ function decodeFailureDetail(cause) {
 /** @param {Record<string, unknown>} event */
 function operationalEventKey(event) {
   switch (event.code) {
-    case "delivery.unroutable":
+    case OPERATIONAL_EVENT_CODE.deliveryUnroutable:
       return `incident:${event.incidentId}`;
-    case "delivery.retry_scheduled":
-    case "delivery.rerouted":
+    case OPERATIONAL_EVENT_CODE.deliveryRetryScheduled:
+    case OPERATIONAL_EVENT_CODE.deliveryRerouted:
       return `${event.code}:${event.deliveryId}:${event.attempt}`;
-    case "automation.firing_deferred":
+    case OPERATIONAL_EVENT_CODE.automationFiringDeferred:
       return `queue:${event.queueId}:${event.nextAttemptAt}`;
-    case "storage.schema_drift":
+    case OPERATIONAL_EVENT_CODE.storageSchemaDrift:
       return `schema:${event.objectType}:${event.objectName}`;
     default:
       return null;
@@ -75,7 +83,7 @@ function operationalEventKey(event) {
 function daemonCredentialRequest(message) {
   if (
     !isRecord(message) ||
-    message.type !== "credential_request" ||
+    message.type !== DAEMON_MESSAGE_TYPE.credentialRequest ||
     typeof message.requestId !== "string" ||
     !/^[A-Za-z0-9_-]{1,128}$/.test(message.requestId) ||
     typeof message.forceRefresh !== "boolean"
@@ -86,7 +94,11 @@ function daemonCredentialRequest(message) {
 
 /** @param {unknown} message @returns {boolean | null} */
 function daemonKeepAwake(message) {
-  if (!isRecord(message) || message.type !== "keep_awake" || typeof message.hold !== "boolean")
+  if (
+    !isRecord(message) ||
+    message.type !== DAEMON_MESSAGE_TYPE.keepAwake ||
+    typeof message.hold !== "boolean"
+  )
     return null;
   return message.hold;
 }
@@ -96,7 +108,7 @@ function daemonKeepAwake(message) {
  * @returns {string | null}
  */
 function daemonLoginPath(message) {
-  if (!isRecord(message) || message.type !== "login_path") return null;
+  if (!isRecord(message) || message.type !== DAEMON_MESSAGE_TYPE.loginPath) return null;
   const { path } = message;
   if (typeof path !== "string" || path.length < 1 || path.length > 16_384) return null;
   if (/[\0\r\n]/.test(path)) return null;
@@ -119,7 +131,7 @@ function deliverHostSignal(message, { onKeepAwake, onLoginPath }) {
 function daemonStartupPhase(message) {
   if (
     !isRecord(message) ||
-    message.type !== "startup_phase" ||
+    message.type !== DAEMON_MESSAGE_TYPE.startupPhase ||
     typeof message.phase !== "string" ||
     !STARTUP_PHASES.has(message.phase) ||
     typeof message.elapsedMs !== "number" ||
@@ -129,7 +141,7 @@ function daemonStartupPhase(message) {
   )
     return null;
   const phase = { phase: message.phase, daemonElapsedMs: message.elapsedMs };
-  if (message.phase !== "schema_migration") return phase;
+  if (message.phase !== STARTUP_PHASE.schemaMigration) return phase;
   const migration = schemaMigration(message.migration);
   return migration === null ? null : { ...phase, migration };
 }
@@ -168,8 +180,12 @@ function daemonProviderChange(message) {
     !PROVIDER_ROUTE.test(message.route)
   )
     return null;
-  if (message.type === "provider_changed") return { ok: true, route: message.route };
-  if (message.type === "provider_change_failed" && typeof message.detail === "string")
+  if (message.type === DAEMON_MESSAGE_TYPE.providerChanged)
+    return { ok: true, route: message.route };
+  if (
+    message.type === DAEMON_MESSAGE_TYPE.providerChangeFailed &&
+    typeof message.detail === "string"
+  )
     return { ok: false, route: message.route, detail: decodeFailureDetail(message.detail) };
   return null;
 }

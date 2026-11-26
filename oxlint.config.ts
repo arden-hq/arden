@@ -5,10 +5,6 @@ import { markdownRendererImports, noRawInputField, pureUiImports } from "./apps/
 import { baselinedOverrides } from "./tooling/lint-plugin.mjs"
 import { exemptDirs, ownedBans, ownerFiles } from "./tooling/owned-behaviors.mjs"
 
-// oxlint overrides have no `ignores`: a block that excludes files is followed
-// by one that resets the rule for them. A later override replaces a rule's
-// options, so every `arden/restricted-syntax` list spreads `restricted`.
-
 const sources = "{js,mjs,cjs,ts,tsx,mts,cts}"
 const allFiles = `**/*.${sources}`
 const tsFiles = "**/*.{ts,tsx,mts,cts}"
@@ -149,25 +145,11 @@ const noInlineApiStatus = {
 }
 const desktopFailureRules = [noStatusWordsCopy, noInlineApiStatus]
 
-// React Compiler rules: the compiler skips any component it cannot prove
-// pure, so a violation is a component it may not memoize. Every rule of
-// eslint-plugin-react-hooks' recommended set, its warn-level ones as errors.
-// The plugin itself runs as a JS plugin (oxlint's native `react/*` port of the
-// compiler rules reports a different set), under `react-hooks-js` because
-// oxlint reserves `react-hooks` for its native rules.
-//
-// Beyond the recommended set: the categories the compiler also bails on but
-// the set leaves out. `todo` is syntax the compiler cannot lower yet (a
-// try/finally, `??=`), `hooks` a hook read as a value (`useStore.getState()`
-// in a component), `invariant` and `syntax` its internal and parse failures.
-// Each left a component shipping unmemoized, silently. The plugin bundles its
-// own compiler, which passes a few shapes the build's bails on (a value block
-// inside a try); apps/desktop/scripts/check-compiler.mjs runs the build's.
-const COMPILER_BAILOUTS = ["todo", "hooks", "invariant", "syntax"]
+const COMPILER_BAILOUTS_OUTSIDE_RECOMMENDED = ["todo", "hooks", "invariant", "syntax"]
 const reactHooksRules = Object.fromEntries(
   [
     ...Object.keys(reactHooks.configs.recommended.rules),
-    ...COMPILER_BAILOUTS.map((rule) => `react-hooks/${rule}`)
+    ...COMPILER_BAILOUTS_OUTSIDE_RECOMMENDED.map((rule) => `react-hooks/${rule}`)
   ].map((rule) => [rule.replace(/^react-hooks\//, "react-hooks-js/"), "error"])
 )
 
@@ -240,11 +222,6 @@ export default defineConfig({
       }
     },
     {
-      // Fast Refresh: a module that exports anything but components (a hook, a
-      // helper, a non-primitive constant) is invalidated whole on every edit, and
-      // Vite logs "Could not Fast Refresh". Components get their own files; the
-      // rest lives beside them in a .ts module. The icon exports are components
-      // made by defineIcon. Options: eslint-plugin-react-refresh's `vite` preset.
       files: ["apps/desktop/src/**/*.tsx"],
       plugins: ["react"],
       rules: {

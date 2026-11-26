@@ -23,7 +23,8 @@ import {
   mentionEntries,
   useChatTargetList,
   useCommandList,
-  type CommandEntry
+  type CommandEntry,
+  COMMAND_ENTRY_KIND
 } from "@/features/chat/lib/commands";
 import { PickerRow } from "@/components/ui/PickerRow";
 import {
@@ -35,8 +36,11 @@ import {
 } from "@/components/layout/ComposerPickerLayout";
 import { quoted } from "@arden-hq/std/count";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { useAfterLayout } from "@/lib/react/observeLayout";
+import { ENTITY_REFERENCE_KIND } from "@/lib/navigation/entityReferences";
+import { MENTION_TRIGGER } from "@/features/chat/lib/composerHelpers";
 
 const BUILTIN_ICONS: Record<string, ArdenIcon> = {
   help: HelpCircle,
@@ -50,12 +54,12 @@ const BUILTIN_ICONS: Record<string, ArdenIcon> = {
 };
 
 function iconFor(entry: CommandEntry): ArdenIcon {
-  if (entry.kind === "reference" && entry.reference)
+  if (entry.kind === COMMAND_ENTRY_KIND.reference && entry.reference)
     return DESTINATION_ICONS[
       (parseAppDestinationHref(entry.reference.href) ?? { kind: "home" }).kind
     ];
-  if (entry.kind === "builtin") return BUILTIN_ICONS[entry.name] ?? HelpCircle;
-  if (entry.kind === "chat") return MessageCircle;
+  if (entry.kind === COMMAND_ENTRY_KIND.builtin) return BUILTIN_ICONS[entry.name] ?? HelpCircle;
+  if (entry.kind === COMMAND_ENTRY_KIND.chat) return MessageCircle;
   return Sparkles;
 }
 
@@ -70,7 +74,7 @@ export function CommandPicker({
   referenceTargets?: CommandEntry[] | undefined;
   error?: string | undefined;
   query: string;
-  trigger: "/" | "@";
+  trigger: CommandPickerTrigger;
   onSelect: (entry: CommandEntry) => void;
   skillsOnly?: boolean | undefined;
 }): React.JSX.Element {
@@ -82,16 +86,18 @@ export function CommandPicker({
     return () => setOpen(false);
   });
   const all = useCommandList();
-  const chatTargets = useChatTargetList(trigger === "@" ? query : "");
+  const chatTargets = useChatTargetList(trigger === MENTION_TRIGGER.entity ? query : "");
   const filtered = useMemo(() => {
-    if (trigger === "@")
+    if (trigger === MENTION_TRIGGER.entity)
       return mentionEntries(
         referenceTargets,
-        filterCommands(all, query).filter((entry) => entry.kind === "skill"),
+        filterCommands(all, query).filter((entry) => entry.kind === COMMAND_ENTRY_KIND.skill),
         chatTargets
       );
     const matches = filterCommands(all, query);
-    return skillsOnly ? matches.filter((entry) => entry.kind === "skill") : matches;
+    return skillsOnly
+      ? matches.filter((entry) => entry.kind === COMMAND_ENTRY_KIND.skill)
+      : matches;
   }, [all, referenceTargets, chatTargets, query, skillsOnly, trigger]);
   const containerRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -103,18 +109,22 @@ export function CommandPicker({
       entries: filtered.filter(keep)
     });
     const isPlace = (entry: CommandEntry) =>
-      entry.kind === "reference" && entry.reference?.kind === "place";
+      entry.kind === COMMAND_ENTRY_KIND.reference &&
+      entry.reference?.kind === ENTITY_REFERENCE_KIND.place;
     const list =
-      trigger === "@"
+      trigger === MENTION_TRIGGER.entity
         ? [
-            cut("References", (entry) => entry.kind === "reference" && !isPlace(entry)),
-            cut("Skills", (entry) => entry.kind === "skill"),
+            cut(
+              "References",
+              (entry) => entry.kind === COMMAND_ENTRY_KIND.reference && !isPlace(entry)
+            ),
+            cut("Skills", (entry) => entry.kind === COMMAND_ENTRY_KIND.skill),
             cut("Places", isPlace),
-            cut("Chats", (entry) => entry.kind === "chat")
+            cut("Chats", (entry) => entry.kind === COMMAND_ENTRY_KIND.chat)
           ]
         : [
-            cut("Commands", (entry) => entry.kind === "builtin"),
-            cut("Skills", (entry) => entry.kind === "skill")
+            cut("Commands", (entry) => entry.kind === COMMAND_ENTRY_KIND.builtin),
+            cut("Skills", (entry) => entry.kind === COMMAND_ENTRY_KIND.skill)
           ];
     let startIndex = 0;
     return list
@@ -128,8 +138,6 @@ export function CommandPicker({
 
   const index = Math.min(Math.max(storedIndex, 0), Math.max(0, filtered.length - 1));
 
-  // A row the pointer picked is already under the pointer. Scrolling to it would
-  // slide the next row under the pointer and pick that one: the list runs away.
   const pointed = useRef(false);
   const point = (next: number) => {
     pointed.current = true;
@@ -148,7 +156,7 @@ export function CommandPicker({
 
   return (
     <ComposerPickerLayout ref={rootRef}>
-      <EdgeScroll ref={containerRef} className="composer-picker-scroll scroll-thin">
+      <EdgeScroll ref={containerRef} look={EDGE_SCROLL_LOOK.picker}>
         {sections.map((section) => (
           <Section
             key={section.title}
@@ -161,14 +169,15 @@ export function CommandPicker({
           />
         ))}
       </EdgeScroll>
-      {/* The one line under the list is a real reason the list is short. No
-          spinner and no "nothing matches": with nothing to pick the picker is
-          closed, and rows appear as their sources load. */}
-      {trigger === "@" && error && <ComposerPickerStatus>{error}</ComposerPickerStatus>}
+      {trigger === MENTION_TRIGGER.entity && error && (
+        <ComposerPickerStatus>{error}</ComposerPickerStatus>
+      )}
       <Footer active={active} trigger={trigger} />
     </ComposerPickerLayout>
   );
 }
+
+type CommandPickerTrigger = (typeof MENTION_TRIGGER)[keyof typeof MENTION_TRIGGER];
 
 function Section({
   title,
@@ -204,7 +213,8 @@ function Section({
             quiet
             lead={<Icon size={ICON.XS} />}
           >
-            {entry.kind === "chat" || entry.kind === "reference" ? (
+            {entry.kind === COMMAND_ENTRY_KIND.chat ||
+            entry.kind === COMMAND_ENTRY_KIND.reference ? (
               <span className="text-sm font-medium text-ink truncate min-w-0">{entry.name}</span>
             ) : (
               <span className="font-mono text-sm font-medium text-ink shrink-0">/{entry.name}</span>
@@ -240,12 +250,14 @@ export function PickerFooter({ action }: { action: string }): React.JSX.Element 
 }
 
 function entryKey(entry: CommandEntry): string | undefined {
-  if (entry.kind === "reference") return entry.reference?.href;
-  if (entry.kind === "chat") return `chat:${entry.session?.session_id}`;
+  if (entry.kind === COMMAND_ENTRY_KIND.reference) return entry.reference?.href;
+  if (entry.kind === COMMAND_ENTRY_KIND.chat) return `chat:${entry.session?.session_id}`;
   return `${entry.kind}:${entry.name}`;
 }
 
-function footerAction(active: CommandEntry, trigger: "/" | "@"): string {
-  if (trigger === "@") return `reference ${quoted(active.name)}`;
+type Trigger = (typeof MENTION_TRIGGER)[keyof typeof MENTION_TRIGGER];
+
+function footerAction(active: CommandEntry, trigger: Trigger): string {
+  if (trigger === MENTION_TRIGGER.entity) return `reference ${quoted(active.name)}`;
   return `run /${active.name}`;
 }

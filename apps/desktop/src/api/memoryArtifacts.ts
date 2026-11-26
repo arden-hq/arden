@@ -8,6 +8,7 @@ import {
   type MemoryArtifactSummariesResponse,
   type MemoryArtifactSummary
 } from "@/api/memoryArtifactTypes";
+import { WIKI_RESOURCE_STATE } from "@/lib/protocolValues/wiki";
 
 export const pageCache = new MemoryPageCache();
 
@@ -96,6 +97,8 @@ export function readSharedMemoryIndex(
   });
 }
 
+const DOT_SEGMENTS: ReadonlySet<string> = new Set([".", ".."]);
+
 function canonicalArtifactPath(path: string): string {
   const parts = path.split("/");
   if (
@@ -103,7 +106,7 @@ function canonicalArtifactPath(path: string): string {
     path.startsWith("/") ||
     path.includes("\\") ||
     /^[A-Za-z]:\//.test(path) ||
-    parts.some((part) => part === "" || part === "." || part === "..")
+    parts.some((part) => part === "" || DOT_SEGMENTS.has(part))
   ) {
     throw new Error("Invalid memory artifact path");
   }
@@ -141,7 +144,7 @@ function artifactSummary(page: WikiPageSummary): MemoryArtifactSummary {
     snippet: page.excerpt,
     summary,
     revision: page.version,
-    editable: page.resourceState === "active",
+    editable: page.resourceState === WIKI_RESOURCE_STATE.active,
     updatedAt: page.updatedAt,
     createdAt: page.createdAt,
     pageId: page.pageId,

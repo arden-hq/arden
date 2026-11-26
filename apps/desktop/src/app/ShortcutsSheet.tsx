@@ -15,7 +15,7 @@ export function ShortcutsSheet(): React.JSX.Element {
       closeLabel="Close keyboard shortcuts"
       compact
     >
-      <div className="mx-auto flex max-w-[34rem] flex-col gap-6">
+      <div className="mx-auto flex max-w-[var(--measure-sheet)] flex-col gap-6">
         {shortcutGroups().map(({ group, rows }) => (
           <section key={group} aria-label={group}>
             <h3 className="mb-2 text-xs text-muted">{group}</h3>

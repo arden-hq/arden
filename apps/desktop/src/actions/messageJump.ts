@@ -1,5 +1,8 @@
 import { useStore } from "@/stores";
-import type { MessageSourceFocus } from "@/domain/chat/messageSourceFocus";
+import {
+  type MessageSourceFocus,
+  MESSAGE_SOURCE_FOCUS_PHASE
+} from "@/domain/chat/messageSourceFocus";
 import { followChatTail } from "@/lib/navigation/chatLanding";
 import { after, type Cancel } from "@/lib/dom/schedule";
 
@@ -33,13 +36,13 @@ export function focusMessageInChat(
 
 export function readyMessageJump(focus: MessageSourceFocus): void {
   const current = useStore.getState().sourceFocus;
-  if (!sameJump(current, focus) || current?.phase !== "loading") return;
+  if (!sameJump(current, focus) || current?.phase !== MESSAGE_SOURCE_FOCUS_PHASE.loading) return;
   useStore.getState().setSourceFocus({ ...current, phase: "ready" });
 }
 
 export function completeMessageJump(focus: MessageSourceFocus): void {
   const current = useStore.getState().sourceFocus;
-  if (!sameJump(current, focus) || current?.phase !== "ready") return;
+  if (!sameJump(current, focus) || current?.phase !== MESSAGE_SOURCE_FOCUS_PHASE.ready) return;
   wash?.cancel();
   const settled = { ...current, phase: "settled" } as const;
   useStore.getState().setSourceFocus(settled);

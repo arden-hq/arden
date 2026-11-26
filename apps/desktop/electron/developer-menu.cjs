@@ -7,6 +7,17 @@ const path = require("node:path");
 const { ipcContract, defineHandlers } = require("./ipc-contract.cjs");
 const { errorText } = require("./unknown.cjs");
 const { installPerformanceAccess } = require("./performance-access.cjs");
+const { MENU_ROLE } = require("./menu-values.cjs");
+const { CDP_METHOD } = require("./cdp-values.cjs");
+
+const RECORDING_OWNER = Object.freeze({ menu: "menu", agent: "agent" });
+const RECORD_ACTION = Object.freeze({ start: "start", stop: "stop" });
+const DEVELOPER_COMMAND = Object.freeze({
+  fps: "fps",
+  record: "record",
+  save: "save",
+  devtools: "devtools"
+});
 
 /**
  * @param {import("electron").Menu} menu
@@ -73,7 +84,7 @@ function installDeveloperMenu({ getWindow, assertTrustedSender }) {
     try {
       if (!show) {
         if (fpsContents && !fpsContents.isDestroyed() && fpsContents.debugger.isAttached()) {
-          await fpsContents.debugger.sendCommand("Overlay.setShowFPSCounter", { show: false });
+          await fpsContents.debugger.sendCommand(CDP_METHOD.setShowFPSCounter, { show: false });
           fpsContents.debugger.detach();
         }
         fpsContents = undefined;
@@ -97,7 +108,7 @@ function installDeveloperMenu({ getWindow, assertTrustedSender }) {
       };
       target.debugger.once("detach", detached);
       target.once("destroyed", detached);
-      await target.debugger.sendCommand("Overlay.setShowFPSCounter", { show: true });
+      await target.debugger.sendCommand(CDP_METHOD.setShowFPSCounter, { show: true });
       fpsItem.checked = true;
     } catch (error) {
       if (fpsContents && !fpsContents.isDestroyed() && fpsContents.debugger.isAttached())
@@ -118,7 +129,6 @@ function installDeveloperMenu({ getWindow, assertTrustedSender }) {
     recordItem.enabled = !traceBusy;
     developerItem.label = recording ? "Developer — Recording" : "Developer";
     saveItem.enabled = Boolean(lastTrace) && !traceBusy && !recording;
-    // The bar may have been rebuilt around these items since (go-menu.cjs).
     Menu.setApplicationMenu(Menu.getApplicationMenu() ?? menu);
     publish();
   }
@@ -137,7 +147,7 @@ function installDeveloperMenu({ getWindow, assertTrustedSender }) {
   }
 
   /** @param {{ owner: "menu" | "agent", start: boolean, save?: boolean }} options */
-  async function changeRecording({ owner, start, save = owner === "menu" }) {
+  async function changeRecording({ owner, start, save = owner === RECORDING_OWNER.menu }) {
     if (traceBusy) throw new Error("Performance recorder is busy. Try again shortly.");
     if (recording && recordingOwner !== owner)
       throw new Error(`A ${recordingOwner} performance recording is already running.`);
@@ -246,8 +256,7 @@ function installDeveloperMenu({ getWindow, assertTrustedSender }) {
   /** @param {import("electron").Menu} parent */
   function clearDefaultDevToolsShortcut(parent) {
     for (const item of parent.items) {
-      // The built menu reports the role lower-cased, not as the template spells it.
-      if (/** @type {string | undefined} */ (item.role) === "toggledevtools") {
+      if (/** @type {string | undefined} */ (item.role) === MENU_ROLE.toggledevtools) {
         item.accelerator = null;
         item.registerAccelerator = false;
       }
@@ -255,7 +264,6 @@ function installDeveloperMenu({ getWindow, assertTrustedSender }) {
     }
   }
   clearDefaultDevToolsShortcut(menu);
-  // Preserve Electron's default app/edit/window commands and their native behavior.
   const developerItem = new MenuItem({ label: "Developer", submenu });
   menu.append(developerItem);
   Menu.setApplicationMenu(menu);
@@ -273,13 +281,13 @@ function installDeveloperMenu({ getWindow, assertTrustedSender }) {
       state: () => state(),
       command: async (_event, command) => {
         switch (command) {
-          case "fps":
+          case DEVELOPER_COMMAND.fps:
             await setFPS(!fpsContents);
             break;
-          case "record":
+          case DEVELOPER_COMMAND.record:
             await toggleRecording();
             break;
-          case "save":
+          case DEVELOPER_COMMAND.save:
             if (traceBusy || recording) break;
             traceBusy = true;
             updateTraceMenu();
@@ -290,7 +298,7 @@ function installDeveloperMenu({ getWindow, assertTrustedSender }) {
               updateTraceMenu();
             }
             break;
-          case "devtools":
+          case DEVELOPER_COMMAND.devtools:
             await setFPS(false);
             contents().toggleDevTools();
             break;
@@ -310,7 +318,10 @@ function installDeveloperMenu({ getWindow, assertTrustedSender }) {
     state: () => ({ ...state(), owner: recordingOwner ?? null }),
     /** @param {"start" | "stop"} action */
     record: async (action) => {
-      await changeRecording({ owner: "agent", start: action === "start" });
+      await changeRecording({
+        owner: RECORDING_OWNER.agent,
+        start: action === RECORD_ACTION.start
+      });
       return { ...state(), owner: recordingOwner ?? null };
     },
     /** @param {string} directory */

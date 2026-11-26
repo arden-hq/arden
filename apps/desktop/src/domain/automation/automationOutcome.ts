@@ -9,6 +9,7 @@ import {
 } from "@arden-hq/protocol/automations";
 import { markdownLines } from "@arden-hq/protocol/chat";
 import { countOf } from "@arden-hq/std/count";
+import { AUTOMATION_STATE } from "@/lib/protocolValues/automations";
 
 export function headline(markdown: string): string {
   const lines = markdownLines(markdown);
@@ -40,19 +41,19 @@ export function outcomeLabel(automation: Automation): string {
     return `${countOf(count, "request")} to review`;
   }
   const state = automationState(automation);
-  if (state === "asking_connection" || state === "asking_approval")
+  if (state === AUTOMATION_STATE.askingConnection || state === AUTOMATION_STATE.askingApproval)
     return AUTOMATION_STATE_WORDS[state];
-  if (state === "running") return "running now";
+  if (state === AUTOMATION_STATE.running) return "running now";
   const success = lastCompletedLine(automation);
   const latest = automation.last_result
     ? firstSentence(headline(automation.last_result)) || null
     : null;
-  if (state === "failed") {
+  if (state === AUTOMATION_STATE.failed) {
     const failed = latest ? `failed, ${latest}` : "failed";
     if (!automation.enabled) return success ? `paused, ${failed}, ${success}` : `paused, ${failed}`;
     return success ? `${failed}, ${success}` : failed;
   }
-  if (state === "blocked") {
+  if (state === AUTOMATION_STATE.blocked) {
     const when = automation.last_run_at
       ? `blocked ${formatRelativeFromNow(automation.last_run_at)}`
       : "blocked";
@@ -61,8 +62,8 @@ export function outcomeLabel(automation: Automation): string {
     return automation.enabled ? blocked : `paused, ${blocked}`;
   }
   if (!automation.enabled) return pausedLine(automation);
-  if (state === "cancelled") return success ? `cancelled, ${success}` : "cancelled";
-  if (state === "stopped") return success ? `stopped, ${success}` : "stopped";
+  if (state === AUTOMATION_STATE.cancelled) return success ? `cancelled, ${success}` : "cancelled";
+  if (state === AUTOMATION_STATE.stopped) return success ? `stopped, ${success}` : "stopped";
   const ago = automation.last_run_at ? formatRelativeFromNow(automation.last_run_at) : null;
   if (latest && ago) return `${latest}, ${ago}`;
   if (latest) return latest;

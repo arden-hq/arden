@@ -5,6 +5,7 @@ import { BlurSwap } from "@/components/ui/BlurSwap";
 import { Button } from "@/components/ui/Button";
 import { LabeledField } from "@/components/ui/LabeledField";
 import { SettingsSettingRow } from "@/features/settings/components/SettingsPage";
+import { MCP_CONNECTION_STATUS } from "@/lib/protocolValues/mcp";
 
 export function OAuthStatus({
   server,
@@ -15,7 +16,7 @@ export function OAuthStatus({
   busy: boolean;
   onReauthenticate: () => void;
 }): React.JSX.Element {
-  const connected = server.status === "connected";
+  const connected = server.status === MCP_CONNECTION_STATUS.connected;
   const status = statusWord(connected ? "connected" : "signedOut", {
     signedOut: "Sign in required"
   });
@@ -25,8 +26,6 @@ export function OAuthStatus({
 
   return (
     <LabeledField label="Auth">
-      {/* A Settings card of one row, so it stands as tall as the cards beside
-          it and keeps their edges (list-row.css). */}
       <SettingsRows>
         <SettingsSettingRow
           title={status === null ? "OAuth" : `OAuth, ${status}`}

@@ -5,9 +5,14 @@ import { readAmount } from "@arden-hq/std/vault-card";
 import { gmailDraftsUrl, gmailThreadUrl } from "@/stores/gmail-receipt";
 import { escapeInline } from "@/lib/markdown/inlineMarkup";
 import { appDestinationHref } from "@/lib/navigation/appDestination";
-import { activityOutcomeState } from "@/domain/activity/outcomeState";
+import { activityOutcomeState, OUTCOME_LABEL } from "@/domain/activity/outcomeState";
 import { toolDisplay } from "@/domain/tool-display";
 import type { ActivityItem } from "@/stores";
+import { TOOL_APPROVAL_FACT_BY, TOOL_APPROVAL_FACT_DECISION } from "@/stores/approval-fact";
+import { AMOUNT_READ_KIND } from "@/lib/protocolValues/std-vault-contact";
+import { TOOL_DISPLAY_CARD } from "@/lib/protocolValues/tools";
+import { CONNECTION_ARRIVAL_OUTCOME } from "@/lib/protocolValues/chat";
+import type { ConnectionArrival } from "@arden-hq/protocol/chat";
 
 export interface DoneAction {
   readonly lead: string;
@@ -19,14 +24,14 @@ const said = (lead: string, at: string | null = null): DoneAction => ({ lead, at
 const link = (text: string, href: string | null): string =>
   href === null ? escapeInline(text) : `[${escapeInline(text)}](${href})`;
 
-export function connectionDoneAction(connection: {
-  readonly outcome: "connected" | "declined";
-  readonly server: string;
-  readonly at: string;
-}): DoneAction {
+export function connectionDoneAction(
+  connection: Pick<ConnectionArrival, "outcome" | "server" | "at">
+): DoneAction {
   const server = escapeInline(quoted(connection.server));
   return said(
-    connection.outcome === "connected" ? `Connected ${server}` : `Not connected ${server}`,
+    connection.outcome === CONNECTION_ARRIVAL_OUTCOME.connected
+      ? `Connected ${server}`
+      : `Not connected ${server}`,
     connection.at
   );
 }
@@ -43,14 +48,14 @@ export function chatDoorDoneAction(
 
 export function doneActionOf(item: ActivityItem): DoneAction | null {
   const approval = item.approval;
-  if (approval?.by !== "user") return null;
+  if (approval?.by !== TOOL_APPROVAL_FACT_BY.user) return null;
   const display = toolDisplay(item.kind);
   const changes = approval.edits.length > 0;
   const withChanges = changes ? " with your changes" : "";
   if (display.mail !== undefined) {
     const to = argument(item, "recipient") ?? item.mailSent?.receipt.recipient ?? null;
     const plain = to === null ? "Email" : `Email to ${escapeInline(to)}`;
-    if (approval.decision === "rejected") return said(`${plain}, denied`);
+    if (approval.decision === TOOL_APPROVAL_FACT_DECISION.rejected) return said(`${plain}, denied`);
     if (item.mailDraft !== null) {
       const name = link(to ?? "Email", gmailDraftsUrl(item.mailDraft));
       return said(`${to === null ? name : `Email to ${name}`}, saved as a draft`);
@@ -63,38 +68,39 @@ export function doneActionOf(item: ActivityItem): DoneAction | null {
       );
     }
     switch (activityOutcomeState(item).label) {
-      case "Running":
+      case OUTCOME_LABEL.running:
         return said(`${plain}, sending`);
-      case "Completed":
+      case OUTCOME_LABEL.completed:
         return said(`${plain}, allowed`);
-      case "Uncertain":
+      case OUTCOME_LABEL.uncertain:
         return said(`${plain}, not confirmed as sent`);
-      case "Failed":
-      case "Cancelled":
-      case "Interrupted":
-      case DECISION_WORD.denied:
+      case OUTCOME_LABEL.failed:
+      case OUTCOME_LABEL.cancelled:
+      case OUTCOME_LABEL.interrupted:
+      case OUTCOME_LABEL.denied:
         return said(`${plain}, not sent`);
-      case "Blocked":
-      case "Awaiting approval":
+      case OUTCOME_LABEL.blocked:
+      case OUTCOME_LABEL.awaitingApproval:
         return null;
     }
   }
-  if (display.card === "vault_card_pay") return paymentDone(item, approval.decision === "rejected");
-  if (display.card === "vault_card_frame") {
+  if (display.card === TOOL_DISPLAY_CARD.vaultCardPay)
+    return paymentDone(item, approval.decision === TOOL_APPROVAL_FACT_DECISION.rejected);
+  if (display.card === TOOL_DISPLAY_CARD.vaultCardFrame) {
     const frame = hostOf(argument(item, "frame"));
     if (frame === null) return null;
     return said(
       escapeInline(
-        approval.decision === "rejected"
+        approval.decision === TOOL_APPROVAL_FACT_DECISION.rejected
           ? `${frame}, denied`
           : `${DECISION_WORD.allowed} ${frame} once`
       )
     );
   }
-  if (display.card === "automation") {
+  if (display.card === TOOL_DISPLAY_CARD.automation) {
     const created = item.automationCreated;
     if (created === null) {
-      if (approval.decision !== "rejected") return null;
+      if (approval.decision !== TOOL_APPROVAL_FACT_DECISION.rejected) return null;
       const name = argument(item, "name");
       const note = approval.feedback === null ? "" : `: ${escapeInline(quoted(approval.feedback))}`;
       return said(`${escapeInline(name ?? "Automation")}, denied${note}`);
@@ -108,10 +114,6 @@ export function doneActionOf(item: ActivityItem): DoneAction | null {
   return null;
 }
 
-/**
- * A payment's line once the owner answered its card. It says what the owner did, not that the
- * shop charged the card: Arden cannot see that.
- */
 function paymentDone(item: ActivityItem, denied: boolean): DoneAction | null {
   if (!denied) {
     const paid = item.cardPayment;
@@ -121,7 +123,7 @@ function paymentDone(item: ActivityItem, denied: boolean): DoneAction | null {
   }
   const amount = readAmount(argument(item, "amount") ?? "", argument(item, "currency") ?? "");
   const shop = hostOf(argument(item, "shop"));
-  if (amount.kind !== "ok" || shop === null) return null;
+  if (amount.kind !== AMOUNT_READ_KIND.ok || shop === null) return null;
   return said(escapeInline(`Pay ${amount.text} at ${shop}, denied`));
 }
 

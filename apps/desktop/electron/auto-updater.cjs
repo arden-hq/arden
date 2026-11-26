@@ -1,5 +1,8 @@
 const { errorText } = require("./unknown.cjs");
+const { UPDATE_STATE_KIND } = require("./update-values.cjs");
 const { releaseChannel, releaseFeedUrl } = require("./release-channel.cjs");
+const { RELEASE_CHANNEL } = require("./release-channel-values.cjs");
+const { URL_PROTOCOL } = require("./http-values.cjs");
 const { updateNotesFrom } = require("./release-notes.cjs");
 
 const DEFAULT_CHECK_DELAY_MS = 15_000;
@@ -8,6 +11,8 @@ const DEFAULT_CHECK_INTERVAL_MS = 60 * 60 * 1_000;
 const FRONT_CHECK_AFTER_MS = 30 * 60 * 1_000;
 const DEFAULT_INSTALL_TIMEOUT_MS = 60_000;
 const DEFAULT_CURRENT_MS = 4_000;
+const CHECK_TRIGGER = Object.freeze({ launch: "launch", interval: "interval", front: "front" });
+const FEED_ALLOW = Object.freeze({ on: "1" });
 
 /**
  * @typedef {Readonly<
@@ -33,7 +38,7 @@ const DEFAULT_CURRENT_MS = 4_000;
  *   | "checkForUpdates" | "quitAndInstall">} Updater
  */
 /**
- * @typedef {"launch" | "interval" | "front"} CheckTrigger
+ * @typedef {(typeof CHECK_TRIGGER)[keyof typeof CHECK_TRIGGER]} CheckTrigger
  */
 
 /**
@@ -41,7 +46,7 @@ const DEFAULT_CURRENT_MS = 4_000;
  */
 function shouldCheck({ trigger, automatic, lastCheckAt, now, inFlight }) {
   if (automatic !== true || inFlight) return false;
-  if (trigger !== "front") return true;
+  if (trigger !== CHECK_TRIGGER.front) return true;
   return lastCheckAt !== undefined && now - lastCheckAt >= FRONT_CHECK_AFTER_MS;
 }
 
@@ -121,9 +126,13 @@ function createAutoUpdater({
       emit({ kind: "available", version: info.version, followed, ...notesOf(info) }),
     /** @param {{ percent: number }} progress */
     progress: (progress) => {
-      if (state.kind !== "available" && state.kind !== "downloading") return;
+      if (
+        state.kind !== UPDATE_STATE_KIND.available &&
+        state.kind !== UPDATE_STATE_KIND.downloading
+      )
+        return;
       const percent = Math.max(0, Math.min(100, Math.floor(progress.percent)));
-      if (state.kind === "downloading" && state.percent === percent) return;
+      if (state.kind === UPDATE_STATE_KIND.downloading && state.percent === percent) return;
       emit({
         kind: "downloading",
         version: state.version,
@@ -141,14 +150,16 @@ function createAutoUpdater({
       emit({ kind: "current", version });
       currentTimer = setTimeout(() => {
         currentTimer = null;
-        if (state.kind === "current") emit({ kind: "idle" });
+        if (state.kind === UPDATE_STATE_KIND.current) emit({ kind: "idle" });
       }, DEFAULT_CURRENT_MS);
       currentTimer.unref?.();
     },
     /** @param {UpdateInfo} info */
     downloaded: (info) => {
       const previous =
-        state.kind === "available" || state.kind === "downloading" ? state.notes : undefined;
+        state.kind === UPDATE_STATE_KIND.available || state.kind === UPDATE_STATE_KIND.downloading
+          ? state.notes
+          : undefined;
       emit({
         kind: "ready",
         version: info.version,
@@ -168,17 +179,12 @@ function createAutoUpdater({
   };
 
   updater.autoDownload = true;
-  // Squirrel installs whatever it has staged on any quit, so nothing is staged
-  // until a quit or restart has paused running work (installOnQuit, installReady).
   updater.autoInstallOnAppQuit = false;
   const channel = releaseChannel(version);
   if (channel === undefined) throw new Error(`Arden ${version} is not a release version`);
-  // Stated explicitly: left to itself electron-updater names the channel after the
-  // prerelease id, and only the file the release build writes exists.
   updater.channel = channel;
-  // Setting a channel turns downgrades on; a beta install must never go back to an older stable.
   updater.allowDowngrade = false;
-  updater.allowPrerelease = channel === "beta";
+  updater.allowPrerelease = channel === RELEASE_CHANNEL.beta;
   updater.setFeedURL({ provider: "generic", url: feedUrl ?? releaseFeedUrl(channel), channel });
   updater.on("checking-for-update", listeners.checking);
   updater.on("update-available", listeners.available);
@@ -188,7 +194,8 @@ function createAutoUpdater({
   updater.on("error", listeners.error);
 
   const follow = () => {
-    if (state.kind !== "available" && state.kind !== "downloading") return;
+    if (state.kind !== UPDATE_STATE_KIND.available && state.kind !== UPDATE_STATE_KIND.downloading)
+      return;
     followed = true;
     if (!state.followed) emit({ ...state, followed: true });
   };
@@ -198,24 +205,23 @@ function createAutoUpdater({
    */
   const check = async ({ manual = false } = {}) => {
     switch (state.kind) {
-      case "available":
-      case "downloading":
+      case UPDATE_STATE_KIND.available:
+      case UPDATE_STATE_KIND.downloading:
         if (manual) follow();
         return;
-      case "ready":
+      case UPDATE_STATE_KIND.ready:
         if (manual) announce({ kind: "ready", version: state.version });
         return;
-      case "restarting":
+      case UPDATE_STATE_KIND.restarting:
         return;
-      case "checking":
-        // electron-updater answers a second call with the check in flight.
+      case UPDATE_STATE_KIND.checking:
         if (!manual) return;
         followed = true;
         emit({ kind: "checking", manual: true });
         break;
-      case "idle":
-      case "current":
-      case "error":
+      case UPDATE_STATE_KIND.idle:
+      case UPDATE_STATE_KIND.current:
+      case UPDATE_STATE_KIND.error:
         if (manual) followed = true;
     }
     lastCheckAt = Date.now();
@@ -232,7 +238,7 @@ function createAutoUpdater({
   const launchWhenKnown = () => {
     if (!launchDue || automatic === undefined) return;
     launchDue = false;
-    checkInBackground("launch");
+    checkInBackground(CHECK_TRIGGER.launch);
   };
 
   /** @param {CheckTrigger} trigger */
@@ -257,11 +263,14 @@ function createAutoUpdater({
       }, DEFAULT_REPORT_TIMEOUT_MS);
       reportTimer.unref?.();
     }
-    repeatingTimer = setInterval(() => checkInBackground("interval"), DEFAULT_CHECK_INTERVAL_MS);
+    repeatingTimer = setInterval(
+      () => checkInBackground(CHECK_TRIGGER.interval),
+      DEFAULT_CHECK_INTERVAL_MS
+    );
     repeatingTimer.unref?.();
   };
 
-  const cameToFront = () => checkInBackground("front");
+  const cameToFront = () => checkInBackground(CHECK_TRIGGER.front);
 
   /**
    * @param {boolean} next
@@ -288,10 +297,10 @@ function createAutoUpdater({
    * @returns {Promise<boolean>} whether a restart began
    */
   const installReady = async () => {
-    if (state.kind !== "ready") return false;
+    if (state.kind !== UPDATE_STATE_KIND.ready) return false;
     const { version } = state;
     const runs = await activeRuns().catch(() => undefined);
-    if (state.kind !== "ready") return false;
+    if (state.kind !== UPDATE_STATE_KIND.ready) return false;
     emit({ kind: "restarting", version, runs: runs ?? 0 });
     await install(() => apply({ relaunch: true }));
     return true;
@@ -301,8 +310,9 @@ function createAutoUpdater({
    * @returns {boolean} whether the update took over the quit
    */
   const installOnQuit = () => {
-    if (state.kind !== "ready" && state.kind !== "restarting") return false;
-    apply({ relaunch: state.kind === "restarting" });
+    if (state.kind !== UPDATE_STATE_KIND.ready && state.kind !== UPDATE_STATE_KIND.restarting)
+      return false;
+    apply({ relaunch: state.kind === UPDATE_STATE_KIND.restarting });
     return true;
   };
 
@@ -356,10 +366,12 @@ function plainReason(detail) {
 function localUpdateFeed({ env, packaged }) {
   const value = env.ARDEN_UPDATE_FEED?.trim();
   if (!value) return undefined;
-  if (packaged && env.ARDEN_UPDATE_FEED_ALLOW !== "1") return undefined;
+  if (packaged && env.ARDEN_UPDATE_FEED_ALLOW !== FEED_ALLOW.on) return undefined;
   try {
     const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:" ? url.href : undefined;
+    return url.protocol === URL_PROTOCOL.http || url.protocol === URL_PROTOCOL.https
+      ? url.href
+      : undefined;
   } catch {
     return undefined;
   }

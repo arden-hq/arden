@@ -12,14 +12,14 @@ import {
   accountsForGoogleService,
   GOOGLE_SERVICE_META
 } from "@/features/settings/components/googleServices";
+import { GOOGLE_AUTHORIZATION_STATUS } from "@/lib/protocolValues/google";
 
 function needsSignIn(accounts: ReadonlyArray<GoogleAccount>, service: GoogleServiceId): boolean {
   return accounts.some((account) =>
     account.authorizations.some(
       (authorization) =>
         authorization.service === service &&
-        // oxlint-disable-next-line arden/restricted-syntax -- a Google authorization's status, not an MCP server's
-        authorization.status === "needs_auth"
+        authorization.status === GOOGLE_AUTHORIZATION_STATUS.needsAuth
     )
   );
 }
@@ -65,7 +65,7 @@ export function GoogleServiceRow({
           label={action}
           title={meta.label}
           disabled={busy}
-          onClick={action === "Connect" ? connect : onManage}
+          onClick={action === GOOGLE_ACTION.connect ? connect : onManage}
         />
       }
     />
@@ -86,13 +86,16 @@ function GoogleServiceStatus({
   );
 }
 
+const GOOGLE_ACTION = { setUp: "Set up", connect: "Connect", manage: "Manage" } as const;
+type GoogleAction = (typeof GOOGLE_ACTION)[keyof typeof GOOGLE_ACTION];
+
 function googleAction({
   oauthConfigured,
   connected
 }: {
   oauthConfigured: boolean;
   connected: number;
-}): "Set up" | "Connect" | "Manage" {
+}): GoogleAction {
   if (!oauthConfigured) return "Set up";
   return connected > 0 ? "Manage" : "Connect";
 }

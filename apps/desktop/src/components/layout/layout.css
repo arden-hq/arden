@@ -186,7 +186,7 @@
 .surface-head__title {
   flex: 1 1 auto;
   min-width: 0;
-  margin: 0;
+  margin-block: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -338,7 +338,7 @@
   align-items: center;
   justify-content: flex-end;
   min-width: 0;
-  margin: 0;
+  margin-block: 0;
   gap: var(--space-2);
   padding: 0 var(--surface-inset) var(--surface-inset);
 }
@@ -418,7 +418,7 @@
 }
 .layout-section__label {
   min-width: 0;
-  margin: 0;
+  margin-block: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -599,7 +599,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-  margin: 0;
+  margin-block: 0;
   padding: 0;
   list-style: none;
 }
@@ -835,28 +835,18 @@
   --line-room: var(--column-room, 0px);
 }
 :where(
-  [data-column] [data-line]:not(.content-line [data-line], .content-line[data-line]) > :first-child
+  [data-column]
+    [data-line]:not(.content-line [data-line], .content-line[data-line])
+    > :first-child:not(:has(> :first-child:is(button)))
 ) {
   margin-inline-start: max(0px, calc(var(--line-room, 0px) - var(--hang-start) * var(--hang-ink)));
 }
 :where(
-  [data-column] [data-line]:not(.content-line [data-line], .content-line[data-line]) > :last-child
+  [data-column]
+    [data-line]:not(.content-line [data-line], .content-line[data-line])
+    > :last-child:not(:has(> :last-child:is(button)))
 ) {
   margin-inline-end: max(0px, calc(var(--line-room, 0px) - var(--hang-end) * var(--hang-ink)));
-}
-:where(
-  [data-column]
-    [data-line]:not(.content-line [data-line], .content-line[data-line])
-    > :first-child:has(> :first-child:is(button))
-) {
-  margin-inline-start: 0;
-}
-:where(
-  [data-column]
-    [data-line]:not(.content-line [data-line], .content-line[data-line])
-    > :last-child:has(> :last-child:is(button))
-) {
-  margin-inline-end: 0;
 }
 :where(
   [data-column]
@@ -1014,4 +1004,8 @@
   height: calc(1lh + 2px);
   border-radius: var(--r-row);
   font: var(--type-chat-title);
+}
+
+.inspect-box {
+  border-radius: var(--inspect-radius);
 }

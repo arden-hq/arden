@@ -3,7 +3,11 @@ import type { ReactNode } from "react";
 import { navigateToDestination } from "@/actions/navigation";
 import { Button } from "@/components/ui/Button";
 import { ModelStatus } from "@/features/settings/components/models/ModelParts";
-import type { ModelDownload } from "@/features/settings/lib/localModels";
+import {
+  type ModelDownload,
+  MODEL_DOWNLOAD_KIND,
+  MODEL_DOWNLOAD_FAILURE
+} from "@/features/settings/lib/localModels";
 import { formatBytes } from "@arden-hq/std/count";
 
 export const hostOf = (url: string): string => url.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
@@ -31,7 +35,7 @@ export function downloadParts({
   onStop: () => void;
 }): DownloadParts {
   switch (download.kind) {
-    case "downloading":
+    case MODEL_DOWNLOAD_KIND.downloading:
       return {
         sub: (
           <MeterField
@@ -48,7 +52,7 @@ export function downloadParts({
           </Button>
         )
       };
-    case "stopped":
+    case MODEL_DOWNLOAD_KIND.stopped:
       return {
         sub: `Stopped at ${Math.round(download.pct)}%. Resume continues from there.`,
         status: <ModelStatus word="Stopped" />,
@@ -58,11 +62,11 @@ export function downloadParts({
           </Button>
         )
       };
-    case "failed":
+    case MODEL_DOWNLOAD_KIND.failed:
       return {
         sub: (
           <span className="model-bad">
-            {download.reason === "hash"
+            {download.reason === MODEL_DOWNLOAD_FAILURE.hash
               ? "The file did not match. Arden deleted it. Try again."
               : `The connection stopped at ${Math.round(download.pct)}%.`}
           </span>
@@ -74,7 +78,7 @@ export function downloadParts({
           </Button>
         )
       };
-    case "no_space":
+    case MODEL_DOWNLOAD_KIND.noSpace:
       return {
         sub: `Needs ${formatBytes(download.neededBytes, { base: 1000 })}. This Mac has ${formatBytes(download.freeBytes, { base: 1000 })} free.`,
         status: <ModelStatus word="Not enough space" tone="warn" />,
@@ -84,7 +88,7 @@ export function downloadParts({
           </Button>
         )
       };
-    case "none":
+    case MODEL_DOWNLOAD_KIND.none:
       return {
         sub: `${plain} ${formatBytes(bytes, { base: 1000 })}.`,
         status: undefined,
@@ -94,7 +98,7 @@ export function downloadParts({
           </Button>
         )
       };
-    case "installed":
+    case MODEL_DOWNLOAD_KIND.installed:
       return {
         sub: `${plain} ${formatBytes(bytes, { base: 1000 })}.`,
         status: undefined,

@@ -1,5 +1,5 @@
 .problem-sheet h4 {
-  margin: 0;
+  margin-block: 0;
   font: var(--weight-medium) var(--text-subsection) / 1.25 var(--sans);
   color: var(--ink);
 }
@@ -58,7 +58,7 @@
 }
 
 .problem-sheet__done p {
-  margin: 0;
+  margin-block: 0;
   font: var(--type-meta);
   color: var(--muted);
 }

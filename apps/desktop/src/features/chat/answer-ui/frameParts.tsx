@@ -1,3 +1,4 @@
+import { useMutationState } from "@/hooks/useMutationState";
 import { useAfterFrames } from "@/lib/react/useFrames";
 import { useMemo, useRef, useState } from "react";
 import { useIsStreaming, type ComponentRenderer } from "@openuidev/react-lang";
@@ -11,7 +12,9 @@ import { Button } from "@/components/ui/Button";
 import { VisualizationAction } from "@/features/chat/components/Visualization";
 import {
   useVisualizationFrame,
-  VISUALIZATION_FRAME_SRC
+  VISUALIZATION_FRAME_SRC,
+  FRAME_EVENT_KIND,
+  BRIDGE_METHOD
 } from "@/features/chat/hooks/useVisualizationFrame";
 import {
   buildSrcdoc,
@@ -30,6 +33,9 @@ import { linksBridge } from "@/lib/desktop/bridge";
 import { downloadText } from "@/lib/dom/sessionExport";
 import { cutText, foldSpace } from "@arden-hq/std/text";
 import { useMirror } from "@/lib/react/useMirror";
+
+const SPEC_KIND = { chart: "chart", diagram: "diagram" } as const;
+type SpecKind = (typeof SPEC_KIND)[keyof typeof SPEC_KIND];
 
 const NO_LIBRARIES: readonly VisualizationLibrary[] = [];
 
@@ -61,7 +67,7 @@ function useSrcdoc(html: string | undefined, libraries: readonly VisualizationLi
   }, [html, sources, wantsD3]);
 }
 
-const RESERVED_HEIGHT = { chart: 230, diagram: 120 } as const;
+const RESERVED_HEIGHT: Record<SpecKind, number> = { chart: 230, diagram: 120 };
 
 function usePlaced(measured: boolean, height: number | null): boolean {
   const [placed, setPlaced] = useState(false);
@@ -69,24 +75,24 @@ function usePlaced(measured: boolean, height: number | null): boolean {
   return placed;
 }
 
-const SPEC_HOSTS = {
+const SPEC_HOSTS: Record<SpecKind, string> = {
   chart: '<div id="arden-spec" class="chart"></div>',
   diagram: '<div id="arden-spec"></div>'
-} as const;
+};
 
 function SpecFrame({
   kind,
   title,
   spec
 }: {
-  readonly kind: keyof typeof SPEC_HOSTS;
+  readonly kind: SpecKind;
   readonly title: string;
   readonly spec: unknown;
 }) {
   const streaming = useIsStreaming();
   const srcdoc = useSrcdoc(SPEC_HOSTS[kind], NO_LIBRARIES);
   const checked = useMemo(
-    () => (kind === "chart" ? ChartSpec.safeParse(spec) : DiagramSpec.safeParse(spec)),
+    () => (kind === SPEC_KIND.chart ? ChartSpec.safeParse(spec) : DiagramSpec.safeParse(spec)),
     [kind, spec]
   );
   const shown = streaming || !checked.success ? undefined : checked.data;
@@ -98,18 +104,19 @@ function SpecFrame({
   const { frame, height, initialize, post } = useVisualizationFrame({
     srcdoc,
     onEvent: (event) => {
-      if (event.kind === "drawn") sizing.current = true;
-      if (event.kind === "resized" && sizing.current) setDrawn(true);
-      if (event.kind !== "ready") return;
+      if (event.kind === FRAME_EVENT_KIND.drawn) sizing.current = true;
+      if (event.kind === FRAME_EVENT_KIND.resized && sizing.current) setDrawn(true);
+      if (event.kind !== FRAME_EVENT_KIND.ready) return;
       ready.current = true;
-      if (shownRef.current !== undefined) post("ui/spec-changed", { kind, spec: shownRef.current });
+      if (shownRef.current !== undefined)
+        post(BRIDGE_METHOD.specChanged, { kind, spec: shownRef.current });
     }
   });
   useMirror(
     shownKey,
     (key) => {
       if (ready.current && key !== undefined)
-        post("ui/spec-changed", { kind, spec: shownRef.current });
+        post(BRIDGE_METHOD.specChanged, { kind, spec: shownRef.current });
     },
     { restartOn: [kind, shownRef, post] }
   );
@@ -165,13 +172,13 @@ export const AppPart: ComponentRenderer<PartProps<"App">> = ({ props }) => {
   const srcdoc = useSrcdoc(streaming ? undefined : props.html, props.libraries ?? NO_LIBRARIES);
   const [promptText, setPromptText] = useState<string | undefined>(undefined);
   const [linkUrl, setLinkUrl] = useState<string | undefined>(undefined);
-  const [failure, setFailure] = useState<string | undefined>(undefined);
+  const { error: failure, fail: setFailure } = useMutationState();
   const { frame, height, initialize } = useVisualizationFrame({
     srcdoc,
     onEvent: (event) => {
-      if (event.kind === "error") setFailure(event.message);
-      else if (event.kind === "prompt") setPromptText(event.text);
-      else if (event.kind === "open-link") setLinkUrl(event.url);
+      if (event.kind === FRAME_EVENT_KIND.error) setFailure(event.message);
+      else if (event.kind === FRAME_EVENT_KIND.prompt) setPromptText(event.text);
+      else if (event.kind === FRAME_EVENT_KIND.openLink) setLinkUrl(event.url);
     }
   });
   const reserved =
@@ -212,7 +219,7 @@ export const AppPart: ComponentRenderer<PartProps<"App">> = ({ props }) => {
         className="au-frame__doc"
         data-placed={placed ? "" : undefined}
       />
-      {failure !== undefined ? (
+      {failure !== null ? (
         <div className="au-frame__problem">This app stopped: {failure}</div>
       ) : null}
       <AnimatePresence initial={false}>

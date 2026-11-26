@@ -101,8 +101,6 @@ export const ErrorMessage = memo(function ErrorMessage({ id }: { id: string }) {
               </Button>
             </div>
             <Collapse open={detailsOpen} mode="height">
-              {/* Spacing is padding inside the collapse: a margin falls
-                  outside the height it measures and clips the well. */}
               <div className="board-error-message__detail-slot">
                 <CodeWell className="board-error-message__detail">{detail}</CodeWell>
               </div>

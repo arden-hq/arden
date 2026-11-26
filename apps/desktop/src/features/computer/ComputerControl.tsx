@@ -14,14 +14,20 @@ import type { ComputerControlState } from "@/hooks/useComputerControl";
 import { usePreviewPosition, type PreviewPosition } from "@/hooks/usePreviewPosition";
 import { readComputerPreview } from "@/api/computer";
 import { PREVIEW_CARD } from "@/lib/shell/previewCard";
+import {
+  COMPUTER_FEEDBACK_KIND,
+  COMPUTER_STATUS_ACTIVITY,
+  COMPUTER_STATUS_MODE,
+  COMPUTER_STATUS_OPERATION_DELIVERY
+} from "@/lib/protocolValues/computer";
 
 const CARD_WIDTH = PREVIEW_CARD.width;
 const CARD_HEIGHT = PREVIEW_CARD.height;
 
 function doingWords(status: ComputerStatus, needsForeground: boolean): string {
-  if (status.mode === "paused") return "You have control";
+  if (status.mode === COMPUTER_STATUS_MODE.paused) return "You have control";
   if (needsForeground) return "Foreground requested";
-  if (status.activity === "observing") return "Looking at the window";
+  if (status.activity === COMPUTER_STATUS_ACTIVITY.observing) return "Looking at the window";
   return status.operation?.label ?? "Looking at the window";
 }
 
@@ -29,7 +35,7 @@ function chipActions(
   status: ComputerStatus | undefined,
   control: ComputerControlState
 ): Array<{ label: string; title: string; disabled: boolean; onClick: () => void }> {
-  const paused = status?.mode === "paused";
+  const paused = status?.mode === COMPUTER_STATUS_MODE.paused;
   return [
     {
       label: paused ? "Give back" : "Take control",
@@ -55,8 +61,8 @@ export function ComputerControl({
   const [frame, setFrame] = useState<{ image: ComputerPreview; surface: string } | null>(null);
   const status = control.status;
   const needsForeground =
-    status?.mode === "ready" &&
-    status.operation?.delivery === "foreground" &&
+    status?.mode === COMPUTER_STATUS_MODE.ready &&
+    status.operation?.delivery === COMPUTER_STATUS_OPERATION_DELIVERY.foreground &&
     !status.foreground_allowed;
   const activityKey = status?.session_id ?? null;
   const shown = visible && dismissed !== activityKey;
@@ -116,8 +122,8 @@ export function ComputerControl({
           className="computer-activity-badge"
           title={`Show ${appName} activity`}
           style={{ left: drag.currentPosition.x, top: drag.currentPosition.y }}
-          data-active={status.activity !== "idle" ? "true" : undefined}
-          data-paused={status.mode === "paused" ? "true" : undefined}
+          data-active={status.activity !== COMPUTER_STATUS_ACTIVITY.idle ? "true" : undefined}
+          data-paused={status.mode === COMPUTER_STATUS_MODE.paused ? "true" : undefined}
           onClick={() => setDismissed(null)}
         >
           {status.application ? (
@@ -125,12 +131,12 @@ export function ComputerControl({
           ) : (
             <Monitor size={ICON.XL} />
           )}
-          {status.activity !== "idle" && (
+          {status.activity !== COMPUTER_STATUS_ACTIVITY.idle && (
             <StatusMark
               kind="dot"
               tone="accent"
               ringed
-              className="absolute right-[3px] bottom-[3px] [--status-ground:var(--paper)]"
+              className="absolute right-0.75 bottom-0.75 [--status-ground:var(--paper)]"
             />
           )}
         </Button>
@@ -139,7 +145,7 @@ export function ComputerControl({
         <ActivityPreviewGlow
           key="computer-glow"
           src={image.data_url}
-          active={status.mode !== "paused"}
+          active={status.mode !== COMPUTER_STATUS_MODE.paused}
           settling={drag.settling}
           style={{
             left: drag.currentPosition.x,
@@ -160,11 +166,11 @@ export function ComputerControl({
             width: CARD_WIDTH,
             height: CARD_HEIGHT
           }}
-          active={status.activity !== "idle"}
+          active={status.activity !== COMPUTER_STATUS_ACTIVITY.idle}
           dragging={drag.dragging}
           settling={drag.settling}
           dragHandlers={drag.handlers}
-          owner={status.mode === "paused" ? "user" : "agent"}
+          owner={status.mode === COMPUTER_STATUS_MODE.paused ? "user" : "agent"}
         >
           <div className="computer-preview__window">
             {image === null || fitted === null ? (
@@ -176,20 +182,26 @@ export function ComputerControl({
                   alt={status.target ?? "Observed app window"}
                   draggable={false}
                 />
-                {feedback !== undefined && status.mode !== "paused" && (
+                {feedback !== undefined && status.mode !== COMPUTER_STATUS_MODE.paused && (
                   <>
                     <AgentCursor
                       x={
-                        (feedback.x + (feedback.kind === "target" ? feedback.width / 2 : 0)) *
+                        (feedback.x +
+                          (feedback.kind === COMPUTER_FEEDBACK_KIND.target
+                            ? feedback.width / 2
+                            : 0)) *
                         feedbackScale
                       }
                       y={
-                        (feedback.y + (feedback.kind === "target" ? feedback.height / 2 : 0)) *
+                        (feedback.y +
+                          (feedback.kind === COMPUTER_FEEDBACK_KIND.target
+                            ? feedback.height / 2
+                            : 0)) *
                         feedbackScale
                       }
                       frame={fitted}
                     />
-                    {feedback.kind === "pointer" && (
+                    {feedback.kind === COMPUTER_FEEDBACK_KIND.pointer && (
                       <span
                         key={feedback.id}
                         className="computer-preview__click"
@@ -206,15 +218,15 @@ export function ComputerControl({
             )}
           </div>
           <div className="browser-preview__tray-row">
-            <button
-              type="button"
+            <Button
+              variant="bare"
               className="browser-preview__act"
               title="Minimize to app icon"
               aria-label="Minimize to app icon"
               onClick={() => setDismissed(activityKey)}
             >
               <X aria-hidden size={ICON.XS} />
-            </button>
+            </Button>
           </div>
           <ActivityPreviewChip
             mark={mark}

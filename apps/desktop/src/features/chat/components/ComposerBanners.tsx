@@ -1,6 +1,6 @@
 import { AnimatePresence } from "motion/react";
 import type { ChatReplyContext } from "@arden-hq/protocol/chat";
-import { CHAT_LIMIT_CLEAR } from "@/lib/planLimits";
+import { CHAT_LIMIT_STATE_KIND } from "@/lib/planLimits";
 import { ComposerEditingBanner } from "@/features/chat/components/ComposerEditingBanner";
 import { ComposerImageStrip } from "@/features/chat/components/ComposerImageStrip";
 import { ComposerLimitBanner } from "@/features/chat/components/ComposerLimitBanner";
@@ -46,7 +46,7 @@ export function ComposerBanners({
         {editing && <ComposerEditingBanner key="editing-banner" onCancel={cancelEdit} />}
       </AnimatePresence>
       <AnimatePresence initial={false}>
-        {limit.state.kind !== CHAT_LIMIT_CLEAR && (
+        {limit.state.kind !== CHAT_LIMIT_STATE_KIND.clear && (
           <ComposerLimitBanner key="limit-banner" state={limit.state} now={limit.now} />
         )}
       </AnimatePresence>

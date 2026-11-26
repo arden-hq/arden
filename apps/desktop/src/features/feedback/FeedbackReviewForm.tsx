@@ -7,7 +7,7 @@ import { NoteTextarea } from "@/components/ui/NoteField";
 import { Input } from "@/components/ui/Input";
 import { Edit3, Image } from "@/components/icons";
 import { MAX_CAPTURES, type FeedbackDraft } from "./model";
-import "./feedback.css";
+import "@/features/feedback/feedback.css";
 import { ICON } from "@/lib/theme/icons";
 
 export function FeedbackReviewForm({

@@ -139,12 +139,6 @@ const GLYPH_BEARING: Readonly<Record<string, 4 | 6>> = {
 
 export type ArdenIconProps = HugeiconsProps & {
   mirrored?: boolean;
-  /** The glyph turns: "ring" is a working mark's slow turn, "loader" a
-   *  spinner's. The turn is drawn on an HTML box the glyph's size, never on
-   *  the <svg>: Chromium cannot run an <svg>'s transform animation on the
-   *  compositor, so a turning <svg> re-layerized the whole page every frame —
-   *  one working Space's ring took more than half the main thread (2026-09-28).
-   *  The class name goes on that box. */
   spin?: "ring" | "loader" | undefined;
 };
 

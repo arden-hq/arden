@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { DiffReview } from "@/components/ui/DiffReview";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { useResizeObserver } from "@/lib/react/observeLayout";
+import { REVIEW_STATE_KIND } from "@/features/memory/hooks/useMemoryEditing";
 
 const REVISION_LABEL_LENGTH = 8;
 
@@ -29,7 +31,7 @@ export function MemoryEditReview({
   closing = false,
   onExitComplete
 }: {
-  kind: "preview" | "conflict";
+  kind: MemoryEditReviewKind;
   reviewId: string;
   path: string;
   baseContent: string;
@@ -56,7 +58,7 @@ export function MemoryEditReview({
     { immediate: true }
   );
 
-  const shown = kind === "conflict" ? conflict : undefined;
+  const shown = kind === REVIEW_STATE_KIND.conflict ? conflict : undefined;
   return (
     <Dialog
       open={!closing}
@@ -117,8 +119,11 @@ export function MemoryEditReview({
             <p role="status" aria-live="polite" className="sr-only">
               Conflict {reviewId} detected for {path}. Your draft is preserved.
             </p>
-            <EdgeScroll className="memory-edit-review__conflict grid min-w-0 flex-1 gap-3 overflow-auto lg:grid-cols-2">
-              <section aria-label="Current page" className="flex min-h-[280px] min-w-0 flex-col">
+            <EdgeScroll look={EDGE_SCROLL_LOOK.conflict}>
+              <section
+                aria-label="Current page"
+                className="flex min-h-[var(--review-pane-height)] min-w-0 flex-col"
+              >
                 <h2 className="mb-1 text-xs font-semibold text-muted">
                   Current page, rev {shown.currentRevision.slice(0, REVISION_LABEL_LENGTH)}
                 </h2>
@@ -129,7 +134,10 @@ export function MemoryEditReview({
                   hideFooter
                 />
               </section>
-              <section aria-label="Your draft" className="flex min-h-[280px] min-w-0 flex-col">
+              <section
+                aria-label="Your draft"
+                className="flex min-h-[var(--review-pane-height)] min-w-0 flex-col"
+              >
                 <h2 className="mb-1 text-xs font-semibold text-muted">Your draft</h2>
                 <DiffReview
                   before={{ path, content: baseContent }}
@@ -165,3 +173,5 @@ export function MemoryEditReview({
     </Dialog>
   );
 }
+
+type MemoryEditReviewKind = (typeof REVIEW_STATE_KIND)[keyof typeof REVIEW_STATE_KIND];

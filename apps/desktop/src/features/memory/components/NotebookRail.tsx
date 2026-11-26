@@ -12,7 +12,6 @@ import {
 import { createTabs } from "@/components/ui/Tabs";
 import type { MenuEntry } from "@/lib/menu/model";
 import { SearchInput } from "@/components/ui/SearchInput";
-import { ROW_REACH } from "@/components/ui/ListRow";
 import {
   useCallback,
   useDeferredValue,
@@ -46,11 +45,15 @@ import {
   withoutTitleDate,
   type WorkspaceDir
 } from "@/features/memory/lib/workspaceTree";
-import type { MemoryRailMode } from "@/features/memory/components/notebookRailMode";
+import {
+  type MemoryRailMode,
+  MEMORY_RAIL_MODE
+} from "@/features/memory/components/notebookRailMode";
 import { RailRow } from "@/components/workspace/RailRow";
 import { RailList } from "@/components/layout/RailList";
 import { Section } from "@/components/layout/Layout";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import {
   FOLDER_PAGE_CAP,
   NOTEBOOK_COLLAPSED_KEY,
@@ -255,9 +258,6 @@ export function NotebookRail({
           >
             {label}
           </RailTreeRow>
-          {/* The owner opens these tens of times a day, so the children ride
-           * the house disclosure spring; Collapse hides the panel once it
-           * settles closed, which keeps closed rows out of the tab order. */}
           <Collapse open={open} mode="height">
             <RailTreeChildren depth={depth}>
               {readme && pageRow(readme, depth + 1, true)}
@@ -363,10 +363,10 @@ export function NotebookRail({
           return (
             <RailRow
               key={artifact.path}
-              {...pageProps(artifact)}
+              bind={pageProps(artifact)}
               active={selectedPath === artifact.path}
               title={displayTitle(artifact)}
-              className="memory-search__row"
+              look="memoryResult"
               mark={<FileText size={ICON.SM} />}
               label={highlight(displayTitle(artifact), searchTokens[0])}
               trailing={
@@ -411,7 +411,7 @@ export function NotebookRail({
       );
     }
     if (searchOpen) return searchList();
-    return mode === "files" ? files : notebook;
+    return mode === MEMORY_RAIL_MODE.files ? files : notebook;
   };
 
   return (
@@ -481,12 +481,7 @@ export function NotebookRail({
               }
         }
       />
-      <EdgeScroll
-        ref={scrollerRef}
-        className={`sidebar-place__scroll workspace-rail__scroll memory-place__scroll ${ROW_REACH}`}
-      >
-        {/* A list replaced whole (Files ↔ Notebook, search): the old one goes
-         * at once and the new one arrives from a blur. */}
+      <EdgeScroll ref={scrollerRef} look={EDGE_SCROLL_LOOK.memoryRail}>
         <BlurSwap variant="block" swapKey={searchOpen ? "search" : mode}>
           {body()}
         </BlurSwap>

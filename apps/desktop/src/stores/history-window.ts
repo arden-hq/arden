@@ -10,7 +10,11 @@ import { commitRebuilt } from "@/stores/transcript-commit";
 import { carryTurnWork, carryTurnWorkRequests } from "@/stores/turn-work";
 import type { HistoryPage } from "@/api/chat";
 import { normalizeActivityGroups } from "@/stores/session-cache";
-import { reduceHistoryLoadSucceeded, reduceHistoryPageLoading } from "@/stores/session-view";
+import {
+  HISTORY_PAGE_MERGE_MODE,
+  reduceHistoryLoadSucceeded,
+  reduceHistoryPageLoading
+} from "@/stores/session-view";
 import { reduceQueuedMessagesPersisted } from "@/stores/queued-lifecycle";
 import {
   pendingSteerMessages,
@@ -82,12 +86,6 @@ export function overlayPendingSteers(
   };
 }
 
-const HISTORY_MODE = {
-  replace: "replace",
-  prepend: "prepend",
-  append: "append"
-} as const;
-
 type HistoryWindowMode =
   | { readonly kind: "replace" }
   | { readonly kind: "prepend" }
@@ -100,7 +98,9 @@ function mergeHistoryWindow(
   mode: HistoryWindowMode
 ): Partial<State> {
   const replacement =
-    mode.kind === HISTORY_MODE.replace ? replacementWindow(state, messages, page) : undefined;
+    mode.kind === HISTORY_PAGE_MERGE_MODE.replace
+      ? replacementWindow(state, messages, page)
+      : undefined;
   const window = replacement ?? pagedWindow(state, messages, mode);
   const sessionView = state.currentSessionId
     ? reduceHistoryLoadSucceeded(state.sessionView, state.currentSessionId, page, mode.kind)
@@ -195,7 +195,7 @@ function pagedWindow(state: State, messages: UiMessage[], mode: HistoryWindowMod
   for (const message of messages) {
     const existing = map.get(message.id);
     if (
-      mode.kind === HISTORY_MODE.prepend &&
+      mode.kind === HISTORY_PAGE_MERGE_MODE.prepend &&
       existing?.role === UI_ROLE.user &&
       existing.turnShell
     ) {
@@ -207,7 +207,7 @@ function pagedWindow(state: State, messages: UiMessage[], mode: HistoryWindowMod
     map.set(message.id, existing ? mergePagedHistoryMessage(message, existing) : message);
     if (!existing) ids.push(message.id);
   }
-  if (mode.kind === HISTORY_MODE.append) {
+  if (mode.kind === HISTORY_PAGE_MERGE_MODE.append) {
     const order = [...state.order, ...ids];
     const visible = fencedCanonicalOrder(state.localTranscript, order);
     const visibleIds = new Set(visible);
@@ -235,12 +235,19 @@ type HistoryActions = Pick<
 export function createHistoryActions(set: StoreSet): HistoryActions {
   return {
     setHistory: (messages, page) =>
-      set((state) => mergeHistoryWindow(state, messages, page, { kind: HISTORY_MODE.replace })),
+      set((state) =>
+        mergeHistoryWindow(state, messages, page, { kind: HISTORY_PAGE_MERGE_MODE.replace })
+      ),
     prependHistory: (messages, page) =>
-      set((state) => mergeHistoryWindow(state, messages, page, { kind: HISTORY_MODE.prepend })),
+      set((state) =>
+        mergeHistoryWindow(state, messages, page, { kind: HISTORY_PAGE_MERGE_MODE.prepend })
+      ),
     appendHistoryPage: (messages, page, activeActivityId) =>
       set((state) =>
-        mergeHistoryWindow(state, messages, page, { kind: HISTORY_MODE.append, activeActivityId })
+        mergeHistoryWindow(state, messages, page, {
+          kind: HISTORY_PAGE_MERGE_MODE.append,
+          activeActivityId
+        })
       ),
     setHistoryLoading: (direction, loading) =>
       set((state) => ({

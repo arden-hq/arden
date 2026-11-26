@@ -12,12 +12,15 @@ import {
   ROUTE_FADE_TRANSITION,
   MOTION
 } from "@/lib/motion/tokens";
+import type { InputAppearance, InputSize } from "@/components/ui/InputValues";
 
 interface FieldBinding {
   readonly id: string;
   readonly "aria-describedby": string | undefined;
   readonly "aria-invalid": true | undefined;
 }
+
+const FIELD_GROUP_KIND = { input: "input", textarea: "textarea" } as const;
 
 type FieldGroupProps = {
   readonly id?: string | undefined;
@@ -28,18 +31,18 @@ type FieldGroupProps = {
   readonly children: (binding: FieldBinding) => ReactElement;
 } & (
   | {
-      readonly kind: "input";
-      readonly size: "sm" | "md" | "compact" | "command";
-      readonly appearance: "field" | "sentence-number" | "sentence-time" | "contained";
+      readonly kind: typeof FIELD_GROUP_KIND.input;
+      readonly size: InputSize;
+      readonly appearance: InputAppearance;
     }
-  | { readonly kind: "textarea" }
+  | { readonly kind: typeof FIELD_GROUP_KIND.textarea }
 );
 
 export function FieldGroup(props: FieldGroupProps): ReactElement {
   const reducedMotion = useReducedMotionConfig();
   const autoId = useId();
   const fieldId = props.id ?? autoId;
-  const animated = props.kind === "input";
+  const animated = props.kind === FIELD_GROUP_KIND.input;
   const [errorSlot, setErrorSlot] = useState(false);
   if (animated && props.error && !errorSlot) setErrorSlot(true);
   const exit = useExitDeadline(Boolean(props.error), !props.error, EXIT_FAST.duration, () =>
@@ -64,8 +67,8 @@ export function FieldGroup(props: FieldGroupProps): ReactElement {
   return (
     <div
       className="arden-field-group"
-      data-size={props.kind === "input" ? props.size : undefined}
-      data-appearance={props.kind === "input" ? props.appearance : undefined}
+      data-size={props.kind === FIELD_GROUP_KIND.input ? props.size : undefined}
+      data-appearance={props.kind === FIELD_GROUP_KIND.input ? props.appearance : undefined}
     >
       {props.label && (
         <label

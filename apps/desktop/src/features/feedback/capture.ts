@@ -1,6 +1,7 @@
 import { framesPassed } from "@/lib/dom/schedule";
 import { sleep } from "@arden-hq/std/sleep";
-import type { Region } from "./model";
+import { REGION_KIND, type Region } from "./model";
+import { ANIMATION_PLAY_STATE } from "@/lib/desktop/bridgeValues";
 
 const SETTLE_LIMIT_MS = 600;
 
@@ -10,7 +11,7 @@ export async function settledScreen(): Promise<void> {
     .getAnimations()
     .filter(
       (animation) =>
-        animation.playState === "running" &&
+        animation.playState === ANIMATION_PLAY_STATE.running &&
         Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity)
     )
     .map((animation) =>
@@ -86,7 +87,7 @@ export function regionBetween(
 }
 
 export function placementOf(region: Region): { x: number; y: number; where: string } {
-  if (region.kind === "point")
+  if (region.kind === REGION_KIND.point)
     return {
       x: region.x,
       y: region.y,
@@ -101,7 +102,7 @@ export function placementOf(region: Region): { x: number; y: number; where: stri
 }
 
 export function moveRegion(region: Region, dx: number, dy: number): Region {
-  if (region.kind === "point")
+  if (region.kind === REGION_KIND.point)
     return { ...region, x: clamp(region.x + dx), y: clamp(region.y + dy) };
   return {
     ...region,
@@ -119,7 +120,7 @@ export function resizeRegion(
   dy: number,
   minimum: number
 ): Region {
-  if (region.kind === "point") return region;
+  if (region.kind === REGION_KIND.point) return region;
   const west = handle.endsWith("w");
   const north = handle.startsWith("n");
   const left = west ? clamp(region.x + dx, 0, region.x + region.width - minimum) : region.x;

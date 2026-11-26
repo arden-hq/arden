@@ -7,6 +7,14 @@ import { traceChatRowMeasurement } from "@/lib/dom/chatOpenPerformance";
 import type { ScrollEngine, ScrollWindowPort } from "@/lib/dom/scrollEngineTypes";
 import { chatRowHeights } from "@/features/chat/lib/chatRowHeights";
 import {
+  CHAT_WINDOW_OPENING_KIND,
+  type ChatGapLadder,
+  type ChatRowEdges,
+  type ChatVirtualEntry,
+  type ChatVirtualLayout,
+  type ChatWindowOpening,
+  type ChatWindowSegment,
+  TAIL_OPENING,
   buildChatVirtualLayout,
   chatGapLadderAt,
   chatOpeningIndexes,
@@ -17,18 +25,9 @@ import {
   recordChatRowHeights,
   sameChatGapLadder,
   sameChatRowEdges,
-  visibleChatRange,
-  type ChatGapLadder,
-  type ChatRowEdges,
-  type ChatVirtualEntry,
-  type ChatVirtualLayout,
-  type ChatWindowSegment
+  visibleChatRange
 } from "@/features/chat/lib/chatVirtualizer";
 import { useAfterLayout } from "@/lib/react/observeLayout";
-
-export type ChatWindowOpening =
-  | { readonly kind: "tail" }
-  | { readonly kind: "row"; readonly index: number };
 
 let lastViewportPx: number | undefined;
 
@@ -111,7 +110,10 @@ export function useChatWindow({
         : chatOpeningIndexes({
             layout,
             heightPx: lastViewportPx ?? window.innerHeight,
-            at: opening.kind === "row" && opening.index < layout.keys.length ? opening : TAIL
+            at:
+              opening.kind === CHAT_WINDOW_OPENING_KIND.row && opening.index < layout.keys.length
+                ? opening
+                : TAIL_OPENING
           });
     return [...new Set([...base, ...pinned])].sort((left, right) => left - right);
   }, [drawnKeys, layout, opening, pinned]);
@@ -296,8 +298,6 @@ export function useChatWindow({
   const keyAt = useCallback((index: number) => layout.keys[index], [layout]);
   return { segments, firstIndex: drawn[0], keyAt, attachWindow };
 }
-
-const TAIL: ChatWindowOpening = { kind: "tail" };
 
 function signature(layout: ChatVirtualLayout, indexes: readonly number[]): string {
   return indexes.map((index) => layout.keys[index]).join("\n");

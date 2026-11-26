@@ -4,7 +4,11 @@ import { Button } from "@/components/ui/Button";
 import { createTabs } from "@/components/ui/Tabs";
 import { DiffFileHeader } from "@/components/ui/DiffFileHeader";
 import { RenderedProseDiff } from "@/components/ui/RenderedProseDiff";
-import type { DiffReviewMode, DiffReviewProps } from "@/components/ui/diffReviewTypes";
+import {
+  type DiffReviewMode,
+  type DiffReviewProps,
+  DIFF_REVIEW_MODE
+} from "@/components/ui/diffReviewTypes";
 import { DiffLayout } from "@/components/layout/DiffLayout";
 import { reduceMotion } from "@/lib/motion/reduceMotion";
 
@@ -91,7 +95,9 @@ export function DiffReview({
       bare={bare}
       reducedMotion={reduced}
       label={`Changes to ${after.path || before.path}`}
-      contentLabel={mode === "rendered" ? "Rendered changes" : "Raw Markdown changes"}
+      contentLabel={
+        mode === DIFF_REVIEW_MODE.rendered ? "Rendered changes" : "Raw Markdown changes"
+      }
       heading={
         (renamed || tabs) && (
           <>
@@ -134,7 +140,7 @@ export function DiffReview({
         )
       }
     >
-      {mode === "rendered" ? (
+      {mode === DIFF_REVIEW_MODE.rendered ? (
         <RenderedProseDiff before={before} after={after} layout={layout} reducedMotion={reduced} />
       ) : (
         <Suspense

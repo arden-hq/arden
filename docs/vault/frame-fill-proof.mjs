@@ -1,12 +1,11 @@
-// Proof: can a host type into a card field that lives in a cross-site frame,
-// using the same browser debugging commands Arden's guarded fill uses?
-// Shop page: http://localhost:P1   Payment frame: http://127.0.0.1:P2 (another site).
 import http from "node:http";
 import { spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+const SHOP_HEADING_HEIGHT = 100;
+const CARD_FIELD_IN_PAGE = { x: 40, y: SHOP_HEADING_HEIGHT + 15 };
 const listen = (handler) =>
   new Promise((resolve) => {
     const server = http.createServer(handler).listen(0, "127.0.0.1", () => resolve(server));
@@ -20,7 +19,7 @@ const frameServer = await listen((_, res) => {
 const framePort = frameServer.address().port;
 const shopServer = await listen((_, res) => {
   res.setHeader("content-type", "text/html");
-  res.end(`<body style="margin:0"><h1 style="margin:0;height:100px">Shop</h1>
+  res.end(`<body style="margin:0"><h1 style="margin:0;height:${SHOP_HEADING_HEIGHT}px">Shop</h1>
 <iframe id="pay" src="http://127.0.0.1:${framePort}/" style="border:0;width:400px;height:100px"></iframe></body>`);
 });
 const shopPort = shopServer.address().port;
@@ -77,9 +76,8 @@ const out = {};
 out.frameIsSeparateTarget = Boolean(frame);
 out.frameUrl = frameEvent?.params.targetInfo.url;
 
-// Click the card field inside the frame (frame starts at y=100; field is at its top-left).
 for (const type of ["mousePressed", "mouseReleased"])
-  await send("Input.dispatchMouseEvent", { type, x: 40, y: 115, button: "left", clickCount: 1 }, page);
+  await send("Input.dispatchMouseEvent", { type, ...CARD_FIELD_IN_PAGE, button: "left", clickCount: 1 }, page);
 await sleep(300);
 
 out.topPageSeesFocusOn = await evaluate(page, "document.activeElement.tagName");
@@ -89,12 +87,10 @@ out.frameSeesFocusOn = await evaluate(
   "({ origin: location.origin, tag: document.activeElement.tagName, autocomplete: document.activeElement.autocomplete, topOrigins: Array.from(location.ancestorOrigins) })"
 );
 
-// A: type through the top page's session (what Arden does today).
 await send("Input.insertText", { text: "4242 4242 4242 4242" }, page);
 await sleep(200);
 out.afterTypingThroughTopPage = await evaluate(frame, "document.getElementById('cc').value");
 
-// B: clear, then type through the frame's own session.
 await evaluate(frame, "document.getElementById('cc').value = ''; document.getElementById('cc').focus(); 1");
 await send("Input.insertText", { text: "4242 4242 4242 4242" }, frame);
 await sleep(200);

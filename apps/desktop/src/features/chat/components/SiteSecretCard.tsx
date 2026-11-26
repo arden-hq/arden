@@ -9,6 +9,7 @@ import { respondToApproval } from "@/actions/approvals";
 import { browserBridge } from "@/lib/desktop/bridge";
 import type { SiteSecretApproval } from "@/domain/approval/siteSecretApproval";
 import { SAVE_FAILED } from "@/domain/vault/vaultWords";
+import { APPROVAL_DECISION } from "@/domain/approval/approvalDecision";
 
 export function SiteSecretCard({
   approval,
@@ -37,7 +38,6 @@ export function SiteSecretCard({
         origin: secret.origin,
         name: secret.name,
         value,
-        // Empty keeps a user name saved before, when the agent asks again for a new password.
         ...(userName.trim() === "" ? {} : { userName: userName.trim() })
       });
     });
@@ -55,7 +55,7 @@ export function SiteSecretCard({
       <div className="approval-card__heading">
         <CardHead
           title={
-            <h3 className="m-0 chat-card-title text-ink">
+            <h3 className="chat-card-title text-ink">
               {approval.presentation?.title ?? `Sign in to ${secret.host}`}
             </h3>
           }
@@ -65,13 +65,13 @@ export function SiteSecretCard({
         approval={approval}
         context={
           <ApprovalSections kind="secret">
-            {secret.purpose && <p className="m-0 text-sm text-muted">{secret.purpose}</p>}
+            {secret.purpose && <p className="text-sm text-muted">{secret.purpose}</p>}
             {secret.origin !== `https://${secret.host}` && (
               <div className="text-xs text-muted font-mono truncate" title={secret.origin}>
                 {secret.origin}
               </div>
             )}
-            <p className="m-0 text-xs text-muted">
+            <p className="text-xs text-muted">
               Arden types it only on this site and never shows it to the agent.
             </p>
 
@@ -109,8 +109,8 @@ export function SiteSecretCard({
         disabled={!live || saving}
         allowDisabled={value.length === 0}
         onDecision={(decision) => {
-          if (decision === "approve") void save();
-          else if (decision === "reject")
+          if (decision === APPROVAL_DECISION.approve) void save();
+          else if (decision === APPROVAL_DECISION.reject)
             onDismissWith("reject", () =>
               respondToApproval(approval.toolId, false, "", "none", approval.runId)
             );

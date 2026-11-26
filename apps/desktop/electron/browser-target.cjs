@@ -3,8 +3,6 @@ const os = require("node:os");
 const path = require("node:path");
 const { isRecord } = require("./unknown.cjs");
 
-// An isolated world shares the page's DOM, not its scripts, so the page cannot
-// redefine what this reads.
 const TARGET_WORLD = 7_311;
 const CONTEXT_MAX = 240;
 const CROP_MAX_WIDTH = 840;

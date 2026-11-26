@@ -24,5 +24,7 @@
 .property-value-list .arden-icon-button {
   display: inline-grid;
   vertical-align: middle;
+}
+.property-value-list li > button {
   margin-inline-start: var(--space-1);
 }

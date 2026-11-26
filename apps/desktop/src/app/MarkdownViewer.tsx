@@ -37,7 +37,7 @@ export function MarkdownViewer(): React.JSX.Element {
     >
       {view && (
         <>
-          <article className="mx-auto max-w-[46rem]">
+          <article className="mx-auto max-w-[var(--measure-document)]">
             <Stack gap="lg">
               {view.kind === MARKDOWN_VIEW.skill && view.subtitle && (
                 <p className="text-xs font-mono text-muted">{view.subtitle}</p>

@@ -36,7 +36,8 @@ import {
   whereSummary,
   type RunSetupGroup,
   type RunSetupOpen,
-  type SummaryPart
+  type SummaryPart,
+  RUN_SETUP_GROUP
 } from "@/features/automations/lib/runSetup";
 import { followsChatModel, type FormState } from "@/features/automations/lib/schedule";
 import { defaultTriggerSummary } from "./automationDetailModel";
@@ -61,6 +62,11 @@ import {
 } from "@/components/layout/SetupRows";
 import { AutomationTriggerRows } from "./AutomationTriggerRows";
 import { actionModeLabel, actionModeRow } from "./automationModeRows";
+import {
+  AUTOMATION_CHAT_CHOICE_KIND,
+  AUTOMATION_TRIGGER_TYPE
+} from "@/lib/protocolValues/automations";
+import { SESSION_PERMISSION_KIND } from "@/lib/protocolValues/permissions";
 
 export function AutomationRunSetup({
   automation,
@@ -102,7 +108,8 @@ export function AutomationRunSetup({
   const savedChat = automation?.chat ?? null;
   const draft = automation === null;
   const sharedChat = followsChatModel(setup);
-  const yourChatId = setup?.chat.kind === "yours" ? setup.chat.session_id : null;
+  const yourChatId =
+    setup?.chat.kind === AUTOMATION_CHAT_CHOICE_KIND.yours ? setup.chat.session_id : null;
   const yourChat = yourChatId === null ? null : (sessionById(sessions, yourChatId) ?? null);
   const fixedModel = system !== null && !system.settable.includes("model");
   const chatModel = sharedChat ? (yourChat?.chat_model ?? null) : undefined;
@@ -110,8 +117,9 @@ export function AutomationRunSetup({
   const limits = useAutomationPlanLimits(automation?.task_id ?? "");
   const triggersChanged = system?.changed.includes("triggers") ?? false;
   const modelChanged = system?.changed.includes("model") ?? false;
-  const showMode = !builtin && (draft || permission?.kind === "chat");
-  const modeValue = permission?.kind === "chat" ? permission.approval_mode : draftMode;
+  const showMode = !builtin && (draft || permission?.kind === SESSION_PERMISSION_KIND.chat);
+  const modeValue =
+    permission?.kind === SESSION_PERMISSION_KIND.chat ? permission.approval_mode : draftMode;
 
   const [edit, setEdit] = useState<TriggerRows | null>(null);
   const rows = edit ?? rowsOf(form.schedule);
@@ -139,7 +147,7 @@ export function AutomationRunSetup({
   const toggle = (group: RunSetupGroup) => {
     flush();
     const next = toggleGroup(open, group);
-    if (next.group === "when") onOpenTriggers?.();
+    if (next.group === RUN_SETUP_GROUP.when) onOpenTriggers?.();
     setOpen(next);
   };
 
@@ -148,7 +156,8 @@ export function AutomationRunSetup({
       ? undefined
       : automation?.old_conditions.find((condition) => condition.trigger_id === row.id);
   const anchorMinute =
-    automation?.next_run_at && rows.filter((row) => triggerKind(row) === "time").length === 1
+    automation?.next_run_at &&
+    rows.filter((row) => triggerKind(row) === AUTOMATION_TRIGGER_TYPE.time).length === 1
       ? minuteOfDay(automation.next_run_at)
       : undefined;
 
@@ -157,7 +166,7 @@ export function AutomationRunSetup({
       ? undefined
       : whereSummary({
           chat: chatRowLabel(setup.chat, yourChat),
-          ownChat: setup.chat.kind === "own",
+          ownChat: setup.chat.kind === AUTOMATION_CHAT_CHOICE_KIND.own,
           history: setup.history
         });
   const how = howSummary({
@@ -174,7 +183,7 @@ export function AutomationRunSetup({
         changed={triggersChanged}
         summary={[{ text: triggerSummary(schedule, automation?.next_run_at), set: false }]}
         note={whenOpenNote(rows.length)}
-        open={open.group === "when"}
+        open={open.group === RUN_SETUP_GROUP.when}
         disabled={!runtimeTriggersOnly(form.schedule)}
         onToggle={() => toggle("when")}
       >
@@ -185,13 +194,14 @@ export function AutomationRunSetup({
         >
           <AutomationTriggerRows
             rows={rows}
-            openIndex={open.group === "when" ? open.trigger : undefined}
+            openIndex={open.group === RUN_SETUP_GROUP.when ? open.trigger : undefined}
             oldCondition={oldCondition}
             runOnlyIf={
-              // A built-in takes a sentence only when it comes with one ("Urgent events").
               system === null ||
               system.default_triggers.some(
-                (trigger) => trigger.type === "event" && trigger.run_only_if !== undefined
+                (trigger) =>
+                  trigger.type === AUTOMATION_TRIGGER_TYPE.event &&
+                  trigger.run_only_if !== undefined
               )
             }
             anchor={anchorMinute}
@@ -237,7 +247,7 @@ export function AutomationRunSetup({
           icon={MessageCircle}
           label="Where"
           summary={where}
-          open={open.group === "where"}
+          open={open.group === RUN_SETUP_GROUP.where}
           onToggle={() => toggle("where")}
         >
           <AutomationChatRow
@@ -274,11 +284,9 @@ export function AutomationRunSetup({
         icon={Shield}
         label="How"
         summary={how}
-        open={open.group === "how"}
+        open={open.group === RUN_SETUP_GROUP.how}
         onToggle={() => toggle("how")}
       >
-        {/* A fork runs on the model of each chat it copies, and a run that
-         * reads your chat on that chat's model: another model misses its cache. */}
         {fixedModel ? (
           <SetupRow static>
             <SetupRowContent icon={Sparkles} label="Model" value="Same as each chat" />
@@ -315,7 +323,7 @@ export function AutomationRunSetup({
           icon={PauseCircle}
           label="Limits"
           summary={limitsSummary(limits)}
-          open={open.group === "limits"}
+          open={open.group === RUN_SETUP_GROUP.limits}
           onToggle={() => toggle("limits")}
         >
           <AutomationPlanLimitRows

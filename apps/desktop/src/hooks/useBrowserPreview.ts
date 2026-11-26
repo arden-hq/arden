@@ -4,6 +4,7 @@ import { useLatest } from "@/lib/react/useLatest";
 import { browserBridge } from "@/lib/desktop/bridge";
 import { useTimeout } from "@/lib/react/useTimeout";
 import { useSubscription } from "@/lib/react/useSubscription";
+import { BROWSER_TAB_OWNERSHIP } from "@/lib/desktop/bridgeValues";
 
 const CURSOR_LINGER_MS = 2_000;
 
@@ -99,7 +100,9 @@ export function useBrowserPreview({
     pointer ??
     (statePointer && tabRef ? { tabRef, x: statePointer.x, y: statePointer.y } : undefined);
   const pointerVisible =
-    retained?.tab.tab_ref === tabRef && tab?.ownership !== "user" && (agentActive || lingering);
+    retained?.tab.tab_ref === tabRef &&
+    tab?.ownership !== BROWSER_TAB_OWNERSHIP.user &&
+    (agentActive || lingering);
   return { display: retained, pointer: pointerVisible ? current : undefined, revoked };
 }
 

@@ -32,9 +32,6 @@ function useFullscreenClass(): void {
     };
     void windowBridge().isFullScreen().then(setFullscreen);
     const unsubscribe = windowBridge().onFullScreenChange(setFullscreen);
-    // Page zoom persists per origin and changes under Cmd+= / Cmd+-; each
-    // change resizes the CSS viewport. The native buttons follow, and the
-    // chrome learns the factor so it can reserve their unscaled width.
     syncWindowZoom();
     return () => {
       root.style.removeProperty("--window-zoom");

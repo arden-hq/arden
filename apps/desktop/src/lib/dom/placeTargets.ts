@@ -1,3 +1,4 @@
+import { CSS_VISIBILITY } from "@/lib/dom/cssValues";
 export function findPlace(name: string): HTMLElement | undefined {
   for (const element of document.querySelectorAll<HTMLElement>(
     `[data-tour~="${CSS.escape(name)}"]`
@@ -17,7 +18,7 @@ function isVisible(element: HTMLElement): boolean {
     rect.bottom > 0 &&
     rect.left < window.innerWidth &&
     rect.top < window.innerHeight &&
-    getComputedStyle(element).visibility !== "hidden"
+    getComputedStyle(element).visibility !== CSS_VISIBILITY.hidden
   );
 }
 

@@ -7,6 +7,8 @@ import { WorkspaceRail, WorkspaceRailFooter } from "@/components/workspace/Works
 import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
 import { useStore } from "@/stores";
 import { SpacesPlace, SpaceTile, useSpaces, type SpaceItem } from "@/features/sessions";
+import { WORKSPACE_PANEL } from "@/stores/workspace";
+import { SIDEBAR_DOCK_SIDE } from "@/stores/pref-types";
 
 const INBOX_POLL_MS = 30_000;
 
@@ -28,11 +30,10 @@ export function AppSidebar({
   );
 }
 
-/** What the expanded sidebar holds: the open page's list, or Spaces. */
 function SidebarBody() {
   const place = useStore((s) => s.workspace?.panel ?? null);
-  if (place === "automations") return <SidebarPlaceSlot label="Automations" />;
-  if (place === "memory") return <SidebarPlaceSlot label="Memory" />;
+  if (place === WORKSPACE_PANEL.automations) return <SidebarPlaceSlot label="Automations" />;
+  if (place === WORKSPACE_PANEL.memory) return <SidebarPlaceSlot label="Memory" />;
   return <SpacesPlace />;
 }
 
@@ -40,7 +41,7 @@ export function AppSidebarCard({ collapsed }: { readonly collapsed: boolean }): 
   const dock = useStore((s) => s.prefs.sidebarDock);
   const setPref = useStore((s) => s.setPref);
   const spaces = useSpaces();
-  const tipSide = dock.side === "left" ? "right" : "left";
+  const tipSide = dock.side === SIDEBAR_DOCK_SIDE.left ? "right" : "left";
   return (
     <SidebarCard
       collapsed={collapsed}

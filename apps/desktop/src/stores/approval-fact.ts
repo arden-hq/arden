@@ -1,3 +1,4 @@
+import type { ValueTable } from "@/lib/valueTable";
 import { isRecord } from "@arden-hq/std/json";
 
 interface ApprovalEdit {
@@ -19,14 +20,30 @@ export type ToolApprovalFact =
       readonly decision: "approved" | "rejected";
     };
 
+export const TOOL_APPROVAL_FACT_DECISION: ValueTable<ToolApprovalFact["decision"]> = {
+  approved: "approved",
+  rejected: "rejected"
+};
+
+export const TOOL_APPROVAL_FACT_BY: ValueTable<ToolApprovalFact["by"]> = {
+  user: "user",
+  mode: "mode",
+  helper: "helper"
+};
+
 export function approvalFactFromToolResultData(data: unknown): ToolApprovalFact | undefined {
   if (!isRecord(data)) return undefined;
   const fact = data.approval;
   if (!isRecord(fact)) return undefined;
   const { by, decision, feedback } = fact;
-  if (decision !== "approved" && decision !== "rejected") return undefined;
-  if (by === "mode" || by === "helper") return { by, decision };
-  if (by !== "user") return undefined;
+  if (
+    decision !== TOOL_APPROVAL_FACT_DECISION.approved &&
+    decision !== TOOL_APPROVAL_FACT_DECISION.rejected
+  )
+    return undefined;
+  if (by === TOOL_APPROVAL_FACT_BY.mode || by === TOOL_APPROVAL_FACT_BY.helper)
+    return { by, decision };
+  if (by !== TOOL_APPROVAL_FACT_BY.user) return undefined;
   return {
     by,
     decision,

@@ -25,12 +25,20 @@ export function FeedbackBody({
   );
 }
 
+const NOTE_CARD_KIND = {
+  answer: "answer",
+  permission: "permission",
+  field: "field",
+  pinned: "pinned"
+} as const;
+type NoteCardKind = (typeof NOTE_CARD_KIND)[keyof typeof NOTE_CARD_KIND];
+
 type NoteCardProps =
-  | { kind: "pinned"; body: ReactNode; actions?: ReactNode }
-  | { kind: "field" | "answer" | "permission"; children: ReactNode };
+  | { kind: typeof NOTE_CARD_KIND.pinned; body: ReactNode; actions?: ReactNode }
+  | { kind: Exclude<NoteCardKind, typeof NOTE_CARD_KIND.pinned>; children: ReactNode };
 
 export function NoteCard(props: NoteCardProps): ReactElement {
-  if (props.kind === "pinned")
+  if (props.kind === NOTE_CARD_KIND.pinned)
     return (
       <div className="note-card-layout" data-note-kind="pinned" data-column="note">
         <div className="note-card-layout__body">{props.body}</div>

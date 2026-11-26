@@ -1,3 +1,4 @@
+import type { ValueTable } from "@/lib/valueTable";
 import type { ChatApprovalMode } from "@arden-hq/protocol/chat";
 import type { SessionViewState } from "@/stores/session-view";
 import type { SessionScoped } from "@/stores/session-cache";
@@ -46,3 +47,11 @@ export type ChildChatDraftState =
       readonly submittedText: string;
       readonly approvalMode: ChatApprovalMode;
     });
+
+export const CHILD_CHAT_PHASE: ValueTable<ChildChatDraftState["phase"]> = {
+  open: "open",
+  retry: "retry",
+  closing: "closing",
+  editing: "editing",
+  sending: "sending"
+};

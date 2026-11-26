@@ -1,3 +1,4 @@
+import { RUN_APPROVAL_WORK_KIND } from "@/lib/protocolValues/runs";
 import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { RunApprovalWork } from "@arden-hq/protocol/runs";
@@ -68,13 +69,13 @@ function workSource(
   switch (work?.kind) {
     case undefined:
       return undefined;
-    case "task": {
+    case RUN_APPROVAL_WORK_KIND.task: {
       const name = taskTitle(tasks.find((item) => item.item_id === work.item_id)?.text ?? "");
       return name === ""
         ? undefined
         : { name, destination: { kind: "task", item_id: work.item_id } };
     }
-    case "automation": {
+    case RUN_APPROVAL_WORK_KIND.automation: {
       const automation = automations?.find((row) => row.task_id === work.automation_id);
       return automation === undefined
         ? undefined

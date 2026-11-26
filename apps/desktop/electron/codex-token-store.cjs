@@ -1,10 +1,9 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { writeAtomic } = require("./vendor/std.cjs");
-const { errorCode, parseJsonText } = require("./unknown.cjs");
+const { isMissingFile } = require("./errno-values.cjs");
+const { parseJsonText } = require("./unknown.cjs");
 const { CodexAuthError, parseStoredTokens, sameTokens, storedJson } = require("./codex-tokens.cjs");
-
-const MISSING_FILE = "ENOENT";
 
 /**
  * @param {{ safeStorage: import("./codex-tokens.cjs").CodexSafeStorage, encryptedPath: string }} options
@@ -41,7 +40,7 @@ function createCodexTokenStore({ safeStorage, encryptedPath }) {
     try {
       encrypted = await fs.readFile(encryptedPath);
     } catch (error) {
-      if (errorCode(error) === MISSING_FILE) return null;
+      if (isMissingFile(error)) return null;
       throw new CodexAuthError("saved_credentials");
     }
     try {

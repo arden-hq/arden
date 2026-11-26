@@ -3,7 +3,10 @@ import { useRef } from "react";
 import { useMutationState } from "@/hooks/useMutationState";
 import { permissionsBridge } from "@/lib/desktop/bridge";
 import { Button } from "@/components/ui/Button";
-import { parseSystemPermissions } from "@/lib/desktop/systemPermissions";
+import {
+  parseSystemPermissions,
+  SYSTEM_PERMISSION_SNAPSHOT_HELPER
+} from "@/lib/desktop/systemPermissions";
 import { InlineError } from "@/components/ui/InlineError";
 import { useSubscription } from "@/lib/react/useSubscription";
 
@@ -36,7 +39,8 @@ export function PermissionRecovery({
     };
     const unsubscribe = bridge.onChanged((value) => {
       try {
-        if (parseSystemPermissions(value).helper !== "closed") retry();
+        if (parseSystemPermissions(value).helper !== SYSTEM_PERMISSION_SNAPSHOT_HELPER.closed)
+          retry();
       } catch {}
     });
     window.addEventListener("focus", retry);

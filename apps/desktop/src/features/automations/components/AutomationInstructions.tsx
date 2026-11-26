@@ -13,8 +13,11 @@ import { ICON } from "@/lib/theme/icons";
 import { Card, Section } from "@/components/layout/Layout";
 import { countOf } from "@arden-hq/std/count";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
+import { useShortcut } from "@/lib/shell/shortcutLayer";
 
-type EditorTab = "write" | "preview";
+const EDITOR_TAB = { write: "write", preview: "preview" } as const;
+type EditorTab = (typeof EDITOR_TAB)[keyof typeof EDITOR_TAB];
 const { Tabs, Tab } = createTabs<EditorTab>();
 
 export function AutomationInstructions({
@@ -71,8 +74,8 @@ export function AutomationInstructions({
             {trimmed ? <Markdown content={prompt} /> : <EmptyLine>No instructions yet.</EmptyLine>}
           </div>
           {over && (
-            <button
-              type="button"
+            <Button
+              variant="bare"
               className="automation-instructions__more"
               aria-expanded={expanded}
               onClick={toggle}
@@ -80,7 +83,7 @@ export function AutomationInstructions({
               <span>{expanded ? "Show less" : "Show all"}</span>
               <ChevronDown size={ICON.SM} aria-hidden />
               <span className="automation-instructions__count">{countOf(words, "word")}</span>
-            </button>
+            </Button>
           )}
         </div>
       </Card>
@@ -134,6 +137,16 @@ function InstructionsEditor({
     field.scrollTop = 0;
   }, 1);
 
+  useShortcut(
+    "saveAutomationInstructions",
+    (event) => {
+      event.preventDefault();
+      onSave(text);
+      return true;
+    },
+    !confirming
+  );
+
   const cancel = () => {
     if (edited) {
       setConfirming(true);
@@ -155,15 +168,7 @@ function InstructionsEditor({
         size="xl"
         fullHeight
       >
-        <div
-          className="automation-instructions-editor"
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-              event.preventDefault();
-              onSave(text);
-            }
-          }}
-        >
+        <div className="automation-instructions-editor">
           <div className="automation-instructions-editor__tabs">
             <Tabs variant="pill" value={tab} label="Editor view" onChange={setTab}>
               <Tab value="write">Write</Tab>
@@ -175,7 +180,7 @@ function InstructionsEditor({
             </span>
           </div>
           <div className="automation-instructions-editor__body">
-            {tab === "write" ? (
+            {tab === EDITOR_TAB.write ? (
               <textarea
                 ref={textRef}
                 value={text}
@@ -185,7 +190,7 @@ function InstructionsEditor({
                 onChange={(event) => setText(event.target.value)}
               />
             ) : (
-              <EdgeScroll className="automation-instructions-editor__preview">
+              <EdgeScroll look={EDGE_SCROLL_LOOK.instructionsPreview}>
                 <Markdown content={text} />
               </EdgeScroll>
             )}

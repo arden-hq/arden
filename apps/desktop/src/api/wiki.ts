@@ -65,8 +65,6 @@ function pageGuard(input: {
   };
 }
 
-/** The engine's answer when Memory changed after the version a write was based on. Every other
- * 409 is a refusal whose `detail` says why. */
 export function wikiRevisionConflict(error: unknown): WikiRevisionConflict | null {
   if (!isApiStatus(error, 409)) return null;
   try {
@@ -83,7 +81,6 @@ const KEPT_PAGES = [
 
 export type KeptWikiPage = (typeof KEPT_PAGES)[number];
 
-/** The page's place in `KEPT_PAGES`, or -1 for any other page. */
 export function keptWikiPageRank(path: string): number {
   const key = path.toLowerCase();
   return KEPT_PAGES.findIndex((page) => page.path === key);
@@ -195,7 +192,6 @@ function postRename(route: string, request: WikiRenameRequest): Promise<WikiRena
   });
 }
 
-/** What a rename would change, against the page as it is now. */
 export async function previewWikiRename(input: {
   pageId: string;
   newPath: string;
@@ -207,7 +203,6 @@ export async function previewWikiRename(input: {
   return { plan: await postRename(wikiRoutes.renamePreview, request), request };
 }
 
-/** Refused with a revision conflict when Memory changed after the preview. */
 export function renameWikiPage(request: WikiRenameRequest): Promise<WikiRenamePlan> {
   return postRename(wikiRoutes.rename, request);
 }
@@ -226,7 +221,6 @@ export function archiveWikiPage(input: ArchiveWikiPageInput): Promise<void> {
   }).then(() => undefined);
 }
 
-/** `side` is one the history entry lists in `restorable`. */
 export function restoreWikiHistory(input: RestoreWikiHistoryInput): Promise<WikiPage> {
   return apiDecoded(wikiRoutes.historyRestore(input.pageId, input.commitId), wikiDecoders.page, {
     method: "POST",

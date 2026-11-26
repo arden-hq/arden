@@ -12,13 +12,19 @@ import {
 import { contextMenuViews } from "@/components/ui/contextMenuViews";
 import { isDivider, type MenuEntry, type MenuSubmenu } from "@/lib/menu/model";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
-import { MENU_TRIGGER_GAP, type MenuAt } from "@/components/ui/menuAt";
+import {
+  MENU_TRIGGER_GAP,
+  type MenuAt,
+  MENU_SOURCE,
+  type MenuSource
+} from "@/components/ui/menuAt";
+import { KEY } from "@/lib/dom/keys";
 
 export interface ContextMenuPosition {
   x: number;
   y: number;
   trigger: HTMLElement;
-  source: "pointer" | "keyboard";
+  source: MenuSource;
 }
 
 function anchorOf(state: MenuAt | null) {
@@ -85,7 +91,7 @@ export function ContextMenu({
         {...(className === undefined ? {} : { className })}
         {...(depth > 0 ? { role: "dialog" as const } : {})}
         ariaLabel={ariaLabel}
-        focusOnOpen={state?.source === "keyboard"}
+        focusOnOpen={state?.source === MENU_SOURCE.keyboard}
         restoreFocusTarget={state?.trigger ?? null}
       >
         {drill ? (
@@ -107,7 +113,7 @@ export function ContextMenu({
                   onMouseLeave={scheduleSubClose}
                   onClick={(event) => openSub(entry, event.currentTarget, false)}
                   onKeyDown={(event) => {
-                    if (event.key !== "ArrowRight" && event.key !== "Enter") return;
+                    if (event.key !== KEY.arrowRight && event.key !== KEY.enter) return;
                     event.preventDefault();
                     event.stopPropagation();
                     openSub(entry, event.currentTarget, true);
@@ -151,7 +157,7 @@ export function ContextMenu({
                 child.run();
               }}
               onKeyDown={(event) => {
-                if (event.key !== "ArrowLeft") return;
+                if (event.key !== KEY.arrowLeft) return;
                 event.preventDefault();
                 event.stopPropagation();
                 setSub(null);

@@ -2,19 +2,14 @@ import { SpaceMark as StateMark } from "@/components/domain/SpaceMark";
 import type { SpaceMarkState } from "@/components/domain/space-mark/causticRenderer";
 import { SpaceMark } from "@/components/domain/space-mark/SpaceMark";
 import { NotchFace } from "@/components/layout/NotchParts";
+import type { SpaceMarkState as StateMarkState } from "@/domain/space/spaceIcons";
 import type { NotchPlace } from "../lib/notchView";
 
-/** A place's state as its mark shows it: the motion is the signal. */
 export type PlaceState = Extract<SpaceMarkState, "idle" | "working" | "asking" | "blocked">;
 
-/** A Space's mark is drawn this large so that it fills the tile's square to its corners. */
 const SPACE_MARK = 120;
 const CHAT_MARK = 32;
 
-/**
- * A place's face, at tile size. A Space wears its own mark, in its own look; a chat on no
- * Space has none and wears the house state mark on a quiet fill.
- */
 export function PlaceFace({
   place,
   state
@@ -35,9 +30,9 @@ export function PlaceFace({
   );
 }
 
-const CHAT_STATE = {
+const CHAT_STATE: Record<PlaceState, StateMarkState> = {
   idle: "idle",
   working: "working",
   asking: "waiting",
   blocked: "waiting"
-} as const;
+};

@@ -3,11 +3,12 @@ import {
   splitAttachedFiles,
   withAttachedFiles as joinAttachedFiles
 } from "@arden-hq/protocol/chat";
-import type { AttachedFile } from "@/stores/composer-draft";
+import { type AttachedFile, ATTACHED_FILE_ENTRY } from "@/stores/composer-draft";
 import { blobBase64 } from "@/lib/dom/blobBase64";
+import { HISTORY_IMAGE_MEDIA_TYPE } from "@/lib/protocolValues/chat";
 
 const isImageType = (type: string): type is UiMessageImage["mediaType"] =>
-  type === "image/png" || type === "image/jpeg";
+  type === HISTORY_IMAGE_MEDIA_TYPE.imagePng || type === HISTORY_IMAGE_MEDIA_TYPE.imageJpeg;
 
 export function isInlineImage(file: Pick<File, "type">): boolean {
   return isImageType(file.type);
@@ -16,7 +17,10 @@ export function isInlineImage(file: Pick<File, "type">): boolean {
 export function withAttachedFiles(text: string, files: ReadonlyArray<AttachedFile>): string {
   return joinAttachedFiles(
     text,
-    files.map((file) => ({ path: file.path, directory: file.entry === "directory" }))
+    files.map((file) => ({
+      path: file.path,
+      directory: file.entry === ATTACHED_FILE_ENTRY.directory
+    }))
   );
 }
 
@@ -40,15 +44,8 @@ export function draftOfMessage(
   };
 }
 
-/** Images and files together on one message. Owner decision, 2026-11-11: 10,
- *  the cap another chat app uses; nothing in the engine sets one. */
 export const MAX_ATTACHMENTS = 10;
 
-/** Image limits, owner decision 2026-11-12, taken from other agents' code. One
- *  image: 20 MB, as OpenCode's picker and the engine's own image artifacts.
- *  All images on a message: 32 MB, as Codex, because they travel inline in one
- *  request. Pixel size needs no limit here: the engine shrinks images for the
- *  model. Files have none either: they are attached by path, not inline. */
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 export const MAX_MESSAGE_IMAGE_BYTES = 32 * 1024 * 1024;
 

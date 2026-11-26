@@ -5,27 +5,33 @@ import {
   type ServiceLifecycleState
 } from "@/lib/desktop/serviceLifecycle";
 import type { SessionSync } from "@/session-sync/registry";
-import type {
-  SessionSyncCommand,
-  SessionSyncState,
-  SessionSyncTransportFailure
+import {
+  type SessionSyncCommand,
+  type SessionSyncState,
+  type SessionSyncTransportFailure,
+  SESSION_SYNC_COMMAND_TYPE,
+  SESSION_SYNC_FAILURE_REASON,
+  SESSION_SYNC_STATE_PHASE
 } from "@/session-sync/stateMachineTypes";
 import { toError } from "@arden-hq/std/errors";
 import { sessionFrameInput } from "@/session-sync/sessionFrameInput";
 import { SessionWatchdogs } from "@/session-sync/sessionWatchdogs";
 import { SessionRecoveries } from "@/session-sync/sessionRecoveries";
-import type {
-  RecoveryEpisode,
-  SessionSyncRuntimeOptions,
-  SessionSyncRuntimeTransition,
-  SessionSyncRuntimeTransitionFrame,
-  SessionSyncSlot,
-  SessionSyncTimerAdapter,
-  SessionSyncTransportAdapter,
-  SessionSyncTransportFrame,
-  TransportSlot,
-  WatchdogSlot
+import {
+  type RecoveryEpisode,
+  type SessionSyncRuntimeOptions,
+  type SessionSyncRuntimeTransition,
+  type SessionSyncRuntimeTransitionFrame,
+  type SessionSyncSlot,
+  type SessionSyncTimerAdapter,
+  type SessionSyncTransportAdapter,
+  type SessionSyncTransportFrame,
+  type TransportSlot,
+  type WatchdogSlot,
+  TRANSPORT_SLOT_STATE_KIND,
+  SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE
 } from "@/session-sync/runtimeTypes";
+import { SERVICE_STATUS } from "@/lib/desktop/bridgeValues";
 
 const CLOSED_FRAME = "closed";
 
@@ -90,7 +96,7 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
     this.#observe(sync);
 
     switch (command.type) {
-      case "resume":
+      case SESSION_SYNC_COMMAND_TYPE.resume:
         if (command.delayMs !== undefined && command.delayMs > 0) {
           this.#clearDelay(command.sessionId);
           const timer = this.#timers.schedule({
@@ -106,13 +112,13 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
         }
         this.#resume(command, sync);
         return;
-      case "close_transport":
+      case SESSION_SYNC_COMMAND_TYPE.closeTransport:
         this.#closeTransport(command);
         return;
-      case "arm_watchdog":
+      case SESSION_SYNC_COMMAND_TYPE.armWatchdog:
         this.#watchdogs.arm(command, sync);
         return;
-      case "cancel_watchdog":
+      case SESSION_SYNC_COMMAND_TYPE.cancelWatchdog:
         this.#watchdogs.cancel(command);
         return;
     }
@@ -142,7 +148,11 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
     admitted = false
   ): void {
     const state = sync.getSnapshot();
-    if (state.generation !== command.generation || state.phase !== "resuming") return;
+    if (
+      state.generation !== command.generation ||
+      state.phase !== SESSION_SYNC_STATE_PHASE.resuming
+    )
+      return;
     if (!admitted && (state.retryFailure !== undefined || !this.#serviceReady())) {
       this.#waitToResume(sync, state.retryFailure);
       return;
@@ -209,13 +219,18 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
   ): void {
     if (this.#disposed || this.#transports.get(slot.sessionId) !== slot) return;
     const state = slot.sync.getSnapshot();
-    if (state.generation !== slot.generation || state.phase === "closed") return;
+    if (state.generation !== slot.generation || state.phase === SESSION_SYNC_STATE_PHASE.closed)
+      return;
 
-    if (frame.type === "activity") {
-      if (state.phase === "live") this.#watchdogs.refresh(slot);
+    if (frame.type === SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.activity) {
+      if (state.phase === SESSION_SYNC_STATE_PHASE.live) this.#watchdogs.refresh(slot);
       return;
     }
-    if (frame.type === "snapshot" || frame.type === "event" || frame.type === "live") {
+    if (
+      frame.type === SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.snapshot ||
+      frame.type === SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.event ||
+      frame.type === SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.live
+    ) {
       this.#watchdogs.refresh(slot);
     }
 
@@ -252,7 +267,11 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
       const error = toError(cause);
       this.#onError(error);
       const failurePrevious = slot.sync.getSnapshot();
-      if (failurePrevious.phase === "closed" || failurePrevious.phase === "failed") return;
+      if (
+        failurePrevious.phase === SESSION_SYNC_STATE_PHASE.closed ||
+        failurePrevious.phase === SESSION_SYNC_STATE_PHASE.failed
+      )
+        return;
       slot.sync.dispatch({
         type: "projection_error_received",
         sessionId: slot.sessionId,
@@ -276,10 +295,14 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
   }
 
   #observe(sync: SessionSync<Content, EventPayload>): void {
-    if (this.#observed.has(sync.sessionId) || sync.getSnapshot().phase === "closed") return;
+    if (
+      this.#observed.has(sync.sessionId) ||
+      sync.getSnapshot().phase === SESSION_SYNC_STATE_PHASE.closed
+    )
+      return;
     const release = sync.subscribe(() => {
       const state = sync.getSnapshot();
-      if (state.phase === "closed") {
+      if (state.phase === SESSION_SYNC_STATE_PHASE.closed) {
         this.#recoveries.clear(sync.sessionId);
         this.#singleProbes.delete(sync.sessionId);
         this.#clearDelay(sync.sessionId);
@@ -289,13 +312,16 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
           this.#stopLifecycle?.();
           this.#stopLifecycle = undefined;
         }
-      } else if (state.phase === "live") {
+      } else if (state.phase === SESSION_SYNC_STATE_PHASE.live) {
         this.#recoveries.clear(sync.sessionId);
         this.#singleProbes.delete(sync.sessionId);
-      } else if (state.phase === "failed" && state.failure.reason !== "transport")
+      } else if (
+        state.phase === SESSION_SYNC_STATE_PHASE.failed &&
+        state.failure.reason !== SESSION_SYNC_FAILURE_REASON.transport
+      )
         this.#recoveries.clear(sync.sessionId);
       else if (
-        state.phase === "resuming" &&
+        state.phase === SESSION_SYNC_STATE_PHASE.resuming &&
         state.retryFailure === undefined &&
         this.#recoveries.get(sync.sessionId)?.failed
       )
@@ -311,7 +337,7 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
   #serviceReady(): boolean {
     return (
       this.#lifecycle === undefined ||
-      (this.#service?.status === "ready" && !this.#service.suspended)
+      (this.#service?.status === SERVICE_STATUS.ready && !this.#service.suspended)
     );
   }
 
@@ -326,11 +352,11 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
     this.#service = next;
     for (const { sync } of [...this.#observed.values()]) {
       const state = sync.getSnapshot();
-      if (state.phase === "closed") continue;
+      if (state.phase === SESSION_SYNC_STATE_PHASE.closed) continue;
       const episode = this.#recoveries.get(sync.sessionId);
       if (episode !== undefined) this.#recoveries.armDeadline(sync, episode);
       if (!openStreamsMayContinue(next)) {
-        if (state.phase === "failed") continue;
+        if (state.phase === SESSION_SYNC_STATE_PHASE.failed) continue;
         const slot = this.#transports.get(sync.sessionId);
         if (slot !== undefined) this.#retireTransport(slot);
         const watchdog = this.#watchdogs.get(sync.sessionId);
@@ -340,21 +366,28 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
           episode.retry = undefined;
         }
         this.#loseConnection(sync, "Arden isn’t answering right now.");
-      } else if (previous?.status !== "ready" || previous.suspended) {
-        if (state.phase === "failed") {
-          if (state.failure.reason === "transport") {
+      } else if (previous?.status !== SERVICE_STATUS.ready || previous.suspended) {
+        if (state.phase === SESSION_SYNC_STATE_PHASE.failed) {
+          if (state.failure.reason === SESSION_SYNC_FAILURE_REASON.transport) {
             this.#singleProbes.add(sync.sessionId);
             sync.dispatch({ type: "refresh_requested", sessionId: sync.sessionId });
           }
-        } else if (state.phase === "resuming") this.#attempt(sync);
+        } else if (state.phase === SESSION_SYNC_STATE_PHASE.resuming) this.#attempt(sync);
       }
     }
   }
 
   #loseConnection(sync: SessionSync<Content, EventPayload>, message: string): void {
     const previous = sync.getSnapshot();
-    if (previous.phase === "closed" || previous.phase === "failed") return;
-    if (previous.phase === "resuming" && previous.retryFailure !== undefined) {
+    if (
+      previous.phase === SESSION_SYNC_STATE_PHASE.closed ||
+      previous.phase === SESSION_SYNC_STATE_PHASE.failed
+    )
+      return;
+    if (
+      previous.phase === SESSION_SYNC_STATE_PHASE.resuming &&
+      previous.retryFailure !== undefined
+    ) {
       this.#waitToResume(sync, previous.retryFailure);
       return;
     }
@@ -388,7 +421,7 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
       this.#exhaust(sync, episode);
       return;
     }
-    if (this.#service?.status === "failed" && !this.#service.suspended) {
+    if (this.#service?.status === SERVICE_STATUS.failed && !this.#service.suspended) {
       this.#exhaust(sync, episode);
       return;
     }
@@ -406,7 +439,7 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
   #attempt(sync: SessionSync<Content, EventPayload>): void {
     if (this.#disposed || !this.#serviceReady()) return;
     const state = sync.getSnapshot();
-    if (state.phase !== "resuming") return;
+    if (state.phase !== SESSION_SYNC_STATE_PHASE.resuming) return;
     const episode = this.#recoveries.get(sync.sessionId);
     if (episode?.failed) return;
     if (episode?.retry !== undefined) {
@@ -427,7 +460,11 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
     episode.deadline.cancel();
     episode.retry = undefined;
     const previous = sync.getSnapshot();
-    if (previous.phase === "closed" || previous.phase === "failed") return;
+    if (
+      previous.phase === SESSION_SYNC_STATE_PHASE.closed ||
+      previous.phase === SESSION_SYNC_STATE_PHASE.failed
+    )
+      return;
     sync.dispatch({
       type: "recovery_failed",
       sessionId: sync.sessionId,
@@ -461,7 +498,8 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
     if (this.#transports.get(slot.sessionId) === slot) {
       this.#transports.delete(slot.sessionId);
     }
-    if (slot.state.kind === "open") this.#closeConnection(slot.state.connection);
+    if (slot.state.kind === TRANSPORT_SLOT_STATE_KIND.open)
+      this.#closeConnection(slot.state.connection);
   }
 
   #closeConnection(connection: Connection): void {

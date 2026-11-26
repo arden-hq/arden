@@ -49,10 +49,13 @@ import {
   formatSkillCount,
   shownMarketplace,
   type MarketplaceResult,
-  type MarketplaceState
+  type MarketplaceState,
+  MARKETPLACE_STATE_KIND
 } from "@/features/settings/lib/marketplaceState";
+import { SKILL_ORIGIN } from "@/lib/protocolValues/skills";
 
-type View = "installed" | "browse";
+const VIEW = { installed: "installed", browse: "browse" } as const;
+type View = (typeof VIEW)[keyof typeof VIEW];
 const { Tabs, Tab } = createTabs<View>();
 
 const SHARED_ROOT = "~/.agents/skills";
@@ -103,12 +106,12 @@ export function SkillsTab(): ReactElement {
         }
       );
     },
-    view === "browse" && marketplaceQuery.length >= 2 ? MARKETPLACE_SEARCH_DELAY_MS : null,
+    view === VIEW.browse && marketplaceQuery.length >= 2 ? MARKETPLACE_SEARCH_DELAY_MS : null,
     { restartOn: [marketplaceQuery, marketplaceAttempt] }
   );
 
   const showView = (next: View): void => {
-    if (next === "browse" && view !== "browse") nextMarketplaceAttempt();
+    if (next === VIEW.browse && view !== VIEW.browse) nextMarketplaceAttempt();
     setView(next);
   };
   const changeQuery = (next: string): void => {
@@ -137,7 +140,7 @@ export function SkillsTab(): ReactElement {
       await removeSkill(skill.name);
       await refresh();
       setMarketplaceResult((current) =>
-        current?.kind === "ready"
+        current?.kind === MARKETPLACE_STATE_KIND.ready
           ? {
               ...current,
               skills: current.skills.map((item) =>
@@ -154,7 +157,7 @@ export function SkillsTab(): ReactElement {
       await installMarketplaceSkill(skill.id);
       await refresh();
       setMarketplaceResult((current) =>
-        current?.kind === "ready"
+        current?.kind === MARKETPLACE_STATE_KIND.ready
           ? {
               ...current,
               skills: current.skills.map((item) =>
@@ -181,9 +184,9 @@ export function SkillsTab(): ReactElement {
         <SearchInput
           value={query}
           onChange={changeQuery}
-          placeholder={view === "installed" ? "Search skills" : "Search skills.sh"}
-          ariaLabel={view === "installed" ? "Search installed skills" : "Search skills.sh"}
-          busy={view === "browse" && marketplace.kind === "loading"}
+          placeholder={view === VIEW.installed ? "Search skills" : "Search skills.sh"}
+          ariaLabel={view === VIEW.installed ? "Search installed skills" : "Search skills.sh"}
+          busy={view === VIEW.browse && marketplace.kind === MARKETPLACE_STATE_KIND.loading}
           trailing={count === undefined ? undefined : <AnimatedValue>{count}</AnimatedValue>}
           className="settings-list-search"
         />
@@ -191,7 +194,7 @@ export function SkillsTab(): ReactElement {
 
       {error && <SettingsError title="Couldn’t update skill" message={error} />}
 
-      {view === "browse" && (
+      {view === VIEW.browse && (
         <MarketplaceSkills
           state={marketplace}
           mutationBusy={busy}
@@ -199,15 +202,15 @@ export function SkillsTab(): ReactElement {
           onRetry={nextMarketplaceAttempt}
         />
       )}
-      {view === "installed" && loadError !== null && (
+      {view === VIEW.installed && loadError !== null && (
         <SettingsError
           title="Couldn’t load skills"
           message={settingsErrorMessage(loadError)}
           onRetry={() => void refresh()}
         />
       )}
-      {view === "installed" && loadError === null && skills === null && <LoadingSkills />}
-      {view === "installed" && loadError === null && skills !== null && (
+      {view === VIEW.installed && loadError === null && skills === null && <LoadingSkills />}
+      {view === VIEW.installed && loadError === null && skills !== null && (
         <InstalledSkills
           skills={installed}
           query={query.trim()}
@@ -232,8 +235,11 @@ function shownCount({
   installed: ReadonlyArray<Skill>;
   marketplace: MarketplaceState;
 }): string | undefined {
-  if (view === "installed") return skills === null ? undefined : formatSkillCount(installed.length);
-  return marketplace.kind === "ready" ? formatSkillCount(marketplace.skills.length) : undefined;
+  if (view === VIEW.installed)
+    return skills === null ? undefined : formatSkillCount(installed.length);
+  return marketplace.kind === MARKETPLACE_STATE_KIND.ready
+    ? formatSkillCount(marketplace.skills.length)
+    : undefined;
 }
 
 function LoadingSkills(): ReactElement {
@@ -268,12 +274,12 @@ function InstalledSkills({
   readonly onToggle: (skill: Skill, enabled: boolean) => void;
   readonly onBrowse: () => void;
 }): ReactElement {
-  const shared = skills.filter((skill) => !skill.builtin && skill.origin === "shared");
+  const shared = skills.filter((skill) => !skill.builtin && skill.origin === SKILL_ORIGIN.shared);
   const sharedFold = useFold(shared);
   if (query && skills.length === 0) {
     return <SettingsEmpty title={`No skills match ${quoted(query)}`} />;
   }
-  const yours = skills.filter((skill) => !skill.builtin && skill.origin !== "shared");
+  const yours = skills.filter((skill) => !skill.builtin && skill.origin !== SKILL_ORIGIN.shared);
   const builtins = skills.filter((skill) => skill.builtin);
   const visibleShared = sharedFold.shown;
   return (
@@ -356,14 +362,14 @@ function InstalledSkills({
 
 function SkillName({ skill }: { readonly skill: Skill }): ReactElement {
   return (
-    <button
-      type="button"
-      className="settings-skill-name"
+    <Button
+      variant="bare"
       onClick={() => void viewSkill(skill.name)}
       title={skill.path ?? skill.name}
+      className="settings-skill-name"
     >
       {skill.name}
-    </button>
+    </Button>
   );
 }
 

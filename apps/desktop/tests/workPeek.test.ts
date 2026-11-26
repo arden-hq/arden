@@ -212,8 +212,6 @@ describe("what a peek covers", () => {
       }),
     });
 
-  // One request, the shape of a real one: the owner asks (run a). Arden works, replies, works
-  // again and replies again. A helper reports (run b: work, no reply). Arden answers (run c).
   const request = (): UiMessage[] => [
     userRow({
       id: "a",
@@ -255,10 +253,8 @@ describe("what a peek covers", () => {
     expect(ids(selectTurnSteps(state, reply("a", "reply-1")))).toEqual(["step-1"]);
     expect(ids(selectTurnSteps(state, reply("a", "reply-2")))).toEqual(["step-2"]);
     expect(ids(selectTurnSteps(state, reply("c", "answer")))).toEqual(["step-3"]);
-    // From the reply before it to the reply itself; the first one starts at the request.
     expect(selectPeekTurn(state, reply("a", "reply-1"))).toEqual(turnMeta({ startedAt: 1_000, endedAt: 1_500, durationMs: 500 }));
     expect(selectPeekTurn(state, reply("c", "answer"))).toEqual(turnMeta({ startedAt: 3_000, endedAt: 9_000, durationMs: 6_000 }));
-    // The runs to read stored steps for: from the earlier reply's run to this reply's.
     expect(selectPeekTurnIds(state, reply("c", "answer"))).toEqual(["a", "b", "c"]);
     expect(selectPeekTurnIds(state, reply("a", "reply-2"))).toEqual(["a"]);
     expect(selectPeekRunning(state, reply("c", "answer"))).toBe(false);
@@ -275,12 +271,10 @@ describe("what a peek covers", () => {
     const running = request().slice(0, -1);
     running[7] = meta("c", 30, 8_000, null);
     const state = await load([...earlier, ...running], { running: true, currentTurnId: "c" });
-    // Opened in run a, before the helper reported: runs b and c joined the request later.
     expect(selectPeekTurnIds(state, { turnId: "a", replyId: null })).toEqual(["a", "b", "c"]);
     expect(ids(selectTurnSteps(state, { turnId: "a", replyId: null }))).toEqual(["step-1", "step-2", "step-3"]);
     expect(selectPeekRunning(state, { turnId: "a", replyId: null })).toBe(true);
     expect(selectPeekTurn(state, { turnId: "a", replyId: null })).toEqual(turnMeta({ startedAt: 1_000, endedAt: null, durationMs: null }));
-    // The older request is not part of it, and its own peek does not reach forward.
     expect(selectPeekTurnIds(state, { turnId: "z", replyId: null })).toEqual(["z"]);
     expect(selectPeekRunning(state, { turnId: "z", replyId: null })).toBe(false);
   });
@@ -295,8 +289,6 @@ describe("what a peek covers", () => {
 
   test("a finished run's paged-in work lands between the replies it was done between", async () => {
     const { selectTurnSteps } = await import("@/stores/work-peek");
-    // As after a reload: the window holds the owner's message and the replies; the work rows
-    // are outside it, read on demand and listed in `turnWork`.
     const rows = request();
     const windowed = rows.filter((row) => row.role !== UI_ROLE.activity);
     const { useStore } = await import("@/stores");
@@ -327,8 +319,6 @@ describe("what a peek covers", () => {
 
   test("a reply shows its steps action when work sits before it, told from the server's call positions before any step is read", async () => {
     const { selectReplyHasWork } = await import("@/stores/work-peek");
-    // As after a reload, nothing paged in: only the run summaries say where the calls sit.
-    // Run a called a tool once, after its first reply. Run b only loaded a skill.
     const calls: Record<string, { name: string; seqs: number[] }> = {
       a: { name: "read_file", seqs: [13] },
       b: { name: "skill", seqs: [21] },
@@ -344,14 +334,12 @@ describe("what a peek covers", () => {
     const state = await load(rows);
     expect(selectReplyHasWork(state, "reply-1")).toBe(false);
     expect(selectReplyHasWork(state, "reply-2")).toBe(true);
-    // A skill load says nothing to the owner, so it is not work behind the answer.
     expect(selectReplyHasWork(state, "answer")).toBe(false);
   });
 
   test("a reply's peek holds no helper that still runs; a finished one is behind the reply it began before", async () => {
     const { selectTurnSpawnedChildIds, selectReplyHasWork } = await import("@/stores/work-peek");
     const { useStore } = await import("@/stores");
-    // Started after reply-1 and still working long after the answer.
     const seed = (status: BackgroundAgent["status"]) =>
       load(request().filter((row) => row.role !== UI_ROLE.activity), {
         backgroundAgents: {
@@ -368,9 +356,7 @@ describe("what a peek covers", () => {
       const turnId = replyId === "answer" ? "c" : "a";
       expect(selectTurnSpawnedChildIds(running, { turnId, replyId })).toEqual([]);
     }
-    // No steps action for a reply whose only work still runs: its peek would be empty.
     expect(selectReplyHasWork(running, "reply-2")).toBe(false);
-    // The request's own peek (the live line) holds it.
     expect(selectTurnSpawnedChildIds(running, { turnId: "c", replyId: null })).toEqual(["child-long"]);
 
     const done = await seed("completed");
@@ -381,7 +367,6 @@ describe("what a peek covers", () => {
 
   test("a workflow step's agents are helpers of its peek", async () => {
     const { selectTurnSpawnedChildIds } = await import("@/stores/work-peek");
-    // The ids have the shape the engine stores: the step's call id, then the agent's place.
     const workflow = call({ id: "call_s2SAOK", kind: "code_mode", semanticKind: "code" });
     const agents = [
       helper({ taskId: "a", sessionId: "other", childSessionId: "child-a", parentToolCallId: "call_s2SAOK:workflow:f399c10dbaa285268cf0:0:0", status: "completed" }),

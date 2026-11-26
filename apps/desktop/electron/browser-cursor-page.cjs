@@ -47,8 +47,6 @@ function cursorPage() {
     }
   };
   Object.assign(window, { arden: api });
-  // before-mouse-event does not report the wheel, so the page tells main
-  // (through its title) that the person turned it.
   window.addEventListener(
     "wheel",
     () => {

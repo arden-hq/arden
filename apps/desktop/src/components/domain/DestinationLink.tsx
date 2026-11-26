@@ -1,6 +1,7 @@
 import { useState } from "react";
 import clsx from "clsx";
 import { appDestinationRefResolvesIn, navigateToAppDestinationRef } from "@/actions/navigation";
+import { APP_NAVIGATION_FAILURE_REASON } from "@/actions/navigationResult";
 import {
   BookOpen01,
   Bot,
@@ -15,7 +16,11 @@ import {
 } from "@/components/icons";
 import { SpaceStateMark } from "./space-mark/SpaceName";
 import { ICON } from "@/lib/theme/icons";
-import { appDestinationHref, type AppDestinationRef } from "@/lib/navigation/appDestination";
+import {
+  appDestinationHref,
+  type AppDestinationRef,
+  APP_DESTINATION_REF_KIND
+} from "@/lib/navigation/appDestination";
 import { useStore } from "@/stores";
 import { previewTargetOf } from "./preview/previewTarget";
 import { usePreview } from "./preview/usePreview";
@@ -45,7 +50,8 @@ export function DestinationLink({
 }): React.JSX.Element {
   const href = writtenHref ?? appDestinationHref(destinationRef);
   const [unavailableHref, setUnavailableHref] = useState<string | null>(null);
-  const sessionRef = destinationRef.kind === "session" ? destinationRef.session_ref : null;
+  const sessionRef =
+    destinationRef.kind === APP_DESTINATION_REF_KIND.session ? destinationRef.session_ref : null;
   const preview = usePreview(previewTargetOf(destinationRef), {
     label: children,
     revealTruncatedLabel: true
@@ -53,7 +59,8 @@ export function DestinationLink({
   const resolvesFromProjection = useStore((state) =>
     appDestinationRefResolvesIn(state, destinationRef)
   );
-  const canResolveRemotely = destinationRef.kind === "session" && unavailableHref !== href;
+  const canResolveRemotely =
+    destinationRef.kind === APP_DESTINATION_REF_KIND.session && unavailableHref !== href;
   const resolved = resolvesFromProjection || canResolveRemotely;
   const knownAgent = useStore(
     (state) =>
@@ -64,7 +71,7 @@ export function DestinationLink({
   );
   const DestinationIcon = knownAgent ? Bot : DESTINATION_ICONS[destinationRef.kind];
   const glyph =
-    destinationRef.kind === "space" ? (
+    destinationRef.kind === APP_DESTINATION_REF_KIND.space ? (
       <SpaceStateMark spaceKey={destinationRef.space_id} size={ICON.SM} />
     ) : (
       <DestinationIcon />
@@ -93,7 +100,7 @@ export function DestinationLink({
         onClick={(event) => {
           event.preventDefault();
           void navigateToAppDestinationRef(destinationRef).then((result) => {
-            if (!result.ok && result.reason === "unavailable") {
+            if (!result.ok && result.reason === APP_NAVIGATION_FAILURE_REASON.unavailable) {
               setUnavailableHref(href);
             }
           });

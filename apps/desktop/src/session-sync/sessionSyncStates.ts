@@ -1,5 +1,4 @@
 import {
-  PROJECTION_KIND,
   type ClosedSessionSyncState,
   type ResumingSessionSyncState,
   type SessionDocument,
@@ -7,7 +6,8 @@ import {
   type SessionSyncResumeMode,
   type SessionSyncState,
   type SessionSyncTransition,
-  type SessionSyncTransportFailure
+  type SessionSyncTransportFailure,
+  SESSION_PROJECTION_KIND
 } from "@/session-sync/stateMachineTypes";
 
 export const OVERFLOW_RESUME_DELAY_STEP_MS = 500;
@@ -36,7 +36,7 @@ export function installPreview<Content, Event>(
   state: SessionSyncState<Content, Event>,
   document: SessionDocument<Content>
 ): SessionSyncTransition<Content, Event> {
-  if (state.projection.kind === PROJECTION_KIND.authoritative) return unchanged(state);
+  if (state.projection.kind === SESSION_PROJECTION_KIND.authoritative) return unchanged(state);
   return changed({ ...state, projection: { kind: "preview", document } });
 }
 

@@ -202,6 +202,13 @@ export const SHORTCUTS = [
   },
   { id: "steerRun", label: "Send now", group: "Chat", scope: "page", bindings: [mod("Enter")] },
   {
+    id: "saveAutomationInstructions",
+    label: "Save",
+    group: "App",
+    scope: "page",
+    bindings: [mod("Enter")]
+  },
+  {
     id: "approveRequest",
     label: DECISION_WORD.allowOnce,
     group: "Chat",

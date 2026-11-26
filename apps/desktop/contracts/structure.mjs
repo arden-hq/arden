@@ -81,7 +81,6 @@ export default [
   {
     files: FEATURE,
     ignores: NOT_TESTS,
-    baseline: "structure-props",
     forbid: `JSXOpeningElement[name.name=/^(${STRUCTURAL})$/] > JSXAttribute[name.name=/^(className|style|[A-Za-z]*ClassName)$/], JSXOpeningElement[name.name=/^(${STRUCTURAL})$/] > JSXSpreadAttribute`,
     message:
       "A structural piece (surface, head, section, card, row, stack, menu, popover, dialog) places and spaces its own children: pass it content and its closed props, never className, style or a spread. A value it lacks becomes a new row in its size table."
@@ -89,7 +88,6 @@ export default [
   {
     files: FEATURE,
     ignores: NOT_TESTS,
-    baseline: "control-spacing",
     forbid: `JSXOpeningElement[name.name=/^(${CONTROLS})$/] > JSXAttribute[name.name='className'] Literal[value=/${SPACING_CLASS}/]`,
     message:
       "A control carries no margin or padding class: its container's line places it (an end slot, a gap). Placement is the container's job, never a site value."

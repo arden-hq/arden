@@ -73,7 +73,7 @@
 .session-row:hover .session-row-title,
 .session-row:has(:focus-visible) .session-row-title {
   text-overflow: clip;
-  mask-image: linear-gradient(to right, #000 calc(100% - var(--session-title-fade)), transparent);
+  mask-image: linear-gradient(to right, black calc(100% - var(--session-title-fade)), transparent);
 }
 
 .session-row-title__text {
@@ -296,11 +296,12 @@
   height: var(--icon-size);
 }
 .workspace-rail .workspace-rail__session-mark {
+  --row-lead-end: 0px;
   display: grid;
   width: var(--rail-row-lead-size);
   height: var(--rail-row-lead-size);
   place-items: center start;
-  margin: 0;
+  margin-block: 0;
   color: var(--muted);
 }
 .workspace-rail .workspace-rail__session-mark[data-lane="dot"] {
@@ -477,13 +478,13 @@ button.rail-place-head__heading:hover {
   color: var(--ink-soft);
 }
 .rail-content {
-  margin: 0;
+  margin-block: 0;
   padding: var(--space-2-5) var(--rail-label-inset);
   color: var(--whisper);
   font-size: var(--text-label);
 }
 .rail-content > .empty-line {
-  margin: 0;
+  margin-block: 0;
   padding: 0;
 }
 .rail-content[data-kind="state"] {
@@ -518,11 +519,12 @@ button.rail-place-head__heading:hover {
   font: var(--type-rail-item);
 }
 .rail-tree__row > .list-row__lead {
+  --row-lead-end: 0px;
   display: grid;
   place-items: center;
   width: var(--rail-lead-size);
   height: var(--rail-lead-size);
-  margin: 0;
+  margin-block: 0;
   color: var(--muted);
 }
 .rail-tree__row > .list-row__lead svg {

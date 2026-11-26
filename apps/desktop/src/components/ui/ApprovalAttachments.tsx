@@ -8,6 +8,7 @@ import { ExternalLink } from "@/components/ui/ExternalLink";
 import { RotateCcw, Trash2 } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
 import "@/components/ui/approval-document.css";
+import { APPROVAL_ATTACHMENT_KIND } from "@/lib/protocolValues/chat";
 
 export function ApprovalAttachments({
   attachments,
@@ -30,9 +31,10 @@ export function ApprovalAttachments({
     >
       <ul className="approval-document__attachments">
         {attachments.map((file, position) => {
-          const removed = file.kind === "file" && omitted.includes(file.index);
+          const removed =
+            file.kind === APPROVAL_ATTACHMENT_KIND.file && omitted.includes(file.index);
           const link =
-            file.kind === "link" &&
+            file.kind === APPROVAL_ATTACHMENT_KIND.link &&
             URL.canParse(file.url) &&
             ["http:", "https:"].includes(new URL(file.url).protocol)
               ? file.url
@@ -45,7 +47,7 @@ export function ApprovalAttachments({
                 shape="rounded"
                 wrap
                 icon={
-                  file.kind === "file" ? (
+                  file.kind === APPROVAL_ATTACHMENT_KIND.file ? (
                     <FileText aria-hidden size={ICON.SM} />
                   ) : (
                     <Link2 aria-hidden size={ICON.SM} />
@@ -62,14 +64,14 @@ export function ApprovalAttachments({
                       {file.name}
                     </span>
                   )}
-                  {file.kind === "file" && (
+                  {file.kind === APPROVAL_ATTACHMENT_KIND.file && (
                     <span className="approval-document__attachment-size">
                       {formatBytes(file.size)}
                     </span>
                   )}
                 </span>
               </Badge>
-              {file.kind === "file" && onOmit && (
+              {file.kind === APPROVAL_ATTACHMENT_KIND.file && onOmit && (
                 <Button
                   iconOnly
                   size="xs"

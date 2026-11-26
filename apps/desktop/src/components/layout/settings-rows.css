@@ -63,20 +63,19 @@
     var(--row-column-gap-lg) [end] minmax(0, max-content) [edge] var(--setting-inset);
   column-gap: 0;
   padding-inline: 0;
-  margin-inline: 0;
   width: 100%;
 }
 .layout-card[data-row-density="settings"] [data-settings-row] > .list-row__lead {
+  --row-lead-end: 0px;
   grid-column: lead;
-  margin-inline: 0;
 }
 .layout-card[data-row-density="settings"] [data-settings-row] > .list-row__body {
   grid-column: body;
 }
 .layout-card[data-row-density="settings"] [data-settings-row] > .list-row__end {
+  --row-end-start: 0px;
   grid-column: end / -1;
   width: auto;
-  margin-inline: 0;
   padding-inline-end: var(--line-pad-end);
 }
 .layout-card[data-row-density="settings"] [data-settings-row="setting"] {
@@ -138,7 +137,6 @@
   grid-template-columns: subgrid;
   column-gap: 0;
   padding-inline: 0;
-  margin-inline: 0;
   width: 100%;
 }
 .layout-card[data-row-density="settings"] [data-settings-row="data"] {

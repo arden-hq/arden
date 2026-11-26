@@ -1,14 +1,18 @@
 import { readWikiPageLinks, type WikiLink, type WikiPageSummary } from "@/api/wiki";
-import { LINK_DIRECTION, type MemoryLink, type PageLinks } from "@/api/memoryArtifactTypes";
+import { type MemoryLink, type PageLinks } from "@/api/memoryArtifactTypes";
 import { loadPages, pageCache, pageForPath } from "@/api/memoryArtifacts";
+
+const MEMORY_LINK_DIRECTION = { outgoing: "outgoing", backlink: "backlink" } as const;
+type MemoryLinkDirection = (typeof MEMORY_LINK_DIRECTION)[keyof typeof MEMORY_LINK_DIRECTION];
 
 function mappedLink(
   link: WikiLink,
   current: WikiPageSummary,
-  direction: (typeof LINK_DIRECTION)[keyof typeof LINK_DIRECTION],
+  direction: MemoryLinkDirection,
   pagesById: ReadonlyMap<string, WikiPageSummary>
 ): MemoryLink {
-  const source = direction === LINK_DIRECTION.outgoing ? current : pagesById.get(link.sourcePageId);
+  const source =
+    direction === MEMORY_LINK_DIRECTION.outgoing ? current : pagesById.get(link.sourcePageId);
   const resolved = link.targetPageId == null ? null : pagesById.get(link.targetPageId);
   return {
     sourcePath: source?.path ?? current.path,
@@ -52,10 +56,10 @@ export async function getPageLinks(
   const limit = params.limit ?? 100;
   const offset = params.offset ?? 0;
   const outgoing = report.outgoing.map((link) =>
-    mappedLink(link, current, LINK_DIRECTION.outgoing, pagesById)
+    mappedLink(link, current, MEMORY_LINK_DIRECTION.outgoing, pagesById)
   );
   const backlinks = report.backlinks.map((link) =>
-    mappedLink(link, current, "backlink", pagesById)
+    mappedLink(link, current, MEMORY_LINK_DIRECTION.backlink, pagesById)
   );
   return {
     path: current.path,

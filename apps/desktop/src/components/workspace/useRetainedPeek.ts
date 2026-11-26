@@ -2,8 +2,6 @@ import { useOncePerFrame } from "@/lib/react/useFrames";
 import { useState } from "react";
 import { useMirror } from "@/lib/react/useMirror";
 
-/** Keeps the last open peek value after it becomes null, until the surface reports its exit
- *  finished, so the exit animation has content. `onExited` goes to the surface. */
 export function useRetainedPeek<T>(value: T | null): {
   readonly shown: T | null;
   readonly onExited: () => void;

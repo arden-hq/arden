@@ -28,6 +28,8 @@ import {
   type SystemPermissionSnapshot
 } from "@/lib/desktop/systemPermissions";
 import { useSubscription } from "@/lib/react/useSubscription";
+import { GUARDED_FOLDER_STATUS, SYSTEM_PERMISSION_STATUS } from "@/lib/desktop/bridgeValues";
+import { LOAD_PHASE } from "@/lib/data/loadView";
 
 type State =
   | { kind: "loading" }
@@ -43,7 +45,16 @@ const FOLDER_NAMES: Record<GuardedFolderId, string> = {
   downloads: "Downloads"
 };
 
-type Mark = "allowed" | "denied" | "notAsked" | "asking" | "off" | "reopen" | "unknown";
+const MARK = {
+  allowed: "allowed",
+  denied: "denied",
+  notAsked: "notAsked",
+  asking: "asking",
+  off: "off",
+  reopen: "reopen",
+  unknown: "unknown"
+} as const;
+type Mark = (typeof MARK)[keyof typeof MARK];
 const MARKS: Record<Mark, { icon: ArdenIcon; label: string }> = {
   allowed: { icon: CheckCircle2, label: DECISION_WORD.allowed },
   denied: { icon: AlertCircle, label: "Not allowed" },
@@ -58,7 +69,7 @@ function StateMark({ mark }: { mark: Mark }) {
   const { icon: Glyph, label } = MARKS[mark];
   return (
     <span className="permission-mark" data-mark={mark} role="img" aria-label={label} title={label}>
-      <Glyph size={ICON.MD} spin={mark === "asking" ? "ring" : undefined} aria-hidden />
+      <Glyph size={ICON.MD} spin={mark === MARK.asking ? "ring" : undefined} aria-hidden />
     </span>
   );
 }
@@ -101,12 +112,13 @@ export function SystemPermissionsSection(): React.JSX.Element | null {
       () => "Open System Settings → Privacy & Security to change permissions."
     );
   };
-  const snapshot = state.kind === "ready" ? state.value : undefined;
-  const asking = snapshot?.folders.some((folder) => folder.status === "asking") ?? false;
+  const snapshot = state.kind === LOAD_PHASE.ready ? state.value : undefined;
+  const asking =
+    snapshot?.folders.some((folder) => folder.status === GUARDED_FOLDER_STATUS.asking) ?? false;
   const locked = mutation.busy || asking;
   const statusOf = (id: SystemPermissionId) =>
     snapshot?.permissions.find((item) => item.id === id)?.status;
-  const fullDisk = statusOf("fullDiskAccess") === "granted";
+  const fullDisk = statusOf("fullDiskAccess") === SYSTEM_PERMISSION_STATUS.granted;
   const reopening = (id: "fullDiskAccess" | "screenRecording") =>
     snapshot?.reopen.includes(id) ?? false;
 
@@ -133,10 +145,10 @@ export function SystemPermissionsSection(): React.JSX.Element | null {
     </Button>
   );
   const loading = (control: ReactNode) =>
-    state.kind === "ready" ? control : <SettingsSkeleton width={90} />;
+    state.kind === LOAD_PHASE.ready ? control : <SettingsSkeleton width={90} />;
 
   const folderRows = (snapshot?.folders ?? [])
-    .filter((folder) => folder.status !== "missing")
+    .filter((folder) => folder.status !== GUARDED_FOLDER_STATUS.missing)
     .map((folder) => {
       const title = FOLDER_NAMES[folder.id];
       if (fullDisk)
@@ -149,7 +161,7 @@ export function SystemPermissionsSection(): React.JSX.Element | null {
           />
         );
       switch (folder.status) {
-        case "granted":
+        case GUARDED_FOLDER_STATUS.granted:
           return (
             <SettingsSubRow
               key={folder.id}
@@ -158,7 +170,7 @@ export function SystemPermissionsSection(): React.JSX.Element | null {
               control={settings("files", "Turn off", false)}
             />
           );
-        case "denied":
+        case GUARDED_FOLDER_STATUS.denied:
           return (
             <SettingsSubRow
               key={folder.id}
@@ -167,7 +179,7 @@ export function SystemPermissionsSection(): React.JSX.Element | null {
               control={settings("files", "Turn on", true)}
             />
           );
-        case "asking":
+        case GUARDED_FOLDER_STATUS.asking:
           return (
             <SettingsSubRow
               key={folder.id}
@@ -180,8 +192,8 @@ export function SystemPermissionsSection(): React.JSX.Element | null {
               }
             />
           );
-        case "notDetermined":
-        case "missing":
+        case GUARDED_FOLDER_STATUS.notDetermined:
+        case GUARDED_FOLDER_STATUS.missing:
           return (
             <SettingsSubRow
               key={folder.id}
@@ -204,30 +216,29 @@ export function SystemPermissionsSection(): React.JSX.Element | null {
     });
   const fullDiskRow = (() => {
     switch (statusOf("fullDiskAccess")) {
-      case "granted":
+      case SYSTEM_PERMISSION_STATUS.granted:
         return { mark: "allowed" as const, control: settings("fullDiskAccess", "Turn off", false) };
-      case "denied":
+      case SYSTEM_PERMISSION_STATUS.denied:
         if (reopening("fullDiskAccess")) return { mark: "reopen" as const, control: reopen };
         return { mark: "off" as const, control: settings("fullDiskAccess", "Turn on", false) };
-      // macOS answers only through the probe; with nothing to probe Arden can't tell.
-      case "notDetermined":
-      case "unknown":
-      case "unavailable":
+      case SYSTEM_PERMISSION_STATUS.notDetermined:
+      case SYSTEM_PERMISSION_STATUS.unknown:
+      case SYSTEM_PERMISSION_STATUS.unavailable:
       case undefined:
         return { mark: "unknown" as const, control: settings("fullDiskAccess", "Turn on", false) };
     }
   })();
   const screenRow = (() => {
     switch (statusOf("screenRecording")) {
-      case "granted":
+      case SYSTEM_PERMISSION_STATUS.granted:
         return {
           mark: "allowed" as const,
           control: settings("screenRecording", "Turn off", false)
         };
-      case "denied":
+      case SYSTEM_PERMISSION_STATUS.denied:
         if (reopening("screenRecording")) return { mark: "reopen" as const, control: reopen };
         return { mark: "denied" as const, control: settings("screenRecording", "Turn on", true) };
-      case "notDetermined":
+      case SYSTEM_PERMISSION_STATUS.notDetermined:
         return {
           mark: "notAsked" as const,
           control: (
@@ -241,34 +252,33 @@ export function SystemPermissionsSection(): React.JSX.Element | null {
             </Button>
           )
         };
-      case "unknown":
-      case "unavailable":
+      case SYSTEM_PERMISSION_STATUS.unknown:
+      case SYSTEM_PERMISSION_STATUS.unavailable:
       case undefined:
         return { mark: "unknown" as const, control: settings("screenRecording", "Turn on", false) };
     }
   })();
   const notificationsRow = (() => {
     switch (statusOf("notifications")) {
-      case "granted":
+      case SYSTEM_PERMISSION_STATUS.granted:
         return { mark: "allowed" as const, control: settings("notifications", "Turn off", false) };
-      case "denied":
+      case SYSTEM_PERMISSION_STATUS.denied:
         return { mark: "denied" as const, control: settings("notifications", "Turn on", true) };
-      case "notDetermined":
+      case SYSTEM_PERMISSION_STATUS.notDetermined:
         return { mark: "notAsked" as const, control: settings("notifications", "Turn on", false) };
-      case "unknown":
-      case "unavailable":
+      case SYSTEM_PERMISSION_STATUS.unknown:
+      case SYSTEM_PERMISSION_STATUS.unavailable:
       case undefined:
         return { mark: "unknown" as const, control: settings("notifications", "Turn on", false) };
     }
   })();
-  // While undecided, Allow… shows the macOS prompt; after that, Settings decides.
   const microphoneRow = (() => {
     switch (statusOf("microphone")) {
-      case "granted":
+      case SYSTEM_PERMISSION_STATUS.granted:
         return { mark: "allowed" as const, control: settings("microphone", "Turn off", false) };
-      case "denied":
+      case SYSTEM_PERMISSION_STATUS.denied:
         return { mark: "denied" as const, control: settings("microphone", "Turn on", true) };
-      case "notDetermined":
+      case SYSTEM_PERMISSION_STATUS.notDetermined:
         return {
           mark: "notAsked" as const,
           control: (
@@ -283,15 +293,14 @@ export function SystemPermissionsSection(): React.JSX.Element | null {
             </Button>
           )
         };
-      case "unknown":
-      case "unavailable":
+      case SYSTEM_PERMISSION_STATUS.unknown:
+      case SYSTEM_PERMISSION_STATUS.unavailable:
       case undefined:
         return { mark: "unknown" as const, control: settings("microphone", "Turn on", false) };
     }
   })();
-  // Electron reports no Location state, and asking for one would prompt.
   const locationControl = settings("location", "Turn on", false);
-  const status = state.kind === "error" ? state.message : (mutation.error ?? undefined);
+  const status = state.kind === LOAD_PHASE.error ? state.message : (mutation.error ?? undefined);
 
   return (
     <>
@@ -313,7 +322,9 @@ export function SystemPermissionsSection(): React.JSX.Element | null {
         <SettingsRows>
           <SettingsSettingRow
             title="Full Disk Access"
-            lead={<StateMark mark={state.kind === "ready" ? fullDiskRow.mark : "unknown"} />}
+            lead={
+              <StateMark mark={state.kind === LOAD_PHASE.ready ? fullDiskRow.mark : "unknown"} />
+            }
             control={loading(fullDiskRow.control)}
           />
           {!fullDisk && folderRows.length > 0 && (
@@ -322,17 +333,23 @@ export function SystemPermissionsSection(): React.JSX.Element | null {
           {folderRows}
           <SettingsSettingRow
             title="Screen Recording"
-            lead={<StateMark mark={state.kind === "ready" ? screenRow.mark : "unknown"} />}
+            lead={<StateMark mark={state.kind === LOAD_PHASE.ready ? screenRow.mark : "unknown"} />}
             control={loading(screenRow.control)}
           />
           <SettingsSettingRow
             title="Notifications"
-            lead={<StateMark mark={state.kind === "ready" ? notificationsRow.mark : "unknown"} />}
+            lead={
+              <StateMark
+                mark={state.kind === LOAD_PHASE.ready ? notificationsRow.mark : "unknown"}
+              />
+            }
             control={loading(notificationsRow.control)}
           />
           <SettingsSettingRow
             title="Microphone"
-            lead={<StateMark mark={state.kind === "ready" ? microphoneRow.mark : "unknown"} />}
+            lead={
+              <StateMark mark={state.kind === LOAD_PHASE.ready ? microphoneRow.mark : "unknown"} />
+            }
             control={loading(microphoneRow.control)}
           />
           <SettingsSettingRow

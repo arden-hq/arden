@@ -59,12 +59,12 @@
   .arden-tab-content {
   -webkit-mask-image: linear-gradient(
     to right,
-    #000 calc(100% - var(--close-reach) - var(--space-3)),
+    black calc(100% - var(--close-reach) - var(--space-3)),
     transparent calc(100% - var(--close-reach))
   );
   mask-image: linear-gradient(
     to right,
-    #000 calc(100% - var(--close-reach) - var(--space-3)),
+    black calc(100% - var(--close-reach) - var(--space-3)),
     transparent calc(100% - var(--close-reach))
   );
 }

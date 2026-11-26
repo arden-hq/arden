@@ -12,6 +12,9 @@ const OPEN_TAIL: TailScan = { open: true, spanEnd: 0, doubles: 0, singles: 0 };
 const OPEN_IMAGE = /(?<!\\)!\[[^\]\n]*$|(?<!\\)!\[[^\]\n]*\]\([^)\n]*$/;
 const OPEN_LINK = /(?<!\\)\[([^\]\n]+)\]\([^)\n]*$/;
 const TRAILING_SPACE = /\s*$/;
+const MARKDOWN_MARK = { escape: "\\", backtick: "`", star: "*", displayMath: "$$" } as const;
+
+type MarkdownMark = (typeof MARKDOWN_MARK)[keyof typeof MARKDOWN_MARK];
 
 export function healStreamingTail(source: string): string {
   const scan = scanTail(source);
@@ -44,7 +47,7 @@ function scanTail(source: string): TailScan {
 
     if (previousFence || fence) {
       if (fence === undefined) start = lineEnd + 1;
-    } else if (!fence && line.trim() === "$$") {
+    } else if (!fence && line.trim() === MARKDOWN_MARK.displayMath) {
       displayMath = !displayMath;
       if (!displayMath) start = lineEnd + 1;
     }
@@ -65,20 +68,20 @@ function scanInline(source: string, start: number): TailScan {
 
   while (index < source.length) {
     const char = source[index];
-    if (char === "\\") {
+    if (char === MARKDOWN_MARK.escape) {
       index += 2;
       continue;
     }
-    if (char === "`") {
-      const ticks = runLength(source, index, "`");
+    if (char === MARKDOWN_MARK.backtick) {
+      const ticks = runLength(source, index, MARKDOWN_MARK.backtick);
       const close = closingRun(source, index + ticks, ticks);
       if (close < 0) return OPEN_TAIL;
       index = close;
       spanEnd = close;
       continue;
     }
-    if (char === "*") {
-      const run = runLength(source, index, "*");
+    if (char === MARKDOWN_MARK.star) {
+      const run = runLength(source, index, MARKDOWN_MARK.star);
       if (!isSpace(source[index - 1]) || !isSpace(source[index + run])) {
         doubles += Math.floor(run / 2);
         singles += run % 2;
@@ -92,7 +95,7 @@ function scanInline(source: string, start: number): TailScan {
   return { open: false, spanEnd, doubles, singles };
 }
 
-function runLength(source: string, from: number, char: string): number {
+function runLength(source: string, from: number, char: MarkdownMark): number {
   let end = from;
   while (source[end] === char) end += 1;
   return end - from;
@@ -101,11 +104,11 @@ function runLength(source: string, from: number, char: string): number {
 function closingRun(source: string, from: number, length: number): number {
   let index = from;
   while (index < source.length) {
-    if (source[index] !== "`") {
+    if (source[index] !== MARKDOWN_MARK.backtick) {
       index += 1;
       continue;
     }
-    const run = runLength(source, index, "`");
+    const run = runLength(source, index, MARKDOWN_MARK.backtick);
     if (run === length) return index + run;
     index += run;
   }

@@ -2,7 +2,7 @@ import { type ReactNode } from "react";
 import { motion, useReducedMotionConfig } from "motion/react";
 import { usePresenceInert } from "@/lib/motion/presence";
 import { ROUTE_FADE_TRANSITION, CONTENT_SWAP_VARIANTS, MOTION } from "@/lib/motion/tokens";
-import "./feedback.css";
+import "@/features/feedback/feedback.css";
 
 const FEEDBACK_SWAP_VARIANTS = {
   enter: CONTENT_SWAP_VARIANTS.enter,

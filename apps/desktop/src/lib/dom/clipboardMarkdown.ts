@@ -1,57 +1,49 @@
-/** Formatted clipboard content as markdown source, so a paste from a web page or
- *  a document keeps its links, lists, headings, code and tables as text the
- *  model can read. The composer stays plain text: this writes characters, it
- *  does not show formatting. */
-
-/** Larger clipboard HTML is pasted as its plain text: parsing it would stall typing. */
+import { HTML_TAG } from "@/lib/dom/htmlTags";
 const MAX_HTML_LENGTH = 200_000;
-/** Without one of these the plain text already says everything. */
 const STRUCTURE = "a[href], ul, ol, h1, h2, h3, h4, h5, h6, pre, table, blockquote";
-const SKIPPED = new Set([
-  "SCRIPT",
-  "STYLE",
-  "META",
-  "LINK",
-  "HEAD",
-  "TITLE",
-  "NOSCRIPT",
-  "TEMPLATE"
+const SKIPPED: ReadonlySet<string> = new Set([
+  HTML_TAG.script,
+  HTML_TAG.style,
+  HTML_TAG.meta,
+  HTML_TAG.link,
+  HTML_TAG.head,
+  HTML_TAG.title,
+  HTML_TAG.noscript,
+  HTML_TAG.template
 ]);
-const BLOCKS = new Set([
-  "ADDRESS",
-  "ARTICLE",
-  "ASIDE",
-  "BLOCKQUOTE",
-  "DD",
-  "DETAILS",
-  "DIV",
-  "DL",
-  "DT",
-  "FIGCAPTION",
-  "FIGURE",
-  "FOOTER",
-  "H1",
-  "H2",
-  "H3",
-  "H4",
-  "H5",
-  "H6",
-  "HEADER",
-  "HR",
-  "LI",
-  "MAIN",
-  "NAV",
-  "OL",
-  "P",
-  "PRE",
-  "SECTION",
-  "SUMMARY",
-  "TABLE",
-  "UL"
+const BLOCKS: ReadonlySet<string> = new Set([
+  HTML_TAG.address,
+  HTML_TAG.article,
+  HTML_TAG.aside,
+  HTML_TAG.blockquote,
+  HTML_TAG.dd,
+  HTML_TAG.details,
+  HTML_TAG.div,
+  HTML_TAG.dl,
+  HTML_TAG.dt,
+  HTML_TAG.figcaption,
+  HTML_TAG.figure,
+  HTML_TAG.footer,
+  HTML_TAG.h1,
+  HTML_TAG.h2,
+  HTML_TAG.h3,
+  HTML_TAG.h4,
+  HTML_TAG.h5,
+  HTML_TAG.h6,
+  HTML_TAG.header,
+  HTML_TAG.hr,
+  HTML_TAG.li,
+  HTML_TAG.main,
+  HTML_TAG.nav,
+  HTML_TAG.ol,
+  HTML_TAG.p,
+  HTML_TAG.pre,
+  HTML_TAG.section,
+  HTML_TAG.summary,
+  HTML_TAG.table,
+  HTML_TAG.ul
 ]);
 
-/** Undefined when the clipboard holds no structure worth keeping; the caller
- *  then pastes the plain text. */
 export function clipboardMarkdown(data: DataTransfer): string | undefined {
   const html = data.getData("text/html");
   if (html.length === 0 || html.length > MAX_HTML_LENGTH) return undefined;
@@ -86,18 +78,18 @@ function block(el: HTMLElement): string[] {
     return text.length === 0 ? [] : [`${"#".repeat(Number(heading[1]))} ${text}`];
   }
   switch (el.tagName) {
-    case "UL":
-    case "OL": {
+    case HTML_TAG.ul:
+    case HTML_TAG.ol: {
       const items = list(el);
       return items.length === 0 ? [] : [items];
     }
-    case "PRE":
+    case HTML_TAG.pre:
       return [fence(el)];
-    case "BLOCKQUOTE":
+    case HTML_TAG.blockquote:
       return quoteBlock(blocksIn(el).join("\n\n"));
-    case "TABLE":
+    case HTML_TAG.table:
       return table(el);
-    case "HR":
+    case HTML_TAG.hr:
       return ["---"];
     default:
       return blocksIn(el);
@@ -109,24 +101,23 @@ function inline(node: Node): string {
   if (!(node instanceof HTMLElement) || SKIPPED.has(node.tagName)) return "";
   const inner = () => [...node.childNodes].map(inline).join("");
   switch (node.tagName) {
-    case "BR":
+    case HTML_TAG.br:
       return "\n";
-    case "A":
+    case HTML_TAG.a:
       return link(inner().trim(), node.getAttribute("href") ?? "");
-    case "B":
-    case "STRONG":
-      // Google Docs wraps a whole copy in <b style="font-weight:normal">.
+    case HTML_TAG.b:
+    case HTML_TAG.strong:
       return /^(normal|400)$/.test(node.style.fontWeight) ? inner() : marked(inner(), "**");
-    case "I":
-    case "EM":
+    case HTML_TAG.i:
+    case HTML_TAG.em:
       return marked(inner(), "*");
-    case "S":
-    case "DEL":
-    case "STRIKE":
+    case HTML_TAG.s:
+    case HTML_TAG.del:
+    case HTML_TAG.strike:
       return marked(inner(), "~~");
-    case "CODE":
+    case HTML_TAG.code:
       return marked(node.textContent, "`");
-    case "IMG":
+    case HTML_TAG.img:
       return image(node.getAttribute("alt") ?? "", node.getAttribute("src") ?? "");
     default:
       return inner();
@@ -138,12 +129,10 @@ function link(text: string, href: string): string {
   return /^(https?:|mailto:)/i.test(href) && text !== href ? `[${text}](${href})` : text;
 }
 
-/** An inline image keeps its address only when it has one the model can open. */
 function image(alt: string, src: string): string {
   return /^https?:/i.test(src) ? `![${alt}](${src})` : alt;
 }
 
-/** Marks hug the words: "**bold** next", never "** bold**next". */
 function marked(text: string, mark: string): string {
   const core = text.trim();
   if (core.length === 0) return text;
@@ -163,13 +152,12 @@ function oneLine(el: HTMLElement): string {
 }
 
 function list(el: HTMLElement): string {
-  const ordered = el.tagName === "OL";
+  const ordered = el.tagName === HTML_TAG.ol;
   const lines: string[] = [];
   let number = Number(el.getAttribute("start") ?? "1") || 1;
   for (const item of el.children) {
     if (!(item instanceof HTMLElement)) continue;
-    // A list placed straight inside a list (no <li>) belongs to the item before it.
-    if (item.tagName === "UL" || item.tagName === "OL") {
+    if (item.tagName === HTML_TAG.ul || item.tagName === HTML_TAG.ol) {
       lines.push(...indented(list(item), "  "));
       continue;
     }
@@ -184,7 +172,6 @@ function list(el: HTMLElement): string {
   return lines.filter((line) => line.length > 0).join("\n");
 }
 
-/** An item's own text, then each list nested in it. */
 function itemParts(item: HTMLElement): string[] {
   const parts: string[] = [];
   let run = "";
@@ -199,7 +186,7 @@ function itemParts(item: HTMLElement): string[] {
       continue;
     }
     flush();
-    if (child.tagName === "UL" || child.tagName === "OL") {
+    if (child.tagName === HTML_TAG.ul || child.tagName === HTML_TAG.ol) {
       if (parts.length === 0) parts.push("");
       parts.push(list(child));
     } else parts.push(...block(child));

@@ -1,14 +1,19 @@
 import type { ServerEvent } from "@arden-hq/protocol";
-import type { SessionLivePart } from "@/session-sync/documentTypes";
+import {
+  type SessionLivePart,
+  SESSION_LIVE_PART_KIND,
+  SESSION_LIVE_PART_STATUS
+} from "@/session-sync/documentTypes";
 import { activityItemsOf } from "@/stores/activity-item";
 import type { TranscriptProjectionTarget } from "@/stores/transcript-projection-types";
+import { HISTORY_TOOL_CALL_EXECUTION } from "@/lib/protocolValues/chat";
 
 export function livePartEvents(
   part: SessionLivePart,
   target: TranscriptProjectionTarget
 ): ReadonlyArray<ServerEvent> {
   switch (part.kind) {
-    case "text":
+    case SESSION_LIVE_PART_KIND.text:
       return [
         { type: "TEXT_MESSAGE_START", message_id: part.messageId, timestamp: part.startedAt },
         {
@@ -23,10 +28,13 @@ export function livePartEvents(
               { type: "TEXT_MESSAGE_PHASE" as const, message_id: part.messageId, phase: part.phase }
             ])
       ];
-    case "reasoning":
+    case SESSION_LIVE_PART_KIND.reasoning:
       return [{ type: "REASONING_MESSAGE_END", message_id: part.messageId, content: part.content }];
-    case "tool": {
-      const id = part.execution === "provider" ? `provider:${part.toolCallId}` : part.toolCallId;
+    case SESSION_LIVE_PART_KIND.tool: {
+      const id =
+        part.execution === HISTORY_TOOL_CALL_EXECUTION.provider
+          ? `provider:${part.toolCallId}`
+          : part.toolCallId;
       const owner = target.activityItemIndex.get(id);
       const existing =
         owner === undefined
@@ -81,13 +89,13 @@ export function livePartEvents(
           stream: "stdout"
         });
       if (part.progressEvent !== undefined) events.push(part.progressEvent);
-      if (part.status !== "running")
+      if (part.status !== SESSION_LIVE_PART_STATUS.running)
         events.push({
           type: "TOOL_CALL_END",
           tool_call_id: part.toolCallId,
           execution: part.execution
         });
-      if (part.status === "waiting")
+      if (part.status === SESSION_LIVE_PART_STATUS.waiting)
         events.push({
           type: "TOOL_CALL_WAITING",
           tool_call_id: part.toolCallId,

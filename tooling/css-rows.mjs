@@ -178,12 +178,6 @@ for (const path of walk(src).filter((file) => file.endsWith(".css"))) {
 for (const key of LINE_IGNORES.keys())
   if (!linesSeen.has(key)) lines.push(`"${key}" is on the line ignore list but draws no hairline; remove it.`)
 
-// content-visibility clips paint and hit-testing at the wrapper's box, and
-// overflow-clip-margin does not widen that clip: a row whose fill reaches past
-// its wrapper (a Details card's row, a trail row) loses the fill's corners and
-// its outer pixels to the pointer. design/list-performance.css holds every
-// such wrapper and gives each its fill's reach (--fill-reach), so no other
-// stylesheet declares it.
 const CONTAIN_OWNER = "design/list-performance.css"
 for (const path of walk(src).filter((file) => file.endsWith(".css"))) {
   const rel = relative(src, path)

@@ -3,6 +3,8 @@ import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { ApprovalDecisionRow } from "@/components/domain/ApprovalDecisionRow";
 import { browserBridge } from "@/lib/desktop/bridge";
 import { listWords } from "@arden-hq/std/count";
+import { BROWSER_TAB_OWNERSHIP } from "@/lib/desktop/bridgeValues";
+import { APPROVAL_DECISION } from "@/domain/approval/approvalDecision";
 
 type Answer = "once" | "always" | "deny";
 
@@ -19,7 +21,7 @@ export function SitePermissionPrompt({
   anchor: RefObject<HTMLElement | null>;
   hidden: boolean;
 }): React.JSX.Element {
-  const request = tab.ownership === "user" ? tab.permission_request : null;
+  const request = tab.ownership === BROWSER_TAB_OWNERSHIP.user ? tab.permission_request : null;
   const [closedRef, setClosedRef] = useState<string | null>(null);
   const open = !hidden && request !== null && request.request_ref !== closedRef;
 
@@ -43,13 +45,13 @@ export function SitePermissionPrompt({
       anchor={anchor}
       align="start"
       focusOnOpen={false}
-      role="dialog"
+      dialog
       size="md"
       ariaLabel="Site permission"
     >
       {request !== null && (
         <>
-          <p className="m-0 text-sm text-ink">
+          <p className="text-sm text-ink">
             {siteName(request.origin)} wants your {listWords(request.permissions)}
           </p>
           <ApprovalDecisionRow
@@ -59,9 +61,9 @@ export function SitePermissionPrompt({
               permissions: request.permissions
             }}
             onDecision={(decision) => {
-              if (decision === "approve") answer("once");
-              if (decision === "always_allow") answer("always");
-              if (decision === "reject") answer("deny");
+              if (decision === APPROVAL_DECISION.approve) answer("once");
+              if (decision === APPROVAL_DECISION.alwaysAllow) answer("always");
+              if (decision === APPROVAL_DECISION.reject) answer("deny");
             }}
           />
         </>

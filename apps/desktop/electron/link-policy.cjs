@@ -1,4 +1,7 @@
-/** @typedef {"system" | "arden"} LinkOpenBehavior */
+const { URL_PROTOCOL } = require("./http-values.cjs");
+
+const LINK_OPEN_BEHAVIOR = Object.freeze({ system: "system", arden: "arden" });
+/** @typedef {(typeof LINK_OPEN_BEHAVIOR)[keyof typeof LINK_OPEN_BEHAVIOR]} LinkOpenBehavior */
 /** @typedef {{ createTab(options: { url: string, select: boolean }): Promise<unknown>, openLocalPage(filePath: string): Promise<unknown> }} LinkTabOpener */
 
 /**
@@ -6,14 +9,14 @@
  * @returns {LinkOpenBehavior}
  */
 function normalizeLinkOpenBehavior(value) {
-  return value === "arden" ? "arden" : "system";
+  return value === LINK_OPEN_BEHAVIOR.arden ? LINK_OPEN_BEHAVIOR.arden : LINK_OPEN_BEHAVIOR.system;
 }
 
 /** @param {unknown} value @returns {boolean} */
 function isHttpLink(value) {
   try {
     const url = new URL(String(value));
-    return url.protocol === "http:" || url.protocol === "https:";
+    return url.protocol === URL_PROTOCOL.http || url.protocol === URL_PROTOCOL.https;
   } catch {
     return false;
   }
@@ -30,7 +33,11 @@ function isHttpLink(value) {
  */
 async function routeHttpLink({ url, behavior, shell, browserManager, browserReady }) {
   if (!isHttpLink(url)) return "ignored";
-  if (normalizeLinkOpenBehavior(behavior) === "arden" && browserReady && browserManager) {
+  if (
+    normalizeLinkOpenBehavior(behavior) === LINK_OPEN_BEHAVIOR.arden &&
+    browserReady &&
+    browserManager
+  ) {
     try {
       await browserManager.createTab({ url, select: true });
       return "arden";

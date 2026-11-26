@@ -1,12 +1,13 @@
 import type { RuleSavedIn } from "@arden-hq/protocol/runs";
+import { RULE_SAVED_IN_KIND } from "@/lib/protocolValues/runs";
 
 export function savedPlace(savedIn: RuleSavedIn): string {
   switch (savedIn.kind) {
-    case "space":
+    case RULE_SAVED_IN_KIND.space:
       return `in ${savedIn.name}`;
-    case "system":
+    case RULE_SAVED_IN_KIND.system:
       return "in Arden's own jobs";
-    case "everywhere":
+    case RULE_SAVED_IN_KIND.everywhere:
       return "everywhere";
   }
 }

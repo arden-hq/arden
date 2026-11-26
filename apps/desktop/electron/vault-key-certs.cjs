@@ -1,18 +1,17 @@
-// The key proxy's own certificate authority. Made fresh in memory each time the app starts: its
-// private key never touches the disk, and only its certificate is written for commands to trust.
-// Node has no certificate writer, so this module writes the few DER structures X.509 needs and
-// signs with node:crypto (ECDSA P-256, SHA-256).
-
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const net = require("node:net");
 const path = require("node:path");
 const { writeAtomicSync } = require("./vendor/std.cjs");
+const { isExistingFileError } = require("./errno-values.cjs");
 
 const HOUR_MS = 60 * 60 * 1_000;
 const DAY_MS = 24 * HOUR_MS;
 const CA_DAYS = 365;
 const LEAF_DAYS = 7;
+const LAST_UTC_TIME_YEAR = 2049;
+const KEY_USAGE_DIGITAL_SIGNATURE = 0x80;
+const KEY_USAGE_DIGITAL_SIGNATURE_CERT_SIGN_CRL_SIGN = 0x86;
 
 /** @param {number} length */
 function derLength(length) {
@@ -62,10 +61,10 @@ function oid(dotted) {
 /** @param {Buffer} bytes @param {number} [unused] */
 const bitString = (bytes, unused = 0) => tlv(0x03, Buffer.from([unused]), bytes);
 
-/** UTCTime until 2049, GeneralizedTime after, as RFC 5280 asks. @param {Date} date */
+/** UTCTime until 2049, GeneralizedTime after (RFC 5280). @param {Date} date */
 function time(date) {
   const iso = date.toISOString().replace(/[-:T]/g, "").slice(0, 14);
-  return date.getUTCFullYear() < 2050
+  return date.getUTCFullYear() <= LAST_UTC_TIME_YEAR
     ? tlv(0x17, Buffer.from(`${iso.slice(2)}Z`, "ascii"))
     : tlv(0x18, Buffer.from(`${iso}Z`, "ascii"));
 }
@@ -154,7 +153,6 @@ function expandIpv6(address) {
 }
 
 /**
- * A new certificate authority, and a cache of the host certificates it signs.
  * @param {{ now?: () => Date }} [options]
  */
 function createCertificateAuthority({ now = () => new Date() } = {}) {
@@ -172,17 +170,17 @@ function createCertificateAuthority({ now = () => new Date() } = {}) {
     notAfter: new Date(started.getTime() + CA_DAYS * DAY_MS),
     extensions: [
       extension("2.5.29.19", true, sequence(TRUE)),
-      // digitalSignature, keyCertSign, cRLSign
-      extension("2.5.29.15", true, bitString(Buffer.from([0x86]), 1))
+      extension(
+        "2.5.29.15",
+        true,
+        bitString(Buffer.from([KEY_USAGE_DIGITAL_SIGNATURE_CERT_SIGN_CRL_SIGN]), 1)
+      )
     ]
   });
   /** @type {Map<string, { key: string, cert: string, until: number }>} */
   const leaves = new Map();
 
-  /**
-   * The key and certificate a connection to `host` is served with, signed by this authority.
-   * @param {string} host
-   */
+  /** @param {string} host */
   function hostCertificate(host) {
     const held = leaves.get(host);
     const at = now().getTime();
@@ -199,8 +197,7 @@ function createCertificateAuthority({ now = () => new Date() } = {}) {
       notAfter: new Date(until),
       extensions: [
         extension("2.5.29.19", true, sequence()),
-        // digitalSignature
-        extension("2.5.29.15", true, bitString(Buffer.from([0x80]), 7)),
+        extension("2.5.29.15", true, bitString(Buffer.from([KEY_USAGE_DIGITAL_SIGNATURE]), 7)),
         extension("2.5.29.37", false, sequence(oid("1.3.6.1.5.5.7.3.1"))),
         extension("2.5.29.17", false, sequence(subjectAltName(host)))
       ]
@@ -218,18 +215,12 @@ function createCertificateAuthority({ now = () => new Date() } = {}) {
   return Object.freeze({ certificate: pem(caDer), hostCertificate });
 }
 
-/**
- * The folder the certificate files go in, in the shared temp directory. Made with owner-only
- * permissions when it is not there; an existing path is used only when it is a real folder (not
- * a symlink) owned by this user, and is then made owner-only. Anything else is refused, so
- * another user cannot hand the proxy a folder or a link to write through.
- * @param {string} directory
- */
+/** @param {string} directory */
 function prepareCertificateFolder(directory) {
   try {
     fs.mkdirSync(directory, { mode: 0o700 });
   } catch (error) {
-    if (/** @type {NodeJS.ErrnoException} */ (error).code !== "EEXIST") throw error;
+    if (!isExistingFileError(error)) throw error;
   }
   const stat = fs.lstatSync(directory);
   const uid = typeof process.getuid === "function" ? process.getuid() : undefined;
@@ -241,9 +232,6 @@ function prepareCertificateFolder(directory) {
 }
 
 /**
- * Writes one certificate file in the prepared folder without following a link: the shared atomic
- * write makes a new file exclusively (O_EXCL never opens an existing link) and renames it over
- * the name, so a link planted there is replaced, not written through.
  * @param {string} directory @param {string} name @param {string} text
  * @returns {string} the file's path
  */

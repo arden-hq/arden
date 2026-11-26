@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/Button";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { useOnMount } from "@/lib/react/useOnMount";
 
-type DraftPhase = "idle" | "saving" | "consent";
+const DRAFT_PHASE = { idle: "idle", saving: "saving", consent: "consent" } as const;
+type DraftPhase = (typeof DRAFT_PHASE)[keyof typeof DRAFT_PHASE];
 
 const DRAFT_LABEL: Record<DraftPhase, string> = {
   idle: "Save draft",
@@ -53,7 +54,7 @@ export function MailDraftButton({
       variant="ghost"
       size="sm"
       tabIndex={tabIndex}
-      disabled={disabled || phase !== "idle"}
+      disabled={disabled || phase !== DRAFT_PHASE.idle}
       onClick={save}
     >
       {DRAFT_LABEL[phase]}

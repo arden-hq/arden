@@ -1,7 +1,8 @@
 const fs = require("node:fs/promises");
 const os = require("node:os");
-const { errorCode, isRecord, parseJsonText } = require("./unknown.cjs");
+const { isRecord, parseJsonText } = require("./unknown.cjs");
 const { cutText } = require("./vendor/std.cjs");
+const { isMissingFile } = require("./errno-values.cjs");
 
 const MAX_LOG_LINES = 200;
 const MAX_LOG_BYTES = 64 * 1024;
@@ -152,7 +153,7 @@ async function readProblemLog({ filePath, home }) {
   try {
     handle = await fs.open(filePath, "r");
   } catch (error) {
-    if (errorCode(error) === "ENOENT") return [];
+    if (isMissingFile(error)) return [];
     throw error;
   }
   try {

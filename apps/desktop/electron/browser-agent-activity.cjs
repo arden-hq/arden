@@ -1,7 +1,8 @@
 const { noteBrowserUse } = require("./browser-downloads.cjs");
 const { isOneOf } = require("./unknown.cjs");
 const { cutText } = require("./vendor/std.cjs");
-const { POINTER_TYPE, POINTER_TYPES, TAB_OWNER, syncMenuShortcuts } = require("./browser-tab.cjs");
+const { POINTER_TYPE, POINTER_TYPES, syncMenuShortcuts } = require("./browser-tab.cjs");
+const { TAB_OWNER } = require("./browser-tab-values.cjs");
 
 const DEFAULT_ACTION = "Working in browser";
 const ACTION_LIMIT = 120;

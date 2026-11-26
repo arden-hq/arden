@@ -9,6 +9,8 @@ import {
   type EntityReference
 } from "@/lib/navigation/entityReferences";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { WIKI_PAGE_LIFECYCLE, WIKI_RESOURCE_STATE } from "@/lib/protocolValues/wiki";
+import { PROMISE_SETTLED_STATUS } from "@/lib/desktop/bridgeValues";
 
 interface ReferenceSearch {
   readonly entries: EntityReference[];
@@ -47,7 +49,11 @@ function loadEntityReferences(): Promise<ReferenceSearch> {
     ),
     listWikiPages().then(({ pages }) =>
       pages
-        .filter((page) => page.resourceState === "active" && page.lifecycle === "active")
+        .filter(
+          (page) =>
+            page.resourceState === WIKI_RESOURCE_STATE.active &&
+            page.lifecycle === WIKI_PAGE_LIFECYCLE.active
+        )
         .map((page): EntityReference => ({
           kind: "memory",
           label: page.title || page.path,
@@ -56,8 +62,10 @@ function loadEntityReferences(): Promise<ReferenceSearch> {
     ),
     taskReferences()
   ]).then((results) => ({
-    entries: results.flatMap((result) => (result.status === "fulfilled" ? result.value : [])),
-    error: results.some((result) => result.status === "rejected")
+    entries: results.flatMap((result) =>
+      result.status === PROMISE_SETTLED_STATUS.fulfilled ? result.value : []
+    ),
+    error: results.some((result) => result.status === PROMISE_SETTLED_STATUS.rejected)
       ? "Some references could not be loaded. Type @ again to retry."
       : undefined
   }));

@@ -1,3 +1,4 @@
+import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
 import {
   foregroundRunControl,
   NO_CONTROL_SIGNALS,
@@ -5,27 +6,35 @@ import {
 } from "@/domain/run/liveStatus";
 import type { RuntimeRunStatus } from "@arden-hq/protocol";
 import { isRunTerminalEvent } from "@arden-hq/protocol/chat";
-import type { SessionDocumentSelection } from "@/session-sync/documentTypes";
+import { type SessionDocumentSelection } from "@/session-sync/documentTypes";
+import { SESSION_RUN_STATE_KIND } from "@/session-sync/stateMachineTypes";
+import { RUN_FINISHED_EVENT_TYPE, RUNTIME_RUN_STATUS } from "@/lib/protocolValues/chat";
 
-export type AgentPeekStatus = RuntimeRunStatus | "waiting" | "unknown";
+export const AGENT_PEEK_STATUS = {
+  ...RUNTIME_RUN_STATUS,
+  waiting: "waiting",
+  unknown: "unknown"
+} as const;
+export type AgentPeekStatus = (typeof AGENT_PEEK_STATUS)[keyof typeof AGENT_PEEK_STATUS];
 
 export function agentPeekState(
   selection: SessionDocumentSelection | undefined,
   fallback: RuntimeRunStatus | null | undefined
 ): { status: AgentPeekStatus; runId: string | undefined; control: PrimaryRunControl } {
-  if (!selection) return { status: "unknown", runId: undefined, control: { kind: "none" } };
-  if (selection.run.kind !== "running") {
+  if (!selection)
+    return { status: AGENT_PEEK_STATUS.unknown, runId: undefined, control: { kind: "none" } };
+  if (selection.run.kind !== SESSION_RUN_STATE_KIND.running) {
     const terminal = selection.semanticEvents.findLast(isRunTerminalEvent);
     const runId = terminal?.run_id ?? selection.history.runtime.active_run?.run_id;
     switch (terminal?.type) {
-      case "RUN_FINISHED":
-        return { status: "completed", runId, control: { kind: "none" } };
-      case "run_cancelled":
-        return { status: "cancelled", runId, control: { kind: "none" } };
-      case "RUN_ERROR":
-        return { status: "error", runId, control: { kind: "none" } };
+      case RUN_FINISHED_EVENT_TYPE.RUN_FINISHED:
+        return { status: AGENT_PEEK_STATUS.completed, runId, control: { kind: "none" } };
+      case RUN_FINISHED_EVENT_TYPE.runCancelled:
+        return { status: AGENT_PEEK_STATUS.cancelled, runId, control: { kind: "none" } };
+      case RUN_FINISHED_EVENT_TYPE.RUN_ERROR:
+        return { status: AGENT_PEEK_STATUS.error, runId, control: { kind: "none" } };
       case undefined:
-        return { status: fallback ?? "unknown", runId, control: { kind: "none" } };
+        return { status: fallback ?? AGENT_PEEK_STATUS.unknown, runId, control: { kind: "none" } };
     }
   }
   const runId = selection.run.runId;
@@ -41,10 +50,11 @@ export function agentPeekState(
   );
   for (const event of selection.semanticEvents) {
     if (!("run_id" in event) || event.run_id !== runId) continue;
-    if (event.type === "approval_needed") approvals.add(event.tool_id);
-    if (event.type === "approval_resolved") approvals.delete(event.tool_id);
-    if (event.type === "connection_needed") connections.set(event.tool_id, event.label);
-    if (event.type === "connection_resolved") connections.delete(event.tool_id);
+    if (event.type === SERVER_EVENT_TYPE.approvalNeeded) approvals.add(event.tool_id);
+    if (event.type === SERVER_EVENT_TYPE.approvalResolved) approvals.delete(event.tool_id);
+    if (event.type === SERVER_EVENT_TYPE.connectionNeeded)
+      connections.set(event.tool_id, event.label);
+    if (event.type === SERVER_EVENT_TYPE.connectionResolved) connections.delete(event.tool_id);
   }
   const label = connections.values().next().value;
   const control = foregroundRunControl({

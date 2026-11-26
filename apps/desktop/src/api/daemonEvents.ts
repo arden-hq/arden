@@ -3,7 +3,8 @@ import {
   daemonHeaders,
   daemonUrl,
   type DaemonAccess,
-  type DaemonFetch
+  type DaemonFetch,
+  DAEMON_ACCESS_STATUS
 } from "@/api/daemonAccess";
 import { retryableStatus } from "@arden-hq/std/retry";
 import { createServerEventParser } from "@/api/serverEventParser";
@@ -52,16 +53,11 @@ function readChatOpenServerTimings(
   return Object.keys(timings).length === 0 ? undefined : timings;
 }
 
-/**
- * Session streams one renderer may hold open. Chromium allows six HTTP/1.1
- * sockets per pool (streams have their own, see DAEMON_STREAM_FETCH_INIT):
- * four Sessions and the automation feed leave one for a stream that is being
- * replaced.
- */
 const MAX_SESSION_EVENT_STREAMS = 4;
 const EVENT_BATCH_WINDOW_MS = 16;
 
-type StreamPartition = "session" | "automation";
+const STREAM_PARTITION = { session: "session", automation: "automation" } as const;
+type StreamPartition = (typeof STREAM_PARTITION)[keyof typeof STREAM_PARTITION];
 
 function streamHttpFailure(status: number): DesktopStreamFailure {
   return {
@@ -113,7 +109,7 @@ export function createDaemonEvents({
     });
     try {
       const current = await access();
-      if (current.status === "unavailable")
+      if (current.status === DAEMON_ACCESS_STATUS.unavailable)
         return { connectionId, failure: streamHttpFailure(503) };
       let response: Response;
       try {
@@ -178,7 +174,7 @@ export function createDaemonEvents({
     requestId?: string
   ): Promise<string> => {
     const open = [...streams.values()].filter((stream) => stream.partition === partition).length;
-    if (partition === "session" && open >= MAX_SESSION_EVENT_STREAMS) {
+    if (partition === STREAM_PARTITION.session && open >= MAX_SESSION_EVENT_STREAMS) {
       return Promise.reject(
         new Error(`Event stream limit reached for ${partition}: ${MAX_SESSION_EVENT_STREAMS}`)
       );

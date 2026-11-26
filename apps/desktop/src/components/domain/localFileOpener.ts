@@ -1,13 +1,23 @@
 import { fileName } from "@/lib/navigation/fileLocation";
 import { useCallback, useState } from "react";
 import { LocalFilePermissionError } from "@/lib/desktop/systemPermissions";
-import { openLocalPath, type LocalFileFailure } from "@/actions/localFiles";
+import {
+  LOCAL_FILE_FAILURE_REASON,
+  openLocalPath,
+  type LocalFileFailure,
+  type LocalFileFailureReason
+} from "@/actions/localFiles";
 import { showNotice } from "@/lib/toast/toast";
 
-const FAILURE: Readonly<Record<string, { word: string; says: (name: string) => string }>> = {
+const FAILURE: Partial<
+  Record<LocalFileFailureReason, { word: string; says: (name: string) => string }>
+> = {
   missing: { word: "missing", says: (name) => `${name} is no longer on disk.` },
   invalid: { word: "unreadable", says: (name) => `${name} could not be read.` },
-  open_failed: { word: "wouldn\u2019t open", says: (name) => `${name} has no app that opens it.` }
+  [LOCAL_FILE_FAILURE_REASON.openFailed]: {
+    word: "wouldn\u2019t open",
+    says: (name) => `${name} has no app that opens it.`
+  }
 };
 
 function announce(label: string, path: string, failure: LocalFileFailure): void {
@@ -54,7 +64,10 @@ export function useLocalFileOpener(path: string, label: string): UseLocalFileOpe
       })
       .catch((error: unknown) => {
         if (error instanceof LocalFilePermissionError) return setRecovering(true);
-        const opaque = { reason: "invalid", message: "File could not be opened" };
+        const opaque: LocalFileFailure = {
+          reason: LOCAL_FILE_FAILURE_REASON.invalid,
+          message: "File could not be opened"
+        };
         setFailure(opaque);
         announce(label, path, opaque);
       });

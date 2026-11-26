@@ -1,6 +1,17 @@
 const { startupFailureRecord } = require("./desktop-records.cjs");
 
-const ACTIONS = /** @type {const} */ (["retry", "logs", "download", "quit"]);
+const STARTUP_ACTION = Object.freeze({
+  retry: "retry",
+  logs: "logs",
+  download: "download",
+  quit: "quit"
+});
+const ACTIONS = [
+  STARTUP_ACTION.retry,
+  STARTUP_ACTION.logs,
+  STARTUP_ACTION.download,
+  STARTUP_ACTION.quit
+];
 const LABELS = {
   retry: "Try Again",
   logs: "Open Logs",
@@ -57,18 +68,19 @@ function createStartupFailure({
         detail: `${record.name}: ${record.message}`.slice(0, 300),
         buttons: ACTIONS.map((action) => LABELS[action]),
         defaultId: 0,
-        cancelId: ACTIONS.indexOf("quit"),
+        cancelId: ACTIONS.indexOf(STARTUP_ACTION.quit),
         noLink: true
       });
       if (windowShown) return;
-      const action = ACTIONS[response] ?? "quit";
-      if (action === "logs") {
+      const action = ACTIONS[response] ?? STARTUP_ACTION.quit;
+      if (action === STARTUP_ACTION.logs) {
         shell.showItemInFolder(logFile);
         continue;
       }
-      if (action === "retry") app.relaunch();
-      if (action === "download") await shell.openExternal(downloadUrl).catch(() => undefined);
-      app.exit(action === "retry" ? 0 : 1);
+      if (action === STARTUP_ACTION.retry) app.relaunch();
+      if (action === STARTUP_ACTION.download)
+        await shell.openExternal(downloadUrl).catch(() => undefined);
+      app.exit(action === STARTUP_ACTION.retry ? 0 : 1);
       return;
     }
   }

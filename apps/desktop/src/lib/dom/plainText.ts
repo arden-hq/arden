@@ -1,6 +1,4 @@
-/** A trailing `<br>` is Chrome's placeholder that keeps the last line
- *  editable, not content: "text<br>" is "text", "text<br><br>" is "text\n",
- *  and a lone `<br>` is empty. */
+import { HTML_TAG } from "@/lib/dom/htmlTags";
 export function readPlainText(root: HTMLElement): string {
   let out = "";
   let lastWasBr = false;
@@ -11,7 +9,7 @@ export function readPlainText(root: HTMLElement): string {
       if (value.length > 0) lastWasBr = false;
       return;
     }
-    if (node.nodeName === "BR") {
+    if (node.nodeName === HTML_TAG.br) {
       out += "\n";
       lastWasBr = true;
       return;

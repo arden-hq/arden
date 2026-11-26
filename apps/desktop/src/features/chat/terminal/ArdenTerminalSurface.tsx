@@ -1,3 +1,6 @@
+import { Button } from "@/components/ui/Button";
+import { TabPanel } from "@/components/ui/TabPanels";
+import { TAB_PANEL_KIND } from "@/components/ui/TabPanelsValues";
 import { NoticeSlot } from "@/components/layout/NoticeSlot";
 import { useRef } from "react";
 import { Terminal } from "@xterm/xterm";
@@ -16,6 +19,11 @@ import { useFocusWhen } from "@/lib/react/useFocusWhen";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { useLatest } from "@/lib/react/useLatest";
 import { useMirror } from "@/lib/react/useMirror";
+import {
+  SESSION_TERMINAL_STATE,
+  TERMINAL_INPUT_RESPONSE_STATUS
+} from "@/lib/protocolValues/sessions";
+import { KEY, KEY_CODE } from "@/lib/dom/keys";
 
 const OUTPUT_POLL_MS = 300;
 
@@ -37,7 +45,7 @@ export function ArdenTerminalSurface({
   const instance = useRef<Terminal | undefined>(undefined);
   const cursor = useRef(0);
   const { error, fail: setError } = useMutationState();
-  const running = terminal.state === "running";
+  const running = terminal.state === SESSION_TERMINAL_STATE.running;
   const typing = running && !working && terminal.tty;
   const { id } = terminal;
   const onKeys = useLatest((data: string) => {
@@ -45,7 +53,7 @@ export function ArdenTerminalSurface({
     recordTerminalInput(sessionId, terminal, data);
     void terminalInputApi(sessionId, id, data).then(
       (response) => {
-        if (response.status === "stdin_closed")
+        if (response.status === TERMINAL_INPUT_RESPONSE_STATUS.stdinClosed)
           setError("This command was started without input. Only Stop reaches it.");
       },
       (cause: unknown) => setError(userErrorText(cause))
@@ -77,8 +85,8 @@ export function ArdenTerminalSurface({
     fitting.current = fit;
     const input = term.onData((data) => onKeys.current(data));
     term.attachCustomKeyEventHandler((event) => {
-      if ((event.ctrlKey || event.metaKey) && event.code === "Backquote") return false;
-      if (event.metaKey && (event.key === "c" || event.key === "v")) return false;
+      if ((event.ctrlKey || event.metaKey) && event.code === KEY_CODE.backquote) return false;
+      if (event.metaKey && (event.key === KEY.c || event.key === KEY.v)) return false;
       return true;
     });
     cursor.current = 0;
@@ -123,20 +131,19 @@ export function ArdenTerminalSurface({
   useFocusWhen(active && typing, () => instance.current?.focus());
 
   return (
-    <div
-      className="chat-terminal__surface"
-      hidden={!active}
-      role="tabpanel"
+    <TabPanel
+      kind={TAB_PANEL_KIND.terminal}
+      active={active}
       id={`arden-terminal-panel-${id}`}
-      aria-label={terminal.command}
+      label={terminal.command}
     >
       <div ref={host} className="chat-terminal__emulator" />
       <div className="chat-terminal__status">
         <span>{statusLine(terminal, working)}</span>
         {running && (
-          <button type="button" className="chat-terminal__stop" onClick={onStop}>
+          <Button variant="bare" className="chat-terminal__stop" onClick={onStop}>
             Stop
-          </button>
+          </Button>
         )}
       </div>
       {error && (
@@ -144,12 +151,12 @@ export function ArdenTerminalSurface({
           <InlineError>{error}</InlineError>
         </NoticeSlot>
       )}
-    </div>
+    </TabPanel>
   );
 }
 
 function statusLine(terminal: SessionTerminal, working: boolean): string {
-  if (terminal.state === "exited")
+  if (terminal.state === SESSION_TERMINAL_STATE.exited)
     return terminal.exit_code === null ? "Stopped." : `Exited with code ${terminal.exit_code}.`;
   if (working) return "Arden is using this command. You can type once it's done.";
   return terminal.tty

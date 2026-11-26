@@ -1,9 +1,16 @@
 import { isSystemRun } from "@arden-hq/protocol/views";
 import { isActiveAgentStatus, parseAgentStatus } from "@/domain/run/agentStatus";
-import type { ActivityItem, BackgroundAgent, BackgroundAgentStatus } from "@/stores/activity-types";
+import {
+  type ActivityItem,
+  type BackgroundAgent,
+  type BackgroundAgentStatus,
+  BACKGROUND_AGENT_STATUS,
+  SEMANTIC_KIND
+} from "@/stores/activity-types";
 import type { State } from "@/stores/types";
 import type { SessionListItem } from "@/api/types";
 import { isAgentSession } from "@/domain/chat/sessionPresentation";
+import { RUNTIME_RUN_STATUS } from "@/lib/protocolValues/chat";
 
 export type { BackgroundAgent } from "@/stores/activity-types";
 
@@ -79,11 +86,6 @@ export interface BackgroundAgentsDomainState {
 export function createBackgroundAgentsDomainState(): BackgroundAgentsDomainState {
   return { rows: {} };
 }
-
-export const BACKGROUND_AGENT_STATUS = {
-  running: "running",
-  cancelRequested: "cancel_requested"
-} as const satisfies Record<string, BackgroundAgentStatus>;
 
 export function backgroundAgentKey(sessionId: string, taskId: string): string {
   return `${sessionId}:${taskId}`;
@@ -175,7 +177,7 @@ export function backgroundAgentFromSession(session: SessionListItem): Background
 
 function backgroundAgentStatusFromSession(session: SessionListItem): BackgroundAgentStatus {
   const status = runStatusAgentStatus(session.run_status);
-  if (!session.is_active && status !== "running") return status;
+  if (!session.is_active && status !== BACKGROUND_AGENT_STATUS.running) return status;
   if ((session.pending_approvals_count ?? 0) > 0 || (session.pending_connections_count ?? 0) > 0) {
     return "waiting";
   }
@@ -184,16 +186,16 @@ function backgroundAgentStatusFromSession(session: SessionListItem): BackgroundA
 
 function runStatusAgentStatus(status: SessionListItem["run_status"]): BackgroundAgentStatus {
   switch (status) {
-    case "pending":
-    case "running":
+    case RUNTIME_RUN_STATUS.pending:
+    case RUNTIME_RUN_STATUS.running:
       return "running";
-    case "completed":
+    case RUNTIME_RUN_STATUS.completed:
       return "completed";
-    case "error":
+    case RUNTIME_RUN_STATUS.error:
       return "failed";
-    case "cancelled":
+    case RUNTIME_RUN_STATUS.cancelled:
       return "cancelled";
-    case "interrupted":
+    case RUNTIME_RUN_STATUS.interrupted:
     case null:
     case undefined:
       return "interrupted";
@@ -225,12 +227,14 @@ export function reduceBackgroundAgentsFromSessions(
   };
 }
 
+const LEGACY_RUNNING_STATUSES: ReadonlySet<unknown> = new Set(["activity", "started"]);
+
 function normalizeBackgroundAgentStatus(
   status: BackgroundAgentStatus | string | null | undefined
 ): BackgroundAgentStatus {
   const known = parseAgentStatus(status);
   if (known !== undefined) return known;
-  return status === "activity" || status === "started" ? "running" : "interrupted";
+  return LEGACY_RUNNING_STATUSES.has(status) ? "running" : "interrupted";
 }
 
 export function findBackgroundAgentForActivityItem(
@@ -239,7 +243,7 @@ export function findBackgroundAgentForActivityItem(
   sessionId: string | null
 ): BackgroundAgent | undefined {
   if (!sessionId) return undefined;
-  const child = item.semanticKind === "agent" ? item.childAgent : undefined;
+  const child = item.semanticKind === SEMANTIC_KIND.agent ? item.childAgent : undefined;
   for (const agent of Object.values(rows)) {
     if (agent.sessionId !== sessionId) continue;
     if (agent.agentRef !== null && agent.agentRef === child?.sessionRef) {
@@ -260,10 +264,13 @@ export function findBackgroundAgentForActivityItem(
 
 const MAX_AGENT_DEPTH = 64;
 
+const ORDER = { oldest: "oldest", nearest: "nearest" } as const;
+type Order = (typeof ORDER)[keyof typeof ORDER];
+
 export function agentsWorkingFor(
   rows: Record<string, BackgroundAgent>,
   rootSessionId: string,
-  order: "oldest" | "nearest" = "oldest"
+  order: Order = "oldest"
 ): BackgroundAgent[] {
   const agents = Object.values(rows);
   const parentOf = new Map(
@@ -287,12 +294,19 @@ export function agentsWorkingFor(
     })
     .sort(
       (a, b) =>
-        (order === "nearest" ? a.depth - b.depth : 0) ||
+        (order === ORDER.nearest ? a.depth - b.depth : 0) ||
         a.agent.createdAt - b.agent.createdAt ||
         a.agent.taskId.localeCompare(b.agent.taskId)
     )
     .map(({ agent }) => agent);
 }
+
+export const DELEGATED_WORK_STATE = {
+  running: "running",
+  waiting: "waiting",
+  stopping: "stopping"
+} as const;
+type DelegatedWorkState = (typeof DELEGATED_WORK_STATE)[keyof typeof DELEGATED_WORK_STATE];
 
 export function delegatedWorkState({
   rows,
@@ -300,10 +314,11 @@ export function delegatedWorkState({
 }: {
   rows: Record<string, BackgroundAgent>;
   sessionId: string | null;
-}): "running" | "waiting" | "stopping" | undefined {
+}): DelegatedWorkState | undefined {
   if (sessionId === null) return undefined;
   const agents = agentsWorkingFor(rows, sessionId);
-  if (agents.some((agent) => agent.status === "running")) return "running";
-  if (agents.some((agent) => agent.status === "cancel_requested")) return "stopping";
+  if (agents.some((agent) => agent.status === BACKGROUND_AGENT_STATUS.running)) return "running";
+  if (agents.some((agent) => agent.status === BACKGROUND_AGENT_STATUS.cancelRequested))
+    return "stopping";
   return agents.length > 0 ? "waiting" : undefined;
 }

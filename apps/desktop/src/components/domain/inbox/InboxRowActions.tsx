@@ -4,6 +4,7 @@ import { useMutationState } from "@/hooks/useMutationState";
 import { Button } from "@/components/ui/Button";
 import { resumePausedAutomation } from "@/actions/inbox";
 import { reportActionFailure } from "@/lib/format/actionFailure";
+import { INBOX_ITEM_SOURCE } from "@/lib/protocolValues/inbox";
 
 interface InboxRowActionsProps {
   item: InboxItem;
@@ -12,15 +13,15 @@ interface InboxRowActionsProps {
 
 export function InboxRowActions({ item, mutable }: InboxRowActionsProps): React.JSX.Element | null {
   switch (item.source) {
-    case "failure":
+    case INBOX_ITEM_SOURCE.failure:
       return item.automation_paused && item.automation_task_id ? (
         <ResumeAutomation taskId={item.automation_task_id} mutable={mutable} />
       ) : null;
-    case "question":
-    case "approval":
-    case "blocked_task":
-    case "incident":
-    case "plan_limit":
+    case INBOX_ITEM_SOURCE.question:
+    case INBOX_ITEM_SOURCE.approval:
+    case INBOX_ITEM_SOURCE.blockedTask:
+    case INBOX_ITEM_SOURCE.incident:
+    case INBOX_ITEM_SOURCE.planLimit:
       return null;
   }
 }

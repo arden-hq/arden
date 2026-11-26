@@ -4,7 +4,6 @@ import {
   chatRoutes,
   type ChatMessageInput,
   type ChatReceipt,
-  type ChatReceiptStatus,
   type ConnectionResultInput,
   type EnqueueChatMessageInput,
   type HistoryMessage,
@@ -32,10 +31,6 @@ export type { HistoryMessage, HistoryPage, HistoryResponse, TurnWorkResponse };
 
 type ConnectionResume = ReturnType<typeof chatDecoders.connectionResume>;
 
-export const RECEIPT_STATUS = { queued: "queued" } as const satisfies Record<
-  string,
-  ChatReceiptStatus
->;
 export const RUN_NOT_FOUND = "Run not found";
 
 export async function sendChatMessageApi(input: ChatMessageInput): Promise<ChatReceipt> {

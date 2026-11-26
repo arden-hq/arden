@@ -1,3 +1,4 @@
+import { HAST_NODE_TYPE } from "@/lib/markdown/hastTags";
 import { cloneElement, isValidElement, type ReactNode } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import type { Components } from "react-markdown";
@@ -95,8 +96,6 @@ function createMarkdownProcessor(options: MarkdownProcessorOptions): MarkdownPro
     jsxs,
     components: options.components,
     ignoreInvalidStyle: true,
-    // No component reads the hast node, and every one that spreads its props
-    // onto a DOM element would print it as node="[object Object]".
     passKeys: true
   };
   const render = (node: Root | Element): ReactNode => toJsxRuntime(node, runtime);
@@ -113,10 +112,10 @@ function createMarkdownProcessor(options: MarkdownProcessorOptions): MarkdownPro
       const syntax = preparsed ?? processor.parse(source);
       const tree = processor.runSync(syntax, new VFile(source));
       visit(tree, (node, index, parent) => {
-        if (node.type === "raw" && parent && index !== undefined) {
+        if (node.type === HAST_NODE_TYPE.raw && parent && index !== undefined) {
           parent.children[index] = { type: "text", value: node.value };
         }
-        if (node.type !== "element") return;
+        if (node.type !== HAST_NODE_TYPE.element) return;
         for (const [key, tags] of Object.entries(urlAttributes)) {
           if (
             Object.hasOwn(node.properties, key) &&

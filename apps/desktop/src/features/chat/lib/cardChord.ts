@@ -1,9 +1,23 @@
+import type { ValueTable } from "@/lib/valueTable";
+import { KEY } from "@/lib/dom/keys";
 const CARD_CHORD_ARM_MS = 400;
+const IME_CONSUMED_KEY_CODE = 229;
 
-const PRIORITY = ["approval", "question", "queued"] as const;
-export type CardChordKind = (typeof PRIORITY)[number];
+export const CARD_CHORD_KIND = {
+  queued: "queued",
+  approval: "approval",
+  question: "question"
+} as const;
+export type CardChordKind = (typeof CARD_CHORD_KIND)[keyof typeof CARD_CHORD_KIND];
 
-export type CardChordAnswer = "absent" | "blocked" | "ready";
+const PRIORITY: readonly CardChordKind[] = [
+  CARD_CHORD_KIND.approval,
+  CARD_CHORD_KIND.question,
+  CARD_CHORD_KIND.queued
+];
+
+const CARD_CHORD_ANSWER = { absent: "absent", blocked: "blocked", ready: "ready" } as const;
+export type CardChordAnswer = (typeof CARD_CHORD_ANSWER)[keyof typeof CARD_CHORD_ANSWER];
 
 export interface CardChordPress {
   readonly key: string;
@@ -29,12 +43,18 @@ export type CardChordDecision<C> =
   | { readonly kind: "hold" }
   | { readonly kind: "fire"; readonly claim: C };
 
-const PASS = { kind: "pass" } as const;
-const HOLD = { kind: "hold" } as const;
+export const CARD_CHORD_DECISION_KIND: ValueTable<CardChordDecision<unknown>["kind"]> = {
+  hold: "hold",
+  pass: "pass",
+  fire: "fire"
+};
+
+const PASS: CardChordDecision<never> = { kind: "pass" };
+const HOLD: CardChordDecision<never> = { kind: "hold" };
 
 function isCardChord(press: CardChordPress): boolean {
   return (
-    press.key === "Enter" && (press.metaKey || press.ctrlKey) && !press.shiftKey && !press.altKey
+    press.key === KEY.enter && (press.metaKey || press.ctrlKey) && !press.shiftKey && !press.altKey
   );
 }
 
@@ -56,18 +76,19 @@ export function decideCardChord<C extends CardChordClaimView>(
 ): CardChordDecision<C> {
   const chord = isCardChord(press);
   if (!chord && !isOptionDigit(press)) return PASS;
-  // 229 is what Chromium reports for a key the IME consumed.
-  if (press.isComposing || press.keyCode === 229) return PASS;
+  if (press.isComposing || press.keyCode === IME_CONSUMED_KEY_CODE) return PASS;
   if (overlayOpen) return PASS;
   for (const kind of PRIORITY) {
     const claim = claims.find(
       (candidate) =>
-        candidate.kind === kind && (kind === "question") !== chord && candidate.answer !== "absent"
+        candidate.kind === kind &&
+        (kind === CARD_CHORD_KIND.question) !== chord &&
+        candidate.answer !== CARD_CHORD_ANSWER.absent
     );
     if (claim === undefined) continue;
     if (press.repeat) return HOLD;
     if (press.at - claim.armedAt < CARD_CHORD_ARM_MS) return HOLD;
-    if (claim.answer === "blocked") return HOLD;
+    if (claim.answer === CARD_CHORD_ANSWER.blocked) return HOLD;
     return { kind: "fire", claim };
   }
   return PASS;

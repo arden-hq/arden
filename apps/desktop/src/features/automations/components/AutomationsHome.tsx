@@ -13,6 +13,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { LayoutGroup, motion } from "motion/react";
 import type { Automation } from "@/api/types";
 import { type CreateAutomationInput } from "@arden-hq/protocol/automations";
+import { ActionLink } from "@/components/ui/ActionLink";
 import { Button } from "@/components/ui/Button";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
 import {
@@ -21,12 +22,13 @@ import {
   sinceLabel,
   startOfToday,
   type HomeTag,
-  type HomeTile
+  type HomeTile,
+  HOME_TAG
 } from "@/features/automations/lib/home";
 import { headline } from "@/domain/automation/automationOutcome";
 import { SPRING_LAYOUT } from "@/lib/motion/tokens";
 import { withCssVars } from "@/lib/dom/cssVars";
-import "./automations-home.css";
+import "@/features/automations/components/automations-home.css";
 import { clampToBounds } from "@/features/automations/components/homeBounds";
 import { useScrollFade } from "@/components/ui/scrollFade";
 import { reduceMotion } from "@/lib/motion/reduceMotion";
@@ -40,6 +42,11 @@ import {
   TileSub
 } from "@/features/automations/components/AutomationTileParts";
 import { isBlocked } from "@/features/automations/lib/home";
+import { KEY } from "@/lib/dom/keys";
+import { PressTarget } from "@/components/ui/PressTarget";
+
+const OPEN_KEYS: readonly string[] = [KEY.enter];
+const NO_KEYS: readonly string[] = [];
 
 const LAYOUT_KEY = "arden.desktop.automations.home.layout";
 const SEEN_KEY = "arden.desktop.automations.home.seen";
@@ -82,7 +89,7 @@ function readSeen(now: number): Seen {
   return { at, before };
 }
 
-const TAGS: ReadonlyArray<HomeTag> = ["failing", "needs", "next", "new", "now", "still"];
+const TAGS: ReadonlyArray<HomeTag> = Object.values(HOME_TAG);
 const isTag = (x: unknown): x is HomeTag =>
   typeof x === "string" && (TAGS as ReadonlyArray<string>).includes(x);
 
@@ -96,7 +103,9 @@ const TAG_WORD: Record<HomeTag, string> = {
 };
 
 function tagWord(tile: HomeTile): string {
-  return tile.tag === "failing" && isBlocked(tile.automation) ? "Blocked" : TAG_WORD[tile.tag];
+  return tile.tag === HOME_TAG.failing && isBlocked(tile.automation)
+    ? "Blocked"
+    : TAG_WORD[tile.tag];
 }
 
 type TileTone = "failing" | "running" | undefined;
@@ -151,7 +160,7 @@ export function AutomationsHome({
   const now = minute * 60_000;
 
   const model = useMemo(() => deriveHome(automations, seen.at, now), [automations, seen.at, now]);
-  const calm = !model.tiles.some((t) => t.tag === "failing");
+  const calm = !model.tiles.some((t) => t.tag === HOME_TAG.failing);
 
   const visible = useMemo(() => {
     const hidden = new Set(layout.hide);
@@ -239,17 +248,16 @@ export function AutomationsHome({
     layout.order.length > 0 || layout.hide.length > 0 || Object.keys(layout.sizes).length > 0;
 
   const link = (a: Automation, label?: string, open?: () => void) => (
-    <a
+    <ActionLink
       href={`arden:automation/${encodeURIComponent(a.automation_ref ?? a.task_id)}`}
       className="automation-home__link"
-      onClick={(event) => {
-        event.preventDefault();
+      onPress={() => {
         if (open) open();
         else onSelect(a.task_id);
       }}
     >
       {label ?? a.name}
-    </a>
+    </ActionLink>
   );
 
   return (
@@ -259,16 +267,16 @@ export function AutomationsHome({
           <span>{sinceLabel(seen.at, now).replace(/^s/, "S")}</span>
           <span className="automation-home__head-actions">
             {customised ? (
-              <button
-                type="button"
+              <Button
+                variant="bare"
                 onClick={() => persistLayout({ order: [], hide: [], sizes: {} })}
               >
                 Reset layout
-              </button>
+              </Button>
             ) : null}
-            <button type="button" onClick={markSeen}>
+            <Button variant="bare" onClick={markSeen}>
               {showingWasNew ? "Hide what was new" : "Mark all seen"}
-            </button>
+            </Button>
           </span>
         </header>
 
@@ -314,8 +322,7 @@ export function AutomationsHome({
                             <span className="automation-home__mid">
                               {tile.numeral ? (
                                 <span className="automation-home__numeral">
-                                  {tile.tag === "next" ? <i>in</i> : null}
-                                  {/* keyed on the value: a change remounts the digits and the roll plays */}
+                                  {tile.tag === HOME_TAG.next ? <i>in</i> : null}
                                   <b key={tile.numeral} className="automation-home__digits">
                                     {tile.numeral}
                                   </b>
@@ -323,7 +330,7 @@ export function AutomationsHome({
                                 </span>
                               ) : null}
                               <span className="automation-home__caption">
-                                {tile.tag === "new" ? (
+                                {tile.tag === HOME_TAG.new ? (
                                   <>
                                     {(showAllNew ? tile.members : tile.members.slice(0, 3)).map(
                                       (m) => (
@@ -341,13 +348,13 @@ export function AutomationsHome({
                                       )
                                     )}
                                     {!showAllNew && tile.members.length > 3 ? (
-                                      <button
-                                        type="button"
+                                      <Button
+                                        variant="bare"
                                         className="automation-home__more-names"
                                         onClick={() => setShowAllNew(true)}
                                       >
                                         and {tile.members.length - 3} more
-                                      </button>
+                                      </Button>
                                     ) : null}
                                   </>
                                 ) : (
@@ -362,7 +369,6 @@ export function AutomationsHome({
                                 onOpenLatestRun={onOpenLatestRun}
                               />
                             </span>
-                            {/* a tile with room says more: the hero and a full-width strip */}
                             <TileExtra tile={tile} cols={cols} />
                           </div>
 
@@ -409,9 +415,6 @@ export function AutomationsHome({
           }
         />
 
-        {/* the foot row: what did not change, and the way to make a new one. A
-          dashed last cell rather than a tile, so it never opens a hole in the
-          mosaic and never outranks what changed. */}
         <div className="automation-home__label">
           {model.unchanged.length ? "Unchanged" : "Make one"}
         </div>
@@ -423,22 +426,22 @@ export function AutomationsHome({
             </span>
           ))}
           {layout.hide.length ? (
-            <button
-              type="button"
+            <Button
+              variant="bare"
               className="automation-home__cell automation-home__cell--hidden"
               onClick={() => persistLayout({ ...layout, hide: [] })}
             >
               {layout.hide.length} hidden
-            </button>
+            </Button>
           ) : null}
           <span className="automation-home__cell automation-home__cell--create">
-            <button type="button" className="automation-home__link" onClick={() => onNew(null)}>
+            <Button variant="bare" className="automation-home__link" onClick={() => onNew(null)}>
               Create automation
-            </button>
+            </Button>
             <i>
-              <button type="button" className="automation-home__link" onClick={onBrowseTemplates}>
+              <Button variant="bare" className="automation-home__link" onClick={onBrowseTemplates}>
                 Browse templates
-              </button>
+              </Button>
             </i>
           </span>
         </div>
@@ -478,7 +481,7 @@ function Tile({
       className="automation-home__slot"
       style={{ gridColumn: `span ${cols}`, gridRow: rowSpan > 1 ? `span ${rowSpan}` : undefined }}
     >
-      <div
+      <PressTarget
         ref={setNodeRef}
         data-tile={id}
         data-weight={weight}
@@ -492,23 +495,16 @@ function Tile({
           transform: CSS.Translate.toString(transform),
           transition
         })}
-        onClick={(event) => {
+        onPress={(event) => {
           if ((event.target as HTMLElement).closest("a, button")) return;
           onOpen();
         }}
         {...attributes}
         {...listeners}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !isDragging && event.target === event.currentTarget) {
-            event.preventDefault();
-            onOpen();
-            return;
-          }
-          listeners?.onKeyDown?.(event);
-        }}
+        keys={isDragging ? NO_KEYS : OPEN_KEYS}
       >
         {children}
-      </div>
+      </PressTarget>
     </motion.div>
   );
 }

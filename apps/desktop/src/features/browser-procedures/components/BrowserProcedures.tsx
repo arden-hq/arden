@@ -10,14 +10,13 @@ import {
 import { RefreshCw, Zap } from "@/components/icons";
 import { Badge } from "@/components/ui/Badge";
 import { CodeWell } from "@/components/ui/CodeWell";
-import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import { Empty } from "@/components/ui/EmptyState";
 import { Fact, FactList } from "@/components/ui/FactList";
 import { Button } from "@/components/ui/Button";
 import { InlineError } from "@/components/ui/InlineError";
 import { ListRow, ROW_LIST } from "@/components/ui/ListRow";
 import { LoadingMark } from "@/components/domain/LoadingMark";
-import { PageModal } from "@/components/ui/PageModal";
+import { Dialog } from "@/components/ui/Dialog";
 import { Card, Section, Stack } from "@/components/layout/Layout";
 import { SwitchControl } from "@/components/ui/SwitchControl";
 import { useCachedRead } from "@/hooks/useCachedRead";
@@ -25,6 +24,11 @@ import { useMutationState } from "@/hooks/useMutationState";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { ICON } from "@/lib/theme/icons";
 import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
+
+import {
+  BROWSER_PROCEDURE_JOB_STATUS,
+  BROWSER_PROCEDURE_STATUS
+} from "@/lib/protocolValues/browser-procedures";
 
 const STATUS_WORDS = {
   candidate: "Not used yet",
@@ -44,7 +48,7 @@ export function BrowserProcedures({ onClose }: { onClose: () => void }): ReactEl
   useVisibilityPoll(() => void refresh(), 5_000, { runNow: false });
 
   return (
-    <PageModal
+    <Dialog
       open
       onClose={onClose}
       size="lg"
@@ -64,103 +68,102 @@ export function BrowserProcedures({ onClose }: { onClose: () => void }): ReactEl
         )
       }}
     >
-      <EdgeScroll className="max-h-[70vh] min-h-[240px] overflow-y-auto px-5 py-4">
-        {read.error !== null && (
-          <InlineError onRetry={() => void refresh()}>{userErrorText(read.error)}</InlineError>
-        )}
-        {mutation.error !== null && <InlineError>{mutation.error}</InlineError>}
-        {data === undefined && read.loading && (
-          <LoadingMark shown block label="Loading procedures…" />
-        )}
-        {data !== undefined && (
-          <div className="flex flex-col gap-4">
-            <ListRow
-              label="Learn and reuse browser steps automatically"
-              wrap
-              end={{
-                kind: "switch",
-                node: (
-                  <SwitchControl
-                    aria-label="Learn and reuse browser steps automatically"
-                    checked={data.enabled}
-                    disabled={mutation.busy || read.error !== null}
-                    onChange={(enabled) =>
-                      void mutation.run(async () => {
-                        await setBrowserProceduresEnabled({ enabled });
-                        await refresh();
-                      })
-                    }
-                  />
-                )
-              }}
-            />
-            {!data.enabled && (
-              <InlineError tone="muted">Automatic learning and reuse are off.</InlineError>
-            )}
-            {data.enabled && data.jobs.some((job) => job.status !== "failed") && (
+      {read.error !== null && (
+        <InlineError onRetry={() => void refresh()}>{userErrorText(read.error)}</InlineError>
+      )}
+      {mutation.error !== null && <InlineError>{mutation.error}</InlineError>}
+      {data === undefined && read.loading && (
+        <LoadingMark shown block label="Loading procedures…" />
+      )}
+      {data !== undefined && (
+        <div className="flex flex-col gap-4">
+          <ListRow
+            label="Learn and reuse browser steps automatically"
+            wrap
+            end={{
+              kind: "switch",
+              node: (
+                <SwitchControl
+                  aria-label="Learn and reuse browser steps automatically"
+                  checked={data.enabled}
+                  disabled={mutation.busy || read.error !== null}
+                  onChange={(enabled) =>
+                    void mutation.run(async () => {
+                      await setBrowserProceduresEnabled({ enabled });
+                      await refresh();
+                    })
+                  }
+                />
+              )
+            }}
+          />
+          {!data.enabled && (
+            <InlineError tone="muted">Automatic learning and reuse are off.</InlineError>
+          )}
+          {data.enabled &&
+            data.jobs.some((job) => job.status !== BROWSER_PROCEDURE_JOB_STATUS.failed) && (
               <InlineError tone="muted">Learning from completed browser tasks…</InlineError>
             )}
-            {data.jobs
-              .filter((job) => job.status === "failed")
-              .map((job) => (
-                <InlineError key={job.id}>
-                  {job.error ?? "A browser procedure could not be learned."}
-                </InlineError>
+          {data.jobs
+            .filter((job) => job.status === BROWSER_PROCEDURE_JOB_STATUS.failed)
+            .map((job) => (
+              <InlineError key={job.id}>
+                {job.error ?? "A browser procedure could not be learned."}
+              </InlineError>
+            ))}
+          {data.procedures.length === 0 ? (
+            <Empty icon={Zap}>
+              Procedures appear here after Arden completes a browser task it can reuse.
+            </Empty>
+          ) : (
+            <div className={ROW_LIST}>
+              {data.procedures.map((procedure) => (
+                <ListRow
+                  key={procedure.id}
+                  as="button"
+                  type="button"
+                  density="tall"
+                  label={procedure.name}
+                  detail={procedure.origin}
+                  tag={
+                    procedureWord(procedure.status) === null ? undefined : (
+                      <Badge>{procedureWord(procedure.status)}</Badge>
+                    )
+                  }
+                  selected={procedure.id === selectedId}
+                  quiet={procedure.status === BROWSER_PROCEDURE_STATUS.disabled}
+                  onClick={() =>
+                    setSelectedId((current) =>
+                      current === procedure.id ? undefined : procedure.id
+                    )
+                  }
+                  open={procedure.id === selectedId}
+                  lazy
+                  panel={<ProcedureDetail procedure={procedure} />}
+                  end={{
+                    kind: "switch",
+                    place: "beside",
+                    node: (
+                      <SwitchControl
+                        aria-label={`Enable ${procedure.name}`}
+                        checked={procedure.status !== BROWSER_PROCEDURE_STATUS.disabled}
+                        disabled={mutation.busy || read.error !== null}
+                        onChange={(enabled) =>
+                          void mutation.run(async () => {
+                            await setBrowserProcedureEnabled({ id: procedure.id, enabled });
+                            await refresh();
+                          })
+                        }
+                      />
+                    )
+                  }}
+                />
               ))}
-            {data.procedures.length === 0 ? (
-              <Empty icon={Zap}>
-                Procedures appear here after Arden completes a browser task it can reuse.
-              </Empty>
-            ) : (
-              <div className={ROW_LIST}>
-                {data.procedures.map((procedure) => (
-                  <ListRow
-                    key={procedure.id}
-                    as="button"
-                    type="button"
-                    density="tall"
-                    label={procedure.name}
-                    detail={procedure.origin}
-                    tag={
-                      procedureWord(procedure.status) === null ? undefined : (
-                        <Badge>{procedureWord(procedure.status)}</Badge>
-                      )
-                    }
-                    selected={procedure.id === selectedId}
-                    quiet={procedure.status === "disabled"}
-                    onClick={() =>
-                      setSelectedId((current) =>
-                        current === procedure.id ? undefined : procedure.id
-                      )
-                    }
-                    open={procedure.id === selectedId}
-                    lazy
-                    panel={<ProcedureDetail procedure={procedure} />}
-                    end={{
-                      kind: "switch",
-                      place: "beside",
-                      node: (
-                        <SwitchControl
-                          aria-label={`Enable ${procedure.name}`}
-                          checked={procedure.status !== "disabled"}
-                          disabled={mutation.busy || read.error !== null}
-                          onChange={(enabled) =>
-                            void mutation.run(async () => {
-                              await setBrowserProcedureEnabled({ id: procedure.id, enabled });
-                              await refresh();
-                            })
-                          }
-                        />
-                      )
-                    }}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </EdgeScroll>
-    </PageModal>
+            </div>
+          )}
+        </div>
+      )}
+    </Dialog>
   );
 }
 

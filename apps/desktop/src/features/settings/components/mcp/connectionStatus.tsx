@@ -18,15 +18,11 @@ import {
 } from "@/features/settings/components/SettingsPage";
 import { connectionFailure } from "@/features/settings/components/mcp/connectionFailure";
 import { useMutationState } from "@/hooks/useMutationState";
-
-export type ConnectionActionLabel =
-  | "Manage"
-  | "Open Skill"
-  | typeof MCP_SIGN_IN_ACTION
-  | "Connect"
-  | "Retry"
-  | "Set up"
-  | "Paste token";
+import {
+  CONNECTION_ACTION_LABEL,
+  type ConnectionActionLabel
+} from "@/features/settings/components/mcp/connectionStatusValues";
+import { MCP_SERVERS_STATE } from "@/lib/protocolValues/mcp";
 
 export function ConnectionAction({
   label,
@@ -39,7 +35,7 @@ export function ConnectionAction({
   disabled: boolean;
   onClick: () => void;
 }): JSX.Element {
-  if (label === "Manage" || label === "Open Skill") {
+  if (label === CONNECTION_ACTION_LABEL.manage || label === CONNECTION_ACTION_LABEL.openSkill) {
     return (
       <Button
         size="sm"
@@ -47,7 +43,11 @@ export function ConnectionAction({
         trailingIcon={ChevronRight}
         disabled={disabled}
         onClick={onClick}
-        aria-label={label === "Manage" ? `Manage ${title}` : `Open the Skill for ${title}`}
+        aria-label={
+          label === CONNECTION_ACTION_LABEL.manage
+            ? `Manage ${title}`
+            : `Open the Skill for ${title}`
+        }
       >
         {label}
       </Button>
@@ -72,10 +72,11 @@ export function ConnectionStatus({
   servers: ReadonlyArray<McpServer>;
 }): JSX.Element | null {
   const state = mcpServersState(servers);
-  if (state === "absent") return <SettingsStatus word="Not connected" />;
-  if (state === "off") return <SettingsStatus word="Off" />;
-  if (state === "needs_auth") return <SettingsStatus word={MCP_NEEDS_SIGN_IN_WORD} tone="warn" />;
-  if (state === "failed")
+  if (state === MCP_SERVERS_STATE.absent) return <SettingsStatus word="Not connected" />;
+  if (state === MCP_SERVERS_STATE.off) return <SettingsStatus word="Off" />;
+  if (state === MCP_SERVERS_STATE.needsAuth)
+    return <SettingsStatus word={MCP_NEEDS_SIGN_IN_WORD} tone="warn" />;
+  if (state === MCP_SERVERS_STATE.failed)
     return (
       <SettingsStatus
         word="Couldn’t connect"
@@ -83,7 +84,7 @@ export function ConnectionStatus({
         title={connectionFailure(servers) ?? undefined}
       />
     );
-  if (state === "ready") return null;
+  if (state === MCP_SERVERS_STATE.ready) return null;
   return <SettingsSkeleton width={80} />;
 }
 

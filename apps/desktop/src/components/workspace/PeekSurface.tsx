@@ -54,7 +54,7 @@ type PeekSurfaceProps = {
   ariaLabelledBy?: string | undefined;
   id?: string | undefined;
   className?: string | undefined;
-  flow?: "stack" | "grid" | "plane" | undefined;
+  flow?: PeekSurfacePropsFlow | undefined;
   layer?: string | undefined;
   disableEscape?: boolean | undefined;
   blocksInput?: boolean | undefined;
@@ -62,11 +62,22 @@ type PeekSurfaceProps = {
   focusOnOpen?: boolean | undefined;
   focusSelector?: string | undefined;
   closeOnOutsidePointerDown?: boolean | undefined;
-  motionPreset?: "peek" | "peek-down" | "fade" | undefined;
+  motionPreset?: PeekSurfacePropsMotionPreset | undefined;
   outsidePointerDownIgnoreSelector?: string | undefined;
   style?: MotionStyle | undefined;
   dataMode?: string | undefined;
 };
+
+const PEEK_SURFACE_PROPS_FLOW = { stack: "stack", grid: "grid", plane: "plane" } as const;
+type PeekSurfacePropsFlow = (typeof PEEK_SURFACE_PROPS_FLOW)[keyof typeof PEEK_SURFACE_PROPS_FLOW];
+
+const PEEK_SURFACE_PROPS_MOTION_PRESET = {
+  peek: "peek",
+  peekDown: "peek-down",
+  fade: "fade"
+} as const;
+type PeekSurfacePropsMotionPreset =
+  (typeof PEEK_SURFACE_PROPS_MOTION_PRESET)[keyof typeof PEEK_SURFACE_PROPS_MOTION_PRESET];
 
 export function PeekSurface({
   open,
@@ -175,14 +186,14 @@ function peekPoses(motionPreset: PeekSurfaceProps["motionPreset"], reducedMotion
       exit: { opacity: 0, transition: { duration: MOTION.reduced } }
     };
   }
-  if (motionPreset === "fade") {
+  if (motionPreset === PEEK_SURFACE_PROPS_MOTION_PRESET.fade) {
     return {
       hidden: { opacity: 0 },
       visible: { opacity: 1 },
       exit: { opacity: 0, transition: PEEK_EXIT_TRANSITION }
     };
   }
-  if (motionPreset === "peek-down") {
+  if (motionPreset === PEEK_SURFACE_PROPS_MOTION_PRESET.peekDown) {
     return {
       hidden: { opacity: 0, y: DISTANCE.peekEnter },
       visible: { opacity: 1, y: 0 },
@@ -288,17 +299,13 @@ function PeekSurfaceLayer({
       onFocusCapture={onFocusInside}
       onPointerMove={pointerMoved ? undefined : () => setPointerMoved(true)}
       data-pointer={pointerMoved ? "moved" : undefined}
-      // No standing will-change: it kept the surface on its own compositor
-      // layer, which macOS draws a step off the window's ground (the docked
-      // Details panel read 0.090 beside the chat's 0.091). Motion promotes the
-      // layer while it animates.
       style={{
         ...style,
         ...(isPresent ? {} : { pointerEvents: "none" as const })
       }}
       className={clsx(
         "surface-peek z-[var(--z-peek)]",
-        flow === "stack" && "flex flex-col overflow-hidden",
+        flow === PEEK_SURFACE_PROPS_FLOW.stack && "flex flex-col overflow-hidden",
         className
       )}
     >

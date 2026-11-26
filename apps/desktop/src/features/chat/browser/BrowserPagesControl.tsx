@@ -5,7 +5,7 @@ import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import { Button } from "@/components/ui/Button";
 import { ContextMenuItem } from "@/components/ui/MenuItem";
-import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { MenuList } from "@/components/ui/MenuList";
 import { SiteMark } from "@/components/ui/SiteMark";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { agentUsesTab, type OpenPages } from "@/domain/browser/openPages";
@@ -17,7 +17,8 @@ import { useBrowserState } from "@/hooks/useBrowserState";
 import { siteHost } from "@/lib/browser/siteHost";
 import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores/index";
-import "./pages-control.css";
+import "@/features/chat/browser/pages-control.css";
+import { KEY } from "@/lib/dom/keys";
 
 const STACKED_MARKS = 3;
 
@@ -88,59 +89,55 @@ function PagesPill({
         align="end"
         variant="menu"
         ariaLabel="Open pages"
-        className="chat-pages-menu"
+        menuSize="wide"
       >
-        <div className="chat-pages-menu__scroll">
-          <EdgeScroll className="chat-pages-menu__list scroll-thin">
-            {open.pages.map((tab) => (
-              <div key={tab.tab_ref} className="chat-pages-row" role="none" data-reveal-scope>
-                <ContextMenuItem
-                  rich
-                  role="menuitem"
-                  tabIndex={-1}
-                  aria-keyshortcuts="Delete"
-                  className="chat-pages-row__open"
-                  onClick={() => {
-                    openBrowserPage(tab.tab_ref);
-                    closeMenu();
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Delete" || event.key === "Backspace") {
-                      event.preventDefault();
-                      focusNeighbour(event.currentTarget);
-                      closeBrowserPages([tab.tab_ref]);
-                    }
-                  }}
-                >
-                  <SiteMark
-                    url={tab.url}
-                    favicon={tab.favicon_url}
-                    agent={agentUsesTab(tab, engaged)}
-                  />
-                  <span className="chat-pages-row__title">{tab.title || "New tab"}</span>
-                  <span className="chat-pages-row__host">{siteHost(tab.url)}</span>
-                </ContextMenuItem>
-                <Button
-                  iconOnly
-                  size="2xs"
-                  iconTone="faint"
-                  className="chat-pages-row__close"
-                  data-reveal
-                  tabIndex={-1}
-                  aria-label={`Close ${tab.title || "page"}`}
-                  title="Close page"
-                  onClick={() => closeBrowserPages([tab.tab_ref])}
-                >
-                  <X size={ICON.XS} aria-hidden />
-                </Button>
-              </div>
-            ))}
-          </EdgeScroll>
-        </div>
+        <MenuList>
+          {open.pages.map((tab) => (
+            <div key={tab.tab_ref} className="chat-pages-row" role="none" data-reveal-scope>
+              <ContextMenuItem
+                rich
+                tabIndex={-1}
+                aria-keyshortcuts="Delete"
+                className="chat-pages-row__open"
+                onClick={() => {
+                  openBrowserPage(tab.tab_ref);
+                  closeMenu();
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === KEY.delete || event.key === KEY.backspace) {
+                    event.preventDefault();
+                    focusNeighbour(event.currentTarget);
+                    closeBrowserPages([tab.tab_ref]);
+                  }
+                }}
+              >
+                <SiteMark
+                  url={tab.url}
+                  favicon={tab.favicon_url}
+                  agent={agentUsesTab(tab, engaged)}
+                />
+                <span className="chat-pages-row__title">{tab.title || "New tab"}</span>
+                <span className="chat-pages-row__host">{siteHost(tab.url)}</span>
+              </ContextMenuItem>
+              <Button
+                iconOnly
+                size="2xs"
+                iconTone="faint"
+                className="chat-pages-row__close"
+                data-reveal
+                tabIndex={-1}
+                aria-label={`Close ${tab.title || "page"}`}
+                title="Close page"
+                onClick={() => closeBrowserPages([tab.tab_ref])}
+              >
+                <X size={ICON.XS} aria-hidden />
+              </Button>
+            </div>
+          ))}
+        </MenuList>
         <div className="chat-pages-menu__foot" role="none">
           <ContextMenuItem
             rich
-            role="menuitem"
             tabIndex={-1}
             onClick={() => {
               void openBrowserOnNewTab();
@@ -151,7 +148,6 @@ function PagesPill({
           </ContextMenuItem>
           <ContextMenuItem
             rich
-            role="menuitem"
             tabIndex={-1}
             onClick={() => {
               closeBrowserPages(open.pages.map((tab) => tab.tab_ref));
