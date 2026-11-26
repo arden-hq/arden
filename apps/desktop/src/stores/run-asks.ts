@@ -124,17 +124,11 @@ export function reduceAskHeard(
 export function reduceAnsweredForgotten(
   state: State,
   sessionId: string,
-  { listed, ...asks }: FreshAsks
+  { listed }: FreshAsks
 ): RunLifecyclePatch {
   const stale = (receipt: DecisionReceipt) =>
     receipt.sessionId === sessionId || listed.some((address) => supersedes(receipt, address));
-  const cached = state.sessionCache.get(sessionId);
-  const sessionCache =
-    cached === undefined || state.currentSessionId === sessionId
-      ? state.sessionCache
-      : new Map(state.sessionCache).set(sessionId, { ...cached, ...asks });
   return {
-    sessionCache,
     decisionReceipts: state.decisionReceipts.filter((receipt) => !stale(receipt))
   };
 }
@@ -271,17 +265,11 @@ function asksFor(approval: ApprovalState, address: DecisionAddress): boolean {
 }
 
 function sessionOf(state: State, address: DecisionAddress): string | null {
-  const asks = (view: Pick<State, "pendingApprovals" | "pendingConnections">) =>
-    address.kind === DECISION_ADDRESS_KIND.approval
-      ? (view.pendingApprovals.find((approval) => asksFor(approval, address))?.sessionId ?? null)
-      : (view.pendingConnections.find((connection) =>
-          sameDecision(connectionAddress(connection), address)
-        )?.sessionId ?? null);
-  const current = asks(state);
-  if (current !== null) return current;
-  for (const [cachedSessionId, view] of state.sessionCache)
-    if (asks(view) !== null) return cachedSessionId;
-  return null;
+  return address.kind === DECISION_ADDRESS_KIND.approval
+    ? (state.pendingApprovals.find((approval) => asksFor(approval, address))?.sessionId ?? null)
+    : (state.pendingConnections.find((connection) =>
+        sameDecision(connectionAddress(connection), address)
+      )?.sessionId ?? null);
 }
 
 function withoutApproval(state: State, address: DecisionAddress): RunLifecyclePatch {

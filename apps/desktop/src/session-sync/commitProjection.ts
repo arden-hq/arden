@@ -2,7 +2,7 @@ import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 import type { SessionDocumentContent } from "@/session-sync/documentTypes";
 import { type SessionUiCursor } from "@/session-sync/uiProjection";
 import type { SessionSyncState } from "@/session-sync/stateMachineTypes";
-import { setState, type UiMessage } from "@/stores";
+import { setState } from "@/stores";
 import {
   changedRowIds,
   commitChanged,
@@ -10,7 +10,7 @@ import {
   commitTranscript,
   sameOrder
 } from "@/stores/transcript-commit";
-import { applyOpenedTurns, overlayLocalRows } from "@/stores/local-transcript";
+import { overlayLocalRows } from "@/stores/local-transcript";
 
 export type RendererSyncState = SessionSyncState<SessionDocumentContent, FramedChatProjectionEvent>;
 
@@ -52,31 +52,6 @@ export function commitProjectedRows(
     const hasStructuralOverlay =
       local.rows.size > 0 || local.itemPatches.size > 0 || local.hiddenAfter !== null;
 
-    if (
-      !hasStructuralOverlay &&
-      local.openedTurns.size > 0 &&
-      changes.removed.size === 0 &&
-      changes.inserted.length === 0 &&
-      current.messages.size === current.order.length
-    ) {
-      const messages = new Map<string, UiMessage>();
-      const changed = new Set<string>();
-      for (const id of current.order) {
-        const previous = current.messages.get(id);
-        if (previous === undefined) continue;
-        const row = changes.changed.get(id) ?? previous;
-        messages.set(id, row);
-        if (row !== previous) changed.add(id);
-      }
-      if (messages.size === current.messages.size) {
-        const localTranscript = applyOpenedTurns(local, messages, current.currentRunId, changed);
-        return {
-          localTranscript,
-          activeActivityId: projectedActiveActivityId(changes, current.activeActivityId, messages),
-          ...commitChanged(current, messages, changed)
-        };
-      }
-    }
     const messages = new Map(current.messages);
     const insertedIds = new Set(changes.inserted.map((entry) => entry.id));
     const visibleChanged: string[] = [];

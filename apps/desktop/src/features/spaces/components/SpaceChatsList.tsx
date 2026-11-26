@@ -3,7 +3,6 @@ import { useMemo, type ReactNode } from "react";
 import { nameText, type SessionName } from "@arden-hq/protocol/sessions";
 import type { SpaceDetail } from "@arden-hq/protocol/spaces";
 import { navigateNewChat, navigateToSession } from "@/actions/navigation";
-import { prefetchSession } from "@/actions/prefetch";
 import { usePreview } from "@/components/domain/preview/usePreview";
 import { useSessionMenu } from "@/components/domain/session-menu/useSessionMenu";
 import { SessionRenameField } from "@/components/domain/session-menu/SessionRenameField";
@@ -137,10 +136,7 @@ function SpaceChatItem({
   readonly onOpen: () => void;
   readonly onMenu: (sessionId: string, position: ContextMenuPosition) => void;
 }) {
-  const preview = usePreview(
-    { kind: "session", ref: sessionRef },
-    { label: name, side: "inline", warm: () => void prefetchSession(id) }
-  );
+  const preview = usePreview({ kind: "session", ref: sessionRef }, { label: name, side: "inline" });
   const menuTriggers = rowMenuTriggers((at) => onMenu(id, at));
   return (
     <>

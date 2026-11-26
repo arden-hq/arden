@@ -7,9 +7,8 @@ import {
 import { pageAfter, pageBefore, type HistoryQuery } from "@/api/chat";
 import { sleep } from "@arden-hq/std/sleep";
 import { getChatHistoryApi, type HistoryMessage, type HistoryResponse } from "@/api/chat";
-import { getState, setState } from "@/stores";
-import { cachedSessionFromHistory, projectHistoryResponse } from "@/stores/history-response";
-import { putSessionCache } from "@/stores/session-cache";
+import { getState } from "@/stores";
+import { projectHistoryResponse } from "@/stores/history-response";
 import {
   retainHistoryPage,
   type RetainedHistoryMode,
@@ -20,8 +19,6 @@ import {
   applyRetainedHistoryToolResults,
   isCurrentHistoryVisit
 } from "@/session-sync/historyReapply";
-
-const cachedHistoryRefreshes = new Map<string, Promise<boolean>>();
 
 export interface LoadHistoryOptions {
   focusMessageId?: string;
@@ -81,30 +78,6 @@ function historyBoundaryId(s: ReturnType<typeof getState>, edge: Edge): string |
   return null;
 }
 
-export async function refreshCachedSessionHistory(sessionId: string): Promise<boolean> {
-  const existingRefresh = cachedHistoryRefreshes.get(sessionId);
-  if (existingRefresh) return existingRefresh;
-
-  const task = (async () => {
-    const history = await getChatHistoryApi({ sessionId, limit: HISTORY_PAGE_LIMIT });
-    const current = getState();
-    if (current.currentSessionId === sessionId) return false;
-    const existing = current.sessionCache.get(sessionId);
-    const entry = cachedSessionFromHistory(sessionId, history, existing);
-    const sessionCache = new Map(current.sessionCache);
-    putSessionCache(sessionCache, sessionId, entry, current, [current.currentSessionId]);
-    setState({ sessionCache });
-    return true;
-  })()
-    .catch(() => false)
-    .finally(() => {
-      cachedHistoryRefreshes.delete(sessionId);
-    });
-
-  cachedHistoryRefreshes.set(sessionId, task);
-  return task;
-}
-
 export async function loadAroundHistory({
   sessionId,
   options,
@@ -143,7 +116,7 @@ async function loadHistoryPage(sessionId: string, options: LoadHistoryPageOption
   if (options.mode === RETAINED_HISTORY_MODE.prepend) {
     await nextTask();
     if (!isCurrentHistoryVisit(sessionId, visit)) return;
-    const projection = projectHistoryResponse(history, false);
+    const projection = projectHistoryResponse(history);
     await nextTask();
     if (!isCurrentHistoryVisit(sessionId, visit)) return;
     retainHistoryPage({ sessionId, visit, page: { mode: options.mode, history }, replace: false });

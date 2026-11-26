@@ -41,8 +41,7 @@ import { navigateToMessage } from "@/actions/navigation";
 import { AGENT_FALLBACK_TITLE, resolveAgentChatPeekTitle } from "@/features/chat/lib/header";
 import { forkedParentName } from "@/features/chat/lib/fork";
 import { navigateToSession } from "@/actions/navigation";
-import { selectSessionDocument } from "@/session-sync/document";
-import { selectReadingMessage } from "@/session-sync/documentSelectors";
+import { selectReadingMessage, selectSessionDocument } from "@/session-sync/document";
 import { useSessionSync } from "@/session-sync/useSessionSync";
 import { RunContextDisclosure } from "@/features/chat/components/RunContext";
 import { loadedSkillNames } from "@/features/chat/components/loadedSkills";
@@ -150,11 +149,11 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
   const running = selection?.run.kind === SESSION_RUN_STATE_KIND.running;
   const terminalEventKey = useMemo(() => {
     let key: string | undefined;
-    for (const event of selection?.semanticEvents ?? []) {
+    for (const event of selection?.events ?? []) {
       if (isRunTerminalEvent(event)) key = `${event.type}:${event.run_id}`;
     }
     return key;
-  }, [selection?.semanticEvents]);
+  }, [selection?.events]);
   useConversationReadMarker(sessionId, terminalEventKey);
   const { replies, answering, reasoning } = useMemo(
     () =>
@@ -187,7 +186,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
       : undefined;
   const liveFacts = useMemo(() => {
     const ongoing = ongoingTopLevelCall(liveSteps);
-    const compaction = selection?.semanticEvents.findLast(
+    const compaction = selection?.events.findLast(
       (event) =>
         (event.type === SERVER_EVENT_TYPE.compactionStarted ||
           event.type === SERVER_EVENT_TYPE.compactionFinished) &&

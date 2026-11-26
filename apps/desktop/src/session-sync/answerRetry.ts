@@ -1,7 +1,6 @@
 import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 
 import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
-import { type SessionLivePart, SESSION_LIVE_PART_KIND } from "@/session-sync/documentTypes";
 
 export interface AnswerRetry {
   readonly state: AnswerRetryState;
@@ -111,16 +110,4 @@ function releasesHeldParts(
   if (after?.state === ANSWER_RETRY_STATE.replaced)
     return before?.state !== ANSWER_RETRY_STATE.replaced;
   return before?.state === ANSWER_RETRY_STATE.retrying && after === undefined;
-}
-
-export const ANSWER_RETRY_PLACEMENT = { show: "show", hold: "hold", replace: "replace" } as const;
-type AnswerRetryPlacement = (typeof ANSWER_RETRY_PLACEMENT)[keyof typeof ANSWER_RETRY_PLACEMENT];
-
-export function answerRetryPlacement(
-  retry: AnswerRetry | undefined,
-  part: Pick<SessionLivePart, "kind" | "firstSequence">
-): AnswerRetryPlacement {
-  if (retry === undefined || part.firstSequence <= retry.sinceSequence) return "show";
-  if (retry.state === ANSWER_RETRY_STATE.retrying) return "hold";
-  return part.kind === SESSION_LIVE_PART_KIND.text ? "replace" : "show";
 }

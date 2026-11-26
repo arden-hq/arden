@@ -3,11 +3,10 @@ import { sendChatMessageApi } from "@/api/chat";
 import { CHAT_RECEIPT_STATUS } from "@/lib/protocolValues/chat";
 import { isApiRejection } from "@/api/core";
 import type { ChatReplyContext, ChatSentFrom } from "@arden-hq/protocol/chat";
-import { getState, setState, type UiMessageImage } from "@/stores";
+import { getState, type UiMessageImage } from "@/stores";
 import { moduleState } from "@/lib/data/moduleState";
 import { jumpToLatest } from "@/actions/messageJump";
 import { canAddPendingSteer } from "@/stores/pending-steers";
-import { withoutLocalRow } from "@/stores/local-transcript";
 import { refreshSessionSync } from "@/session-sync/client";
 import {
   createPendingSteerRetryScheduler,
@@ -59,22 +58,7 @@ function discardRejectedSteerBubble(identity: PendingSteerIdentity): void {
   const state = getState();
   if (state.currentSessionId === identity.sessionId) {
     state.removeLocalMessage(identity.clientId);
-    return;
   }
-  setState((latest) => {
-    const cached = latest.sessionCache.get(identity.sessionId);
-    if (!cached?.messages.has(identity.clientId)) return {};
-    const messages = new Map(cached.messages);
-    messages.delete(identity.clientId);
-    const sessionCache = new Map(latest.sessionCache);
-    sessionCache.set(identity.sessionId, {
-      ...cached,
-      messages,
-      order: cached.order.filter((id) => id !== identity.clientId),
-      localTranscript: withoutLocalRow(cached.localTranscript, identity.clientId)
-    });
-    return { sessionCache };
-  });
 }
 
 function settlePendingSteer(

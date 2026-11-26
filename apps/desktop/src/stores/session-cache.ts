@@ -1,13 +1,10 @@
 import { UI_ROLE } from "@/stores/message-types";
 import type { ActivityMessage, UiMessage } from "@/stores/message-types";
-import type { CachedSessionState } from "@/stores/peek-types";
 import type { SessionUsage, UsageSnapshot } from "@/stores/usage-types";
 import type { State } from "@/stores/types";
-import { createInitialSessionViewState } from "@/stores/session-view";
 import { isActivityContinuationMessage } from "@/domain/chat/messageVisibility";
 import { mergeSourceRefs } from "@/stores/sourceRefs";
 import { emptyLocalTranscript } from "@/stores/local-transcript";
-import { selectIsSessionRunning } from "@/stores/run-lifecycle";
 
 export const initialUsage: SessionUsage = {
   contextInputTokens: 0,
@@ -70,40 +67,8 @@ function copyScoped<K extends SessionScopedKey>(
   target[key] = source[key];
 }
 
-const SESSION_CACHE_LIMIT = 12;
-
-export function putSessionCache(
-  cache: Map<string, CachedSessionState>,
-  sessionId: string,
-  view: CachedSessionState,
-  state: Pick<State, "currentSessionId" | "running" | "activeRunSessionIds">,
-  keep: ReadonlyArray<string | null> = []
-): void {
-  cache.delete(sessionId);
-  cache.set(sessionId, view);
-  let excess = cache.size - SESSION_CACHE_LIMIT;
-  if (excess <= 0) return;
-  for (const [id, entry] of cache) {
-    if (excess <= 0) return;
-    if (id === sessionId || keep.includes(id)) continue;
-    if (selectIsSessionRunning(state, id)) continue;
-    if (!evictable(entry)) continue;
-    cache.delete(id);
-    excess -= 1;
-  }
-}
-
-function evictable(entry: CachedSessionState): boolean {
-  return (
-    !entry.blockingWork &&
-    entry.editingId === null &&
-    entry.stoppingRunId === null &&
-    entry.queuedMessages.length === 0
-  );
-}
-
-export function blankSessionView(): CachedSessionState {
-  const blank: { [K in SessionScopedKey]: State[K] } = {
+export function blankSessionView(): SessionScoped {
+  return {
     messages: new Map(),
     order: [],
     localTranscript: emptyLocalTranscript(),
@@ -121,38 +86,6 @@ export function blankSessionView(): CachedSessionState {
     queuedMessages: [],
     stoppingRunId: null
   };
-  return { ...blank, sessionView: createInitialSessionViewState() };
-}
-
-export function snapshotSession(s: State): CachedSessionState {
-  const transcript = normalizeActivityGroups(s.messages, s.order, s.activeActivityId);
-  return {
-    ...pickSessionScoped(s),
-    sessionView: s.sessionView,
-    messages: transcript.messages,
-    order: transcript.order,
-    activeActivityId: transcript.activeActivityId,
-    compacting: false
-  };
-}
-
-export function normalizeCachedSessionState(view: CachedSessionState): CachedSessionState {
-  const transcript = normalizeActivityGroups(view.messages, view.order, view.activeActivityId);
-  return {
-    ...view,
-    messages: suppressEntryMotion(transcript.messages),
-    order: transcript.order,
-    activeActivityId: transcript.activeActivityId,
-    compacting: false
-  };
-}
-
-function suppressEntryMotion(messages: Map<string, UiMessage>): Map<string, UiMessage> {
-  const next = new Map<string, UiMessage>();
-  for (const [id, message] of messages) {
-    next.set(id, { ...message, suppressEntryMotion: true });
-  }
-  return next;
 }
 
 export function normalizeActivityGroups(
@@ -234,17 +167,4 @@ function mergeActivity(
 
 function isVisibleActivityBoundary(message: UiMessage): boolean {
   return !isActivityContinuationMessage(message);
-}
-
-export function clearCachedStoppingRun(
-  s: State,
-  sessionId: string | null,
-  runId: string
-): Pick<State, "sessionCache"> | {} {
-  if (!sessionId) return {};
-  const cached = s.sessionCache.get(sessionId);
-  if (!cached || cached.stoppingRunId !== runId) return {};
-  const sessionCache = new Map(s.sessionCache);
-  sessionCache.set(sessionId, { ...cached, stoppingRunId: null });
-  return { sessionCache };
 }

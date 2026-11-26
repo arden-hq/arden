@@ -1,17 +1,17 @@
+import { isRunTerminalEvent } from "@arden-hq/protocol/chat";
 import { rebaseRetainedHistoryResults } from "@/stores/retained-history";
 import { invalidateRunProgress, RUN_PROGRESS_TARGET } from "@/stores/run-progress";
 import { measurePhase } from "@/lib/dom/mainThreadPerformance";
 import { currentChatOpenNavigationId, markChatOpen } from "@/lib/dom/chatOpenPerformance";
-import { snapshotCompacting } from "@/session-sync/snapshotCompacting";
 import { moduleState } from "@/lib/data/moduleState";
 import { oncePerFrame } from "@/lib/dom/schedule";
 import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 import { RUN_PROGRESS_EVENT_TYPES } from "@arden-hq/protocol/runs";
 import {
   type SessionDocumentContent,
-  type SessionSemanticEvent,
-  SESSION_LIVE_PART_KIND
+  type SessionDocumentSelection
 } from "@/session-sync/documentTypes";
+import { semanticEventKey } from "@/session-sync/documentMutation";
 import { createSessionUiCursor, type SessionUiCursor } from "@/session-sync/uiProjection";
 import {
   type SessionSyncRuntimeTransition,
@@ -243,7 +243,7 @@ function renameHeard(transition: RendererSyncTransition): SessionUpdatedEvent | 
     transition.current.projection.kind !== SESSION_PROJECTION_KIND.authoritative
   )
     return undefined;
-  return transition.current.projection.document.content.semanticEvents.find(
+  return transition.current.projection.document.content.events.find(
     (event): event is SessionUpdatedEvent => event.type === SERVER_EVENT_TYPE.sessionUpdated
   );
 }
@@ -436,8 +436,8 @@ function installSelectedSession(
     sessionId: selection.sessionId,
     visit: getState().sessionView.historyVisit,
     history,
-    liveResults: selection.liveParts.flatMap((part) =>
-      part.kind === SESSION_LIVE_PART_KIND.tool && part.result !== undefined ? [part.result] : []
+    liveResults: selection.events.filter(
+      (event) => event.type === SERVER_EVENT_TYPE.TOOL_CALL_RESULT
     )
   });
   reapplyRetainedHistoryContext({
@@ -476,12 +476,13 @@ function installSelectedSession(
     };
   });
 
-  for (const event of selection.semanticEvents) {
+  for (const event of selection.events) {
     applySnapshotSemanticEvent(event);
   }
 }
 
-function applySnapshotSemanticEvent(event: SessionSemanticEvent): void {
+function applySnapshotSemanticEvent(event: FramedChatProjectionEvent): void {
+  if (semanticEventKey(event) === undefined) return;
   if (event.type === SERVER_EVENT_TYPE.RUN_STARTED) return;
   if (
     event.type === SERVER_EVENT_TYPE.compactionStarted ||
@@ -489,6 +490,39 @@ function applySnapshotSemanticEvent(event: SessionSemanticEvent): void {
   )
     return;
   applyAcceptedEffects({ ...event, replay: true });
+}
+
+const COMPACTION_CLEARED_TYPES: ReadonlySet<FramedChatProjectionEvent["type"]> = new Set([
+  SERVER_EVENT_TYPE.TEXT_MESSAGE_START,
+  SERVER_EVENT_TYPE.TEXT_MESSAGE_CONTENT,
+  SERVER_EVENT_TYPE.TEXT_MESSAGE_END,
+  SERVER_EVENT_TYPE.TEXT_MESSAGE_PHASE,
+  SERVER_EVENT_TYPE.REASONING_MESSAGE_START,
+  SERVER_EVENT_TYPE.REASONING_MESSAGE_CONTENT,
+  SERVER_EVENT_TYPE.REASONING_MESSAGE_END,
+  SERVER_EVENT_TYPE.TOOL_CALL_START
+]);
+
+function snapshotCompacting(
+  selection: SessionDocumentSelection,
+  activeRunId: string | null
+): boolean {
+  if (activeRunId === null) return false;
+  const lifecycle = selection.events.findLast(
+    (event) =>
+      (event.type === SERVER_EVENT_TYPE.compactionStarted ||
+        event.type === SERVER_EVENT_TYPE.compactionFinished) &&
+      event.run_id === activeRunId
+  );
+  if (lifecycle?.type !== SERVER_EVENT_TYPE.compactionStarted) return false;
+  const startedAt = lifecycle.seq ?? 0;
+  return !selection.events.some(
+    (event) =>
+      event.seq > startedAt &&
+      (COMPACTION_CLEARED_TYPES.has(event.type) ||
+        ((isRunTerminalEvent(event) || event.type === SERVER_EVENT_TYPE.thinking) &&
+          event.run_id === activeRunId))
+  );
 }
 
 function cursorOf(state: RendererSyncState, visit: number): MaterializedCursor {

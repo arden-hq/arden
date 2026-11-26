@@ -1,7 +1,5 @@
 import type { ValueTable } from "@/lib/valueTable";
 import type { ChatApprovalMode } from "@arden-hq/protocol/chat";
-import type { SessionViewState } from "@/stores/session-view";
-import type { SessionScoped } from "@/stores/session-cache";
 
 export const MARKDOWN_VIEW = { skill: "skill", file: "file" } as const;
 
@@ -9,8 +7,6 @@ export type MarkdownViewState = { title: string; content: string } & (
   | { kind: typeof MARKDOWN_VIEW.skill; subtitle: string }
   | { kind: typeof MARKDOWN_VIEW.file; path: string }
 );
-
-export type CachedSessionState = SessionScoped & { sessionView: SessionViewState };
 
 export interface WorkPeekState {
   readonly sessionId: string;

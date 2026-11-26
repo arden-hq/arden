@@ -142,7 +142,6 @@ export const useStore = create<State & Actions>((set, get) => ({
   turnWorkRequests: new Map(),
   turnUi: new Map(),
   activeRunSessionIds: new Set(),
-  sessionCache: new Map(),
   connected: false,
   running: false,
   blockingWork: false,

@@ -12,7 +12,7 @@ import { workRoutes } from "@arden-hq/protocol/spaces/work";
 import { cutText } from "@arden-hq/std/text";
 import { fetchBinary, isApiStatus } from "@/api/core";
 import { fetchWorkPage } from "@/api/spaces";
-import { prefetchSpace } from "@/actions/prefetch";
+import { fetchSpaceDetail } from "@/actions/spaces/records";
 import { cachedMemoryPageVersion, readMemoryArtifactDetail } from "@/api/memoryArtifacts";
 import type { SessionListItem } from "@/api/types";
 import { resolveSessionRef } from "@/actions/session-roster";
@@ -162,7 +162,7 @@ async function read(target: PreviewTarget): Promise<PreviewResult> {
     }
     case PREVIEW_KIND.space: {
       const held = () => getState().spaces.detailByKey[target.key];
-      if (held() === undefined) await prefetchSpace(target.key);
+      if (held() === undefined) await fetchSpaceDetail(target.key);
       const detail = held();
       if (detail === undefined) throw new Error("The Space did not load.");
       const open = detail.work.work_items.filter(

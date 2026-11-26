@@ -14,7 +14,6 @@ import { endTurn } from "@/stores/transcript-projection-helpers";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { showNotice } from "@/lib/toast/toast";
-import { clearCachedStoppingRun } from "@/stores/session-cache";
 import { sessionById } from "@/stores/session-sets";
 
 const listedRunId = (session: SessionListItem | undefined): string | null =>
@@ -59,10 +58,7 @@ export async function stopRun(): Promise<void> {
       return;
     }
     if (runId) {
-      setState((state) => ({
-        ...reduceRunStopCleared(state, runId),
-        ...clearCachedStoppingRun(state, sessionId, runId)
-      }));
+      setState((state) => reduceRunStopCleared(state, runId));
     }
     if (getState().currentSessionId === sessionId) {
       appendError(message);

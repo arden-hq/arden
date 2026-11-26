@@ -188,11 +188,10 @@ export function overlayLocalRows(
   };
 }
 
-export function applyOpenedTurns(
+function applyOpenedTurns(
   local: LocalTranscript,
   rows: Map<string, UiMessage>,
-  activeRunId: string | null,
-  changed?: Set<string>
+  activeRunId: string | null
 ): LocalTranscript {
   let remaining: Map<string, { readonly runId: string; readonly startedAt: number }> | undefined;
   for (const [id, opened] of local.openedTurns) {
@@ -212,7 +211,6 @@ export function applyOpenedTurns(
         durationMs: null
       }
     });
-    changed?.add(id);
   }
   return remaining === undefined ? local : { ...local, openedTurns: remaining };
 }

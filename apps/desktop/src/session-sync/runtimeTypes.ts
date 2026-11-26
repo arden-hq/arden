@@ -5,6 +5,7 @@ import type { SessionSync } from "@/session-sync/registry";
 import type {
   SessionSnapshot,
   SessionStreamEvent,
+  SessionSyncInput,
   SessionSyncOverflowSource,
   SessionSyncState,
   SessionSyncTransportFailure,
@@ -128,4 +129,38 @@ export interface RecoveryEpisode<TimerHandle> {
   failure: SessionSyncTransportFailure;
   retry: TimerHandle | undefined;
   failed: boolean;
+}
+
+type DispatchedFrame<Content, EventPayload> = Exclude<
+  SessionSyncTransportFrame<Content, EventPayload>,
+  { readonly type: "activity" }
+>;
+
+export function sessionFrameInput<Content, EventPayload>(
+  base: { readonly sessionId: string; readonly generation: number },
+  frame: DispatchedFrame<Content, EventPayload>
+): SessionSyncInput<Content, EventPayload> {
+  switch (frame.type) {
+    case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.snapshot:
+      return { type: "snapshot_received", ...base, snapshot: frame.snapshot };
+    case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.event:
+      return { type: "event_received", ...base, event: frame.event };
+    case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.live:
+      return { type: "live_received", ...base, caughtUpThrough: frame.caughtUpThrough };
+    case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.invalidate:
+      return { type: "invalidation_received", ...base, sequence: frame.sequence };
+    case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.overflow:
+      return {
+        type: "overflow_received",
+        ...base,
+        ...(frame.reason === undefined ? {} : { reason: frame.reason }),
+        ...(frame.cursor === undefined ? {} : { cursor: frame.cursor })
+      };
+    case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.protocolError:
+      return { type: "protocol_error_received", ...base, message: frame.message };
+    case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.fatal:
+      return { type: "recovery_failed", ...base, failure: frame.failure };
+    case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.closed:
+      return { type: "transport_closed", ...base, failure: frame.failure };
+  }
 }
