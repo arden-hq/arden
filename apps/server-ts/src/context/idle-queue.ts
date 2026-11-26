@@ -1,4 +1,3 @@
-const IDLE_CAPABLE_MODEL = "openai-codex/gpt-6.1-sol"
 const STOP_FINISH = "stop"
 import { usageInputTokens, type CompletionResponse } from "@arden-hq/loop"
 import type { SummaryRequest } from "./summary-requests.js"
@@ -37,11 +36,12 @@ export class IdleCompactionQueue {
   constructor(
     private readonly options: {
       readonly delayMs: number
+      readonly isModelEligible?: (modelId: string) => boolean
       readonly report?: (decision: IdleCompactionDecision) => void
     }
   ) {}
 
-  private static rejection(input: IdleCompactionRequest, inputTokens: number): string | undefined {
+  private rejection(input: IdleCompactionRequest, inputTokens: number): string | undefined {
     if (input.response.finish_reason !== STOP_FINISH) return "request did not end on stop"
     if (
       (input.response.message.tool_calls?.length ?? 0) > 0 ||
@@ -49,7 +49,8 @@ export class IdleCompactionQueue {
     )
       return "request ended on tool calls"
     if (input.response.continuation === true) return "request is a continuation"
-    if (input.request.model !== IDLE_CAPABLE_MODEL) return "model is not idle-capable"
+    if (!(this.options.isModelEligible?.(input.request.model) ?? true))
+      return "model is not idle-capable"
     if (input.request.responseFormat !== undefined) return "structured output request"
     if (input.request.cacheScope === undefined) return "request has no cache scope"
     if ((input.response.usage.cache_read_tokens ?? 0) === 0) return "no cache read"
@@ -65,7 +66,7 @@ export class IdleCompactionQueue {
     this.cancel(input.sessionId, "chat ran again")
     if (this.options.delayMs <= 0) return
     const inputTokens = usageInputTokens(input.response.usage)
-    const rejection = IdleCompactionQueue.rejection(input, inputTokens)
+    const rejection = this.rejection(input, inputTokens)
     if (rejection !== undefined) {
       if (inputTokens >= MIN_INPUT_TOKENS) this.decide(input.sessionId, "skipped", rejection)
       return

@@ -28,7 +28,7 @@ type LoopChatRunnerAgentOptions = Omit<AgentOptions, "provider" | "toolset" | "h
 export const LOOP_COMPACTION_RESULT = {
   unchanged: "unchanged",
   replacement: "replacement",
-  disabledForRun: "disabled_for_run"
+  retryableError: "retryable_error"
 } as const
 
 export type LoopChatCompactionResult =
@@ -37,7 +37,7 @@ export type LoopChatCompactionResult =
       readonly kind: typeof LOOP_COMPACTION_RESULT.replacement
       readonly messages: ReadonlyArray<ChatRunnerMessage>
     }
-  | { readonly kind: typeof LOOP_COMPACTION_RESULT.disabledForRun }
+  | { readonly kind: typeof LOOP_COMPACTION_RESULT.retryableError }
 
 export interface LoopChatRunnerOptions {
   readonly provider: ModelProvider

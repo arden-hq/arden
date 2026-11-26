@@ -67,7 +67,7 @@ import {
 import { ServerToolRegistry } from "../../tools/registry.js"
 import { Wiki } from "../../wiki/service.js"
 import { makeLoopChatRunner } from "../loop-runner.js"
-import { type LoopChatCompactionResult } from "../loop-runner-options.js"
+import { LOOP_COMPACTION_RESULT, type LoopChatCompactionResult } from "../loop-runner-options.js"
 import type { ChatRunner } from "../runner-contract.js"
 import type { StoredMessageDecodeError } from "../message-errors.js"
 import { toChatRunnerMessages } from "../run-driver-support.js"
@@ -336,10 +336,10 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
                 Effect.flatMap(
                   (messages): Effect.Effect<LoopChatCompactionResult, StoredMessageDecodeError> =>
                     messages === null
-                      ? Effect.succeed({ kind: "unchanged" as const })
+                      ? Effect.succeed({ kind: LOOP_COMPACTION_RESULT.unchanged })
                       : toChatRunnerMessages(input.sessionId, messages).pipe(
                           Effect.map((replacement) => ({
-                            kind: "replacement" as const,
+                            kind: LOOP_COMPACTION_RESULT.replacement,
                             messages: replacement
                           }))
                         )
@@ -352,17 +352,17 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
                       cause.reason === CONTEXT_COMPACTION_FAILURE.conflict ||
                       cause.reason === CONTEXT_COMPACTION_FAILURE.notFound
                     ) {
-                      return Effect.succeed({ kind: "unchanged" as const })
+                      return Effect.succeed({ kind: LOOP_COMPACTION_RESULT.unchanged })
                     }
                     if (cause.reason === CONTEXT_COMPACTION_FAILURE.unavailable) {
                       return Effect.logDebug(
                         "Automatic context compaction unavailable",
                         cause
-                      ).pipe(Effect.as({ kind: "unchanged" as const }))
+                      ).pipe(Effect.as({ kind: LOOP_COMPACTION_RESULT.unchanged }))
                     }
                     if (cause.reason === CONTEXT_COMPACTION_FAILURE.provider) {
                       return Effect.logWarning("Automatic context compaction failed", cause).pipe(
-                        Effect.as({ kind: "disabled_for_run" as const })
+                        Effect.as({ kind: LOOP_COMPACTION_RESULT.retryableError })
                       )
                     }
                     return Effect.fail(cause)

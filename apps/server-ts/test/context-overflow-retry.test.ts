@@ -1,6 +1,6 @@
 import { messageInput, receiptRunId } from "./fixtures/chat-requests.js"
 import { newChat } from "./fixtures/new-chat.js"
-import { MODEL_PROVIDER_PROTOCOL } from "@arden-hq/loop"
+import { MODEL_PROVIDER_PROTOCOL, ToolChoice } from "@arden-hq/loop"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { chatDecoders, chatRequests, chatRoutes } from "@arden-hq/protocol/chat"
 import { runDecoders, runRoutes } from "@arden-hq/protocol/runs"
@@ -162,6 +162,129 @@ it(
       const runId = await startRun(server)
       await expect.poll(() => runStatus(present(server), runId), { timeout: 8_000 }).toBe("error")
       expect(model.requests).toHaveLength(1)
+    } finally {
+      await server?.stop().catch(() => undefined)
+      await rm(directory, { recursive: true, force: true })
+    }
+  }
+)
+
+it(
+  "a transient compaction provider error does not prevent immediate overflow compaction recovery",
+  { timeout: 20_000 },
+  async () => {
+    const directory = await mkdtemp(join(tmpdir(), "arden-overflow-transient-"))
+    let compactionAttempts = 0
+    let turnTwoAttempts = 0
+    let overflowed = false
+    let retriedWithHandoff = false
+    const provider: ModelProvider = {
+      protocolVersion: MODEL_PROVIDER_PROTOCOL,
+      capabilities: () => ({ hostedTools: [], structuredOutput: "native" }),
+      stream: (request) => {
+        const lastContent = String(request.messages.at(-1)?.content ?? "")
+        if (
+          request.toolChoice === ToolChoice.NONE &&
+          lastContent.includes("Return only the handoff")
+        ) {
+          compactionAttempts += 1
+          if (!overflowed) throw new Error("transient compaction 503")
+          return [
+            {
+              _tag: "Completed",
+              message: {
+                role: ROLE.assistant,
+                content: "Handoff summary.",
+                tool_calls: null,
+                reasoning_content: null
+              },
+              finish_reason: "stop",
+              usage: { prompt_tokens: 50, completion_tokens: 10 },
+              model: request.model
+            }
+          ]
+        }
+        const isTurnTwo =
+          request.cacheScope !== undefined &&
+          request.toolChoice !== ToolChoice.NONE &&
+          request.responseFormat === undefined &&
+          request.messages.some(
+            (m) =>
+              m.role === ROLE.user &&
+              typeof m.content === "string" &&
+              m.content.includes("Turn two")
+          )
+        if (isTurnTwo) {
+          turnTwoAttempts += 1
+          if (!overflowed) {
+            overflowed = true
+            throw new SemanticResponseError("input exceeds the window", "context_length_exceeded")
+          }
+          retriedWithHandoff = JSON.stringify(request.messages).includes("Handoff summary.")
+        }
+        return [
+          {
+            _tag: "Completed",
+            message: {
+              role: ROLE.assistant,
+              content: `Reply: ${"detail ".repeat(120)}`,
+              tool_calls: null,
+              reasoning_content: null
+            },
+            finish_reason: "stop",
+            usage: { prompt_tokens: 110_000, completion_tokens: 50 },
+            model: request.model
+          }
+        ]
+      }
+    }
+    let server: ServerHandle | undefined
+    try {
+      server = await startServer({
+        port: 0,
+        databasePath: join(directory, "arden.db"),
+        provider,
+        sharedSkillRoots: [],
+        memory: false,
+        idleCompactionAfterMs: 0,
+        modelHost: {
+          ...modelHost,
+          models: [
+            {
+              ...modelHost.models[0],
+              context: { hardLimit: 128_000, compactionTrigger: 100 }
+            }
+          ]
+        }
+      })
+      const session = (await (
+        await server.fetch("/sessions", {
+          method: "POST",
+          headers,
+          body: JSON.stringify(newChat({ name: "Transient compaction" }))
+        })
+      ).json()) as { readonly session_id: string }
+      const sendTurn = async (text: string) => {
+        const receipt = chatDecoders.receipt(
+          await (
+            await present(server).fetch(chatRoutes.message, {
+              method: "POST",
+              headers,
+              body: chatRequests.message(messageInput(session.session_id, text)).body
+            })
+          ).json()
+        )
+        const runId = receiptRunId(receipt)
+        await expect
+          .poll(() => runStatus(present(server), runId), { timeout: 8_000 })
+          .toBe("completed")
+      }
+      await sendTurn(`Turn one ${"alpha ".repeat(120)}`)
+      await sendTurn(`Turn two ${"beta ".repeat(120)}`)
+      expect(overflowed).toBe(true)
+      expect(compactionAttempts).toBeGreaterThanOrEqual(2)
+      expect(turnTwoAttempts).toBe(2)
+      expect(retriedWithHandoff).toBe(true)
     } finally {
       await server?.stop().catch(() => undefined)
       await rm(directory, { recursive: true, force: true })

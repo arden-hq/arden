@@ -221,7 +221,7 @@ describe("a side call's effort and output limit", () => {
         model: "m",
         reasoningEffort: input.reasoningEffort,
         sessionRef: "chat-1",
-        sourceText: "x".repeat(200_000),
+        sourceText: "x".repeat(500_000),
         contextWindow: input.contextWindow,
         maxOutputTokens: 1_500,
         outputCap: input.outputCap,
@@ -238,18 +238,18 @@ describe("a side call's effort and output limit", () => {
 
     it("leaves room for thinking on top of the handoff, however small the window", async () => {
       expect(await summary({ reasoningEffort: "none", contextWindow: 131_072 })).toEqual([
-        { limit: 1_500, sourceChars: 131_072 - 1_500 - 2_000 }
+        { limit: 1_500, sourceChars: (131_072 - 1_500 - 2_000) * 3 }
       ])
       expect(await summary({ reasoningEffort: null, contextWindow: 131_072 })).toEqual([
         {
           limit: 1_500 + REASONING_ALLOWANCE_TOKENS,
-          sourceChars: 131_072 - 1_500 - REASONING_ALLOWANCE_TOKENS - 2_000
+          sourceChars: (131_072 - 1_500 - REASONING_ALLOWANCE_TOKENS - 2_000) * 3
         }
       ])
       expect(await summary({ reasoningEffort: "high", contextWindow: 8_192 })).toEqual([
         {
           limit: 1_500 + REASONING_ALLOWANCE_TOKENS,
-          sourceChars: 8_192 - 1_500 - REASONING_ALLOWANCE_TOKENS - 2_000
+          sourceChars: (8_192 - 1_500 - REASONING_ALLOWANCE_TOKENS - 2_000) * 3
         }
       ])
     })
@@ -257,7 +257,7 @@ describe("a side call's effort and output limit", () => {
     it("stays within the model's output cap", async () => {
       expect(
         await summary({ reasoningEffort: "high", contextWindow: 131_072, outputCap: 1_000 })
-      ).toEqual([{ limit: 1_000, sourceChars: 131_072 - 1_000 - 2_000 }])
+      ).toEqual([{ limit: 1_000, sourceChars: (131_072 - 1_000 - 2_000) * 3 }])
     })
   })
 })

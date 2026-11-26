@@ -31,7 +31,12 @@ import {
   type StoredMessageEnvelope,
   type TranscriptMessageDraft
 } from "../persistence/transcript/model.js"
-import { estimateHistoryTokens, handoffContent } from "./handoff.js"
+import {
+  estimateHistoryTokens,
+  handoffContent,
+  messageTextBytes,
+  messagesTextBytes
+} from "./handoff.js"
 import { planCompaction, type CompactionPlan } from "./planner.js"
 import { summarizeContext } from "./summarizer.js"
 import { SummaryRequests } from "./summary-requests.js"
@@ -167,8 +172,15 @@ export class ContextCompaction extends Context.Service<
             ...decision
           })
         )
-      const idleQueue = new IdleCompactionQueue({ delayMs: config.idleCompactionAfterMs, report })
       const modelProvider = yield* ModelProviderService
+      const idleQueue = new IdleCompactionQueue({
+        delayMs: config.idleCompactionAfterMs,
+        isModelEligible: (modelId) => {
+          const route = modelProvider.current()
+          return route !== undefined && route.planLimits !== undefined && route.planMeters(modelId)
+        },
+        report
+      })
       const store = yield* ContextCompactionStore
       const models = yield* ModelStore
       const catalog = yield* ModelCatalog
@@ -266,10 +278,7 @@ export class ContextCompaction extends Context.Service<
         compactionId?: string
       ) {
         const handoff = yield* makeHandoff(snapshot, plan, summary, operation, compactionId)
-        if (
-          Buffer.byteLength(JSON.stringify(handoff.envelope)) >=
-          Buffer.byteLength(JSON.stringify(plan.source))
-        )
+        if (messageTextBytes(handoff.envelope) >= messagesTextBytes(plan.source))
           return yield* error(
             operation,
             "invalid",

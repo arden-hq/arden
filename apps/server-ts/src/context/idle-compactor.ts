@@ -17,7 +17,7 @@ import {
 import { IntelligenceSettingsStore, LimitSettingsStore } from "../persistence/settings/store.js"
 import { UsageStore } from "../persistence/usage/store.js"
 import { planCompaction, type CompactionPlan } from "./planner.js"
-import { HANDOFF_BYTES_PER_TOKEN, handoffContent } from "./handoff.js"
+import { HANDOFF_BYTES_PER_TOKEN, handoffContent, messagesTextBytes } from "./handoff.js"
 import { summarizeContext } from "./summarizer.js"
 import { replayedAssistant, replayPrefix } from "./summary-requests.js"
 import type { IdleCompactionCandidate, IdleCompactionDecision } from "./idle-queue.js"
@@ -113,8 +113,8 @@ export const makeIdleCompactor = Effect.fn("ContextCompaction.makeIdleCompactor"
         budget.hard_limit
       )
         return skip("summary would not fit the context window")
-      const before = Buffer.byteLength(JSON.stringify(snapshot.messages))
-      const tailBytes = Buffer.byteLength(JSON.stringify(plan.tail))
+      const before = messagesTextBytes(snapshot.messages)
+      const tailBytes = messagesTextBytes(plan.tail)
       const retained = tailBytes + Buffer.byteLength(handoffContent({ ...snapshot, summary: "" }))
       if (tailBytes + controls.summaryMaxTokens * HANDOFF_BYTES_PER_TOKEN > before / 2)
         return skip("kept tail too large to save half")
