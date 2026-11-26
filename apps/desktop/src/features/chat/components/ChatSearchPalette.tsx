@@ -2,8 +2,14 @@ import type { ValueTable } from "@/lib/valueTable";
 import { useAfterFrames } from "@/lib/react/useFrames";
 import { useRef, useState } from "react";
 import { useTimeout } from "@/lib/react/useTimeout";
-import type { ChatSearchChat, ChatSearchResponse } from "@arden-hq/protocol/sessions";
-import { chatName } from "@arden-hq/protocol/views";
+import {
+  nameText,
+  SEARCH_PREVIEW,
+  type ChatSearchChat,
+  type ChatSearchHit,
+  type ChatSearchResponse
+} from "@arden-hq/protocol/sessions";
+import { chatName as protocolChatName } from "@arden-hq/protocol/views";
 import { searchChatsApi } from "@/api/sessions";
 import { navigateToSession } from "@/actions/navigation";
 import { MessageSquare } from "@/components/icons";
@@ -26,6 +32,11 @@ type Searched =
   | { readonly kind: "failed"; readonly query: string };
 
 const SEARCHED_KIND: ValueTable<Searched["kind"]> = { failed: "failed", found: "found" };
+
+function searchLine(chat: ChatSearchChat): ChatSearchHit | null {
+  if (chat.match === CHAT_SEARCH_CHAT_MATCH.message) return chat.hit;
+  return chat.preview.kind === SEARCH_PREVIEW.message ? chat.preview.hit : null;
+}
 
 export function ChatSearchPalette(): React.JSX.Element {
   const opened = useViewStore((state) => state.chatSearch);
@@ -103,10 +114,15 @@ function ChatSearchBody({
       items={response?.chats ?? []}
       itemKey={(chat) => chat.session_id}
       row={(chat) => {
-        const line = chat.match === CHAT_SEARCH_CHAT_MATCH.message ? chat.hit : chat.preview;
+        const line = searchLine(chat);
         return {
           lead: <MessageSquare size={ICON.SM} />,
-          label: <Marked text={chatName({ name: chat.session_name })} ranges={chat.name_ranges} />,
+          label: (
+            <Marked
+              text={protocolChatName(nameText(chat.session_name))}
+              ranges={chat.name_ranges}
+            />
+          ),
           detail: line === null ? undefined : <Marked text={line.snippet} ranges={line.ranges} />,
           meta: formatRelativePast(line?.created_at ?? chat.last_activity)
         };

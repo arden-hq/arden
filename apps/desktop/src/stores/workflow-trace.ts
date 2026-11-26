@@ -1,6 +1,9 @@
+import { RUN_STATUS } from "@arden-hq/protocol/chat";
+import { attemptRun } from "@/stores/code-mode";
 import {
   isLiveWorkflowStatus,
   type ScriptAgent,
+  type ScriptAgentAttempt,
   type ScriptDetail,
   type WorkflowStatus
 } from "@arden-hq/protocol/workflows";
@@ -118,6 +121,13 @@ export function settledTrace(
   return JSON.stringify(next) === JSON.stringify(run.trace) ? undefined : next;
 }
 
+function attemptTraceStatus(attempt: ScriptAgentAttempt): "failed" | "completed" | "running" {
+  const status = attemptRun(attempt)?.status;
+  if (status === RUN_STATUS.completed) return "completed";
+  if (status === RUN_STATUS.running || status === RUN_STATUS.pending) return "running";
+  return "failed";
+}
+
 function settledAgents(
   traced: ReadonlyArray<CodeModeTraceAgent>,
   sessions: ReadonlyArray<ScriptAgent>,
@@ -143,24 +153,24 @@ function settledAgents(
     used.add(session.key);
     const selected =
       session.attempts.find((child) => child.tool_call_id === agent.reusedToolCallId) ??
-      session.attempts.find((child) => child.run_id === agent.runId) ??
+      session.attempts.find((child) => attemptRun(child)?.run_id === agent.runId) ??
       session.attempts.at(-1);
     let childStatus = session.status;
     if (selected) {
-      childStatus = "failed";
-      if (selected.status === CODE_MODE_TRACE_AGENT_STATUS.completed) childStatus = "completed";
-      else if (selected.status === CODE_MODE_TRACE_AGENT_STATUS.running) childStatus = "running";
+      childStatus = attemptTraceStatus(selected);
     }
     return [
       {
         ...agent,
         attempts: session.attempts,
         sessionRef: selected?.session_ref ?? session.session_ref,
-        ...(selected?.run_id ? { runId: selected.run_id } : {}),
+        ...(selected !== undefined && attemptRun(selected) !== undefined
+          ? { runId: attemptRun(selected)?.run_id ?? "" }
+          : {}),
         executionStatus:
           agent.executionStatus === AGENT_EXECUTION_STATUS.invalidOutput
             ? AGENT_EXECUTION_STATUS.invalidOutput
-            : (selected?.status ?? AGENT_EXECUTION_STATUS.unavailable),
+            : ((selected && attemptRun(selected)?.status) ?? AGENT_EXECUTION_STATUS.unavailable),
         status: agent.status === CODE_MODE_TRACE_AGENT_STATUS.failed ? "failed" : childStatus
       }
     ];
@@ -177,9 +187,10 @@ function settledAgents(
       status: session.status,
       attempts: session.attempts,
       sessionRef: session.session_ref,
-      runId: selected?.run_id || null,
+      runId: (selected && attemptRun(selected)?.run_id) ?? null,
       reusedToolCallId: null,
-      executionStatus: selected?.status ?? AGENT_EXECUTION_STATUS.unavailable
+      executionStatus:
+        (selected && attemptRun(selected)?.status) ?? AGENT_EXECUTION_STATUS.unavailable
     });
   }
   return agents;

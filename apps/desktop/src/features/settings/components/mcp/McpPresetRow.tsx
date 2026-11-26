@@ -14,7 +14,7 @@ import {
 } from "@/features/settings/components/mcp/connectionStatus";
 import { connectionSummary } from "@/features/settings/components/mcp/connectionFailure";
 import { SettingsDataRow } from "@/features/settings/components/SettingsPage";
-import { openAuthorization } from "@/lib/desktop/openAuthorization";
+import { openPendingAuthorization } from "@/features/settings/lib/mcpSetup";
 import { useMutationState } from "@/hooks/useMutationState";
 import { MCP_PRESET_ID, MCP_SERVERS_STATE } from "@/lib/protocolValues/mcp";
 import {
@@ -50,8 +50,7 @@ export function McpPresetRow({
     if (!server) throw new Error(`${preset.title} did not install any services.`);
     const result = await startMcpOAuth(server.name);
     await onChanged();
-    if (result.authorizationUrl === null) return;
-    await openAuthorization(result.authorizationUrl);
+    await openPendingAuthorization(result);
   }
 
   function reconnect(): void {

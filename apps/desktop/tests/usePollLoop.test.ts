@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, jest, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -7,13 +7,22 @@ beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost" });
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 });
+beforeEach(() => {
+  jest.useFakeTimers();
+});
+afterEach(() => {
+  jest.useRealTimers();
+});
 afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
 const wait = (ms: number) =>
   act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, ms));
+    for (let elapsed = 0; elapsed < ms; elapsed += 1) {
+      jest.advanceTimersByTime(1);
+      await Promise.resolve();
+    }
   });
 
 function harness<Props extends object>(use: (props: Props) => void) {

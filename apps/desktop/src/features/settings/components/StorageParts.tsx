@@ -1,10 +1,11 @@
 import { DataCell, DataLine, DataTable } from "@/components/layout/DataTable";
 import { Text } from "@/components/layout/Text";
 import { SettingsRows } from "@/components/layout/SettingsRows";
-import type {
-  StorageCategory,
-  StorageCleanupPlan,
-  StorageOverview
+import {
+  STORAGE_LIMIT,
+  type StorageCategory,
+  type StorageCleanupPlan,
+  type StorageOverview
 } from "@arden-hq/protocol/storage";
 import { SegmentedMeter } from "@/components/ui/Meter";
 import { useBackfillLine } from "./useBackfillLine";
@@ -146,9 +147,10 @@ export function SpaceUsed({
             {backfill}
           </StatusMark>
         )}
-        {status.maxBytes !== null && status.overBudgetBytes > 0 && (
+        {status.budget.kind === STORAGE_LIMIT.limited && status.budget.overBudgetBytes > 0 && (
           <StatusMark kind="word" tone="warn">
-            {formatBytes(status.overBudgetBytes)} over your {formatBytes(status.maxBytes)} limit
+            {formatBytes(status.budget.overBudgetBytes)} over your{" "}
+            {formatBytes(status.budget.maxBytes)} limit
           </StatusMark>
         )}
       </CardBlock>

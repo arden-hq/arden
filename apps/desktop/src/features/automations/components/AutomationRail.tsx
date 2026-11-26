@@ -1,3 +1,4 @@
+import { PENDING_APPROVALS_KIND } from "@/domain/automation/automationKinds";
 import { isMenuKey, menuAtPointer, menuAtRow } from "@/components/ui/rowMenu";
 import { RailContent } from "@/components/layout/RailPlace";
 import type { MenuEntry } from "@/lib/menu/model";
@@ -23,6 +24,8 @@ import { automationsRemote } from "@/stores/server-lists";
 import { automationState } from "@arden-hq/protocol/automations";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
 import { groupAutomations } from "@/features/automations/components/automationGroups";
+import { lastRunAt, runningSince, waitingOn } from "@/domain/automation/automationFacts";
+import { automationChatId, originAutomationId } from "@/domain/automation/automationFilters";
 import { outcomeLabel } from "@/domain/automation/automationOutcome";
 import { RailRow, RailSearchLabel, RailSearchMeta } from "@/components/workspace/RailRow";
 import { RailList } from "@/components/layout/RailList";
@@ -35,15 +38,17 @@ interface AutomationContextMenuState extends ContextMenuPosition {
 }
 
 function byRecency(a: Automation, b: Automation): number {
-  const left = a.last_run_at ? Date.parse(a.last_run_at) : 0;
-  const right = b.last_run_at ? Date.parse(b.last_run_at) : 0;
+  const leftAt = lastRunAt(a);
+  const rightAt = lastRunAt(b);
+  const left = leftAt === null ? 0 : Date.parse(leftAt);
+  const right = rightAt === null ? 0 : Date.parse(rightAt);
   return right - left;
 }
 
 function outcomeTone(automation: Automation): "live" | "need" | undefined {
   const state = automationState(automation);
   if (
-    automation.pending_approvals !== null ||
+    automation.pending_approvals.kind === PENDING_APPROVALS_KIND.pending ||
     state === AUTOMATION_STATE.askingConnection ||
     state === AUTOMATION_STATE.askingApproval ||
     state === AUTOMATION_STATE.failed ||
@@ -115,7 +120,7 @@ function AutomationRow({
       title={automationScheduleLabel(automation)}
       look="update"
       mark={<Zap size={ICON.SM} />}
-      markData={{ "data-running": automation.running_since != null ? "true" : undefined }}
+      markData={{ "data-running": runningSince(automation) !== null ? "true" : undefined }}
       label={nameOf(automation)}
       detail={
         <BlurSwap swapKey={line} className="max-w-full">
@@ -125,7 +130,7 @@ function AutomationRow({
         </BlurSwap>
       }
       detailTone={
-        automation.pending_approvals !== null || automation.enabled
+        automation.pending_approvals.kind === PENDING_APPROVALS_KIND.pending || automation.enabled
           ? outcomeTone(automation)
           : undefined
       }
@@ -239,14 +244,14 @@ export function AutomationRail({
   const contextEntries = useMemo<MenuEntry[]>(() => {
     if (!contextMenu) return [];
     const { automation } = contextMenu;
-    const running = automation.running_since != null;
+    const running = runningSince(automation) !== null;
     return automationMenuEntries({
       automation,
       channelSessionId:
-        sessions.find((session) => session.origin_automation_id === automation.task_id)
+        sessions.find((session) => originAutomationId(session) === automation.task_id)
           ?.session_id ?? null,
       mutable: true,
-      stoppable: running && automation.waiting_on == null && automation.chat !== null,
+      stoppable: running && waitingOn(automation) === null && automationChatId(automation) !== null,
       runBlocked: !automation.enabled || running,
       handlers: {
         open: () => onSelect(automation.task_id),

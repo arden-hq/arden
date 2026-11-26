@@ -1,30 +1,50 @@
 import { dayWordsInSentence, formatDayClock } from "@arden-hq/std/time";
 import { sessionById } from "@/stores/session-sets";
 import type { SpaceTask } from "@/api/spaces";
+import { nameText, type SessionName } from "@arden-hq/protocol/sessions";
 import { taskHistoryText } from "@/domain/task/taskHistory";
 import { type TaskStopState, TASK_STOP_STATE_PHASE } from "@/stores/tasks";
-import type { SpaceWorkPage } from "@arden-hq/protocol/spaces/work";
-import type { RunQuestion } from "@arden-hq/protocol/runs";
+import {
+  HOME_CHAT,
+  RUN_REF,
+  RUN_RESULT,
+  TASK_RUN,
+  TASK_ACTIVITY,
+  TASK_CREATOR,
+  TASK_NEXT_ATTEMPT,
+  TASK_SPACE,
+  TASK_STOP,
+  type SpaceTaskStopKind,
+  type SpaceWorkPage,
+  type TaskNextAttempt
+} from "@arden-hq/protocol/spaces/work";
+import {
+  QUESTION_RESOLUTION,
+  RUN_QUESTION_ANSWER,
+  type RunQuestion
+} from "@arden-hq/protocol/runs";
 import {
   SPACE_TASK_COMMENT_KIND,
   SPACE_TASK_CREATED_BY,
   SPACE_TASK_EVENT_TYPE
 } from "@/lib/protocolValues/spaces";
-import { RUN_QUESTION_ANSWER_KIND } from "@/lib/protocolValues/runs";
 
 function dayOf(at: string): string {
   return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
 export function taskHomeName(
-  item: Pick<SpaceTask, "space_id" | "home_session_id">,
+  item: Pick<SpaceTask, "space" | "home_chat">,
   spaces: readonly { readonly key: string; readonly title: string }[] | undefined,
-  sessions: readonly { readonly session_id: string; readonly name: string | null }[]
+  sessions: readonly { readonly session_id: string; readonly name: SessionName }[]
 ): string | null {
-  if (item.space_id !== null)
-    return spaces?.find((space) => space.key === item.space_id)?.title ?? "Space";
-  if (item.home_session_id === null) return null;
-  return sessionById(sessions, item.home_session_id)?.name || "Chat";
+  if (item.space.kind === TASK_SPACE.space) {
+    const spaceId = item.space.space_id;
+    return spaces?.find((space) => space.key === spaceId)?.title ?? "Space";
+  }
+  if (item.home_chat.kind === HOME_CHAT.none) return null;
+  const home = sessionById(sessions, item.home_chat.session_id);
+  return (home && nameText(home.name)) || "Chat";
 }
 
 function whenOf(at: string): string {
@@ -34,7 +54,8 @@ function whenOf(at: string): string {
 export const taskFactWords = {
   created: (at: string) => `Created ${dayOf(at)}`,
   next: (at: string) => `Next check ${dayWordsInSentence(whenOf(at))}`,
-  wakes: (at: string | null) => `Wakes ${at ? dayOf(at) : "when you reopen it"}`,
+  wakes: (next: TaskNextAttempt) =>
+    `Wakes ${next.kind === TASK_NEXT_ATTEMPT.at ? dayOf(next.at) : "when you reopen it"}`,
   steps: (done: number, total: number) => `${done} of ${total} steps`,
   criteria: (met: number, total: number) => `${met} of ${total} done when met`,
   runs: (count: number) => `${count} ${count === 1 ? "run" : "runs"}`,
@@ -62,6 +83,40 @@ function commentVerb(kind: string): "Ask" | "Note" {
   return kind === SPACE_TASK_COMMENT_KIND.ask ? "Ask" : "Note";
 }
 
+type TaskRun = SpaceWorkPage["runs"][number];
+
+export const taskRunning = (run: TaskRun | undefined): boolean =>
+  run?.run.kind === TASK_RUN.running;
+
+export function taskRunChatId(run: TaskRun): string | null {
+  if (run.run.kind === TASK_RUN.none) return null;
+  return run.run.chat_run.kind === RUN_REF.run ? run.run.chat_run.run_id : null;
+}
+
+export function taskRunResultText(run: TaskRun | undefined): string | null {
+  return run?.run.kind === TASK_RUN.ended && run.run.result.kind === RUN_RESULT.result
+    ? run.run.result.text
+    : null;
+}
+
+export function taskRunEndedAt(run: TaskRun | undefined): string | null {
+  return run?.run.kind === TASK_RUN.ended ? run.run.ended_at : null;
+}
+
+export function stopReasonOf(item: SpaceTask): string | null {
+  return item.activity.kind === TASK_ACTIVITY.stopped &&
+    item.activity.stop.kind === TASK_STOP.recorded
+    ? item.activity.stop.reason
+    : null;
+}
+
+export function stopKindOf(item: SpaceTask): SpaceTaskStopKind | null {
+  return item.activity.kind === TASK_ACTIVITY.stopped &&
+    item.activity.stop.kind === TASK_STOP.recorded
+    ? item.activity.stop.stop_kind
+    : null;
+}
+
 export function stopLabel(inFlight: boolean, stop: TaskStopState | undefined): string {
   if (inFlight) return "Stopping…";
   if (stop?.phase === TASK_STOP_STATE_PHASE.acknowledged) return "Winding down";
@@ -87,7 +142,7 @@ export function taskHistoryRows(
       id: "capture",
       at: item.created_at,
       verb: null,
-      text: `${item.created_by === SPACE_TASK_CREATED_BY.user ? "You" : "Arden"} created this Task.${item.capture.reason ? ` ${item.capture.reason}` : ""}`
+      text: `${item.created_by.kind === TASK_CREATOR.recorded && item.created_by.by === SPACE_TASK_CREATED_BY.user ? "You" : "Arden"} created this Task.${item.capture.reason ? ` ${item.capture.reason}` : ""}`
     },
     ...events
       .filter(
@@ -114,7 +169,7 @@ export function taskHistoryRows(
         text: comment.body
       })),
     ...questions.flatMap((question) =>
-      question.resolution
+      question.resolution.kind === QUESTION_RESOLUTION.resolved
         ? [
             {
               id: question.question_id,
@@ -128,15 +183,20 @@ export function taskHistoryRows(
   ].sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
 }
 
-function resolutionVerb(answer: NonNullable<RunQuestion["resolution"]>["answer"]): string {
+function resolutionVerb(
+  answer: Extract<
+    RunQuestion["resolution"],
+    { readonly kind: typeof QUESTION_RESOLUTION.resolved }
+  >["answer"]
+): string {
   switch (answer.kind) {
-    case RUN_QUESTION_ANSWER_KIND.hold:
+    case RUN_QUESTION_ANSWER.hold:
       return "Kept on hold";
-    case RUN_QUESTION_ANSWER_KIND.dismiss:
+    case RUN_QUESTION_ANSWER.dismiss:
       return "Skipped";
-    case RUN_QUESTION_ANSWER_KIND.text:
-    case RUN_QUESTION_ANSWER_KIND.choice:
-    case RUN_QUESTION_ANSWER_KIND.choices:
+    case RUN_QUESTION_ANSWER.text:
+    case RUN_QUESTION_ANSWER.choice:
+    case RUN_QUESTION_ANSWER.choices:
       return "Answered";
   }
 }

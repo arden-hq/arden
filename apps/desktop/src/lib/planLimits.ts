@@ -1,13 +1,34 @@
 import {
-  hasPlanCredits,
+  CREDIT_BALANCE,
+  PLAN_CREDITS,
   type PlanCredits,
   type PlanLimits,
   type PlanWindow
 } from "@arden-hq/protocol/runs";
-import { effectiveBackgroundLimit, type LimitSettings } from "@arden-hq/protocol/settings";
+import {
+  effectiveBackgroundLimit,
+  KEEP_GOING,
+  PLAN_STOP,
+  type LimitSettings,
+  type PlanStop
+} from "@arden-hq/protocol/settings";
 import { formatClock, formatDayWord } from "@arden-hq/std/time";
-import { PLAN_CREDITS_KIND } from "@/lib/protocolValues/runs";
 import { DAY_WORD } from "@/lib/protocolValues/std-time";
+
+export function stopPercent(stop: PlanStop): number | null {
+  return stop.kind === PLAN_STOP.at ? stop.percent : null;
+}
+
+export function planStop(percent: number | null): PlanStop {
+  return percent === null ? { kind: PLAN_STOP.unlimited } : { kind: PLAN_STOP.at, percent };
+}
+
+function hasPlanCredits(credits: PlanCredits): boolean {
+  return (
+    credits.kind === PLAN_CREDITS.unlimited ||
+    (credits.kind === PLAN_CREDITS.limited && credits.available)
+  );
+}
 
 function tightestWindow(plan: PlanLimits | undefined, now: number): PlanWindow | undefined {
   return plan?.windows
@@ -57,20 +78,20 @@ export function chatLimitState(
 ): ChatLimitState {
   const window = tightestWindow(plan, now);
   if (window === undefined) return { kind: "clear" };
-  const credits = plan?.credits ?? null;
+  const credits: PlanCredits = plan?.credits ?? { kind: PLAN_CREDITS.unreported };
   if (window.used_percent >= 100 && !hasPlanCredits(credits)) return { kind: "used_up", window };
-  const limit = settings?.ardenLimitPercent ?? null;
-  const until = settings?.keepGoingUntil ?? null;
+  const limit = settings === null ? null : stopPercent(settings.ardenLimit);
+  const until = settings?.keepGoing.kind === KEEP_GOING.until ? settings.keepGoing.until : null;
   const keepGoing = until !== null && Date.parse(until) > now;
   if (
     window.used_percent >= 100 &&
-    credits !== null &&
+    credits.kind !== PLAN_CREDITS.unreported &&
     settings !== null &&
     (limit === null || keepGoing)
   )
     return { kind: "using_credits", window, credits, limit };
   if (limit !== null && window.used_percent >= limit) {
-    return keepGoing
+    return keepGoing && until !== null
       ? { kind: "going_past", window, limit, until }
       : { kind: "stopped", window, limit };
   }
@@ -78,10 +99,13 @@ export function chatLimitState(
 }
 
 export function creditBalance(credits: PlanCredits): string {
-  if (credits.kind === PLAN_CREDITS_KIND.unlimited) return "Unlimited";
-  if (credits.balance === null) return credits.available ? "Available" : "Unavailable";
-  if (credits.balance > 0 && credits.balance < 0.01) return "<0.01 credits";
-  return `${credits.balance.toLocaleString(undefined, { maximumFractionDigits: 2 })} credits`;
+  if (credits.kind === PLAN_CREDITS.unreported) return "Not reported";
+  if (credits.kind === PLAN_CREDITS.unlimited) return "Unlimited";
+  if (credits.balance.kind === CREDIT_BALANCE.unreported)
+    return credits.available ? "Available" : "Unavailable";
+  const amount = credits.balance.amount;
+  if (amount > 0 && amount < 0.01) return "<0.01 credits";
+  return `${amount.toLocaleString(undefined, { maximumFractionDigits: 2 })} credits`;
 }
 
 export function resetPhrase(iso: string, now: number): string {
@@ -102,8 +126,10 @@ export function automationPlanHold(
   now: number
 ): string | undefined {
   if (plan === undefined || settings === null) return undefined;
-  const background = effectiveBackgroundLimit(settings);
-  const own = settings.automationLimits[automationId]?.pauseAtPercent ?? null;
+  const background = stopPercent(effectiveBackgroundLimit(settings));
+  const own = stopPercent(
+    settings.automationLimits[automationId]?.pause ?? { kind: PLAN_STOP.unlimited }
+  );
   const limit = own === null || (background !== null && background < own) ? background : own;
   const blocking = plan.windows.filter(
     (window) =>

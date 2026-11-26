@@ -1,7 +1,7 @@
 import { TaskNoteBody } from "@/components/layout/TaskNote";
 import { Card } from "@/components/layout/Layout";
 import type { Ref } from "react";
-import { previewMarkup } from "@arden-hq/protocol/chat";
+import { APPROVAL_CARD, previewMarkup } from "@arden-hq/protocol/chat";
 import type {
   SpaceTask,
   SpaceWorkPage,
@@ -22,6 +22,7 @@ import { DatedEntries } from "@/components/layout/DatedEntries";
 import { TaskEvidence, type TaskEvidenceHandle } from "./TaskEvidence";
 import { TaskMoveChat } from "./TaskMoveChat";
 import { taskLatestUpdate } from "./TaskPeekSections";
+import { stopReasonOf } from "./taskPeekText";
 
 type HistoryEntries = React.ComponentProps<typeof DatedEntries>["entries"];
 
@@ -62,14 +63,15 @@ export function TaskPeekUpdates({
   choosingChat: boolean;
   closeMove: () => void;
 }): React.JSX.Element {
+  const stopReason = stopReasonOf(item);
   return (
     <>
       {state === WORK_STATE.onHold && (
         <p className="task-peek__muted">On hold. Arden won’t check again until you resume it.</p>
       )}
-      {state === WORK_STATE.stopped && item.stop_reason && (
+      {state === WORK_STATE.stopped && stopReason && (
         <p className="task-peek__muted">
-          <InlineMarkup text={previewMarkup(item.stop_reason) ?? item.stop_reason} />
+          <InlineMarkup text={previewMarkup(stopReason) ?? stopReason} />
         </p>
       )}
       {state === WORK_STATE.stopped && stoppedRunWords && (
@@ -102,7 +104,8 @@ export function TaskPeekUpdates({
             <GooglePermissionIssues
               approvals={approvals.map((approval) => ({
                 toolName: approval.tool_name,
-                presentation: approval.presentation
+                presentation:
+                  approval.card.kind === APPROVAL_CARD.presented ? approval.card.presentation : null
               }))}
               mutable={mutable}
             />

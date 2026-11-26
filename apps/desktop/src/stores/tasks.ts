@@ -7,17 +7,20 @@ import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { RefreshQueue } from "@/lib/data/refreshQueue";
 import { replaceEqualDeep } from "@/lib/data/structuralSharing";
-import type {
-  SpaceTask,
-  SpaceWorkPage,
-  SpaceWorkPageOptions,
-  StopSpaceTaskResponse,
-  UpdateSpaceTaskPatch
+import {
+  HOME_CHAT,
+  PAGE_NEXT,
+  TASK_SPACE,
+  type SpaceTask,
+  type SpaceWorkPage,
+  type StopSpaceTaskResponse,
+  type TaskChange as TaskEdit
 } from "@arden-hq/protocol/spaces/work";
 import type { TaskWorkChangedEvent } from "@arden-hq/protocol";
 import { isApiStatus } from "@/api/core";
 import {
   fetchWorkPage,
+  type WorkQuery,
   stopSpaceTask,
   updateSpaceTask,
   moveTaskToChatApi,
@@ -82,10 +85,7 @@ export const useTaskStore = create<TaskState>(() => ({
   live: new Map(),
   stops: new Map()
 }));
-const scopes = new Map<
-  string,
-  { options: SpaceWorkPageOptions; watchers: number; request: number }
->();
+const scopes = new Map<string, { options: WorkQuery; watchers: number; request: number }>();
 const refreshes = new RefreshQueue<object>();
 const itemRefreshes = new RefreshQueue<string>();
 const resultReads = new Map<string, Promise<void>>();
@@ -164,7 +164,7 @@ async function loadScope(key: string): Promise<void> {
     const cursors = new Set<string>();
     let cursor: string | undefined;
     do {
-      const part = await fetchWorkPage({ ...scope.options, ...(cursor ? { cursor } : {}) });
+      const { page: part, nextCursor } = await fetchWorkPage(scope.options, cursor);
       if (scopes.get(key) !== scope || scope.request !== sequence) return;
       for (const item of part.items) items.set(item.item_id, item);
       for (const event of part.events) events.set(event.event_id, event);
@@ -175,7 +175,7 @@ async function loadScope(key: string): Promise<void> {
       for (const approval of part.approvals)
         approvals.set(JSON.stringify([approval.run_id, approval.tool_call_id]), approval);
       for (const result of part.results) results.set(result.item_id, result);
-      cursor = part.next_cursor ?? undefined;
+      cursor = nextCursor;
       if (cursor && cursors.has(cursor)) throw new Error("Task pagination did not advance");
       if (cursor) cursors.add(cursor);
     } while (cursor);
@@ -188,7 +188,7 @@ async function loadScope(key: string): Promise<void> {
       runs: [...runs.values()],
       results: [...results.values()],
       approvals: [...approvals.values()],
-      next_cursor: null
+      next: { kind: PAGE_NEXT.end }
     };
     const held = useTaskStore.getState().pages.get(key);
     const page = replaceEqualDeep(held?.page, read);
@@ -260,14 +260,16 @@ export async function refreshTasks(change?: TaskChange): Promise<void> {
   }
   if (scopes.size === 0) return;
   await itemRefreshes.invalidate(change.itemId, async () => {
-    const page = await fetchWorkPage({ itemId: change.itemId, limit: 1 });
+    const { page } = await fetchWorkPage({ itemId: change.itemId, limit: 1 });
     const task = page.items.find((item) => item.item_id === change.itemId);
     await Promise.all(
       [...scopes]
         .filter(
           ([key, scope]) =>
             scope.options.itemId === change.itemId ||
-            (scope.options.spaceId !== undefined && scope.options.spaceId === task?.space_id) ||
+            (scope.options.spaceId !== undefined &&
+              task?.space.kind === TASK_SPACE.space &&
+              scope.options.spaceId === task.space.space_id) ||
             useTaskStore
               .getState()
               .pages.get(key)
@@ -277,7 +279,8 @@ export async function refreshTasks(change?: TaskChange): Promise<void> {
                 source.kind === SPACE_TASK_SOURCE_KIND.chat &&
                 source.session_id === scope.options.sessionId
             ) ||
-            task?.home_session_id === scope.options.sessionId
+            (task?.home_chat.kind === HOME_CHAT.chat &&
+              task.home_chat.session_id === scope.options.sessionId)
         )
         .map(([key]) => refreshScope(key, true))
     );
@@ -407,8 +410,8 @@ async function mutateTask(
   }
 }
 
-export const changeTask = (item: SpaceTask, patch: UpdateSpaceTaskPatch): Promise<void> =>
-  mutateTask(item, (current) => updateSpaceTask(current, patch));
+export const changeTask = (item: SpaceTask, changes: ReadonlyArray<TaskEdit>): Promise<void> =>
+  mutateTask(item, (current) => updateSpaceTask(current, changes));
 
 export async function moveTaskToChat(input: { itemId: string; sessionId: string }): Promise<void> {
   await moveTaskToChatApi(input);

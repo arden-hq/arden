@@ -1,6 +1,6 @@
 import { PROMISE_SETTLED_STATUS } from "@/lib/desktop/bridgeValues";
 import { after, type Cancel } from "@/lib/dom/schedule";
-import type { RecordToldEvent } from "@arden-hq/protocol";
+import type { RecordTold } from "@/api/automationEvents";
 import { decodeAutomationEvent } from "@/api/automationEvents";
 import { daemonClient } from "@/api/daemon";
 import { fetchMobileConversation, fetchMobileHome, fetchMobileSpaces } from "@/api/mobile";
@@ -27,7 +27,7 @@ export function watchNotchWork({
   reads
 }: {
   readonly onSnapshot: (snapshot: NotchSnapshot) => void;
-  readonly onTold: (event: RecordToldEvent) => void;
+  readonly onTold: (event: RecordTold) => void;
   readonly reads: () => NotchReads;
 }): { readonly stop: () => void; readonly refresh: () => void } {
   let stopped = false;
@@ -105,7 +105,7 @@ export function watchNotchWork({
   };
 }
 
-function engineActivity(onActivity: (told: RecordToldEvent | undefined) => void): {
+function engineActivity(onActivity: (told: RecordTold | undefined) => void): {
   readonly listen: (afterSeq: number) => void;
   readonly follow: (sessionId: string | undefined) => void;
   readonly stop: () => void;

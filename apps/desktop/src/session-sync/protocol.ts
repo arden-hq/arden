@@ -1,12 +1,15 @@
 import type { ValueTable } from "@/lib/valueTable";
-import type { ChatProjectionEvent, ServerEvent } from "@arden-hq/protocol";
+import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 import { chatDecoders } from "@arden-hq/protocol/chat";
 import { createSessionDocument, createSessionStreamEvent } from "@/session-sync/document";
 import { type SessionDocumentContent } from "@/session-sync/documentTypes";
 import type { SessionSyncTransportFrame } from "@/session-sync/runtimeTypes";
 import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
 
-type SessionSyncProtocolFrame = SessionSyncTransportFrame<SessionDocumentContent, ServerEvent>;
+type SessionSyncProtocolFrame = SessionSyncTransportFrame<
+  SessionDocumentContent,
+  FramedChatProjectionEvent
+>;
 
 export type SessionSyncProtocolResult =
   | { readonly kind: "frame"; readonly frame: SessionSyncProtocolFrame }
@@ -173,7 +176,7 @@ export function decodeSessionSyncProtocolFrame({
 
 function projectionResult(
   sessionId: string,
-  event: ChatProjectionEvent
+  event: FramedChatProjectionEvent
 ): SessionSyncProtocolResult {
   return {
     kind: "frame",

@@ -1,10 +1,12 @@
 import type { ValueTable } from "@/lib/valueTable";
-import type {
-  ModelEndpoint,
-  ModelEndpointDraft,
-  ModelEndpointInput,
-  ModelEndpointKind,
-  ModelEndpointSaveResult
+import {
+  MODEL_ENDPOINT_SLOT,
+  type ModelEndpoint,
+  type ModelEndpointDraft,
+  type ModelEndpointInput,
+  type ModelEndpointKind,
+  type ModelEndpointSaveResult,
+  type ModelEndpointSlot
 } from "@arden-hq/protocol/model-endpoints";
 import { keyAuth, sameOrigin } from "@/features/settings/lib/endpointCheck";
 import {
@@ -181,6 +183,9 @@ function authOf(
   }
   return keyAuth({ key: form.key, url: form.url, savedKeyAt: savedKeyAt(saved) });
 }
+
+export const savedEndpointOf = (slot: ModelEndpointSlot): ModelEndpoint | null =>
+  slot.state === MODEL_ENDPOINT_SLOT.saved ? slot.endpoint : null;
 
 export const savedKeyAt = (saved: ModelEndpoint | null): string | undefined =>
   saved?.auth.kind === MODEL_ENDPOINT_AUTH_INFO_KIND.bearer ? saved.baseUrl : undefined;

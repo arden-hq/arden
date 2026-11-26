@@ -26,6 +26,7 @@ import { AgentTerminalPanel } from "./AgentTerminalPanel";
 import { useAgentTerminalEntries, useAgentTerminalCount } from "./useAgentTerminalEntries";
 import { TerminalSurface } from "./TerminalSurface";
 import { ArdenTerminalSurface } from "./ArdenTerminalSurface";
+import { TERMINAL_EXIT } from "@/lib/protocolValues/states";
 import { closeTerminalApi, stopTerminalApi, type SessionTerminal } from "@/api/terminals";
 import { refreshArdenTerminals, useArdenTerminalsStore } from "@/stores/arden-terminals";
 import { takeTerminalInput, useTerminalInputStore } from "@/stores/terminal-input";
@@ -443,8 +444,10 @@ function commandLabel(command: string): string {
   return next !== undefined && /^[a-z][\w:-]*$/i.test(next) ? `${program} ${next}` : program;
 }
 
-function exitLabel(terminal: SessionTerminal): string {
-  return terminal.exit_code === null ? "Stopped" : `Exited ${terminal.exit_code}`;
+function exitLabel(
+  terminal: Extract<SessionTerminal, { readonly state: typeof SESSION_TERMINAL_STATE.exited }>
+): string {
+  return terminal.exit.kind === TERMINAL_EXIT.code ? `Exited ${terminal.exit.code}` : "Stopped";
 }
 
 function startingDirectory(sessionId: string): string | undefined {

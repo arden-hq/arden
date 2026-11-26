@@ -1,3 +1,11 @@
+import { ACTIVE_WORK } from "@arden-hq/protocol/chat";
+import {
+  HISTORY_PAGE_LIMIT,
+  HISTORY_WINDOW,
+  pageBounds,
+  type HistoryWindow
+} from "@arden-hq/protocol/chat";
+import { pageAfter, pageBefore, type HistoryQuery } from "@/api/chat";
 import { sleep } from "@arden-hq/std/sleep";
 import { getChatHistoryApi, type HistoryMessage, type HistoryResponse } from "@/api/chat";
 import { getState, setState } from "@/stores";
@@ -55,16 +63,26 @@ export interface CachedHistoryRefreshOptions {
   now?: number;
 }
 
-function historyOptions(sessionId: string, options: LoadHistoryOptions | LoadHistoryPageOptions) {
+function historyWindow(options: LoadHistoryOptions | LoadHistoryPageOptions): HistoryWindow {
+  if ("before" in options && options.before !== undefined)
+    return { kind: HISTORY_WINDOW.before, cursor: options.before };
+  if ("after" in options && options.after !== undefined)
+    return { kind: HISTORY_WINDOW.after, cursor: options.after };
+  if ("around" in options && options.around !== undefined)
+    return { kind: HISTORY_WINDOW.around, cursor: options.around };
+  if ("aroundSeq" in options && options.aroundSeq !== undefined)
+    return { kind: HISTORY_WINDOW.aroundSeq, seq: options.aroundSeq };
+  return { kind: HISTORY_WINDOW.latest };
+}
+
+function historyOptions(
+  sessionId: string,
+  options: LoadHistoryOptions | LoadHistoryPageOptions
+): HistoryQuery {
   return {
     sessionId,
-    ...(options.limit === undefined ? {} : { limit: options.limit }),
-    ...(!("before" in options) || options.before === undefined ? {} : { before: options.before }),
-    ...(!("after" in options) || options.after === undefined ? {} : { after: options.after }),
-    ...(!("around" in options) || options.around === undefined ? {} : { around: options.around }),
-    ...(!("aroundSeq" in options) || options.aroundSeq === undefined
-      ? {}
-      : { aroundSeq: options.aroundSeq })
+    limit: options.limit ?? HISTORY_PAGE_LIMIT,
+    window: historyWindow(options)
   };
 }
 
@@ -127,7 +145,7 @@ export async function refreshCachedSessionHistory(
         });
       return false;
     }
-    const history = await getChatHistoryApi({ sessionId });
+    const history = await getChatHistoryApi({ sessionId, limit: HISTORY_PAGE_LIMIT });
     const current = getState();
     if (current.currentSessionId === sessionId) return false;
     const existing = current.sessionCache.get(sessionId);
@@ -140,7 +158,9 @@ export async function refreshCachedSessionHistory(
     const signature = JSON.stringify([
       history.messages.length,
       history.messages.at(-1)?.message_id ?? null,
-      history.active_work_tail?.messages.length ?? null,
+      history.active_work_tail.kind === ACTIVE_WORK.running
+        ? history.active_work_tail.work.messages.length
+        : null,
       history.runtime
     ]);
     const pace = cachedHistoryPace.get(sessionId);
@@ -260,7 +280,7 @@ async function loadHistoryGap({
 
   while (page.page.has_more_after && !historyOverlaps(page, canonicalMessageIds)) {
     if (!isCurrentHistoryVisit(sessionId, visit)) return pages;
-    const cursor = page.page.after ?? page.messages.at(-1)?.message_id;
+    const cursor = pageAfter(page.page) ?? page.messages.at(-1)?.message_id;
     if (cursor === undefined) {
       throw new Error("Located history page has more after it but no continuation cursor");
     }
@@ -270,8 +290,8 @@ async function loadHistoryGap({
     seenCursors.add(cursor);
     page = await getChatHistoryApi({
       sessionId,
-      after: cursor,
-      ...(limit === undefined ? {} : { limit })
+      window: { kind: HISTORY_WINDOW.after, cursor },
+      limit: limit ?? HISTORY_PAGE_LIMIT
     });
     pages.push(page);
   }
@@ -309,8 +329,7 @@ function mergeContiguousHistoryPages(pages: ReadonlyArray<HistoryResponse>): His
     page: {
       has_more_before: first.page.has_more_before,
       has_more_after: false,
-      ...(first.page.before === undefined ? {} : { before: first.page.before }),
-      ...(last.page.after === undefined ? {} : { after: last.page.after })
+      bounds: pageBounds(pageBefore(first.page) ?? undefined, pageAfter(last.page) ?? undefined)
     }
   };
 }

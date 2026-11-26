@@ -17,6 +17,13 @@ const { redactRecord, redactValue } = require("./browser-secret-redact.cjs");
 const { OPERATION_TYPE } = require("./browser-tool-operation.cjs");
 const { ACTION } = require("./browser-tool-act-request.cjs");
 
+/**
+ * @typedef {import("./browser-secret-typing.cjs").SecretTypingPage & import("./leaving-page.cjs").LeavingPage & import("./vault-card-pay.cjs").PaymentPage} SecretPage
+ * @typedef {import("./browser-card-fill.cjs").CardTab & Pick<import("./browser-tab.cjs").BrowserTab, "profileId" | "revision" | "openerTabId" | "cardShop"> & { guest: (SecretPage & Pick<import("electron").WebContents, "getURL">) | null }} SecretTab
+ * @typedef {import("./browser-card-gate.cjs").SteeringManager & { selectTab(tabRef: string): void }} SecretManager
+ * @typedef {Pick<import("./browser-tool-host.cjs").BrowserToolAdapter, "execute" | "endSession">} SecretAdapter
+ */
+
 const TYPING_REFUSED =
   "Arden did not type this text, so nothing was changed. Take a fresh interactive snapshot, or ask the user to type it with Take control.";
 
@@ -25,11 +32,11 @@ const SCREENSHOT_REFUSED =
 
 /**
  * @param {{
- *   manager: Pick<import("./browser-tool-host.cjs").BrowserToolManager, "listTabs" | "selectTab" | "requireTab">,
- *   adapter: import("./browser-tool-host.cjs").BrowserToolAdapter,
+ *   manager: SecretManager,
+ *   adapter: SecretAdapter,
  *   siteSecrets: () => import("./browser-tool-host.cjs").BrowserSiteSecrets | null,
- *   requireTab: (sessionId: string, tabRef: string) => import("./browser-tab.cjs").BrowserTab,
- *   tabOrigin: (tab: import("./browser-tab.cjs").BrowserTab) => string,
+ *   requireTab: (sessionId: string, tabRef: string) => SecretTab,
+ *   tabOrigin: typeof import("./browser-tool-session.cjs").tabOrigin,
  *   onTypedSecret: (notice: { sessionId: string, origin: string }) => void,
  *   cardPayments?: () => import("./browser-tool-host.cjs").BrowserCardPayments | null,
  * }} options
@@ -44,12 +51,12 @@ function createSiteSecretTools({
   cardPayments = () => null
 }) {
   /** @typedef {{ values: Set<string>, token: string, held: boolean, epoch: number }} Mark */
-  /** @type {WeakMap<import("electron").WebContents, Mark>} */
+  /** @type {WeakMap<SecretPage, Mark>} */
   const marks = new WeakMap();
   /** @type {Set<string>} */
   const stopped = new Set();
 
-  /** @param {import("electron").WebContents} guest @param {Mark} current */
+  /** @param {SecretPage} guest @param {Mark} current */
   const settle = async (guest, current) => {
     current.epoch += 1;
     const epoch = current.epoch;
@@ -65,13 +72,13 @@ function createSiteSecretTools({
     current.held = found === current.token;
   };
 
-  /** @param {import("./browser-tab.cjs").BrowserTab} tab @returns {string} */
+  /** @param {SecretTab} tab @returns {string} */
   const tokenFor = (tab) => {
     const existing = tab.guest ? marks.get(tab.guest) : undefined;
     return existing?.token ?? randomUUID();
   };
 
-  /** @param {import("./browser-tab.cjs").BrowserTab} tab @param {string} value @param {string} token */
+  /** @param {SecretTab} tab @param {string} value @param {string} token */
   const mark = (tab, value, token) => {
     const guest = tab.guest;
     if (!guest) return;
@@ -88,7 +95,7 @@ function createSiteSecretTools({
     current.held = true;
   };
 
-  /** @param {import("./browser-tab.cjs").BrowserTab} tab @returns {string[]} */
+  /** @param {SecretTab} tab @returns {string[]} */
   const typedInto = (tab) => {
     const current = tab.guest ? marks.get(tab.guest) : undefined;
     return current?.held ? [...current.values] : [];
@@ -306,7 +313,7 @@ function createSiteSecretTools({
       if (operation.type === OPERATION_TYPE.cardFrame) return cardFrame(sessionId, operation);
       return undefined;
     },
-    /** @param {import("./browser-tab.cjs").BrowserTab} tab */
+    /** @param {SecretTab} tab */
     refuseScreenshot: (tab) => {
       if (typedInto(tab).length > 0) {
         throw new BrowserToolHostError("browser_action_failed", SCREENSHOT_REFUSED);
@@ -314,7 +321,7 @@ function createSiteSecretTools({
     },
     /**
      * @param {string} sessionId
-     * @param {import("./browser-tab.cjs").BrowserTab} tab
+     * @param {SecretTab} tab
      * @param {{ action: string, value?: string, values?: string[] }} operation
      */
     refuseTypedSecret: async (sessionId, tab, operation) => {
@@ -373,7 +380,7 @@ function createSiteSecretTools({
       };
     },
     /**
-     * @param {import("./browser-tab.cjs").BrowserTab} tab
+     * @param {SecretTab} tab
      * @param {unknown} page
      */
     scrubPage: (tab, page) => {

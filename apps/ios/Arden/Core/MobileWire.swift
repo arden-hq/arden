@@ -5,14 +5,93 @@ enum Wire {
     struct Home: Decodable {
         @Lossy var asks: [WireAsk]
         @LossyValue var letter: Letter?
-        let next_at: String?
+        let next: NextLetter
     }
 
     struct Letter: Decodable {
-        struct Segment: Decodable { let text: String; let link: Link? }
-        let run_id: String
-        let generated_at: String
-        @Lossy var paragraphs: [Lossy<Segment>]
+        private struct Written: Decodable {
+            let generated_at: String
+            @Lossy var paragraphs: [Lossy<Segment>]
+        }
+
+        private struct Segment: Decodable {
+            private enum Keys: String, CodingKey { case kind, text, link }
+            private enum Kind: String, Decodable { case text, link }
+
+            let value: ArdenLetter.Segment
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: Keys.self)
+                let text = try c.decode(String.self, forKey: .text)
+                switch try c.decode(Kind.self, forKey: .kind) {
+                case .text: value = .init(text: text, destination: nil)
+                case .link: value = .init(text: text, destination: Wire.map(try c.decode(Link.self, forKey: .link)))
+                }
+            }
+        }
+
+        private enum Keys: String, CodingKey { case kind }
+        private enum Kind: String, Decodable { case awaiting, written }
+
+        let value: ArdenLetter?
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Keys.self)
+            switch try c.decode(Kind.self, forKey: .kind) {
+            case .awaiting: value = nil
+            case .written:
+                let written = try Written(from: decoder)
+                value = ArdenLetter(
+                    paragraphs: written.paragraphs.map { $0.wrappedValue.map(\.value) },
+                    writtenAt: Wire.date(written.generated_at)
+                )
+            }
+        }
+    }
+
+    struct NextLetter: Decodable {
+        private enum Keys: String, CodingKey { case kind, at }
+        private enum Kind: String, Decodable { case paused, due }
+
+        let at: String?
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Keys.self)
+            switch try c.decode(Kind.self, forKey: .kind) {
+            case .paused: at = nil
+            case .due: at = try c.decode(String.self, forKey: .at)
+            }
+        }
+    }
+
+    struct Filing: Decodable {
+        private enum Keys: String, CodingKey { case kind, space_id }
+        private enum Kind: String, Decodable { case loose, space }
+
+        let spaceId: String?
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Keys.self)
+            switch try c.decode(Kind.self, forKey: .kind) {
+            case .loose: spaceId = nil
+            case .space: spaceId = try c.decode(String.self, forKey: .space_id)
+            }
+        }
+    }
+
+    struct ChatLink: Decodable {
+        private enum Keys: String, CodingKey { case kind, session_id }
+        private enum Kind: String, Decodable { case unlinked, linked }
+
+        let sessionId: String?
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Keys.self)
+            switch try c.decode(Kind.self, forKey: .kind) {
+            case .unlinked: sessionId = nil
+            case .linked: sessionId = try c.decode(String.self, forKey: .session_id)
+            }
+        }
     }
 
     struct Link: Decodable {
@@ -22,8 +101,23 @@ enum Wire {
 
     struct DiffLine: Decodable { let kind: String; let text: String }
     struct DiffFile: Decodable { let file: String; let lines: [DiffLine] }
-    struct Option: Decodable { let id: String; let label: String; let detail: String? }
-    struct QuestionExtras: Decodable { let detail: String?; let multiple: Bool? }
+    struct Option: Decodable { let id: String; let label: String; let detail: Detail }
+    struct QuestionExtras { let detail: Detail; let multiple: Bool }
+
+    struct Detail: Decodable {
+        private enum Keys: String, CodingKey { case kind, text }
+        private enum Kind: String, Decodable { case plain, detailed }
+
+        let text: String?
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Keys.self)
+            switch try c.decode(Kind.self, forKey: .kind) {
+            case .plain: text = nil
+            case .detailed: text = try c.decode(String.self, forKey: .text)
+            }
+        }
+    }
 
     enum WireAsk: Decodable {
         case question(id: String, runId: String, sessionId: String, place: String, askedAt: String, prompt: String, options: [Option], extras: QuestionExtras)
@@ -46,8 +140,8 @@ enum Wire {
                     place: place, askedAt: askedAt, prompt: try c.decode(String.self, forKey: .prompt),
                     options: try c.decode([Option].self, forKey: .options),
                     extras: QuestionExtras(
-                        detail: try c.decodeIfPresent(String.self, forKey: .detail),
-                        multiple: try c.decodeIfPresent(Bool.self, forKey: .multiple)
+                        detail: try c.decode(Detail.self, forKey: .detail),
+                        multiple: try c.decode(Bool.self, forKey: .multiple)
                     )
                 )
             case "approval":
@@ -82,9 +176,25 @@ enum Wire {
     struct Spaces: Decodable {
         struct Space: Decodable {
             struct StateLine: Decodable { let tone: String; let text: String; let more: Int }
+
+            struct HomeChat: Decodable {
+                private enum Keys: String, CodingKey { case kind, session_id }
+                private enum Kind: String, Decodable { case unopened, opened }
+
+                let sessionId: String?
+
+                init(from decoder: Decoder) throws {
+                    let c = try decoder.container(keyedBy: Keys.self)
+                    switch try c.decode(Kind.self, forKey: .kind) {
+                    case .unopened: sessionId = nil
+                    case .opened: sessionId = try c.decode(String.self, forKey: .session_id)
+                    }
+                }
+            }
+
             let id: String
             let name: String
-            let conversation_session_id: String?
+            let conversation: HomeChat
             let state_line: StateLine
         }
 
@@ -92,7 +202,7 @@ enum Wire {
             let session_id: String
             let title: String
             let has_unread: Bool
-            let working: Bool?
+            let working: Bool
             let updated_at: String
         }
 
@@ -101,28 +211,61 @@ enum Wire {
     }
 
     struct Conversation: Decodable {
-        struct Live: Decodable { let text: String; let started_at: String }
+        struct Live: Decodable {
+            private enum Keys: String, CodingKey { case kind, text, started_at }
+            private enum Kind: String, Decodable { case idle, running }
+
+            let row: LiveRow?
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: Keys.self)
+                switch try c.decode(Kind.self, forKey: .kind) {
+                case .idle: row = nil
+                case .running:
+                    row = LiveRow(
+                        text: try c.decode(String.self, forKey: .text),
+                        startedAt: Wire.date(try c.decode(String.self, forKey: .started_at))
+                    )
+                }
+            }
+        }
+
+        struct Before: Decodable {
+            private enum Keys: String, CodingKey { case kind, cursor }
+            private enum Kind: String, Decodable { case beginning, earlier }
+
+            let cursor: String?
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: Keys.self)
+                switch try c.decode(Kind.self, forKey: .kind) {
+                case .beginning: cursor = nil
+                case .earlier: cursor = try c.decode(String.self, forKey: .cursor)
+                }
+            }
+        }
+
         struct Chat: Decodable { let session_id: String; let title: String; let updated_at: String; let working: Bool }
 
         let session_id: String
         let title: String
-        let space_id: String?
+        let space: Filing
         @Lossy var items: [Item]
-        @LossyValue var live_row: Live?
+        @LossyValue var live: Live?
         @Lossy var chats: [Chat]
-        let before: String?
+        let before: Before
     }
 
     enum Item: Decodable {
         case user(id: String, text: String, photos: Int, quote: Quote?, files: [String])
         case reply(id: String, markdown: String)
         case handoff(id: String, fromSessionId: String?, fromTitle: String?, markdown: String, at: String)
-        case sender(id: String, sender: String, name: String?, preview: String, body: String, failed: Bool, sessionId: String?, at: String)
+        case sender(id: String, row: SenderRow)
         case sent(id: String, sessionId: String?, title: String)
 
         enum Keys: String, CodingKey {
-            case kind, id, client_id, text, photos, files, reply_to, markdown
-            case from_session_id, from_title, at, sender, name, preview, body, failed, session_id
+            case kind, id, client, text, photos, files, reply_to, markdown
+            case from_session_id, from_title, at, sender, preview, body, failed, chat
             case title
         }
 
@@ -130,39 +273,41 @@ enum Wire {
             let c = try decoder.container(keyedBy: Keys.self)
             switch try c.decode(String.self, forKey: .kind) {
             case "user":
-                let id = try c.decodeIfPresent(String.self, forKey: .client_id) ?? c.decode(String.self, forKey: .id)
-                let reply = try c.decodeIfPresent(ReplyTo.self, forKey: .reply_to)
+                let id = try c.decode(Client.self, forKey: .client).id ?? c.decode(String.self, forKey: .id)
                 self = .user(
                     id: id,
                     text: try c.decode(String.self, forKey: .text),
-                    photos: try c.decodeIfPresent(Int.self, forKey: .photos) ?? 0,
-                    quote: reply.map { Quote(fromArden: $0.role == "assistant", text: $0.text) },
-                    files: try c.decodeIfPresent([String].self, forKey: .files) ?? []
+                    photos: try c.decode(Int.self, forKey: .photos),
+                    quote: try c.decode(ReplyTo.self, forKey: .reply_to).quote,
+                    files: try c.decode([String].self, forKey: .files)
                 )
             case "reply": self = .reply(id: try c.decode(String.self, forKey: .id), markdown: try c.decode(String.self, forKey: .markdown))
             case "handoff":
                 self = .handoff(
                     id: try c.decode(String.self, forKey: .id),
-                    fromSessionId: try c.decodeIfPresent(String.self, forKey: .from_session_id),
-                    fromTitle: try c.decodeIfPresent(String.self, forKey: .from_title),
+                    fromSessionId: try c.decode(String.self, forKey: .from_session_id),
+                    fromTitle: try c.decode(ChatTitle.self, forKey: .from_title).title,
                     markdown: try c.decode(String.self, forKey: .markdown),
                     at: try c.decode(String.self, forKey: .at)
                 )
             case "sender":
+                let sender = try c.decode(Sender.self, forKey: .sender)
                 self = .sender(
                     id: try c.decode(String.self, forKey: .id),
-                    sender: try c.decode(String.self, forKey: .sender),
-                    name: try c.decodeIfPresent(String.self, forKey: .name),
-                    preview: try c.decode(String.self, forKey: .preview),
-                    body: try c.decode(String.self, forKey: .body),
-                    failed: try c.decode(Bool.self, forKey: .failed),
-                    sessionId: try c.decodeIfPresent(String.self, forKey: .session_id),
-                    at: try c.decode(String.self, forKey: .at)
+                    row: SenderRow(
+                        kind: sender.kind,
+                        name: sender.name,
+                        preview: try c.decode(String.self, forKey: .preview),
+                        body: try c.decode(String.self, forKey: .body),
+                        failed: try c.decode(Bool.self, forKey: .failed),
+                        sessionId: sender.sessionId,
+                        at: Wire.date(try c.decode(String.self, forKey: .at))
+                    )
                 )
             case "sent":
                 self = .sent(
                     id: try c.decode(String.self, forKey: .id),
-                    sessionId: try c.decodeIfPresent(String.self, forKey: .session_id),
+                    sessionId: try c.decode(ChatLink.self, forKey: .chat).sessionId,
                     title: try c.decode(String.self, forKey: .title)
                 )
             case let other:
@@ -172,8 +317,80 @@ enum Wire {
     }
 
     struct Rejection: Decodable { let message: String? }
-    struct ReplyTo: Decodable { let role: String; let text: String }
 
+    private struct Client: Decodable {
+        private enum Keys: String, CodingKey { case kind, client_id }
+        private enum Kind: String, Decodable { case untracked, tracked }
+
+        let id: String?
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Keys.self)
+            switch try c.decode(Kind.self, forKey: .kind) {
+            case .untracked: id = nil
+            case .tracked: id = try c.decode(String.self, forKey: .client_id)
+            }
+        }
+    }
+
+    private struct ReplyTo: Decodable {
+        private enum Keys: String, CodingKey { case kind, role, text }
+        private enum Kind: String, Decodable { case fresh, quote }
+        private enum Role: String, Decodable { case user, assistant }
+
+        let quote: Quote?
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Keys.self)
+            switch try c.decode(Kind.self, forKey: .kind) {
+            case .fresh: quote = nil
+            case .quote:
+                quote = Quote(
+                    fromArden: try c.decode(Role.self, forKey: .role) == .assistant,
+                    text: try c.decode(String.self, forKey: .text)
+                )
+            }
+        }
+    }
+
+    private struct ChatTitle: Decodable {
+        private enum Keys: String, CodingKey { case kind, title }
+        private enum Kind: String, Decodable { case unnamed, named }
+
+        let title: String?
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Keys.self)
+            switch try c.decode(Kind.self, forKey: .kind) {
+            case .unnamed: title = nil
+            case .named: title = try c.decode(String.self, forKey: .title)
+            }
+        }
+    }
+
+    private struct Sender: Decodable {
+        private enum Keys: String, CodingKey { case kind, name, chat }
+
+        let kind: SenderKind
+        let name: String?
+        let sessionId: String?
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Keys.self)
+            kind = try c.decode(SenderKind.self, forKey: .kind)
+            switch kind {
+            case .workflow:
+                name = nil
+                sessionId = nil
+            case .automation, .command:
+                name = try c.decode(String.self, forKey: .name)
+                sessionId = nil
+            case .agent:
+                name = try c.decode(String.self, forKey: .name)
+                sessionId = try c.decode(ChatLink.self, forKey: .chat).sessionId
+            }
+        }
+    }
 
     static func date(_ iso: String) -> Date {
         if let date = try? Date(iso, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: true)) { return date }
@@ -183,13 +400,8 @@ enum Wire {
     static func map(_ home: Home) -> HomeSnapshot {
         HomeSnapshot(
             asks: home.asks.map(map),
-            letter: home.letter.map { letter in
-                ArdenLetter(
-                    paragraphs: letter.paragraphs.map { $0.wrappedValue.map { .init(text: $0.text, destination: $0.link.flatMap(map)) } },
-                    writtenAt: date(letter.generated_at)
-                )
-            },
-            nextLetterAt: home.next_at.map(date)
+            letter: home.letter?.value,
+            nextLetterAt: home.next.at.map(date)
         )
     }
 
@@ -198,8 +410,8 @@ enum Wire {
         case .question(let id, _, let sessionId, let place, let askedAt, let prompt, let options, let extras):
             .question(Question(
                 id: id, sessionId: sessionId, place: place, askedAt: date(askedAt), text: prompt,
-                options: options.map { .init(id: $0.id, label: $0.label, detail: $0.detail) },
-                detail: extras.detail, multiple: extras.multiple
+                options: options.map { .init(id: $0.id, label: $0.label, detail: $0.detail.text) },
+                detail: extras.detail.text, multiple: extras.multiple
             ))
         case .approval(let toolId, let runId, let sessionId, let place, let askedAt, let title, let change):
             .approval(Approval(
@@ -241,9 +453,9 @@ enum Wire {
                 case "asks": .asks(line.more > 0 ? "\(line.text) and \(line.more) more" : line.text)
                 default: .quiet
                 }
-                return SpaceSummary(id: space.id, name: space.name, conversationId: space.conversation_session_id, state: state, preview: line.text.isEmpty ? nil : line.text)
+                return SpaceSummary(id: space.id, name: space.name, conversationId: space.conversation.sessionId, state: state, preview: line.text.isEmpty ? nil : line.text)
             },
-            loose: spaces.loose.map { LooseChat(id: $0.session_id, title: $0.title, unread: $0.has_unread, working: $0.working ?? false, updatedAt: date($0.updated_at)) }
+            loose: spaces.loose.map { LooseChat(id: $0.session_id, title: $0.title, unread: $0.has_unread, working: $0.working, updatedAt: date($0.updated_at)) }
         )
     }
 
@@ -251,23 +463,20 @@ enum Wire {
         ArdenConversation(
             id: conversation.session_id,
             title: conversation.title,
-            spaceId: conversation.space_id,
-            items: conversation.items.compactMap { item -> TranscriptItem? in
+            spaceId: conversation.space.spaceId,
+            items: conversation.items.map { item -> TranscriptItem in
                 switch item {
                 case .user(let id, let text, let photos, let quote, let files): .user(id: id, text: text, photos: photos, quote: quote, files: files)
                 case .reply(let id, let markdown): .reply(id: id, markdown: markdown)
                 case .handoff(let id, let from, let title, let markdown, let at):
                     .handoff(id: id, fromSessionId: from, fromTitle: title, markdown: markdown, at: date(at))
-                case .sender(let id, let sender, let name, let preview, let body, let failed, let sessionId, let at):
-                    SenderKind(rawValue: sender).map {
-                        .sender(id: id, row: SenderRow(kind: $0, name: name, preview: preview, body: body, failed: failed, sessionId: sessionId, at: date(at)))
-                    }
+                case .sender(let id, let row): .sender(id: id, row: row)
                 case .sent(let id, let sessionId, let title): .sent(id: id, sessionId: sessionId, title: title)
                 }
             },
-            live: conversation.live_row.map { LiveRow(text: $0.text, startedAt: date($0.started_at)) },
+            live: conversation.live?.row,
             chats: conversation.chats.map { ChatRef(id: $0.session_id, title: $0.title, updatedAt: date($0.updated_at), working: $0.working) },
-            before: conversation.before
+            before: conversation.before.cursor
         )
     }
 }

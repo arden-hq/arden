@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useMirror } from "@/lib/react/useMirror";
 import { Section } from "@/components/layout/Layout";
-import type { ModelEndpoint } from "@arden-hq/protocol/model-endpoints";
+import { MODEL_ENDPOINT_SLOT, type ModelEndpoint } from "@arden-hq/protocol/model-endpoints";
+import { savedEndpointOf } from "@/features/settings/lib/endpointForm";
 import { SettingsError } from "@/features/settings/components/SettingsPage";
 import { DecisionModelSections } from "@/features/settings/components/models/DecisionModelSections";
 import { SearchModelSection } from "@/features/settings/components/models/SearchModelSection";
@@ -49,7 +50,12 @@ export function ModelSourceSections(): React.JSX.Element {
   const savedEndpoint = (endpoint: ModelEndpoint) => {
     if (endpoints.state.kind !== LOAD_PHASE.ready) return;
     const current = endpoints.state.value;
-    void endpoints.apply(() => Promise.resolve({ ...current, [endpoint.kind]: endpoint }));
+    void endpoints.apply(() =>
+      Promise.resolve({
+        ...current,
+        [endpoint.kind]: { state: MODEL_ENDPOINT_SLOT.saved, endpoint }
+      })
+    );
     if (endpoint.kind === MODEL_ENDPOINT_KIND.search) retryEmbedding();
     else retryDecision();
   };
@@ -72,7 +78,9 @@ export function ModelSourceSections(): React.JSX.Element {
         <SearchModelSection
           status={embedding.state.value}
           local={localStatus}
-          endpoint={endpointsValue?.search}
+          endpoint={
+            endpointsValue === undefined ? undefined : savedEndpointOf(endpointsValue.search)
+          }
           runIndex={run("Couldn’t change the search model", embedding.apply)}
           runLocal={run("Couldn’t change the download", local.apply)}
           onEndpointSaved={savedEndpoint}
@@ -82,7 +90,7 @@ export function ModelSourceSections(): React.JSX.Element {
         <DecisionModelSections
           decision={decision.state.value}
           local={localStatus}
-          endpoint={endpointsValue.decision}
+          endpoint={savedEndpointOf(endpointsValue.decision)}
           runDecision={run("Couldn’t change the decision model", decision.apply)}
           runLocal={run("Couldn’t change the download", local.apply)}
           onEndpointSaved={savedEndpoint}

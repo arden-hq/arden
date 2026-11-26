@@ -1,3 +1,4 @@
+import { QUESTION_PART, RUN_TASK_BINDING } from "@arden-hq/protocol/runs";
 import { useState } from "react";
 import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useMirror } from "@/lib/react/useMirror";
@@ -91,8 +92,8 @@ export function drawnQuestions({
     if (question.status === RUN_QUESTION_STATUS.resolved) return seenOpen.has(question.question_id);
     return (
       settledSeenThrough !== null &&
-      question.continuity_revision !== null &&
-      question.continuity_revision > settledSeenThrough
+      question.continuity.kind === QUESTION_PART.present &&
+      question.continuity.revision > settledSeenThrough
     );
   };
   const inTime = (question: Question, foreign: boolean, destinedHere: boolean) => {
@@ -106,7 +107,7 @@ export function drawnQuestions({
     });
   };
   for (const question of taskQuestionsDrawn(
-    questions.filter((question) => question.context.task !== null)
+    questions.filter((question) => question.context.task.kind === RUN_TASK_BINDING.task)
   )) {
     if (question.session_id !== sessionId)
       inTime(question, true, question.destination_session_id === sessionId);
@@ -120,7 +121,7 @@ export function drawnQuestions({
     else if (question.status === RUN_QUESTION_STATUS.open) inTime(question, false, false);
   }
   for (const question of questions) {
-    if (question.context.task !== null) continue;
+    if (question.context.task.kind === RUN_TASK_BINDING.task) continue;
     const own = question.session_id === sessionId;
     const origin = question.context.origin;
     const viaOrigin =

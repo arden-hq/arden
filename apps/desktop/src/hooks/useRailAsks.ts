@@ -1,3 +1,5 @@
+import { spaceIdOf } from "@arden-hq/protocol/sessions";
+import { questionOptions } from "@/api/questions";
 import { useMemo } from "react";
 import type { RunQuestion } from "@arden-hq/protocol/runs";
 import { openAsks } from "@/domain/task/asks";
@@ -19,7 +21,7 @@ interface RailAsks {
 }
 
 export function useRailAsks(): RailAsks {
-  const { questions } = useQuestionScope({});
+  const { questions } = useQuestionScope(questionOptions({}));
   const sessions = useStore((s) => s.sessions);
   return useMemo(() => {
     const quiet = new Set(sessions.filter(isOnboardingChat).map((session) => session.session_id));
@@ -27,7 +29,7 @@ export function useRailAsks(): RailAsks {
       questions.filter((question) => !quiet.has(question.destination_session_id))
     );
     const spaceOfSession = new Map(
-      sessions.map((row) => [row.session_id, row.space_id ?? undefined])
+      sessions.map((row) => [row.session_id, spaceIdOf(row.space) ?? undefined])
     );
     const questionAsk = (question: RunQuestion): RailAsk => ({
       id: question.question_id,

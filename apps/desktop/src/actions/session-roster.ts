@@ -1,11 +1,15 @@
-import type { SessionListCursor, SessionListOptions } from "@arden-hq/protocol/sessions";
+import {
+  SESSION_LIST_FILTER,
+  SESSION_PARENT,
+  type SessionListCursor
+} from "@arden-hq/protocol/sessions";
 import {
   listSessionsPageApi,
   splitSessionCollections,
   SESSION_FIRST_PAGE_SIZE,
   SESSION_PAGE_SIZE
 } from "@/api/sessions";
-import type { SessionPage } from "@/api/sessions";
+import { nextCursorOf, type SessionPage, type SessionQuery } from "@/api/sessions";
 import type { SessionListItem } from "@/api/types";
 import { getState } from "@/stores";
 import { archivedSessionsRemote } from "@/stores/server-lists";
@@ -81,7 +85,7 @@ function publishAgentRoster(rows: SessionListItem[]): void {
   getState().setAgentSessions(rows);
 }
 
-async function pageAll(options: Omit<SessionListOptions, "cursor">): Promise<SessionListItem[]> {
+async function pageAll(options: Omit<SessionQuery, "cursor">): Promise<SessionListItem[]> {
   const rows: SessionListItem[] = [];
   const seen = new Set<string>();
   let cursor: SessionListCursor | null = null;
@@ -91,13 +95,14 @@ async function pageAll(options: Omit<SessionListOptions, "cursor">): Promise<Ses
       ...(cursor === null ? {} : { cursor })
     });
     rows.push(...result.sessions);
-    if (result.nextCursor === null) return rows;
-    const key = `${result.nextCursor.at}:${result.nextCursor.session_id}`;
+    const next = nextCursorOf(result.next);
+    if (next === null) return rows;
+    const key = `${next.at}:${next.session_id}`;
     if (seen.has(key)) {
       throw new Error(`Session listing repeated cursor ${key}`);
     }
     seen.add(key);
-    cursor = result.nextCursor;
+    cursor = next;
   }
 }
 
@@ -123,14 +128,26 @@ export function resolveSessionRef(sessionRef: string): Promise<SessionListItem |
 }
 
 async function findSessionRef(sessionRef: string): Promise<SessionListItem | null> {
-  const page = await listSessionsPageApi({ scope: "all", sessionRef, limit: 1 });
+  const page = await listSessionsPageApi({
+    scope: "all",
+    filter: { kind: SESSION_LIST_FILTER.ref, session_ref: sessionRef },
+    limit: 1
+  });
   if (page.sessions[0] !== undefined) return page.sessions[0];
-  const byId = await listSessionsPageApi({ scope: "all", sessionIds: [sessionRef], limit: 1 });
+  const byId = await listSessionsPageApi({
+    scope: "all",
+    filter: { kind: SESSION_LIST_FILTER.sessions, session_ids: [sessionRef] },
+    limit: 1
+  });
   return byId.sessions[0] ?? null;
 }
 
 export async function resolveSessionId(sessionId: string): Promise<SessionListItem | null> {
-  const page = await listSessionsPageApi({ scope: "all", sessionIds: [sessionId], limit: 1 });
+  const page = await listSessionsPageApi({
+    scope: "all",
+    filter: { kind: SESSION_LIST_FILTER.sessions, session_ids: [sessionId] },
+    limit: 1
+  });
   const session = page.sessions[0] ?? null;
   if (session) {
     const agent = backgroundAgentFromSession(session);
@@ -175,14 +192,16 @@ async function readAgentRoster(scope: RosterScope, currentSessionId: string | nu
   const [current, children] = await Promise.all([
     currentSessionId === null
       ? Promise.resolve(null)
-      : listSessionsPageApi({ scope: "all", sessionIds: [currentSessionId], limit: 1 }).then(
-          (page) => page.sessions[0] ?? null
-        ),
+      : listSessionsPageApi({
+          scope: "all",
+          filter: { kind: SESSION_LIST_FILTER.sessions, session_ids: [currentSessionId] },
+          limit: 1
+        }).then((page) => page.sessions[0] ?? null),
     currentSessionId === null
       ? Promise.resolve([])
       : pageAll({
           scope: "agent",
-          parentSessionIds: [currentSessionId],
+          filter: { kind: SESSION_LIST_FILTER.children, parent_session_ids: [currentSessionId] },
           limit: SESSION_PAGE_SIZE,
           sort: "activity"
         })
@@ -191,17 +210,22 @@ async function readAgentRoster(scope: RosterScope, currentSessionId: string | nu
   const visitedIds = new Set(visitedSessionIds());
   const historyAgentIds = [
     ...new Set([
-      ...(current?.parent_session_id ? [current.parent_session_id] : []),
+      ...(current?.parent.kind === SESSION_PARENT.none || current === null
+        ? []
+        : [current.parent.session_id]),
       ...(scope === ROSTER_SCOPE.full ? visitedIds : [])
     ])
   ].filter((id) => id !== currentSessionId);
   const [base, visited] = await Promise.all([
     baseRead,
     historyAgentIds.length === 0
-      ? Promise.resolve({ sessions: [], nextCursor: null })
+      ? Promise.resolve({ sessions: [] })
       : listSessionsPageApi({
           scope: "agent",
-          sessionIds: historyAgentIds.slice(0, 100),
+          filter: {
+            kind: SESSION_LIST_FILTER.sessions,
+            session_ids: historyAgentIds.slice(0, 100)
+          },
           limit: 100
         })
   ]);
@@ -239,7 +263,11 @@ export async function refreshSessions({
   const [activity, ...loaded] = await Promise.all([
     listSessionsPageApi({ scope: "primary", limit: SESSION_FIRST_PAGE_SIZE, sort: "activity" }),
     ...chunks.map((sessionIds) =>
-      listSessionsPageApi({ scope: "all", limit: sessionIds.length, sessionIds })
+      listSessionsPageApi({
+        scope: "all",
+        limit: sessionIds.length,
+        filter: { kind: SESSION_LIST_FILTER.sessions, session_ids: sessionIds }
+      })
     )
   ]);
   if (generation !== primaryRefreshGeneration) return;

@@ -1,11 +1,12 @@
 import type { ValueTable } from "@/lib/valueTable";
-import type {
-  ChatEndpointCheck,
-  ChatEndpointCheckFailure,
-  ChatEndpointDraft,
-  ChatEndpointService,
-  ChatEndpointSkip,
-  ChatModelEndpoint
+import {
+  MODEL_ENDPOINT_RESULT,
+  type ChatEndpointCheck,
+  type ChatEndpointCheckFailure,
+  type ChatEndpointDraft,
+  type ChatEndpointService,
+  type ChatEndpointSkip,
+  type ChatModelEndpoint
 } from "@arden-hq/protocol/model-endpoints";
 import {
   badWords,
@@ -21,7 +22,6 @@ import {
 import { listWords } from "@arden-hq/std/count";
 import { ENDPOINT_PRESETS } from "@/features/settings/lib/endpointForm";
 import {
-  CHAT_ENDPOINT_CHECK_RESULT,
   CHAT_ENDPOINT_SERVICE,
   CHAT_ENDPOINT_SKIP_REASON,
   CHAT_MODEL_ENDPOINT_AUTH_KIND,
@@ -177,33 +177,31 @@ export function serverFormWords(
 
 function checkWords(check: ChatEndpointCheck, host: string): CheckWords {
   switch (check.result) {
-    case CHAT_ENDPOINT_CHECK_RESULT.works:
+    case MODEL_ENDPOINT_RESULT.works:
       return hintWords(`Works. ${modelCount(check.models.length)}.`);
-    case CHAT_ENDPOINT_CHECK_RESULT.keyRefused:
+    case MODEL_ENDPOINT_RESULT.keyRefused:
       return KEY_REFUSED;
-    case CHAT_ENDPOINT_CHECK_RESULT.unreachable:
+    case MODEL_ENDPOINT_RESULT.unreachable:
       return unreachableWords(host);
-    case CHAT_ENDPOINT_CHECK_RESULT.wrongFormat:
+    case MODEL_ENDPOINT_RESULT.wrongFormat:
       return badWords("The answer was not in the OpenAI chat format.");
-    case CHAT_ENDPOINT_CHECK_RESULT.addressRefused:
+    case MODEL_ENDPOINT_RESULT.addressRefused:
       return badWords(ADDRESS_REFUSED[check.issue]);
-    case CHAT_ENDPOINT_CHECK_RESULT.noToolCalls:
+    case MODEL_ENDPOINT_RESULT.noToolCalls:
       return badWords(`${check.model} cannot call tools. Arden needs a model that can.`);
-    case CHAT_ENDPOINT_CHECK_RESULT.windowTooSmall:
+    case MODEL_ENDPOINT_RESULT.windowTooSmall:
       return badWords(
         `${check.model} has ${aWindow(check.window)}. Arden needs ${windowWords(check.needed)}.`
       );
-    case CHAT_ENDPOINT_CHECK_RESULT.windowUnknown:
+    case MODEL_ENDPOINT_RESULT.windowUnknown:
       return badWords(
         `The server does not report the window of ${check.model}. Load the model, then check again.`
       );
-    case CHAT_ENDPOINT_CHECK_RESULT.modelMissing:
-      return badWords(
-        check.model === null
-          ? "The server lists no models. Load one, then check again."
-          : `The server does not have ${check.model}. Check the name.`
-      );
-    case CHAT_ENDPOINT_CHECK_RESULT.modelTaken:
+    case MODEL_ENDPOINT_RESULT.noModel:
+      return badWords("The server lists no models. Load one, then check again.");
+    case MODEL_ENDPOINT_RESULT.modelMissing:
+      return badWords(`The server does not have ${check.model}. Check the name.`);
+    case MODEL_ENDPOINT_RESULT.modelTaken:
       return badWords(
         `${check.model} is already in Arden’s model list. A model can be on one server only.`
       );

@@ -1,15 +1,18 @@
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { engineRoot } from "../engine.mjs";
 const AUTOMATIONS = [
   {
     name: "Morning briefing",
     prompt: "Read my calendar and unread mail and write a short briefing.",
     description: "A short briefing before the day starts.",
-    triggers: [{ type: "time", at: "08:00", days: "weekdays" }]
+    triggers: [{ type: "time", schedule: { kind: "daily", at: "08:00", days: "weekdays" } }]
   },
   {
     name: "Weekly review",
     prompt: "Summarize what changed in each Space this week.",
     description: "Friday summary across Spaces.",
-    triggers: [{ type: "time", at: "16:30", days: "fri" }]
+    triggers: [{ type: "time", schedule: { kind: "daily", at: "16:30", days: "fri" } }]
   },
   {
     name: "Receipts filer",
@@ -39,7 +42,7 @@ const AUTOMATIONS = [
       "Never guess an owner: write unassigned when the Space does not say who owns the question."
     ].join("\n\n"),
     description: "A long set of instructions that needs Show all.",
-    triggers: [{ type: "time", at: "09:30", days: "mon" }]
+    triggers: [{ type: "time", schedule: { kind: "daily", at: "09:30", days: "mon" } }]
   },
   {
     name: "Recruiter mail",
@@ -49,7 +52,11 @@ const AUTOMATIONS = [
       {
         type: "event",
         event_type: "email.received",
-        run_only_if: "a recruiter replied about one of my applications"
+        run_only_if: {
+          kind: "sentence",
+          sentence: "a recruiter replied about one of my applications"
+        },
+        condition: { kind: "none" }
       }
     ]
   }
@@ -57,19 +64,25 @@ const AUTOMATIONS = [
 
 export async function seedAutomations(engine) {
   const { api } = engine;
+  const { automationRequests } = await import(
+    pathToFileURL(join(engineRoot(), "libs/protocol/dist/automations/index.js")).href
+  );
   const made = [];
-  for (const [index, spec] of AUTOMATIONS.entries()) {
+  for (const spec of AUTOMATIONS) {
     made.push(
       await api("POST", "/automations", {
-        name: spec.name,
-        prompt: spec.prompt,
-        description: spec.description,
-        history: "fresh",
-        triggers: spec.triggers,
-        enabled: spec.enabled ?? true,
-        approval_mode: "ask",
-        idempotency_key: `5eed0000-0000-4000-8000-00000000000${index + 1}`,
-        idempotency_scope: "global"
+        raw: automationRequests.create({
+          chat: { kind: "own" },
+          name: spec.name,
+          prompt: spec.prompt,
+          description: { kind: "manual", text: spec.description },
+          model: { kind: "inherited" },
+          history: "fresh",
+          triggers: spec.triggers,
+          enabled: spec.enabled ?? true,
+          approval_mode: "ask",
+          cooldown: { kind: "none" }
+        })
       })
     );
   }

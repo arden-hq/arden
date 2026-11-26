@@ -1,3 +1,8 @@
+import {
+  presentationGrant,
+  runApprovalConnection,
+  runApprovalPresentation
+} from "@/domain/approval/approvalFields";
 import type { RunApproval } from "@arden-hq/protocol/runs";
 import { RUN_APPROVAL_KIND } from "@/lib/protocolValues/runs";
 import { getChatHistoryApi } from "@/api/chat";
@@ -41,16 +46,17 @@ function runApprovalMutation(
     decision === RUN_APPROVAL_DECISION.checkConnection ||
     decision === RUN_APPROVAL_DECISION.declineConnection
   ) {
-    if (item.kind !== RUN_APPROVAL_KIND.integrationConnection || item.connection === null)
+    const snapshot = runApprovalConnection(item);
+    if (item.kind !== RUN_APPROVAL_KIND.integrationConnection || snapshot === null)
       throw new Error("This request is not a connection decision.");
-    const connection = pendingConnectionFromSnapshot(item.connection);
+    const connection = pendingConnectionFromSnapshot(snapshot);
     return () =>
       resolveConnection(
-        { ...connection, decisionDelivery: item.decision_delivery ?? connection.decisionDelivery },
+        { ...connection, decisionDelivery: item.decision_delivery },
         decision === RUN_APPROVAL_DECISION.checkConnection
       );
   }
-  if (item.connection !== null)
+  if (runApprovalConnection(item) !== null)
     throw new Error("Use the connection controls to answer this request.");
   const choices = approvalDecisionChoices(approvalFromRun(item));
   if (
@@ -70,7 +76,7 @@ function runApprovalMutation(
             decision !== RUN_APPROVAL_DECISION.reject,
             "",
             standingGrantOf(decision),
-            item.presentation?.needs_grant
+            presentationGrant(runApprovalPresentation(item))
           );
   return mutation;
 }

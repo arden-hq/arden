@@ -12,7 +12,16 @@ import {
   renameSessionApi,
   setSessionModelApi
 } from "@/api/sessions";
-import type { CreateSessionRequest } from "@arden-hq/protocol/sessions";
+import {
+  BRANCH_REQUEST,
+  PARENT_MESSAGE,
+  SESSION_MODEL,
+  SESSION_NAME,
+  SESSION_ORIGIN,
+  SESSION_SPACE,
+  spaceIdOf,
+  type SessionChatModel
+} from "@arden-hq/protocol/sessions";
 import type { SessionListItem } from "@/api/types";
 import { getState, setState } from "@/stores";
 import { selectSettledSession } from "@/stores/session-sets";
@@ -137,12 +146,26 @@ export function goToNewSessionHome(spaceId: string | null = null): void {
 
 export async function provisionSession(
   spaceId?: string | null,
-  options: Pick<CreateSessionRequest, "name" | "chat_model" | "origin"> = {}
+  options: { readonly name?: string } = {}
 ): Promise<SessionListItem> {
   const s = getState();
-  const currentSpaceId = selectSettledSession(s)?.space_id ?? null;
+  const settled = selectSettledSession(s);
+  const currentSpaceId = settled === undefined ? null : spaceIdOf(settled.space);
   const targetSpaceId = spaceId !== undefined ? spaceId : currentSpaceId;
-  const session = await createSessionApi({ space_id: targetSpaceId, ...options });
+  const created = await createSessionApi({
+    name:
+      options.name === undefined
+        ? { kind: SESSION_NAME.unnamed }
+        : { kind: SESSION_NAME.named, name: options.name },
+    space:
+      targetSpaceId === null
+        ? { kind: SESSION_SPACE.none }
+        : { kind: SESSION_SPACE.space, space_id: targetSpaceId },
+    chat_model: { kind: SESSION_MODEL.inherited },
+    origin: SESSION_ORIGIN.ordinary
+  });
+  const session = await resolveSessionId(created.session_id);
+  if (session === null) throw new Error("The new chat could not be read back");
   getState().prependSession(session);
   return session;
 }
@@ -152,7 +175,11 @@ export async function renameSession(sessionId: string, name: string): Promise<vo
   const trimmed = name.trim();
   if (!trimmed) return;
   s.setSessions(
-    s.sessions.map((sess) => (sess.session_id === sessionId ? { ...sess, name: trimmed } : sess))
+    s.sessions.map((sess) =>
+      sess.session_id === sessionId
+        ? { ...sess, name: { kind: SESSION_NAME.named, name: trimmed } }
+        : sess
+    )
   );
   try {
     await renameSessionApi(sessionId, trimmed);
@@ -166,13 +193,14 @@ export async function renameSession(sessionId: string, name: string): Promise<vo
 
 export async function setChatModel(sessionId: string, model: string): Promise<void> {
   const s = getState();
+  const chatModel: SessionChatModel = { kind: SESSION_MODEL.pinned, model_id: model };
   s.setSessions(
     s.sessions.map((sess) =>
-      sess.session_id === sessionId ? { ...sess, chat_model: model } : sess
+      sess.session_id === sessionId ? { ...sess, chat_model: chatModel } : sess
     )
   );
   try {
-    await setSessionModelApi(sessionId, model);
+    await setSessionModelApi(sessionId, chatModel);
   } catch (error) {
     void refreshSessions();
     throw error;
@@ -213,7 +241,11 @@ export async function branchAtMessage(messageId: string): Promise<void> {
   if (!s.currentSessionId) return;
   const sourceMessageId = s.messages.get(messageId)?.sourceMessageId ?? messageId;
   const branched = await branchSessionApi(s.currentSessionId, {
-    up_to_message_id: sourceMessageId
+    request: { kind: BRANCH_REQUEST.keyed, request_id: crypto.randomUUID() },
+    share_resources: false,
+    disposition: "retained",
+    name: { kind: SESSION_NAME.unnamed },
+    up_to: { kind: PARENT_MESSAGE.message, message_id: sourceMessageId }
   });
   await refreshSessions();
   await switchSession(branched.session_id);

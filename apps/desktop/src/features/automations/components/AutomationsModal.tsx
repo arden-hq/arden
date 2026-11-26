@@ -27,7 +27,9 @@ import { goBack } from "@/actions/navigation";
 import { setNavigationGuard } from "@/lib/navigation/navigationGuard";
 import { switchSession } from "@/actions/sessions";
 import type { Automation, AutomationRun } from "@/api/types";
-import type { CreateAutomationInput } from "@arden-hq/protocol/automations";
+import type { AutomationPreset } from "@/features/automations/lib/templates";
+import { runChatSessionId } from "@/features/automations/lib/runFacts";
+import { automationChatId } from "@/domain/automation/automationFilters";
 import { AutomationRail } from "@/features/automations/components/AutomationRail";
 import { groupAutomations } from "@/features/automations/components/automationGroups";
 import { AutomationsPlaceHead } from "@/features/automations/components/AutomationsPlaceHead";
@@ -53,14 +55,14 @@ import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { useOnMount } from "@/lib/react/useOnMount";
 
-type Draft = { key: number; preset: CreateAutomationInput | null };
+type Draft = { key: number; preset: AutomationPreset | null };
 
 type Intent =
   | { kind: "back" }
   | { kind: "channel"; sessionId: string }
   | { kind: "close" }
   | { kind: "discard-draft" }
-  | { kind: "new"; preset: CreateAutomationInput | null }
+  | { kind: "new"; preset: AutomationPreset | null }
   | { kind: "select"; taskId: string }
   | { kind: "overview" }
   | { kind: "leave"; resume: () => void };
@@ -266,8 +268,9 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
           (candidate) => candidate.id === runId
         );
       if (run === undefined) return;
-      if (run.chat_session_id) {
-        requestIntent({ kind: "channel", sessionId: run.chat_session_id });
+      const chatId = runChatSessionId(run);
+      if (chatId !== null) {
+        requestIntent({ kind: "channel", sessionId: chatId });
         return;
       }
       const stamp = runStampParts(run.started_at);
@@ -297,7 +300,7 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
   }, []);
 
   const stopRailAutomation = useCallback(async (automation: Automation) => {
-    const sessionId = automation.chat?.session_id ?? null;
+    const sessionId = automationChatId(automation);
     try {
       await cancelRun(null, sessionId);
     } catch (error) {

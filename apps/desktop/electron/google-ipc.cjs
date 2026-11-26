@@ -17,7 +17,8 @@ function registerGoogleIpc({ ipcMain, trust, BrowserWindow, dialog, request }) {
     ipc.google,
     {
       importClient: async (event) => {
-        const { googleDecoders, googleRoutes } = await import("@arden-hq/protocol/google");
+        const { GOOGLE_CLIENT_SECRET, googleDecoders, googleRoutes } =
+          await import("@arden-hq/protocol/google");
         return importGoogleOAuthClient({
           chooseFile: async () => {
             const owner = BrowserWindow.fromWebContents(event.sender);
@@ -33,7 +34,12 @@ function registerGoogleIpc({ ipcMain, trust, BrowserWindow, dialog, request }) {
             return choice.canceled ? undefined : choice.filePaths[0];
           },
           decodeClient: googleDecoders.clientFile,
-          configure: async (client) => {
+          configure: async ({ clientId, clientSecret }) => {
+            /** @type {import("@arden-hq/protocol/google").GoogleOAuthClient} */
+            const client = {
+              clientId,
+              secret: { kind: GOOGLE_CLIENT_SECRET.confidential, clientSecret }
+            };
             const response = await request({
               path: googleRoutes.client,
               method: HTTP_METHOD.post,

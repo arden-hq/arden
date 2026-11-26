@@ -10,7 +10,9 @@ import { useComposerLayout } from "@/features/chat/hooks/useComposerLayout";
 import { useComposerDraft } from "@/features/chat/hooks/useComposerDraft";
 import { useStore } from "@/stores";
 import {
+  COMPOSER_DRAFT_MODE,
   composerDraftKey,
+  selectComposerDraft,
   selectPendingFiles,
   selectPendingImages,
   selectReplyTo
@@ -61,6 +63,7 @@ import { useComposerSend } from "@/features/chat/hooks/useComposerSend";
 import { handleComposerKey } from "@/features/chat/lib/composerKeys";
 import { ComposerBanners } from "@/features/chat/components/ComposerBanners";
 import { INPUT_EVENT_TYPE } from "@/lib/dom/inputEventType";
+import { answerInComposer } from "@/stores/questions";
 
 export function Composer(): React.JSX.Element {
   const sessionId = useStore((state) => state.currentSessionId);
@@ -73,6 +76,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
   const running = useStore((s) => s.running);
   const connected = useStore((s) => s.connected);
   const editingId = useStore((s) => s.editingId);
+  const queueEdit = useStore((s) => selectComposerDraft(s).mode === COMPOSER_DRAFT_MODE.queueEdit);
   const setEditingId = useStore((s) => s.setEditingId);
   const replyTo = useStore(selectReplyTo);
   const setReplyTo = useStore((s) => s.setReplyTo);
@@ -128,7 +132,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
   const disabled = outage || !connected || !hasContent || attachmentPendingCount > 0;
   const runningContentAction: ComposerAction = replyTo === null ? "queue" : "steer";
   const runningAction: ComposerAction = hasContent ? runningContentAction : "stop";
-  const localCommand = !editingId && !hasAttachments && parseBuiltinCommand(draft);
+  const localCommand = !editingId && !queueEdit && !hasAttachments && parseBuiltinCommand(draft);
   const composerAction: ComposerAction =
     running && !answer.active && !localCommand ? runningAction : "send";
 
@@ -160,14 +164,26 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
     setEditingId(null);
     setDraft("");
     clearPendingImages();
-    patchComposerDraft(composerDraftKey(sessionId), { files: [] });
+    patchComposerDraft(composerDraftKey(sessionId), {
+      mode: COMPOSER_DRAFT_MODE.message,
+      files: []
+    });
   }
 
   const editQueuedMessage = useCallback(
     (message: import("@/stores").QueuedMessage) => {
       const { text, files, images } = draftOfMessage(message.text, message.images);
       cancelQueuedMessage(message.clientId);
-      patchComposerDraft(composerDraftKey(sessionId), { text, files, images });
+      setEditingId(null);
+      answerInComposer(null);
+      patchComposerDraft(composerDraftKey(sessionId), {
+        mode: COMPOSER_DRAFT_MODE.queueEdit,
+        text,
+        files,
+        images,
+        replyTo: null,
+        answerText: null
+      });
       afterFrames(1, () => {
         const el = inputRef.current;
         if (!el) return;
@@ -175,7 +191,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
         placeCaretAtEnd(el);
       });
     },
-    [patchComposerDraft, sessionId]
+    [patchComposerDraft, sessionId, setEditingId]
   );
 
   const toolbar = (
@@ -399,6 +415,8 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
                         replyTo,
                         setReplyTo,
                         editingId,
+                        queueEdit,
+                        hasContent,
                         cancelEdit,
                         running,
                         inputRef,

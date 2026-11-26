@@ -36,7 +36,7 @@ class BrowserManager {
    *   onPointerChange?: (update: { tab_ref: string, pointer: AgentPointer }) => void,
    *   onPreviewFrame?: (frame: import("./browser-screencast.cjs").PreviewFrame) => void,
    *   onAppChord?: (chord: import("./vendor/shared.cjs").AppChord) => void,
-   *   cursorOverlay?: { show: (target: import("./browser-cursor-overlay.cjs").CursorTarget) => void, hide: () => void },
+   *   cursorOverlay?: Pick<ReturnType<typeof import("./browser-cursor-overlay.cjs").createCursorOverlay>, "show" | "hide" | "prepareForDrive">,
    *   createSurface?: (webPreferences: import("electron").WebPreferences, adopted?: WebContents) => import("./browser-views.cjs").BrowserSurface,
    *   downloadsDirectory?: () => string,
    *   residencyIntervalMs?: number,

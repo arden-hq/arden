@@ -3,7 +3,19 @@ const { BrowserToolHostError } = require("./browser-tool-errors.cjs");
 const { OPERATION_TYPE } = require("./browser-tool-operation.cjs");
 
 /**
- * @param {Pick<import("./browser-tab.cjs").BrowserTab, "cardShop" | "guest">} tab
+ * @typedef {Pick<import("./browser-tab.cjs").BrowserTab, "openerTabId"> & { guest: Pick<import("electron").WebContents, "isDestroyed" | "getURL"> | null }} SteeringTab
+ * @typedef {{
+ *   listTabs(sessionRef?: string | null): { tab_ref: string }[],
+ *   requireTab(tabRef: string): SteeringTab | undefined,
+ * }} SteeringManager
+ * @typedef {{
+ *   listTabs: import("./browser-tool-host.cjs").BrowserToolManager["listTabs"],
+ *   requireTab(tabRef: string): Pick<import("./browser-tab.cjs").BrowserTab, "cardShop"> | undefined,
+ * }} AgentViewManager
+ */
+
+/**
+ * @param {Pick<import("./browser-tab.cjs").BrowserTab, "cardShop"> & { guest: object | null }} tab
  * @param {string} shop
  */
 function handOverTab(tab, shop) {
@@ -12,7 +24,7 @@ function handOverTab(tab, shop) {
 }
 
 /**
- * @param {Pick<import("./browser-tool-host.cjs").BrowserToolManager, "listTabs" | "requireTab">} manager
+ * @param {SteeringManager} manager
  * @param {Pick<import("./browser-tab.cjs").BrowserTab, "id" | "openerTabId">} tab
  * @param {string} shop
  */
@@ -76,7 +88,7 @@ function agentTabView(shown, tab) {
 }
 
 /**
- * @template {Pick<import("./browser-tool-host.cjs").BrowserToolManager, "listTabs" | "requireTab">} M
+ * @template {AgentViewManager} M
  * @param {M} manager
  * @returns {M}
  */

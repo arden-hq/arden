@@ -1,7 +1,12 @@
+import { RUN_STATUS } from "@/domain/automation/automationKinds";
 import { SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
 import { SkippedRunPeekBody } from "@/features/automations/components/SkippedRunPeek";
+import { APP_DESTINATION } from "@arden-hq/protocol";
+import { MEMORY_DESTINATION } from "@arden-hq/protocol/common";
 import { navigateToDestination } from "@/actions/navigation";
 import type { AutomationRun } from "@/api/types";
+import { runError, runResult } from "@/features/automations/lib/runFacts";
+import { isRunWithEventStarted } from "@/features/automations/lib/skippedRuns";
 import { Markdown } from "@/components/ui/Markdown";
 import { WikiLinks } from "@/components/domain/WikiLinks";
 import { WorkspaceResizeHandle } from "@/components/workspace/WorkspaceResizeHandle";
@@ -13,6 +18,7 @@ export type RunPeek = { run: AutomationRun; runTitle: string };
 
 const RUN_FAILED: Record<AutomationRun["status"], boolean> = {
   running: false,
+  skipped: false,
   completed: false,
   blocked: false,
   failed: true,
@@ -41,13 +47,16 @@ export function AutomationRunPeek({
   const visibleView = useRetainedWhile(view !== null, view);
   if (!visibleView) return null;
   const fresh = latestRuns?.find((run) => run.id === visibleView.run.id);
-  const run = fresh?.skipped?.ran ? fresh : visibleView.run;
-  const skip = run.skipped;
+  const run =
+    fresh?.status === RUN_STATUS.skipped && isRunWithEventStarted(fresh.skip)
+      ? fresh
+      : visibleView.run;
+  const skip = run.status === RUN_STATUS.skipped ? run.skip : null;
   const title = `${skip === null ? "" : "Skipped, "}${visibleView.runTitle}`;
 
   const content = RUN_FAILED[run.status]
-    ? `## Run failed\n\n${run.error ?? "No error was recorded."}`
-    : (run.result ?? "_This run completed without output._");
+    ? `## Run failed\n\n${runError(run) ?? "No error was recorded."}`
+    : (runResult(run) ?? "_This run completed without output._");
 
   return (
     <PeekSurface
@@ -87,7 +96,12 @@ export function AutomationRunPeek({
             onRunWithEvent={() => onRunWithEvent(run)}
             onOpenRun={(runId) => onOpenRun(run.task_id, runId)}
             onOpenChat={onOpenChat}
-            onOpenPage={(path) => void navigateToDestination({ kind: "memory", path })}
+            onOpenPage={(path) =>
+              void navigateToDestination({
+                kind: APP_DESTINATION.memory,
+                target: { kind: MEMORY_DESTINATION.page, path }
+              })
+            }
           />
         )}
       </SurfaceBody>

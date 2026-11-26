@@ -1,3 +1,4 @@
+import { runApprovalPresentation } from "@/domain/approval/approvalFields";
 import { useAfterFrames } from "@/lib/react/useFrames";
 import { useStore } from "@/stores";
 import { GooglePermissionIssues } from "@/components/domain/GooglePermissionIssues";
@@ -136,7 +137,10 @@ function DockedPage({
         <>
           <GooglePermissionIssues
             approvals={[
-              { toolName: page.approval.tool_name, presentation: page.approval.presentation }
+              {
+                toolName: page.approval.tool_name,
+                presentation: runApprovalPresentation(page.approval)
+              }
             ]}
             mutable={mutable}
           />

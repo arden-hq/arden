@@ -9,7 +9,14 @@ import {
 
 import { apiDecoded } from "@/api/core";
 
-export type { RelayPairOffer, RelayStatus } from "@arden-hq/protocol/relay";
+export {
+  RELAY_PAIR_REQUEST,
+  RELAY_PRESENCE,
+  RELAY_SETTING,
+  type RelayPairOffer,
+  type RelayPairRequest,
+  type RelayStatus
+} from "@arden-hq/protocol/relay";
 
 export const getRelayStatusApi = (): Promise<RelayStatus> =>
   apiDecoded(relayRoutes.status, relayDecoders.status);

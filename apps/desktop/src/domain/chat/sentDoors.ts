@@ -1,5 +1,5 @@
 import { isRecord } from "@arden-hq/std/json";
-import type { ToolResultEvent } from "@/stores/tool-result-event";
+import { toolDataOf, type ToolResult } from "@/stores/tool-result-event";
 import { toolDisplay } from "@/domain/tool-display";
 import { TOOL_DISPLAY_RESULT } from "@/lib/protocolValues/tools";
 
@@ -9,12 +9,12 @@ export interface ChatSent {
 }
 
 export function chatSentFromToolResult(
-  event: Pick<ToolResultEvent, "name" | "is_error" | "data">
+  event: Pick<ToolResult, "name" | "is_error" | "data">
 ): ChatSent | undefined {
   if (event.name === undefined || toolDisplay(event.name).result !== TOOL_DISPLAY_RESULT.chatSent)
     return undefined;
   if (event.is_error === true) return undefined;
-  const data = event.data;
+  const data = toolDataOf(event.data);
   if (!isRecord(data)) return undefined;
   const sessionRef = data["session_ref"];
   if (typeof sessionRef !== "string" || sessionRef.length === 0) return undefined;

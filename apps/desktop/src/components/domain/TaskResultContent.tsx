@@ -1,3 +1,4 @@
+import { RESULT_SUMMARY_STATE } from "@/lib/protocolValues/states";
 import { useState, type ReactNode } from "react";
 import type { SpaceTaskResult } from "@arden-hq/protocol/spaces/work";
 import { Disclosure } from "@/components/ui/Disclosure";
@@ -9,7 +10,8 @@ import { SPACE_TASK_RESULT_KIND } from "@/lib/protocolValues/spaces";
 
 function taskResultSummary(result: SpaceTaskResult): string | null {
   return (
-    result.summary ?? (result.source.kind === SPACE_TASK_RESULT_KIND.attempt ? result.text : null)
+    (result.summary.kind === RESULT_SUMMARY_STATE.summary ? result.summary.text : null) ??
+    (result.source.kind === SPACE_TASK_RESULT_KIND.attempt ? result.text : null)
   );
 }
 

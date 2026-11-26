@@ -9,12 +9,16 @@ import { type TaskMeaning, TASK_MEANING_KIND } from "@/domain/task/taskTruth";
 import type { MenuEntry } from "@/lib/menu/model";
 import { compactCount } from "@arden-hq/std/count";
 import { TASK_TOKEN_CAP_CHOICES } from "@/domain/run/tokenCaps";
-import type {
-  SpaceTask,
-  SpaceTaskEvidence,
-  SpaceTaskState,
-  SpaceWorkPage
+import {
+  CRITERION_MET,
+  TASK_SPACE,
+  TASK_STATE,
+  type SpaceTask,
+  type SpaceTaskEvidence,
+  type SpaceTaskState,
+  type SpaceWorkPage
 } from "@arden-hq/protocol/spaces/work";
+import { TOKEN_CAP, type TokenCap } from "@arden-hq/protocol/settings";
 import { BLUR } from "@/lib/motion/tokens";
 import type { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
 import {
@@ -36,7 +40,7 @@ import { formatRelativePastAgo } from "@/lib/format/format";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import type { TaskNote } from "@/features/work/lib/taskNote";
 import type { StepIconKey } from "@arden-hq/protocol/views";
-import { taskFactWords } from "@/features/work/components/taskPeekText";
+import { taskFactWords, taskRunEndedAt } from "@/features/work/components/taskPeekText";
 import { Section } from "@/components/layout/Layout";
 import { FactChip, FactChips } from "@/components/ui/FactList";
 import { TaskAgentsChip } from "@/features/work/components/TaskAgentsChip";
@@ -74,12 +78,13 @@ export function taskFacts({
   openCriteria: () => void;
 }): ReactNode {
   const criteria = criteriaOf(item.contract);
-  const met = criteria.filter((line) => line.met !== null).length;
+  const endedAt = taskRunEndedAt(run);
+  const met = criteria.filter((line) => line.met.kind === CRITERION_MET.met).length;
   return (
     <FactChips className={`task-peek__facts ${CONTENT_LINE}`} aria-label="Task facts">
       {home !== null && (
         <FactChip onClick={() => void navigateToTaskHome(item)}>
-          {item.space_id === null ? (
+          {item.space.kind === TASK_SPACE.loose ? (
             <MessageSquare size={ICON.SM} aria-hidden />
           ) : (
             <Briefcase size={ICON.SM} aria-hidden />
@@ -93,7 +98,7 @@ export function taskFacts({
       </FactChip>
       {runs > 0 && run && (
         <FactChip
-          detail={run.ended_at ? `Last run ${formatRelativePastAgo(run.ended_at)}` : undefined}
+          detail={endedAt === null ? undefined : `Last run ${formatRelativePastAgo(endedAt)}`}
           onClick={openRun}
         >
           <History size={ICON.SM} aria-hidden />
@@ -110,7 +115,7 @@ export function taskFacts({
       {item.status === SPACE_TASK_STATUS.deferred && (
         <FactChip>
           <Clock size={ICON.SM} aria-hidden />
-          {taskFactWords.wakes(item.next_attempt_at)}
+          {taskFactWords.wakes(item.next_attempt)}
         </FactChip>
       )}
       {item.capture.basis === SPACE_TASK_CAPTURE_BASIS.inferred && (
@@ -159,7 +164,8 @@ function hostOf(url: string): string {
 }
 
 export function taskRecord(item: SpaceTask): { text: string; at: string } | null {
-  if (item.state === null || item.status === SPACE_TASK_STATUS.done) return null;
+  if (item.state.kind === TASK_STATE.unwritten || item.status === SPACE_TASK_STATUS.done)
+    return null;
   const text = taskStateMarkdown(item.state);
   return text === "" ? null : { text, at: item.state.written_at };
 }
@@ -237,7 +243,7 @@ export function taskNoteSection({
   onToggleStep: (index: number, checked: boolean) => void;
 }): ReactNode {
   const criteria = criteriaOf(item.contract);
-  const met = criteria.filter((line) => line.met !== null).length;
+  const met = criteria.filter((line) => line.met.kind === CRITERION_MET.met).length;
   const rules = item.contract.flatMap((line) =>
     line.kind === SPACE_TASK_CONTRACT_LINE_KIND.rule ? [line.text] : []
   );
@@ -293,12 +299,10 @@ export function taskNoteSection({
           }
         >
           {criteria.map((line) => {
-            const link = line.met === null ? null : evidenceLink(item.item_id, line.met.evidence);
+            const done = line.met.kind === CRITERION_MET.met;
+            const link = done ? evidenceLink(item.item_id, line.met.evidence) : null;
             return (
-              <TaskStep
-                key={line.line_id}
-                checkbox={<Checkbox checked={line.met !== null} readOnly />}
-              >
+              <TaskStep key={line.line_id} checkbox={<Checkbox checked={done} readOnly />}>
                 <WikiLinks>
                   <Markdown
                     content={link === null ? line.text : `${line.text} ${link}`}
@@ -327,35 +331,43 @@ export function taskNoteSection({
   );
 }
 
+export const sameTokenCap = (left: TokenCap, right: TokenCap): boolean =>
+  left.kind === TOKEN_CAP.capped
+    ? right.kind === TOKEN_CAP.capped && left.tokens === right.tokens
+    : right.kind === TOKEN_CAP.uncapped;
+
 export function taskTokenCapChoices({
   cap,
   locked,
   setCap
 }: {
-  cap: number | null;
+  cap: TokenCap;
   locked: boolean;
-  setCap: (cap: number | null) => void;
+  setCap: (cap: TokenCap) => void;
 }): MenuEntry[] {
   return [
     {
       id: "none",
       label: "No cap",
-      checked: cap === null,
+      checked: cap.kind === TOKEN_CAP.uncapped,
       disabled: locked,
-      run: () => setCap(null)
+      run: () => setCap({ kind: TOKEN_CAP.uncapped })
     },
     ...TASK_TOKEN_CAP_CHOICES.map((count) => ({
       id: String(count),
       label: compactCount(count),
-      checked: cap === count,
+      checked: cap.kind === TOKEN_CAP.capped && cap.tokens === count,
       disabled: locked,
-      run: () => setCap(count)
+      run: () => setCap({ kind: TOKEN_CAP.capped, tokens: count })
     }))
   ];
 }
 
 export function recordNextMeaning(item: SpaceTask, lifecycle: TaskMeaning): TaskMeaning {
-  const next = item.status === SPACE_TASK_STATUS.open ? item.state?.next[0] : undefined;
+  const next =
+    item.status === SPACE_TASK_STATUS.open && item.state.kind === TASK_STATE.written
+      ? item.state.next[0]
+      : undefined;
   if (
     next === undefined ||
     lifecycle.kind === TASK_MEANING_KIND.actionable ||

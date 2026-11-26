@@ -2,7 +2,20 @@ import {
   wikiDecoders,
   wikiRequests,
   wikiRoutes,
+  WIKI_EXCERPT,
+  WIKI_LIST_START,
+  WIKI_MOMENT,
+  WIKI_NEXT_PAGE,
+  WIKI_PAGE_DEFAULT_LIMIT,
+  WIKI_PAGE_LIFECYCLE,
+  WIKI_PAGE_LIST,
+  type WikiDiffBase,
+  type WikiExcerpt,
   type WikiHistoryCommit,
+  type WikiListStart,
+  type WikiMoment,
+  type WikiPageLifecycle,
+  type WikiPagePage,
   type WikiPage,
   type WikiPageDiff,
   type WikiPageGuard,
@@ -16,6 +29,7 @@ import {
 import { ApiError, apiDecoded, isApiStatus } from "@/api/core";
 
 export type {
+  WikiDiffBase,
   WikiHistoryCommit,
   WikiLink,
   WikiPage,
@@ -26,6 +40,18 @@ export type {
   WikiRenamePlan,
   WikiRestoreSide
 } from "@arden-hq/protocol/wiki";
+
+export function wikiExcerptText(excerpt: WikiExcerpt): string | null {
+  return excerpt.kind === WIKI_EXCERPT.text ? excerpt.text : null;
+}
+
+export function wikiMomentAt(moment: WikiMoment): string | null {
+  return moment.kind === WIKI_MOMENT.at ? moment.at : null;
+}
+
+export function wikiRedirectTo(lifecycle: WikiPageLifecycle): string | null {
+  return lifecycle.kind === WIKI_PAGE_LIFECYCLE.redirect ? lifecycle.to : null;
+}
 
 export interface WikiPageCollection {
   readonly repositoryHead: string | null;
@@ -94,23 +120,29 @@ export async function listWikiPages(
   options: { signal?: AbortSignal | undefined } = {}
 ): Promise<WikiPageCollection> {
   const collect = async (attempt: number): Promise<WikiPageCollection> => {
-    let cursor: string | undefined;
+    let start: WikiListStart = { kind: WIKI_LIST_START.first };
     let repositoryHead: string | null | undefined;
     const pages: WikiPageSummary[] = [];
     try {
-      do {
-        const page = await apiDecoded(
-          wikiRoutes.pages(cursor === undefined ? {} : { cursor }),
+      for (;;) {
+        const page: WikiPagePage = await apiDecoded(
+          wikiRoutes.pages({
+            includeRedirects: false,
+            limit: WIKI_PAGE_DEFAULT_LIMIT,
+            start
+          }),
           wikiDecoders.pages,
           { signal: options.signal }
         );
+        if (page.kind === WIKI_PAGE_LIST.empty) break;
         if (repositoryHead === undefined) repositoryHead = page.repositoryHead;
         else if (repositoryHead !== page.repositoryHead) {
           throw new ApiError({ status: 409, text: "Wiki changed while reading pages" });
         }
         pages.push(...page.pages);
-        cursor = page.nextCursor ?? undefined;
-      } while (cursor !== undefined);
+        if (page.next.kind === WIKI_NEXT_PAGE.end) break;
+        start = { kind: WIKI_LIST_START.after, cursor: page.next.cursor };
+      }
       return { repositoryHead: repositoryHead ?? null, pages };
     } catch (error) {
       if (attempt === 0 && isApiStatus(error, 409)) {
@@ -150,7 +182,7 @@ export function readWikiPageHistory(
 export function readWikiPageDiff(
   pageId: string,
   input: {
-    base: string | null;
+    base: WikiDiffBase;
     target: string;
     offset?: number;
     limit?: number;

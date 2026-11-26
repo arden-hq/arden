@@ -66,7 +66,7 @@ export function EventTriggerEditor({
         {schedule.event === AUTOMATION_EVENT_TYPE.eventApproaching && (
           <LeadRow schedule={schedule} onChange={onChange} />
         )}
-        {schedule.mcpEvent !== undefined && <AppEventRow schedule={schedule} />}
+        {schedule.mcpEvent !== null && <AppEventRow schedule={schedule} />}
         <RunOnlyIfField schedule={schedule} old={runOnlyIf.old} onChange={onChange} />
       </div>
     );
@@ -102,7 +102,7 @@ function EventHeading({
   if (schedule.event === AUTOMATION_EVENT_TYPE.eventApproaching) {
     return <LeadRow schedule={schedule} onChange={onChange} />;
   }
-  if (schedule.mcpEvent !== undefined) return <AppEventRow schedule={schedule} />;
+  if (schedule.mcpEvent !== null) return <AppEventRow schedule={schedule} />;
   return (
     <div className="automation-trigger-editor__row">
       <span>{AUTOMATION_EVENTS[schedule.event].sentence}</span>

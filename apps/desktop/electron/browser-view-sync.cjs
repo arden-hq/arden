@@ -15,7 +15,7 @@ class BrowserViewSync {
    *   emit: () => void,
    *   wake: (tabRef: string) => Promise<void> | undefined,
    *   onPreviewFrame: (frame: import("./browser-screencast.cjs").PreviewFrame) => void,
-   *   cursorOverlay: { show: (target: import("./browser-cursor-overlay.cjs").CursorTarget) => void, hide: () => void } | null,
+   *   cursorOverlay: Pick<ReturnType<typeof import("./browser-cursor-overlay.cjs").createCursorOverlay>, "show" | "hide" | "prepareForDrive"> | null,
    * }} options
    */
   constructor({ tabs, emit, wake, onPreviewFrame, cursorOverlay }) {
@@ -118,9 +118,9 @@ class BrowserViewSync {
     }
     for (const [tabRef, placement] of visiblePanes(this._placements)) {
       const tab = this._tabs.get(tabRef);
-      if (!tab?.surface || tab.sleeping || tab.ownership !== TAB_OWNER.agent || !tab.agentActive)
-        continue;
-      if (!tab.agentPointer) continue;
+      if (!tab?.surface || tab.sleeping || tab.ownership !== TAB_OWNER.agent) continue;
+      overlay.prepareForDrive();
+      if (!tab.agentActive || !tab.agentPointer) continue;
       overlay.show({
         tabRef,
         bounds: placement.bounds,

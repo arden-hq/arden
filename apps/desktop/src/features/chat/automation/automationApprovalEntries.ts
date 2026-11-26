@@ -1,3 +1,4 @@
+import { modelIdOf, nameText, spaceIdOf } from "@arden-hq/protocol/sessions";
 import { sessionById } from "@/stores/session-sets";
 import { serverConfigRemote, serverModelsRemote } from "@/stores/server-lists";
 import { useStore } from "@/stores/index";
@@ -36,8 +37,9 @@ export function useDestinationEntries({
     ...offered,
     ...others.map((session) => ({
       ref: session.public_ref ?? "",
-      name: session.name ?? "Untitled chat",
-      space: session.space_id ? spaces[session.space_id]?.name : undefined
+      name: nameText(session.name) ?? "Untitled chat",
+      space:
+        spaceIdOf(session.space) === null ? undefined : spaces[spaceIdOf(session.space) ?? ""]?.name
     }))
   ];
   return [
@@ -80,9 +82,10 @@ export function useModelEntries({
 }): MenuEntry[] {
   const catalog = serverModelsRemote.useValue();
   const config = serverConfigRemote.useValue();
-  const chatModel = useStore(
-    (state) => sessionById(state.sessions, sessionId ?? state.currentSessionId)?.chat_model ?? null
-  );
+  const chatModel = useStore((state) => {
+    const session = sessionById(state.sessions, sessionId ?? state.currentSessionId);
+    return session === undefined ? null : modelIdOf(session.chat_model);
+  });
   const background = config?.models.roles.background.modelId ?? null;
   const thisChat = chatModel ?? config?.models.chat.modelId ?? null;
   const choices = [...new Set([thisChat, requested].filter((model) => model !== null))];

@@ -21,7 +21,8 @@ function applyHistoryToolResults(messages: ReadonlyArray<HistoryMessage>): void 
   const state = getState();
   const todoToolCallIds = new Set<string>();
   for (const msg of messages) {
-    for (const toolCall of msg.tool_calls ?? []) {
+    if (msg.role !== ROLE.assistant) continue;
+    for (const toolCall of msg.tool_calls) {
       if (isTodoToolName(toolCall.name)) todoToolCallIds.add(toolCall.id);
     }
   }
@@ -34,7 +35,8 @@ function applyHistoryToolResults(messages: ReadonlyArray<HistoryMessage>): void 
       toolCallId: msg.tool_call_id,
       name: item.kind,
       call: null,
-      row: msg
+      row: msg,
+      frame: { session_id: "", seq: msg.seq, timestamp: Date.parse(msg.created_at), replay: true }
     });
     if (event !== undefined) state.mergeActivityItem(msg.tool_call_id, toolResultPatchFrom(event));
   }

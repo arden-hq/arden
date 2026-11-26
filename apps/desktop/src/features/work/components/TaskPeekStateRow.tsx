@@ -1,7 +1,13 @@
-import type {
-  SpaceTask,
-  SpaceWorkPage,
-  UpdateSpaceTaskPatch
+import {
+  TASK_BLOCK,
+  TASK_CHANGE,
+  TASK_HOLD,
+  TASK_NEXT_ATTEMPT,
+  TASK_RUN,
+  TASK_STATUS,
+  type SpaceTask,
+  type SpaceWorkPage,
+  type TaskChange
 } from "@arden-hq/protocol/spaces/work";
 import type { TaskStopState } from "@/stores/tasks";
 import type { ReactNode } from "react";
@@ -16,7 +22,7 @@ import {
   waitOf,
   type WorkState
 } from "@/domain/work/workState";
-import { stopLabel } from "./taskPeekText";
+import { stopKindOf, stopLabel, taskRunning } from "./taskPeekText";
 import { SPACE_TASK_OWNER } from "@/lib/protocolValues/spaces";
 import { TaskStateBar, TaskStateMark } from "@/components/layout/TaskStateBar";
 import { TaskPeekMenu } from "./TaskPeekMenu";
@@ -49,7 +55,7 @@ export function TaskPeekStateRow({
   stopState: TaskStopState | undefined;
   stopInFlight: boolean;
   stopLocked: boolean;
-  update: (patch: UpdateSpaceTaskPatch) => Promise<void>;
+  update: (changes: ReadonlyArray<TaskChange>) => Promise<void>;
   stop: () => Promise<void>;
   openSource: () => void;
   moveToChat: () => void;
@@ -59,10 +65,17 @@ export function TaskPeekStateRow({
   rule: boolean;
 }): React.JSX.Element {
   const wait = state === WORK_STATE.needsYou ? "you" : waitOf(item);
+  const stopKind = stopKindOf(item);
+  const retryScheduled = item.next_attempt.kind === TASK_NEXT_ATTEMPT.at;
+  const finishedAt =
+    item.status === TASK_STATUS.done || item.status === TASK_STATUS.cancelled
+      ? item.completed_at
+      : item.updated_at;
+  const lastAt = run?.run.kind === TASK_RUN.running ? run.run.started_at : finishedAt;
   return (
     <TaskStateBar
       state={state}
-      stop={item.stop_kind ?? undefined}
+      stop={stopKind ?? undefined}
       live={live}
       rule={rule}
       badge={
@@ -73,29 +86,25 @@ export function TaskPeekStateRow({
           </Badge>
         ) : (
           <Badge
-            tone={stateTone(state, item.stop_kind)}
+            tone={stateTone(state, stopKind)}
             size="lg"
             variant="ghost"
             icon={<TaskStateMark state={state} />}
           >
             {STATE_LABEL[state]}
-            <small>
-              {formatRelativePast(
-                run?.running
-                  ? (run.started_at ?? item.updated_at)
-                  : (item.completed_at ?? item.updated_at)
-              )}
-            </small>
+            <small>{formatRelativePast(lastAt)}</small>
           </Badge>
         )
       }
     >
-      {state === WORK_STATE.onHold && item.hold !== null && !asking && (
+      {state === WORK_STATE.onHold && item.hold.kind === TASK_HOLD.held && !asking && (
         <Button
           size="sm"
           variant="ghost"
           disabled={locked || !questionsReady}
-          onClick={() => void update({ blocked: false })}
+          onClick={() =>
+            void update([{ kind: TASK_CHANGE.block, block: { kind: TASK_BLOCK.unblocked } }])
+          }
         >
           Resume Task
         </Button>
@@ -104,13 +113,20 @@ export function TaskPeekStateRow({
         <Button
           size="sm"
           variant="ghost"
-          disabled={locked || item.next_attempt_at !== null}
-          onClick={() => void update({ next_attempt_at: new Date().toISOString() })}
+          disabled={locked || retryScheduled}
+          onClick={() =>
+            void update([
+              {
+                kind: TASK_CHANGE.next_attempt,
+                next_attempt: { kind: TASK_NEXT_ATTEMPT.at, at: new Date().toISOString() }
+              }
+            ])
+          }
         >
-          {item.next_attempt_at ? "Retry scheduled" : "Retry"}
+          {retryScheduled ? "Retry scheduled" : "Retry"}
         </Button>
       )}
-      {run?.running && (
+      {taskRunning(run) && (
         <Button
           size="sm"
           variant="ghost"

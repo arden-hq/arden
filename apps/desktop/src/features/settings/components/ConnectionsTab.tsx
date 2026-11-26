@@ -7,7 +7,12 @@ import { Toolbar } from "@/components/ui/Toolbar";
 import { invalidateEventCatalog } from "@/api/eventCatalog";
 import { useState, type ReactNode } from "react";
 import { useLatest } from "@/lib/react/useLatest";
-import type { CliToolsReport } from "@arden-hq/protocol/cli-tools";
+import { CLI_TOOL_SKILL, type CliToolsReport } from "@arden-hq/protocol/cli-tools";
+import {
+  isCustomServer,
+  isServerOfPreset,
+  serverDetailText
+} from "@/features/settings/lib/mcpSetup";
 import type { GoogleAccountListResponse, GoogleServiceId } from "@arden-hq/protocol/google";
 import type {
   GitHubConnectionState,
@@ -53,7 +58,6 @@ import { userErrorText } from "@/lib/format/userErrorText";
 import { quoted } from "@arden-hq/std/count";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useSubscription } from "@/lib/react/useSubscription";
-import { CLI_TOOL_SKILL_KIND } from "@/lib/protocolValues/cli-tools";
 import { MCP_PRESET_O_AUTH_TYPE, MCP_TRANSPORT_TYPE } from "@/lib/protocolValues/mcp";
 
 type View =
@@ -147,7 +151,7 @@ export function ConnectionsTab(): React.JSX.Element {
     view.kind === VIEW_KIND.edit ? servers.find((server) => server.name === view.name) : undefined;
   const managedPreset =
     view.kind === VIEW_KIND.preset ? presets.find((preset) => preset.id === view.id) : undefined;
-  const customServers = servers.filter((server) => server.presetId === null);
+  const customServers = servers.filter(isCustomServer);
   const needle = query.trim().toLowerCase();
   const visibleGoogleServices = GOOGLE_SERVICES.filter((service) => {
     const meta = GOOGLE_SERVICE_META[service];
@@ -161,10 +165,12 @@ export function ConnectionsTab(): React.JSX.Element {
       server.transport.type === MCP_TRANSPORT_TYPE.http
         ? server.transport.url
         : server.transport.command;
-    return `${server.name} ${endpoint} ${server.detail ?? ""}`.toLowerCase().includes(needle);
+    return `${server.name} ${endpoint} ${serverDetailText(server) ?? ""}`
+      .toLowerCase()
+      .includes(needle);
   });
   const visibleCliTools = (cliTools?.tools ?? []).filter((tool) => {
-    const skill = tool.skill.kind === CLI_TOOL_SKILL_KIND.none ? "" : tool.skill.name;
+    const skill = tool.skill.kind === CLI_TOOL_SKILL.none ? "" : tool.skill.name;
     return `${tool.name} ${tool.command} ${tool.description} ${skill}`
       .toLowerCase()
       .includes(needle);
@@ -280,7 +286,7 @@ export function ConnectionsTab(): React.JSX.Element {
                   <GitHubRow
                     key={preset.id}
                     preset={preset}
-                    servers={servers.filter((server) => server.presetId === preset.id)}
+                    servers={servers.filter((server) => isServerOfPreset(server, preset.id))}
                     github={github}
                     onChanged={changed}
                     onManage={() => setView({ kind: "preset", id: preset.id })}
@@ -289,7 +295,7 @@ export function ConnectionsTab(): React.JSX.Element {
                   <McpPresetRow
                     key={preset.id}
                     preset={preset}
-                    servers={servers.filter((server) => server.presetId === preset.id)}
+                    servers={servers.filter((server) => isServerOfPreset(server, preset.id))}
                     onChanged={changed}
                     onManage={() => setView({ kind: "preset", id: preset.id })}
                   />
@@ -371,7 +377,7 @@ export function ConnectionsTab(): React.JSX.Element {
       return (
         <GitHubManage
           preset={managedPreset}
-          servers={servers.filter((server) => server.presetId === managedPreset.id)}
+          servers={servers.filter((server) => isServerOfPreset(server, managedPreset.id))}
           github={github}
           onClose={back}
           onChanged={changed}
@@ -382,7 +388,7 @@ export function ConnectionsTab(): React.JSX.Element {
       return (
         <McpPresetManage
           preset={managedPreset}
-          servers={servers.filter((server) => server.presetId === managedPreset.id)}
+          servers={servers.filter((server) => isServerOfPreset(server, managedPreset.id))}
           onClose={back}
           onChanged={changed}
           onDisconnected={async () => {

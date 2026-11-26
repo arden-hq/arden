@@ -1,3 +1,4 @@
+import { sessionApprovalMode } from "@arden-hq/protocol/permissions";
 import { useRef, useState } from "react";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import type { SessionPermission } from "@arden-hq/protocol/permissions";
@@ -74,7 +75,7 @@ export function useChatPermission(sessionId: string | null): {
   const savedMode =
     permission?.kind === SESSION_PERMISSION_KIND.chat ||
     permission?.kind === SESSION_PERMISSION_KIND.inherited
-      ? (permission.approval_mode ?? DEFAULT_APPROVAL_MODE)
+      ? (sessionApprovalMode(permission) ?? DEFAULT_APPROVAL_MODE)
       : DEFAULT_APPROVAL_MODE;
   const mode = savedMode;
   const lock = permissionLock(sessionId, state);
@@ -114,8 +115,8 @@ function permissionLock(sessionId: string | null, state: PermissionState): strin
   if (state.kind === PERMISSION_STATE_KIND.saving) return "Saving permissions…";
   if (state.permission.kind === SESSION_PERMISSION_KIND.chat) return undefined;
   if (state.permission.kind === SESSION_PERMISSION_KIND.inherited) {
-    const mode = state.permission.approval_mode;
-    return `${mode === undefined ? "Ask if unsure" : approvalModeOf(mode).label}. Managed by the parent Chat.`;
+    const mode = sessionApprovalMode(state.permission);
+    return `${mode === null ? "Ask if unsure" : approvalModeOf(mode).label}. Managed by the parent Chat.`;
   }
   const permission = state.permission;
   const labels: Record<string, string> = {
@@ -131,10 +132,8 @@ function permissionLock(sessionId: string | null, state: PermissionState): strin
   };
   const label = labels[permission.tool_scope] ?? permission.tool_scope;
   if (permission.tool_scope === SESSION_PERMISSION_TOOL_SCOPE.space) {
-    const mode =
-      permission.approval_mode === undefined
-        ? ""
-        : `, ${approvalModeOf(permission.approval_mode).label}`;
+    const approval = sessionApprovalMode(permission);
+    const mode = approval === null ? "" : `, ${approvalModeOf(approval).label}`;
     return `${label}${mode}. Change it in Settings, Permissions.`;
   }
   return `${label}. Managed in automation settings.`;

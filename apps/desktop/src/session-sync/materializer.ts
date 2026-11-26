@@ -5,7 +5,7 @@ import { currentChatOpenNavigationId, markChatOpen } from "@/lib/dom/chatOpenPer
 import { snapshotCompacting } from "@/session-sync/snapshotCompacting";
 import { moduleState } from "@/lib/data/moduleState";
 import { oncePerFrame } from "@/lib/dom/schedule";
-import type { ServerEvent, SessionUpdatedEvent } from "@arden-hq/protocol";
+import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 import { RUN_PROGRESS_EVENT_TYPES } from "@arden-hq/protocol/runs";
 import {
   type SessionDocumentContent,
@@ -52,7 +52,12 @@ import {
 } from "@/session-sync/stateMachineTypes";
 import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
 
-type RendererSyncTransition = SessionSyncRuntimeTransition<SessionDocumentContent, ServerEvent>;
+type RendererSyncTransition = SessionSyncRuntimeTransition<
+  SessionDocumentContent,
+  FramedChatProjectionEvent
+>;
+
+type SessionUpdatedEvent = Extract<FramedChatProjectionEvent, { readonly type: "session_updated" }>;
 
 interface MaterializedCursor {
   readonly sessionId: string;
@@ -65,8 +70,8 @@ interface SessionSyncProjectionSink {
   readonly selectedSessionId: () => string | null;
   readonly selectedVisit: () => number;
   readonly install: (state: RendererSyncState) => void;
-  readonly applyEvent: (event: ServerEvent, state: RendererSyncState) => void;
-  readonly applyEffects?: (event: ServerEvent) => void;
+  readonly applyEvent: (event: FramedChatProjectionEvent, state: RendererSyncState) => void;
+  readonly applyEffects?: (event: FramedChatProjectionEvent) => void;
   readonly fail: (state: Extract<RendererSyncState, { readonly phase: "failed" }>) => void;
   readonly recover: () => void;
   readonly streamLive: () => void;
@@ -293,7 +298,7 @@ function flushStreamedDeltas(): void {
   });
 }
 
-function applyAcceptedEffects(event: ServerEvent): void {
+function applyAcceptedEffects(event: FramedChatProjectionEvent): void {
   runEffects(applyAcceptedServerEvent(event));
 }
 
@@ -405,7 +410,10 @@ function observeAcceptedRun(state: RendererSyncState): void {
   });
 }
 
-function installSelectedSession(state: RendererSyncState, liveEvent?: ServerEvent): void {
+function installSelectedSession(
+  state: RendererSyncState,
+  liveEvent?: FramedChatProjectionEvent
+): void {
   if (state.projection.kind !== SESSION_PROJECTION_KIND.authoritative) return;
   observeAcceptedRun(state);
   const document = state.projection.document;

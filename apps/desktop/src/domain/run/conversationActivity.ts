@@ -1,3 +1,5 @@
+import { activeRunId } from "@arden-hq/protocol/sessions";
+import { runActivityOf } from "@/stores/background-agent-domain";
 import type { State } from "@/stores/types";
 import { sessionById } from "@/stores/session-sets";
 import {
@@ -25,8 +27,10 @@ function sessionActivity(
 ): RunActivity | undefined {
   if (sessionId === null || runId === null) return undefined;
   const own = sessionById(state.sessions, sessionId);
-  if (own?.is_active && own.active_run_id === runId && own.current_activity?.run_id === runId)
-    return own.current_activity ?? undefined;
+  if (own !== undefined && activeRunId(own.run) === runId) {
+    const activity = runActivityOf(own.current_activity);
+    if (activity?.run_id === runId) return activity;
+  }
   const child = Object.values(selectAgentActivityRows(state)).find(
     (agent) => agent.childSessionId === sessionId
   );

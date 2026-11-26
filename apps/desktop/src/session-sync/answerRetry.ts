@@ -1,4 +1,4 @@
-import type { ServerEvent } from "@arden-hq/protocol";
+import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 
 import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
 import { type SessionLivePart, SESSION_LIVE_PART_KIND } from "@/session-sync/documentTypes";
@@ -14,7 +14,7 @@ export const ANSWER_RETRY_STATE = { retrying: "retrying", replaced: "replaced" }
 type AnswerRetryState = (typeof ANSWER_RETRY_STATE)[keyof typeof ANSWER_RETRY_STATE];
 
 export type AnswerRetryEvent = Extract<
-  ServerEvent,
+  FramedChatProjectionEvent,
   {
     readonly type:
       | "final_text_superseded"

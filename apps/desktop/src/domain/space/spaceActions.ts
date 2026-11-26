@@ -1,4 +1,13 @@
 import {
+  AGENT_CHECKED,
+  AGENT_ERROR,
+  AGENT_RUNNING,
+  SPACE_AGENT,
+  SPACE_PAGE,
+  type SpaceAgentStatus,
+  type SpacePage
+} from "@arden-hq/protocol/spaces";
+import {
   BookOpen01,
   Folder,
   Link01,
@@ -126,15 +135,23 @@ export interface SpaceActionContext {
   readonly atSpaceHome: boolean;
 }
 
-function spaceCheckFailure(detail: SpaceDetail): string | null {
-  return detail.agent?.running_since ? null : (detail.agent?.last_error ?? null);
+function agentStatus(detail: SpaceDetail): SpaceAgentStatus | undefined {
+  return detail.agent.kind === SPACE_AGENT.on ? detail.agent.status : undefined;
 }
 
+function spaceCheckFailure(status: SpaceAgentStatus): string | null {
+  if (status.running.kind === AGENT_RUNNING.running) return null;
+  return status.last_error.kind === AGENT_ERROR.failed ? status.last_error.error : null;
+}
+
+export const pagePathOf = (page: SpacePage): string | null =>
+  page.kind === SPACE_PAGE.bound ? page.path : null;
+
 export function spaceActionTarget(
-  space: Pick<SpaceDetail, "key" | "title" | "page_path">,
+  space: Pick<SpaceDetail, "key" | "title" | "page">,
   kind: SpaceKind
 ): SpaceActionTarget {
-  return { key: space.key, kind, title: space.title, page_path: space.page_path };
+  return { key: space.key, kind, title: space.title, page_path: pagePathOf(space.page) };
 }
 
 export const SPACE_FACT_MARK = {
@@ -153,38 +170,29 @@ export interface SpaceFact {
 }
 
 export function spaceFacts(detail: SpaceDetail): readonly SpaceFact[] {
-  const agent = detail.agent;
+  const agent = agentStatus(detail);
   if (!agent) return [];
-  if (agent.running_since) {
+  if (agent.running.kind === AGENT_RUNNING.running) {
     return [
       {
         label: "Working since",
-        value: clock(agent.running_since),
+        value: clock(agent.running.since),
         tone: null,
         body: null,
         mark: "working"
       }
     ];
   }
-  if (!agent.last_checked) return [];
-  const failed = spaceCheckFailure(detail);
+  if (agent.last_checked.kind !== AGENT_CHECKED.at) return [];
+  const failed = spaceCheckFailure(agent);
   const facts: SpaceFact[] = [];
   if (failed) {
     facts.push({
       label: "Check failed",
-      value: formatRelativePastAgo(agent.last_checked),
+      value: formatRelativePastAgo(agent.last_checked.at),
       tone: "danger",
       body: failed,
       mark: "failed"
-    });
-  }
-  if (agent.next_check) {
-    facts.push({
-      label: "Next check",
-      value: clock(agent.next_check),
-      tone: null,
-      body: null,
-      mark: "scheduled"
     });
   }
   return facts;

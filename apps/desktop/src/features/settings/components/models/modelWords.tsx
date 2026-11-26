@@ -1,6 +1,7 @@
 import { Meter, MeterField } from "@/components/ui/Meter";
 import { Text } from "@/components/layout/Text";
 import type { ReactNode } from "react";
+import { APP_DESTINATION_KIND, SETTINGS_DESTINATION_TAB } from "@/lib/protocolValues/misc";
 import { navigateToDestination } from "@/actions/navigation";
 import { Button } from "@/components/ui/Button";
 import { ModelStatus } from "@/features/settings/components/models/ModelParts";
@@ -14,7 +15,10 @@ import { formatBytes } from "@arden-hq/std/count";
 export const hostOf = (url: string): string => url.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
 
 export const openStorage = (): void =>
-  void navigateToDestination({ kind: "settings", tab: "storage" });
+  void navigateToDestination({
+    kind: APP_DESTINATION_KIND.settings,
+    tab: { kind: SETTINGS_DESTINATION_TAB.tab, tab_id: "storage" }
+  });
 
 export interface DownloadParts {
   readonly sub: ReactNode;

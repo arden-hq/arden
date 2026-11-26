@@ -1,3 +1,4 @@
+import { ACTOR_NAME } from "@arden-hq/protocol/chat";
 import { UI_ROLE } from "@/stores/message-types";
 import { isAgentInstruction } from "@arden-hq/protocol/views";
 import type { UiMessage } from "@/stores/message-types";
@@ -13,10 +14,10 @@ export function handoffSource(message: UiMessage | undefined): HandoffSource | n
   if (message.fromChat !== null)
     return { sessionRef: message.fromChat.sessionRef, displayName: null };
   const sender = message.sender;
-  if (sender === null || !isAgentInstruction(sender)) return null;
+  if (sender === null || !isAgentInstruction(sender, undefined)) return null;
   return {
     sessionRef: sender.from.id,
-    displayName: sender.from.name ?? null
+    displayName: sender.from.name.kind === ACTOR_NAME.named ? sender.from.name.text : null
   };
 }
 

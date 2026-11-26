@@ -1,3 +1,4 @@
+import { SESSION_RUN } from "@arden-hq/protocol/sessions";
 import { overlayPendingSteers } from "@/stores/history-window";
 import type { StoreSet } from "@/stores/store-set";
 import { selectSessionSpaceKey } from "@/stores/session-space";
@@ -40,14 +41,18 @@ function shareSessionRows(
 }
 
 function activeRunsFromSessions(sessions: import("@/api/types").SessionListItem[]) {
-  return sessions
-    .filter((session) => session.active_run_id && isActiveRunStatus(session.run_status))
-    .map((session) => ({
-      runId: session.active_run_id ?? null,
-      turnId: session.active_turn_id ?? null,
-      sessionId: session.session_id,
-      status: session.run_status ?? null
-    }));
+  return sessions.flatMap((session) =>
+    session.run.kind === SESSION_RUN.active && isActiveRunStatus(session.run.status)
+      ? [
+          {
+            runId: session.run.run_id,
+            turnId: session.run.turn_id,
+            sessionId: session.session_id,
+            status: session.run.status
+          }
+        ]
+      : []
+  );
 }
 
 type SessionListActions = Pick<

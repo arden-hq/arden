@@ -29,14 +29,13 @@ export const MCP_PRESET_ID = {
 
 export const MCP_PRESET_O_AUTH_TYPE = { oauth: "oauth", token: "token" } as const;
 
-export const GIT_HUB_CONNECTION_STATE_CONNECTION_SOURCE = { app: "app", token: "token" } as const;
-
 export const MCP_AUTH_MODE = { oauth: "oauth", headers: "headers", none: "none" } as const;
 
 export const MCP_OFFER_OUTCOME = {
   connected: "connected",
   declined: "declined",
-  expired: "expired"
+  expired: "expired",
+  open: "open"
 } as const satisfies Record<
   string,
   NonNullable<ReturnType<typeof mcpDecoders.offers>["offers"][number]["outcome"]>

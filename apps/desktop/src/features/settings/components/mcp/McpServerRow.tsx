@@ -11,7 +11,7 @@ import {
 } from "@/features/settings/components/mcp/connectionStatus";
 import { connectionSummary } from "@/features/settings/components/mcp/connectionFailure";
 import { SettingsDataRow } from "@/features/settings/components/SettingsPage";
-import { openAuthorization } from "@/lib/desktop/openAuthorization";
+import { openPendingAuthorization } from "@/features/settings/lib/mcpSetup";
 import { useMutationState } from "@/hooks/useMutationState";
 import { MCP_CONNECTION_STATUS, MCP_TRANSPORT_TYPE } from "@/lib/protocolValues/mcp";
 import { MCP_AUTH_MODE } from "@/lib/protocolValues/mcp";
@@ -44,8 +44,7 @@ export function McpServerRow({
     void run(async () => {
       const result = await startMcpOAuth(server.name);
       await onChanged();
-      if (result.authorizationUrl === null) return;
-      await openAuthorization(result.authorizationUrl);
+      await openPendingAuthorization(result);
     });
   }
 

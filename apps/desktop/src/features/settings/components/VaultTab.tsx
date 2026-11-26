@@ -23,6 +23,7 @@ import { contactSub } from "@/domain/vault/vaultContacts";
 import { SettingsDataRow, SettingsError, SettingsSkeleton } from "./SettingsPage";
 import { CHAT_MODEL_ENDPOINT_AUTH_KIND } from "@/lib/protocolValues/model-endpoints";
 import { DIALOG_MODE } from "@/features/settings/lib/dialogMode";
+import { savedEndpointOf } from "@/features/settings/lib/endpointForm";
 
 export function VaultTab(): React.JSX.Element {
   return (
@@ -170,9 +171,10 @@ interface ModelServerKey {
 
 const readModelServerKeys = async (): Promise<ModelServerKey[]> => {
   const endpoints = await getModelEndpointsApi();
-  const own = [endpoints.search, endpoints.decision].flatMap((endpoint) =>
-    endpoint === null ? [] : [{ id: endpoint.kind, title: siteLabel(endpoint.baseUrl) }]
-  );
+  const own = [endpoints.search, endpoints.decision].flatMap((slot) => {
+    const endpoint = savedEndpointOf(slot);
+    return endpoint === null ? [] : [{ id: endpoint.kind, title: siteLabel(endpoint.baseUrl) }];
+  });
   const chat = endpoints.chat
     .filter((server) => server.auth.kind === CHAT_MODEL_ENDPOINT_AUTH_KIND.bearer)
     .map((server) => ({ id: `chat:${server.id}`, title: server.group }));

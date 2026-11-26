@@ -1,3 +1,4 @@
+import { spaceIdOf } from "@arden-hq/protocol/sessions";
 import { sessionById } from "@/stores/session-sets";
 import { useCallback, useState, type ReactNode } from "react";
 import type { Space, SessionListItem } from "@/api/types";
@@ -89,7 +90,7 @@ export function useSessionMenu(
         state
           ? sessionMenuEntries({
               target: {
-                spaceId: session?.space_id ?? null,
+                spaceId: session === undefined ? null : spaceIdOf(session.space),
                 publicRef: session?.public_ref ?? null,
                 pinned: pinnedSessionIds.includes(state.sessionId)
               },

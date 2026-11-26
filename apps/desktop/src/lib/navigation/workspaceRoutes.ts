@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 import type { AppDestination } from "@/api/navigation";
 import type { AppDestinationRef } from "@/lib/navigation/appDestination";
 import { createPreparedRoute, type PreparedRoute } from "@/lib/navigation/preparedRoute";
+import { AUTOMATION_DESTINATION, MEMORY_DESTINATION } from "@/lib/protocolValues/misc";
 import type { PanelOpen, PanelState, RoutePanel } from "@/stores/workspace";
 
 type RouteLoaders = Record<RoutePanel, () => Promise<ComponentType>>;
@@ -30,7 +31,13 @@ export const WORKSPACE_ROUTES: { readonly [K in RoutePanel]: WorkspaceRoute<K> }
     ownsRail: false,
     home: { panel: "automations", target: null },
     link: { kind: "automation", automation_ref: undefined },
-    destination: (workspace) => ({ kind: "automation", task_id: workspace.current })
+    destination: (workspace) => ({
+      kind: "automation",
+      target:
+        workspace.current === null
+          ? { kind: AUTOMATION_DESTINATION.list }
+          : { kind: AUTOMATION_DESTINATION.automation, task_id: workspace.current }
+    })
   },
   memory: {
     label: "Memory",
@@ -38,7 +45,13 @@ export const WORKSPACE_ROUTES: { readonly [K in RoutePanel]: WorkspaceRoute<K> }
     ownsRail: false,
     home: { panel: "memory", target: null },
     link: { kind: "memory", path: undefined },
-    destination: (workspace) => ({ kind: "memory", path: workspace.current })
+    destination: (workspace) => ({
+      kind: "memory",
+      target:
+        workspace.current === null
+          ? { kind: MEMORY_DESTINATION.index }
+          : { kind: MEMORY_DESTINATION.page, path: workspace.current }
+    })
   }
 };
 

@@ -1,5 +1,11 @@
 import { utcDay } from "@arden-hq/std/time";
-import { usageGroup, type UsageDailyCell, type UsageGroup } from "@arden-hq/protocol/runs";
+import {
+  RUN_MODEL,
+  USAGE_SPACE,
+  usageGroup,
+  type UsageDailyCell,
+  type UsageGroup
+} from "@arden-hq/protocol/runs";
 import { SERIES_COUNT } from "@/components/ui/charts/series";
 import { modelTail } from "@/lib/models/modelNames";
 import { MODEL_CALL_KIND } from "@/lib/protocolValues/runs";
@@ -92,15 +98,20 @@ export const addRow = (target: SeriesRow, row: SeriesRow): SeriesRow => {
 };
 
 const sourceLabel = (cell: UsageDailyCell): string => {
-  if (cell.space_name !== null) return cell.space_name;
-  if (cell.space_id !== null) return "Removed space";
-  return GROUP_LABELS[cellGroup(cell)];
+  switch (cell.space.kind) {
+    case USAGE_SPACE.space:
+      return cell.space.name;
+    case USAGE_SPACE.removed:
+      return "Removed space";
+    case USAGE_SPACE.none:
+      return GROUP_LABELS[cellGroup(cell)];
+  }
 };
 
 const cellLabel = (cell: UsageDailyCell, groupBy: GroupBy): string => {
   switch (groupBy) {
     case GROUP_BY.model:
-      return cell.model_id === null ? "unknown" : modelTail(cell.model_id);
+      return cell.model.kind === RUN_MODEL.model ? modelTail(cell.model.model_id) : "unknown";
     case GROUP_BY.kind:
       return GROUP_LABELS[cellGroup(cell)];
     case GROUP_BY.source:
@@ -109,15 +120,20 @@ const cellLabel = (cell: UsageDailyCell, groupBy: GroupBy): string => {
 };
 
 const sourceKey = (cell: UsageDailyCell): string => {
-  if (cell.space_id !== null)
-    return cell.space_name === null ? "removed-spaces" : `space:${cell.space_id}`;
-  return `group:${cellGroup(cell)}`;
+  switch (cell.space.kind) {
+    case USAGE_SPACE.space:
+      return `space:${cell.space.space_id}`;
+    case USAGE_SPACE.removed:
+      return "removed-spaces";
+    case USAGE_SPACE.none:
+      return `group:${cellGroup(cell)}`;
+  }
 };
 
 const cellKey = (cell: UsageDailyCell, groupBy: GroupBy): string => {
   switch (groupBy) {
     case GROUP_BY.model:
-      return cell.model_id === null ? "unknown-model" : `model:${cell.model_id}`;
+      return cell.model.kind === RUN_MODEL.model ? `model:${cell.model.model_id}` : "unknown-model";
     case GROUP_BY.kind:
       return `group:${cellGroup(cell)}`;
     case GROUP_BY.source:
@@ -132,7 +148,10 @@ export const buildSeries = (cells: ReadonlyArray<UsageDailyCell>, groupBy: Group
     const series = byKey.get(key) ?? {
       key,
       label: cellLabel(cell, groupBy),
-      spaceId: groupBy === GROUP_BY.source && cell.space_name !== null ? cell.space_id : null,
+      spaceId:
+        groupBy === GROUP_BY.source && cell.space.kind === USAGE_SPACE.space
+          ? cell.space.space_id
+          : null,
       rows: new Map<string, SeriesRow>(),
       window: zeroRow()
     };

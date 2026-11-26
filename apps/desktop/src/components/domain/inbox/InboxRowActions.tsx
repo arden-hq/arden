@@ -1,3 +1,4 @@
+import { INBOX_FAILURE_ORIGIN } from "@/lib/protocolValues/states";
 import { InlineError } from "@/components/ui/InlineError";
 import type { InboxItem } from "@/api/inbox";
 import { useMutationState } from "@/hooks/useMutationState";
@@ -14,8 +15,8 @@ interface InboxRowActionsProps {
 export function InboxRowActions({ item, mutable }: InboxRowActionsProps): React.JSX.Element | null {
   switch (item.source) {
     case INBOX_ITEM_SOURCE.failure:
-      return item.automation_paused && item.automation_task_id ? (
-        <ResumeAutomation taskId={item.automation_task_id} mutable={mutable} />
+      return item.automation_paused && item.origin.kind === INBOX_FAILURE_ORIGIN.automation ? (
+        <ResumeAutomation taskId={item.origin.automation_task_id} mutable={mutable} />
       ) : null;
     case INBOX_ITEM_SOURCE.question:
     case INBOX_ITEM_SOURCE.approval:

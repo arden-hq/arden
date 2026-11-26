@@ -1,5 +1,8 @@
+import { PROVIDER_COST, type EventUsage } from "@arden-hq/protocol";
+import { CONTEXT_SIZE, RUN_USAGE, RUN_STATUS, type ContextSize } from "@arden-hq/protocol/chat";
+import { SESSION_ACTIVITY, SESSION_RUN } from "@arden-hq/protocol/sessions";
+import { runActivityOf, sessionActivityOf } from "@/stores/background-agent-domain";
 import type { ValueTable } from "@/lib/valueTable";
-import { UI_ROLE } from "@/stores/message-types";
 import { type UsageReading } from "@/stores/usage-types";
 import { selectSettledSession } from "@/stores/session-sets";
 import { approvalFromEvent } from "@/domain/approval/approvalSnapshot";
@@ -7,7 +10,7 @@ import { pendingConnectionFromEvent } from "@/domain/approval/connectionSnapshot
 import { childAgentFromToolResultData } from "@/stores/child-agent-metadata";
 import { activityItemsOf } from "@/stores/activity-item";
 import { LIVE_WORK_TAIL_ITEMS } from "@/stores/transcript-projection-types";
-import type { ServerEvent } from "@arden-hq/protocol";
+import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 import {
   reduceRunActivity,
   runActivityView,
@@ -26,9 +29,8 @@ import {
   reduceRunThinking
 } from "@/stores/run-lifecycle";
 import { reduceSessionRenamed } from "@/stores/session-rows";
-import type { ToolResultEvent } from "@/stores/tool-result-event";
-import { toolDisplay } from "@/domain/tool-display";
-import type { ToolDisplay } from "@arden-hq/protocol/tools";
+import { toolDataOf, type ToolResultEvent } from "@/stores/tool-result-event";
+import { toolDisplay, type ToolFacts } from "@/domain/tool-display";
 import { turnMeta } from "@/stores/turn-meta";
 import { userRow } from "@/stores/ui-message";
 import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
@@ -57,17 +59,17 @@ export const SERVER_EVENT_EFFECT_TYPE: ValueTable<ServerEventEffect["type"]> = {
   refreshTerminals: "refresh_terminals"
 };
 
-type DesktopToolApp = NonNullable<ToolDisplay["app"]>;
+type DesktopToolApp = NonNullable<ToolFacts["app"]>;
 
 const noEffects: readonly ServerEventEffect[] = [];
 
-function provesRunProgressed(event: ServerEvent, runId: string | null): boolean {
+function provesRunProgressed(event: FramedChatProjectionEvent, runId: string | null): boolean {
   if (isRunTerminalEvent(event) || event.type === SERVER_EVENT_TYPE.thinking)
     return event.run_id === runId;
   return RUN_OUTPUT_TYPES.has(event.type);
 }
 
-const RUN_OUTPUT_TYPES: ReadonlySet<ServerEvent["type"]> = new Set([
+const RUN_OUTPUT_TYPES: ReadonlySet<FramedChatProjectionEvent["type"]> = new Set([
   "TEXT_MESSAGE_START",
   "TEXT_MESSAGE_CONTENT",
   "REASONING_MESSAGE_START",
@@ -91,7 +93,7 @@ function toolResultEffects(event: ToolResultEvent): readonly ServerEventEffect[]
   const display = toolDisplay(event.name);
   if (display.refresh === TOOL_DISPLAY_REFRESH.automations)
     effects.push({ type: "refresh_automations" });
-  if (!event.replay && hasCanonicalChildSession(event.data))
+  if (!event.replay && hasCanonicalChildSession(toolDataOf(event.data)))
     effects.push({ type: "refresh_sessions" });
   const sessionId = event.session_id ?? getState().currentSessionId;
   if (!event.replay && display.refresh === TOOL_DISPLAY_REFRESH.terminals && sessionId !== null)
@@ -108,10 +110,10 @@ function toolResultEffects(event: ToolResultEvent): readonly ServerEventEffect[]
 }
 
 function applyRunFinishedUsage(
-  event: Extract<ServerEvent, { readonly type: "RUN_FINISHED" }>
+  event: Extract<FramedChatProjectionEvent, { readonly type: "RUN_FINISHED" }>
 ): void {
   const s = getState();
-  if (!event.usage || event.replay === true) return;
+  if (event.usage.kind !== RUN_USAGE.metered || event.replay) return;
   if (
     !isCurrentRunIdentity(s, {
       runId: event.run_id,
@@ -121,37 +123,34 @@ function applyRunFinishedUsage(
   )
     return;
   s.accumulateUsage({
-    ...usageReading(event.usage),
-    contextInputTokens: event.context_input_tokens ?? null,
-    messageCount: event.message_count ?? null,
+    ...usageReading(event.usage.usage),
+    contextInputTokens: contextTokens(event.context),
+    messageCount: event.message_count,
     scope: null
   });
 }
 
-function usageReading(usage: {
-  readonly prompt?: number;
-  readonly completion?: number;
-  readonly total?: number;
-  readonly cache_read?: number;
-  readonly cache_write?: number;
-  readonly cost?: number;
-  readonly exclusive_cost?: number;
-}): UsageReading {
+const contextTokens = (context: ContextSize): number | null =>
+  context.kind === CONTEXT_SIZE.measured ? context.input_tokens : null;
+
+function usageReading(usage: EventUsage): UsageReading {
   return {
-    prompt: usage.prompt ?? 0,
-    completion: usage.completion ?? 0,
-    total: usage.total ?? null,
-    cache_read: usage.cache_read ?? null,
-    cache_write: usage.cache_write ?? null,
-    cost: usage.cost ?? null,
-    exclusive_cost: usage.exclusive_cost ?? null,
+    prompt: usage.prompt,
+    completion: usage.completion,
+    total: usage.total,
+    cache_read: usage.cache_read,
+    cache_write: usage.cache_write,
+    cost: usage.cost.kind === PROVIDER_COST.reported ? usage.cost.usd : null,
+    exclusive_cost: null,
     contextInputTokens: null,
     messageCount: null,
     scope: null
   };
 }
 
-function applyTokenUsage(event: Extract<ServerEvent, { readonly type: "token_usage" }>): void {
+function applyTokenUsage(
+  event: Extract<FramedChatProjectionEvent, { readonly type: "token_usage" }>
+): void {
   const s = getState();
   if (s.currentRunId && s.currentRunId !== event.run_id) return;
   if (
@@ -160,13 +159,11 @@ function applyTokenUsage(event: Extract<ServerEvent, { readonly type: "token_usa
     event.session_id !== s.currentSessionId
   )
     return;
-  if (event.replay === true && event.scope === TOKEN_USAGE_SCOPE.tool) return;
+  if (event.replay && event.scope === TOKEN_USAGE_SCOPE.tool) return;
   s.updateLiveUsage({
     ...usageReading(event.usage),
-    cost: event.cost ?? null,
-    exclusive_cost: null,
-    contextInputTokens: event.context_input_tokens ?? null,
-    messageCount: event.message_count ?? null,
+    contextInputTokens: contextTokens(event.context),
+    messageCount: event.message_count,
     scope:
       event.scope === TOKEN_USAGE_SCOPE.run || event.scope === TOKEN_USAGE_SCOPE.tool
         ? event.scope
@@ -174,7 +171,9 @@ function applyTokenUsage(event: Extract<ServerEvent, { readonly type: "token_usa
   });
 }
 
-export function applyAcceptedServerEvent(event: ServerEvent): readonly ServerEventEffect[] {
+export function applyAcceptedServerEvent(
+  event: FramedChatProjectionEvent
+): readonly ServerEventEffect[] {
   const s = getState();
   if (!event.replay && s.compacting && provesRunProgressed(event, s.currentRunId)) {
     s.setCompacting(false);
@@ -190,7 +189,7 @@ export function applyAcceptedServerEvent(event: ServerEvent): readonly ServerEve
   ) {
     setState({ runStatusLine: null });
   }
-  const acceptedEffects = (accepted: ServerEvent): readonly ServerEventEffect[] => {
+  const acceptedEffects = (accepted: FramedChatProjectionEvent): readonly ServerEventEffect[] => {
     if (accepted.type === SERVER_EVENT_TYPE.todoUpdated) {
       applyTranscriptUiEvent(
         {
@@ -219,11 +218,6 @@ export function applyAcceptedServerEvent(event: ServerEvent): readonly ServerEve
   };
 
   switch (event.type) {
-    case SERVER_EVENT_TYPE.streamSnapshot:
-    case SERVER_EVENT_TYPE.streamLive:
-    case SERVER_EVENT_TYPE.streamOverflow:
-    case SERVER_EVENT_TYPE.streamKeepalive:
-      return noEffects;
     case SERVER_EVENT_TYPE.streamRetry:
       return noEffects;
     case SERVER_EVENT_TYPE.inputTaken:
@@ -260,19 +254,6 @@ export function applyAcceptedServerEvent(event: ServerEvent): readonly ServerEve
       applyTokenUsage(event);
       return noEffects;
     case SERVER_EVENT_TYPE.messageIngested: {
-      const appliedAt = event.applied_at ? Date.parse(event.applied_at) : undefined;
-      const held = s.messages.get(event.client_id);
-      if (
-        appliedAt !== undefined &&
-        held?.role === UI_ROLE.user &&
-        held.turn &&
-        held.startsTurn === false
-      ) {
-        s.appendLocalMessage({
-          ...held,
-          turn: { ...held.turn, startedAt: appliedAt }
-        });
-      }
       const queued = s.queuedMessages.find((item) => item.clientId === event.client_id);
       if (queued === undefined) return noEffects;
       s.removeQueuedMessage(event.client_id);
@@ -284,11 +265,11 @@ export function applyAcceptedServerEvent(event: ServerEvent): readonly ServerEve
             sourceMessageId: event.client_id,
             content: queued.text,
             turn: turnMeta({
-              startedAt: event.timestamp ?? Date.now(),
+              startedAt: event.timestamp,
               endedAt: null,
               durationMs: null
             }),
-            suppressEntryMotion: event.replay === true
+            suppressEntryMotion: event.replay
           })
         );
       }
@@ -375,23 +356,6 @@ export function applyAcceptedServerEvent(event: ServerEvent): readonly ServerEve
     case SERVER_EVENT_TYPE.TOOL_CALL_END:
     case SERVER_EVENT_TYPE.transcriptChanged:
     case SERVER_EVENT_TYPE.todoUpdated:
-    case SERVER_EVENT_TYPE.chatInputCommitted:
-    case SERVER_EVENT_TYPE.automationProgress:
-    case SERVER_EVENT_TYPE.automationFinished:
-    case SERVER_EVENT_TYPE.recordTold:
-    case SERVER_EVENT_TYPE.sessionCreated:
-    case SERVER_EVENT_TYPE.sessionActivity:
-    case SERVER_EVENT_TYPE.sessionBlockingWork:
-    case SERVER_EVENT_TYPE.navigationRequested:
-    case SERVER_EVENT_TYPE.mcpServerChanged:
-    case SERVER_EVENT_TYPE.entityChanged:
-    case SERVER_EVENT_TYPE.workChanged:
-    case SERVER_EVENT_TYPE.taskProposalChanged:
-    case SERVER_EVENT_TYPE.focusChoiceChanged:
-    case SERVER_EVENT_TYPE.taskWorkChanged:
-    case SERVER_EVENT_TYPE.taskVisibilityChanged:
-    case SERVER_EVENT_TYPE.questionChanged:
-    case SERVER_EVENT_TYPE.streamReset:
       return acceptedEffects(event);
   }
 }
@@ -406,7 +370,7 @@ function hasCanonicalChildSession(data: unknown): boolean {
 
 function applyActivityEvent(
   event: Extract<
-    ServerEvent,
+    FramedChatProjectionEvent,
     { type: "run_activity" | "TOOL_CALL_START" | "TOOL_CALL_RESULT" | "model_response_reset" }
   >
 ): void {
@@ -417,7 +381,7 @@ function applyActivityEvent(
     return;
   const session = selectSettledSession(state);
   if (session === undefined) return;
-  const activity = session.current_activity;
+  const activity = runActivityOf(session.current_activity);
   const current =
     activity?.run_id === state.currentRunId
       ? runActivityProjection(activity)
@@ -425,15 +389,21 @@ function applyActivityEvent(
   const next = reduceRunActivity(current, {
     event,
     sequence: event.seq,
-    runId: state.currentRunId
+    fromOtherRun: false
   });
   if (next === current) return;
+  const view = runActivityView(next);
   state.patchSession({
     ...session,
-    active_run_id: state.currentRunId,
-    active_turn_id: state.currentTurnId,
-    is_active: true,
-    run_status: "running",
-    current_activity: runActivityView(next) ?? null
+    run:
+      state.currentTurnId === null
+        ? session.run
+        : {
+            kind: SESSION_RUN.active,
+            run_id: state.currentRunId,
+            turn_id: state.currentTurnId,
+            status: RUN_STATUS.running
+          },
+    current_activity: view === undefined ? { kind: SESSION_ACTIVITY.idle } : sessionActivityOf(view)
   });
 }

@@ -30,7 +30,7 @@ import type {
 import type { ShellLayout } from "@/lib/shell/shellOwnership";
 import type { TranscriptDisplayMeta } from "@/stores/transcript-display";
 import type { LocalTranscript } from "@/stores/local-transcript";
-import type { AttachedFile, ComposerDraft } from "@/stores/composer-draft";
+import type { AttachedFile, ComposerDraft, DraftSettlement } from "@/stores/composer-draft";
 import {
   type MemoryVaultChange,
   type Prefs,
@@ -178,6 +178,7 @@ export interface Actions {
   setConnected: (connected: boolean) => void;
   setError: (error: string | null) => void;
   patchComposerDraft: (key: string, patch: Partial<ComposerDraft>) => void;
+  consumeComposerDraft: (key: string, clear: Partial<ComposerDraft>) => DraftSettlement;
   appendDraftImages: (key: string, images: UiMessageImage[]) => void;
   appendDraftFiles: (key: string, files: ReadonlyArray<AttachedFile>) => void;
   removePendingFile: (index: number) => void;

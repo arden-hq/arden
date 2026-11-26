@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/Button";
 import { formatDurationFine } from "@arden-hq/std/time";
 import { useMutationState } from "@/hooks/useMutationState";
 
+import { STREAM_MARK, type ProviderModelPhaseTiming } from "@arden-hq/protocol/daemon";
 import { CONTEXT_STAGE_OUTCOME, MODEL_PHASE_TIMING_PHASE } from "@/lib/protocolValues/context";
 
 export function ContextControls({
@@ -102,7 +103,10 @@ export function ContextTiming({ run }: { run: ContextRun | undefined }): React.J
     <Stack>
       {samples.map((id, index) => {
         const phases = run.phases.filter((phase) => phase.sampleId === id);
-        const provider = phases.find((phase) => phase.phase === MODEL_PHASE_TIMING_PHASE.provider);
+        const provider = phases.find(
+          (phase): phase is ProviderModelPhaseTiming =>
+            phase.phase === MODEL_PHASE_TIMING_PHASE.provider
+        );
         const preparation = phases.find(
           (phase) => phase.phase === MODEL_PHASE_TIMING_PHASE.preparation
         );
@@ -118,9 +122,9 @@ export function ContextTiming({ run }: { run: ContextRun | undefined }): React.J
                 {preparation ? formatDurationFine(preparation.durationMs) : "Pending"}
               </Fact>
               <Fact label="Provider → text">
-                {provider?.firstTextMs == null
-                  ? "No text measured"
-                  : formatDurationFine(provider.firstTextMs)}
+                {provider?.firstText.kind === STREAM_MARK.seen
+                  ? formatDurationFine(provider.firstText.ms)
+                  : "No text measured"}
               </Fact>
               <Fact label="Provider total">
                 {provider ? formatDurationFine(provider.durationMs) : "Pending"}

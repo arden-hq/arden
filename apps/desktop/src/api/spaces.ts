@@ -2,6 +2,7 @@ import {
   spaceDecoders,
   spaceRequests,
   spaceRoutes,
+  SPACE_CONVERSATION,
   type SpaceConversationResponse,
   type SpaceDetail,
   type SpaceSummary,
@@ -10,18 +11,23 @@ import {
 } from "@arden-hq/protocol/spaces";
 
 import {
+  PAGE_NEXT,
+  WORK_PAGE_SCOPE,
+  WORK_PAGE_START,
   workDecoders,
   workRequests,
   workRoutes,
   type CreateSpaceTaskAttachmentInput,
   type SpaceWorkPage,
   type SpaceWorkPageOptions,
+  type WorkPageScope,
+  type WorkPageStart,
   type SpaceTask,
   type SpaceTaskAttachment,
   type SpaceTaskStatus,
   type SpaceTaskWaitingOn,
-  type UpdateSpaceTaskPatch,
-  type StopSpaceTaskResponse
+  type StopSpaceTaskResponse,
+  type TaskChange
 } from "@arden-hq/protocol/spaces/work";
 import { apiDecoded } from "@/api/core";
 import type { Space } from "@/api/types";
@@ -38,13 +44,14 @@ export type {
   SpaceTaskStatus,
   SpaceTaskWaitingOn,
   SpacesOverview,
-  UpdateSpaceTaskPatch
+  TaskChange
 };
 
-export type SpaceSettingsPatch = Pick<
-  UpdateSpaceInput,
-  "name" | "instructions" | "mark" | "expected_updated_at"
->;
+export function conversationSessionIdOf(detail: SpaceDetail | undefined): string | null {
+  return detail?.conversation.kind === SPACE_CONVERSATION.opened
+    ? detail.conversation.session_id
+    : null;
+}
 
 export function fetchSpacesOverview(): Promise<SpacesOverview> {
   return apiDecoded(spaceRoutes.overview, spaceDecoders.overview);
@@ -67,18 +74,18 @@ export function createSpaceConversation(key: string): Promise<SpaceConversationR
 
 export function updateSpaceTask(
   currentTask: SpaceTask,
-  patch: UpdateSpaceTaskPatch
+  changes: ReadonlyArray<TaskChange>
 ): Promise<SpaceTask> {
   return apiDecoded(workRoutes.item(currentTask.item_id), workDecoders.task, {
     method: "PATCH",
-    body: workRequests.update(currentTask, patch)
+    body: workRequests.update(currentTask, changes)
   });
 }
 
-export function updateSpaceSettings(key: string, patch: SpaceSettingsPatch): Promise<Space> {
+export function updateSpaceSettings(key: string, input: UpdateSpaceInput): Promise<Space> {
   return apiDecoded(spaceRoutes.item(key), spaceDecoders.space, {
     method: "PATCH",
-    body: spaceRequests.update(patch)
+    body: spaceRequests.update(input)
   });
 }
 
@@ -104,8 +111,39 @@ export function stopSpaceTask(task: SpaceTask): Promise<StopSpaceTaskResponse> {
   });
 }
 
-export function fetchWorkPage(options: SpaceWorkPageOptions = {}): Promise<SpaceWorkPage> {
-  return apiDecoded(workRoutes.page(options), workDecoders.page);
+export interface WorkQuery {
+  readonly sessionId?: string;
+  readonly itemId?: string;
+  readonly spaceId?: string;
+  readonly targetItemId?: string;
+  readonly limit: number;
+}
+
+export interface WorkPart {
+  readonly page: SpaceWorkPage;
+  readonly nextCursor: string | undefined;
+}
+
+function workScope(query: WorkQuery): WorkPageScope {
+  if (query.itemId) return { kind: WORK_PAGE_SCOPE.item, item_id: query.itemId };
+  if (query.sessionId) return { kind: WORK_PAGE_SCOPE.chat, session_id: query.sessionId };
+  if (query.spaceId) return { kind: WORK_PAGE_SCOPE.space, space_id: query.spaceId };
+  return { kind: WORK_PAGE_SCOPE.all };
+}
+
+function workStart(query: WorkQuery, cursor: string | undefined): WorkPageStart {
+  if (cursor !== undefined) return { kind: WORK_PAGE_START.after, cursor };
+  if (query.targetItemId) return { kind: WORK_PAGE_START.with_item, item_id: query.targetItemId };
+  return { kind: WORK_PAGE_START.first };
+}
+
+function workPageOptions(query: WorkQuery, cursor: string | undefined): SpaceWorkPageOptions {
+  return { scope: workScope(query), start: workStart(query, cursor), limit: query.limit };
+}
+
+export async function fetchWorkPage(query: WorkQuery, cursor?: string): Promise<WorkPart> {
+  const page = await apiDecoded(workRoutes.page(workPageOptions(query, cursor)), workDecoders.page);
+  return { page, nextCursor: page.next.kind === PAGE_NEXT.more ? page.next.cursor : undefined };
 }
 
 export async function moveTaskToChatApi({

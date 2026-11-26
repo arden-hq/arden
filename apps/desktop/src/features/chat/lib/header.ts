@@ -1,3 +1,5 @@
+import { SESSION_OWNER } from "@arden-hq/protocol/sessions";
+import { nameText, SESSION_PARENT, spaceIdOf, type SessionName } from "@arden-hq/protocol/sessions";
 import { sessionById } from "@/stores/session-sets";
 import type { SessionOwner } from "@arden-hq/protocol";
 import type { Space, SessionListItem } from "@/api/types";
@@ -13,7 +15,7 @@ interface ChatHeaderSpace {
 }
 
 export interface ChatHeaderModel {
-  owner: Exclude<SessionOwner, { kind: "space" }> | null;
+  owner: Exclude<SessionOwner, { kind: "space" | "none" }> | null;
   space: ChatHeaderSpace | null;
   label: string | null;
   title: string;
@@ -21,12 +23,20 @@ export interface ChatHeaderModel {
   parentName: string;
 }
 
+const parentSessionIdOf = (session: SessionListItem | null | undefined): string | undefined =>
+  session === undefined || session === null || session.parent.kind === SESSION_PARENT.none
+    ? undefined
+    : session.parent.session_id;
+
+const trimmedNameOf = (session: { readonly name: SessionName } | undefined): string | undefined =>
+  session === undefined ? undefined : nameText(session.name)?.trim();
+
 export function resolveAgentChatPeekTitle(
   sessionId: string,
   sessions: SessionListItem[],
   agentRows: Record<string, BackgroundAgent>
 ): string {
-  const sessionName = sessionById(sessions, sessionId)?.name?.trim();
+  const sessionName = trimmedNameOf(sessionById(sessions, sessionId));
   if (sessionName) return sessionName;
   const agentName = Object.values(agentRows)
     .find((row) => row.childSessionId === sessionId)
@@ -53,23 +63,26 @@ export function resolveChatHeader(
       : null;
   const title =
     execution?.title ||
-    session?.name?.trim() ||
+    trimmedNameOf(session) ||
     agentTitle ||
     (isAgent ? "agent chat" : untitledName(session));
 
   const parentId = isAgent
-    ? (agent?.sessionId ?? session?.parent_session_id ?? null)
-    : (session?.parent_session_id ?? null);
+    ? (agent?.sessionId ?? parentSessionIdOf(session) ?? null)
+    : (parentSessionIdOf(session) ?? null);
   const parentName =
-    (parentId ? sessionById(sessions, parentId)?.name : null)?.trim() || "parent Chat";
+    (parentId ? trimmedNameOf(sessionById(sessions, parentId)) : null) || "parent Chat";
 
   const conversation =
     session?.presentation?.kind === SESSION_PRESENTATION_KIND.conversation
       ? session.presentation
       : null;
   const conversationSpace =
-    conversation && session?.space_id ? spaces[session.space_id] : undefined;
-  const runOwner = execution?.owner ?? null;
+    conversation && session ? spaces[spaceIdOf(session.space) ?? ""] : undefined;
+  const runOwner =
+    execution === undefined || execution === null || execution.owner.kind === SESSION_OWNER.none
+      ? null
+      : execution.owner;
   let space: ChatHeaderSpace | null = null;
   if (runOwner?.kind === SESSION_OWNER_KIND.space)
     space = { key: runOwner.id, name: runOwner.name };

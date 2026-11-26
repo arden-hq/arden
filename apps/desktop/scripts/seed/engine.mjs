@@ -12,6 +12,10 @@ const freshAccess = () => ({
   cliCapability: randomBytes(32).toString("base64url"),
   phoneCapability: randomBytes(32).toString("base64url")
 });
+const bodyText = (body) => {
+  if (body === undefined) return undefined;
+  return body.raw !== undefined ? body.raw : JSON.stringify(body);
+};
 const CAPABILITY_HEADER = "x-arden-local-capability";
 
 export async function openEngine(databasePath) {
@@ -30,7 +34,7 @@ export async function openEngine(databasePath) {
     const response = await fetch(base + path, {
       method,
       headers: { "content-type": "application/json", [CAPABILITY_HEADER]: access.capability },
-      body: body === undefined ? undefined : JSON.stringify(body)
+      body: bodyText(body)
     });
     const text = await response.text();
     if (response.status >= 300) {
@@ -51,7 +55,7 @@ export async function openEngine(databasePath) {
   return { api, run, service, effect, close, load: (file) => load(`apps/server-ts/dist/${file}`) };
 }
 
-export async function openStores(databasePath) {
+export async function openStores(databasePath, endpoint) {
   assertThrowawayDatabase(databasePath);
   const root = engineRoot();
   const load = (file) => import(pathToFileURL(join(root, file)).href);
@@ -62,11 +66,29 @@ export async function openStores(databasePath) {
   const { automationRulesLayer } = await engine("automations/rules.js");
   const { chatRulesLayer } = await engine("chat/rules.js");
   const { ConversationArtifacts } = await engine("artifacts/conversation.js");
+  const { chatGroups, serverModels } = await engine("models/endpoints/chat.js");
+  const { decodeModelHostSource, EMPTY_MODEL_HOST_SOURCE } = await engine("models/host.js");
   const { Layer, Effect } = effect;
+  const group = chatGroups([endpoint]).get(endpoint.id);
+  if (group === undefined) throw new Error("The seeded model server has no provider group");
+  const { models } = serverModels({
+    stored: endpoint,
+    group,
+    key: undefined,
+    fetch,
+    report: () => undefined
+  });
+  const modelHost = await Effect.runPromise(
+    decodeModelHostSource({
+      models,
+      defaults: { ...EMPTY_MODEL_HOST_SOURCE.host.defaults, chatModelId: models[0].id }
+    })
+  );
   const stores = sqliteStoresLayer({
     filename: databasePath,
     dataDir: dirname(databasePath),
-    managedOutputs: join(dirname(databasePath), "managed-outputs")
+    managedOutputs: join(dirname(databasePath), "managed-outputs"),
+    models: modelHost
   }).pipe(
     Layer.provide(Layer.merge(automationRulesLayer, chatRulesLayer)),
     Layer.provide(PersistenceWriteQueue.layer)

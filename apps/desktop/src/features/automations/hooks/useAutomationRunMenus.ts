@@ -6,6 +6,7 @@ import type { AutomationRun } from "@/api/types";
 import { type ContextMenuPosition } from "@/components/ui/ContextMenu";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import type { SessionListItem } from "@/api/types";
+import { runChatSessionId } from "@/features/automations/lib/runFacts";
 
 interface RunContextMenuState extends ContextMenuPosition {
   run: AutomationRun;
@@ -40,7 +41,7 @@ export function useAutomationRunMenus({
   const [runContextMenu, setRunContextMenu] = useState<RunContextMenuState | null>(null);
   const openRunContextMenu = useCallback(
     (run: AutomationRun, runTitle: string, position: ContextMenuPosition) => {
-      if (!onOpenRun && !(run.chat_session_id && openRunChat)) return;
+      if (!onOpenRun && !(runChatSessionId(run) && openRunChat)) return;
       setRunContextMenu({ run, runTitle, ...position });
     },
     [onOpenRun, openRunChat]
@@ -55,8 +56,9 @@ export function useAutomationRunMenus({
 
   const openRunDestination = useCallback(
     (run: AutomationRun, runTitle: string) => {
-      if (run.chat_session_id && openRunChat) {
-        openRunChat(run.chat_session_id);
+      const chatId = runChatSessionId(run);
+      if (chatId !== null && openRunChat) {
+        openRunChat(chatId);
         return;
       }
       openRunResult(run, runTitle);

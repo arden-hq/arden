@@ -5,6 +5,9 @@ import { useMutationState } from "@/hooks/useMutationState";
 import {
   getRelayStatusApi,
   removeRelayDeviceApi,
+  RELAY_PAIR_REQUEST,
+  RELAY_PRESENCE,
+  RELAY_SETTING,
   updateRelaySettingsApi,
   type RelayStatus
 } from "@/api/relay";
@@ -51,7 +54,7 @@ export function IphoneTab(): React.JSX.Element {
     if (next === undefined) return;
     setStatus(next);
     if (
-      next.pair_request !== null &&
+      next.pair_request.kind === RELAY_PAIR_REQUEST.waiting &&
       denial.current.inFlight === 0 &&
       denial.current.epoch === epoch
     )
@@ -137,7 +140,14 @@ export function IphoneTab(): React.JSX.Element {
                 checked={status?.keep_awake ?? true}
                 disabled={status === undefined || busy}
                 onChange={(next) =>
-                  void act(() => updateRelaySettingsApi({ keep_awake: next }), "change keep awake")
+                  void act(
+                    () =>
+                      updateRelaySettingsApi({
+                        setting: RELAY_SETTING.keep_awake,
+                        keep_awake: next
+                      }),
+                    "change keep awake"
+                  )
                 }
                 aria-label="Keep awake while Arden works"
               />
@@ -193,10 +203,10 @@ const connectionWord = (status: RelayStatus): string | null =>
   });
 
 const lastSeen = (device: RelayStatus["devices"][number]): string => {
-  if (device.online) return "Online";
-  return device.last_seen_at === null
+  if (device.presence.state === RELAY_PRESENCE.online) return "Online";
+  return device.presence.state === RELAY_PRESENCE.unseen
     ? "Not seen yet"
-    : `Seen ${formatRelativePastAgo(device.last_seen_at)}`;
+    : `Seen ${formatRelativePastAgo(device.presence.last_seen_at)}`;
 };
 
 const awakeLine = (status: RelayStatus | undefined): string => {

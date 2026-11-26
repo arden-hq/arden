@@ -1,15 +1,17 @@
 import { describe, expect, mock, test } from "bun:test";
 import { APPROVAL_FIELD_LABEL, type ApprovalPresentation } from "@arden-hq/protocol/chat";
 import { LEGACY_TOOL_DISPLAY } from "@arden-hq/protocol/tools";
+import type { ActivityItem } from "@/stores/activity-types";
+import { plainField, presentationOf, textOf } from "./approvalPresentationFixture";
 
 void mock.module("@/api/settings", () => ({
   listToolsApi: async () => ({
     tools: [
-      { name: "vault_pay", displayName: "Pay with a card", display: { card: "vault_card_pay" } },
+      { name: "vault_pay", displayName: "Pay with a card", display: [{ fact: "card", value: "vault_card_pay" }] },
       {
         name: "vault_allow_payment_frame",
         displayName: "Payment frame",
-        display: { card: "vault_card_frame" }
+        display: [{ fact: "card", value: "vault_card_frame" }]
       }
     ],
     unlisted: LEGACY_TOOL_DISPLAY
@@ -22,6 +24,8 @@ const { cardPaymentFromToolResult, readVaultCardApproval } = await import(
   "@/domain/approval/vaultCardApproval"
 );
 const { doneActionOf } = await import("@/domain/approval/doneAction");
+const { activityItemOf } = await import("@/stores/activity-item");
+const attached = (value: Record<string, string>) => ({ kind: "attached", value }) as const;
 
 const NOW = new Date(2026, 10, 17);
 const SAVED: SavedVaultCard = {
@@ -63,21 +67,22 @@ describe("the card dialog's form", () => {
     );
   });
 
-});
 
-const payPresentation = (drop?: string): ApprovalPresentation => ({
-  title: "Pay $84.20 at booking.com?",
-  fields: [
-    { label: APPROVAL_FIELD_LABEL.card, value: "Visa ending 4242" },
-    { label: APPROVAL_FIELD_LABEL.reason, value: "You asked me to book the Lisbon hotel." },
-    { label: APPROVAL_FIELD_LABEL.amount, value: "84.20 USD" },
-    { label: APPROVAL_FIELD_LABEL.shop, value: "https://booking.com" },
-    { label: APPROVAL_FIELD_LABEL.tab, value: "tab-1" },
-    { label: APPROVAL_FIELD_LABEL.cardId, value: SAVED.id }
-  ].filter((field) => field.label !== drop),
-  approve_label: "Pay with Touch ID",
-  reject_label: "Deny"
 });
+const payPresentation = (drop?: string): ApprovalPresentation =>
+  presentationOf({
+    title: "Pay $84.20 at booking.com?",
+    fields: [
+      plainField(APPROVAL_FIELD_LABEL.card, "Visa ending 4242"),
+      plainField(APPROVAL_FIELD_LABEL.reason, "You asked me to book the Lisbon hotel."),
+      plainField(APPROVAL_FIELD_LABEL.amount, "84.20 USD"),
+      plainField(APPROVAL_FIELD_LABEL.shop, "https://booking.com"),
+      plainField(APPROVAL_FIELD_LABEL.tab, "tab-1"),
+      plainField(APPROVAL_FIELD_LABEL.cardId, SAVED.id)
+    ].filter((field) => field.label !== drop),
+    approve_label: textOf("Pay with Touch ID"),
+    reject_label: textOf("Deny")
+  });
 
 describe("the pay and frame cards", () => {
   test("the pay card reads every field it needs, and is not drawn without one", () => {
@@ -97,20 +102,23 @@ describe("the pay and frame cards", () => {
 });
 
 describe("the settled line", () => {
-  const item = (decision: "approved" | "rejected", extra = {}) => ({
-    id: "i",
-    kind: "vault_pay",
-    target: "",
-    args: JSON.stringify({ amount: "84.20", currency: "USD", shop: "https://booking.com" }),
-    approval: { by: "user" as const, decision, feedback: null, edits: [] },
-    ...extra
-  });
+  const item = (decision: "approved" | "rejected", extra: Partial<ActivityItem> = {}) =>
+    activityItemOf({
+      id: "i",
+      kind: "vault_pay",
+      target: "",
+      semanticKind: null,
+      args: JSON.stringify({ amount: "84.20", currency: "USD", shop: "https://booking.com" }),
+      approval: { by: "user", decision, feedback: null, edits: [] },
+      ...extra
+    });
   test("approved: what the owner approved, from the tool's result", () => {
     const cardPayment = cardPaymentFromToolResult({
       name: "vault_pay",
-      data: { card_title: "Visa ending 4242", amount: "$84.20", shop: "booking.com" }
+      is_error: false,
+      data: attached({ card_title: "Visa ending 4242", amount: "$84.20", shop: "booking.com" })
     });
-    expect(doneActionOf(item("approved", { cardPayment }))).toEqual({
+    expect(doneActionOf(item("approved", { cardPayment: cardPayment ?? null }))).toEqual({
       lead: "Approved $84.20 at booking.com with Visa ending 4242",
       at: null
     });
@@ -118,7 +126,7 @@ describe("the settled line", () => {
       cardPaymentFromToolResult({
         name: "vault_pay",
         is_error: true,
-        data: { card_title: "Visa ending 4242", amount: "$84.20", shop: "booking.com" }
+        data: attached({ card_title: "Visa ending 4242", amount: "$84.20", shop: "booking.com" })
       })
     ).toBeUndefined();
   });

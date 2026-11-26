@@ -1,6 +1,14 @@
+import { activeRunId } from "@arden-hq/protocol/sessions";
+import { REVERT_TO, SESSION_TARGET } from "@arden-hq/protocol/sessions";
 import { appendError } from "@/actions/_shared";
 import { takeTypedTerminalNote } from "@/stores/arden-terminals";
-import { RUN_NOT_FOUND, cancelRun, getActiveRunsApi, sendChatMessageApi } from "@/api/chat";
+import {
+  RUN_NOT_FOUND,
+  cancelRun,
+  getActiveRunsApi,
+  receiptRunId,
+  sendChatMessageApi
+} from "@/api/chat";
 import { isApiRejection } from "@/api/core";
 import type { ChatReplyContext, ChatSentFrom } from "@arden-hq/protocol/chat";
 import { isForegroundRunStatus } from "@arden-hq/protocol/runs";
@@ -41,7 +49,7 @@ async function resolveHomeMessageSession(): Promise<string | null> {
   const draftId = initial.pendingNewChatDraftId;
   let creation = pendingHomeSessionCreations.get(draftId);
   if (!creation) {
-    creation = provisionSession(initial.pendingNewChatSpaceId, {}).then(
+    creation = provisionSession(initial.pendingNewChatSpaceId).then(
       (session) => session.session_id
     );
     pendingHomeSessionCreations.set(draftId, creation);
@@ -144,7 +152,10 @@ export async function sendMessage(
     const editingId = s.editingId;
     try {
       await cancelActiveRunForEdit(sendSessionId);
-      await revertSessionApi(sendSessionId, { messageId: editingId });
+      await revertSessionApi({
+        target: { kind: SESSION_TARGET.session, session_id: sendSessionId },
+        to: { kind: REVERT_TO.message, message_id: editingId }
+      });
     } catch (error) {
       restoreEditDraft(sendSessionId, options.editDraft, text, images);
       if (getState().currentSessionId === sendSessionId) {
@@ -199,7 +210,7 @@ export async function sendMessage(
       ...(options.replyTo === undefined ? {} : { replyTo: options.replyTo }),
       ...(options.sentFrom === undefined ? {} : { sentFrom: options.sentFrom })
     });
-    markMessageRunStarted(sendSessionId, response.runId, optimisticTurnId);
+    markMessageRunStarted(sendSessionId, receiptRunId(response), optimisticTurnId);
     refreshSessionSync({ sessionId: sendSessionId });
     return true;
   } catch (error) {
@@ -253,10 +264,10 @@ function restoreEditDraft(
 }
 
 function activeRunForEdit(state: State, sessionId: string) {
+  const session = sessionById(state.sessions, sessionId);
+  const listedRunId = session === undefined ? null : activeRunId(session.run);
   const runId =
-    state.currentSessionId === sessionId
-      ? (state.currentRunId ?? sessionById(state.sessions, sessionId)?.active_run_id ?? null)
-      : (sessionById(state.sessions, sessionId)?.active_run_id ?? null);
+    state.currentSessionId === sessionId ? (state.currentRunId ?? listedRunId) : listedRunId;
   const active =
     runId !== null ||
     state.activeRunSessionIds.has(sessionId) ||

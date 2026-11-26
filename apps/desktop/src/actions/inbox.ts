@@ -1,3 +1,4 @@
+import { INBOX_FAILURE_ORIGIN, INBOX_FAILURE_RUN } from "@/lib/protocolValues/states";
 import { useStore } from "@/stores";
 import { openTaskPeek } from "@/stores/tasks";
 import {
@@ -56,7 +57,7 @@ async function dismissInbox(
 
 export async function resumePausedAutomation(taskId: string): Promise<void> {
   try {
-    await updateAutomation(taskId, { enabled: true });
+    await updateAutomation(taskId, { changes: [{ kind: "enabled", enabled: true }] });
   } finally {
     await fetchInbox();
   }
@@ -72,6 +73,12 @@ async function runExists(runId: string): Promise<boolean> {
   }
 }
 
+function failureRunId(item: Extract<InboxItem, { source: "failure" }>): string | null {
+  const origin = item.origin;
+  if (origin.kind === INBOX_FAILURE_ORIGIN.workflow) return origin.run_id;
+  return origin.run.kind === INBOX_FAILURE_RUN.started ? origin.run.run_id : null;
+}
+
 export async function openInboxItem(item: InboxItem): Promise<void> {
   void markInboxRead([item.key]);
   switch (item.source) {
@@ -84,11 +91,13 @@ export async function openInboxItem(item: InboxItem): Promise<void> {
     case INBOX_ITEM_SOURCE.approval:
       await openRunApprovalAt(item);
       return;
-    case INBOX_ITEM_SOURCE.failure:
-      if (item.run_id) await navigateToRun(item.run_id, { position: "latest" });
-      else if (item.automation_task_id)
-        await navigateToAutomationTarget(item.automation_task_id, { run: "latest" });
+    case INBOX_ITEM_SOURCE.failure: {
+      const runId = failureRunId(item);
+      if (runId !== null) await navigateToRun(runId, { position: "latest" });
+      else if (item.origin.kind === INBOX_FAILURE_ORIGIN.automation)
+        await navigateToAutomationTarget(item.origin.automation_task_id, { run: "latest" });
       return;
+    }
     case INBOX_ITEM_SOURCE.incident:
       if (await runExists(item.source_run_id))
         await navigateToRun(item.source_run_id, { position: "latest" });

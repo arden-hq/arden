@@ -18,7 +18,12 @@ type AttachedFileEntry = (typeof ATTACHED_FILE_ENTRY)[keyof typeof ATTACHED_FILE
 
 export type ReplyQuotes = ReadonlyArray<ChatReplyContext>;
 
+export const COMPOSER_DRAFT_MODE = { message: "message", queueEdit: "queue-edit" } as const;
+type ComposerDraftMode = (typeof COMPOSER_DRAFT_MODE)[keyof typeof COMPOSER_DRAFT_MODE];
+export type DraftSettlement = (restore: boolean) => boolean;
+
 export interface ComposerDraft {
+  readonly mode: ComposerDraftMode;
   readonly text: string;
   readonly images: UiMessageImage[];
   readonly files: ReadonlyArray<AttachedFile>;
@@ -48,6 +53,7 @@ export function buttonDraftPatch(
 const NEW_CHAT_DRAFT_KEY = "new-chat";
 
 export const EMPTY_COMPOSER_DRAFT: ComposerDraft = Object.freeze({
+  mode: COMPOSER_DRAFT_MODE.message,
   text: "",
   images: [] as UiMessageImage[],
   files: [],
@@ -68,7 +74,9 @@ export function draftFor(state: Pick<State, "composers">, key: string): Composer
   return draftAt(state.composers, key);
 }
 
-function selectComposerDraft(state: Pick<State, "currentSessionId" | "composers">): ComposerDraft {
+export function selectComposerDraft(
+  state: Pick<State, "currentSessionId" | "composers">
+): ComposerDraft {
   return draftAt(state.composers, composerDraftKey(state.currentSessionId));
 }
 
@@ -141,6 +149,7 @@ function storedDrafts(
   for (const [key, draft] of retained([...composers], Date.now())) {
     const kept = images === IMAGES.kept ? draft : { ...draft, images: [] };
     if (
+      kept.mode === COMPOSER_DRAFT_MODE.queueEdit ||
       kept.text.length > 0 ||
       kept.images.length > 0 ||
       kept.files.length > 0 ||
@@ -215,6 +224,10 @@ function decodeComposerDraft(value: unknown, now: number): ComposerDraft | undef
   );
   const answerText = value["answerText"];
   return {
+    mode:
+      value["mode"] === COMPOSER_DRAFT_MODE.queueEdit
+        ? COMPOSER_DRAFT_MODE.queueEdit
+        : COMPOSER_DRAFT_MODE.message,
     text,
     images,
     files,
@@ -238,6 +251,7 @@ function reduceComposerDraft(
   };
   const nextComposers = new Map(composers);
   if (
+    next.mode === COMPOSER_DRAFT_MODE.message &&
     next.text.length === 0 &&
     next.images.length === 0 &&
     next.files.length === 0 &&
@@ -251,6 +265,7 @@ function reduceComposerDraft(
 type ComposerDraftActions = Pick<
   Actions,
   | "patchComposerDraft"
+  | "consumeComposerDraft"
   | "appendDraftImages"
   | "appendDraftFiles"
   | "removePendingFile"
@@ -264,31 +279,60 @@ type ComposerDraftActions = Pick<
 export function createComposerDraftActions(
   set: StoreApi<State & Actions>["setState"]
 ): ComposerDraftActions {
-  const write = (update: (state: State & Actions) => Pick<State, "composers">) =>
+  const pending = new Map<string, symbol>();
+  const write = (
+    keyOf: (state: State) => string,
+    patch: (draft: ComposerDraft) => Partial<ComposerDraft>,
+    claim?: symbol
+  ) =>
     set((state) => {
-      const next = update(state);
+      const key = keyOf(state);
+      const next = reduceComposerDraft(state.composers, key, patch(draftAt(state.composers, key)));
+      if (claim === undefined) pending.delete(key);
+      else pending.set(key, claim);
       persistComposerDrafts(next.composers);
       return next;
     });
   const patchStage = (patch: (draft: ComposerDraft) => Partial<ComposerDraft>) =>
-    write((state) => {
-      const key = composerDraftKey(state.currentSessionId);
-      return reduceComposerDraft(state.composers, key, patch(draftAt(state.composers, key)));
-    });
+    write((state) => composerDraftKey(state.currentSessionId), patch);
   return {
     patchComposerDraft: (key, patch) =>
-      write((state) => reduceComposerDraft(state.composers, key, patch)),
+      write(
+        () => key,
+        () => patch
+      ),
+    consumeComposerDraft: (key, clear) => {
+      const claim = Symbol();
+      let submitted = EMPTY_COMPOSER_DRAFT;
+      write(
+        () => key,
+        (draft) => {
+          submitted = draft;
+          return clear;
+        },
+        claim
+      );
+      return (restore) => {
+        if (pending.get(key) !== claim) return false;
+        pending.delete(key);
+        if (restore)
+          write(
+            () => key,
+            () => submitted
+          );
+        return restore;
+      };
+    },
     appendDraftImages: (key, images) =>
-      write((state) =>
-        reduceComposerDraft(state.composers, key, {
-          images: [...draftAt(state.composers, key).images, ...images]
-        })
+      write(
+        () => key,
+        (draft) => ({ images: [...draft.images, ...images] })
       ),
     appendDraftFiles: (key, files) =>
-      write((state) => {
-        const current = draftAt(state.composers, key).files;
-        return reduceComposerDraft(state.composers, key, { files: withAddedFiles(current, files) });
-      }),
+      write(
+        () => key,
+        (draft) => ({ files: withAddedFiles(draft.files, files) })
+      ),
     removePendingFile: (index) =>
       patchStage((draft) => ({
         files: draft.files.filter((_, itemIndex) => itemIndex !== index)

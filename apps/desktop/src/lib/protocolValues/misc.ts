@@ -1,4 +1,4 @@
-import type { AppDestination } from "@arden-hq/protocol";
+import type { AppDestination, EntityChangedEvent, RecordToldEvent } from "@arden-hq/protocol";
 
 export const ROOT_CONTENT_TYPE = {
   text: "text",
@@ -91,3 +91,44 @@ export const APP_DESTINATION_KIND = {
   settings: "settings",
   home: "home"
 } as const satisfies Record<string, AppDestination["kind"]>;
+
+type DestinationOf<Kind extends AppDestination["kind"]> = Extract<AppDestination, { kind: Kind }>;
+
+export type SessionDestinationTurn = DestinationOf<"session">["turn"];
+
+export const SESSION_DESTINATION_TURN = {
+  latest: "latest",
+  turn: "turn"
+} as const satisfies Record<string, SessionDestinationTurn["kind"]>;
+
+export const SETTINGS_DESTINATION_TAB = {
+  general: "general",
+  tab: "tab"
+} as const satisfies Record<string, DestinationOf<"settings">["tab"]["kind"]>;
+
+export const AUTOMATION_DESTINATION = {
+  list: "list",
+  automation: "automation"
+} as const satisfies Record<string, DestinationOf<"automation">["target"]["kind"]>;
+
+export const MEMORY_DESTINATION = {
+  index: "index",
+  page: "page"
+} as const satisfies Record<string, DestinationOf<"memory">["target"]["kind"]>;
+
+export const LINK = {
+  none: "none",
+  chat: "chat",
+  automation: "automation",
+  task: "task"
+} as const satisfies Record<
+  string,
+  | RecordToldEvent["chat"]["kind"]
+  | RecordToldEvent["automation"]["kind"]
+  | RecordToldEvent["task"]["kind"]
+>;
+
+export const ENTITY_TARGET = { many: "many", one: "one" } as const satisfies Record<
+  string,
+  EntityChangedEvent["target"]["kind"]
+>;

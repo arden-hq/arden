@@ -2,7 +2,7 @@ import { daemonClient } from "@/api/daemon";
 import { moduleState } from "@/lib/data/moduleState";
 import { after, type Cancel } from "@/lib/dom/schedule";
 import { serviceLifecycle, type ServiceLifecycle } from "@/lib/desktop/serviceLifecycle";
-import type { ServerEvent } from "@arden-hq/protocol";
+import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 import { applySessionDocumentEvent } from "@/session-sync/document";
 import { type SessionDocumentContent } from "@/session-sync/documentTypes";
 import {
@@ -30,8 +30,11 @@ import {
 } from "@/session-sync/transport";
 import { materializeSessionSyncTransition } from "@/session-sync/materializer";
 
-export type RendererSessionSync = SessionSync<SessionDocumentContent, ServerEvent>;
-export type RendererSessionSyncLease = SessionSyncLease<SessionDocumentContent, ServerEvent>;
+export type RendererSessionSync = SessionSync<SessionDocumentContent, FramedChatProjectionEvent>;
+export type RendererSessionSyncLease = SessionSyncLease<
+  SessionDocumentContent,
+  FramedChatProjectionEvent
+>;
 
 interface SessionSyncClient {
   readonly acquire: (options: {
@@ -45,14 +48,18 @@ interface SessionSyncClient {
 }
 
 interface SessionSyncClientOptions<Connection, TimerHandle> {
-  readonly transport: SessionSyncTransportAdapter<SessionDocumentContent, ServerEvent, Connection>;
+  readonly transport: SessionSyncTransportAdapter<
+    SessionDocumentContent,
+    FramedChatProjectionEvent,
+    Connection
+  >;
   readonly timers: SessionSyncTimerAdapter<TimerHandle>;
   readonly watchdogMs?: number;
   readonly lifecycle?: ServiceLifecycle;
   readonly now?: () => number;
   readonly onError?: (error: Error) => void;
   readonly onTransition?: (
-    transition: SessionSyncRuntimeTransition<SessionDocumentContent, ServerEvent>
+    transition: SessionSyncRuntimeTransition<SessionDocumentContent, FramedChatProjectionEvent>
   ) => void;
 }
 
@@ -141,7 +148,7 @@ export function waitForAuthoritativeSessionSync({
 }: {
   readonly signal?: AbortSignal;
   readonly sync: RendererSessionSync;
-}): Promise<SessionSyncState<SessionDocumentContent, ServerEvent>> {
+}): Promise<SessionSyncState<SessionDocumentContent, FramedChatProjectionEvent>> {
   if (signal?.aborted) return Promise.reject(signal.reason);
   const current = sync.getSnapshot();
   if (hasCurrentAuthoritativeSnapshot(current)) return Promise.resolve(current);
@@ -208,7 +215,9 @@ function retainTemporaryRetry({
   releaseIfSettled();
 }
 
-function isRetrySettled(state: SessionSyncState<SessionDocumentContent, ServerEvent>): boolean {
+function isRetrySettled(
+  state: SessionSyncState<SessionDocumentContent, FramedChatProjectionEvent>
+): boolean {
   return (
     state.phase === SESSION_SYNC_STATE_PHASE.live ||
     state.phase === SESSION_SYNC_STATE_PHASE.failed ||
@@ -259,7 +268,7 @@ const lateBoundDesktopEventsBridge = {
 } satisfies DesktopSessionSyncEventsBridge;
 
 function hasCurrentAuthoritativeSnapshot(
-  state: SessionSyncState<SessionDocumentContent, ServerEvent>
+  state: SessionSyncState<SessionDocumentContent, FramedChatProjectionEvent>
 ): boolean {
   return (
     (state.phase === SESSION_SYNC_STATE_PHASE.catchingUp ||
@@ -269,7 +278,7 @@ function hasCurrentAuthoritativeSnapshot(
 }
 
 function syncWaitFailure(
-  state: SessionSyncState<SessionDocumentContent, ServerEvent>
+  state: SessionSyncState<SessionDocumentContent, FramedChatProjectionEvent>
 ): Error | undefined {
   if (state.phase === SESSION_SYNC_STATE_PHASE.failed) {
     return new Error(`Session sync failed before history navigation: ${state.failure.message}`);

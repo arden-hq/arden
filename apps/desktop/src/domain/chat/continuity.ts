@@ -3,7 +3,14 @@ import type {
   SpaceContinuityStateResponse,
   RenderedContinuityRecord
 } from "@arden-hq/protocol/spaces/continuity";
-import { settledQuestionDrawn, type RunQuestion } from "@arden-hq/protocol/runs";
+import {
+  FOCUS_CHOICE_OFFER,
+  QUESTION_PART,
+  QUESTION_RESOLUTION,
+  settledQuestionDrawn,
+  type RunQuestion
+} from "@arden-hq/protocol/runs";
+import { SEEN_ACKNOWLEDGEMENT } from "@arden-hq/protocol/spaces/continuity";
 import type { DrawnPlace, DrawnQuestion } from "@/lib/navigation/chatLanding";
 import { formatClock, formatDayClock } from "@arden-hq/std/time";
 import type {
@@ -13,7 +20,10 @@ import type {
 import { canonicalJson } from "@arden-hq/std/json";
 import { RENDERED_CONTINUITY_RECORD_KIND } from "@/lib/protocolValues/spaces";
 import { DRAWN_PLACE_KIND } from "@/lib/navigation/chatLanding";
-import { RUN_QUESTION_CONTINUATION_KIND } from "@/lib/protocolValues/runs";
+import {
+  RUN_QUESTION_ANSWER_KIND,
+  RUN_QUESTION_CONTINUATION_KIND
+} from "@/lib/protocolValues/runs";
 
 type FocusOutcomeForNews = Pick<
   RunQuestion,
@@ -31,8 +41,11 @@ type FocusOutcomeForNews = Pick<
 > & {
   readonly contract_proposal: RunQuestion["contract_proposal"];
 } & Partial<{
-    readonly resolution: Pick<NonNullable<RunQuestion["resolution"]>, "client_id" | "answer">;
-    readonly continuation: Extract<NonNullable<RunQuestion["continuation"]>, { kind: "withdrawn" }>;
+    readonly resolution: Pick<
+      Extract<RunQuestion["resolution"], { readonly kind: "resolved" }>,
+      "kind" | "client_id" | "answer"
+    >;
+    readonly continuation: Extract<RunQuestion["continuation"], { kind: "withdrawn" }>;
   }>;
 
 export function expectedFocusOutcome({
@@ -49,8 +62,17 @@ export function expectedFocusOutcome({
   const expected = {
     ...focusOutcomeForNews(question),
     status: "resolved",
-    focus_choice: { space_id: choice.space_id, revision: choice.revision + 1, status: "settled" },
-    resolution: { client_id: clientId, answer: { kind: "choice", choice_id: decision } }
+    focus_choice: {
+      kind: QUESTION_PART.present,
+      space_id: choice.space_id,
+      revision: choice.revision + 1,
+      status: FOCUS_CHOICE_OFFER.settled
+    },
+    resolution: {
+      kind: QUESTION_RESOLUTION.resolved,
+      client_id: clientId,
+      answer: { kind: RUN_QUESTION_ANSWER_KIND.choice, choice_id: decision }
+    }
   } satisfies FocusOutcomeForNews;
   return canonicalJson(expected, { lenient: true });
 }
@@ -68,15 +90,16 @@ function focusOutcomeForNews(question: RunQuestion): FocusOutcomeForNews {
     focus_choice: question.focus_choice,
     permission_offer: question.permission_offer,
     contract_proposal: question.contract_proposal,
-    ...(question.resolution === null
+    ...(question.resolution.kind === QUESTION_RESOLUTION.unresolved
       ? {}
       : {
           resolution: {
+            kind: question.resolution.kind,
             client_id: question.resolution.client_id,
             answer: question.resolution.answer
           }
         }),
-    ...(question.continuation?.kind === RUN_QUESTION_CONTINUATION_KIND.withdrawn
+    ...(question.continuation.kind === RUN_QUESTION_CONTINUATION_KIND.withdrawn
       ? { continuation: question.continuation }
       : {})
   };
@@ -100,19 +123,19 @@ function isUnseen(envelope: CommunicationEnvelope, state: SpaceContinuityStateRe
 }
 
 export function questionRecord(question: RunQuestion): RenderedContinuityRecord | null {
-  return question.continuity_revision === null
+  return question.continuity.kind === QUESTION_PART.none
     ? null
     : {
         kind: "question",
         question_id: question.question_id,
-        revision: question.continuity_revision
+        revision: question.continuity.revision
       };
 }
 
 function isUnseenQuestion(question: RunQuestion, state: SpaceContinuityStateResponse): boolean {
   return (
-    question.continuity_revision !== null &&
-    question.continuity_revision > state.seen.seen_through.question_changes_through
+    question.continuity.kind === QUESTION_PART.present &&
+    question.continuity.revision > state.seen.seen_through.question_changes_through
   );
 }
 
@@ -206,7 +229,7 @@ export function continuityLane(
   const ownQuestions = new Set(
     records.flatMap(({ question }) => {
       const expected =
-        question.resolution === null
+        question.resolution.kind === QUESTION_RESOLUTION.unresolved
           ? undefined
           : ownFocusOutcomes.get(question.resolution.client_id);
       return expected !== undefined &&
@@ -237,7 +260,7 @@ const EMPTY_STATE: SpaceContinuityStateResponse = {
   seen: {
     state_version: 0,
     seen_through: { arrivals_through: 0, question_changes_through: 0 },
-    acknowledged_at: "1970-01-01T00:00:00.000Z"
+    acknowledgement: { kind: SEEN_ACKNOWLEDGEMENT.never }
   }
 };
 
@@ -322,8 +345,8 @@ const sameDay = (left: Date, right: Date): boolean =>
   left.getDate() === right.getDate();
 
 export function newLineLabel(state: SpaceContinuityStateResponse, now: Date = new Date()): string {
-  const acknowledged = state.seen.acknowledged_at;
-  if (acknowledged === null) return "New";
-  const at = new Date(acknowledged);
+  const acknowledged = state.seen.acknowledgement;
+  if (acknowledged.kind === SEEN_ACKNOWLEDGEMENT.never) return "New";
+  const at = new Date(acknowledged.at);
   return `New since ${sameDay(at, now) ? formatClock(at) : formatDayClock(at, now)}`;
 }

@@ -1,3 +1,4 @@
+import { QUEUED_FAILURE, SENT_FROM } from "@arden-hq/protocol/chat";
 import { appendError } from "@/actions/_shared";
 import { QUEUE_CAP } from "@/stores/queue-cap";
 import { listQueuedMessagesApi, reorderQueuedMessagesApi } from "@/api/chat";
@@ -118,11 +119,11 @@ export async function fetchQueuedMessages(sessionId: string): Promise<void> {
         mediaType: image.media_type,
         data: image.data
       })),
-      sentFrom: message.sent_from ?? null,
+      sentFrom: message.sent_from.kind === SENT_FROM.surface ? message.sent_from.surface : null,
       enqueuedAt: Date.parse(message.enqueued_at),
-      ...(message.failed_reason === undefined
-        ? { status: "pending" as const }
-        : { status: "failed" as const, failedReason: message.failed_reason })
+      ...(message.failure.kind === QUEUED_FAILURE.failed
+        ? { status: "failed" as const, failedReason: message.failure.reason }
+        : { status: "pending" as const })
     }))
   );
 }

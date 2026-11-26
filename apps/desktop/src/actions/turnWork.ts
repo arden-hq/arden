@@ -1,3 +1,4 @@
+import { HISTORY_WINDOW, TURN_WORK_VIEW } from "@arden-hq/protocol/chat";
 import { UI_ROLE } from "@/stores/message-types";
 import { getTurnWorkApi, type HistoryPage } from "@/api/chat";
 import { historyMessagesToUi, turnBoundaries } from "@/stores/history-response";
@@ -27,8 +28,11 @@ export async function loadTurnWorkPage({
     sessionId,
     turnId,
     limit: TURN_WORK_PAGE_LIMIT,
-    view: "compact",
-    ...(before === undefined ? {} : { before })
+    view: TURN_WORK_VIEW.compact,
+    window:
+      before === undefined
+        ? { kind: HISTORY_WINDOW.latest }
+        : { kind: HISTORY_WINDOW.before, cursor: before }
   });
   if (response.turn_id !== turnId) {
     throw new Error(

@@ -19,7 +19,8 @@ import { engineRoot } from "./engine.mjs";
 import { EPHEMERAL_PREFIX } from "./ephemeral-profile.mjs";
 import { startFakeModel } from "./seed/fake-model.mjs";
 import { readJsonFileSync } from "../../../tooling/json-edge.mjs";
-import { ERRNO, NETWORK_FAMILY } from "../../../tooling/node-values.mjs";
+import { CLI_FLAG, ERRNO, NETWORK_FAMILY } from "../../../tooling/node-values.mjs";
+import { DRIVE_CURSOR_FLAG } from "../electron/drive-cursor-capture.cjs";
 
 const DEFAULT_PORT = 5175;
 const PACKAGE_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -412,6 +413,17 @@ async function seedProfileData() {
 }
 
 try {
+  const showDrivenWindow = process.argv.includes(CLI_FLAG.show);
+  if (
+    showDrivenWindow &&
+    (!driven ||
+      !seeded ||
+      ephemeral === undefined ||
+      ephemeral.kept ||
+      process.argv.includes("--background"))
+  ) {
+    throw new Error("--show requires a seeded throwaway app: just app test --seed --drive --show");
+  }
   execFileSync(process.execPath, [join(PACKAGE_DIR, "scripts", "build-electron-vendor.mjs")], {
     stdio: "inherit"
   });
@@ -419,14 +431,18 @@ try {
   const rendererEnv = await startRenderer();
   const relayEnv = await startRelay();
   const debugArgs = await driveArgs();
-  const background = driven || process.argv.includes("--background") ? ["--background"] : [];
+  if (showDrivenWindow && ephemeral)
+    mkdirSync(ephemeral.env.ARDEN_DESKTOP_USER_DATA, { recursive: true });
+  const background =
+    (driven && !showDrivenWindow) || process.argv.includes("--background") ? ["--background"] : [];
   electron = run("electron", [".", ...debugArgs, ...background], {
     detached: true,
     env: {
       ...process.env,
       ...ephemeral?.env,
       ...rendererEnv,
-      ...relayEnv
+      ...relayEnv,
+      ARDEN_DRIVE_CURSOR: showDrivenWindow ? DRIVE_CURSOR_FLAG : undefined
     }
   });
   writeDriveFile(debugArgs, rendererEnv.ARDEN_DESKTOP_DEV_SERVER_URL);

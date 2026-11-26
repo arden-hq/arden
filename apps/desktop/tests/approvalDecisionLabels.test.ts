@@ -2,37 +2,42 @@ import { expect, test } from "bun:test";
 import { APPROVAL_FIELD_LABEL, type ApprovalPresentation } from "@arden-hq/protocol/chat";
 import { approvalDecisionLabels } from "../src/domain/approval/approvalDecision";
 import type { ApprovalState } from "../src/stores/activity-types";
+import { plainField, presentationOf, textOf } from "./approvalPresentationFixture";
 
-const secretCard = (labels: Partial<ApprovalPresentation>): ApprovalPresentation => ({
-  title: "Sign in to github.com",
-  fields: [
-    { label: APPROVAL_FIELD_LABEL.site, value: "https://github.com" },
-    { label: APPROVAL_FIELD_LABEL.secret, value: "password" }
-  ],
-  ...labels
-});
+const secretCard = (labels: Partial<ApprovalPresentation>): ApprovalPresentation =>
+  presentationOf({
+    title: "Sign in to github.com",
+    fields: [
+      plainField(APPROVAL_FIELD_LABEL.site, "https://github.com"),
+      plainField(APPROVAL_FIELD_LABEL.secret, "password")
+    ],
+    ...labels
+  });
 
-const pending = (toolName: string, presentation?: ApprovalPresentation): ApprovalState => ({
+const pending = (toolName: string, presentation: ApprovalPresentation | null = null): ApprovalState => ({
   toolId: "tool-1",
   toolName,
   status: "pending",
   presentation,
-  path: undefined,
-  diff: undefined,
-  preview: undefined,
-  source: undefined,
-  askedAt: undefined,
-  runId: undefined,
-  sessionId: undefined,
-  action: undefined,
+  path: null,
+  diff: null,
+  preview: null,
+  source: null,
+  askedAt: null,
+  runId: null,
+  sessionId: null,
+  action: "",
   rulePlaces: [],
   canAttachFolderToSpace: false,
-  work: undefined
+  work: null
 });
 
 test("a password card shows the words the tool sent", () => {
   const labels = approvalDecisionLabels(
-    pending("browser_ask_secret", secretCard({ approve_label: "Save", reject_label: "Not now" }))
+    pending(
+      "browser_ask_secret",
+      secretCard({ approve_label: textOf("Save"), reject_label: textOf("Not now") })
+    )
   );
   expect(labels).toEqual({ approve: "Save", reject: "Not now" });
 });
@@ -46,7 +51,7 @@ test("a password card with no words of its own keeps the default words", () => {
 
 test("another card ignores labels it was not built to show", () => {
   const labels = approvalDecisionLabels(
-    pending("exec_command", { title: "Run a command", fields: [], approve_label: "Save" })
+    pending("exec_command", presentationOf({ title: "Run a command", approve_label: textOf("Save") }))
   );
   expect(labels).toEqual({ approve: "Allow once", reject: "Deny" });
 });

@@ -1,9 +1,16 @@
 import { afterFrames } from "@/lib/dom/schedule";
-import { sessionById, sessionByRef } from "@/stores/session-sets";
+import { resolveAppDestinationRefIn } from "@/actions/appDestinationRef";
+import { sessionById } from "@/stores/session-sets";
 import { focusMessageInChat, jumpToLatest } from "@/actions/messageJump";
 import { askArdenPrompt, askArdenTitle, type AskArdenContext } from "@/domain/work/askArden";
 import type { RunQuestion } from "@arden-hq/protocol/runs";
-import type { SpaceTaskSource } from "@arden-hq/protocol/spaces/work";
+import {
+  HOME_CHAT,
+  SOURCE_TURN,
+  TASK_SPACE,
+  type SpaceTask,
+  type SpaceTaskSource
+} from "@arden-hq/protocol/spaces/work";
 import { fetchRunDetail } from "@/api/runs";
 import { openTaskPeek } from "@/stores/tasks";
 import type { PreparedRoute } from "@/lib/navigation/preparedRoute";
@@ -12,7 +19,14 @@ import { selectRoute } from "@/lib/shell/route";
 import { routeDestination, WORKSPACE_ROUTES } from "@/lib/navigation/workspaceRoutes";
 import { type PanelOpen, type RoutePanel, WORKSPACE_PANEL } from "@/stores/workspace";
 import type { AppDestination } from "@/api/navigation";
-import { APP_DESTINATION_KIND } from "@/lib/protocolValues/misc";
+import {
+  APP_DESTINATION_KIND,
+  AUTOMATION_DESTINATION,
+  MEMORY_DESTINATION,
+  SESSION_DESTINATION_TURN,
+  SETTINGS_DESTINATION_TAB
+} from "@/lib/protocolValues/misc";
+import { spaceIdOf } from "@arden-hq/protocol/sessions";
 import { type AppDestinationRef, APP_DESTINATION_REF_KIND } from "@/lib/navigation/appDestination";
 import type { LoadHistoryOptions } from "@/actions/history";
 import { goToNewSessionHome, provisionSession, switchSession } from "@/actions/sessions";
@@ -73,7 +87,12 @@ export function currentDestination(): AppDestination {
   const route = selectRoute(state);
   if (route.panel && state.workspace && state.workspace.panel !== WORKSPACE_PANEL.settings)
     return routeDestination(state.workspace);
-  if (route.sessionId) return { kind: "session", session_id: route.sessionId };
+  if (route.sessionId)
+    return {
+      kind: "session",
+      session_id: route.sessionId,
+      turn: { kind: SESSION_DESTINATION_TURN.latest }
+    };
   if (route.spaceKey) return { kind: "space", space_id: route.spaceKey };
   return route.newChat
     ? { kind: "home", newChatSpaceId: state.pendingNewChatSpaceId }
@@ -85,58 +104,6 @@ export async function openAutomationTarget(
   options?: { run: "latest" }
 ): Promise<void> {
   await enterPanel(automationsOpen(taskId, options));
-}
-
-function resolveAppDestinationRefIn(
-  state: State,
-  reference: AppDestinationRef
-): AppDestination | undefined {
-  switch (reference.kind) {
-    case APP_DESTINATION_REF_KIND.home:
-      return { kind: "home" };
-    case APP_DESTINATION_REF_KIND.settings:
-      return reference.tab === undefined
-        ? { kind: "settings" }
-        : { kind: "settings", tab: reference.tab };
-    case APP_DESTINATION_REF_KIND.memory:
-      return reference.path === undefined
-        ? { kind: "memory" }
-        : { kind: "memory", path: reference.path };
-    case APP_DESTINATION_REF_KIND.session: {
-      const turn = reference.turn_id === undefined ? {} : { turn_id: reference.turn_id };
-      const session = sessionByRef(state.sessions, reference.session_ref);
-      if (session !== undefined)
-        return { kind: "session", session_id: session.session_id, ...turn };
-
-      const agentSessionId = Object.values(state.backgroundAgents.rows).find(
-        (agent) => agent.agentRef === reference.session_ref
-      )?.childSessionId;
-      return agentSessionId === undefined
-        ? undefined
-        : { kind: "session", session_id: agentSessionId, ...turn };
-    }
-    case APP_DESTINATION_REF_KIND.automation: {
-      if (reference.automation_ref === undefined) return { kind: "automation" };
-      const automation = automationsRemote
-        .get()
-        ?.find((candidate) => candidate.automation_ref === reference.automation_ref);
-      return automation === undefined
-        ? undefined
-        : { kind: "automation", task_id: automation.task_id };
-    }
-    case APP_DESTINATION_REF_KIND.task:
-      return { kind: "task", item_id: reference.item_id };
-    case APP_DESTINATION_REF_KIND.taskFile:
-      return { kind: "task", item_id: reference.item_id, file: reference.attachment_id };
-    case APP_DESTINATION_REF_KIND.space:
-      return Object.hasOwn(state.spaces.recordsById, reference.space_id)
-        ? { kind: "space", space_id: reference.space_id }
-        : undefined;
-  }
-}
-
-export function appDestinationRefResolvesIn(state: State, reference: AppDestinationRef): boolean {
-  return resolveAppDestinationRefIn(state, reference) !== undefined;
 }
 
 async function resolveAppDestinationRef(
@@ -158,7 +125,10 @@ async function resolveAppDestinationRef(
       : {
           kind: "session",
           session_id: session.session_id,
-          ...(reference.turn_id === undefined ? {} : { turn_id: reference.turn_id })
+          turn:
+            reference.turn_id === undefined
+              ? { kind: SESSION_DESTINATION_TURN.latest }
+              : { kind: SESSION_DESTINATION_TURN.turn, turn_id: reference.turn_id }
         };
   }
   return undefined;
@@ -202,18 +172,23 @@ async function applyDestination(destination: AppDestination): Promise<AppNavigat
       if (intent.aborted) return { ok: true };
       await switchSession(
         destination.session_id,
-        destination.turn_id === undefined
+        destination.turn.kind === SESSION_DESTINATION_TURN.latest
           ? undefined
-          : { around: destination.turn_id, focusMessageId: destination.turn_id }
+          : { around: destination.turn.turn_id, focusMessageId: destination.turn.turn_id }
       );
       return { ok: true };
     case APP_DESTINATION_KIND.settings:
-      state.openPanel({ panel: "settings", tab: destination.tab ?? null });
+      state.openPanel({
+        panel: "settings",
+        tab: destination.tab.kind === SETTINGS_DESTINATION_TAB.tab ? destination.tab.tab_id : null
+      });
       return { ok: true };
     case APP_DESTINATION_KIND.automation:
       if (
-        destination.task_id &&
-        !automationsRemote.get()?.some((automation) => automation.task_id === destination.task_id)
+        destination.target.kind === AUTOMATION_DESTINATION.automation &&
+        !automationsRemote
+          .get()
+          ?.some((automation) => automation.task_id === taskIdOf(destination.target))
       ) {
         return {
           ok: false,
@@ -221,14 +196,19 @@ async function applyDestination(destination: AppDestination): Promise<AppNavigat
           reason: "unavailable"
         };
       }
-      if (destination.task_id) await openAutomationTarget(destination.task_id);
+      if (destination.target.kind === AUTOMATION_DESTINATION.automation)
+        await openAutomationTarget(destination.target.task_id);
       else await enterPanel(WORKSPACE_ROUTES.automations.home);
       return { ok: true };
     case APP_DESTINATION_KIND.task:
       openTaskPeek(destination.item_id, null, destination.file ?? null);
       return { ok: true };
     case APP_DESTINATION_KIND.memory:
-      await enterPanel(memoryOpen(destination.path));
+      await enterPanel(
+        memoryOpen(
+          destination.target.kind === MEMORY_DESTINATION.page ? destination.target.path : null
+        )
+      );
       return { ok: true };
     case APP_DESTINATION_KIND.space:
       if (!state.spaces.recordsById[destination.space_id]) {
@@ -237,6 +217,11 @@ async function applyDestination(destination: AppDestination): Promise<AppNavigat
       return arrivalOf(await openSpace(destination.space_id));
   }
 }
+
+const taskIdOf = (
+  target: Extract<AppDestination, { kind: "automation" }>["target"]
+): string | undefined =>
+  target.kind === AUTOMATION_DESTINATION.automation ? target.task_id : undefined;
 
 function knownSessionIdIn(state: State, sessionId: string): boolean {
   return (
@@ -250,7 +235,8 @@ function isKnownSessionId(sessionId: string): boolean {
 }
 
 function spaceOfSession(sessionId: string): string | null | undefined {
-  return sessionById(getState().sessions, sessionId)?.space_id;
+  const session = sessionById(getState().sessions, sessionId);
+  return session === undefined ? undefined : spaceIdOf(session.space);
 }
 
 export function recordCurrentDestination(): void {
@@ -401,9 +387,10 @@ export function navigateToTaskSource(
     }
 
     try {
-      const historyOptions = !source.turn_id
-        ? undefined
-        : { around: source.turn_id, focusMessageId: source.turn_id };
+      const historyOptions =
+        source.turn.kind === SOURCE_TURN.whole_chat
+          ? undefined
+          : { around: source.turn.turn_id, focusMessageId: source.turn.turn_id };
       await switchSession(source.session_id, historyOptions);
       if (getState().currentSessionId !== source.session_id) {
         return {
@@ -456,14 +443,9 @@ export function navigateToSpace(key: string): Promise<void> {
   return guarded(() => openSpace(key));
 }
 
-interface TaskPlace {
-  readonly space_id: string | null;
-  readonly home_session_id: string | null;
-}
-
-export function navigateToTaskHome(task: TaskPlace): Promise<void> {
-  if (task.space_id !== null) return navigateToSpace(task.space_id);
-  if (task.home_session_id !== null) return navigateToSession(task.home_session_id);
+export function navigateToTaskHome(task: Pick<SpaceTask, "space" | "home_chat">): Promise<void> {
+  if (task.space.kind === TASK_SPACE.space) return navigateToSpace(task.space.space_id);
+  if (task.home_chat.kind === HOME_CHAT.chat) return navigateToSession(task.home_chat.session_id);
   return Promise.resolve();
 }
 

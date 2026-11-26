@@ -1,9 +1,13 @@
 import { useRef, useState } from "react";
-import type {
-  SpaceTask,
-  SpaceWorkPage,
-  UpdateSpaceTaskPatch
+import {
+  TASK_CHANGE,
+  TASK_NEXT_ATTEMPT,
+  TASK_STATUS,
+  type SpaceTask,
+  type SpaceWorkPage,
+  type TaskChange
 } from "@arden-hq/protocol/spaces/work";
+import type { TokenCap } from "@arden-hq/protocol/settings";
 import { MoreHorizontal } from "@/components/icons";
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { Button } from "@/components/ui/Button";
@@ -12,9 +16,9 @@ import { NestedViews } from "@/components/ui/NestedViews";
 import { contextMenuViews } from "@/components/ui/contextMenuViews";
 import { taskMenuEntries } from "@/actions/taskMenu";
 import type { WorkState } from "@/domain/work/workState";
-import { SPACE_TASK_STATUS } from "@/lib/protocolValues/spaces";
 import { ICON } from "@/lib/theme/icons";
-import { taskTokenCapChoices, taskWakeForm } from "./TaskPeekSections";
+import { sameTokenCap, taskTokenCapChoices, taskWakeForm } from "./TaskPeekSections";
+import { taskRunning } from "./taskPeekText";
 
 export function TaskPeekMenu({
   item,
@@ -34,7 +38,7 @@ export function TaskPeekMenu({
   run: SpaceWorkPage["runs"][number] | undefined;
   locked: boolean;
   stopLocked: boolean;
-  update: (patch: UpdateSpaceTaskPatch) => Promise<void>;
+  update: (changes: ReadonlyArray<TaskChange>) => Promise<void>;
   stop: () => Promise<void>;
   openSource: () => void;
   moveToChat: () => void;
@@ -45,15 +49,16 @@ export function TaskPeekMenu({
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuDepth, setMenuDepth] = useState(0);
   const menuTrigger = useRef<HTMLButtonElement>(null);
-  const wakeTitle = item.next_attempt_at ? "Change wake date" : "Set wake date";
+  const wakeAt = item.next_attempt.kind === TASK_NEXT_ATTEMPT.at ? item.next_attempt.at : null;
+  const wakeTitle = wakeAt === null ? "Set wake date" : "Change wake date";
   const menuEntries = taskMenuEntries({
     item,
     state,
-    running: Boolean(run?.running) && !stopLocked,
+    running: taskRunning(run) && !stopLocked,
     surface: "peek",
     mutable: !locked,
     handlers: {
-      change: (patch) => void update(patch),
+      change: (changes) => void update(changes),
       stop: () => void stop(),
       openSource
     },
@@ -66,7 +71,7 @@ export function TaskPeekMenu({
         disabled: locked,
         keepOpen: true,
         run: () => {
-          const date = item.next_attempt_at ? new Date(item.next_attempt_at) : null;
+          const date = wakeAt === null ? null : new Date(wakeAt);
           setWakeDate(
             date
               ? new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
@@ -88,26 +93,32 @@ export function TaskPeekMenu({
   const wakeForm = taskWakeForm({
     wakeDate,
     setWakeDate,
-    hasDate: item.next_attempt_at !== null,
+    hasDate: wakeAt !== null,
     locked,
     invalid: invalidWake,
     save: (timestamp) => {
-      void update({
-        next_attempt_at: new Date(timestamp).toISOString(),
-        ...(item.status === SPACE_TASK_STATUS.deferred
-          ? {}
-          : { status: SPACE_TASK_STATUS.deferred })
-      });
+      void update([
+        {
+          kind: TASK_CHANGE.next_attempt,
+          next_attempt: { kind: TASK_NEXT_ATTEMPT.at, at: new Date(timestamp).toISOString() }
+        },
+        ...(item.status === TASK_STATUS.deferred
+          ? []
+          : [{ kind: TASK_CHANGE.status, status: TASK_STATUS.deferred } as const])
+      ]);
       setMenuOpen(false);
     },
     remove: () => {
-      void update({ next_attempt_at: null });
+      void update([
+        { kind: TASK_CHANGE.next_attempt, next_attempt: { kind: TASK_NEXT_ATTEMPT.none } }
+      ]);
       setMenuOpen(false);
     }
   });
-  const setCap = (next: number | null) => {
+  const setCap = (next: TokenCap) => {
     setMenuOpen(false);
-    if (next !== item.token_budget) void update({ token_budget: next });
+    if (!sameTokenCap(next, item.token_budget))
+      void update([{ kind: TASK_CHANGE.token_budget, token_budget: next }]);
   };
   return (
     <>

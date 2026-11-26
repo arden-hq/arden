@@ -1,4 +1,4 @@
-import type { IpcMain, IpcMainEvent, IpcMainInvokeEvent } from "electron";
+import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 
 export type Trust =
   | "app"
@@ -29,7 +29,7 @@ export interface Push {
 
 export type Request = Invoke<number, Trust> | Send<number, Trust>;
 type Method = Request | Push;
-type Domain = { readonly [method: string]: Method };
+export type Domain = { readonly [method: string]: Method };
 
 export interface DesktopContract {
   readonly developer: {
@@ -255,22 +255,26 @@ type TrustOf<D extends Domain> = Extract<D[keyof D], { readonly trust: Trust }>[
 // oxlint-disable-next-line typescript/no-explicit-any -- renderer arguments are unchecked input: each handler validates its own
 type Handler<E> = (event: E, ...args: any[]) => unknown;
 
-export type HandlersOf<D extends Domain> = {
+export type HandlersOf<
+  D extends Domain,
+  InvokeEvent = IpcMainInvokeEvent,
+  SendEvent = IpcMainEvent
+> = {
   readonly [M in keyof Requests<D>]: Handler<
-    D[M] extends Invoke<number, Trust> ? IpcMainInvokeEvent : IpcMainEvent
+    D[M] extends Invoke<number, Trust> ? InvokeEvent : SendEvent
   >;
 };
 
-export type TrustPolicies<D extends Domain> = {
-  readonly [T in TrustOf<D>]: (event: IpcMainInvokeEvent | IpcMainEvent) => void;
+export type TrustPolicies<D extends Domain, Event = IpcMainInvokeEvent | IpcMainEvent> = {
+  readonly [T in TrustOf<D>]: (event: Event) => void;
 };
 
-export type DefineHandlers = <D extends Domain>(
-  ipcMain: IpcMain,
-  domain: D,
-  handlers: HandlersOf<D>,
-  trust: TrustPolicies<D>
-) => () => void;
+export interface IpcHandlerRegistry<InvokeEvent, SendEvent> {
+  handle(channel: string, listener: (event: InvokeEvent, ...args: unknown[]) => unknown): void;
+  on(channel: string, listener: (event: SendEvent, ...args: unknown[]) => void): void;
+  removeHandler(channel: string): void;
+  removeListener(channel: string, listener: (event: SendEvent, ...args: unknown[]) => void): void;
+}
 
 type ArityOf<F> = F extends (...args: infer P) => unknown ? P["length"] : never;
 

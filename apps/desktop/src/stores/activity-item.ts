@@ -47,7 +47,6 @@ function blankActivityItem() {
     error: null,
     retryable: null,
     durationMs: null,
-    outcome: null,
     sourceRefs: [],
     capabilityProposal: null,
     navigationRequest: null,

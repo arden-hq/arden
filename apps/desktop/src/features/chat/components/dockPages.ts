@@ -1,3 +1,4 @@
+import { runApprovalConnection } from "@/domain/approval/approvalFields";
 import { RUN_QUESTION_STATUS } from "@/lib/protocolValues/runs";
 import type { ValueTable } from "@/lib/valueTable";
 import type { SpaceWorkPage } from "@arden-hq/protocol/spaces/work";
@@ -63,7 +64,7 @@ export function useTaskConnections(): readonly TaskRunApproval[] {
       work === null
         ? NO_TASK_APPROVALS
         : approvalsDestinedHere(work.sessionId, work.page?.approvals ?? NO_TASK_APPROVALS).filter(
-            (approval) => approval.connection !== null
+            (approval) => runApprovalConnection(approval) !== null
           )
     )
   );

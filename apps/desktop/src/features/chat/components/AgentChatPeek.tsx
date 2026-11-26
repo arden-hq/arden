@@ -1,3 +1,6 @@
+import { HISTORY_WINDOW, RUNTIME_RUN } from "@arden-hq/protocol/chat";
+import { RUN_MODEL, RUN_REASONING } from "@arden-hq/protocol/runs";
+import { SESSION_FORK, SESSION_PARENT } from "@arden-hq/protocol/sessions";
 import type { ValueTable } from "@/lib/valueTable";
 import { CHILD_CHAT_PHASE } from "@/stores/peek-types";
 import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
@@ -15,7 +18,6 @@ import { useMemo, useRef, useState } from "react";
 import { useStore } from "@/stores";
 import { PeekSurface } from "@/components/workspace/PeekSurface";
 import { Button } from "@/components/ui/Button";
-import { CloseButton } from "@/components/ui/CloseButton";
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { SlidersHorizontal, Maximize2 } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
@@ -56,19 +58,11 @@ import {
   spawnTask,
   type AgentSessionView
 } from "@/features/chat/lib/agentChatTranscript";
-import { ComposerAttachments, ComposerFoot } from "@/components/layout/ComposerLayout";
-import { ComposerField } from "@/components/ui/ComposerField";
-import { InlineError } from "@/components/ui/InlineError";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { ActivityLane } from "@/features/chat/components/ActivityLane";
-import { readAttachments } from "@/features/chat/lib/composerAttachments";
-import { withAddedFiles } from "@/stores/composer-draft";
-import {
-  useAgentPeekComposer,
-  type AgentPeekComposerState,
-  type SideDraft
-} from "@/features/chat/lib/useAgentPeekComposer";
+import { AgentPeekComposer } from "@/features/chat/components/AgentPeekComposer";
+import { useAgentPeekComposer } from "@/features/chat/lib/useAgentPeekComposer";
 import {
   SESSION_PROJECTION_KIND,
   SESSION_RUN_STATE_KIND,
@@ -231,9 +225,18 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
     );
   }, [root, sessionId]);
   const spawnPrompt = useMemo(() => spawnTask(spawnItem), [spawnItem]);
-  const runId = selection?.history.runtime.active_run?.run_id ?? spawnItem?.childAgent?.childRunId;
+  const activeRun = selection?.history.runtime.active_run;
+  const runId =
+    (activeRun?.kind === RUNTIME_RUN.active ? activeRun.run.run_id : undefined) ??
+    spawnItem?.childAgent?.childRunId;
   const runDetail = useRunDetail(runId);
   const displayedRun = runDetail?.run_id === runId ? runDetail : undefined;
+  const runModelId =
+    displayedRun?.model.kind === RUN_MODEL.model ? displayedRun.model.model_id : undefined;
+  const runEffort =
+    displayedRun?.reasoning.kind === RUN_REASONING.effort
+      ? displayedRun.reasoning.effort
+      : undefined;
   const loadedSkills = useMemo(
     () =>
       loadedSkillNames(
@@ -252,7 +255,11 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
     (signal) => {
       if (!needsFetchedPrompt || sessionId === null) return;
       if (fetchedPrompt?.sessionId === sessionId) return;
-      return getChatHistoryApi({ sessionId, aroundSeq: 0, limit: 20 })
+      return getChatHistoryApi({
+        sessionId,
+        window: { kind: HISTORY_WINDOW.aroundSeq, seq: 0 },
+        limit: 20
+      })
         .then((history) => {
           if (signal.aborted) return;
           const first = history.messages.find(
@@ -277,17 +284,20 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
     root && !transcriptDisplayMeta(root).isCorrespondence ? markdownWords(root.content) : "";
   const sessions = useStore((s) => s.sessions);
   const peekSession = sessionById(sessions, sessionId);
-  const fork = peekSession?.fork;
-  const forkParentId = peekSession?.parent_session_id;
+  const fork = peekSession?.fork.kind === SESSION_FORK.fork ? peekSession.fork : undefined;
+  const forkParentId =
+    peekSession === undefined || peekSession.parent.kind === SESSION_PARENT.none
+      ? undefined
+      : peekSession.parent.session_id;
   const readOnly = peekSession !== undefined && isRunCopy(peekSession);
   const stripPreview = rootPreview || `Started an agent, ${paneTitle}`;
 
   const runDetails = (
     <>
-      {displayedRun && (displayedRun.model_id || displayedRun.reasoning_effort) && (
+      {displayedRun && (runModelId !== undefined || runEffort !== undefined) && (
         <FactList kind="line">
-          <Fact label="Model">{displayedRun.model_id ?? "Unknown"}</Fact>
-          <Fact label="Reasoning">{displayedRun.reasoning_effort ?? "Default"}</Fact>
+          <Fact label="Model">{runModelId ?? "Unknown"}</Fact>
+          <Fact label="Reasoning">{runEffort ?? "Default"}</Fact>
         </FactList>
       )}
       <RunContextDisclosure
@@ -403,92 +413,5 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
         {!readOnly && <AgentPeekComposer side={side} childChat={childChat} composer={composer} />}
       </PeekSurface>
     </div>
-  );
-}
-
-function AgentPeekComposer({
-  side,
-  childChat,
-  composer
-}: {
-  side: SideDraft | undefined;
-  childChat: boolean;
-  composer: AgentPeekComposerState;
-}): React.JSX.Element {
-  const {
-    images,
-    setImages,
-    files,
-    setFiles,
-    retry,
-    preparing,
-    sending,
-    sendError,
-    setSendError,
-    composerText,
-    setDraft,
-    send
-  } = composer;
-  return (
-    <ComposerFoot>
-      {sendError && <InlineError>{sendError}</InlineError>}
-      {(images.length > 0 || files.length > 0) && (
-        <ComposerAttachments>
-          {images.map((_image, index) => (
-            <CloseButton
-              variant="bare"
-              key={index}
-              className="agent-chat-peek__attachment"
-              title="Remove image"
-              disabled={retry !== null}
-              onClick={() => setImages((current) => current.filter((_, i) => i !== index))}
-            >
-              Image {index + 1}{" "}
-            </CloseButton>
-          ))}
-          {files.map((file) => (
-            <CloseButton
-              variant="bare"
-              key={file.path}
-              className="agent-chat-peek__attachment"
-              title={file.path}
-              aria-label={`Remove attached file ${file.name}`}
-              disabled={retry !== null}
-              onClick={() =>
-                setFiles((current) => current.filter((held) => held.path !== file.path))
-              }
-            >
-              <span className="max-w-[24ch] truncate">{file.name}</span>
-            </CloseButton>
-          ))}
-        </ComposerAttachments>
-      )}
-      <ComposerField
-        layout="inline"
-        value={side?.phase === CHILD_CHAT_PHASE.sending ? "" : composerText}
-        onChange={(value) => {
-          if (side?.phase === CHILD_CHAT_PHASE.editing)
-            useStore.getState().setChildChatDraft({ ...side, text: value });
-          else if (!preparing && retry === null) setDraft(value);
-        }}
-        onSubmit={send}
-        placeholder={childChat ? "Message side chat…" : "Steer agent…"}
-        ariaLabel={childChat ? "Message side chat" : "Steer agent"}
-        busy={sending || side?.phase === CHILD_CHAT_PHASE.sending}
-        autoFocus
-        submitLabel={side?.phase === CHILD_CHAT_PHASE.retry ? "Retry side chat" : "Send"}
-        attach={{
-          disabled: preparing || retry !== null,
-          label: "Attach files",
-          onFiles: (picked: File[]) => {
-            void readAttachments(picked).then((read) => {
-              setImages((current) => [...current, ...read.images]);
-              setFiles((current) => withAddedFiles(current, read.files));
-              setSendError(read.failure ?? null);
-            });
-          }
-        }}
-      />
-    </ComposerFoot>
   );
 }

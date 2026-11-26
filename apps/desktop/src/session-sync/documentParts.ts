@@ -1,4 +1,4 @@
-import type { ServerEvent } from "@arden-hq/protocol";
+import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 import type { SessionProjectionResult } from "@/session-sync/stateMachineTypes";
 import {
   livePartOverhead,
@@ -104,18 +104,28 @@ export function upsertReasoningPart(
   );
 }
 
-const toolPartKey = (event: Extract<ServerEvent, { readonly tool_call_id: string }>): string =>
-  `tool:${event.execution ?? "runtime"}:${event.tool_call_id}`;
+const toolPartKey = (
+  event: Extract<
+    FramedChatProjectionEvent,
+    { readonly tool_call_id: string; readonly execution: string }
+  >
+): string => `tool:${event.execution}:${event.tool_call_id}`;
 
 export const hasToolPart = (
   content: SessionDocumentContent,
-  event: Extract<ServerEvent, { readonly tool_call_id: string }>
+  event: Extract<
+    FramedChatProjectionEvent,
+    { readonly tool_call_id: string; readonly execution: string }
+  >
 ): boolean => content.liveParts.some((part) => part.key === toolPartKey(event));
 
 export function upsertToolPart(
   content: SessionDocumentContent,
   sequence: number,
-  event: Extract<ServerEvent, { readonly tool_call_id: string }>,
+  event: Extract<
+    FramedChatProjectionEvent,
+    { readonly tool_call_id: string; readonly execution: string }
+  >,
   update: (part: SessionToolPart) => SessionToolPart,
   retainedByteDelta?: number | ((part: SessionToolPart) => number)
 ): SessionProjectionResult<SessionDocumentContent> {
@@ -124,7 +134,7 @@ export function upsertToolPart(
   const turnId =
     existing?.kind === SESSION_LIVE_PART_KIND.tool ? existing.turnId : content.activeTurnId;
   if (turnId === null) return missingActiveTurn("tool", event.tool_call_id);
-  const execution = event.execution ?? "runtime";
+  const execution = event.execution;
   return upsertPart(
     content,
     sequence,

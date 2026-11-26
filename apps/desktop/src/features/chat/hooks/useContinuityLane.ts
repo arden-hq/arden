@@ -1,3 +1,6 @@
+import { spaceIdOf } from "@arden-hq/protocol/sessions";
+import { questionOptions } from "@/api/questions";
+import { RUN_QUESTION_STATE } from "@arden-hq/protocol/runs";
 import type { ValueTable } from "@/lib/valueTable";
 import { after, oncePerFrame, type Cancel } from "@/lib/dom/schedule";
 import { useMemo, useRef, useState, type RefObject } from "react";
@@ -57,13 +60,13 @@ export interface ContinuityLane {
 export function useContinuityLane(sessionId: string | null): ContinuityLane {
   const spaceId = useStore((state) => {
     const session = sessionById(state.sessions, sessionId);
-    return session && isSpaceConversation(session) ? (session.space_id ?? null) : null;
+    return session && isSpaceConversation(session) ? spaceIdOf(session.space) : null;
   });
   const entry = useSpaceContinuity(spaceId);
   const state = entry?.value ?? null;
   const { order, display, loaded, turns } = useTranscriptTurnPlacement();
   const questions = useQuestionScopeRecords(
-    spaceId === null ? null : { space_id: spaceId, state: "all" }
+    spaceId === null ? null : questionOptions({ space_id: spaceId, state: RUN_QUESTION_STATE.all })
   );
   const settledSeenThrough = useSettledSeenThrough();
   const seenOpen = useHeldApart();

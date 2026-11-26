@@ -1,3 +1,5 @@
+import { CHAT_KIND } from "@/domain/automation/automationKinds";
+import { SESSION_NAME } from "@arden-hq/protocol/sessions";
 import { EMPTY_COMPOSER_DRAFT, composerDraftKey } from "@/stores/composer-draft";
 import { listWords } from "@arden-hq/std/count";
 import { refreshQuestions } from "@/stores/questions";
@@ -30,11 +32,14 @@ import { goToNewSessionHome, switchSession } from "@/actions/sessions";
 export async function archiveSession(sessionId: string): Promise<void> {
   suppressPrimarySession(sessionId);
   const s = getState();
-  const title = chatName(sessionById(s.sessions, sessionId) ?? {});
+  const title = chatName(
+    sessionById(s.sessions, sessionId) ?? { name: { kind: SESSION_NAME.unnamed } }
+  );
   const wasOpen = s.currentSessionId === sessionId;
   const remaining = s.sessions.filter((sess) => sess.session_id !== sessionId);
   const deleted = (automationsRemote.get() ?? []).filter(
-    (automation) => automation.chat?.session_id === sessionId
+    (automation) =>
+      automation.chat.kind !== CHAT_KIND.none && automation.chat.session_id === sessionId
   );
   s.setSessions(remaining);
   try {
@@ -135,7 +140,9 @@ export async function restoreArchivedSession(sessionId: string): Promise<void> {
 
 function archivedNameOf(sessionId: string): string {
   const session = archivedSessionsRemote.get()?.find((each) => each.session_id === sessionId);
-  return session === undefined ? chatName({}) : archivedChatName(session);
+  return session === undefined
+    ? chatName({ name: { kind: SESSION_NAME.unnamed } })
+    : archivedChatName(session);
 }
 
 export async function permanentlyDeleteArchivedSession(sessionId: string): Promise<void> {

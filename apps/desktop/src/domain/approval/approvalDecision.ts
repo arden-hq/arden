@@ -1,3 +1,4 @@
+import { presentationText } from "@/domain/approval/approvalFields";
 import { DECISION_WORD } from "@arden-hq/protocol/permissions";
 import type { ApprovalState } from "@/stores/activity-types";
 import { approvalControls } from "@/domain/approval/approvalControls";
@@ -93,9 +94,9 @@ export function approvalDecisionLabels(approval: ApprovalState | undefined): {
   const document = approval && approvalDocumentKind(approval.toolName);
   if (document && approval.presentation)
     return {
-      approve: approval.presentation.approve_label ?? DECISION_WORD.allowOnce,
+      approve: presentationText(approval.presentation.approve_label) ?? DECISION_WORD.allowOnce,
       reject:
-        approval.presentation.reject_label ??
+        presentationText(approval.presentation.reject_label) ??
         (document === APPROVAL_DOCUMENT_KIND.mail ? "Discard" : "Cancel")
     };
   if (
@@ -106,12 +107,16 @@ export function approvalDecisionLabels(approval: ApprovalState | undefined): {
       readVaultCardApproval(approval.toolName, approval.presentation) !== null)
   )
     return {
-      approve: approval.presentation?.approve_label ?? DECISION_WORD.allowOnce,
-      reject: approval.presentation?.reject_label ?? DECISION_WORD.deny
+      approve:
+        (approval.presentation && presentationText(approval.presentation.approve_label)) ??
+        DECISION_WORD.allowOnce,
+      reject:
+        (approval.presentation && presentationText(approval.presentation.reject_label)) ??
+        DECISION_WORD.deny
     };
   return { approve: DECISION_WORD.allowOnce, reject: DECISION_WORD.deny };
 }
 
 export function commandRuleWords(approval: ApprovalState): string | undefined {
-  return approval.presentation?.grant_rule;
+  return (approval.presentation && presentationText(approval.presentation.grant_rule)) ?? undefined;
 }

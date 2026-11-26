@@ -1,3 +1,5 @@
+import { QUESTION_PART } from "@arden-hq/protocol/runs";
+import { resolutionOf } from "@/domain/run/runQuestion";
 import type { RunQuestion as Question } from "@arden-hq/protocol/runs";
 import { FOCUS_DECISION } from "@/lib/protocolValues/focus";
 import {
@@ -22,7 +24,8 @@ export type QuestionPiece = {
 export function timerTook(question: Question): boolean {
   return (
     question.status === RUN_QUESTION_STATUS.closed &&
-    question.timer?.status === RUN_QUESTION_TIMER_STATUS.elapsed
+    question.timer.kind === QUESTION_PART.present &&
+    question.timer.status === RUN_QUESTION_TIMER_STATUS.elapsed
   );
 }
 
@@ -71,9 +74,9 @@ export function questionPieces(
 }
 
 export function continuedElsewhere(question: Question): boolean {
-  const answer = question.resolution?.answer;
+  const answer = resolutionOf(question)?.answer;
   return (
-    question.focus_choice !== null &&
+    question.focus_choice.kind === QUESTION_PART.present &&
     answer?.kind === RUN_QUESTION_ANSWER_KIND.choice &&
     answer.choice_id === FOCUS_DECISION.openTarget
   );

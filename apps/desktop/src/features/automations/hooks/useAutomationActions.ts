@@ -18,7 +18,7 @@ import {
   buildPayload,
   type FormState
 } from "@/features/automations/lib/schedule";
-import { runtimeTriggersOnly } from "@/domain/automation/triggerSchedule";
+import { DEFAULT_APPROVAL_MODE } from "@arden-hq/protocol/permissions";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 
 export const BUSY_ACTION = {
@@ -103,7 +103,7 @@ export function useAutomationActions(context: AutomationActionsContext): {
     updateFormFields(patch);
     if (!mutable || !taskId || !existing) return true;
     const seq = ++saveSeq.current;
-    if (next.prompt.trim().length === 0 || !runtimeTriggersOnly(next.schedule)) {
+    if (next.prompt.trim().length === 0) {
       revert();
       setMutationError("Couldn’t save changes: an automation needs instructions and a trigger.");
       return false;
@@ -133,10 +133,7 @@ export function useAutomationActions(context: AutomationActionsContext): {
 
   const create = async () => {
     if (!mutable || busy || !valid || setup === null) return;
-    const payload = {
-      ...buildCreatePayload(form, setup),
-      ...(sharedChat ? {} : { approval_mode: draftMode })
-    };
+    const payload = buildCreatePayload(form, setup, sharedChat ? DEFAULT_APPROVAL_MODE : draftMode);
     await actions.runAs(
       "create",
       async () => {

@@ -1,3 +1,5 @@
+import { ACTIVE_WORK } from "@arden-hq/protocol/chat";
+import { pageBefore } from "@/api/chat";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { getChatHistoryApi } from "@/api/chat";
@@ -69,7 +71,7 @@ export function useHelperSteps({
                 ...previous,
                 kind: "ready",
                 earlier: [...page.items.flatMap(activityItemsOf), ...previous.earlier],
-                cursor: page.page.has_more_before ? (page.page.before ?? null) : null
+                cursor: page.page.has_more_before ? pageBefore(page.page) : null
               }
             : previous
         );
@@ -146,13 +148,16 @@ async function readNewest(childSessionId: string): Promise<{
   readonly cursor: string | null;
 }> {
   const history = await getChatHistoryApi({ sessionId: childSessionId, limit: NEWEST_TURN_LOOKUP });
-  const turnId = history.active_work_tail?.turn_id ?? newestTurnId(history.messages);
+  const turnId =
+    (history.active_work_tail.kind === ACTIVE_WORK.running
+      ? history.active_work_tail.work.turn_id
+      : undefined) ?? newestTurnId(history.messages);
   if (turnId === undefined) return { turnId: null, items: [], cursor: null };
   const page = await loadTurnWorkPage({ sessionId: childSessionId, turnId });
   return {
     turnId,
     items: page.items.flatMap(activityItemsOf),
-    cursor: page.page.has_more_before ? (page.page.before ?? null) : null
+    cursor: page.page.has_more_before ? pageBefore(page.page) : null
   };
 }
 

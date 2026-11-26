@@ -1,7 +1,15 @@
 import { SettingsLink } from "@/features/settings/components/SettingsPage";
 import { SettingsRows } from "@/components/layout/SettingsRows";
 import { ICON } from "@/lib/theme/icons";
-import type { CliTool, CliToolsReport } from "@arden-hq/protocol/cli-tools";
+import {
+  CLI_TOOLS_PATH_SOURCE,
+  CLI_TOOL_LOGIN,
+  CLI_TOOL_SIGN_IN,
+  CLI_TOOL_SKILL,
+  CLI_TOOL_VERSION,
+  type CliTool,
+  type CliToolsReport
+} from "@arden-hq/protocol/cli-tools";
 import type { JSX, ReactNode } from "react";
 import { viewSkill } from "@/actions/skills";
 import { typeInNewTerminal } from "@/actions/terminalInput";
@@ -11,11 +19,6 @@ import { Section } from "@/components/layout/Layout";
 import { SettingsDataRow, SettingsStatus } from "@/features/settings/components/SettingsPage";
 import { formatRelativePastAgo } from "@/lib/format/format";
 import { useStore } from "@/stores";
-import {
-  CLI_TOOLS_PATH_SOURCE,
-  CLI_TOOL_SIGN_IN,
-  CLI_TOOL_SKILL_KIND
-} from "@/lib/protocolValues/cli-tools";
 
 const CLI_BRANDS: Readonly<Record<string, string>> = { gh: "github" };
 
@@ -64,7 +67,11 @@ export function CliToolsSection({
               <BrandMark slug={CLI_BRANDS[tool.id] ?? tool.id} label={tool.name} size={ICON.XL} />
             }
             title={tool.name}
-            tag={tool.version === null ? tool.command : `${tool.command} ${tool.version}`}
+            tag={
+              tool.version.kind === CLI_TOOL_VERSION.reported
+                ? `${tool.command} ${tool.version.text}`
+                : tool.command
+            }
             sub={skillLine(tool.skill)}
             cell={signInStatus(tool.sign_in)}
             end={toolAction(tool, openSkill)}
@@ -77,13 +84,13 @@ export function CliToolsSection({
 
 function skillLine(skill: CliTool["skill"]): ReactNode {
   switch (skill.kind) {
-    case CLI_TOOL_SKILL_KIND.builtIn:
+    case CLI_TOOL_SKILL.builtIn:
       return (
         <>
           Uses the built-in <b>{skill.name}</b> Skill
         </>
       );
-    case CLI_TOOL_SKILL_KIND.installed:
+    case CLI_TOOL_SKILL.installed:
       return skill.enabled ? (
         <>
           Uses your <b>{skill.name}</b> Skill
@@ -93,7 +100,7 @@ function skillLine(skill: CliTool["skill"]): ReactNode {
           Your <b>{skill.name}</b> Skill is off
         </>
       );
-    case CLI_TOOL_SKILL_KIND.none:
+    case CLI_TOOL_SKILL.none:
       return "No Skill yet";
   }
 }
@@ -110,17 +117,17 @@ function signInStatus(signIn: CliTool["sign_in"]): ReactNode {
 }
 
 function toolAction(tool: CliTool, openSkill: (name: string) => void): ReactNode {
-  const login = tool.login_command;
-  if (tool.sign_in === CLI_TOOL_SIGN_IN.signedOut && login !== null)
+  const login = tool.login;
+  if (tool.sign_in === CLI_TOOL_SIGN_IN.signedOut && login.kind === CLI_TOOL_LOGIN.command)
     return (
       <ConnectionAction
         label="Sign in"
         title={tool.name}
         disabled={false}
-        onClick={() => void typeInNewTerminal(login)}
+        onClick={() => void typeInNewTerminal(login.command)}
       />
     );
-  if (tool.skill.kind === CLI_TOOL_SKILL_KIND.none) return null;
+  if (tool.skill.kind === CLI_TOOL_SKILL.none) return null;
   const name = tool.skill.name;
   return (
     <ConnectionAction

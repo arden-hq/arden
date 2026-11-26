@@ -25,7 +25,8 @@ function secureOrigin(value) {
  * @typedef {{ cardId: string, origin: string, expiresAt: number, place: string | undefined, allowedFrames: Set<string>, title: string, amount: string }} CardGrant
  * @typedef {{ canPrompt(): boolean, prompt(reason: string): Promise<void> }} TouchId
  * @typedef {"no_touch_id" | "no_card" | "tab" | "shop" | "amount" | "cancelled" | "no_approval" | "frame"} CardPaymentCode
- * @typedef {{ tab: import("./browser-tab.cjs").BrowserTab, guest: import("electron").WebContents, origin: string }} AgentTab
+ * @typedef {{ on(event: "did-navigate", listener: (event: unknown, url: string) => void): void }} PaymentPage
+ * @typedef {{ tab: import("./browser-card-fill.cjs").CardTab, guest: PaymentPage, origin: string }} AgentTab
  */
 
 /**
@@ -108,7 +109,7 @@ class CardPaymentError extends Error {
  *   cards: Pick<ReturnType<typeof import("./vault-cards.cjs").createVaultCards>, "list" | "resolve">,
  *   touchId: TouchId,
  *   findTab: (sessionId: string, tabRef: string) => AgentTab | undefined,
- *   checkFrame?: (tab: import("./browser-tab.cjs").BrowserTab, shop: string, frame: string) => Promise<boolean>,
+ *   checkFrame?: (tab: import("./browser-card-fill.cjs").CardTab, shop: string, frame: string) => Promise<boolean>,
  *   now?: () => number,
  * }} options
  */
@@ -119,12 +120,12 @@ function createCardPayments({
   checkFrame = async () => false,
   now = Date.now
 }) {
-  /** @type {WeakMap<import("electron").WebContents, CardGrant>} */
+  /** @type {WeakMap<object, CardGrant>} */
   const grants = new WeakMap();
-  /** @type {WeakSet<import("electron").WebContents>} */
+  /** @type {WeakSet<PaymentPage>} */
   const watched = new WeakSet();
 
-  /** @param {import("electron").WebContents} guest */
+  /** @param {PaymentPage} guest */
   const watch = (guest) => {
     if (watched.has(guest)) return;
     watched.add(guest);
@@ -185,7 +186,7 @@ function createCardPayments({
     return "approved";
   }
 
-  /** @param {import("electron").WebContents} guest @param {string} origin @param {string} cardId */
+  /** @param {object} guest @param {string} origin @param {string} cardId */
   function grantFor(guest, origin, cardId) {
     const grant = grants.get(guest);
     if (grant === undefined) return undefined;

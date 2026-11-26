@@ -2,7 +2,7 @@ import "@/components/ui/work-rows.css";
 import { type ReactNode } from "react";
 import type { RunQuestion as Question } from "@arden-hq/protocol/runs";
 import { navigateToRun } from "@/actions/navigation";
-import { continuationText } from "@/domain/run/runQuestion";
+import { continuationText, resolutionOf } from "@/domain/run/runQuestion";
 import { Check, Clock } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
 import {
@@ -14,7 +14,10 @@ const CONTINUATION_IS_NEWS_MS = 10 * 60_000;
 
 export function continuationStatus(question: Question): { key: string; line: ReactNode } | null {
   const continuation = question.continuation;
-  if (continuation === null || question.resolution?.answer.kind === RUN_QUESTION_ANSWER_KIND.hold)
+  if (
+    continuation.kind === RUN_QUESTION_CONTINUATION_KIND.none ||
+    resolutionOf(question)?.answer.kind === RUN_QUESTION_ANSWER_KIND.hold
+  )
     return null;
   if (continuation.kind === RUN_QUESTION_CONTINUATION_KIND.withdrawn)
     return {
@@ -59,8 +62,9 @@ export function continuationStatus(question: Question): { key: string; line: Rea
 }
 
 function continuationIsNews(question: Question): boolean {
+  const resolution = resolutionOf(question);
   return (
-    question.resolution !== null &&
-    Date.now() - Date.parse(question.resolution.resolved_at) < CONTINUATION_IS_NEWS_MS
+    resolution !== undefined &&
+    Date.now() - Date.parse(resolution.resolved_at) < CONTINUATION_IS_NEWS_MS
   );
 }

@@ -7,7 +7,12 @@ import type { QueuedMessage } from "@/stores/queue-types";
 import type { State } from "@/stores/types";
 import { placeCaretAtEnd } from "@/lib/dom/caret";
 import { draftOfMessage } from "@/features/chat/lib/composerHelpers";
-import { composerDraftKey, selectPendingFiles, selectPendingImages } from "@/stores/composer-draft";
+import {
+  COMPOSER_DRAFT_MODE,
+  composerDraftKey,
+  selectPendingFiles,
+  selectPendingImages
+} from "@/stores/composer-draft";
 import { editStopsRun } from "@/actions/send-message";
 import { isWaitingQueuedMessage } from "@/features/chat/lib/queue";
 
@@ -22,6 +27,7 @@ export function editMessage(id: string): void {
   );
   const state = useStore.getState();
   state.patchComposerDraft(composerDraftKey(state.currentSessionId), {
+    mode: COMPOSER_DRAFT_MODE.message,
     text: draft.text,
     files: draft.files,
     images: draft.images

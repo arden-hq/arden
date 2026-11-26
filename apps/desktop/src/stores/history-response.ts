@@ -1,12 +1,18 @@
 import { UI_ROLE } from "@/stores/message-types";
+import { pageBefore } from "@/api/chat";
 import { compareOptionalIndex } from "@/lib/compareOptionalIndex";
 import { approvalFromSnapshot } from "@/domain/approval/approvalSnapshot";
 import { pendingConnectionFromSnapshot } from "@/domain/approval/connectionSnapshot";
-import type {
-  HistoryMessage,
-  HistoryResponse as ProtocolHistoryResponse,
-  ContextBudgetSnapshot,
-  SessionRuntimeSnapshot
+import {
+  ACTIVE_WORK,
+  CONTEXT_LIMIT,
+  RUNTIME_RUN,
+  TURN_ENDING,
+  type ActiveRunSnapshot,
+  type HistoryMessage,
+  type HistoryResponse as ProtocolHistoryResponse,
+  type ContextBudgetSnapshot,
+  type SessionRuntimeSnapshot
 } from "@arden-hq/protocol/chat";
 import { isForegroundRunStatus } from "@arden-hq/protocol/runs";
 import { newestHistoryActivityId } from "@/stores/transcript-projection-helpers";
@@ -31,11 +37,15 @@ import { userRow } from "@/stores/ui-message";
 
 export type HistoryResponse = ProtocolHistoryResponse;
 
+type ActiveWorkTail = Extract<
+  ProtocolHistoryResponse["active_work_tail"],
+  { readonly kind: "running" }
+>["work"];
+
 function sessionContextBudgetFromHistory(
-  budget: Pick<ContextBudgetSnapshot, "model" | "hard_limit" | "compaction_trigger">
+  budget: ContextBudgetSnapshot
 ): SessionContextBudget | null {
-  if (budget.model === null || budget.hard_limit === null || budget.compaction_trigger === null)
-    return null;
+  if (budget.kind !== CONTEXT_LIMIT.resolved) return null;
   return {
     model: budget.model,
     hardLimit: budget.hard_limit,
@@ -225,7 +235,7 @@ export function projectBoundedHistoryItems({
   activeTurnId: string | null;
   isNewestPage: boolean;
 }): UiMessage[] {
-  const activeRun = activeRunId === null ? undefined : history.runtime.active_run;
+  const activeRun = activeRunId === null ? undefined : activeRunOf(history.runtime);
   const waitingToolCallIds = new Set(activeRun?.waiting_tool_call_ids ?? []);
   const conversationItems = historyMessagesToUi(messages, activeRunId, {
     activeTurnId,
@@ -237,6 +247,7 @@ export function projectBoundedHistoryItems({
   const activeWork = isNewestPage
     ? validatedActiveWorkTail(history, activeRunId, activeTurnId)
     : null;
+  const activeWorkMessages = activeWork === null ? [] : activeWork.messages;
   const workItems =
     activeWork === null
       ? []
@@ -247,8 +258,7 @@ export function projectBoundedHistoryItems({
           boundaries: turnBoundaries(conversationItems, activeWork.turn_id),
           waitingToolCallIds
         });
-  const representedMessages =
-    activeWork === null ? messages : [...messages, ...activeWork.messages];
+  const representedMessages = [...messages, ...activeWorkMessages];
   const mergedItems = [...conversationItems, ...workItems, ...turnErrorRows(history)].sort(
     compareProjectedItems
   );
@@ -259,11 +269,11 @@ export function projectBoundedHistoryItems({
   if (activeWork !== null) {
     const owner = items.find((item) => item.turnId === activeWork.turn_id && item.turn !== null);
     if (owner?.turn) {
-      const hasWork = activeWork.messages.length > 0 || owner.turn.hasWork === true;
+      const hasWork = activeWorkMessages.length > 0 || owner.turn.hasWork === true;
       owner.turn = {
         ...owner.turn,
         hasWork,
-        workBefore: { known: true, before: activeWork.page.before ?? null }
+        workBefore: { known: true, before: pageBefore(activeWork.page) }
       };
     }
   }
@@ -271,14 +281,14 @@ export function projectBoundedHistoryItems({
 }
 
 function turnErrorRows(history: HistoryResponse): UiMessage[] {
-  return (history.turn_shells ?? []).flatMap((shell) =>
-    shell.error_message === undefined
+  return history.turn_shells.flatMap((shell) =>
+    shell.ending.kind !== TURN_ENDING.failed
       ? []
       : [
           {
             ...turnErrorRow(shell.turn_id, {
-              code: shell.error_code ?? null,
-              message: shell.error_message
+              code: shell.ending.code,
+              message: shell.ending.message
             }),
             sourceIndex: shell.message_end_seq,
             sourcePartIndex: Number.MAX_SAFE_INTEGER,
@@ -292,12 +302,9 @@ function validatedActiveWorkTail(
   history: HistoryResponse,
   activeRunId: string | null,
   activeTurnId: string | null
-): HistoryResponse["active_work_tail"] {
-  const activeWork = history.active_work_tail;
-  if (activeWork === undefined) {
-    throw new Error("History response is missing required active_work_tail");
-  }
-  if (activeWork === null) return null;
+): ActiveWorkTail | null {
+  if (history.active_work_tail.kind !== ACTIVE_WORK.running) return null;
+  const activeWork = history.active_work_tail.work;
   const snapshotRunId = foregroundActiveRunId(history.runtime);
   const snapshotTurnId = foregroundActiveTurnId(history.runtime);
   if (snapshotRunId === null || snapshotTurnId === null) {
@@ -344,7 +351,7 @@ export function runtimeView(
   activeForegroundRunId: string | null,
   runtime: SessionRuntimeSnapshot | undefined
 ): RuntimeView {
-  const activeRun = runtime?.active_run;
+  const activeRun = activeRunOf(runtime);
   const hasForegroundRun = runtime
     ? isForegroundRunStatus(activeRun?.status)
     : Boolean(activeForegroundRunId);
@@ -453,13 +460,17 @@ export function cachedSessionFromHistory(
   };
 }
 
+function activeRunOf(runtime: SessionRuntimeSnapshot | undefined): ActiveRunSnapshot | undefined {
+  return runtime?.active_run.kind === RUNTIME_RUN.active ? runtime.active_run.run : undefined;
+}
+
 function foregroundActiveRunId(runtime: SessionRuntimeSnapshot | undefined): string | null {
-  const activeRun = runtime?.active_run;
+  const activeRun = activeRunOf(runtime);
   return isForegroundRunStatus(activeRun?.status) ? (activeRun?.run_id ?? null) : null;
 }
 
 function foregroundActiveTurnId(runtime: SessionRuntimeSnapshot | undefined): string | null {
-  const activeRun = runtime?.active_run;
+  const activeRun = activeRunOf(runtime);
   return isForegroundRunStatus(activeRun?.status) ? (activeRun?.turn_id ?? null) : null;
 }
 

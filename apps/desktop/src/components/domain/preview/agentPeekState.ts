@@ -1,3 +1,4 @@
+import { RUNTIME_RUN } from "@arden-hq/protocol/chat";
 import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
 import {
   foregroundRunControl,
@@ -25,7 +26,11 @@ export function agentPeekState(
     return { status: AGENT_PEEK_STATUS.unknown, runId: undefined, control: { kind: "none" } };
   if (selection.run.kind !== SESSION_RUN_STATE_KIND.running) {
     const terminal = selection.semanticEvents.findLast(isRunTerminalEvent);
-    const runId = terminal?.run_id ?? selection.history.runtime.active_run?.run_id;
+    const runId =
+      terminal?.run_id ??
+      (selection.history.runtime.active_run.kind === RUNTIME_RUN.active
+        ? selection.history.runtime.active_run.run.run_id
+        : undefined);
     switch (terminal?.type) {
       case RUN_FINISHED_EVENT_TYPE.RUN_FINISHED:
         return { status: AGENT_PEEK_STATUS.completed, runId, control: { kind: "none" } };

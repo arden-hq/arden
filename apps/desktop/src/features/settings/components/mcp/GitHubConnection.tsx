@@ -1,6 +1,7 @@
 import { SettingsRows } from "@/components/layout/SettingsRows";
 import { ICON } from "@/lib/theme/icons";
 import {
+  GITHUB_CONNECTION_SOURCE,
   mcpServerNeedsSignIn,
   type GitHubConnectionState,
   type McpPreset,
@@ -40,12 +41,13 @@ import {
   SettingsStatus,
   SettingsSubPage
 } from "@/features/settings/components/SettingsPage";
-import { openAuthorization } from "@/lib/desktop/openAuthorization";
 import { useMutationState } from "@/hooks/useMutationState";
+import { MCP_CONNECTION_STATUS } from "@/lib/protocolValues/mcp";
 import {
-  GIT_HUB_CONNECTION_STATE_CONNECTION_SOURCE,
-  MCP_CONNECTION_STATUS
-} from "@/lib/protocolValues/mcp";
+  connectedGitHub,
+  openPendingAuthorization,
+  serverAccountIdentity
+} from "@/features/settings/lib/mcpSetup";
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_]{20,512}$/;
 
@@ -63,7 +65,7 @@ export function GitHubRow({
   onManage: () => void;
 }): JSX.Element {
   const { busy, error, run } = useMutationState();
-  const connected = (github?.connection ?? null) !== null && servers.length > 0;
+  const connected = connectedGitHub(github) !== undefined && servers.length > 0;
   const failure = connected ? connectionFailure(servers) : null;
 
   function connect(): void {
@@ -73,8 +75,7 @@ export function GitHubRow({
       if (server === undefined) throw new Error("GitHub didn’t install. Try connecting again.");
       const authorization = await startMcpOAuth(server.name);
       await onChanged();
-      if (authorization.authorizationUrl !== null)
-        await openAuthorization(authorization.authorizationUrl);
+      await openPendingAuthorization(authorization);
     });
   }
 
@@ -128,16 +129,14 @@ function accountLine(
   github: GitHubConnectionState | undefined
 ): string {
   const login = accountLogin(servers);
-  const method =
-    github?.connection?.source === GIT_HUB_CONNECTION_STATE_CONNECTION_SOURCE.app
-      ? "GitHub App"
-      : "token";
-  const parts = [login, method, github?.connection?.readOnly === false ? undefined : "Read-only"];
+  const connection = connectedGitHub(github);
+  const method = connection?.source === GITHUB_CONNECTION_SOURCE.app ? "GitHub App" : "token";
+  const parts = [login, method, connection?.readOnly === false ? undefined : "Read-only"];
   return parts.filter((part) => part !== undefined).join(", ");
 }
 
 function accountLogin(servers: ReadonlyArray<McpServer>): string | undefined {
-  return servers.find((server) => server.accountIdentity !== null)?.accountIdentity ?? undefined;
+  return servers.flatMap((server) => serverAccountIdentity(server) ?? [])[0];
 }
 
 export function GitHubManage({
@@ -156,12 +155,12 @@ export function GitHubManage({
   const { busy, error, run } = useMutationState();
   const [replacing, setReplacing] = useState(false);
   const [readOnlyPending, setReadOnlyPending] = useState<boolean | null>(null);
-  const connection = github?.connection ?? null;
-  const connected = connection !== null && servers.length > 0;
+  const connection = connectedGitHub(github);
+  const connected = connection !== undefined && servers.length > 0;
   const failure = connected ? connectionFailure(servers) : null;
   const login = accountLogin(servers);
   const connectionLabel =
-    connection?.source === GIT_HUB_CONNECTION_STATE_CONNECTION_SOURCE.app
+    connection?.source === GITHUB_CONNECTION_SOURCE.app
       ? "GitHub App"
       : "Personal access token, ••••••••";
   const readOnly = readOnlyPending ?? connection?.readOnly ?? true;

@@ -1,11 +1,20 @@
 import { UI_ROLE } from "@/stores/message-types";
-import type { ServerEvent } from "@arden-hq/protocol";
+import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
+import {
+  MESSAGE_CLOSURE,
+  TOOL_ICON,
+  TOOL_NOUN,
+  TOOL_PARENT,
+  TOOL_SOURCE,
+  TOOL_TITLE
+} from "@arden-hq/protocol/chat";
 import type { ActivityItem, ActivityItemPatch } from "@/stores/activity-types";
 import type { ReasoningMessage, TodoMessage } from "@/stores/message-types";
 import { activityItemsOf, semanticKindOf } from "@/stores/activity-item";
 import { projectToolCallArguments } from "@/domain/activity/toolCallMetadata";
 import { appendLiveToolOutput } from "@/domain/activity/toolOutput";
 import { nextCodeModeTrace } from "@/stores/code-mode";
+import { toolDataOf } from "@/stores/tool-result-event";
 import { applyTranscriptUiEvent } from "@/stores/transcript-ui-event";
 import { reasoningRow } from "@/stores/ui-message";
 import {
@@ -80,13 +89,13 @@ function activityItemById(
 
 export function applyTranscriptOutput(
   state: TranscriptProjectionState,
-  event: ServerEvent,
+  event: FramedChatProjectionEvent,
   getTarget: () => TranscriptProjectionTarget
 ): TranscriptProjectionResult {
   const context = createProjectionContext(state, getTarget);
   const s = getTarget();
-  const ts = event.timestamp ?? 0;
-  const suppressEntryMotion = event.replay === true;
+  const ts = event.timestamp;
+  const suppressEntryMotion = event.replay;
   const effects: Array<{ type: "todo_updated"; message: TodoMessage }> = [];
   const uiTarget = {
     mergeActivityItem: (ids: ReadonlyArray<string | null | undefined>, patch: ActivityItemPatch) =>
@@ -116,11 +125,11 @@ export function applyTranscriptOutput(
       break;
 
     case SERVER_EVENT_TYPE.TEXT_MESSAGE_END: {
-      if (event.content !== undefined) {
+      if (event.closure.kind === MESSAGE_CLOSURE.complete) {
         reconcileAssistantContent(
           context,
           assistantIdFrom(event.message_id),
-          event.content,
+          event.closure.content,
           ts,
           suppressEntryMotion
         );
@@ -147,12 +156,13 @@ export function applyTranscriptOutput(
     }
 
     case SERVER_EVENT_TYPE.REASONING_MESSAGE_END: {
-      if (event.content === undefined) break;
+      if (event.closure.kind !== MESSAGE_CLOSURE.complete) break;
+      const closed = event.closure.content;
       const messageId = context.state.reasoningMessageIds.get(event.message_id) ?? event.message_id;
-      if (event.content.length > 0 && (s.messages.get(messageId)?.content ?? "").length === 0)
+      if (closed.length > 0 && (s.messages.get(messageId)?.content ?? "").length === 0)
         endActivity(s);
       if (s.messages.has(messageId)) {
-        s.mutateMessage(messageId, { content: event.content });
+        s.mutateMessage(messageId, { content: closed });
       } else {
         const reasoningMessageIds = new Map(context.state.reasoningMessageIds);
         reasoningMessageIds.set(event.message_id, messageId);
@@ -161,7 +171,7 @@ export function applyTranscriptOutput(
           context,
           reasoningRow({
             id: messageId,
-            content: event.content,
+            content: closed,
             suppressEntryMotion
           })
         );
@@ -245,16 +255,16 @@ export function applyTranscriptOutput(
         toolCallId: event.tool_call_id,
         execution,
         name: event.tool_call_name,
-        displayName: event.display_name ?? null,
-        displayTitle: event.display_title ?? null,
+        displayName: event.display_name,
+        displayTitle: event.title.kind === TOOL_TITLE.titled ? event.title.text : null,
         argsBuffer: "",
-        parentId: typeof event.parent_id === "string" ? event.parent_id : null,
+        parentId: event.parent.kind === TOOL_PARENT.child ? event.parent.parent_id : null,
         semanticKind: semanticKindOf(event.kind, event.tool_call_name),
         presentation: conversationPresentation(event.presentation),
         startedAt: ts,
-        icon: event.icon ?? null,
-        noun: event.noun ?? null,
-        source: event.source ?? null
+        icon: event.icon.kind === TOOL_ICON.icon ? event.icon.name : null,
+        noun: event.noun.kind === TOOL_NOUN.noun ? event.noun.text : null,
+        source: event.source.kind === TOOL_SOURCE.source ? event.source.name : null
       };
       const pendingToolCalls = new Map(context.state.pendingToolCalls);
       pendingToolCalls.set(itemId, pending);
@@ -314,9 +324,12 @@ export function applyTranscriptOutput(
     case SERVER_EVENT_TYPE.TOOL_CALL_PROGRESS: {
       const itemId = activityToolId(event.tool_call_id, event.execution);
       const codeModeTrace =
-        event.data === undefined
+        toolDataOf(event.data) === undefined
           ? undefined
-          : nextCodeModeTrace(activityItemById(s, itemId)?.codeModeTrace ?? undefined, event.data);
+          : nextCodeModeTrace(
+              activityItemById(s, itemId)?.codeModeTrace ?? undefined,
+              toolDataOf(event.data)
+            );
       if (codeModeTrace !== undefined) s.mergeActivityItem(itemId, { codeModeTrace });
       break;
     }
@@ -371,27 +384,6 @@ export function applyTranscriptOutput(
     case SERVER_EVENT_TYPE.compactionFinished:
     case SERVER_EVENT_TYPE.focusUpdated:
     case SERVER_EVENT_TYPE.focusCleared:
-    case SERVER_EVENT_TYPE.streamKeepalive:
-    case SERVER_EVENT_TYPE.streamSnapshot:
-    case SERVER_EVENT_TYPE.streamLive:
-    case SERVER_EVENT_TYPE.streamOverflow:
-    case SERVER_EVENT_TYPE.chatInputCommitted:
-    case SERVER_EVENT_TYPE.automationProgress:
-    case SERVER_EVENT_TYPE.automationFinished:
-    case SERVER_EVENT_TYPE.recordTold:
-    case SERVER_EVENT_TYPE.sessionCreated:
-    case SERVER_EVENT_TYPE.sessionActivity:
-    case SERVER_EVENT_TYPE.sessionBlockingWork:
-    case SERVER_EVENT_TYPE.navigationRequested:
-    case SERVER_EVENT_TYPE.mcpServerChanged:
-    case SERVER_EVENT_TYPE.entityChanged:
-    case SERVER_EVENT_TYPE.workChanged:
-    case SERVER_EVENT_TYPE.taskProposalChanged:
-    case SERVER_EVENT_TYPE.focusChoiceChanged:
-    case SERVER_EVENT_TYPE.taskWorkChanged:
-    case SERVER_EVENT_TYPE.taskVisibilityChanged:
-    case SERVER_EVENT_TYPE.questionChanged:
-    case SERVER_EVENT_TYPE.streamReset:
       break;
   }
   return { state: context.state, effects };

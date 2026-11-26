@@ -9,14 +9,13 @@ import { parseBuiltinCommand, runBuiltinCommand } from "@/actions/builtins";
 import { useStore } from "@/stores";
 import {
   composerDraftKey,
-  draftFor,
+  COMPOSER_DRAFT_MODE,
   selectAnswerSentFrom,
-  selectDraft,
+  selectComposerDraft,
   selectDraftAt,
-  selectPendingFiles,
-  selectPendingImages,
-  selectReplyTo
+  type DraftSettlement
 } from "@/stores/composer-draft";
+import { useQuestionStore } from "@/stores/questions";
 import { QUEUE_CAP } from "@/stores/queue-cap";
 import { readAttachments } from "@/features/chat/lib/composerAttachments";
 import { withAttachedFiles } from "@/features/chat/lib/composerHelpers";
@@ -26,7 +25,7 @@ export type Delivery = (typeof DELIVERY)[keyof typeof DELIVERY];
 
 interface SendAnswer {
   readonly active: boolean;
-  send: (text: string, restore: () => void) => void;
+  send: (text: string, settleDraft: DraftSettlement) => void;
 }
 
 export function useComposerSend({
@@ -66,17 +65,31 @@ export function useComposerSend({
     }
     flushDraft();
     const snapshot = useStore.getState();
-    const files = selectPendingFiles(snapshot);
-    const text = withAttachedFiles(selectDraft(snapshot), files);
+    const draft = selectComposerDraft(snapshot);
+    const canInterpretText =
+      draft.mode === COMPOSER_DRAFT_MODE.message && snapshot.editingId === null;
+    const { files, images, replyTo } = draft;
+    const text = withAttachedFiles(draft.text, files);
     if (text.trim().length > CHAT_MESSAGE_MAX_LENGTH) {
       setAttachmentError("Message is too long. Shorten it or attach the text as a file.");
       return;
     }
-    const images = selectPendingImages(snapshot);
-    const replyTo = selectReplyTo(snapshot);
     const attached = files.length > 0 || images.length > 0 || replyTo !== null;
     const sent = { images, sentFrom: selectAnswerSentFrom(snapshot, attached) };
     if (!text.trim() && images.length === 0) return;
+    const key = composerDraftKey(snapshot.currentSessionId);
+    if (answer.active) {
+      if (!text.trim()) return;
+      answer.send(
+        text.trim(),
+        snapshot.consumeComposerDraft(key, {
+          mode: COMPOSER_DRAFT_MODE.message,
+          text: "",
+          files: []
+        })
+      );
+      return;
+    }
     const visibleApproval =
       snapshot.visibleApproval?.sessionId === snapshot.currentSessionId
         ? snapshot.visibleApproval
@@ -85,36 +98,25 @@ export function useComposerSend({
       (pending) =>
         pending.runId === visibleApproval?.runId && pending.toolId === visibleApproval?.toolId
     );
-    const reason = selectDraft(snapshot).trim();
+    const reason = draft.text.trim();
     if (
-      !snapshot.editingId &&
+      canInterpretText &&
       visibleApproval &&
-      canDenyApprovalByReply({ action: approval?.action ?? undefined }) &&
+      (approval === undefined || canDenyApprovalByReply({ action: approval.action })) &&
       reason &&
       !parseBuiltinCommand(reason)
     ) {
-      const key = composerDraftKey(snapshot.currentSessionId);
-      patchComposerDraft(key, { text: "" });
+      const settleDraft = snapshot.consumeComposerDraft(key, { text: "" });
       void steerMessage(reason, {
         approvalReply: { runId: visibleApproval.runId, toolId: visibleApproval.toolId }
       }).then((accepted) => {
-        if (!accepted && !draftFor(useStore.getState(), key).text.trim())
-          patchComposerDraft(key, { text: selectDraft(snapshot) });
+        const answering = useQuestionStore.getState().answering;
+        settleDraft(!accepted && answering?.sessionId !== snapshot.currentSessionId);
       });
       return;
     }
-    if (answer.active) {
-      if (!text.trim()) return;
-      const key = composerDraftKey(snapshot.currentSessionId);
-      patchComposerDraft(key, { text: "", files: [] });
-      answer.send(text.trim(), () =>
-        patchComposerDraft(key, { text: selectDraft(snapshot), files })
-      );
-      return;
-    }
-    const key = composerDraftKey(snapshot.currentSessionId);
-    const command = parseBuiltinCommand(text);
-    if (!snapshot.editingId && images.length === 0 && files.length === 0 && command) {
+    const command = canInterpretText ? parseBuiltinCommand(text) : undefined;
+    if (images.length === 0 && files.length === 0 && command) {
       void runBuiltinCommand(command.name, command.args);
       patchComposerDraft(key, { text: "", replyTo: null, files: [] });
       return;
@@ -122,11 +124,16 @@ export function useComposerSend({
     const isRunning = snapshot.running;
     const isQueueFull = snapshot.queuedMessages.length >= QUEUE_CAP;
     if (isRunning && delivery === DELIVERY.queue && isQueueFull) return;
-    patchComposerDraft(key, { text: "", replyTo: null, files: [] });
+    patchComposerDraft(key, {
+      mode: COMPOSER_DRAFT_MODE.message,
+      text: "",
+      replyTo: null,
+      files: []
+    });
     clearPendingImages();
     if (sent.sentFrom === undefined) remember(reason);
     if (snapshot.editingId) {
-      void sendMessage(text, { images, editDraft: draftFor(snapshot, key) });
+      void sendMessage(text, { images, editDraft: draft });
       return;
     }
     if (isRunning) {

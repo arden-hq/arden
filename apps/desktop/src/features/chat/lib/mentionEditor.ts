@@ -1,3 +1,4 @@
+import { nameText } from "@arden-hq/protocol/sessions";
 import {
   BookOpen01Icon,
   CheckListIcon,
@@ -47,7 +48,7 @@ const CHAT_ICON_SVG =
   "</svg>";
 
 function chatMentionHtml(session: SessionListItem): string {
-  const label = (session.name ?? "").trim() || "untitled chat";
+  const label = (nameText(session.name) ?? "").trim() || "untitled chat";
   return (
     `<span class="composer-mention" data-chat-ref="${escapeHtml(session.public_ref ?? "")}" contenteditable="false">` +
     `${CHAT_ICON_SVG}<span class="composer-mention__label">${escapeHtml(label)}</span></span>`

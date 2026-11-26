@@ -1,7 +1,12 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
-import type { SessionListCursor, SessionListOptions } from "@arden-hq/protocol/sessions";
-import { listSessionsPageApi, type SessionPage } from "@/api/sessions";
+import { SESSION_LIST_FILTER, type SessionListCursor } from "@arden-hq/protocol/sessions";
+import {
+  listSessionsPageApi,
+  nextCursorOf,
+  type SessionPage,
+  type SessionQuery
+} from "@/api/sessions";
 import type { SessionListItem } from "@/api/types";
 import { getState, useStore } from "@/stores";
 import { isPrimarySessionSuppressed } from "@/stores/suppressed-sessions";
@@ -28,7 +33,7 @@ type Mode = (typeof MODE)[keyof typeof MODE];
 class SessionPages {
   private readonly entries = new Map<SessionPageKey, Entry>();
   constructor(
-    private readonly fetchPage: (options: SessionListOptions) => Promise<SessionPage>,
+    private readonly fetchPage: (options: SessionQuery) => Promise<SessionPage>,
     private readonly publish: (rows: SessionListItem[], baseline: SessionListItem[]) => void,
     private readonly readRows: () => SessionListItem[]
   ) {}
@@ -63,11 +68,13 @@ class SessionPages {
     if (mode === MODE.next && before.loaded && before.cursor === null) return Promise.resolve();
     const baseline = this.readRows();
     const cursor = mode === MODE.next ? before.cursor : null;
-    const options: SessionListOptions = {
+    const options: SessionQuery = {
       scope: "primary",
       limit: 64,
       sort: "activity",
-      ...(key.startsWith("space:") ? { spaceId: key.slice(5) } : {}),
+      ...(key.startsWith("space:")
+        ? { filter: { kind: SESSION_LIST_FILTER.space, space_id: key.slice(5) } }
+        : {}),
       ...(cursor ? { cursor } : {})
     };
     entry.snapshot = { ...before, status: { kind: "loading" } };
@@ -76,18 +83,15 @@ class SessionPages {
     };
     entry.request = this.fetchPage(options)
       .then((page) => {
-        if (
-          cursor &&
-          page.nextCursor?.at === cursor.at &&
-          page.nextCursor.session_id === cursor.session_id
-        ) {
+        const next = nextCursorOf(page.next);
+        if (cursor && next?.at === cursor.at && next.session_id === cursor.session_id) {
           throw new Error("Session page did not advance");
         }
         this.publish(page.sessions, baseline);
         return {
           loaded: true,
           status: { kind: "ready" },
-          cursor: mode === MODE.refresh && before.loaded ? before.cursor : page.nextCursor
+          cursor: mode === MODE.refresh && before.loaded ? before.cursor : next
         } satisfies SessionPageSnapshot;
       })
       .catch((error: unknown) => {

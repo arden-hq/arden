@@ -1,3 +1,9 @@
+import {
+  proposalRetirement,
+  proposalSettledAt,
+  proposalSourceRun,
+  proposalStartedItemId
+} from "@/domain/task/proposalFacts";
 import { startedGroupMark } from "@/domain/chat/chatGroups";
 import { Button } from "@/components/ui/Button";
 import { taskTitle } from "@/domain/task/title";
@@ -37,12 +43,13 @@ export function ProposalFold({
 }): React.JSX.Element {
   const verb = proposal.owner === SPACE_TASK_OWNER.worker ? "Start" : "Add";
   const title = taskTitle(proposal.text);
-  const at = state === SETTLED_PROPOSAL_STATE.later ? proposal.updated_at : proposal.settled_at;
+  const at =
+    state === SETTLED_PROPOSAL_STATE.later ? proposal.updated_at : proposalSettledAt(proposal);
   return (
     <ChatGroupSource
       mark={startedGroupMark({
-        runId: proposal.source_run_id,
-        turnId: proposal.source_turn_id,
+        runId: proposalSourceRun(proposal)?.runId ?? null,
+        turnId: proposalSourceRun(proposal)?.turnId ?? null,
         at: Date.parse(proposal.created_at)
       })}
     >
@@ -80,8 +87,8 @@ function FoldOutcome({
         <SettledCardPart kind="proposal-note">
           <p className="proposal-fold__note">
             Already done
-            {(proposal.retirement?.evidence.length ?? 0) > 0 && " in "}
-            <RetirementEvidence evidence={proposal.retirement?.evidence ?? []} />
+            {(proposalRetirement(proposal)?.evidence.length ?? 0) > 0 && " in "}
+            <RetirementEvidence evidence={proposalRetirement(proposal)?.evidence ?? []} />
           </p>
         </SettledCardPart>
       );
@@ -106,7 +113,7 @@ function FoldOutcome({
 }
 
 function foldAction({ proposal, state }: { proposal: TaskProposal; state: SettledProposalState }) {
-  const itemId = proposal.item_id;
+  const itemId = proposalStartedItemId(proposal);
   switch (state) {
     case SETTLED_PROPOSAL_STATE.skipping:
       return (

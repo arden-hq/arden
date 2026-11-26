@@ -1,3 +1,9 @@
+import {
+  SOURCE_DATE,
+  SOURCE_INPUT,
+  SOURCE_LINK,
+  type SourceLink
+} from "@arden-hq/protocol/source-titles";
 import { use, useMemo, useState, type JSX } from "react";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import type { SourceMetadata, SourceMetadataInput } from "@arden-hq/protocol/source-titles";
@@ -88,8 +94,11 @@ export function SourceList({
   );
 }
 
+const sourceHref = (link: SourceLink): string | undefined =>
+  link.kind === SOURCE_LINK.linked ? link.href : undefined;
+
 function metadataInput(source: SourceMetadataInput | string): SourceMetadataInput {
-  return typeof source === "string" ? { ref: source } : source;
+  return typeof source === "string" ? { type: SOURCE_INPUT.ref, ref: source } : source;
 }
 
 function SourceRow({
@@ -102,7 +111,7 @@ function SourceRow({
   const { Icon, label } = readKind({ provider: source.provider, kind: source.kind });
   const address =
     source.status === SOURCE_METADATA_STATUS.resolved
-      ? source.href
+      ? sourceHref(source.link)
       : browserOpenableSourceUrl(source.ref);
   const host = faviconHost(address ?? undefined);
   const lead =
@@ -114,7 +123,8 @@ function SourceRow({
   let name = host ?? `${label} unavailable`;
   if (source.status === SOURCE_METADATA_STATUS.resolved) {
     name = source.title;
-    if (source.at !== undefined) name += `, ${formatMessageTime(Date.parse(source.at))}`;
+    if (source.date.kind === SOURCE_DATE.dated)
+      name += `, ${formatMessageTime(Date.parse(source.date.at))}`;
   }
   const detail =
     source.status === SOURCE_METADATA_STATUS.unavailable
@@ -129,7 +139,7 @@ function SourceRow({
   );
   const href = markdownUrlTransform(
     (source.status === SOURCE_METADATA_STATUS.resolved
-      ? source.href
+      ? sourceHref(source.link)
       : browserOpenableSourceUrl(source.ref)) ?? ""
   );
   let content: JSX.Element | string = name;

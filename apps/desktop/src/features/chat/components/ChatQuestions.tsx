@@ -1,3 +1,7 @@
+import { nameText, spaceIdOf, type SessionName } from "@arden-hq/protocol/sessions";
+import { QUESTION_PART, RUN_TASK_BINDING } from "@arden-hq/protocol/runs";
+import { questionOptions } from "@/api/questions";
+import { RUN_QUESTION_STATE } from "@arden-hq/protocol/runs";
 import { RUN_ORIGIN_KIND, RUN_QUESTION_STATUS } from "@/lib/protocolValues/runs";
 import { UI_ROLE } from "@/stores/message-types";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
@@ -85,7 +89,7 @@ export function ChatQuestions({
 }): React.JSX.Element {
   const spaceScope = useStore((state) => {
     const session = sessionById(state.sessions, sessionId);
-    return session && isSpaceConversation(session) ? (session.space_id ?? null) : null;
+    return session && isSpaceConversation(session) ? spaceIdOf(session.space) : null;
   });
   const quiet = useStore((state) => isOnboardingChat(sessionById(state.sessions, sessionId)));
   const {
@@ -94,7 +98,11 @@ export function ChatQuestions({
     initialRead: questionsRead,
     retry: retryQuestions
   } = useQuestionScope(
-    spaceScope ? { space_id: spaceScope, state: "all" } : { session_id: sessionId, state: "all" }
+    questionOptions(
+      spaceScope
+        ? { space_id: spaceScope, state: RUN_QUESTION_STATE.all }
+        : { session_id: sessionId, state: RUN_QUESTION_STATE.all }
+    )
   );
   const { page, phase, retry } = useTaskPage({ sessionId });
   const questionsHeld = useHeldForOutage({
@@ -283,7 +291,9 @@ function AskTimeline({
     useShallow((state) =>
       foreign.map((question) => {
         const task = question.context.task;
-        return task === null ? "" : taskTitle(state.tasks.get(task.item_id)?.text ?? "");
+        return task.kind === RUN_TASK_BINDING.task
+          ? taskTitle(state.tasks.get(task.item_id)?.text ?? "")
+          : "";
       })
     )
   );
@@ -345,7 +355,8 @@ export function AnsweredAsk({ id }: { id: string }): React.JSX.Element | null {
       ? undefined
       : work?.drawn.find((item) => item.question.question_id === questionId)
   );
-  const taskId = drawn?.question.context.task?.item_id;
+  const boundTask = drawn?.question.context.task;
+  const taskId = boundTask?.kind === RUN_TASK_BINDING.task ? boundTask.item_id : undefined;
   const task = useChatWork((work) =>
     taskId === undefined ? undefined : work?.page?.items.find((item) => item.item_id === taskId)
   );
@@ -366,7 +377,7 @@ export function ForeignSource({ question }: { question: Question }): React.JSX.E
   const chatRef = useStore((state) => foreignSourceRef(state, question));
   const task = question.context.task;
   let destination: AppDestinationRef | undefined;
-  if (task !== null) destination = { kind: "task", item_id: task.item_id };
+  if (task.kind === RUN_TASK_BINDING.task) destination = { kind: "task", item_id: task.item_id };
   else if (chatRef !== undefined) destination = { kind: "session", session_ref: chatRef };
   if (destination === undefined) return <>{name}</>;
   return <DestinationLink destinationRef={destination}>{name}</DestinationLink>;
@@ -388,12 +399,17 @@ function foreignOrigin(question: Question): string {
     : question.session_id;
 }
 
+const nameTextOf = (session: { readonly name: SessionName } | undefined): string | undefined =>
+  session === undefined ? undefined : (nameText(session.name) ?? undefined);
+
 function foreignSourceName(state: State, question: Question): string {
   const origin = foreignOrigin(question);
   const named = (name: string | null | undefined) => (name?.trim() ? name.trim() : undefined);
   return (
-    named(sessionById(state.sessions, origin)?.name) ??
-    named(question.source_title) ??
+    named(nameTextOf(sessionById(state.sessions, origin))) ??
+    named(
+      question.source_title.kind === QUESTION_PART.present ? question.source_title.title : undefined
+    ) ??
     named(
       Object.values(state.backgroundAgents.rows).find((agent) => agent.childSessionId === origin)
         ?.command

@@ -4,7 +4,9 @@ const { TAB_OWNER } = require("./browser-tab-values.cjs");
 /** @typedef {import("./browser-tab.cjs").BrowserTab} BrowserTab */
 /** @typedef {Pick<import("./browser-tool-host.cjs").BrowserToolManager, "requireTab" | "hasSessionTab" | "listTabs">} SessionTabs */
 
-/** @param {BrowserTab} tab */
+/** @typedef {{ guest: Pick<import("electron").WebContents, "getURL"> | null }} TabAddress */
+
+/** @param {TabAddress} tab */
 function tabOrigin(tab) {
   try {
     return new URL(tab.guest?.getURL() ?? "").origin;

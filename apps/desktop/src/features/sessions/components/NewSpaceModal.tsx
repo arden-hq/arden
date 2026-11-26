@@ -1,3 +1,4 @@
+import { SPACE_INSTRUCTIONS_INPUT } from "@arden-hq/protocol/spaces";
 import { useId, useState } from "react";
 import { useMutationState } from "@/hooks/useMutationState";
 import { createSpaceApi } from "@/api/sessions";
@@ -38,7 +39,13 @@ export function NewSpaceModal({
     const instructions = about.trim() || null;
     await run(
       async () => {
-        const space = await createSpaceApi({ name: trimmed, instructions });
+        const space = await createSpaceApi({
+          name: trimmed,
+          instructions:
+            instructions === null
+              ? { kind: SPACE_INSTRUCTIONS_INPUT.unwritten }
+              : { kind: SPACE_INSTRUCTIONS_INPUT.written, text: instructions }
+        });
         upsertSpaceRecord(space);
         void fetchSpacesOverview();
         setName("");

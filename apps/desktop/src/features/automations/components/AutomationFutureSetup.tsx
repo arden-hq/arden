@@ -1,3 +1,4 @@
+import { spaceIdOf } from "@arden-hq/protocol/sessions";
 import { sessionById } from "@/stores/session-sets";
 import { useState, type JSX } from "react";
 import type { AutomationChatChoice } from "@arden-hq/protocol/automations";
@@ -34,8 +35,11 @@ export function AutomationChatRow({
       ? (sessionById(sessions, choice.session_id) ?? null)
       : null;
   const spaceOf = (session: SessionListItem): string | undefined =>
-    chatSpaceName(chatName(session), session.space_id ? spaceNames[session.space_id] : undefined) ??
-    undefined;
+    chatSpaceName(chatName(session), spaceNameOf(session)) ?? undefined;
+  const spaceNameOf = (session: SessionListItem): string | undefined => {
+    const spaceId = spaceIdOf(session.space);
+    return spaceId === null ? undefined : spaceNames[spaceId];
+  };
   const needle = query.trim().toLocaleLowerCase();
   const chats = sessions
     .filter(

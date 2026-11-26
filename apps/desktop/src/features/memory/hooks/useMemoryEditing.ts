@@ -1,3 +1,4 @@
+import { WIKI_CONFLICT_CURRENT } from "@arden-hq/protocol/wiki";
 import type { ValueTable } from "@/lib/valueTable";
 import { useCallback, useMemo, useRef, useState, type RefObject } from "react";
 import { useShortcut } from "@/lib/shell/shortcutLayer";
@@ -108,8 +109,8 @@ function conflictFromDrift(
 
 function editConflict(reason: unknown): MemoryConflict | null {
   const conflict = wikiRevisionConflict(reason);
-  if (conflict?.currentVersion === undefined || conflict.currentContent === undefined) return null;
-  return { currentRevision: conflict.currentVersion, currentContent: conflict.currentContent };
+  if (conflict === null || conflict.current.kind !== WIKI_CONFLICT_CURRENT.page) return null;
+  return { currentRevision: conflict.current.version, currentContent: conflict.current.content };
 }
 
 const INTERACTIVE_SELECTOR = [

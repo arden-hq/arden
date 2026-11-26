@@ -1,3 +1,4 @@
+import { INBOX_FAILURE_ORIGIN } from "@/lib/protocolValues/states";
 import type { InboxItem, InboxView } from "@arden-hq/protocol/inbox";
 import { INBOX_ITEM_SOURCE } from "@/lib/protocolValues/inbox";
 
@@ -9,7 +10,9 @@ export function waitingItems(view: InboxView): InboxItem[] {
 
 function toldByRecord(item: InboxItem): boolean {
   return (
-    item.source === INBOX_ITEM_SOURCE.failure && item.workflow_ref == null && item.run_count > 0
+    item.source === INBOX_ITEM_SOURCE.failure &&
+    item.origin.kind !== INBOX_FAILURE_ORIGIN.workflow &&
+    item.run_count > 0
   );
 }
 

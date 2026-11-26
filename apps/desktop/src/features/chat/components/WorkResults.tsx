@@ -3,7 +3,6 @@ import { DoneActionCards } from "@/components/domain/DoneActionCards";
 import { InlineError } from "@/components/ui/InlineError";
 import { doneActionOf } from "@/domain/approval/doneAction";
 import type { ActivityItem } from "@/stores";
-import { TOOL_OUTCOME_STATUS } from "@/lib/protocolValues/chat";
 
 export function WorkResults({
   items,
@@ -37,8 +36,5 @@ export function WorkResults({
 }
 
 function resultMissing(item: ActivityItem): boolean {
-  return (
-    (item.error === true && item.result == null) ||
-    item.outcome?.status === TOOL_OUTCOME_STATUS.uncertain
-  );
+  return item.error === true && item.result == null;
 }

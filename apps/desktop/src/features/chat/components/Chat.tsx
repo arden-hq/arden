@@ -2,7 +2,7 @@ import { useRef, type ReactNode } from "react";
 import { selectSettledSession, sessionById } from "@/stores/session-sets";
 import { useStore } from "@/stores";
 import { resolveChatHeader } from "@/features/chat/lib/header";
-import { navigateToSession } from "@/actions/navigation";
+import { navigateToSession, navigateToSpace } from "@/actions/navigation";
 import { navigateToAutomations } from "@/actions/navigation";
 import { openTaskPeek } from "@/stores/tasks";
 import { Messages } from "@/features/chat/components/Messages";
@@ -94,6 +94,8 @@ function ChatHeader({ actions, title }: { actions?: ReactNode; title?: string | 
         return navigateToAutomations(owner.id);
       case SESSION_OWNER_KIND.session:
         return navigateToSession(owner.id);
+      case SESSION_OWNER_KIND.space:
+        return navigateToSpace(owner.id);
     }
   };
 

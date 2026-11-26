@@ -1,3 +1,4 @@
+import { runApprovalPresentation } from "@/domain/approval/approvalFields";
 import { RailList } from "@/components/layout/RailList";
 import { RailContent } from "@/components/layout/RailPlace";
 import { Section } from "@/components/layout/Layout";
@@ -127,7 +128,7 @@ export function InboxPeek({
           approvals={groups.flatMap((group) =>
             group.items.flatMap((item) =>
               item.source === INBOX_ITEM_SOURCE.approval
-                ? [{ toolName: item.tool_name, presentation: item.presentation }]
+                ? [{ toolName: item.tool_name, presentation: runApprovalPresentation(item) }]
                 : []
             )
           )}

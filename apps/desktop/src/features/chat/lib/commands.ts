@@ -1,3 +1,5 @@
+import { SKILL_PLACE } from "@arden-hq/protocol/skills";
+import { nameText } from "@arden-hq/protocol/sessions";
 import { type EntityReference, ENTITY_REFERENCE_KIND } from "@/lib/navigation/entityReferences";
 import { useMemo } from "react";
 
@@ -28,7 +30,7 @@ export function useChatTargetList(query: string): CommandEntry[] {
   return useMemo(
     () =>
       filterChatTargets(sessions, query, currentSessionId).map((session) => ({
-        name: (session.name ?? "").trim() || "untitled chat",
+        name: (nameText(session.name) ?? "").trim() || "untitled chat",
         description: formatRelativePast(session.last_activity),
         kind: "chat" as const,
         session
@@ -46,7 +48,10 @@ export function useCommandList(): CommandEntry[] {
       kind: "builtin" as const
     }));
     const skillEntries: CommandEntry[] = skills
-      .filter((skill) => skill.enabled && (!skill.builtin || skill.invocable === true))
+      .filter(
+        (skill) =>
+          skill.enabled && (skill.place.kind !== SKILL_PLACE.builtin || skill.place.invocable)
+      )
       .map((skill) => ({
         name: skill.name,
         description: skill.description,

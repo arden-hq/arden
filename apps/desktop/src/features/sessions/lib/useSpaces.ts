@@ -1,3 +1,5 @@
+import { SPACE_ASK } from "@arden-hq/protocol/views";
+import { activeRunId, SESSION_RUN, spaceIdOf } from "@arden-hq/protocol/sessions";
 import type { ValueTable } from "@/lib/valueTable";
 import { after, type Cancel } from "@/lib/dom/schedule";
 import { useMemo, useRef, useState } from "react";
@@ -75,7 +77,8 @@ function waitingSessionIds(
 }
 
 function beatOf(row: SessionListItem | undefined): RunEndBeat | undefined {
-  switch (row?.run_status) {
+  if (row === undefined || row.run.kind === SESSION_RUN.none) return RUN_END_BEAT.none;
+  switch (row.run.status) {
     case RUNTIME_RUN_STATUS.completed:
       return RUN_END_BEAT.finished;
     case RUNTIME_RUN_STATUS.error:
@@ -85,8 +88,6 @@ function beatOf(row: SessionListItem | undefined): RunEndBeat | undefined {
       return undefined;
     case RUNTIME_RUN_STATUS.interrupted:
     case RUNTIME_RUN_STATUS.cancelled:
-    case null:
-    case undefined:
       return RUN_END_BEAT.none;
   }
 }
@@ -111,32 +112,35 @@ export function useSpaces(): readonly SpaceItem[] {
     const index = indexSpaceSessions(sessions, chatWorkingIds, unreadIds);
     const current = sessionById(sessions, currentSessionId);
     const runningSession = sessionById(sessions, foregroundSessionId);
-    const rosterRunId = runningSession?.is_active ? (runningSession.active_run_id ?? null) : null;
+    const rosterRunId = runningSession === undefined ? null : activeRunId(runningSession.run);
     const visibleRunId = foregroundBusy ? foregroundRunId : rosterRunId;
     const foregroundSpace =
       runningSession &&
-      !isSystemRun(runningSession) &&
+      !isSystemRun(runningSession.presentation) &&
       (foregroundBusy || chatWorkingIds.has(runningSession.session_id))
-        ? runningSession.space_id
+        ? (spaceIdOf(runningSession.space) ?? undefined)
         : undefined;
-    const openKey = atPanel ? undefined : (current?.space_id ?? openSpaceKey ?? undefined);
+    const currentSpaceId = current === undefined ? null : spaceIdOf(current.space);
+    const openKey = atPanel ? undefined : (currentSpaceId ?? openSpaceKey ?? undefined);
     const waiting = waitingSessionIds(sessions, asks.all, approvals, foregroundApprovals);
     const blockedSpaces = new Set<string>();
-    for (const row of sessions)
+    for (const row of sessions) {
+      const rowSpaceId = spaceIdOf(row.space);
       if (
-        row.space_id &&
+        rowSpaceId !== null &&
         chatWorkingIds.has(row.session_id) &&
-        !isSystemRun(row) &&
+        !isSystemRun(row.presentation) &&
         waiting.has(row.session_id)
       )
-        blockedSpaces.add(row.space_id);
+        blockedSpaces.add(rowSpaceId);
+    }
     if (foregroundSpace && foregroundSessionId && waiting.has(foregroundSessionId))
       blockedSpaces.add(foregroundSpace);
     return (overview?.spaces ?? []).map((space) => {
       const activity = index.get(space.key);
       const chat = activity?.workingChat;
       const foreground = foregroundSpace === space.key;
-      const listedRunId = chat?.is_active ? (chat.active_run_id ?? null) : null;
+      const listedRunId = chat === undefined ? null : activeRunId(chat.run);
       const { tone, ask } = spaceState({
         reviewing: space.live,
         working: foreground || activity?.working === true,
@@ -144,7 +148,7 @@ export function useSpaces(): readonly SpaceItem[] {
       });
       return {
         space,
-        ask: ask?.text,
+        ask: ask.kind === SPACE_ASK.waiting ? ask.text : undefined,
         workingSessionId: foreground ? foregroundSessionId : (chat?.session_id ?? null),
         workingRunId: foreground ? visibleRunId : listedRunId,
         state: spaceMarkState({

@@ -1,3 +1,4 @@
+import { LAST_LINE, SPACE_UNSEEN } from "@arden-hq/protocol/spaces";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import { useWorkingStripText } from "@/stores/working-strip-text";
 import type { SpaceItem } from "@/features/sessions/lib/useSpaces";
@@ -16,7 +17,9 @@ export function SpaceDetail({
     runId: workingRunId,
     observeProgress: false
   });
-  const idle = ask ?? space.last_line ?? space.unseen?.line ?? null;
+  const unseenLine = space.unseen.kind === SPACE_UNSEEN.unseen ? space.unseen.line : null;
+  const lastLine = space.last_line.kind === LAST_LINE.line ? space.last_line.text : null;
+  const idle = ask ?? lastLine ?? unseenLine;
   const label = working ? (text ?? readout.text) : idle;
   if (!label) return null;
   return (

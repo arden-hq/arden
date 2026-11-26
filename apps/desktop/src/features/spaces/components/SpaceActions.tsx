@@ -13,6 +13,7 @@ import { Plus } from "@/components/icons";
 import { Disclosure } from "@/components/ui/Disclosure";
 import { ICON } from "@/lib/theme/icons";
 import { STATE_LABEL, stateOf, WORK_STATE } from "@/domain/work/workState";
+import { RUN_PAGE, RUN_QUESTION_FILTER, RUN_QUESTION_STATE } from "@arden-hq/protocol/runs";
 import { useQuestionScope } from "@/stores/questions";
 import { useHeldForOutage } from "@/lib/desktop/serviceScreen";
 import { useStore } from "@/stores";
@@ -48,7 +49,11 @@ export function SpaceHomeStatus({
   refreshFailed: boolean;
   onRetry: () => void;
 }): React.JSX.Element | null {
-  const { phase, retry } = useQuestionScope({ space_id: spaceKey });
+  const { phase, retry } = useQuestionScope({
+    filter: { kind: RUN_QUESTION_FILTER.space, space_id: spaceKey },
+    state: RUN_QUESTION_STATE.actionable,
+    page: { kind: RUN_PAGE.first }
+  });
   const spaceHeld = useHeldForOutage({ failed: coldFailure || refreshFailed, retry: onRetry });
   const questionsHeld = useHeldForOutage({ failed: phase === LOAD_PHASE.error, retry });
 

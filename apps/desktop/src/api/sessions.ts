@@ -9,6 +9,13 @@ import {
 } from "@arden-hq/protocol/spaces";
 import {
   isSessionEndConflict,
+  RUNNING_WORK,
+  SESSION_LIST_NEXT,
+  AGENT_WORKSPACE,
+  SESSION_SPACE,
+  SESSION_SUMMARY,
+  SESSION_LIST_FILTER,
+  SESSION_LIST_PAGE,
   sessionDecoders,
   sessionRequests,
   sessionRoutes,
@@ -19,13 +26,22 @@ import {
   type ChatFindResponse,
   type ChatSearchResponse,
   type CreateSessionRequest,
+  type RevertSessionRequest,
+  type SessionChatModel,
+  type SessionListResponse,
+  type SessionSpace,
+  type SessionTarget,
   type CreateSessionResponse,
   type HandCaptureRequest,
   type HandCaptureResponse,
   type SessionTriageAction,
   type SessionTriageDecision,
   type SessionListCursor,
+  type ListedSession,
+  type SessionListFilter,
   type SessionListOptions,
+  type SessionListScope,
+  type SessionListSort,
   type SessionExportFormat,
   type SessionExportResponse,
   type StartOnboardingResponse
@@ -36,18 +52,70 @@ import { SESSION_TYPE } from "@/lib/protocolValues/sessions";
 
 export const SESSION_PAGE_SIZE = 100;
 
+function isListedSession(session: SessionListItem): session is ListedSession {
+  return "summary" in session && "agent_workspace" in session;
+}
+
+export function summaryTextOf(session: SessionListItem): string | undefined {
+  if (!isListedSession(session)) return undefined;
+  return session.summary.kind === SESSION_SUMMARY.summary ? session.summary.text : undefined;
+}
+
+export function agentWorkspaceOf(session: SessionListItem): string | undefined {
+  if (!isListedSession(session)) return undefined;
+  return session.agent_workspace.kind === AGENT_WORKSPACE.workspace
+    ? session.agent_workspace.path
+    : undefined;
+}
+
+export function sessionSpaceOf(spaceId: string | null): SessionSpace {
+  return spaceId === null
+    ? { kind: SESSION_SPACE.none }
+    : { kind: SESSION_SPACE.space, space_id: spaceId };
+}
+
 export const SESSION_FIRST_PAGE_SIZE = 64;
 
 export interface SessionPage {
   readonly sessions: SessionListItem[];
-  readonly nextCursor: SessionListCursor | null;
+  readonly next: SessionListResponse["next"];
 }
 
-export async function listSessionsPageApi(options: SessionListOptions): Promise<SessionPage> {
-  const response = await apiDecoded(sessionRoutes.list(options), sessionDecoders.listResponse);
+export interface SessionQuery {
+  readonly scope: SessionListScope;
+  readonly limit: number;
+  readonly sort?: SessionListSort;
+  readonly live?: boolean;
+  readonly filter?: SessionListFilter;
+  readonly cursor?: SessionListCursor | null;
+}
+
+function sessionListOptions(query: SessionQuery): SessionListOptions {
+  return {
+    scope: query.scope,
+    live: query.live ?? false,
+    limit: query.limit,
+    sort: query.sort ?? "activity",
+    filter: query.filter ?? { kind: SESSION_LIST_FILTER.all },
+    page:
+      query.cursor === undefined || query.cursor === null
+        ? { kind: SESSION_LIST_PAGE.first }
+        : { kind: SESSION_LIST_PAGE.after, cursor: query.cursor }
+  };
+}
+
+export function nextCursorOf(next: SessionPage["next"]): SessionListCursor | null {
+  return next.kind === SESSION_LIST_NEXT.more ? next.cursor : null;
+}
+
+export async function listSessionsPageApi(query: SessionQuery): Promise<SessionPage> {
+  const response = await apiDecoded(
+    sessionRoutes.list(sessionListOptions(query)),
+    sessionDecoders.listResponse
+  );
   return {
     sessions: [...response.sessions],
-    nextCursor: response.next_cursor
+    next: response.next
   };
 }
 
@@ -65,14 +133,14 @@ export function splitSessionCollections(sessions: readonly SessionListItem[]): S
 
 export async function listRecentPrimarySessionsApi(limit: number): Promise<SessionListItem[]> {
   const response = await apiDecoded(
-    sessionRoutes.list({ limit, scope: "primary" }),
+    sessionRoutes.list(sessionListOptions({ limit, scope: "primary" })),
     sessionDecoders.listResponse
   );
   return [...response.sessions];
 }
 
 export async function createSessionApi(
-  input: CreateSessionRequest = {}
+  input: CreateSessionRequest
 ): Promise<CreateSessionResponse> {
   return apiDecoded(sessionRoutes.collection, sessionDecoders.createResponse, {
     method: "POST",
@@ -87,30 +155,27 @@ export async function renameSessionApi(sessionId: string, name: string): Promise
   });
 }
 
-export async function setSessionModelApi(sessionId: string, model: string | null): Promise<void> {
+export async function setSessionModelApi(
+  sessionId: string,
+  model: SessionChatModel
+): Promise<void> {
   await apiDecoded(sessionRoutes.model(sessionId), sessionDecoders.modelResponse, {
     method: "PUT",
     body: sessionRequests.setModel(model)
   });
 }
 
-export async function clearSessionApi(sessionId: string): Promise<void> {
+export async function clearSessionApi(target: SessionTarget): Promise<void> {
   await apiDecoded(sessionRoutes.clear, sessionDecoders.clearResponse, {
     method: "POST",
-    body: sessionRequests.clear(sessionId)
+    body: sessionRequests.clear(target)
   });
 }
 
-export async function revertSessionApi(
-  sessionId: string,
-  input: { turns: number } | { messageId: string }
-): Promise<void> {
+export async function revertSessionApi(input: RevertSessionRequest): Promise<void> {
   await apiDecoded(sessionRoutes.revert, sessionDecoders.revertResponse, {
     method: "POST",
-    body: sessionRequests.revert({
-      session_id: sessionId,
-      ...("turns" in input ? { turns: input.turns } : { message_id: input.messageId })
-    })
+    body: sessionRequests.revert(input)
   });
 }
 
@@ -145,13 +210,10 @@ export function busySpaceChatsOf(error: unknown): SpaceEndConflict["chats"] | un
   return error.data.chats;
 }
 
-export async function moveSessionToSpaceApi(
-  sessionId: string,
-  spaceId: string | null
-): Promise<void> {
+export async function moveSessionToSpaceApi(sessionId: string, space: SessionSpace): Promise<void> {
   await apiDecoded(sessionRoutes.moveToSpace(sessionId), sessionDecoders.moved, {
     method: "POST",
-    body: sessionRequests.moveToSpace(spaceId)
+    body: sessionRequests.moveToSpace(space)
   });
 }
 
@@ -208,7 +270,7 @@ export async function archiveSessionApi(
 export function runningWorkOf(error: unknown): ChatRunningWork | undefined {
   if (!isApiStatus(error, 409)) return undefined;
   if (!isSessionEndConflict(error.data)) return undefined;
-  return error.data.running ?? undefined;
+  return error.data.running.kind === RUNNING_WORK.running ? error.data.running.work : undefined;
 }
 
 export type { ArchivedSession };
@@ -247,10 +309,7 @@ export function branchSessionApi(
 ): Promise<BranchSessionResponse> {
   return apiDecoded(sessionRoutes.branch(sessionId), sessionDecoders.branchResponse, {
     method: "POST",
-    body: sessionRequests.branch({
-      ...payload,
-      request_id: payload.request_id ?? crypto.randomUUID()
-    })
+    body: sessionRequests.branch(payload)
   });
 }
 

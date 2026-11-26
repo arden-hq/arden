@@ -1,7 +1,7 @@
-import type { GmailSendReceipt } from "@arden-hq/protocol/chat";
+import { GMAIL_SEND, type GmailSendReceipt } from "@arden-hq/protocol/chat";
 import { gmailThreadUrl as threadUrl, gmailViewUrl } from "@arden-hq/protocol/google";
 import { isRecord } from "@arden-hq/std/json";
-import type { ToolResultEvent } from "@/stores/tool-result-event";
+import { toolDataOf, type ToolResult } from "@/stores/tool-result-event";
 import { toolDisplay } from "@/domain/tool-display";
 
 export interface MailSendProof {
@@ -10,19 +10,18 @@ export interface MailSendProof {
 }
 
 export function mailSendProofFromToolResult(
-  event: Pick<ToolResultEvent, "name" | "is_error" | "gmail_send_receipt" | "data">
+  event: Pick<ToolResult, "name" | "is_error" | "gmail_send" | "data">
 ): MailSendProof | undefined {
   if (
     toolDisplay(event.name).mail === undefined ||
     event.is_error !== false ||
-    event.gmail_send_receipt === undefined
+    event.gmail_send.kind !== GMAIL_SEND.confirmed
   )
     return undefined;
+  const data = toolDataOf(event.data);
   const accountRef =
-    isRecord(event.data) && typeof event.data.account_ref === "string"
-      ? event.data.account_ref
-      : null;
-  return { receipt: event.gmail_send_receipt, accountRef };
+    isRecord(data) && typeof data.account_ref === "string" ? data.account_ref : null;
+  return { receipt: event.gmail_send.receipt, accountRef };
 }
 
 export interface MailDraftSaved {
@@ -30,15 +29,15 @@ export interface MailDraftSaved {
 }
 
 export function mailDraftFromToolResult(
-  event: Pick<ToolResultEvent, "name" | "is_error" | "data">
+  event: Pick<ToolResult, "name" | "is_error" | "data">
 ): MailDraftSaved | undefined {
   if (
     toolDisplay(event.name).mail === undefined ||
     event.is_error !== false ||
-    !isRecord(event.data)
+    !isRecord(toolDataOf(event.data))
   )
     return undefined;
-  const draft = event.data.gmail_draft;
+  const draft = toolDataOf(event.data)?.gmail_draft;
   if (!isRecord(draft) || typeof draft.account !== "string" || typeof draft.draft_id !== "string")
     return undefined;
   return { account: draft.account };

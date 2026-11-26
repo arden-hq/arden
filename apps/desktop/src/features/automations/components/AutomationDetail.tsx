@@ -1,3 +1,4 @@
+import { AUTOMATION_KIND, PENDING_APPROVALS_KIND } from "@/domain/automation/automationKinds";
 import { useMemo, useState } from "react";
 import {
   DetailCrumb,
@@ -30,11 +31,16 @@ import {
   followsChatModel,
   formFromPreset
 } from "@/features/automations/lib/schedule";
+import { triggerSummary } from "@/domain/automation/triggerSchedule";
+import { automationChatId, originAutomationId } from "@/domain/automation/automationFilters";
 import {
-  isRuntimeTriggerType,
-  runtimeTriggersOnly,
-  triggerSummary
-} from "@/domain/automation/triggerSchedule";
+  lastRunAt,
+  manualRunAllowed,
+  nextRunAt,
+  runningSince,
+  waitingOn
+} from "@/domain/automation/automationFacts";
+import { runChatSessionId } from "@/features/automations/lib/runFacts";
 import {
   useAutomationForm,
   type DetailSeed,
@@ -113,7 +119,7 @@ export function AutomationDetail({
   const automation = seed.kind === DETAIL_SEED_KIND.existing ? seed.automation : null;
   const foldKey = automation?.task_id ?? "new";
   const builtin = Boolean(automation?.builtin);
-  const system = automation?.system ?? null;
+  const system = automation?.kind === AUTOMATION_KIND.system ? automation.settings : null;
   const openRunChat = system === null ? onOpenRunChannel : undefined;
   const sessions = useStore((state) => state.sessions);
   const spaceRecords = useStore((state) => state.spaces.recordsById);
@@ -127,7 +133,10 @@ export function AutomationDetail({
     [sessions]
   );
   const summarize = (run: AutomationRun): string =>
-    runSummary(run, run.chat_session_id !== null && awaitingConnection.has(run.chat_session_id));
+    runSummary(
+      run,
+      runChatSessionId(run) !== null && awaitingConnection.has(runChatSessionId(run) ?? "")
+    );
 
   const {
     form,
@@ -149,21 +158,18 @@ export function AutomationDetail({
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const taskId = automation?.task_id ?? null;
   const pendingApprovals = automation?.pending_approvals;
-  const running = automation?.running_since != null;
-  const waiting = automation?.waiting_on != null;
-  const scheduleSupported = runtimeTriggersOnly(form.schedule);
-  const valid = form.prompt.trim().length > 0 && scheduleSupported;
+  const running = automation !== null && runningSince(automation) !== null;
+  const waiting = automation !== null && waitingOn(automation) !== null;
+  const dueAt = automation === null ? null : nextRunAt(automation);
+  const valid = form.prompt.trim().length > 0;
   const unsaved = dirty && !saving;
-  const templates = TEMPLATES.filter((template) =>
-    template.payload.triggers.every((trigger) => isRuntimeTriggerType(trigger.type))
-  );
   const spaceNames = useMemo(
     () =>
       Object.fromEntries(Object.values(spaceRecords).map((space) => [space.space_id, space.name])),
     [spaceRecords]
   );
   const channel = automation
-    ? (sessions.find((session) => session.origin_automation_id === automation.task_id) ?? null)
+    ? (sessions.find((session) => originAutomationId(session) === automation.task_id) ?? null)
     : null;
   const setup = form.setup;
   const yourChatId =
@@ -187,8 +193,8 @@ export function AutomationDetail({
     retry: retryLedger
   } = useAutomationLedger(
     taskId,
-    automation?.last_run_at ?? null,
-    automation?.running_since ?? null
+    automation === null ? null : lastRunAt(automation),
+    automation === null ? null : runningSince(automation)
   );
   const ledgerKey = ledgerKeyOf({ runs, runsError, ledger });
   useMirror(runs, (read) => onRunsRead?.(read), { restartOn: [onRunsRead] });
@@ -200,7 +206,10 @@ export function AutomationDetail({
   });
 
   const liveRun = runs?.find((row) => row.status === AUTOMATION_RUN_STATUS.running) ?? null;
-  const stopTarget = stopTargetOf(liveRun, automation?.chat?.session_id);
+  const stopTarget = stopTargetOf(
+    liveRun,
+    automation === null ? null : automationChatId(automation)
+  );
   const [stopSent, setStopSent] = useState(false);
   if (runningChanged && !running) setStopSent(false);
   const canStop = running && !waiting && mutable && stopTarget !== null;
@@ -211,7 +220,7 @@ export function AutomationDetail({
   const stopping = stopSent || busy === BUSY_ACTION.stop;
   const runLabel = runButtonLabel({
     state: runVisualState,
-    waitingOn: automation?.waiting_on ?? null,
+    waitingOn: automation === null ? null : waitingOn(automation),
     canStop,
     stopping
   });
@@ -295,7 +304,7 @@ export function AutomationDetail({
     (seed.kind === DETAIL_SEED_KIND.draft
       ? "Choose instructions and a trigger."
       : pendingDescription);
-  const trigger = triggerSummary(form.schedule, automation?.next_run_at);
+  const trigger = triggerSummary(form.schedule, dueAt);
   const planHold = useAutomationPlanHold(automation?.task_id ?? null);
   const timing = automation ? automationTimingStatus(automation, trigger, planHold) : null;
 
@@ -327,7 +336,7 @@ export function AutomationDetail({
               pauseLabel={pauseLabel}
               pauseDisabled={!mutable || Boolean(busy) || unsaved}
               onToggle={() => void toggle()}
-              showRun={automation?.manual_run === true || canStop}
+              showRun={(automation !== null && manualRunAllowed(automation)) || canStop}
               runPrimary={!unsaved}
               runDisabled={
                 canStop
@@ -359,7 +368,9 @@ export function AutomationDetail({
             </MetaText>
           )}
         </DetailIntro>
-        {pendingApprovals && <AutomationApprovalCallout pending={pendingApprovals} />}
+        {pendingApprovals?.kind === PENDING_APPROVALS_KIND.pending && (
+          <AutomationApprovalCallout pending={pendingApprovals} />
+        )}
         {(system === null || system.settable.includes("prompt")) && (
           <AutomationInstructions
             key={`${foldKey}:instructions`}
@@ -375,7 +386,7 @@ export function AutomationDetail({
         {system !== null && <DetailNote>{systemNote(system)}</DetailNote>}
         {seed.kind === DETAIL_SEED_KIND.draft && !form.prompt.trim() && (
           <AutomationTemplates
-            templates={templates}
+            templates={TEMPLATES}
             onPick={(template) => {
               clearMutationError();
               replaceForm(formFromPreset(template.payload));
@@ -432,7 +443,7 @@ export function AutomationDetail({
                   summarize={summarize}
                   onOpenRun={openRunDestination}
                   canOpenRunMenu={(run) =>
-                    Boolean(onOpenRun || (run.chat_session_id && openRunChat))
+                    Boolean(onOpenRun || (runChatSessionId(run) && openRunChat))
                   }
                   onOpenRunMenu={openRunContextMenu}
                 />

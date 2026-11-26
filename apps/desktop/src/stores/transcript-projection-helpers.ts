@@ -1,3 +1,4 @@
+import { RUN_FAILURE_TEXT } from "@arden-hq/protocol/chat";
 import { UI_ROLE } from "@/stores/message-types";
 import { runFailureText } from "@arden-hq/protocol/chat";
 import { LIVE_WORK_TAIL_ITEMS } from "@/stores/transcript-projection-types";
@@ -32,12 +33,12 @@ export function turnErrorRow(
   turnId: string,
   failure: { readonly code: string | null; readonly message: string }
 ): UiMessage {
-  const { text, detail } = runFailureText(failure.code ?? undefined, failure.message);
+  const failed = runFailureText(failure.code ?? undefined, failure.message);
   return errorRow({
     id: `error:${turnId}`,
     turnId,
-    content: text,
-    detail: detail ?? null
+    content: failed.text,
+    detail: failed.kind === RUN_FAILURE_TEXT.explained ? failed.detail : null
   });
 }
 

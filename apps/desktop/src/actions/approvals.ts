@@ -1,6 +1,19 @@
+import { presentationGrant } from "@/domain/approval/approvalFields";
 import { appendError } from "@/actions/_shared";
 import { GooglePermissionIssue } from "@/domain/approval/googleConsent";
 import type { JsonValue } from "@arden-hq/protocol";
+import {
+  APPROVED_AS,
+  ARGUMENT_EDITS,
+  DECISION_ASKED,
+  FOLDER_ATTACH,
+  GRANT_LIST,
+  RELAY_COMMAND,
+  STANDING_GRANT as PROTOCOL_STANDING_GRANT,
+  TOOL_DECISION,
+  type StandingGrant as ProtocolStandingGrant,
+  type ToolResultInput
+} from "@arden-hq/protocol/chat";
 import { getChatHistoryApi, submitToolResult } from "@/api/chat";
 import { answerHere } from "@/actions/decisions";
 import { ApiError } from "@/api/core";
@@ -58,6 +71,44 @@ function pendingDecisionAt(address: ApprovalAddress): ApprovalState | undefined 
   return other === undefined ? undefined : approvalFromRun(other);
 }
 
+function standingGrantInput(standing: StandingGrant): ProtocolStandingGrant {
+  if (standing === STANDING_GRANT.none) return { kind: PROTOCOL_STANDING_GRANT.once };
+  return {
+    kind: PROTOCOL_STANDING_GRANT.standing,
+    list: standing === STANDING_GRANT.everywhere ? GRANT_LIST.global : GRANT_LIST.cardDefault
+  };
+}
+
+function toolResultInput(
+  address: ApprovalAddress,
+  resolution: ApprovalResolution,
+  askedAt: string | null
+): ToolResultInput {
+  const grant = standingGrantInput(resolution.standing);
+  return {
+    runId: address.runId,
+    toolId: address.toolId,
+    result: resolution.feedback,
+    decision: resolution.approved
+      ? {
+          kind: TOOL_DECISION.approved,
+          grant,
+          folder: resolution.attachFolderToSpace ? FOLDER_ATTACH.attach : FOLDER_ATTACH.keep,
+          edits:
+            resolution.editedArguments === undefined
+              ? { kind: ARGUMENT_EDITS.asAsked }
+              : { kind: ARGUMENT_EDITS.edited, arguments: resolution.editedArguments },
+          as: resolution.alternative ?? APPROVED_AS.asAsked
+        }
+      : { kind: TOOL_DECISION.denied, grant },
+    asked:
+      askedAt === null
+        ? { kind: DECISION_ASKED.unstated }
+        : { kind: DECISION_ASKED.at, at: askedAt },
+    command: { kind: RELAY_COMMAND.none }
+  };
+}
+
 async function submitApprovalResolution(
   address: ApprovalAddress,
   resolution: ApprovalResolution
@@ -76,7 +127,7 @@ async function submitApprovalResolution(
   }
   if (resolution.approved && resolution.alternative === undefined) {
     await approveWhenGranted(
-      pending?.presentation?.needs_grant ?? resolution.need,
+      presentationGrant(pending?.presentation) ?? resolution.need,
       allowGoogleGrant
     );
   }
@@ -98,21 +149,7 @@ async function submitApprovalResolution(
   try {
     await answerHere(decision, async () => {
       try {
-        await submitToolResult({
-          run_id: address.runId,
-          tool_id: address.toolId,
-          result: resolution.feedback,
-          approved: resolution.approved,
-          grant_standing: resolution.standing !== STANDING_GRANT.none,
-          ...(resolution.standing === STANDING_GRANT.everywhere
-            ? { grant_list: "global" as const }
-            : {}),
-          ...(resolution.attachFolderToSpace ? { attach_folder_to_space: true } : {}),
-          ...(resolution.editedArguments === undefined
-            ? {}
-            : { edited_arguments: resolution.editedArguments }),
-          ...(resolution.alternative === undefined ? {} : { alternative: resolution.alternative })
-        });
+        await submitToolResult(toolResultInput(address, resolution, pending?.askedAt ?? null));
       } catch (error) {
         if (!(error instanceof ApiError) || !pending?.sessionId) throw error;
         const { runtime } = await getChatHistoryApi({ sessionId: pending.sessionId, limit: 1 });

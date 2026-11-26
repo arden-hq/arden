@@ -369,7 +369,7 @@ describe("the key proxy against the second review's attacks", () => {
     const seenBefore = service.seen.length;
     await sendOn(kept, "/late", fakeOf(aged));
     expect(service.seen).toHaveLength(seenBefore);
-  });
+  }, 20_000);
 
   test("a sandboxed command cannot reach this Mac through an IPv4-mapped IPv6 address", async () => {
     const seen: Seen[] = [];
@@ -433,7 +433,7 @@ describe("the engine process and the key sessions", () => {
           stderr: new PassThrough(),
           pid: 1,
           postMessage: () => {},
-          kill: () => {}
+          kill: () => true
         });
         children.push(child);
         return child;

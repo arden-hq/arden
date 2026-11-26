@@ -2,8 +2,28 @@ import { UI_ROLE } from "@/stores/message-types";
 import { compareOptionalIndex } from "@/lib/compareOptionalIndex";
 import { ROLE } from "@arden-hq/std/message-vocabulary";
 import { continuesArdenWork } from "@/domain/chat/chatGroups";
-import type { ServerEvent } from "@arden-hq/protocol";
-import type { HistoryMessage, HistoryToolCall, InteractionSender } from "@arden-hq/protocol/chat";
+import type { ChatEventFrame, ChatProjectionEvent } from "@arden-hq/protocol";
+import {
+  AGENT_RESULT_ROW,
+  AUTOMATION_ROW,
+  COMMUNICATION_ROW,
+  CONNECTION_ROW,
+  FORWARDED_FROM,
+  FROM_CHAT,
+  messageEnd,
+  QUESTION_ANSWER_ROW,
+  REASONING_ROW,
+  STEER_STAMP,
+  TEXT_PHASE,
+  TOOL_CALL_STARTED,
+  UPDATE_ROW,
+  type FromChat,
+  type HistoryMessage,
+  type HistoryToolCall,
+  type InteractionSender,
+  type OutputTextPhase
+} from "@arden-hq/protocol/chat";
+import { TODO_EXPLANATION, TODO_STATUS } from "@arden-hq/protocol/sessions/todos";
 import type { ActivityItem } from "@/stores/activity-types";
 import type { UiMessage } from "@/stores/message-types";
 import { createTranscriptTarget } from "@/stores/transcript-target";
@@ -48,8 +68,9 @@ export function rebuildTranscriptFromHistory(
   const draft = createTranscriptTarget();
   const target = draft.target;
   let projection = createInitialTranscriptProjectionState();
-  const apply = (event: ServerEvent): void => {
-    projection = applyTranscriptOutput(projection, { ...event, replay: true }, () => target).state;
+  let frame: ChatEventFrame = { session_id: "", seq: 0, timestamp: 0, replay: true };
+  const apply = (event: ChatProjectionEvent): void => {
+    projection = applyTranscriptOutput(projection, { ...event, ...frame }, () => target).state;
   };
   let turnOwner: UiMessage | null = null;
 
@@ -62,17 +83,22 @@ export function rebuildTranscriptFromHistory(
     };
     const stableId = msg.message_id;
     const stampedAt = msg.created_at ? Date.parse(msg.created_at) : 0;
-    const appliedAt = msg.applied_at ? Date.parse(msg.applied_at) : undefined;
+    const appliedAt =
+      msg.applied.kind === STEER_STAMP.stamped ? Date.parse(msg.applied.at) : undefined;
+    frame = { session_id: "", seq: msg.seq, timestamp: stampedAt, replay: true };
     const turnId = msg.turn_id;
     const turnIdentity = { turnId };
-    const replyTo = msg.reply_to?.map((quoted) => ({
-      messageId: quoted.message_id,
-      role: quoted.role,
-      content: quoted.content
-    }));
+    const replyTo =
+      msg.reply_to.length === 0
+        ? undefined
+        : msg.reply_to.map((quoted) => ({
+            messageId: quoted.message_id,
+            role: quoted.role,
+            content: quoted.content
+          }));
     draft.source({ ...source, ...turnIdentity, suppressEntryMotion: true });
 
-    if (msg.role === ROLE.assistant && msg.automation) {
+    if (msg.role === ROLE.assistant && msg.automation.kind === AUTOMATION_ROW.automation) {
       endActivity(target);
       projection.activeAssistantMessageId = null;
       const boundary = automationRow({
@@ -111,14 +137,28 @@ export function rebuildTranscriptFromHistory(
       const startsDurableTurn = msg.turn_id === msg.message_id;
       const sender = msg.role === ROLE.interaction ? senderOf(msg) : null;
       const questionAnswerId =
-        msg.role === ROLE.user ? (msg.question_answer?.question_id ?? null) : null;
+        msg.role === ROLE.user && msg.question_answer.kind === QUESTION_ANSWER_ROW.answer
+          ? msg.question_answer.question_id
+          : null;
+      const forwarded =
+        msg.forwarded_from.kind === FORWARDED_FROM.forwarded ? msg.forwarded_from : null;
+      const handedOver = msg.role === ROLE.interaction ? handedOverOf(msg.from_chat) : null;
+      const reported =
+        msg.role === ROLE.interaction && msg.agent_result.kind === AGENT_RESULT_ROW.report
+          ? msg.agent_result.result
+          : null;
+      const answeredConnection =
+        msg.role === ROLE.interaction && msg.connection.kind === CONNECTION_ROW.answered
+          ? msg.connection.arrival
+          : null;
+      const handedRef = handedOver === null ? undefined : handedOver.session_ref;
       const opensDisplayTurn =
         msg.role === ROLE.user ||
         startsDurableTurn ||
-        msg.from_chat !== undefined ||
-        msg.forwarded_from !== undefined ||
-        msg.connection !== undefined ||
-        isAgentInstruction(sender ?? undefined);
+        handedOver !== null ||
+        forwarded !== null ||
+        answeredConnection !== null ||
+        isAgentInstruction(sender ?? undefined, handedRef);
       if (opensDisplayTurn) {
         endActivity(target);
         projection.activeAssistantMessageId = null;
@@ -133,23 +173,27 @@ export function rebuildTranscriptFromHistory(
         startsTurn: startsDurableTurn,
         images:
           msg.role === ROLE.user
-            ? (msg.images ?? []).map((image) => ({
+            ? msg.images.map((image) => ({
                 mediaType: image.media_type,
                 data: image.data
               }))
             : [],
         sender
       };
+      const interactionAutomation =
+        msg.role === ROLE.interaction && msg.automation.kind === AUTOMATION_ROW.automation
+          ? msg.automation
+          : null;
       target.appendMessage(
-        msg.automation
+        interactionAutomation !== null
           ? automationRow({
               ...prompt,
-              content: msg.automation.prompt,
+              content: interactionAutomation.prompt,
               automation: {
-                taskId: msg.automation.task_id,
-                name: msg.automation.name,
-                prompt: msg.automation.prompt,
-                contextMode: msg.automation.context_mode
+                taskId: interactionAutomation.task_id,
+                name: interactionAutomation.name,
+                prompt: interactionAutomation.prompt,
+                contextMode: interactionAutomation.context_mode
               }
             })
           : userRow({
@@ -159,29 +203,35 @@ export function rebuildTranscriptFromHistory(
               continuesWork:
                 startsDurableTurn &&
                 continuesArdenWork({
-                  question_answer: msg.question_answer,
-                  agent_result: msg.agent_result,
+                  question_answer: questionAnswerId ?? undefined,
+                  agent_result: reported ?? undefined,
                   sender
                 }),
-              connection: msg.connection ?? null,
+              connection: answeredConnection,
               forwardedFrom:
-                msg.forwarded_from === undefined
+                forwarded === null
                   ? null
                   : {
-                      sessionId: msg.forwarded_from.session_id,
-                      sessionRef: msg.forwarded_from.session_ref,
-                      messageId: msg.forwarded_from.message_id
+                      sessionId: forwarded.session_id,
+                      sessionRef: forwarded.session_ref,
+                      messageId: forwarded.message_id
                     },
               fromChat:
-                msg.from_chat === undefined
+                handedOver === null
                   ? null
                   : {
-                      sessionId: msg.from_chat.session_id,
-                      sessionRef: msg.from_chat.session_ref
+                      sessionId: handedOver.session_id,
+                      sessionRef: handedOver.session_ref
                     },
-              agentResult: msg.agent_result ?? null,
-              communication: msg.communication ?? null,
-              update: msg.update ?? null
+              agentResult: reported,
+              communication:
+                msg.role === ROLE.interaction && msg.communication.kind === COMMUNICATION_ROW.letter
+                  ? msg.communication.envelope
+                  : null,
+              update:
+                msg.role === ROLE.interaction && msg.update.kind === UPDATE_ROW.update
+                  ? msg.update.update
+                  : null
             })
       );
       if (startsDurableTurn) turnOwner = stampedAt ? (target.messages.get(stableId) ?? null) : null;
@@ -209,17 +259,12 @@ export function rebuildTranscriptFromHistory(
         reasoningPartCount === 1
           ? `${stableId}-reasoning`
           : `${stableId}-reasoning-${reasoningPartCount}`;
-      apply({
-        type: "REASONING_MESSAGE_CONTENT",
-        message_id: id,
-        delta: text,
-        timestamp: stampedAt
-      });
+      apply({ type: "REASONING_MESSAGE_CONTENT", message_id: id, delta: text });
     };
     const appendText = (
       text: string,
       ownsStableId: boolean,
-      phase?: "commentary" | "final_answer",
+      phase?: OutputTextPhase,
       sourcePartIndex?: number
     ): void => {
       if (text.trim().length === 0) return;
@@ -227,8 +272,9 @@ export function rebuildTranscriptFromHistory(
       partSource(sourcePartIndex);
       const id = ownsStableId ? stableId : `${stableId}-text-${textPartCount}`;
       const quoted = ownsStableId ? replyTo : undefined;
-      apply({ type: "TEXT_MESSAGE_END", message_id: id, content: text, timestamp: stampedAt });
-      if (phase !== undefined) apply({ type: "TEXT_MESSAGE_PHASE", message_id: id, phase });
+      apply({ type: "TEXT_MESSAGE_END", message_id: id, ...messageEnd(text) });
+      if (phase !== undefined && phase !== TEXT_PHASE.unmarked)
+        apply({ type: "TEXT_MESSAGE_PHASE", message_id: id, phase });
       target.mutateMessage(id, {
         turn: stampedAt
           ? turnMeta({ startedAt: stampedAt, endedAt: stampedAt, durationMs: null })
@@ -246,34 +292,43 @@ export function rebuildTranscriptFromHistory(
             type: "todo_updated",
             run_id: options.activeRunId ?? "history",
             tool_call_id: call.id,
-            items: todo.items,
-            explanation: todo.explanation
+            items: todo.items.flatMap((item) =>
+              item.status === TODO_STATUS.cancelled
+                ? []
+                : [{ id: "", content: item.content, status: item.status }]
+            ),
+            explanation:
+              todo.explanation === null
+                ? { kind: TODO_EXPLANATION.none }
+                : { kind: TODO_EXPLANATION.given, text: todo.explanation }
           });
         return;
       }
-      const execution = call.execution ?? "runtime";
+      const execution = call.execution;
+      const startedAt = call.started.kind === TOOL_CALL_STARTED.at ? call.started.at : stampedAt;
+      frame = { ...frame, timestamp: startedAt };
       apply({
         type: "TOOL_CALL_START",
         tool_call_id: call.id,
         tool_call_name: call.name,
         execution,
-        timestamp: call.started_at ?? stampedAt,
-        ...(call.parent_id === undefined ? {} : { parent_id: call.parent_id }),
-        ...(call.display_name === undefined ? {} : { display_name: call.display_name }),
-        ...(call.display_title === undefined ? {} : { display_title: call.display_title }),
-        ...(call.kind === undefined ? {} : { kind: call.kind }),
-        ...(call.icon === undefined ? {} : { icon: call.icon }),
-        ...(call.noun === undefined ? {} : { noun: call.noun }),
-        ...(call.source === undefined ? {} : { source: call.source }),
-        ...(call.presentation === undefined ? {} : { presentation: call.presentation })
+        parent: call.parent,
+        display_name: call.display_name,
+        title: call.title,
+        kind: call.kind,
+        icon: call.icon,
+        noun: call.noun,
+        source: call.source,
+        presentation: call.presentation
       });
+      frame = { ...frame, timestamp: stampedAt };
       apply({ type: "TOOL_CALL_ARGS", tool_call_id: call.id, execution, delta: call.arguments });
       apply({ type: "TOOL_CALL_END", tool_call_id: call.id, execution });
       const result =
         execution === HISTORY_TOOL_CALL_EXECUTION.runtime
           ? (resultsById.get(call.id) ?? null)
           : null;
-      const resultEvent = historyCallResultEvent({ call, result });
+      const resultEvent = historyCallResultEvent({ call, result, frame });
       if (resultEvent !== undefined) {
         apply(resultEvent);
       } else if (options.waitingToolCallIds.has(call.id)) {
@@ -288,22 +343,21 @@ export function rebuildTranscriptFromHistory(
           sourceMessageId
         });
       target.mergeActivityItem(itemId, {
-        ...(msg.compact === true || result?.compact === true ? { compact: true } : {}),
-        ...(call.started_at === undefined ? { startedAt: null } : {})
+        ...(msg.compact || result?.compact === true ? { compact: true } : {}),
+        ...(call.started.kind === TOOL_CALL_STARTED.unrecorded ? { startedAt: null } : {})
       });
     };
 
+    if (msg.role !== ROLE.assistant) return;
     const outputParts = msg.output_parts;
-    if (outputParts !== undefined) {
+    if (outputParts.length > 0) {
       const toolCallsByKey = new Map(
-        (msg.tool_calls ?? []).flatMap((toolCall) =>
-          toolCall.execution === undefined
-            ? []
-            : [[`${toolCall.execution}:${toolCall.id}`, toolCall] as const]
-        )
+        msg.tool_calls.flatMap((toolCall) => [
+          [`${toolCall.execution}:${toolCall.id}`, toolCall] as const
+        ])
       );
-      const toolCallsById = new Map<string, NonNullable<HistoryMessage["tool_calls"]>>();
-      for (const toolCall of msg.tool_calls ?? []) {
+      const toolCallsById = new Map<string, HistoryToolCall[]>();
+      for (const toolCall of msg.tool_calls) {
         const matching = toolCallsById.get(toolCall.id) ?? [];
         toolCallsById.set(toolCall.id, [...matching, toolCall]);
       }
@@ -318,8 +372,8 @@ export function rebuildTranscriptFromHistory(
               : []
           )
         );
-        for (const toolCall of msg.tool_calls ?? []) {
-          if (!referenced.has(`${toolCall.execution ?? "runtime"}:${toolCall.id}`)) {
+        for (const toolCall of msg.tool_calls) {
+          if (!referenced.has(`${toolCall.execution}:${toolCall.id}`)) {
             console.warn(
               `[arden] history message ${stableId} carries tool call ${toolCall.id} with no output part; it will not render`
             );
@@ -347,11 +401,11 @@ export function rebuildTranscriptFromHistory(
       return;
     }
 
-    if (msg.reasoning_content) {
-      appendReasoning(msg.reasoning_content);
+    if (msg.reasoning.kind === REASONING_ROW.reasoned) {
+      appendReasoning(msg.reasoning.text);
     }
     if (msg.content) appendText(msg.content, true);
-    if (msg.tool_calls && msg.tool_calls.length > 0) {
+    if (msg.tool_calls.length > 0) {
       for (const toolCall of msg.tool_calls.filter((call) => isTodoToolName(call.name))) {
         appendToolCall(toolCall);
       }
@@ -426,14 +480,20 @@ function isBetween(row: SourcePosition, after: SourcePosition, before: SourcePos
   return comparePositions(after, row) < 0 && comparePositions(row, before) < 0;
 }
 
+function handedOverOf(
+  fromChat: FromChat
+): { readonly session_id: string; readonly session_ref: string } | null {
+  return fromChat.kind === FROM_CHAT.handedOver ? fromChat : null;
+}
+
 function senderOf(
   row: Extract<HistoryMessage, { role: typeof ROLE.interaction }>
 ): InteractionSender {
   const parties = {
     from: row.from,
-    ...(row.to === undefined ? {} : { to: row.to }),
-    ...(row.preview === undefined ? {} : { preview: row.preview }),
-    ...(row.caused_by === undefined ? {} : { caused_by: row.caused_by })
+    to: row.to,
+    preview: row.preview,
+    caused_by: row.caused_by
   };
   return row.kind === INTERACTION_KIND.completion
     ? { ...parties, kind: row.kind, outcome: row.outcome }

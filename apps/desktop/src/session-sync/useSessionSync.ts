@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react";
-import type { ServerEvent } from "@arden-hq/protocol";
+import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 import type { SessionDocumentContent } from "@/session-sync/documentTypes";
 import { acquireSessionSync, getSessionSync } from "@/session-sync/client";
 import { type SessionSyncState, SESSION_SYNC_STATE_PHASE } from "@/session-sync/stateMachineTypes";
@@ -8,7 +8,7 @@ export function useSessionSync({
   sessionId
 }: {
   sessionId: string | null;
-}): SessionSyncState<SessionDocumentContent, ServerEvent> | undefined {
+}): SessionSyncState<SessionDocumentContent, FramedChatProjectionEvent> | undefined {
   const subscribe = useCallback(
     (listener: () => void) => subscribeSessionSync(sessionId, listener),
     [sessionId]

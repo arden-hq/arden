@@ -1,7 +1,15 @@
 import { resolveMemoryPath } from "@/api/memoryPath";
 import { ApiError } from "@/api/core";
 import { MemoryPageCache, type MemoryPageCacheRead } from "@/api/memoryPageCache";
-import { listWikiPages, readWikiPage, type WikiPage, type WikiPageSummary } from "@/api/wiki";
+import {
+  listWikiPages,
+  readWikiPage,
+  wikiExcerptText,
+  wikiMomentAt,
+  wikiRedirectTo,
+  type WikiPage,
+  type WikiPageSummary
+} from "@/api/wiki";
 import { frontmatterValue, parseMarkdownFile, type Frontmatter } from "@/lib/markdown/frontmatter";
 import {
   type MemoryArtifactDetailResponse,
@@ -124,8 +132,10 @@ function pageFrontmatter(page: WikiPageSummary): Frontmatter {
     page_id: page.pageId,
     title: page.title,
     aliases: page.aliases,
-    lifecycle: page.lifecycle,
-    ...(page.redirectTo == null ? {} : { redirect_to: page.redirectTo })
+    lifecycle: page.lifecycle.kind,
+    ...(wikiRedirectTo(page.lifecycle) === null
+      ? {}
+      : { redirect_to: wikiRedirectTo(page.lifecycle) })
   };
   const result: Frontmatter = {};
   for (const [key, value] of Object.entries(raw)) {
@@ -141,12 +151,12 @@ function artifactSummary(page: WikiPageSummary): MemoryArtifactSummary {
     aliases: page.aliases,
     title: page.title,
     directory: directory(page.path),
-    snippet: page.excerpt,
+    snippet: wikiExcerptText(page.excerpt),
     summary,
     revision: page.version,
     editable: page.resourceState === WIKI_RESOURCE_STATE.active,
-    updatedAt: page.updatedAt,
-    createdAt: page.createdAt,
+    updatedAt: wikiMomentAt(page.updated),
+    createdAt: wikiMomentAt(page.created),
     pageId: page.pageId,
     repositoryHead: page.repositoryHead
   };

@@ -29,7 +29,6 @@ import {
   readMailApproval,
   type MailWords
 } from "@/domain/approval/approvalMail";
-import { mailDraftAccount } from "@/domain/approval/mailDraft";
 import { MailDraftButton } from "@/features/chat/components/MailDraftButton";
 import { readFileChangeApproval } from "@/domain/approval/approvalFileChange";
 import { ApprovalFileChangeDetails } from "@/components/ui/ApprovalFileChange";
@@ -72,7 +71,7 @@ export function ApprovalBanner({
   const visibleRunId =
     docked?.shortcut === false ||
     selected === undefined ||
-    !canDenyApprovalByReply({ action: selected.action ?? undefined })
+    !canDenyApprovalByReply({ action: selected.action })
       ? undefined
       : (selected.runId ?? undefined);
   const visibleToolId = selected?.toolId;
@@ -212,7 +211,7 @@ function ApprovalCard({
   };
   const mailPatch =
     mailEdit === null || mailWords === null ? undefined : mailEditPatch(mailEdit, mailWords);
-  const mailDraft = mailEdit === null ? null : mailDraftAccount(toolName, mailEdit);
+  const mailDraft = mailEdit?.account ?? null;
   const showFrom = accountCount !== 1;
   const verifiesOutcome = approval.action === RUN_APPROVAL_ACTION.verifyOutcome;
   const approveChord =

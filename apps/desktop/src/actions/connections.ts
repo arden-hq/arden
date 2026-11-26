@@ -1,4 +1,10 @@
-import { mcpServerNeedsSignIn, type McpPresetId, type McpServer } from "@arden-hq/protocol/mcp";
+import {
+  mcpServerNeedsSignIn,
+  MCP_OAUTH_START,
+  type McpPresetId,
+  type McpServer
+} from "@arden-hq/protocol/mcp";
+import { CONNECTION_RESULT } from "@arden-hq/protocol/chat";
 import {
   createMcpServer,
   installMcpPreset,
@@ -33,9 +39,10 @@ export async function resolveConnection(
       toolId: connection.toolId,
       connectionId: connection.connectionId,
       approved,
-      ...(connection.decisionDelivery === RUN_APPROVAL_DECISION_DELIVERY.deferred
-        ? {}
-        : { result: approved ? "connected" : "not now" })
+      result:
+        connection.decisionDelivery === RUN_APPROVAL_DECISION_DELIVERY.deferred
+          ? { kind: CONNECTION_RESULT.cardDefault }
+          : { kind: CONNECTION_RESULT.stated, text: approved ? "connected" : "not now" }
     })
   );
 }
@@ -107,7 +114,7 @@ export async function connectMcpPreset(presetId: string): Promise<void> {
   const target = pickAuthTarget(installed.servers);
   if (target) {
     const oauth = await startMcpOAuth(target.name);
-    if (oauth.authorizationUrl !== null) {
+    if (oauth.status === MCP_OAUTH_START.pending) {
       await openAuthorization(oauth.authorizationUrl);
       watchMcpSignIn(target.name);
     }
@@ -203,7 +210,7 @@ export async function connectMcpServer(server: {
   try {
     if (existing !== undefined || server.auth === MCP_AUTH_MODE.oauth) {
       const started = await startMcpOAuth(name);
-      if (started.authorizationUrl !== null) {
+      if (started.status === MCP_OAUTH_START.pending) {
         await openAuthorization(started.authorizationUrl);
         watchMcpSignIn(name);
       }

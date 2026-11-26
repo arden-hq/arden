@@ -1,6 +1,6 @@
 import { APPROVAL_FIELD_LABEL, type ApprovalPresentation } from "@arden-hq/protocol/chat";
 import { isRecord } from "@arden-hq/std/json";
-import type { ToolResultEvent } from "@/stores/tool-result-event";
+import { toolDataOf, type ToolResult } from "@/stores/tool-result-event";
 import { toolDisplay } from "@/domain/tool-display";
 import { TOOL_DISPLAY_CARD } from "@/lib/protocolValues/tools";
 import { CARD_PAYMENT_REFUSAL } from "@/lib/desktop/bridgeValues";
@@ -114,12 +114,13 @@ export interface CardPayment {
 }
 
 export function cardPaymentFromToolResult(
-  event: Pick<ToolResultEvent, "name" | "is_error" | "data">
+  event: Pick<ToolResult, "name" | "is_error" | "data">
 ): CardPayment | undefined {
   if (event.name === undefined || toolDisplay(event.name).card !== TOOL_DISPLAY_CARD.vaultCardPay)
     return undefined;
-  if (event.is_error === true || !isRecord(event.data)) return undefined;
-  const { card_title: card, amount, shop } = event.data;
+  const data = toolDataOf(event.data);
+  if (event.is_error === true || !isRecord(data)) return undefined;
+  const { card_title: card, amount, shop } = data;
   return typeof card === "string" && typeof amount === "string" && typeof shop === "string"
     ? { card, amount, shop }
     : undefined;

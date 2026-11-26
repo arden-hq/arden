@@ -1,3 +1,5 @@
+import { spaceIdOf } from "@arden-hq/protocol/sessions";
+import { SPACE_INSTRUCTIONS, type SpaceInstructions } from "@arden-hq/protocol/spaces";
 import type { Space } from "@arden-hq/protocol/spaces";
 
 import type { SessionListItem } from "@/api/types";
@@ -6,13 +8,22 @@ import { selectSettledSession } from "@/stores/session-sets";
 
 function selectComposerSpaceId(state: State): string | null {
   if (state.currentSessionId === null) return state.pendingNewChatSpaceId ?? null;
-  return selectSettledSession(state)?.space_id ?? null;
+  const settled = selectSettledSession(state);
+  return settled === undefined ? null : spaceIdOf(settled.space);
 }
+
+const spaceInstructionsText = (instructions: SpaceInstructions): string =>
+  instructions.kind === SPACE_INSTRUCTIONS.manual ||
+  instructions.kind === SPACE_INSTRUCTIONS.generated
+    ? instructions.text
+    : "";
 
 function isNewSpace(space: Space, sessions: readonly SessionListItem[]): boolean {
   return (
-    (space.instructions ?? "").trim() === "" &&
-    !sessions.some((session) => session.space_id === space.space_id && session.message_count > 0)
+    spaceInstructionsText(space.instructions).trim() === "" &&
+    !sessions.some(
+      (session) => spaceIdOf(session.space) === space.space_id && session.message_count > 0
+    )
   );
 }
 

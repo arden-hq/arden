@@ -3,6 +3,7 @@ import { parseJson } from "../../../../tooling/json-edge.mjs";
 import { HTTP_METHOD } from "../../../../tooling/node-values.mjs";
 
 import { CHAT_ROLE } from "../../../../tooling/engine-values.mjs";
+import { CURSOR_PANE_READY_PATH, CURSOR_SCENE, SCENES } from "./scenes.mjs";
 
 const HANG_STEP = "hang";
 
@@ -28,9 +29,10 @@ const lastUserText = (messages) => text(messages[lastUserIndex(messages)]?.conte
 
 const toolCall = (name, args) => ({ name, arguments: JSON.stringify(args) });
 
+const openedTab = (results) => /browser-tab-[\w-]+/.exec(text(results[0]?.content))?.[0];
+
 function browserStep(origin, results) {
-  const open = results[0] ? text(results[0].content) : "";
-  const tab = /browser-tab-[\w-]+/.exec(open)?.[0];
+  const tab = openedTab(results);
   if (results.length === 0) return toolCall("browser_open", { url: `${origin}/` });
   if (tab === undefined) return undefined;
   if (results.length === 1) return toolCall("browser_snapshot", { tab_ref: tab });
@@ -65,6 +67,7 @@ function terminalStep(results) {
 function nextStep(origin, messages) {
   const ask = lastUserText(messages);
   const results = finishedTools(messages);
+  if (ask === SCENES[CURSOR_SCENE].message && results.length >= 3) return undefined;
   if (ask.includes("pricing page")) return browserStep(origin, results);
   if (ask.includes("dev server")) return terminalStep(results);
   return undefined;
@@ -114,8 +117,19 @@ function streamAnswer(response, step, held) {
 
 export async function startFakeModel() {
   const held = new Set();
+  const pointing = new Map();
   let origin = "";
   const server = createServer((request, response) => {
+    const target = new URL(request.url ?? "/", origin);
+    if (request.method === HTTP_METHOD.post && target.pathname === CURSOR_PANE_READY_PATH) {
+      const release =
+        request.headers.origin === undefined
+          ? pointing.get(target.searchParams.get("tab"))
+          : undefined;
+      response.writeHead(release === undefined ? 404 : 204).end();
+      release?.();
+      return;
+    }
     if (request.method === HTTP_METHOD.get) {
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       response.end(PAGE);
@@ -128,7 +142,26 @@ export async function startFakeModel() {
       try {
         messages = parseJson(Buffer.concat(parts).toString("utf8")).messages ?? [];
       } catch {}
-      streamAnswer(response, nextStep(origin, messages), held);
+      const step = nextStep(origin, messages);
+      if (lastUserText(messages) === SCENES[CURSOR_SCENE].message) {
+        const results = finishedTools(messages);
+        const tab = openedTab(results);
+        if (results.length === 2 && tab !== undefined) {
+          const release = () => {
+            pointing.delete(tab);
+            held.delete(response);
+            streamAnswer(response, step, held);
+          };
+          pointing.set(tab, release);
+          held.add(response);
+          response.once("close", () => {
+            if (pointing.get(tab) === release) pointing.delete(tab);
+            held.delete(response);
+          });
+          return;
+        }
+      }
+      streamAnswer(response, step, held);
     });
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));

@@ -17,6 +17,7 @@ import {
 import { restoreArchivedSpace, restoreArchivedSpaces } from "@/actions/spaces/effects";
 import type { ArchivedSession } from "@/api/sessions";
 import type { Space } from "@/api/types";
+import { SPACE_STATE } from "@arden-hq/protocol/spaces";
 import { useCachedRead } from "@/hooks/useCachedRead";
 import { useMutationState } from "@/hooks/useMutationState";
 import { ICON } from "@/lib/theme/icons";
@@ -67,7 +68,10 @@ const chatEntry = (session: ArchivedSession): ArchiveEntry => ({
 const spaceEntry = (space: Space): ArchiveEntry => ({
   id: space.space_id,
   name: space.name,
-  line: space.archived_at ? `Space, archived ${archivedWhen(space.archived_at)}` : "Space"
+  line:
+    space.state.kind === SPACE_STATE.archived
+      ? `Space, archived ${archivedWhen(space.state.archived_at)}`
+      : "Space"
 });
 
 type ArchiveKind = {

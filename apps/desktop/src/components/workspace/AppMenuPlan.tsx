@@ -3,12 +3,14 @@ import type { JSX } from "react";
 import { Meter, MeterField } from "@/components/ui/Meter";
 import { ContextMenuItem } from "@/components/ui/MenuItem";
 import { useTimeTicker } from "@/hooks/useTimeTicker";
-import { resetPhrase, windowName } from "@/lib/planLimits";
+import { resetPhrase, stopPercent, windowName } from "@/lib/planLimits";
 import { usePlanLimitsStore } from "@/stores/plan-limits";
 
 export function AppMenuPlan({ onOpen }: { onOpen: () => void }): JSX.Element | null {
   const plan = usePlanLimitsStore((state) => state.report?.plans[0]);
-  const arden = usePlanLimitsStore((state) => state.settings?.ardenLimitPercent ?? null);
+  const arden = usePlanLimitsStore((state) =>
+    state.settings === null ? null : stopPercent(state.settings.ardenLimit)
+  );
   const now = useTimeTicker(60_000);
   if (plan === undefined || plan.windows.length === 0) return null;
   return (

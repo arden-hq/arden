@@ -1,8 +1,19 @@
+import {
+  INBOX_FAILURE_ORIGIN,
+  INBOX_TASK_ASK,
+  INBOX_TASK_NUMBERING
+} from "@/lib/protocolValues/states";
 import { DECISION_WORD } from "@arden-hq/protocol/permissions";
 import { upperFirst } from "@arden-hq/std/text";
 import { previewMarkup } from "@arden-hq/protocol/chat";
-import type { ConnectionState } from "@arden-hq/protocol";
-import type { SessionListItem } from "@arden-hq/protocol/sessions";
+import { APPROVAL_PREVIEW, type RuntimeConnectionSnapshot } from "@arden-hq/protocol/chat";
+import { INBOX_SPACE } from "@arden-hq/protocol/inbox";
+import { nameText, spaceIdOf, type SessionListItem } from "@arden-hq/protocol/sessions";
+import {
+  runApprovalConnection,
+  runApprovalPresentation,
+  runApprovalText
+} from "@/domain/approval/approvalFields";
 import type {
   InboxApprovalItem,
   InboxBlockedTaskItem,
@@ -96,13 +107,13 @@ export interface InboxLookup {
 }
 
 export function inboxLookupOf(state: {
-  readonly sessions: ReadonlyArray<Pick<SessionListItem, "session_id" | "space_id" | "name">>;
+  readonly sessions: ReadonlyArray<Pick<SessionListItem, "session_id" | "space" | "name">>;
   readonly spaces: ReadonlyArray<{ key: string; title: string }>;
   readonly automations: ReadonlyArray<{ task_id: string; name: string }>;
 }): InboxLookup {
   const spaceTitles = new Map(state.spaces.map((space) => [space.key, space.title]));
-  const sessionSpace = new Map(state.sessions.map((row) => [row.session_id, row.space_id ?? null]));
-  const sessionNames = new Map(state.sessions.map((row) => [row.session_id, row.name]));
+  const sessionSpace = new Map(state.sessions.map((row) => [row.session_id, spaceIdOf(row.space)]));
+  const sessionNames = new Map(state.sessions.map((row) => [row.session_id, nameText(row.name)]));
   const automationNames = new Map(state.automations.map((row) => [row.task_id, row.name]));
   return {
     spaceForSession: (sessionId) => {
@@ -129,7 +140,7 @@ export interface InboxMetaPart {
   mono: boolean;
 }
 
-const CONNECTION_VERB: Record<ConnectionState, string> = {
+const CONNECTION_VERB: Record<RuntimeConnectionSnapshot["reason"], string> = {
   not_configured: "Connect",
   disabled: "Enable",
   auth_required: "Reconnect",
@@ -138,20 +149,17 @@ const CONNECTION_VERB: Record<ConnectionState, string> = {
 };
 
 function approvalFallbackTitle(item: InboxApprovalItem): string {
-  const subject = oneLine(item.subject ?? "");
+  const subject = oneLine(runApprovalText(item.subject) ?? "");
   if (!subject) return `${DECISION_WORD.allow} ${quoted(toolTitle(item.tool_name))}?`;
-  if (item.kind === RUN_APPROVAL_KIND.integrationConnection && isConnectionState(item.reason)) {
-    return `${CONNECTION_VERB[item.reason]} ${subject}`;
+  const connection = runApprovalConnection(item);
+  if (item.kind === RUN_APPROVAL_KIND.integrationConnection && connection !== null) {
+    return `${CONNECTION_VERB[connection.reason]} ${subject}`;
   }
   return subject;
 }
 
-function isConnectionState(value: string | null): value is ConnectionState {
-  return value !== null && Object.hasOwn(CONNECTION_VERB, value);
-}
-
 function blockedTitle(item: InboxBlockedTaskItem): string {
-  return oneLine(item.question ?? "") || oneLine(item.text);
+  return oneLine(item.ask.kind === INBOX_TASK_ASK.asked ? item.ask.text : "") || oneLine(item.text);
 }
 
 const LEGACY_BLOCKER_PREFIXES = ["capability: ", "dependency: ", "needs_input: ", "transient: "];
@@ -199,7 +207,7 @@ function withReason(sentence: string, detail: string | null): string {
 }
 
 function presentedLine(item: InboxApprovalItem): string {
-  const fields = item.presentation?.fields ?? [];
+  const fields = runApprovalPresentation(item)?.fields ?? [];
   if (fields.length === 0) return "";
   const shown = fields
     .filter((field) => field.value.trim().length > 0)
@@ -210,22 +218,27 @@ function presentedLine(item: InboxApprovalItem): string {
 }
 
 function approvalTitle(item: InboxApprovalItem): string {
-  const headline = oneLine(item.presentation?.title ?? "");
-  if (headline) return withReason(oneLine(item.description ?? "") || headline, item.detail);
-  const said = oneLine(item.description ?? "");
-  const argued = changeLine(item.preview ?? "") || presentedLine(item);
-  if (!said) return argued || withReason(approvalFallbackTitle(item), item.detail);
-  if (!argued || said.includes(argued)) return withReason(said, item.detail);
+  const headline = oneLine(runApprovalPresentation(item)?.title ?? "");
+  const detail = runApprovalText(item.detail) ?? null;
+  const description = oneLine(runApprovalText(item.description) ?? "");
+  if (headline) return withReason(description || headline, detail);
+  const said = description;
+  const argued =
+    changeLine(item.preview.kind === APPROVAL_PREVIEW.preview ? item.preview.text : "") ||
+    presentedLine(item);
+  if (!said) return argued || withReason(approvalFallbackTitle(item), detail);
+  if (!argued || said.includes(argued)) return withReason(said, detail);
   return `${said} — ${argued}`;
 }
 
 function planLimitTitle(item: InboxPlanLimitItem): string {
   const resets = resetPhrase(item.resets_at, Date.parse(item.at));
-  switch (item.level) {
+  const reached = item.reached;
+  switch (reached.level) {
     case INBOX_PLAN_LIMIT_ITEM_LEVEL.background:
-      return `Background work paused at ${item.limit_percent}%, resumes ${resets}`;
+      return `Background work paused at ${reached.limit_percent}%, resumes ${resets}`;
     case INBOX_PLAN_LIMIT_ITEM_LEVEL.arden:
-      return `Paused at ${item.limit_percent}%, resumes ${resets}`;
+      return `Paused at ${reached.limit_percent}%, resumes ${resets}`;
     case INBOX_PLAN_LIMIT_ITEM_LEVEL.usedUp:
       return `Codex limit used up, resumes ${resets}`;
   }
@@ -249,10 +262,10 @@ export function rowTitle(item: InboxItem): string {
 }
 
 function failureWhere(item: InboxFailureGroupItem, lookup: InboxLookup): string {
-  if (item.space_title !== null) return item.space_title;
-  if (item.automation_task_id)
-    return lookup.automationName(item.automation_task_id) ?? "An automation";
-  return item.workflow_ref ? "Workflow" : "Worker";
+  if (item.space.kind === INBOX_SPACE.space) return item.space.title;
+  if (item.origin.kind === INBOX_FAILURE_ORIGIN.automation)
+    return lookup.automationName(item.origin.automation_task_id) ?? "An automation";
+  return item.origin.kind === INBOX_FAILURE_ORIGIN.workflow ? "Workflow" : "Worker";
 }
 
 function approvalWhere(item: InboxApprovalItem, lookup: InboxLookup): string | null {
@@ -276,14 +289,23 @@ export function rowMeta(item: InboxItem, lookup: InboxLookup = EMPTY_LOOKUP): In
       ];
     }
     case INBOX_ITEM_SOURCE.blockedTask:
-      return [{ text: ticketLabel(item.space_title, item.seq), mono: true }];
+      return [
+        {
+          text: ticketLabel(
+            item.space.kind === INBOX_SPACE.space ? item.space.title : null,
+            item.numbering.kind === INBOX_TASK_NUMBERING.numbered ? item.numbering.seq : null
+          ),
+          mono: true
+        }
+      ];
     case INBOX_ITEM_SOURCE.approval: {
       const where = approvalWhere(item, lookup);
-      const argument = oneLine(item.presentation?.fields[0]?.value ?? "");
+      const presentation = runApprovalPresentation(item);
+      const argument = oneLine(presentation?.fields[0]?.value ?? "");
       const mono = argument.length > 0 && !/\s/.test(argument);
       return [
         ...(where ? [{ text: where, mono: false }] : []),
-        ...(argument && item.presentation?.title ? [{ text: argument, mono }] : [])
+        ...(argument && presentation?.title ? [{ text: argument, mono }] : [])
       ];
     }
     case INBOX_ITEM_SOURCE.failure:

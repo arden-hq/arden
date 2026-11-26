@@ -1,3 +1,4 @@
+import { COMPUTER_PREVIEW, COMPUTER_SESSION } from "@arden-hq/protocol/computer";
 import { useMemo } from "react";
 import { useBrowserState } from "@/hooks/useBrowserState";
 import { useComputerControl, type ComputerControlState } from "@/hooks/useComputerControl";
@@ -16,7 +17,9 @@ export function useNativePreview(): {
   const browserState = useBrowserState();
   const currentSessionId = useStore((s) => s.currentSessionId);
   const status = control.status;
-  const previewId = status?.preview?.id;
+  const claimed = status?.session.kind === COMPUTER_SESSION.claimed ? status.session : undefined;
+  const previewId =
+    claimed?.preview.kind === COMPUTER_PREVIEW.captured ? claimed.preview.id : undefined;
   const acting = status !== undefined && status.activity !== COMPUTER_STATUS_ACTIVITY.idle;
   const marks = useMemo(
     () => new Map(previewId === undefined ? [] : [[WINDOW, previewId]]),
@@ -24,7 +27,7 @@ export function useNativePreview(): {
   );
   const driving = useMemo(() => (acting ? [WINDOW] : []), [acting]);
   useTrackRunEngagement("computer", {
-    sessionId: status?.session_id,
+    sessionId: claimed?.session_id,
     marks,
     active: driving,
     newSessionIsUse: true
@@ -32,13 +35,13 @@ export function useNativePreview(): {
   const engaged = useRunEngaged("computer").has(WINDOW);
   const active =
     currentSessionId !== null &&
-    status?.session_id === currentSessionId &&
-    status.target !== null &&
+    claimed !== undefined &&
+    claimed.session_id === currentSessionId &&
     (acting ||
-      status.mode === COMPUTER_STATUS_MODE.paused ||
+      status?.mode === COMPUTER_STATUS_MODE.paused ||
       (engaged &&
-        (status.preview === null ||
-          status.preview.captured_at >
+        (claimed.preview.kind !== COMPUTER_PREVIEW.captured ||
+          claimed.preview.captured_at >
             Math.max(0, ...browserState.tabs.map((tab) => tab.agent_activity_at)))));
   return { control, active, sessionId: currentSessionId };
 }

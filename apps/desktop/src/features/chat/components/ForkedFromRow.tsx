@@ -1,3 +1,4 @@
+import { SESSION_FORK, SESSION_PARENT } from "@arden-hq/protocol/sessions";
 import { ChatSourceContext } from "@/components/layout/ChatSourceContext";
 import { useStore } from "@/stores";
 import { selectSettledSession } from "@/stores/session-sets";
@@ -8,8 +9,10 @@ export function ForkedFromRow(): React.JSX.Element | null {
   const session = useStore((s) => selectSettledSession(s));
   const sessions = useStore((s) => s.sessions);
   const fork = session?.fork;
-  const parentId = session?.parent_session_id;
-  if (!fork || !parentId) return null;
+  const parent = session?.parent;
+  if (!fork || fork.kind !== SESSION_FORK.fork || !parent || parent.kind === SESSION_PARENT.none)
+    return null;
+  const parentId = parent.session_id;
   return (
     <ChatSourceContext
       placement="transcript"

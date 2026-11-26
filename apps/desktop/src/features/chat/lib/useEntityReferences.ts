@@ -22,10 +22,10 @@ async function taskReferences(): Promise<EntityReference[]> {
   const cursors = new Set<string>();
   let cursor: string | undefined;
   do {
-    const page = await fetchWorkPage({ limit: 100, ...(cursor ? { cursor } : {}) });
-    for (const item of page.items)
+    const part = await fetchWorkPage({ limit: 100 }, cursor);
+    for (const item of part.page.items)
       entries.push({ kind: "task", label: item.text, href: entityHref("task", item.item_id) });
-    cursor = page.next_cursor ?? undefined;
+    cursor = part.nextCursor;
     if (cursor && cursors.has(cursor)) throw new Error("Task pagination did not advance");
     if (cursor) cursors.add(cursor);
   } while (cursor);
@@ -52,7 +52,7 @@ function loadEntityReferences(): Promise<ReferenceSearch> {
         .filter(
           (page) =>
             page.resourceState === WIKI_RESOURCE_STATE.active &&
-            page.lifecycle === WIKI_PAGE_LIFECYCLE.active
+            page.lifecycle.kind === WIKI_PAGE_LIFECYCLE.active
         )
         .map((page): EntityReference => ({
           kind: "memory",

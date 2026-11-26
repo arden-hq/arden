@@ -4,7 +4,6 @@ import type { ActivityItem } from "@/stores";
 import { parseCallArgs } from "@arden-hq/protocol/views";
 import { toolDisplay } from "@/domain/tool-display";
 import { REPORT_TOOL_EVENT, TOOL_DISPLAY_ROW } from "@/lib/protocolValues/tools";
-import { TOOL_OUTCOME_STATUS } from "@/lib/protocolValues/chat";
 import { ACTIVITY_ITEM_STATUS, ACTIVITY_ITEM_TASK_STATUS } from "@/stores/activity-types";
 
 export const OUTCOME_LABEL = {
@@ -35,15 +34,7 @@ export function activityOutcomeState(
     return { label: OUTCOME_LABEL.cancelled, tone: "warning" };
   if (taskStatus === ACTIVITY_ITEM_TASK_STATUS.interrupted)
     return { label: OUTCOME_LABEL.interrupted, tone: "warning" };
-  if (item.outcome?.status === TOOL_OUTCOME_STATUS.denied)
-    return { label: OUTCOME_LABEL.denied, tone: "warning" };
-  if (item.outcome?.status === TOOL_OUTCOME_STATUS.uncertain)
-    return { label: OUTCOME_LABEL.uncertain, tone: "warning" };
-  if (
-    taskStatus === ACTIVITY_ITEM_TASK_STATUS.failed ||
-    item.error ||
-    item.outcome?.status === TOOL_OUTCOME_STATUS.failed
-  ) {
+  if (taskStatus === ACTIVITY_ITEM_TASK_STATUS.failed || item.error) {
     return { label: OUTCOME_LABEL.failed, tone: "danger" };
   }
   if (toolDisplay(item.kind).row === TOOL_DISPLAY_ROW.blocked || isBlockedReport(item)) {

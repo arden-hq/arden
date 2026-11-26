@@ -3,7 +3,8 @@ import type { EmbeddingIndexStatus } from "@arden-hq/protocol/embeddings";
 export const EMBEDDING_INDEX_STATUS_STATE = {
   failed: "failed",
   paused: "paused",
-  idle: "idle",
+  off: "off",
+  unavailable: "unavailable",
   done: "done",
   indexing: "indexing"
 } as const satisfies Record<string, EmbeddingIndexStatus["state"]>;

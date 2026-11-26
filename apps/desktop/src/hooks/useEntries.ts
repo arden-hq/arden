@@ -1,3 +1,5 @@
+import { MODEL_SETTINGS_CHANGE, MODEL_TARGET } from "@arden-hq/protocol/models";
+import { modelIdOf } from "@arden-hq/protocol/sessions";
 import { attempt } from "@arden-hq/std/attempt";
 import { requestTerminalToggle } from "@/stores/terminal-input";
 import { viewState } from "@/stores/view";
@@ -84,9 +86,10 @@ export function useEntries(): CommandEntry[] {
   const { mode: approvalMode, lock: permissionLock } = chatPermission;
   const { setMode: setApprovalMode } = chatPermission;
   const defaultChatModel = serverConfig?.models.chat.modelId ?? undefined;
-  const sessionChatModel = useStore((s) =>
-    s.currentSessionId ? sessionById(s.sessions, s.currentSessionId)?.chat_model : undefined
-  );
+  const sessionChatModel = useStore((s) => {
+    const session = s.currentSessionId ? sessionById(s.sessions, s.currentSessionId) : undefined;
+    return session === undefined ? undefined : (modelIdOf(session.chat_model) ?? undefined);
+  });
   const currentChatModel = sessionChatModel ?? defaultChatModel;
 
   return useMemo(() => {
@@ -104,7 +107,12 @@ export function useEntries(): CommandEntry[] {
           buildProviderView(providers, currentChatModel, (model) =>
             currentSessionId
               ? setChatModel(currentSessionId, model)
-              : updateModelSettingsOptimistic({ chatModelId: model })
+              : updateModelSettingsOptimistic([
+                  {
+                    kind: MODEL_SETTINGS_CHANGE.chatModel,
+                    model: { kind: MODEL_TARGET.model, modelId: model }
+                  }
+                ])
           ),
         search: "model switch chat provider anthropic openai gpt claude gemini"
       });

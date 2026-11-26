@@ -1,6 +1,14 @@
+import { TASK_HOLD } from "@arden-hq/protocol/spaces/work";
 import type { MenuAction, MenuEntry } from "@/lib/menu/model";
-import type { SpaceTask, UpdateSpaceTaskPatch } from "@/api/spaces";
-import { isTaskUnfinished } from "@arden-hq/protocol/spaces/work";
+import type { SpaceTask } from "@/api/spaces";
+import {
+  HOME_CHAT,
+  isTaskUnfinished,
+  TASK_BLOCK,
+  TASK_CHANGE,
+  TASK_NEXT_ATTEMPT,
+  type TaskChange
+} from "@arden-hq/protocol/spaces/work";
 import { openTaskPeek } from "@/stores/tasks";
 import { copyLinkEntry } from "@/lib/menu/menuEntries";
 import { STATE_LABEL, STATE_PATCH, type WorkState, WORK_STATE } from "@/domain/work/workState";
@@ -14,7 +22,7 @@ const TASK_MENU_SURFACE = { peek: "peek", elsewhere: "elsewhere" } as const;
 export type TaskMenuSurface = (typeof TASK_MENU_SURFACE)[keyof typeof TASK_MENU_SURFACE];
 
 export interface TaskMenuHandlers {
-  readonly change: (patch: UpdateSpaceTaskPatch) => void;
+  readonly change: (changes: ReadonlyArray<TaskChange>) => void;
   readonly stop: () => void;
   readonly openSource: () => void;
 }
@@ -38,6 +46,7 @@ export function taskMenuEntries({
   handlers: TaskMenuHandlers;
   local?: readonly MenuAction[];
 }): MenuEntry[] {
+  const scheduled = item.next_attempt.kind === TASK_NEXT_ATTEMPT.at;
   const origin = item.sources.find((source) => source.kind === SPACE_TASK_SOURCE_KIND.chat);
   const cancellable = isTaskUnfinished(item.status);
   const opens: MenuAction[] = [
@@ -48,13 +57,14 @@ export function taskMenuEntries({
   ];
   const run: MenuAction[] = [
     ...(running ? [{ id: "stop", label: "Stop", run: handlers.stop }] : []),
-    ...(state === WORK_STATE.onHold && item.hold !== null
+    ...(state === WORK_STATE.onHold && item.hold.kind === TASK_HOLD.held
       ? [
           {
             id: "resume",
             label: "Resume",
             disabled: !mutable,
-            run: () => handlers.change({ blocked: false })
+            run: () =>
+              handlers.change([{ kind: TASK_CHANGE.block, block: { kind: TASK_BLOCK.unblocked } }])
           }
         ]
       : []),
@@ -62,13 +72,19 @@ export function taskMenuEntries({
       ? [
           {
             id: "retry",
-            label: item.next_attempt_at ? "Retry scheduled" : "Retry",
-            disabled: !mutable || item.next_attempt_at !== null,
-            run: () => handlers.change({ next_attempt_at: new Date().toISOString() })
+            label: scheduled ? "Retry scheduled" : "Retry",
+            disabled: !mutable || scheduled,
+            run: () =>
+              handlers.change([
+                {
+                  kind: TASK_CHANGE.next_attempt,
+                  next_attempt: { kind: TASK_NEXT_ATTEMPT.at, at: new Date().toISOString() }
+                }
+              ])
           }
         ]
       : []),
-    ...(item.home_session_id !== null &&
+    ...(item.home_chat.kind === HOME_CHAT.chat &&
     item.owner === SPACE_TASK_OWNER.worker &&
     isTaskUnfinished(item.status)
       ? [
@@ -77,13 +93,13 @@ export function taskMenuEntries({
                 id: "background",
                 label: "Move to background",
                 disabled: !mutable,
-                run: () => handlers.change({ runs_in: "background" })
+                run: () => handlers.change([{ kind: TASK_CHANGE.runs_in, runs_in: "background" }])
               }
             : {
                 id: "work-here",
                 label: "Work in its chat",
                 disabled: !mutable,
-                run: () => handlers.change({ runs_in: "chat" })
+                run: () => handlers.change([{ kind: TASK_CHANGE.runs_in, runs_in: "chat" }])
               }
         ]
       : [])
@@ -113,7 +129,7 @@ export function taskMenuEntries({
             label: "Cancel task",
             tone: "danger" as const,
             disabled: !mutable,
-            run: () => handlers.change({ status: "cancelled" })
+            run: () => handlers.change([{ kind: TASK_CHANGE.status, status: "cancelled" }])
           }
         ]
       : [])

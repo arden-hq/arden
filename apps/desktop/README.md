@@ -80,7 +80,8 @@ Requests take no body. The endpoint cannot run JavaScript and cannot write to ot
 | Command | What it does |
 | --- | --- |
 | `status`, `stop` | Is a driven app running; quit it |
-| `live browser\|terminal` | On a `--seed` app: send a scripted message through the fake model server and wait for the state: the live browser tab open in its pane, or a running terminal with its drawer open and Stop visible. The agent cursor tag lives in a native view that a hidden window never paints, so it cannot be captured |
+| `live browser\|terminal` | On a `--seed` app: send a scripted message through the fake model server and wait for the browser pane or the terminal drawer with Stop visible |
+| `live cursor [name]` | With `just app test --seed --drive --show`, capture the native cursor tag during a seeded browser hover. The PNG goes into `.local/drive/` |
 | `open chat\|task\|automation "<title>"` | Open one by its title through the app's own navigation and wait until it has rendered (a chat waits for its transcript, queued messages and approvals) |
 | `touch on\|off` | Touch mode (no hover, coarse pointer, touch points) through the debug port; a background holder keeps it on across commands until `touch off` |
 | `wait [gone] "<selector>"` | Wait for a visible match (or for none to be visible); fails after 30 s (60 s for `gone`) |

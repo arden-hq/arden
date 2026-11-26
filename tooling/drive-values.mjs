@@ -16,3 +16,5 @@ export const TERMINAL_DOCK_LABEL = Object.freeze({ stop: "Stop", open: "Open" })
 export const TERMINAL_SCENE = "terminal"
 export const WAIT_GONE_WORD = "gone"
 export const UNDEFINED_ARGUMENT = "undefined"
+export const SESSION_MODEL = Object.freeze({ pinned: "pinned" })
+export const SESSION_NAME = Object.freeze({ named: "named" })

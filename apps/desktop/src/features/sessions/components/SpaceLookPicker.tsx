@@ -2,9 +2,14 @@ import { useMutationState } from "@/hooks/useMutationState";
 import { useState } from "react";
 import { useMirror } from "@/lib/react/useMirror";
 import {
-  SPACE_MARK_COLOURS,
-  SPACE_MARK_MEDIA,
+  MARK_COLOUR_CHOICE,
+  SPACE_CHANGE,
+  SPACE_EXPECTED,
+  SPACE_MARK,
+  SPACE_MARK_COLOUR,
+  SPACE_MARK_MEDIUM,
   type SpaceMarkColour,
+  type SpaceMark as SpaceMarkValue,
   type SpaceMarkLook,
   type SpaceMarkMedium
 } from "@arden-hq/protocol/spaces";
@@ -50,6 +55,9 @@ const fill = (colour: SpaceMarkColour) => {
   const pair = colourPair(colour);
   return `light-dark(${css(pair.light)}, ${css(pair.dark)})`;
 };
+const SPACE_MARK_COLOURS: readonly SpaceMarkColour[] = Object.values(SPACE_MARK_COLOUR);
+const SPACE_MARK_MEDIA: readonly SpaceMarkMedium[] = Object.values(SPACE_MARK_MEDIUM);
+
 const COLOUR_SWATCHES: readonly SwatchOption<SpaceMarkColour | typeof AUTO>[] = [
   {
     value: AUTO,
@@ -102,10 +110,15 @@ export function SpaceLookPicker({
   );
   const edit = (patch: Partial<SpaceMarkLook>) => setDraft((look) => ({ ...look, ...patch }));
   const save = async () => {
-    const mark = sameLook(draft, defaultLook(space.kind)) ? null : draft;
+    const mark: SpaceMarkValue = sameLook(draft, defaultLook(space.kind))
+      ? { kind: SPACE_MARK.automatic }
+      : { kind: SPACE_MARK.set, look: draft };
     await run(
       async () => {
-        await updateSpaceSettings(space.key, { mark });
+        await updateSpaceSettings(space.key, {
+          expected: { kind: SPACE_EXPECTED.latest },
+          changes: [{ kind: SPACE_CHANGE.mark, mark }]
+        });
         setClosing(true);
         onClose();
       },
@@ -172,9 +185,16 @@ export function SpaceLookPicker({
             size="compact"
             label="Colour"
             appearance="outlined"
-            value={draft.colour ?? AUTO}
+            value={draft.colour.kind === MARK_COLOUR_CHOICE.chosen ? draft.colour.colour : AUTO}
             options={COLOUR_SWATCHES}
-            onChange={(colour) => edit({ colour: colour === AUTO ? null : colour })}
+            onChange={(colour) =>
+              edit({
+                colour:
+                  colour === AUTO
+                    ? { kind: MARK_COLOUR_CHOICE.automatic }
+                    : { kind: MARK_COLOUR_CHOICE.chosen, colour }
+              })
+            }
           />
         </Section>
         <Section label="Medium" variant="compact-picker">
@@ -229,15 +249,18 @@ export function SpaceLookPicker({
   );
 }
 
-const pick = <T,>(values: readonly [T, ...T[]]): T =>
-  values[Math.floor(Math.random() * values.length)] ?? values[0];
+const pick = <T,>(values: readonly T[], fallback: T): T =>
+  values[Math.floor(Math.random() * values.length)] ?? fallback;
 const between = (from: number, to: number) =>
   Math.round((from + Math.random() * (to - from)) * 100) / 100;
 
 function randomLook(): SpaceMarkLook {
   return {
-    colour: pick(SPACE_MARK_COLOURS),
-    medium: pick(SPACE_MARK_MEDIA),
+    colour: {
+      kind: MARK_COLOUR_CHOICE.chosen,
+      colour: pick(SPACE_MARK_COLOURS, SPACE_MARK_COLOUR.mono)
+    },
+    medium: pick(SPACE_MARK_MEDIA, SPACE_MARK_MEDIUM.pool),
     zoom: between(0.15, 0.9),
     aberration: between(0, 0.85),
     focus: between(0.15, 0.9)

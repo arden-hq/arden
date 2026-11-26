@@ -6,6 +6,7 @@ const { TAB_OWNER } = require("./browser-tab-values.cjs");
 const { createBrowserViews } = require("./browser-views.cjs");
 const { createPasskeyChooser, enablePasskeys } = require("./browser-passkeys.cjs");
 const { createCursorOverlay } = require("./browser-cursor-overlay.cjs");
+const { driveCursorCaptureFor } = require("./drive-cursor-capture.cjs");
 const { coalesceOncePerFrame } = require("./event-batch.cjs");
 const { errorMessage } = require("./unknown.cjs");
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
@@ -33,7 +34,8 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
   const cursor = createCursorOverlay({
     WebContentsView,
     views,
-    onUserInput: (tabRef) => takeControl(tabRef)
+    onUserInput: (tabRef) => takeControl(tabRef),
+    driveCapture: driveCursorCaptureFor(app, process.env)
   });
   /** @type {InstanceType<typeof BrowserManager> | null} */
   let manager = null;

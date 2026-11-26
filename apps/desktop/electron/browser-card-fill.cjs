@@ -18,6 +18,13 @@ const {
   typedIntoChecked
 } = require("./browser-field-check.cjs");
 
+/**
+ * @typedef {import("./browser-field-check.cjs").Debugger & Pick<import("electron").Debugger, "isAttached" | "attach">} CardDebugger
+ * @typedef {Pick<import("electron").WebContents, "isDestroyed"> & { debugger: CardDebugger }} CardPage
+ * @typedef {Pick<import("./browser-tab.cjs").BrowserTab, "id" | "ownership" | "viewScale"> & { guest: CardPage | null }} CardTab
+ * @typedef {Pick<import("./browser-tool-host.cjs").BrowserToolAdapter, "execute">} CardAdapter
+ */
+
 const CARD_INPUT_KIND = Object.freeze({
   number: "number",
   exp: "exp",
@@ -131,7 +138,7 @@ const TYPED_FOR = Object.freeze({
   name: (card) => card.nameOnCard
 });
 
-/** @param {import("./browser-tab.cjs").BrowserTab} tab */
+/** @param {CardTab} tab */
 function ownDebugger(tab) {
   const contents = tab.guest;
   if (!contents || contents.isDestroyed()) return undefined;
@@ -145,8 +152,8 @@ function ownDebugger(tab) {
 }
 
 /**
- * @param {import("./browser-tool-host.cjs").BrowserToolAdapter} adapter
- * @param {import("./browser-tab.cjs").BrowserTab} tab
+ * @param {CardAdapter} adapter
+ * @param {CardTab} tab
  * @param {"click" | "focus"} command @param {string} nodeRef @param {AbortSignal | undefined} signal
  */
 async function pointAt(adapter, tab, command, nodeRef, signal) {
@@ -169,8 +176,8 @@ async function pointAt(adapter, tab, command, nodeRef, signal) {
 
 /**
  * @param {{
- *   adapter: import("./browser-tool-host.cjs").BrowserToolAdapter,
- *   tab: import("./browser-tab.cjs").BrowserTab,
+ *   adapter: CardAdapter,
+ *   tab: CardTab,
  *   shop: string,
  *   grant: import("./vault-card-pay.cjs").CardGrant,
  *   fields: { nodeRef: string, field: keyof typeof FIELD_KINDS }[],
@@ -215,7 +222,7 @@ async function findCardFields({ adapter, tab, shop, grant, fields, signal }) {
 }
 
 /**
- * @param {{ adapter: import("./browser-tool-host.cjs").BrowserToolAdapter, tab: import("./browser-tab.cjs").BrowserTab, payRef: string, signal: AbortSignal | undefined }} input
+ * @param {{ adapter: CardAdapter, tab: CardTab, payRef: string, signal: AbortSignal | undefined }} input
  * @returns {Promise<PayButton>}
  */
 async function findPayButton({ adapter, tab, payRef, signal }) {
@@ -235,7 +242,7 @@ async function findPayButton({ adapter, tab, payRef, signal }) {
   return { frameId: focused.frameId, node };
 }
 
-/** @param {import("./browser-tab.cjs").BrowserTab} tab @param {{ frameId: string, node: number }} kept */
+/** @param {CardTab} tab @param {{ frameId: string, node: number }} kept */
 async function findKept(tab, kept) {
   const own = ownDebugger(tab);
   if (!own) return undefined;
@@ -264,7 +271,7 @@ async function findKept(tab, kept) {
 
 /**
  * @param {{
- *   tab: import("./browser-tab.cjs").BrowserTab,
+ *   tab: CardTab,
  *   shop: string,
  *   pageOrigin: () => string,
  *   grant: import("./vault-card-pay.cjs").CardGrant,
@@ -335,7 +342,7 @@ async function typeCardField({
 }
 
 /**
- * @param {import("./browser-tab.cjs").BrowserTab} tab @param {PayButton} pay
+ * @param {CardTab} tab @param {PayButton} pay
  * @param {() => boolean} left
  */
 async function clickPay(tab, pay, left) {
@@ -345,7 +352,7 @@ async function clickPay(tab, pay, left) {
 }
 
 /**
- * @param {import("electron").WebContents} guest
+ * @param {Pick<CardPage, "isDestroyed"> & import("./leaving-page.cjs").LeavingPage} guest
  */
 function watchLeaving(guest) {
   let left = false;
@@ -432,7 +439,7 @@ async function locateCardField(contents, debuggerApi, shop, allowed) {
 }
 
 /**
- * @param {import("./browser-tab.cjs").BrowserTab} tab
+ * @param {CardTab} tab
  * @param {string} shop
  * @param {string} frame
  */

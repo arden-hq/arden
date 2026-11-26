@@ -1,3 +1,4 @@
+import { presentationText } from "@/domain/approval/approvalFields";
 import "@/components/layout/card-layout.css";
 import { DECISION_WORD } from "@arden-hq/protocol/permissions";
 import { useState, type ReactNode } from "react";
@@ -80,6 +81,7 @@ function DecisionRow({
     ? approvalDecisionChoices(approval)
     : { kind: "permission", always: nativePlaces(browserPermission, devicePermission) };
   const labels = approvalDecisionLabels(approval);
+  const noteText = approval?.presentation && presentationText(approval.presentation.note);
   const approve = canApprove && !devicePermission && (
     <Button
       size="sm"
@@ -128,16 +130,18 @@ function DecisionRow({
               </>
             }
           >
-            <ApprovalWhy why={approval?.presentation?.why} />
+            <ApprovalWhy
+              why={
+                (approval?.presentation && presentationText(approval.presentation.why)) ?? undefined
+              }
+            />
           </CardFoot>
         }
       >
-        {(context || approval?.presentation?.note) && (
+        {(context || noteText) && (
           <>
             {context}
-            {approval?.presentation?.note && (
-              <p className="approval-decision__note">{approval.presentation.note}</p>
-            )}
+            {noteText && <p className="approval-decision__note">{noteText}</p>}
           </>
         )}
       </CardContent>

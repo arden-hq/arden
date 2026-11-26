@@ -9,6 +9,9 @@ const DOCS = "/Users/tim/src/interaction/docs";
 const entry = (fields: Partial<ChangeEntry> & Pick<ChangeEntry, "resource_ref">): ChangeEntry => ({
   entry_id: fields.resource_ref,
   domain: "file",
+  title: { kind: "untitled" },
+  link: { kind: "unlinked" },
+  place: { kind: "unplaced" },
   outcome: "applied",
   before: { kind: "version", version: "a" },
   after: { kind: "version", version: "b" },
@@ -70,10 +73,10 @@ describe("peekChanges", () => {
   });
 
   test("one row per thing: it keeps its first place and how it began, the latest change wins", () => {
-    const later = entry({ resource_ref: "memory:plan", domain: "memory", title: "Plan v2" });
+    const later = entry({ resource_ref: "memory:plan", domain: "memory", title: { kind: "titled", text: "Plan v2" } });
     const rows = peekChanges([
       step("a", created),
-      step("b", entry({ resource_ref: "memory:plan", domain: "memory", title: "Plan", before: { kind: "absent" } })),
+      step("b", entry({ resource_ref: "memory:plan", domain: "memory", title: { kind: "titled", text: "Plan" }, before: { kind: "absent" } })),
       step("c", entry({ resource_ref: `file:${DOCS}/data.md` })),
       step("d", later)
     ]);
@@ -88,7 +91,7 @@ describe("peekChanges", () => {
       step(
         "a",
         ...(["session", "resource", "command", "browser", "app"] as const).map((domain) =>
-          entry({ resource_ref: `${domain}:x`, domain, title: "Hidden" })
+          entry({ resource_ref: `${domain}:x`, domain, title: { kind: "titled", text: "Hidden" } })
         ),
         entry({ resource_ref: "file:/tmp/failed.md", outcome: "failed" }),
         entry({ resource_ref: "file:/tmp/same.md", outcome: "no_op" }),
@@ -107,7 +110,7 @@ describe("peekChanges", () => {
       codeModeTrace: {
         phases: [],
         agents: [],
-        detached: undefined,
+        detached: null,
         tools: [
           {
             toolCallId: "inner",

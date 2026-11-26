@@ -27,7 +27,10 @@ function openLabel(choice: FocusChoice): string {
 
 function settledAnswer(choice: FocusChoice | null): string {
   if (choice === null) return "Answered";
-  return choice.decision === FOCUS_DECISION.continueHere ? "Continue here" : openLabel(choice);
+  return choice.status === FOCUS_CHOICE_STATUS.settled &&
+    choice.decision === FOCUS_DECISION.continueHere
+    ? "Continue here"
+    : openLabel(choice);
 }
 
 function openFailure(result: Awaited<ReturnType<typeof navigateToAppDestinationRef>>) {

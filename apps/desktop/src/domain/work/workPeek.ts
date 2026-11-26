@@ -1,12 +1,12 @@
 import { isAskCall, isPublicActivityTool } from "@arden-hq/protocol/views";
-import type { ToolDisplay } from "@arden-hq/protocol/tools";
 import { activityItemStatus, isAgent } from "@/domain/activity/agent";
 import { isConversationItem } from "@/domain/activity/trace";
 import { agentsWorkingFor } from "@/stores/background-agent-domain";
 import { isActiveAgentStatus, isTerminalAgentStatus } from "@/domain/run/agentStatus";
 import type { ActivityItem, BackgroundAgent } from "@/stores/activity-types";
+import type { ToolFacts } from "@/domain/tool-display";
 import { TOOL_DISPLAY_ROW } from "@/lib/protocolValues/tools";
-import { HISTORY_TOOL_CALL_EXECUTION, TOOL_OUTCOME_STATUS } from "@/lib/protocolValues/chat";
+import { HISTORY_TOOL_CALL_EXECUTION } from "@/lib/protocolValues/chat";
 import { ACTIVITY_ITEM_STATUS } from "@/stores/activity-types";
 
 export const WORK_PEEK_SHOWN = 3;
@@ -21,9 +21,6 @@ export type StepState = (typeof STEP_STATE)[keyof typeof STEP_STATE];
 
 export function stepState(item: ActivityItem): StepState {
   if (item.error === true) return "failed";
-  const status = item.outcome?.status;
-  if (status === TOOL_OUTCOME_STATUS.failed || status === TOOL_OUTCOME_STATUS.denied)
-    return "failed";
   if (activityItemStatus(item) !== ACTIVITY_ITEM_STATUS.ongoing) return "done";
   return item.waiting === true || isAskCall(item.kind) ? "waiting" : "running";
 }
@@ -34,24 +31,24 @@ export function hasStoredResult(item: ActivityItem): boolean {
 
 export function isPeekTool(
   name: string,
-  display: (name: string) => ToolDisplay,
+  display: (name: string) => ToolFacts,
   presentation?: ActivityItem["presentation"]
 ): boolean {
-  if (!isPublicActivityTool({ name, presentation: presentation ?? undefined })) return false;
+  if (!isPublicActivityTool(name, presentation ?? undefined)) return false;
   const shown = display(name.toLowerCase());
   return shown.trail === undefined && shown.row !== TOOL_DISPLAY_ROW.skill;
 }
 
-export function isPeekStep(item: ActivityItem, display: (name: string) => ToolDisplay): boolean {
+export function isPeekStep(item: ActivityItem, display: (name: string) => ToolFacts): boolean {
   if (isAgent(item) || isConversationItem(item)) return false;
   return isPeekTool(item.kind, display, item.presentation);
 }
 
 export function startedByStep(
-  agent: Pick<BackgroundAgent, "parentToolCallId">,
+  agent: Pick<BackgroundAgent, "parentStepToolCallId">,
   step: Pick<ActivityItem, "id" | "toolCallId">
 ): boolean {
-  return agent.parentToolCallId?.startsWith(`${step.toolCallId ?? step.id}:`) === true;
+  return agent.parentStepToolCallId === (step.toolCallId ?? step.id);
 }
 
 export function foldTail<T>(

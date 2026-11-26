@@ -1,5 +1,6 @@
 import { rowMenuTriggers } from "@/components/ui/rowMenu";
 import { useMemo, type ReactNode } from "react";
+import { nameText, type SessionName } from "@arden-hq/protocol/sessions";
 import type { SpaceDetail } from "@arden-hq/protocol/spaces";
 import { navigateNewChat, navigateToSession } from "@/actions/navigation";
 import { prefetchSession } from "@/actions/prefetch";
@@ -19,6 +20,9 @@ import { sessionPages, useSessionPage } from "@/stores/session-pages";
 import { selectUnreadSessionIds, selectWorkingChatIds } from "@/stores/session-sets";
 import { spaceChats } from "../lib/chatRows";
 import { LOAD_PHASE } from "@/lib/data/loadView";
+
+const sessionName = (row: { readonly name: SessionName } | undefined): string | null =>
+  row === undefined ? null : nameText(row.name);
 
 export function SpaceChatsList({
   detail,
@@ -42,7 +46,7 @@ export function SpaceChatsList({
   const pageKey = `space:${detail.key}` as const;
   const page = useSessionPage(pageKey, 0);
   const row = (sessionId: string) => sessionRows.find((entry) => entry.session_id === sessionId);
-  const rows = useMemo(() => spaceChats(detail, sessionRows), [detail, sessionRows]);
+  const rows = useMemo(() => spaceChats(detail.key, sessionRows), [detail.key, sessionRows]);
   const open = (sessionId: string) => {
     onClose();
     void navigateToSession(sessionId);
@@ -75,7 +79,7 @@ export function SpaceChatsList({
                 <PanelRow editing lead={lead}>
                   <SessionRenameField
                     sessionId={id}
-                    name={row(id)?.name ?? null}
+                    name={sessionName(row(id))}
                     onDone={() => sessionMenu.setRenamingId(null)}
                   />
                 </PanelRow>

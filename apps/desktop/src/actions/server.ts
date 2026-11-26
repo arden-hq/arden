@@ -1,10 +1,13 @@
 import type { ConfigSettings } from "@arden-hq/protocol/config";
-import type {
-  ModelAssignment,
-  ModelResetScope,
-  ModelRole,
-  ModelSettingsPatch,
-  ModelSettingsResponse
+import {
+  MODEL_ROLE,
+  MODEL_SETTINGS_CHANGE,
+  MODEL_TARGET,
+  REASONING_TARGET,
+  type ModelResetScope,
+  type ModelSettingsChange,
+  type ModelSettingsPatch,
+  type ModelSettingsResponse
 } from "@arden-hq/protocol/models";
 import { patchModelSettings, resetModelSettings } from "@/api/settings";
 import { serverConfigRemote, serverModelsRemote } from "@/stores/server-lists";
@@ -27,51 +30,70 @@ function mergeConfigPatch(config: ConfigSettings, patch: ConfigPatch): ConfigSet
   return { ...config, models: mergeModelSettingsPatch(config.models, patch.patch) };
 }
 
+function mergeModelSettingsChange(
+  settings: ModelSettingsResponse,
+  change: ModelSettingsChange
+): ModelSettingsResponse {
+  switch (change.kind) {
+    case MODEL_SETTINGS_CHANGE.chatModel:
+      return {
+        ...settings,
+        chat: {
+          ...settings.chat,
+          modelId: change.model.kind === MODEL_TARGET.model ? change.model.modelId : null
+        },
+        atDefaults: { ...settings.atDefaults, chat: false }
+      };
+    case MODEL_SETTINGS_CHANGE.modelReasoning: {
+      const { [change.modelId]: _previous, ...others } = settings.reasoningByModel;
+      const effort =
+        change.reasoning.kind === REASONING_TARGET.effort ? change.reasoning.effort : null;
+      return {
+        ...settings,
+        reasoningByModel: effort === null ? others : { ...others, [change.modelId]: effort },
+        chat:
+          change.modelId === settings.chat.modelId
+            ? { ...settings.chat, reasoningEffort: effort }
+            : settings.chat,
+        atDefaults: { ...settings.atDefaults, chat: false }
+      };
+    }
+    case MODEL_SETTINGS_CHANGE.roleModel:
+      return {
+        ...settings,
+        roles: {
+          ...settings.roles,
+          [change.role]: {
+            ...settings.roles[change.role],
+            modelId:
+              change.model.kind === MODEL_TARGET.model
+                ? change.model.modelId
+                : settings.chat.modelId
+          }
+        },
+        atDefaults: { ...settings.atDefaults, roles: false }
+      };
+    case MODEL_SETTINGS_CHANGE.roleReasoning:
+      return {
+        ...settings,
+        roles: {
+          ...settings.roles,
+          [change.role]: {
+            ...settings.roles[change.role],
+            reasoningEffort:
+              change.reasoning.kind === REASONING_TARGET.effort ? change.reasoning.effort : null
+          }
+        },
+        atDefaults: { ...settings.atDefaults, roles: false }
+      };
+  }
+}
+
 function mergeModelSettingsPatch(
   settings: ModelSettingsResponse,
   patch: ModelSettingsPatch
 ): ModelSettingsResponse {
-  const { chatModelId, modelReasoning, roles } = patch;
-  let chat = chatModelId === undefined ? settings.chat : { ...settings.chat, modelId: chatModelId };
-  let reasoningByModel = settings.reasoningByModel;
-  if (modelReasoning !== undefined) {
-    const { [modelReasoning.modelId]: _previous, ...others } = settings.reasoningByModel;
-    reasoningByModel =
-      modelReasoning.effort === null
-        ? others
-        : { ...others, [modelReasoning.modelId]: modelReasoning.effort };
-    if (modelReasoning.modelId === settings.chat.modelId) {
-      chat = { ...chat, reasoningEffort: modelReasoning.effort };
-    }
-  }
-  const mergeRole = (role: ModelRole): ModelAssignment => {
-    const existing = settings.roles[role];
-    const setup = roles?.[role];
-    if (setup === undefined) return existing;
-    return {
-      modelId:
-        setup.modelId === undefined ? existing.modelId : (setup.modelId ?? settings.chat.modelId),
-      reasoningEffort:
-        setup.reasoningEffort === undefined ? existing.reasoningEffort : setup.reasoningEffort
-    };
-  };
-  const nextRoles: ModelSettingsResponse["roles"] =
-    roles === undefined
-      ? settings.roles
-      : {
-          background: mergeRole("background"),
-          helper: mergeRole("helper")
-        };
-  return {
-    ...settings,
-    chat,
-    reasoningByModel,
-    roles: nextRoles,
-    atDefaults: {
-      chat: settings.atDefaults.chat && chatModelId === undefined && modelReasoning === undefined,
-      roles: settings.atDefaults.roles && roles === undefined
-    }
-  };
+  return patch.reduce(mergeModelSettingsChange, settings);
 }
 
 const pendingPatches: ConfigPatch[] = [];
@@ -117,13 +139,44 @@ function previousModelScope(
   scope: ModelResetScope,
   current: ModelSettingsResponse
 ): ModelSettingsPatch {
-  if (scope === MODEL_RESET_SCOPE.roles) return { roles: current.roles };
+  if (scope === MODEL_RESET_SCOPE.roles)
+    return Object.values(MODEL_ROLE).flatMap((role): ModelSettingsPatch => {
+      const assignment = current.roles[role];
+      return [
+        {
+          kind: MODEL_SETTINGS_CHANGE.roleModel,
+          role,
+          model:
+            assignment.modelId === null
+              ? { kind: MODEL_TARGET.chat }
+              : { kind: MODEL_TARGET.model, modelId: assignment.modelId }
+        },
+        {
+          kind: MODEL_SETTINGS_CHANGE.roleReasoning,
+          role,
+          reasoning:
+            assignment.reasoningEffort === null
+              ? { kind: REASONING_TARGET.default }
+              : { kind: REASONING_TARGET.effort, effort: assignment.reasoningEffort }
+        }
+      ];
+    });
   const chatModel = current.chat.modelId;
-  if (chatModel === null) return {};
-  return {
-    chatModelId: chatModel,
-    modelReasoning: { modelId: chatModel, effort: current.chat.reasoningEffort }
-  };
+  if (chatModel === null) return [];
+  return [
+    {
+      kind: MODEL_SETTINGS_CHANGE.chatModel,
+      model: { kind: MODEL_TARGET.model, modelId: chatModel }
+    },
+    {
+      kind: MODEL_SETTINGS_CHANGE.modelReasoning,
+      modelId: chatModel,
+      reasoning:
+        current.chat.reasoningEffort === null
+          ? { kind: REASONING_TARGET.default }
+          : { kind: REASONING_TARGET.effort, effort: current.chat.reasoningEffort }
+    }
+  ];
 }
 
 export async function restoreModelScope(

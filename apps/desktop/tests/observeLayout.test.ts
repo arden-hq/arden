@@ -176,7 +176,7 @@ test("useResizeObserver's refresh observes the targets found now", async () => {
   list.append(document.createElement("span"));
   refresh();
   const [observer] = live;
-  expect(observer?.targets).toEqual([list, list.children[0]]);
+  expect(observer?.targets).toEqual([list, ...list.children]);
   expect(measured).toBe(2);
   await view.unmount();
 });

@@ -1,7 +1,9 @@
+import type { SpaceMarkColour, SpaceMarkLook } from "@arden-hq/protocol/spaces";
+import { chosenColour } from "@/components/domain/space-mark/spaceLook";
 import type { ValueTable } from "@/lib/valueTable";
 import { MOBILE_ASK_KIND } from "@/lib/protocolValues/mobile";
 import { useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import type { RecordToldEvent } from "@arden-hq/protocol";
+import type { RecordTold } from "@/api/automationEvents";
 import { cancelRun, sendChatMessageApi } from "@/api/chat";
 import { fetchSpacesOverview } from "@/actions/spaces/records";
 import { warmMarks } from "@/components/domain/space-mark/causticRenderer";
@@ -58,6 +60,9 @@ type Content =
 
 const CONTENT_KIND: ValueTable<Content["kind"]> = { list: "list", ask: "ask", card: "card" };
 
+const tintColour = (look: SpaceMarkLook | undefined): SpaceMarkColour | null =>
+  look === undefined ? null : chosenColour(look);
+
 export function Notch({ geometry }: { readonly geometry: NotchGeometry }): React.JSX.Element {
   const bridge = notchBridge();
   const [snapshot, setSnapshot] = useState<NotchSnapshot>(EMPTY_NOTCH_SNAPSHOT);
@@ -93,7 +98,7 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }): React
   const latest = useLatest(snapshot);
   const watcher = useRef<ReturnType<typeof watchNotchWork>>(undefined);
   useSubscription(() => {
-    const told = async (event: RecordToldEvent) => {
+    const told = async (event: RecordTold) => {
       const inFront = await notchBridge()
         .inFront()
         .catch(() => false);
@@ -222,7 +227,7 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }): React
   let tint: string | undefined;
   if (content.kind === CONTENT_KIND.ask) tint = "var(--warning)";
   else if (tintPlace?.spaceKey !== undefined)
-    tint = spaceTint(tintPlace.spaceKey, looks.get(tintPlace.spaceKey)?.colour ?? null);
+    tint = spaceTint(tintPlace.spaceKey, tintColour(looks.get(tintPlace.spaceKey)));
 
   let tabs: ReactNode;
   if (content.kind === CONTENT_KIND.card)

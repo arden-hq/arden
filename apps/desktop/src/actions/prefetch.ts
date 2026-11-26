@@ -1,3 +1,4 @@
+import { conversationSessionIdOf } from "@/api/spaces";
 import { whenIdle } from "@/lib/dom/schedule";
 import { refreshCachedSessionHistory } from "@/actions/history";
 import { fetchSpaceDetail } from "@/actions/spaces/records";
@@ -16,7 +17,7 @@ export function prefetchSession(sessionId: string): Promise<void> {
 
 export async function prefetchSpace(key: string): Promise<void> {
   if (!getState().spaces.detailByKey[key] && !(await fetchSpaceDetail(key))) return;
-  const conversation = getState().spaces.detailByKey[key]?.conversation_session_id;
+  const conversation = conversationSessionIdOf(getState().spaces.detailByKey[key]);
   if (conversation) await prefetchSession(conversation);
 }
 

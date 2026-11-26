@@ -1,5 +1,4 @@
 import type { RunApproval } from "@arden-hq/protocol/runs";
-import type { PlanCredits } from "@arden-hq/protocol/runs";
 import type { RunLocalInstructionSource } from "@arden-hq/protocol/runs";
 import type { UsageDailyCell } from "@arden-hq/protocol/runs";
 import type { RunQuestion } from "@arden-hq/protocol/runs";
@@ -10,11 +9,6 @@ export const RUN_APPROVAL_DECISION_DELIVERY = {
   deferred: "deferred",
   blocking: "blocking"
 } as const satisfies Record<string, RunApproval["decision_delivery"]>;
-
-export const PLAN_CREDITS_KIND = {
-  unlimited: "unlimited",
-  limited: "limited"
-} as const satisfies Record<string, PlanCredits["kind"]>;
 
 export const RUN_LOCAL_INSTRUCTION_SOURCE_STATUS = {
   truncated: "truncated",
@@ -57,45 +51,6 @@ export const RUN_APPROVAL_KIND = {
 
 export const RUN_APPROVAL_ACTION = { verifyOutcome: "verify_outcome" } as const;
 
-export const RUN_QUESTION_STATUS = {
-  open: "open",
-  suspended: "suspended",
-  closed: "closed",
-  resolved: "resolved"
-} as const satisfies Record<string, RunQuestion["status"]>;
-
-export const RUN_QUESTION_TIMER_STATUS = {
-  pending: "pending",
-  elapsed: "elapsed",
-  cancelled: "cancelled"
-} as const satisfies Record<string, NonNullable<RunQuestion["timer"]>["status"]>;
-
-export const RUN_QUESTION_ANSWER_KIND = {
-  text: "text",
-  choice: "choice",
-  choices: "choices",
-  hold: "hold",
-  dismiss: "dismiss"
-} as const satisfies Record<string, NonNullable<RunQuestion["resolution"]>["answer"]["kind"]>;
-
-export const RUN_QUESTION_CONTINUATION_KIND = {
-  queued: "queued",
-  steering: "steering",
-  steered: "steered",
-  started: "started",
-  withdrawn: "withdrawn"
-} as const satisfies Record<string, NonNullable<RunQuestion["continuation"]>["kind"]>;
-
-export const RUN_QUESTION_WITHDRAWAL_REASON = {
-  executionAllowanceUnavailable: "execution_allowance_unavailable",
-  destinationDeleted: "destination_deleted",
-  taskChanged: "task_changed",
-  spacePolicyChanged: "space_policy_changed"
-} as const satisfies Record<
-  string,
-  Extract<NonNullable<RunQuestion["continuation"]>, { kind: "withdrawn" }>["reason"]
->;
-
 export const RULE_SAVED_IN_KIND = {
   space: "space",
   system: "system",
@@ -114,3 +69,11 @@ export const RUN_ORIGIN_KIND = {
   space: "space",
   unrecorded: "unrecorded"
 } as const satisfies Record<string, RunQuestion["context"]["origin"]["kind"]>;
+
+export {
+  ANSWER_WITHDRAWAL_REASON as RUN_QUESTION_WITHDRAWAL_REASON,
+  RUN_QUESTION_ANSWER as RUN_QUESTION_ANSWER_KIND,
+  RUN_QUESTION_CONTINUATION as RUN_QUESTION_CONTINUATION_KIND,
+  RUN_QUESTION_STATUS,
+  RUN_QUESTION_TIMER_STATUS
+} from "@arden-hq/protocol/runs";

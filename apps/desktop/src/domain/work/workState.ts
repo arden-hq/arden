@@ -1,9 +1,10 @@
-import type {
-  SpaceTask,
-  SpaceTaskStatus,
-  SpaceTaskWaitingOn,
-  UpdateSpaceTaskPatch
-} from "@/api/spaces";
+import {
+  TASK_BLOCK,
+  TASK_CHANGE,
+  type SpaceTaskStopKind,
+  type TaskChange
+} from "@arden-hq/protocol/spaces/work";
+import type { SpaceTask, SpaceTaskStatus, SpaceTaskWaitingOn } from "@/api/spaces";
 import {
   SPACE_TASK_ACTIVITY,
   SPACE_TASK_STATUS,
@@ -47,16 +48,21 @@ export const STATE_LABEL: Record<WorkState, string> = {
   cancelled: "Cancelled"
 };
 
-export const STATE_PATCH: Record<SpaceTaskStatus, UpdateSpaceTaskPatch> = {
-  open: { status: SPACE_TASK_STATUS.open },
-  deferred: { status: SPACE_TASK_STATUS.deferred },
-  done: { status: SPACE_TASK_STATUS.done, blocked: false },
-  cancelled: { status: SPACE_TASK_STATUS.cancelled, blocked: false }
+const unblocked: TaskChange = {
+  kind: TASK_CHANGE.block,
+  block: { kind: TASK_BLOCK.unblocked }
+};
+
+export const STATE_PATCH: Record<SpaceTaskStatus, ReadonlyArray<TaskChange>> = {
+  open: [{ kind: TASK_CHANGE.status, status: SPACE_TASK_STATUS.open }],
+  deferred: [{ kind: TASK_CHANGE.status, status: SPACE_TASK_STATUS.deferred }],
+  done: [{ kind: TASK_CHANGE.status, status: SPACE_TASK_STATUS.done }, unblocked],
+  cancelled: [{ kind: TASK_CHANGE.status, status: SPACE_TASK_STATUS.cancelled }, unblocked]
 };
 
 export function stateOf(item: SpaceTask): WorkState {
   if (item.status !== SPACE_TASK_STATUS.open) return item.status;
-  return item.activity === SPACE_TASK_ACTIVITY.idle ? WORK_STATE.open : item.activity;
+  return item.activity.kind === SPACE_TASK_ACTIVITY.idle ? WORK_STATE.open : item.activity.kind;
 }
 
 export function byState(a: SpaceTask, b: SpaceTask): number {
@@ -67,12 +73,14 @@ export function byState(a: SpaceTask, b: SpaceTask): number {
 }
 
 export function waitOf(item: SpaceTask): SpaceTaskWaitingOn | null {
-  return item.blocked && stateOf(item) !== WORK_STATE.onHold ? item.waiting_on : null;
+  return item.block.kind === TASK_BLOCK.blocked && stateOf(item) !== WORK_STATE.onHold
+    ? item.block.waiting_on
+    : null;
 }
 
 export function stateTone(
   state: WorkState,
-  stopKind: SpaceTask["stop_kind"]
+  stopKind: SpaceTaskStopKind | null
 ): "neutral" | "accent" | "ok" | "bad" {
   if (state === WORK_STATE.working) return "accent";
   if (state === WORK_STATE.done) return "ok";

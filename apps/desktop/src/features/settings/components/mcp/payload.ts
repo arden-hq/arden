@@ -1,5 +1,5 @@
 import type { ValueTable } from "@/lib/valueTable";
-import type { McpSecretPatch, McpTransportInput } from "@arden-hq/protocol/mcp";
+import { MCP_FOLDER, type McpSecretPatch, type McpTransportInput } from "@arden-hq/protocol/mcp";
 import { MCP_AUTH_MODE, MCP_TRANSPORT_TYPE } from "@/lib/protocolValues/mcp";
 
 export type McpSecretDraft =
@@ -66,7 +66,8 @@ export function buildMcpTransportInput(draft: McpTransportDraft): McpTransportIn
       type: "stdio",
       command: draft.command.trim(),
       args: draft.args.map((argument) => argument.trim()).filter(Boolean),
-      environment: toMcpSecretPatch(draft.environment)
+      environment: toMcpSecretPatch(draft.environment),
+      cwd: { kind: MCP_FOLDER.keep }
     };
   }
 

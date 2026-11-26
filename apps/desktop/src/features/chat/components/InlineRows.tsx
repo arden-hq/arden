@@ -1,3 +1,5 @@
+import { linkedSpaceId } from "@/domain/task/taskSpace";
+import { nameText, spaceIdOf } from "@arden-hq/protocol/sessions";
 import { prefetchSession } from "@/actions/prefetch";
 import { useRowMenu } from "@/components/ui/rowMenu";
 import { SpaceName } from "@/components/domain/space-mark/SpaceName";
@@ -212,14 +214,11 @@ function inlineTaskHandlers(item: SpaceTask): TaskMenuHandlers {
 
 function InlineWorkRow({ itemId }: { readonly itemId: string }) {
   const { page, phase } = useTaskPage({ itemId });
-  const spaceTitle = useStore(
-    (state) =>
-      state.spaces.overview?.spaces.find(
-        (space) =>
-          space.key === page?.items.find((candidate) => candidate.item_id === itemId)?.space_id
-      )?.title
-  );
   const item = page?.items.find((candidate) => candidate.item_id === itemId);
+  const itemSpaceId = item === undefined ? null : linkedSpaceId(item.space);
+  const spaceTitle = useStore(
+    (state) => state.spaces.overview?.spaces.find((space) => space.key === itemSpaceId)?.title
+  );
   const menu = useRowMenu();
   const preview = usePreview(item === undefined ? undefined : { kind: "task", id: itemId }, {
     label: item?.text
@@ -265,21 +264,23 @@ function InlineWorkRow({ itemId }: { readonly itemId: string }) {
 
 function InlineSessionRow({ sessionRef }: { readonly sessionRef: string }) {
   const session = useStore((state) => sessionByRef(state.sessions, sessionRef));
+  const sessionName = session === undefined ? null : nameText(session.name);
+  const sessionSpaceId = session === undefined ? null : spaceIdOf(session.space);
   const spaceTitle = useStore((state) =>
     chatSpaceName(
-      session?.name,
-      state.spaces.overview?.spaces.find((space) => space.key === session?.space_id)?.title
+      sessionName,
+      state.spaces.overview?.spaces.find((space) => space.key === sessionSpaceId)?.title
     )
   );
   const pinned = useStore(
     (state) => session !== undefined && state.prefs.pinnedSessionIds.includes(session.session_id)
   );
-  const name = session?.name ?? undefined;
+  const name = sessionName ?? undefined;
   const menu = useRowMenu();
   const preview = usePreview(
     session === undefined ? undefined : { kind: "session", ref: sessionRef },
     {
-      label: session?.name ?? "Untitled chat",
+      label: sessionName ?? "Untitled chat",
       warm: () => session && void prefetchSession(session.session_id)
     }
   );
@@ -297,10 +298,10 @@ function InlineSessionRow({ sessionRef }: { readonly sessionRef: string }) {
           ...preview.triggerProps
         }
       }}
-      label={session.name ?? "Untitled chat"}
+      label={sessionName ?? "Untitled chat"}
       detail={
-        session.space_id && spaceTitle !== null ? (
-          <SpaceName spaceKey={session.space_id}>{spaceTitle.toLowerCase()}</SpaceName>
+        sessionSpaceId !== null && spaceTitle !== null ? (
+          <SpaceName spaceKey={sessionSpaceId}>{spaceTitle.toLowerCase()}</SpaceName>
         ) : (
           ""
         )
@@ -317,13 +318,13 @@ function InlineSessionRow({ sessionRef }: { readonly sessionRef: string }) {
       <ContextMenu
         state={menu.position}
         onClose={menu.close}
-        ariaLabel={`${session.name ?? "Untitled chat"} actions`}
+        ariaLabel={`${sessionName ?? "Untitled chat"} actions`}
         entries={
           menu.position
             ? sessionMenuEntries({
                 target: {
-                  spaceId: session.space_id ?? null,
-                  publicRef: session.public_ref ?? null,
+                  spaceId: sessionSpaceId,
+                  publicRef: session.public_ref,
                   pinned
                 },
                 spaces: spaceRecords(),

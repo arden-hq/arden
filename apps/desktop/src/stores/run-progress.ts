@@ -1,3 +1,5 @@
+import { PROGRESS_PURPOSE } from "@/lib/protocolValues/states";
+import { TOOL_TITLE } from "@arden-hq/protocol/chat";
 import type { ValueTable } from "@/lib/valueTable";
 import { previewLine } from "@arden-hq/protocol/chat";
 import {
@@ -65,6 +67,12 @@ function targets(target: RunProgressTarget, id: string, value: RunProgress | und
     case RUN_PROGRESS_TARGET.session:
       return value !== undefined && value.session_id === target.sessionId;
   }
+}
+
+function statedPurpose(
+  value: { readonly purpose: { readonly kind: string; readonly text?: string } } | undefined
+): string | null {
+  return value?.purpose.kind === PROGRESS_PURPOSE.stated ? (value.purpose.text ?? null) : null;
 }
 
 export function createRunProgressStore({
@@ -196,13 +204,15 @@ export function selectRunProgress({ state }: { readonly state: RunProgressState 
       ? undefined
       : value?.active_tools
           .flatMap((tool) => {
-            const line = previewLine(tool.title)?.trim();
+            const line = previewLine(
+              tool.title.kind === TOOL_TITLE.titled ? tool.title.title : null
+            )?.trim();
             return line ? [{ line, callId: tool.tool_call_id }] : [];
           })
           .at(-1);
   return {
     purpose:
-      !terminal && state?.kind === RUN_PROGRESS_STATE_KIND.fresh ? (value?.purpose ?? null) : null,
+      !terminal && state?.kind === RUN_PROGRESS_STATE_KIND.fresh ? statedPurpose(value) : null,
     line: current?.line ?? null,
     callId: current?.callId ?? null,
     sessionId: value?.session_id ?? null,

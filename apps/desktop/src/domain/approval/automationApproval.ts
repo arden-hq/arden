@@ -1,14 +1,17 @@
 import type { JsonValue } from "@arden-hq/protocol";
 import {
   DEFAULT_EVENT_LEAD_MINUTES,
-  automationTriggerInputs,
   firstRunAt,
-  type AutomationTriggerInput,
+  type AutomationTriggerSpec,
   type ScheduleClock
 } from "@arden-hq/protocol/automations";
-import type { ApprovalPresentation, ChatApprovalMode } from "@arden-hq/protocol/chat";
+import {
+  EDITABLE_KIND,
+  type ApprovalPresentation,
+  type ChatApprovalMode
+} from "@arden-hq/protocol/chat";
 import { type CallArguments } from "@/domain/approval/approvalEdits";
-import { sameJson } from "@arden-hq/std/json";
+import { isRecord, sameJson } from "@arden-hq/std/json";
 import { decodeJsonText } from "@/lib/data/jsonText";
 import { formatDayClock } from "@arden-hq/std/time";
 import { toolDisplay } from "@/domain/tool-display";
@@ -59,7 +62,8 @@ export function readAutomationApproval(
 ): AutomationApproval | null {
   if (
     toolDisplay(toolName).card !== TOOL_DISPLAY_CARD.automation ||
-    presentation?.editable === undefined
+    presentation === undefined ||
+    presentation.editable.kind === EDITABLE_KIND.fixed
   )
     return null;
   return { fields: presentation.editable.fields, requested: presentation.editable.arguments };
@@ -98,13 +102,21 @@ export function withLead(args: CallArguments, minutes: number): CallArguments {
 
 export function cardTriggers(
   args: CallArguments
-): ReadonlyArray<AutomationTriggerInput> | undefined {
-  return automationTriggerInputs(args["triggers"]);
+): ReadonlyArray<AutomationTriggerSpec> | undefined {
+  const raw = args["triggers"];
+  if (!Array.isArray(raw) || !raw.every(isTriggerSpecJson)) return undefined;
+  return raw;
+}
+
+const TRIGGER_TYPES: ReadonlySet<string> = new Set(Object.values(AUTOMATION_TRIGGER_TYPE));
+
+function isTriggerSpecJson(value: unknown): value is AutomationTriggerSpec {
+  return isRecord(value) && typeof value["type"] === "string" && TRIGGER_TYPES.has(value["type"]);
 }
 
 export function withTriggers(
   args: CallArguments,
-  triggers: ReadonlyArray<AutomationTriggerInput>
+  triggers: ReadonlyArray<AutomationTriggerSpec>
 ): CallArguments {
   return { ...args, triggers: triggersJson(triggers) };
 }
@@ -118,7 +130,7 @@ export function firstRunWords(at: number, now: number): string {
   return formatDayClock(at, now);
 }
 
-function triggersJson(triggers: ReadonlyArray<AutomationTriggerInput>): JsonValue {
+function triggersJson(triggers: ReadonlyArray<AutomationTriggerSpec>): JsonValue {
   const json = decodeJsonText(JSON.stringify(triggers));
   return json as JsonValue;
 }

@@ -1,5 +1,5 @@
 const { CDP_METHOD, CDP_MOUSE_BUTTON, CDP_MOUSE_EVENT } = require("./cdp-values.cjs");
-const { isRecord } = require("./unknown.cjs");
+const { fieldOf, isRecord } = require("./unknown.cjs");
 
 const FACTS = `function (element) {
   const AUTOCOMPLETE = { "cc-number": "number", "cc-exp": "exp", "cc-exp-month": "month", "cc-exp-year": "year", "cc-csc": "csc", "cc-name": "name" };
@@ -74,7 +74,7 @@ const WORLD_NAME = "arden-field-check";
 
 /**
  * @typedef {{
- *   sendCommand: (method: string, params?: Record<string, unknown>, sessionId?: string) => Promise<any>,
+ *   sendCommand: (method: string, params?: Record<string, unknown>, sessionId?: string) => Promise<unknown>,
  * }} Debugger
  * @typedef {{ origin?: unknown, ancestors?: unknown, field?: unknown, password?: unknown, kind?: unknown, placeholder?: unknown, maxLength?: unknown }} FieldFacts
  * @typedef {{ facts: FieldFacts | null, element: string | undefined }} Focus
@@ -83,7 +83,7 @@ const WORLD_NAME = "arden-field-check";
 /** @param {Debugger} debuggerApi @returns {Promise<string | undefined>} */
 async function topFrameId(debuggerApi) {
   const tree = await debuggerApi.sendCommand(CDP_METHOD.getFrameTree).catch(() => undefined);
-  const id = tree?.frameTree?.frame?.id;
+  const id = fieldOf(fieldOf(fieldOf(tree, "frameTree"), "frame"), "id");
   return typeof id === "string" ? id : undefined;
 }
 
@@ -98,19 +98,20 @@ async function checkFocus(debuggerApi, frameId, session) {
       { frameId, worldName: WORLD_NAME },
       session
     );
-    const contextId = world?.executionContextId;
+    const contextId = fieldOf(world, "executionContextId");
     const read = await debuggerApi.sendCommand(
       CDP_METHOD.evaluate,
       { expression: FIELD_CHECK, contextId, returnByValue: true },
       session
     );
-    const facts = isRecord(read?.result?.value) ? read.result.value : null;
+    const value = fieldOf(fieldOf(read, "result"), "value");
+    const facts = isRecord(value) ? value : null;
     const handle = await debuggerApi.sendCommand(
       CDP_METHOD.evaluate,
       { expression: FOCUSED, contextId, returnByValue: false },
       session
     );
-    const objectId = handle?.result?.objectId;
+    const objectId = fieldOf(fieldOf(handle, "result"), "objectId");
     return { facts, element: typeof objectId === "string" ? objectId : undefined };
   } catch {
     return { facts: null, element: undefined };
@@ -127,7 +128,7 @@ async function onElement(debuggerApi, session, element, declaration) {
     { objectId: element, functionDeclaration: declaration, returnByValue: true },
     session
   );
-  return called?.result?.value;
+  return fieldOf(fieldOf(called, "result"), "value");
 }
 
 /**
@@ -167,9 +168,10 @@ async function frameSession(contents, debuggerApi, frameId) {
   const attached = await debuggerApi
     .sendCommand(CDP_METHOD.attachToTarget, { targetId: frameId, flatten: true })
     .catch(() => undefined);
-  if (typeof attached?.sessionId !== "string") return undefined;
-  known.set(frameId, attached.sessionId);
-  return attached.sessionId;
+  const sessionId = fieldOf(attached, "sessionId");
+  if (typeof sessionId !== "string") return undefined;
+  known.set(frameId, sessionId);
+  return sessionId;
 }
 
 /**
@@ -181,7 +183,7 @@ async function frameOf(debuggerApi, element, session = undefined) {
   const described = await debuggerApi
     .sendCommand(CDP_METHOD.describeNode, { objectId: element }, session)
     .catch(() => undefined);
-  const frameId = described?.node?.frameId;
+  const frameId = fieldOf(fieldOf(described, "node"), "frameId");
   return typeof frameId === "string" ? frameId : undefined;
 }
 
@@ -194,7 +196,7 @@ async function nodeOf(debuggerApi, session, element) {
   const described = await debuggerApi
     .sendCommand(CDP_METHOD.describeNode, { objectId: element }, session)
     .catch(() => undefined);
-  const node = described?.node?.backendNodeId;
+  const node = fieldOf(fieldOf(described, "node"), "backendNodeId");
   return typeof node === "number" ? node : undefined;
 }
 
@@ -213,10 +215,10 @@ async function elementOf(debuggerApi, frameId, session, node) {
     );
     const resolved = await debuggerApi.sendCommand(
       CDP_METHOD.resolveNode,
-      { backendNodeId: node, executionContextId: world?.executionContextId },
+      { backendNodeId: node, executionContextId: fieldOf(world, "executionContextId") },
       session
     );
-    const objectId = resolved?.object?.objectId;
+    const objectId = fieldOf(fieldOf(resolved, "object"), "objectId");
     return typeof objectId === "string" ? objectId : undefined;
   } catch {
     return undefined;
@@ -248,7 +250,9 @@ async function clickElement(debuggerApi, { topFrame, frameId, session, element, 
     let owner;
     if (frameId !== topFrame) {
       const found = await debuggerApi.sendCommand(CDP_METHOD.getFrameOwner, { frameId });
-      owner = await elementOf(debuggerApi, topFrame, undefined, found?.backendNodeId);
+      const ownerNode = fieldOf(found, "backendNodeId");
+      if (typeof ownerNode !== "number") return false;
+      owner = await elementOf(debuggerApi, topFrame, undefined, ownerNode);
       if (owner === undefined) return false;
       await onElement(debuggerApi, undefined, owner, CLICK_SPOT);
     }
@@ -267,7 +271,7 @@ async function clickElement(debuggerApi, { topFrame, frameId, session, element, 
         },
         undefined
       );
-      const placed = outer?.result?.value;
+      const placed = fieldOf(fieldOf(outer, "result"), "value");
       if (!isRecord(placed) || placed.lands !== true) return false;
       point = { x: Number(placed.x), y: Number(placed.y) };
     }

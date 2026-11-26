@@ -1,8 +1,8 @@
 import type {
   ChatReplyContext,
+  AgentResult,
   ChatUpdate,
-  CommunicationEnvelope,
-  HistoryMessage
+  CommunicationEnvelope
 } from "@arden-hq/protocol/chat";
 import type {
   ChatSentFrom,
@@ -10,12 +10,12 @@ import type {
   InteractionSender,
   TurnToolCallCount
 } from "@arden-hq/protocol/chat";
-import type { TodoListItem } from "@/api/types";
+import type { TodoStatus } from "@arden-hq/protocol/sessions/todos";
 import type { WorkAuthority } from "@/stores/work-authority";
 import { type ActivityState } from "@/stores/activity-types";
 
 export interface TodoListState {
-  items: TodoListItem[];
+  items: Array<{ content: string; status: TodoStatus }>;
   explanation: string | null;
 }
 
@@ -102,7 +102,7 @@ export const UI_ROLE = {
 
 export interface UserMessage extends UiMessageBase, PromptRowFields {
   role: typeof UI_ROLE.user;
-  agentResult: NonNullable<HistoryMessage["agent_result"]> | null;
+  agentResult: AgentResult | null;
   communication: CommunicationEnvelope | null;
   update: ChatUpdate | null;
   questionAnswerId: string | null;

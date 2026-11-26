@@ -1,5 +1,6 @@
+import { CONTENT_START, MESSAGE_CLOSURE, RUNTIME_RUN, TOOL_TITLE } from "@arden-hq/protocol/chat";
 import { nextReadingRunId } from "@/lib/readingMessage";
-import type { ServerEvent } from "@arden-hq/protocol";
+import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 import type { HistoryResponse } from "@arden-hq/protocol/chat";
 import {
   type SessionDocument,
@@ -9,6 +10,7 @@ import {
 import { isForegroundRunStatus } from "@arden-hq/protocol/runs";
 import { appendLiveToolOutput } from "@/domain/activity/toolOutput";
 import { nextCodeModeTrace } from "@/stores/code-mode";
+import { toolDataOf } from "@/stores/tool-result-event";
 import { encodedBytes, stringBytes } from "@/session-sync/documentRetention";
 import {
   applyModelResponseReset,
@@ -47,7 +49,7 @@ export function createSessionDocument({
   limits = {}
 }: {
   history: HistoryResponse;
-  activeEvents: ReadonlyArray<ServerEvent>;
+  activeEvents: ReadonlyArray<FramedChatProjectionEvent>;
   limits?: Partial<SessionDocumentLimits>;
 }): SessionDocument<SessionDocumentContent> {
   const sessionId = history.runtime.session_id;
@@ -62,7 +64,10 @@ export function createSessionDocument({
   let document: SessionDocument<SessionDocumentContent> = {
     content: {
       sessionId,
-      activeTurnId: history.runtime.active_run?.turn_id ?? null,
+      activeTurnId:
+        history.runtime.active_run.kind === RUNTIME_RUN.active
+          ? history.runtime.active_run.run.turn_id
+          : null,
       history,
       liveParts: [],
       semanticEvents: [],
@@ -74,12 +79,12 @@ export function createSessionDocument({
       limits: normalizedLimits
     },
     run:
-      history.runtime.active_run !== null &&
-      isForegroundRunStatus(history.runtime.active_run.status)
+      history.runtime.active_run.kind === RUNTIME_RUN.active &&
+      isForegroundRunStatus(history.runtime.active_run.run.status)
         ? {
             kind: "running",
-            runId: history.runtime.active_run.run_id,
-            turnId: history.runtime.active_run.turn_id
+            runId: history.runtime.active_run.run.run_id,
+            turnId: history.runtime.active_run.run.turn_id
           }
         : { kind: "idle" }
   };
@@ -108,7 +113,7 @@ export function createSessionDocument({
 
 export function applySessionDocumentEvent(
   content: SessionDocumentContent,
-  event: ServerEvent
+  event: FramedChatProjectionEvent
 ): SessionProjectionResult<SessionDocumentContent> {
   if (event.session_id !== content.sessionId) {
     return {
@@ -170,8 +175,12 @@ export function applySessionDocumentEvent(
         event.message_id,
         (part) => ({
           ...part,
-          content: event.content ?? part.content,
-          firstVisibleSequence: event.content_start_seq ?? part.firstVisibleSequence,
+          content:
+            event.closure.kind === MESSAGE_CLOSURE.complete ? event.closure.content : part.content,
+          firstVisibleSequence:
+            event.content_start.kind === CONTENT_START.anchored
+              ? event.content_start.seq
+              : part.firstVisibleSequence,
           status: "complete",
           endedAt: event.timestamp ?? 0
         })
@@ -206,8 +215,12 @@ export function applySessionDocumentEvent(
     case SERVER_EVENT_TYPE.REASONING_MESSAGE_END:
       return upsertReasoningPart(content, event.seq, event.message_id, (part) => ({
         ...part,
-        content: event.content ?? part.content,
-        firstVisibleSequence: event.content_start_seq ?? part.firstVisibleSequence,
+        content:
+          event.closure.kind === MESSAGE_CLOSURE.complete ? event.closure.content : part.content,
+        firstVisibleSequence:
+          event.content_start.kind === CONTENT_START.anchored
+            ? event.content_start.seq
+            : part.firstVisibleSequence,
         status: "complete"
       }));
     case SERVER_EVENT_TYPE.TOOL_CALL_START:
@@ -215,7 +228,7 @@ export function applySessionDocumentEvent(
         ...part,
         name: event.tool_call_name,
         displayName: event.display_name,
-        displayTitle: event.display_title,
+        displayTitle: event.title.kind === TOOL_TITLE.titled ? event.title.text : undefined,
         semanticKind: event.kind,
         startEvent: event,
         status: "running"
@@ -265,7 +278,7 @@ export function applySessionDocumentEvent(
           ...part,
           progress: event.message,
           progressEvent: event,
-          codeModeTrace: nextCodeModeTrace(part.codeModeTrace, event.data)
+          codeModeTrace: nextCodeModeTrace(part.codeModeTrace, toolDataOf(event.data))
         }),
         undefined
       );
@@ -355,27 +368,6 @@ export function applySessionDocumentEvent(
         : upsertSemanticEvent(content, event.seq, event);
     case SERVER_EVENT_TYPE.streamRetry:
     case SERVER_EVENT_TYPE.transcriptChanged:
-    case SERVER_EVENT_TYPE.streamReset:
-    case SERVER_EVENT_TYPE.streamKeepalive:
-    case SERVER_EVENT_TYPE.streamSnapshot:
-    case SERVER_EVENT_TYPE.streamLive:
-    case SERVER_EVENT_TYPE.streamOverflow:
-    case SERVER_EVENT_TYPE.automationProgress:
-    case SERVER_EVENT_TYPE.automationFinished:
-    case SERVER_EVENT_TYPE.recordTold:
-    case SERVER_EVENT_TYPE.sessionCreated:
-    case SERVER_EVENT_TYPE.sessionActivity:
-    case SERVER_EVENT_TYPE.chatInputCommitted:
-    case SERVER_EVENT_TYPE.sessionBlockingWork:
-    case SERVER_EVENT_TYPE.navigationRequested:
-    case SERVER_EVENT_TYPE.mcpServerChanged:
-    case SERVER_EVENT_TYPE.entityChanged:
-    case SERVER_EVENT_TYPE.taskVisibilityChanged:
-    case SERVER_EVENT_TYPE.workChanged:
-    case SERVER_EVENT_TYPE.questionChanged:
-    case SERVER_EVENT_TYPE.taskWorkChanged:
-    case SERVER_EVENT_TYPE.taskProposalChanged:
-    case SERVER_EVENT_TYPE.focusChoiceChanged:
       return { kind: "applied", content: { ...content, throughSequence: event.seq } };
     default: {
       const unhandled: never = event;

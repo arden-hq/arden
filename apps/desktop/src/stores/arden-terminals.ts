@@ -33,7 +33,7 @@ const sameTerminals = (
   a.length === b.length &&
   a.every((item, index) => {
     const other = b[index];
-    return other !== undefined && Object.keys(item).every((key) => item[key] === other[key]);
+    return other !== undefined && JSON.stringify(item) === JSON.stringify(other);
   });
 
 export async function refreshArdenTerminals(sessionId: string): Promise<void> {

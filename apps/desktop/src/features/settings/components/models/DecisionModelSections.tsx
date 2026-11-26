@@ -27,7 +27,7 @@ import {
   type EndpointForm,
   ENDPOINT_CHECK_KIND
 } from "@/features/settings/lib/endpointForm";
-import { downloadOf, MODEL_DOWNLOAD_KIND } from "@/features/settings/lib/localModels";
+import { downloadOf, freeBytesOf, MODEL_DOWNLOAD_KIND } from "@/features/settings/lib/localModels";
 import { formatBytes } from "@arden-hq/std/count";
 import { LOCAL_MODEL_INFO_KIND } from "@/lib/protocolValues/local-models";
 import {
@@ -86,7 +86,7 @@ export function DecisionModelSections({
 
   const localRow = (): ReactNode => {
     if (model === undefined) return null;
-    const download = downloadOf(model.install, local?.freeBytes ?? null);
+    const download = downloadOf(model.install, freeBytesOf(local));
     const parts = downloadParts({
       download,
       bytes: model.totalBytes,

@@ -4,17 +4,23 @@ const { createSiteSecrets } = await import("../electron/site-secrets.cjs");
 
 const TARGET_KEY = "site-secrets";
 
-function memoryVault(initial: unknown = null) {
-  let document: unknown = initial;
+interface SecretsDocument {
+  version: number;
+  secrets: Record<string, unknown>[];
+}
+
+function memoryVault(initial: SecretsDocument | null = null) {
+  let document: SecretsDocument | null = initial;
   return {
     readDocument: async (target: { documentKey: string }) => {
       expect(target.documentKey).toBe(TARGET_KEY);
       return document;
     },
-    writeDocument: async (_target: unknown, value: unknown) => {
+    writeDocument: async (_target: unknown, value: SecretsDocument) => {
       document = structuredClone(value);
     },
-    get document(): { version: number; secrets: Record<string, unknown>[] } {
+    get document(): SecretsDocument {
+      if (document === null) throw new Error("nothing was saved");
       return document;
     }
   };
@@ -116,7 +122,7 @@ describe("site secrets", () => {
     expect(vault.document.secrets).toHaveLength(64);
     expect(vault.document.secrets[3]?.["userName"]).toBe("a");
     expect(vault.document.secrets[4]?.["value"]).toBe("new");
-    const tooMany = memoryVault({ version: 1, secrets: [...full, full[0]] });
+    const tooMany = memoryVault({ version: 1, secrets: [...full, ...full.slice(0, 1)] });
     await expect(createSiteSecrets({ vault: tooMany }).list()).rejects.toThrow();
   });
 

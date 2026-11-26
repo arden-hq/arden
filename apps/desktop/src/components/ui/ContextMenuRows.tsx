@@ -21,8 +21,8 @@ export function ContextMenuRows({
   onClose: () => void;
   openView: (id: string) => void;
 }): React.JSX.Element[] {
-  return entries.map((entry) => {
-    if (isDivider(entry)) return <EntryDivider key={entry.id} entry={entry} />;
+  return entries.map((entry, index) => {
+    if (isDivider(entry)) return <EntryDivider key={`${entry.id}:${index}`} entry={entry} />;
     if ("children" in entry) {
       return (
         <SubmenuRow

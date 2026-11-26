@@ -1,3 +1,5 @@
+import { spaceIdOf } from "@arden-hq/protocol/sessions";
+import { SPACE_CONVERSATION, type UpdateSpaceInput } from "@arden-hq/protocol/spaces";
 import { framesPassed } from "@/lib/dom/schedule";
 import { sleep } from "@arden-hq/std/sleep";
 import { beginNavigation } from "@/lib/navigation/navigationIntent";
@@ -5,8 +7,8 @@ import { navigationYields, type NavigationMode } from "@/actions/navigationMode"
 import {
   createSpaceConversation,
   createSpaceMemoryPage as createSpaceMemoryPageApi,
+  conversationSessionIdOf,
   generateSpaceInstructions as generateSpaceInstructionsApi,
-  type SpaceSettingsPatch,
   updateSpaceSettings as updateSpaceSettingsApi
 } from "@/api/spaces";
 import type { SpaceDetail } from "@/api/spaces";
@@ -29,9 +31,9 @@ export async function createSpaceMemoryPage(key: string): Promise<void> {
   await Promise.all([fetchSpaceDetail(key), fetchSpacesOverview()]);
 }
 
-export async function updateSpaceSettings(key: string, patch: SpaceSettingsPatch): Promise<void> {
+export async function updateSpaceSettings(key: string, input: UpdateSpaceInput): Promise<void> {
   const s = getState();
-  const record = await updateSpaceSettingsApi(key, patch);
+  const record = await updateSpaceSettingsApi(key, input);
   s.upsertSpaceRecord(record);
   await Promise.all([fetchSpaceDetail(key), fetchSpacesOverview()]);
 }
@@ -43,10 +45,14 @@ export async function generateSpaceInstructions(key: string): Promise<void> {
 }
 
 async function spaceConversationId(detail: SpaceDetail): Promise<string> {
-  if (detail.conversation_session_id) return detail.conversation_session_id;
+  const opened = conversationSessionIdOf(detail);
+  if (opened !== null) return opened;
   const { session_id } = await createSpaceConversation(detail.key);
   const current = getState().spaces.detailByKey[detail.key] ?? detail;
-  getState().spaceDetailLoaded({ ...current, conversation_session_id: session_id });
+  getState().spaceDetailLoaded({
+    ...current,
+    conversation: { kind: SPACE_CONVERSATION.opened, session_id }
+  });
   await refreshSessions();
   return session_id;
 }
@@ -69,7 +75,7 @@ export async function openSpace(
   if (!getState().spaces.detailByKey[key]) {
     getState().openSpace(key);
     const listed = getState().sessions.find(
-      (row) => row.space_id === key && isSpaceConversation(row)
+      (row) => spaceIdOf(row.space) === key && isSpaceConversation(row)
     );
     if (listed) {
       void fetchSpaceDetail(key);

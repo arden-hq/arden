@@ -1,4 +1,6 @@
 import type { JSX } from "react";
+import { LIMIT_SETTINGS_CHANGE, TOKEN_CAP } from "@arden-hq/protocol/settings";
+import { planStop } from "@/lib/planLimits";
 import { updatePlanLimits } from "@/stores/plan-limits";
 import type { PlanLimits } from "@/features/automations/hooks/useRunSetupReads";
 import { Activity01, Target } from "@/components/icons";
@@ -23,7 +25,19 @@ export function AutomationPlanLimitRows({
   const pauseValue = ownPause ? `${pauseAt}%` : `With background (${backgroundValue})`;
   const capValue = cap === null ? "No cap" : compactCount(cap);
   const save = (next: { pauseAtPercent: number | null; maxTokensPerRun: number | null }) =>
-    void updatePlanLimits({ automationLimit: { automationId, ...next } });
+    void updatePlanLimits([
+      {
+        kind: LIMIT_SETTINGS_CHANGE.automationLimit,
+        automation: automationId,
+        value: {
+          pause: planStop(next.pauseAtPercent),
+          cap:
+            next.maxTokensPerRun === null
+              ? { kind: TOKEN_CAP.uncapped }
+              : { kind: TOKEN_CAP.capped, tokens: next.maxTokensPerRun }
+        }
+      }
+    ]);
 
   return (
     <>

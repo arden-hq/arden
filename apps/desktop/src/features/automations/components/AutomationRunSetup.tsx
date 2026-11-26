@@ -1,11 +1,17 @@
+import { AUTOMATION_KIND } from "@/domain/automation/automationKinds";
 import { sessionById } from "@/stores/session-sets";
 import { useState, type JSX, type ReactNode } from "react";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { useLatest } from "@/lib/react/useLatest";
-import type { Automation, AutomationTriggerInput, SessionListItem } from "@/api/types";
+import type { Automation, SessionListItem } from "@/api/types";
 import type { ChatApprovalMode } from "@arden-hq/protocol/chat";
 import type { SessionPermission } from "@arden-hq/protocol/permissions";
-import type { SystemAutomationSetting } from "@arden-hq/protocol/automations";
+import {
+  TRIGGER_STATE,
+  type AutomationTriggerSpec,
+  type SystemAutomationSetting
+} from "@arden-hq/protocol/automations";
+import { modelIdOf } from "@arden-hq/protocol/sessions";
 import {
   Clock,
   MessageCircle,
@@ -16,10 +22,9 @@ import {
   type ArdenIcon
 } from "@/components/icons";
 import {
+  listedTriggerOf,
   scheduleFromTrigger,
   scheduleValid,
-  triggerFromSchedule,
-  runtimeTriggersOnly,
   triggerKind,
   triggerSummary,
   type Schedule
@@ -47,6 +52,8 @@ import {
   useAutomationModel,
   useAutomationPlanLimits
 } from "@/features/automations/hooks/useRunSetupReads";
+import { automationChatId } from "@/domain/automation/automationFilters";
+import { nextRunAt } from "@/domain/automation/automationFacts";
 import { AutomationChatRow } from "./AutomationFutureSetup";
 import { AutomationModelPicker } from "./AutomationModelPicker";
 import { AutomationPlanLimitRows } from "./AutomationPlanLimitRows";
@@ -102,17 +109,19 @@ export function AutomationRunSetup({
   onOpenTriggers?: (() => void) | undefined;
 }): JSX.Element {
   const [open, setOpen] = useState<RunSetupOpen>(ALL_CLOSED);
-  const system = automation?.system ?? null;
+  const system = automation?.kind === AUTOMATION_KIND.system ? automation.settings : null;
   const builtin = Boolean(automation?.builtin);
   const setup = form.setup;
-  const savedChat = automation?.chat ?? null;
+  const savedChatId = automation === null ? null : automationChatId(automation);
+  const dueAt = automation === null ? null : nextRunAt(automation);
   const draft = automation === null;
   const sharedChat = followsChatModel(setup);
   const yourChatId =
     setup?.chat.kind === AUTOMATION_CHAT_CHOICE_KIND.yours ? setup.chat.session_id : null;
   const yourChat = yourChatId === null ? null : (sessionById(sessions, yourChatId) ?? null);
   const fixedModel = system !== null && !system.settable.includes("model");
-  const chatModel = sharedChat ? (yourChat?.chat_model ?? null) : undefined;
+  const yourChatModel = yourChat === null ? null : modelIdOf(yourChat.chat_model);
+  const chatModel = sharedChat ? yourChatModel : undefined;
   const model = useAutomationModel({ model: form.model, chatModel });
   const limits = useAutomationPlanLimits(automation?.task_id ?? "");
   const triggersChanged = system?.changed.includes("triggers") ?? false;
@@ -152,13 +161,13 @@ export function AutomationRunSetup({
   };
 
   const oldCondition = (row: Schedule) =>
-    row.id === undefined
+    row.id === null
       ? undefined
       : automation?.old_conditions.find((condition) => condition.trigger_id === row.id);
   const anchorMinute =
-    automation?.next_run_at &&
+    dueAt !== null &&
     rows.filter((row) => triggerKind(row) === AUTOMATION_TRIGGER_TYPE.time).length === 1
-      ? minuteOfDay(automation.next_run_at)
+      ? minuteOfDay(dueAt)
       : undefined;
 
   const where =
@@ -181,10 +190,9 @@ export function AutomationRunSetup({
         icon={Clock}
         label="When"
         changed={triggersChanged}
-        summary={[{ text: triggerSummary(schedule, automation?.next_run_at), set: false }]}
+        summary={[{ text: triggerSummary(schedule, dueAt), set: false }]}
         note={whenOpenNote(rows.length)}
         open={open.group === RUN_SETUP_GROUP.when}
-        disabled={!runtimeTriggersOnly(form.schedule)}
         onToggle={() => toggle("when")}
       >
         <SetupChildren
@@ -201,7 +209,7 @@ export function AutomationRunSetup({
               system.default_triggers.some(
                 (trigger) =>
                   trigger.type === AUTOMATION_TRIGGER_TYPE.event &&
-                  trigger.run_only_if !== undefined
+                  trigger.run_only_if.kind === TRIGGER_STATE.sentence
               )
             }
             anchor={anchorMinute}
@@ -217,7 +225,7 @@ export function AutomationRunSetup({
               commitRows(rows.filter((_, i) => i !== index));
               setOpen(afterTriggerRemoved(open, index, rows.length - 1));
             }}
-            onAdd={(trigger: AutomationTriggerInput) => {
+            onAdd={(trigger: AutomationTriggerSpec) => {
               commitRows([...rows, scheduleFromTrigger(trigger)]);
               setOpen(afterTriggerAdded(rows.length + 1));
             }}
@@ -262,9 +270,7 @@ export function AutomationRunSetup({
               })
             }
             onOpenChat={
-              savedChat !== null && onOpenChannel
-                ? () => onOpenChannel(savedChat.session_id)
-                : undefined
+              savedChatId !== null && onOpenChannel ? () => onOpenChannel(savedChatId) : undefined
             }
           />
           <HistoryRow
@@ -390,14 +396,11 @@ function SetupGroup({
 type TriggerRows = readonly [Schedule, ...Schedule[]];
 
 function rowsOf(schedule: Schedule): [Schedule, ...Schedule[]] {
-  return [
-    { ...schedule, otherTriggers: [] },
-    ...schedule.otherTriggers.map((trigger) => scheduleFromTrigger(trigger))
-  ];
+  return [{ ...schedule, otherTriggers: [] }, ...schedule.otherTriggers.map(scheduleFromTrigger)];
 }
 
 function scheduleOfRows([head, ...rest]: TriggerRows): Schedule {
-  return { ...head, otherTriggers: rest.map((row) => triggerFromSchedule(row)) };
+  return { ...head, otherTriggers: rest.map(listedTriggerOf) };
 }
 
 function minuteOfDay(iso: string): number | undefined {

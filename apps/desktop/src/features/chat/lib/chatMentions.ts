@@ -1,3 +1,4 @@
+import { nameText } from "@arden-hq/protocol/sessions";
 import type { ValueTable } from "@/lib/valueTable";
 import { sessionByRef } from "@/stores/session-sets";
 import type { Skill } from "@arden-hq/protocol/skills";
@@ -83,7 +84,7 @@ export function filterChatTargets(
       (s) =>
         isMentionableChat(s) &&
         s.session_id !== excludeSessionId &&
-        (!q || (s.name ?? "").toLowerCase().includes(q))
+        (!q || (nameText(s.name) ?? "").toLowerCase().includes(q))
     )
     .slice(0, 8);
 }

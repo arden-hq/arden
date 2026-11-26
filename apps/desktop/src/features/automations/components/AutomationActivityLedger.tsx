@@ -35,7 +35,7 @@ import {
 } from "@/features/automations/lib/skippedRuns";
 import { ICON } from "@/lib/theme/icons";
 
-type RunGlyphStatus = AutomationRun["status"] | "skipped";
+type RunGlyphStatus = AutomationRun["status"];
 
 const RUN_GLYPH_STATUS: ValueTable<RunGlyphStatus> = {
   failed: "failed",
@@ -142,13 +142,14 @@ function RunRow({
 }: RowHandlers & { run: AutomationRun }) {
   const stamp = runStampParts(run.started_at);
   const runTitle = `${stamp.day} ${stamp.time}`.trim();
-  const skipped = run.skipped === null ? null : skippedEventWords(run.skipped.event);
+  const skipped =
+    run.status === RUN_GLYPH_STATUS.skipped ? skippedEventWords(run.skip.event) : null;
   const summary = skipped === null ? summarize(run) : `${skipped.subject} ${skipped.predicate}`;
   return (
     <ListRow
       pressable
       data-automation-activity-row=""
-      data-status={skipped === null ? run.status : "skipped"}
+      data-status={run.status}
       data-run-peek-owner=""
       aria-label={
         skipped === null
@@ -171,7 +172,7 @@ function RunRow({
         event.preventDefault();
         onOpenRunMenu(run, runTitle, menuAtRow(event.currentTarget));
       }}
-      lead={<RunStatusGlyph status={skipped === null ? run.status : "skipped"} />}
+      lead={<RunStatusGlyph status={run.status} />}
       before={[
         <MetaText as="time" key="day" dateTime={run.started_at}>
           {stamp.day}
@@ -248,7 +249,7 @@ const RUN_HISTORY_LABEL: Record<AutomationRun["context_mode"], string> = {
   fork: "Read a copy"
 };
 
-const RUN_STATUS_ICONS: Record<AutomationRun["status"], typeof CheckCircle2> = {
+const RUN_STATUS_ICONS: Record<Exclude<RunGlyphStatus, "skipped">, typeof CheckCircle2> = {
   completed: CheckCircle2,
   failed: CancelCircle,
   blocked: AlertCircle,
@@ -288,7 +289,7 @@ function RunStatusGlyph({ status }: { status: RunGlyphStatus }) {
 }
 
 function runDuration(run: AutomationRun): string {
-  if (!run.ended_at) return "in progress";
+  if (run.status === RUN_GLYPH_STATUS.running) return "in progress";
   const milliseconds = Date.parse(run.ended_at) - Date.parse(run.started_at);
   return Number.isFinite(milliseconds) && milliseconds >= 1000
     ? formatDuration(milliseconds, { units: 1 })

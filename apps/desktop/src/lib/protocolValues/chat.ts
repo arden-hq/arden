@@ -1,5 +1,4 @@
 import type { ApprovalNeededEvent } from "@arden-hq/protocol";
-import type { ToolOutcome } from "@arden-hq/protocol";
 import type { InteractionSender } from "@arden-hq/protocol/chat";
 import type { RuntimeRunStatus } from "@arden-hq/protocol";
 import type { CapabilityCandidate } from "@arden-hq/protocol/chat";
@@ -38,13 +37,6 @@ export const ASSISTANT_TEXT_PHASE = {
   commentary: "commentary",
   finalAnswer: "final_answer"
 } as const;
-
-export const TOOL_OUTCOME_STATUS = {
-  failed: "failed",
-  succeeded: "succeeded",
-  denied: "denied",
-  uncertain: "uncertain"
-} as const satisfies Record<string, ToolOutcome["status"]>;
 
 export const RUNTIME_RUN_STATUS = {
   running: "running",

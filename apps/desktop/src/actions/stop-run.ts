@@ -1,3 +1,5 @@
+import { activeRunId } from "@arden-hq/protocol/sessions";
+import type { SessionListItem } from "@/api/types";
 import { appendError } from "@/actions/_shared";
 import { RUN_NOT_FOUND, cancelRun } from "@/api/chat";
 import { getState, setState, type BackgroundAgent } from "@/stores";
@@ -15,12 +17,14 @@ import { showNotice } from "@/lib/toast/toast";
 import { clearCachedStoppingRun } from "@/stores/session-cache";
 import { sessionById } from "@/stores/session-sets";
 
+const listedRunId = (session: SessionListItem | undefined): string | null =>
+  session === undefined ? null : activeRunId(session.run);
+
 export async function stopRun(): Promise<void> {
   const s = getState();
   const sessionId = s.currentSessionId;
   const runId =
-    s.currentRunId ??
-    (sessionId ? (sessionById(s.sessions, sessionId)?.active_run_id ?? null) : null);
+    s.currentRunId ?? (sessionId ? listedRunId(sessionById(s.sessions, sessionId)) : null);
   if (!runId && !sessionId) return;
   if (runId) setState((state) => reduceRunStopRequested(state, runId));
   const clearStoppedRun = () => {

@@ -1,3 +1,6 @@
+import { RUN_MODEL } from "@arden-hq/protocol/runs";
+import { modelIdOf, nameText, SESSION_RUN } from "@arden-hq/protocol/sessions";
+import { agentWorkspaceOf } from "@/api/sessions";
 import { isExecutingRunStatus } from "@arden-hq/protocol/runs";
 import { ICON } from "@/lib/theme/icons";
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
@@ -42,14 +45,16 @@ export function AgentLinkPeek({ session }: { session: SessionListItem }): React.
     [sync]
   );
   const selection = projection?.selection;
-  const current = agentPeekState(selection, session.run_status);
-  const runId = current.runId ?? session.latest_run_id ?? session.active_run_id;
+  const sessionRunStatus = session.run.kind === SESSION_RUN.none ? null : session.run.status;
+  const current = agentPeekState(selection, sessionRunStatus);
+  const sessionRunId = session.run.kind === SESSION_RUN.none ? null : session.run.run_id;
+  const runId = current.runId ?? sessionRunId;
   const detail = useRunDetail(runId, {
     epoch:
       current.status === AGENT_PEEK_STATUS.running || current.status === AGENT_PEEK_STATUS.waiting
   });
   const run = detail?.run_id === runId ? detail : undefined;
-  const presentation = agentPeekState(selection, run?.status ?? session.run_status);
+  const presentation = agentPeekState(selection, run?.status ?? sessionRunStatus);
   const status = presentation.status;
   const running = isExecutingRunStatus(status);
   const liveStatus = running || status === AGENT_PEEK_STATUS.waiting;
@@ -85,8 +90,10 @@ export function AgentLinkPeek({ session }: { session: SessionListItem }): React.
     sync?.phase === SESSION_SYNC_STATE_PHASE.failed
       ? "Couldn’t load current activity"
       : (activity ?? statusText);
-  const model = runId ? run?.model_id : session.chat_model;
+  const runModel = run?.model.kind === RUN_MODEL.model ? run.model.model_id : undefined;
+  const model = runId ? runModel : modelIdOf(session.chat_model);
   const StatusIcon = statusIcons[status];
+  const workspace = agentWorkspaceOf(session);
   return (
     <>
       <header className="object-preview__head">
@@ -94,7 +101,7 @@ export function AgentLinkPeek({ session }: { session: SessionListItem }): React.
           <span className="shrink-0 text-muted mt-0.5" role="img" aria-label={statusText}>
             {running ? <MotionMark motion="relay" size={ICON.SM} /> : <StatusIcon size={ICON.SM} />}
           </span>
-          <b className="agent-link-peek__name">{session.name?.trim() || "Agent"}</b>
+          <b className="agent-link-peek__name">{nameText(session.name)?.trim() || "Agent"}</b>
         </div>
       </header>
       <div className="agent-link-peek__meta">
@@ -112,10 +119,10 @@ export function AgentLinkPeek({ session }: { session: SessionListItem }): React.
             <span>{pickModelName(model, catalog)}</span>
           </div>
         )}
-        {session.agent_workspace && (
+        {workspace !== undefined && (
           <div className="agent-link-peek__row">
             <Folder size={ICON.XS} aria-hidden />
-            <span className="font-mono">{session.agent_workspace}</span>
+            <span className="font-mono">{workspace}</span>
           </div>
         )}
       </div>

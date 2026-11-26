@@ -1,19 +1,26 @@
+import { RUN_STATUS, RUN_WITH_EVENT_KIND } from "@/domain/automation/automationKinds";
 import type { ValueTable } from "@/lib/valueTable";
-import type {
-  AutomationEventType,
-  AutomationRunSkip,
-  AutomationSkippedEvent
-} from "@arden-hq/protocol/automations";
-import type { AutomationRun } from "@/api/types";
 import {
-  AUTOMATION_EVENT_LINK_KIND,
-  AUTOMATION_RUN_SKIP_BACKEND
-} from "@/lib/protocolValues/automations";
+  AUTOMATION_EVENT_LINK,
+  type AutomationEventType,
+  type AutomationRun,
+  type AutomationRunSkip,
+  type AutomationSkippedEvent,
+  type SkippedAutomationRun
+} from "@arden-hq/protocol/automations";
+import { AUTOMATION_RUN_SKIP_BACKEND } from "@/lib/protocolValues/automations";
 
-type SkippedRun = AutomationRun & { readonly skipped: AutomationRunSkip };
+type SkippedRun = SkippedAutomationRun;
 
 function isSkipped(run: AutomationRun): run is SkippedRun {
-  return run.skipped !== null;
+  return run.status === RUN_STATUS.skipped;
+}
+
+export function isRunWithEventStarted(skip: AutomationRunSkip): boolean {
+  return (
+    skip.run_with_event.kind === RUN_WITH_EVENT_KIND.queued ||
+    skip.run_with_event.kind === RUN_WITH_EVENT_KIND.started
+  );
 }
 
 export type LedgerEntry =
@@ -83,24 +90,33 @@ export const SKIP_ACTION = {
 export type SkipAction = (typeof SKIP_ACTION)[keyof typeof SKIP_ACTION];
 
 export function skipActions(skip: AutomationRunSkip): SkipAction[] {
-  const run = ranActions(skip.ran);
+  const run = ranActions(skip.run_with_event);
   const link = skip.event.link;
-  if (link === null) return run;
   switch (link.kind) {
-    case AUTOMATION_EVENT_LINK_KIND.chat:
+    case AUTOMATION_EVENT_LINK.none:
+    case AUTOMATION_EVENT_LINK.connection_item:
+      return run;
+    case AUTOMATION_EVENT_LINK.chat:
       return [...run, "open_chat"];
-    case AUTOMATION_EVENT_LINK_KIND.memoryPage:
+    case AUTOMATION_EVENT_LINK.memory_page:
       return [...run, "open_page"];
-    case AUTOMATION_EVENT_LINK_KIND.task:
+    case AUTOMATION_EVENT_LINK.task:
       return [...run, "open_task"];
-    case AUTOMATION_EVENT_LINK_KIND.connectionItem:
-      return link.url === null ? run : [...run, "open_item"];
+    case AUTOMATION_EVENT_LINK.connection_item_with_page:
+      return [...run, "open_item"];
   }
 }
 
-function ranActions(ran: AutomationRunSkip["ran"]): SkipAction[] {
-  if (ran === null) return ["run_with_event"];
-  return ran.run_id === null ? [] : ["open_run"];
+function ranActions(runWithEvent: AutomationRunSkip["run_with_event"]): SkipAction[] {
+  switch (runWithEvent.kind) {
+    case RUN_WITH_EVENT_KIND.notAsked:
+    case RUN_WITH_EVENT_KIND.cancelled:
+      return ["run_with_event"];
+    case RUN_WITH_EVENT_KIND.queued:
+      return [];
+    case RUN_WITH_EVENT_KIND.started:
+      return ["open_run"];
+  }
 }
 
 export function checkedBy(

@@ -9,6 +9,7 @@ import {
   type ChatLimitState,
   CHAT_LIMIT_STATE_KIND
 } from "@/lib/planLimits";
+import { KEEP_GOING, LIMIT_SETTINGS_CHANGE } from "@arden-hq/protocol/settings";
 import { closeLowLimitNote, updatePlanLimits } from "@/stores/plan-limits";
 
 function sentence(
@@ -64,7 +65,14 @@ export function ComposerLimitBanner({
         {state.kind === CHAT_LIMIT_STATE_KIND.stopped && (
           <Button
             size="sm"
-            onClick={() => void updatePlanLimits({ keepGoingUntil: state.window.resets_at })}
+            onClick={() =>
+              void updatePlanLimits([
+                {
+                  kind: LIMIT_SETTINGS_CHANGE.keepGoing,
+                  value: { kind: KEEP_GOING.until, until: state.window.resets_at }
+                }
+              ])
+            }
           >
             {state.window.used_percent >= 100 ? "Use credits" : "Keep going"}
           </Button>
@@ -73,7 +81,11 @@ export function ComposerLimitBanner({
           <Button
             size="sm"
             variant="quiet"
-            onClick={() => void updatePlanLimits({ keepGoingUntil: null })}
+            onClick={() =>
+              void updatePlanLimits([
+                { kind: LIMIT_SETTINGS_CHANGE.keepGoing, value: { kind: KEEP_GOING.off } }
+              ])
+            }
           >
             Stop at {state.limit}%
           </Button>

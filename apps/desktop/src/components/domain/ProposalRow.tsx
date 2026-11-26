@@ -1,3 +1,12 @@
+import { proposalSpaceId } from "@/domain/task/proposalFacts";
+import {
+  LINK_STATE,
+  PROPOSAL_BODY,
+  PROPOSAL_SENDER,
+  PROPOSAL_SIGNAL
+} from "@/lib/protocolValues/states";
+import { nameText, type SessionName } from "@arden-hq/protocol/sessions";
+import { SOURCE_REVISION, SOURCE_TURN } from "@arden-hq/protocol/spaces/work";
 import { sessionById } from "@/stores/session-sets";
 import { useState } from "react";
 import type { TaskProposal, TaskProposalRetirementEvidence } from "@arden-hq/protocol/proposals";
@@ -34,10 +43,7 @@ import { useUsableSpaces } from "./proposalSpaces";
 import { keepFocusInDockCard } from "./dockFocus";
 import { SpacePill } from "./SpacePill";
 import "@/components/ui/ask.css";
-import {
-  TASK_PROPOSAL_PLACE,
-  TASK_PROPOSAL_RETIREMENT_EVIDENCE_KIND
-} from "@/lib/protocolValues/proposals";
+import { TASK_PROPOSAL_RETIREMENT_EVIDENCE_KIND } from "@/lib/protocolValues/proposals";
 import { SPACE_TASK_OWNER, SPACE_TASK_SOURCE_KIND } from "@/lib/protocolValues/spaces";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
@@ -54,17 +60,12 @@ export function ProposalRow({
 }): React.JSX.Element {
   const [picked, setPicked] = useState<string | undefined>(undefined);
   const usable = useUsableSpaces();
+  const inSpace = proposalSpaceId(proposal) !== null;
   const conflict = useProposalStore((s) => s.conflicts.get(proposal.proposal_id));
   const failed = useProposalStore((s) => s.failed.has(proposal.proposal_id));
-  const reviewEntry = useProposalReview(
-    proposal.place === TASK_PROPOSAL_PLACE.space ? proposal.proposal_id : null
-  );
-  const activeReview = proposal.place === TASK_PROPOSAL_PLACE.space ? reviewEntry : undefined;
-  const startState = proposalStartState(
-    proposal,
-    proposal.place === TASK_PROPOSAL_PLACE.space ? conflict : undefined,
-    activeReview
-  );
+  const reviewEntry = useProposalReview(inSpace ? proposal.proposal_id : null);
+  const activeReview = inSpace ? reviewEntry : undefined;
+  const startState = proposalStartState(proposal, inSpace ? conflict : undefined, activeReview);
   let issue = proposalIssueMessage(proposal, conflict, activeReview);
   if (failed)
     issue =
@@ -79,9 +80,9 @@ export function ProposalRow({
   if (startState === PROPOSAL_START_STATE.blocked)
     actionLabel = activeReview?.phase === LOAD_PHASE.error ? "Retry check" : "Recheck suggestion";
   else if (startState === PROPOSAL_START_STATE.rechecking) actionLabel = "Checking…";
-  const spaces = proposal.place === TASK_PROPOSAL_PLACE.space ? [] : usable;
+  const spaces = inSpace ? [] : usable;
   const spaceId = (spaces.find((space) => space.space_id === picked) ?? spaces[0])?.space_id;
-  const needsSpace = proposal.place !== TASK_PROPOSAL_PLACE.space;
+  const needsSpace = !inSpace;
   return (
     <div
       className="proposal-offer"
@@ -95,7 +96,9 @@ export function ProposalRow({
           <p className="proposal-offer__sum">
             <InlineMarkup text={proposal.capture.reason} />
           </p>
-          {proposal.signal && <SignalLine signal={proposal.signal} />}
+          {proposal.signal.kind === PROPOSAL_SIGNAL.signal && (
+            <SignalLine signal={proposal.signal} />
+          )}
         </div>
       </div>
       {(issue || failed) && (
@@ -187,6 +190,9 @@ export function RetirementEvidence({
   ));
 }
 
+const trimmedName = (session: { readonly name: SessionName } | undefined): string | undefined =>
+  session === undefined ? undefined : nameText(session.name)?.trim();
+
 function SourceButton({
   target,
   onClick,
@@ -210,7 +216,7 @@ function SourceButton({
 function RetirementLink({ record }: { record: TaskProposalRetirementEvidence }) {
   const chatName = useStore((state) =>
     record.kind === TASK_PROPOSAL_RETIREMENT_EVIDENCE_KIND.chat
-      ? sessionById(state.sessions, record.session_id)?.name?.trim()
+      ? trimmedName(sessionById(state.sessions, record.session_id))
       : undefined
   );
   switch (record.kind) {
@@ -222,12 +228,20 @@ function RetirementLink({ record }: { record: TaskProposalRetirementEvidence }) 
             void navigateToTaskSource({
               kind: "chat",
               session_id: record.session_id,
-              turn_id: record.turn_id,
-              revision: record.turn_id
+              turn:
+                record.turn.kind === SOURCE_TURN.turn
+                  ? { kind: SOURCE_TURN.turn, turn_id: record.turn.turn_id }
+                  : { kind: SOURCE_TURN.whole_chat },
+              revision:
+                record.turn.kind === SOURCE_TURN.turn
+                  ? { kind: SOURCE_REVISION.recorded, revision: record.turn.turn_id }
+                  : { kind: SOURCE_REVISION.unrecorded }
             })
           }
         >
-          {chatName || record.label || "a chat"}
+          {chatName ||
+            (record.label.kind === PROPOSAL_SENDER.named ? record.label.name : "") ||
+            "a chat"}
         </SourceButton>
       );
     case TASK_PROPOSAL_RETIREMENT_EVIDENCE_KIND.memory:
@@ -242,8 +256,8 @@ function RetirementLink({ record }: { record: TaskProposalRetirementEvidence }) 
         </SourceButton>
       );
     case TASK_PROPOSAL_RETIREMENT_EVIDENCE_KIND.connectionItem: {
-      const url = record.url;
-      if (url === null) return <>{record.label}</>;
+      if (record.link.kind !== LINK_STATE.linked) return <>{record.label}</>;
+      const url = record.link.url;
       return (
         <SourceButton target={undefined} onClick={() => void linksBridge().openExternal(url)}>
           {record.label}
@@ -253,7 +267,11 @@ function RetirementLink({ record }: { record: TaskProposalRetirementEvidence }) 
   }
 }
 
-function SignalLine({ signal }: { signal: NonNullable<TaskProposal["signal"]> }) {
+function SignalLine({
+  signal
+}: {
+  signal: Extract<TaskProposal["signal"], { readonly kind: "signal" }>;
+}) {
   const label = signalSourceLabel(signal.source);
   return (
     <p className="proposal-offer__signal">
@@ -261,14 +279,18 @@ function SignalLine({ signal }: { signal: NonNullable<TaskProposal["signal"]> })
         <BrandMark slug={signalSourceBrand(signal.source)} label={label} size={ICON.SM} />
       </span>
       <span className="proposal-offer__signal-text">
-        {[signal.from, signal.title].filter(Boolean).join(", ")}
+        {[signal.from.kind === PROPOSAL_SENDER.named ? signal.from.name : "", signal.title]
+          .filter(Boolean)
+          .join(", ")}
       </span>
     </p>
   );
 }
 
 function Instructions({ proposal }: { proposal: TaskProposal }) {
-  const paragraphs = (proposal.body ?? "").split(/\n\s*\n/).filter((part) => part.trim() !== "");
+  const paragraphs = (proposal.body.kind === PROPOSAL_BODY.detailed ? proposal.body.text : "")
+    .split(/\n\s*\n/)
+    .filter((part) => part.trim() !== "");
   return (
     <div className="proposal-offer__inst">
       {paragraphs.length > 0 && (
@@ -314,7 +336,7 @@ function MemorySourceName({ pageRef }: { pageRef: string }) {
 function SourceName({ source }: { source: SpaceTaskSource }) {
   const chatName = useStore((state) =>
     source.kind === SPACE_TASK_SOURCE_KIND.chat
-      ? sessionById(state.sessions, source.session_id)?.name?.trim()
+      ? trimmedName(sessionById(state.sessions, source.session_id))
       : undefined
   );
   switch (source.kind) {

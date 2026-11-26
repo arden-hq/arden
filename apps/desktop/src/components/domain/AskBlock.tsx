@@ -20,7 +20,14 @@ import { DestinationLink } from "@/components/domain/DestinationLink";
 import { taskTitle } from "@/domain/task/title";
 import { Markdown } from "@/components/ui/Markdown";
 import { Button } from "@/components/ui/Button";
-import { pickedAnswer, questionAnswerFailureMessage } from "@/domain/run/runQuestion";
+import {
+  pickedAnswer,
+  questionAnswerFailureMessage,
+  questionDetailText,
+  resolutionOf,
+  timerOf
+} from "@/domain/run/runQuestion";
+import { QUESTION_PART, RUN_TASK_BINDING } from "@arden-hq/protocol/runs";
 import { AskPart, AskShell, type AskHead } from "@/components/ui/AskShell";
 import { CardFoot } from "@/components/ui/CardParts";
 import { FocusAsk } from "@/components/domain/FocusAsk";
@@ -72,19 +79,20 @@ export function AskBlock({
   const cached = useQuestionStore((state) => state.records.get(supplied.question_id));
   const question = scopeOwned(cached, supplied);
   const context = useMemo(
-    () => questionContext(question.content.detail),
+    () => questionContext(questionDetailText(question.content.detail)),
     [question.content.detail]
   );
+  const timer = timerOf(question);
   const timed =
     question.status === RUN_QUESTION_STATUS.open &&
-    question.timer?.status === RUN_QUESTION_TIMER_STATUS.pending;
+    timer?.status === RUN_QUESTION_TIMER_STATUS.pending;
   const now = useTimeTicker(timed ? 1000 : null);
   const remaining =
-    question.timer === undefined
+    timer === undefined
       ? 0
       : Math.min(
-          question.timer.seconds,
-          Math.max(0, Math.ceil((Date.parse(question.timer.expires_at) - now) / 1000))
+          timer.seconds,
+          Math.max(0, Math.ceil((Date.parse(timer.expires_at) - now) / 1000))
         );
   const countdown = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`;
   const busy = useQuestionStore((state) => state.busy.has(question.question_id));
@@ -102,12 +110,19 @@ export function AskBlock({
   const otherInput = useRef<HTMLInputElement>(null);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const record = continuityRecordKey(question, continuity);
-  const proposal = question.contract_proposal;
+  const proposal =
+    question.contract_proposal.kind === QUESTION_PART.present
+      ? question.contract_proposal
+      : undefined;
   const named =
     task ?? (proposal === undefined ? null : { item_id: proposal.item_id, text: proposal.task });
-  const taskId = task?.item_id ?? question.context.task?.item_id;
+  const taskId =
+    task?.item_id ??
+    (question.context.task.kind === RUN_TASK_BINDING.task
+      ? question.context.task.item_id
+      : undefined);
   const onTask = taskId !== undefined;
-  const offering = question.permission_offer !== null;
+  const offering = question.permission_offer.kind === QUESTION_PART.present;
   const holds = onTask && !offering && proposal === undefined;
   let closeLabel = holds ? "Keep on hold" : SKIP_LABEL;
   if (offering) closeLabel = OFFER_CLOSE;
@@ -125,11 +140,11 @@ export function AskBlock({
   );
   const headFor = (when: ReactNode): AskHead | null =>
     head && !offer ? { source: taskSource, when, trail } : null;
-  if (question.focus_choice !== null) {
+  if (question.focus_choice.kind === QUESTION_PART.present) {
     return <FocusAsk question={question} mutable={mutable} head={headFor} record={record} />;
   }
   const actionable = mutable && question.status === RUN_QUESTION_STATUS.open;
-  const explained = choices.some((choice) => choice.detail !== undefined);
+  const explained = choices.some((choice) => questionDetailText(choice.detail) !== null);
   const multiple = question.content.multiple === true && choices.length > 0;
   const togglePick = (choiceId: string) => {
     const next = new Set(picked);
@@ -176,8 +191,8 @@ export function AskBlock({
         state="resolved"
         reading={`resolved:${status?.key ?? "none"}`}
         head={headFor(
-          question.resolution ? (
-            <>Answered {formatMessageTime(Date.parse(question.resolution.resolved_at))}</>
+          resolutionOf(question) ? (
+            <>Answered {formatMessageTime(Date.parse(resolutionOf(question)?.resolved_at ?? ""))}</>
           ) : (
             "Answered"
           )
@@ -259,7 +274,7 @@ export function AskBlock({
     />
   ) : (
     taskId !== undefined &&
-    question.content.detail === null &&
+    questionDetailText(question.content.detail) === null &&
     !offering && (
       <Button size="sm" onClick={() => openTaskPeek(taskId)}>
         Open task
@@ -453,13 +468,13 @@ export function AskBlock({
           </div>
         </AskPart>
       )}
-      {timed && question.timer !== undefined && (
+      {timed && timer !== undefined && (
         <AskPart kind="timer">
           <div className="ask-block__timer">
             <MeterField readout={openHead === null ? countdown : undefined}>
               <Meter
-                value={Math.min(remaining, question.timer.seconds)}
-                max={question.timer.seconds}
+                value={Math.min(remaining, timer.seconds)}
+                max={timer.seconds}
                 tone="ink"
                 role="meter"
                 label="Time remaining before the first choice is used"

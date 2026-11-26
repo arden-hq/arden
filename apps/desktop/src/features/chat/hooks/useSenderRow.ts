@@ -1,3 +1,4 @@
+import { nameText } from "@arden-hq/protocol/sessions";
 import { useMemo } from "react";
 import { senderRowModel, type SenderRowModel } from "@/domain/chat/senders";
 import { useMessage } from "@/features/chat/lib/messageShared";
@@ -13,7 +14,7 @@ export function useSenderRow(id: string): SenderRowModel | null {
     if (!modelled || !known) return modelled;
     return {
       ...modelled,
-      name: modelled.name === ref ? known.name?.trim() || modelled.name : modelled.name,
+      name: modelled.name === ref ? nameText(known.name)?.trim() || modelled.name : modelled.name,
       sessionId: known.session_id
     };
   }, [modelled, known, ref]);

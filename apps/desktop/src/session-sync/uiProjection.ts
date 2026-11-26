@@ -1,3 +1,5 @@
+import { AUTOMATION_PROMPT, RUN_CAUSE, type RunCause } from "@arden-hq/protocol/chat";
+import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 import type { ValueTable } from "@/lib/valueTable";
 import { INTERACTION_SOURCE } from "@arden-hq/std/message-vocabulary";
 import { UI_ROLE } from "@/stores/message-types";
@@ -53,7 +55,7 @@ export interface SessionUiProjection {
 }
 
 export interface SessionUiCursor {
-  readonly apply: (event: ServerEvent, content: SessionDocumentContent) => void;
+  readonly apply: (event: FramedChatProjectionEvent, content: SessionDocumentContent) => void;
   readonly takeChanges: ReturnType<typeof createTranscriptTarget>["takeChanges"];
 }
 
@@ -126,7 +128,7 @@ function buildSessionSelectionUi(
     historyBase(selection, activeRunId, activeTurnId, options.messages)
   );
   let state: TranscriptProjectionState = createInitialTranscriptProjectionState();
-  const projectEvent = (event: ServerEvent, replay: boolean): void => {
+  const projectEvent = (event: FramedChatProjectionEvent, replay: boolean): void => {
     if (
       event.type === SERVER_EVENT_TYPE.RUN_STARTED ||
       (isRunTerminalEvent(event) && isCurrentTerminal(event))
@@ -140,7 +142,7 @@ function buildSessionSelectionUi(
     ).state;
   };
   const isCurrentTerminal = (
-    event: Extract<ServerEvent, { readonly run_id: string; readonly turn_id: string }>
+    event: Extract<FramedChatProjectionEvent, { readonly run_id: string; readonly turn_id: string }>
   ): boolean =>
     event.run_id === draft.target.currentRunId &&
     (draft.target.currentTurnId === null || event.turn_id === draft.target.currentTurnId);
@@ -168,7 +170,7 @@ function buildSessionSelectionUi(
     })),
     ...selection.semanticEvents.map((event) => ({
       kind: TIMELINE_ENTRY_KIND.event,
-      sequence: event.seq ?? 0,
+      sequence: event.seq,
       event
     }))
   ].sort((left, right) => left.sequence - right.sequence);
@@ -187,7 +189,13 @@ function buildSessionSelectionUi(
     const placement = answerRetryPlacement(selection.answerRetry, part);
     if (placement === ANSWER_RETRY_PLACEMENT.hold) continue;
     draft.source({ turnId: part.turnId, suppressEntryMotion: true });
-    for (const event of livePartEvents(part, draft.target)) projectEvent(event, true);
+    const frame = {
+      session_id: selection.sessionId,
+      seq: part.firstSequence,
+      timestamp: part.kind === SESSION_LIVE_PART_KIND.text ? part.startedAt : 0,
+      replay: true
+    };
+    for (const event of livePartEvents(part, draft.target, frame)) projectEvent(event, true);
     if (placement === ANSWER_RETRY_PLACEMENT.replace && part.kind === SESSION_LIVE_PART_KIND.text) {
       draft.target.mutateMessage(part.messageId, { replacesAnswer: true });
     }
@@ -273,6 +281,15 @@ function buildSessionSelectionUi(
   };
 }
 
+function causeOf<Kind extends RunCause["kind"]>(
+  causes: ReadonlyArray<RunCause>,
+  kind: Kind
+): Extract<RunCause, { readonly kind: Kind }> | undefined {
+  return causes.find(
+    (cause): cause is Extract<RunCause, { readonly kind: Kind }> => cause.kind === kind
+  );
+}
+
 function senderOfRun(interaction: Interaction | undefined): InteractionSender | null {
   if (interaction === undefined) return null;
   const { content: _content, ...sender } = interaction;
@@ -281,7 +298,7 @@ function senderOfRun(interaction: Interaction | undefined): InteractionSender | 
 
 function applySemanticRowEvent(
   draft: ReturnType<typeof createTranscriptTarget>,
-  event: ServerEvent,
+  event: FramedChatProjectionEvent,
   replay: boolean,
   closesRun: boolean
 ): void {
@@ -289,13 +306,18 @@ function applySemanticRowEvent(
     endActivity(draft.target);
     draft.source({ turnId: event.turn_id, suppressEntryMotion: replay });
     const existing = draft.target.messages.get(event.turn_id);
-    const startedAt = event.timestamp ?? 0;
+    const startedAt = event.timestamp;
+    const answered = causeOf(event.causes, RUN_CAUSE.questionAnswer);
+    const reported = causeOf(event.causes, RUN_CAUSE.agentResult)?.agent_result;
+    const interaction = causeOf(event.causes, RUN_CAUSE.interaction)?.interaction;
+    const update = causeOf(event.causes, RUN_CAUSE.update)?.update;
+    const automation = causeOf(event.causes, RUN_CAUSE.automation);
     if (existing !== undefined) {
       draft.target.mutateMessage(event.turn_id, {
         ...(continuesArdenWork({
-          question_answer: event.question_answer,
-          agent_result: event.agent_result,
-          sender: senderOfRun(event.interaction)
+          question_answer: answered?.question_id,
+          agent_result: reported,
+          sender: senderOfRun(interaction)
         })
           ? { continuesWork: true }
           : {}),
@@ -306,9 +328,9 @@ function applySemanticRowEvent(
         }
       });
     } else {
-      const sender = senderOfRun(event.interaction);
+      const sender = senderOfRun(interaction);
       const awaitingInput =
-        event.agent_result === undefined &&
+        reported === undefined &&
         sender?.kind === INTERACTION_KIND.message &&
         sender.from.source === INTERACTION_SOURCE.agent;
       const arrival = isSenderArrival(sender ?? undefined);
@@ -320,34 +342,35 @@ function applySemanticRowEvent(
         sender: awaitingInput ? null : sender
       };
       draft.target.appendMessage(
-        event.automation_task_id
+        automation !== undefined
           ? automationRow({
               ...opened,
-              content: event.automation_prompt ?? "",
+              content:
+                automation.prompt.kind === AUTOMATION_PROMPT.own ? automation.prompt.text : "",
               automation: {
-                taskId: event.automation_task_id,
-                name: event.automation_name ?? "Automation",
-                prompt: event.automation_prompt ?? "",
-                contextMode: event.automation_context_mode ?? "continue"
+                taskId: automation.task_id,
+                name: automation.name,
+                prompt:
+                  automation.prompt.kind === AUTOMATION_PROMPT.own ? automation.prompt.text : "",
+                contextMode: automation.context_mode
               }
             })
           : userRow({
               ...opened,
               continuesWork: continuesArdenWork({
-                question_answer: event.question_answer,
-                agent_result: event.agent_result,
+                question_answer: answered?.question_id,
+                agent_result: reported,
                 sender
               }),
               content: awaitingInput
                 ? ""
-                : (event.agent_result?.content ??
-                  event.update?.line ??
-                  (arrival ? (event.interaction?.content ?? "") : "")),
+                : (reported?.content ??
+                  update?.line ??
+                  (arrival ? (interaction?.content ?? "") : "")),
               turnShell:
-                awaitingInput ||
-                (event.agent_result === undefined && event.update === undefined && !arrival),
-              agentResult: event.agent_result ?? null,
-              update: event.update ?? null
+                awaitingInput || (reported === undefined && update === undefined && !arrival),
+              agentResult: reported ?? null,
+              update: update ?? null
             })
       );
     }
@@ -392,7 +415,7 @@ function matchesEventPart(part: SessionLivePart, event: ServerEvent): boolean {
     return (
       part.toolCallId === event.tool_call_id &&
       part.execution ===
-        (event.execution === HISTORY_TOOL_CALL_EXECUTION.provider
+        ("execution" in event && event.execution === HISTORY_TOOL_CALL_EXECUTION.provider
           ? HISTORY_TOOL_CALL_EXECUTION.provider
           : HISTORY_TOOL_CALL_EXECUTION.runtime)
     );

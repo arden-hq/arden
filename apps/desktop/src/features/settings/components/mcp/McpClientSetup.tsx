@@ -11,7 +11,8 @@ import {
   MCP_CLIENT_APP,
   type McpClientApp,
   type McpClientImportReceipt,
-  mcpClientImportError
+  mcpClientImportError,
+  openPendingAuthorization
 } from "@/features/settings/lib/mcpSetup";
 import { useMutationState } from "@/hooks/useMutationState";
 import { CardBlock, Section, Stack } from "@/components/layout/Layout";
@@ -52,8 +53,7 @@ export function McpClientSetup({
     if (server === undefined) throw new Error(`${title} didn’t install. Try connecting again.`);
     const authorization = await startMcpOAuth(server.name);
     await onChanged();
-    if (authorization.authorizationUrl !== null)
-      await openAuthorization(authorization.authorizationUrl);
+    await openPendingAuthorization(authorization);
   };
   const importClient = (): void => {
     void run(async () => {

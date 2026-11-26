@@ -1,3 +1,11 @@
+import { APPROVAL_PREVIEW } from "@arden-hq/protocol/chat";
+import {
+  presentationBody,
+  presentationText,
+  runApprovalConnection,
+  runApprovalPresentation,
+  runApprovalText
+} from "@/domain/approval/approvalFields";
 import { Button } from "@/components/ui/Button";
 import { useMutationState } from "@/hooks/useMutationState";
 import { AnimatePresence } from "motion/react";
@@ -36,8 +44,10 @@ export function TaskApproval({
   const toolLabel = useToolTitle(approval.tool_name);
   const resolve = (item: RunApproval, decision: RunApprovalDecision) =>
     resolveRunApproval(item, decision);
-  if (approval.connection !== null) {
-    const connection = pendingConnectionFromSnapshot(approval.connection);
+  const snapshot = runApprovalConnection(approval);
+  const presentation = runApprovalPresentation(approval);
+  if (snapshot !== null) {
+    const connection = pendingConnectionFromSnapshot(snapshot);
     return (
       <div className="task-peek__approval">
         <ConnectionRequest
@@ -68,10 +78,14 @@ export function TaskApproval({
   const what = approvalHeadline({
     verifiesOutcome: approval.kind === RUN_APPROVAL_KIND.toolOutcome,
     fileChange: null,
-    title: approval.presentation?.title ?? approval.preview ?? approval.description ?? null,
+    title:
+      presentation?.title ??
+      (approval.preview.kind === APPROVAL_PREVIEW.preview ? approval.preview.text : undefined) ??
+      runApprovalText(approval.description) ??
+      null,
     toolLabel
   });
-  const body = approval.presentation?.body?.text ?? null;
+  const body = presentation ? (presentationBody(presentation.body) ?? null) : null;
   const actionable = mutable;
 
   return (
@@ -87,7 +101,7 @@ export function TaskApproval({
           <Button variant="quiet" size="sm" disabled={!actionable} onClick={openRun}>
             Open in chat
           </Button>
-          <ApprovalWhy why={approval.presentation?.why} />
+          <ApprovalWhy why={presentation && presentationText(presentation.why)} />
         </div>
         <AnimatePresence initial={false}>
           {error && (

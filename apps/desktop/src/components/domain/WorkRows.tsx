@@ -1,3 +1,5 @@
+import { TASK_NEXT_ATTEMPT, TASK_SPACE } from "@arden-hq/protocol/spaces/work";
+import { SPACE_TASK_STATUS } from "@/lib/protocolValues/spaces";
 import { memo, useState } from "react";
 import { SpaceName } from "@/components/domain/space-mark/SpaceName";
 import "@/components/ui/work-rows.css";
@@ -10,10 +12,15 @@ import { STATE_LABEL, stateOf, type WorkState, WORK_STATE } from "@/domain/work/
 
 const LIVE_STATES = new Set<WorkState>(["needs_you", "stopped", "working", "waiting", "on_hold"]);
 
+const completedAt = (item: SpaceTask): string | undefined =>
+  item.status === SPACE_TASK_STATUS.done || item.status === SPACE_TASK_STATUS.cancelled
+    ? item.completed_at
+    : undefined;
+
 function whenOf(item: SpaceTask, state: WorkState): string {
-  if (state === WORK_STATE.done) return formatRelativePast(item.completed_at ?? item.updated_at);
-  if (state === WORK_STATE.deferred && item.next_attempt_at)
-    return `wakes ${formatRelativeUntil(item.next_attempt_at)}`;
+  if (state === WORK_STATE.done) return formatRelativePast(completedAt(item) ?? item.updated_at);
+  if (state === WORK_STATE.deferred && item.next_attempt.kind === TASK_NEXT_ATTEMPT.at)
+    return `wakes ${formatRelativeUntil(item.next_attempt.at)}`;
   return formatRelativePast(item.updated_at);
 }
 
@@ -32,11 +39,12 @@ export const WorkRow = memo(function WorkRow({
   onOpen,
   mainTrigger
 }: WorkRowProps) {
-  const spaceName = item.space_id ? (
-    <SpaceName spaceKey={item.space_id}>{spaceTitle}</SpaceName>
-  ) : (
-    spaceTitle
-  );
+  const spaceName =
+    item.space.kind === TASK_SPACE.space ? (
+      <SpaceName spaceKey={item.space.space_id}>{spaceTitle}</SpaceName>
+    ) : (
+      spaceTitle
+    );
   const state = stateOf(item);
   const [dragging, setDragging] = useState(false);
 

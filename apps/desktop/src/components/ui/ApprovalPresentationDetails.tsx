@@ -1,7 +1,12 @@
 import { ApprovalSections } from "@/components/layout/ApprovalCardParts";
 import { ApprovalAttachments } from "@/components/ui/ApprovalAttachments";
 import { type ComponentProps } from "react";
-import type { ApprovalPresentation } from "@arden-hq/protocol/chat";
+import {
+  IMAGE_RING,
+  PRESENTATION_IMAGE,
+  PRESENTATION_TEXT,
+  type ApprovalPresentation
+} from "@arden-hq/protocol/chat";
 import { CodeWell } from "@/components/ui/CodeWell";
 import { Fact, FactList } from "@/components/ui/FactList";
 import { StreamingCode } from "@/components/ui/StreamingCode";
@@ -41,19 +46,25 @@ export function ApprovalPresentationDetails({
 
   return (
     <ApprovalSections kind="details">
-      {presentation.subject ? (
+      {presentation.subject.kind === PRESENTATION_TEXT.text ? (
         <p className="text-sm font-medium text-ink [overflow-wrap:anywhere]">
-          {presentation.subject}
+          {presentation.subject.text}
         </p>
       ) : null}
-      {presentation.image ? <ApprovalImage image={presentation.image} /> : null}
+      {presentation.image.kind === PRESENTATION_IMAGE.image ? (
+        <ApprovalImage image={presentation.image} />
+      ) : null}
       <ApprovalFields fields={presentation.fields} body={presentation.body} />
-      {presentation.attachments && <ApprovalAttachments attachments={presentation.attachments} />}
+      <ApprovalAttachments attachments={presentation.attachments} />
     </ApprovalSections>
   );
 }
 
-function ApprovalImage({ image }: { image: NonNullable<ApprovalPresentation["image"]> }) {
+function ApprovalImage({
+  image
+}: {
+  image: Extract<ApprovalPresentation["image"], { kind: typeof PRESENTATION_IMAGE.image }>;
+}) {
   const ring = image.ring;
   return (
     <div className="relative justify-self-start max-w-full overflow-hidden rounded-inner border border-line leading-none">
@@ -64,7 +75,7 @@ function ApprovalImage({ image }: { image: NonNullable<ApprovalPresentation["ima
         height={image.height}
         alt="Where it is on the page"
       />
-      {ring ? (
+      {ring.kind === IMAGE_RING.marked ? (
         <span
           aria-hidden
           className="pointer-events-none absolute rounded-mark shadow-[0_0_0_2px_var(--accent)]"

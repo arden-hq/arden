@@ -1,3 +1,4 @@
+import { pageAfter, pageBefore } from "@/api/chat";
 import type { HistoryPage } from "@/api/chat";
 import type { HistoryPhase } from "@/stores/domains";
 import { RELATIVE_SIDE, type RelativeSide } from "@/lib/relativeSide";
@@ -171,9 +172,8 @@ function historyBeforeCursorAfterSuccess(
   page: HistoryPage | undefined,
   mode: HistoryPageMergeMode
 ): string | null {
-  if (mode === HISTORY_PAGE_MERGE_MODE.append)
-    return state.historyBeforeCursor ?? page?.before ?? null;
-  return page?.before ?? state.historyBeforeCursor ?? null;
+  if (mode === HISTORY_PAGE_MERGE_MODE.append) return state.historyBeforeCursor ?? pageBefore(page);
+  return pageBefore(page) ?? state.historyBeforeCursor ?? null;
 }
 
 function historyAfterCursorAfterSuccess(
@@ -181,7 +181,6 @@ function historyAfterCursorAfterSuccess(
   page: HistoryPage | undefined,
   mode: HistoryPageMergeMode
 ): string | null {
-  if (mode === HISTORY_PAGE_MERGE_MODE.prepend)
-    return state.historyAfterCursor ?? page?.after ?? null;
-  return page?.after ?? state.historyAfterCursor ?? null;
+  if (mode === HISTORY_PAGE_MERGE_MODE.prepend) return state.historyAfterCursor ?? pageAfter(page);
+  return pageAfter(page) ?? state.historyAfterCursor ?? null;
 }

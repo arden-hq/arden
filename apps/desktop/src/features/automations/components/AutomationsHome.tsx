@@ -10,7 +10,8 @@ import { useReorderSensors } from "@/hooks/useReorderSensors";
 import { LayoutGroup } from "motion/react";
 import { Stack } from "@/components/layout/Layout";
 import type { Automation } from "@/api/types";
-import { type CreateAutomationInput } from "@arden-hq/protocol/automations";
+import type { AutomationPreset } from "@/features/automations/lib/templates";
+import { lastResultText } from "@/domain/automation/automationFacts";
 import { Button } from "@/components/ui/Button";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
 import {
@@ -156,7 +157,7 @@ export function AutomationsHome({
   onOpenChannel: (sessionId: string) => void;
   onRunNow: (automation: Automation) => void;
   onToggle: (automation: Automation) => void;
-  onNew: (preset: CreateAutomationInput | null) => void;
+  onNew: (preset: AutomationPreset | null) => void;
   onBrowseTemplates: () => void;
 }): React.JSX.Element {
   const [showAllNew, setShowAllNew] = useState(false);
@@ -341,18 +342,21 @@ export function AutomationsHome({
                                 {tile.tag === HOME_TAG.new ? (
                                   <>
                                     {(showAllNew ? tile.members : tile.members.slice(0, 3)).map(
-                                      (m) => (
-                                        <GlanceLine
-                                          key={m.task_id}
-                                          title={
-                                            m.last_result
-                                              ? inlineLabel(headline(m.last_result))
-                                              : undefined
-                                          }
-                                        >
-                                          {link(m, m.name, () => onOpenLatestRun(m.task_id))}
-                                        </GlanceLine>
-                                      )
+                                      (m) => {
+                                        const result = lastResultText(m);
+                                        return (
+                                          <GlanceLine
+                                            key={m.task_id}
+                                            title={
+                                              result === null
+                                                ? undefined
+                                                : inlineLabel(headline(result))
+                                            }
+                                          >
+                                            {link(m, m.name, () => onOpenLatestRun(m.task_id))}
+                                          </GlanceLine>
+                                        );
+                                      }
                                     )}
                                     {!showAllNew && tile.members.length > 3 ? (
                                       <GlanceNamesToggle onPress={() => setShowAllNew(true)}>

@@ -282,7 +282,11 @@ final class DraftReplies {
             texts[id, default: ""] += delta
             mark(id)
         case "TEXT_MESSAGE_END":
-            if let content = event["content"] as? String { texts[id] = content }
+            if let closure = event["closure"] as? [String: Any],
+               closure["kind"] as? String == "complete",
+               let content = closure["content"] as? String {
+                texts[id] = content
+            }
             mark(id)
         case "TEXT_MESSAGE_PHASE":
             if event["phase"] as? String == "commentary" { commentary.insert(id) } else { commentary.remove(id) }

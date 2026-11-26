@@ -1,3 +1,4 @@
+import { spaceIdOf } from "@arden-hq/protocol/sessions";
 import { useMemo, useRef, useState } from "react";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { showNotice } from "@/lib/toast/toast";
@@ -36,7 +37,7 @@ export function useBrowserShell({
   const membership = useStore((s) =>
     JSON.stringify([
       s.sessions
-        .map((row) => [row.session_id, row.space_id])
+        .map((row) => [row.session_id, spaceIdOf(row.space)])
         .sort(([a], [b]) => (a ?? "").localeCompare(b ?? "")),
       Object.values(s.backgroundAgents.rows)
         .map((row) => [row.childSessionId, row.spaceId])

@@ -10,7 +10,7 @@ import {
 } from "@/stores/activity-types";
 import type { UiMessage } from "@/stores/message-types";
 import { parseCallArgs } from "@arden-hq/protocol/views";
-import { HISTORY_TOOL_CALL_EXECUTION, TOOL_OUTCOME_STATUS } from "@/lib/protocolValues/chat";
+import { HISTORY_TOOL_CALL_EXECUTION } from "@/lib/protocolValues/chat";
 import { SESSION_TERMINAL_ACCESS } from "@/lib/protocolValues/sessions";
 import type { SessionTerminal } from "@arden-hq/protocol/sessions/terminals";
 import { TOOL_APPROVAL_FACT_DECISION } from "@/stores/approval-fact";
@@ -140,17 +140,10 @@ function terminalStatus({
   if (
     taskStatus === ACTIVITY_ITEM_TASK_STATUS.failed ||
     item.error === true ||
-    item.outcome?.status === TOOL_OUTCOME_STATUS.failed ||
-    item.outcome?.status === TOOL_OUTCOME_STATUS.denied ||
     item.approval?.decision === TOOL_APPROVAL_FACT_DECISION.rejected
   )
     return "failed";
-  if (
-    item.outcome?.status === TOOL_OUTCOME_STATUS.uncertain ||
-    taskStatus === ACTIVITY_ITEM_TASK_STATUS.interrupted
-  )
-    return "unknown";
-  if (item.outcome?.status === TOOL_OUTCOME_STATUS.succeeded) return "succeeded";
+  if (taskStatus === ACTIVITY_ITEM_TASK_STATUS.interrupted) return "unknown";
   if (approvalPending) return "needs approval";
   if (
     item.status === ACTIVITY_ITEM_STATUS.executed ||

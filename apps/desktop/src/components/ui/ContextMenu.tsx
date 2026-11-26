@@ -101,8 +101,9 @@ export function ContextMenu({
             )}
           </NestedViews>
         ) : (
-          entries.map((entry) => {
-            if (isDivider(entry)) return <EntryDivider key={entry.id} entry={entry} />;
+          entries.map((entry, index) => {
+            if (isDivider(entry))
+              return <EntryDivider key={`${entry.id}:${index}`} entry={entry} />;
             if ("children" in entry) {
               return (
                 <SubmenuRow

@@ -1,7 +1,8 @@
 import { DataCell, DataLine, DataTable } from "@/components/layout/DataTable";
 import type { SessionType } from "@arden-hq/protocol";
 import { SettingsRows } from "@/components/layout/SettingsRows";
-import type { UsageDailyCell, UsageReport } from "@arden-hq/protocol/runs";
+import { USAGE_SPACE, type UsageDailyCell, type UsageReport } from "@arden-hq/protocol/runs";
+import { nameText } from "@arden-hq/protocol/sessions";
 import { PlanLimitsSection } from "@/features/settings/components/PlanLimitsSection";
 import { useMemo, useState } from "react";
 
@@ -70,8 +71,13 @@ function backgroundWork(daily: ReadonlyArray<UsageDailyCell>): BackgroundRow[] {
   for (const cell of daily) {
     if (cell.origin !== USAGE_DAILY_CELL_ORIGIN.automation || cell.kind !== MODEL_CALL_KIND.chat)
       continue;
-    const name = cell.space_name ?? "Outside Spaces";
-    const current = byPlace.get(name) ?? { spaceId: cell.space_id, name, total: 0, runs: 0 };
+    const name = cell.space.kind === USAGE_SPACE.space ? cell.space.name : "Outside Spaces";
+    const current = byPlace.get(name) ?? {
+      spaceId: cell.space.kind === USAGE_SPACE.space ? cell.space.space_id : null,
+      name,
+      total: 0,
+      runs: 0
+    };
     byPlace.set(name, {
       spaceId: current.spaceId,
       name,
@@ -298,15 +304,15 @@ export function UsageTab(): React.JSX.Element {
               return (
                 <DataLine
                   key={row.session_id}
-                  label={`Open ${row.name ?? "Untitled"}`}
+                  label={`Open ${nameText(row.name) ?? "Untitled"}`}
                   onPress={open}
                 >
-                  <DataCell>{row.name ?? "Untitled"}</DataCell>
+                  <DataCell>{nameText(row.name) ?? "Untitled"}</DataCell>
                   <DataCell>
-                    {row.space_name !== null && row.space_id !== null ? (
-                      <SpaceName spaceKey={row.space_id}>{row.space_name}</SpaceName>
+                    {row.space.kind === USAGE_SPACE.space ? (
+                      <SpaceName spaceKey={row.space.space_id}>{row.space.name}</SpaceName>
                     ) : (
-                      (row.space_name ?? SESSION_TYPE_LABEL[row.session_type])
+                      SESSION_TYPE_LABEL[row.session_type]
                     )}
                   </DataCell>
                   <DataCell kind="number">{compactCount(row.total)}</DataCell>

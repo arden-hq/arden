@@ -1,9 +1,5 @@
-import type { AutomationConditionInput, AutomationTrigger } from "@/api/types";
-import type {
-  AutomationCondition,
-  AutomationEventType,
-  AutomationTriggerInput
-} from "@arden-hq/protocol/automations";
+import type { AutomationTrigger } from "@/api/types";
+import type { AutomationCondition, AutomationEventType } from "@arden-hq/protocol/automations";
 import type { AutomationConditionOperator } from "@arden-hq/protocol/automations";
 import type {
   AutomationChatChoice,
@@ -17,7 +13,7 @@ export const AUTOMATION_TRIGGER_TYPE = {
   idle: "idle",
   count: "count",
   time: "time"
-} as const satisfies Record<string, AutomationTrigger["type"] | AutomationTriggerInput["type"]>;
+} as const satisfies Record<string, AutomationTrigger["type"]>;
 
 export const AUTOMATION_RUN_STATUS = {
   running: "running",
@@ -45,7 +41,7 @@ export const AUTOMATION_CONDITION_KIND = {
   and: "and",
   or: "or",
   not: "not"
-} as const satisfies Record<string, AutomationCondition["kind"] | AutomationConditionInput["kind"]>;
+} as const satisfies Record<string, AutomationCondition["kind"]>;
 
 export const AUTOMATION_EVENT_TYPE = {
   eventApproaching: "event_approaching",
@@ -85,13 +81,6 @@ export const AUTOMATION_CONDITION_OPERATOR = {
   in: "in",
   exists: "exists"
 } as const satisfies Record<string, AutomationConditionOperator>;
-
-export const AUTOMATION_EVENT_LINK_KIND = {
-  task: "task",
-  chat: "chat",
-  connectionItem: "connection_item",
-  memoryPage: "memory_page"
-} as const;
 
 export const AUTOMATION_WAITING_ON = {
   approval: "approval",

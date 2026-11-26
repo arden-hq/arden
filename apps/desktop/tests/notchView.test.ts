@@ -1,8 +1,11 @@
 import { expect, test } from "bun:test";
-import type { RecordToldEvent } from "@arden-hq/protocol";
+import type { RuntimeRunStatus, SessionPresentation } from "@arden-hq/protocol";
+import type { SessionListItem, SessionSpace } from "@arden-hq/protocol/sessions";
 import type {
   MobileAsk,
   MobileConversation,
+  MobileConversationItem,
+  MobileFiling,
   MobileHome,
   MobileSpaces
 } from "@arden-hq/protocol/mobile";
@@ -23,6 +26,8 @@ import {
 
 type Space = MobileSpaces["spaces"][number];
 type LooseChat = MobileSpaces["loose"][number];
+type ToldFrame = Parameters<typeof finishedOfEvent>[0];
+type SessionRun = SessionListItem["run"];
 
 const space = (
   id: string,
@@ -32,7 +37,8 @@ const space = (
 ): Space => ({
   id,
   name: `Space ${id}`,
-  conversation_session_id: conversation,
+  conversation:
+    conversation === null ? { kind: "unopened" } : { kind: "opened", session_id: conversation },
   state_line: { tone, text, more: 0 }
 });
 
@@ -40,29 +46,32 @@ const loose = (id: string, working: boolean): LooseChat => ({
   session_id: id,
   title: `Chat ${id}`,
   has_unread: false,
-  run_status: null,
+  run: { kind: "unrun" },
   working,
   updated_at: "2026-11-19T10:00:00.000Z"
 });
+
+const filing = (spaceId: string | null): MobileFiling =>
+  spaceId === null ? { kind: "loose" } : { kind: "space", space_id: spaceId };
 
 const question = (sessionId: string, spaceId: string | null, prompt: string): MobileAsk => ({
   kind: "question",
   question_id: `q-${sessionId}`,
   run_id: `r-${sessionId}`,
   session_id: sessionId,
-  space_id: spaceId,
+  space: filing(spaceId),
   place: `Place ${sessionId}`,
   asked_at: "2026-11-19T10:00:00.000Z",
   prompt,
-  detail: null,
+  detail: { kind: "plain" },
   multiple: false,
   options: []
 });
 
 const home = (asks: MobileAsk[] = []): MobileHome => ({
   asks,
-  letter: null,
-  next_at: null,
+  letter: { kind: "awaiting" },
+  next: { kind: "paused" },
   cursor: 7
 });
 
@@ -78,29 +87,33 @@ const ago = (minutes: number): string => new Date(NOW - minutes * 60_000).toISOS
 const conversation = (
   sessionId: string,
   items: MobileConversation["items"],
-  live: MobileConversation["live_row"] = null
+  live: MobileConversation["live"] = { kind: "idle" }
 ): MobileConversation => ({
   session_id: sessionId,
   title: `Title ${sessionId}`,
-  space_id: null,
+  space: { kind: "loose" },
   items,
-  live_row: live,
+  live,
   chats: [],
-  before: null,
+  before: { kind: "beginning" },
   latest_event_seq: 1
 });
 
-const said = (id: string, text: string, clientId: string | null = null) =>
+const said = (
+  id: string,
+  text: string,
+  clientId: string | null = null
+): Extract<MobileConversationItem, { kind: "user" }> =>
   ({
     kind: "user",
     id,
-    client_id: clientId,
+    client: clientId === null ? { kind: "untracked" } : { kind: "tracked", client_id: clientId },
     text,
     photos: 0,
     files: [],
-    reply_to: null,
-    sent_from: null
-  }) as const;
+    reply_to: { kind: "fresh" },
+    sent_from: { kind: "typed" }
+  });
 
 const replied = (id: string, markdown: string) => ({ kind: "reply", id, markdown }) as const;
 
@@ -109,7 +122,7 @@ const approval = (sessionId: string, spaceId: string | null): MobileAsk => ({
   run_id: `r-${sessionId}`,
   tool_id: `t-${sessionId}`,
   session_id: sessionId,
-  space_id: spaceId,
+  space: filing(spaceId),
   place: `Place ${sessionId}`,
   asked_at: "2026-11-19T10:00:00.000Z",
   title: "Send the reply?",
@@ -136,13 +149,27 @@ test("places: every Space in the engine's order; Main's chats are Main's row, no
   expect(shown.asks).toEqual([]);
 });
 
+  const inSpace = (spaceId: string): SessionSpace => ({ kind: "space", space_id: spaceId });
+  const settled = (status: RuntimeRunStatus): SessionRun => ({
+    kind: "settled",
+    run_id: "run",
+    status
+  });
+  const active: SessionRun = { kind: "active", run_id: "run", turn_id: "turn", status: "running" };
+  const topic: SessionPresentation = { kind: "conversation", role: "topic" };
+  const systemRun: SessionPresentation = {
+    kind: "execution",
+    label: "System",
+    title: "System",
+    owner: { kind: "none" }
+  };
 test("a working Space opens on the chat that runs in it, not on its own conversation", () => {
   const chats: Parameters<typeof runningChatsOf>[0] = [
-    { session_id: "quiet", space_id: "b", run_status: "completed", presentation: null },
-    { session_id: "system", space_id: "b", run_status: "running", presentation: { kind: "execution", label: "System" } },
-    { session_id: "side", space_id: "b", run_status: "running", presentation: null },
-    { session_id: "older", space_id: "b", run_status: "running", presentation: null },
-    { session_id: "loose", space_id: null, run_status: "running", presentation: null }
+    { session_id: "quiet", space: inSpace("b"), run: settled("completed"), presentation: topic },
+    { session_id: "system", space: inSpace("b"), run: active, presentation: systemRun },
+    { session_id: "side", space: inSpace("b"), run: active, presentation: topic },
+    { session_id: "older", space: inSpace("b"), run: active, presentation: topic },
+    { session_id: "loose", space: { kind: "none" }, run: active, presentation: topic }
   ];
   const running = runningChatsOf(chats);
   expect([...running]).toEqual([["b", "side"]]);
@@ -182,12 +209,13 @@ test("the short card: what Arden is doing, whether it can be stopped here, and i
   expect(
     chatNow(
       conversation("a", [said("u1", "find flights"), replied("r1", "**Three** options so far."), said("u2", "direct"), replied("r2", "**Two** are direct.")], {
+        kind: "running",
         text: "Reading TAP baggage rules",
         started_at: ago(4)
       })
     )
   ).toEqual({ doing: "Reading TAP baggage rules", running: true, said: "Two are direct." });
-  expect(chatNow(conversation("a", [], { text: "", started_at: ago(1) }))).toEqual({
+  expect(chatNow(conversation("a", [], { kind: "running", text: "", started_at: ago(1) }))).toEqual({
     doing: undefined,
     running: true,
     said: ""
@@ -211,9 +239,9 @@ test("the chat: every message in order, and a sent message keeps its key when th
 test("the chat shows what arrived from elsewhere as notes and leaves out the lines for chats Arden sent to", () => {
   const lines = talkLines(
     conversation("a", [
-      { kind: "handoff", id: "h1", from_session_id: null, from_title: null, markdown: "From *Taxes*.", at: ago(3) },
-      { kind: "sender", id: "s1", sender: "agent", name: "Scout", preview: "Found **3**.", body: "Found 3 files.", failed: false, session_id: null, at: ago(2) },
-      { kind: "sent", id: "t1", session_id: "b", title: "Job search" }
+      { kind: "handoff", id: "h1", from_session_id: "taxes", from_title: { kind: "unnamed" }, markdown: "From *Taxes*.", at: ago(3) },
+      { kind: "sender", id: "s1", sender: { kind: "agent", name: "Scout", chat: { kind: "unlinked" } }, preview: "Found **3**.", body: "Found 3 files.", failed: false, at: ago(2) },
+      { kind: "sent", id: "t1", chat: { kind: "linked", session_id: "b" }, title: "Job search" }
     ]),
     []
   );
@@ -223,7 +251,10 @@ test("the chat shows what arrived from elsewhere as notes and leaves out the lin
   ]);
 });
 
-const told = (fields: Partial<RecordToldEvent>): RecordToldEvent => ({
+const told = (fields: Partial<ToldFrame>): ToldFrame => ({
+  seq: 1,
+  timestamp: 1,
+  replay: false,
   type: "record_told",
   key: "ending:r1",
   record: "ending",
@@ -232,7 +263,9 @@ const told = (fields: Partial<RecordToldEvent>): RecordToldEvent => ({
   unread: true,
   title: "Taxes",
   text: "Sorted.",
-  chat_session_id: "t",
+  chat: { kind: "chat", session_id: "t" },
+  automation: { kind: "none" },
+  task: { kind: "none" },
   ...fields
 });
 
@@ -248,7 +281,7 @@ test("finished and failed mean what they mean for the app's notifications", () =
   expect(finishedOfEvent(told({}), { inFront: true })?.opens).toBe(false);
   expect(finishedOfEvent(told({ unread: false }), at)?.opens).toBe(false);
   expect(finishedOfEvent(told({ status: "waiting" }), at)).toBeUndefined();
-  expect(finishedOfEvent(told({ chat_session_id: null }), at)).toBeUndefined();
+  expect(finishedOfEvent(told({ chat: { kind: "none" } }), at)).toBeUndefined();
   expect(finishedOfEvent(told({ replay: true }), at)).toBeUndefined();
   const post = told({ key: "post:p1", record: "entity", status: "posted", title: "Work" });
   expect(finishedOfEvent(post, at)).toEqual({ id: "post:p1", sessionId: "t", failed: false, opens: true });

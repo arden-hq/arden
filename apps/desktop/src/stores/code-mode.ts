@@ -1,3 +1,5 @@
+import { RUN_STATUS, type RuntimeRunStatus } from "@arden-hq/protocol/chat";
+import { AGENT_RUN } from "@arden-hq/protocol/workflows";
 import { countOf } from "@arden-hq/std/count";
 import { callKindWords, namedTool, runningVerb, toolMeta } from "@arden-hq/protocol/views";
 import {
@@ -48,9 +50,9 @@ export function codeModeCallSummary(
 const SUMMARY_KINDS = 2;
 
 function kindWords(name: string): { verb: string; noun: string | null } {
-  const tool = { name, displayName: undefined };
+  const tool = { name, displayName: null };
   if (toolMeta(name) === undefined) return { verb: `Used ${namedTool(tool)}`, noun: null };
-  const { verb, noun } = callKindWords({ ...tool, args: null });
+  const { verb, noun } = callKindWords({ ...tool, args: null, icon: null, noun: null });
   return { verb, noun };
 }
 
@@ -99,7 +101,6 @@ export interface CodeModeTrace {
   detached: DetachedScript | null;
 }
 
-// oxlint-disable-next-line arden/source-contracts -- data tags that share the tools' names, not a tool check
 export const SCRIPT_DATA_KIND = { script: "code_mode", workflow: "dynamic_workflow" } as const;
 type ScriptDataKind = (typeof SCRIPT_DATA_KIND)[keyof typeof SCRIPT_DATA_KIND];
 const SCRIPT_DATA_KINDS: ReadonlySet<unknown> = new Set(Object.values(SCRIPT_DATA_KIND));
@@ -163,7 +164,8 @@ function detachedScript(value: unknown): DetachedScript | null {
 const AGENT_MODES: Record<NonNullable<ScriptAgent["mode"]>, true> = {
   research: true,
   code: true,
-  work: true
+  work: true,
+  unrecorded: true
 };
 
 function isAgentMode(value: unknown): value is NonNullable<ScriptAgent["mode"]> {
@@ -196,9 +198,10 @@ function traceAgent(value: unknown): CodeModeTraceAgent[] {
         return [
           {
             session_ref: event.child.sessionRef,
-            run_id: event.child.runId,
             tool_call_id: event.parentToolCallId,
-            status: event.status
+            run: isRuntimeRunStatus(event.status)
+              ? { kind: AGENT_RUN.run, run_id: event.child.runId, status: event.status }
+              : { kind: AGENT_RUN.none }
           }
         ];
       })
@@ -215,8 +218,8 @@ function traceAgent(value: unknown): CodeModeTraceAgent[] {
       reusedToolCallId:
         typeof value.reused_tool_call_id === "string" ? value.reused_tool_call_id : null,
       sessionRef: child?.session_ref ?? null,
-      runId: child?.run_id || null,
-      executionStatus: child?.status ?? null
+      runId: child === undefined ? null : (attemptRun(child)?.run_id ?? null),
+      executionStatus: child === undefined ? null : (attemptRun(child)?.status ?? null)
     }
   ];
 }
@@ -291,4 +294,14 @@ function traceChangeEvidence(value: unknown, toolCallId: string): ChangeEvidence
   } catch {
     return undefined;
   }
+}
+
+export function attemptRun(
+  attempt: ScriptAgentAttempt
+): Extract<ScriptAgentAttempt["run"], { readonly kind: "run" }> | undefined {
+  return attempt.run.kind === AGENT_RUN.run ? attempt.run : undefined;
+}
+
+function isRuntimeRunStatus(value: unknown): value is RuntimeRunStatus {
+  return typeof value === "string" && Object.values(RUN_STATUS).some((status) => status === value);
 }

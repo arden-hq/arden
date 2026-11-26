@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { BROKER_OPERATION, BROKER_KIND } from "./brokerValues";
-import { pay, profile, NUMBER, CODE, NOW, VISA, memoryDocuments, stand, cardsOn, createSiteSecrets, createVaultHost, executeCredentialVaultRequest, parseCredentialVaultRequest } from "./vaultCardRig";
+import { pay, profile, NUMBER, CODE, NOW, VISA, memoryDocuments, cardsOn, createSiteSecrets, createVaultHost, executeCredentialVaultRequest, parseCredentialVaultRequest } from "./vaultCardRig";
 
 describe("card store", () => {
   test("lists safe fields only; a number already saved is not added twice", async () => {
@@ -136,11 +136,11 @@ describe("Touch ID", () => {
       setPath: (name: string, value: string) => void paths.set(name, value),
       getPath: (name: string) => paths.get(name) ?? ""
     };
-    const applied = profile.applyEphemeralProfile(stand(app), env);
+    const applied = profile.applyEphemeralProfile(app, env);
     const prompted: string[] = [];
     const touchId = pay.touchIdFor({
       systemPreferences: { ...system, promptTouchID: async (reason: string) => void prompted.push(reason) },
-      throwaway: profile.onThrowawayProfile(stand(app), applied),
+      throwaway: profile.onThrowawayProfile(app, applied),
       env
     });
     return { touchId, prompted, applied };
@@ -153,13 +153,14 @@ describe("Touch ID", () => {
 
   test("the stand-in never answers unless main moved the profile to a throwaway folder", async () => {
     const elsewhere = mkdtempSync(path.join(tmpdir(), "arden-kept-profile-"));
-    for (const [isPackaged, env] of [
+    const cases: Array<[boolean, Record<string, string>]> = [
       [false, { ARDEN_EPHEMERAL: "1", ARDEN_TOUCH_ID_STANDIN: "approve" }],
       [true, { ARDEN_EPHEMERAL: "1", ARDEN_DESKTOP_USER_DATA: throwawayFolder(), ARDEN_TOUCH_ID_STANDIN: "approve" }],
       [false, { ARDEN_EPHEMERAL: "1", ARDEN_DESKTOP_USER_DATA: path.join(elsewhere, "electron"), ARDEN_TOUCH_ID_STANDIN: "approve" }],
       [false, { ARDEN_EPHEMERAL: "1", ARDEN_DESKTOP_USER_DATA: homedir(), ARDEN_TOUCH_ID_STANDIN: "approve" }],
       [false, { ARDEN_EPHEMERAL: "1", ARDEN_DESKTOP_USER_DATA: throwawayFolder(), ARDEN_TOUCH_ID_STANDIN: "yes" }]
-    ] as const) {
+    ];
+    for (const [isPackaged, env] of cases) {
       const { touchId, prompted } = touchIdAsMainDoes(isPackaged, env);
       await touchId.prompt("pay $1.00 at shop");
       expect(prompted).toEqual(["pay $1.00 at shop"]);

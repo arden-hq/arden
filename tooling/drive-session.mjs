@@ -5,7 +5,7 @@ import { pageControls, parseKey } from "./drive-page.mjs"
 import { parseJson, readJsonFileSync, responseJson } from "./json-edge.mjs"
 import { CDP_TARGET_TYPE } from "./cdp-values.mjs"
 import { ERRNO, URL_PATH } from "./node-values.mjs"
-import { DESTINATION_KIND, DRIVE_RENDERER } from "./drive-values.mjs"
+import { DESTINATION_KIND, DRIVE_RENDERER, SESSION_NAME } from "./drive-values.mjs"
 
 export const root = path.resolve(import.meta.dirname, "..")
 export const appsDir = path.join(root, ".local/drive-apps")
@@ -291,7 +291,7 @@ export const waitForNewApp = async (launchId) => {
 export const PAGE_OPEN = async (cdp, kind, title) => {
   const target = await evaluate(
     cdp,
-    async (kind, title, kinds) => {
+    async (kind, title, kinds, names) => {
       const load = (specifier) => import(specifier)
       const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase()
       const pick = (matches, label, names) => {
@@ -307,26 +307,27 @@ export const PAGE_OPEN = async (cdp, kind, title) => {
         for (let pages = 0; pages < 200; pages += 1) {
           const page = await sessions.listSessionsPageApi({ limit: 100, scope: "primary", ...(cursor === null ? {} : { cursor }) })
           rows.push(...page.sessions)
-          cursor = page.nextCursor
+          cursor = sessions.nextCursorOf(page.next)
           if (cursor === null) break
         }
-        const chosen = pick(rows.filter((item) => same(item.name ?? "", title)), "chat", rows.map((item) => item.name))
+        const nameOf = (item) => (item.name.kind === names.named ? item.name.name : "")
+        const chosen = pick(rows.filter((item) => same(nameOf(item), title)), "chat", rows.map(nameOf))
         if (chosen.error !== undefined) return chosen
         const { found } = chosen
         await navigation.navigateToSession(found.session_id)
         const { fetchQueuedMessages } = await load("/actions/queue.ts")
         await fetchQueuedMessages(found.session_id)
-        return { kind, id: found.session_id, name: found.name, messages: found.message_count }
+        return { kind, id: found.session_id, name: nameOf(found), messages: found.message_count }
       }
       if (kind === kinds.task) {
         const spaces = await load("/api/spaces.ts")
         const rows = []
         let cursor
         for (let pages = 0; pages < 200; pages += 1) {
-          const page = await spaces.fetchWorkPage({ limit: 100, ...(cursor === undefined ? {} : { cursor }) })
-          rows.push(...page.items)
-          cursor = page.next_cursor
-          if (cursor === null || cursor === undefined) break
+          const part = await spaces.fetchWorkPage({ limit: 100 }, cursor)
+          rows.push(...part.page.items)
+          cursor = part.nextCursor
+          if (cursor === undefined) break
         }
         const chosen = pick(rows.filter((item) => same(item.text, title)), "task", rows.map((item) => item.text))
         if (chosen.error !== undefined) return chosen
@@ -343,7 +344,8 @@ export const PAGE_OPEN = async (cdp, kind, title) => {
     },
     kind,
     title,
-    DESTINATION_KIND
+    DESTINATION_KIND,
+    SESSION_NAME
   )
   if (target.error !== undefined) fail(target.error)
   return target
@@ -357,10 +359,22 @@ export const waitForOpened = async (cdp, opened) => {
       const { currentDestination } = await load("/actions/navigation.ts")
       if (kind === kinds.task) {
         const { useTaskStore } = await load("/stores/tasks.ts")
-        return useTaskStore.getState().peekId === id && document.body.innerText.includes(name)
+        if (useTaskStore.getState().peekId !== id) return false
+        return [...document.querySelectorAll('[role="dialog"]')].some((dialog) =>
+          dialog.getAttribute("aria-label") === `Task: ${name}` &&
+          dialog.querySelector('[aria-label="Close task panel"]') !== null &&
+          dialog.checkVisibility()
+        )
       }
       const destination = currentDestination()
-      if (kind === kinds.automation) return destination.kind === kinds.automation && destination.task_id === id && document.body.innerText.includes(name)
+      if (kind === kinds.automation) {
+        const { AUTOMATION_DESTINATION } = await load("/lib/protocolValues/misc.ts")
+        const title = document.getElementById("automation-detail-title")
+        return destination.kind === kinds.automation &&
+          destination.target.kind === AUTOMATION_DESTINATION.automation &&
+          destination.target.task_id === id &&
+          title instanceof HTMLInputElement && title.value === name && title.checkVisibility()
+      }
       if (destination.kind !== kinds.session || destination.session_id !== id) return false
       const { getState } = await load("/stores/index.ts")
       const state = getState()

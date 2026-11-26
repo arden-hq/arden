@@ -1,3 +1,4 @@
+import { QUESTION_PART } from "@arden-hq/protocol/runs";
 import { useCallback, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { RunQuestion } from "@arden-hq/protocol/runs";
@@ -41,16 +42,18 @@ export function refreshFocusChoice(spaceId: string, questionId: string): Promise
 export function resyncFocusChoices(): Promise<boolean> {
   return focusChoices.resync(
     [...useQuestionStore.getState().records.values()].flatMap((question) =>
-      question.focus_choice === null
-        ? []
-        : [{ spaceId: question.focus_choice.space_id, questionId: question.question_id }]
+      question.focus_choice.kind === QUESTION_PART.present
+        ? [{ spaceId: question.focus_choice.space_id, questionId: question.question_id }]
+        : []
     )
   );
 }
 
 export function useFocusChoice(question: RunQuestion): FocusChoiceEntry | null {
-  const spaceId = question.focus_choice?.space_id ?? null;
-  const revision = question.focus_choice?.revision ?? null;
+  const spaceId =
+    question.focus_choice.kind === QUESTION_PART.present ? question.focus_choice.space_id : null;
+  const revision =
+    question.focus_choice.kind === QUESTION_PART.present ? question.focus_choice.revision : null;
   const questionId = question.question_id;
   const request = useMemo(
     () => (spaceId === null ? null : { spaceId, questionId }),

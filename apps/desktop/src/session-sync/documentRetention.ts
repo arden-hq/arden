@@ -87,7 +87,7 @@ export function semanticEventKey(event: SessionSemanticEvent): string {
     case SERVER_EVENT_TYPE.sessionUpdated:
       return `session:${event.session_id}`;
     case SERVER_EVENT_TYPE.tokenUsage:
-      return ["usage", event.run_id, event.scope, event.task_id].join(":");
+      return ["usage", event.run_id, event.scope].join(":");
     case SERVER_EVENT_TYPE.runActivity:
       return `activity:${event.run_id}`;
     case SERVER_EVENT_TYPE.thinking:

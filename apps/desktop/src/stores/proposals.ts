@@ -1,3 +1,10 @@
+import { proposalChatId, proposalPutOffUntil, proposalSpaceId } from "@/domain/task/proposalFacts";
+import {
+  RESOLVED_PROPOSAL_TASK,
+  TASK_PROPOSAL_REVIEW_STATE as TASK_PROPOSAL_REVIEW_STATE_PROTOCOL,
+  TASK_PROPOSAL_ACCEPTED_IN,
+  TASK_PROPOSAL_START_SPACE
+} from "@arden-hq/protocol/proposals";
 import { TASK_PROPOSAL_DECISION } from "@/lib/protocolValues/proposals";
 import { create } from "zustand";
 import {
@@ -108,7 +115,9 @@ const proposalReviews = createRemoteCollection<string, TaskProposalReview | null
   keyOf: (proposalId) => proposalId,
   read: async (proposalId) => {
     try {
-      const review = await fetchTaskProposalReview(proposalId);
+      const status = await fetchTaskProposalReview(proposalId);
+      const review =
+        status.state === TASK_PROPOSAL_REVIEW_STATE_PROTOCOL.unrequested ? null : status;
       if (review === null) updateReviewPolling(proposalId, null);
       return review;
     } catch (error) {
@@ -190,7 +199,7 @@ function landReview(review: TaskProposalReview): void {
 
 function readReviews(proposals: readonly TaskProposal[]): void {
   for (const proposal of proposals) {
-    if (proposal.place !== TASK_PROPOSAL_PLACE.space) continue;
+    if (proposalSpaceId(proposal) === null) continue;
     if (
       proposal.status === TASK_PROPOSAL_STATUS.offered ||
       reviewPollers().has(proposal.proposal_id)
@@ -238,9 +247,10 @@ function scopeOfKey(key: ProposalListKey): ProposalScope {
 }
 
 function keyOfProposal(proposal: TaskProposal): ProposalListKey | null {
-  if (proposal.space_id !== null) return listKey({ place: "space", spaceId: proposal.space_id });
-  if (proposal.chat_session_id !== null)
-    return listKey({ place: "chat", sessionId: proposal.chat_session_id });
+  const spaceId = proposalSpaceId(proposal);
+  if (spaceId !== null) return listKey({ place: "space", spaceId });
+  const sessionId = proposalChatId(proposal);
+  if (sessionId !== null) return listKey({ place: "chat", sessionId });
   return null;
 }
 
@@ -380,13 +390,23 @@ export async function resolveProposal(
       failed: without(state.failed, id)
     }));
     try {
-      const receipt = await resolveTaskProposal(id, {
-        expected_revision: proposal.revision,
-        client_id: clientId,
-        decision,
-        ...(sessionId ? { session_id: sessionId } : {}),
-        ...(spaceId === null ? {} : { space_id: spaceId })
-      });
+      const base = { expected_revision: proposal.revision, client_id: clientId };
+      const receipt = await resolveTaskProposal(
+        id,
+        decision === TASK_PROPOSAL_DECISION.accept
+          ? {
+              ...base,
+              decision,
+              space:
+                spaceId === null
+                  ? { kind: TASK_PROPOSAL_START_SPACE.proposed }
+                  : { kind: TASK_PROPOSAL_START_SPACE.chosen, space_id: spaceId },
+              accepted_in: sessionId
+                ? { kind: TASK_PROPOSAL_ACCEPTED_IN.chat, session_id: sessionId }
+                : { kind: TASK_PROPOSAL_ACCEPTED_IN.elsewhere }
+            }
+          : { ...base, decision }
+      );
       if (key !== null)
         proposalLists.land(
           key,
@@ -396,7 +416,8 @@ export async function resolveProposal(
               value: held.value.map((row) => (row.proposal_id === id ? receipt.proposal : row))
             }
         );
-      if (receipt.task !== null) void refreshTasks({ itemId: receipt.task.item_id });
+      if (receipt.task.kind === RESOLVED_PROPOSAL_TASK.started)
+        void refreshTasks({ itemId: receipt.task.task.item_id });
       return receipt.proposal;
     } catch (error) {
       const conflict = taskProposalConflictOf(error);
@@ -458,7 +479,8 @@ function proposalRowState(
 }
 
 function putOffUntil(proposal: TaskProposal): number {
-  return proposal.put_off_until === null ? 0 : Date.parse(proposal.put_off_until);
+  const until = proposalPutOffUntil(proposal);
+  return until === null ? 0 : Date.parse(until);
 }
 
 const putOffClock = create<{ readonly now: number }>(() => ({ now: Date.now() }));

@@ -1,3 +1,5 @@
+import { QUESTION_TEXT } from "@arden-hq/protocol/runs";
+import { resolutionOf, timerOf } from "@/domain/run/runQuestion";
 import { Button } from "@/components/ui/Button";
 import { RUN_QUESTION_ANSWER_KIND } from "@/lib/protocolValues/runs";
 import { startedGroupMark } from "@/domain/chat/chatGroups";
@@ -177,10 +179,9 @@ function AnswerBubble({ text }: { text: string }) {
 }
 
 function offeredPills(question: Question): ChoicePill[] {
+  const timer = timerOf(question);
   const chosen =
-    question.timer !== undefined && timerTook(question)
-      ? [question.timer.fallback_choice_id]
-      : chosenIds(question);
+    timer !== undefined && timerTook(question) ? [timer.fallback_choice_id] : chosenIds(question);
   return question.content.choices.map((choice) => ({
     label: choice.label,
     chosen: chosen.includes(choice.id)
@@ -189,15 +190,18 @@ function offeredPills(question: Question): ChoicePill[] {
 
 function bubbleText(question: Question): string | undefined {
   if (timerTook(question)) return undefined;
-  const answer = question.resolution?.answer;
+  const answer = resolutionOf(question)?.answer;
   if (answer?.kind === RUN_QUESTION_ANSWER_KIND.choice) return undefined;
-  if (answer?.kind === RUN_QUESTION_ANSWER_KIND.choices) return answer.text?.trim() || undefined;
+  if (answer?.kind === RUN_QUESTION_ANSWER_KIND.choices)
+    return answer.typed.kind === QUESTION_TEXT.given
+      ? answer.typed.text.trim() || undefined
+      : undefined;
   return answerText(question);
 }
 
 function answeredAt(question: Question): string | undefined {
   return (
-    question.resolution?.resolved_at ??
-    (timerTook(question) ? question.timer?.expires_at : undefined)
+    resolutionOf(question)?.resolved_at ??
+    (timerTook(question) ? timerOf(question)?.expires_at : undefined)
   );
 }

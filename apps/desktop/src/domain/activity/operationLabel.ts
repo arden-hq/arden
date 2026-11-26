@@ -1,3 +1,4 @@
+import { COMPUTER_WINDOW } from "@arden-hq/protocol/computer";
 import { countOf } from "@arden-hq/std/count";
 import { clipLine } from "@arden-hq/std/text";
 import type { ActivityItem } from "@/stores";
@@ -48,11 +49,11 @@ function itemArgs(item: ActivityItem): Record<string, unknown> | null {
 
 function callWords(item: ActivityItem): CallWordsInput {
   if (item.mailDraft !== null) {
-    return { name: SAVED_DRAFT_WORDS, displayName: undefined, args: null };
+    return { name: SAVED_DRAFT_WORDS, displayName: null, args: null, icon: null, noun: null };
   }
   return {
     name: item.kind,
-    displayName: item.displayName ?? undefined,
+    displayName: item.displayName ?? null,
     args: itemArgs(item),
     icon: item.icon,
     noun: item.noun
@@ -86,9 +87,9 @@ export function operationLabel(item: ActivityItem): OperationLabel {
     return {
       verb: title ?? item.computerStep.title,
       subject:
-        item.computerStep.window === null
-          ? null
-          : { kind: "text", value: item.computerStep.window },
+        item.computerStep.window.kind === COMPUTER_WINDOW.titled
+          ? { kind: "text", value: item.computerStep.window.title }
+          : null,
       iconKey: base.iconKey,
       noun: base.noun
     };

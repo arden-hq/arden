@@ -1,6 +1,11 @@
 import { create } from "zustand";
 import type { PlanLimitsReport } from "@arden-hq/protocol/runs";
-import type { LimitSettings, LimitSettingsPatch } from "@arden-hq/protocol/settings";
+import {
+  LIMIT_SETTINGS_CHANGE,
+  type LimitSettings,
+  type LimitSettingsChange,
+  type LimitSettingsPatch
+} from "@arden-hq/protocol/settings";
 import { getLimitSettingsApi, getPlanLimitsApi, updateLimitSettingsApi } from "@/api/limits";
 import { readStoredText, writeStoredText } from "@/lib/data/storage";
 import { after, type Cancel } from "@/lib/dom/schedule";
@@ -57,35 +62,30 @@ export async function updatePlanLimits(patch: LimitSettingsPatch): Promise<void>
 }
 
 const EDIT_SETTLE_MS = 400;
-let pendingEdit: LimitSettingsPatch = {};
+let pendingEdit: PlanLimitsEdit = {};
 let cancelEdit: Cancel | undefined;
 
-export function editPlanLimits(
-  patch: Partial<Pick<LimitSettings, "ardenLimitPercent" | "backgroundLimitPercent">>
-): void {
+type PlanLimitsEdit = Partial<Pick<LimitSettings, "ardenLimit" | "backgroundLimit">>;
+
+function editChanges(edit: PlanLimitsEdit): LimitSettingsPatch {
+  const changes: LimitSettingsChange[] = [];
+  if (edit.ardenLimit !== undefined)
+    changes.push({ kind: LIMIT_SETTINGS_CHANGE.ardenLimit, value: edit.ardenLimit });
+  if (edit.backgroundLimit !== undefined)
+    changes.push({ kind: LIMIT_SETTINGS_CHANGE.backgroundLimit, value: edit.backgroundLimit });
+  return changes;
+}
+
+export function editPlanLimits(patch: PlanLimitsEdit): void {
   usePlanLimitsStore.setState((state) =>
-    state.settings === null
-      ? {}
-      : {
-          settings: {
-            ...state.settings,
-            ardenLimitPercent:
-              patch.ardenLimitPercent === undefined
-                ? state.settings.ardenLimitPercent
-                : patch.ardenLimitPercent,
-            backgroundLimitPercent:
-              patch.backgroundLimitPercent === undefined
-                ? state.settings.backgroundLimitPercent
-                : patch.backgroundLimitPercent
-          }
-        }
+    state.settings === null ? {} : { settings: { ...state.settings, ...patch } }
   );
   pendingEdit = { ...pendingEdit, ...patch };
   cancelEdit?.();
   cancelEdit = after(EDIT_SETTLE_MS, () => {
     const edit = pendingEdit;
     pendingEdit = {};
-    void updatePlanLimits(edit);
+    void updatePlanLimits(editChanges(edit));
   });
 }
 

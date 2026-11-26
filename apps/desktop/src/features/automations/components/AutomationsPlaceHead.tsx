@@ -8,6 +8,7 @@ import { shortcutCaps } from "@/lib/shell/shortcuts";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { Search, TimeSchedule } from "@/components/icons";
 import type { Automation } from "@/api/types";
+import { runningSince, waitingOn } from "@/domain/automation/automationFacts";
 import { cubicBezierCss, EASE_SNAP, EASE_OUT, MOTION } from "@/lib/motion/tokens";
 import { ICON } from "@/lib/theme/icons";
 import { reduceMotion } from "@/lib/motion/reduceMotion";
@@ -21,9 +22,9 @@ function automationsStatus(automations: readonly Automation[] | null): {
   const all = automations ?? [];
   const names = (rows: readonly Automation[]) =>
     rows.map((row) => row.name?.trim() || "Untitled").join(", ");
-  const running = all.filter((row) => row.running_since != null && row.waiting_on == null);
+  const running = all.filter((row) => runningSince(row) !== null && waitingOn(row) === null);
   if (running.length > 0) return { text: `${names(running)} running`, tone: "live" };
-  const waiting = all.filter((row) => row.waiting_on != null);
+  const waiting = all.filter((row) => waitingOn(row) !== null);
   if (waiting.length > 0)
     return {
       text: `${names(waiting)} ${waiting.length === 1 ? "needs" : "need"} you`,

@@ -4,7 +4,12 @@ import type { MenuEntry } from "@/lib/menu/model";
 import { MoreRow } from "@/components/ui/PanelRows";
 import { useFold } from "@/components/ui/useFold";
 import { Toolbar } from "@/components/ui/Toolbar";
-import type { MarketplaceSkill, Skill } from "@arden-hq/protocol/skills";
+import {
+  SKILL_ORIGIN,
+  SKILL_PLACE,
+  type MarketplaceSkill,
+  type Skill
+} from "@arden-hq/protocol/skills";
 import { useMemo, useRef, useState, type ReactElement } from "react";
 import { useTimeout } from "@/lib/react/useTimeout";
 import { revealLocalPath } from "@/actions/localFiles";
@@ -52,7 +57,6 @@ import {
   type MarketplaceState,
   MARKETPLACE_STATE_KIND
 } from "@/features/settings/lib/marketplaceState";
-import { SKILL_ORIGIN } from "@/lib/protocolValues/skills";
 
 const VIEW = { installed: "installed", browse: "browse" } as const;
 type View = (typeof VIEW)[keyof typeof VIEW];
@@ -274,13 +278,17 @@ function InstalledSkills({
   readonly onToggle: (skill: Skill, enabled: boolean) => void;
   readonly onBrowse: () => void;
 }): ReactElement {
-  const shared = skills.filter((skill) => !skill.builtin && skill.origin === SKILL_ORIGIN.shared);
+  const shared = skills.filter(
+    (skill) => skill.place.kind === SKILL_PLACE.local && skill.place.origin === SKILL_ORIGIN.shared
+  );
   const sharedFold = useFold(shared);
   if (query && skills.length === 0) {
     return <SettingsEmpty title={`No skills match ${quoted(query)}`} />;
   }
-  const yours = skills.filter((skill) => !skill.builtin && skill.origin !== SKILL_ORIGIN.shared);
-  const builtins = skills.filter((skill) => skill.builtin);
+  const yours = skills.filter(
+    (skill) => skill.place.kind === SKILL_PLACE.local && skill.place.origin !== SKILL_ORIGIN.shared
+  );
+  const builtins = skills.filter((skill) => skill.place.kind === SKILL_PLACE.builtin);
   const visibleShared = sharedFold.shown;
   return (
     <>
@@ -360,13 +368,17 @@ function InstalledSkills({
   );
 }
 
+function skillPath(skill: Skill): string | undefined {
+  return skill.place.kind === SKILL_PLACE.local ? skill.place.path : undefined;
+}
+
 function SkillName({ skill }: { readonly skill: Skill }): ReactElement {
   return (
     <Button
       variant="bare"
       textRole="name"
       onClick={() => void viewSkill(skill.name)}
-      title={skill.path ?? skill.name}
+      title={skillPath(skill) ?? skill.name}
     >
       {skill.name}
     </Button>
@@ -449,7 +461,7 @@ function skillMenuEntries(
     readonly onRemove: () => void;
   }
 ): MenuEntry[] {
-  const path = skill.path;
+  const path = skillPath(skill);
   return [
     { id: "open", label: "Open", run: () => void viewSkill(skill.name) },
     ...(path

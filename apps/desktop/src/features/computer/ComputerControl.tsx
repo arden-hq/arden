@@ -5,7 +5,20 @@ import { attempt } from "@arden-hq/std/attempt";
 import { AgentCursor } from "@/components/ui/AgentCursor";
 import { Monitor } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
-import type { ComputerPreview, ComputerStatus } from "@arden-hq/protocol/computer";
+import {
+  COMPUTER_ACTIVITY,
+  COMPUTER_APP,
+  COMPUTER_DELIVERY,
+  COMPUTER_FEEDBACK,
+  COMPUTER_MODE,
+  COMPUTER_OPERATION,
+  COMPUTER_PREVIEW,
+  COMPUTER_SESSION,
+  type ComputerFeedback,
+  type ComputerFrameCapture,
+  type ComputerSession,
+  type ComputerStatus
+} from "@arden-hq/protocol/computer";
 import { Button } from "@/components/ui/Button";
 import { StatusMark } from "@/components/ui/StatusMark";
 import {
@@ -19,28 +32,41 @@ import type { ComputerControlState } from "@/hooks/useComputerControl";
 import { usePreviewPosition, type PreviewPosition } from "@/hooks/usePreviewPosition";
 import { readComputerPreview } from "@/api/computer";
 import { PREVIEW_CARD } from "@/lib/shell/previewCard";
-import {
-  COMPUTER_FEEDBACK_KIND,
-  COMPUTER_STATUS_ACTIVITY,
-  COMPUTER_STATUS_MODE,
-  COMPUTER_STATUS_OPERATION_DELIVERY
-} from "@/lib/protocolValues/computer";
 
 const CARD_WIDTH = PREVIEW_CARD.width;
 const CARD_HEIGHT = PREVIEW_CARD.height;
 
-function doingWords(status: ComputerStatus, needsForeground: boolean): string {
-  if (status.mode === COMPUTER_STATUS_MODE.paused) return "You have control";
+type ClaimedSession = Extract<ComputerSession, { kind: typeof COMPUTER_SESSION.claimed }>;
+type LocatedFeedback = Exclude<ComputerFeedback, { kind: typeof COMPUTER_FEEDBACK.unlocated }>;
+
+function claimedSession(status: ComputerStatus | undefined): ClaimedSession | undefined {
+  return status?.session.kind === COMPUTER_SESSION.claimed ? status.session : undefined;
+}
+
+function doingWords(
+  status: ComputerStatus,
+  session: ClaimedSession | undefined,
+  needsForeground: boolean
+): string {
+  if (status.mode === COMPUTER_MODE.paused) return "You have control";
   if (needsForeground) return "Foreground requested";
-  if (status.activity === COMPUTER_STATUS_ACTIVITY.observing) return "Looking at the window";
-  return status.operation?.label ?? "Looking at the window";
+  if (status.activity === COMPUTER_ACTIVITY.observing) return "Looking at the window";
+  return session?.operation.kind === COMPUTER_OPERATION.labelled
+    ? session.operation.label
+    : "Looking at the window";
+}
+
+function locatedFeedback(session: ClaimedSession | undefined): LocatedFeedback | undefined {
+  if (session?.operation.kind !== COMPUTER_OPERATION.labelled) return undefined;
+  const feedback = session.operation.feedback;
+  return feedback.kind === COMPUTER_FEEDBACK.unlocated ? undefined : feedback;
 }
 
 function chipActions(
   status: ComputerStatus | undefined,
   control: ComputerControlState
 ): Array<{ label: string; title: string; disabled: boolean; onClick: () => void }> {
-  const paused = status?.mode === COMPUTER_STATUS_MODE.paused;
+  const paused = status?.mode === COMPUTER_MODE.paused;
   return [
     {
       label: paused ? "Give back" : "Take control",
@@ -63,13 +89,15 @@ export function ComputerControl({
   onPositionChange: (position: PreviewPosition | null) => void;
 }): React.JSX.Element {
   const [dismissed, setDismissed] = useState<string | null>(null);
-  const [frame, setFrame] = useState<{ image: ComputerPreview; surface: string } | null>(null);
+  const [frame, setFrame] = useState<{ image: ComputerFrameCapture; surface: string } | null>(null);
   const status = control.status;
+  const session = claimedSession(status);
   const needsForeground =
-    status?.mode === COMPUTER_STATUS_MODE.ready &&
-    status.operation?.delivery === COMPUTER_STATUS_OPERATION_DELIVERY.foreground &&
+    status?.mode === COMPUTER_MODE.ready &&
+    session?.operation.kind === COMPUTER_OPERATION.labelled &&
+    session.operation.delivery === COMPUTER_DELIVERY.foreground &&
     !status.foreground_allowed;
-  const activityKey = status?.session_id ?? null;
+  const activityKey = session?.session_id ?? null;
   const shown = visible && dismissed !== activityKey;
   const drag = usePreviewPosition({
     position,
@@ -77,14 +105,20 @@ export function ComputerControl({
     width: CARD_WIDTH,
     height: CARD_HEIGHT
   });
-  const frameId = shown ? status?.preview?.id : undefined;
-  const surface = status?.preview?.surface;
-  const sessionId = status?.session_id;
+  const captured =
+    session?.preview.kind === COMPUTER_PREVIEW.captured ? session.preview : undefined;
+  const frameId = shown ? captured?.id : undefined;
+  const surface = captured?.surface;
+  const sessionId = session?.session_id;
   usePollLoop(
     (signal) => async () => {
       const next = await attempt(() => readComputerPreview(signal)).catch(() => undefined);
       if (signal.aborted || surface === undefined || frameId === undefined) return null;
-      if (next?.id === frameId && next.session_id === sessionId) {
+      if (
+        next?.kind === COMPUTER_PREVIEW.captured &&
+        next.id === frameId &&
+        next.session_id === sessionId
+      ) {
         setFrame({ image: next, surface });
         return null;
       }
@@ -99,10 +133,10 @@ export function ComputerControl({
     frame !== null && frame.surface === surface && frame.image.session_id === sessionId
       ? frame.image
       : null;
-  const marker = status?.operation?.feedback;
+  const marker = locatedFeedback(session);
   const feedback =
     image !== null &&
-    marker != null &&
+    marker !== undefined &&
     Math.abs(image.width / image.height - marker.frame.width / marker.frame.height) < 0.01
       ? marker
       : undefined;
@@ -110,10 +144,12 @@ export function ComputerControl({
   const fitted =
     image === null ? null : { width: image.width * scale, height: image.height * scale };
   const feedbackScale =
-    feedback == null || fitted === null ? 1 : fitted.width / feedback.frame.width;
-  const appName = status?.application?.name ?? status?.target ?? "Computer control";
-  const mark = status?.application ? (
-    <img className="browser-mark" src={status.application.icon} alt="" />
+    feedback === undefined || fitted === null ? 1 : fitted.width / feedback.frame.width;
+  const application =
+    session?.application.kind === COMPUTER_APP.identified ? session.application : undefined;
+  const appName = application?.name ?? session?.target ?? "Computer control";
+  const mark = application ? (
+    <img className="browser-mark" src={application.icon} alt="" />
   ) : (
     <Monitor size={ICON.XS} aria-hidden />
   );
@@ -127,16 +163,12 @@ export function ComputerControl({
           className="computer-activity-badge"
           title={`Show ${appName} activity`}
           style={{ left: drag.currentPosition.x, top: drag.currentPosition.y }}
-          data-active={status.activity !== COMPUTER_STATUS_ACTIVITY.idle ? "true" : undefined}
-          data-paused={status.mode === COMPUTER_STATUS_MODE.paused ? "true" : undefined}
+          data-active={status.activity !== COMPUTER_ACTIVITY.idle ? "true" : undefined}
+          data-paused={status.mode === COMPUTER_MODE.paused ? "true" : undefined}
           onClick={() => setDismissed(null)}
         >
-          {status.application ? (
-            <img src={status.application.icon} alt="" />
-          ) : (
-            <Monitor size={ICON.XL} />
-          )}
-          {status.activity !== COMPUTER_STATUS_ACTIVITY.idle && (
+          {application ? <img src={application.icon} alt="" /> : <Monitor size={ICON.XL} />}
+          {status.activity !== COMPUTER_ACTIVITY.idle && (
             <StatusMark
               kind="dot"
               tone="accent"
@@ -150,7 +182,7 @@ export function ComputerControl({
         <ActivityPreviewGlow
           key="computer-glow"
           src={image.data_url}
-          active={status.mode !== COMPUTER_STATUS_MODE.paused}
+          active={status.mode !== COMPUTER_MODE.paused}
           style={{
             left: drag.currentPosition.x,
             top: drag.currentPosition.y,
@@ -170,10 +202,10 @@ export function ComputerControl({
             width: CARD_WIDTH,
             height: CARD_HEIGHT
           }}
-          active={status.activity !== COMPUTER_STATUS_ACTIVITY.idle}
+          active={status.activity !== COMPUTER_ACTIVITY.idle}
           dragging={drag.dragging}
           dragHandlers={drag.handlers}
-          owner={status.mode === COMPUTER_STATUS_MODE.paused ? "user" : "agent"}
+          owner={status.mode === COMPUTER_MODE.paused ? "user" : "agent"}
         >
           <div className="computer-preview__window">
             {image === null || fitted === null ? (
@@ -182,29 +214,25 @@ export function ComputerControl({
               <div className="computer-preview__frame" style={fitted}>
                 <img
                   src={image.data_url}
-                  alt={status.target ?? "Observed app window"}
+                  alt={session?.target ?? "Observed app window"}
                   draggable={false}
                 />
-                {feedback !== undefined && status.mode !== COMPUTER_STATUS_MODE.paused && (
+                {feedback !== undefined && status.mode !== COMPUTER_MODE.paused && (
                   <>
                     <AgentCursor
                       x={
                         (feedback.x +
-                          (feedback.kind === COMPUTER_FEEDBACK_KIND.target
-                            ? feedback.width / 2
-                            : 0)) *
+                          (feedback.kind === COMPUTER_FEEDBACK.target ? feedback.width / 2 : 0)) *
                         feedbackScale
                       }
                       y={
                         (feedback.y +
-                          (feedback.kind === COMPUTER_FEEDBACK_KIND.target
-                            ? feedback.height / 2
-                            : 0)) *
+                          (feedback.kind === COMPUTER_FEEDBACK.target ? feedback.height / 2 : 0)) *
                         feedbackScale
                       }
                       frame={fitted}
                     />
-                    {feedback.kind === COMPUTER_FEEDBACK_KIND.pointer && (
+                    {feedback.kind === COMPUTER_FEEDBACK.pointer && (
                       <span
                         key={feedback.id}
                         className="computer-preview__click"
@@ -227,8 +255,8 @@ export function ComputerControl({
           <ActivityPreviewChip
             mark={mark}
             name={appName}
-            doing={control.error ?? doingWords(status, needsForeground)}
-            title={status.target ?? undefined}
+            doing={control.error ?? doingWords(status, session, needsForeground)}
+            title={session?.target}
             actions={actions}
           />
         </ActivityPreviewShell>

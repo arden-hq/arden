@@ -55,7 +55,7 @@ export function CapabilityCard({
   const answered =
     answer !== undefined ||
     justDeclined ||
-    (record !== undefined && record !== null && record.outcome !== null) ||
+    (record !== undefined && record !== null && record.outcome !== MCP_OFFER_OUTCOME.open) ||
     liveTitle !== undefined;
   if (!answered && !seenOpen) setSeenOpen(true);
 

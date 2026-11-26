@@ -1,3 +1,4 @@
+import { runIsActive, SESSION_TRIAGE_STATE } from "@arden-hq/protocol/sessions";
 import type { ValueTable } from "@/lib/valueTable";
 import { isMainChat } from "@/domain/chat/sessionPresentation";
 import type { SessionListItem } from "@/api/types";
@@ -36,8 +37,13 @@ export function triageSuggestion(
   session: SessionListItem,
   mainId: string | null
 ): TriageSuggestion | undefined {
-  const triage = session.triage;
-  if (triage == null || !isMainChat(session, mainId) || session.is_active) return undefined;
+  if (
+    session.triage.kind === SESSION_TRIAGE_STATE.none ||
+    !isMainChat(session, mainId) ||
+    runIsActive(session.run)
+  )
+    return undefined;
+  const triage = session.triage.decision;
   switch (triage.decision) {
     case SESSION_TRIAGE_DECISION.move:
       return {

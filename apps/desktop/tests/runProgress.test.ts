@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { ACTIVITY_TEXT, SESSION_ACTIVITY } from "@arden-hq/protocol/sessions";
+import { runActivityOf } from "@/stores/background-agent-domain";
 import type { RunProgress } from "@arden-hq/protocol/runs";
 import { createRunProgressStore, RUN_PROGRESS_TARGET } from "@/stores/run-progress";
 
@@ -18,6 +20,7 @@ function counted() {
         started_at: "2026-11-17T10:00:00.000Z",
         through_sequence: reads,
         trace_removed: false,
+        purpose: { kind: "none" },
         active_tools: []
       };
     }
@@ -55,4 +58,16 @@ describe("run progress checks", () => {
     expect(source.reads()).toBe(1);
     leave();
   });
+});
+
+test("hydrated session activity keeps unfinished tool calls active", () => {
+  const activity = runActivityOf({
+    kind: SESSION_ACTIVITY.running,
+    run_id: "run",
+    sequence: 4,
+    purpose: { kind: ACTIVITY_TEXT.unstated },
+    run_purpose: { kind: ACTIVITY_TEXT.unstated },
+    operations: [{ id: "command-1", text: { kind: ACTIVITY_TEXT.stated, text: "Running a command" } }]
+  });
+  expect(activity?.active_tool_call_ids).toEqual(["command-1"]);
 });

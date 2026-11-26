@@ -1,3 +1,5 @@
+import { MOBILE_DETAIL } from "@/lib/protocolValues/states";
+import { QUESTION_TEXT } from "@arden-hq/protocol/runs";
 import {
   MOBILE_DIFF_LINE_KIND,
   MOBILE_CHANGE_KIND,
@@ -5,6 +7,15 @@ import {
 } from "@/lib/protocolValues/mobile";
 import { useState } from "react";
 import type { MobileAsk } from "@arden-hq/protocol/mobile";
+import {
+  APPROVED_AS,
+  ARGUMENT_EDITS,
+  DECISION_ASKED,
+  FOLDER_ATTACH,
+  RELAY_COMMAND,
+  STANDING_GRANT,
+  TOOL_DECISION
+} from "@arden-hq/protocol/chat";
 import { DECISION_WORD } from "@arden-hq/protocol/permissions";
 import { sleep } from "@arden-hq/std/sleep";
 import { submitToolResult } from "@/api/chat";
@@ -68,7 +79,22 @@ export function AskCard({
       void settle(
         () =>
           withDecision(tell, () =>
-            submitToolResult({ run_id: ask.run_id, tool_id: ask.tool_id, result: "", approved })
+            submitToolResult({
+              runId: ask.run_id,
+              toolId: ask.tool_id,
+              result: "",
+              decision: approved
+                ? {
+                    kind: TOOL_DECISION.approved,
+                    grant: { kind: STANDING_GRANT.once },
+                    folder: FOLDER_ATTACH.keep,
+                    edits: { kind: ARGUMENT_EDITS.asAsked },
+                    as: APPROVED_AS.asAsked
+                  }
+                : { kind: TOOL_DECISION.denied, grant: { kind: STANDING_GRANT.once } },
+              asked: { kind: DECISION_ASKED.unstated },
+              command: { kind: RELAY_COMMAND.none }
+            })
           ),
         approved
       );
@@ -109,14 +135,16 @@ export function AskCard({
   return (
     <>
       <NotchInfo name={ask.place} question={ask.prompt} />
-      {ask.detail !== null && <NotchSaid quiet>{ask.detail}</NotchSaid>}
+      {ask.detail.kind === MOBILE_DETAIL.detailed && <NotchSaid quiet>{ask.detail.text}</NotchSaid>}
       {ask.options.length > 0 && (
         <NotchChoices label="Choices" failed={failed ? FAILED : undefined}>
           {ask.options.map((option) => (
             <NotchChoice
               key={option.id}
               label={option.label}
-              detail={option.detail ?? undefined}
+              detail={
+                option.detail.kind === MOBILE_DETAIL.detailed ? option.detail.text : undefined
+              }
               picked={picked.includes(option.id)}
               disabled={busy}
               onPick={() => {
@@ -134,7 +162,13 @@ export function AskCard({
             kind="send"
             label="Send"
             disabled={busy || picked.length === 0}
-            onPress={() => void answer({ kind: "choices", choice_ids: [...picked] })}
+            onPress={() =>
+              void answer({
+                kind: "choices",
+                choice_ids: [...picked],
+                typed: { kind: QUESTION_TEXT.none }
+              })
+            }
           />
         </NotchFoot>
       )}

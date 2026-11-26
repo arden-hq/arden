@@ -2,11 +2,17 @@ import { Button } from "@/components/ui/Button";
 import { RUN_QUESTION_STATUS } from "@/lib/protocolValues/runs";
 import { useId, useMemo, useRef, useState } from "react";
 import { AnimatePresence } from "motion/react";
-import type {
-  SpaceTask,
-  SpaceWorkPage,
-  UpdateSpaceTaskPatch
+import {
+  EVENT_ITEM,
+  TASK_BLOCK,
+  TASK_BODY,
+  TASK_CHANGE,
+  TASK_NEXT_ATTEMPT,
+  type SpaceTask,
+  type SpaceWorkPage,
+  type TaskChange
 } from "@arden-hq/protocol/spaces/work";
+import { RUN_PAGE, RUN_QUESTION_FILTER, RUN_QUESTION_STATE } from "@arden-hq/protocol/runs";
 import { iconKeyForText } from "@arden-hq/protocol/views";
 import { SurfaceBody } from "@/components/layout/Layout";
 import { TaskMeaning } from "@/components/layout/TaskMeaning";
@@ -52,8 +58,15 @@ import {
 import { taskMeaning, TASK_MEANING_KIND } from "@/domain/task/taskTruth";
 import { WORK_STATE } from "@/domain/work/workState";
 import "@/features/work/task-chat.css";
-import { parseTaskNote, unrepeatedRunWords } from "@/features/work/lib/taskNote";
-import { type TaskHistoryRow, taskHistoryRows } from "./taskPeekText";
+import { parseTaskNote, taskBodyText, unrepeatedRunWords } from "@/features/work/lib/taskNote";
+import {
+  type TaskHistoryRow,
+  stopReasonOf,
+  taskHistoryRows,
+  taskRunChatId,
+  taskRunResultText,
+  taskRunning
+} from "./taskPeekText";
 import type { TaskEvidenceHandle } from "./TaskEvidence";
 import {
   recordNextMeaning,
@@ -95,7 +108,11 @@ export function TaskPeekContent({
     questions,
     phase: questionPhase,
     retry: retryQuestions
-  } = useQuestionScope({ item_id: item.item_id, state: "all" });
+  } = useQuestionScope({
+    filter: { kind: RUN_QUESTION_FILTER.task, item_id: item.item_id },
+    state: RUN_QUESTION_STATE.all,
+    page: { kind: RUN_PAGE.first }
+  });
   const questionsHeld = useHeldForOutage({
     failed: questionPhase === LOAD_PHASE.error,
     retry: retryQuestions
@@ -128,7 +145,7 @@ export function TaskPeekContent({
       openQuestions: pendingQuestions.length,
       pendingApprovals: taskApprovals.length,
       attempts: run?.attempt_count ?? 0,
-      activeRun: run?.running ?? false
+      activeRun: taskRunning(run)
     })
   );
   const state = meaning.state;
@@ -136,12 +153,14 @@ export function TaskPeekContent({
   const pending = asking ? pendingQuestions : [];
   const approvals = asking ? taskApprovals : [];
   const result = page.results.find((entry) => entry.item_id === item.item_id);
-  const events = page.events.filter((event) => event.item_id === item.item_id);
+  const events = page.events.filter(
+    (event) => event.item.kind === EVENT_ITEM.item && event.item.item_id === item.item_id
+  );
   const attachments = page.attachments.filter((attachment) => attachment.item_id === item.item_id);
   const note = useMemo(() => parseTaskNote(item.body), [item.body]);
   const progress = useSessionLiveStatus({
     sessionId: run?.session_id ?? null,
-    runId: state === WORK_STATE.working ? (run?.chat_run_id ?? null) : null
+    runId: state === WORK_STATE.working && run ? taskRunChatId(run) : null
   });
   const progressIcon = progress.line ? iconKeyForText(progress.line) : null;
   const context = note.description?.split(/\n\s*\n/)[0]?.trim() || null;
@@ -170,19 +189,21 @@ export function TaskPeekContent({
   });
   const earlier = useFold(history);
   const recent = earlier.shown.map(entry);
-  const stoppedRunWords = unrepeatedRunWords(run?.result, item.stop_reason, result?.text);
+  const stopReason = stopReasonOf(item);
+  const stoppedRunWords = unrepeatedRunWords(taskRunResultText(run), stopReason, result?.text);
   const saidSomething =
     history.length > 0 ||
     state === WORK_STATE.onHold ||
-    (state === WORK_STATE.stopped && (Boolean(item.stop_reason) || stoppedRunWords !== null));
+    (state === WORK_STATE.stopped && (Boolean(stopReason) || stoppedRunWords !== null));
   const record = taskRecord(item);
   const latest = record ?? (result ? { text: result.text, at: result.created_at } : null);
   const runs = run?.attempt_count ?? 0;
   const next =
     item.owner === SPACE_TASK_OWNER.worker &&
     item.status === SPACE_TASK_STATUS.open &&
-    !item.blocked
-      ? item.next_attempt_at
+    item.block.kind === TASK_BLOCK.unblocked &&
+    item.next_attempt.kind === TASK_NEXT_ATTEMPT.at
+      ? item.next_attempt.at
       : null;
   const stepsDone = note.steps.filter((step) => step.done).length;
   const stopState = useTaskStore((state) => state.stops.get(item.item_id));
@@ -195,17 +216,17 @@ export function TaskPeekContent({
         block: "start"
       });
   }, [jump]);
-  const update = async (patch: UpdateSpaceTaskPatch) => {
+  const update = async (changes: ReadonlyArray<TaskChange>) => {
     if (!mutable || busy) return;
     setError(null);
     try {
-      await changeTask(item, patch);
+      await changeTask(item, changes);
     } catch (error) {
       fail("Couldn’t save this change.", "change Task", error, "Review the Task and try again.");
     }
   };
   const stop = async () => {
-    if (!run?.running || stopLocked) return;
+    if (!taskRunning(run) || stopLocked) return;
     setError(null);
     await stopTask(item);
     const failure = stopFailure(useTaskStore.getState().stops.get(item.item_id));
@@ -213,8 +234,9 @@ export function TaskPeekContent({
   };
   const openRun = () => {
     if (!run) return;
+    const chatRunId = taskRunChatId(run);
     const navigation =
-      run.chat_run_id === null ? navigateToSession(run.session_id) : navigateToRun(run.chat_run_id);
+      chatRunId === null ? navigateToSession(run.session_id) : navigateToRun(chatRunId);
     const failed = (error: unknown) => fail("Couldn’t open the run.", "open Task run", error);
     void navigation.then(closeTaskPeek).catch(failed);
   };
@@ -398,7 +420,15 @@ export function TaskPeekContent({
             criteriaRef,
             locked,
             onToggleStep: (index, checked) =>
-              void update({ body: toggleTaskItem(item.body ?? "", index, checked) })
+              void update([
+                {
+                  kind: TASK_CHANGE.body,
+                  body: {
+                    kind: TASK_BODY.detailed,
+                    text: toggleTaskItem(taskBodyText(item.body) ?? "", index, checked)
+                  }
+                }
+              ])
           })}
         </TabPanel>
       </SurfaceBody>

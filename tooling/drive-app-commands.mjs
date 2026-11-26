@@ -1,14 +1,57 @@
 import { pageCommands } from "./drive-page-commands.mjs"
 import { spawn } from "node:child_process"
-import { rmSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { parseJson } from "./json-edge.mjs"
-import { locateWithin, root, fail, sleep, readJson, writeJson, isAlive, isOurDrivenApp, appFile, pickApp, session, mainPage, connect, evaluate, find, locate, mouse, pressKey, waitFor, touchFile, isTouchHolder, stopTouchHolder, TOUCH_MEDIA, needDevRenderer, launchApp, waitForNewApp, PAGE_OPEN, waitForOpened, withPage, setActivePid, setWantedPid } from "./drive-session.mjs"
+import { locateWithin, root, fail, sleep, readJson, writeJson, isAlive, isOurDrivenApp, appFile, pickApp, session, mainPage, connect, evaluate, locate, mouse, pressKey, waitFor, touchFile, isTouchHolder, stopTouchHolder, TOUCH_MEDIA, needDevRenderer, launchApp, waitForNewApp, PAGE_OPEN, waitForOpened, withPage, setActivePid, setWantedPid, outDir, shotName } from "./drive-session.mjs"
 
-import { DRIVE_MODE, TOGGLE, TERMINAL_STATE, TERMINAL_DOCK_LABEL, TERMINAL_SCENE, WAIT_GONE_WORD, UNDEFINED_ARGUMENT } from "./drive-values.mjs"
-import { CLI_FLAG } from "./node-values.mjs"
+import { DRIVE_MODE, TOGGLE, TERMINAL_STATE, TERMINAL_DOCK_LABEL, SESSION_MODEL, TERMINAL_SCENE, WAIT_GONE_WORD, UNDEFINED_ARGUMENT } from "./drive-values.mjs"
+import { CLI_FLAG, HTTP_METHOD } from "./node-values.mjs"
+import http from "../apps/desktop/electron/http-values.cjs"
+import { driveCursorFiles, driveCursorReadyFile } from "../apps/desktop/electron/drive-cursor-capture.cjs"
 
 const PREFS_KEY = "arden.desktop.prefs"
+
+async function captureLiveCursor(drive, route, tabRef, name) {
+  const directory = path.join(path.dirname(drive.dataDir), "electron")
+  const ready = driveCursorReadyFile(directory)
+  for (let elapsed = 0; !existsSync(ready) && elapsed < 15_000; elapsed += 100) await sleep(100)
+  if (!existsSync(ready)) throw new Error("The native cursor view did not initialize for the visible browser pane")
+
+  const files = driveCursorFiles(directory, tabRef)
+  const endpoint = new URL(route, drive.modelOrigin)
+  endpoint.searchParams.set("tab", tabRef)
+  writeFileSync(files.request, "", { flag: "wx" })
+  try {
+    let released = false
+    for (let elapsed = 0; elapsed < 15_000; elapsed += 100) {
+      const response = await fetch(endpoint, { method: HTTP_METHOD.post })
+      if (response.ok) {
+        released = true
+        break
+      }
+      if (response.status !== http.HTTP_STATUS.notFound) throw new Error("The seeded cursor action could not start")
+      await sleep(100)
+    }
+    if (!released) throw new Error("The seeded cursor action did not reach the hover step")
+    for (let elapsed = 0; elapsed < 15_000; elapsed += 100) {
+      if (existsSync(files.image)) {
+        mkdirSync(outDir, { recursive: true })
+        const destination = path.join(outDir, `${shotName(name, "cursor")}.png`)
+        copyFileSync(files.image, destination)
+        console.log(destination)
+        return
+      }
+      if (existsSync(files.error)) throw new Error(readFileSync(files.error, "utf8"))
+      await sleep(100)
+    }
+    throw new Error("The browser action did not produce a native cursor capture")
+  } finally {
+    rmSync(files.request, { force: true })
+    rmSync(files.image, { force: true })
+    rmSync(files.error, { force: true })
+  }
+}
 
 export const appCommands = {
   status: async () => {
@@ -70,31 +113,35 @@ export const appCommands = {
     await waitFor(cdp, () => document.querySelectorAll(".feedback-mark-grip").length === 4, undefined, "the area mark selected with its handles", 10_000)
     console.log("feedback: canvas open over a capture, 2 marks (area selected with handles, and a point)")
   }),
-  live: withPage(async (cdp, [scene], drive) => {
+  live: withPage(async (cdp, [scene, name], drive) => {
     if (drive.mode !== DRIVE_MODE.test || !drive.args?.includes("--seed")) fail("live needs a seeded throwaway app: just app test --seed --drive")
     needDevRenderer(drive, "live")
-    const { SCENES, SCENE_MODEL } = await import(path.join(root, "apps/desktop/scripts/seed/scenes.mjs"))
+    const { CURSOR_PANE_READY_PATH, CURSOR_SCENE, SCENES, SCENE_MODEL } = await import(path.join(root, "apps/desktop/scripts/seed/scenes.mjs"))
     if (SCENES[scene] === undefined) fail(`Usage: just drive live ${Object.keys(SCENES).join("|")}`)
+    const captureCursor = scene === CURSOR_SCENE
+    if (captureCursor && (!drive.args.includes(CLI_FLAG.show) || !(await evaluate(cdp, () => window.ardenDesktop.window.isPresented()))))
+      fail("Use a visible test app for the native cursor: just app test --seed --drive --show")
     const opened = await evaluate(
       cdp,
-      async (message, spaceName, model) => {
+      async (message, spaceName, model, pinned) => {
         const load = (specifier) => import(specifier)
-        const spaces = await load("/api/spaces.ts")
         const sessions = await load("/api/sessions.ts")
+        const { provisionSession } = await load("/actions/sessions.ts")
         const chat = await load("/api/chat.ts")
         const navigation = await load("/actions/navigation.ts")
-        const { spaces: list } = await spaces.fetchSpacesOverview()
-        const space = list.find((item) => item.title === spaceName)
+        const list = await sessions.listSpacesApi()
+        const space = list.find((item) => item.name === spaceName)
         if (space === undefined) return { error: `no Space named ${spaceName}` }
-        const conversation = await spaces.createSpaceConversation(space.key)
-        await sessions.setSessionModelApi(conversation.session_id, model)
-        await chat.sendChatMessageApi({ sessionId: conversation.session_id, message, approvalMode: "allow" })
+        const conversation = await provisionSession(space.space_id)
+        await sessions.setSessionModelApi(conversation.session_id, { kind: pinned, model_id: model })
+        await chat.sendChatMessageApi({ sessionId: conversation.session_id, clientId: crypto.randomUUID(), message, approvalMode: "allow" })
         await navigation.navigateToSession(conversation.session_id)
         return { sessionId: conversation.session_id }
       },
       SCENES[scene].message,
       SCENES[scene].space,
-      SCENE_MODEL
+      SCENE_MODEL,
+      SESSION_MODEL.pinned
     )
     if (opened.error !== undefined) fail(opened.error)
     const { sessionId } = opened
@@ -125,14 +172,17 @@ export const appCommands = {
       return console.log("terminal: running, drawer open, Stop visible")
     }
     const host = new URL(drive.modelOrigin).host
-    const paneShowsScene = (host) => {
+    const paneShowsScene = async ({ host, sessionId }) => {
       const pane = document.querySelector(".browser-pane")
       if (pane === null || !pane.checkVisibility({ visibilityProperty: true }) || pane.getBoundingClientRect().width === 0) return false
-      return [...pane.querySelectorAll("*")].some((element) => (element.value ?? element.innerText ?? "").includes(host) || (element.getAttribute("title") ?? "").includes(host))
+      const state = await window.ardenDesktop.browser.state()
+      const tab = state.tabs.find((item) => item.session_ref === sessionId && URL.canParse(item.url) && new URL(item.url).host === host)
+      if (tab !== undefined && !tab.selected) await window.ardenDesktop.browser.select(tab.tab_ref)
+      return state.visible && tab?.selected ? tab.tab_ref : false
     }
     let ready = false
     for (let waited = 0; waited < 90_000 && !ready; waited += 500) {
-      ready = await evaluate(cdp, paneShowsScene, host)
+      ready = await evaluate(cdp, paneShowsScene, { host, sessionId })
       if (ready) break
       const open = await evaluate(cdp, (label) => {
         const button = [...document.querySelectorAll("button")].find((item) => item.innerText.trim() === label && item.getBoundingClientRect().width > 0)
@@ -141,13 +191,10 @@ export const appCommands = {
         return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
       }, TERMINAL_DOCK_LABEL.open)
       if (open !== undefined) await mouse(cdp, open, 1)
-      else if (await evaluate(cdp, () => document.querySelector(".browser-pane")?.checkVisibility({ visibilityProperty: true }) === true)) {
-        const tab = await find(cdp, { name: host }, 0)
-        if (tab !== undefined) await mouse(cdp, tab, 1)
-      }
       await sleep(500)
     }
     if (!ready) fail(`Timed out waiting for the browser pane to show the scene's tab (${host})`)
+    if (captureCursor) return captureLiveCursor(drive, CURSOR_PANE_READY_PATH, ready, name)
     console.log(`browser: the scene's tab ${host} is open in the pane`)
   }),
   open: withPage(async (cdp, [kind, ...rest], drive) => {

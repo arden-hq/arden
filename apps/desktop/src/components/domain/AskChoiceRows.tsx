@@ -1,3 +1,4 @@
+import { QUESTION_TEXT } from "@arden-hq/protocol/runs";
 import "@/components/ui/work-rows.css";
 import { KEY } from "@/lib/dom/keys";
 import { OTHER_ROW_KIND, digitKey, type OtherRow } from "@/components/domain/askChoiceModel";
@@ -65,8 +66,8 @@ export function ChoiceRows({
         >
           <span className="ask-block__choice-text">
             <span className="ask-block__choice-label">{choice.label}</span>
-            {choice.detail !== undefined && (
-              <span className="ask-block__choice-detail">{choice.detail}</span>
+            {choice.detail.kind === QUESTION_TEXT.given && (
+              <span className="ask-block__choice-detail">{choice.detail.text}</span>
             )}
           </span>
         </ContextMenuItem>

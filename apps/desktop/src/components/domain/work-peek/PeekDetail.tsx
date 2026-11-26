@@ -1,3 +1,4 @@
+import { TOOL_CALL_RETURN } from "@arden-hq/protocol/chat";
 import { useState } from "react";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { getToolCallApi } from "@/api/chat";
@@ -175,7 +176,11 @@ function FetchedResult({
       getToolCallApi({ sessionId, turnId, toolCallId }, { signal })
         .then((response) => {
           if (!signal.aborted)
-            setView({ kind: LOAD_PHASE.ready, retry, text: response.result ?? "" });
+            setView({
+              kind: LOAD_PHASE.ready,
+              retry,
+              text: response.result.kind === TOOL_CALL_RETURN.returned ? response.result.text : ""
+            });
         })
         .catch(() => {
           if (!signal.aborted) setView({ kind: LOAD_PHASE.failed, retry });

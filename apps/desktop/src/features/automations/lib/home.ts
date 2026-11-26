@@ -8,6 +8,13 @@ import {
 import type { Automation } from "@/api/types";
 import { automationState } from "@arden-hq/protocol/automations";
 import { formatTrigger } from "@/domain/automation/agentRun";
+import {
+  lastResultText,
+  lastRunAt,
+  nextRunAt,
+  runningSince,
+  waitingOn
+} from "@/domain/automation/automationFacts";
 import { pausedLine } from "@/domain/automation/automationOutcome";
 import { formatRelativeFromNow } from "@/lib/format/format";
 import { AUTOMATION_STATE } from "@/lib/protocolValues/automations";
@@ -45,6 +52,7 @@ export interface HomeModel {
 }
 
 const MIN = 60_000;
+const IDLE_ACTIVITY: Automation["activity"] = { kind: "idle" };
 
 const isFailing = (a: Automation): boolean => a.enabled && latestFailed(a);
 
@@ -54,30 +62,39 @@ export const latestFailed = (a: Automation): boolean => automationState(a) === A
 const needingALook = (automations: ReadonlyArray<Automation>): Automation[] =>
   automations.filter((a) => isFailing(a) || isBlocked(a));
 
-const isRunning = (a: Automation): boolean => a.running_since != null;
+const isRunning = (a: Automation): boolean => runningSince(a) !== null;
 
-const needsAttention = (a: Automation): boolean => a.waiting_on != null;
+const needsAttention = (a: Automation): boolean => waitingOn(a) !== null;
 
 const isIdle = (a: Automation): boolean =>
-  a.enabled && a.running_since == null && a.last_run_at == null;
+  a.enabled && runningSince(a) === null && lastRunAt(a) === null;
 
 function wroteSince(a: Automation, seenAt: number): boolean {
-  if (!a.last_result || !a.last_run_at) return false;
-  const left = automationState({ ...a, waiting_on: null, running_since: null });
+  const ranAt = lastRunAt(a);
+  if (lastResultText(a) === null || ranAt === null) return false;
+  const left = automationState({
+    activity: IDLE_ACTIVITY,
+    recent_statuses: a.recent_statuses,
+    last_run: a.last_run
+  });
   if (left === AUTOMATION_STATE.failed || left === AUTOMATION_STATE.blocked) return false;
-  const at = Date.parse(a.last_run_at);
+  const at = Date.parse(ranAt);
   return Number.isFinite(at) && at > seenAt;
 }
 
-function nextDue(automations: ReadonlyArray<Automation>, now: number): Automation | null {
-  let best: Automation | null = null;
+function nextDue(
+  automations: ReadonlyArray<Automation>,
+  now: number
+): { readonly automation: Automation; readonly dueAt: string } | null {
+  let best: { readonly automation: Automation; readonly dueAt: string } | null = null;
   let bestAt = Infinity;
   for (const a of automations) {
-    if (!a.enabled || !a.next_run_at) continue;
-    const at = Date.parse(a.next_run_at);
+    const dueAt = nextRunAt(a);
+    if (!a.enabled || dueAt === null) continue;
+    const at = Date.parse(dueAt);
     if (!Number.isFinite(at) || at < now - MIN) continue;
     if (at < bestAt) {
-      best = a;
+      best = { automation: a, dueAt };
       bestAt = at;
     }
   }
@@ -111,15 +128,18 @@ export function triggerLine(a: Automation): string {
 }
 
 export function runningFor(a: Automation, now: number): string {
-  if (!a.running_since) return "running";
-  const m = Math.max(0, Math.round((now - Date.parse(a.running_since)) / MIN));
+  const since = runningSince(a);
+  if (since === null) return "running";
+  const m = Math.max(0, Math.round((now - Date.parse(since)) / MIN));
   return m < 1 ? "just started" : `running for ${m} min`;
 }
 
 function unchangedReason(a: Automation): string {
   if (!a.enabled) return pausedLine(a);
-  if (a.last_run_at) return `ran ${formatRelativeFromNow(a.last_run_at)}`;
-  if (a.next_run_at) return `due ${formatRelativeFromNow(a.next_run_at)}`;
+  const ranAt = lastRunAt(a);
+  if (ranAt !== null) return `ran ${formatRelativeFromNow(ranAt)}`;
+  const dueAt = nextRunAt(a);
+  if (dueAt !== null) return `due ${formatRelativeFromNow(dueAt)}`;
   return "no trigger";
 }
 
@@ -167,16 +187,16 @@ export function deriveHome(
 
   const next = nextDue(automations, now);
   if (next) {
-    const { numeral, unit } = countdown(next.next_run_at as string, now);
+    const { numeral, unit } = countdown(next.dueAt, now);
     tiles.push({
       tag: "next",
       weight: bad || needs ? 2 : 3,
-      automation: next,
+      automation: next.automation,
       numeral,
       unit,
-      members: [next]
+      members: [next.automation]
     });
-    placed.add(next.task_id);
+    placed.add(next.automation.task_id);
   }
 
   const fresh = automations.filter((a) => wroteSince(a, seenAt));

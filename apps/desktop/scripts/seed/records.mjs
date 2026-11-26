@@ -1,6 +1,6 @@
 import { RUN_START_TAG } from "../../../../tooling/engine-values.mjs";
 
-const endpointAt = (modelUrl) => ({
+export const seedModelEndpoint = (modelUrl) => ({
   id: "local-chat",
   service: "custom",
   baseUrl: `${modelUrl}/v1`,
@@ -17,8 +17,7 @@ const MCP_SERVER = {
   transport: { type: "stdio", command: "notes-mcp", args: [], environmentKeys: [], cwd: null }
 };
 
-export async function seedRecords(engine, automations, modelUrl) {
-  const ENDPOINT = endpointAt(modelUrl);
+export async function seedRecords(engine, automations, endpoint) {
   const { Effect } = engine.effect;
   const { McpStore } = await engine.load("persistence/mcp/store.js");
   const { ModelEndpointStore } = await engine.load("persistence/model-endpoints/store.js");
@@ -85,9 +84,9 @@ export async function seedRecords(engine, automations, modelUrl) {
       if (stored === null || stored.enabled)
         throw new Error("The seeded MCP server must be saved disabled");
       const endpoints = yield* ModelEndpointStore;
-      yield* endpoints.updateSettings({ chat: [ENDPOINT] });
+      yield* endpoints.updateSettings({ chat: [endpoint] });
       const settings = yield* endpoints.settings();
-      if (!settings.chat.some((endpoint) => endpoint.id === ENDPOINT.id))
+      if (!settings.chat.some((saved) => saved.id === endpoint.id))
         throw new Error("The seeded model server was not saved");
 
       const queue = yield* AutomationQueue;

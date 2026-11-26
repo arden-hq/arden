@@ -25,6 +25,8 @@ export interface ComposerKeyContext {
   replyTo: ReadonlyArray<ChatReplyContext> | null;
   setReplyTo: (replyTo: ReadonlyArray<ChatReplyContext> | null) => void;
   editingId: string | null;
+  queueEdit: boolean;
+  hasContent: boolean;
   cancelEdit: () => void;
   running: boolean;
   inputRef: RefObject<HTMLDivElement | null>;
@@ -54,6 +56,12 @@ export function handleComposerKey(e: KeyboardEvent<HTMLElement>, ctx: ComposerKe
   if (escaping && ctx.editingId) {
     e.preventDefault();
     ctx.cancelEdit();
+    return;
+  }
+  if (escaping && ctx.queueEdit) {
+    e.preventDefault();
+    if (ctx.hasContent) ctx.inputRef.current?.blur();
+    else ctx.cancelEdit();
     return;
   }
   if (escaping && ctx.running) {

@@ -1,10 +1,8 @@
 import { CDP_METHOD, CDP_MOUSE_EVENT } from "../../../tooling/cdp-values.mjs";
 import { errorMessage } from "@arden-hq/std/errors";
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync } from "node:fs";
-import net from "node:net";
-import { homedir, tmpdir } from "node:os";
-import path from "node:path";
+import type { SecretTab } from "../electron/browser-secret-fill.cjs";
+import type { CardFieldName, CardGrant } from "../electron/vault-card-pay.cjs";
 
 export const FIRST_TAB_REF = "tab-1"
 export const PAGE_LOG_ENTRY = Object.freeze({
@@ -41,64 +39,33 @@ export const VISA = {
   billingContactId: ""
 };
 
-export type MemoryDocuments = {
-  readDocument: (target: { documentKey: string }) => Promise<unknown>;
-  writeDocument: (target: { documentKey: string }, value: unknown) => Promise<void>;
-  documents: Map<string, unknown>;
-};
+type DocumentVault = Parameters<typeof createVaultCards>[0]["vault"];
 
-export function memoryDocuments(): MemoryDocuments {
+export function memoryDocuments(): DocumentVault & { documents: Map<string, unknown> } {
   const documents = new Map<string, unknown>();
   return {
-    readDocument: async (target: { documentKey: string }) => documents.get(target.documentKey) ?? null,
-    writeDocument: async (target: { documentKey: string }, value: unknown) => {
+    readDocument: async (target) => documents.get(target.documentKey) ?? null,
+    writeDocument: async (target, value) => {
       documents.set(target.documentKey, structuredClone(value));
     },
     documents
   };
 }
 
-export function stand<T>(value: unknown): T {
-  // oxlint-disable-next-line typescript/consistent-type-assertions -- a test fake typed as the Electron object it stands in for
-  return value as T;
-}
-
 export const cardsOn = (vault = memoryDocuments()): ReturnType<typeof createVaultCards> => createVaultCards({ vault, now: () => NOW });
 
 export type FakeElement = { frame: string; facts: Record<string, unknown>; node: number };
 
-export type FakeGuest = EventEmitter & {
-  isDestroyed: () => boolean;
-  getURL: () => string;
-  getTitle: () => string;
-  debugger: {
-    isAttached: () => boolean;
-    attach: () => void;
-    sendCommand: (method: string, params?: Record<string, unknown>, session?: string) => Promise<unknown>;
-  };
-  executeJavaScriptInIsolatedWorld: (world: number, scripts: Array<{ code: string }>) => Promise<string | undefined>;
-};
-export type FakeTab = {
-  tab: {
-    id: string;
-    profileId: string;
-    ownership: string;
-    revision: number;
-    openerTabId: string | null;
-    cardShop: string | null;
-    sleeping: null;
-    viewScale: number;
-    guest: FakeGuest;
-  };
-  guest: FakeGuest;
+type SecretToolsOptions = Parameters<typeof createSiteSecretTools>[0];
+type Guest = NonNullable<SecretTab["guest"]>;
+
+type FakePage = {
+  tab: SecretTab & { guest: Guest };
+  guest: Guest;
   typed: Array<{ text: string; session: string | undefined }>;
   log: string[];
   readonly attached: number;
-  adapter: {
-    execute: (tab: string, command: string, args: string[]) => Promise<{ success: boolean }>;
-    endSession: () => Promise<void>;
-    release: () => void;
-  };
+  adapter: SecretToolsOptions["adapter"];
   navigate: (next: string) => void;
 };
 
@@ -114,11 +81,11 @@ export function fakeTab(options: {
   movesOn?: boolean;
   leavesAfter?: number;
   oopif?: boolean;
-}): FakeTab {
+}): FakePage {
   const typed: Array<{ text: string; session: string | undefined }> = [];
   const log: string[] = [];
   let attached = 0;
-  let mark: unknown;
+  let mark: string | undefined;
   let focused: string | undefined;
   let lastSpot: string | undefined;
   const ownerFrames = new Map<string, string>();
@@ -219,21 +186,20 @@ export function fakeTab(options: {
   const guest = Object.assign(new EventEmitter(), {
     isDestroyed: () => false,
     getURL: () => entries[active] ?? "",
-    getTitle: () => "Checkout",
     debugger: { isAttached: () => true, attach: () => {}, sendCommand },
-    executeJavaScriptInIsolatedWorld: async (_world: number, [{ code }]: Array<{ code: string }>) => {
+    executeJavaScriptInIsolatedWorld: async (_world: number, [script]: Array<{ code: string }>) => {
+      const code = script?.code ?? "";
       if (code.includes("=")) mark = code.slice(code.indexOf("=") + 1).trim().replace(/;$/, "").replace(/"/g, "");
       return mark;
     }
   });
   let shop: string | null = null;
-  const opener: string | null = null;
-  const tab = {
-    id: "tab-1",
+  const tab: FakePage["tab"] = {
+    id: FIRST_TAB_REF,
     profileId: "default",
     ownership: "agent",
     revision: 0,
-    openerTabId: opener,
+    openerTabId: null,
     get cardShop() {
       return shop;
     },
@@ -242,7 +208,6 @@ export function fakeTab(options: {
       handedOver = true;
       log.push("handOver");
     },
-    sleeping: null,
     viewScale: 1,
     guest
   };
@@ -255,14 +220,13 @@ export function fakeTab(options: {
       return attached;
     },
     adapter: {
-      execute: async (_tab: string, command: string, args: string[]) => {
+      execute: async (_tab, command, args = []) => {
         if (handedOver) throw new Error("no connection to this tab");
         log.push(`${command} ${args[0]}`);
         focused = args[0];
         return { success: true };
       },
-      endSession: async () => void log.push("endSession"),
-      release: () => {}
+      endSession: async () => void log.push("endSession")
     },
     navigate: (next: string) => {
       entries.splice(active + 1, entries.length, next);
@@ -294,16 +258,7 @@ export const inFrame = (origin: string, kind: string, node = 3, ancestors = [SHO
   node
 });
 
-export type PaymentGrant = {
-  cardId: string;
-  origin: string;
-  expiresAt: number;
-  place: string | undefined;
-  allowedFrames: Set<string>;
-  title: string;
-  amount: string;
-};
-export const grantOf = (extra: Partial<{ place: string; allowed: string[] }> = {}): PaymentGrant => ({
+export const grantOf = (extra: Partial<{ place: string; allowed: string[] }> = {}): CardGrant => ({
   cardId: "c".repeat(24),
   origin: SHOP,
   expiresAt: Number.POSITIVE_INFINITY,
@@ -313,17 +268,17 @@ export const grantOf = (extra: Partial<{ place: string; allowed: string[] }> = {
   amount: "$84.20"
 });
 
-export type CheckoutField = [string, "number" | "expiry" | "security_code" | "name"];
+type CheckoutField = [nodeRef: string, field: CardFieldName];
 export type PayingRig = {
   tools: ReturnType<typeof createSiteSecretTools>;
   run: (fields: CheckoutField[]) => Promise<string>;
-  grant: PaymentGrant;
+  grant: CardGrant;
 };
 export async function paying(
   page: ReturnType<typeof fakeTab>,
   grant = grantOf(),
   options: {
-    grantFor?: () => ReturnType<typeof grantOf> | undefined;
+    grantFor?: () => CardGrant | undefined;
     endSession?: () => Promise<void>;
     others?: Record<string, { openerTabId: string | null; url: string; closed?: boolean }>;
   } = {}
@@ -332,7 +287,6 @@ export async function paying(
     Object.entries(options.others ?? {}).map(([ref, other]) => [
       ref,
       {
-        id: ref,
         openerTabId: other.openerTabId,
         guest: { isDestroyed: () => other.closed === true, getURL: () => other.url }
       }
@@ -341,17 +295,18 @@ export async function paying(
   const cards = cardsOn();
   await cards.add({ ...VISA, expiry: "08/40" });
   const [saved] = await cards.list();
-  const cardId = saved?.id ?? "";
+  if (!saved) throw new Error("Payment card fixture was not saved");
+  const cardId = saved.id;
   grant.cardId = cardId;
   const tools = createSiteSecretTools({
-    manager: stand({
-      listTabs: () => ["tab-1", ...Object.keys(others)].map((ref) => ({ tab_ref: ref })),
+    manager: {
+      listTabs: () => [FIRST_TAB_REF, ...Object.keys(others)].map((ref) => ({ tab_ref: ref })),
       requireTab: (ref: string) => (ref === FIRST_TAB_REF ? page.tab : others[ref]),
       selectTab: () => {}
-    }),
-    adapter: stand({ ...page.adapter, ...(options.endSession ? { endSession: options.endSession } : {}) }),
+    },
+    adapter: { ...page.adapter, endSession: options.endSession ?? page.adapter.endSession },
     siteSecrets: () => null,
-    requireTab: () => stand(page.tab),
+    requireTab: () => page.tab,
     tabOrigin: () => new URL(page.guest.getURL()).origin,
     onTypedSecret: () => {},
     cardPayments: () => ({
@@ -361,30 +316,31 @@ export async function paying(
       resolveCard: (id: string) => cards.resolve(id)
     })
   });
-  const run = (fields: CheckoutField[]) =>
-    tools
-      .execute(
-        "s1",
-        {
-          type: "card_checkout",
-          tabRef: "tab-1",
-          profileRef: "default",
-          origin: SHOP,
-          expectedRevision: page.tab.revision,
-          card: cardId,
-          fields: fields.map(([nodeRef, requested]) => ({ nodeRef, field: requested })),
-          payRef: "@e9"
-        },
-        undefined
-      )
-      .then(
-        (output) => stand<{ result: string }>(output).result,
-        (cause: unknown) => `refused: ${errorMessage(cause)}`
-      );
+  const run = async (fields: CheckoutField[]) => {
+    const output = tools.execute(
+      "s1",
+      {
+        type: "card_checkout",
+        tabRef: FIRST_TAB_REF,
+        profileRef: "default",
+        origin: SHOP,
+        expectedRevision: page.tab.revision,
+        card: cardId,
+        fields: fields.map(([nodeRef, requested]) => ({ nodeRef, field: requested })),
+        payRef: "@e9"
+      },
+      undefined
+    );
+    if (!output) throw new Error("Card checkout operation was not handled");
+    return output.then(
+      (answer) => answer.result,
+      (cause: unknown) => `refused: ${errorMessage(cause)}`
+    );
+  };
   return { tools, run, grant };
 }
 
-export async function fillInto(page: ReturnType<typeof fakeTab>, requested: "number" | "security_code" | "name", grant = grantOf()): Promise<string> {
+export async function fillInto(page: ReturnType<typeof fakeTab>, requested: CheckoutField[1], grant = grantOf()): Promise<string> {
   const { run } = await paying(page, grant);
   return run([["@e3", requested]]);
 }

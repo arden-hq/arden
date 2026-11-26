@@ -1,5 +1,15 @@
 import type { ValueTable } from "@/lib/valueTable";
-import type { SessionRunUsage } from "@arden-hq/protocol/runs";
+import {
+  CALL_METER,
+  CONTEXT_WINDOW,
+  RUN_MODEL,
+  RUN_REASONING,
+  RUN_TIMING,
+  STAMP,
+  TURN_PLACE,
+  type RunStamp,
+  type SessionRunUsage
+} from "@arden-hq/protocol/runs";
 
 export type TurnCall =
   | {
@@ -39,22 +49,30 @@ export interface TurnUsage {
   readonly tokens: TurnTokens;
 }
 
+const callDuration = (admitted: RunStamp, responded: RunStamp): number | undefined =>
+  admitted.kind === STAMP.at && responded.kind === STAMP.at
+    ? Math.max(0, Date.parse(responded.at) - Date.parse(admitted.at))
+    : undefined;
+
 const callOf = (run: SessionRunUsage, call: SessionRunUsage["calls"][number]): TurnCall => {
-  if (call.usage === null) return runEnded(run) ? { state: "missing" } : { state: "waiting" };
+  if (call.usage.kind === CALL_METER.awaiting)
+    return runEnded(run) ? { state: "missing" } : { state: "waiting" };
+  const usage = call.usage.usage;
   return {
     state: "answered",
-    input: call.usage.total - call.usage.completion,
-    cached: call.usage.cache_read,
-    output: call.usage.completion,
-    durationMs:
-      call.admitted_at === null || call.responded_at === null
-        ? undefined
-        : Math.max(0, Date.parse(call.responded_at) - Date.parse(call.admitted_at)),
-    contextWindow: run.context_window ?? undefined
+    input: usage.total - usage.completion,
+    cached: usage.cache_read,
+    output: usage.completion,
+    durationMs: callDuration(call.admitted, call.responded),
+    contextWindow:
+      run.context_window.kind === CONTEXT_WINDOW.known ? run.context_window.tokens : undefined
   };
 };
 
-const runEnded = (run: SessionRunUsage): boolean => run.ended_at !== null;
+const runEnded = (run: SessionRunUsage): boolean => run.ended.kind === STAMP.at;
+
+const timedOf = (run: SessionRunUsage) =>
+  run.timing.kind === RUN_TIMING.timed ? [run.timing] : [];
 
 export function turnUsage(runs: ReadonlyArray<SessionRunUsage>): TurnUsage[] {
   const byTurn = new Map<string, SessionRunUsage[]>();
@@ -69,23 +87,27 @@ export function turnUsage(runs: ReadonlyArray<SessionRunUsage>): TurnUsage[] {
       call.state === TURN_CALL_STATE.answered ? [call] : []
     );
     const running = turnRuns.some((run) => !runEnded(run));
-    const timed = turnRuns.flatMap((run) => (run.timing === null ? [] : [run.timing]));
+    const timed = turnRuns.flatMap(timedOf);
     const latest = turnRuns.at(-1);
     return {
       turnId,
-      turnIndex: turnRuns.find((run) => run.turn_index !== null)?.turn_index ?? undefined,
+      turnIndex: turnRuns.flatMap((run) =>
+        run.turn.kind === TURN_PLACE.indexed ? [run.turn.index] : []
+      )[0],
       running,
       wallMs: running
         ? undefined
         : turnRuns.reduce(
             (sum, run) =>
-              sum + Date.parse(run.ended_at ?? run.started_at) - Date.parse(run.started_at),
+              sum +
+              Date.parse(run.ended.kind === STAMP.at ? run.ended.at : run.started_at) -
+              Date.parse(run.started_at),
             0
           ),
       toolMs: timed.length === 0 ? undefined : timed.reduce((sum, t) => sum + t.tool_time_ms, 0),
       steps: timed.length === 0 ? undefined : timed.reduce((sum, t) => sum + t.steps, 0),
-      modelId: latest?.model_id ?? undefined,
-      effort: latest?.reasoning_effort ?? undefined,
+      modelId: latest?.model.kind === RUN_MODEL.model ? latest.model.model_id : undefined,
+      effort: latest?.reasoning.kind === RUN_REASONING.effort ? latest.reasoning.effort : undefined,
       runs: turnRuns.map((run) => ({ runId: run.run_id, startedAt: run.started_at })),
       calls,
       tokens: {

@@ -1,3 +1,4 @@
+import type { TurnToolCallCount } from "@arden-hq/protocol/chat";
 import { INTERACTION_SOURCE } from "@arden-hq/std/message-vocabulary";
 import { UI_ROLE } from "@/stores/message-types";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -42,6 +43,7 @@ const helper = (
   agentRef: null,
   childSessionId: fields.taskId,
   parentToolCallId: null,
+  parentStepToolCallId: null,
   parentRunId: null,
   sessionId: "chat",
   command: "reader",
@@ -57,21 +59,6 @@ describe("stepState", () => {
     ["no result yet", {}, "running"],
     ["done", { status: "executed", result: "ok" }, "done"],
     ["flagged error", { status: "executed", error: true }, "failed"],
-    [
-      "failed outcome",
-      { status: "executed", outcome: { status: "failed" } },
-      "failed",
-    ],
-    [
-      "denied outcome",
-      { status: "executed", outcome: { status: "denied" } },
-      "failed",
-    ],
-    [
-      "uncertain outcome is not a failure",
-      { status: "executed", outcome: { status: "uncertain" } },
-      "done",
-    ],
     ["marked waiting", { status: "ongoing", waiting: true }, "waiting"],
     [
       "an ask call that is open",
@@ -206,7 +193,13 @@ describe("what a peek covers", () => {
       id,
       turnId: id,
       sourceIndex,
-      sender: { from: { source: INTERACTION_SOURCE.harness, id: "notice" }, kind: "event" },
+      sender: {
+        from: { source: INTERACTION_SOURCE.harness, id: "notice", name: { kind: "unnamed" } },
+        to: { kind: "unaddressed" },
+        preview: { kind: "unpreviewed" },
+        caused_by: { kind: "untraced" },
+        kind: "event"
+      },
       content: "",
       turn: turnMeta({
         startedAt,
@@ -331,7 +324,7 @@ describe("what a peek covers", () => {
       .map((row): UiMessage => {
         const call = calls[row.id];
         if (call === undefined || row.turn === null) return row;
-        const toolCalls = [{ name: call.name, display_name: null, count: 1, seqs: call.seqs }];
+        const toolCalls: TurnToolCallCount[] = [{ name: call.name, display_name: { kind: "unnamed" }, count: 1, rejected: 0, seqs: call.seqs }];
         return { ...row, turn: { ...row.turn, hasWork: true, hasToolWork: true, toolCalls } };
       });
     const state = await load(rows);
@@ -372,8 +365,8 @@ describe("what a peek covers", () => {
     const { selectTurnSpawnedChildIds } = await import("@/stores/work-peek");
     const workflow = call({ id: "call_s2SAOK", kind: "code_mode", semanticKind: "code" });
     const agents = [
-      helper({ taskId: "a", sessionId: "other", childSessionId: "child-a", parentToolCallId: "call_s2SAOK:workflow:f399c10dbaa285268cf0:0:0", status: "completed" }),
-      helper({ taskId: "b", sessionId: "other", childSessionId: "child-b", parentToolCallId: "call_s2SAOKx:workflow:1eba040aa8071482a5c4:0:0", status: "completed" }),
+      helper({ taskId: "a", sessionId: "other", childSessionId: "child-a", parentToolCallId: "call_s2SAOK:workflow:f399c10dbaa285268cf0:0:0", parentStepToolCallId: "call_s2SAOK", status: "completed" }),
+      helper({ taskId: "b", sessionId: "other", childSessionId: "child-b", parentToolCallId: "call_s2SAOKx:workflow:1eba040aa8071482a5c4:0:0", parentStepToolCallId: "call_s2SAOKx", status: "completed" }),
       helper({ taskId: "c", sessionId: "other", childSessionId: "child-c" }),
     ];
     const { useStore } = await import("@/stores");

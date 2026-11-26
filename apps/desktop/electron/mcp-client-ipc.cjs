@@ -34,7 +34,8 @@ function registerMcpClientIpc({ ipcMain, trust, BrowserWindow, dialog, vault, ap
       importClient: async (event, preset) => {
         const { reference } = appFor(apps, preset);
         const title = isSignInApp(preset) ? SIGN_IN_APP_TITLE[preset] : SIGN_IN_APP_TITLE.slack;
-        const { mcpDecoders, mcpRoutes } = await import("@arden-hq/protocol/mcp");
+        const { MCP_SERVER_PRESET, mcpDecoders, mcpRoutes } =
+          await import("@arden-hq/protocol/mcp");
         const owner = BrowserWindow.fromWebContents(event.sender);
         return importMcpOAuthClient({
           chooseFile: async () => {
@@ -54,7 +55,10 @@ function registerMcpClientIpc({ ipcMain, trust, BrowserWindow, dialog, vault, ap
             if (!response.ok) throw new Error("Connections could not be read");
             const servers = mcpDecoders
               .list(response.data)
-              .servers.filter((server) => server.presetId === preset);
+              .servers.filter(
+                (server) =>
+                  server.preset.kind === MCP_SERVER_PRESET.preset && server.preset.id === preset
+              );
             if (servers.length > 0) {
               /** @type {import("electron").MessageBoxOptions} */
               const options = {

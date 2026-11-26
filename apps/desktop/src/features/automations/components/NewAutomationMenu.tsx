@@ -2,21 +2,28 @@ import type { RefObject } from "react";
 import {
   AUTOMATION_ACTIVITY_TRIGGERS,
   AUTOMATION_EVENTS,
-  type CreateAutomationInput
+  TRIGGER_STATE
 } from "@arden-hq/protocol/automations";
 import { Stack } from "@/components/layout/Layout";
-import { TEMPLATES } from "@/features/automations/lib/templates";
+import { TEMPLATES, type AutomationPreset } from "@/features/automations/lib/templates";
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { MenuHeading, MenuItem } from "@/components/ui/MenuItem";
 import { AUTOMATION_TRIGGER_TYPE } from "@/lib/protocolValues/automations";
 
-function cadenceForPayload(payload: CreateAutomationInput): string | undefined {
+function cadenceForPayload(payload: AutomationPreset): string | undefined {
   const [trigger] = payload.triggers;
   if (trigger === undefined) return undefined;
   switch (trigger.type) {
     case AUTOMATION_TRIGGER_TYPE.time:
-      if (trigger.every) return `every ${trigger.every}`;
-      return trigger.days ?? "once";
+      switch (trigger.schedule.kind) {
+        case TRIGGER_STATE.interval:
+          return `every ${trigger.schedule.every}`;
+        case TRIGGER_STATE.daily:
+          return trigger.schedule.days;
+        case TRIGGER_STATE.next:
+        case TRIGGER_STATE.once:
+          return "once";
+      }
     case AUTOMATION_TRIGGER_TYPE.event:
       return AUTOMATION_EVENTS[trigger.event_type].name;
     case AUTOMATION_TRIGGER_TYPE.idle:
@@ -73,9 +80,9 @@ export function NewAutomationMenu({
   open: boolean;
   onClose: () => void;
   anchor: RefObject<HTMLElement | null>;
-  onPick: (preset: CreateAutomationInput | null) => void;
+  onPick: (preset: AutomationPreset | null) => void;
 }): React.JSX.Element {
-  const pick = (preset: CreateAutomationInput | null) => {
+  const pick = (preset: AutomationPreset | null) => {
     onPick(preset);
     onClose();
   };

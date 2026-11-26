@@ -1,3 +1,4 @@
+import { presentationBody } from "@/domain/approval/approvalFields";
 import type { ApprovalPresentation } from "@arden-hq/protocol/chat";
 import { toolDisplay } from "@/domain/tool-display";
 import { TOOL_DISPLAY_CARD } from "@/lib/protocolValues/tools";
@@ -38,7 +39,7 @@ export function readCommandApproval(
   return {
     cwd,
     access,
-    command: presentation.body.text,
+    command: presentationBody(presentation.body) ?? "",
     running:
       presentation.fields.find((field) => field.label === COMMAND_FIELD_LABEL.running)?.value ??
       null,

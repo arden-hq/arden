@@ -1,5 +1,9 @@
 import type { ValueTable } from "@/lib/valueTable";
-import type { LocalModelInstall } from "@arden-hq/protocol/local-models";
+import {
+  LOCAL_MODELS_FREE_SPACE,
+  type LocalModelInstall,
+  type LocalModelsStatus
+} from "@arden-hq/protocol/local-models";
 import {
   LOCAL_MODEL_INSTALL_REASON,
   LOCAL_MODEL_INSTALL_STATE
@@ -25,6 +29,9 @@ export const MODEL_DOWNLOAD_KIND: ValueTable<ModelDownload["kind"]> = {
   noSpace: "no_space",
   installed: "installed"
 };
+
+export const freeBytesOf = (status: LocalModelsStatus | undefined): number | null =>
+  status?.freeSpace.kind === LOCAL_MODELS_FREE_SPACE.measured ? status.freeSpace.bytes : null;
 
 const pctOf = (received: number, total: number): number =>
   total === 0 ? 0 : Math.min(100, (100 * received) / total);

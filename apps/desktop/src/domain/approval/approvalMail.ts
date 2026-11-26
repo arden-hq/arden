@@ -1,4 +1,8 @@
-import type { ApprovalPresentation } from "@arden-hq/protocol/chat";
+import {
+  EDITABLE_KIND,
+  PRESENTATION_BODY,
+  type ApprovalPresentation
+} from "@arden-hq/protocol/chat";
 import { type CallArguments } from "@/domain/approval/approvalEdits";
 import { sameJson } from "@arden-hq/std/json";
 import { toolDisplay } from "@/domain/tool-display";
@@ -46,6 +50,7 @@ const MAIL_FIELD = {
 type MailField = (typeof MAIL_FIELD)[keyof typeof MAIL_FIELD];
 
 export interface MailEdit {
+  readonly account: string | null;
   readonly fields: ReadonlyArray<MailField>;
   readonly bodyKey: MailEditBodyKey;
   readonly requested: CallArguments;
@@ -66,7 +71,7 @@ const bodyKeyOf = (editable: { readonly fields: ReadonlyArray<string> }): MailEd
 
 function readMailEdit(presentation: ApprovalPresentation, subject: string): MailEdit | null {
   const editable = presentation.editable;
-  if (editable === undefined) return null;
+  if (editable.kind === EDITABLE_KIND.fixed) return null;
   const bodyKey = bodyKeyOf(editable);
   const fields = editable.fields
     .map((field) => (field === MAIL_EDIT_BODY_KEY.note ? MAIL_FIELD.body : field))
@@ -78,6 +83,7 @@ function readMailEdit(presentation: ApprovalPresentation, subject: string): Mail
   if (typeof body !== "string") return null;
   if (fields.includes("subject") && typeof askedSubject !== "string") return null;
   return {
+    account: editable.kind === EDITABLE_KIND.mailDraft ? editable.account : null,
     fields,
     bodyKey,
     requested: editable.arguments,
@@ -156,8 +162,10 @@ export function readMailApproval(
   toolName: string,
   presentation: ApprovalPresentation | undefined
 ): MailApproval | null {
-  if (toolDisplay(toolName).mail === undefined || !presentation?.body) return null;
-  if (presentation.body.label !== DOCUMENT_FIELD_LABEL.message) return null;
+  if (toolDisplay(toolName).mail === undefined || presentation === undefined) return null;
+  const body = presentation.body;
+  if (body.kind !== PRESENTATION_BODY.body || body.label !== DOCUMENT_FIELD_LABEL.message)
+    return null;
   const from = fieldValue(presentation, DOCUMENT_FIELD_LABEL.from);
   const to = recipients(presentation, DOCUMENT_FIELD_LABEL.to);
   if (from === "" || to.length === 0) return null;
@@ -172,8 +180,8 @@ export function readMailApproval(
         : [{ label: DOCUMENT_FIELD_LABEL.cc, kind: "recipients", addresses: cc } as const]),
       { label: DOCUMENT_FIELD_LABEL.subject, kind: "text", value: subject }
     ],
-    body: presentation.body.text,
-    attachments: presentation.attachments ?? [],
+    body: body.text,
+    attachments: presentation.attachments,
     edit: readMailEdit(presentation, subject)
   };
 }

@@ -60,7 +60,6 @@ export async function openWorkflowReference({
   };
   return activityItemOf({
     id: `workflow:${workflowRef}`,
-    // oxlint-disable-next-line arden/source-contracts -- a Workflow opened from its card reads as the script call that started it
     kind: "code_mode",
     semanticKind: "code",
     target: "",

@@ -25,6 +25,6 @@ test("automatic navigation yields to any newer intent", () => {
 test("a Space that loads into its own chat is one visit in Back history", () => {
   const spaceOf = (sessionId: string) => (sessionId === MAIN_CHAT_SESSION_ID ? "main" : "work");
   const loading = { kind: "space", space_id: "main" } as const;
-  expect(replacesHistoryEntry(loading, { kind: "session", session_id: "main-chat" }, spaceOf)).toBe(true);
-  expect(replacesHistoryEntry(loading, { kind: "session", session_id: "other" }, spaceOf)).toBe(false);
+  expect(replacesHistoryEntry(loading, { kind: "session", session_id: "main-chat", turn: { kind: "latest" } }, spaceOf)).toBe(true);
+  expect(replacesHistoryEntry(loading, { kind: "session", session_id: "other", turn: { kind: "latest" } }, spaceOf)).toBe(false);
 });

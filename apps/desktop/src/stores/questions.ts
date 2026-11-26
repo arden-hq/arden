@@ -8,7 +8,14 @@ import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { RefreshQueue } from "@/lib/data/refreshQueue";
 import { replaceEqualDeep } from "@/lib/data/structuralSharing";
-import type { RunQuestion, RunQuestionListOptions } from "@arden-hq/protocol/runs";
+import {
+  QUESTION_PART,
+  RUN_PAGE,
+  RUN_QUESTION_FILTER,
+  RUN_TASK_BINDING,
+  type RunQuestionListOptions,
+  type RunQuestion
+} from "@arden-hq/protocol/runs";
 import { fetchQuestions } from "@/api/questions";
 import { waitForServiceReady, serviceNotReady } from "@/lib/desktop/serviceLifecycle";
 import { expectedFocusOutcome } from "@/domain/chat/continuity";
@@ -156,12 +163,11 @@ async function loadScope(key: string): Promise<void> {
       const questions: RunQuestion[] = [];
       let cursor: string | undefined;
       do {
-        const page = await fetchQuestions(
-          { ...scope.options, ...(cursor ? { cursor } : {}) },
-          { signal: scope.controller.signal }
-        );
+        const page = await fetchQuestions(scope.options, cursor, {
+          signal: scope.controller.signal
+        });
         questions.push(...page.questions);
-        cursor = page.next_cursor ?? undefined;
+        cursor = page.nextCursor;
       } while (cursor && current());
       if (!current()) return;
       ingest(questions);
@@ -204,9 +210,9 @@ function scopeRecords(
     const before = held?.get(question.question_id);
     const regressed =
       before !== undefined &&
-      before.continuity_revision !== null &&
-      question.continuity_revision !== null &&
-      question.continuity_revision < before.continuity_revision;
+      before.continuity.kind === QUESTION_PART.present &&
+      question.continuity.kind === QUESTION_PART.present &&
+      question.continuity.revision < before.continuity.revision;
     records.set(
       question.question_id,
       regressed ? before : replaceEqualDeep(before, mergeRunQuestion(before, question))
@@ -215,8 +221,17 @@ function scopeRecords(
   return records;
 }
 
+function sameContinuity(left: RunQuestion, right: RunQuestion): boolean {
+  if (left.continuity.kind !== right.continuity.kind) return false;
+  return (
+    left.continuity.kind === QUESTION_PART.none ||
+    (right.continuity.kind === QUESTION_PART.present &&
+      left.continuity.revision === right.continuity.revision)
+  );
+}
+
 export function scopeOwned(mirror: RunQuestion | undefined, own: RunQuestion): RunQuestion {
-  if (!mirror || mirror.continuity_revision !== own.continuity_revision) return own;
+  if (!mirror || !sameContinuity(mirror, own)) return own;
   return mergeRunQuestion(mirror, own);
 }
 
@@ -254,32 +269,32 @@ export async function refreshQuestions(change?: {
     [...active]
       .filter(([, scope]) => {
         if (!change) return true;
-        if (scope.options.space_id)
-          return change.space_ids === null || change.space_ids.includes(scope.options.space_id);
-        if (scope.options.item_id)
-          return (
-            scope.options.item_id === change.item_id ||
-            [...useQuestionStore.getState().records.values()].some(
-              (question) =>
-                question.context.task?.item_id === scope.options.item_id &&
-                question.session_id === change.session_id
-            )
-          );
-        if (scope.options.session_id)
-          return scope.options.session_id === change.session_id || change.item_id != null;
-        return true;
+        const filter = scope.options.filter;
+        switch (filter.kind) {
+          case RUN_QUESTION_FILTER.space:
+            return change.space_ids === null || change.space_ids.includes(filter.space_id);
+          case RUN_QUESTION_FILTER.task:
+            return (
+              filter.item_id === change.item_id ||
+              [...useQuestionStore.getState().records.values()].some(
+                (question) =>
+                  question.context.task.kind === RUN_TASK_BINDING.task &&
+                  question.context.task.item_id === filter.item_id &&
+                  question.session_id === change.session_id
+              )
+            );
+          case RUN_QUESTION_FILTER.session:
+            return filter.session_id === change.session_id || change.item_id != null;
+          case RUN_QUESTION_FILTER.all:
+            return true;
+        }
       })
       .map(([key]) => refreshScope(key, true))
   );
 }
 
 const scopeKey = (options: RunQuestionListOptions): string =>
-  JSON.stringify([
-    options.space_id ?? null,
-    options.session_id ?? null,
-    options.item_id ?? null,
-    options.state ?? "actionable"
-  ]);
+  JSON.stringify([options.filter, options.state]);
 
 export function useQuestionScopeRecords(
   options: RunQuestionListOptions | null
@@ -312,9 +327,7 @@ export function useQuestionScope(options: RunQuestionListOptions): QuestionScope
   const key = scopeKey(options);
   const phase = useQuestionStore((state) => state.scopes.get(key)?.phase ?? "loading");
   const questions = useScopeQuestions(key);
-  const spaceId = options.space_id;
-  const sessionId = options.session_id;
-  const itemId = options.item_id;
+  const filter = options.filter;
   const state = options.state;
   useSubscription(() => {
     const found = active.get(key);
@@ -329,12 +342,7 @@ export function useQuestionScope(options: RunQuestionListOptions): QuestionScope
       const stopPoll = startVisiblePoll({ run: refresh, everyMs: 30_000, runNow: false });
       window.addEventListener("focus", refresh);
       active.set(key, {
-        options: {
-          ...(spaceId ? { space_id: spaceId } : {}),
-          ...(sessionId ? { session_id: sessionId } : {}),
-          ...(itemId ? { item_id: itemId } : {}),
-          ...(state ? { state } : {})
-        },
+        options: { filter, state, page: { kind: RUN_PAGE.first } },
         watchers: 1,
         generation: 0,
         controller: new AbortController(),
@@ -352,7 +360,7 @@ export function useQuestionScope(options: RunQuestionListOptions): QuestionScope
         active.delete(key);
       }
     };
-  }, [key, spaceId, sessionId, itemId, state]);
+  }, [key]);
   const readVisit = useCallback(() => readScope(key, true), [key]);
   const initialRead = useInitialRead(key, readVisit);
   return useMemo(

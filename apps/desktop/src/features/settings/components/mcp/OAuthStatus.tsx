@@ -5,6 +5,7 @@ import { BlurSwap } from "@/components/ui/BlurSwap";
 import { Button } from "@/components/ui/Button";
 import { LabeledField } from "@/components/ui/LabeledField";
 import { SettingsSettingRow } from "@/features/settings/components/SettingsPage";
+import { serverDetailText } from "@/features/settings/lib/mcpSetup";
 import { MCP_CONNECTION_STATUS } from "@/lib/protocolValues/mcp";
 
 export function OAuthStatus({
@@ -29,7 +30,7 @@ export function OAuthStatus({
       <SettingsRows>
         <SettingsSettingRow
           title={status === null ? "OAuth" : `OAuth, ${status}`}
-          detail={server.detail ?? undefined}
+          detail={serverDetailText(server)}
           control={
             <Button size="sm" onClick={onReauthenticate} disabled={busy}>
               <BlurSwap swapKey={busy ? "busy" : signInLabel.key}>

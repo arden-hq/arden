@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import type { ChatReplyContext } from "@arden-hq/protocol/chat";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { loadPendingSteers, tryPersistPendingSteers } from "@/stores/pending-steers";
 
 const KEY = "arden.desktop.pendingSteers";
-const QUOTE = { messageId: "post-1", role: "assistant", content: "Thursday." };
+const QUOTE: ChatReplyContext = { messageId: "post-1", role: "assistant", content: "Thursday." };
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost" });

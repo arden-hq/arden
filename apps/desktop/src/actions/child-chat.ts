@@ -1,3 +1,4 @@
+import { BRANCH_REQUEST, PARENT_MESSAGE, SESSION_NAME } from "@arden-hq/protocol/sessions";
 import { archiveSessionApi, permanentlyDeleteSessionApi, branchSessionApi } from "@/api/sessions";
 import { RUN_APPROVAL_ACTION } from "@/lib/protocolValues/runs";
 import { hideToast, showNotice } from "@/lib/toast/toast";
@@ -66,9 +67,11 @@ async function submitChildChatDraft(): Promise<void> {
   try {
     const childSessionId = (
       await branchSessionApi(draft.sourceSessionId, {
-        request_id: draft.requestId,
+        request: { kind: BRANCH_REQUEST.keyed, request_id: draft.requestId },
         share_resources: true,
-        disposition: "disposable"
+        disposition: "disposable",
+        name: { kind: SESSION_NAME.unnamed },
+        up_to: { kind: PARENT_MESSAGE.whole }
       })
     ).session_id;
     const currentDraft = getState().childChatDraft;
@@ -149,9 +152,11 @@ async function deleteChildChatDraft(): Promise<void> {
       current?.sessionId ??
       (
         await branchSessionApi(draft.sourceSessionId, {
-          request_id: draft.requestId,
+          request: { kind: BRANCH_REQUEST.keyed, request_id: draft.requestId },
           share_resources: true,
-          disposition: "disposable"
+          disposition: "disposable",
+          name: { kind: SESSION_NAME.unnamed },
+          up_to: { kind: PARENT_MESSAGE.whole }
         })
       ).session_id;
     if (current?.requestId === draft.requestId)

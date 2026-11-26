@@ -4,7 +4,8 @@ import type { SessionListItem } from "@/api/types";
 import { pickModelName } from "@/components/domain/modelPickerOptions";
 import { modelTail } from "@/lib/models/modelNames";
 import { chatName } from "@/domain/chat/sessionPresentation";
-import { effectiveBackgroundLimit } from "@arden-hq/protocol/settings";
+import { effectiveBackgroundLimit, TOKEN_CAP } from "@arden-hq/protocol/settings";
+import { stopPercent } from "@/lib/planLimits";
 import { usePlanLimitsStore } from "@/stores/plan-limits";
 import { AUTOMATION_CHAT_CHOICE_KIND } from "@/lib/protocolValues/automations";
 
@@ -41,9 +42,9 @@ export function useAutomationPlanLimits(automationId: string): PlanLimits | null
   if (settings === null) return null;
   const own = settings.automationLimits[automationId];
   return {
-    background: effectiveBackgroundLimit(settings),
-    pauseAt: own?.pauseAtPercent ?? null,
-    cap: own?.maxTokensPerRun ?? null
+    background: stopPercent(effectiveBackgroundLimit(settings)),
+    pauseAt: own === undefined ? null : stopPercent(own.pause),
+    cap: own?.cap.kind === TOKEN_CAP.capped ? own.cap.tokens : null
   };
 }
 

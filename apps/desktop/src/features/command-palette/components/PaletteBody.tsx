@@ -1,3 +1,4 @@
+import { conversationSessionIdOf } from "@/api/spaces";
 import { useCallback, useMemo, useRef } from "react";
 import { emptyLineClass } from "@/components/ui/emptyLineClass";
 import { PaletteCommand as Command } from "@/components/ui/PaletteCommand";
@@ -165,7 +166,7 @@ function useSpacePaletteEntry(): CommandEntry | null {
       atSpaceHome: selectAtSpaceHome(
         { sessions, currentSessionId, pendingSessionId },
         key,
-        detail?.conversation_session_id
+        conversationSessionIdOf(detail)
       )
     };
     return spacePaletteEntry(context, spaceListedChats(sessions, key));

@@ -28,6 +28,7 @@ import {
 } from "@/features/settings/lib/endpointForm";
 import {
   downloadOf,
+  freeBytesOf,
   searchRowOf,
   type SearchRowAction,
   type SearchRowStatus,
@@ -87,7 +88,7 @@ export function SearchModelSection({
   );
   const current = searchSourceOf(view);
   const source = picked?.from === current ? picked.to : current;
-  const freeBytes = local?.freeBytes ?? undefined;
+  const freeBytes = freeBytesOf(local) ?? undefined;
   const catalogName = (modelId: string) =>
     local?.models.find((model) => model.id === modelId)?.name;
   const nameOf = (modelId: string): string =>
@@ -157,7 +158,7 @@ export function SearchModelSection({
 
   const downloadRow = (model: LocalModelInfo) => {
     const plain = SEARCH_MODELS[model.id]?.sub ?? "";
-    const download = downloadOf(model.install, local?.freeBytes ?? null);
+    const download = downloadOf(model.install, freeBytesOf(local));
     const onDownload = () => runLocal(() => installLocalModelApi(model.id));
     const parts = downloadParts({
       download,

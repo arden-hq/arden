@@ -1,10 +1,5 @@
 import type { ValueTable } from "@/lib/valueTable";
-import type {
-  ApprovalNeededEvent,
-  ConnectionAction,
-  ConnectionState,
-  ToolOutcome
-} from "@arden-hq/protocol";
+import type { ApprovalNeededEvent, ConnectionAction, ConnectionState } from "@arden-hq/protocol";
 import type { AgentMode, ApprovalPresentation } from "@arden-hq/protocol/chat";
 import type { RuleSavedIn, RunApprovalWork } from "@arden-hq/protocol/runs";
 import type { AgentExtensionMap, CallExtensionMap } from "@/stores/tool-result-extensions";
@@ -36,6 +31,7 @@ export interface BackgroundAgent {
   command: string;
   status: BackgroundAgentStatus;
   parentToolCallId: string | null;
+  parentStepToolCallId: string | null;
   parentRunId: string | null;
   createdAt: number;
   updatedAt: number;
@@ -85,7 +81,6 @@ interface ActivityItemBase extends Nullable<CallExtensionMap> {
   error: boolean | null;
   retryable: boolean | null;
   durationMs: number | null;
-  outcome: ToolOutcome | null;
   sourceRefs: SourceRef[];
 }
 
@@ -167,7 +162,7 @@ export interface ApprovalState {
   askedAt: string | null;
   runId: string | null;
   sessionId: string | null;
-  action: string | null;
+  action: string;
   rulePlaces: ReadonlyArray<RuleSavedIn>;
   canAttachFolderToSpace: boolean;
   work: RunApprovalWork | null;

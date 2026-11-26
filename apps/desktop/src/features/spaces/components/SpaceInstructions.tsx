@@ -10,7 +10,19 @@ import { getState, useStore } from "@/stores";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import { useMutationState } from "@/hooks/useMutationState";
 import { reportActionFailure } from "@/lib/format/actionFailure";
-import { SPACE_INSTRUCTIONS_SOURCE } from "@/lib/protocolValues/spaces";
+import {
+  SPACE_CHANGE,
+  SPACE_EXPECTED,
+  SPACE_INSTRUCTIONS,
+  SPACE_INSTRUCTIONS_INPUT,
+  type SpaceInstructions as SpaceInstructionsState
+} from "@arden-hq/protocol/spaces";
+
+const instructionsText = (instructions: SpaceInstructionsState | undefined): string =>
+  instructions?.kind === SPACE_INSTRUCTIONS.manual ||
+  instructions?.kind === SPACE_INSTRUCTIONS.generated
+    ? instructions.text
+    : "";
 
 async function drainQueuedSaves(
   queued: { current: string | undefined },
@@ -20,10 +32,22 @@ async function drainQueuedSaves(
   while (queued.current !== undefined) {
     const next = queued.current;
     queued.current = undefined;
-    if (next === (getState().spaces.recordsById[spaceKey]?.instructions ?? "").trim()) continue;
+    if (next === instructionsText(getState().spaces.recordsById[spaceKey]?.instructions).trim())
+      continue;
     setError(null);
     try {
-      await updateSpaceSettings(spaceKey, { instructions: next || null });
+      await updateSpaceSettings(spaceKey, {
+        expected: { kind: SPACE_EXPECTED.latest },
+        changes: [
+          {
+            kind: SPACE_CHANGE.instructions,
+            instructions:
+              next === ""
+                ? { kind: SPACE_INSTRUCTIONS_INPUT.cleared }
+                : { kind: SPACE_INSTRUCTIONS_INPUT.written, text: next }
+          }
+        ]
+      });
     } catch (cause) {
       setError(
         `Couldn’t save the instructions. ${reportActionFailure("save the instructions", cause)}`
@@ -35,8 +59,8 @@ async function drainQueuedSaves(
 export function SpaceInstructions({ spaceKey }: { spaceKey: string }): JSX.Element | null {
   const mutable = useSpaceMutable();
   const space = useStore((state) => state.spaces.recordsById[spaceKey]);
-  const stored = space?.instructions ?? "";
-  const source = space?.instructions_source ?? null;
+  const stored = instructionsText(space?.instructions);
+  const generated = space?.instructions.kind === SPACE_INSTRUCTIONS.generated;
   const [draft, setDraft] = useState(stored);
   const [seen, setSeen] = useState(stored);
   const mutation = useMutationState<"save" | "write">();
@@ -76,10 +100,10 @@ export function SpaceInstructions({ spaceKey }: { spaceKey: string }): JSX.Eleme
     );
   };
 
-  const offered = source === SPACE_INSTRUCTIONS_SOURCE.generated || !stored.trim();
+  const offered = generated || !stored.trim();
 
   const draftedNote =
-    source === SPACE_INSTRUCTIONS_SOURCE.generated && stored.trim()
+    generated && stored.trim()
       ? "Arden drafted these from your Memory. Adjust anything it missed."
       : undefined;
   const note = error || (writing ? "Writing from this Space’s Memory…" : draftedNote);

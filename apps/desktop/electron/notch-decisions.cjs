@@ -25,20 +25,30 @@ function correlationOf(value) {
 }
 
 /**
+ * @typedef {{
+ *   send: (channel: string, ...args: unknown[]) => void,
+ *   on: {
+ *     (event: "destroyed", listener: () => void): unknown,
+ *     (event: "did-start-navigation", listener: (details: import("electron").Event<import("electron").WebContentsDidStartNavigationEventParams>) => void): unknown,
+ *   },
+ *   off: (event: "did-start-navigation", listener: (details: import("electron").Event<import("electron").WebContentsDidStartNavigationEventParams>) => void) => unknown,
+ * }} DecisionPage
+ */
+/**
  * @param {{
- *   notchContents: () => import("electron").WebContents | undefined,
- *   getMainWindow: () => import("electron").BrowserWindow | null,
+ *   notchContents: () => DecisionPage | undefined,
+ *   getMainWindow: () => { webContents: DecisionPage, isDestroyed: () => boolean } | null,
  * }} options
  */
 function notchDecisionHandlers({ notchContents, getMainWindow }) {
-  /** @type {import("electron").WebContents | null} */
+  /** @type {DecisionPage | null} */
   let listener = null;
   /** @typedef {{ correlation: NonNullable<ReturnType<typeof correlationOf>>, decision: unknown }} Heard */
   /** @type {Heard[]} */
   const unheard = [];
   /** @type {Map<string, Heard>} */
   const startsOnTheirWay = new Map();
-  /** @type {WeakSet<import("electron").WebContents>} */
+  /** @type {WeakSet<DecisionPage>} */
   const watched = new WeakSet();
 
   const deliver = () => {
@@ -52,7 +62,7 @@ function notchDecisionHandlers({ notchContents, getMainWindow }) {
   };
 
   return {
-    /** @param {import("electron").IpcMainInvokeEvent} event @param {unknown} decision */
+    /** @param {{ sender: DecisionPage }} event @param {unknown} decision */
     decide: (event, decision) => {
       if (event.sender !== notchContents()) return;
       const correlation = correlationOf(decision);
@@ -63,7 +73,7 @@ function notchDecisionHandlers({ notchContents, getMainWindow }) {
       unheard.push(heard);
       deliver();
     },
-    /** @param {import("electron").IpcMainEvent} event */
+    /** @param {{ sender: DecisionPage }} event */
     listening: (event) => {
       const page = event.sender;
       if (!watched.has(page)) {

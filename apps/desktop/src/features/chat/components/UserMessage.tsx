@@ -1,3 +1,4 @@
+import { nameText, type SessionName } from "@arden-hq/protocol/sessions";
 import { Button } from "@/components/ui/Button";
 import { UI_ROLE } from "@/stores/message-types";
 import { prefetchSession } from "@/actions/prefetch";
@@ -52,8 +53,11 @@ const MESSAGE_SEGMENT_KIND: ValueTable<Exclude<MessageSegment, string>["kind"]> 
   reference: "reference"
 };
 
+const trimmedNameOf = (session: { readonly name: SessionName } | undefined): string | undefined =>
+  session === undefined ? undefined : nameText(session.name)?.trim();
+
 function ChatInlineToken({ session }: { session: SessionListItem }) {
-  const label = (session.name ?? "").trim() || "untitled chat";
+  const label = (nameText(session.name) ?? "").trim() || "untitled chat";
   const menuRef = useNativeMenu<HTMLButtonElement>(() => {
     const href = session.public_ref
       ? `arden:session/${encodeURIComponent(session.public_ref)}`
@@ -304,7 +308,7 @@ export const UserMessage = memo(function UserMessage({ id }: { id: string }) {
 });
 
 function ForwardedOrigin({ source }: { source: { sessionRef: string } }) {
-  const title = useStore((s) => sessionByRef(s.sessions, source.sessionRef)?.name?.trim());
+  const title = useStore((s) => trimmedNameOf(sessionByRef(s.sessions, source.sessionRef)));
   return (
     <div className="chat-relation" role="note">
       <Reply size={ICON.XS} aria-hidden />

@@ -1,3 +1,4 @@
+import { PERMISSION_TOOL_OWNER } from "@arden-hq/protocol/permissions";
 import { homeRelative } from "@/lib/format/homePath";
 import {
   PATH_ACTION,
@@ -19,8 +20,10 @@ const plain = (text: string): RuleSentence => ({ before: text, code: null, after
 export function ruleSentence(subject: PermissionRuleSubject): RuleSentence {
   switch (subject.kind) {
     case PERMISSION_RULE_SUBJECT_KIND.tool: {
-      const title = toolDisplayName(subject.title, subject.server_title);
-      const server = subject.server_title;
+      const serverTitle =
+        subject.owner.kind === PERMISSION_TOOL_OWNER.connector ? subject.owner.title : null;
+      const title = toolDisplayName(subject.title, serverTitle);
+      const server = serverTitle;
       const named = server === null || title.toLowerCase().includes(server.toLowerCase());
       return plain(named ? title : `${title} on ${server}`);
     }

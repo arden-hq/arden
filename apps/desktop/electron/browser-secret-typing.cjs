@@ -10,6 +10,12 @@ const {
 const { TAB_OWNER } = require("./browser-tab-values.cjs");
 const { CDP_METHOD } = require("./cdp-values.cjs");
 
+/**
+ * @typedef {{ executeJavaScriptInIsolatedWorld(worldId: number, scripts: import("electron").WebSource[]): Promise<unknown> }} MarkedPage
+ * @typedef {import("./browser-card-fill.cjs").CardPage & MarkedPage} SecretTypingPage
+ * @typedef {Pick<import("./browser-card-fill.cjs").CardTab, "id" | "ownership"> & { guest: SecretTypingPage | null }} SecretTypingTab
+ */
+
 const SECRET_REFUSALS = {
   origin:
     "The page is no longer on the site this secret was saved for, so nothing was typed. Take a fresh snapshot.",
@@ -27,7 +33,7 @@ const MARK_WORLD = 7_313;
 const MARK_KEY = "__ardenSecretMark";
 
 /**
- * @param {import("electron").WebContents} contents
+ * @param {MarkedPage} contents
  * @param {string} token
  */
 async function plantMark(contents, token) {
@@ -37,7 +43,7 @@ async function plantMark(contents, token) {
 }
 
 /**
- * @param {import("electron").WebContents} contents
+ * @param {MarkedPage} contents
  * @returns {Promise<unknown>}
  */
 function readMark(contents) {
@@ -48,8 +54,8 @@ function readMark(contents) {
 
 /**
  * @param {{
- *   adapter: import("./browser-tool-host.cjs").BrowserToolAdapter,
- *   tab: import("./browser-tab.cjs").BrowserTab,
+ *   adapter: import("./browser-card-fill.cjs").CardAdapter,
+ *   tab: SecretTypingTab,
  *   origin: string,
  *   pageOrigin: () => string,
  *   value: string,

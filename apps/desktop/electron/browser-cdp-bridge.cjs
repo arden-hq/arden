@@ -8,8 +8,20 @@ const {
   CDP_MOUSE_EVENT,
   CDP_TARGET_TYPE
 } = require("./cdp-values.cjs");
-const { errorText, isOneOf, isRecord, parseJsonText } = require("./unknown.cjs");
+const { errorText, fieldOf, isOneOf, isRecord, parseJsonText } = require("./unknown.cjs");
 const { CONTENT_TYPE, HTTP_STATUS } = require("./http-values.cjs");
+
+/**
+ * @typedef {(event: unknown, method: string, params: unknown, sessionId: string) => void} CdpMessageListener
+ * @typedef {import("./browser-field-check.cjs").Debugger &
+ *   Pick<import("electron").Debugger, "attach" | "detach" | "isAttached"> & {
+ *     on(event: "message", listener: CdpMessageListener): void,
+ *     on(event: "detach", listener: () => void): void,
+ *     off(event: "message", listener: CdpMessageListener): void,
+ *     off(event: "detach", listener: () => void): void,
+ *   }} CdpBridgeDebugger
+ * @typedef {Pick<import("electron").WebContents, "isDestroyed"> & { debugger: CdpBridgeDebugger }} CdpBridgePage
+ */
 
 /** @typedef {{ x: number, y: number, type: "move" | "press" | "release" | "scroll", button: unknown }} AgentInput */
 /**
@@ -91,7 +103,7 @@ function handOver(webContents) {
 /** @param {{ ttlMs?: number, port?: number }} [options] */
 function createCdpBridge({ ttlMs = 30_000, port = 0 } = {}) {
   /**
-   * @param {import("electron").WebContents | null | undefined} webContents
+   * @param {CdpBridgePage | null | undefined} webContents
    * @param {CdpBridgeHooks} [hooks]
    * @returns {Promise<CdpConnection>}
    */
@@ -105,7 +117,15 @@ function createCdpBridge({ ttlMs = 30_000, port = 0 } = {}) {
       attachedHere = true;
     }
     await debuggerApi.sendCommand(CDP_METHOD.setFocusEmulationEnabled, { enabled: true });
-    const { targetInfo } = await debuggerApi.sendCommand(CDP_METHOD.getTargetInfo);
+    const targetInfo = fieldOf(
+      await debuggerApi.sendCommand(CDP_METHOD.getTargetInfo),
+      "targetInfo"
+    );
+    const rootTargetId = fieldOf(targetInfo, "targetId");
+    if (typeof rootTargetId !== "string") {
+      if (attachedHere && debuggerApi.isAttached()) debuggerApi.detach();
+      throw new Error("browser tab target is unavailable");
+    }
     const token = crypto.randomBytes(32).toString("base64url");
     /** @type {Map<string, string>} */
     const sessions = new Map();
@@ -119,12 +139,12 @@ function createCdpBridge({ ttlMs = 30_000, port = 0 } = {}) {
       parents.delete(sessionId);
       if (
         target !== undefined &&
-        target !== targetInfo.targetId &&
+        target !== rootTargetId &&
         ![...sessions.values()].includes(target)
       )
         targets.delete(target);
     };
-    const targets = new Set([targetInfo.targetId]);
+    const targets = new Set([rootTargetId]);
     let consumed = false;
     /** @type {import("ws").WebSocket | null} */
     let socket = null;
@@ -153,34 +173,33 @@ function createCdpBridge({ ttlMs = 30_000, port = 0 } = {}) {
       onClose?.();
     };
 
-    /**
-     * @param {unknown} _event
-     * @param {string} method
-     * @param {{ sessionId?: string, targetInfo?: { targetId?: string, type?: string, parentId?: string } } | undefined} params
-     * @param {string} sessionId
-     */
+    /** @type {CdpMessageListener} */
     const onDebuggerMessage = (_event, method, params, sessionId) => {
       if (!socket || socket.readyState !== 1) return;
       if (method.startsWith(CDP_METHOD_PREFIX.screencast)) return;
       if (sessionId && !sessions.has(sessionId)) return;
+      const child = fieldOf(params, "targetInfo");
+      const childTargetId = fieldOf(child, "targetId");
       if (method === CDP_METHOD.attachedToTarget) {
-        const child = params?.targetInfo;
+        const childSessionId = fieldOf(params, "sessionId");
+        const parentId = fieldOf(child, "parentId");
+        if (typeof childSessionId !== "string" || typeof childTargetId !== "string") return;
         if (
-          child?.targetId !== targetInfo.targetId &&
-          (child?.type !== CDP_TARGET_TYPE.iframe || (!sessionId && !targets.has(child.parentId)))
+          childTargetId !== rootTargetId &&
+          (fieldOf(child, "type") !== CDP_TARGET_TYPE.iframe ||
+            (!sessionId && (typeof parentId !== "string" || !targets.has(parentId))))
         )
           return;
-        if (typeof params?.sessionId !== "string" || typeof child?.targetId !== "string") return;
-        sessions.set(params.sessionId, child.targetId);
-        if (sessionId) parents.set(params.sessionId, sessionId);
-        targets.add(child.targetId);
+        sessions.set(childSessionId, childTargetId);
+        if (sessionId) parents.set(childSessionId, sessionId);
+        targets.add(childTargetId);
       } else if (method === CDP_METHOD.detachedFromTarget) {
-        const child = sessions.get(params?.sessionId ?? "");
-        if (!child) return;
-        forgetSession(params?.sessionId ?? "");
+        const childSessionId = fieldOf(params, "sessionId");
+        if (typeof childSessionId !== "string" || !sessions.has(childSessionId)) return;
+        forgetSession(childSessionId);
       } else if (
         method.startsWith(CDP_METHOD_PREFIX.target) &&
-        !targets.has(params?.targetInfo?.targetId)
+        (typeof childTargetId !== "string" || !targets.has(childTargetId))
       ) {
         return;
       }
@@ -198,23 +217,28 @@ function createCdpBridge({ ttlMs = 30_000, port = 0 } = {}) {
         try {
           const parsed = parseJsonText(String(raw));
           if (!isRecord(parsed)) throw new TypeError("CDP message is not an object");
-          message =
-            /** @type {{ id?: unknown, method?: unknown, params?: any, sessionId?: any }} */ (
-              parsed
-            );
+          message = parsed;
         } catch {
           connection.close(1003, "invalid JSON");
           return;
         }
         const { id, method, params = {}, sessionId } = message;
-        if (!Number.isInteger(id) || typeof method !== "string") {
+        if (
+          !Number.isInteger(id) ||
+          typeof method !== "string" ||
+          !isRecord(params) ||
+          Array.isArray(params) ||
+          (sessionId !== undefined && typeof sessionId !== "string")
+        ) {
           connection.send(protocolError(id ?? null, "invalid CDP command"));
           return;
         }
         if (
           (sessionId && !sessions.has(sessionId)) ||
-          (params.targetId && !targets.has(params.targetId)) ||
-          (method === CDP_METHOD.detachFromTarget && !sessions.has(params.sessionId))
+          (params.targetId &&
+            (typeof params.targetId !== "string" || !targets.has(params.targetId))) ||
+          (method === CDP_METHOD.detachFromTarget &&
+            (typeof params.sessionId !== "string" || !sessions.has(params.sessionId)))
         ) {
           connection.send(protocolError(id, "target is outside this Arden browser tab"));
           return;
@@ -228,6 +252,8 @@ function createCdpBridge({ ttlMs = 30_000, port = 0 } = {}) {
           if (
             method === CDP_METHOD.dispatchMouseEvent &&
             pointerType !== undefined &&
+            typeof params.x === "number" &&
+            typeof params.y === "number" &&
             Number.isFinite(params.x) &&
             Number.isFinite(params.y)
           ) {
@@ -304,9 +330,9 @@ function createCdpBridge({ ttlMs = 30_000, port = 0 } = {}) {
 
     return {
       url: `ws://127.0.0.1:${address.port}/cdp/${token}`,
-      targetId: targetInfo.targetId,
+      targetId: rootTargetId,
       refreshFrames: async () => {
-        const roots = [...sessions].filter(([, id]) => id === targetInfo.targetId);
+        const roots = [...sessions].filter(([, id]) => id === rootTargetId);
         for (const [sessionId] of roots) {
           await debuggerApi.sendCommand(
             CDP_METHOD.setAutoAttach,

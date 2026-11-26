@@ -1,6 +1,10 @@
 import type { AppDestination } from "@/api/navigation";
 import { NavigationHistory } from "@/lib/navigation/navigationHistory";
-import { APP_DESTINATION_KIND } from "@/lib/protocolValues/misc";
+import {
+  APP_DESTINATION_KIND,
+  AUTOMATION_DESTINATION,
+  MEMORY_DESTINATION
+} from "@/lib/protocolValues/misc";
 
 function sameDestination(left: AppDestination, right: AppDestination): boolean {
   if (left.kind !== right.kind) return false;
@@ -14,11 +18,20 @@ function sameDestination(left: AppDestination, right: AppDestination): boolean {
     left.kind === APP_DESTINATION_KIND.automation &&
     right.kind === APP_DESTINATION_KIND.automation
   )
-    return left.task_id === right.task_id;
+    return (
+      left.target.kind === right.target.kind &&
+      (left.target.kind === AUTOMATION_DESTINATION.list ||
+        (right.target.kind === AUTOMATION_DESTINATION.automation &&
+          left.target.task_id === right.target.task_id))
+    );
   if (left.kind === APP_DESTINATION_KIND.task && right.kind === APP_DESTINATION_KIND.task)
     return left.item_id === right.item_id;
   if (left.kind === APP_DESTINATION_KIND.memory && right.kind === APP_DESTINATION_KIND.memory)
-    return (left.path ?? null) === (right.path ?? null);
+    return (
+      left.target.kind === right.target.kind &&
+      (left.target.kind === MEMORY_DESTINATION.index ||
+        (right.target.kind === MEMORY_DESTINATION.page && left.target.path === right.target.path))
+    );
   return true;
 }
 
@@ -32,12 +45,12 @@ export function replacesHistoryEntry(
     return spaceOf(next.session_id) === current.space_id;
   if (current.kind !== next.kind) return false;
   if (current.kind === APP_DESTINATION_KIND.memory && next.kind === APP_DESTINATION_KIND.memory)
-    return (current.path ?? null) === null;
+    return current.target.kind === MEMORY_DESTINATION.index;
   if (
     current.kind === APP_DESTINATION_KIND.automation &&
     next.kind === APP_DESTINATION_KIND.automation
   )
-    return (current.task_id ?? null) === null;
+    return current.target.kind === AUTOMATION_DESTINATION.list;
   return false;
 }
 

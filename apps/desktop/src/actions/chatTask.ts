@@ -1,7 +1,13 @@
+import { TOKEN_CAP } from "@arden-hq/protocol/settings";
 import { cutText, firstLine } from "@arden-hq/std/text";
 import { quoted } from "@arden-hq/std/count";
-import type { SpaceTask, UpdateSpaceTaskPatch } from "@arden-hq/protocol/spaces/work";
 import {
+  HOME_CHAT,
+  TASK_BLOCK,
+  TASK_BODY,
+  TASK_CHANGE,
+  type SpaceTask,
+  type TaskChange,
   isTaskUnfinished,
   workDecoders,
   workRequests,
@@ -21,7 +27,8 @@ function chatTaskOf(tasks: Iterable<SpaceTask>, sessionId: string | null): Space
   for (const task of tasks)
     if (
       task.runs_in === SPACE_TASK_RUNS_IN.chat &&
-      task.home_session_id === sessionId &&
+      task.home_chat.kind === HOME_CHAT.chat &&
+      task.home_chat.session_id === sessionId &&
       isTaskUnfinished(task.status)
     )
       return task;
@@ -31,11 +38,18 @@ function chatTaskOf(tasks: Iterable<SpaceTask>, sessionId: string | null): Space
 const currentChatTask = (): SpaceTask | undefined =>
   chatTaskOf(useTaskStore.getState().tasks.values(), getState().currentSessionId);
 
-function namedRequest(request: string): Pick<UpdateSpaceTaskPatch, "text" | "body"> {
+function namedRequest(request: string): ReadonlyArray<TaskChange> {
   const trimmed = request.trim();
   const first = firstLine(trimmed);
   const text = cutText(first, 80);
-  return { text, body: trimmed === text ? null : trimmed };
+  return [
+    { kind: TASK_CHANGE.text, text },
+    {
+      kind: TASK_CHANGE.body,
+      body:
+        trimmed === text ? { kind: TASK_BODY.plain } : { kind: TASK_BODY.detailed, text: trimmed }
+    }
+  ];
 }
 
 export async function startChatTask(request: string): Promise<void> {
@@ -49,7 +63,10 @@ export async function startChatTask(request: string): Promise<void> {
     }
     const task = await apiDecoded(workRoutes.chatTask(sessionId), workDecoders.task, {
       method: "POST",
-      body: workRequests.createChatTask({ request: request.trim() })
+      body: workRequests.createChatTask({
+        request: request.trim(),
+        token_budget: { kind: TOKEN_CAP.uncapped }
+      })
     });
     await refreshTasks({ sessionId });
     if (task.runs_in === SPACE_TASK_RUNS_IN.background)
@@ -84,16 +101,21 @@ export async function changeChatTask(change: Change): Promise<void> {
     appendStatus("This chat works on no Task. Start one with /goal and what to work on.");
     return;
   }
-  const patch: UpdateSpaceTaskPatch = (() => {
+  const patch: ReadonlyArray<TaskChange> = (() => {
     switch (change) {
       case CHANGE.pause:
-        return { status: "deferred" };
+        return [{ kind: TASK_CHANGE.status, status: "deferred" }];
       case CHANGE.resume:
-        return current.blocked ? { status: "open", blocked: false } : { status: "open" };
+        return current.block.kind === TASK_BLOCK.blocked
+          ? [
+              { kind: TASK_CHANGE.status, status: "open" },
+              { kind: TASK_CHANGE.block, block: { kind: TASK_BLOCK.unblocked } }
+            ]
+          : [{ kind: TASK_CHANGE.status, status: "open" }];
       case CHANGE.complete:
-        return { status: "done" };
+        return [{ kind: TASK_CHANGE.status, status: "done" }];
       case CHANGE.clear:
-        return { status: "cancelled" };
+        return [{ kind: TASK_CHANGE.status, status: "cancelled" }];
     }
   })();
   try {

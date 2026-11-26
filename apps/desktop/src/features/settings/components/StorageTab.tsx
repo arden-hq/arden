@@ -1,10 +1,13 @@
 import { SettingsRows } from "@/components/layout/SettingsRows";
-import type {
-  StorageCategory,
-  StorageCleanupContext,
-  StorageCleanupPlan,
-  StorageOverview,
-  StorageSettings
+import {
+  STORAGE_CURRENT_SESSION,
+  STORAGE_LIMIT,
+  type StorageCategory,
+  type StorageCleanupContext,
+  type StorageCleanupPlan,
+  type StorageOverview,
+  type StorageSettings,
+  type StorageSpaceLimit
 } from "@arden-hq/protocol/storage";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { fetchArchivedSessions } from "@/actions/session-archive";
@@ -47,11 +50,13 @@ import { STORAGE_CATEGORY_ID } from "@/lib/protocolValues/storage";
 
 const MAX_SPACE_ISSUE = "Enter at least 0.1 GB, or leave it empty for no limit.";
 
-const parseMaxSpace = (text: string): number | null | undefined => {
+const parseMaxSpace = (text: string): StorageSpaceLimit | undefined => {
   const trimmed = text.trim();
-  if (trimmed === "") return null;
+  if (trimmed === "") return { kind: STORAGE_LIMIT.unlimited };
   const value = Number(trimmed);
-  return Number.isFinite(value) && value >= 0.1 && value <= 1_000_000 ? value : undefined;
+  return Number.isFinite(value) && value >= 0.1 && value <= 1_000_000
+    ? { kind: STORAGE_LIMIT.limited, gib: value }
+    : undefined;
 };
 
 const MAX_DAYS = 365;
@@ -98,7 +103,13 @@ export function StorageTab(): React.JSX.Element {
   });
 
   const cleanupContext = useMemo<StorageCleanupContext>(
-    () => ({ currentSessionId, pinnedSessionIds }),
+    () => ({
+      currentSession:
+        currentSessionId === null
+          ? { kind: STORAGE_CURRENT_SESSION.none }
+          : { kind: STORAGE_CURRENT_SESSION.session, sessionId: currentSessionId },
+      pinnedSessionIds
+    }),
     [currentSessionId, pinnedSessionIds]
   );
   const contextChanged = useDepsChanged([cleanupContext]);
@@ -128,7 +139,7 @@ export function StorageTab(): React.JSX.Element {
       return;
     }
     setMaxSpaceIssue(null);
-    editPolicy({ maxSpaceGiB: parsed });
+    editPolicy({ maxSpace: parsed });
   };
 
   const previewCleanup = async () => {
@@ -301,7 +312,9 @@ export function StorageTab(): React.JSX.Element {
                       inputMode="decimal"
                       value={
                         maxSpaceText ??
-                        (settings.maxSpaceGiB === null ? "" : String(settings.maxSpaceGiB))
+                        (settings.maxSpace.kind === STORAGE_LIMIT.limited
+                          ? String(settings.maxSpace.gib)
+                          : "")
                       }
                       error={maxSpaceIssue}
                       onChange={(event) => editMaxSpace(event.target.value)}

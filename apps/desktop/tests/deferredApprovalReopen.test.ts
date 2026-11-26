@@ -1,17 +1,25 @@
 import { expect, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { ServerEvent } from "@arden-hq/protocol";
 import type {
-  HistoryResponse,
-  RuntimeApprovalSnapshot,
-  RuntimeConnectionSnapshot
+  ApprovalNeededEvent,
+  ChatProjectionEvent,
+  FramedChatProjectionEvent
+} from "@arden-hq/protocol";
+import {
+  ACTIVE_WORK,
+  CONTEXT_LIMIT,
+  PAGE_BOUNDS,
+  RUNTIME_RUN,
+  type HistoryResponse,
+  type RuntimeApprovalSnapshot,
+  type RuntimeConnectionSnapshot
 } from "@arden-hq/protocol/chat";
 import {
   applySessionDocumentEvent,
   createSessionDocument,
-  createSessionStreamEvent,
-  type SessionDocumentContent
+  createSessionStreamEvent
 } from "@/session-sync/document";
+import type { SessionDocumentContent } from "@/session-sync/documentTypes";
 import {
   materializeSessionSyncState,
   materializeSessionSyncTransition
@@ -45,15 +53,24 @@ const route = {
   source_kind: "deferred",
   source_session_id: "automation-chat",
   basis: "automation_creator_v1"
-} satisfies NonNullable<RuntimeApprovalSnapshot["decision_route"]>;
+} satisfies ApprovalNeededEvent["decision_route"];
 
 const deferredCard: RuntimeApprovalSnapshot = {
   tool_id: "write",
   source: "deferred",
   tool_name: "write_file",
+  preview: { kind: "no_preview" },
+  diff: { kind: "no_diff" },
   status: "pending",
+  requested_at: "2026-11-25T10:00:00.000Z",
   run_id: "automation-run",
-  session_id: sessionId
+  session_id: sessionId,
+  action: "write",
+  rule_places: [],
+  can_attach_folder_to_space: false,
+  grant_folder: { kind: "none" },
+  card: { kind: "plain" },
+  asker: { kind: "chat" }
 };
 
 function history(
@@ -63,32 +80,32 @@ function history(
 ): HistoryResponse {
   return {
     messages: [],
-    active_work_tail: null,
+    active_work_tail: { kind: ACTIVE_WORK.idle },
     runtime: {
       session_id: sessionId,
       latest_event_seq: sequence,
       checkpoint_seq: sequence,
-      active_run: null,
+      active_run: { kind: RUNTIME_RUN.idle },
       blocking_work: false,
       pending_approvals: pendingApprovals,
       pending_connections: pendingConnections
     },
-    page: { has_more_before: false, has_more_after: false },
+    page: { has_more_before: false, has_more_after: false, bounds: { kind: PAGE_BOUNDS.empty } },
     context_budget: {
-      model: null,
-      hard_limit: null,
-      compaction_trigger: null,
+      kind: CONTEXT_LIMIT.unresolved,
+      model: { kind: "unselected" },
       input_tokens: 0,
       message_count: 0
-    }
+    },
+    turn_shells: []
   };
 }
 
 function openChat(server: ReadonlyArray<RuntimeApprovalSnapshot> = []) {
-  const reduce = createSessionSyncReducer<SessionDocumentContent, ServerEvent>({
+  const reduce = createSessionSyncReducer<SessionDocumentContent, FramedChatProjectionEvent>({
     applyEvent: applySessionDocumentEvent
   });
-  let state = reduce(createSessionSyncState<SessionDocumentContent, ServerEvent>({ sessionId }), {
+  let state = reduce(createSessionSyncState<SessionDocumentContent, FramedChatProjectionEvent>({ sessionId }), {
     type: "observer_acquired",
     sessionId,
     initialMode: "cold"
@@ -123,10 +140,10 @@ function openChat(server: ReadonlyArray<RuntimeApprovalSnapshot> = []) {
   getState().setCurrentSession(sessionId);
   receiveSnapshot(server);
   return {
-    send(payload: ServerEvent) {
+    send(payload: ChatProjectionEvent) {
       const event = createSessionStreamEvent({
         sessionId,
-        event: { ...payload, session_id: sessionId, seq: ++sequence }
+        event: { ...payload, session_id: sessionId, seq: ++sequence, timestamp: sequence, replay: false }
       });
       const previous = state;
       state = reduce(previous, {
@@ -186,16 +203,61 @@ async function inChat(
   }
 }
 
-const deferredAsk: ServerEvent = {
+const approvalAsk = (
+  fields: Pick<ApprovalNeededEvent, "tool_id" | "name" | "run_id"> &
+    Partial<Pick<ApprovalNeededEvent, "action" | "preview" | "decision_route">>
+): ApprovalNeededEvent => ({
   type: "approval_needed",
+  asked: { kind: "unrecorded" },
+  preview: { kind: "no_preview" },
+  diff: { kind: "no_diff" },
+  session_id: sessionId,
+  action: "write",
+  rule_places: [],
+  can_attach_folder_to_space: false,
+  grant_folder: { kind: "none" },
+  card: { kind: "plain" },
+  decision_route: { source_kind: "run", source_session_id: sessionId, basis: "source_v1" },
+  asker: { kind: "chat" },
+  ...fields
+});
+
+const runStarted = (runId: string): ChatProjectionEvent => ({
+  type: "RUN_STARTED",
+  run_id: runId,
+  session_id: sessionId,
+  causes: [],
+  turn_id: "turn"
+});
+
+const runFinished = (runId: string): ChatProjectionEvent => ({
+  type: "RUN_FINISHED",
+  run_id: runId,
+  turn_id: "turn",
+  usage: { kind: "unmetered" },
+  context: { kind: "unmeasured" },
+  message_count: 0
+});
+
+const declineOwn = (runId: string, toolId: string): ChatProjectionEvent => ({
+  type: "approval_resolved",
+  run_id: runId,
+  tool_id: toolId,
+  approved: false,
+  decision_route: { source_kind: "run", source_session_id: sessionId, basis: "source_v1" }
+});
+
+const deferredAsk = approvalAsk({
   tool_id: "write",
   name: "write_file",
   run_id: "automation-run",
   decision_route: route
-};
+});
 
-const deferredConnection: ServerEvent = {
+const deferredConnection: ChatProjectionEvent = {
   type: "connection_needed",
+  session_id: sessionId,
+  account: { kind: "default" },
   run_id: "automation-run",
   tool_id: "send",
   integration_id: "gmail",
@@ -254,11 +316,11 @@ test("a sent card that was answered stays gone after the chat is opened again", 
 
 test("a card of this chat's finished run does not come back when the chat is opened again", async () => {
   await inChat((chat) => {
-    chat.send({ type: "RUN_STARTED", run_id: "run", turn_id: "turn", timestamp: 1 });
-    chat.send({ type: "approval_needed", tool_id: "write", name: "write_file", run_id: "run" });
+    chat.send(runStarted("run"));
+    chat.send(approvalAsk({ tool_id: "write", name: "write_file", run_id: "run" }));
     expect(getState().pendingApprovals).toHaveLength(1);
-    chat.send({ type: "RUN_FINISHED", run_id: "run", turn_id: "turn", timestamp: 2 });
-    chat.send({ type: "approval_resolved", run_id: "run", tool_id: "write", approved: false });
+    chat.send(runFinished("run"));
+    chat.send(declineOwn("run", "write"));
     expect(getState().pendingApprovals).toEqual([]);
     chat.reopen();
     expect(getState().pendingApprovals).toEqual([]);
@@ -295,14 +357,14 @@ test("after the chat was closed, the Mac's snapshot decides which sent cards sho
   });
 });
 
-const answerRetry: ServerEvent = {
+const answerRetry: ChatProjectionEvent = {
   type: "final_text_superseded",
   run_id: "owner-run",
   message_ids: [],
   state: "retrying"
 };
 
-const declined: ServerEvent = {
+const declined: ChatProjectionEvent = {
   type: "approval_resolved",
   run_id: "automation-run",
   tool_id: "write",
@@ -398,26 +460,26 @@ const nestedRoute = {
   source_kind: "run",
   source_session_id: "child-chat",
   basis: "agent_delegation_v1"
-} satisfies NonNullable<RuntimeApprovalSnapshot["decision_route"]>;
+} satisfies ApprovalNeededEvent["decision_route"];
 const nestedShown = () =>
   getState().pendingApprovals.map((card) => [card.runId, card.action, card.sessionId]);
 
 test("a nested agent's live card stays while the viewing chat's own run starts and ends, and the chat's own card goes with its run", async () => {
   await inChat(async (chat) => {
-    chat.send({
-      type: "approval_needed",
-      tool_id: "write",
-      name: "file_write",
-      run_id: "child-run",
-      action: "verify_outcome",
-      scope: "state_change",
-      content_preview: verifyOutcome,
-      decision_route: nestedRoute
-    });
-    chat.send({ type: "RUN_STARTED", run_id: "owner-run", turn_id: "turn", timestamp: 1 });
-    chat.send({ type: "approval_needed", tool_id: "edit", name: "file_write", run_id: "owner-run" });
-    chat.send({ type: "RUN_FINISHED", run_id: "owner-run", turn_id: "turn", timestamp: 2 });
-    chat.send({ type: "approval_resolved", run_id: "owner-run", tool_id: "edit", approved: false });
+    chat.send(
+      approvalAsk({
+        tool_id: "write",
+        name: "file_write",
+        run_id: "child-run",
+        action: "verify_outcome",
+        preview: { kind: "preview", text: verifyOutcome },
+        decision_route: nestedRoute
+      })
+    );
+    chat.send(runStarted("owner-run"));
+    chat.send(approvalAsk({ tool_id: "edit", name: "file_write", run_id: "owner-run" }));
+    chat.send(runFinished("owner-run"));
+    chat.send(declineOwn("owner-run", "edit"));
     expect(nestedShown()).toEqual([["child-run", "verify_outcome", "child-chat"]]);
     chat.reopen();
     expect(nestedShown()).toEqual([["child-run", "verify_outcome", "child-chat"]]);

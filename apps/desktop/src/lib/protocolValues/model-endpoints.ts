@@ -1,5 +1,4 @@
 import type {
-  ChatEndpointCheck,
   ChatEndpointSaveResult,
   ChatEndpointService,
   ChatEndpointSkip,
@@ -45,19 +44,6 @@ export const CHAT_ENDPOINT_SERVICE = {
 } as const satisfies Record<string, ChatEndpointService>;
 
 export const CHAT_MODEL_ENDPOINT_AUTH_KIND = { none: "none", bearer: "bearer" } as const;
-
-export const CHAT_ENDPOINT_CHECK_RESULT = {
-  keyRefused: "key_refused",
-  wrongFormat: "wrong_format",
-  unreachable: "unreachable",
-  works: "works",
-  noToolCalls: "no_tool_calls",
-  windowUnknown: "window_unknown",
-  modelTaken: "model_taken",
-  windowTooSmall: "window_too_small",
-  addressRefused: "address_refused",
-  modelMissing: "model_missing"
-} as const satisfies Record<string, ChatEndpointCheck["result"]>;
 
 export const CHAT_ENDPOINT_SKIP_REASON = {
   wrongFormat: "wrong_format",

@@ -1,3 +1,4 @@
+import { NEXT_RUN_KIND } from "@/domain/automation/automationKinds";
 import { AUTOMATION_STATE_WORDS, automationState } from "@arden-hq/protocol/automations";
 import type { Automation } from "@/api/types";
 import { formatTrigger } from "@/domain/automation/agentRun";
@@ -17,6 +18,7 @@ export function automationStatusWord(automation: Automation): string {
 export function automationScheduleLabel(automation: Automation): string {
   const trigger = automation.triggers[0];
   if (trigger) return automation.triggers.map((t) => formatTrigger(t)).join(", ");
-  if (automation.next_run_at) return `next ${formatRelativeFromNow(automation.next_run_at)}`;
+  if (automation.next_run.kind === NEXT_RUN_KIND.scheduled)
+    return `next ${formatRelativeFromNow(automation.next_run.at)}`;
   return "No trigger";
 }

@@ -11,7 +11,7 @@ const RESOLVED = "resolved";
 export function AutomationApprovalCallout({
   pending
 }: {
-  pending: NonNullable<Automation["pending_approvals"]>;
+  pending: Extract<Automation["pending_approvals"], { readonly kind: "pending" }>;
 }): React.JSX.Element {
   return (
     <Callout

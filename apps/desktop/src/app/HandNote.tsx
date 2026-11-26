@@ -1,3 +1,6 @@
+import { RUNTIME_RUN } from "@arden-hq/protocol/chat";
+import { CAPTURE_LINE } from "@arden-hq/protocol/sessions";
+import { REVERT_TO, SESSION_TARGET } from "@arden-hq/protocol/sessions";
 import { focusHolds } from "@/lib/dom/panelFocus";
 import { useFrameRetry } from "@/lib/react/useFrames";
 import { HandNoteHost, NoteCard, NoteContent } from "@/components/layout/FeedbackLayout";
@@ -189,12 +192,12 @@ export function HandNote(): React.JSX.Element {
             },
             stopped: false
           });
-        else if (routed.line !== null)
+        else if (routed.line.kind === CAPTURE_LINE.line)
           setNote({
             kind: NOTE_KIND.answered,
             capture,
             sessionId: routed.session_id,
-            line: routed.line,
+            line: routed.line.text,
             forwarded: undefined,
             stopped: false
           });
@@ -243,7 +246,7 @@ export function HandNote(): React.JSX.Element {
         try {
           const history = await getChatHistoryApi({ sessionId, limit: 20 });
           const outcome = captureOutcome(history.messages, {
-            runOpen: history.runtime.active_run !== null,
+            runOpen: history.runtime.active_run.kind === RUNTIME_RUN.active,
             approvals: history.runtime.pending_approvals.length
           });
           if (outcome.kind === CAPTURE_OUTCOME_KIND.stalled) stalledPolls = stalledPolls + 1;
@@ -296,8 +299,9 @@ export function HandNote(): React.JSX.Element {
     }
     await cancelRun(null, forwarded.sessionId).catch(() => undefined);
     for (let attempt = 0; attempt < REVERT_ATTEMPTS; attempt += 1) {
-      const reverted = await revertSessionApi(forwarded.sessionId, {
-        messageId: forwarded.clientId
+      const reverted = await revertSessionApi({
+        target: { kind: SESSION_TARGET.session, session_id: forwarded.sessionId },
+        to: { kind: REVERT_TO.message, message_id: forwarded.clientId }
       }).then(
         () => true,
         () => false

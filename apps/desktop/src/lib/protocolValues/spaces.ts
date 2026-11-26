@@ -132,5 +132,3 @@ export const SPACE_TASK_EVENT_CONTENT_KIND = {
 } as const satisfies Record<string, SpaceTaskEvent["content"]["kind"]>;
 
 export const SPACE_TASK_CREATED_BY = { user: "user" } as const;
-
-export const SPACE_INSTRUCTIONS_SOURCE = { manual: "manual", generated: "generated" } as const;

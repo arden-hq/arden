@@ -1,5 +1,6 @@
 import type { CapabilityCandidate } from "@arden-hq/protocol/chat";
 import {
+  MCP_SERVER_PRESET,
   MCP_SIGN_IN_ACTION,
   mcpServersConnected,
   mcpServersState,
@@ -25,7 +26,11 @@ export function presetConnectionState(
   servers: ReadonlyArray<McpServer> | null,
   presetId: string
 ): CandidateConnectionState {
-  return candidateState(servers?.filter((server) => server.presetId === presetId) ?? []);
+  return candidateState(
+    servers?.filter(
+      (server) => server.preset.kind === MCP_SERVER_PRESET.preset && server.preset.id === presetId
+    ) ?? []
+  );
 }
 
 const ROOT_PATH = "/";

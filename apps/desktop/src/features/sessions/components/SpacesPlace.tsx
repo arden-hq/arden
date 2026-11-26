@@ -1,3 +1,4 @@
+import { conversationSessionIdOf } from "@/api/spaces";
 import { LiftedMark } from "@/components/layout/LiftedMark";
 import { RailActions } from "@/components/layout/RailPlace";
 import { useMemo, useState, type MouseEvent, type ReactNode } from "react";
@@ -80,7 +81,7 @@ export function SpacesPlace(): React.JSX.Element {
         atSpaceHome: selectAtSpaceHome(
           { sessions, currentSessionId: settledSessionId, pendingSessionId },
           space.key,
-          menuDetail?.conversation_session_id
+          conversationSessionIdOf(menuDetail)
         )
       },
       () => setLookPicker({ space: spaceMenu.space, anchor: spaceMenu.trigger })

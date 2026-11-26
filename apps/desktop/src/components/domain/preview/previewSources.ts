@@ -1,3 +1,11 @@
+import { nameText, spaceIdOf } from "@arden-hq/protocol/sessions";
+import { TASK_BODY, TASK_SPACE } from "@arden-hq/protocol/spaces/work";
+import { summaryTextOf } from "@/api/sessions";
+import {
+  DESCRIPTION_KIND,
+  LAST_RESULT_KIND,
+  LAST_RUN_KIND
+} from "@/domain/automation/automationKinds";
 import { chatSpaceName } from "@/domain/chat/chatPlace";
 import { markdownWords } from "@arden-hq/protocol/chat";
 import { workRoutes } from "@arden-hq/protocol/spaces/work";
@@ -99,7 +107,7 @@ async function read(target: PreviewTarget): Promise<PreviewResult> {
       const { sessions } = getState();
       const known = sessionByRef(sessions, target.ref) ?? sessionById(sessions, target.ref);
       const session =
-        known?.summary !== undefined && !isAgentSession(known)
+        known !== undefined && summaryTextOf(known) !== undefined && !isAgentSession(known)
           ? known
           : await resolveSessionRef(target.ref);
       if (session === null) throw new PreviewMissing();
@@ -107,17 +115,17 @@ async function read(target: PreviewTarget): Promise<PreviewResult> {
       const day = lastActiveDay.format(new Date(session.last_activity));
       return {
         kind: PREVIEW_DATA_KIND.object,
-        title: session.name?.trim() || "Untitled chat",
+        title: nameText(session.name)?.trim() || "Untitled chat",
         meta: undefined,
-        body: plain(session.summary, session.name?.trim()),
-        space: spaceOf(session.space_id, session.name),
+        body: plain(summaryTextOf(session), nameText(session.name)?.trim()),
+        space: spaceOf(spaceIdOf(session.space), nameText(session.name)),
         where: day
       };
     }
     case PREVIEW_KIND.task: {
       const task =
         useTaskStore.getState().tasks.get(target.id) ??
-        (await fetchWorkPage({ limit: 1, targetItemId: target.id })).items.find(
+        (await fetchWorkPage({ limit: 1, targetItemId: target.id })).page.items.find(
           (item) => item.item_id === target.id
         );
       if (task === undefined) throw new PreviewMissing();
@@ -125,13 +133,13 @@ async function read(target: PreviewTarget): Promise<PreviewResult> {
         kind: PREVIEW_DATA_KIND.object,
         title: task.text,
         meta: `${STATE_LABEL[stateOf(task)]}, ${formatRelativePastAgo(task.updated_at)}`,
-        body: plain(task.body, task.text),
-        space: spaceOf(task.space_id),
+        body: plain(task.body.kind === TASK_BODY.detailed ? task.body.text : undefined, task.text),
+        space: spaceOf(task.space.kind === TASK_SPACE.space ? task.space.space_id : null),
         where: undefined
       };
     }
     case PREVIEW_KIND.taskFile: {
-      const page = await fetchWorkPage({ limit: 1, targetItemId: target.itemId });
+      const { page } = await fetchWorkPage({ limit: 1, targetItemId: target.itemId });
       const file = page.attachments.find((entry) => entry.attachment_id === target.attachmentId);
       if (file === undefined) throw new PreviewMissing();
       if (attachmentTextFormat(file) === undefined) return undefined;
@@ -179,11 +187,22 @@ async function read(target: PreviewTarget): Promise<PreviewResult> {
         title: automation.name,
         meta: automation.enabled ? automationScheduleLabel(automation) : "Paused",
         body:
-          plain(automation.last_result, automation.name) ??
-          plain(automation.description, automation.name),
-        where: automation.last_run_at
-          ? `Last ran ${formatRelativePastAgo(automation.last_run_at)}`
-          : undefined
+          plain(
+            automation.last_result.kind === LAST_RESULT_KIND.text
+              ? automation.last_result.text
+              : undefined,
+            automation.name
+          ) ??
+          plain(
+            automation.description.kind === DESCRIPTION_KIND.none
+              ? undefined
+              : automation.description.text,
+            automation.name
+          ),
+        where:
+          automation.last_run.kind === LAST_RUN_KIND.ran
+            ? `Last ran ${formatRelativePastAgo(automation.last_run.at)}`
+            : undefined
       };
     }
     case PREVIEW_KIND.memory: {

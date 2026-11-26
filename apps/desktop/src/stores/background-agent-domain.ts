@@ -1,3 +1,18 @@
+import type { RunActivity } from "@arden-hq/protocol/chat";
+import {
+  ACTIVITY_TEXT,
+  activeRunId,
+  nameText,
+  runIsActive,
+  SESSION_ACTIVITY,
+  SESSION_PARENT,
+  SESSION_PARENT_STEP,
+  SESSION_RUN,
+  spaceIdOf,
+  type ActivityText,
+  type SessionActivity,
+  type SessionRun
+} from "@arden-hq/protocol/sessions";
 import { isSystemRun } from "@arden-hq/protocol/views";
 import { isActiveAgentStatus, parseAgentStatus } from "@/domain/run/agentStatus";
 import {
@@ -144,48 +159,91 @@ function isEquivalentBackgroundAgent(prev: BackgroundAgent, next: BackgroundAgen
     prev.currentActivity?.sequence === next.currentActivity?.sequence &&
     prev.currentActivity?.run_id === next.currentActivity?.run_id &&
     prev.parentToolCallId === next.parentToolCallId &&
+    prev.parentStepToolCallId === next.parentStepToolCallId &&
     prev.parentRunId === next.parentRunId &&
     prev.createdAt === next.createdAt
   );
 }
 
+const activityText = (text: ActivityText): string | null =>
+  text.kind === ACTIVITY_TEXT.stated ? text.text : null;
+
+const stateText = (text: string | null): ActivityText =>
+  text === null ? { kind: ACTIVITY_TEXT.unstated } : { kind: ACTIVITY_TEXT.stated, text };
+
+export function sessionActivityOf(activity: RunActivity): SessionActivity {
+  return {
+    kind: SESSION_ACTIVITY.running,
+    run_id: activity.run_id,
+    sequence: activity.sequence,
+    purpose: stateText(activity.purpose),
+    run_purpose: stateText(activity.run_purpose),
+    operations: activity.operations.map((operation) => ({
+      id: operation.id,
+      text: stateText(operation.text)
+    }))
+  };
+}
+
+export function runActivityOf(activity: SessionActivity): RunActivity | null {
+  if (activity.kind !== SESSION_ACTIVITY.running) return null;
+  return {
+    run_id: activity.run_id,
+    sequence: activity.sequence,
+    description: null,
+    active_tool_call_ids: activity.operations.map((operation) => operation.id),
+    run_purpose: activityText(activity.run_purpose),
+    operations: activity.operations.map((operation) => ({
+      id: operation.id,
+      text: activityText(operation.text)
+    })),
+    purpose: activityText(activity.purpose)
+  };
+}
+
 export function backgroundAgentFromSession(session: SessionListItem): BackgroundAgent | null {
-  if (!isAgentSession(session) || !session.parent_session_id || isSystemRun(session)) return null;
+  const parent = session.parent;
+  if (
+    !isAgentSession(session) ||
+    parent.kind !== SESSION_PARENT.agent ||
+    isSystemRun(session.presentation)
+  )
+    return null;
   const createdAt = Date.parse(session.started_at);
   const updatedAt = Date.parse(session.last_activity);
   return {
     taskId: session.session_id,
-    activeRunId: session.active_run_id ?? null,
-    latestRunId: session.latest_run_id ?? session.active_run_id ?? null,
-    latestEventSequence: session.latest_event_seq ?? null,
-    currentActivity:
-      session.current_activity?.run_id === session.active_run_id && session.is_active
-        ? (session.current_activity ?? null)
-        : null,
-    spaceId: session.space_id ?? null,
-    agentRef: session.public_ref ?? null,
-    sessionId: session.parent_session_id,
+    activeRunId: activeRunId(session.run),
+    latestRunId: session.run.kind === SESSION_RUN.none ? null : session.run.run_id,
+    latestEventSequence: session.latest_event_seq,
+    currentActivity: runIsActive(session.run) ? runActivityOf(session.current_activity) : null,
+    spaceId: spaceIdOf(session.space),
+    agentRef: session.public_ref,
+    sessionId: parent.session_id,
     childSessionId: session.session_id,
-    command: session.name?.trim() || "Agent",
+    command: nameText(session.name)?.trim() || "Agent",
     status: backgroundAgentStatusFromSession(session),
-    parentToolCallId: session.parent_tool_call_id ?? null,
-    parentRunId: session.parent_run_id ?? null,
+    parentToolCallId: parent.tool_call_id,
+    parentStepToolCallId:
+      parent.step.kind === SESSION_PARENT_STEP.step ? parent.step.tool_call_id : null,
+    parentRunId: parent.run_id,
     createdAt: Number.isFinite(createdAt) ? createdAt : 0,
     updatedAt: Number.isFinite(updatedAt) ? updatedAt : 0
   };
 }
 
 function backgroundAgentStatusFromSession(session: SessionListItem): BackgroundAgentStatus {
-  const status = runStatusAgentStatus(session.run_status);
-  if (!session.is_active && status !== BACKGROUND_AGENT_STATUS.running) return status;
-  if ((session.pending_approvals_count ?? 0) > 0 || (session.pending_connections_count ?? 0) > 0) {
+  const status = runStatusAgentStatus(session.run);
+  if (!runIsActive(session.run) && status !== BACKGROUND_AGENT_STATUS.running) return status;
+  if (session.pending_approvals_count > 0 || session.pending_connections_count > 0) {
     return "waiting";
   }
   return "running";
 }
 
-function runStatusAgentStatus(status: SessionListItem["run_status"]): BackgroundAgentStatus {
-  switch (status) {
+function runStatusAgentStatus(run: SessionRun): BackgroundAgentStatus {
+  if (run.kind === SESSION_RUN.none) return "interrupted";
+  switch (run.status) {
     case RUNTIME_RUN_STATUS.pending:
     case RUNTIME_RUN_STATUS.running:
       return "running";
@@ -196,8 +254,6 @@ function runStatusAgentStatus(status: SessionListItem["run_status"]): Background
     case RUNTIME_RUN_STATUS.cancelled:
       return "cancelled";
     case RUNTIME_RUN_STATUS.interrupted:
-    case null:
-    case undefined:
       return "interrupted";
   }
 }

@@ -1,4 +1,9 @@
-import type { EmbeddingIndexStatus } from "@arden-hq/protocol/embeddings";
+import {
+  EMBEDDING_ETA,
+  EMBEDDING_MODEL_REF,
+  type EmbeddingIndexStatus,
+  type EmbeddingModelRef
+} from "@arden-hq/protocol/embeddings";
 import { SEARCH_ENDPOINT_MODEL_ID } from "@arden-hq/protocol/model-endpoints";
 import {
   EMBEDDING_INDEX_STATUS_PHASE,
@@ -29,6 +34,9 @@ export interface SearchView {
   readonly dimensions: ReadonlyMap<string, number>;
 }
 
+const modelOf = (ref: EmbeddingModelRef): string | undefined =>
+  ref.kind === EMBEDDING_MODEL_REF.model ? ref.modelId : undefined;
+
 export function searchView(status: EmbeddingIndexStatus): SearchView {
   const indexBytes = new Map(status.indexes.map((index) => [index.modelId, index.bytes] as const));
   const dimensions = new Map(
@@ -36,11 +44,10 @@ export function searchView(status: EmbeddingIndexStatus): SearchView {
   );
   const base = { indexBytes, dimensions, unavailable: undefined };
   switch (status.state) {
-    case EMBEDDING_INDEX_STATUS_STATE.idle: {
-      const kept = status.keptModelId ?? undefined;
+    case EMBEDDING_INDEX_STATUS_STATE.off: {
+      const kept = modelOf(status.kept);
       return {
         ...base,
-        unavailable: status.unavailableModelId ?? undefined,
         active: undefined,
         indexed: kept,
         reindex: undefined,
@@ -48,6 +55,16 @@ export function searchView(status: EmbeddingIndexStatus): SearchView {
         totalPages: undefined
       };
     }
+    case EMBEDDING_INDEX_STATUS_STATE.unavailable:
+      return {
+        ...base,
+        unavailable: status.modelId,
+        active: undefined,
+        indexed: undefined,
+        reindex: undefined,
+        keptOff: undefined,
+        totalPages: undefined
+      };
     case EMBEDDING_INDEX_STATUS_STATE.done:
       return {
         ...base,
@@ -61,8 +78,8 @@ export function searchView(status: EmbeddingIndexStatus): SearchView {
     case EMBEDDING_INDEX_STATUS_STATE.paused:
       return {
         ...base,
-        active: status.previousModelId ?? undefined,
-        indexed: status.previousModelId ?? undefined,
+        active: modelOf(status.previous),
+        indexed: modelOf(status.previous),
         reindex: {
           kind: status.state === EMBEDDING_INDEX_STATUS_STATE.indexing ? "run" : "pause",
           to: status.modelId,
@@ -71,13 +88,20 @@ export function searchView(status: EmbeddingIndexStatus): SearchView {
           loading:
             status.state === EMBEDDING_INDEX_STATUS_STATE.indexing &&
             status.phase === EMBEDDING_INDEX_STATUS_PHASE.loading,
-          etaSeconds: status.etaSeconds ?? undefined
+          etaSeconds:
+            status.state === EMBEDDING_INDEX_STATUS_STATE.indexing &&
+            status.eta.kind === EMBEDDING_ETA.estimated
+              ? status.eta.seconds
+              : undefined
         },
         keptOff: undefined,
         totalPages: status.totalPages
       };
     case EMBEDDING_INDEX_STATUS_STATE.failed: {
-      if (status.previousModelId === null && status.indexedPages >= status.totalPages)
+      if (
+        status.previous.kind === EMBEDDING_MODEL_REF.none &&
+        status.indexedPages >= status.totalPages
+      )
         return {
           ...base,
           active: status.modelId,
@@ -88,8 +112,8 @@ export function searchView(status: EmbeddingIndexStatus): SearchView {
         };
       return {
         ...base,
-        active: status.previousModelId ?? undefined,
-        indexed: status.previousModelId ?? undefined,
+        active: modelOf(status.previous),
+        indexed: modelOf(status.previous),
         reindex: {
           kind: "fail",
           to: status.modelId,

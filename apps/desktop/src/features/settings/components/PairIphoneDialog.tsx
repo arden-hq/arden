@@ -7,7 +7,9 @@ import {
   createRelayPairOfferApi,
   decideRelayPairApi,
   getRelayStatusApi,
+  RELAY_PAIR_REQUEST,
   type RelayPairOffer,
+  type RelayPairRequest,
   type RelayStatus
 } from "@/api/relay";
 import { Button } from "@/components/ui/Button";
@@ -24,7 +26,7 @@ const POLL_MS = 1_000;
 const REFRESH_BEFORE_MS = 30_000;
 const PAIRED_HOLD_MS = 1_400;
 
-type PairRequest = NonNullable<RelayStatus["pair_request"]>;
+type PairRequest = RelayPairRequest;
 
 export function PairIphoneDialog({
   open,
@@ -57,7 +59,8 @@ export function PairIphoneDialog({
     const status = await getRelayStatusApi().catch(() => undefined);
     if (status === undefined) return;
     onStatus(status);
-    const next = status.pair_request;
+    const next =
+      status.pair_request.kind === RELAY_PAIR_REQUEST.waiting ? status.pair_request : null;
     if (next === null && request !== null) setLeft(true);
     if (next !== null) setLeft(false);
     setRequest(next);

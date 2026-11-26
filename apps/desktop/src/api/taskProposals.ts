@@ -6,6 +6,7 @@ import {
   type ResolveTaskProposalResponse,
   type TaskProposalConflict,
   type TaskProposalReview,
+  type TaskProposalReviewStatus,
   type RecheckTaskProposalInput,
   type TaskProposal,
   type TaskProposalList,
@@ -18,6 +19,7 @@ export type {
   TaskProposal,
   TaskProposalConflict,
   TaskProposalReview,
+  TaskProposalReviewStatus,
   TaskProposalScope
 };
 
@@ -34,7 +36,7 @@ export function fetchTaskProposals(scope: TaskProposalScope): Promise<TaskPropos
   return apiDecoded(taskProposalRoutes.list(scope), taskProposalDecoders.list);
 }
 
-export function fetchTaskProposalReview(proposalId: string): Promise<TaskProposalReview | null> {
+export function fetchTaskProposalReview(proposalId: string): Promise<TaskProposalReviewStatus> {
   return apiDecoded(taskProposalRoutes.recheck(proposalId), taskProposalDecoders.reviewStatus);
 }
 

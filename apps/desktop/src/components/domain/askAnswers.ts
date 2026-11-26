@@ -1,24 +1,33 @@
 import { questionRecord, recordKey } from "@/domain/chat/continuity";
-import { answerSaid, answerWords, type RunQuestion as Question } from "@arden-hq/protocol/runs";
+import {
+  answerSaid,
+  answerWords,
+  OFFER_SAVED,
+  QUESTION_PART,
+  type RunQuestion as Question
+} from "@arden-hq/protocol/runs";
+import { resolutionOf } from "@/domain/run/runQuestion";
 import { savedPlace } from "@/lib/format/savedIn";
 import { RUN_QUESTION_ANSWER_KIND } from "@/lib/protocolValues/runs";
 
 export const OFFER_CLOSE = "Not now";
 
 export function answerText(question: Question): string {
-  const answer = question.resolution?.answer;
+  const answer = resolutionOf(question)?.answer;
   if (answer === undefined) return "Skipped";
-  const saved = question.permission_offer?.saved_in;
-  if (saved) return `Saved ${savedPlace(saved)}`;
+  const offer = question.permission_offer;
+  if (offer.kind === QUESTION_PART.present && offer.saved.kind === OFFER_SAVED.saved)
+    return `Saved ${savedPlace(offer.saved.place)}`;
   const said = answerSaid(question.content.choices, answer);
   if (said !== undefined) return answerWords(said);
   if (answer.kind === RUN_QUESTION_ANSWER_KIND.hold) return "Kept on hold";
-  return question.permission_offer === null ? "Skipped" : OFFER_CLOSE;
+  return question.permission_offer.kind === QUESTION_PART.none ? "Skipped" : OFFER_CLOSE;
 }
 
 export function chosenIds(question: Question): readonly string[] {
-  const answer = question.resolution?.answer;
-  switch (answer?.kind) {
+  const answer = resolutionOf(question)?.answer;
+  if (answer === undefined) return [];
+  switch (answer.kind) {
     case RUN_QUESTION_ANSWER_KIND.choice:
       return [answer.choice_id];
     case RUN_QUESTION_ANSWER_KIND.choices:
@@ -26,7 +35,6 @@ export function chosenIds(question: Question): readonly string[] {
     case RUN_QUESTION_ANSWER_KIND.text:
     case RUN_QUESTION_ANSWER_KIND.hold:
     case RUN_QUESTION_ANSWER_KIND.dismiss:
-    case undefined:
       return [];
   }
 }

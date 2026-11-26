@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { assertFreshThrowawayProfile } from "./ephemeral-profile.mjs";
 import { seedChats } from "./seed/chats.mjs";
 import { openEngine, openStores } from "./seed/engine.mjs";
-import { seedRecords } from "./seed/records.mjs";
+import { seedModelEndpoint, seedRecords } from "./seed/records.mjs";
 import { seedAutomations } from "./seed/settings.mjs";
 import { seedWorkspace } from "./seed/workspace.mjs";
 
@@ -30,9 +30,10 @@ async function seedAll(dataDir, modelUrl) {
   } finally {
     await engine.close();
   }
-  const stores = await openStores(databasePath);
+  const endpoint = seedModelEndpoint(modelUrl);
+  const stores = await openStores(databasePath, endpoint);
   await seedChats(stores, spaces);
-  await seedRecords(stores, automations, modelUrl);
+  await seedRecords(stores, automations, endpoint);
   return spaces;
 }
 

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { McpServer } from "@arden-hq/protocol/mcp";
+import { MCP_OAUTH_START, type McpServer } from "@arden-hq/protocol/mcp";
 import {
   createMcpServer,
   reconnectMcpServer,
@@ -129,8 +129,8 @@ export function ServerForm({
     await run(async () => {
       const result = await startMcpOAuth(server.name);
       await onSaved();
-      if (!result.authorizationUrl) return;
-      await openAuthorization(result.authorizationUrl);
+      if (result.status === MCP_OAUTH_START.pending)
+        await openAuthorization(result.authorizationUrl);
     });
   }
 

@@ -1,6 +1,13 @@
 import { SettingsRows } from "@/components/layout/SettingsRows";
 import { serverConfigRemote, serverModelsRemote } from "@/stores/server-lists";
-import type { ModelProvider, ModelRole } from "@arden-hq/protocol/models";
+import {
+  MODEL_SETTINGS_CHANGE,
+  MODEL_TARGET,
+  REASONING_TARGET,
+  type ModelProvider,
+  type ModelRole,
+  type ReasoningTarget
+} from "@arden-hq/protocol/models";
 import {
   fetchServerConfig,
   restoreModelScope,
@@ -28,6 +35,9 @@ const KIND_LABELS: Record<ModelRole, { title: string }> = {
   background: { title: "Background work model" },
   helper: { title: "Helper model" }
 };
+
+const reasoningTarget = (effort: string | null): ReasoningTarget =>
+  effort === null ? { kind: REASONING_TARGET.default } : { kind: REASONING_TARGET.effort, effort };
 
 const SETTINGS_MODEL_KINDS: ModelRole[] = ["background", "helper"];
 
@@ -123,15 +133,24 @@ export function ModelDefaults({
               onSelect={(model) => {
                 if (model === chatModel) return;
                 void commit("chat_model:model", () =>
-                  updateModelSettingsOptimistic({ chatModelId: model })
+                  updateModelSettingsOptimistic([
+                    {
+                      kind: MODEL_SETTINGS_CHANGE.chatModel,
+                      model: { kind: MODEL_TARGET.model, modelId: model }
+                    }
+                  ])
                 );
               }}
               onSetReasoning={(effort) => {
                 if (!chatModel) return;
                 void commit("chat_model:reasoning", () =>
-                  updateModelSettingsOptimistic({
-                    modelReasoning: { modelId: chatModel, effort }
-                  })
+                  updateModelSettingsOptimistic([
+                    {
+                      kind: MODEL_SETTINGS_CHANGE.modelReasoning,
+                      modelId: chatModel,
+                      reasoning: reasoningTarget(effort)
+                    }
+                  ])
                 );
               }}
             />
@@ -155,14 +174,24 @@ export function ModelDefaults({
                 onSelect={(model) => {
                   if (model === current) return;
                   void commit(`${kind}:model`, () =>
-                    updateModelSettingsOptimistic({ roles: { [kind]: { modelId: model } } })
+                    updateModelSettingsOptimistic([
+                      {
+                        kind: MODEL_SETTINGS_CHANGE.roleModel,
+                        role: kind,
+                        model: { kind: MODEL_TARGET.model, modelId: model }
+                      }
+                    ])
                   );
                 }}
                 onSetReasoning={(effort) => {
                   void commit(`${kind}:reasoning`, () =>
-                    updateModelSettingsOptimistic({
-                      roles: { [kind]: { reasoningEffort: effort } }
-                    })
+                    updateModelSettingsOptimistic([
+                      {
+                        kind: MODEL_SETTINGS_CHANGE.roleReasoning,
+                        role: kind,
+                        reasoning: reasoningTarget(effort)
+                      }
+                    ])
                   );
                 }}
               />

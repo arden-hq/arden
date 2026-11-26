@@ -3,7 +3,8 @@ import { Section } from "@/components/layout/Layout";
 import { useRef, useState } from "react";
 import { useScrollFade } from "@/components/ui/scrollFade";
 import { Skeleton } from "@/components/ui/Skeleton";
-import type { SpaceTask } from "@arden-hq/protocol/spaces/work";
+import { nameText, type SessionName } from "@arden-hq/protocol/sessions";
+import { HOME_CHAT, TASK_SPACE, type SpaceTask } from "@arden-hq/protocol/spaces/work";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useStore } from "@/stores";
@@ -28,7 +29,7 @@ export function TaskMoveChat({
 }): React.JSX.Element | null {
   const { busy: pending, error, run } = useMutationState();
   const mainId = useStore(selectMainSpaceId);
-  const spaceId = task.space_id ?? mainId;
+  const spaceId = task.space.kind === TASK_SPACE.space ? task.space.space_id : mainId;
   const move = async (sessionId: string) => {
     if (!mutable || pending) return;
     await run(
@@ -61,6 +62,9 @@ export function TaskMoveChat({
   );
 }
 
+const chatLabel = (session: { readonly name: SessionName }): string =>
+  nameText(session.name) || "Untitled Chat";
+
 function ChatPicker({
   task,
   pageKey,
@@ -80,10 +84,11 @@ function ChatPicker({
   const sessions = useStore((state) => state.sessions);
   const page = useSessionPage(pageKey, 11);
   const chats = sessions.filter(isListedChat);
+  const homeId = task.home_chat.kind === HOME_CHAT.chat ? task.home_chat.session_id : null;
   const available = chats.filter(
     (session) =>
-      session.session_id !== task.home_session_id &&
-      (session.name || "Untitled Chat").toLocaleLowerCase().includes(query.toLocaleLowerCase())
+      session.session_id !== homeId &&
+      chatLabel(session).toLocaleLowerCase().includes(query.toLocaleLowerCase())
   );
   return (
     <div className="task-peek__chat-picker">
@@ -106,7 +111,7 @@ function ChatPicker({
               disabled={disabled}
               onClick={() => onChoose(session.session_id)}
             >
-              {session.name || "Untitled Chat"}
+              {chatLabel(session)}
             </Button>
           </li>
         ))}

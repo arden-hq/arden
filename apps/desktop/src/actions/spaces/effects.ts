@@ -1,3 +1,7 @@
+import { spaceIdOf } from "@arden-hq/protocol/sessions";
+import { SPACE_CHANGE, SPACE_EXPECTED, SPACE_INSTRUCTIONS_INPUT } from "@arden-hq/protocol/spaces";
+import { pagePathOf } from "@/domain/space/spaceActions";
+import { sessionSpaceOf } from "@/api/sessions";
 import type { MenuEntry } from "@/lib/menu/model";
 import { createSpaceMemoryPage, updateSpaceSettings } from "@/actions/spaces/detail";
 import {
@@ -50,7 +54,7 @@ import { sessionById } from "@/stores/session-sets";
 function spaceNow(space: SpaceActionTarget): SpaceActionTarget {
   const row = getState().spaces.overview?.spaces.find((live) => live.key === space.key);
   if (!row) return space;
-  return { ...space, title: row.title, page_path: row.page_path };
+  return { ...space, title: row.title, page_path: pagePathOf(row.page) };
 }
 
 export async function performSpaceAction(
@@ -64,7 +68,8 @@ export async function performSpaceAction(
       return;
     case SPACE_ACTION_ID.openMemory: {
       if (!space.page_path) await createSpaceMemoryPage(space.key);
-      const path = space.page_path ?? getState().spaces.recordsById[space.key]?.page_path;
+      const recorded = getState().spaces.recordsById[space.key];
+      const path = space.page_path ?? (recorded === undefined ? null : pagePathOf(recorded.page));
       if (!path) throw new Error("Memory page was not returned");
       await navigateToMemory(path);
       return;
@@ -99,7 +104,11 @@ export async function askToRenameSpace(target: SpaceActionTarget): Promise<void>
     initial: space.title,
     confirmLabel: "Rename"
   });
-  if (next !== null) await updateSpaceSettings(space.key, { name: next });
+  if (next !== null)
+    await updateSpaceSettings(space.key, {
+      expected: { kind: SPACE_EXPECTED.latest },
+      changes: [{ kind: SPACE_CHANGE.name, name: next }]
+    });
 }
 
 export function spaceMenuEntries(
@@ -176,7 +185,10 @@ async function createSession(spaceId?: string | null): Promise<void> {
 
 export async function createSpace(): Promise<Space> {
   const s = getState();
-  const space = await createSpaceApi({ name: "New Space" });
+  const space = await createSpaceApi({
+    name: "New Space",
+    instructions: { kind: SPACE_INSTRUCTIONS_INPUT.unwritten }
+  });
   s.upsertSpaceRecord(space);
   await createSession(space.space_id);
   await fetchSpacesOverview();
@@ -266,17 +278,18 @@ export async function restoreArchivedSpaces(spaceIds: ReadonlyArray<string>): Pr
 
 export async function moveSessionToSpace(sessionId: string, spaceId: string): Promise<void> {
   const s = getState();
-  const from = sessionById(s.sessions, sessionId)?.space_id ?? null;
+  const moving = sessionById(s.sessions, sessionId);
+  const from = moving === undefined ? null : spaceIdOf(moving.space);
   s.setSessions(
     s.sessions.map((session) =>
-      session.session_id === sessionId ? { ...session, space_id: spaceId } : session
+      session.session_id === sessionId ? { ...session, space: sessionSpaceOf(spaceId) } : session
     )
   );
   if (s.currentSessionId === sessionId && s.spaces.openSpaceKey !== spaceId) {
     s.openSpace(spaceId);
   }
   try {
-    await moveSessionToSpaceApi(sessionId, spaceId);
+    await moveSessionToSpaceApi(sessionId, sessionSpaceOf(spaceId));
     const spaceName = getState().spaces.recordsById[spaceId]?.name ?? "the Space";
     showNotice({
       title: `Filed under ${spaceName}`,

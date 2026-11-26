@@ -65,9 +65,10 @@ function cursorUpdate({ bounds, scale, pointer, label }) {
  *   WebContentsView: typeof import("electron").WebContentsView,
  *   views: OverlayHost,
  *   onUserInput?: (tabRef: string) => void,
+ *   driveCapture?: ReturnType<typeof import("./drive-cursor-capture.cjs").driveCursorCaptureFor> | undefined,
  * }} options
  */
-function createCursorOverlay({ WebContentsView, views, onUserInput = () => {} }) {
+function createCursorOverlay({ WebContentsView, views, onUserInput = () => {}, driveCapture }) {
   /** @type {import("electron").WebContentsView | null} */
   let view = null;
   let ready = false;
@@ -80,12 +81,16 @@ function createCursorOverlay({ WebContentsView, views, onUserInput = () => {} })
   /** @type {{ x: number, y: number, width: number, height: number } | null} */
   let placed = null;
   let sent = "";
+  /** @type {{ tabRef: string, label: string } | null} */
+  let renderedTarget = null;
 
   /** @param {string} call */
   const run = (call) => {
     const contents = view?.webContents;
     if (!contents || contents.isDestroyed()) return;
-    void contents.executeJavaScript(call).catch(() => undefined);
+    const result = contents.executeJavaScript(call);
+    void result.catch(() => undefined);
+    return result;
   };
 
   function ensure() {
@@ -124,6 +129,7 @@ function createCursorOverlay({ WebContentsView, views, onUserInput = () => {} })
         if (view !== created || created.webContents.isDestroyed()) return;
         ready = true;
         pushTheme();
+        if (driveCapture) void driveCapture.ready().catch(() => undefined);
         if (latest) push();
       })
       .catch(() => undefined);
@@ -157,13 +163,36 @@ function createCursorOverlay({ WebContentsView, views, onUserInput = () => {} })
     if (ready) {
       const call = `window.arden.update(${JSON.stringify({ ...update, place: fresh })})`;
       const key = JSON.stringify(update);
-      if (fresh || key !== sent) run(call);
+      if (fresh || key !== sent) {
+        const painted = run(call);
+        if (driveCapture && painted) {
+          const capturedView = view;
+          const { tabRef } = latest;
+          const { label } = update;
+          renderedTarget = { tabRef, label };
+          void driveCapture
+            .record(
+              capturedView.webContents,
+              label,
+              tabRef,
+              painted,
+              () =>
+                view === capturedView &&
+                renderedTarget?.tabRef === tabRef &&
+                renderedTarget.label === label
+            )
+            .catch(() => undefined);
+        }
+      }
       sent = key;
       fresh = false;
     }
   }
 
   return {
+    prepareForDrive() {
+      if (driveCapture) ensure();
+    },
     /** @param {unknown} next */
     setTheme(next) {
       const parsed = parseCursorTheme(next);

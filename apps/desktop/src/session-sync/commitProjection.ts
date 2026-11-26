@@ -1,4 +1,4 @@
-import type { ServerEvent } from "@arden-hq/protocol";
+import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 import type { SessionDocumentContent } from "@/session-sync/documentTypes";
 import { type SessionUiCursor } from "@/session-sync/uiProjection";
 import type { SessionSyncState } from "@/session-sync/stateMachineTypes";
@@ -12,7 +12,7 @@ import {
 } from "@/stores/transcript-commit";
 import { applyOpenedTurns, overlayLocalRows } from "@/stores/local-transcript";
 
-export type RendererSyncState = SessionSyncState<SessionDocumentContent, ServerEvent>;
+export type RendererSyncState = SessionSyncState<SessionDocumentContent, FramedChatProjectionEvent>;
 
 function projectedActiveActivityId(
   changes: ReturnType<SessionUiCursor["takeChanges"]>,

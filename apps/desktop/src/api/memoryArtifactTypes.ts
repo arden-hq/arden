@@ -1,4 +1,4 @@
-import { type WikiPageChat, type WikiRestoreSide } from "@/api/wiki";
+import { type WikiDiffBase, type WikiPageChat, type WikiRestoreSide } from "@/api/wiki";
 import { type Frontmatter } from "@/lib/markdown/frontmatter";
 
 export const PAGE_EDIT_EVENT_DIFF_KIND = { inline: "inline", revision: "revision" } as const;
@@ -24,7 +24,7 @@ export interface PageEditEvent {
     | {
         kind: typeof PAGE_EDIT_EVENT_DIFF_KIND.revision;
         pageId: string;
-        base: string | null;
+        base: WikiDiffBase;
         target: string;
         addedLines: number;
         removedLines: number;

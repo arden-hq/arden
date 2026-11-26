@@ -1,4 +1,4 @@
-import type { ServerEvent } from "@arden-hq/protocol";
+import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 import { nextReadingRunId } from "@/lib/readingMessage";
 import { isForegroundRunStatus, isTerminalRunStatus } from "@arden-hq/protocol/runs";
 import { type ApprovalState } from "@/stores/activity-types";
@@ -110,7 +110,10 @@ export function reduceRunThinking(
   };
 }
 
-export function reduceReadingMessage(state: State, event: ServerEvent): RunLifecyclePatch {
+export function reduceReadingMessage(
+  state: State,
+  event: FramedChatProjectionEvent
+): RunLifecyclePatch {
   const inputTakenRunId =
     nextReadingRunId({
       current: state.inputTakenRunId ?? undefined,

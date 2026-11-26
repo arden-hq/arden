@@ -1,3 +1,10 @@
+import {
+  BRANCH_REQUEST,
+  PARENT_MESSAGE,
+  REVERT_TO,
+  SESSION_NAME,
+  SESSION_TARGET
+} from "@arden-hq/protocol/sessions";
 import { compactCount, countOf, quoted } from "@arden-hq/std/count";
 import { compactSessionApi } from "@/api/core";
 import { branchSessionApi, clearSessionApi, revertSessionApi } from "@/api/sessions";
@@ -97,7 +104,7 @@ export async function runBuiltinCommand(name: string, args: string): Promise<voi
     case BUILTIN_COMMAND_NAME.clear: {
       if (!s.currentSessionId) return;
       try {
-        await clearSessionApi(s.currentSessionId);
+        await clearSessionApi({ kind: SESSION_TARGET.session, session_id: s.currentSessionId });
         if (ownsView()) {
           s.clearLocalTranscript();
           s.setHistory([]);
@@ -132,7 +139,10 @@ export async function runBuiltinCommand(name: string, args: string): Promise<voi
       const n = parseInt(args, 10);
       const turns = Number.isFinite(n) && n > 0 ? n : 1;
       try {
-        await revertSessionApi(s.currentSessionId, { turns });
+        await revertSessionApi({
+          target: { kind: SESSION_TARGET.session, session_id: s.currentSessionId },
+          to: { kind: REVERT_TO.turns, turns }
+        });
         refreshSessionSync({ sessionId: s.currentSessionId });
         status(`Reverted ${countOf(turns, "turn")}.`);
       } catch (error) {
@@ -159,7 +169,13 @@ export async function runBuiltinCommand(name: string, args: string): Promise<voi
       if (!s.currentSessionId) return;
       const name = args.trim();
       try {
-        const branched = await branchSessionApi(s.currentSessionId, name ? { name } : {});
+        const branched = await branchSessionApi(s.currentSessionId, {
+          request: { kind: BRANCH_REQUEST.keyed, request_id: crypto.randomUUID() },
+          share_resources: false,
+          disposition: "retained",
+          name: name ? { kind: SESSION_NAME.named, name } : { kind: SESSION_NAME.unnamed },
+          up_to: { kind: PARENT_MESSAGE.whole }
+        });
         await refreshSessions();
         if (ownsView()) await switchSession(branched.session_id);
       } catch (error) {

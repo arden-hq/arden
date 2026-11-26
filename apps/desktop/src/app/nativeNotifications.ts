@@ -1,4 +1,5 @@
-import type { AutomationEvent, RecordToldEvent } from "@arden-hq/protocol";
+import { LINK } from "@/lib/protocolValues/misc";
+import type { AutomationEvent, RecordTold } from "@/api/automationEvents";
 import { stripCitationMarkers } from "@arden-hq/protocol/chat";
 import {
   noticeLedger,
@@ -69,14 +70,14 @@ function lookup() {
   });
 }
 
-function wording(event: RecordToldEvent): { title: string; body: string } | undefined {
+function wording(event: RecordTold): { title: string; body: string } | undefined {
   const name = inlineLabel(event.title);
   switch (event.status) {
     case RECORD_TOLD_STATUS.finished:
     case RECORD_TOLD_STATUS.done:
-      if (event.automation_id != null)
+      if (event.automation.kind === LINK.automation)
         return { title: `${name || "An automation"} finished`, body: "Open to see what it did." };
-      if (event.item_id != null) return { title: "Task done", body: name };
+      if (event.task.kind === LINK.task) return { title: "Task done", body: name };
       return { title: name || "Arden replied", body: "Arden finished and replied." };
     case RECORD_TOLD_STATUS.failed:
       return { title: `${name || "A run"} failed`, body: inlineLabel(firstLine(event.text)) };
@@ -96,16 +97,15 @@ function wording(event: RecordToldEvent): { title: string; body: string } | unde
   }
 }
 
-function openRecorded(event: RecordToldEvent): void {
-  const sessionId = event.chat_session_id;
-  if (event.item_id != null) openTaskPeek(event.item_id);
-  else if (sessionId != null) void navigateToSession(sessionId);
-  else if (event.automation_id != null)
-    void navigateToAutomationTarget(event.automation_id, { run: "latest" });
+function openRecorded(event: RecordTold): void {
+  if (event.task.kind === LINK.task) openTaskPeek(event.task.item_id);
+  else if (event.chat.kind === LINK.chat) void navigateToSession(event.chat.session_id);
+  else if (event.automation.kind === LINK.automation)
+    void navigateToAutomationTarget(event.automation.automation_id, { run: "latest" });
 }
 
 function noteEvent(event: AutomationEvent): void {
-  if (event.type !== AUTOMATION_EVENT_TYPE_2.recordTold || event.replay === true) return;
+  if (event.type !== AUTOMATION_EVENT_TYPE_2.recordTold || event.replay) return;
   const said = wording(event);
   if (said !== undefined)
     notify(noticeOfEvent(event), said.title, said.body, () => openRecorded(event));

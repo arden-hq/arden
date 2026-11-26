@@ -2,12 +2,17 @@ import { SettingsRows, SettingsValue } from "@/components/layout/SettingsRows";
 import { upperFirst } from "@arden-hq/std/text";
 import type { JSX } from "react";
 import type { PlanWindow } from "@arden-hq/protocol/runs";
-import { effectiveBackgroundLimit } from "@arden-hq/protocol/settings";
+import {
+  effectiveBackgroundLimit,
+  KEEP_GOING,
+  LIMIT_SETTINGS_CHANGE
+} from "@arden-hq/protocol/settings";
 import { Button } from "@/components/ui/Button";
 import { Meter, MeterField } from "@/components/ui/Meter";
 import { Slider } from "@/components/ui/Slider";
 import { useTimeTicker } from "@/hooks/useTimeTicker";
-import { creditBalance, resetPhrase, windowName } from "@/lib/planLimits";
+import { creditBalance, planStop, resetPhrase, stopPercent, windowName } from "@/lib/planLimits";
+import { PLAN_LIMIT_REACHED, PLAN_NAME } from "@arden-hq/protocol/runs";
 import { editPlanLimits, updatePlanLimits, usePlanLimitsStore } from "@/stores/plan-limits";
 import { Section } from "@/components/layout/Layout";
 import { SettingsSettingRow } from "@/features/settings/components/SettingsPage";
@@ -28,7 +33,8 @@ const stopName = (stop: number | null, never: string): string =>
 
 function WindowRow({ window, now }: { window: PlanWindow; now: number }): JSX.Element {
   const used = Math.min(100, Math.round(window.used_percent));
-  const reach = window.pace.reaches_limit_at;
+  const reach =
+    window.pace.reaches_limit.kind === PLAN_LIMIT_REACHED.at ? window.pace.reaches_limit.at : null;
   return (
     <SettingsSettingRow
       title={`${upperFirst(windowName(window))} limit`}
@@ -69,17 +75,22 @@ export function PlanLimitsSection(): JSX.Element | null {
   const settings = usePlanLimitsStore((state) => state.settings);
   const now = useTimeTicker(60_000);
   if (settings === null) return null;
-  const arden = settings.ardenLimitPercent;
-  const background = effectiveBackgroundLimit(settings);
-  const follows = background !== settings.backgroundLimitPercent;
+  const arden = stopPercent(settings.ardenLimit);
+  const background = stopPercent(effectiveBackgroundLimit(settings));
+  const ownBackground = stopPercent(settings.backgroundLimit);
+  const follows = background !== ownBackground;
   const keepGoing =
-    settings.keepGoingUntil !== null && Date.parse(settings.keepGoingUntil) > now
-      ? settings.keepGoingUntil
+    settings.keepGoing.kind === KEEP_GOING.until && Date.parse(settings.keepGoing.until) > now
+      ? settings.keepGoing.until
       : null;
   return (
     <Section
       label="Plan and credits"
-      meta={plan?.plan ? `ChatGPT ${upperFirst(plan.plan)} through Codex` : undefined}
+      meta={
+        plan?.plan.kind === PLAN_NAME.named
+          ? `ChatGPT ${upperFirst(plan.plan.name)} through Codex`
+          : undefined
+      }
     >
       <SettingsRows>
         {plan === undefined ? (
@@ -92,11 +103,7 @@ export function PlanLimitsSection(): JSX.Element | null {
         {plan !== undefined && (
           <SettingsSettingRow
             title="Codex credits"
-            control={
-              <SettingsValue>
-                {plan.credits === null ? "Not reported" : creditBalance(plan.credits)}
-              </SettingsValue>
-            }
+            control={<SettingsValue>{creditBalance(plan.credits)}</SettingsValue>}
           />
         )}
         {keepGoing !== null && arden !== null && (
@@ -107,7 +114,11 @@ export function PlanLimitsSection(): JSX.Element | null {
               <Button
                 size="sm"
                 variant="quiet"
-                onClick={() => void updatePlanLimits({ keepGoingUntil: null })}
+                onClick={() =>
+                  void updatePlanLimits([
+                    { kind: LIMIT_SETTINGS_CHANGE.keepGoing, value: { kind: KEEP_GOING.off } }
+                  ])
+                }
               >
                 Stop at {arden}%
               </Button>
@@ -123,7 +134,7 @@ export function PlanLimitsSection(): JSX.Element | null {
               stops={ARDEN_STOPS.map((stop) => stopName(stop, "Never stop"))}
               onChange={(index) => {
                 const stop = ARDEN_STOPS[index];
-                if (stop !== undefined) editPlanLimits({ ardenLimitPercent: stop });
+                if (stop !== undefined) editPlanLimits({ ardenLimit: planStop(stop) });
               }}
             />
           }
@@ -134,11 +145,11 @@ export function PlanLimitsSection(): JSX.Element | null {
           control={
             <Slider
               label="Background work pauses at"
-              value={stopIndex(settings.backgroundLimitPercent, BACKGROUND_STOPS)}
+              value={stopIndex(ownBackground, BACKGROUND_STOPS)}
               stops={BACKGROUND_STOPS.map((stop) => stopName(stop, "Never pause"))}
               onChange={(index) => {
                 const stop = BACKGROUND_STOPS[index];
-                if (stop !== undefined) editPlanLimits({ backgroundLimitPercent: stop });
+                if (stop !== undefined) editPlanLimits({ backgroundLimit: planStop(stop) });
               }}
             />
           }

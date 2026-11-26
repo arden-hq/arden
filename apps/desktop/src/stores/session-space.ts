@@ -1,3 +1,5 @@
+import { spaceIdOf } from "@arden-hq/protocol/sessions";
+import { conversationSessionIdOf } from "@/api/spaces";
 import type { SpaceKind } from "@arden-hq/protocol/spaces";
 import type { State } from "@/stores/types";
 import { selectViewedSessionId, sessionById } from "@/stores/session-sets";
@@ -11,7 +13,7 @@ export function selectSessionSpaceKey(
 ): string | null | undefined {
   if (sessionId === null) return undefined;
   const session = sessionById(state.sessions, sessionId);
-  if (session) return session.space_id ?? null;
+  if (session) return spaceIdOf(session.space);
   return Object.values(state.backgroundAgents.rows).find(
     (agent) => agent.childSessionId === sessionId
   )?.spaceId;
@@ -42,7 +44,7 @@ export function selectAtMainChat(
   const mainId = selectMainSpaceId(state);
   return (
     mainId !== null &&
-    selectAtSpaceHome(state, mainId, state.spaces.detailByKey[mainId]?.conversation_session_id)
+    selectAtSpaceHome(state, mainId, conversationSessionIdOf(state.spaces.detailByKey[mainId]))
   );
 }
 

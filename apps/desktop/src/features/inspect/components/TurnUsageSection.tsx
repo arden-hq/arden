@@ -10,7 +10,7 @@ import { LogRow } from "@/components/layout/LogRow";
 import { CodeWell } from "@/components/ui/CodeWell";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { InlineError } from "@/components/ui/InlineError";
-import type { RunEvent } from "@arden-hq/protocol/runs";
+import { RUN_TRACE, type RunEvent } from "@arden-hq/protocol/runs";
 import { fetchRunEvents } from "@/api/runs";
 import { getSessionUsageApi } from "@/api/usage";
 import { Button } from "@/components/ui/Button";
@@ -339,12 +339,12 @@ function RunEvents({ runId, startedAt }: { runId: string; startedAt: string }) {
       {(first.error !== null || moreError !== null) && (
         <InlineError>{moreError ?? first.error?.message}</InlineError>
       )}
-      {page !== undefined && page.trace_removed_at !== null && (
+      {page !== undefined && page.trace.kind === RUN_TRACE.removed && (
         <Text size="meta" tone="soft">
           This run&apos;s events were removed.
         </Text>
       )}
-      {page !== undefined && page.trace_removed_at === null && rows.length === 0 && (
+      {page !== undefined && page.trace.kind === RUN_TRACE.kept && rows.length === 0 && (
         <Text size="meta" tone="soft">
           This run has no events.
         </Text>

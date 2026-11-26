@@ -13,6 +13,7 @@ import type {
   SystemAutomationSettings
 } from "@arden-hq/protocol/automations";
 import { AUTOMATION_RUN_STATUS, AUTOMATION_WAITING_ON } from "@/lib/protocolValues/automations";
+import { runChatRunId, runChatSessionId, runEndedAt } from "@/features/automations/lib/runFacts";
 import { LEDGER_ENTRY_KIND } from "@/features/automations/lib/skippedRuns";
 
 export function groupLabel(automation: Automation | null): string {
@@ -38,7 +39,8 @@ export function runMenuEntries({
   onOpenResult: ((run: AutomationRun, runTitle: string) => void) | undefined;
   onStopFailed: (error: unknown) => void;
 }): MenuEntry[] {
-  const sessionId = menuRun.chat_session_id;
+  const sessionId = runChatSessionId(menuRun);
+  const chatRunId = runChatRunId(menuRun);
   const publicRef =
     sessionId === null ? null : (sessionById(sessions, sessionId)?.public_ref ?? null);
   return [
@@ -54,7 +56,7 @@ export function runMenuEntries({
           copyLinkEntry({ kind: "session", session_ref: publicRef })
         ]
       : []),
-    ...(menuRun.status === AUTOMATION_RUN_STATUS.running && (menuRun.chat_run_id || sessionId)
+    ...(menuRun.status === AUTOMATION_RUN_STATUS.running && (chatRunId || sessionId)
       ? [
           { id: "divider:stop", type: "separator" as const },
           {
@@ -62,7 +64,7 @@ export function runMenuEntries({
             label: "Stop",
             disabled: !mutable,
             run: () => {
-              cancelRun(menuRun.chat_run_id, sessionId).catch(onStopFailed);
+              cancelRun(chatRunId, sessionId).catch(onStopFailed);
             }
           }
         ]
@@ -98,7 +100,7 @@ export function ledgerKeyOf({
       .map((entry) =>
         entry.kind === LEDGER_ENTRY_KIND.skips
           ? `${entry.key}:${entry.runs.length}`
-          : `run:${entry.run.id}:${entry.run.status}:${entry.run.ended_at ?? ""}`
+          : `run:${entry.run.id}:${entry.run.status}:${runEndedAt(entry.run) ?? ""}`
       )
       .join("|") || "empty"
   );
@@ -108,8 +110,9 @@ export function stopTargetOf(
   liveRun: AutomationRun | null,
   executionSessionId: string | null | undefined
 ): { runId: string; sessionId: null } | { runId: null; sessionId: string } | null {
-  if (liveRun?.chat_run_id) return { runId: liveRun.chat_run_id, sessionId: null };
-  const sessionId = liveRun?.chat_session_id ?? executionSessionId;
+  const liveRunId = liveRun === null ? null : runChatRunId(liveRun);
+  if (liveRunId) return { runId: liveRunId, sessionId: null };
+  const sessionId = (liveRun === null ? null : runChatSessionId(liveRun)) ?? executionSessionId;
   return sessionId ? { runId: null, sessionId } : null;
 }
 

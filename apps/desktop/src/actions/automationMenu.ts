@@ -1,5 +1,7 @@
 import type { MenuAction, MenuEntry } from "@/lib/menu/model";
 import type { Automation } from "@/api/types";
+import { AUTOMATION_KIND } from "@/domain/automation/automationKinds";
+import { manualRunAllowed } from "@/domain/automation/automationFacts";
 import { askArden } from "@/actions/navigation";
 import type { AutomationQuestion } from "@/domain/work/askArden";
 import { copyLinkEntry } from "@/lib/menu/menuEntries";
@@ -40,7 +42,7 @@ export function automationMenuEntries({
   const ref = automation.automation_ref ?? null;
   return [
     ...(handlers.open ? [{ id: "open", label: "Open", run: handlers.open }] : []),
-    ...(channelSessionId !== null && automation.system === null
+    ...(channelSessionId !== null && automation.kind === AUTOMATION_KIND.user
       ? [
           {
             id: "open-channel",
@@ -110,7 +112,7 @@ function runEntries(
   }
 ): MenuEntry[] {
   if (gates.stoppable) return [{ id: "stop", label: "Stop", run: gates.handlers.stop }];
-  if (!automation.manual_run) return [];
+  if (!manualRunAllowed(automation)) return [];
   return [
     {
       id: "run-now",

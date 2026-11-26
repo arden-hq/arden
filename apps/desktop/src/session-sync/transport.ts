@@ -4,7 +4,7 @@ import {
   type DesktopStreamFailure,
   DESKTOP_STREAM_FAILURE_KIND
 } from "@/lib/desktop/serviceLifecycle";
-import type { ServerEvent } from "@arden-hq/protocol";
+import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 import type { SessionDocumentContent } from "@/session-sync/documentTypes";
 import {
   decodeSessionSyncProtocolFrame,
@@ -69,7 +69,7 @@ export function createDesktopSessionSyncTransport({
   onError = () => {}
 }: DesktopSessionSyncTransportOptions): SessionSyncTransportAdapter<
   SessionDocumentContent,
-  ServerEvent,
+  FramedChatProjectionEvent,
   DesktopSessionSyncConnection
 > {
   let unsentDisconnects: Promise<void> | undefined;
@@ -121,7 +121,7 @@ function openDesktopSessionSyncConnection({
 }: {
   events: DesktopSessionSyncEventsBridge;
   onError: (error: Error) => void;
-  options: SessionSyncTransportOpenOptions<SessionDocumentContent, ServerEvent>;
+  options: SessionSyncTransportOpenOptions<SessionDocumentContent, FramedChatProjectionEvent>;
   unsentDisconnects: Promise<void> | undefined;
   disconnect: (connectionId: string) => Promise<void>;
   disconnectWhenKnown: (connecting: Promise<string>) => Promise<void>;

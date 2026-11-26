@@ -1,8 +1,14 @@
-import { decodeServerEvent, type AutomationEvent, type ServerEvent } from "@arden-hq/protocol";
+import {
+  decodeServerEvent,
+  type AutomationEvent as AutomationEventBody,
+  type ServerEvent
+} from "@arden-hq/protocol";
 
-export type { AutomationEvent };
+export type AutomationEvent = Extract<ServerEvent, { readonly type: AutomationEventBody["type"] }>;
 
-const AUTOMATION_EVENT_TYPES: Record<AutomationEvent["type"], true> = {
+export type RecordTold = Extract<AutomationEvent, { readonly type: "record_told" }>;
+
+const AUTOMATION_EVENT_TYPES: Record<AutomationEventBody["type"], true> = {
   automation_progress: true,
   automation_finished: true,
   record_told: true,

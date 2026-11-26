@@ -1,3 +1,4 @@
+import { LOCAL_MODELS_FREE_SPACE } from "@arden-hq/protocol/local-models";
 import "@/components/ui/setting-text.css";
 import { useState } from "react";
 import type { LocalModelInfo } from "@arden-hq/protocol/local-models";
@@ -23,7 +24,10 @@ export function ModelsStep(): React.JSX.Element {
   const status = state.kind === LOAD_PHASE.ready ? state.value : undefined;
   const search = status?.models.find((model) => model.kind === LOCAL_MODEL_INFO_KIND.embedding);
   const decision = status?.models.find((model) => model.kind === LOCAL_MODEL_INFO_KIND.decision);
-  const freeBytes = status?.freeBytes ?? undefined;
+  const freeBytes =
+    status?.freeSpace.kind === LOCAL_MODELS_FREE_SPACE.measured
+      ? status.freeSpace.bytes
+      : undefined;
   const lowSpace =
     decision !== undefined && freeBytes !== undefined && freeBytes < decision.totalBytes;
   const picked = [

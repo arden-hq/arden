@@ -278,9 +278,16 @@ function surfaceArgument(name) {
   return `${SURFACE_ARGUMENT}${JSON.stringify({ name, flat: surface.flat, domains })}`;
 }
 
-/** @type {import("./ipc-contract-types.cjs").DefineHandlers} */
-const defineHandlers = (ipcMain, domain, handlers, trust) => {
-  /** @typedef {import("electron").IpcMainInvokeEvent | import("electron").IpcMainEvent} IpcEvent */
+/**
+ * @template {import("./ipc-contract-types.cjs").Domain} Domain
+ * @template InvokeEvent, SendEvent
+ * @param {import("./ipc-contract-types.cjs").IpcHandlerRegistry<InvokeEvent, SendEvent>} ipcMain
+ * @param {Domain} domain
+ * @param {import("./ipc-contract-types.cjs").HandlersOf<Domain, NoInfer<InvokeEvent>, NoInfer<SendEvent>>} handlers
+ * @param {import("./ipc-contract-types.cjs").TrustPolicies<Domain, NoInfer<InvokeEvent | SendEvent>>} trust
+ */
+function defineHandlers(ipcMain, domain, handlers, trust) {
+  /** @typedef {InvokeEvent | SendEvent} IpcEvent */
   const byMethod =
     /** @type {Readonly<Record<string, (event: IpcEvent, ...args: unknown[]) => unknown>>} */ (
       handlers
@@ -317,7 +324,7 @@ const defineHandlers = (ipcMain, domain, handlers, trust) => {
       });
       return () => ipcMain.removeHandler(spec.channel);
     }
-    /** @type {(event: import("electron").IpcMainEvent, ...args: unknown[]) => void} */
+    /** @type {(event: SendEvent, ...args: unknown[]) => void} */
     const listener = (event, ...args) => {
       try {
         admit(event);
@@ -332,7 +339,7 @@ const defineHandlers = (ipcMain, domain, handlers, trust) => {
   return () => {
     for (const remove of removals) remove();
   };
-};
+}
 
 /** @param {(event: import("electron").IpcMainInvokeEvent) => boolean} isTrustedSender */
 const mainFrameTrust = (isTrustedSender) => ({

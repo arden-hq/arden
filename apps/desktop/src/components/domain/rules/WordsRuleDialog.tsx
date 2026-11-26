@@ -1,3 +1,4 @@
+import { WORDS_RULE_REPLACES } from "@arden-hq/protocol/permissions";
 import { useState, type FormEvent } from "react";
 import { useMutationState } from "@/hooks/useMutationState";
 import type {
@@ -50,7 +51,10 @@ export function WordsRuleDialog({
           text: text.trim(),
           decision: compiled.decision,
           rules: compiled.rules.map(({ decision, subject }) => ({ decision, subject })),
-          ...(replaces === undefined ? {} : { replaces })
+          replaces:
+            replaces === undefined
+              ? { kind: WORDS_RULE_REPLACES.nothing }
+              : { kind: WORDS_RULE_REPLACES.rule, rule_id: replaces }
         });
         onSaved(next);
         onClose();

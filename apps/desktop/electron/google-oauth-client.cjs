@@ -14,9 +14,9 @@ const GOOGLE_CLIENT_CONFIGURED_STATUS = Object.freeze({
   blocked: "blocked"
 });
 
-/** @typedef {import("@arden-hq/protocol/google").GoogleOAuthClient} GoogleOAuthClient */
+/** @typedef {{ clientId: string, clientSecret?: string }} GoogleOAuthClientSeed */
 
-/** @param {unknown} value @returns {Readonly<GoogleOAuthClient> | null} */
+/** @param {unknown} value @returns {Readonly<GoogleOAuthClientSeed> | null} */
 function decodeGoogleOAuthClient(value) {
   if (!isRecord(value) || Array.isArray(value)) {
     throw new TypeError("Google OAuth client resource must be an object");

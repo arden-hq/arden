@@ -6,7 +6,14 @@ import {
   type InteractionOutcome,
   type InteractionSender
 } from "@arden-hq/protocol/chat";
-import { isCommandArrival, isInternalWorkMessage, isSenderArrival } from "@arden-hq/protocol/views";
+import {
+  CHAT_ORIGIN,
+  isCommandArrival,
+  isInternalWorkMessage,
+  isSenderArrival,
+  WORK_MESSAGE_SENDER
+} from "@arden-hq/protocol/views";
+import { ACTOR_NAME, INTERACTION_PREVIEW, SENDER_CAUSE } from "@arden-hq/protocol/chat";
 import { endKindOf, isQuietEnd } from "@arden-hq/protocol/runs";
 import type { UiMessage } from "@/stores/message-types";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
@@ -73,12 +80,17 @@ export function isInternalWork(message: UiMessage | undefined): boolean {
   if (message?.role !== UI_ROLE.user || message.sender === null) return false;
   return isInternalWorkMessage({
     role: ROLE.interaction,
-    sender: message.sender,
-    communication: message.communication ?? undefined,
-    update: message.update ?? undefined,
-    agentResult: message.agentResult ?? undefined,
-    fromChat: message.fromChat ?? undefined,
-    forwardedFrom: message.forwardedFrom ?? undefined
+    forwarded: message.forwardedFrom !== null,
+    carriesWork:
+      message.communication !== null || message.update !== null || message.agentResult !== null,
+    sender: {
+      kind: WORK_MESSAGE_SENDER.attributed,
+      sender: message.sender,
+      origin:
+        message.fromChat === null
+          ? { kind: CHAT_ORIGIN.direct }
+          : { kind: CHAT_ORIGIN.fromChat, sessionRef: message.fromChat.sessionRef }
+    }
   });
 }
 
@@ -157,12 +169,20 @@ export function senderRowModel(message: UiMessage | undefined): SenderRowModel |
   return {
     kind,
     label: LABEL[kind],
-    name: kind === SENDER_KIND.workflow ? "" : sender.from.name?.trim() || sender.from.id,
+    name:
+      kind === SENDER_KIND.workflow
+        ? ""
+        : (sender.from.name.kind === ACTOR_NAME.named ? sender.from.name.text.trim() : "") ||
+          sender.from.id,
     isReport: sender.kind === INTERACTION_SENDER_KIND.completion,
     isProgress:
       sender.kind === INTERACTION_SENDER_KIND.message &&
-      sender.caused_by?.type === INTERACTION_REFERENCE_TYPE.run,
-    preview: senderPreviewLine(sender.preview?.trim() || body),
+      sender.caused_by.kind === SENDER_CAUSE.traced &&
+      sender.caused_by.reference.type === INTERACTION_REFERENCE_TYPE.run,
+    preview: senderPreviewLine(
+      (sender.preview.kind === INTERACTION_PREVIEW.previewed ? sender.preview.text.trim() : "") ||
+        body
+    ),
     body,
     outcome,
     sessionId: null,

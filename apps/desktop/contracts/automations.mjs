@@ -128,11 +128,6 @@ export default [
   },
   {
     files: ["src/features/automations/components/AutomationDetail.tsx"],
-    require: "CallExpression[callee.name='runtimeTriggersOnly']",
-    message: "The detail gates its Trigger row and its save on runtimeTriggersOnly(form.schedule)."
-  },
-  {
-    files: ["src/features/automations/components/AutomationDetail.tsx"],
     require: "JSXOpeningElement[name.name='BlurSwap']",
     message:
       "The detail's changing words roll with BlurSwap and its run button's glyph with DynamicIconSwap."

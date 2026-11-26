@@ -48,7 +48,7 @@ export function reduceRecordUpserted(state: SpacesDomainState, record: Space): S
             ? {
                 ...space,
                 title: record.name,
-                page_path: record.page_path,
+                page: record.page,
                 updated_at: record.updated_at
               }
             : space
@@ -62,7 +62,7 @@ export function reduceRecordUpserted(state: SpacesDomainState, record: Space): S
         [record.space_id]: {
           ...detail,
           title: record.name,
-          page_path: record.page_path
+          page: record.page
         }
       }
     : state.detailByKey;

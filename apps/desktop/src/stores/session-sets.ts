@@ -1,3 +1,4 @@
+import { SESSION_PARENT } from "@arden-hq/protocol/sessions";
 import type { SessionListItem } from "@/api/types";
 import type { State } from "@/stores/types";
 import { isActiveAgentStatus } from "@/domain/run/agentStatus";
@@ -102,14 +103,14 @@ const workingChatIds = memoizedIdSet(
       while (
         row &&
         isAgentSession(row) &&
-        !isSystemRun(row) &&
-        row.parent_session_id &&
-        !path.has(row.parent_session_id)
+        !isSystemRun(row.presentation) &&
+        row.parent.kind === SESSION_PARENT.agent &&
+        !path.has(row.parent.session_id)
       ) {
-        path.add(row.parent_session_id);
-        row = byId.get(row.parent_session_id);
+        path.add(row.parent.session_id);
+        row = byId.get(row.parent.session_id);
       }
-      if (row !== undefined && isSystemRun(row)) continue;
+      if (row !== undefined && isSystemRun(row.presentation)) continue;
       for (const ancestor of path) ids.add(ancestor);
     }
     return ids;

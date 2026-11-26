@@ -1,3 +1,4 @@
+import { nameText } from "@arden-hq/protocol/sessions";
 import { Card } from "@/components/layout/Layout";
 import { useMemo } from "react";
 import clsx from "clsx";
@@ -28,7 +29,7 @@ export function HandoffMessage({ id }: { id: string }): React.JSX.Element | null
       refs.size === 0
         ? NO_NAMES
         : s.sessions.flatMap((row) => {
-            const name = row.name?.trim();
+            const name = nameText(row.name)?.trim();
             return row.public_ref != null && name && refs.has(row.public_ref)
               ? [row.public_ref, name]
               : [];

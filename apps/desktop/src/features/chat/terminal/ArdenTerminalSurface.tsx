@@ -6,6 +6,7 @@ import { useRef } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { attempt } from "@arden-hq/std/attempt";
+import { TERMINAL_EXIT } from "@/lib/protocolValues/states";
 import { terminalInputApi, terminalOutputApi, type SessionTerminal } from "@/api/terminals";
 import { recordTerminalInput } from "@/stores/arden-terminals";
 import { userErrorText } from "@/lib/format/userErrorText";
@@ -157,7 +158,9 @@ export function ArdenTerminalSurface({
 
 function statusLine(terminal: SessionTerminal, working: boolean): string {
   if (terminal.state === SESSION_TERMINAL_STATE.exited)
-    return terminal.exit_code === null ? "Stopped." : `Exited with code ${terminal.exit_code}.`;
+    return terminal.exit.kind === TERMINAL_EXIT.code
+      ? `Exited with code ${terminal.exit.code}.`
+      : "Stopped.";
   if (working) return "Arden is using this command. You can type once it's done.";
   return terminal.tty
     ? "Arden is idle. What you type goes with your next message."

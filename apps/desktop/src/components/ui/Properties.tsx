@@ -1,5 +1,6 @@
 import { Input } from "@/components/ui/Input";
 import { useMutationState } from "@/hooks/useMutationState";
+import { SOURCE_INPUT, SOURCE_LINK } from "@arden-hq/protocol/source-titles";
 import { SourceReferences } from "@/components/ui/Markdown";
 import {
   isWikiProducerField,
@@ -236,9 +237,12 @@ export function Properties({
         <SourceReferences
           references={[
             {
+              type: SOURCE_INPUT.place,
               provider: "arden",
               kind: key === WIKI_REPORT_FIELDS.automationId ? "automation" : "run",
-              ref: frontmatterValueText(value)
+              ref: frontmatterValueText(value),
+              title: "",
+              link: { kind: SOURCE_LINK.unlinked }
             }
           ]}
         />

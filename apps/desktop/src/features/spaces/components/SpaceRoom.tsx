@@ -5,6 +5,7 @@ import { selectSettledSession } from "@/stores/session-sets";
 import { useStore } from "@/stores";
 import { selectSessionSpaceKey } from "@/stores/session-space";
 import { isAtSpaceHome } from "@/domain/chat/sessionPresentation";
+import { SPACE_CONVERSATION } from "@arden-hq/protocol/spaces";
 import { fetchSpaceDetail } from "@/actions/spaces/records";
 import { SpaceHomeStatus } from "./SpaceActions";
 import { SpaceLoadState } from "./SpaceLoadState";
@@ -30,7 +31,10 @@ export function SpaceRoom({
     spaceKey,
     currentSessionId,
     currentSession,
-    conversationSessionId: detail?.conversation_session_id ?? null
+    conversationSessionId:
+      detail?.conversation.kind === SPACE_CONVERSATION.opened
+        ? detail.conversation.session_id
+        : null
   });
   const spaceSessionReady =
     currentSessionId !== null && (currentSessionSpaceKey === spaceKey || atHome);

@@ -1,5 +1,5 @@
 import { SettingsRows } from "@/components/layout/SettingsRows";
-import type { StorageRetention } from "@arden-hq/protocol/storage";
+import { RETENTION, type RetentionPeriod, type StorageRetention } from "@arden-hq/protocol/storage";
 import { useState } from "react";
 
 import { getStorageRetentionApi, updateStorageRetentionApi } from "@/api/storage";
@@ -18,8 +18,17 @@ import { Stack, Section } from "@/components/layout/Layout";
 
 const DEFAULT_DAYS = 30;
 
-const trimsMore = (next: number | null, previous: number | null): boolean =>
-  next !== null && (previous === null || next < previous);
+const daysOf = (period: RetentionPeriod): number | null =>
+  period.kind === RETENTION.days ? period.days : null;
+
+const keptFor = (days: number | null): RetentionPeriod =>
+  days === null ? { kind: RETENTION.forever } : { kind: RETENTION.days, days };
+
+const trimsMore = (next: RetentionPeriod, previous: RetentionPeriod): boolean => {
+  const nextDays = daysOf(next);
+  const previousDays = daysOf(previous);
+  return nextDays !== null && (previousDays === null || nextDays < previousDays);
+};
 
 export function StorageRetentionSettings(): React.JSX.Element {
   const retention = useAutosave<StorageRetention>({
@@ -34,7 +43,7 @@ export function StorageRetentionSettings(): React.JSX.Element {
   const edit = (patch: Partial<StorageRetention>) => {
     if (draft === null) return;
     const trims = (Object.keys(patch) as Array<keyof StorageRetention>).some((key) =>
-      trimsMore(patch[key] ?? null, draft[key])
+      trimsMore(patch[key] ?? draft[key], draft[key])
     );
     if (trims) {
       setPending({ ...pending, ...patch });
@@ -56,7 +65,8 @@ export function StorageRetentionSettings(): React.JSX.Element {
     setPending(null);
   };
 
-  const enabled = view !== null && (view.agentTraceDays !== null || view.wikiHistoryDays !== null);
+  const enabled =
+    view !== null && (daysOf(view.agentTrace) !== null || daysOf(view.wikiHistory) !== null);
 
   if (retention.status.kind === AUTOSAVE_STATUS_KIND.unavailable) {
     return (
@@ -82,24 +92,24 @@ export function StorageRetentionSettings(): React.JSX.Element {
                 <SettingsSkeleton width={32} />
               ) : (
                 <SwitchControl
-                  checked={view.agentTraceDays !== null}
+                  checked={daysOf(view.agentTrace) !== null}
                   aria-label="Trim finished agent logs"
-                  onChange={(on) => edit({ agentTraceDays: on ? DEFAULT_DAYS : null })}
+                  onChange={(on) => edit({ agentTrace: keptFor(on ? DEFAULT_DAYS : null) })}
                 />
               )
             }
           />
-          {view !== null && view.agentTraceDays !== null && (
+          {view !== null && daysOf(view.agentTrace) !== null && (
             <SettingsSubRow
               title="Keep logs for"
               control={
                 <Slider
                   label="Keep logs for"
-                  value={view.agentTraceDays}
+                  value={daysOf(view.agentTrace) ?? DEFAULT_DAYS}
                   min={1}
                   max={365}
                   unit={{ spelled: "days", one: "day" }}
-                  onChange={(agentTraceDays) => edit({ agentTraceDays })}
+                  onChange={(days) => edit({ agentTrace: keptFor(days) })}
                 />
               }
             />
@@ -112,24 +122,24 @@ export function StorageRetentionSettings(): React.JSX.Element {
                 <SettingsSkeleton width={32} />
               ) : (
                 <SwitchControl
-                  checked={view.wikiHistoryDays !== null}
+                  checked={daysOf(view.wikiHistory) !== null}
                   aria-label="Clean old wiki history"
-                  onChange={(on) => edit({ wikiHistoryDays: on ? DEFAULT_DAYS : null })}
+                  onChange={(on) => edit({ wikiHistory: keptFor(on ? DEFAULT_DAYS : null) })}
                 />
               )
             }
           />
-          {view !== null && view.wikiHistoryDays !== null && (
+          {view !== null && daysOf(view.wikiHistory) !== null && (
             <SettingsSubRow
               title="Keep history for"
               control={
                 <Slider
                   label="Keep history for"
-                  value={view.wikiHistoryDays}
+                  value={daysOf(view.wikiHistory) ?? DEFAULT_DAYS}
                   min={1}
                   max={730}
                   unit={{ spelled: "days", one: "day" }}
-                  onChange={(wikiHistoryDays) => edit({ wikiHistoryDays })}
+                  onChange={(days) => edit({ wikiHistory: keptFor(days) })}
                 />
               }
             />

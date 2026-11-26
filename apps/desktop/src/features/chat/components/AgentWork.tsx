@@ -1,3 +1,4 @@
+import { pageBefore } from "@/api/chat";
 import { useState } from "react";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { type ActivityItem } from "@/stores";
@@ -20,7 +21,7 @@ export function SavedAgentWork({
     const loaded = await loadTurnWorkPage({ sessionId, turnId, ...(before ? { before } : {}) });
     return {
       steps: loaded.items.flatMap(activityItemsOf),
-      earlier: loaded.page.has_more_before ? (loaded.page.before ?? undefined) : undefined
+      earlier: loaded.page.has_more_before ? (pageBefore(loaded.page) ?? undefined) : undefined
     };
   });
   const page = read.value;

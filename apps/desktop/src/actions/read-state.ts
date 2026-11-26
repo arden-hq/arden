@@ -1,3 +1,5 @@
+import { spaceIdOf } from "@arden-hq/protocol/sessions";
+import { SPACE_UNSEEN } from "@arden-hq/protocol/spaces";
 import { fetchSpacesOverview } from "@/actions/spaces/records";
 import { markSessionReadApi } from "@/api/sessions";
 import { setState } from "@/stores";
@@ -18,11 +20,14 @@ function applyReadResult(
     refreshSpaceOverview =
       !result.hasUnread &&
       (state.sessions.some(
-        (row) => row.session_id === sessionId && typeof row.space_id === "string" && row.has_unread
+        (row) => row.session_id === sessionId && spaceIdOf(row.space) !== null && row.has_unread
       ) ||
         Boolean(
           state.spaces.overview?.unseen.some((entry) => entry.session_id === sessionId) ||
-          state.spaces.overview?.spaces.some((space) => space.unseen?.session_id === sessionId)
+          state.spaces.overview?.spaces.some(
+            (space) =>
+              space.unseen.kind === SPACE_UNSEEN.unseen && space.unseen.session_id === sessionId
+          )
         ));
     return {
       sessions: state.sessions.map((row) =>

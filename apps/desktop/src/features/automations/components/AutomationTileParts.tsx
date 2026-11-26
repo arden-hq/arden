@@ -1,3 +1,4 @@
+import { AUTOMATION_KIND } from "@/domain/automation/automationKinds";
 import { upperFirst } from "@arden-hq/std/text";
 import { type ReactNode } from "react";
 import type { Automation } from "@/api/types";
@@ -12,12 +13,19 @@ import {
   triggerLine,
   type HomeTile
 } from "@/features/automations/lib/home";
+import { AUTOMATION_WAITING_ON } from "@/lib/protocolValues/automations";
+import { automationChatId } from "@/domain/automation/automationFilters";
+import {
+  lastResultText,
+  lastRunAt,
+  manualRunAllowed,
+  nextRunAt,
+  waitingOn
+} from "@/domain/automation/automationFacts";
 import { lastCompletedLine } from "@/domain/automation/agentRun";
 import { headline } from "@/domain/automation/automationOutcome";
 import { formatRelativeFromNow } from "@/lib/format/format";
 import { HOME_TAG, isBlocked, latestFailed } from "@/features/automations/lib/home";
-
-const WAITING_ON_CONNECTION = "connection";
 
 export type TileLink = (a: Automation, label?: string, open?: () => void) => ReactNode;
 
@@ -39,14 +47,16 @@ export function TileSub({
   onOpenLatestRun: (taskId: string) => void;
 }): ReactNode {
   const a = tile.automation;
-  const chat = a.chat;
+  const chatId = automationChatId(a);
   switch (tile.tag) {
     case HOME_TAG.needs: {
       const request =
-        a.waiting_on === WAITING_ON_CONNECTION ? "connection required" : "approval required";
+        waitingOn(a) === AUTOMATION_WAITING_ON.connection
+          ? "connection required"
+          : "approval required";
       return (
         <GlanceSub>
-          {chat ? link(a, request, () => onOpenChannel(chat.session_id)) : "open to continue"}
+          {chatId === null ? "open to continue" : link(a, request, () => onOpenChannel(chatId))}
         </GlanceSub>
       );
     }
@@ -57,13 +67,17 @@ export function TileSub({
           {`, ${lastCompletedLine(a) ?? "no success yet"}`}
         </GlanceSub>
       );
-    case HOME_TAG.next:
-      return <GlanceSub title={triggerLine(a)}>{dueLine(a.next_run_at as string, now)}</GlanceSub>;
+    case HOME_TAG.next: {
+      const due = nextRunAt(a);
+      return (
+        <GlanceSub title={triggerLine(a)}>{due === null ? null : dueLine(due, now)}</GlanceSub>
+      );
+    }
     case HOME_TAG.now:
       return (
         <GlanceSub>
-          {chat && a.system === null
-            ? link(a, runningFor(a, now), () => onOpenChannel(chat.session_id))
+          {chatId !== null && a.kind === AUTOMATION_KIND.user
+            ? link(a, runningFor(a, now), () => onOpenChannel(chatId))
             : runningFor(a, now)}
         </GlanceSub>
       );
@@ -76,16 +90,17 @@ export function TileSub({
 
 export function TileExtra({ tile, cols }: { tile: HomeTile; cols: number }): ReactNode {
   const a = tile.automation;
+  const result = lastResultText(a);
   switch (tile.tag) {
     case HOME_TAG.failing:
       if (cols < 8) return null;
       return (
         <GlanceExtra>
           {a.recent_statuses.length ? <span>Last runs: {runsLine(a.recent_statuses)}</span> : null}
-          {a.last_result ? (
+          {result !== null ? (
             <span>
               {isBlocked(a) ? null : "failed, "}
-              <Headline markdown={a.last_result} />
+              <Headline markdown={result} />
             </span>
           ) : null}
           <span>{triggerLine(a)}</span>
@@ -95,13 +110,13 @@ export function TileExtra({ tile, cols }: { tile: HomeTile; cols: number }): Rea
       if (cols < 6) return null;
       return (
         <GlanceExtra>
-          {a.last_run_at ? (
+          {lastRunAt(a) !== null ? (
             <span>
               {upperFirst(lastCompletedLine(a) ?? "")}
-              {a.last_result && !latestFailed(a) ? (
+              {result !== null && !latestFailed(a) ? (
                 <>
                   {", "}
-                  <Headline markdown={a.last_result} />
+                  <Headline markdown={result} />
                 </>
               ) : null}
             </span>
@@ -109,33 +124,35 @@ export function TileExtra({ tile, cols }: { tile: HomeTile; cols: number }): Rea
           {latestFailed(a) ? (
             <span>
               Latest attempt failed
-              {a.last_result ? (
+              {result !== null ? (
                 <>
                   {", "}
-                  <Headline markdown={a.last_result} />
+                  <Headline markdown={result} />
                 </>
               ) : null}
             </span>
           ) : null}
         </GlanceExtra>
       );
-    case HOME_TAG.still:
+    case HOME_TAG.still: {
       if (cols < 6) return null;
+      const due = nextRunAt(a);
       return (
         <GlanceExtra>
           <span>
             made {formatRelativeFromNow(a.created_at)}, {triggerLine(a)}
-            {a.next_run_at ? `, due ${formatRelativeFromNow(a.next_run_at)}` : ""}
+            {due === null ? "" : `, due ${formatRelativeFromNow(due)}`}
           </span>
         </GlanceExtra>
       );
+    }
     case HOME_TAG.now:
       if (cols < 6) return null;
       return (
         <GlanceExtra>
           <span>
             {triggerLine(a)}
-            {a.last_run_at ? `, ${lastCompletedLine(a)}` : ""}
+            {lastRunAt(a) === null ? "" : `, ${lastCompletedLine(a)}`}
           </span>
         </GlanceExtra>
       );
@@ -159,7 +176,7 @@ export function TileActions({
     case HOME_TAG.failing:
       return (
         <GlanceActions>
-          {a.manual_run && (
+          {manualRunAllowed(a) && (
             <Button variant="primary" size="sm" onClick={() => onRunNow(a)}>
               Run now
             </Button>
@@ -171,7 +188,7 @@ export function TileActions({
       );
     case HOME_TAG.next:
     case HOME_TAG.still:
-      if (!a.manual_run) return null;
+      if (!manualRunAllowed(a)) return null;
       return (
         <GlanceActions>
           <Button size="sm" onClick={() => onRunNow(a)}>

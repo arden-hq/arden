@@ -1,3 +1,4 @@
+import { WIKI_LINK_ANCHOR, WIKI_LINK_LABEL, WIKI_LINK_STATUS } from "@arden-hq/protocol/wiki";
 import { readWikiPageLinks, type WikiLink, type WikiPageSummary } from "@/api/wiki";
 import { type MemoryLink, type PageLinks } from "@/api/memoryArtifactTypes";
 import { loadPages, pageCache, pageForPath } from "@/api/memoryArtifacts";
@@ -13,13 +14,15 @@ function mappedLink(
 ): MemoryLink {
   const source =
     direction === MEMORY_LINK_DIRECTION.outgoing ? current : pagesById.get(link.sourcePageId);
-  const resolved = link.targetPageId == null ? null : pagesById.get(link.targetPageId);
+  const resolved =
+    link.status === WIKI_LINK_STATUS.resolved ? pagesById.get(link.targetPageId) : undefined;
+  const alias = link.label.kind === WIKI_LINK_LABEL.alias ? link.label.alias : null;
   return {
     sourcePath: source?.path ?? current.path,
     target: link.target,
-    display: link.alias ?? link.target,
-    heading: link.heading,
-    context: `[[${link.target}${link.alias ? `|${link.alias}` : ""}]]`,
+    display: alias ?? link.target,
+    heading: link.anchor.kind === WIKI_LINK_ANCHOR.heading ? link.anchor.heading : null,
+    context: `[[${link.target}${alias ? `|${alias}` : ""}]]`,
     line: 0,
     column: 0,
     status: link.status,
@@ -43,7 +46,7 @@ export async function getPageLinks(
   const linkedPageIds = new Set<string>();
   for (const link of [...report.outgoing, ...report.backlinks]) {
     linkedPageIds.add(link.sourcePageId);
-    if (link.targetPageId != null) linkedPageIds.add(link.targetPageId);
+    if (link.status === WIKI_LINK_STATUS.resolved) linkedPageIds.add(link.targetPageId);
   }
   const pagesById = new Map<string, WikiPageSummary>();
   for (const pageId of linkedPageIds) {

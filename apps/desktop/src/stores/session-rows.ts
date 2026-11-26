@@ -1,3 +1,4 @@
+import { nameText } from "@arden-hq/protocol/sessions";
 import type { SessionUpdatedEvent } from "@arden-hq/protocol";
 import type { State } from "@/stores/types";
 
@@ -7,7 +8,7 @@ export function reduceSessionRenamed(
 ): Partial<Pick<State, "sessions">> {
   const index = state.sessions.findIndex((session) => session.session_id === event.session_id);
   const row = state.sessions[index];
-  const name = event.name ?? null;
-  if (row === undefined || row.name === name) return {};
+  const name = event.name;
+  if (row === undefined || nameText(row.name) === nameText(name)) return {};
   return { sessions: state.sessions.with(index, { ...row, name }) };
 }

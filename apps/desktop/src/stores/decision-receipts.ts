@@ -108,7 +108,7 @@ export function connectionAddress(connection: {
 }
 
 export function liveAskOf(event: ServerEvent): DecisionAddress | undefined {
-  if (event.replay === true) return undefined;
+  if ("replay" in event && event.replay) return undefined;
   if (event.type === SERVER_EVENT_TYPE.approvalNeeded)
     return approvalAddress({
       runId: event.run_id ?? null,

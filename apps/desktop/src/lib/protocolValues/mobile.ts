@@ -38,3 +38,8 @@ export const MOBILE_STATE_LINE_TONE = {
   quiet: "quiet",
   asks: "asks"
 } as const satisfies Record<string, MobileStateLine["tone"]>;
+
+export const MOBILE_FILING = { loose: "loose", space: "space" } as const satisfies Record<
+  string,
+  MobileAsk["space"]["kind"]
+>;

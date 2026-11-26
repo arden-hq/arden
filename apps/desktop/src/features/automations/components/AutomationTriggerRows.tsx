@@ -22,10 +22,11 @@ import {
 import {
   AUTOMATION_ACTIVITY_TRIGGERS,
   AUTOMATION_EVENTS,
+  TRIGGER_STATE,
   type AutomationEventType,
-  type AutomationOldCondition
+  type AutomationOldCondition,
+  type AutomationTriggerSpec
 } from "@arden-hq/protocol/automations";
-import type { AutomationTriggerInput } from "@/api/types";
 import { CloseButton } from "@/components/ui/CloseButton";
 import {
   SetupRow,
@@ -40,7 +41,13 @@ import { ScheduleEditor } from "@/components/domain/ScheduleEditor";
 import { useEventCatalog } from "@/hooks/useEventCatalog";
 import { appEventChoices, appEventLabel, type AppEventChoice } from "@/domain/automation/appEvents";
 import { triggerMenuGroups } from "@/domain/automation/triggerMenuGroups";
-import { triggerKind, type Schedule, SCHEDULE_KIND } from "@/domain/automation/triggerSchedule";
+import {
+  DEFAULT_SCHEDULE,
+  SCHEDULE_KIND,
+  triggerKind,
+  triggerSpecFromSchedule,
+  type Schedule
+} from "@/domain/automation/triggerSchedule";
 import { triggerRowValue } from "@/features/automations/lib/runSetup";
 import {
   AUTOMATION_EVENT_DEFINITION_AUDIENCE,
@@ -48,7 +55,10 @@ import {
   AUTOMATION_TRIGGER_TYPE
 } from "@/lib/protocolValues/automations";
 
-const NEW_TIME_TRIGGER: AutomationTriggerInput = { type: "time", at: "09:00", days: "daily" };
+const NEW_TIME_TRIGGER: AutomationTriggerSpec = {
+  type: AUTOMATION_TRIGGER_TYPE.time,
+  schedule: { kind: TRIGGER_STATE.daily, at: "09:00", days: "daily" }
+};
 
 const EVENT_ICONS: Record<AutomationEventType, ArdenIcon> = {
   event_approaching: Calendar,
@@ -87,12 +97,13 @@ function kindIcon(row: Schedule): ArdenIcon {
   }
 }
 
-function appEventTrigger(choice: AppEventChoice): AutomationTriggerInput {
-  return {
-    type: "event",
-    event_type: "mcp.event",
-    mcp_event: { server: choice.server, event: choice.event.name, arguments: {} }
-  };
+function appEventTrigger(choice: AppEventChoice): AutomationTriggerSpec {
+  return triggerSpecFromSchedule({
+    ...DEFAULT_SCHEDULE,
+    kind: SCHEDULE_KIND.event,
+    event: AUTOMATION_EVENT_TYPE.mcpEvent,
+    mcpEvent: { server: choice.server, event: choice.event.name, arguments: {} }
+  });
 }
 
 function appEventTag(added: boolean, choice: AppEventChoice): string | undefined {
@@ -114,12 +125,13 @@ function kindLabel(row: Schedule): string {
   }
 }
 
-function eventTrigger(eventType: AutomationEventType): AutomationTriggerInput {
-  return {
-    type: "event",
-    event_type: eventType,
-    ...(eventType === AUTOMATION_EVENT_TYPE.eventApproaching ? { lead_minutes: 15 } : {})
-  };
+function eventTrigger(eventType: AutomationEventType): AutomationTriggerSpec {
+  return triggerSpecFromSchedule({
+    ...DEFAULT_SCHEDULE,
+    kind: SCHEDULE_KIND.event,
+    event: eventType,
+    lead: eventType === AUTOMATION_EVENT_TYPE.eventApproaching ? "15" : ""
+  });
 }
 
 export function AutomationTriggerRows({
@@ -143,7 +155,7 @@ export function AutomationTriggerRows({
   onToggle: (index: number) => void;
   onChange: (index: number, next: Schedule) => void;
   onRemove: (index: number) => void;
-  onAdd: (trigger: AutomationTriggerInput) => void;
+  onAdd: (trigger: AutomationTriggerSpec) => void;
 }): JSX.Element {
   const catalog = useEventCatalog();
   const servers = useMcpServers();
@@ -164,7 +176,7 @@ export function AutomationTriggerRows({
       ? [`${row.mcpEvent.server}/${row.mcpEvent.event}`]
       : []
   );
-  const add = (trigger: AutomationTriggerInput) => {
+  const add = (trigger: AutomationTriggerSpec) => {
     onAdd(trigger);
   };
   const { groups, flat } = triggerMenuGroups(offered.map((entry) => entry.event_type));
@@ -208,7 +220,7 @@ export function AutomationTriggerRows({
       label: AUTOMATION_ACTIVITY_TRIGGERS.idle.name,
       tag: kinds.includes("idle") ? "Added" : undefined,
       disabled: kinds.includes("idle"),
-      run: () => add({ type: "idle", idle_minutes: 10 })
+      run: () => add({ type: AUTOMATION_TRIGGER_TYPE.idle, idle_minutes: 10 })
     },
     {
       id: "count",
@@ -216,7 +228,7 @@ export function AutomationTriggerRows({
       label: AUTOMATION_ACTIVITY_TRIGGERS.count.label,
       tag: kinds.includes("count") ? "Added" : undefined,
       disabled: kinds.includes("count"),
-      run: () => add({ type: "count", every_n: 10 })
+      run: () => add({ type: AUTOMATION_TRIGGER_TYPE.count, every_n: 10 })
     },
     ...(flat.length > 0 || groups.length > 0 || appServers.length > 0
       ? [{ id: "events", type: "heading" as const, label: "Events" }]

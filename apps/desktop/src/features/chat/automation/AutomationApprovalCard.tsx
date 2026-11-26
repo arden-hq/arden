@@ -1,3 +1,4 @@
+import { nameText } from "@arden-hq/protocol/sessions";
 import { sessionById } from "@/stores/session-sets";
 import {
   standingGrantOf,
@@ -66,14 +67,14 @@ import {
   AUTOMATION_EVENTS,
   decodeTimeTrigger,
   eventLeadWords,
-  type AutomationTriggerInput
+  type AutomationTriggerSpec
 } from "@arden-hq/protocol/automations";
 import { ScheduleEditor } from "@/components/domain/ScheduleEditor";
 import {
   scheduleFromTrigger,
   scheduleLabel,
   scheduleValid,
-  triggerFromSchedule,
+  triggerSpecFromSchedule,
   type Schedule,
   SCHEDULE_KIND
 } from "@/domain/automation/triggerSchedule";
@@ -103,7 +104,8 @@ export function AutomationApprovalCard({
   const [instructionsOpen, setInstructionsOpen] = useState(false);
   const chatName = useStore((state) => {
     const id = approval.sessionId ?? state.currentSessionId;
-    return sessionById(state.sessions, id)?.name ?? null;
+    const named = sessionById(state.sessions, id);
+    return named === undefined ? null : nameText(named.name);
   });
   const tab = live ? 0 : -1;
   const now = useTimeTicker(60_000);
@@ -435,7 +437,7 @@ function MutedTail({ text }: { text: string }): React.JSX.Element {
 
 function whenValue(
   lead: number | undefined,
-  triggers: ReadonlyArray<AutomationTriggerInput> | undefined,
+  triggers: ReadonlyArray<AutomationTriggerSpec> | undefined,
   stated: string | undefined
 ): ReactNode {
   if (lead !== undefined) return <b>{eventLeadWords(lead)}</b>;
@@ -463,15 +465,15 @@ function WhenEditor({
   triggers,
   onChange
 }: {
-  triggers: ReadonlyArray<AutomationTriggerInput>;
-  onChange: (triggers: ReadonlyArray<AutomationTriggerInput>) => void;
+  triggers: ReadonlyArray<AutomationTriggerSpec>;
+  onChange: (triggers: ReadonlyArray<AutomationTriggerSpec>) => void;
 }) {
   const [rows, setRows] = useState(() => triggers.map((trigger) => scheduleFromTrigger(trigger)));
   const setRow = (index: number, next: Schedule) => {
     const nextRows = rows.map((row, i) => (i === index ? { ...next, otherTriggers: [] } : row));
     setRows(nextRows);
     if (!nextRows.every(scheduleValid)) return;
-    const nextTriggers = nextRows.map(triggerFromSchedule);
+    const nextTriggers = nextRows.map(triggerSpecFromSchedule);
     if (nextTriggers.every(keptByServer)) onChange(nextTriggers);
   };
   return (
@@ -486,6 +488,9 @@ function WhenEditor({
   );
 }
 
-function keptByServer(trigger: AutomationTriggerInput): boolean {
-  return trigger.type !== AUTOMATION_TRIGGER_TYPE.time || decodeTimeTrigger(trigger) !== undefined;
+function keptByServer(trigger: AutomationTriggerSpec): boolean {
+  return (
+    trigger.type !== AUTOMATION_TRIGGER_TYPE.time ||
+    decodeTimeTrigger(trigger.schedule) !== undefined
+  );
 }

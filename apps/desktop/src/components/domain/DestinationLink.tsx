@@ -1,6 +1,7 @@
 import { useState } from "react";
 import clsx from "clsx";
-import { appDestinationRefResolvesIn, navigateToAppDestinationRef } from "@/actions/navigation";
+import { appDestinationRefResolvesIn } from "@/actions/appDestinationRef";
+import { navigateToAppDestinationRef } from "@/actions/navigation";
 import { APP_NAVIGATION_FAILURE_REASON } from "@/actions/navigationResult";
 import {
   BookOpen01,

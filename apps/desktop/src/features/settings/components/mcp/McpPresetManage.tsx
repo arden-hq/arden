@@ -19,7 +19,7 @@ import {
   SettingsError,
   SettingsSubPage
 } from "@/features/settings/components/SettingsPage";
-import { openAuthorization } from "@/lib/desktop/openAuthorization";
+import { openPendingAuthorization, serverAccountIdentity } from "@/features/settings/lib/mcpSetup";
 import { useMutationState } from "@/hooks/useMutationState";
 import { MCP_CONNECTION_STATUS, MCP_PRESET_ID } from "@/lib/protocolValues/mcp";
 
@@ -45,8 +45,7 @@ export function McpPresetManage({
       if (target === undefined) throw new Error("The connection couldn’t be installed.");
       const result = await startMcpOAuth(target.name);
       await onChanged();
-      if (result.authorizationUrl === null) return;
-      await openAuthorization(result.authorizationUrl);
+      await openPendingAuthorization(result);
     });
   }
 
@@ -63,7 +62,7 @@ export function McpPresetManage({
       <SettingsRows>
         <SettingsDataRow
           columns="account"
-          title={server?.accountIdentity ?? `${preset.title} account`}
+          title={(server && serverAccountIdentity(server)) ?? `${preset.title} account`}
           sub={
             connectionFailure(servers) ??
             (server === undefined ? "Sign in to connect on this Mac." : preset.title)

@@ -1,3 +1,5 @@
+import { APPROVAL_ASKER } from "@arden-hq/protocol/chat";
+import { spaceIdOf } from "@arden-hq/protocol/sessions";
 import type { SpacesOverview } from "@/api/spaces";
 import type { InboxView } from "@/api/inbox";
 import type { Automation, SessionListItem } from "@/api/types";
@@ -29,7 +31,7 @@ export function activeChatsOf(input: {
   const { sessions, inbox, spaces, workingIds, unreadIds } = input;
   const automations = input.automations ?? [];
   const spaceTitle = (chat: SessionListItem) =>
-    spaces?.find((space) => space.key === chat.space_id)?.title ?? "Not in a space";
+    spaces?.find((space) => space.key === spaceIdOf(chat.space))?.title ?? "Not in a space";
   const byId = new Map(sessions.map((chat) => [chat.session_id, chat]));
   const asked = new Set<string>();
   const yourTurn: ActiveRow[] = [];
@@ -37,7 +39,7 @@ export function activeChatsOf(input: {
     const chat = byId.get(approval.destination_session_id);
     if (!chat || asked.has(chat.session_id)) continue;
     asked.add(chat.session_id);
-    const work = approval.work;
+    const work = approval.asker.kind === APPROVAL_ASKER.work ? approval.asker.work : undefined;
     const automation =
       work?.kind === RUN_APPROVAL_WORK_KIND.automation
         ? automations.find((row) => row.task_id === work.automation_id)?.name

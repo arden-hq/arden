@@ -1,11 +1,15 @@
+import { MOBILE_CLIENT, MOBILE_LIVE, MOBILE_SPACE_CONVERSATION } from "@/lib/protocolValues/states";
 import {
   MOBILE_CONVERSATION_ITEM_KIND,
   MOBILE_STATE_LINE_TONE,
-  MOBILE_ASK_KIND
+  MOBILE_ASK_KIND,
+  MOBILE_FILING
 } from "@/lib/protocolValues/mobile";
-import type { RecordToldEvent } from "@arden-hq/protocol";
+import { LINK } from "@/lib/protocolValues/misc";
+import type { RecordTold } from "@/api/automationEvents";
 import { markdownWords } from "@arden-hq/protocol/chat";
 import type {
+  MobileConversationItem,
   MobileAsk,
   MobileConversation,
   MobileHome,
@@ -13,7 +17,7 @@ import type {
 } from "@arden-hq/protocol/mobile";
 import { noticeOfEvent, noticeTier, notifyOwner } from "@arden-hq/protocol/notifications";
 import { isActiveRunStatus } from "@arden-hq/protocol/runs";
-import type { SessionListItem } from "@arden-hq/protocol/sessions";
+import { SESSION_RUN, spaceIdOf, type SessionListItem } from "@arden-hq/protocol/sessions";
 import { isSystemRun } from "@arden-hq/protocol/views";
 import { NOTICE_TIER } from "@/lib/protocolValues/notifications";
 import { RECORD_TOLD_STATUS } from "@/lib/protocolValues/events";
@@ -26,15 +30,17 @@ export interface NotchSnapshot {
 }
 
 export function runningChatsOf(
-  sessions: ReadonlyArray<
-    Pick<SessionListItem, "session_id" | "space_id" | "run_status" | "presentation">
-  >
+  sessions: ReadonlyArray<Pick<SessionListItem, "session_id" | "space" | "run" | "presentation">>
 ): Map<string, string> {
   const running = new Map<string, string>();
   for (const session of sessions) {
-    const space = session.space_id;
-    if (space == null || running.has(space)) continue;
-    if (!isSystemRun(session) && isActiveRunStatus(session.run_status))
+    const space = spaceIdOf(session.space);
+    if (space === null || running.has(space)) continue;
+    if (
+      !isSystemRun(session.presentation) &&
+      session.run.kind !== SESSION_RUN.none &&
+      isActiveRunStatus(session.run.status)
+    )
       running.set(space, session.session_id);
   }
   return running;
@@ -62,7 +68,7 @@ export interface NotchView {
 }
 
 export const EMPTY_NOTCH_SNAPSHOT: NotchSnapshot = {
-  home: { asks: [], letter: null, next_at: null, cursor: 0 },
+  home: { asks: [], letter: { kind: "awaiting" }, next: { kind: "paused" }, cursor: 0 },
   spaces: { spaces: [], loose: [], cursor: 0 },
   conversations: new Map(),
   running: new Map()
@@ -89,21 +95,20 @@ export function notchView({
       sessionId:
         (space.state_line.tone === MOBILE_STATE_LINE_TONE.working
           ? running.get(space.id)
-          : undefined) ??
-        space.conversation_session_id ??
-        undefined,
+          : undefined) ?? conversationOf(space.conversation),
       working: space.state_line.tone === MOBILE_STATE_LINE_TONE.working
     }))
   ];
   const asks = home.asks.map((ask) => {
-    const onSpace = spaces.spaces.some((space) => space.id === ask.space_id);
+    const askSpaceId = ask.space.kind === MOBILE_FILING.space ? ask.space.space_id : null;
+    const onSpace = spaces.spaces.some((space) => space.id === askSpaceId);
     return {
       key: askKey(ask),
       ask,
       place: {
-        key: onSpace && ask.space_id !== null ? spaceKey(ask.space_id) : chatKey(ask.session_id),
+        key: onSpace && askSpaceId !== null ? spaceKey(askSpaceId) : chatKey(ask.session_id),
         name: ask.place,
-        spaceKey: onSpace ? (ask.space_id ?? undefined) : undefined,
+        spaceKey: onSpace ? (askSpaceId ?? undefined) : undefined,
         sessionId: ask.session_id,
         working: false
       }
@@ -121,9 +126,10 @@ export function placeOfSession(
   { spaces, conversations }: Pick<NotchSnapshot, "spaces" | "conversations">,
   sessionId: string
 ): string {
-  const filedOn = conversations.get(sessionId)?.space_id;
+  const filing = conversations.get(sessionId)?.space;
+  const filedOn = filing?.kind === MOBILE_FILING.space ? filing.space_id : undefined;
   const space =
-    spaces.spaces.find((candidate) => candidate.conversation_session_id === sessionId) ??
+    spaces.spaces.find((candidate) => conversationOf(candidate.conversation) === sessionId) ??
     spaces.spaces.find((candidate) => candidate.id === filedOn);
   return space === undefined ? chatKey(sessionId) : spaceKey(space.id);
 }
@@ -149,23 +155,23 @@ export function notchSessions(
     ...home.asks.map((ask) => ask.session_id),
     ...spaces.spaces
       .filter((space) => space.state_line.tone !== MOBILE_STATE_LINE_TONE.quiet)
-      .flatMap((space) => running.get(space.id) ?? space.conversation_session_id ?? [])
+      .flatMap((space) => running.get(space.id) ?? conversationOf(space.conversation) ?? [])
   ];
   const known = new Set([...active, ...extra]);
   const quiet = list
     ? spaces.spaces
         .filter((space) => space.state_line.tone === MOBILE_STATE_LINE_TONE.quiet)
-        .flatMap((space) => space.conversation_session_id ?? [])
+        .flatMap((space) => conversationOf(space.conversation) ?? [])
         .filter((id) => !known.has(id))
         .slice(0, QUIET_CHATS_READ_AHEAD)
     : [];
   return { ids: [...known, ...quiet], busy: active.length > 0 };
 }
 
-const NEEDS_YOU_NEWS: ReadonlySet<RecordToldEvent["status"]> = new Set(["failed", "posted"]);
+const NEEDS_YOU_NEWS: ReadonlySet<RecordTold["status"]> = new Set(["failed", "posted"]);
 
 export function finishedOfEvent(
-  event: RecordToldEvent,
+  event: RecordTold,
   { inFront }: { readonly inFront: boolean }
 ):
   | {
@@ -175,8 +181,8 @@ export function finishedOfEvent(
       readonly opens: boolean;
     }
   | undefined {
-  const sessionId = event.chat_session_id;
-  if (event.replay === true || sessionId == null) return undefined;
+  if (event.replay || event.chat.kind !== LINK.chat) return undefined;
+  const sessionId = event.chat.session_id;
   const record = noticeOfEvent(event);
   const tier = noticeTier(record);
   if (tier === undefined || (tier === NOTICE_TIER.needsYou && !NEEDS_YOU_NEWS.has(event.status)))
@@ -200,7 +206,7 @@ export function chatNow(conversation: MobileConversation | undefined): {
   readonly running: boolean;
   readonly said: string;
 } {
-  const live = conversation?.live_row ?? undefined;
+  const live = conversation?.live.kind === MOBILE_LIVE.running ? conversation.live : undefined;
   const reply = conversation?.items.findLast(
     (item) => item.kind === MOBILE_CONVERSATION_ITEM_KIND.reply
   );
@@ -224,15 +230,15 @@ export function talkLines(
   const items = conversation?.items ?? [];
   const listed = new Set(
     items.flatMap((item) =>
-      item.kind === MOBILE_CONVERSATION_ITEM_KIND.user && item.client_id !== null
-        ? [item.client_id]
+      item.kind === MOBILE_CONVERSATION_ITEM_KIND.user && item.client.kind === MOBILE_CLIENT.tracked
+        ? [item.client.client_id]
         : []
     )
   );
   const lines = items.flatMap((item): NotchTalkLine[] => {
     switch (item.kind) {
       case MOBILE_CONVERSATION_ITEM_KIND.user:
-        return [{ key: sentKey(item.client_id) ?? item.id, kind: "me", text: item.text }];
+        return [{ key: sentKey(item.client) ?? item.id, kind: "me", text: item.text }];
       case MOBILE_CONVERSATION_ITEM_KIND.reply:
         return [{ key: item.id, kind: "arden", text: markdownWords(item.markdown) }];
       case MOBILE_CONVERSATION_ITEM_KIND.handoff:
@@ -255,8 +261,15 @@ export function talkLines(
   ];
 }
 
-const sentKey = (clientId: string | null): string | undefined =>
-  clientId === null ? undefined : `sent:${clientId}`;
+const sentKey = (
+  client: Extract<MobileConversationItem, { kind: "user" }>["client"]
+): string | undefined =>
+  client.kind === MOBILE_CLIENT.tracked ? `sent:${client.client_id}` : undefined;
+
+const conversationOf = (
+  conversation: MobileSpaces["spaces"][number]["conversation"]
+): string | undefined =>
+  conversation.kind === MOBILE_SPACE_CONVERSATION.opened ? conversation.session_id : undefined;
 
 export function unlisted(
   sent: readonly NotchSent[],
@@ -268,7 +281,9 @@ export function unlisted(
         .get(message.sessionId)
         ?.items.some(
           (item) =>
-            item.kind === MOBILE_CONVERSATION_ITEM_KIND.user && item.client_id === message.clientId
+            item.kind === MOBILE_CONVERSATION_ITEM_KIND.user &&
+            item.client.kind === MOBILE_CLIENT.tracked &&
+            item.client.client_id === message.clientId
         )
   );
   return kept.length === sent.length ? sent : kept;

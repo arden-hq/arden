@@ -1,4 +1,10 @@
 import { useMemo } from "react";
+import {
+  MODEL_SETTINGS_CHANGE,
+  REASONING_TARGET,
+  type ModelSettingsChange,
+  type ReasoningTarget
+} from "@arden-hq/protocol/models";
 import { useMutationState } from "@/hooks/useMutationState";
 import { serverConfigRemote, serverModelsRemote } from "@/stores/server-lists";
 import { fetchServerConfig, updateModelSettings } from "@/actions/server";
@@ -36,13 +42,17 @@ export function AutomationModelPicker({
 
   const selectEffort = async (effort: string | null) => {
     if (!mutable || !effectiveModel || pendingEffort) return;
-    const change =
+    const reasoning: ReasoningTarget =
+      effort === null
+        ? { kind: REASONING_TARGET.default }
+        : { kind: REASONING_TARGET.effort, effort };
+    const change: ModelSettingsChange =
       model === null && chatModel === undefined
-        ? { roles: { background: { reasoningEffort: effort } } }
-        : { modelReasoning: { modelId: effectiveModel, effort } };
+        ? { kind: MODEL_SETTINGS_CHANGE.roleReasoning, role: "background", reasoning }
+        : { kind: MODEL_SETTINGS_CHANGE.modelReasoning, modelId: effectiveModel, reasoning };
     await run(async () => {
       try {
-        await updateModelSettings(change);
+        await updateModelSettings([change]);
       } catch (error) {
         showNotice(
           {

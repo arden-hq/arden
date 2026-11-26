@@ -1,3 +1,4 @@
+import { LINK_STATE, PLACE_STATE, TITLE_STATE } from "@/lib/protocolValues/states";
 import type { ChangeEntry, ChangeEvidence } from "@arden-hq/protocol/chat";
 import { parseAppDestinationHref, type AppDestinationRef } from "@/lib/navigation/appDestination";
 import { filePlace } from "@/lib/navigation/fileLocation";
@@ -64,7 +65,7 @@ function hrefOpen(href: string | undefined): ChangeOpen | null {
 function described(
   entry: ChangeEntry & { readonly domain: ChangedDomain }
 ): Omit<PeekChange, "made"> | null {
-  const linked = hrefOpen(entry.href);
+  const linked = hrefOpen(entry.link.kind === LINK_STATE.linked ? entry.link.href : undefined);
   if (entry.domain === CHANGED_DOMAIN.file) {
     const path = parseLocalFileHref(entry.resource_ref);
     if (path === null) return null;
@@ -77,12 +78,12 @@ function described(
       open: linked ?? { kind: "file", path }
     };
   }
-  if (entry.title === undefined) return null;
+  if (entry.title.kind !== TITLE_STATE.titled) return null;
   return {
     ref: entry.resource_ref,
     domain: entry.domain,
-    name: entry.title,
-    detail: entry.place ?? null,
+    name: entry.title.text,
+    detail: entry.place.kind === PLACE_STATE.placed ? entry.place.place : null,
     open: linked
   };
 }

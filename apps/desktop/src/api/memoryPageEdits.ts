@@ -1,3 +1,4 @@
+import { WIKI_CHANGE_ACTION, WIKI_COMMIT_PARENT, WIKI_DIFF_BASE } from "@arden-hq/protocol/wiki";
 import { ApiError } from "@/api/core";
 import {
   archiveWikiPage,
@@ -6,6 +7,7 @@ import {
   readWikiPageHistory,
   restoreWikiHistory,
   updateWikiPage,
+  wikiMomentAt,
   type WikiHistoryCommit,
   type WikiPage,
   type WikiRestoreSide
@@ -63,7 +65,9 @@ function commitChange(
   pageId: string
 ): WikiHistoryCommit["changes"][number] | undefined {
   return commit.changes.find(
-    (change) => change.before?.resourceId === pageId || change.after?.resourceId === pageId
+    (change) =>
+      (change.action !== WIKI_CHANGE_ACTION.create && change.before.resourceId === pageId) ||
+      change.after.resourceId === pageId
   );
 }
 
@@ -146,7 +150,7 @@ export async function applyPageEdit(
     revision: page.version,
     event: {
       id: page.repositoryHead ?? page.version,
-      occurredAt: page.updatedAt ?? new Date().toISOString(),
+      occurredAt: wikiMomentAt(page.updated) ?? new Date().toISOString(),
       sequence: 0,
       actor: preview.actor,
       reason: "edit wiki page",
@@ -219,12 +223,15 @@ export async function getPageHistory(
       sequence: commits.length - index,
       actor: commit.actor,
       reason: commit.reason,
-      path: change?.after?.path ?? change?.before?.path ?? page.path,
+      path: change?.after.path ?? page.path,
       restorable: commit.restorable,
       diff: {
         kind: PAGE_EDIT_EVENT_DIFF_KIND.revision,
         pageId: page.pageId,
-        base: commit.parentId,
+        base:
+          commit.parent.kind === WIKI_COMMIT_PARENT.commit
+            ? { kind: WIKI_DIFF_BASE.version, version: commit.parent.id }
+            : { kind: WIKI_DIFF_BASE.empty },
         target: commit.commitId,
         addedLines: commit.addedLines,
         removedLines: commit.removedLines

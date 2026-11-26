@@ -1,4 +1,5 @@
 import { RESTART_INTERRUPTION } from "@arden-hq/protocol/chat";
+import { TASK_BODY, type TaskBody } from "@arden-hq/protocol/spaces/work";
 import { markdownTaskItems } from "@/lib/markdown/markdownTasks";
 
 export interface TaskNote {
@@ -12,7 +13,11 @@ export interface TaskNote {
   readonly more: string | null;
 }
 const NOTE_HEADING = /^\s*(?:#{1,6}\s+(.+?)\s*#*|\*\*(.+?)\*\*|__(.+?)__)\s*:?\s*$/;
-export function parseTaskNote(body: string | null): TaskNote {
+export const taskBodyText = (body: TaskBody): string | null =>
+  body.kind === TASK_BODY.detailed ? body.text : null;
+
+export function parseTaskNote(taskBody: TaskBody): TaskNote {
+  const body = taskBodyText(taskBody);
   if (!body?.trim()) return { description: null, stepsHeading: null, steps: [], more: null };
   const lines = body.split("\n");
   const tasks = new Map(markdownTaskItems(body).map((task) => [task.line, task]));

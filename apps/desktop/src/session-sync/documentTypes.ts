@@ -1,21 +1,24 @@
 import type { ValueTable } from "@/lib/valueTable";
-import type { ChatProjectionEvent, ServerEvent } from "@arden-hq/protocol";
+import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 import type { HistoryMessage, HistoryResponse } from "@arden-hq/protocol/chat";
 import type { SessionRunState } from "@/session-sync/stateMachineTypes";
 import { type CodeModeTrace } from "@/stores/code-mode";
 import type { AnswerRetry } from "@/session-sync/answerRetry";
 import { HISTORY_TOOL_CALL_EXECUTION } from "@/lib/protocolValues/chat";
 
-type ToolResultEvent = Extract<ServerEvent, { readonly type: "TOOL_CALL_RESULT" }>;
+type ToolResultEvent = Extract<FramedChatProjectionEvent, { readonly type: "TOOL_CALL_RESULT" }>;
 
-type ToolStartEvent = Extract<ServerEvent, { readonly type: "TOOL_CALL_START" }>;
+type ToolStartEvent = Extract<FramedChatProjectionEvent, { readonly type: "TOOL_CALL_START" }>;
 
-type ToolProgressEvent = Extract<ServerEvent, { readonly type: "TOOL_CALL_PROGRESS" }>;
+type ToolProgressEvent = Extract<
+  FramedChatProjectionEvent,
+  { readonly type: "TOOL_CALL_PROGRESS" }
+>;
 
 type ToolExecution = (typeof HISTORY_TOOL_CALL_EXECUTION)[keyof typeof HISTORY_TOOL_CALL_EXECUTION];
 
 type TranscriptEvent = Extract<
-  ChatProjectionEvent,
+  FramedChatProjectionEvent,
   {
     readonly type:
       | "TEXT_MESSAGE_START"
@@ -32,14 +35,14 @@ type TranscriptEvent = Extract<
 >;
 
 type SessionControlEvent = Extract<
-  ChatProjectionEvent,
+  FramedChatProjectionEvent,
   {
     readonly type: "transcript_changed" | "stream_retry";
   }
 >;
 
 export type SessionSemanticEvent = Exclude<
-  ChatProjectionEvent,
+  FramedChatProjectionEvent,
   TranscriptEvent | SessionControlEvent
 >;
 

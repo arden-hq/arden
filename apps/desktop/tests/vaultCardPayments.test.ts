@@ -4,10 +4,25 @@ import { describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import net from "node:net";
 import { TOUCH_ANSWER } from "./brokerValues";
-import { FIRST_TAB_REF, PAGE_LOG_ENTRY, pay, gate, toolHost, bridgeModule, NUMBER, CODE, SHOP, STRIPE, VISA, stand, cardsOn, fakeTab, field, PAY, onPage, inFrame, grantOf, paying, fillInto, UNTYPED, UNCONFIRMED, PAID, createSiteSecretTools } from "./vaultCardRig";
+import { FIRST_TAB_REF, PAGE_LOG_ENTRY, pay, gate, toolHost, bridgeModule, NUMBER, CODE, SHOP, STRIPE, VISA, cardsOn, fakeTab, field, PAY, onPage, inFrame, grantOf, paying, fillInto, UNTYPED, UNCONFIRMED, PAID, createSiteSecretTools, createSiteSecrets, memoryDocuments } from "./vaultCardRig";
+
+const { newTabRecord, publicTab } = await import("../electron/browser-tab.cjs");
 
 const PAYMENT_SESSION_ID = "s1";
 const PAY_FRAME_ORIGIN = "https://pay.example";
+
+function tabRecord(id: string): ReturnType<typeof newTabRecord> {
+  return newTabRecord({
+    id,
+    profileId: "default",
+    sessionId: PAYMENT_SESSION_ID,
+    openerTabId: null,
+    opener: undefined,
+    activeScope: { kind: "home" },
+    localRoot: null,
+    localPdf: false
+  });
+}
 
 describe("payment frames: the 6a rule, case by case", () => {
 
@@ -99,6 +114,7 @@ describe("the approval with Touch ID", () => {
     const cards = cardsOn();
     await cards.add({ ...VISA, expiry: "08/40" });
     const [card] = await cards.list();
+    if (!card) throw new Error("Payment card fixture was not saved");
     const page = fakeTab({ elements: {} });
     const prompted: string[] = [];
     let now = 1_000;
@@ -115,8 +131,8 @@ describe("the approval with Touch ID", () => {
       findTab: (sessionId: string, tabRef: string) =>
         sessionId === PAYMENT_SESSION_ID && tabRef === FIRST_TAB_REF
           ? {
-              tab: stand(page.tab),
-              guest: stand(page.guest),
+              tab: page.tab,
+              guest: page.guest,
               origin: new URL(page.guest.getURL()).origin
             }
           : undefined,
@@ -127,21 +143,21 @@ describe("the approval with Touch ID", () => {
     const request = {
       sessionId: "s1",
       tabRef: "tab-1",
-      cardId: card?.id,
+      cardId: card.id,
       shop: SHOP,
       amount: "84.20",
       currency: "USD"
     };
-    return { payments, request, prompted, page, cardId: card?.id ?? "", tick: (ms: number) => (now += ms) };
+    return { payments, request, prompted, page, cardId: card.id, tick: (ms: number) => (now += ms) };
   }
 
   test("Touch ID names the shop and the amount; the card works on that tab only after it", async () => {
     const { payments, request, prompted, page, cardId } = await paymentsWith();
-    expect(payments.grantFor(stand(page.guest), SHOP, cardId)).toBeUndefined();
+    expect(payments.grantFor(page.guest, SHOP, cardId)).toBeUndefined();
     expect(await payments.approve(request)).toBe("approved");
     expect(prompted).toEqual(["pay $84.20 at booking.example, the amount Arden read on the page"]);
-    expect(payments.grantFor(stand(page.guest), SHOP, cardId)).toMatchObject({ origin: SHOP });
-    expect(payments.grantFor(stand(page.guest), SHOP, "d".repeat(24))).toBeUndefined();
+    expect(payments.grantFor(page.guest, SHOP, cardId)).toMatchObject({ origin: SHOP });
+    expect(payments.grantFor(page.guest, SHOP, "d".repeat(24))).toBeUndefined();
   });
 
   test("no Touch ID on this Mac, a cancelled prompt, another shop or a gone tab open nothing", async () => {
@@ -150,7 +166,7 @@ describe("the approval with Touch ID", () => {
     expect(none.prompted).toEqual([]);
     const denied = await paymentsWith({ answer: "deny" });
     await expect(denied.payments.approve(denied.request)).rejects.toThrow("Touch ID did not confirm");
-    expect(denied.payments.grantFor(stand(denied.page.guest), SHOP, denied.cardId)).toBeUndefined();
+    expect(denied.payments.grantFor(denied.page.guest, SHOP, denied.cardId)).toBeUndefined();
     const elsewhere = await paymentsWith();
     await expect(
       elsewhere.payments.approve({ ...elsewhere.request, shop: "https://other.example" })
@@ -170,17 +186,17 @@ describe("the approval with Touch ID", () => {
     });
     await expect(payments.approve(request)).rejects.toThrow();
     page.navigate(`${SHOP}/checkout`);
-    expect(payments.grantFor(stand(page.guest), SHOP, cardId)).toBeUndefined();
+    expect(payments.grantFor(page.guest, SHOP, cardId)).toBeUndefined();
   });
 
   test("the window ends when the tab leaves the shop, and does not come back", async () => {
     const { payments, request, page, cardId } = await paymentsWith();
     await payments.approve(request);
     page.navigate(`${SHOP}/confirm`);
-    expect(payments.grantFor(stand(page.guest), SHOP, cardId)).toBeDefined();
+    expect(payments.grantFor(page.guest, SHOP, cardId)).toBeDefined();
     page.navigate("https://other.example/");
     page.navigate(`${SHOP}/checkout`);
-    expect(payments.grantFor(stand(page.guest), SHOP, cardId)).toBeUndefined();
+    expect(payments.grantFor(page.guest, SHOP, cardId)).toBeUndefined();
   });
 
 });
@@ -265,21 +281,31 @@ describe("the handover, before the first character of the card", () => {
 });
 
 describe("no connection to a handed-over tab", () => {
-  const contents = () => {
+  const contents = (target: unknown = { targetInfo: { targetId: "T1", type: "page" } }) => {
     let attached = false;
     const debuggerApi = Object.assign(new EventEmitter(), {
       isAttached: () => attached,
       attach: () => void (attached = true),
       detach: () => void (attached = false),
-      sendCommand: async (method: string) =>
-        method === CDP_METHOD.getTargetInfo ? { targetInfo: { targetId: "T1", type: "page" } } : {}
+      sendCommand: async (method: string) => {
+        if (method === CDP_METHOD.getTargetInfo) return target;
+        if (method === CDP_METHOD.setFocusEmulationEnabled) return {};
+        throw new Error(`Unexpected debugger command: ${method}`);
+      }
     });
     return { isDestroyed: () => false, debugger: debuggerApi };
   };
 
+  test("a failed target lookup leaves the debugger available", async () => {
+    const page = contents({ targetInfo: {} });
+    const bridge = bridgeModule.createCdpBridge();
+    await expect(bridge.issue(page)).rejects.toThrow("browser tab target is unavailable");
+    expect(page.debugger.isAttached()).toBe(false);
+  });
+
   test("handing over closes the live connection, and none is issued again, by any bridge", async () => {
     const page = contents();
-    const connection = await bridgeModule.createCdpBridge().issue(stand(page));
+    const connection = await bridgeModule.createCdpBridge().issue(page);
     const port = Number(new URL(connection.url).port);
     const listening = () =>
       new Promise<boolean>((resolve) => {
@@ -294,8 +320,8 @@ describe("no connection to a handed-over tab", () => {
     bridgeModule.handOver(page);
     expect(await listening()).toBe(false);
     for (const bridge of [bridgeModule.createCdpBridge(), bridgeModule.createCdpBridge()])
-      await expect(bridge.issue(stand(page))).rejects.toThrow("belongs to the user");
-    const other = await bridgeModule.createCdpBridge().issue(stand(contents()));
+      await expect(bridge.issue(page)).rejects.toThrow("belongs to the user");
+    const other = await bridgeModule.createCdpBridge().issue(contents());
     expect(other.url).toContain("/cdp/");
     other.close();
   });
@@ -303,24 +329,26 @@ describe("no connection to a handed-over tab", () => {
 });
 
 describe("the password fill", () => {
-  function passwordTools(top: Record<string, unknown>, movesOn = false) {
+  async function passwordTools(top: Record<string, unknown>, movesOn = false) {
     const page = fakeTab({ elements: { "@e2": { frame: "TOP", facts: top, node: 2 } }, movesOn });
+    const siteSecrets = createSiteSecrets({ vault: memoryDocuments() });
+    await siteSecrets.save({ origin: SHOP, name: "password", value: "correct-horse-battery" });
     const tools = createSiteSecretTools({
-      manager: stand({ listTabs: () => [] }),
-      adapter: stand(page.adapter),
-      siteSecrets: () =>
-        stand({
-          resolve: async () => "correct-horse-battery",
-          names: async () => ["password"],
-          values: async () => ["correct-horse-battery"],
-          list: async () => []
-        }),
-      requireTab: () => stand(page.tab),
+      manager: {
+        listTabs: () => [],
+        requireTab: () => page.tab,
+        selectTab: () => {
+          throw new Error("Password fill unexpectedly selected a tab");
+        }
+      },
+      adapter: page.adapter,
+      siteSecrets: () => siteSecrets,
+      requireTab: () => page.tab,
       tabOrigin: () => SHOP,
       onTypedSecret: () => {}
     });
-    const fill = () =>
-      tools.execute(
+    const fill = () => {
+      const output = tools.execute(
         "s1",
         {
           type: "act",
@@ -334,13 +362,16 @@ describe("the password fill", () => {
         },
         undefined
       );
+      if (!output) throw new Error("Password fill operation was not handled");
+      return output;
+    };
     return { page, tools, fill };
   }
 
   test("a typed password is scrubbed from a page read before it is cut to size", async () => {
-    const { page, tools, fill } = passwordTools({ origin: SHOP, ancestors: [], field: "input", password: true });
+    const { page, tools, fill } = await passwordTools({ origin: SHOP, ancestors: [], field: "input", password: true });
     await fill();
-    expect(tools.scrubPage(stand(page.tab), { snapshot: `${"x".repeat(990)}correct-horse-battery` })).toEqual({
+    expect(tools.scrubPage(page.tab, { snapshot: `${"x".repeat(990)}correct-horse-battery` })).toEqual({
       snapshot: `${"x".repeat(990)}[saved secret]`
     });
   });
@@ -388,9 +419,14 @@ describe("a tab handed over to the owner", () => {
 
   test("only closing it goes through: every other operation, a permission answer included, is refused before anything runs", async () => {
     const asked: string[] = [];
-    const tab = { id: TAB, cardShop: SHOP, ownership: "agent", guest: null };
+    const tab = tabRecord(TAB);
+    tab.cardShop = SHOP;
+    const unexpected = (method: string): never => {
+      asked.push(method);
+      throw new Error(`Unexpected browser call: ${method}`);
+    };
     const host = toolHost.createBrowserToolHost({
-      manager: stand({
+      manager: {
         requireTab: (ref: string) => {
           if (ref !== TAB) throw new Error("no tab");
           return tab;
@@ -400,15 +436,31 @@ describe("a tab handed over to the owner", () => {
         applyScope: () => {},
         noteAgentUse: () => asked.push("noteAgentUse"),
         closeTab: () => asked.push("closeTab"),
-        permissions: { answer: () => asked.push("permission") }
-      }),
-      adapter: stand({
+        navigate: () => unexpected("navigate"),
+        selectTab: () => unexpected("selectTab"),
+        createTab: () => unexpected("createTab"),
+        openLocalPage: () => unexpected("openLocalPage"),
+        acquireAgentActivity: () => unexpected("acquireAgentActivity"),
+        reportAgentPointer: () => unexpected("reportAgentPointer"),
+        downloads: null,
+        wake: () => unexpected("wake"),
+        permissions: {
+          answer: () => unexpected("permission"),
+          check: () => unexpected("permission check"),
+          request: () => unexpected("permission request"),
+          pageChanged: () => unexpected("permission page change"),
+          end: () => unexpected("permission end"),
+          forget: () => unexpected("forget permission")
+        }
+      },
+      adapter: {
         execute: async (_tab: string, command: string) => {
           asked.push(command);
           return { success: true };
         },
-        release: () => asked.push("release")
-      })
+        release: () => asked.push("release"),
+        endSession: () => unexpected("endSession")
+      }
     });
     for (const operation of every) {
       const answer = await host.execute({ sessionId: "s1", operation }).then(
@@ -424,26 +476,33 @@ describe("a tab handed over to the owner", () => {
   });
 
   test("its address and title never reach the agent: a GET form's card number and code in the address included", () => {
-    const tabs = new Map<string, { cardShop: string | null }>([
-      ["browser-tab-1", { cardShop: SHOP }],
-      ["browser-tab-2", { cardShop: null }]
-    ]);
-    const listed = [
-      { tab_ref: "browser-tab-1", title: "Order 7 for Alex", url: `${SHOP}/pay?cardnumber=4242424242424242&cvc=105`, favicon_url: `${SHOP}/f.png`, permission_request: { origin: SHOP } },
-      { tab_ref: "browser-tab-2", title: "News", url: "https://news.example/today", favicon_url: null, permission_request: null }
-    ];
-    const view = gate.agentManager(
-      stand({
-        listTabs: () => listed,
-        requireTab: (ref: string) => tabs.get(ref),
-        other: () => "kept"
-      })
-    );
+    const payTab = tabRecord("browser-tab-1");
+    payTab.cardShop = SHOP;
+    const newsTab = tabRecord("browser-tab-2");
+    const tabs = new Map([payTab, newsTab].map((tab) => [tab.id, tab]));
+    const payment = {
+      ...publicTab(payTab),
+      title: "Order 7 for Alex",
+      url: `${SHOP}/pay?cardnumber=4242424242424242&cvc=105`,
+      favicon_url: `${SHOP}/f.png`,
+      permission_request: {
+        origin: SHOP,
+        request_ref: "permission-ab12",
+        permissions: ["camera"],
+        waiting: true
+      } satisfies NonNullable<ReturnType<typeof publicTab>["permission_request"]>
+    };
+    const news = { ...publicTab(newsTab), title: "News", url: "https://news.example/today" };
+    const view = gate.agentManager({
+      listTabs: (_sessionId?: string) => [payment, news],
+      requireTab: (ref: string) => tabs.get(ref),
+      other: () => "kept"
+    });
     expect(view.listTabs("s1")).toEqual([
-      { tab_ref: "browser-tab-1", title: "Payment tab at booking.example", url: SHOP, favicon_url: null, permission_request: null },
-      listed[1]
+      { ...payment, title: "Payment tab at booking.example", url: SHOP, favicon_url: null, permission_request: null },
+      news
     ]);
-    expect(stand<{ other: () => string }>(view).other()).toBe("kept");
+    expect(view.other()).toBe("kept");
     expect(JSON.stringify(view.listTabs("s1"))).not.toMatch(/cvc|cardnumber|Order 7|pay\?/);
   });
 });

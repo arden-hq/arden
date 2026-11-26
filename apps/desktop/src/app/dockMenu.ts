@@ -1,3 +1,4 @@
+import { nameText } from "@arden-hq/protocol/sessions";
 import { useMemo } from "react";
 import { automationsRemote } from "@/stores/server-lists";
 import { navigateNewChat, navigateToSession } from "@/actions/navigation";
@@ -9,7 +10,7 @@ import { useSubscription } from "@/lib/react/useSubscription";
 import { useMirror } from "@/lib/react/useMirror";
 
 const wire = (rows: readonly ActiveRow[]) =>
-  rows.map((row) => ({ id: row.chat.session_id, name: row.chat.name ?? "" }));
+  rows.map((row) => ({ id: row.chat.session_id, name: nameText(row.chat.name) ?? "" }));
 
 export function useDockMenu(): void {
   const sessions = useStore((s) => s.sessions);

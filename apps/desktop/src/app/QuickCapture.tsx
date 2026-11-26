@@ -1,3 +1,9 @@
+import {
+  SESSION_MODEL,
+  SESSION_NAME,
+  SESSION_ORIGIN,
+  SESSION_SPACE
+} from "@arden-hq/protocol/sessions";
 import { focusHolds } from "@/lib/dom/panelFocus";
 import { useFrameRetry } from "@/lib/react/useFrames";
 import { useCallback, useRef, useState } from "react";
@@ -123,7 +129,12 @@ export function QuickCapture(): React.JSX.Element {
     const deliver = async () => {
       let sessionId = target?.session_id ?? retrySessionIdRef.current;
       if (!sessionId) {
-        const created = await createSessionApi({ space_id: null });
+        const created = await createSessionApi({
+          name: { kind: SESSION_NAME.unnamed },
+          space: { kind: SESSION_SPACE.none },
+          chat_model: { kind: SESSION_MODEL.inherited },
+          origin: SESSION_ORIGIN.capture
+        });
         sessionId = created.session_id;
         retrySessionIdRef.current = sessionId;
       }

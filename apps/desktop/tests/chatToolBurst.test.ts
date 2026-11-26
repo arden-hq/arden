@@ -3,21 +3,123 @@ import { turnMeta } from "@/stores/turn-meta";
 import { assistantRow, userRow } from "@/stores/ui-message";
 import { expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { ServerEvent } from "@arden-hq/protocol";
-import type { HistoryResponse } from "@arden-hq/protocol/chat";
+import type { ChatProjectionEvent, FramedChatProjectionEvent } from "@arden-hq/protocol";
 import {
   applySessionDocumentEvent,
   createSessionDocument,
-  createSessionStreamEvent,
-  type SessionDocumentContent
+  createSessionStreamEvent
 } from "@/session-sync/document";
+import { SESSION_LIVE_PART_KIND, type SessionDocumentContent } from "@/session-sync/documentTypes";
 import { materializeSessionSyncTransition } from "@/session-sync/materializer";
 import { createSessionSyncReducer } from "@/session-sync/stateMachine";
 import { createSessionSyncState } from "@/session-sync/sessionSyncStates";
 import { getState, setState } from "@/stores";
+import { applyAcceptedServerEvent } from "@/stores/chat-stream";
+import { historyCallResultEvent, toolResultPatchFrom } from "@/stores/transcript-ui-event";
+import type { HistoryMessage, HistoryToolCall } from "@arden-hq/protocol/chat";
+import { framed, idleHistory, runStarted, toolResulted, toolStarted } from "./chatEventFixtures";
 
 const TOOL_ITEM_ID = "tool";
 
+test("a live agent spawn refreshes the session list", () => {
+  const event = framed(
+    {
+      ...toolResulted(TOOL_ITEM_ID, "agent_spawn", "Agent started"),
+      data: {
+        kind: "attached",
+        value: {
+          child_agent: {
+            session_id: "child",
+            session_ref: "child-ref",
+            run_id: "child-run",
+            status: "running",
+            mode: "work"
+          }
+        }
+      }
+    },
+    { sessionId: "parent", sequence: 1 }
+  );
+  expect(applyAcceptedServerEvent(event)).toContainEqual({ type: "refresh_sessions" });
+});
+
+test("reopened tool results keep the recorded duration and result row outcome", () => {
+  const call: HistoryToolCall = {
+    ...toolStarted(TOOL_ITEM_ID, "exec_command"),
+    id: TOOL_ITEM_ID,
+    name: "exec_command",
+    arguments: "{}",
+    started: { kind: "unrecorded" },
+    result: { kind: "unshown" },
+    status: {
+      kind: "settled",
+      is_error: false,
+      retry: "unstated",
+      duration: { kind: "timed", ms: 1024 }
+    },
+    gmail_send: { kind: "unconfirmed" },
+    data: { kind: "none" }
+  };
+  const result: Extract<HistoryMessage, { role: "tool" }> = {
+    role: "tool",
+    message_id: "result",
+    turn_id: "turn",
+    tool_call_id: TOOL_ITEM_ID,
+    seq: 2,
+    created_at: "2026-11-24T09:00:00.000Z",
+    content: "Failed",
+    client: { kind: "untracked" },
+    applied: { kind: "unstamped" },
+    context: [],
+    reply_to: [],
+    compact: false,
+    status: {
+      kind: "settled",
+      is_error: true,
+      retry: "retryable",
+      duration: { kind: "untimed" }
+    },
+    data: { kind: "none" }
+  };
+  const event = historyCallResultEvent({
+    call,
+    result,
+    frame: { session_id: "chat", seq: 1, timestamp: 1, replay: true }
+  });
+  expect(event === undefined ? undefined : toolResultPatchFrom(event)).toMatchObject({
+    result: "Failed",
+    error: true,
+    retryable: true,
+    durationMs: 1024
+  });
+});
+
+test("a session snapshot retains the latest Code Mode trace across sparse progress", () => {
+  const sessionId = "code-mode-reopen";
+  const history = idleHistory({ sessionId, sequence: 4 });
+  const toolProgress = (phases: string[], sequence: number) =>
+    framed(
+      {
+        type: "TOOL_CALL_PROGRESS",
+        tool_call_id: TOOL_ITEM_ID,
+        execution: "runtime",
+        message: "Working",
+        data: { kind: "attached", value: { kind: "code_mode", phases, tools: [], agents: [] } }
+      },
+      { sessionId, sequence }
+    );
+  const document = createSessionDocument({
+    history: { ...history, runtime: { ...history.runtime, checkpoint_seq: 0 } },
+    activeEvents: [
+      framed(runStarted(sessionId, "run"), { sessionId, sequence: 1 }),
+      framed(toolStarted(TOOL_ITEM_ID, "code_mode"), { sessionId, sequence: 2 }),
+      toolProgress(["Collecting records"], 3),
+      toolProgress([], 4)
+    ].map((event) => ({ ...event, replay: true }))
+  });
+  const part = document.content.liveParts.find((part) => part.kind === SESSION_LIVE_PART_KIND.tool);
+  expect(part?.codeModeTrace?.phases).toEqual(["Collecting records"]);
+});
 
 test("tool output batches by frame and flushes before completion", async () => {
   GlobalRegistrator.register({ url: "http://localhost" });
@@ -35,32 +137,12 @@ test("tool output batches by frame and flushes before completion", async () => {
   };
 
   const sessionId = "tool-output-burst";
-  const history: HistoryResponse = {
-    messages: [],
-    active_work_tail: null,
-    runtime: {
-      session_id: sessionId,
-      latest_event_seq: 0,
-      checkpoint_seq: 0,
-      active_run: null,
-      blocking_work: false,
-      pending_approvals: [],
-      pending_connections: []
-    },
-    page: { has_more_before: false, has_more_after: false },
-    context_budget: {
-      model: null,
-      hard_limit: null,
-      compaction_trigger: null,
-      input_tokens: 0,
-      message_count: 0
-    }
-  };
+  const history = idleHistory({ sessionId });
   const document = createSessionDocument({ history, activeEvents: [] });
-  const reduce = createSessionSyncReducer<SessionDocumentContent, ServerEvent>({
+  const reduce = createSessionSyncReducer<SessionDocumentContent, FramedChatProjectionEvent>({
     applyEvent: applySessionDocumentEvent
   });
-  const closed = createSessionSyncState<SessionDocumentContent, ServerEvent>({ sessionId });
+  const closed = createSessionSyncState<SessionDocumentContent, FramedChatProjectionEvent>({ sessionId });
   const opened = reduce(closed, {
     type: "observer_acquired",
     sessionId,
@@ -75,10 +157,10 @@ test("tool output batches by frame and flushes before completion", async () => {
     snapshot
   }).state;
   let sequence = 0;
-  const send = (payload: ServerEvent) => {
+  const send = (payload: ChatProjectionEvent) => {
     const event = createSessionStreamEvent({
       sessionId,
-      event: { ...payload, session_id: sessionId, seq: ++sequence }
+      event: framed(payload, { sessionId, sequence: ++sequence })
     });
     const previous = state;
     state = reduce(previous, { type: "event_received", sessionId, generation, event }).state;
@@ -100,7 +182,7 @@ test("tool output batches by frame and flushes before completion", async () => {
       : undefined;
   };
   const output = (delta: string, stream: "stdout" | "stderr") =>
-    send({ type: "TOOL_CALL_OUTPUT_DELTA", tool_call_id: "tool", delta, stream });
+    send({ type: "TOOL_CALL_OUTPUT_DELTA", tool_call_id: "tool", delta, stream, execution: "runtime" });
 
   try {
     getState().setCurrentSession(sessionId);
@@ -120,8 +202,8 @@ test("tool output batches by frame and flushes before completion", async () => {
         turn: turnMeta({ startedAt: 1, endedAt: 2, durationMs: 1 })
       })
     ]);
-    send({ type: "RUN_STARTED", run_id: "run", turn_id: "turn", timestamp: 1 });
-    send({ type: "TOOL_CALL_START", tool_call_id: "tool", tool_call_name: "exec_command" });
+    send(runStarted(sessionId, "run"));
+    send(toolStarted("tool", "exec_command"));
     output("first", "stdout");
     output("-second", "stdout");
     output("error", "stderr");
@@ -136,7 +218,7 @@ test("tool output batches by frame and flushes before completion", async () => {
     expect(tool()?.liveOutput).toBe("first-second\n[stderr]\nerror-last");
 
     output("-before-result", "stdout");
-    send({ type: "TOOL_CALL_RESULT", tool_call_id: "tool", name: "exec_command", content: "final" });
+    send(toolResulted("tool", "exec_command", "final"));
     expect(tool()?.result).toBe("final");
     expect(tool()?.liveOutput).toBeNull();
     expect(frames.size).toBe(0);

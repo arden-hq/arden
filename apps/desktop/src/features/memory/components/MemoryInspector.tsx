@@ -1,3 +1,9 @@
+import {
+  WIKI_CHAT_NAME,
+  WIKI_CHAT_SOURCE,
+  WIKI_CHAT_SPACE,
+  WIKI_CHAT_SUMMARY
+} from "@arden-hq/protocol/wiki";
 import { upperFirst } from "@arden-hq/std/text";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { usePreview } from "@/components/domain/preview/usePreview";
@@ -232,12 +238,25 @@ export function MemoryInspector({
                   <ReferenceRow
                     key={chat.sessionRef}
                     lead={<MessageCircle size={ICON.XS} aria-hidden />}
-                    label={chat.name ?? <span className="text-muted">Untitled chat</span>}
-                    summary={chat.summary !== null ? inlineLabel(chat.summary) : undefined}
+                    label={
+                      chat.name.kind === WIKI_CHAT_NAME.named ? (
+                        chat.name.name
+                      ) : (
+                        <span className="text-muted">Untitled chat</span>
+                      )
+                    }
+                    summary={
+                      chat.summary.kind === WIKI_CHAT_SUMMARY.summarized
+                        ? inlineLabel(chat.summary.text)
+                        : undefined
+                    }
                     metadata={chatPlaceLine({
-                      name: chat.name,
-                      spaceName: chat.spaceName,
-                      when: chat.savedAt === null ? null : savedDay.format(new Date(chat.savedAt))
+                      name: chat.name.kind === WIKI_CHAT_NAME.named ? chat.name.name : null,
+                      spaceName: chat.space.kind === WIKI_CHAT_SPACE.space ? chat.space.name : null,
+                      when:
+                        chat.source.kind === WIKI_CHAT_SOURCE.saved
+                          ? savedDay.format(new Date(chat.source.at))
+                          : null
                     })}
                     onClick={() =>
                       void navigateToAppDestinationRef({

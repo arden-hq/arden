@@ -10,7 +10,7 @@
     "dev": "node scripts/check-node.mjs && node scripts/prepare-terminal-native.cjs && node scripts/build-native-helpers.cjs && node scripts/sign-dev-electron.cjs && bun run build:server && node scripts/agent-browser-builder.cjs --install-dev && node scripts/dev.mjs",
     "build": "node scripts/check-node.mjs && node scripts/build-server.mjs --release && node scripts/build-electron-vendor.mjs && node scripts/minify-electron.mjs && vite build",
     "check:compiler": "node scripts/check-compiler.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/apps-desktop.tsbuildinfo",
+    "typecheck": "tsc -p tsconfig.json --noEmit --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/apps-desktop.tsbuildinfo && tsc -p tests/tsconfig.json --noEmit --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/apps-desktop-tests.tsbuildinfo",
     "test": "node scripts/build-electron-vendor.mjs && bun test tests"
   },
   "packageManager": "bun@1.4.4",
