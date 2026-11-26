@@ -39,7 +39,6 @@ export const deleteGoneTurnRecordsInTransaction = Effect.fn("Sqlite.deleteGoneTu
     const questionIds = questions.map((question) => question.question_id)
     if (questionIds.length === 0) return
     yield* appendQuestionChanges({ sql, sessionEvents: options.sessionEvents, questionIds })
-    yield* sql`DELETE FROM focus_choices WHERE question_id IN ${sql.in(questionIds)}`
     yield* sql`DELETE FROM space_task_holds WHERE question_id IN ${sql.in(questionIds)}`
     yield* sql`DELETE FROM run_questions WHERE question_id IN ${sql.in(questionIds)}`
   }

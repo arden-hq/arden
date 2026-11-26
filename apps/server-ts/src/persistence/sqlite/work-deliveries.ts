@@ -226,13 +226,15 @@ export const makeWorkDeliverySql = ({
           -- Never two chats on one thread: the run that asked stops once the
           -- thread moves, and the target's runs since the move stop once it
           -- comes back (thread-location.ts).
-          OR EXISTS (SELECT 1 FROM focus_choices AS choice
-            JOIN run_questions AS question ON question.question_id = choice.question_id
-            WHERE choice.transitioned_at IS NOT NULL AND run.started_at < choice.transitioned_at
-              AND ((choice.decision = 'open_target' AND run.run_id = question.run_id)
-                OR (choice.transition = 'brought_back'
-                  AND run.session_id = choice.target_session_id
-                  AND run.started_at >= choice.settled_at))))
+          OR EXISTS (SELECT 1 FROM run_questions AS question
+            WHERE question.focus_choice_json IS NOT NULL
+              AND json_extract(question.focus_choice_json, '$.transitioned_at') IS NOT NULL
+              AND run.started_at < json_extract(question.focus_choice_json, '$.transitioned_at')
+              AND ((json_extract(question.focus_choice_json, '$.decision') = 'open_target'
+                  AND run.run_id = question.run_id)
+                OR (json_extract(question.focus_choice_json, '$.transition') = 'brought_back'
+                  AND run.session_id = json_extract(question.focus_choice_json, '$.target_session_id')
+                  AND run.started_at >= json_extract(question.focus_choice_json, '$.settled_at')))))
       LIMIT 100
     `.pipe(
       Effect.mapError((cause) => workError("storage", "Could not inspect revoked attempts", cause))

@@ -290,11 +290,12 @@ export const makePendingDeliveries = ({
               AND parent.status IN ${activeRunStatusList}))
         AND NOT (${awaitsSiblingAgents(sql, sql`delivery.payload`, sql`delivery.created_at`, now)})
         AND (json_extract(delivery.payload, '$.kind') <> 'thread'
-          OR EXISTS (SELECT 1 FROM focus_choices AS choice
-            WHERE choice.question_id = json_extract(delivery.payload, '$.questionId')
-              AND choice.decision = 'open_target'
-              AND choice.result_session_id = json_extract(delivery.payload, '$.sessionId')
-              AND choice.revision = json_extract(delivery.payload, '$.revision')))
+          OR EXISTS (SELECT 1 FROM run_questions AS question
+            WHERE question.question_id = json_extract(delivery.payload, '$.questionId')
+              AND question.focus_choice_json IS NOT NULL
+              AND json_extract(question.focus_choice_json, '$.decision') = 'open_target'
+              AND json_extract(question.focus_choice_json, '$.result_session_id') = json_extract(delivery.payload, '$.sessionId')
+              AND json_extract(question.focus_choice_json, '$.revision') = json_extract(delivery.payload, '$.revision')))
         AND (json_extract(delivery.payload, '$.kind') <> 'answer'
           OR json_extract(delivery.payload, '$.context.task') IS NULL
           OR EXISTS (SELECT 1 FROM space_tasks AS task LEFT JOIN spaces AS space ON space.space_id = task.space_id

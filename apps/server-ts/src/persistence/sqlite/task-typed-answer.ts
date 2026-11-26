@@ -29,7 +29,7 @@ export const answerChatTaskQuestionByTypingInTransaction = Effect.fn("Task.answe
       WHERE item.home_session_id = ${input.sessionId} AND item.runs_in = 'chat'
         AND ${taskOpenSql("item")}
         AND question.resolution IS NULL AND question.closed_at IS NULL
-        AND NOT EXISTS (SELECT 1 FROM permission_offers WHERE question_id = question.question_id)
+        AND question.permission_offer_json IS NULL
         AND NOT EXISTS (SELECT 1 FROM task_contract_proposals WHERE question_id = question.question_id)
       ORDER BY question.created_at DESC, question.question_id DESC
       LIMIT 1`

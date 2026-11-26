@@ -19,7 +19,6 @@ import { storageSettingsSchemaSection } from "./sections/storage-settings.js"
 import { workSchemaSection } from "./sections/work.js"
 import { scriptSchemaSection } from "./sections/scripts.js"
 import { communicationSchemaSection } from "./sections/communication.js"
-import { taskAuthoritySchemaSection } from "./sections/task-authority.js"
 import { relaySchemaSection } from "./sections/relay.js"
 import { dataBackfillsSchemaSection } from "./sections/data-backfills.js"
 import { connectionItemsSchemaSection } from "./sections/connection-items.js"
@@ -49,7 +48,6 @@ const sections = [
   capabilitiesSchemaSection,
   spaceContinuitySchemaSection,
   communicationSchemaSection,
-  taskAuthoritySchemaSection,
   taskContractSchemaSection,
   relaySchemaSection,
   dataBackfillsSchemaSection,

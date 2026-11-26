@@ -31,6 +31,20 @@ import type { WorkStoreError } from "../work/store.js"
 
 const OfferChoicesSchema = Schema.Array(OfferChoiceSchema)
 
+const StoredPermissionOfferSchema = Schema.Struct({
+  session_id: Schema.NonEmptyString,
+  tool_name: Schema.NullOr(Schema.String),
+  server_name: Schema.NullOr(Schema.String),
+  change: PermissionChangeSchema,
+  source_kind: Schema.Literals(Object.values(OFFER_SOURCE)),
+  source_message_id: Schema.NullOr(Schema.String),
+  choices: OfferChoicesSchema,
+  decision: Schema.NullOr(
+    Schema.Literals(["chat", "space", "automation", "system", "everywhere", "no"] as const)
+  ),
+  settled_at: Schema.NullOr(Schema.String)
+})
+
 const deliveredSql = (sql: SqlClient.SqlClient, message: Statement.Fragment): Statement.Fragment =>
   sql`(${message}.role = ${ROLE.interaction}
     AND json_extract(${message}.message_json, '$.from.source') IN ('agent', 'workflow', 'tool')
@@ -83,7 +97,6 @@ export const recordPermissionOfferInTransaction = Effect.fn("PermissionOffer.rec
     readonly questionId: string
     readonly runId: string
     readonly offer: PermissionOfferRecord
-    readonly now: string
   }) {
     const { sql, offer } = options
     const runs = yield* sql<{ readonly session_id: string }>`
@@ -104,14 +117,21 @@ export const recordPermissionOfferInTransaction = Effect.fn("PermissionOffer.rec
       offer.change.kind === PERMISSION_CHANGE.tool || offer.change.kind === PERMISSION_CHANGE.site
         ? offer.change.tool
         : null
-    yield* sql`INSERT INTO permission_offers (
-        question_id, session_id, tool_name, server_name, change_json, source_kind,
-        source_message_id, choices_json, decision, created_at, settled_at
-      ) VALUES (
-        ${options.questionId}, ${sessionId}, ${toolName}, ${offer.serverName},
-        ${changeJson(offer.change)}, ${offer.source.kind}, ${messageId ?? null},
-        ${JSON.stringify(offer.choices)}, NULL, ${options.now}, NULL
-      )`.pipe(Effect.mapError((cause) => workError("storage", "Could not record the offer", cause)))
+    yield* sql`UPDATE run_questions
+      SET permission_offer_json = json_object(
+        'session_id', ${sessionId},
+        'tool_name', ${toolName},
+        'server_name', ${offer.serverName},
+        'change', json(${changeJson(offer.change)}),
+        'source_kind', ${offer.source.kind},
+        'source_message_id', ${messageId ?? null},
+        'choices', json(${JSON.stringify(offer.choices)}),
+        'decision', NULL,
+        'settled_at', NULL
+      )
+      WHERE question_id = ${options.questionId}`.pipe(
+      Effect.mapError((cause) => workError("storage", "Could not record the offer", cause))
+    )
   }
 )
 
@@ -130,38 +150,40 @@ export const settlePermissionOfferInTransaction = Effect.fn("PermissionOffer.set
     readonly now: string
   }) {
     const { sql, now } = options
-    const rows = yield* sql<{
-      readonly server_name: string | null
-      readonly change_json: string
-      readonly choices_json: string
-    }>`SELECT offer.server_name, offer.change_json, offer.choices_json
-      FROM permission_offers AS offer
-      JOIN run_questions AS question ON question.question_id = offer.question_id
-      WHERE offer.question_id = ${options.questionId} AND offer.decision IS NULL`.pipe(
+    const rows = yield* sql<{ readonly permission_offer_json: string }>`
+      SELECT permission_offer_json
+      FROM run_questions
+      WHERE question_id = ${options.questionId}
+        AND permission_offer_json IS NOT NULL
+        AND json_extract(permission_offer_json, '$.decision') IS NULL`.pipe(
       Effect.mapError(fail("Could not read the offer"))
     )
-    const offer = rows[0]
-    if (offer === undefined) return
-    const [change, choices] = yield* Effect.all([
-      decodeJson(PermissionChangeSchema, offer.change_json),
-      decodeJson(OfferChoicesSchema, offer.choices_json)
-    ]).pipe(Effect.mapError((cause) => workError("storage", "Stored offer is corrupt", cause)))
+    const raw = rows[0]
+    if (raw === undefined) return
+    const offer = yield* decodeJson(StoredPermissionOfferSchema, raw.permission_offer_json).pipe(
+      Effect.mapError((cause) => workError("storage", "Stored offer is corrupt", cause))
+    )
     const answer = options.answer
     const chosen =
       answer.kind === RUN_QUESTION_ANSWER.choice
-        ? choices.find((choice) => choice.id === answer.choice_id)
+        ? offer.choices.find((choice) => choice.id === answer.choice_id)
         : undefined
     if (answer.kind === RUN_QUESTION_ANSWER.choice && chosen === undefined)
       return yield* workError("invalid", "That scope was not offered")
     if (chosen !== undefined)
       yield* saveChange({
         sql,
-        change,
+        change: offer.change,
         chosen,
         questionId: options.questionId,
         serverName: offer.server_name
       })
-    yield* sql`UPDATE permission_offers SET decision = ${chosen?.id ?? "no"}, settled_at = ${now}
+    yield* sql`UPDATE run_questions
+      SET permission_offer_json = json_set(
+        permission_offer_json,
+        '$.decision', ${chosen?.id ?? "no"},
+        '$.settled_at', ${now}
+      )
       WHERE question_id = ${options.questionId}`.pipe(
       Effect.mapError(fail("Could not settle the offer"))
     )

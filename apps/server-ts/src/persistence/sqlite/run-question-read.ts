@@ -92,18 +92,16 @@ export const makeRunQuestionReader = (sql: SqlClient.SqlClient): RunQuestionRead
   const destinationSessionId = runDestinationSessionId(sql, runColumns(sql, "r"))
   const select = sql`SELECT q.question_id, q.run_id, json_extract(r.metadata_json, '$.turn_id') AS turn_id, r.session_id, q.content, q.resolution, q.created_at,
     json_extract(r.metadata_json, '$.run_context') AS context,
-    CASE WHEN focus_choice.choice_id IS NULL THEN NULL ELSE json_object(
-      'space_id', focus_choice.space_id,
-      'revision', focus_choice.revision,
-      'status', focus_choice.status
+    CASE WHEN q.focus_choice_json IS NULL THEN NULL ELSE json_object(
+      'space_id', json_extract(q.focus_choice_json, '$.space_id'),
+      'revision', json_extract(q.focus_choice_json, '$.revision'),
+      'status', json_extract(q.focus_choice_json, '$.status')
     ) END AS focus_choice,
-    CASE WHEN permission_offer.question_id IS NULL THEN NULL
-      -- Only a rule this tap wrote says where it went: a tap that changed nothing, or a
-      -- rule since removed, says nothing.
-      ELSE json_object('tool_name', permission_offer.tool_name, 'saved_in', json((
+    CASE WHEN q.permission_offer_json IS NULL THEN NULL
+      ELSE json_object('tool_name', json_extract(q.permission_offer_json, '$.tool_name'), 'saved_in', json((
         SELECT ${ruleSavedInSql(sql, { kind: sql`rule.list_kind`, spaceId: sql`rule.space_id` })}
         FROM permission_rules AS rule
-        WHERE rule.source_question_id = permission_offer.question_id LIMIT 1))) END AS permission_offer,
+        WHERE rule.source_question_id = q.question_id LIMIT 1))) END AS permission_offer,
     CASE WHEN timer.question_id IS NULL THEN NULL ELSE json_object(
       'expires_at', timer.expires_at, 'seconds', timer.seconds,
       'fallback_choice_id', timer.fallback_choice_id, 'status', timer.status
@@ -161,8 +159,6 @@ export const makeRunQuestionReader = (sql: SqlClient.SqlClient): RunQuestionRead
     LEFT JOIN sessions AS asking ON asking.session_id = COALESCE(
       json_extract(r.metadata_json, '$.run_context.origin.session_id'), r.session_id)
     LEFT JOIN sessions AS asking_parent ON asking_parent.session_id = asking.parent_session_id
-    LEFT JOIN focus_choices AS focus_choice ON focus_choice.question_id = q.question_id
-    LEFT JOIN permission_offers AS permission_offer ON permission_offer.question_id = q.question_id
     LEFT JOIN run_question_timers AS timer ON timer.question_id = q.question_id
     LEFT JOIN task_contract_proposals AS proposal ON proposal.question_id = q.question_id
     LEFT JOIN space_tasks AS proposal_task ON proposal_task.item_id = proposal.item_id

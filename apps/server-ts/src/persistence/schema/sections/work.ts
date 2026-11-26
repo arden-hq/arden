@@ -1,6 +1,10 @@
 import type { OperationalSchemaSection } from "../section.js"
 import { SPACE_JOB_KEYS_TABLE, TASK_JOB_KEY_TRIGGER } from "../../migrations/0190_space_job_keys.js"
 import { TASK_REVOKE_ATTEMPTS_TRIGGER } from "../../migrations/0205_pending_approvals.js"
+import {
+  RUN_QUESTIONS_SIDE_COLUMNS,
+  RUN_QUESTIONS_SIDE_INDEXES
+} from "../../migrations/0208_collapse_ask_side_tables.js"
 
 export const workSchemaSection = {
   name: "work",
@@ -39,6 +43,9 @@ export const workSchemaSection = {
     "idx_space_task_events_created",
     "idx_run_questions_created",
     "idx_run_questions_unsettled",
+    "idx_run_questions_focus_space",
+    "idx_run_questions_focus_source",
+    "idx_run_questions_permission_offer_session",
     "idx_space_task_comments_created",
     "idx_space_tasks_stuck"
   ],
@@ -144,6 +151,7 @@ export const workSchemaSection = {
       created_at TEXT NOT NULL,
       UNIQUE(run_id, tool_call_id)
     )`,
+    ...RUN_QUESTIONS_SIDE_COLUMNS,
     "CREATE INDEX idx_run_questions_run ON run_questions(run_id, created_at)",
     `CREATE TABLE run_question_timers (
       question_id TEXT PRIMARY KEY REFERENCES run_questions(question_id) ON DELETE CASCADE,
@@ -209,6 +217,7 @@ export const workSchemaSection = {
     `CREATE INDEX idx_space_tasks_stuck ON space_tasks(item_id)
       WHERE status = 'open' AND owner = 'worker' AND next_attempt_at IS NULL`,
     SPACE_JOB_KEYS_TABLE,
-    TASK_JOB_KEY_TRIGGER
+    TASK_JOB_KEY_TRIGGER,
+    ...RUN_QUESTIONS_SIDE_INDEXES
   ]
 } as const satisfies OperationalSchemaSection
