@@ -5,6 +5,7 @@ import type { ChatEventStore } from "../events/store.js"
 import type { SessionLifecycleEvents } from "../sessions/events.js"
 import type { PersistenceWriteQueue } from "../write-queue.js"
 import type { DiagnosticsService } from "../../runtime/diagnostics.js"
+import { DeliveryScheduler, isDefaultDeliveryScheduler } from "../../runtime/delivery-scheduler.js"
 import { makeUnitOfWork, UnitOfWork } from "../unit-of-work.js"
 import {
   ToolResultObjects,
@@ -88,11 +89,23 @@ export const makeWriter = (options: {
         .withTransaction(withToolResults(Effect.provideService(write, UnitOfWork, unit)))
         .pipe(Effect.tap(() => Effect.forEach(committed, (notify) => notify, { discard: true })))
     })
+  const withDeliveryScheduler = Effect.fn("SqliteWriter.withDeliveryScheduler")(function* <A, E>(
+    run: <B, F>(operation: Effect.Effect<B, F>) => Effect.Effect<B, F>,
+    operation: Effect.Effect<A, E>
+  ): Effect.fn.Return<A, E> {
+    const scheduler = yield* DeliveryScheduler
+    return yield* run(
+      isDefaultDeliveryScheduler(scheduler)
+        ? operation
+        : Effect.provideService(operation, DeliveryScheduler, scheduler)
+    )
+  })
   return {
     sql,
     reader,
-    transact: (effect) => queue.run(unitOfWork(effect)),
-    transactInteractive: (effect) => queue.runInteractive(unitOfWork(effect)),
+    transact: (effect) => withDeliveryScheduler(queue.run, unitOfWork(effect)),
+    transactInteractive: (effect) =>
+      withDeliveryScheduler(queue.runInteractive, unitOfWork(effect)),
     run: queue.run,
     waiting: queue.waiting,
     snapshot: (read) =>

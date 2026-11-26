@@ -5,6 +5,7 @@ import type { ChatProjectionEvent } from "@arden-hq/protocol"
 import { TaskInferencePolicySchema } from "@arden-hq/protocol/effect/spaces"
 import { Clock, Effect, Option, Schema } from "effect"
 import { nextOutboxRetry, OUTBOX_RETRY_DECISION } from "../../runtime/outbox.js"
+import { DELIVERY_OUTBOX, notifyDeliveryAfterCommit } from "../../runtime/delivery-scheduler.js"
 import { iso } from "../../runtime/clock.js"
 import {
   PostTaskPartsSchema,
@@ -234,6 +235,7 @@ export const makePostStore = ({
                 )
               )}, 'pending', ${now}, '[]'
             )`
+          yield* notifyDeliveryAfterCommit(DELIVERY_OUTBOX.posts)
           return { sessionId: place.sessionId, messageId }
         })
       )

@@ -14,6 +14,7 @@ import {
 } from "../scripts/results.js"
 import { StoredMessageEnvelopeSchema } from "../transcript/model.js"
 import { nextOutboxRetry, OUTBOX_RETRY_DECISION } from "../../runtime/outbox.js"
+import { DELIVERY_OUTBOX, notifyDeliveryAfterCommit } from "../../runtime/delivery-scheduler.js"
 import type { PersistenceDeps } from "./deps.js"
 import { decodeJson } from "./json.js"
 import { scriptResultDeliveryId, scriptResultRow, type ScriptResultInput } from "./script-derive.js"
@@ -36,6 +37,7 @@ export const insertScriptResult = Effect.fn("ScriptResults.insert")(function* (
       ${row.deliveryId}, NULL, NULL, 'Script result', ${row.body}, ${JSON.stringify(row.payload)},
       'pending', ${now}, '[]'
     ) ON CONFLICT(delivery_id) DO NOTHING`
+  yield* notifyDeliveryAfterCommit(DELIVERY_OUTBOX.scriptResults)
 })
 
 interface PendingRow {

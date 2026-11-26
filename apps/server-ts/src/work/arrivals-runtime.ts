@@ -1,15 +1,18 @@
+import { SERVER_EVENT_TYPE } from "@arden-hq/protocol"
 import { INTERACTION_KIND, INTERACTION_SOURCE } from "@arden-hq/std/message-vocabulary"
-import { timerSleep } from "../lib/timer-sleep.js"
-import { Cause, Effect, Exit, Layer } from "effect"
+import { Cause, Effect, Exit, Layer, Option, Stream } from "effect"
 import { arrivalBatches } from "./arrival-batches.js"
 import type { StoredInteractionSender } from "../persistence/transcript/interaction.js"
 import type { ChatSendInput } from "../chat/message-input.js"
 import { isPermanentChatDeliveryFailure } from "../chat/message-errors.js"
 import { ChatMessage } from "../chat/message.js"
 import { RUN_DELIVERY_KIND, type RunDelivery } from "../persistence/deliveries/model.js"
+import { LIFECYCLE_DELIVERY, SessionLifecycleEvents } from "../persistence/sessions/events.js"
+import { INTERNAL_LIFECYCLE_EVENT } from "../persistence/sessions/internal-events.js"
 import { WorkStore, type WorkStoreError } from "../persistence/work/store.js"
+import { DELIVERY_OUTBOX, DeliveryScheduler } from "../runtime/delivery-scheduler.js"
 import { serializeOperationalCause } from "../runtime/operational-events.js"
-import { pollEverySecond, runOutbox, type Outbox } from "../runtime/outbox.js"
+import { outboxRetryDelayMs, type Outbox } from "../runtime/outbox.js"
 
 const arrivalSender = (delivery: RunDelivery): StoredInteractionSender | undefined => {
   if (delivery.interaction !== undefined) {
@@ -85,6 +88,15 @@ const settleDeliveryFailure = (
       })
     ),
     Effect.andThen(
+      Effect.gen(function* () {
+        const scheduler = yield* DeliveryScheduler
+        yield* scheduler.scheduleAt(
+          DELIVERY_OUTBOX.workArrivals,
+          outboxRetryDelayMs(delivery.attempt + 1)
+        )
+      })
+    ),
+    Effect.andThen(
       Effect.logWarning("Run arrival remains pending", {
         deliveryId: delivery.deliveryId,
         error
@@ -142,20 +154,75 @@ const cancelRevokedRuns = Effect.fn("WorkArrivals.cancelRevoked")(function* (
   )
 })
 
+const ARRIVAL_WAKE_EVENTS: ReadonlySet<string> = new Set([
+  INTERNAL_LIFECYCLE_EVENT.runSettled,
+  INTERNAL_LIFECYCLE_EVENT.decisionRouteChanged
+])
+
+const REVOCATION_WAKE_EVENTS: ReadonlySet<string> = new Set([
+  INTERNAL_LIFECYCLE_EVENT.runFenced,
+  SERVER_EVENT_TYPE.workChanged,
+  SERVER_EVENT_TYPE.focusChoiceChanged,
+  SERVER_EVENT_TYPE.questionChanged,
+  SERVER_EVENT_TYPE.entityChanged
+])
+
 export const WorkArrivalsRuntime: Layer.Layer<never, never, WorkStore | ChatMessage> =
   Layer.effectDiscard(
     Effect.gen(function* () {
       const work = yield* WorkStore
       const chat = yield* ChatMessage
-      yield* Effect.forkScoped(runOutbox(workArrivals(work, chat), pollEverySecond))
-      yield* Effect.forkScoped(
-        cancelRevokedRuns(work, chat).pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Could not inspect revoked Task attempts", cause)
-          ),
-          Effect.andThen(timerSleep(pollEverySecond.first)),
-          Effect.forever
-        )
+      const scheduler = yield* DeliveryScheduler
+      yield* scheduler.register(DELIVERY_OUTBOX.workArrivals, workArrivals(work, chat))
+      yield* scheduler.registerTask(
+        DELIVERY_OUTBOX.revokedRuns,
+        DELIVERY_OUTBOX.revokedRuns,
+        cancelRevokedRuns(work, chat)
       )
+      const events = yield* Effect.serviceOption(SessionLifecycleEvents)
+      if (Option.isSome(events)) {
+        const opened = yield* events.value.open().pipe(
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.interrupt
+              : Effect.logWarning("Could not subscribe WorkArrivalsRuntime to lifecycle events", {
+                  cause
+                }).pipe(Effect.as(undefined))
+          )
+        )
+        if (opened !== undefined) {
+          yield* opened.stream.pipe(
+            Stream.runForEach((delivery) => {
+              if (delivery.kind === LIFECYCLE_DELIVERY.reset) {
+                return Effect.all(
+                  [
+                    scheduler.notify(DELIVERY_OUTBOX.workArrivals),
+                    scheduler.notify(DELIVERY_OUTBOX.revokedRuns)
+                  ],
+                  { discard: true }
+                )
+              }
+              const type = delivery.event.type
+              return Effect.all(
+                [
+                  ARRIVAL_WAKE_EVENTS.has(type)
+                    ? scheduler.notify(DELIVERY_OUTBOX.workArrivals)
+                    : Effect.void,
+                  REVOCATION_WAKE_EVENTS.has(type)
+                    ? scheduler.notify(DELIVERY_OUTBOX.revokedRuns)
+                    : Effect.void
+                ],
+                { discard: true }
+              )
+            }),
+            Effect.catchCause((cause) =>
+              Cause.hasInterruptsOnly(cause)
+                ? Effect.void
+                : Effect.logWarning("WorkArrivalsRuntime lifecycle subscription ended", { cause })
+            ),
+            Effect.forkScoped
+          )
+        }
+      }
     })
   )

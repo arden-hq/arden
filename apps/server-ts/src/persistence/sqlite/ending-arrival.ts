@@ -8,6 +8,7 @@ import { communicationError } from "./continuity-route.js"
 import type { DestinationRow } from "./run-destination.js"
 import { canonicalJson } from "@arden-hq/std/json"
 import { sha256Hex } from "@arden-hq/std/hash"
+import { DELIVERY_OUTBOX, notifyDeliveryAfterCommit } from "../../runtime/delivery-scheduler.js"
 
 export type ArrivalEvent = ChatUpdate["event"]
 
@@ -78,6 +79,7 @@ export const postQuietLine = Effect.fn("EndingArrival.postQuietLine")(function* 
       ${deliveryId}, NULL, NULL, ${event}, ${arrival.line}, ${canonicalJson(payload)},
       'pending', ${occurredAt}, '[]', 0, NULL, NULL, ${sequence}
     ) ON CONFLICT(delivery_id) DO NOTHING`
+  yield* notifyDeliveryAfterCommit(DELIVERY_OUTBOX.communication)
 })
 
 export const taskDoor = (itemId: string, title: string): CommunicationDoor => ({

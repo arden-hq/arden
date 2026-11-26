@@ -39,6 +39,7 @@ import { sha256Hex } from "@arden-hq/std/hash"
 import type { PermissionOfferRecord } from "../permissions/offer.js"
 import type { ContractProposalRecord } from "../work/contract.js"
 import { enqueueRunDelivery } from "./work-delivery-routing.js"
+import { DELIVERY_OUTBOX, notifyDeliveryAfterCommit } from "../../runtime/delivery-scheduler.js"
 
 const focusChoices = [
   { id: "continue_here", label: "Continue here" },
@@ -246,6 +247,9 @@ export const makeWorkQuestionSql = (options: {
             )
             yield* sql`INSERT INTO run_question_timers (question_id, expires_at, seconds, fallback_choice_id)
               VALUES (${questionId}, ${expiresAt}, ${timeout.seconds}, ${timeout.fallbackChoiceId})`
+            yield* notifyDeliveryAfterCommit(DELIVERY_OUTBOX.revokedRuns, {
+              delayMs: Math.max(0, Date.parse(expiresAt) - Date.parse(now))
+            })
           }
           if (request.permissionOffer !== undefined)
             yield* recordPermissionOfferInTransaction({

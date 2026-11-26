@@ -30,6 +30,7 @@ import {
 import { messageTurnIdSql } from "./message-turns.js"
 import { userChatSql } from "./chat-ownership.js"
 import { enqueueRunDelivery } from "./work-delivery-routing.js"
+import { DELIVERY_OUTBOX, notifyDeliveryAfterCommit } from "../../runtime/delivery-scheduler.js"
 import { type FocusChoiceRow, internalTargetSchema, failure } from "./focus-choice-rows.js"
 
 const locationOf = (row: FocusChoiceRow): ThreadLocation => {
@@ -189,6 +190,7 @@ export const applyThreadEventInTransaction = Effect.fn("FocusChoice.applyThreadE
       updated_at = ${now},
       settled_at = COALESCE(settled_at, ${now})
       WHERE choice_id = ${row.choice_id}`
+    yield* notifyDeliveryAfterCommit(DELIVERY_OUTBOX.revokedRuns)
     yield* sql`UPDATE automation_deliveries SET status = 'discarded'
       WHERE status = 'pending' AND json_extract(payload, '$.kind') = 'thread'
         AND json_extract(payload, '$.questionId') = ${row.question_id}`
