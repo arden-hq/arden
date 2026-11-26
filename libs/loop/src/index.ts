@@ -43,6 +43,7 @@ export type {
 
 export {
   addCost,
+  CANONICAL_HISTORY_RESULT,
   DELIVERY_MODE,
   MODEL_PROVIDER_PROTOCOL,
   MODEL_STREAM_ITEM_TAG,
@@ -54,6 +55,10 @@ export {
   usageInputTokens
 } from "./contracts/provider.js"
 export type {
+  CanonicalHistoryContext,
+  CanonicalHistoryResultKind,
+  CanonicalHistoryStep,
+  CanonicalHistoryStepResult,
   DeliveryMode,
   ModelStreamItemTag,
   ReasoningEffort,
@@ -185,8 +190,7 @@ export type {
   ModelProviderRequest,
   ModelProviderSession,
   ModelRequest,
-  ModelRequestMiddleware,
-  ModelRequestNext,
+  ModelRequestProjection,
   ModelSource,
   ModelStreamItem,
   ProviderMessage,

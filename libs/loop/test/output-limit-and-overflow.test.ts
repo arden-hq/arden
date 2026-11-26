@@ -2,11 +2,14 @@ import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { describe, expect, it } from "vitest"
 
 import {
+  CANONICAL_HISTORY_RESULT,
+  HISTORY_CHANGE_KIND,
   makeAgent,
   providerErrorCode,
+  type CanonicalHistoryStep,
+  type HistoryChange,
   type ModelProvider,
   type ModelProviderRequest,
-  type ModelRequestMiddleware,
   type ModelStreamItem,
   MODEL_PROVIDER_PROTOCOL
 } from "../src/index.js"
@@ -134,21 +137,40 @@ describe("a reply cut off at the output limit", () => {
 })
 
 describe("a request the provider refuses as too long", () => {
-  it("is sent again once a middleware shortens the history in answer", async () => {
+  it("is sent again once a canonical history step shortens the history in answer", async () => {
     const model = overflowingOnce()
-    const shorten: ModelRequestMiddleware = async (request, next) => {
-      const prepared = await next(request)
-      if (prepared.contextOverflow !== true) return prepared
-      const { contextOverflow: _, ...answered } = prepared
-      const messages = [{ role: ROLE.user, content: "summary of the long chat" }]
-      return { ...answered, messages, compactionReplacement: messages }
+    const changes: Array<HistoryChange["kind"]> = []
+    const shorten: CanonicalHistoryStep = (context) => {
+      if (context.contextOverflow !== true) return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+      return {
+        kind: CANONICAL_HISTORY_RESULT.replace,
+        messages: [{ role: ROLE.user, content: "summary of the long chat" }],
+        overflowAnswered: true
+      }
     }
     const agent = makeAgent(
       {
         model: "test-model",
-        modelRequestMiddlewares: [shorten]
+        prepareCanonicalHistory: [shorten],
+        projectModelRequest: [
+          (request) => ({
+            ...request,
+            messages: [
+              ...request.messages,
+              { role: ROLE.developer, content: "ephemeral projection only" }
+            ]
+          })
+        ]
       },
-      { provider: model.shape, toolset: emptyToolset }
+      {
+        provider: model.shape,
+        toolset: emptyToolset,
+        hooks: {
+          onResponse: (_response, _messages, change) => {
+            changes.push(change.kind)
+          }
+        }
+      }
     )
 
     const result = await agent.run([
@@ -160,11 +182,125 @@ describe("a request the provider refuses as too long", () => {
     expect(result.stop_reason).toBe("end_turn")
     expect(result.text).toBe("done")
     expect(model.requests).toHaveLength(2)
-    expect(contents(model.requests[1])).toEqual(["summary of the long chat"])
+    expect(contents(model.requests[1])).toEqual([
+      "summary of the long chat",
+      "ephemeral projection only"
+    ])
     expect(result.messages.map((message) => message.content)).toEqual([
       "summary of the long chat",
       "done"
     ])
+    expect(changes).toEqual([HISTORY_CHANGE_KIND.replace])
+  })
+
+  it("commits Phase 1 appends without replacing history and keeps Phase 2 projections ephemeral", async () => {
+    const model = scriptedProvider([
+      [
+        {
+          ...response("checking"),
+          message: {
+            ...response("checking").message,
+            tool_calls: [
+              {
+                id: "c1",
+                type: "function" as const,
+                function: { name: "weather", arguments: "{}" }
+              }
+            ]
+          },
+          finish_reason: "tool_calls" as const
+        }
+      ],
+      [response("sunny")]
+    ])
+    const order: string[] = []
+    const changes: Array<HistoryChange["kind"]> = []
+    const checkpoints: Array<ReadonlyArray<string>> = []
+    const agent = makeAgent(
+      {
+        model: "test-model",
+        prepareCanonicalHistory: [
+          (context) => {
+            order.push(`p1-a:${context.step}`)
+            return context.step === 0
+              ? {
+                  kind: CANONICAL_HISTORY_RESULT.append,
+                  messages: [{ role: ROLE.developer, content: "canonical-a" }]
+                }
+              : { kind: CANONICAL_HISTORY_RESULT.unchanged }
+          },
+          (context) => {
+            order.push(`p1-b:${context.step}:${context.messages.at(-1)?.content}`)
+            return context.step === 1
+              ? {
+                  kind: CANONICAL_HISTORY_RESULT.append,
+                  messages: [{ role: ROLE.developer, content: "canonical-b" }]
+                }
+              : { kind: CANONICAL_HISTORY_RESULT.unchanged }
+          }
+        ],
+        projectModelRequest: [
+          (request) => {
+            order.push(`p2:${request.step}`)
+            return {
+              ...request,
+              messages: [
+                ...request.messages,
+                { role: ROLE.developer, content: `ephemeral-${request.step}` }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        provider: model.shape,
+        toolset: weatherToolset,
+        hooks: {
+          onResponse: (_response, messages, change) => {
+            changes.push(change.kind)
+            checkpoints.push(messages.map((m) => String(m.content ?? "")))
+          },
+          onStepFinish: (_step, _response, messages, change) => {
+            changes.push(change.kind)
+            checkpoints.push(messages.map((m) => String(m.content ?? "")))
+          }
+        }
+      }
+    )
+
+    const result = await agent.run([{ role: ROLE.user, content: "weather?" }])
+
+    expect(result.stop_reason).toBe("end_turn")
+    expect(order).toEqual(["p1-a:0", "p1-b:0:canonical-a", "p2:0", "p1-a:1", "p1-b:1:ok", "p2:1"])
+    expect(changes).toEqual([
+      HISTORY_CHANGE_KIND.replace,
+      HISTORY_CHANGE_KIND.append,
+      HISTORY_CHANGE_KIND.append
+    ])
+    const nonSystemContents = (request: ModelProviderRequest | undefined) =>
+      (request?.messages ?? [])
+        .filter((message) => message.role !== ROLE.system)
+        .map((message) => message.content)
+    expect(nonSystemContents(model.requests[0])).toEqual(["weather?", "canonical-a", "ephemeral-0"])
+    expect(nonSystemContents(model.requests[1])).toEqual([
+      "weather?",
+      "canonical-a",
+      "checking",
+      "ok",
+      "canonical-b",
+      "ephemeral-1"
+    ])
+    expect(result.messages.map((m) => m.content)).toEqual([
+      "weather?",
+      "canonical-a",
+      "checking",
+      "ok",
+      "canonical-b",
+      "sunny"
+    ])
+    for (const snapshot of checkpoints) {
+      expect(snapshot.some((text) => text.startsWith("ephemeral-"))).toBe(false)
+    }
   })
 
   it("fails the run with the refusal when no middleware shortens the history", async () => {

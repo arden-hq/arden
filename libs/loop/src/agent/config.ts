@@ -1,7 +1,11 @@
 import { InvalidAgentConfigError } from "../errors.js"
 import type { MessageIdMinter } from "../contracts/messages.js"
 import type { ToolCallMiddleware } from "../contracts/tools.js"
-import { ToolChoice, type ModelRequestMiddleware } from "../contracts/provider.js"
+import {
+  ToolChoice,
+  type CanonicalHistoryStep,
+  type ModelRequestProjection
+} from "../contracts/provider.js"
 import type { RunPolicy } from "../contracts/events.js"
 
 const defaultMaxToolConcurrency = 6
@@ -29,7 +33,8 @@ export interface AgentConfigInput extends Partial<AgentLimits> {
   readonly maxToolConcurrency?: number
   readonly backgroundGraceMs?: number
   readonly foregroundBudgetMs?: number
-  readonly modelRequestMiddlewares?: ReadonlyArray<ModelRequestMiddleware>
+  readonly prepareCanonicalHistory?: ReadonlyArray<CanonicalHistoryStep>
+  readonly projectModelRequest?: ReadonlyArray<ModelRequestProjection>
   readonly toolCallMiddlewares?: ReadonlyArray<ToolCallMiddleware>
   readonly policy?: RunPolicy
   readonly mintMessageId?: MessageIdMinter
@@ -42,7 +47,8 @@ export interface AgentConfig extends AgentLimits {
   readonly maxToolConcurrency: number
   readonly backgroundGraceMs: number
   readonly foregroundBudgetMs: number
-  readonly modelRequestMiddlewares: ReadonlyArray<ModelRequestMiddleware>
+  readonly prepareCanonicalHistory: ReadonlyArray<CanonicalHistoryStep>
+  readonly projectModelRequest: ReadonlyArray<ModelRequestProjection>
   readonly toolCallMiddlewares: ReadonlyArray<ToolCallMiddleware>
   readonly policy: RunPolicy
   readonly reasoningEffort?: string
@@ -127,10 +133,13 @@ export const validateAgentConfig = (input: AgentConfigInput): AgentConfig => {
     throw invalidField("cacheScope")
   }
   if (
-    input.modelRequestMiddlewares !== undefined &&
-    !Array.isArray(input.modelRequestMiddlewares)
+    input.prepareCanonicalHistory !== undefined &&
+    !Array.isArray(input.prepareCanonicalHistory)
   ) {
-    throw invalidField("modelRequestMiddlewares")
+    throw invalidField("prepareCanonicalHistory")
+  }
+  if (input.projectModelRequest !== undefined && !Array.isArray(input.projectModelRequest)) {
+    throw invalidField("projectModelRequest")
   }
   if (input.toolCallMiddlewares !== undefined && !Array.isArray(input.toolCallMiddlewares)) {
     throw invalidField("toolCallMiddlewares")
@@ -147,7 +156,8 @@ export const validateAgentConfig = (input: AgentConfigInput): AgentConfig => {
     maxToolConcurrency,
     backgroundGraceMs,
     foregroundBudgetMs,
-    modelRequestMiddlewares: Object.freeze([...(input.modelRequestMiddlewares ?? [])]),
+    prepareCanonicalHistory: Object.freeze([...(input.prepareCanonicalHistory ?? [])]),
+    projectModelRequest: Object.freeze([...(input.projectModelRequest ?? [])]),
     toolCallMiddlewares: Object.freeze([...(input.toolCallMiddlewares ?? [])]),
     policy: copyPolicy(input.policy),
     ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }),

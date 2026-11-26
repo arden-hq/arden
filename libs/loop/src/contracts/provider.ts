@@ -231,6 +231,45 @@ export interface ImageInputLimits {
   readonly maxPatches: number
 }
 
+export const CANONICAL_HISTORY_RESULT = {
+  unchanged: "unchanged",
+  append: "append",
+  replace: "replace"
+} as const
+export type CanonicalHistoryResultKind =
+  (typeof CANONICAL_HISTORY_RESULT)[keyof typeof CANONICAL_HISTORY_RESULT]
+
+export interface CanonicalHistoryContext {
+  readonly step: number
+  readonly messages: ReadonlyArray<ChatMessage>
+  readonly model: string
+  readonly toolChoice: ToolChoice
+  readonly reasoningEffort?: string
+  readonly previousResponse: CompletionResponse | null
+  readonly contextOverflow?: true
+}
+
+export type CanonicalHistoryStepResult =
+  | {
+      readonly kind: typeof CANONICAL_HISTORY_RESULT.unchanged
+      readonly toolChoice?: ToolChoice
+    }
+  | {
+      readonly kind: typeof CANONICAL_HISTORY_RESULT.append
+      readonly messages: ReadonlyArray<ChatMessage>
+      readonly toolChoice?: ToolChoice
+    }
+  | {
+      readonly kind: typeof CANONICAL_HISTORY_RESULT.replace
+      readonly messages: ReadonlyArray<ChatMessage>
+      readonly overflowAnswered?: true
+      readonly toolChoice?: ToolChoice
+    }
+
+export type CanonicalHistoryStep = (
+  context: CanonicalHistoryContext
+) => MaybePromise<CanonicalHistoryStepResult>
+
 export interface ModelRequest {
   readonly step: number
   readonly messages: ReadonlyArray<ChatMessage>
@@ -243,12 +282,6 @@ export interface ModelRequest {
   readonly cacheScope?: string
   readonly responseFormat?: ResponseFormat
   readonly previousResponse: CompletionResponse | null
-  readonly compactionReplacement?: ReadonlyArray<ChatMessage>
-  readonly contextOverflow?: true
 }
 
-export type ModelRequestNext = (request: ModelRequest) => MaybePromise<ModelRequest>
-export type ModelRequestMiddleware = (
-  request: ModelRequest,
-  next: ModelRequestNext
-) => MaybePromise<ModelRequest>
+export type ModelRequestProjection = (request: ModelRequest) => MaybePromise<ModelRequest>

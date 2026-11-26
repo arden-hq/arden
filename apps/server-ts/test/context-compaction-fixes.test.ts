@@ -1,16 +1,17 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import {
+  CANONICAL_HISTORY_RESULT,
   MODEL_PROVIDER_PROTOCOL,
   ToolChoice,
+  type CanonicalHistoryContext,
   type ModelProvider,
-  type ModelProviderRequest,
-  type ModelRequest
+  type ModelProviderRequest
 } from "@arden-hq/loop"
 import { DEFAULT_INTELLIGENCE_SETTINGS, DEFAULT_LIMIT_SETTINGS } from "@arden-hq/protocol/settings"
 import { Effect, Layer } from "effect"
 import { describe, expect, it } from "vitest"
 import { DATA_LOCATION, ServerConfig, type ServerConfigShape } from "../src/config/service.js"
-import { makeCompactionMiddleware } from "../src/chat/loop-runner-middleware.js"
+import { makeCompactionStep } from "../src/chat/loop-runner-middleware.js"
 import {
   LOOP_COMPACTION_RESULT,
   type LoopChatCompactionResult
@@ -226,18 +227,16 @@ const dummyRunnerInput = (signal = new AbortController().signal): ChatRunnerInpu
     signal
   })
 
-const dummyModelRequest = (
+const dummyCanonicalContext = (
   step: number,
   options: { readonly contextOverflow?: true } = {}
-): ModelRequest => ({
+): CanonicalHistoryContext => ({
   step,
   messages: [
     { role: ROLE.system, content: "system" },
     { role: ROLE.user, content: "hello" }
   ],
   model: "test-model",
-  tools: [],
-  deferredTools: [],
   toolChoice: ToolChoice.AUTO,
   previousResponse: null,
   ...(options.contextOverflow === true ? { contextOverflow: true as const } : {})
@@ -423,18 +422,17 @@ describe("I-06 compaction fixes: summarizer, idle eligibility, and retryable mid
     })
   })
 
-  const makeMiddlewareHarness = (nextReply: () => LoopChatCompactionResult) => {
+  const makeStepHarness = (nextReply: () => LoopChatCompactionResult) => {
     const calls: Array<{ readonly step: number; readonly overflow: boolean }> = []
     let currentStep = 0
-    const middleware = makeCompactionMiddleware(async (input) => {
+    const compactStep = makeCompactionStep(async (input) => {
       calls.push({ step: currentStep, overflow: input.overflow })
       return nextReply()
     }, dummyRunnerInput())
     const runStep = async (step: number, contextOverflow?: true) => {
       currentStep = step
-      return middleware(
-        dummyModelRequest(step, contextOverflow === true ? { contextOverflow: true } : {}),
-        async (req) => req
+      return compactStep(
+        dummyCanonicalContext(step, contextOverflow === true ? { contextOverflow: true } : {})
       )
     }
     return { calls, runStep }
@@ -453,13 +451,13 @@ describe("I-06 compaction fixes: summarizer, idle eligibility, and retryable mid
       { kind: LOOP_COMPACTION_RESULT.unchanged }
     ]
     let resultIndex = 0
-    const { calls, runStep } = makeMiddlewareHarness(() => {
+    const { calls, runStep } = makeStepHarness(() => {
       const current = results[resultIndex] ?? { kind: LOOP_COMPACTION_RESULT.unchanged }
       resultIndex += 1
       return current
     })
     for (let step = 1; step <= 10; step += 1) await runStep(step)
-    expect((await runStep(11)).compactionReplacement).toBeDefined()
+    expect((await runStep(11)).kind).toBe(CANONICAL_HISTORY_RESULT.replace)
     for (let step = 12; step <= 14; step += 1) await runStep(step)
 
     expect(calls).toEqual([
@@ -474,7 +472,7 @@ describe("I-06 compaction fixes: summarizer, idle eligibility, and retryable mid
 
   it("retries immediately on contextOverflow during backoff, capped at 3 consecutive overflow failures", async () => {
     let reply: LoopChatCompactionResult = { kind: LOOP_COMPACTION_RESULT.retryableError }
-    const { calls, runStep } = makeMiddlewareHarness(() => reply)
+    const { calls, runStep } = makeStepHarness(() => reply)
 
     await runStep(1)
     reply = {
@@ -482,11 +480,15 @@ describe("I-06 compaction fixes: summarizer, idle eligibility, and retryable mid
       messages: [{ role: ROLE.user, content: "recovered on overflow" }]
     }
     const recovered = await runStep(1, true)
-    expect(recovered.contextOverflow).toBeUndefined()
-    expect(recovered.compactionReplacement).toBeDefined()
+    expect(recovered.kind).toBe(CANONICAL_HISTORY_RESULT.replace)
+    if (recovered.kind === CANONICAL_HISTORY_RESULT.replace) {
+      expect(recovered.overflowAnswered).toBe(true)
+    }
 
     reply = { kind: LOOP_COMPACTION_RESULT.retryableError }
-    for (const step of [2, 3, 4, 5]) expect((await runStep(step, true)).contextOverflow).toBe(true)
+    for (const step of [2, 3, 4, 5]) {
+      expect((await runStep(step, true)).kind).toBe(CANONICAL_HISTORY_RESULT.unchanged)
+    }
 
     expect(calls).toEqual([
       { step: 1, overflow: false },
@@ -499,7 +501,7 @@ describe("I-06 compaction fixes: summarizer, idle eligibility, and retryable mid
 
   it("does not let 3 proactive failures consume the contextOverflow retry allowance", async () => {
     let reply: LoopChatCompactionResult = { kind: LOOP_COMPACTION_RESULT.retryableError }
-    const { calls, runStep } = makeMiddlewareHarness(() => reply)
+    const { calls, runStep } = makeStepHarness(() => reply)
 
     for (let step = 1; step <= 6; step += 1) await runStep(step)
     reply = {
@@ -507,8 +509,10 @@ describe("I-06 compaction fixes: summarizer, idle eligibility, and retryable mid
       messages: [{ role: ROLE.user, content: "overflow recovered" }]
     }
     const recovered = await runStep(7, true)
-    expect(recovered.contextOverflow).toBeUndefined()
-    expect(recovered.compactionReplacement).toBeDefined()
+    expect(recovered.kind).toBe(CANONICAL_HISTORY_RESULT.replace)
+    if (recovered.kind === CANONICAL_HISTORY_RESULT.replace) {
+      expect(recovered.overflowAnswered).toBe(true)
+    }
     expect(calls).toEqual([
       { step: 1, overflow: false },
       { step: 3, overflow: false },

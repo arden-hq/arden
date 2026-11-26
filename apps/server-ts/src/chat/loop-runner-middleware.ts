@@ -1,19 +1,20 @@
 import { SKILL_CREATE_TOOL_NAME, SKILL_UPDATE_TOOL_NAME } from "../skills/guard.js"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { ladderDelayMs } from "@arden-hq/std/retry"
-import { pendingBackgroundCalls, ToolChoice } from "@arden-hq/loop"
+import { CANONICAL_HISTORY_RESULT, pendingBackgroundCalls, ToolChoice } from "@arden-hq/loop"
 import type {
+  CanonicalHistoryContext,
+  CanonicalHistoryStep,
+  CanonicalHistoryStepResult,
   ChatMessage,
   MessageIdMinter,
-  ModelRequest,
-  ModelRequestMiddleware,
-  ModelRequestNext
+  ModelRequestProjection
 } from "@arden-hq/loop"
 import type { ChatRunnerInput, ChatRunnerMessage } from "./runner-contract.js"
 import { projectCurrentIdleGap } from "../context/idle-gap.js"
 import { projectAnswerBlocks } from "../context/answer-blocks.js"
 import { randomUUID } from "node:crypto"
-import { appendDeveloperContext, DEVELOPER_CONTEXT_SOURCE } from "./developer-context.js"
+import { DEVELOPER_CONTEXT_SOURCE, developerContextUpdate } from "./developer-context.js"
 import { mintedMessageId, mintedTurnRoot } from "../persistence/transcript/minted-ids.js"
 import { repairOrphanToolOutputs } from "./tool-history-repair.js"
 import { labelToolResults } from "../context/tool-result-ids.js"
@@ -50,8 +51,8 @@ export const initialMessages = async (
 const tokenCount = (value: number | undefined): number =>
   value !== undefined && Number.isFinite(value) && value >= 0 ? value : 0
 
-const previousInputTokens = (request: ModelRequest): number | null => {
-  const usage = request.previousResponse?.usage
+const previousInputTokens = (context: CanonicalHistoryContext): number | null => {
+  const usage = context.previousResponse?.usage
   return usage === undefined
     ? null
     : tokenCount(usage.prompt_tokens) +
@@ -71,30 +72,31 @@ const withStableSystemPrefix = (
 const PROACTIVE_BACKOFF_STEPS = [1, 2, 4] as const
 const MAX_CONSECUTIVE_OVERFLOW_FAILURES = 3
 
-export const makeCompactionMiddleware = (
+export const makeCompactionStep = (
   compact: NonNullable<LoopChatRunnerOptions["compact"]>,
   input: ChatRunnerInput
-): ModelRequestMiddleware => {
+): CanonicalHistoryStep => {
   let consecutiveFailures = 0
   let skipProactiveSteps = 0
   let consecutiveOverflowFailures = 0
-  return async (request: ModelRequest, next: ModelRequestNext) => {
-    const prepared = await next(request)
-    const overflow = prepared.contextOverflow === true
+  return async (context) => {
+    const overflow = context.contextOverflow === true
     if (overflow) {
-      if (consecutiveOverflowFailures >= MAX_CONSECUTIVE_OVERFLOW_FAILURES) return prepared
+      if (consecutiveOverflowFailures >= MAX_CONSECUTIVE_OVERFLOW_FAILURES) {
+        return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+      }
     } else if (skipProactiveSteps > 0) {
       skipProactiveSteps -= 1
-      return prepared
+      return { kind: CANONICAL_HISTORY_RESULT.unchanged }
     }
-    const pending = pendingBackgroundCalls(prepared.messages)
+    const pending = pendingBackgroundCalls(context.messages)
     const result = await compact({
       sessionId: input.sessionId,
       runId: input.runId,
-      model: prepared.model,
-      reasoningEffort: prepared.reasoningEffort ?? input.reasoningEffort,
-      messages: toLoopMessages(prepared.messages),
-      inputTokens: previousInputTokens(prepared),
+      model: context.model,
+      reasoningEffort: context.reasoningEffort ?? input.reasoningEffort,
+      messages: toLoopMessages(context.messages),
+      inputTokens: previousInputTokens(context),
       overflow,
       pendingCallIds: new Set(pending.map((call) => call.toolCall.id)),
       signal: input.signal
@@ -104,20 +106,19 @@ export const makeCompactionMiddleware = (
         consecutiveFailures += 1
         skipProactiveSteps = ladderDelayMs(PROACTIVE_BACKOFF_STEPS, consecutiveFailures)
         if (overflow) consecutiveOverflowFailures += 1
-        return prepared
+        return { kind: CANONICAL_HISTORY_RESULT.unchanged }
       }
       case LOOP_COMPACTION_RESULT.unchanged:
-        return prepared
+        return { kind: CANONICAL_HISTORY_RESULT.unchanged }
       case LOOP_COMPACTION_RESULT.replacement: {
         consecutiveFailures = 0
         skipProactiveSteps = 0
         consecutiveOverflowFailures = 0
-        const compacted = withStableSystemPrefix(prepared.messages, toLoopMessages(result.messages))
-        const { contextOverflow: _, ...answered } = prepared
+        const compacted = withStableSystemPrefix(context.messages, toLoopMessages(result.messages))
         return {
-          ...answered,
+          kind: CANONICAL_HISTORY_RESULT.replace,
           messages: compacted,
-          compactionReplacement: compacted
+          ...(overflow ? { overflowAnswered: true as const } : {})
         }
       }
       default: {
@@ -147,38 +148,34 @@ export const makeMessageIdMinter = (
     mintedMessageId(mintedTurnRoot(assistantMessageId, position.turn + offset), kind, position)
 }
 
-export const projectIdleGapMiddleware: ModelRequestMiddleware = async (request, next) => {
-  const prepared = await next(request)
-  return {
-    ...prepared,
-    messages: projectCurrentIdleGap(prepared.messages)
-  }
-}
+export const projectIdleGapProjection: ModelRequestProjection = (request) => ({
+  ...request,
+  messages: projectCurrentIdleGap(request.messages)
+})
 
-export const projectAnswerBlocksMiddleware: ModelRequestMiddleware = async (request, next) => {
-  const prepared = await next(request)
-  return { ...prepared, messages: projectAnswerBlocks(prepared.messages) }
-}
+export const projectAnswerBlocksProjection: ModelRequestProjection = (request) => ({
+  ...request,
+  messages: projectAnswerBlocks(request.messages)
+})
 
-export const labelToolResultsMiddleware: ModelRequestMiddleware = async (request, next) => {
-  const prepared = await next(request)
-  return { ...prepared, messages: labelToolResults(prepared.messages) }
-}
+export const labelToolResultsProjection: ModelRequestProjection = (request) => ({
+  ...request,
+  messages: labelToolResults(request.messages)
+})
 
-export const makeToolHistoryRepairMiddleware = (
+export const makeToolHistoryRepairProjection = (
   report: LoopChatRunnerOptions["onOrphanToolOutputs"],
   input: ChatRunnerInput
-): ModelRequestMiddleware => {
+): ModelRequestProjection => {
   const reported = new Set<string>()
-  return async (request, next) => {
-    const prepared = await next(request)
-    const repair = repairOrphanToolOutputs(prepared.messages)
-    if (repair.orphans.length === 0) return prepared
+  return (request) => {
+    const repair = repairOrphanToolOutputs(request.messages)
+    if (repair.orphans.length === 0) return request
     const fresh = repair.orphans.filter((orphan) => !reported.has(orphan.callId))
     for (const orphan of fresh) reported.add(orphan.callId)
     if (fresh.length > 0)
       report?.({ sessionId: input.sessionId, runId: input.runId, orphans: fresh })
-    return { ...prepared, messages: repair.messages }
+    return { ...request, messages: repair.messages }
   }
 }
 
@@ -223,76 +220,87 @@ const stepLimitStage = (step: number, maxSteps: number): StepLimitStage =>
 const stepLimitNote = (stage: StepLimitStage, maxSteps: number): string =>
   STEP_LIMIT_STAGES.find((entry) => entry.stage === stage)?.note(maxSteps) ?? ""
 
-export const makeStepLimitMiddleware =
-  (input: ChatRunnerInput, maxSteps: number): ModelRequestMiddleware =>
-  async (request, next) => {
-    const stage = stepLimitStage(request.step, maxSteps)
-    const prepared = appendDeveloperContext({
-      request: await next(request),
+export const makeStepLimitStep =
+  (input: ChatRunnerInput, maxSteps: number): CanonicalHistoryStep =>
+  (context) => {
+    const stage = stepLimitStage(context.step, maxSteps)
+    const update = developerContextUpdate({
+      messages: context.messages,
       input,
       source: DEVELOPER_CONTEXT_SOURCE.stepLimit,
       content: stepLimitNote(stage, maxSteps)
     })
-    return stage === STEP_LIMIT_STAGE.final
-      ? { ...prepared, toolChoice: ToolChoice.NONE }
-      : prepared
+    return stage === STEP_LIMIT_STAGE.final ? { ...update, toolChoice: ToolChoice.NONE } : update
   }
 
-export const makeTodoReminderMiddleware =
+export const makeLocalTimeStep =
+  (
+    localTime: NonNullable<LoopChatRunnerOptions["localTime"]>,
+    input: ChatRunnerInput
+  ): CanonicalHistoryStep =>
+  (context) =>
+    developerContextUpdate({
+      messages: context.messages,
+      input,
+      source: DEVELOPER_CONTEXT_SOURCE.localTime,
+      content: localTime()
+    })
+
+export const makeTodoReminderStep =
   (
     load: NonNullable<LoopChatRunnerOptions["todoReminder"]>,
     input: ChatRunnerInput
-  ): ModelRequestMiddleware =>
-  async (request, next) => {
-    const prepared = await next(request)
-    if (!todoReminderDue(prepared.messages)) return prepared
+  ): CanonicalHistoryStep =>
+  async (context) => {
+    if (!todoReminderDue(context.messages)) return { kind: CANONICAL_HISTORY_RESULT.unchanged }
     const reminder = await load({ sessionId: input.sessionId, signal: input.signal })
-    if (reminder === undefined) return prepared
-    const messages: ReadonlyArray<ChatMessage> = [
-      ...prepared.messages,
-      {
-        role: ROLE.developer,
-        message_id: `${input.runId}:context:${TODO_REMINDER_SOURCE}:${randomUUID()}`,
-        created_at: currentIso(),
-        turn_id: input.turnId,
-        arden_context_source: TODO_REMINDER_SOURCE,
-        content: reminder
-      }
-    ]
-    return { ...prepared, messages, compactionReplacement: messages }
+    if (reminder === undefined) return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+    return {
+      kind: CANONICAL_HISTORY_RESULT.append,
+      messages: [
+        {
+          role: ROLE.developer,
+          message_id: `${input.runId}:context:${TODO_REMINDER_SOURCE}:${randomUUID()}`,
+          created_at: currentIso(),
+          turn_id: input.turnId,
+          arden_context_source: TODO_REMINDER_SOURCE,
+          content: reminder
+        }
+      ]
+    }
   }
 
-export const ownerInstructionsMiddleware =
+export const makeOwnerInstructionsStep =
   (
     load: NonNullable<LoopChatRunnerOptions["ownerWords"]>,
     input: ChatRunnerInput
-  ): ModelRequestMiddleware =>
-  async (request, next) => {
-    const prepared = await next(request)
-    if (!ownerInstructionsDue(prepared.messages)) return prepared
+  ): CanonicalHistoryStep =>
+  async (context) => {
+    if (!ownerInstructionsDue(context.messages)) return { kind: CANONICAL_HISTORY_RESULT.unchanged }
     const owned = await load({
       sessionId: input.sessionId,
-      messageIds: prepared.messages.flatMap((message) =>
+      messageIds: context.messages.flatMap((message) =>
         message.role === ROLE.user && typeof message.message_id === "string"
           ? [message.message_id]
           : []
       ),
       signal: input.signal
     })
-    const recital = renderOwnerInstructions(prepared.messages, owned)
-    if (recital === undefined) return prepared
-    const messages: ReadonlyArray<ChatMessage> = [
-      ...prepared.messages,
-      {
-        role: ROLE.developer,
-        message_id: `${input.runId}:context:${OWNER_INSTRUCTIONS_SOURCE}:${randomUUID()}`,
-        created_at: currentIso(),
-        turn_id: input.turnId,
-        arden_context_source: OWNER_INSTRUCTIONS_SOURCE,
-        content: recital
-      }
-    ]
-    return { ...prepared, messages, compactionReplacement: messages }
+    const recital = renderOwnerInstructions(context.messages, owned)
+    if (recital === undefined) return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+    return {
+      kind: CANONICAL_HISTORY_RESULT.append,
+      messages: [
+        {
+          role: ROLE.developer,
+          message_id: `${input.runId}:context:${OWNER_INSTRUCTIONS_SOURCE}:${randomUUID()}`,
+          created_at: currentIso(),
+          turn_id: input.turnId,
+          arden_context_source: OWNER_INSTRUCTIONS_SOURCE,
+          content: recital
+        }
+      ]
+    }
   }
 
 const NO_RUNTIME_CONTEXT: RuntimeContext = { sections: [], endNote: undefined }
@@ -300,12 +308,12 @@ const NO_RUNTIME_CONTEXT: RuntimeContext = { sections: [], endNote: undefined }
 const isRuntimeRecord = (message: ChatMessage): boolean =>
   message.role === ROLE.developer && isRuntimeContextSource(message.arden_context_source)
 
-const appendRuntimeContext = (
-  request: ModelRequest,
+const runtimeContextUpdate = (
+  messages: ReadonlyArray<ChatMessage>,
   input: ChatRunnerInput,
   context: RuntimeContext
-): ModelRequest => {
-  const records = request.messages.filter(isRuntimeRecord)
+): CanonicalHistoryStepResult => {
+  const records = messages.filter(isRuntimeRecord)
   const update = runtimeUpdate({
     presented: presentedRuntimeState(
       records.map((record) => ({
@@ -316,34 +324,34 @@ const appendRuntimeContext = (
     current: context,
     endNoteDue: !records.some((record) => record.arden_context_run_id === input.runId)
   })
-  if (update === undefined) return request
-  const messages: ReadonlyArray<ChatMessage> = [
-    ...request.messages,
-    {
-      role: ROLE.developer,
-      message_id: `${input.runId}:context:runtime:${randomUUID()}`,
-      created_at: currentIso(),
-      turn_id: input.turnId,
-      arden_context_source: "runtime",
-      arden_context_run_id: input.runId,
-      arden_context_update: update.kind,
-      arden_context_state: update.state,
-      content: update.text
-    }
-  ]
-  return { ...request, messages, compactionReplacement: messages }
+  if (update === undefined) return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+  return {
+    kind: CANONICAL_HISTORY_RESULT.append,
+    messages: [
+      {
+        role: ROLE.developer,
+        message_id: `${input.runId}:context:runtime:${randomUUID()}`,
+        created_at: currentIso(),
+        turn_id: input.turnId,
+        arden_context_source: "runtime",
+        arden_context_run_id: input.runId,
+        arden_context_update: update.kind,
+        arden_context_state: update.state,
+        content: update.text
+      }
+    ]
+  }
 }
 
-export const makeSystemContextMiddleware = (
+export const makeSystemContextStep = (
   systemContext: NonNullable<LoopChatRunnerOptions["systemContext"]>,
   input: ChatRunnerInput,
   directionReviews: () => number
-): ModelRequestMiddleware => {
+): CanonicalHistoryStep => {
   let cacheKey: string | null = null
   let cached: RuntimeContext | undefined
-  return async (request: ModelRequest, next: ModelRequestNext) => {
-    const prepared = await next(request)
-    const messages = toLoopMessages(prepared.messages)
+  return async (context) => {
+    const messages = toLoopMessages(context.messages)
     const userIndex = messages.reduce(
       (last, message, index) =>
         message.role === ROLE.user || message.role === ROLE.interaction ? index : last,
@@ -351,7 +359,7 @@ export const makeSystemContextMiddleware = (
     )
     const user = userIndex < 0 ? undefined : messages[userIndex]
     const catalogCalls = new Set(
-      prepared.messages.flatMap((message) =>
+      context.messages.flatMap((message) =>
         message.role === ROLE.assistant
           ? (message.tool_calls ?? [])
               .filter(
@@ -363,7 +371,7 @@ export const makeSystemContextMiddleware = (
           : []
       )
     )
-    const completedCatalogCalls = prepared.messages.flatMap((message) =>
+    const completedCatalogCalls = context.messages.flatMap((message) =>
       message.role === ROLE.tool && catalogCalls.has(message.tool_call_id)
         ? [message.tool_call_id]
         : []
@@ -385,6 +393,6 @@ export const makeSystemContextMiddleware = (
       })
       cacheKey = key
     }
-    return appendRuntimeContext(prepared, input, cached ?? NO_RUNTIME_CONTEXT)
+    return runtimeContextUpdate(context.messages, input, cached ?? NO_RUNTIME_CONTEXT)
   }
 }

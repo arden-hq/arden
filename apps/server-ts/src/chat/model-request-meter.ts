@@ -1,5 +1,5 @@
 import { MODEL_STREAM_ITEM_TAG } from "@arden-hq/loop"
-import type { CompletionResponse, ModelProvider, ModelRequestMiddleware } from "@arden-hq/loop"
+import type { CompletionResponse, ModelProvider } from "@arden-hq/loop"
 import { STREAM_MARK, type ModelPhaseTiming, type StreamMark } from "@arden-hq/protocol/daemon"
 import type { StoredRunUsage as RunUsage } from "../persistence/runs/stored-result.js"
 import { Effect } from "effect"
@@ -12,7 +12,9 @@ interface MeterInput {
 }
 
 interface ModelRequestMeter {
-  readonly middleware: ModelRequestMiddleware
+  readonly admit: () => Promise<void>
+  readonly beginPreparation: () => void
+  readonly endPreparation: (completed: boolean) => void
   readonly stream: (stream: ModelProvider["stream"]) => ModelProvider["stream"]
   readonly sampleId: () => string
   readonly measure: <A>(
@@ -44,6 +46,7 @@ export const makeModelRequestMeter = (input: MeterInput): ModelRequestMeter => {
   const clock = () => performance.now()
   let current: string | undefined
   let reserved = false
+  let preparation: { readonly sampleId: string; readonly start: number } | undefined
   const sampleId = (): string => {
     if (current === undefined) throw new Error("Model response has no admitted request")
     return current
@@ -73,15 +76,34 @@ export const makeModelRequestMeter = (input: MeterInput): ModelRequestMeter => {
       })
     }
   }
+  const admit = async (): Promise<void> => {
+    current = randomUUID()
+    reserved = true
+    await measure("admission", () => input.admit(sampleId()))
+  }
+  const beginPreparation = (): void => {
+    preparation = { sampleId: sampleId(), start: clock() }
+  }
+  const endPreparation = (completed: boolean): void => {
+    if (preparation === undefined) return
+    const active = preparation
+    preparation = undefined
+    let outcome: ModelPhaseTiming["outcome"] = "failed"
+    if (completed) outcome = "completed"
+    else if (input.signal.aborted) outcome = "cancelled"
+    report({
+      sampleId: active.sampleId,
+      phase: "preparation",
+      outcome,
+      durationMs: Math.max(0, Math.round(clock() - active.start))
+    })
+  }
   return {
     sampleId,
     measure,
-    middleware: async (request, next) => {
-      current = randomUUID()
-      reserved = true
-      await measure("admission", () => input.admit(sampleId()))
-      return measure("preparation", async () => next(request))
-    },
+    admit,
+    beginPreparation,
+    endPreparation,
     stream: (stream) =>
       async function* (request) {
         if (!reserved) {
