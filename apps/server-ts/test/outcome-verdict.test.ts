@@ -143,12 +143,33 @@ describe("classifyAttention", () => {
       })
     ).toEqual({ kind: ATTENTION_VERDICT.digest })
     expect(
-      classifyAttention(outcome(EXECUTION_OUTCOME.finished, "Cancelled."), {
+      classifyAttention(outcome(EXECUTION_OUTCOME.finished, "Done."), {
         kind: "ending",
         ...facts,
-        cancelledTask: true
+        closedTask: true
       })
     ).toEqual({ kind: ATTENTION_VERDICT.interrupt, urgency: "news" })
+    expect(
+      classifyAttention(outcome(EXECUTION_OUTCOME.finished, "Done again."), {
+        kind: "ending",
+        ...facts,
+        closedTask: true,
+        recurring: true
+      })
+    ).toEqual({ kind: ATTENTION_VERDICT.digest })
+    expect(
+      classifyAttention(outcome(EXECUTION_OUTCOME.failed, "Crashed."), {
+        kind: "ending",
+        ...facts
+      })
+    ).toEqual({ kind: ATTENTION_VERDICT.interrupt, urgency: "owed" })
+    expect(
+      classifyAttention(outcome(EXECUTION_OUTCOME.failed, "Retrying."), {
+        kind: "ending",
+        ...facts,
+        retryPending: true
+      })
+    ).toEqual({ kind: ATTENTION_VERDICT.digest })
     expect(
       classifyAttention(
         outcome(EXECUTION_OUTCOME.blocked, "Need capability.", ENDING_DETAIL.capability),
@@ -186,11 +207,15 @@ describe("classifyAttention", () => {
         repeats: true,
         news: true
       },
-      { purpose: ENDING_PURPOSE.userAutomation, placeKind: PLACE_KIND.chat, twinExists: true },
+      { purpose: ENDING_PURPOSE.userAutomation, placeKind: PLACE_KIND.gone },
       { purpose: ENDING_PURPOSE.taskExecution, placeKind: PLACE_KIND.chat },
-      { purpose: ENDING_PURPOSE.taskExecution, placeKind: PLACE_KIND.chat, cancelledTask: true },
+      { purpose: ENDING_PURPOSE.taskExecution, placeKind: PLACE_KIND.chat, closedTask: true },
+      { purpose: ENDING_PURPOSE.taskExecution, placeKind: PLACE_KIND.chat, retryPending: true },
+      { purpose: ENDING_PURPOSE.taskExecution, placeKind: PLACE_KIND.gone },
       { purpose: ENDING_PURPOSE.spaceReview, placeKind: PLACE_KIND.chat },
+      { purpose: ENDING_PURPOSE.spaceReview, placeKind: PLACE_KIND.gone },
       { purpose: ENDING_PURPOSE.system, placeKind: PLACE_KIND.chat },
+      { purpose: ENDING_PURPOSE.system, placeKind: PLACE_KIND.gone },
       { purpose: ENDING_PURPOSE.userAutomation, placeKind: PLACE_KIND.own }
     ]
     for (const current of outcomes) {

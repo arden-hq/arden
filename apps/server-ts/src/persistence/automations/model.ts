@@ -21,7 +21,6 @@ import type { HandlerItemKind } from "./handler-item.js"
 export const SYSTEM_HANDLER = {
   memoryCapture: "memory_capture",
   dailySummary: "daily_summary",
-  managedHistoryCollection: "managed_history_collection",
   wikiMaintenance: "wiki_maintenance",
   chatSummaries: "chat_summaries",
   events: "events"

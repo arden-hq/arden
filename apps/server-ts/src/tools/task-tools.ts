@@ -1,5 +1,4 @@
 import type { TaskPatch } from "../persistence/work/task-patch.js"
-import { countOf } from "@arden-hq/std/count"
 import { ToolExecutionError, type ToolContext, type ToolResultOutput } from "@arden-hq/loop"
 import { Effect, Schema } from "effect"
 import { TASK_SPACE_RULE } from "./task-wording.js"
@@ -14,7 +13,7 @@ import {
 import { defineServerTool, type ServerTool, type ServerToolMetadataInput } from "./define.js"
 import { refuseCapChange, saveCap, tokenBudgetCard } from "./task-token-cap.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
-import { TASK_FINISH_CHECK, WorkStore } from "../persistence/work/store.js"
+import { WorkStore } from "../persistence/work/store.js"
 import { STORE_REASON } from "../persistence/errors.js"
 import { WORK_TARGET } from "./work-reach.js"
 import {
@@ -27,7 +26,6 @@ import { toolFailure } from "./tool-failure.js"
 import { taskHandle } from "./task-handle.js"
 import {
   executionWords,
-  finishWarning,
   namedLink,
   taskState,
   taskUpdateConfirmation,
@@ -345,28 +343,12 @@ const makeTaskTools = (services: TaskToolServices): ReadonlyArray<ServerTool> =>
     summary: "Finishes or cancels a Task.",
     discovery: { group: "tasks" },
     description:
-      "Finish one Task: done when its outcome is reached, with completion_result and completion_evidence (and completion_note if a write failed); cancelled when it duplicates another Task or no distinct outcome remains. If your todo list still has open items, the first done call changes nothing and lists them; a second done call in this run closes the Task anyway. A message alone never finishes a Task. Cancel it directly rather than asking the user to operate the Task menu.",
+      "Finish one Task: done when its outcome is reached, with completion_result and completion_evidence (and completion_note if a write failed); cancelled when it duplicates another Task or no distinct outcome remains. A message alone never finishes a Task. Cancel it directly rather than asking the user to operate the Task menu.",
     parameters: Schema.toStandardSchemaV1(FinishParametersSchema),
     metadata: taskWriteMetadata("Finish Task", "Finish a Task."),
     execute: async (input, ctx, effects) => {
       const { space_id, key, expected_updated_at, ...patch } = input
-      const change = { space_id, key, expected_updated_at, patch }
-      if (patch.status !== TASK_STATUS.done) return applyTaskChange(services, change, ctx, effects)
-      const task = await readTaskAt(services, ctx, space_id, key)
-      const check = await Effect.runPromise(
-        services.work
-          .finishCheck({ runId: ctx.run.runId, itemId: task.item_id })
-          .pipe(Effect.mapError(workFailure)),
-        { signal: ctx.signal }
-      )
-      if (check.kind === TASK_FINISH_CHECK.warn)
-        return {
-          result: finishWarning(check.open, check.request),
-          preview: `Not finished: ${countOf(check.open.length, "open todo item")}`,
-          data: { finish_check: { ...check.record } }
-        }
-      const done = await applyTaskChange(services, change, ctx, effects)
-      return { ...done, data: { ...done.data, finish_check: { ...check.record } } }
+      return applyTaskChange(services, { space_id, key, expected_updated_at, patch }, ctx, effects)
     }
   }),
   defineServerTool({

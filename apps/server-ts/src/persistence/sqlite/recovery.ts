@@ -291,7 +291,9 @@ export const interruptActiveChatRunsAfterRestart = Effect.fn(
       })
     )
     .pipe(Effect.mapError(recoveryError))
-  yield* deps.writer.transact(reconcileEndings(sql)).pipe(Effect.mapError(recoveryError))
+  yield* deps.writer
+    .transact(reconcileEndings(sql, deps.sessionEvents))
+    .pipe(Effect.mapError(recoveryError))
 })
 
 export const interruptStrandedChatRuns = Effect.fn("SqlitePersistence.interruptStrandedChatRuns")(
@@ -325,7 +327,9 @@ export const interruptStrandedChatRuns = Effect.fn("SqlitePersistence.interruptS
       `,
       lostOwner
     )
-    yield* deps.writer.transact(reconcileEndings(sql)).pipe(Effect.mapError(recoveryError))
+    yield* deps.writer
+      .transact(reconcileEndings(sql, deps.sessionEvents))
+      .pipe(Effect.mapError(recoveryError))
     return settled
   }
 )

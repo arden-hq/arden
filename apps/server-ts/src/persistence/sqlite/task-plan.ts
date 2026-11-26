@@ -2,11 +2,8 @@ import type { TodoListItem } from "@arden-hq/protocol"
 import { TodoListItemSchema } from "@arden-hq/protocol/effect/common"
 import { Effect, Schema } from "effect"
 import type { SqlClient } from "effect/unstable/sql"
-import { finishDecision, originalRequest, taskWords } from "../todos/items.js"
-import { decodeJson, type JsonColumnError } from "./json.js"
-import { workError } from "./work-records.js"
-import { TASK_FINISH_CHECK, WorkStoreError, type TaskFinishCheck } from "../work/store.js"
-import type { SqlError } from "effect/unstable/sql/SqlError"
+import { originalRequest, taskWords } from "../todos/items.js"
+import { decodeJson } from "./json.js"
 
 const TodoItemsSchema = Schema.Array(TodoListItemSchema)
 
@@ -48,14 +45,6 @@ const readRequestRow = Effect.fn("Work.readRequestRow")(function* (
   return rows[0]
 })
 
-const readOriginalRequest = Effect.fn("Work.readOriginalRequest")(function* (
-  sql: SqlClient.SqlClient,
-  itemId: string
-) {
-  const row = yield* readRequestRow(sql, itemId)
-  return row === undefined ? undefined : originalRequest(row)
-})
-
 export const readTaskIntent = Effect.fn("Work.readTaskIntent")(function* (
   sql: SqlClient.SqlClient,
   itemId: string
@@ -63,34 +52,3 @@ export const readTaskIntent = Effect.fn("Work.readTaskIntent")(function* (
   const row = yield* readRequestRow(sql, itemId)
   return row === undefined ? undefined : { asked: originalRequest(row).text, now: taskWords(row) }
 })
-
-export const makeFinishCheck = (
-  sql: SqlClient.SqlClient
-): ((args_0: {
-  readonly runId: string
-  readonly itemId: string
-}) => Effect.Effect<TaskFinishCheck, WorkStoreError, never>) =>
-  Effect.fn("Work.finishCheck")(
-    function* ({
-      runId,
-      itemId
-    }: {
-      readonly runId: string
-      readonly itemId: string
-    }): Effect.fn.Return<TaskFinishCheck, WorkStoreError | SqlError | JsonColumnError> {
-      const items = yield* readRunPlan(sql, runId)
-      const warned = yield* sql`SELECT 1 FROM tool_calls
-        WHERE run_id = ${runId} AND tool_name = 'task_finish' AND status = 'completed'
-          AND json_extract(result_json, '$.data.finish_check.item_id') = ${itemId}
-          AND json_extract(result_json, '$.data.finish_check.closed') = 0
-        LIMIT 1`
-      const decision = finishDecision({ itemId, items, warned: warned.length > 0 })
-      if (decision.kind === TASK_FINISH_CHECK.close) return decision
-      return { ...decision, request: yield* readOriginalRequest(sql, itemId) }
-    },
-    Effect.mapError((cause) =>
-      cause instanceof WorkStoreError
-        ? cause
-        : workError("storage", "Could not check the Task's todo list", cause)
-    )
-  )

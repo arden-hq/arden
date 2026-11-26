@@ -18,13 +18,17 @@ export const settleRun = Effect.fn("RunSettle.settle")(function* (
   }
 ) {
   const { runId, terminal, now } = input
-  yield* recordEnding(writer.sql, {
-    kind: "run",
-    runId,
-    terminal,
-    now,
-    ...(input.occurredAt === undefined ? {} : { occurredAt: input.occurredAt })
-  })
+  yield* recordEnding(
+    writer.sql,
+    {
+      kind: "run",
+      runId,
+      terminal,
+      now,
+      ...(input.occurredAt === undefined ? {} : { occurredAt: input.occurredAt })
+    },
+    writer.sessionEvents
+  )
   if (terminal.status === RUN_TERMINAL.completed) yield* recordTaskReport(writer, runId)
   yield* settleTaskRun(writer, runId, now)
   const lateMove = yield* applySpaceMoveAtRunEnd({

@@ -233,7 +233,6 @@ export const makeHandlerItems = ({
             sessionEvents,
             automationId,
             attemptId,
-            runId,
             event: "failed",
             text
           })

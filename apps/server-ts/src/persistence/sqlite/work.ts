@@ -9,7 +9,6 @@ import { assertRunTaskAuthority } from "./run-task-authority.js"
 import { assertCallPlan } from "./task-direction.js"
 import { TaskDirectionChanged } from "../work/task-direction.js"
 import { verifyTaskCompletion } from "./work-completion.js"
-import { makeFinishCheck } from "./task-plan.js"
 import { readWorkState } from "./work-activity.js"
 import {
   isTaskUnfinished,
@@ -509,7 +508,6 @@ export const makeWorkStore = ({
     stop,
     comment: comments.comment,
     inferenceReview,
-    finishCheck: makeFinishCheck(sql),
     updateFromJob,
     commentFromJob: comments.commentFromJob,
     ...makeWorkAttachments({ writer })

@@ -21,7 +21,6 @@ export const contextModelSchemaSection = {
       boundary_seq INTEGER NOT NULL,
       messages_before INTEGER NOT NULL,
       messages_after INTEGER NOT NULL,
-      rehydration_state TEXT,
       created_at TEXT NOT NULL,
       PRIMARY KEY (session_id, compaction_id)
     )`,

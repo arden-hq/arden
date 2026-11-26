@@ -92,7 +92,6 @@ const routeCalls = (ids: FullSizeIds): Readonly<Record<string, ReadonlyArray<str
     "/storage/retention": ["/storage/retention"],
     "/storage/settings": ["/storage/settings"],
     "/storage": ["/storage"],
-    "/context/experiments/:sessionId": [`/context/experiments/${ids.chat}`],
     "/settings/intelligence": ["/settings/intelligence"],
     "/settings/limits": ["/settings/limits"],
     "/embeddings/status": ["/embeddings/status"],

@@ -56,7 +56,7 @@ export const ATTENTION_VERDICT = {
   interrupt: "interrupt"
 } as const
 
-export type AttentionUrgency = typeof UPDATE_WEIGHT.news | typeof UPDATE_WEIGHT.owed
+type AttentionUrgency = typeof UPDATE_WEIGHT.news | typeof UPDATE_WEIGHT.owed
 
 export type AttentionVerdict =
   | { readonly kind: typeof ATTENTION_VERDICT.silent }
@@ -66,15 +66,15 @@ export type AttentionVerdict =
 export interface EndingAttentionFacts {
   readonly purpose: EndingPurpose
   readonly placeKind: PlaceKind
-  readonly twinExists?: boolean
   readonly recurring?: boolean
-  readonly cancelledTask?: boolean
+  readonly closedTask?: boolean
+  readonly retryPending?: boolean
   readonly repeats?: boolean
   readonly news?: boolean
   readonly changed?: boolean
 }
 
-export const ATTENTION_POLICY = {
+const ATTENTION_POLICY = {
   ending: "ending",
   storedEnding: "stored_ending"
 } as const
@@ -108,17 +108,12 @@ export const executionOutcomeOf = (
   }
 }
 
-export const waitsOnOwner = (detail: string | null): boolean =>
+const waitsOnOwner = (detail: string | null): boolean =>
   detail === ENDING_DETAIL.needsYou ||
   detail === ENDING_DETAIL.needsInput ||
   detail === ENDING_DETAIL.capability
 
-const isDeliverableToChat = (
-  outcome: ExecutionOutcome,
-  purpose: EndingPurpose,
-  placeKind: PlaceKind
-): boolean => {
-  if (placeKind !== PLACE_KIND.chat || purpose === ENDING_PURPOSE.system) return false
+const hasDeliverableOutcome = (outcome: ExecutionOutcome): boolean => {
   if (outcome.text.trim() === "") return false
   switch (outcome.kind) {
     case EXECUTION_OUTCOME.finished:
@@ -132,9 +127,27 @@ const isDeliverableToChat = (
   }
 }
 
+const isDeliverableToChat = (
+  outcome: ExecutionOutcome,
+  purpose: EndingPurpose,
+  placeKind: PlaceKind
+): boolean =>
+  placeKind === PLACE_KIND.chat &&
+  purpose !== ENDING_PURPOSE.system &&
+  hasDeliverableOutcome(outcome)
+
+const isBackgroundDigestWithoutChat = (
+  outcome: ExecutionOutcome,
+  purpose: EndingPurpose,
+  placeKind: PlaceKind
+): boolean =>
+  placeKind === PLACE_KIND.gone &&
+  purpose !== ENDING_PURPOSE.system &&
+  purpose !== ENDING_PURPOSE.chat &&
+  hasDeliverableOutcome(outcome)
+
 export const isEndingShown = (outcome: ExecutionOutcome, policy: EndingAttentionFacts): boolean => {
-  if (!isDeliverableToChat(outcome, policy.purpose, policy.placeKind) || policy.twinExists === true)
-    return false
+  if (!isDeliverableToChat(outcome, policy.purpose, policy.placeKind)) return false
   switch (policy.purpose) {
     case ENDING_PURPOSE.chat:
       return (
@@ -150,8 +163,9 @@ export const isEndingShown = (outcome: ExecutionOutcome, policy: EndingAttention
     case ENDING_PURPOSE.taskExecution:
       return (
         (outcome.kind === EXECUTION_OUTCOME.finished &&
-          policy.cancelledTask === true &&
+          policy.closedTask === true &&
           policy.recurring !== true) ||
+        (outcome.kind === EXECUTION_OUTCOME.failed && policy.retryPending !== true) ||
         (outcome.kind === EXECUTION_OUTCOME.blocked && waitsOnOwner(outcome.detail))
       )
     case ENDING_PURPOSE.system:
@@ -164,6 +178,8 @@ export const classifyAttention = (
   outcome: ExecutionOutcome,
   policy: AttentionPolicy
 ): AttentionVerdict => {
+  if (isBackgroundDigestWithoutChat(outcome, policy.purpose, policy.placeKind))
+    return { kind: ATTENTION_VERDICT.digest }
   if (!isDeliverableToChat(outcome, policy.purpose, policy.placeKind))
     return { kind: ATTENTION_VERDICT.silent }
   const shown =

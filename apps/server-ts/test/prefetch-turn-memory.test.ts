@@ -72,8 +72,7 @@ const run = async (sources: MemoryTurn["sources"] | undefined, reader: RunMemory
         reader,
         spaceId: undefined,
         query: "garden?",
-        memory,
-        measure: (_part, effect) => effect
+        memory
       }
     )
   )

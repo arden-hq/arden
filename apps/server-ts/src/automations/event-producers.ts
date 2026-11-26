@@ -44,13 +44,7 @@ const producers: { readonly [T in AutomationEventType]: AutomationEventProducer<
   "automation.system_run_ended": systemRunEndedEventProducer,
   "capture.arrived": captureEventProducer,
   "ask.waiting": askWaitingEventProducer,
-  "mcp.event": mcpEventProducer,
-  "space.proposal_review_requested": {
-    eventType: "space.proposal_review_requested",
-    available: () => false,
-    source: { kind: "feed" },
-    failureMessage: "Explicit proposal rechecks are queued directly"
-  }
+  "mcp.event": mcpEventProducer
 }
 
 export const automationEventProducers: ReadonlyArray<AutomationEventProducer> = Object.values(

@@ -203,6 +203,7 @@ import { retireStuckDeliveries } from "./0202_retire_stuck_deliveries.js"
 import { retireHomeLetter } from "./0203_retire_home_letter.js"
 import { automationPermissionRules } from "./0204_automation_permission_rules.js"
 import { pendingApprovals } from "./0205_pending_approvals.js"
+import { dropRehydrationAndMaintenance } from "./0206_drop_rehydration_and_maintenance.js"
 
 export const FOREIGN_KEY_CHECK = {
   enforced: "enforced",
@@ -428,7 +429,8 @@ export const migrations: ReadonlyArray<Migration> = [
   retireStuckDeliveries,
   retireHomeLetter,
   automationPermissionRules,
-  pendingApprovals
+  pendingApprovals,
+  dropRehydrationAndMaintenance
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

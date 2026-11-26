@@ -35,24 +35,11 @@ import { Context, Effect, Schema } from "effect"
 import type { TaskInferenceReview } from "./inference.js"
 import type { TaskDirectionChanged } from "./task-direction.js"
 import type { AutomationId } from "../automations/model.js"
-import type { TodoListItem } from "@arden-hq/protocol"
-import type { FinishRecord, OriginalRequest } from "../todos/items.js"
 
 export interface TaskIntent {
   readonly asked: string
   readonly now: string
 }
-
-export const TASK_FINISH_CHECK = { warn: "warn", close: "close" } as const
-
-export type TaskFinishCheck =
-  | {
-      readonly kind: typeof TASK_FINISH_CHECK.warn
-      readonly open: ReadonlyArray<TodoListItem>
-      readonly request: OriginalRequest | undefined
-      readonly record: FinishRecord
-    }
-  | { readonly kind: typeof TASK_FINISH_CHECK.close; readonly record: FinishRecord }
 
 export interface WorkAttachmentContent {
   readonly metadata: TaskAttachmentRecord
@@ -289,10 +276,6 @@ export class WorkStore extends Context.Service<
       runId?: string,
       toolCallId?: string
     ) => Effect.Effect<TaskCommentRecord, WorkStoreError | TaskDirectionChanged>
-    readonly finishCheck: (options: {
-      readonly runId: string
-      readonly itemId: string
-    }) => Effect.Effect<TaskFinishCheck, WorkStoreError>
     readonly updateFromJob: (
       originAutomationId: AutomationId,
       key: string,

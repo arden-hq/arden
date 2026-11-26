@@ -1,4 +1,3 @@
-import { contextExperimentsLayer } from "../context/experiments.js"
 import { SourceTitleHandlers } from "./source-titles/handlers.js"
 import { retryingFetch } from "@arden-hq/loop/provider-kit"
 import { join } from "node:path"
@@ -283,7 +282,6 @@ const composeServer = (
       Layer.tap(() => Diagnostics.use((diagnostics) => diagnostics.startupPhase("tools_ready")))
     )
   const baseServices = Layer.mergeAll(
-    contextExperimentsLayer(config.memory),
     modelProvider,
     workerStatus,
     storage,
@@ -339,6 +337,7 @@ const composeServer = (
         {
           runnerFor: yield* makeBuiltInChatRunners({
             maxRunSteps: config.maxRunSteps,
+            memoryEnabled: config.memory,
             userFacing: config.userFacing,
             workFolder: config.workFolder
           })

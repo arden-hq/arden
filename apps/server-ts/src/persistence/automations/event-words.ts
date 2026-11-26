@@ -48,12 +48,6 @@ export const skippedEventOf = (
   }
   const fallback = AUTOMATION_EVENTS[eventType].name
   switch (eventType) {
-    case AUTOMATION_EVENT_TYPE.space_proposal_review_requested:
-      return {
-        event_type: eventType,
-        title: text("proposal_id") ?? fallback,
-        link: NO_LINK
-      }
     case AUTOMATION_EVENT_TYPE.event_approaching:
     case AUTOMATION_EVENT_TYPE.event_ended:
       return { event_type: eventType, title: text("event.summary") ?? fallback, link: NO_LINK }

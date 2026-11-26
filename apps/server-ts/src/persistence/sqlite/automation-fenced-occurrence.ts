@@ -293,11 +293,15 @@ export const makeFencedOccurrences = ({
       }
     }
     const userAutomation = isUserAutomationPurpose(purpose)
-    const endingRecord = yield* recordEnding(sql, {
-      kind: "occurrence",
-      purpose,
-      run
-    })
+    const endingRecord = yield* recordEnding(
+      sql,
+      {
+        kind: "occurrence",
+        purpose,
+        run
+      },
+      sessionEvents
+    )
     const told = toldOutcomeOf(endingRecord, run)
     if (
       definition !== undefined &&

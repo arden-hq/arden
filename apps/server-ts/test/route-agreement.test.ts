@@ -98,7 +98,7 @@ const tables: Readonly<Record<string, RouteTable>> = {
   }),
   cliToolRoutes: table(cliToolRoutes, {}),
   computerRoutes: table(computerRoutes, {}),
-  contextRoutes: table(contextRoutes, { experiments: () => contextRoutes.experiments(sessionId) }),
+  contextRoutes: table(contextRoutes, {}),
   spaceRoutes: table(spaceRoutes, {
     item: () => spaceRoutes.item(spaceId),
     archive: () => spaceRoutes.archive(spaceId, { stop: true }),

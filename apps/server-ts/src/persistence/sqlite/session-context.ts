@@ -225,7 +225,6 @@ export const makeSessionContext = ({
           let renewedHandoff: {
             readonly message: StoredMessageEnvelope
             readonly messageJson: string
-            readonly rehydrationJson: string | null
           } | null = null
           const previous = handoffIndex >= 0 ? replacement[handoffIndex] : undefined
           if (previous !== undefined) {
@@ -234,25 +233,6 @@ export const makeSessionContext = ({
               .slice(handoffIndex + 1)
               .map((message) => message.message_id)
             const compactionId = yield* nextId
-            const rehydration = previousReceipt.rehydration
-            const rehydrationState =
-              typeof rehydration === "object" && rehydration !== null && !Array.isArray(rehydration)
-                ? (rehydration as Readonly<Record<string, Schema.Json>>)
-                : null
-            const rehydrationJson =
-              rehydrationState === null
-                ? null
-                : yield* encodeJson(JsonObjectSchema, rehydrationState).pipe(
-                    Effect.mapError((cause) =>
-                      storeError(
-                        "revert",
-                        "storage",
-                        "Could not encode the renewed handoff",
-                        row.session_id,
-                        cause
-                      )
-                    )
-                  )
             const copyStrings = (value: unknown): ReadonlyArray<string> | undefined =>
               Array.isArray(value) && value.every((item) => typeof item === "string")
                 ? [...new Set(value)]
@@ -276,8 +256,7 @@ export const makeSessionContext = ({
               ...(toolResultRefs === undefined ? {} : { tool_result_refs: toolResultRefs }),
               ...(backgroundResultRefs === undefined
                 ? {}
-                : { background_result_refs: backgroundResultRefs }),
-              rehydration: rehydrationState
+                : { background_result_refs: backgroundResultRefs })
             }
             const message: StoredMessageEnvelope = {
               message_id: compactionId,
@@ -305,7 +284,7 @@ export const makeSessionContext = ({
               message,
               ...replacement.slice(handoffIndex + 1)
             ]
-            renewedHandoff = { message, messageJson, rehydrationJson }
+            renewedHandoff = { message, messageJson }
           }
           const metadata = yield* decodeJson(JsonObjectSchema, row.metadata ?? "{}").pipe(
             Effect.mapError((cause) =>
@@ -376,11 +355,11 @@ export const makeSessionContext = ({
             yield* sql`
                 INSERT INTO chat_compactions (
                   compaction_id, session_id, boundary_seq, messages_before,
-                  messages_after, rehydration_state, created_at
+                  messages_after, created_at
                 ) VALUES (
                   ${renewedHandoff.message.message_id}, ${row.session_id}, ${sequence},
                   ${projection.length}, ${replacement.length},
-                  ${renewedHandoff.rehydrationJson}, ${renewedHandoff.message.created_at}
+                  ${renewedHandoff.message.created_at}
                 )
               `
           }

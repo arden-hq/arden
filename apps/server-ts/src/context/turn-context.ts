@@ -4,10 +4,9 @@ import { SPACE_KIND } from "@arden-hq/protocol/spaces"
 import { AGENT_MODE } from "@arden-hq/protocol/chat"
 import { ACTOR, type RunAuthority } from "../execution/authority.js"
 import { requestedSkillsContext } from "./requested-skills.js"
-import { ContextExperiments } from "./experiments.js"
 import type { ToolApprovalPolicy } from "../tools/approval-policy.js"
 import type { PermissionRules } from "../persistence/permissions/rules.js"
-import { Effect, Exit } from "effect"
+import { Effect } from "effect"
 import { latestHumanText } from "../persistence/transcript/content.js"
 import { PROMPTS } from "../prompts/catalog.js"
 import { renderPromptSection } from "../prompts/format.js"
@@ -58,7 +57,7 @@ import { taskDirectionReceipt } from "../persistence/work/task-direction.js"
 import { renderTaskStateSection } from "../prompts/task-state.js"
 
 export interface TurnContextServices {
-  readonly experiments?: typeof ContextExperiments.Service
+  readonly memoryEnabled?: boolean
   readonly sessions: SessionQueries["Service"]
   readonly runs: RunQueries["Service"]
   readonly skills: SkillCatalog["Service"]
@@ -89,28 +88,11 @@ export const composeTurnContext = Effect.fn("Context.composeTurnContext")(functi
   origin: SessionOrigin,
   input: TurnContextInput
 ) {
-  const experiments = services.experiments ?? (yield* ContextExperiments)
-  const selection = experiments.begin(
-    input.sessionId,
-    input.runId,
-    origin.source === SESSION_ORIGIN_SOURCE.personal
-  )
   const authority = yield* boundAuthority(services.runs, input)
   const compose = (memory: MemoryTurn | undefined) =>
-    composePreparedTurnContext(services, origin, input, authority, memory, experiments, selection)
-  if (memoryReaderOf(authority.actor) === undefined || (!selection.memory && !selection.space))
-    return yield* compose(undefined)
-  const finish = experiments.start(input.runId, selection.memory ? "memory" : "space")
-  return yield* services.memory
-    .withTurn((memory) => {
-      finish(memory === undefined ? "failed" : "completed")
-      return compose(memory)
-    })
-    .pipe(
-      Effect.onExit((exit) =>
-        Effect.sync(() => finish(Exit.isSuccess(exit) ? "completed" : "failed"))
-      )
-    )
+    composePreparedTurnContext(services, origin, input, authority, memory)
+  if (memoryReaderOf(authority.actor) === undefined) return yield* compose(undefined)
+  return yield* services.memory.withTurn((memory) => compose(memory))
 })
 
 const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext")(function* (
@@ -118,15 +100,9 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
   origin: SessionOrigin,
   input: TurnContextInput,
   authority: RunAuthority,
-  memory: MemoryTurn | undefined,
-  experiments: typeof ContextExperiments.Service,
-  selection: ReturnType<typeof experiments.begin>
+  memory: MemoryTurn | undefined
 ) {
-  const measure = <A, E, R>(
-    part: Parameters<typeof experiments.measure>[1],
-    effect: Effect.Effect<A, E, R>,
-    skipped: A
-  ) => experiments.measure(input.runId, part, selection[part], effect, skipped)
+  const memoryEnabled = services.memoryEnabled !== false
   const reader = memoryReaderOf(authority.actor)
   const { space, memoryContext } =
     reader === undefined
@@ -137,17 +113,15 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
           reader,
           spaceId: origin.header?.spaceId ?? undefined,
           query: latestHumanText(input.messages)?.trim() ?? "",
-          memory,
-          measure
+          memory: memoryEnabled ? memory : undefined
         })
   const context = yield* Effect.all({
     task: services.work.continuationContext(input.runId),
     lineage: sessionLineage(services.sessions, input.sessionId),
     directChildren: services.sessions.listDirectAgentChildren(input.sessionId),
     chatTask: services.work.chatTask(input.sessionId),
-    threads: measure(
-      "threads",
-      origin.source === SESSION_ORIGIN_SOURCE.personal
+    threads:
+      memoryEnabled && origin.source === SESSION_ORIGIN_SOURCE.personal
         ? services.focusChoices
             .threads(input.sessionId)
             .pipe(
@@ -156,8 +130,6 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
               )
             )
         : Effect.succeed([]),
-      []
-    ),
     todo: services.todos.getOverride(input.sessionId),
     spaceInstructions:
       space === undefined
@@ -169,22 +141,15 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
             runId: input.runId
           })
         : Effect.succeed(undefined),
-    spaceAsks: measure(
-      "space",
-      spaceAsksContext({
-        spaceId: origin.header?.spaceId ?? undefined,
-        work: services.work,
-        includeOpen: space === undefined
-      }),
-      undefined
-    ),
-    answerBlocks: measure(
-      "answers",
+    spaceAsks: spaceAsksContext({
+      spaceId: origin.header?.spaceId ?? undefined,
+      work: services.work,
+      includeOpen: space === undefined
+    }),
+    answerBlocks:
       origin.source === SESSION_ORIGIN_SOURCE.personal
         ? answerBlockNote(services.answerBlocks, input)
         : Effect.succeed(undefined),
-      undefined
-    ),
     captureSpaces:
       origin.source === SESSION_ORIGIN_SOURCE.personal &&
       origin.special?.kind === SPECIAL_CHAT_KIND.capture
@@ -215,11 +180,7 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
             })
           )
         : Effect.succeed(undefined),
-    skills: measure(
-      "skills",
-      services.skills.promptCatalog({ omit: new Set(omittedSkills(origin)) }),
-      undefined
-    ).pipe(
+    skills: services.skills.promptCatalog({ omit: new Set(omittedSkills(origin)) }).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Skill catalog context failed", {
           sessionId: input.sessionId,
@@ -228,7 +189,7 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
         }).pipe(Effect.as(undefined))
       )
     ),
-    cliTools: measure("cliTools", services.cliTools.known(), undefined).pipe(
+    cliTools: services.cliTools.known().pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Command-line tools context failed", {
           sessionId: input.sessionId,
@@ -342,12 +303,6 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
   } satisfies RuntimeContext
 })
 
-type TurnMeasure = <A, E, R>(
-  part: "space" | "memory",
-  effect: Effect.Effect<A, E, R>,
-  skipped: A
-) => Effect.Effect<A, E, R>
-
 export const prefetchTurnMemory = Effect.fn("Context.prefetchTurnMemory")(function* (
   services: Pick<TurnContextServices, "spaces" | "work" | "chat">,
   input: {
@@ -357,31 +312,25 @@ export const prefetchTurnMemory = Effect.fn("Context.prefetchTurnMemory")(functi
     readonly spaceId: string | undefined
     readonly query: string
     readonly memory: MemoryTurn | undefined
-    readonly measure: TurnMeasure
   }
 ) {
-  const space = yield* input.measure(
-    "space",
-    spaceConversationContextSnapshot({
-      spaceId: input.spaceId,
-      sessionId: input.sessionId,
-      spaces: services.spaces,
-      memory: input.memory,
-      work: services.work
-    }),
-    undefined
-  )
+  const space = yield* spaceConversationContextSnapshot({
+    spaceId: input.spaceId,
+    sessionId: input.sessionId,
+    spaces: services.spaces,
+    memory: input.memory,
+    work: services.work
+  })
   const spaceMemory = space === undefined ? undefined : { view: space.view, page: space.page }
   const preparedSpace =
     input.memory === undefined || spaceMemory?.page === undefined
       ? undefined
       : prepareSpaceMemory(spaceMemory)
-  const sources = yield* input
-    .measure(
-      "memory",
-      input.memory === undefined
-        ? Effect.succeed(undefined)
-        : input.memory.sources({
+  const sources =
+    input.memory === undefined
+      ? undefined
+      : yield* input.memory
+          .sources({
             sessionId: input.sessionId,
             recall: {
               query: input.query,
@@ -394,18 +343,16 @@ export const prefetchTurnMemory = Effect.fn("Context.prefetchTurnMemory")(functi
                     }
                   })
             }
-          }),
-      undefined
-    )
-    .pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Memory sources failed", {
-          sessionId: input.sessionId,
-          runId: input.runId,
-          cause
-        }).pipe(Effect.as(undefined))
-      )
-    )
+          })
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Memory sources failed", {
+                sessionId: input.sessionId,
+                runId: input.runId,
+                cause
+              }).pipe(Effect.as(undefined))
+            )
+          )
   const memoryContext = assembleMemoryContext({
     reader: input.reader,
     sources,

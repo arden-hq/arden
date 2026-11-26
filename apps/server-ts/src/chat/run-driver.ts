@@ -1,4 +1,3 @@
-import { ContextExperiments } from "../context/experiments.js"
 import { TOOL_KIND, TOOL_PRESENTATION } from "@arden-hq/protocol/chat"
 import type { StoredRunTerminalResult } from "../persistence/runs/stored-result.js"
 import { tokenUsageEvent } from "./token-usage-event.js"
@@ -55,7 +54,6 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
   const store = yield* ChatWriteStore
   const events = yield* ChatEventStore
   const tasks = yield* WorkStore
-  const experiments = yield* ContextExperiments
   const diagnostics = yield* Diagnostics
   const services = yield* Effect.context<never>()
   const runPromise = Effect.runPromiseWith(services)
@@ -102,7 +100,6 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
       try: () =>
         host.runner({
           reportModelTiming: (timing) => {
-            experiments.phase(input.runId, timing)
             void runPromise(
               diagnostics.operational({
                 ...timing,
@@ -417,7 +414,6 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
   )
 
   return yield* work.pipe(
-    Effect.ensuring(Effect.sync(() => experiments.finish(input.runId))),
     Effect.ensuring(Effect.sync(() => purpose?.stop())),
     Effect.ensuring(
       Effect.suspend(() =>

@@ -1,7 +1,5 @@
 import { CONTEXT_COMPACTION_STATUS } from "@arden-hq/protocol/context"
 import { CONTEXT_COMPACTION_FAILURE } from "../../context/service.js"
-import { ContextExperiments } from "../../context/experiments.js"
-import { LOCAL_CALLER, LocalCaller } from "../middleware/local-only.js"
 import { Effect } from "effect"
 import { HttpApiBuilder, HttpApiError } from "effect/unstable/httpapi"
 import {
@@ -44,27 +42,8 @@ export const ContextHandlers = HttpApiBuilder.group(
   "context",
   Effect.fn(function* (handlers) {
     const compaction = yield* ContextCompaction
-    const experiments = yield* ContextExperiments
-    return handlers
-      .handle(
-        "experiments",
-        Effect.fn("Context.experiments")(function* ({ params }) {
-          if ((yield* LocalCaller) !== LOCAL_CALLER.desktop)
-            return yield* new HttpApiError.Forbidden({})
-          return experiments.report(params.sessionId)
-        })
-      )
-      .handle(
-        "selectContext",
-        Effect.fn("Context.selectContext")(function* ({ params, payload }) {
-          if ((yield* LocalCaller) !== LOCAL_CALLER.desktop)
-            return yield* new HttpApiError.Forbidden({})
-          experiments.set(params.sessionId, payload)
-          return experiments.report(params.sessionId)
-        })
-      )
-      .handle("compact", ({ payload }) =>
-        compaction.manual(payload.session_id).pipe(Effect.map(response), Effect.mapError(mapError))
-      )
+    return handlers.handle("compact", ({ payload }) =>
+      compaction.manual(payload.session_id).pipe(Effect.map(response), Effect.mapError(mapError))
+    )
   })
 )

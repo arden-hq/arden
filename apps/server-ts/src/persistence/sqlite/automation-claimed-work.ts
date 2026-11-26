@@ -97,7 +97,6 @@ export const jobHandler = (
       return context.handler_item === undefined
         ? { handler: id }
         : { handler: id, handlerItem: context.handler_item }
-    case SYSTEM_HANDLER.managedHistoryCollection:
     case SYSTEM_HANDLER.chatSummaries:
       return { handler: id }
     case SYSTEM_HANDLER.events:

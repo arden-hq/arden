@@ -2,7 +2,6 @@ import { Effect } from "effect"
 import type { SqlClient } from "effect/unstable/sql"
 
 import type { SessionLifecycleEvents } from "../sessions/events.js"
-import { recordTaskDone, recordTaskFailed } from "./entity-events.js"
 import { readRunCause } from "./run-cause.js"
 
 export interface AddedTaskHistory {
@@ -27,7 +26,5 @@ export const journalTaskHistory = Effect.fn("TaskHistory.journal")(function* (
       event_id: row.event_id,
       ...cause
     })
-    yield* recordTaskDone(sql, sessionEvents, row.event_id)
-    yield* recordTaskFailed(sql, sessionEvents, row.event_id)
   }
 })
