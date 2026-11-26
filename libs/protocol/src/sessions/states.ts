@@ -48,6 +48,7 @@ export type SessionParent =
       readonly kind: typeof SESSION_PARENT.agent
       readonly session_id: string
       readonly run_id: string
+      readonly parent_turn_id: string | null
       readonly tool_call_id: string
       readonly step: SessionParentStep
     }

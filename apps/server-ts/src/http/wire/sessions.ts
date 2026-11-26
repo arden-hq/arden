@@ -45,6 +45,7 @@ const storedSessionToWire = (session: StoredSession, step: SessionParentStep) =>
   parent: sessionParent({
     sessionId: session.parentSessionId,
     runId: session.parentRunId,
+    turnId: session.parentTurnId,
     toolCallId: session.parentToolCallId,
     messageId: session.parentMessageId,
     step
