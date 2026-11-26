@@ -84,13 +84,14 @@ export const waiting = Effect.fn("SqliteChatEvents.waiting")(function* (
       asking.name AS asking_name, asking.public_ref AS asking_ref,
       ${runDestinationSessionId(sql, runColumns(sql, "run"))}
         AS destination_session_id
-    FROM tool_approvals AS approval
+    FROM pending_approvals AS approval
     JOIN chat_runs AS run ON run.run_id = approval.run_id
     JOIN sessions AS asking ON asking.session_id = approval.session_id
     ${askingOwnerJoin(sql)}
     LEFT JOIN space_tasks AS task
       ON task.item_id = json_extract(run.metadata_json, '$.run_context.task.item_id')
-    WHERE approval.kind = 'tool_approval' AND approval.status = 'pending'
+    WHERE approval.delivery_mode = 'pause' AND approval.kind = 'tool_approval'
+      AND approval.status = 'pending'
       AND approval.action <> 'connection'
       AND approval.requested_at > ${options.since}
       AND approval.session_id <> ${options.sessionId}
@@ -203,7 +204,7 @@ export const approvals = Effect.fn("SqliteChatEvents.approvals")(function* (
       task.text AS task_text, task.stable_key,
       ${runDestinationSessionId(sql, runColumns(sql, "run"))}
         AS destination_session_id
-    FROM tool_approvals AS approval
+    FROM pending_approvals AS approval
     JOIN chat_runs AS run ON run.run_id = approval.run_id
     JOIN tool_calls AS tool
       ON tool.run_id = approval.run_id AND tool.tool_call_id = approval.tool_call_id
@@ -211,7 +212,8 @@ export const approvals = Effect.fn("SqliteChatEvents.approvals")(function* (
     ${askingOwnerJoin(sql)}
     LEFT JOIN space_tasks AS task
       ON task.item_id = json_extract(run.metadata_json, '$.run_context.task.item_id')
-    WHERE approval.kind = 'tool_approval' AND approval.status IN ${answeredApprovalStatusList}
+    WHERE approval.delivery_mode = 'pause' AND approval.kind = 'tool_approval'
+      AND approval.status IN ${answeredApprovalStatusList}
       AND approval.action <> 'connection'
       AND approval.resolved_at > ${options.since}
       AND approval.session_id <> ${options.sessionId}

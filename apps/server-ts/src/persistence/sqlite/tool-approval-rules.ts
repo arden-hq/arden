@@ -27,7 +27,7 @@ import { GRANT_LIST } from "@arden-hq/protocol/chat"
 import { PERMISSION_RULE_SUBJECT } from "@arden-hq/protocol/permissions"
 
 export const approvedEdits = Effect.fn("SqliteToolExecutionStore.approvedEdits")(function* (
-  tool: ToolCallRow,
+  tool: Pick<ToolCallRow, "arguments_json">,
   approval: { readonly kind: string; readonly tool_name: string },
   decision: {
     readonly runId: string

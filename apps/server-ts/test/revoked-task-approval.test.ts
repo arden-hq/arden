@@ -31,7 +31,7 @@ const taskRun = (sql: SqlClient.SqlClient, itemId: string) =>
   })
 
 const status = (sql: SqlClient.SqlClient, runId: string, toolCallId: string) =>
-  sql<{ readonly status: string }>`SELECT status FROM tool_approvals
+  sql<{ readonly status: string }>`SELECT status FROM pending_approvals
     WHERE run_id = ${runId} AND tool_call_id = ${toolCallId}`.pipe(
     Effect.map((rows) => rows[0]?.status)
   )

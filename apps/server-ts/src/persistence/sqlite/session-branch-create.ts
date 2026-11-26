@@ -32,7 +32,7 @@ import {
   sessionIdSchema,
   decodeTranscriptRow
 } from "./session-rows.js"
-import { openDeferredCallStatusList } from "./status-sets.js"
+import { openPendingApprovalSql } from "./status-sets.js"
 import { sessionDescendants } from "./tree-walk.js"
 import { ownerChatSpace } from "./main-space.js"
 import { runAuthorityChatSql } from "./run-authority-chat.js"
@@ -107,11 +107,8 @@ export const makeBranchCreation = (
               WHERE ${sessionBlockingWorkPredicate(sql)}
                 OR EXISTS (SELECT 1 FROM session_queued_messages AS queued
                   WHERE queued.session_id = s.session_id)
-                OR EXISTS (SELECT 1 FROM tool_approvals AS approval
-                  WHERE approval.session_id = s.session_id AND approval.status = 'pending')
-                OR EXISTS (SELECT 1 FROM deferred_tool_calls AS deferred
-                  WHERE deferred.session_id = s.session_id
-                    AND deferred.status IN ${openDeferredCallStatusList})
+                OR EXISTS (SELECT 1 FROM pending_approvals AS approval
+                  WHERE approval.session_id = s.session_id AND ${openPendingApprovalSql("approval")})
                 OR EXISTS (SELECT 1 FROM tool_calls AS tool_call
                   WHERE tool_call.session_id = s.session_id
                     AND tool_call.status = 'uncertain' AND tool_call.changes_state = 1)

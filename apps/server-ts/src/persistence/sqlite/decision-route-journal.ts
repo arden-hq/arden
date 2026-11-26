@@ -1,6 +1,6 @@
 import { DECISION_ROUTE_SOURCE, type DecisionRouteSource } from "@arden-hq/protocol/chat"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
-import { TOOL_APPROVAL_KIND } from "./tool-rows.js"
+import { APPROVAL_DELIVERY_MODE, TOOL_APPROVAL_KIND } from "./tool-rows.js"
 import { Effect } from "effect"
 import { disposableForkSql } from "../schema/fork-disposition.js"
 import type { SqlClient } from "effect/unstable/sql"
@@ -36,16 +36,14 @@ export const loadPendingDecisionRoutes = Effect.fn("DecisionRoutes.loadPending")
     ORDER BY viewer_session_id`
   const current = yield* find
   if (current.length > 0) return current
-  const source =
-    sourceKind === DECISION_ROUTE_SOURCE.run
-      ? (yield* sql<{ readonly session_id: string; readonly kind: string }>`
-        SELECT session_id, kind FROM tool_approvals
-        WHERE run_id = ${runId} AND tool_call_id = ${toolCallId}
-          AND status = 'pending'`)[0]
-      : (yield* sql<{ readonly session_id: string; readonly kind: string }>`
-        SELECT session_id, 'tool_approval' AS kind FROM deferred_tool_calls
-        WHERE run_id = ${runId} AND tool_call_id = ${toolCallId}
-          AND status = 'pending'`)[0]
+  const mode =
+    sourceKind === DECISION_ROUTE_SOURCE.deferred
+      ? APPROVAL_DELIVERY_MODE.deferred
+      : APPROVAL_DELIVERY_MODE.pause
+  const source = (yield* sql<{ readonly session_id: string; readonly kind: string }>`
+    SELECT session_id, kind FROM pending_approvals
+    WHERE run_id = ${runId} AND tool_call_id = ${toolCallId}
+      AND delivery_mode = ${mode} AND status = 'pending'`)[0]
   if (source === undefined) return []
   const lineage = yield* sql.unsafe<{
     readonly session_id: string

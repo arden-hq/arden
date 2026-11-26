@@ -5,7 +5,7 @@ import {
   type ContextCompactionOperation
 } from "../compaction/store.js"
 import { sessionBlockingWorkPredicate } from "./session-blocking-work.js"
-import { activeRunStatusList, openDeferredCallStatusList } from "./status-sets.js"
+import { activeRunStatusList, openPendingApprovalSql } from "./status-sets.js"
 import { taskUnfinishedSql } from "./task-status-sql.js"
 import { userChatSql } from "./chat-ownership.js"
 import { chatArrivalWaitingSql } from "./chat-arrival-waiting.js"
@@ -21,8 +21,7 @@ export const assertIdleCompaction = Effect.fn("SqliteContextCompactionStore.asse
       AND ${userChatSql("s")}
       AND NOT (${sessionBlockingWorkPredicate(sql)})
       AND NOT EXISTS (SELECT 1 FROM session_queued_messages WHERE session_id = s.session_id)
-      AND NOT EXISTS (SELECT 1 FROM tool_approvals WHERE session_id = s.session_id AND status = 'pending')
-      AND NOT EXISTS (SELECT 1 FROM deferred_tool_calls WHERE session_id = s.session_id AND status IN ${openDeferredCallStatusList})
+      AND NOT EXISTS (SELECT 1 FROM pending_approvals WHERE session_id = s.session_id AND ${openPendingApprovalSql()})
       AND NOT EXISTS (SELECT 1 FROM space_tasks WHERE home_session_id = s.session_id
         AND runs_in = 'chat' AND ${taskUnfinishedSql()})
       AND NOT ${chatArrivalWaitingSql(sql, sql`s.session_id`)}

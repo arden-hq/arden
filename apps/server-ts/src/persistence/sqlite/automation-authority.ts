@@ -10,7 +10,7 @@ import {
   type EndedAutomationRun
 } from "./automation-run-outcome.js"
 import { runHoldsWorkSql } from "./run-liveness.js"
-import { openDeferredCallStatusList } from "./status-sets.js"
+import { openPendingApprovalSql } from "./status-sets.js"
 
 const worksFor = (sql: SqlClient.SqlClient, metadata: Statement.Fragment, automationId: string) =>
   sql`COALESCE(json_extract(${metadata}, '$.run_policy.automation_id'),
@@ -38,7 +38,7 @@ export const revokeAutomationWork = Effect.fn("AutomationAuthority.revoke")(func
     sql,
     runs: sql`SELECT run.run_id FROM (
         SELECT run_id FROM run_questions WHERE resolution IS NULL AND closed_at IS NULL
-        UNION SELECT run_id FROM deferred_tool_calls WHERE status IN ${openDeferredCallStatusList}
+        UNION SELECT run_id FROM pending_approvals WHERE ${openPendingApprovalSql()}
       ) AS asking JOIN chat_runs AS run ON run.run_id = asking.run_id
       WHERE ${worksFor(sql, sql`run.metadata_json`, automationId)}
         AND run.run_id IS NOT ${options.settlingRunId ?? null}`,

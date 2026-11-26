@@ -284,12 +284,10 @@ export const makeApprovalPolicyStore = ({
       readonly decision: string
       readonly decided_by: string
       readonly answer: string | null
-    }>`SELECT review.decision, review.decided_by, COALESCE(card.status, inbox.status) AS answer
+    }>`SELECT review.decision, review.decided_by, card.status AS answer
       FROM approval_reviews AS review
-      LEFT JOIN tool_approvals AS card
+      LEFT JOIN pending_approvals AS card
         ON card.run_id = review.run_id AND card.tool_call_id = review.tool_call_id
-      LEFT JOIN deferred_tool_calls AS inbox
-        ON inbox.run_id = review.run_id AND inbox.tool_call_id = review.tool_call_id
       WHERE review.run_id = ${runId}
       ORDER BY review.reviewed_at DESC, review.tool_call_id DESC
       LIMIT ${REVIEW_BREAKER.window}`

@@ -290,7 +290,7 @@ const factsOf = Effect.fn("RunEnding.facts")(function* (sql: SqlClient.SqlClient
           readonly tool_call_id: string
           readonly tool_name: string
           readonly preview: string | null
-        }>`SELECT tool_call_id, tool_name, preview FROM tool_approvals
+        }>`SELECT tool_call_id, tool_name, preview FROM pending_approvals
           WHERE run_id = ${runId} AND status = 'pending' LIMIT 1`)[0]
       : undefined
   const blocked = (yield* sql<{ readonly kind: string | null }>`SELECT

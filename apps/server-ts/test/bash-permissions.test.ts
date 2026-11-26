@@ -239,7 +239,7 @@ describe("bash permissions", () => {
           const pending = yield* toolHistory.pendingApprovals(session.sessionId)
           const database = new DatabaseSync(join(directory, "arden.db"))
           try {
-            database.exec(`CREATE TRIGGER reject_bash_approval BEFORE UPDATE ON tool_approvals
+            database.exec(`CREATE TRIGGER reject_bash_approval BEFORE UPDATE ON pending_approvals
                 BEGIN SELECT RAISE(ABORT, 'injected approval settlement failure'); END`)
           } finally {
             database.close()

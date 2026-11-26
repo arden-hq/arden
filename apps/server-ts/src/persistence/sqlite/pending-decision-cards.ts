@@ -19,17 +19,10 @@ export const pendingDecisionCards = (
   SELECT source.run_id, source.session_id, source.tool_call_id, source.tool_name,
          source.action, source.scope, source.preview, source.diff, source.requested_at,
          source.kind, source.payload_json, source.expires_at, source.result_feedback,
-         source.resolution_json, source.status, source.resolved_at, 'run' AS source,
+         source.resolution_json, source.status, source.resolved_at,
+         CASE WHEN source.delivery_mode = 'deferred' THEN 'deferred' ELSE 'run' END AS source,
          ${destination(sql)}
-  FROM tool_approvals AS source ${asking(sql)}
-  WHERE source.status = 'pending' AND ${session}
-  UNION ALL
-  SELECT source.run_id, source.session_id, source.tool_call_id, source.tool_name,
-         source.action, source.scope, source.preview, source.diff, source.requested_at,
-         'tool_approval' AS kind, source.payload_json, NULL AS expires_at,
-         NULL AS result_feedback, NULL AS resolution_json, source.status,
-         source.resolved_at, 'deferred' AS source, ${destination(sql)}
-  FROM deferred_tool_calls AS source ${asking(sql)}
+  FROM pending_approvals AS source ${asking(sql)}
   WHERE source.status = 'pending' AND ${session}
 `
 

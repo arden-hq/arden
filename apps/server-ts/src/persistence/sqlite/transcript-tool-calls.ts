@@ -31,7 +31,7 @@ export const makeToolCallCounts = (
                m.seq AS seq,
                EXISTS (
                  SELECT 1
-                 FROM tool_approvals AS a
+                 FROM pending_approvals AS a
                  WHERE a.session_id = t.session_id
                    AND a.tool_call_id = json_extract(call.value, '$.id')
                    AND a.kind = 'tool_approval'

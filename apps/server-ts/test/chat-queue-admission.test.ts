@@ -146,7 +146,7 @@ it("denies the addressed approval and admits its reason once", async () => {
           ._tag
       ).toBe("Failure")
       expect(
-        yield* sql`SELECT tool_call_id, status FROM tool_approvals WHERE run_id = ${run.runId} ORDER BY tool_call_id`
+        yield* sql`SELECT tool_call_id, status FROM pending_approvals WHERE run_id = ${run.runId} ORDER BY tool_call_id`
       ).toEqual([
         { tool_call_id: "first", status: "pending" },
         { tool_call_id: "second", status: "pending" }
@@ -158,7 +158,7 @@ it("denies the addressed approval and admits its reason once", async () => {
         status: "queued"
       })
       expect(
-        yield* sql`SELECT tool_call_id, status, result_feedback FROM tool_approvals WHERE run_id = ${run.runId} ORDER BY tool_call_id`
+        yield* sql`SELECT tool_call_id, status, result_feedback FROM pending_approvals WHERE run_id = ${run.runId} ORDER BY tool_call_id`
       ).toEqual([
         { tool_call_id: "first", status: "pending", result_feedback: null },
         { tool_call_id: "second", status: "rejected", result_feedback: null }
@@ -261,7 +261,7 @@ it("atomically denies a deferred card and admits one ordinary reason", async () 
         status: "running"
       })
       expect(
-        yield* sql`SELECT status, result_json FROM deferred_tool_calls WHERE run_id = ${run.runId}`
+        yield* sql`SELECT status, result_json FROM pending_approvals WHERE run_id = ${run.runId} AND delivery_mode = 'deferred'`
       ).toEqual([{ status: "rejected", result_json: null }])
       expect(
         admitted.activeMessages
@@ -342,7 +342,7 @@ it("routes a visible child's denial reason once to each recipient", async () => 
         status: "queued"
       })
       expect(
-        yield* sql`SELECT status, result_feedback FROM tool_approvals WHERE run_id = ${child.runId} AND tool_call_id = 'child-read'`
+        yield* sql`SELECT status, result_feedback FROM pending_approvals WHERE run_id = ${child.runId} AND tool_call_id = 'child-read'`
       ).toEqual([{ status: "rejected", result_feedback: "Keep that file private" }])
       expect(
         (yield* chat.drainPending(run.runId))

@@ -7,6 +7,10 @@ import {
   TOOL_CALL_PARENT_INDEX,
   TOOL_CALL_SCRIPT_COLUMN
 } from "../../migrations/0188_tool_call_parents.js"
+import {
+  PENDING_APPROVALS_INDEXES,
+  PENDING_APPROVALS_TABLE
+} from "../../migrations/0205_pending_approvals.js"
 
 export const contextExecutionSchemaSection = {
   name: "context.execution",
@@ -20,8 +24,7 @@ export const contextExecutionSchemaSection = {
     "tool_calls",
     "tool_call_targets",
     "script_agent_calls",
-    "tool_approvals",
-    "deferred_tool_calls",
+    "pending_approvals",
     "pending_decision_visibility",
     "pending_decision_visibility_unresolved",
     "shown_asks",
@@ -45,17 +48,14 @@ export const contextExecutionSchemaSection = {
     "idx_tool_calls_session_started",
     "idx_tool_calls_session_unresolved",
     "idx_tool_call_targets_object",
-    "idx_tool_approvals_run",
-    "idx_tool_approvals_session_status",
-    "idx_tool_approvals_pending_backfill",
-    "idx_deferred_tool_calls_status",
-    "idx_deferred_tool_calls_pending_backfill",
+    "idx_pending_approvals_run",
+    "idx_pending_approvals_session_status",
+    "idx_pending_approvals_mode_status",
+    "idx_pending_approvals_pending_backfill",
     "idx_pending_decision_visibility_source",
-    "idx_pending_decision_visibility_run_fk",
-    "idx_pending_decision_visibility_deferred_fk",
+    "idx_pending_decision_visibility_approval_fk",
     "idx_pending_decision_visibility_source_session",
-    "idx_pending_decision_visibility_unresolved_run_fk",
-    "idx_pending_decision_visibility_unresolved_deferred_fk",
+    "idx_pending_decision_visibility_unresolved_approval_fk",
     "idx_execution_budgets_task_item_id",
     "idx_journaled_decision_routes_viewer_session_id",
     "idx_shown_asks_viewer_session_id",
@@ -72,12 +72,9 @@ export const contextExecutionSchemaSection = {
   triggers: [
     "chat_runs_delete_budget",
     "chat_runs_immutable_authority",
-    "pending_decision_visibility_run_insert",
-    "pending_decision_visibility_run_update",
-    "pending_decision_visibility_run_immutable_identity",
-    "pending_decision_visibility_deferred_insert",
-    "pending_decision_visibility_deferred_update",
-    "pending_decision_visibility_deferred_immutable_identity",
+    "pending_decision_visibility_insert",
+    "pending_decision_visibility_update",
+    "pending_decision_visibility_immutable_identity",
     "pending_decision_visibility_immutable_agent_edge",
     "row_counts_chat_runs_ai",
     "row_counts_chat_runs_ad",
@@ -201,57 +198,8 @@ export const contextExecutionSchemaSection = {
       BEGIN
         SELECT RAISE(ABORT, 'Run authority is immutable');
       END`,
-    `CREATE TABLE tool_approvals (
-      run_id TEXT NOT NULL CHECK(length(run_id) > 0),
-      session_id TEXT NOT NULL CHECK(length(session_id) > 0),
-      tool_call_id TEXT NOT NULL CHECK(length(tool_call_id) > 0),
-      tool_name TEXT NOT NULL CHECK(length(tool_name) > 0),
-      action TEXT NOT NULL CHECK(length(action) > 0),
-      scope TEXT NOT NULL CHECK(length(scope) > 0),
-      preview TEXT,
-      diff TEXT,
-      status TEXT NOT NULL CHECK(status IN ('pending', 'approved', 'rejected')),
-      requested_at TEXT NOT NULL,
-      resolved_at TEXT,
-      expires_at TEXT,
-      result_feedback TEXT,
-      kind TEXT NOT NULL DEFAULT 'tool_approval' CHECK(kind IN ('tool_approval', 'tool_outcome')),
-      payload_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(payload_json) AND json_type(payload_json) = 'object'),
-      resolution_json TEXT CHECK(resolution_json IS NULL OR (json_valid(resolution_json) AND json_type(resolution_json) = 'object')),
-      PRIMARY KEY (run_id, tool_call_id),
-      FOREIGN KEY (run_id, session_id, tool_call_id)
-        REFERENCES tool_calls(run_id, session_id, tool_call_id) ON DELETE CASCADE,
-      CHECK(expires_at IS NULL OR expires_at >= requested_at),
-      CHECK(
-        (status = 'pending' AND resolved_at IS NULL AND resolution_json IS NULL) OR
-        (status IN ('approved', 'rejected') AND resolved_at IS NOT NULL AND resolution_json IS NOT NULL)
-      )
-    )`,
-    "CREATE INDEX idx_tool_approvals_run ON tool_approvals(run_id)",
-    "CREATE INDEX idx_tool_approvals_session_status ON tool_approvals(session_id, status)",
-    `CREATE TABLE deferred_tool_calls (
-      run_id TEXT NOT NULL CHECK(length(run_id) > 0),
-      session_id TEXT NOT NULL CHECK(length(session_id) > 0),
-      tool_call_id TEXT NOT NULL CHECK(length(tool_call_id) > 0),
-      tool_name TEXT NOT NULL CHECK(length(tool_name) > 0),
-      action TEXT NOT NULL CHECK(length(action) > 0),
-      scope TEXT NOT NULL CHECK(length(scope) > 0),
-      preview TEXT,
-      diff TEXT,
-      payload_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(payload_json) AND json_type(payload_json) = 'object'),
-      arguments_json TEXT NOT NULL CHECK(json_valid(arguments_json) AND json_type(arguments_json) = 'object'),
-      changes_state INTEGER NOT NULL CHECK(changes_state IN (0, 1)),
-      status TEXT NOT NULL CHECK(status IN ('pending', 'approved', 'rejected', 'ran')),
-      requested_at TEXT NOT NULL,
-      resolved_at TEXT,
-      result_json TEXT CHECK(result_json IS NULL OR (json_valid(result_json) AND json_type(result_json) = 'object')),
-      PRIMARY KEY (run_id, tool_call_id),
-      FOREIGN KEY (run_id, session_id, tool_call_id)
-        REFERENCES tool_calls(run_id, session_id, tool_call_id) ON DELETE CASCADE,
-      CHECK((status = 'pending') = (resolved_at IS NULL)),
-      CHECK((status = 'ran') = (result_json IS NOT NULL))
-    )`,
-    "CREATE INDEX idx_deferred_tool_calls_status ON deferred_tool_calls(status, session_id)",
+    PENDING_APPROVALS_TABLE,
+    ...PENDING_APPROVALS_INDEXES,
     ...decisionVisibilityStatements,
     `CREATE TABLE shown_asks (
       ask_kind TEXT NOT NULL CHECK(ask_kind IN ('question', 'card')),

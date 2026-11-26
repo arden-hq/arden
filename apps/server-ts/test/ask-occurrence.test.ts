@@ -57,7 +57,7 @@ const cardOf = (databasePath: string, runId: string) => {
     return Schema.decodeUnknownSync(Card)(
       database
         .prepare(
-          "SELECT kind, status, requested_at FROM tool_approvals WHERE run_id = ? AND tool_call_id = 'write'"
+          "SELECT kind, status, requested_at FROM pending_approvals WHERE run_id = ? AND tool_call_id = 'write'"
         )
         .get(runId)
     )

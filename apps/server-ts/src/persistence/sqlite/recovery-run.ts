@@ -205,9 +205,10 @@ export const recoverChatRunInTransaction = Effect.fn("SqlitePersistence.recoverC
       AND call.status = 'paused'
       AND NOT EXISTS (
         SELECT 1
-        FROM tool_approvals AS approval
+        FROM pending_approvals AS approval
         WHERE approval.run_id = call.run_id
           AND approval.tool_call_id = call.tool_call_id
+          AND approval.delivery_mode = 'pause'
           AND approval.status = 'pending'
       )
     ORDER BY call.started_at, call.tool_call_id
@@ -236,8 +237,8 @@ export const recoverChatRunInTransaction = Effect.fn("SqlitePersistence.recoverC
   }
   const pendingApprovals = yield* sql<{ readonly count: number }>`
     SELECT COUNT(*) AS count
-    FROM tool_approvals
-    WHERE run_id = ${run.run_id} AND status = 'pending'
+    FROM pending_approvals
+    WHERE run_id = ${run.run_id} AND delivery_mode = 'pause' AND status = 'pending'
   `
   if (!cancelled && allowance[0]?.expired !== 1 && (pendingApprovals[0]?.count ?? 0) > 0) {
     const committed =

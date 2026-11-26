@@ -46,9 +46,9 @@ export const makeToolCoordinatorSuspend = ({
             )
           }
           const pending = yield* sql<{ readonly present: number }>`
-          SELECT 1 AS present FROM tool_approvals
+          SELECT 1 AS present FROM pending_approvals
           WHERE run_id = ${identity.runId} AND tool_call_id = ${nestedToolCallId}
-            AND status = 'pending'
+            AND delivery_mode = 'pause' AND status = 'pending'
           LIMIT 1
         `
           if (pending.length !== 1) {
@@ -80,8 +80,8 @@ export const resumeToolCoordinator = Effect.fn("SqliteToolExecutionStore.resumeC
     const decisions = yield* sql<{ readonly total: number; readonly pending: number }>`
       SELECT COUNT(*) AS total,
         COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0) AS pending
-      FROM tool_approvals
-      WHERE run_id = ${identity.runId}
+      FROM pending_approvals
+      WHERE run_id = ${identity.runId} AND delivery_mode = 'pause'
         AND tool_call_id IN ${descendantCalls(sql, identity.runId, identity.toolCallId)}
     `
     if (decisions[0]?.total === 0 || decisions[0]?.pending !== 0) {

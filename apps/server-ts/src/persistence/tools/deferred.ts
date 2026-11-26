@@ -1,8 +1,13 @@
+import type { ToolApprovalAlternative } from "@arden-hq/protocol/chat"
 import type { ToolDecisionFields } from "../chat/send-contracts.js"
 import type { JsonObject, ToolApprovalPrompt, ToolResult } from "@arden-hq/loop"
 import { Context, type Effect } from "effect"
 import type { ApprovalPresentationDraft } from "./approval-draft.js"
-import type { ToolExecutionStoreError } from "./store.js"
+import type {
+  ApprovalAlternativeInput,
+  ApprovalEditsInput,
+  ToolExecutionStoreError
+} from "./store.js"
 
 export interface DeferredToolCall {
   readonly runId: string
@@ -13,6 +18,8 @@ export interface DeferredToolCall {
   readonly changesState: boolean
   readonly data: JsonObject | undefined
   readonly grantStanding?: true
+  readonly edited?: { readonly requested: JsonObject; readonly arguments: JsonObject }
+  readonly alternative?: ToolApprovalAlternative
 }
 
 export const DEFERRED_STORE_DECISION = {
@@ -26,8 +33,13 @@ export type DeferredDecision =
   | { readonly kind: typeof DEFERRED_STORE_DECISION.approved; readonly call: DeferredToolCall }
   | { readonly kind: typeof DEFERRED_STORE_DECISION.settled }
 
-export type DeferredDecisionInput = Omit<ToolDecisionFields, "toolId"> & {
+export type DeferredDecisionInput = Omit<
+  ToolDecisionFields,
+  "toolId" | "editedArguments" | "alternative"
+> & {
   readonly toolCallId: string
+  readonly edits?: ApprovalEditsInput
+  readonly alternative?: ApprovalAlternativeInput
 }
 
 const FOLLOW_UP_SUFFIX = ":approved"

@@ -219,8 +219,9 @@ export const makeRunQueries = ({
                ) AS pending_injections,
                (
                  SELECT COUNT(*)
-                 FROM tool_approvals AS approval
-                 WHERE approval.run_id = r.run_id AND approval.status = 'pending'
+                 FROM pending_approvals AS approval
+                 WHERE approval.run_id = r.run_id AND approval.delivery_mode = 'pause'
+                   AND approval.status = 'pending'
                ) AS approvals_pending
         FROM chat_runs AS r
         LEFT JOIN sessions AS s ON s.session_id = r.session_id

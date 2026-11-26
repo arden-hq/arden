@@ -52,12 +52,12 @@ const shownNow = (sql: SqlClient.SqlClient) => sql<ShownAsk>`
   UNION ALL
   SELECT 'card', card.run_id, card.tool_call_id, visibility.viewer_session_id,
     visibility.basis
-  FROM deferred_tool_calls AS card
+  FROM pending_approvals AS card
   JOIN (${decisionRoutesSql(sql)}) AS visibility ON visibility.source_kind = 'deferred'
     AND visibility.run_id = card.run_id AND visibility.tool_call_id = card.tool_call_id
   JOIN chat_runs AS card_run ON card_run.run_id = card.run_id
     AND ${runAsksVisiblePredicate(sql, runColumns(sql, "card_run"))}
-  WHERE card.status = 'pending'`
+  WHERE card.delivery_mode = 'deferred' AND card.status = 'pending'`
 
 const decodeObject = Schema.decodeUnknownOption(Schema.fromJsonString(JsonObjectSchema))
 
@@ -221,8 +221,9 @@ const tellClosedCard = Effect.fn("ShownAsks.tellClosedCard")(function* (options:
     readonly session_id: string
     readonly status: string
     readonly payload_json: string
-  }>`SELECT session_id, status, payload_json FROM deferred_tool_calls
-    WHERE run_id = ${ask.run_id} AND tool_call_id = ${ask.ask_id}`
+  }>`SELECT session_id, status, payload_json FROM pending_approvals
+    WHERE run_id = ${ask.run_id} AND tool_call_id = ${ask.ask_id}
+      AND delivery_mode = 'deferred'`
   if (card === undefined || card.status === APPROVAL_STATUS.pending) return false
   const routes: Array<DecisionRouteRef> = options.vanished.map((row) => ({
     viewer_session_id: row.viewer_session_id,
@@ -261,8 +262,9 @@ const tellRouteChange = Effect.fn("ShownAsks.tellRouteChange")(function* (
   yield* journalDecisionRouteChange(sql, sessionEvents, change)
   if (change.source_kind !== DECISION_ROUTE_SOURCE.run || change.closed.length === 0) return
   const [card] = yield* sql<RunCard>`SELECT run_id, tool_call_id, session_id, status,
-    payload_json FROM tool_approvals
-    WHERE run_id = ${change.run_id} AND tool_call_id = ${change.tool_call_id}`
+    payload_json FROM pending_approvals
+    WHERE run_id = ${change.run_id} AND tool_call_id = ${change.tool_call_id}
+      AND delivery_mode = 'pause'`
   if (card?.status === APPROVAL_STATUS.pending)
     return yield* readAsksAgain(chatEvents, [...change.closed, ...change.opened])
   if (card === undefined) return yield* readAsksAgain(chatEvents, change.closed)
@@ -281,11 +283,10 @@ const runCardsClosedNow = (sql: SqlClient.SqlClient) =>
   sql<RunCard>`SELECT DISTINCT card.run_id, card.tool_call_id, card.session_id, card.status,
       card.payload_json
     FROM temp.told_touches AS touched
-    JOIN tool_approvals AS card ON card.run_id = json_extract(touched.id, '$[0]')
+    JOIN pending_approvals AS card ON card.run_id = json_extract(touched.id, '$[0]')
       AND card.tool_call_id = json_extract(touched.id, '$[1]')
-    WHERE touched.kind = 'run_card' AND card.status <> 'pending'`.pipe(
-    Effect.orElseSucceed((): ReadonlyArray<RunCard> => [])
-  )
+    WHERE touched.kind = 'run_card' AND card.delivery_mode = 'pause'
+      AND card.status <> 'pending'`.pipe(Effect.orElseSucceed((): ReadonlyArray<RunCard> => []))
 
 const tellRunCardClosed = Effect.fn("ShownAsks.tellRunCardClosed")(function* (
   options: {

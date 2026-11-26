@@ -219,9 +219,10 @@ export const interruptActiveChatRunsAfterRestart = Effect.fn(
           readonly session_id: string
           readonly tool_call_id: string
         }>`SELECT approval.run_id, approval.session_id, approval.tool_call_id
-          FROM tool_approvals AS approval
+          FROM pending_approvals AS approval
           JOIN chat_runs AS run ON run.run_id = approval.run_id
-          WHERE approval.kind = 'tool_outcome' AND approval.status = 'pending'
+          WHERE approval.delivery_mode = 'pause' AND approval.kind = 'tool_outcome'
+            AND approval.status = 'pending'
             AND run.status IN ${terminalRunStatusList}`
         for (const source of stale) {
           const lineage = yield* sql.unsafe<{
@@ -246,9 +247,9 @@ export const interruptActiveChatRunsAfterRestart = Effect.fn(
               LIMIT 1`
             if (retained.length > 0) continue
           }
-          yield* sql`DELETE FROM tool_approvals
+          yield* sql`DELETE FROM pending_approvals
             WHERE run_id = ${source.run_id} AND tool_call_id = ${source.tool_call_id}
-              AND kind = 'tool_outcome' AND status = 'pending'`
+              AND delivery_mode = 'pause' AND kind = 'tool_outcome' AND status = 'pending'`
         }
       })
     )

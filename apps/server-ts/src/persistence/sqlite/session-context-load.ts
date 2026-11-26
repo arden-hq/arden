@@ -38,8 +38,9 @@ export const makeLoadMutableSession = (sql: PersistenceDeps["writer"]["sql"]): L
              ${activeSessionRunPredicate(sql)} AS has_active_run,
              ${activeSessionExternalWorkPredicate(sql)} AS has_active_external_work,
              EXISTS (
-               SELECT 1 FROM tool_approvals AS approval
-               WHERE approval.session_id = s.session_id AND approval.status = 'pending'
+               SELECT 1 FROM pending_approvals AS approval
+               WHERE approval.session_id = s.session_id AND approval.delivery_mode = 'pause'
+                 AND approval.status = 'pending'
              ) AS has_pending_approval,
              EXISTS(SELECT 1 FROM chat_compactions WHERE session_id = s.session_id) AS has_compaction
       FROM sessions AS s

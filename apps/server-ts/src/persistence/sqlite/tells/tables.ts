@@ -115,12 +115,11 @@ export const tableTells = {
   tool_call_targets: { silent: run },
   script_agent_calls: { silent: run },
   space_job_keys: { silent: internal },
-  tool_approvals: {
+  pending_approvals: {
     tell: "run_card",
     id: "json_array({row}.run_id, {row}.tool_call_id)",
     columns: ["status"]
   },
-  deferred_tool_calls: { silent: ask },
   pending_decision_visibility: { silent: ask },
   pending_decision_visibility_unresolved: { silent: ask },
   shown_asks: { silent: ask },

@@ -87,8 +87,9 @@ export const readDeliveryForAdmission = Effect.fn(function* (options: {
   )
   if (siblings.length > 0)
     return yield* workError("conflict", "Arrival waits for the other agents to report")
-  const approvals = yield* options.sql`SELECT 1 FROM tool_approvals
-    WHERE session_id = ${options.sessionId} AND status = 'pending' LIMIT 1`.pipe(
+  const approvals = yield* options.sql`SELECT 1 FROM pending_approvals
+    WHERE session_id = ${options.sessionId} AND delivery_mode = 'pause'
+      AND status = 'pending' LIMIT 1`.pipe(
     Effect.mapError((cause) => workError("storage", "Could not inspect pending approvals", cause))
   )
   if (approvals.length > 0)

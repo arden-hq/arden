@@ -1,3 +1,4 @@
+import { TOOL_APPROVAL_ALTERNATIVE } from "@arden-hq/protocol/chat"
 import type { ToolApprovalPrompt, ToolResult } from "@arden-hq/loop"
 import { DateTime, Effect, Option, Schema } from "effect"
 import type { ApprovalPresentationDraft } from "../tools/approval-draft.js"
@@ -9,11 +10,11 @@ import {
   type DeferredToolCall
 } from "../tools/deferred.js"
 import type { PersistenceDeps } from "./deps.js"
-import { encodeJson } from "./json.js"
+import { decodeJson, encodeJson } from "./json.js"
 import { journalAskChange } from "./ask-changes.js"
 import { appendEscalatedApprovalDraft, approvalInput } from "./tool-approvals.js"
 import { approvalPayload, cardStanding, pendingDecisionDraft } from "./tool-approval-drafts.js"
-import { decodeResult, toolError } from "./tool-rows.js"
+import { APPROVAL_STATUS, TOOL_APPROVAL_KIND, decodeResult, toolError } from "./tool-rows.js"
 import { PersistedToolResultSchema } from "./tool-result-storage.js"
 import { assertRunTaskBinding } from "./run-context.js"
 import { noApprovalForRun } from "./approval-policy.js"
@@ -21,20 +22,19 @@ import { loadPendingDecisionRoutes } from "./decision-route-journal.js"
 import { COMMAND_TOOL } from "../permissions/command-policy.js"
 import { approvalPermissionContext } from "./permissions.js"
 import { keepCommandResult } from "./tool-approval-resolve.js"
-import { saveCardRule } from "./tool-approval-rules.js"
+import { approvedEdits, saveCardRule } from "./tool-approval-rules.js"
 import { followUpRecordableStatusList } from "./status-sets.js"
 import { CALL_PLAN, needsReview, readCallPlan } from "./task-direction.js"
-import { APPROVAL_STATUS } from "./tool-rows.js"
+import type { SqlError } from "effect/unstable/sql/SqlError"
+import { ToolExecutionStoreError } from "../tools/store.js"
+import type { SessionLifecycleEventError } from "../sessions/events.js"
+import type { UnitOfWork } from "../unit-of-work.js"
 
 const DEFERRED_DECISION = {
   notDeferred: "not_deferred",
   settled: "settled",
   approved: "approved"
 } as const
-import type { SqlError } from "effect/unstable/sql/SqlError"
-import { ToolExecutionStoreError } from "../tools/store.js"
-import type { SessionLifecycleEventError } from "../sessions/events.js"
-import type { UnitOfWork } from "../unit-of-work.js"
 
 interface DeferredRow {
   readonly run_id: string
@@ -44,6 +44,7 @@ interface DeferredRow {
   readonly arguments_json: string
   readonly changes_state: number
   readonly payload_json: string
+  readonly resolution_json: string | null
   readonly status: string
 }
 
@@ -58,6 +59,20 @@ const deferredCall = (row: DeferredRow): DeferredToolCall | undefined => {
   )
   const savedIn = payload["saved_in"]
   const standing = cardStanding({ granted: savedIn !== undefined, data, savedIn })
+  const resolution =
+    row.resolution_json === null
+      ? undefined
+      : Option.getOrUndefined(decodeObject(row.resolution_json))
+  if (row.resolution_json !== null && resolution === undefined) return undefined
+  const rawEdited = resolution?.["edited_arguments"]
+  const editedArguments =
+    rawEdited === undefined
+      ? undefined
+      : Option.getOrUndefined(Schema.decodeUnknownOption(JsonObjectSchema)(rawEdited))
+  if (rawEdited !== undefined && editedArguments === undefined) return undefined
+  const rawAlternative = resolution?.["alternative"]
+  if (rawAlternative !== undefined && rawAlternative !== TOOL_APPROVAL_ALTERNATIVE.draft)
+    return undefined
   return {
     runId: row.run_id,
     sessionId: row.session_id,
@@ -66,7 +81,13 @@ const deferredCall = (row: DeferredRow): DeferredToolCall | undefined => {
     arguments: args,
     changesState: row.changes_state === 1,
     data: standing.data,
-    ...(standing.grantStanding === undefined ? {} : { grantStanding: standing.grantStanding })
+    ...(standing.grantStanding === undefined ? {} : { grantStanding: standing.grantStanding }),
+    ...(editedArguments === undefined
+      ? {}
+      : { edited: { requested: args, arguments: editedArguments } }),
+    ...(rawAlternative === TOOL_APPROVAL_ALTERNATIVE.draft
+      ? { alternative: TOOL_APPROVAL_ALTERNATIVE.draft }
+      : {})
   }
 }
 
@@ -131,12 +152,12 @@ export const makeDeferredToolCalls = ({
       .transact(
         Effect.gen(function* () {
           if (needsReview(yield* readCallPlan(sql, identity))) return CALL_PLAN.needsReview
-          const inserted = yield* sql`INSERT INTO deferred_tool_calls (run_id, session_id,
-            tool_call_id, tool_name, action, scope, preview, diff, payload_json, arguments_json,
-            changes_state, status, requested_at)
-          VALUES (${call.runId}, ${call.sessionId}, ${call.toolCallId}, ${call.toolName},
-            ${card.action}, ${card.scope}, ${card.preview}, ${card.diff ?? null}, ${payload},
-            ${args}, ${call.changesState ? 1 : 0}, 'pending', ${at})
+          const inserted = yield* sql`INSERT INTO pending_approvals (run_id, session_id,
+            tool_call_id, delivery_mode, tool_name, action, scope, preview, diff, kind,
+            payload_json, arguments_json, changes_state, status, requested_at)
+          VALUES (${call.runId}, ${call.sessionId}, ${call.toolCallId}, 'deferred',
+            ${call.toolName}, ${card.action}, ${card.scope}, ${card.preview}, ${card.diff ?? null},
+            'tool_approval', ${payload}, ${args}, ${call.changesState ? 1 : 0}, 'pending', ${at})
           ON CONFLICT (run_id, tool_call_id) DO NOTHING RETURNING tool_call_id`
           if (inserted.length === 0) return "published" as const
           const routes = yield* loadPendingDecisionRoutes(
@@ -191,8 +212,8 @@ export const makeDeferredToolCalls = ({
 
   const approvedUnrun = Effect.fn("DeferredToolCalls.approvedUnrun")(function* () {
     const rows = yield* sql<DeferredRow>`SELECT run_id, session_id, tool_call_id, tool_name,
-        arguments_json, changes_state, payload_json, status
-      FROM deferred_tool_calls WHERE status = 'approved'
+        arguments_json, changes_state, payload_json, resolution_json, status
+      FROM pending_approvals WHERE delivery_mode = 'deferred' AND status = 'approved'
       ORDER BY resolved_at, run_id, tool_call_id`.pipe(
       Effect.mapError((cause) =>
         toolError("recover", "storage", "Could not list approved deferred calls", undefined, cause)
@@ -203,8 +224,9 @@ export const makeDeferredToolCalls = ({
 
   const rejectSidePending = Effect.fn("DeferredToolCalls.rejectSidePending")(function* () {
     const rows = yield* sql<{ readonly run_id: string; readonly tool_call_id: string }>`
-      SELECT run_id, tool_call_id FROM deferred_tool_calls
-      WHERE status = 'pending' ORDER BY requested_at, run_id, tool_call_id`.pipe(
+      SELECT run_id, tool_call_id FROM pending_approvals
+      WHERE delivery_mode = 'deferred' AND status = 'pending'
+      ORDER BY requested_at, run_id, tool_call_id`.pipe(
       Effect.mapError((cause) =>
         toolError("recover", "storage", "Could not list older Side chat cards", undefined, cause)
       )
@@ -245,8 +267,9 @@ export const makeDeferredToolCalls = ({
     )
     yield* writer
       .transact(
-        sql`UPDATE deferred_tool_calls SET status = 'ran', result_json = ${result}
+        sql`UPDATE pending_approvals SET status = 'ran', result_json = ${result}
         WHERE run_id = ${input.runId} AND tool_call_id = ${input.toolCallId}
+          AND delivery_mode = 'deferred'
           AND status IN ${followUpRecordableStatusList}
           AND result_json IS NULL`
       )
@@ -280,8 +303,9 @@ const keepCardRule = Effect.fn("DeferredToolCalls.keepCardRule")(function* (
       toolError("resolve", "corrupt", "Deferred card payload is invalid", identity, cause)
     )
   )
-  yield* sql`UPDATE deferred_tool_calls SET payload_json = ${stored}
-    WHERE run_id = ${row.run_id} AND tool_call_id = ${row.tool_call_id}`
+  yield* sql`UPDATE pending_approvals SET payload_json = ${stored}
+    WHERE run_id = ${row.run_id} AND tool_call_id = ${row.tool_call_id}
+      AND delivery_mode = 'deferred'`
   return { ...row, payload_json: stored }
 })
 
@@ -304,10 +328,11 @@ export const makeDeferredDecisionInTransaction = ({
     const identity = { runId: input.runId, toolCallId: input.toolCallId }
     const at = DateTime.formatIso(yield* DateTime.now)
     const rows = yield* sql<DeferredRow & { readonly requested_at: string }>`SELECT run_id,
-  session_id, tool_call_id, tool_name, arguments_json, changes_state, payload_json, status,
-  requested_at
-FROM deferred_tool_calls
-WHERE run_id = ${input.runId} AND tool_call_id = ${input.toolCallId}`
+  session_id, tool_call_id, tool_name, arguments_json, changes_state, payload_json,
+  resolution_json, status, requested_at
+FROM pending_approvals
+WHERE run_id = ${input.runId} AND tool_call_id = ${input.toolCallId}
+  AND delivery_mode = 'deferred'`
     const row = rows[0]
     if (row === undefined) return { kind: DEFERRED_DECISION.notDeferred } satisfies DeferredDecision
     if (input.askedAt !== undefined && input.askedAt !== row.requested_at)
@@ -324,18 +349,18 @@ WHERE run_id = ${input.runId} AND tool_call_id = ${input.toolCallId}`
         "Choose approve or reject for this deferred card; it is still pending",
         identity
       )
-    if (input.editedArguments !== undefined)
+    if (input.edits !== undefined && input.approved !== true)
+      return yield* toolError("resolve", "invalid", "Edits on the card require approval", identity)
+    if (
+      input.alternative !== undefined &&
+      (input.approved !== true ||
+        input.grantStanding === true ||
+        input.attachFolderToSpace === true)
+    )
       return yield* toolError(
         "resolve",
-        "conflict",
-        "This deferred card cannot apply edited arguments; it is still pending",
-        identity
-      )
-    if (input.alternative !== undefined)
-      return yield* toolError(
-        "resolve",
-        "conflict",
-        "This deferred card cannot save an alternative draft; it is still pending",
+        "invalid",
+        "Save as draft is its own answer: it approves the draft and grants nothing",
         identity
       )
     if (
@@ -357,7 +382,30 @@ WHERE run_id = ${input.runId} AND tool_call_id = ${input.toolCallId}`
         identity
       )
     if (row.status !== APPROVAL_STATUS.pending) {
-      const same = (row.status === APPROVAL_STATUS.rejected) === !input.approved
+      const previous =
+        row.resolution_json === null
+          ? null
+          : yield* decodeJson(JsonObjectSchema, row.resolution_json).pipe(
+              Effect.mapError((cause) =>
+                toolError(
+                  "resolve",
+                  "corrupt",
+                  "Stored tool approval resolution is corrupt",
+                  identity,
+                  cause
+                )
+              )
+            )
+      const same =
+        previous === null
+          ? (row.status === APPROVAL_STATUS.rejected) === !input.approved &&
+            input.edits === undefined &&
+            input.alternative === undefined
+          : previous.approved === input.approved &&
+            (previous.grant_standing === true) === (input.grantStanding === true) &&
+            (previous.grant_list ?? undefined) === input.grantList &&
+            (previous.edited_arguments !== undefined) === (input.edits !== undefined) &&
+            (previous.alternative ?? null) === (input.alternative?.kind ?? null)
       if (!same)
         return yield* toolError(
           "resolve",
@@ -367,6 +415,18 @@ WHERE run_id = ${input.runId} AND tool_call_id = ${input.toolCallId}`
         )
       return { kind: DEFERRED_DECISION.settled } satisfies DeferredDecision
     }
+    if (input.alternative !== undefined && !input.alternative.offeredBy(row.tool_name))
+      return yield* toolError(
+        "resolve",
+        "invalid",
+        "This call cannot be saved as a draft",
+        identity
+      )
+    const editedArguments = yield* approvedEdits(
+      { arguments_json: row.arguments_json },
+      { kind: TOOL_APPROVAL_KIND.approval, tool_name: row.tool_name },
+      { runId: row.run_id, toolCallId: row.tool_call_id, edits: input.edits ?? null }
+    )
     if (input.approved && (yield* noApprovalForRun(sql, row.run_id))) {
       return yield* toolError(
         "resolve",
@@ -387,16 +447,30 @@ WHERE run_id = ${input.runId} AND tool_call_id = ${input.toolCallId}`
           )
         )
       )
-    yield* sql`UPDATE deferred_tool_calls
-  SET status = ${input.approved ? "approved" : "rejected"}, resolved_at = ${at}
+    const resolutionJson = yield* encodeJson(JsonObjectSchema, {
+      approved: input.approved,
+      feedback: null,
+      ...(input.grantStanding === true ? { grant_standing: true } : {}),
+      ...(input.grantList === undefined ? {} : { grant_list: input.grantList }),
+      ...(editedArguments === null ? {} : { edited_arguments: editedArguments }),
+      ...(input.alternative === undefined ? {} : { alternative: input.alternative.kind })
+    }).pipe(
+      Effect.mapError((cause) =>
+        toolError("resolve", "corrupt", "Tool approval resolution is invalid", identity, cause)
+      )
+    )
+    yield* sql`UPDATE pending_approvals
+  SET status = ${input.approved ? "approved" : "rejected"}, resolved_at = ${at},
+      resolution_json = ${resolutionJson}
   WHERE run_id = ${row.run_id} AND tool_call_id = ${row.tool_call_id}
-    AND status = 'pending'`
+    AND delivery_mode = 'deferred' AND status = 'pending'`
     yield* sql`UPDATE sessions SET last_activity = ${at}
   WHERE session_id = ${row.session_id}`
     yield* sessionEvents.appendInTransaction("session_activity", row.session_id)
     if (!input.approved) return { kind: DEFERRED_DECISION.settled } satisfies DeferredDecision
+    const nextRow = { ...row, resolution_json: resolutionJson }
     const call = deferredCall(
-      input.grantStanding === true ? yield* keepCardRule(sql, row, input.grantList) : row
+      input.grantStanding === true ? yield* keepCardRule(sql, nextRow, input.grantList) : nextRow
     )
     if (call === undefined)
       return yield* toolError("resolve", "corrupt", "The deferred call is unreadable", identity)

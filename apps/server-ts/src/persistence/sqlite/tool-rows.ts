@@ -29,6 +29,11 @@ export type ToolOperation = ToolExecutionStoreError["operation"]
 const isToolStatus = (status: string): status is ToolStatus =>
   (TOOL_STATUSES as readonly string[]).includes(status)
 
+export const APPROVAL_DELIVERY_MODE = {
+  pause: "pause",
+  deferred: "deferred"
+} as const
+type ApprovalDeliveryMode = (typeof APPROVAL_DELIVERY_MODE)[keyof typeof APPROVAL_DELIVERY_MODE]
 export const TOOL_APPROVAL_KIND = { approval: "tool_approval", outcome: "tool_outcome" } as const
 export const APPROVAL_STATUS = {
   pending: "pending",
@@ -72,6 +77,7 @@ export interface ApprovalRow {
   readonly kind: string
   readonly payload_json: string
   readonly resolution_json: string | null
+  readonly delivery_mode?: ApprovalDeliveryMode
   readonly source?: "run" | "deferred"
   readonly work_json?: string | null
 }
@@ -332,8 +338,8 @@ export const loadApprovalRow = Effect.fn("SqliteToolExecutionStore.loadApprovalR
     SELECT run_id, session_id, tool_call_id, tool_name, action, scope,
            preview, diff, status, requested_at, resolved_at, expires_at,
            result_feedback, kind, payload_json, resolution_json
-    FROM tool_approvals
-    WHERE run_id = ${runId} AND tool_call_id = ${toolCallId}
+    FROM pending_approvals
+    WHERE run_id = ${runId} AND tool_call_id = ${toolCallId} AND delivery_mode = 'pause'
     LIMIT 1
   `.pipe(
     Effect.mapError((cause) =>

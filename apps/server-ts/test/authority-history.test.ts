@@ -21,19 +21,19 @@ it("keeps compact question and approval decisions after the current rows change 
     database.exec(`INSERT INTO tool_calls
       (run_id, session_id, tool_call_id, tool_name, arguments_json, changes_state, status, started_at)
       VALUES ('run', 'chat', 'call', 'example', '{}', 0, 'running', '2026-10-16T00:00:00Z')`)
-    database.exec(`INSERT INTO tool_approvals
-      (run_id, session_id, tool_call_id, tool_name, action, scope, status, requested_at)
-      VALUES ('run', 'chat', 'call', 'example', 'act', 'scope', 'pending', '2026-10-16T00:00:00Z')`)
-    database.exec(`UPDATE tool_approvals SET status = 'approved',
+    database.exec(`INSERT INTO pending_approvals
+      (run_id, session_id, tool_call_id, delivery_mode, tool_name, action, scope, status, requested_at)
+      VALUES ('run', 'chat', 'call', 'pause', 'example', 'act', 'scope', 'pending', '2026-10-16T00:00:00Z')`)
+    database.exec(`UPDATE pending_approvals SET status = 'approved',
       resolved_at = '2026-10-16T00:00:01Z', resolution_json = '{"approved":true,"edited_arguments":{"secret":"token"}}'
       WHERE run_id = 'run' AND tool_call_id = 'call'`)
-    database.exec(`UPDATE tool_approvals SET status = 'pending', resolved_at = NULL,
+    database.exec(`UPDATE pending_approvals SET status = 'pending', resolved_at = NULL,
       resolution_json = NULL
       WHERE run_id = 'run' AND tool_call_id = 'call'`)
-    database.exec(`UPDATE tool_approvals SET status = 'approved',
+    database.exec(`UPDATE pending_approvals SET status = 'approved',
       resolved_at = '2026-10-16T00:00:01Z', resolution_json = '{"approved":true}'
       WHERE run_id = 'run' AND tool_call_id = 'call'`)
-    database.exec("DELETE FROM tool_approvals WHERE run_id = 'run' AND tool_call_id = 'call'")
+    database.exec("DELETE FROM pending_approvals WHERE run_id = 'run' AND tool_call_id = 'call'")
     database.exec(`INSERT INTO run_questions (question_id, run_id, tool_call_id, content, created_at)
       VALUES ('question', 'run', 'ask', '{"prompt":"Secret question"}', '2026-10-16T00:00:00Z')`)
     database.exec(`UPDATE run_questions SET resolution =

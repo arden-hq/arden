@@ -388,7 +388,7 @@ it(
               try {
                 return database
                   .prepare(
-                    "SELECT kind, status FROM tool_approvals WHERE run_id = ? AND tool_call_id = 'call-slow-write'"
+                    "SELECT kind, status FROM pending_approvals WHERE run_id = ? AND tool_call_id = 'call-slow-write'"
                   )
                   .get(runId)
               } finally {

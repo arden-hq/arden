@@ -190,7 +190,8 @@ it("a card is published only for a plan its Task still has, checked where it is 
       })
       const fresh = yield* cards.defer(card("write-b"))
       const rows = yield* sql<{ readonly tool_call_id: string }>`
-        SELECT tool_call_id FROM deferred_tool_calls ORDER BY rowid`
+        SELECT tool_call_id FROM pending_approvals
+        WHERE delivery_mode = 'deferred' ORDER BY rowid`
       const announced = yield* sql<{ readonly id: string }>`
         SELECT json_extract(data_json, '$.tool_call_id') AS id FROM journal_records
         WHERE instr(data_json, 'approval_waiting') > 0 ORDER BY rowid`

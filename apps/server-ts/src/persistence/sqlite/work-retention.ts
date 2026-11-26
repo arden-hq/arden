@@ -1,7 +1,7 @@
 import {
   activeRunStatusList,
   liveToolStatusList,
-  openDeferredCallStatusList,
+  openPendingApprovalSql,
   unresolvedToolStatusList
 } from "./status-sets.js"
 import { countsAsRun } from "./automation-skip-record.js"
@@ -18,9 +18,7 @@ const hasRetainedWork = (sql: SqlClient.SqlClient, sessionId: Statement.Fragment
       name: "work_owners",
       from: sql`SELECT session_id FROM chat_runs WHERE status IN ${activeRunStatusList}
         UNION
-        SELECT session_id FROM tool_approvals WHERE status = 'pending'
-        UNION
-        SELECT session_id FROM deferred_tool_calls WHERE status IN ${openDeferredCallStatusList}
+        SELECT session_id FROM pending_approvals WHERE ${openPendingApprovalSql()}
         UNION
         SELECT session_id FROM tool_calls WHERE status IN ${unresolvedToolStatusList}
           AND (status IN ${liveToolStatusList} OR (status = 'uncertain' AND changes_state = 1))`,

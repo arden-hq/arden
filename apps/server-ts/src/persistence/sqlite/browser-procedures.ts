@@ -61,7 +61,7 @@ const loadRejection = Effect.fn("BrowserProcedures.rejection")(function* (
 ) {
   const rows = yield* sql<{ readonly result_json: string }>`
     SELECT t.result_json FROM tool_calls t
-    JOIN tool_approvals a ON a.run_id=t.run_id AND a.tool_call_id=t.tool_call_id
+    JOIN pending_approvals a ON a.run_id=t.run_id AND a.tool_call_id=t.tool_call_id
     WHERE t.run_id=${runId} AND t.tool_call_id IN ${descendantCalls(sql, runId, toolCallId)}
       AND a.kind='tool_approval' AND a.status='rejected' AND t.result_json IS NOT NULL`
   for (const row of rows) {
