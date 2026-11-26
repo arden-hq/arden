@@ -130,19 +130,13 @@ private func decision(_ toolId: String, run: String, askedAt: String, approve: B
     #expect(Ask.question(Question(id: "q-1", sessionId: "chat-1", place: "Notes", askedAt: .now, text: "Which?", options: [])).id == .question(id: "q-1"))
 }
 
-@Test func aHomeTheOlderAppCachedKeepsItsQuestionsAndLetterAndDropsItsUnstampedApprovals() throws {
+@Test func aHomeTheOlderAppCachedKeepsItsQuestionsAndDropsItsUnstampedApprovals() throws {
     let question = Question(
         id: "q-1", sessionId: "chat-1", place: "Notes", askedAt: Date(timeIntervalSinceReferenceDate: 785_000_000),
         text: "Which folder?", options: [.init(id: "a", label: "Docs")]
     )
-    let letter = Letter(
-        paragraphs: [[.init(text: "Morning.", destination: .session(id: "chat-1"))]],
-        writtenAt: Date(timeIntervalSinceReferenceDate: 785_000_000)
-    )
     let current = HomeSnapshot(
-        asks: [.question(question), .approval(approval("write", run: "run-1", askedAt: "2026-11-21T09:00:00.123Z"))],
-        letter: letter,
-        nextLetterAt: Date(timeIntervalSinceReferenceDate: 785_100_000)
+        asks: [.question(question), .approval(approval("write", run: "run-1", askedAt: "2026-11-21T09:00:00.123Z"))]
     )
     var cached = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(current)) as? [String: Any])
     var asks = try #require(cached["asks"] as? [[String: Any]])
@@ -155,8 +149,6 @@ private func decision(_ toolId: String, run: String, askedAt: String, approve: B
 
     let loaded = try JSONDecoder().decode(HomeSnapshot.self, from: JSONSerialization.data(withJSONObject: cached))
     #expect(loaded.asks == [.question(question)])
-    #expect(loaded.letter == letter)
-    #expect(loaded.nextLetterAt == current.nextLetterAt)
 
     let fresh = try JSONDecoder().decode(HomeSnapshot.self, from: JSONEncoder().encode(current))
     #expect(fresh == current)

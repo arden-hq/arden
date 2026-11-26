@@ -1,16 +1,16 @@
-import { homeRequests, runDecoders, runRoutes } from "@arden-hq/protocol/runs";
+import { runDecoders, runEncoders, runRoutes } from "@arden-hq/protocol/runs";
 import { apiDecoded } from "@/api/core";
 import { startVisiblePoll } from "@/lib/dom/visiblePoll";
 import { DOCUMENT_VISIBILITY_STATE } from "@/lib/desktop/bridgeValues";
 
-export function startHomePresence(): () => void {
+export function startOwnerPresence(): () => void {
   const clientId = crypto.randomUUID();
   let sequence = 0;
   const send = (active: boolean) => {
     sequence += 1;
-    void apiDecoded(runRoutes.homePresence, runDecoders.homePresence, {
+    void apiDecoded(runRoutes.ownerPresence, runDecoders.ownerPresence, {
       method: "POST",
-      body: homeRequests.presence({ client_id: clientId, sequence, active }),
+      body: runEncoders.ownerPresence({ client_id: clientId, sequence, active }),
       timeout: 5_000
     }).catch(() => {});
   };

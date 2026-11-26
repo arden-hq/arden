@@ -70,8 +70,6 @@ const question = (sessionId: string, spaceId: string | null, prompt: string): Mo
 
 const home = (asks: MobileAsk[] = []): MobileHome => ({
   asks,
-  letter: { kind: "awaiting" },
-  next: { kind: "paused" },
   cursor: 7
 });
 

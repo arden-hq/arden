@@ -720,7 +720,7 @@ export class Daemon {
     { method: "GET", path: /^\/permissions\/sessions\//, serve: () => ({ kind: "chat", approval_mode: "ask" }), decode: permissionDecoders.session },
     { method: "GET", path: /^\/sessions\/[^/]+\/terminals$/, serve: () => ({ terminals: [] }), decode: terminalDecoders.list },
     { method: "POST", path: /^\/sessions\/[^/]+\/read$/, serve: (p) => ({ session_id: part(p, 2), has_unread: false }), decode: chatDecoders.read },
-    { method: "POST", path: /^\/home\/presence$/, serve: () => ({ ok: true }), decode: runDecoders.homePresence },
+    { method: "POST", path: /^\/owner\/presence$/, serve: () => ({ ok: true }), decode: runDecoders.ownerPresence },
     { method: "GET", path: /^\/inbox$/, serve: () => ({ generated_at: this.iso(), count: 0, unread_count: 0, total_items: 0, truncated: false, groups: [] }), decode: inboxDecoders.view },
     {
       method: "GET",
