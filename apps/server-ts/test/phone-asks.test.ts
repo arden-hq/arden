@@ -36,7 +36,9 @@ const approval = (toolCallId: string, toolName: string): RunApproval => ({
     reject: { label: "Deny", decision: "reject" },
     standing: [],
     alternative: { kind: "none" },
-    editable: false
+    editable: false,
+    allows_shortcut: true,
+    detail: { kind: "none" }
   }
 })
 

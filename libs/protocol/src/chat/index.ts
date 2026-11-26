@@ -221,7 +221,12 @@ export {
 export {
   APPROVAL_ACTION_DECISION,
   APPROVAL_ACTION_KIND,
-  APPROVAL_ALTERNATIVE
+  APPROVAL_ALTERNATIVE,
+  APPROVAL_CARD_DETAIL,
+  APPROVAL_FILE_CHANGE_MODE,
+  APPROVAL_VAULT_KEY_MODE,
+  MAIL_EDIT_BODY_KEY,
+  MAIL_EDIT_FIELD
 } from "./approvals.js"
 export type {
   ApprovalActionDecision,
@@ -229,7 +234,14 @@ export type {
   ApprovalActionOption,
   ApprovalActionsDescriptor,
   ApprovalAlternative,
-  ApprovalStandingDecision
+  ApprovalCardDetail,
+  ApprovalCardDetailKind,
+  ApprovalFileChangeMode,
+  ApprovalStandingDecision,
+  ApprovalVaultKeyMode,
+  MailApprovalEdit,
+  MailEditBodyKey,
+  MailEditField
 } from "./approvals.js"
 export {
   APPROVAL_ATTACHMENT,

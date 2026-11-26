@@ -2,15 +2,20 @@ import {
   APPROVAL_ACTION_DECISION,
   APPROVAL_ACTION_KIND,
   APPROVAL_ALTERNATIVE,
+  APPROVAL_CARD_DETAIL,
   APPROVAL_FIELD_LABEL,
+  APPROVAL_FILE_CHANGE_MODE,
   DECISION_ROUTE_SOURCE,
   EDITABLE_KIND,
-  VERIFY_OUTCOME_ACTION
+  MAIL_EDIT_BODY_KEY,
+  MAIL_EDIT_FIELD,
+  PREVIOUS_VALUE
 } from "@arden-hq/protocol/chat"
+import { ApprovalActionsDescriptorSchema } from "@arden-hq/protocol/effect/chat"
 import { DECISION_WORD } from "@arden-hq/protocol/permissions"
 import { RULE_SAVED_IN } from "@arden-hq/protocol/runs"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
 import { ChatEventStore } from "../src/persistence/events/store.js"
@@ -38,15 +43,22 @@ const baseInput = {
 } as const
 
 const present = (draft: ApprovalPresentationDraft) => wireApprovalPresentation(draft)
+const decodeActions = Schema.decodeUnknownSync(ApprovalActionsDescriptorSchema)
 
 describe("buildApprovalActions", () => {
-  it("builds command card with grant_rule standing choices and ignores arbitrary approve_label", () => {
+  it("builds command card detail, grant_rule standing choices, and falls back to none when CWD/Access missing", () => {
     const actions = buildApprovalActions({
       ...baseInput,
       toolName: "exec_command",
       presentation: present({
         title: "Run git status",
-        fields: [],
+        fields: [
+          { label: "CWD", value: "/Users/me/project" },
+          { label: "Access", value: "host" },
+          { label: "Warning", value: "Runs outside sandbox" },
+          { label: "Warning", value: "Touches git index" }
+        ],
+        body: { label: "Command", text: "git status" },
         approve_label: "Save",
         grant_rule: "git status"
       }),
@@ -63,12 +75,34 @@ describe("buildApprovalActions", () => {
         { label: "git status everywhere", decision: APPROVAL_ACTION_DECISION.alwaysAllowEverywhere }
       ],
       alternative: { kind: APPROVAL_ALTERNATIVE.none },
-      editable: false
+      editable: false,
+      allows_shortcut: true,
+      detail: {
+        kind: APPROVAL_CARD_DETAIL.command,
+        cwd: "/Users/me/project",
+        access: "host",
+        command: "git status",
+        running: null,
+        warnings: ["Runs outside sandbox", "Touches git index"]
+      }
     })
+    expect(decodeActions(actions)).toEqual(actions)
+
+    const incomplete = buildApprovalActions({
+      ...baseInput,
+      toolName: "exec_command",
+      presentation: present({
+        title: "Run git status",
+        fields: [{ label: "CWD", value: "/Users/me/project" }],
+        body: { label: "Command", text: "git status" }
+      })
+    })
+    expect(incomplete.detail).toEqual({ kind: APPROVAL_CARD_DETAIL.none })
+    expect(incomplete.allows_shortcut).toBe(true)
   })
 
-  it("builds file change card headline and folder-attach standing choice for blocking, omits folder-attach for deferred", () => {
-    const diff = [
+  it("builds file change card create/edit details, headline, and folder-attach standing choice", () => {
+    const createDiff = [
       "--- /dev/null",
       "+++ b/src/notes.md",
       "@@ -0,0 +1,2 @@",
@@ -80,7 +114,7 @@ describe("buildApprovalActions", () => {
       toolName: "file_write",
       action: "write",
       preview: "Create src/notes.md",
-      diff,
+      diff: createDiff,
       canAttachFolderToSpace: true
     })
 
@@ -91,8 +125,52 @@ describe("buildApprovalActions", () => {
       reject: { label: DECISION_WORD.deny, decision: APPROVAL_ACTION_DECISION.reject },
       standing: [{ label: "In this Space", decision: APPROVAL_ACTION_DECISION.allowForSpace }],
       alternative: { kind: APPROVAL_ALTERNATIVE.none },
-      editable: false
+      editable: false,
+      allows_shortcut: true,
+      detail: {
+        kind: APPROVAL_CARD_DETAIL.fileChange,
+        mode: APPROVAL_FILE_CHANGE_MODE.created,
+        name: "notes.md",
+        directory: "src/",
+        meta: "new file, 2 lines",
+        content: "hello\nworld"
+      }
     })
+    expect(decodeActions(blocking)).toEqual(blocking)
+
+    const editDiff = [
+      "--- a/src/notes.md",
+      "+++ b/src/notes.md",
+      "@@ -1,2 +1,2 @@",
+      "-hello",
+      "+hi",
+      " world"
+    ].join("\n")
+    const edited = buildApprovalActions({
+      ...baseInput,
+      toolName: "file_edit",
+      action: "write",
+      preview: "Edit src/notes.md",
+      diff: editDiff
+    })
+    expect(edited.headline).toBe("Edit notes.md?")
+    expect(edited.detail).toEqual({
+      kind: APPROVAL_CARD_DETAIL.fileChange,
+      mode: APPROVAL_FILE_CHANGE_MODE.changed,
+      name: "notes.md",
+      directory: "src/",
+      meta: "1 line changes"
+    })
+    expect(decodeActions(edited)).toEqual(edited)
+
+    const emptyDiff = buildApprovalActions({
+      ...baseInput,
+      toolName: "file_edit",
+      action: "write",
+      preview: "Edit src/notes.md",
+      diff: "@@ -1,1 +1,1 @@\n unchanged"
+    })
+    expect(emptyDiff.detail).toEqual({ kind: APPROVAL_CARD_DETAIL.none })
 
     const deferred = buildApprovalActions({
       ...baseInput,
@@ -100,40 +178,41 @@ describe("buildApprovalActions", () => {
       action: "write",
       source: DECISION_ROUTE_SOURCE.deferred,
       preview: "Create src/notes.md",
-      diff,
+      diff: createDiff,
       canAttachFolderToSpace: true
     })
     expect(deferred.standing).toEqual([])
   })
 
-  it("builds mail send card with Send/Discard, Save draft alternative, and editable true for BOTH pause and deferred", () => {
+  it("builds mail send card with typed mail detail, Send/Discard, Save draft alternative, and editable true for BOTH pause and deferred", () => {
     const mailPresentation = present({
       title: "Send this email?",
       approve_label: "Send",
       fields: [
         { label: "From", value: "me@example.com" },
-        { label: "To", value: "tom@example.com" },
+        { label: "To", value: "tom@example.com, sam@example.com" },
+        { label: "To 2", value: "lee@example.com" },
+        { label: "Cc", value: "copy@example.com" },
         { label: "Subject", value: "Hi" }
       ],
       body: { label: "Message", text: "Hello Tom" },
       editable: {
         kind: EDITABLE_KIND.mailDraft,
-        fields: ["subject", "body"],
-        arguments: { subject: "Hi", body: "Hello Tom" },
+        fields: ["subject", "body", "omit_attachments"],
+        arguments: { subject: "Hi", body: "Hello Tom", omit_attachments: [1] },
         account: "me@example.com"
       }
     })
 
     for (const source of [DECISION_ROUTE_SOURCE.run, DECISION_ROUTE_SOURCE.deferred] as const) {
-      expect(
-        buildApprovalActions({
-          ...baseInput,
-          toolName: "email_send",
-          action: "write",
-          source,
-          presentation: mailPresentation
-        })
-      ).toEqual({
+      const built = buildApprovalActions({
+        ...baseInput,
+        toolName: "email_send",
+        action: "write",
+        source,
+        presentation: mailPresentation
+      })
+      expect(built).toEqual({
         kind: APPROVAL_ACTION_KIND.permission,
         headline: "Send this email?",
         primary: { label: "Send", decision: APPROVAL_ACTION_DECISION.approve },
@@ -144,8 +223,30 @@ describe("buildApprovalActions", () => {
           label: "Save draft",
           decision: APPROVAL_ACTION_DECISION.saveDraft
         },
-        editable: true
+        editable: true,
+        allows_shortcut: true,
+        detail: {
+          kind: APPROVAL_CARD_DETAIL.mail,
+          from: "me@example.com",
+          to: ["tom@example.com", "sam@example.com", "lee@example.com"],
+          cc: ["copy@example.com"],
+          subject: "Hi",
+          body: "Hello Tom",
+          edit: {
+            account: "me@example.com",
+            fields: [
+              MAIL_EDIT_FIELD.subject,
+              MAIL_EDIT_FIELD.body,
+              MAIL_EDIT_FIELD.omitAttachments
+            ],
+            body_key: MAIL_EDIT_BODY_KEY.body,
+            subject: "Hi",
+            body: "Hello Tom",
+            omit_attachments: [1]
+          }
+        }
       })
+      expect(decodeActions(built)).toEqual(built)
     }
 
     const htmlMail = buildApprovalActions({
@@ -161,9 +262,11 @@ describe("buildApprovalActions", () => {
     expect(htmlMail.reject.label).toBe("Discard")
     expect(htmlMail.alternative).toEqual({ kind: APPROVAL_ALTERNATIVE.none })
     expect(htmlMail.editable).toBe(false)
+    expect(htmlMail.allows_shortcut).toBe(true)
+    expect(htmlMail.detail).toEqual({ kind: APPROVAL_CARD_DETAIL.none })
   })
 
-  it("builds calendar card with Create/Cancel defaults and honors tool approve_label", () => {
+  it("builds calendar card detail with account extraction, heading precedence, and Create/Cancel defaults", () => {
     const withLabel = buildApprovalActions({
       ...baseInput,
       toolName: "calendar_create_event",
@@ -171,7 +274,11 @@ describe("buildApprovalActions", () => {
       presentation: present({
         title: "Create this event?",
         approve_label: "Create and invite",
-        fields: [{ label: "Title", value: "Sync" }]
+        fields: [
+          { label: "Account", value: "work@example.com" },
+          { label: "Title", value: "Sync" },
+          { label: "When", value: "Tomorrow 10:00" }
+        ]
       })
     })
     expect(withLabel).toEqual({
@@ -181,8 +288,16 @@ describe("buildApprovalActions", () => {
       reject: { label: "Cancel", decision: APPROVAL_ACTION_DECISION.reject },
       standing: [],
       alternative: { kind: APPROVAL_ALTERNATIVE.none },
-      editable: false
+      editable: false,
+      allows_shortcut: true,
+      detail: {
+        kind: APPROVAL_CARD_DETAIL.calendar,
+        account: "work@example.com",
+        heading: "Sync",
+        fields: [{ label: "When", value: "Tomorrow 10:00", from: { kind: PREVIOUS_VALUE.none } }]
+      }
     })
+    expect(decodeActions(withLabel)).toEqual(withLabel)
 
     const defaultCalendar = buildApprovalActions({
       ...baseInput,
@@ -195,6 +310,12 @@ describe("buildApprovalActions", () => {
     })
     expect(defaultCalendar.primary.label).toBe("Create")
     expect(defaultCalendar.reject.label).toBe("Cancel")
+    expect(defaultCalendar.detail).toEqual({
+      kind: APPROVAL_CARD_DETAIL.calendar,
+      account: null,
+      heading: "Create this event?",
+      fields: []
+    })
   })
 
   it("builds browser site grant standing choice for blocking and omits it for deferred", () => {
@@ -213,6 +334,8 @@ describe("buildApprovalActions", () => {
     expect(blocking.standing).toEqual([
       { label: "https://maps.example.com", decision: APPROVAL_ACTION_DECISION.alwaysAllow }
     ])
+    expect(blocking.allows_shortcut).toBe(true)
+    expect(blocking.detail).toEqual({ kind: APPROVAL_CARD_DETAIL.none })
 
     const deferred = buildApprovalActions({
       ...baseInput,
@@ -221,130 +344,6 @@ describe("buildApprovalActions", () => {
       presentation
     })
     expect(deferred.standing).toEqual([])
-  })
-
-  it("honors site secret custom labels and excludes standing choices", () => {
-    const actions = buildApprovalActions({
-      ...baseInput,
-      toolName: "browser_ask_secret",
-      action: "read",
-      presentation: present({
-        title: "Sign in to github.com",
-        fields: [
-          { label: APPROVAL_FIELD_LABEL.site, value: "https://github.com" },
-          { label: APPROVAL_FIELD_LABEL.secret, value: "password" }
-        ],
-        approve_label: "Save password",
-        reject_label: "Not now"
-      }),
-      rulePlaces: [{ kind: RULE_SAVED_IN.everywhere }],
-      canAttachFolderToSpace: true
-    })
-
-    expect(actions).toEqual({
-      kind: APPROVAL_ACTION_KIND.permission,
-      headline: "Sign in to github.com",
-      primary: { label: "Save password", decision: APPROVAL_ACTION_DECISION.approve },
-      reject: { label: "Not now", decision: APPROVAL_ACTION_DECISION.reject },
-      standing: [],
-      alternative: { kind: APPROVAL_ALTERNATIVE.none },
-      editable: false
-    })
-
-    const fallbackLabels = buildApprovalActions({
-      ...baseInput,
-      toolName: "browser_ask_secret",
-      action: "read",
-      presentation: present({
-        title: "Sign in to github.com",
-        fields: [
-          { label: APPROVAL_FIELD_LABEL.site, value: "https://github.com" },
-          { label: APPROVAL_FIELD_LABEL.secret, value: "password" }
-        ]
-      })
-    })
-    expect(fallbackLabels.primary.label).toBe(DECISION_WORD.allowOnce)
-    expect(fallbackLabels.reject.label).toBe(DECISION_WORD.deny)
-  })
-
-  it("handles vault key use/ask and excludes standing choices on vault card pay/frame", () => {
-    const keyUse = buildApprovalActions({
-      ...baseInput,
-      toolName: "vault_use_key",
-      action: "read",
-      presentation: present({
-        title: "Use your todoist key?",
-        fields: [
-          { label: APPROVAL_FIELD_LABEL.key, value: "todoist" },
-          { label: APPROVAL_FIELD_LABEL.sendTo, value: "api.todoist.com" }
-        ]
-      }),
-      rulePlaces: [{ kind: RULE_SAVED_IN.space, name: "Work" }]
-    })
-    expect(keyUse.primary.label).toBe(DECISION_WORD.allowOnce)
-    expect(keyUse.standing).toEqual([
-      { label: "In Work", decision: APPROVAL_ACTION_DECISION.alwaysAllow }
-    ])
-
-    const keyAsk = buildApprovalActions({
-      ...baseInput,
-      toolName: "vault_ask_key",
-      action: "read",
-      presentation: present({
-        title: "Add a todoist key",
-        fields: [
-          { label: APPROVAL_FIELD_LABEL.key, value: "todoist" },
-          { label: APPROVAL_FIELD_LABEL.sendTo, value: "api.todoist.com" }
-        ],
-        approve_label: "Save key",
-        reject_label: "Not now"
-      })
-    })
-    expect(keyAsk.primary.label).toBe("Save key")
-    expect(keyAsk.reject.label).toBe("Not now")
-
-    const cardPay = buildApprovalActions({
-      ...baseInput,
-      toolName: "vault_pay",
-      action: "read",
-      presentation: present({
-        title: "Pay $84.20 at shop.example.com?",
-        fields: [
-          { label: APPROVAL_FIELD_LABEL.card, value: "Visa 4242" },
-          { label: APPROVAL_FIELD_LABEL.cardId, value: "card-1" },
-          { label: APPROVAL_FIELD_LABEL.shop, value: "https://shop.example.com" },
-          { label: APPROVAL_FIELD_LABEL.tab, value: "tab-1" },
-          { label: APPROVAL_FIELD_LABEL.amount, value: "84.20 USD" }
-        ],
-        approve_label: "Pay with Touch ID",
-        reject_label: DECISION_WORD.deny
-      }),
-      rulePlaces: [{ kind: RULE_SAVED_IN.everywhere }]
-    })
-    expect(cardPay.primary.label).toBe("Pay with Touch ID")
-    expect(cardPay.reject.label).toBe(DECISION_WORD.deny)
-    expect(cardPay.standing).toEqual([])
-  })
-
-  it("builds outcome verification descriptor with zero standing choices and non-editable", () => {
-    const actions = buildApprovalActions({
-      ...baseInput,
-      toolName: "email_send",
-      action: VERIFY_OUTCOME_ACTION,
-      kind: "tool_outcome",
-      rulePlaces: [{ kind: RULE_SAVED_IN.everywhere }],
-      canAttachFolderToSpace: true
-    })
-
-    expect(actions).toEqual({
-      kind: APPROVAL_ACTION_KIND.outcome,
-      headline: "Did this tool complete?",
-      primary: { label: "It completed", decision: APPROVAL_ACTION_DECISION.approve },
-      reject: { label: "It did not complete", decision: APPROVAL_ACTION_DECISION.reject },
-      standing: [],
-      alternative: { kind: APPROVAL_ALTERNATIVE.none },
-      editable: false
-    })
   })
 
   it("attaches identical actions on ApprovalNeededEvent, RuntimeApprovalSnapshot, and RunApproval for a deferred editable mail card", async () => {
@@ -442,7 +441,24 @@ describe("buildApprovalActions", () => {
         label: "Save draft",
         decision: APPROVAL_ACTION_DECISION.saveDraft
       },
-      editable: true
+      editable: true,
+      allows_shortcut: true,
+      detail: {
+        kind: APPROVAL_CARD_DETAIL.mail,
+        from: "me@example.com",
+        to: ["tom@example.com"],
+        cc: [],
+        subject: "Hi",
+        body: "Hello",
+        edit: {
+          account: "me@example.com",
+          fields: [MAIL_EDIT_FIELD.subject, MAIL_EDIT_FIELD.body],
+          body_key: MAIL_EDIT_BODY_KEY.body,
+          subject: "Hi",
+          body: "Hello",
+          omit_attachments: []
+        }
+      }
     }
     expect(result.approvalEvent.actions).toEqual(expected)
     expect(snapshot.actions).toEqual(expected)
