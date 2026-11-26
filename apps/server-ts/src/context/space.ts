@@ -1,7 +1,6 @@
 import { RUN_PAGE, RUN_QUESTION_FILTER, RUN_QUESTION_STATE } from "@arden-hq/protocol/runs"
 import { Effect } from "effect"
 import type { SpaceStore } from "../persistence/spaces/store.js"
-import type { SummaryStore } from "../persistence/summaries/store.js"
 import type { WorkStore } from "../persistence/work/store.js"
 import type { MemoryTurn } from "../memory/service.js"
 import { PROMPTS } from "../prompts/catalog.js"
@@ -33,20 +32,12 @@ interface SpaceConversationContextInput {
   readonly spaceId: string | undefined
   readonly sessionId: string
   readonly spaces: SpaceStore["Service"]
-  readonly summaries: Pick<SummaryStore["Service"], "chats">
   readonly memory: MemoryTurn | undefined
   readonly work: Pick<WorkStore["Service"], "questions">
 }
 
 export const spaceConversationContextSnapshot = Effect.fn("Context.spaceConversationSnapshot")(
-  function* ({
-    spaceId,
-    sessionId,
-    spaces,
-    summaries,
-    memory,
-    work
-  }: SpaceConversationContextInput) {
+  function* ({ spaceId, sessionId, spaces, memory, work }: SpaceConversationContextInput) {
     if (spaceId === undefined) return undefined
     const space = yield* spaces.get(spaceId)
     if (space === null) return undefined
@@ -56,9 +47,6 @@ export const spaceConversationContextSnapshot = Effect.fn("Context.spaceConversa
     )
     const chats = (detail?.sessions ?? []).filter(
       (session) => session.session_id !== detail?.conversation_session_id
-    )
-    const summarized = yield* summaries.chats(
-      (detail?.sessions ?? []).map((session) => session.session_id)
     )
     const questions = yield* work.questions({
       filter: { kind: RUN_QUESTION_FILTER.space, space_id: spaceId },
@@ -85,13 +73,13 @@ export const spaceConversationContextSnapshot = Effect.fn("Context.spaceConversa
                 session_id: conversation.session_id,
                 session_ref: conversation.session_ref,
                 name: conversation.name ?? "Untitled",
-                summary: summarized.get(conversation.session_id)?.summary
+                summary: conversation.summary ?? undefined
               },
         chats: chats.map((session) => ({
           session_id: session.session_id,
           session_ref: session.session_ref,
           name: session.name ?? "Untitled",
-          summary: summarized.get(session.session_id)?.summary
+          summary: session.summary ?? undefined
         })),
         page: page === undefined ? undefined : { path: page.path, content: page.content },
         questions: questions.questions.map((question) => ({

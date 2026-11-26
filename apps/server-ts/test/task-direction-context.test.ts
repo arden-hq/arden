@@ -10,7 +10,6 @@ import { RunQueries } from "../src/persistence/runs/queries.js"
 import { SessionQueries } from "../src/persistence/sessions/queries.js"
 import { readTaskDirection } from "../src/persistence/sqlite/task-direction.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
-import { SummaryStore } from "../src/persistence/summaries/store.js"
 import { TodoStore } from "../src/persistence/todos/store.js"
 import { WorkStore } from "../src/persistence/work/store.js"
 import { taskDirectionReceipt } from "../src/persistence/work/task-direction.js"
@@ -85,7 +84,6 @@ const composed = (runId: string) =>
         memory: partialService("Memory", {}),
         todos: yield* TodoStore,
         spaces: yield* SpaceStore,
-        summaries: yield* SummaryStore,
         work: yield* WorkStore,
         wiki: partialService("Wiki", {}),
         cliTools: partialService<CliTools["Service"]>("CliTools", {

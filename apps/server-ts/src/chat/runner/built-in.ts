@@ -47,7 +47,6 @@ import { RUN_EVENTS_SOURCE } from "../../persistence/automations/event-batch.js"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
 import { ChatWriteStore } from "../../persistence/chat/store.js"
 import { SpaceStore } from "../../persistence/spaces/store.js"
-import { SummaryStore } from "../../persistence/summaries/store.js"
 import { RunQueries } from "../../persistence/runs/queries.js"
 import { SessionQueries } from "../../persistence/sessions/queries.js"
 import { TranscriptQueries } from "../../persistence/transcript/queries.js"
@@ -112,7 +111,6 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
     memory: yield* Memory,
     todos: yield* TodoStore,
     spaces: yield* SpaceStore,
-    summaries: yield* SummaryStore,
     work: yield* WorkStore,
     wiki: yield* Wiki,
     cliTools: yield* CliTools,

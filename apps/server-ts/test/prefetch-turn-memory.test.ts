@@ -59,7 +59,6 @@ const run = async (sources: MemoryTurn["sources"] | undefined, reader: RunMemory
           get: () => Effect.succeed(GARDEN),
           detail: () => Effect.succeed(null)
         }),
-        summaries: partialService("SummaryStore", { chats: () => Effect.succeed(new Map()) }),
         work: partialService("WorkStore", {
           questions: () => Effect.succeed({ questions: [], next: { kind: "end" as const } })
         }),

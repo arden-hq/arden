@@ -16,7 +16,6 @@ import type { ChatRunnerMessage } from "../chat/runner-contract.js"
 import type { Memory, MemoryTurn } from "../memory/service.js"
 import type { RunMemoryReader } from "@arden-hq/protocol/runs"
 import type { SpaceStore } from "../persistence/spaces/store.js"
-import type { SummaryStore } from "../persistence/summaries/store.js"
 import type { RunQueries } from "../persistence/runs/queries.js"
 import { sessionLineage } from "../persistence/sessions/lineage.js"
 import type { SessionQueries } from "../persistence/sessions/queries.js"
@@ -67,7 +66,6 @@ export interface TurnContextServices {
   readonly memory: Memory["Service"]
   readonly todos: TodoStore["Service"]
   readonly spaces: SpaceStore["Service"]
-  readonly summaries: SummaryStore["Service"]
   readonly work: WorkStore["Service"]
   readonly wiki: Wiki["Service"]
   readonly cliTools: CliTools["Service"]
@@ -341,7 +339,7 @@ type TurnMeasure = <A, E, R>(
 ) => Effect.Effect<A, E, R>
 
 export const prefetchTurnMemory = Effect.fn("Context.prefetchTurnMemory")(function* (
-  services: Pick<TurnContextServices, "spaces" | "summaries" | "work" | "chat">,
+  services: Pick<TurnContextServices, "spaces" | "work" | "chat">,
   input: {
     readonly sessionId: string
     readonly runId: string
@@ -358,7 +356,6 @@ export const prefetchTurnMemory = Effect.fn("Context.prefetchTurnMemory")(functi
       spaceId: input.spaceId,
       sessionId: input.sessionId,
       spaces: services.spaces,
-      summaries: services.summaries,
       memory: input.memory,
       work: services.work
     }),
