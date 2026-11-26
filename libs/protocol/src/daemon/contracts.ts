@@ -90,6 +90,15 @@ export interface AutomationFiringDeferredOperationalEvent extends OperationalEve
   readonly nextAttemptAt: string
 }
 
+export interface AutomationPrefilterFallbackOperationalEvent extends OperationalEventBase {
+  readonly code: "automation.prefilter_fallback"
+  readonly severity: "warning"
+  readonly automationTaskId: string
+  readonly automationRunId: number
+  readonly eventCount: number
+  readonly fellBackCount: number
+}
+
 export type ContextIdleCompactionOperationalEvent = OperationalEventBase & {
   readonly code: "context.idle_compaction"
   readonly severity: "info"
@@ -184,6 +193,7 @@ export type OperationalEvent =
   | DeliveryReroutedOperationalEvent
   | DeliveryUnroutableOperationalEvent
   | AutomationFiringDeferredOperationalEvent
+  | AutomationPrefilterFallbackOperationalEvent
   | ContextIdleCompactionOperationalEvent
   | StorageWriteWaitOperationalEvent
   | StorageWriteSlowOperationalEvent

@@ -79,7 +79,7 @@ export const eventsHandler: SystemAutomationHandler<"events"> = {
       condition: { kind: "none" as const }
     })),
     enabled: true,
-    cooldownMinutes: null,
+    cooldownMinutes: 2,
     toolScope: "read_only",
     contextMode: "fresh",
     chatSession: true,

@@ -137,6 +137,7 @@ const setup = Effect.gen(function* () {
   const posts = yield* PostStore
   const spaces = yield* SpaceStore
   const triggers = yield* AutomationTriggers
+  let claimNow = Date.now() + 60 * 60_000
   const arrive = (...itemIds: ReadonlyArray<string>) =>
     Effect.gen(function* () {
       for (const itemId of itemIds)
@@ -160,8 +161,9 @@ const setup = Effect.gen(function* () {
         WHERE id = (SELECT MIN(id) FROM automation_event_queue WHERE ${fresh})`
       yield* sql`DELETE FROM automation_event_queue
         WHERE ${fresh} AND id <> (SELECT MIN(id) FROM automation_event_queue WHERE ${fresh})`
-      const lease = (yield* claimAll(`events-${itemIds.join("-")}`)).find(
-        (claimed) => claimed.payload.automationId === eventsHandler.spec.automationId
+      claimNow += 5 * 60_000
+      const lease = (yield* claimAll(`events-${itemIds.join("-")}`, claimNow)).find(
+        (entry) => entry.payload.automationId === eventsHandler.spec.automationId
       )
       if (lease === undefined) return yield* Effect.die("Events was not claimed")
       return lease
@@ -384,7 +386,7 @@ it("Events gets the item ids of the screened batch only, so a skipped mail is ne
           probability: 0.9
         })
       const decisions = { decide } as unknown as Parameters<typeof screenEventWake>[0]
-      const verdict = yield* screenEventWake(decisions)(lease)
+      const { screen: verdict } = yield* screenEventWake(decisions)(lease)
       if (verdict === undefined) return yield* Effect.die("the wake was not screened")
       const screen = yield* queue.recordEventScreen({
         lease,

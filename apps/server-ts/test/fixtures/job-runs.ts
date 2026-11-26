@@ -84,14 +84,15 @@ export const startChat = (
   })
 
 export const claimAll = (
-  workerId: string
+  workerId: string,
+  now = Date.now() + 60 * 60_000
 ): Effect.Effect<ReadonlyArray<ClaimedAutomationJobLease>, never, AutomationQueue> =>
   Effect.gen(function* () {
     const queue = yield* AutomationQueue
     return yield* Effect.promise(async () =>
       queue.jobs.claim({
         workerId,
-        now: Date.now() + 60 * 60_000,
+        now,
         limit: 10,
         leaseDurationMs: 60_000
       })
