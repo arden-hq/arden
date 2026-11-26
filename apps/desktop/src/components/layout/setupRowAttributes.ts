@@ -1,8 +1,15 @@
 import { LIST_ROW } from "@/components/ui/ListRow";
-import { endMarks } from "@/components/ui/lineEnd";
+import { endMarks, type EndKind } from "@/components/ui/lineEnd";
 import "./setup-rows.css";
 
 export type SetupRole = "group" | "child" | "trigger" | "add";
+
+export type SetupRowAttributesResult = {
+  "data-end"?: EndKind;
+  "data-end-over"?: "";
+  className: string;
+  "data-static": string | undefined;
+};
 
 export function setupRowAttributes({
   role,
@@ -12,7 +19,7 @@ export function setupRowAttributes({
   role: SetupRole;
   fixed?: boolean;
   chevron?: boolean;
-}) {
+}): SetupRowAttributesResult {
   const skin = {
     group: "automation-setup-group__head",
     child: "",

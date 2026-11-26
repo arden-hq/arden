@@ -1,4 +1,5 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useState } from "react";
+import { useThrottledRun } from "@/lib/react/useTimeout";
 import clsx from "clsx";
 
 export type CodeHighlighter = (code: string, language: string) => string | null;
@@ -22,18 +23,15 @@ export const StreamingCode = memo(function StreamingCode({
   readonly language: string;
 }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const startedAt = useRef(0);
 
-  useEffect(() => {
-    if (!highlight) return;
-    const wait = Math.max(0, HIGHLIGHT_INTERVAL_MS - (Date.now() - startedAt.current));
-    const timer = setTimeout(() => {
-      startedAt.current = Date.now();
-      const html = highlight(code, language);
+  useThrottledRun(
+    () => {
+      const html = highlight?.(code, language) ?? null;
       if (html !== null) setSnapshot({ code, html });
-    }, wait);
-    return () => clearTimeout(timer);
-  }, [code, highlight, language]);
+    },
+    highlight ? HIGHLIGHT_INTERVAL_MS : null,
+    [code, highlight, language]
+  );
 
   const prefix = snapshot !== null && code.startsWith(snapshot.code) ? snapshot : null;
   if (prefix === null) return <code className={className}>{code}</code>;

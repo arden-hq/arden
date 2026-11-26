@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import type { LanguageFn } from "highlight.js";
 import type { PluggableList } from "unified";
 import type { CodeHighlighter } from "@/components/ui/StreamingCode";
@@ -61,16 +62,15 @@ function loadHighlightPlugin(): Promise<void> {
 
 function useHighlightAssets(enabled: boolean): boolean {
   const [, setLoaded] = useState(false);
-  useEffect(() => {
-    if (!enabled || highlightPlugin !== null) return;
-    let live = true;
-    void loadHighlightPlugin().then(() => {
-      if (live) setLoaded(true);
-    });
-    return () => {
-      live = false;
-    };
-  }, [enabled]);
+  useAsyncWork(
+    (signal) => {
+      if (!enabled || highlightPlugin !== null) return;
+      return loadHighlightPlugin().then(() => {
+        if (!signal.aborted) setLoaded(true);
+      });
+    },
+    [enabled]
+  );
   return enabled && highlightPlugin !== null;
 }
 

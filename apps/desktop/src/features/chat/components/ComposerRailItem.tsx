@@ -24,7 +24,7 @@ export function ComposerRailItem({
   onClose?: () => void;
   closeLabel?: string;
   children: ReactNode;
-}) {
+}): React.JSX.Element {
   const reducedMotion = useReducedMotionConfig();
   return (
     <motion.div

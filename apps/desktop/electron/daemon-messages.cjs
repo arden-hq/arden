@@ -1,6 +1,7 @@
 const { errorText, isRecord } = require("./unknown.cjs");
 const { cutText } = require("./vendor/std.cjs");
 
+const STARTUP_PHASE = Object.freeze({ schemaConversionStarted: "schema_conversion_started" });
 const STARTUP_PHASES = new Set([
   "server_open_started",
   "schema_conversion_started",
@@ -210,6 +211,7 @@ function requireGoogleOAuthClient(value) {
 }
 
 module.exports = {
+  STARTUP_PHASE,
   brokerCredential,
   daemonCredentialRequest,
   daemonProviderChange,

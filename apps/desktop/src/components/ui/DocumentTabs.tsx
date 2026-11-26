@@ -1,14 +1,7 @@
+import { useAfterFrames, useOncePerFrame } from "@/lib/react/useFrames";
 import { isMenuKey, menuAtPointer, menuAtRow } from "@/components/ui/rowMenu";
 import "@/components/ui/document-tabs.css";
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  type KeyboardEvent,
-  type MouseEvent,
-  type ReactNode,
-  type Ref
-} from "react";
+import { useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from "react";
 import { useReducedMotionConfig } from "motion/react";
 import { X } from "@/components/icons";
 import { Button } from "@/components/ui/Button";
@@ -22,6 +15,8 @@ import { useTruncated } from "@/hooks/useTruncated";
 import { useMergedRef } from "@/hooks/useMergedRef";
 import { rovingIndex } from "@/lib/dom/keyboard";
 import { ICON } from "@/lib/theme/icons";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
 
 export interface DocumentTab {
   id: string;
@@ -55,7 +50,7 @@ export function DocumentTabs({
   after?: ReactNode;
   disabled?: boolean;
   listRef?: Ref<HTMLDivElement>;
-}) {
+}): React.JSX.Element {
   const scroller = useRef<HTMLDivElement | null>(null);
   const restoreFocus = useRef(false);
   const reducedMotion = useReducedMotionConfig() ?? false;
@@ -64,51 +59,52 @@ export function DocumentTabs({
   const tabButtons = () =>
     Array.from(scroller.current?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []);
 
-  useLayoutEffect(() => {
+  const keepSelectedVisible = (smooth: boolean) => {
     const list = scroller.current;
-    if (!list) return;
-    const keepSelectedVisible = (smooth: boolean) => {
-      const selected = selectedDocumentTabShell({ list });
-      if (typeof selected?.scrollIntoView !== "function") return;
-      const style = getComputedStyle(list);
-      const paddedWidth =
-        list.clientWidth -
-        parseFloat(style.scrollPaddingLeft) -
-        parseFloat(style.scrollPaddingRight);
-      selected.scrollIntoView({
-        inline: selected.getBoundingClientRect().width > paddedWidth ? "center" : "nearest",
-        block: "nearest",
-        behavior: smooth && !reducedMotion ? "smooth" : "auto"
-      });
-    };
-    keepSelectedVisible(true);
-    let focusFrame: number | undefined;
-    const keepFocusedVisible = () => {
-      if (focusFrame !== undefined) cancelAnimationFrame(focusFrame);
-      focusFrame = requestAnimationFrame(() => keepSelectedVisible(false));
-    };
-    list.addEventListener("focusin", keepFocusedVisible);
-    const observer =
-      typeof ResizeObserver === "undefined"
-        ? undefined
-        : new ResizeObserver(() => keepSelectedVisible(false));
-    observer?.observe(list);
-    for (const tab of documentTabShells({ list })) observer?.observe(tab);
-    return () => {
-      observer?.disconnect();
-      list.removeEventListener("focusin", keepFocusedVisible);
-      if (focusFrame !== undefined) cancelAnimationFrame(focusFrame);
-    };
-  }, [selectedId, tabs.length, reducedMotion]);
-
-  useEffect(() => {
-    if (!restoreFocus.current) return;
-    restoreFocus.current = false;
-    const frame = requestAnimationFrame(() => {
-      scroller.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+    const selected = list ? selectedDocumentTabShell({ list }) : undefined;
+    if (!list || typeof selected?.scrollIntoView !== "function") return;
+    const style = getComputedStyle(list);
+    const paddedWidth =
+      list.clientWidth - parseFloat(style.scrollPaddingLeft) - parseFloat(style.scrollPaddingRight);
+    selected.scrollIntoView({
+      inline: selected.getBoundingClientRect().width > paddedWidth ? "center" : "nearest",
+      block: "nearest",
+      behavior: smooth && !reducedMotion ? "smooth" : "auto"
     });
-    return () => cancelAnimationFrame(frame);
-  }, [selectedId, tabs.length]);
+  };
+  const focusFrame = useOncePerFrame(() => keepSelectedVisible(false));
+  const visibleDeps = [selectedId, tabs.length, reducedMotion];
+  useAfterLayout(() => {
+    keepSelectedVisible(true);
+    return focusFrame.cancel;
+  }, visibleDeps);
+  useEventListener(
+    scroller,
+    "focusin",
+    () => {
+      focusFrame.request();
+    },
+    { beforePaint: true }
+  );
+  useResizeObserver(
+    () => {
+      const list = scroller.current;
+      return list ? [list, ...documentTabShells({ list })] : [];
+    },
+    () => keepSelectedVisible(false),
+    visibleDeps,
+    { beforePaint: true }
+  );
+
+  useAfterFrames(
+    () => {
+      if (!restoreFocus.current) return;
+      restoreFocus.current = false;
+      scroller.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+    },
+    1,
+    { restartOn: [selectedId, tabs.length] }
+  );
 
   const close = (id: string, fromKeyboard: boolean) => {
     if (disabled) return;

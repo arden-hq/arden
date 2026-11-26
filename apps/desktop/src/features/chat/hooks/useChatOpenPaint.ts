@@ -1,11 +1,15 @@
+import { retryEachFrame } from "@/lib/dom/schedule";
+import { useAfterFrames } from "@/lib/react/useFrames";
 import { isWindowPresented, subscribeWindowPresentation } from "@/lib/dom/windowPresentation";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import {
   currentChatOpenNavigationId,
   markChatOpen,
   chatOpenRecordingEpoch,
   traceChatScrollFrame
 } from "@/lib/dom/chatOpenPerformance";
+import { useSubscription } from "@/lib/react/useSubscription";
+import { useMirror } from "@/lib/react/useMirror";
 
 export function useChatOpenPaint({
   sessionId,
@@ -26,38 +30,32 @@ export function useChatOpenPaint({
   const [navigationId] = useState(() =>
     sessionId === null ? undefined : currentChatOpenNavigationId(sessionId)
   );
-  useEffect(() => {
+  useSubscription(() => {
     const epoch = chatOpenRecordingEpoch();
     if (epoch === undefined) return;
-    let frame = 0;
-    let count = 0;
-    const sample = () => {
-      if (chatOpenRecordingEpoch() !== epoch || count >= 480) return;
-      count = count + 1;
+    return retryEachFrame(() => {
+      if (chatOpenRecordingEpoch() !== epoch) return true;
       const element = scrollRef.current;
       if (element) traceChatScrollFrame({ element, positioned, placed, following });
-      frame = requestAnimationFrame(sample);
-    };
-    frame = requestAnimationFrame(sample);
-    return () => cancelAnimationFrame(frame);
+      return false;
+    }, 480);
   }, [following, placed, positioned, scrollRef, sessionId]);
-  useEffect(() => {
-    if (navigationId === undefined || sessionId === null || !sessionReady || !positioned) return;
-    markChatOpen({ sessionId, phase: "positioned", navigationId });
-  }, [navigationId, positioned, sessionId, sessionReady]);
+  useMirror(
+    sessionReady && positioned,
+    (ready) => {
+      if (navigationId === undefined || sessionId === null || !ready) return;
+      markChatOpen({ sessionId, phase: "positioned", navigationId });
+    },
+    { restartOn: [navigationId, sessionId] }
+  );
 
-  useEffect(() => {
-    if (navigationId === undefined || !presented || !placed || sessionId === null) return;
-    let paintedFrame = 0;
-    const committedFrame = requestAnimationFrame(() => {
-      paintedFrame = requestAnimationFrame(() => {
-        if (isWindowPresented())
-          markChatOpen({ sessionId, phase: "first_readable_frame", navigationId });
-      });
-    });
-    return () => {
-      cancelAnimationFrame(committedFrame);
-      if (paintedFrame !== 0) cancelAnimationFrame(paintedFrame);
-    };
-  }, [navigationId, placed, presented, sessionId]);
+  const readable = navigationId !== undefined && presented && placed && sessionId !== null;
+  useAfterFrames(
+    () => {
+      if (navigationId === undefined || sessionId === null || !isWindowPresented()) return;
+      markChatOpen({ sessionId, phase: "first_readable_frame", navigationId });
+    },
+    readable ? 2 : null,
+    { restartOn: [navigationId, sessionId] }
+  );
 }

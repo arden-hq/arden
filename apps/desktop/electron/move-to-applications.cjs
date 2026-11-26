@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { releaseChannel } = require("./release-channel.cjs");
 const { fieldOf } = require("./unknown.cjs");
+const { parseJsonText } = require("./api-response.cjs");
 
 /**
  * @typedef {{ kind: "offer" }
@@ -82,7 +83,7 @@ async function offerMoveToApplications({ app, dialog, bundleName, choiceFile }) 
   if (bundleName === undefined) return false;
   let declined = false;
   try {
-    declined = fieldOf(JSON.parse(fs.readFileSync(choiceFile, "utf8")), "declined") === true;
+    declined = fieldOf(parseJsonText(fs.readFileSync(choiceFile, "utf8")), "declined") === true;
   } catch {}
   const offer = moveOffer({
     packaged: app.isPackaged,

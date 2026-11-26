@@ -31,7 +31,7 @@ export function AskShell({
   status: ReactNode;
   questionId: string;
   record?: string | undefined;
-}) {
+}): React.JSX.Element {
   return (
     <section
       className="ask-block"
@@ -59,7 +59,7 @@ export function AskShell({
   );
 }
 
-export function AskStack({ children }: { children: ReactNode }) {
+export function AskStack({ children }: { children: ReactNode }): React.JSX.Element {
   return <div className="ask-stack">{children}</div>;
 }
 

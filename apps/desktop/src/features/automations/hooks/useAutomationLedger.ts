@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import type { AutomationRun } from "@/api/types";
 import { listAutomationRunsApi } from "@/api/automations";
 import { userErrorText } from "@/lib/format/userErrorText";
@@ -46,16 +47,15 @@ export function useAutomationLedger(
 
   const limit = allShown ? ACTIVITY_WINDOW : RECENT_WINDOW;
 
-  useEffect(() => {
-    if (!taskId) return;
-    let active = true;
-    void readLedger(taskId, limit).then((next) => {
-      if (active) setRead(next);
-    });
-    return () => {
-      active = false;
-    };
-  }, [lastRunAt, runningSince, limit, taskId]);
+  useAsyncWork(
+    (signal) => {
+      if (!taskId) return;
+      return readLedger(taskId, limit).then((next) => {
+        if (!signal.aborted) setRead(next);
+      });
+    },
+    [lastRunAt, runningSince, limit, taskId]
+  );
 
   const activity = useMemo(() => foldSkips(runs ?? NO_RUNS), [runs]);
   const ledger = allShown ? activity : activity.slice(0, RECENT_ACTIVITY);

@@ -1,6 +1,7 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { BlurSwap } from "@/components/ui/BlurSwap";
+import { useEventListener } from "@/lib/react/useEventListener";
 
 export function PrimaryAction({
   onActivate,
@@ -10,25 +11,21 @@ export function PrimaryAction({
   readonly onActivate: () => void;
   readonly disabled?: boolean;
   readonly children: ReactNode;
-}) {
-  const activate = useRef(onActivate);
-  useEffect(() => {
-    activate.current = onActivate;
-  });
-  useEffect(() => {
-    if (disabled) return;
-    const onKey = (event: KeyboardEvent) => {
+}): React.JSX.Element {
+  useEventListener(
+    window,
+    "keydown",
+    (event) => {
       if (event.key !== "Enter" || event.defaultPrevented || event.repeat) return;
       if (event.target instanceof Element && event.target.closest("a, button, input, textarea"))
         return;
       event.preventDefault();
-      activate.current();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [disabled]);
+      onActivate();
+    },
+    { enabled: !disabled }
+  );
   return (
-    <Button variant="primary" disabled={disabled} onClick={() => activate.current()}>
+    <Button variant="primary" disabled={disabled} onClick={onActivate}>
       {children}
     </Button>
   );
@@ -42,7 +39,7 @@ export function Swap({
   readonly swapKey: string;
   readonly className: string;
   readonly children: ReactNode;
-}) {
+}): React.JSX.Element {
   return (
     <BlurSwap swapKey={swapKey} variant="block" className={className}>
       {children}

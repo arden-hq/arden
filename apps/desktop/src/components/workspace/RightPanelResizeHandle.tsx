@@ -19,7 +19,7 @@ function browserMaxWidth(): number {
 
 const documentRoot = () => document.documentElement;
 
-export function RightPanelResizeHandle() {
+export function RightPanelResizeHandle(): React.JSX.Element {
   return (
     <WorkspaceResizeHandle
       edge="start"

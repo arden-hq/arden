@@ -2,7 +2,7 @@
 export default [
   {
     files: ["src/features/browser/components/BrowserPane.tsx"],
-    require: "NewExpression[callee.name='ResizeObserver']",
+    require: "CallExpression[callee.name='useResizeObserver']",
     message:
       "The pane re-places its page whenever its own box changes (ResizeObserver), not only on window resize."
   },

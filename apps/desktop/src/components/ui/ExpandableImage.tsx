@@ -5,7 +5,7 @@ export function ExpandableImage(props: {
   readonly src: string;
   readonly alt: string;
   readonly className?: string | undefined;
-}) {
+}): React.JSX.Element {
   return (
     <ImageGroup>
       <GroupedImage {...props} />

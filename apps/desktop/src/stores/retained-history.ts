@@ -1,7 +1,7 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary";
 import { historyCallResultEvent } from "@/stores/transcript-ui-event";
 import type { HistoryMessage, HistoryToolCall } from "@arden-hq/protocol/chat";
-import type { ToolResultEvent } from "@/stores/tool-result-extensions";
+import type { ToolResultEvent } from "@/stores/tool-result-event";
 import type { HistoryResponse } from "@/api/chat";
 
 export type RetainedHistoryMode = "prepend" | "append";
@@ -23,12 +23,12 @@ export function retainHistoryPage({
   sessionId,
   visit,
   page,
-  replace = false
+  replace
 }: {
   readonly sessionId: string;
   readonly visit: number;
   readonly page: RetainedHistoryPage;
-  readonly replace?: boolean;
+  readonly replace: boolean;
 }): void {
   if (replace || retained?.sessionId !== sessionId || retained.visit !== visit) {
     retained = { sessionId, visit, pages: [page] };
@@ -60,7 +60,7 @@ export function rebaseRetainedHistoryResults({
 }: {
   readonly sessionId: string;
   readonly visit: number;
-  readonly history?: HistoryResponse;
+  readonly history: HistoryResponse | null;
   readonly liveResults: readonly ToolResultEvent[];
 }): void {
   if (retained?.sessionId !== sessionId || retained.visit !== visit) return;
@@ -68,13 +68,13 @@ export function rebaseRetainedHistoryResults({
     readonly content: string;
   };
   const results = new Map<string, Result>();
-  const payload = (source: {
-    readonly content: string;
-    readonly data?: unknown;
-    readonly is_error?: boolean;
-    readonly retryable?: boolean | null;
-    readonly outcome?: HistoryToolCall["outcome"] | null;
-  }): Result => ({
+  const payload = (
+    source:
+      | Result
+      | (Pick<ToolResultEvent, "data" | "is_error" | "retryable" | "outcome"> & {
+          readonly content: string;
+        })
+  ): Result => ({
     content: source.content,
     ...(source.data === undefined ? {} : { data: source.data }),
     ...(source.is_error === undefined ? {} : { is_error: source.is_error }),
@@ -82,9 +82,7 @@ export function rebaseRetainedHistoryResults({
     ...(source.outcome == null ? {} : { outcome: source.outcome })
   });
   const messages =
-    history === undefined
-      ? []
-      : [...history.messages, ...(history.active_work_tail?.messages ?? [])];
+    history === null ? [] : [...history.messages, ...(history.active_work_tail?.messages ?? [])];
   const rows = new Map<string, Extract<HistoryMessage, { role: typeof ROLE.tool }>>();
   for (const message of messages) {
     if (message.role === ROLE.tool && message.tool_call_id !== undefined) {
@@ -95,7 +93,7 @@ export function rebaseRetainedHistoryResults({
   for (const message of messages) {
     for (const call of message.tool_calls ?? []) {
       if (call.execution === "provider") continue;
-      const event = historyCallResultEvent({ call, result: rows.get(call.id) });
+      const event = historyCallResultEvent({ call, result: rows.get(call.id) ?? null });
       if (event !== undefined)
         results.set(call.id, payload({ ...event, content: event.content ?? "" }));
     }

@@ -12,7 +12,7 @@ export function ClampedText({
   held?: HeldOpen;
   className?: string;
   children: ReactNode;
-}) {
+}): React.JSX.Element {
   const { clip, over, open, toggle } = useClampedText(lines, held);
   return (
     <>

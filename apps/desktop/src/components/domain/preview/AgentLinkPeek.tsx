@@ -25,7 +25,7 @@ import {
   X
 } from "@/components/icons";
 
-export function AgentLinkPeek({ session }: { session: SessionListItem }) {
+export function AgentLinkPeek({ session }: { session: SessionListItem }): React.JSX.Element {
   const sync = useSessionSync({ sessionId: session.session_id });
   const projection = useMemo(
     () =>
@@ -60,7 +60,9 @@ export function AgentLinkPeek({ session }: { session: SessionListItem }) {
       control: presentation.control,
       reading: selection !== undefined && selectReadingMessage(selection),
       work: call ? "tool" : "model",
-      call: call ?? null
+      call: call ?? null,
+      thinking: false,
+      answering: false
     }
   });
   const statusText = agentStatusText(status);

@@ -88,7 +88,7 @@ export function InboxPeek({
   onRetry: () => void;
   onDismiss?: (item: InboxItem) => Promise<void>;
   onDismissGroup?: (group: InboxGroup) => Promise<void>;
-}) {
+}): React.JSX.Element {
   const lookup = useInboxLookup();
 
   const stale = phase === "error";

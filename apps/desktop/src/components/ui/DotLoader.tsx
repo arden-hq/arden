@@ -30,7 +30,7 @@ export function DotLoader({
   paused?: boolean;
   phase?: number;
   className?: string;
-}) {
+}): React.JSX.Element {
   const strip = DOT_LOADER_STRIPS[variant];
   const style = withCssVars({
     "--dot-loader-size": `${size}px`,

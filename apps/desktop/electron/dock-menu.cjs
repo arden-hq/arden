@@ -2,6 +2,11 @@ const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
 const { fieldOf } = require("./unknown.cjs");
 const { clipLine, cutText } = require("./vendor/std.cjs");
 
+const path = require("node:path");
+
+const ICON_DIR = path.join(__dirname, "icons");
+const DOCK_ICON_PATH = path.join(ICON_DIR, "arden-dock-1024.png");
+const DARK_DOCK_ICON_PATH = path.join(ICON_DIR, "arden-dock-dark-1024.png");
 const MAX_CHATS = 5;
 const NAME_MAX = 40;
 const MAX_WIRE_CHATS = 50;
@@ -142,4 +147,21 @@ function createDockMenu({ dock, Menu, showMainWindow }) {
   };
 }
 
-module.exports = { createDockMenu };
+/** @param {{ app: import("electron").App, nativeTheme: import("electron").NativeTheme }} options */
+function createDockIcon({ app, nativeTheme }) {
+  function update() {
+    if (!app.dock) return;
+    app.dock.setIcon(nativeTheme.shouldUseDarkColors ? DARK_DOCK_ICON_PATH : DOCK_ICON_PATH);
+  }
+  return {
+    start() {
+      update();
+      nativeTheme.on("updated", update);
+    },
+    stop() {
+      nativeTheme.off("updated", update);
+    }
+  };
+}
+
+module.exports = { createDockIcon, createDockMenu };

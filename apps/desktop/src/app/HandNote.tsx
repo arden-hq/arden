@@ -1,8 +1,10 @@
+import { focusHolds } from "@/lib/dom/panelFocus";
+import { useFrameRetry } from "@/lib/react/useFrames";
 import { HandNoteHost, NoteCard, NoteContent } from "@/components/layout/FeedbackLayout";
 import { Button } from "@/components/ui/Button";
 import { ICON } from "@/lib/theme/icons";
 import { sleep } from "@arden-hq/std/sleep";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence } from "motion/react";
 import { useExitDeadline } from "@/lib/motion/presence";
 import { EXIT_FAST } from "@/lib/motion/tokens";
@@ -11,6 +13,8 @@ import { ArdenMark } from "@/components/brand/ArdenMark";
 import { NoteInput } from "@/components/ui/NoteField";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import { useLatest } from "@/lib/react/useLatest";
+import { usePollLoop } from "@/lib/react/usePollLoop";
+import { useTimeout } from "@/lib/react/useTimeout";
 import { useThemeEffect } from "@/hooks/useThemeEffect";
 import { useCornerProfileEffect } from "@/hooks/useCornerProfileEffect";
 import { cancelRun, getChatHistoryApi } from "@/api/chat";
@@ -18,6 +22,7 @@ import { archiveSessionApi, handCaptureApi, revertSessionApi } from "@/api/sessi
 import { captureOutcome, type CaptureForward } from "@/app/handNoteOutcome";
 import { useStore } from "@/stores";
 import { loadPrefs } from "@/stores/prefs";
+import { useSubscription } from "@/lib/react/useSubscription";
 
 type Capture = {
   captureId: string;
@@ -70,7 +75,7 @@ function parseCapture(value: unknown): Capture | "permission" | undefined {
   };
 }
 
-export function HandNote() {
+export function HandNote(): React.JSX.Element {
   useThemeEffect();
   useCornerProfileEffect();
   const bridge = handNoteBridge();
@@ -102,7 +107,7 @@ export function HandNote() {
     </AnimatePresence>
   );
 
-  useEffect(
+  useSubscription(
     () =>
       bridge.onPresent((value) => {
         const capture = parseCapture(value);
@@ -122,7 +127,7 @@ export function HandNote() {
     [bridge]
   );
 
-  useEffect(() => bridge.onCancel(() => close()), [bridge, close]);
+  useSubscription(() => bridge.onCancel(() => close()), [bridge, close]);
 
   const send = useCallback(
     async (capture: Capture, message: string) => {
@@ -167,98 +172,83 @@ export function HandNote() {
     [bridge]
   );
 
-  useEffect(() => {
-    if (note.kind !== "field" || !deadline) return;
-    const timer = setTimeout(
-      () => void send(note.capture, text),
-      Math.max(0, deadline.at - Date.now())
-    );
-    return () => clearTimeout(timer);
-  }, [note, deadline, send, text]);
+  const fieldCapture = note.kind === "field" ? note.capture : undefined;
+  useTimeout(
+    () => {
+      if (fieldCapture) void send(fieldCapture, text);
+    },
+    fieldCapture && deadline ? { at: deadline.at } : null
+  );
 
   // Keys into the field: the panel is key before Chromium's page is, so retry focus.
-  useEffect(() => {
-    if (note.kind !== "field") return;
-    let raf = 0;
-    let tries = 0;
-    const attempt = () => {
-      const el = inputRef.current;
-      if (el) {
-        window.focus();
-        el.focus();
-        if (document.hasFocus() && document.activeElement === el) return;
-      }
-      tries = tries + 1;
-      if (tries < 60) raf = requestAnimationFrame(attempt);
-    };
-    raf = requestAnimationFrame(attempt);
-    return () => cancelAnimationFrame(raf);
-  }, [note.kind]);
+  useFrameRetry(
+    () => inputRef.current !== null && focusHolds(inputRef.current, (el) => el.focus()),
+    note.kind === "field" ? 60 : null
+  );
 
-  useEffect(() => {
-    if (note.kind !== "looking") return;
-    const { capture, sessionId } = note;
-    const mine = generation.current;
-    const started = Date.now();
-    let stalledPolls = 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const stop = (line: string) => {
-      if (mine === generation.current)
-        setNote({
-          kind: "answered",
-          capture,
-          sessionId,
-          line,
-          forwarded: undefined,
-          stopped: true
-        });
-    };
-    const poll = async () => {
-      if (mine !== generation.current) return;
-      try {
-        const history = await getChatHistoryApi({ sessionId, limit: 20 });
-        const outcome = captureOutcome(history.messages, {
-          runOpen: history.runtime.active_run !== null,
-          approvals: history.runtime.pending_approvals.length
-        });
-        if (outcome.kind === "stalled") stalledPolls = stalledPolls + 1;
-        else stalledPolls = 0;
-        if (outcome.kind === "answered") {
-          if (mine === generation.current)
-            setNote({
-              kind: "answered",
-              capture,
-              sessionId,
-              line: outcome.line,
-              forwarded: outcome.forwarded,
-              stopped: false
-            });
-          return;
+  const looking = note.kind === "looking" ? note : undefined;
+  usePollLoop(
+    () => {
+      if (!looking) return () => null;
+      const { capture, sessionId } = looking;
+      const mine = generation.current;
+      const started = Date.now();
+      let stalledPolls = 0;
+      const stop = (line: string) => {
+        if (mine === generation.current)
+          setNote({
+            kind: "answered",
+            capture,
+            sessionId,
+            line,
+            forwarded: undefined,
+            stopped: true
+          });
+      };
+      return async () => {
+        if (mine !== generation.current) return null;
+        try {
+          const history = await getChatHistoryApi({ sessionId, limit: 20 });
+          const outcome = captureOutcome(history.messages, {
+            runOpen: history.runtime.active_run !== null,
+            approvals: history.runtime.pending_approvals.length
+          });
+          if (outcome.kind === "stalled") stalledPolls = stalledPolls + 1;
+          else stalledPolls = 0;
+          if (outcome.kind === "answered") {
+            if (mine === generation.current)
+              setNote({
+                kind: "answered",
+                capture,
+                sessionId,
+                line: outcome.line,
+                forwarded: outcome.forwarded,
+                stopped: false
+              });
+            return null;
+          }
+          if (outcome.kind === "waiting") {
+            stop("Arden asked before going on. Open the chat to answer.");
+            return null;
+          }
+          if (stalledPolls >= STALLED_POLLS) {
+            stop("Arden couldn’t finish this one. Open the chat to see why.");
+            return null;
+          }
+        } catch {}
+        if (Date.now() - started > POLL_LIMIT_MS) {
+          stop("Arden is still on it. Open the chat to follow.");
+          return null;
         }
-        if (outcome.kind === "waiting") {
-          stop("Arden asked before going on. Open the chat to answer.");
-          return;
-        }
-        if (stalledPolls >= STALLED_POLLS) {
-          stop("Arden couldn’t finish this one. Open the chat to see why.");
-          return;
-        }
-      } catch {}
-      if (Date.now() - started > POLL_LIMIT_MS) {
-        stop("Arden is still on it. Open the chat to follow.");
-        return;
-      }
-      timer = setTimeout(() => void poll(), POLL_MS);
-    };
-    timer = setTimeout(() => void poll(), POLL_MS);
-    return () => clearTimeout(timer);
-  }, [note]);
+        return POLL_MS;
+      };
+    },
+    { enabled: looking !== undefined, firstMs: POLL_MS, restartOn: [note] }
+  );
 
-  useEffect(() => {
-    if ((note.kind !== "answered" && note.kind !== "undone") || hovered) return;
-    const timer = setTimeout(close, note.kind === "answered" ? ANSWER_SHOWN_MS : UNDONE_SHOWN_MS);
-    return () => clearTimeout(timer);
-  }, [note.kind, hovered, close]);
+  const shownMs = note.kind === "answered" ? ANSWER_SHOWN_MS : UNDONE_SHOWN_MS;
+  const closing = (note.kind === "answered" || note.kind === "undone") && !hovered;
+  useTimeout(() => close(), closing ? shownMs : null, { restartOn: [note.kind] });
 
   const undo = async (
     capture: Capture,

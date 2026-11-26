@@ -1,3 +1,5 @@
+import { decodeJsonText } from "@/lib/data/jsonText";
+
 export interface VisualizationReference {
   readonly ref: string;
   readonly title: string;
@@ -17,7 +19,7 @@ const parseVisualizationReference = (line: string): VisualizationReference | nul
   const match = REFERENCE_LINE.exec(line);
   if (!match?.[1]) return null;
   try {
-    const value = JSON.parse(match[1]) as unknown;
+    const value = decodeJsonText(match[1]);
     if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
     const record = value as Record<string, unknown>;
     if (

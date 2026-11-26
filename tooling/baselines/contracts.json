@@ -40,7 +40,7 @@
     "src/features/settings/components/mcp/EventsSection.tsx": 1,
     "src/features/settings/components/SettingsModal.tsx": 1,
     "src/features/settings/components/SettingsPage.tsx": 1,
-    "src/features/settings/components/SkillsTab.tsx": 2,
+    "src/features/settings/components/SkillsTab.tsx": 1,
     "src/features/settings/components/UsageTab.tsx": 4,
     "src/features/work/components/TaskPeek.tsx": 1
   },
@@ -95,7 +95,6 @@
     "src/features/chat/terminal/ChatTerminalLayout.tsx": 1,
     "src/features/chat/terminal/TerminalDrawer.tsx": 2,
     "src/features/command-palette/components/Row.tsx": 1,
-    "src/features/feedback/FeedbackPanel.tsx": 1,
     "src/features/feedback/ProblemReport.tsx": 1,
     "src/features/inspect/components/TurnUsageSection.tsx": 1,
     "src/features/memory/components/MemoryDocumentTabs.tsx": 1,
@@ -107,8 +106,7 @@
     "src/features/settings/components/SettingsModal.tsx": 1,
     "src/features/spaces/components/SpaceActions.tsx": 1,
     "src/features/spaces/components/SpaceChatsList.tsx": 1,
-    "src/features/work/components/TaskAgentsChip.tsx": 1,
-    "src/features/work/components/TaskPeek.tsx": 2
+    "src/features/work/components/TaskAgentsChip.tsx": 1
   },
   "control-spacing": {},
   "hand-written-busy-error": {

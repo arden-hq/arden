@@ -55,7 +55,7 @@ const ICONS = {
   document: FileValidationIcon
 } satisfies Record<IconName, unknown>;
 
-export function Glyph({ name }: { name: IconName | undefined }) {
+export function Glyph({ name }: { name: IconName | undefined }): React.JSX.Element | null {
   return name === undefined ? null : <Icon icon={ICONS[name]} size={ICON.MD} />;
 }
 
@@ -80,7 +80,7 @@ export function BlockStack({
   readonly panel?: boolean;
   readonly nodes: readonly unknown[];
   readonly renderNode: ComponentRenderProps["renderNode"];
-}) {
+}): React.JSX.Element {
   const layout = stackAttributes({
     row: direction === "row",
     gap: ({ s: "sm", m: "md", l: "lg" } as const)[gap]
@@ -123,7 +123,7 @@ export function Choice({
   name: string;
   value: unknown;
   render: (current: string, pick: (v: string) => void, off: boolean) => ReactNode;
-}) {
+}): React.JSX.Element {
   const field = useStateField(name, value);
   const off = useControlsOff();
   return <>{render(String(field.value ?? ""), (v) => field.setValue(v), off)}</>;

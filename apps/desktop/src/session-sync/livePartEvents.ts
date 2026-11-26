@@ -1,5 +1,5 @@
 import type { ServerEvent } from "@arden-hq/protocol";
-import type { SessionLivePart } from "@/session-sync/document";
+import type { SessionLivePart } from "@/session-sync/documentTypes";
 import { activityItemsOf } from "@/stores/activity-item";
 import type { TranscriptProjectionTarget } from "@/stores/transcript-projection-types";
 
@@ -35,16 +35,16 @@ export function livePartEvents(
       const name = part.name ?? existing?.kind;
       if (name === undefined) return [];
       const start = part.startEvent;
-      const displayName = part.displayName ?? existing?.displayName;
-      const displayTitle = part.displayTitle ?? existing?.displayTitle;
-      const kind = part.semanticKind ?? existing?.semanticKind;
-      const presentation = start?.presentation ?? existing?.presentation;
-      const parentId = start?.parent_id ?? existing?.parentToolId;
-      const timestamp = start?.timestamp ?? existing?.startedAt;
+      const displayName = part.displayName ?? existing?.displayName ?? undefined;
+      const displayTitle = part.displayTitle ?? existing?.displayTitle ?? undefined;
+      const kind = part.semanticKind ?? existing?.semanticKind ?? undefined;
+      const presentation = start?.presentation ?? existing?.presentation ?? undefined;
+      const parentId = start?.parent_id ?? existing?.parentToolId ?? undefined;
+      const timestamp = start?.timestamp ?? existing?.startedAt ?? undefined;
       const seq = start?.seq;
-      const icon = start?.icon ?? existing?.icon;
-      const noun = start?.noun ?? existing?.noun;
-      const source = start?.source ?? existing?.source;
+      const icon = start?.icon ?? existing?.icon ?? undefined;
+      const noun = start?.noun ?? existing?.noun ?? undefined;
+      const source = start?.source ?? existing?.source ?? undefined;
       const events: ServerEvent[] = [
         {
           type: "TOOL_CALL_START",

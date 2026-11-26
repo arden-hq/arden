@@ -3,10 +3,11 @@ import {
   TOOL_DISPLAY_TITLE_ARGUMENT
 } from "@arden-hq/protocol/chat";
 import { toolDisplayTitle } from "@arden-hq/std/text";
+import { parseCallArgs } from "@arden-hq/protocol/views";
 
 export interface ProjectedToolCallArguments {
   args: string;
-  displayTitle?: string;
+  displayTitle: string | null;
 }
 
 const sanitizeToolDisplayTitle = (value: unknown): string | undefined =>
@@ -28,28 +29,18 @@ export function projectToolCallArguments(
 ): ProjectedToolCallArguments {
   const args = rawArgs ?? "";
   const metadataTitle = sanitizeToolDisplayTitle(rawDisplayTitle);
-  if (!mayCloseJsonContainer(args))
-    return { args, ...(metadataTitle ? { displayTitle: metadataTitle } : {}) };
-  try {
-    const parsed = JSON.parse(args || "{}");
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return { args, ...(metadataTitle ? { displayTitle: metadataTitle } : {}) };
-    }
-    if (!Object.hasOwn(parsed, TOOL_DISPLAY_TITLE_ARGUMENT)) {
-      return { args, ...(metadataTitle ? { displayTitle: metadataTitle } : {}) };
-    }
-
-    const record = parsed as Record<string, unknown>;
-    const rawTitle = record[TOOL_DISPLAY_TITLE_ARGUMENT];
-    const behaviorArgs = Object.fromEntries(
-      Object.entries(record).filter(([key]) => key !== TOOL_DISPLAY_TITLE_ARGUMENT)
-    );
-    const displayTitle = sanitizeToolDisplayTitle(rawTitle) ?? metadataTitle;
-    return {
-      args: JSON.stringify(behaviorArgs),
-      ...(displayTitle ? { displayTitle } : {})
-    };
-  } catch {
-    return { args, ...(metadataTitle ? { displayTitle: metadataTitle } : {}) };
+  if (!mayCloseJsonContainer(args)) return { args, displayTitle: metadataTitle || null };
+  const record = parseCallArgs(args);
+  if (!record || !Object.hasOwn(record, TOOL_DISPLAY_TITLE_ARGUMENT)) {
+    return { args, displayTitle: metadataTitle || null };
   }
+  const rawTitle = record[TOOL_DISPLAY_TITLE_ARGUMENT];
+  const behaviorArgs = Object.fromEntries(
+    Object.entries(record).filter(([key]) => key !== TOOL_DISPLAY_TITLE_ARGUMENT)
+  );
+  const displayTitle = sanitizeToolDisplayTitle(rawTitle) ?? metadataTitle;
+  return {
+    args: JSON.stringify(behaviorArgs),
+    displayTitle: displayTitle || null
+  };
 }

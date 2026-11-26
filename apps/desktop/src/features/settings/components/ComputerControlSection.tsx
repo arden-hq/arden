@@ -88,7 +88,7 @@ function setupParts(setup: ComputerSetup): {
   }
 }
 
-export function ComputerControlSection() {
+export function ComputerControlSection(): React.JSX.Element {
   const control = useComputerControl();
   const setup = usePolledRead({ read: readComputerSetup, running: setupRunning, everyMs: 1000 });
   const { busy: pending, error, run } = useMutationState();

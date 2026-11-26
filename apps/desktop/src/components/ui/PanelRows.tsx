@@ -15,7 +15,7 @@ export function PanelRow({
   label,
   children,
   ...rest
-}: ListRowProps & { editing?: boolean }) {
+}: ListRowProps & { editing?: boolean }): React.JSX.Element {
   const hasLead = lead != null && lead !== false && lead !== "";
   return (
     <LinkGlyphContext value={!hasLead}>
@@ -39,7 +39,7 @@ export function PanelRow({
 
 type MoreRowProps = { hidden: number; onShow: () => void };
 
-export function MoreRow(props: MoreRowProps) {
+export function MoreRow(props: MoreRowProps): React.JSX.Element {
   return (
     <PanelListFrame>
       <div className="panel-row-host">
@@ -94,7 +94,7 @@ export function PanelRows({
   end?: ReactNode;
   onShowAll?: (() => void) | undefined;
   full?: boolean;
-}) {
+}): React.JSX.Element {
   const scroller = useRef<HTMLUListElement>(null);
   useScrollFade(scroller, !full);
   const [unfolded, setUnfolded] = useState(false);

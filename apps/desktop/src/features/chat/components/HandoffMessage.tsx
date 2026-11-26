@@ -13,7 +13,7 @@ import { entryAnimation, useMessage } from "@/features/chat/lib/messageShared";
 
 const NO_NAMES: readonly string[] = [];
 
-export function HandoffMessage({ id }: { id: string }) {
+export function HandoffMessage({ id }: { id: string }): React.JSX.Element | null {
   const message = useMessage(id);
   const source = handoffSource(message);
   const content = message?.content ?? "";

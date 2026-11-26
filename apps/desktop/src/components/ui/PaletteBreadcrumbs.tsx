@@ -11,7 +11,7 @@ export function PaletteBreadcrumbs({
 }: {
   crumbs: readonly { id: string; label: string }[];
   onJump: (depth: number) => void;
-}) {
+}): React.JSX.Element | null {
   if (crumbs.length === 0) return null;
   return (
     <div className="palette-breadcrumbs">

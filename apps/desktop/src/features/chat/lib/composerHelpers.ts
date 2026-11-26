@@ -100,10 +100,16 @@ export async function fileToImageBlock(file: File): Promise<UiMessageImage> {
   return { mediaType, data };
 }
 
+export const MENTION_TRIGGER = { command: "/", entity: "@" } as const;
+
 export function mentionQueryAt(
   text: string,
   caret: number
-): { query: string; start: number; trigger: "/" | "@" } | null {
+): {
+  query: string;
+  start: number;
+  trigger: (typeof MENTION_TRIGGER)[keyof typeof MENTION_TRIGGER];
+} | null {
   const head = text.slice(0, caret);
   const at = Math.max(head.lastIndexOf("/"), head.lastIndexOf("@"));
   if (at === -1) return null;

@@ -31,6 +31,6 @@ export const LOCKED_ICON: Record<LockedCategory, ArdenIcon> = {
   delete_account: Trash2
 };
 
-export function RuleIcon({ icon: Icon }: { icon: ArdenIcon }) {
+export function RuleIcon({ icon: Icon }: { icon: ArdenIcon }): React.JSX.Element {
   return <Icon size={ICON.SM} aria-hidden />;
 }

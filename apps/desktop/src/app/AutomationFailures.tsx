@@ -4,7 +4,7 @@ import { useStore } from "@/stores";
 import { InboxUpdates, failuresOf } from "@/features/inbox";
 import { AutomationUpdates, automationUpdates } from "@/features/automations";
 
-export function AutomationFailures() {
+export function AutomationFailures(): React.JSX.Element | null {
   const automations = automationsRemote.useValue();
   const inbox = useStore((s) => s.inbox.view);
   const failed = useFailedAutomations();

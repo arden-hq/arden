@@ -1,7 +1,11 @@
-import { foregroundRunControl, type PrimaryRunControl } from "@/domain/run/liveStatus";
+import {
+  foregroundRunControl,
+  NO_CONTROL_SIGNALS,
+  type PrimaryRunControl
+} from "@/domain/run/liveStatus";
 import type { RuntimeRunStatus } from "@arden-hq/protocol";
 import { isRunTerminalEvent } from "@arden-hq/protocol/chat";
-import type { SessionDocumentSelection } from "@/session-sync/document";
+import type { SessionDocumentSelection } from "@/session-sync/documentTypes";
 
 export type AgentPeekStatus = RuntimeRunStatus | "waiting" | "unknown";
 
@@ -44,6 +48,7 @@ export function agentPeekState(
   }
   const label = connections.values().next().value;
   const control = foregroundRunControl({
+    ...NO_CONTROL_SIGNALS,
     approvalPending: approvals.size > 0,
     connectionLabel: label ?? null
   });

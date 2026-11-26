@@ -1,9 +1,11 @@
-import { useEffect, useRef } from "react";
+import { after } from "@/lib/dom/schedule";
+import { useRef } from "react";
 import { useMutationState } from "@/hooks/useMutationState";
 import { permissionsBridge } from "@/lib/desktop/bridge";
 import { Button } from "@/components/ui/Button";
 import { parseSystemPermissions } from "@/lib/desktop/systemPermissions";
 import { InlineError } from "@/components/ui/InlineError";
+import { useSubscription } from "@/lib/react/useSubscription";
 
 export function PermissionRecovery({
   onRetry,
@@ -11,10 +13,10 @@ export function PermissionRecovery({
 }: {
   onRetry: (signal?: AbortSignal) => Promise<void>;
   onDismiss: () => void;
-}) {
+}): React.JSX.Element {
   const { error, busy: opening, run, fail: setError } = useMutationState();
   const cancellation = useRef<AbortController | undefined>(undefined);
-  useEffect(() => {
+  useSubscription(() => {
     const bridge = permissionsBridge();
     if (!bridge) return;
     let running = false;
@@ -38,15 +40,15 @@ export function PermissionRecovery({
       } catch {}
     });
     window.addEventListener("focus", retry);
-    const timeout = window.setTimeout(() => {
+    const cancelLimit = after(120_000, () => {
       active = false;
       unsubscribe();
       window.removeEventListener("focus", retry);
-    }, 120_000);
+    });
     return () => {
       active = false;
       controller.abort();
-      window.clearTimeout(timeout);
+      cancelLimit();
       unsubscribe();
       window.removeEventListener("focus", retry);
     };

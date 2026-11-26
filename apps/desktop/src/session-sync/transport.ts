@@ -1,6 +1,6 @@
 import type { DesktopStreamFailure } from "@/lib/desktop/serviceLifecycle";
 import type { ServerEvent } from "@arden-hq/protocol";
-import type { SessionDocumentContent } from "@/session-sync/document";
+import type { SessionDocumentContent } from "@/session-sync/documentTypes";
 import { decodeSessionSyncProtocolFrame } from "@/session-sync/protocol";
 import { measurePhase } from "@/lib/dom/mainThreadPerformance";
 import {
@@ -12,8 +12,8 @@ import type { ChatOpenServerTiming } from "@arden-hq/protocol/chat-open-timing";
 import type {
   SessionSyncTransportAdapter,
   SessionSyncTransportOpenOptions
-} from "@/session-sync/runtime";
-import type { SessionSyncTransportFailure } from "@/session-sync/stateMachine";
+} from "@/session-sync/runtimeTypes";
+import type { SessionSyncTransportFailure } from "@/session-sync/stateMachineTypes";
 import { toError } from "@arden-hq/std/errors";
 
 interface DesktopSessionSyncPayload {

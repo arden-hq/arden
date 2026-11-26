@@ -3,7 +3,7 @@ import { continueRunInChat } from "@/actions/sessions";
 import { Button } from "@/components/ui/Button";
 import { InlineError } from "@/components/ui/InlineError";
 
-export function RunCopyBar({ sessionId }: { sessionId: string }) {
+export function RunCopyBar({ sessionId }: { sessionId: string }): React.JSX.Element {
   const [state, setState] = useState<"idle" | "continuing" | "failed">("idle");
   const continueIt = () => {
     setState("continuing");

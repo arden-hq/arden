@@ -13,7 +13,7 @@ import {
   permanentlyDeleteArchivedSessions,
   restoreArchivedSession,
   restoreArchivedSessions
-} from "@/actions/sessions";
+} from "@/actions/session-archive";
 import { restoreArchivedSpace, restoreArchivedSpaces } from "@/actions/spaces/effects";
 import type { ArchivedSession } from "@/api/sessions";
 import type { Space } from "@/api/types";
@@ -108,7 +108,7 @@ const matching = (entries: ArchiveEntry[] | null, query: string): ArchiveEntry[]
 
 const readArchive = () => Promise.all([fetchArchivedSessions(), fetchArchivedSpaces()]);
 
-export function ArchiveTab() {
+export function ArchiveTab(): React.JSX.Element {
   const connected = useStore((s) => s.connected);
   const chats = archivedSessionsRemote.useValue();
   const spaces = archivedSpacesRemote.useValue();

@@ -44,7 +44,7 @@ import { RailList } from "@/components/layout/RailList";
 import { ROW_REACH } from "@/components/ui/ListRow";
 import { CORNER } from "@/components/layout/corners";
 
-export function SpacesPlace() {
+export function SpacesPlace(): React.JSX.Element {
   const settledSessionId = useStore((s) => s.currentSessionId);
   const pendingSessionId = useStore((s) => s.pendingSessionId);
   const sessions = useStore((s) => s.sessions);

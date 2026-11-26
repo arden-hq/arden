@@ -1,12 +1,17 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { warmMarks, type SpaceMarkState } from "@/components/domain/space-mark/causticRenderer";
 import { SpaceLooks, SpaceStates } from "@/components/domain/space-mark/spaceStates";
 import { sameLook, spaceLooksOf } from "@/components/domain/space-mark/spaceLook";
 import { useSpaces } from "@/features/sessions";
+import { useOnMount } from "@/lib/react/useOnMount";
 
-export function SpaceStatesProvider({ children }: { readonly children: ReactNode }) {
+export function SpaceStatesProvider({
+  children
+}: {
+  readonly children: ReactNode;
+}): React.JSX.Element {
   const spaces = useSpaces();
-  useEffect(warmMarks, []);
+  useOnMount(warmMarks);
   const states = useSettledMap(
     useMemo(() => new Map(spaces.map((space) => [space.space.key, space.state])), [spaces]),
     sameState

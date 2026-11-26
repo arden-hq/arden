@@ -20,7 +20,7 @@ export function SiteSecretCard({
   secret: SiteSecretApproval;
   live: boolean;
   onDismissWith: (reason: "approve" | "reject", run: () => void | Promise<void>) => void;
-}) {
+}): React.JSX.Element {
   const [value, setValue] = useState("");
   const [userName, setUserName] = useState("");
   const { busy, error, run } = useMutationState();

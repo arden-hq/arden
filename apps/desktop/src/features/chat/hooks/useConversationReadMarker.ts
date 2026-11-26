@@ -1,7 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { sessionById } from "@/stores/session-sets";
 import { markConversationRead } from "@/actions/read-state";
 import { useStore } from "@/stores";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 
 function markIfVisible(sessionId: string | null): void {
   if (!sessionId || document.visibilityState !== "visible" || !document.hasFocus()) return;
@@ -15,18 +17,12 @@ export function useConversationReadMarker(sessionId: string | null, completionKe
   const previousUnread = useRef({ sessionId, value: hasUnread });
   const previousCompletion = useRef({ sessionId, key: completionKey });
 
-  useEffect(() => {
-    const mark = () => markIfVisible(sessionId);
-    mark();
-    window.addEventListener("focus", mark);
-    document.addEventListener("visibilitychange", mark);
-    return () => {
-      window.removeEventListener("focus", mark);
-      document.removeEventListener("visibilitychange", mark);
-    };
-  }, [sessionId]);
+  useAsyncWork(() => markIfVisible(sessionId), [sessionId]);
+  const mark = () => markIfVisible(sessionId);
+  useEventListener(window, "focus", mark);
+  useEventListener(document, "visibilitychange", mark);
 
-  useEffect(() => {
+  useAsyncWork(() => {
     const previous = previousUnread.current;
     previousUnread.current = { sessionId, value: hasUnread };
     if (previous.sessionId === sessionId && !previous.value && hasUnread) {
@@ -34,7 +30,7 @@ export function useConversationReadMarker(sessionId: string | null, completionKe
     }
   }, [hasUnread, sessionId]);
 
-  useEffect(() => {
+  useAsyncWork(() => {
     const previous = previousCompletion.current;
     previousCompletion.current = { sessionId, key: completionKey };
     if (

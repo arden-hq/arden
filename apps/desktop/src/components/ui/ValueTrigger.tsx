@@ -14,7 +14,7 @@ export function ValueTrigger({
   open: boolean;
   disabled?: boolean;
   onOpen: (event: MouseEvent<HTMLButtonElement>) => void;
-}) {
+}): React.JSX.Element {
   return (
     <Button
       size="2xs"

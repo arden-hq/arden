@@ -12,7 +12,7 @@ import { Disclosure } from "@/components/ui/Disclosure";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Fact, FactList } from "@/components/ui/FactList";
 import { CodeWell } from "@/components/ui/CodeWell";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { InlineError } from "@/components/ui/InlineError";
 import type { RunEvent } from "@arden-hq/protocol/runs";
 import { fetchRunEvents } from "@/api/runs";
@@ -23,12 +23,14 @@ import { runEventRows } from "@/features/inspect/lib/runEvents";
 import { turnUsage, type TurnCall, type TurnUsage } from "@/features/inspect/lib/turnUsage";
 import { formatDurationFine } from "@arden-hq/std/time";
 import { useCachedRead } from "@/hooks/useCachedRead";
+import { useThrottledRun } from "@/lib/react/useTimeout";
 import { useMutationState } from "@/hooks/useMutationState";
 import { compactCount } from "@arden-hq/std/count";
 import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores";
 import type { DeveloperView } from "@/features/inspect/lib/developer";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { useOnMount } from "@/lib/react/useOnMount";
 
 const RUN_LIMIT = 10;
 const LIVE_GAP_MS = 2000;
@@ -41,7 +43,7 @@ export function TurnUsageSection({
   active: boolean;
   view: DeveloperView;
   controls: ReactNode;
-}) {
+}): React.JSX.Element {
   const sessionId = useStore((state) => state.currentSessionId);
   const running = useStore((state) => state.running);
   const usage = useStore((state) => state.usage);
@@ -118,21 +120,16 @@ export function TurnUsageSection({
 
 function useThrottledTick(value: unknown, gapMs: number): number {
   const [tick, setTick] = useState(0);
-  const lastTick = useRef(0);
-  const previous = useRef(value);
-  useEffect(() => {
-    const prior = previous.current;
-    previous.current = value;
-    if (value === undefined || prior === undefined || prior === value) return;
-    const timer = window.setTimeout(
-      () => {
-        lastTick.current = Date.now();
-        setTick((current) => current + 1);
-      },
-      Math.max(0, lastTick.current + gapMs - Date.now())
-    );
-    return () => window.clearTimeout(timer);
-  }, [value, gapMs]);
+  const [seen, setSeen] = useState<{ value: unknown; armed: number | null }>({
+    value,
+    armed: null
+  });
+  if (seen.value !== value) {
+    const carried = seen.value === undefined || value === undefined;
+    setSeen({ value, armed: carried ? null : (seen.armed ?? 0) + 1 });
+  }
+  const gap = seen.armed === null ? null : gapMs;
+  useThrottledRun(() => setTick((current) => current + 1), gap, [seen.armed]);
   return tick;
 }
 
@@ -300,7 +297,7 @@ function RunEvents({ runId, startedAt }: { runId: string; startedAt: string }) {
   const { busy: loadingMore, error: moreError } = more;
   const [expanded, setExpanded] = useState<number>();
   const flight = useRef<AbortController | null>(null);
-  useEffect(() => () => flight.current?.abort(), []);
+  useOnMount(() => () => flight.current?.abort());
 
   const page = first.value;
   const pages: EventPages | undefined =

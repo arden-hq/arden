@@ -20,7 +20,7 @@ export function ServiceSwitch<S extends string>({
   labels: Record<S, string>;
   value: S;
   onChange: (service: S) => void;
-}) {
+}): React.JSX.Element {
   return (
     <LabeledField label="Service">
       <Tabs
@@ -61,7 +61,7 @@ export function KeyField({
   /** The form opens on this field. */
   autoFocus?: boolean;
   onChange: (key: string) => void;
-}) {
+}): React.JSX.Element {
   return (
     <Input
       label="Key"
@@ -81,7 +81,7 @@ function keyPlaceholder({ keeps, optional }: { keeps: boolean; optional: boolean
 }
 
 /** A form's one line about its check: what is missing, "Checking…", or the result. */
-export function CheckLine({ words }: { words: CheckWords | undefined }) {
+export function CheckLine({ words }: { words: CheckWords | undefined }): React.JSX.Element {
   return (
     <div className="model-check-line">
       <BlurSwap swapKey={words === undefined ? "" : `${words.tone}${words.text}`}>

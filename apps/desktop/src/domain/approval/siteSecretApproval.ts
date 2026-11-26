@@ -5,7 +5,7 @@ export interface SiteSecretApproval {
   readonly origin: string;
   readonly host: string;
   readonly name: string;
-  readonly purpose: string | undefined;
+  readonly purpose: string | null;
 }
 
 export function readSiteSecretApproval(
@@ -19,5 +19,5 @@ export function readSiteSecretApproval(
   if (origin === undefined || name === undefined || !URL.canParse(origin)) return null;
   const url = new URL(origin);
   if ((url.protocol !== "https:" && url.protocol !== "http:") || url.origin !== origin) return null;
-  return { origin, host: url.host, name, purpose: field("For") };
+  return { origin, host: url.host, name, purpose: field("For") ?? null };
 }

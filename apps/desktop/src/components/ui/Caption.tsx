@@ -11,7 +11,7 @@ export function Caption({
   tone?: "faint" | "muted";
   as?: "h3" | "div";
   className?: string;
-}) {
+}): React.JSX.Element {
   return (
     <Tag
       className={clsx(

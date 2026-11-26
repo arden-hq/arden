@@ -19,6 +19,8 @@ const MAX_HEIGHT = 360;
 const QUALITY = 50;
 const KEEPALIVE = { format: "jpeg", quality: 10, maxWidth: 64, maxHeight: 36, everyNthFrame: 60 };
 
+const CAST_MODE = Object.freeze({ card: "card", keepalive: "keepalive", none: "none" });
+
 /**
  * @typedef {"card" | "keepalive" | "none"} CastMode
  */
@@ -34,10 +36,10 @@ const KEEPALIVE = { format: "jpeg", quality: 10, maxWidth: 64, maxHeight: 36, ev
  * @returns {CastMode}
  */
 function castMode({ hasPage, presented, isPreviewTab, agentActive, visibleInPane }) {
-  if (!hasPage) return "none";
-  if (presented && isPreviewTab) return "card";
-  if (agentActive && (!presented || !visibleInPane)) return "keepalive";
-  return "none";
+  if (!hasPage) return CAST_MODE.none;
+  if (presented && isPreviewTab) return CAST_MODE.card;
+  if (agentActive && (!presented || !visibleInPane)) return CAST_MODE.keepalive;
+  return CAST_MODE.none;
 }
 
 /**
@@ -155,4 +157,4 @@ function createScreencast({ onFrame }) {
   return { start, stop, mode };
 }
 
-module.exports = { createScreencast, castMode };
+module.exports = { CAST_MODE, createScreencast, castMode };

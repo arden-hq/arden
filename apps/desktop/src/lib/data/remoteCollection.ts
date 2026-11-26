@@ -1,5 +1,6 @@
 import { useInitialRead } from "@/lib/data/useInitialRead";
-import { useCallback, useEffect } from "react";
+import { useCallback } from "react";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { TrailingReads } from "@/lib/data/trailingRead";
 import { moduleState } from "@/lib/data/moduleState";
@@ -142,7 +143,7 @@ export function createRemoteCollection<R, V>(
       [request]
     );
     const initialRead = useInitialRead(key, visit ? readVisit : undefined);
-    useEffect(() => {
+    useAsyncWork(() => {
       if (request === null) return;
       const held = get(spec.keyOf(request));
       if (!visit && (!held || (stale?.(held) ?? false))) void refresh(request);

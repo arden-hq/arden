@@ -29,7 +29,7 @@ interface DialogProps {
 }
 
 /** Settings → Vault → Passwords → Add: Site, User name and Password, with the eye. */
-export function AddPasswordDialog({ open, onClose, onChanged }: DialogProps) {
+export function AddPasswordDialog({ open, onClose, onChanged }: DialogProps): React.JSX.Element {
   const formId = useId();
   const [form, setForm] = useState<AddForm>({ site: "", userName: "", password: "" });
   const [siteTouched, setSiteTouched] = useState(false);
@@ -137,7 +137,7 @@ export function EditPasswordDialog({
   saved,
   onClose,
   onChanged
-}: DialogProps & { saved: SavedSiteSecret }) {
+}: DialogProps & { saved: SavedSiteSecret }): React.JSX.Element {
   const formId = useId();
   const site = siteLabel(saved.origin);
   const name = secretNameShown(saved);

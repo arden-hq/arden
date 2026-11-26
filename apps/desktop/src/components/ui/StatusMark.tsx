@@ -29,7 +29,7 @@ interface GlyphProps {
 
 type StatusMarkProps = DotProps | WordProps | GlyphProps;
 
-export function StatusMark(props: StatusMarkProps) {
+export function StatusMark(props: StatusMarkProps): React.JSX.Element {
   const tone = props.tone ?? "neutral";
   if (props.kind === "dot") {
     return (

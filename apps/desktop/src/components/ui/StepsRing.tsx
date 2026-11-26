@@ -1,4 +1,4 @@
-export function StepsRing({ done, total }: { done: number; total: number }) {
+export function StepsRing({ done, total }: { done: number; total: number }): React.JSX.Element {
   const circumference = 2 * Math.PI * 5.5;
   const fraction = total > 0 ? done / total : 0;
   return (

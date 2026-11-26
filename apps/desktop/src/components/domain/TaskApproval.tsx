@@ -24,7 +24,13 @@ import { closeTaskPeek } from "@/stores/tasks";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { InlineError } from "@/components/ui/InlineError";
 
-export function TaskApproval({ approval, mutable }: { approval: RunApproval; mutable: boolean }) {
+export function TaskApproval({
+  approval,
+  mutable
+}: {
+  approval: RunApproval;
+  mutable: boolean;
+}): React.JSX.Element {
   const { error, fail: setError } = useMutationState();
   const toolLabel = useToolTitle(approval.tool_name);
   const resolve = (item: RunApproval, decision: RunApprovalDecision) =>
@@ -61,7 +67,7 @@ export function TaskApproval({ approval, mutable }: { approval: RunApproval; mut
   const what = approvalHeadline({
     verifiesOutcome: approval.kind === "tool_outcome",
     fileChange: null,
-    title: approval.presentation?.title ?? approval.preview ?? approval.description ?? undefined,
+    title: approval.presentation?.title ?? approval.preview ?? approval.description ?? null,
     toolLabel
   });
   const body = approval.presentation?.body?.text ?? null;

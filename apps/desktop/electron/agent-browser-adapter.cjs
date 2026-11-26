@@ -4,14 +4,14 @@ const os = require("node:os");
 const path = require("node:path");
 const { promisify } = require("node:util");
 const { createCdpBridge } = require("./browser-cdp-bridge.cjs");
-const { fieldOf, isRecord } = require("./unknown.cjs");
+const { fieldOf, isRecord, parseJsonText } = require("./unknown.cjs");
 const { cutText, sleep } = require("./vendor/std.cjs");
 
 /**
  * @typedef {Pick<InstanceType<typeof import("./browser-manager.cjs").BrowserManager>,
  *   "requireTab" | "acquireAgentActivity" | "reportAgentPointer">} AdapterBrowserManager
  */
-/** @typedef {import("./browser-manager.cjs").BrowserTab} BrowserTab */
+/** @typedef {import("./browser-tab.cjs").BrowserTab} BrowserTab */
 /**
  * @typedef {(file: string, args: string[], options: { signal: AbortSignal, timeout: number, maxBuffer: number, env: NodeJS.ProcessEnv })
  *   => Promise<{ stdout: string, stderr: string }>} ExecFile
@@ -320,7 +320,7 @@ class AgentBrowserAdapter {
         const body = stdout.trim();
         if (!body) throw new Error(stderr.trim() || "agent-browser returned no result");
         try {
-          return JSON.parse(body);
+          return /** @type {Record<string, unknown>} */ (parseJsonText(body));
         } catch {
           throw new Error("agent-browser returned invalid JSON");
         }

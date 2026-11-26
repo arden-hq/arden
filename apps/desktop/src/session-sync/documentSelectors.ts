@@ -1,5 +1,8 @@
-import type { SessionDocument } from "@/session-sync/stateMachine";
-import type { SessionDocumentContent, SessionDocumentSelection } from "@/session-sync/document";
+import type { SessionDocument } from "@/session-sync/stateMachineTypes";
+import type {
+  SessionDocumentContent,
+  SessionDocumentSelection
+} from "@/session-sync/documentTypes";
 
 export function selectSessionDocument(
   document: SessionDocument<SessionDocumentContent>

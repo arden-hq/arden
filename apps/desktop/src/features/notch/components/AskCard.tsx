@@ -41,7 +41,7 @@ export function AskCard({
   readonly shown: NotchAsk;
   readonly onSettled: (sent: boolean) => void;
   readonly onTyping: (on: boolean) => void;
-}) {
+}): React.JSX.Element {
   const answering = useMutationState();
   const [picked, setPicked] = useState<readonly string[]>([]);
   // Sent: the card is on its way out and takes no second answer.

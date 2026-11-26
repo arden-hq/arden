@@ -3,6 +3,7 @@ import { retryableStatus } from "@arden-hq/std/retry";
 import type { DaemonEvents } from "@/api/daemonEvents";
 import { decodeAutomationEvent, type AutomationEvent } from "@/api/automationEvents";
 import { RecoveryDeadline, recoveryRetryDelay } from "@/lib/data/recoveryPolicy";
+import { after, type Cancel } from "@/lib/dom/schedule";
 import {
   openStreamsMayContinue,
   serviceLifecycle,
@@ -17,8 +18,8 @@ type DesktopAutomationEventsBridge = Pick<
   "connectAutomation" | "disconnect" | "onData"
 >;
 interface Timers {
-  readonly schedule: (options: { delayMs: number; onFire: () => void }) => number;
-  readonly cancel: (options: { timer: number }) => void;
+  readonly schedule: (options: { delayMs: number; onFire: () => void }) => Cancel;
+  readonly cancel: (options: { timer: Cancel }) => void;
 }
 export interface DesktopAutomationEventStreamLoopOptions {
   readonly desktopEvents: DesktopAutomationEventsBridge;
@@ -37,8 +38,8 @@ export interface DesktopAutomationEventStreamLoopOptions {
   readonly now?: () => number;
 }
 const timersDefault: Timers = {
-  schedule: ({ delayMs, onFire }) => window.setTimeout(onFire, delayMs),
-  cancel: ({ timer }) => window.clearTimeout(timer)
+  schedule: ({ delayMs, onFire }) => after(delayMs, onFire),
+  cancel: ({ timer }) => timer()
 };
 
 export async function runDesktopAutomationEventStreamLoop({
@@ -54,7 +55,7 @@ export async function runDesktopAutomationEventStreamLoop({
   timers = timersDefault,
   now = () => performance.now()
 }: DesktopAutomationEventStreamLoopOptions): Promise<void> {
-  let budget: RecoveryDeadline<number> | undefined;
+  let budget: RecoveryDeadline<Cancel> | undefined;
   let episode = new AbortController();
   let expired = false;
   let attempt = 0;
@@ -254,7 +255,7 @@ function connectOnce({
     let connecting = false;
     let buffered: AutomationEvent[] = [];
     let early: Parameters<Parameters<DesktopAutomationEventsBridge["onData"]>[0]>[0][] = [];
-    let watchdog: number | undefined;
+    let watchdog: Cancel | undefined;
     let unsubscribe = (): void => {};
     const finish = (failure?: DesktopStreamFailure): void => {
       if (closed) return;

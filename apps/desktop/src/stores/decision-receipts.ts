@@ -1,14 +1,14 @@
 import type { ServerEvent } from "@arden-hq/protocol";
 import type { SessionRuntimeSnapshot } from "@arden-hq/protocol/chat";
 import { approvalFromSnapshot } from "@/domain/approval/approvalSnapshot";
-import type { ApprovalState, PendingConnection } from "@/stores/types";
+import type { ApprovalState, PendingConnection } from "@/stores/activity-types";
 
 export type DecisionAddress =
   | {
       readonly kind: "approval";
       readonly runId: string;
       readonly toolId: string;
-      readonly askedAt?: string;
+      readonly askedAt: string | null;
     }
   | {
       readonly kind: "connection";
@@ -34,16 +34,23 @@ export async function withDecision<T>(
   }
 }
 
+export const RECEIPT_STATE = {
+  answering: "answering",
+  answered: "answered",
+  reading: "reading"
+} as const;
+export const ADDRESS_KIND = { approval: "approval", connection: "connection" } as const;
+
 export interface DecisionAttempt {
   readonly address: DecisionAddress;
-  readonly sessionId: string | undefined;
+  readonly sessionId: string | null;
   readonly attempt: string;
 }
 
 export interface DecisionReceipt {
   readonly address: DecisionAddress;
-  readonly sessionId: string | undefined;
-  readonly attempt: string | undefined;
+  readonly sessionId: string | null;
+  readonly attempt: string | null;
   readonly state: "answering" | "answered" | "reading";
 }
 
@@ -57,22 +64,20 @@ export type FreshRead = Pick<FreshAsks, "pendingApprovals" | "pendingConnections
 
 export interface DecisionRead {
   readonly read: string;
-  readonly projection: string | undefined;
+  readonly projection: string | null;
   readonly calls: readonly DecisionAddress[];
 }
 
-export function approvalAddress(approval: {
-  readonly runId?: string | undefined;
-  readonly toolId: string;
-  readonly askedAt?: string | undefined;
-}): DecisionAddress | undefined {
-  return approval.runId === undefined
+export function approvalAddress(
+  approval: Pick<ApprovalState, "runId" | "toolId" | "askedAt">
+): DecisionAddress | undefined {
+  return approval.runId === null
     ? undefined
     : {
         kind: "approval",
         runId: approval.runId,
         toolId: approval.toolId,
-        ...(approval.askedAt === undefined ? {} : { askedAt: approval.askedAt })
+        askedAt: approval.askedAt ?? null
       };
 }
 
@@ -92,7 +97,11 @@ export function connectionAddress(connection: {
 export function liveAskOf(event: ServerEvent): DecisionAddress | undefined {
   if (event.replay === true) return undefined;
   if (event.type === "approval_needed")
-    return approvalAddress({ runId: event.run_id ?? undefined, toolId: event.tool_id });
+    return approvalAddress({
+      runId: event.run_id ?? null,
+      toolId: event.tool_id,
+      askedAt: null
+    });
   if (event.type === "connection_needed")
     return connectionAddress({
       runId: event.run_id,
@@ -107,7 +116,7 @@ export function sameDecision(a: DecisionAddress, b: DecisionAddress): boolean {
     return (
       a.runId === b.runId &&
       a.toolId === b.toolId &&
-      (a.askedAt === undefined || b.askedAt === undefined || a.askedAt === b.askedAt)
+      (a.askedAt === null || b.askedAt === null || a.askedAt === b.askedAt)
     );
   if (a.kind === "connection" && b.kind === "connection")
     return a.runId === b.runId && a.toolId === b.toolId && a.connectionId === b.connectionId;

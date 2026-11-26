@@ -49,7 +49,7 @@ export function Disclosure({
   bodyClassName?: string;
   ref?: Ref<HTMLDivElement> | undefined;
   children: ReactNode;
-}) {
+}): React.JSX.Element {
   const [ownOpen, setOwnOpen] = useState(defaultOpen);
   const bodyId = useId();
   const open = openProp ?? ownOpen;

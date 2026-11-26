@@ -1,7 +1,9 @@
 import { EmptyMessage } from "@/components/layout/EmptyMessage";
 import { useMutationState } from "@/hooks/useMutationState";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMirror } from "@/lib/react/useMirror";
+import { useSubscription } from "@/lib/react/useSubscription";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useViewStore } from "@/stores/view";
 import { automationsRemote } from "@/stores/server-lists";
 import { ArrowLeft02, TimeSchedule } from "@/components/icons";
@@ -17,10 +19,9 @@ import {
 } from "@/actions/automations";
 import { listAutomationRunsApi } from "@/api/automations";
 import { isApiStatus } from "@/api/core";
-import { SkippedRunPeekBody } from "@/features/automations/components/SkippedRunPeek";
 import { runStampParts } from "@/features/automations/components/runStampParts";
 import { cancelRun } from "@/api/chat";
-import { goBack, navigateToDestination } from "@/actions/navigation";
+import { goBack } from "@/actions/navigation";
 import { setNavigationGuard } from "@/lib/navigation/navigationGuard";
 import { switchSession } from "@/actions/sessions";
 import type { Automation, AutomationRun } from "@/api/types";
@@ -30,26 +31,25 @@ import { groupAutomations } from "@/features/automations/components/automationGr
 import { AutomationsPlaceHead } from "@/features/automations/components/AutomationsPlaceHead";
 import { AutomationDetail } from "@/features/automations/components/AutomationDetail";
 import type { DetailSeed } from "@/features/automations/hooks/useAutomationForm";
+import {
+  AutomationRunPeek,
+  type RunPeek
+} from "@/features/automations/components/AutomationRunPeek";
 import { AutomationsHome } from "@/features/automations/components/AutomationsHome";
 import { NewAutomationMenu } from "@/features/automations/components/NewAutomationMenu";
 import { AutomationDeleteDialog } from "@/features/automations/components/AutomationDeleteDialog";
 import { Button } from "@/components/ui/Button";
-import { Markdown } from "@/components/ui/Markdown";
 import { TabPanels } from "@/components/ui/TabPanels";
-import { WikiLinks } from "@/components/domain/WikiLinks";
 import { SidebarPlacePortal } from "@/components/workspace/SidebarPlaceSlot";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { WorkspaceResizeHandle } from "@/components/workspace/WorkspaceResizeHandle";
-import { localWidth } from "@/hooks/useDragWidth";
 import { useLatest } from "@/lib/react/useLatest";
-import { useRetainedWhile } from "@/hooks/useRetainedWhile";
-import { PeekSurface } from "@/components/workspace/PeekSurface";
 import { ICON } from "@/lib/theme/icons";
 import "./automations-workspace.css";
 import { showToast } from "@/lib/toast/toast";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import { ROW_REACH } from "@/components/ui/ListRow";
+import { useOnMount } from "@/lib/react/useOnMount";
 
 type Draft = { key: number; preset: CreateAutomationInput | null };
 
@@ -65,8 +65,6 @@ type Intent =
   // Navigation that started outside this route (⌘[, Escape, the shell's back
   // control) and was held by the unsaved-draft guard. Confirming replays it.
   | { kind: "leave"; resume: () => void };
-
-type RunPeek = { run: AutomationRun; runTitle: string };
 
 const RUNS_READ = 50;
 
@@ -86,86 +84,11 @@ function reportAutomationActionFailure(
   });
 }
 
-const RESULT_PEEK_WIDTH = localWidth("arden.desktop.automations.resultPeekWidth", 420);
-const documentRoot = () => document.documentElement;
-
-function AutomationRunPeek({
-  view,
-  latestRuns,
-  onRunWithEvent,
-  onOpenRun,
-  onOpenChat,
-  onClose
+export function AutomationsModal({
+  failures
 }: {
-  view: RunPeek | null;
-  latestRuns: readonly AutomationRun[] | null;
-  onRunWithEvent: (run: AutomationRun) => Promise<void>;
-  onOpenRun: (taskId: string, runId: number) => void;
-  onOpenChat: (sessionId: string) => void;
-  onClose: () => void;
-}) {
-  const visibleView = useRetainedWhile(view !== null, view);
-  if (!visibleView) return null;
-  const fresh = latestRuns?.find((run) => run.id === visibleView.run.id);
-  const run = fresh?.skipped?.ran ? fresh : visibleView.run;
-  const skip = run.skipped;
-  const title = `${skip === null ? "" : "Skipped, "}${visibleView.runTitle}`;
-
-  const content =
-    run.status === "failed"
-      ? `## Run failed\n\n${run.error ?? "No error was recorded."}`
-      : (run.result ?? "_This run completed without output._");
-
-  return (
-    <PeekSurface
-      open={view != null}
-      className="automation-result-peek"
-      flow="grid"
-      ariaLabel="Run result"
-      onClose={onClose}
-      layer="automation-result-peek"
-      closeOnOutsidePointerDown
-      outsidePointerDownIgnoreSelector=".surface-popover, [data-run-peek-owner]"
-    >
-      {/* Run output is whatever the automation produced — wide tables of
-       * archived sessions, diffs, logs. A fixed width truncated them with
-       * nowhere to go, so the pane drags like the memory context pane. */}
-      <WorkspaceResizeHandle
-        target={documentRoot}
-        cssVar="--automation-result-peek-w"
-        store={RESULT_PEEK_WIDTH}
-        min={320}
-        max={900}
-        edge="start"
-        label="Resize run result"
-        className="max-[900px]:hidden"
-      />
-      <SurfaceHead
-        title={title}
-        titleText={`${skip === null ? "" : "Skipped, "}${visibleView.runTitle}`}
-        onClose={onClose}
-        closeLabel="Close run result"
-      />
-      <SurfaceBody kind="peek">
-        {skip === null ? (
-          <WikiLinks>
-            <Markdown content={content} />
-          </WikiLinks>
-        ) : (
-          <SkippedRunPeekBody
-            skip={skip}
-            onRunWithEvent={() => onRunWithEvent(run)}
-            onOpenRun={(runId) => onOpenRun(run.task_id, runId)}
-            onOpenChat={onOpenChat}
-            onOpenPage={(path) => void navigateToDestination({ kind: "memory", path })}
-          />
-        )}
-      </SurfaceBody>
-    </PeekSurface>
-  );
-}
-
-export function AutomationsModal({ failures }: { readonly failures: ReactNode }) {
+  readonly failures: ReactNode;
+}): React.JSX.Element {
   return <AutomationsWorkspace failures={failures} />;
 }
 
@@ -285,12 +208,15 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
   );
 
   const setPanelCurrent = useStore((state) => state.setPanelCurrent);
-  useEffect(() => {
-    if (draft) return;
-    setPanelCurrent("automations", selectedId);
-  }, [draft, selectedId, setPanelCurrent]);
+  useMirror(
+    selectedId,
+    (id) => {
+      if (!draft) setPanelCurrent("automations", id);
+    },
+    { restartOn: [draft, setPanelCurrent] }
+  );
 
-  useEffect(() => {
+  useSubscription(() => {
     setNavigationGuard((resume) => {
       if (!detailDirtyRef.current) return true;
       setPendingIntent({ kind: "leave", resume });
@@ -395,17 +321,16 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
     );
   };
 
-  useEffect(() => {
+  useOnMount(() => {
     void fetchAutomations();
-  }, []);
+  });
 
   const newAutomationRequested = useViewStore((state) => state.newAutomationRequested);
   const setNewAutomationRequested = useViewStore((state) => state.setNewAutomationRequested);
-  useEffect(() => () => setNewAutomationRequested(false), [setNewAutomationRequested]);
+  useSubscription(() => () => setNewAutomationRequested(false), [setNewAutomationRequested]);
 
-  useEffect(() => {
+  useAfterLayout(() => {
     if (!target || !automations?.some((automation) => automation.task_id === target.id)) return;
-    // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- the deep-link target is consumed in one step: the local selection is set and the store target cleared
     setDraft(null);
     setDetailAxis("y");
     setDetailDirection(1);

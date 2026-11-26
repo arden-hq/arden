@@ -11,7 +11,7 @@ export function DiffMark({
   change: WordDiffChange;
   className?: string | undefined;
   children: ReactNode;
-}) {
+}): React.JSX.Element {
   return (
     <mark
       data-change={change}

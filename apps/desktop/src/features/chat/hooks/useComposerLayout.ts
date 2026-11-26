@@ -1,39 +1,52 @@
-import { useCallback, useLayoutEffect, type RefObject } from "react";
+import { useOncePerFrame } from "@/lib/react/useFrames";
+import { useCallback, useRef, type RefObject } from "react";
 import { measureComposerLayout, releaseComposerLayout } from "@/features/chat/lib/composerLayout";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
 
 export function useComposerLayout({
-  bodyRef
+  bodyRef,
+  content
 }: {
   bodyRef: RefObject<HTMLDivElement | null>;
-}): () => void {
+  content: readonly unknown[];
+}): void {
   const measure = useCallback(() => {
     const body = bodyRef.current;
     if (body) measureComposerLayout({ body });
   }, [bodyRef]);
 
-  useLayoutEffect(() => {
+  useEventListener(
+    bodyRef,
+    "input",
+    (event) => {
+      const editor = bodyRef.current?.querySelector(".board-composer__editor");
+      if (editor !== undefined && event.target === editor) queueMicrotask(measure);
+    },
+    { beforePaint: true }
+  );
+
+  const width = useRef<number | null>(null);
+  const frame = useOncePerFrame(measure);
+  useAfterLayout(() => {
     const body = bodyRef.current;
     if (!body) return;
-    const editor = body.querySelector<HTMLElement>(".board-composer__editor");
-    // Browser placeholder cleanup can change line geometry without changing
-    // the serialized draft, so draft subscriptions alone are insufficient.
-    const onInput = () => queueMicrotask(measure);
-    editor?.addEventListener("input", onInput);
-    let width = body.clientWidth;
-    let frame = 0;
-    const observer = new ResizeObserver(() => {
-      if (body.clientWidth === width) return;
-      width = body.clientWidth;
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(measure);
-    });
-    observer.observe(body);
+    width.current = body.clientWidth;
     return () => {
-      observer.disconnect();
       releaseComposerLayout({ body });
-      editor?.removeEventListener("input", onInput);
-      cancelAnimationFrame(frame);
+      frame.cancel();
     };
   }, [bodyRef, measure]);
-  return measure;
+  useResizeObserver(
+    bodyRef,
+    () => {
+      const body = bodyRef.current;
+      if (!body || body.clientWidth === width.current) return;
+      width.current = body.clientWidth;
+      frame.request();
+    },
+    [bodyRef, measure],
+    { beforePaint: true }
+  );
+  useAfterLayout(measure, [measure, ...content]);
 }

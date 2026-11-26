@@ -1,4 +1,5 @@
-import type { ScriptCallItem } from "@/stores/types";
+import type { ScriptCallItem } from "@/stores/activity-types";
+import { activityItemOf } from "@/stores/activity-item";
 import { useStore } from "@/stores";
 import { settledTrace, workflowRunsFromMessages } from "@/stores/workflow-trace";
 import { moduleState } from "@/lib/data/moduleState";
@@ -57,7 +58,7 @@ export async function openWorkflowReference({
       status: detail.script.status
     }
   };
-  return {
+  return activityItemOf({
     id: `workflow:${workflowRef}`,
     // oxlint-disable-next-line arden/source-contracts -- a Workflow opened from its card reads as the script call that started it
     kind: "code_mode",
@@ -68,5 +69,5 @@ export async function openWorkflowReference({
     displayTitle: "Workflow",
     status: "executed",
     codeModeTrace: trace
-  };
+  });
 }

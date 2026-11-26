@@ -1,4 +1,6 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useOncePerFrame } from "@/lib/react/useFrames";
+import { afterFrames } from "@/lib/dom/schedule";
+import { useCallback, useRef, useState } from "react";
 import { useShortcut } from "@/lib/shell/shortcutLayer";
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { Button } from "@/components/ui/Button";
@@ -8,6 +10,8 @@ import type { ContextMenuPosition } from "@/components/ui/ContextMenu";
 import { ContextMenuItem } from "@/components/ui/MenuItem";
 import { stem } from "@/features/memory/lib/workspaceTree";
 import { measureCssLength } from "@/lib/motion/boardMotion";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
 
 interface MemoryDocumentTabsProps {
   paths: readonly string[];
@@ -50,7 +54,7 @@ export function MemoryDocumentTabs({
   onSelect,
   onClose,
   onOpenContextMenu
-}: MemoryDocumentTabsProps) {
+}: MemoryDocumentTabsProps): React.JSX.Element {
   const label = (path: string) => titleForPath?.(path) ?? stem(path);
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -61,7 +65,6 @@ export function MemoryDocumentTabs({
     minWidth: number;
     instrumentGap: number;
   } | null>(null);
-  const scheduledFrameRef = useRef<number | null>(null);
   const pathsSignature = paths.join("\u0000");
 
   const updateOverflow = useCallback(() => {
@@ -114,43 +117,36 @@ export function MemoryDocumentTabs({
   // ResizeObserver delivery on root/list/instruments can itself follow from
   // updateOverflow's own width write, so without this a resize can recurse
   // into multiple synchronous passes per frame.
-  const scheduleUpdateOverflow = useCallback(() => {
-    if (scheduledFrameRef.current !== null) return;
-    scheduledFrameRef.current = window.requestAnimationFrame(() => {
-      scheduledFrameRef.current = null;
-      updateOverflow();
-    });
-  }, [updateOverflow]);
+  const overflowFrame = useOncePerFrame(updateOverflow);
+  const scheduleUpdateOverflow = overflowFrame.request;
 
-  useLayoutEffect(() => {
-    const root = rootRef.current;
-    const list = listRef.current;
-    if (!root || !list) return;
-    const frame = window.requestAnimationFrame(updateOverflow);
-    const observer =
-      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(scheduleUpdateOverflow);
-    observer?.observe(root);
-    observer?.observe(list);
-    const instruments = root.closest(".memory-ws")?.querySelector<HTMLElement>(".mw-instruments");
-    if (instruments) observer?.observe(instruments);
-    list.addEventListener("scroll", scheduleUpdateOverflow, { passive: true });
-    window.addEventListener("resize", scheduleUpdateOverflow);
+  const overflowDeps = [pathsSignature, updateOverflow, scheduleUpdateOverflow];
+  useAfterLayout(() => {
+    if (!rootRef.current || !listRef.current) return;
+    const cancel = afterFrames(1, updateOverflow);
     return () => {
-      window.cancelAnimationFrame(frame);
-      if (scheduledFrameRef.current !== null) {
-        window.cancelAnimationFrame(scheduledFrameRef.current);
-        scheduledFrameRef.current = null;
-      }
-      observer?.disconnect();
-      list.removeEventListener("scroll", scheduleUpdateOverflow);
-      window.removeEventListener("resize", scheduleUpdateOverflow);
+      cancel();
+      overflowFrame.cancel();
     };
-  }, [pathsSignature, updateOverflow, scheduleUpdateOverflow]);
+  }, overflowDeps);
+  useResizeObserver(
+    () => {
+      const root = rootRef.current;
+      if (!root || !listRef.current) return [];
+      return [
+        root,
+        listRef.current,
+        root.closest(".memory-ws")?.querySelector<HTMLElement>(".mw-instruments")
+      ];
+    },
+    scheduleUpdateOverflow,
+    overflowDeps,
+    { beforePaint: true }
+  );
+  useEventListener(listRef, "scroll", scheduleUpdateOverflow, { passive: true });
+  useEventListener(window, "resize", scheduleUpdateOverflow);
 
-  useLayoutEffect(() => {
-    const frame = window.requestAnimationFrame(updateOverflow);
-    return () => window.cancelAnimationFrame(frame);
-  }, [activeIndex, paths.length, updateOverflow]);
+  useAfterLayout(() => afterFrames(1, updateOverflow), [activeIndex, paths.length, updateOverflow]);
 
   useShortcut("closeMemoryTab", (event) => {
     if (event.defaultPrevented || disabled || paths.length === 0) return false;

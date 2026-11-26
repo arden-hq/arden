@@ -16,12 +16,12 @@ export function useRunProgress(
   const subscribe = useCallback(
     (listener: () => void) => {
       if (runId === null) return () => {};
-      return subscribeRunProgress(runId, listener, watch ? { intervalMs: WATCH_INTERVAL_MS } : {});
+      return subscribeRunProgress(runId, listener, watch ? WATCH_INTERVAL_MS : null);
     },
     [runId, watch]
   );
   const getSnapshot = useCallback(
-    () => (runId === null ? undefined : runProgressSnapshot(runId)),
+    () => (runId === null ? null : runProgressSnapshot(runId)),
     [runId]
   );
   return selectRunProgress({

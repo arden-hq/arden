@@ -3,7 +3,7 @@ import { Skeleton, SkeletonGroup } from "@/components/ui/Skeleton";
 import { Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 
-export function ListSkeleton() {
+export function ListSkeleton(): React.JSX.Element {
   return (
     <SkeletonGroup className="flex flex-col gap-1.5 px-1 pt-1">
       {Array.from({ length: 7 }).map((_, i) => (
@@ -26,7 +26,7 @@ export function ListError({
   title: string;
   message: string;
   onRetry?: () => void;
-}) {
+}): React.JSX.Element {
   return (
     <Callout
       tone="bad"

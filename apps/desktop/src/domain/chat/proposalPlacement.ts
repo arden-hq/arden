@@ -16,12 +16,12 @@ export interface TurnStart {
 }
 
 export function turnStarts(
-  rows: readonly { readonly turnId: string | undefined; readonly at: number | undefined }[]
+  rows: readonly { readonly turnId: string | null; readonly at: number | null }[]
 ): TurnStart[] {
   const seen = new Set<string>();
   const starts: TurnStart[] = [];
   for (const row of rows) {
-    if (row.turnId === undefined || row.at === undefined || seen.has(row.turnId)) continue;
+    if (row.turnId === null || row.at === null || seen.has(row.turnId)) continue;
     seen.add(row.turnId);
     starts.push({ turnKey: row.turnId, at: row.at });
   }

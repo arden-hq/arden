@@ -1,31 +1,14 @@
 import { isPublicWebUrl, publicWebUrl } from "@arden-hq/std/url";
-import type { SourceRef } from "@/stores/types";
-import { isAppDestinationHref } from "@/lib/navigation/appDestination";
+import type { SourceRef } from "@/stores/activity-types";
 import { isRecord } from "@arden-hq/std/json";
 
 const PROVIDER_MAX_CHARS = 64;
 const KIND_MAX_CHARS = 64;
 const REF_MAX_CHARS = 2048;
 const TITLE_MAX_CHARS = 256;
-const URL_MAX_CHARS = 4096;
 const SOURCE_REFS_MAX = 50;
-const EXCERPT_MAX_CHARS = 480;
-const BY_MAX_CHARS = 128;
 
-export interface ReadPlace {
-  readonly ref?: string;
-  readonly key: string;
-  readonly provider: string;
-  readonly kind: string;
-  readonly title: string;
-  readonly excerpt?: string;
-  readonly at?: string;
-  readonly by?: string;
-  readonly href?: string;
-  readonly url?: string;
-}
-
-export function normalizeSourceRefs(raw: unknown, toolCallId?: string): SourceRef[] {
+export function normalizeSourceRefs(raw: unknown): SourceRef[] {
   if (!Array.isArray(raw)) return [];
 
   const normalized: SourceRef[] = [];
@@ -54,27 +37,11 @@ export function normalizeSourceRefs(raw: unknown, toolCallId?: string): SourceRe
     const identity = sourceIdentity(provider, ref);
     if (seen.has(identity)) continue;
 
-    const url = safeUrl(value.url);
-    const use =
-      value.use === "read" || value.use === "found" || value.use === "work" ? value.use : undefined;
-    const excerpt = trimmedString(value.excerpt);
-    const at = trimmedString(value.at);
-    const by = trimmedString(value.by);
-    const href = openableHref(value.href);
-    const within = trimmedString(value.within);
     normalized.push({
       provider,
       kind,
       ref,
-      title: truncateCodePoints(safeTitle, TITLE_MAX_CHARS),
-      ...(url ? { url } : {}),
-      ...(toolCallId === undefined ? {} : { toolCallId }),
-      ...(use ? { use } : {}),
-      ...(excerpt ? { excerpt: truncateCodePoints(excerpt, EXCERPT_MAX_CHARS) } : {}),
-      ...(at && !Number.isNaN(Date.parse(at)) ? { at } : {}),
-      ...(by ? { by: truncateCodePoints(by, BY_MAX_CHARS) } : {}),
-      ...(href ? { href } : {}),
-      ...(within && codePointLength(within) <= REF_MAX_CHARS ? { within } : {})
+      title: truncateCodePoints(safeTitle, TITLE_MAX_CHARS)
     });
     seen.add(identity);
     if (normalized.length === SOURCE_REFS_MAX) break;
@@ -82,10 +49,18 @@ export function normalizeSourceRefs(raw: unknown, toolCallId?: string): SourceRe
   return normalized;
 }
 
-export function sourceRefsFromToolResultData(data: unknown, toolCallId: string): SourceRef[] {
-  return isRecord(data) ? normalizeSourceRefs(data.source_refs, toolCallId) : [];
+export function sourceRefsFromToolResultData(data: unknown): SourceRef[] {
+  return isRecord(data) ? normalizeSourceRefs(data.source_refs) : [];
 }
 
+export function mergeSourceRefs(
+  first: readonly SourceRef[],
+  second: readonly SourceRef[] | undefined
+): SourceRef[];
+export function mergeSourceRefs(
+  first: readonly SourceRef[] | undefined,
+  second: readonly SourceRef[] | undefined
+): SourceRef[] | undefined;
 export function mergeSourceRefs(
   first: readonly SourceRef[] | undefined,
   second: readonly SourceRef[] | undefined
@@ -101,30 +76,6 @@ export function mergeSourceRefs(
     if (merged.length === SOURCE_REFS_MAX) break;
   }
   return merged;
-}
-
-function openableHref(value: unknown): string | undefined {
-  const href = trimmedString(value);
-  if (!href || codePointLength(href) > URL_MAX_CHARS) return undefined;
-  if (isAppDestinationHref(href) || /^file:\/\//i.test(href)) return href;
-  return browserOpenableSourceUrl(href);
-}
-
-function safeUrl(value: unknown): string | undefined {
-  const url = trimmedString(value);
-  if (!url || codePointLength(url) > URL_MAX_CHARS) return undefined;
-  const validationCandidate = url.replace(/[\r\n\t]/g, "").replace(/^[\u0000-\u0020]+/, "");
-  const separator = validationCandidate.indexOf("://");
-  const scheme = separator > 0 ? validationCandidate.slice(0, separator).toLowerCase() : "";
-  if (scheme !== "http" && scheme !== "https") return undefined;
-
-  const rawAuthority = authority(validationCandidate, separator + 3);
-  if (!rawAuthority || !hasSafeNormalizedAuthority(rawAuthority) || rawAuthority.includes("@")) {
-    return undefined;
-  }
-  const hostname = hostnameFromAuthority(rawAuthority);
-  if (!hostname) return undefined;
-  return url;
 }
 
 export function browserOpenableSourceUrl(value: unknown): string | undefined {
@@ -145,34 +96,6 @@ function codePointLength(value: string): number {
 
 function truncateCodePoints(value: string, max: number): string {
   return Array.from(value).slice(0, max).join("");
-}
-
-function authority(url: string, start: number): string {
-  const endOffset = url.slice(start).search(/[/?#]/);
-  return endOffset < 0 ? url.slice(start) : url.slice(start, start + endOffset);
-}
-
-function hostnameFromAuthority(value: string): string | undefined {
-  if (value.startsWith("[")) {
-    const end = value.indexOf("]");
-    if (end <= 1) return undefined;
-    const hostname = value.slice(1, end);
-    if (/^v[0-9a-f]+\..+$/i.test(hostname)) return hostname;
-    try {
-      new URL(`http://[${hostname}]/`);
-      return hostname;
-    } catch {
-      return undefined;
-    }
-  }
-  if (value.includes("[") || value.includes("]")) return undefined;
-  return value.split(":", 1)[0] || undefined;
-}
-
-function hasSafeNormalizedAuthority(value: string): boolean {
-  const delimiterFree = value.replace(/[@:#?]/g, "");
-  const normalized = delimiterFree.normalize("NFKC");
-  return normalized === delimiterFree || !/[/?#@:]/.test(normalized);
 }
 
 function sourceIdentity(provider: string, ref: string): string {

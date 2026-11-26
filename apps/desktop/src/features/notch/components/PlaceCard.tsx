@@ -25,7 +25,7 @@ export function PlaceCard({
   readonly onSend: (text: string) => Promise<void>;
   readonly onStop: () => void;
   readonly onTyping: (on: boolean) => void;
-}) {
+}): React.JSX.Element {
   const now = chatNow(conversation);
   return (
     <>

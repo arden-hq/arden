@@ -39,7 +39,7 @@ export function RailRow({
     active?: boolean | undefined;
     editing?: boolean;
     children?: ReactNode;
-  }) {
+  }): React.JSX.Element {
   const rowClassName = clsx(
     kind === "nav" && !editing ? "workspace-rail__nav-row" : "workspace-rail__session",
     LIST_ROW,

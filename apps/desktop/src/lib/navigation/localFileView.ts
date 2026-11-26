@@ -1,5 +1,5 @@
 import { codeDocument } from "@/lib/markdown/markdownFence";
-import type { MarkdownViewState } from "@/stores/types";
+import { MARKDOWN_VIEW, type MarkdownViewState } from "@/stores/peek-types";
 import { fileName } from "@/lib/navigation/fileLocation";
 
 const LANGUAGE_BY_EXTENSION: Readonly<Record<string, string>> = {
@@ -59,6 +59,7 @@ export function localFileView(path: string, content: string): MarkdownViewState 
     content: MARKDOWN_EXTENSIONS.has(ext)
       ? content
       : codeDocument(content, LANGUAGE_BY_EXTENSION[ext] ?? "text"),
+    kind: MARKDOWN_VIEW.file,
     path
   };
 }

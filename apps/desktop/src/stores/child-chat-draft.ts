@@ -1,14 +1,12 @@
 import { isApprovalMode } from "@arden-hq/protocol/permissions";
-import type { ChildChatDraftState } from "@/stores/types";
+import type { ChildChatDraftState } from "@/stores/peek-types";
 import { readStored, removeStored, writeStored } from "@/lib/data/storage";
 import { isRecord } from "@arden-hq/std/json";
 
 const STORAGE_KEY = "arden.desktop.childChatDraft.v1";
 
-export function loadChildChatDraft(
-  options: { readonly storage?: Pick<Storage, "getItem"> } = {}
-): ChildChatDraftState | null {
-  return readStored(STORAGE_KEY, decodeChildChatDraft, options.storage) ?? null;
+export function loadChildChatDraft(): ChildChatDraftState | null {
+  return readStored(STORAGE_KEY, decodeChildChatDraft) ?? null;
 }
 
 function decodeChildChatDraft(value: unknown): ChildChatDraftState | undefined {
@@ -20,7 +18,7 @@ function decodeChildChatDraft(value: unknown): ChildChatDraftState | undefined {
     const base = {
       sourceSessionId,
       requestId,
-      ...(typeof value["sessionId"] === "string" ? { sessionId: value["sessionId"] } : {})
+      sessionId: typeof value["sessionId"] === "string" ? value["sessionId"] : null
     };
     if (value["phase"] === "closing") return { ...base, phase: "closing" };
     if (value["phase"] === "open" && typeof value["sessionId"] === "string") {
@@ -49,11 +47,14 @@ function decodeChildChatDraft(value: unknown): ChildChatDraftState | undefined {
   }
 }
 
-export function tryPersistChildChatDraft(
-  draft: ChildChatDraftState | null,
-  options: { readonly storage?: Pick<Storage, "removeItem" | "setItem"> } = {}
-): boolean {
-  return draft === null
-    ? removeStored(STORAGE_KEY, options.storage)
-    : writeStored(STORAGE_KEY, draft, options.storage);
+export function tryPersistChildChatDraft(draft: ChildChatDraftState | null): boolean {
+  return draft === null ? removeStored(STORAGE_KEY) : writeStored(STORAGE_KEY, draft);
 }
+
+export const CHILD_CHAT_PHASE = {
+  closing: "closing",
+  open: "open",
+  editing: "editing",
+  sending: "sending",
+  retry: "retry"
+} as const satisfies Record<ChildChatDraftState["phase"], ChildChatDraftState["phase"]>;

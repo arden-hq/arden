@@ -27,13 +27,10 @@ type FocusOutcomeForNews = Pick<
   | "permission_offer"
 > & {
   readonly contract_proposal: RunQuestion["contract_proposal"];
-  readonly resolution:
-    | Pick<NonNullable<RunQuestion["resolution"]>, "client_id" | "answer">
-    | undefined;
-  readonly continuation:
-    | Extract<NonNullable<RunQuestion["continuation"]>, { kind: "withdrawn" }>
-    | undefined;
-};
+} & Partial<{
+    readonly resolution: Pick<NonNullable<RunQuestion["resolution"]>, "client_id" | "answer">;
+    readonly continuation: Extract<NonNullable<RunQuestion["continuation"]>, { kind: "withdrawn" }>;
+  }>;
 
 export function expectedFocusOutcome({
   question,
@@ -50,8 +47,7 @@ export function expectedFocusOutcome({
     ...focusOutcomeForNews(question),
     status: "resolved",
     focus_choice: { space_id: choice.space_id, revision: choice.revision + 1, status: "settled" },
-    resolution: { client_id: clientId, answer: { kind: "choice", choice_id: decision } },
-    continuation: undefined
+    resolution: { client_id: clientId, answer: { kind: "choice", choice_id: decision } }
   } satisfies FocusOutcomeForNews;
   return canonicalJson(expected, { lenient: true });
 }
@@ -69,14 +65,15 @@ function focusOutcomeForNews(question: RunQuestion): FocusOutcomeForNews {
     focus_choice: question.focus_choice,
     permission_offer: question.permission_offer,
     contract_proposal: question.contract_proposal,
-    resolution:
-      question.resolution === null
-        ? undefined
-        : {
+    ...(question.resolution === null
+      ? {}
+      : {
+          resolution: {
             client_id: question.resolution.client_id,
             answer: question.resolution.answer
-          },
-    continuation: question.continuation?.kind === "withdrawn" ? question.continuation : undefined
+          }
+        }),
+    ...(question.continuation?.kind === "withdrawn" ? { continuation: question.continuation } : {})
   };
 }
 

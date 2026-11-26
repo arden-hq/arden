@@ -1,8 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
+import { useTimeout } from "@/lib/react/useTimeout";
 import { NoticeSlot } from "@/components/layout/NoticeSlot";
 import { InlineError } from "@/components/ui/InlineError";
 import { splitFrontmatter } from "@/lib/markdown/frontmatter";
 import { useScrollFade } from "@/components/ui/scrollFade";
+import { useFocusWhen } from "@/lib/react/useFocusWhen";
 
 export function MemoryEditor({
   path,
@@ -22,7 +24,7 @@ export function MemoryEditor({
   error: string | null;
   onChange: (value: string) => void;
   onClose: () => void;
-}) {
+}): React.JSX.Element {
   const scrollerRef = useRef<HTMLElement>(null);
   useScrollFade(scrollerRef, true);
   const sourceRef = useRef<HTMLTextAreaElement>(null);
@@ -37,16 +39,16 @@ export function MemoryEditor({
     textarea.style.height = `${textarea.scrollHeight}px`;
   };
 
-  useEffect(() => {
+  useFocusWhen(true, () => {
     autosize();
     sourceRef.current?.focus();
     sourceRef.current?.setSelectionRange(0, 0);
-    const reclaim = () => {
-      if (document.activeElement === document.body) sourceRef.current?.focus();
-    };
-    const retries = [window.setTimeout(reclaim, 240), window.setTimeout(reclaim, 460)];
-    return () => retries.forEach((timer) => window.clearTimeout(timer));
-  }, []);
+  });
+  const reclaim = () => {
+    if (document.activeElement === document.body) sourceRef.current?.focus();
+  };
+  useTimeout(reclaim, 240);
+  useTimeout(reclaim, 460);
 
   return (
     <>

@@ -8,7 +8,7 @@ import { actOnUpdate, useUpdateState } from "@/lib/desktop/appUpdate";
 import { releaseDay, type UpdateNotes } from "@/lib/desktop/whatsNew";
 import { CORNER } from "@/components/layout/corners";
 
-export function UpdatePill() {
+export function UpdatePill(): React.JSX.Element | null {
   const { state, row } = useUpdateState();
   if (state.kind !== "ready" && state.kind !== "restarting") return null;
   const restarting = state.kind === "restarting";

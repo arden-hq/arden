@@ -46,7 +46,7 @@ function outsideInlineCode(line: string, transform: (text: string) => string): s
   return out + transform(line.slice(last));
 }
 
-export function remarkWikiLink() {
+export function remarkWikiLink(): (tree: Root) => void {
   return (tree: Root) => {
     visit(tree, "text", (node: Text, index, parent) => {
       if (!parent || index == null || !node.value.includes("[[")) return;
@@ -77,7 +77,7 @@ export function remarkWikiLink() {
 
 const PROV_RE = /\((from [a-z0-9_.:-]+(?: \+ [a-z0-9_.:-]+)*|inferred(?: \+ [a-z0-9_.:-]+)*)\)/g;
 
-export function remarkProvenance() {
+export function remarkProvenance(): (tree: Root) => void {
   return (tree: Root) => {
     visit(tree, "text", (node: Text, index, parent) => {
       if (!parent || index == null || !node.value.includes("(")) return;

@@ -1,5 +1,5 @@
 import { INTERACTION_SOURCE } from "@arden-hq/std/message-vocabulary";
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
@@ -7,19 +7,39 @@ import {
   stepState,
   type StepState,
 } from "@/domain/work/workPeek";
-import type { ActivityItem, BackgroundAgent, UiMessage } from "@/stores/types";
+import type { ActivityItem, BackgroundAgent } from "@/stores/activity-types";
+import type { UiMessage } from "@/stores/message-types";
+import { turnMeta } from "@/stores/turn-meta";
+import { UNKNOWN_AUTHORITY } from "@/stores/work-authority";
+import { activityItemOf } from "@/stores/activity-item";
+import {
+  activityRow,
+  assistantRow,
+  userRow,
+} from "@/stores/ui-message";
 
 const call = (
   fields: Partial<ActivityItem> & { id: string },
-): ActivityItem => ({
-  kind: "read_file",
-  target: "",
-  ...fields,
-});
+): ActivityItem =>
+  activityItemOf({
+    kind: "read_file",
+    target: "",
+    semanticKind: null,
+    ...fields,
+  });
 
 const helper = (
   fields: Partial<BackgroundAgent> & { taskId: string },
 ): BackgroundAgent => ({
+  currentActivity: null,
+  activeRunId: null,
+  latestRunId: null,
+  latestEventSequence: null,
+  spaceId: null,
+  agentRef: null,
+  childSessionId: fields.taskId,
+  parentToolCallId: null,
+  parentRunId: null,
   sessionId: "chat",
   command: "reader",
   status: "running",
@@ -152,57 +172,56 @@ describe("what a peek covers", () => {
     turnId: string,
     sourceIndex: number,
     ...items: ActivityItem[]
-  ): UiMessage => ({
-    id,
-    turnId,
-    sourceIndex,
-    role: UI_ROLE.activity,
-    content: "",
-    activity: { items, label: "Called", done: true },
-  });
+  ): UiMessage =>
+    activityRow({
+      id,
+      turnId,
+      sourceIndex,
+      content: "",
+      activity: { items, label: "Called", done: true },
+    });
   const says = (
     id: string,
     turnId: string,
     sourceIndex: number,
     at: number,
-  ): UiMessage => ({
-    id,
-    turnId,
-    sourceIndex,
-    role: UI_ROLE.assistant,
-    content: `reply ${id}`,
-    turn: { startedAt: at, endedAt: at, durationMs: null },
-  });
+  ): UiMessage =>
+    assistantRow({
+      id,
+      turnId,
+      sourceIndex,
+      content: `reply ${id}`,
+      turn: turnMeta({ startedAt: at, endedAt: at, durationMs: null }),
+    });
   const meta = (
     id: string,
     sourceIndex: number,
     startedAt: number,
     endedAt: number | null,
-  ): UiMessage => ({
-    id,
-    turnId: id,
-    sourceIndex,
-    role: UI_ROLE.user,
-    sender: { from: { source: INTERACTION_SOURCE.harness, id: "notice" }, kind: "event" },
-    content: "",
-    turn: {
-      startedAt,
-      endedAt,
-      durationMs: endedAt === null ? null : endedAt - startedAt,
-    },
-  });
+  ): UiMessage =>
+    userRow({
+      id,
+      turnId: id,
+      sourceIndex,
+      sender: { from: { source: INTERACTION_SOURCE.harness, id: "notice" }, kind: "event" },
+      content: "",
+      turn: turnMeta({
+        startedAt,
+        endedAt,
+        durationMs: endedAt === null ? null : endedAt - startedAt,
+      }),
+    });
 
   // One request, the shape of a real one: the owner asks (run a). Arden works, replies, works
   // again and replies again. A helper reports (run b: work, no reply). Arden answers (run c).
   const request = (): UiMessage[] => [
-    {
+    userRow({
       id: "a",
       turnId: "a",
       sourceIndex: 10,
-      role: UI_ROLE.user,
       content: "research this",
-      turn: { startedAt: 1_000, endedAt: 3_000, durationMs: 2_000 },
-    },
+      turn: turnMeta({ startedAt: 1_000, endedAt: 3_000, durationMs: 2_000 }),
+    }),
     activity("a-work-1", "a", 11, call({ id: "step-1" })),
     says("reply-1", "a", 12, 1_500),
     activity("a-work-2", "a", 13, call({ id: "step-2" })),
@@ -237,8 +256,8 @@ describe("what a peek covers", () => {
     expect(ids(selectTurnSteps(state, reply("a", "reply-2")))).toEqual(["step-2"]);
     expect(ids(selectTurnSteps(state, reply("c", "answer")))).toEqual(["step-3"]);
     // From the reply before it to the reply itself; the first one starts at the request.
-    expect(selectPeekTurn(state, reply("a", "reply-1"))).toEqual({ startedAt: 1_000, endedAt: 1_500, durationMs: 500 });
-    expect(selectPeekTurn(state, reply("c", "answer"))).toEqual({ startedAt: 3_000, endedAt: 9_000, durationMs: 6_000 });
+    expect(selectPeekTurn(state, reply("a", "reply-1"))).toEqual(turnMeta({ startedAt: 1_000, endedAt: 1_500, durationMs: 500 }));
+    expect(selectPeekTurn(state, reply("c", "answer"))).toEqual(turnMeta({ startedAt: 3_000, endedAt: 9_000, durationMs: 6_000 }));
     // The runs to read stored steps for: from the earlier reply's run to this reply's.
     expect(selectPeekTurnIds(state, reply("c", "answer"))).toEqual(["a", "b", "c"]);
     expect(selectPeekTurnIds(state, reply("a", "reply-2"))).toEqual(["a"]);
@@ -249,7 +268,7 @@ describe("what a peek covers", () => {
     const { selectPeekTurnIds, selectTurnSteps, selectPeekRunning, selectPeekTurn } =
       await import("@/stores/work-peek");
     const earlier: UiMessage[] = [
-      { id: "z", turnId: "z", sourceIndex: 1, role: UI_ROLE.user, content: "an older request" },
+      userRow({ id: "z", turnId: "z", sourceIndex: 1, content: "an older request" }),
       activity("z-work", "z", 2, call({ id: "z-step" })),
       says("z-reply", "z", 3, 500),
     ];
@@ -257,21 +276,21 @@ describe("what a peek covers", () => {
     running[7] = meta("c", 30, 8_000, null);
     const state = await load([...earlier, ...running], { running: true, currentTurnId: "c" });
     // Opened in run a, before the helper reported: runs b and c joined the request later.
-    expect(selectPeekTurnIds(state, { turnId: "a" })).toEqual(["a", "b", "c"]);
-    expect(ids(selectTurnSteps(state, { turnId: "a" }))).toEqual(["step-1", "step-2", "step-3"]);
-    expect(selectPeekRunning(state, { turnId: "a" })).toBe(true);
-    expect(selectPeekTurn(state, { turnId: "a" })).toEqual({ startedAt: 1_000, endedAt: null, durationMs: null });
+    expect(selectPeekTurnIds(state, { turnId: "a", replyId: null })).toEqual(["a", "b", "c"]);
+    expect(ids(selectTurnSteps(state, { turnId: "a", replyId: null }))).toEqual(["step-1", "step-2", "step-3"]);
+    expect(selectPeekRunning(state, { turnId: "a", replyId: null })).toBe(true);
+    expect(selectPeekTurn(state, { turnId: "a", replyId: null })).toEqual(turnMeta({ startedAt: 1_000, endedAt: null, durationMs: null }));
     // The older request is not part of it, and its own peek does not reach forward.
-    expect(selectPeekTurnIds(state, { turnId: "z" })).toEqual(["z"]);
-    expect(selectPeekRunning(state, { turnId: "z" })).toBe(false);
+    expect(selectPeekTurnIds(state, { turnId: "z", replyId: null })).toEqual(["z"]);
+    expect(selectPeekRunning(state, { turnId: "z", replyId: null })).toBe(false);
   });
 
   test("a message sent while Arden works does not split the request", async () => {
     const { selectPeekTurnIds } = await import("@/stores/work-peek");
     const rows = request();
-    rows.splice(7, 0, { id: "steer", turnId: "b", role: UI_ROLE.user, startsTurn: false, content: "also check prices" });
+    rows.splice(7, 0, userRow({ id: "steer", turnId: "b", startsTurn: false, content: "also check prices" }));
     const state = await load(rows);
-    expect(selectPeekTurnIds(state, { turnId: "a" })).toEqual(["a", "b", "c"]);
+    expect(selectPeekTurnIds(state, { turnId: "a", replyId: null })).toEqual(["a", "b", "c"]);
   });
 
   test("a finished run's paged-in work lands between the replies it was done between", async () => {
@@ -284,26 +303,26 @@ describe("what a peek covers", () => {
     const state = await load(windowed, {
       messages: new Map(rows.map((row) => [row.id, row] as const)),
       turnWork: new Map([
-        ["a", { authorityBefore: undefined, ids: ["a-work-1", "a-work-2"], hasEarlier: false, hasLater: false }],
-        ["b", { authorityBefore: undefined, ids: ["b-work"], hasEarlier: false, hasLater: false }],
+        ["a", { authorityBefore: UNKNOWN_AUTHORITY, ids: ["a-work-1", "a-work-2"], hasEarlier: false, hasLater: false }],
+        ["b", { authorityBefore: UNKNOWN_AUTHORITY, ids: ["b-work"], hasEarlier: false, hasLater: false }],
       ]),
     });
     expect(useStore.getState().order).not.toContain("a-work-1");
     expect(ids(selectTurnSteps(state, { turnId: "a", replyId: "reply-1" }))).toEqual(["step-1"]);
     expect(ids(selectTurnSteps(state, { turnId: "a", replyId: "reply-2" }))).toEqual(["step-2"]);
     expect(ids(selectTurnSteps(state, { turnId: "c", replyId: "answer" }))).toEqual(["step-3"]);
-    expect(ids(selectTurnSteps(state, { turnId: "a" }))).toEqual(["step-1", "step-2", "step-3"]);
+    expect(ids(selectTurnSteps(state, { turnId: "a", replyId: null }))).toEqual(["step-1", "step-2", "step-3"]);
   });
 
   test("a work row that is both in the window and paged in is listed once", async () => {
     const { selectTurnSteps } = await import("@/stores/work-peek");
     const state = await load(request(), {
       turnWork: new Map([
-        ["a", { authorityBefore: undefined, ids: ["a-work-1", "a-work-2"], hasEarlier: false, hasLater: false }],
-        ["b", { authorityBefore: undefined, ids: ["b-work"], hasEarlier: false, hasLater: false }],
+        ["a", { authorityBefore: UNKNOWN_AUTHORITY, ids: ["a-work-1", "a-work-2"], hasEarlier: false, hasLater: false }],
+        ["b", { authorityBefore: UNKNOWN_AUTHORITY, ids: ["b-work"], hasEarlier: false, hasLater: false }],
       ]),
     });
-    expect(ids(selectTurnSteps(state, { turnId: "a" }))).toEqual(["step-1", "step-2", "step-3"]);
+    expect(ids(selectTurnSteps(state, { turnId: "a", replyId: null }))).toEqual(["step-1", "step-2", "step-3"]);
   });
 
   test("a reply shows its steps action when work sits before it, told from the server's call positions before any step is read", async () => {
@@ -318,7 +337,7 @@ describe("what a peek covers", () => {
       .filter((row) => row.role !== UI_ROLE.activity)
       .map((row): UiMessage => {
         const call = calls[row.id];
-        if (call === undefined || row.turn === undefined) return row;
+        if (call === undefined || row.turn === null) return row;
         const toolCalls = [{ name: call.name, display_name: null, count: 1, seqs: call.seqs }];
         return { ...row, turn: { ...row.turn, hasWork: true, hasToolWork: true, toolCalls } };
       });
@@ -352,7 +371,7 @@ describe("what a peek covers", () => {
     // No steps action for a reply whose only work still runs: its peek would be empty.
     expect(selectReplyHasWork(running, "reply-2")).toBe(false);
     // The request's own peek (the live line) holds it.
-    expect(selectTurnSpawnedChildIds(running, { turnId: "c" })).toEqual(["child-long"]);
+    expect(selectTurnSpawnedChildIds(running, { turnId: "c", replyId: null })).toEqual(["child-long"]);
 
     const done = await seed("completed");
     expect(selectTurnSpawnedChildIds(done, { turnId: "a", replyId: "reply-1" })).toEqual([]);
@@ -376,6 +395,6 @@ describe("what a peek covers", () => {
         rows: Object.fromEntries(agents.map((agent) => [`${agent.sessionId}:${agent.taskId}`, agent])),
       },
     });
-    expect(selectTurnSpawnedChildIds(state, { turnId: "t1" })).toEqual(["child-a"]);
+    expect(selectTurnSpawnedChildIds(state, { turnId: "t1", replyId: null })).toEqual(["child-a"]);
   });
 });

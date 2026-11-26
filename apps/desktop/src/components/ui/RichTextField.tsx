@@ -31,7 +31,7 @@ export function RichTextField({
   completion?: string | undefined;
   onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
   onPaste?: (event: ClipboardEvent<HTMLDivElement>) => void;
-}) {
+}): React.JSX.Element {
   const editorRef = useRef<HTMLDivElement>(null);
   const setRef = useMergedRef(editorRef, ref);
   useScrollFade(editorRef, true);

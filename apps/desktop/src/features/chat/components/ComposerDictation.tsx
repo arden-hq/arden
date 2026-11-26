@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { shortcutCaps } from "@/lib/shell/shortcuts";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
@@ -11,8 +11,8 @@ import { BLUR, EASE_OUT, MOTION } from "@/lib/motion/tokens";
 import type { Dictation } from "@/features/chat/hooks/useDictation";
 import type { DictationState } from "@/features/chat/lib/dictation";
 import { RecordingLine } from "@/features/chat/components/RecordingLine";
-import { startVisiblePoll } from "@/lib/dom/visiblePoll";
 import "@/features/chat/components/dictation.css";
+import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
 
 function micTitle(state: DictationState): string {
   switch (state.kind) {
@@ -37,7 +37,7 @@ function micTitle(state: DictationState): string {
   }
 }
 
-export function ComposerDictation({ dictation }: { dictation: Dictation }) {
+export function ComposerDictation({ dictation }: { dictation: Dictation }): React.JSX.Element {
   const { state } = dictation;
   const reduced = useReducedMotionConfig() === true;
   const transcriptionLabel = dictation.preparing ? "Getting speech ready" : "Transcribing";
@@ -126,14 +126,13 @@ function Recording({ dictation, busy }: { dictation: Dictation; busy: boolean })
 function useSeconds(state: DictationState): number {
   const startedAt = state.kind === "recording" ? state.startedAt : undefined;
   const [seconds, setSeconds] = useState(0);
-  useEffect(() => {
-    if (startedAt === undefined) return;
-    return startVisiblePoll({
-      run: () => setSeconds(Math.floor((performance.now() - startedAt) / 1000)),
-      everyMs: 250,
-      runNow: false
-    });
-  }, [startedAt]);
+  useVisibilityPoll(
+    () => {
+      if (startedAt !== undefined) setSeconds(Math.floor((performance.now() - startedAt) / 1000));
+    },
+    startedAt === undefined ? null : 250,
+    { runNow: false, restartOn: [startedAt] }
+  );
   return state.kind === "transcribing" ? Math.floor(state.clip.durationMs / 1000) : seconds;
 }
 

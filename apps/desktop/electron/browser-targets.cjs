@@ -1,6 +1,6 @@
 const { isRecord } = require("./unknown.cjs");
 
-/** @typedef {import("./browser-tool-host.cjs").BrowserTarget} BrowserTarget */
+/** @typedef {import("./browser-tool-act-request.cjs").BrowserTarget} BrowserTarget */
 /** @typedef {Exclude<BrowserTarget["kind"], undefined>} TargetKind */
 /** @typedef {import("./browser-tool-host.cjs").BrowserToolAdapter} BrowserToolAdapter */
 

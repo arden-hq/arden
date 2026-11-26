@@ -1,26 +1,22 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState } from "react";
+import { useMirror } from "@/lib/react/useMirror";
+import { useLatest } from "@/lib/react/useLatest";
 import { attempt } from "@arden-hq/std/attempt";
 import { readStored, writeStored } from "@/lib/data/storage";
 import { useShortcut } from "@/lib/shell/shortcutLayer";
 import { feedbackBridge } from "@/lib/desktop/bridge";
 import { createPortal } from "react-dom";
-import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
-import { useExitDeadline, usePresenceInert } from "@/lib/motion/presence";
+import { AnimatePresence, useReducedMotionConfig } from "motion/react";
+import { useExitDeadline } from "@/lib/motion/presence";
 import { Button } from "@/components/ui/Button";
 import { InlineError } from "@/components/ui/InlineError";
-import { Collapse } from "@/components/ui/Collapse";
-import { CardFoot, CardHead } from "@/components/ui/CardParts";
-import { AttachedImageThumb } from "@/components/ui/AttachedImageThumb";
-import { NoteTextarea } from "@/components/ui/NoteField";
-import { Input } from "@/components/ui/Input";
+import { CardHead } from "@/components/ui/CardParts";
 import { PopoverPanel } from "@/components/ui/PopoverPanel";
 import { Reveal } from "@/components/ui/Reveal";
-import { ArrowLeft, Check, Edit3, Image, X } from "@/components/icons";
+import { ArrowLeft, Check, X } from "@/components/icons";
 import { useHasBlockingOverlay, OverlayLayerScope, useOverlayLayer } from "@/lib/dom/overlayStack";
 import {
   ROUTE_FADE_TRANSITION,
-  CONTENT_SWAP_VARIANTS,
-  MOTION,
   POPOVER_ENTER_TRANSITION,
   POSE_PORTALED_POPOVER_IN,
   POSE_PORTALED_POPOVER_VISIBLE
@@ -42,6 +38,11 @@ import "./feedback.css";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { ICON } from "@/lib/theme/icons";
 import { FeedbackBody } from "@/components/layout/FeedbackLayout";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useOnMount } from "@/lib/react/useOnMount";
+import { useFocusWhen } from "@/lib/react/useFocusWhen";
+import { SwapBranch } from "./FeedbackSwap";
+import { FeedbackReviewForm } from "./FeedbackReviewForm";
 
 const draftKey = "arden.feedback.draft.v3";
 type Phase = "closed" | "capturing" | "review" | "editing" | "sent" | "queued";
@@ -49,47 +50,6 @@ type Operation =
   | { kind: "idle" }
   | { kind: "busy"; label: string }
   | { kind: "error"; message: string };
-
-const FEEDBACK_SWAP_VARIANTS = {
-  enter: CONTENT_SWAP_VARIANTS.enter,
-  center: { ...CONTENT_SWAP_VARIANTS.center, transition: ROUTE_FADE_TRANSITION },
-  exit: (direction: number) => ({
-    ...CONTENT_SWAP_VARIANTS.exit(direction),
-    transition: ROUTE_FADE_TRANSITION
-  })
-};
-
-function SwapBranch({
-  as = "div",
-  className,
-  children,
-  onSubmit
-}: {
-  as?: "div" | "form";
-  className?: string;
-  children: ReactNode;
-  onSubmit?: (event: React.FormEvent) => void;
-}): React.JSX.Element {
-  const presence = usePresenceInert();
-  const reducedMotion = useReducedMotionConfig();
-  const Element = as === "form" ? motion.form : motion.div;
-  return (
-    <Element
-      className={className}
-      {...presence}
-      custom={1}
-      {...(reducedMotion
-        ? { transition: { duration: MOTION.reduced } }
-        : { variants: FEEDBACK_SWAP_VARIANTS })}
-      initial={reducedMotion ? { opacity: 0 } : "enter"}
-      animate={reducedMotion ? { opacity: 1 } : "center"}
-      exit={reducedMotion ? { opacity: 0, transition: { duration: MOTION.reduced } } : "exit"}
-      {...(onSubmit === undefined ? {} : { onSubmit })}
-    >
-      {children}
-    </Element>
-  );
-}
 
 export function FeedbackPanel(): React.JSX.Element | null {
   const [phase, setPhase] = useState<Phase>("closed");
@@ -110,21 +70,15 @@ export function FeedbackPanel(): React.JSX.Element | null {
   const body = useRef<HTMLDivElement>(null);
   const message = useRef<HTMLTextAreaElement>(null);
   const emailField = useRef<HTMLInputElement>(null);
-  const replyWasOpen = useRef(replyOpen);
+  const replyOpenedWithDraft = useRef(replyOpen);
   const opener = useRef<HTMLElement | undefined>(undefined);
   const busyCapture = useRef(false);
   const submission = useRef<string | undefined>(undefined);
-  useEffect(
-    () => () => {
-      submission.current = undefined;
-    },
-    []
-  );
-  const bridge = feedbackBridge();
-  const latest = useRef(draft);
-  useLayoutEffect(() => {
-    latest.current = draft;
+  useOnMount(() => () => {
+    submission.current = undefined;
   });
+  const bridge = feedbackBridge();
+  const draftRef = useLatest(draft);
   const reducedMotion = useReducedMotionConfig();
   const nested = useHasBlockingOverlay();
   const image = draft.captures[capture];
@@ -151,11 +105,7 @@ export function FeedbackPanel(): React.JSX.Element | null {
   const overlayLayer = useOverlayLayer(panel, phase !== "closed" && phase !== "capturing", escape, {
     blocksInput: false
   });
-  useEffect(() => {
-    const written = writeStored(draftKey, draft);
-    // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- writes browser storage, then records whether it worked
-    setSaved(written);
-  }, [draft]);
+  useMirror(draft, (next) => setSaved(writeStored(draftKey, next)));
   const takeCapture = useCallback(async () => {
     if (!bridge || busyCapture.current) return;
     busyCapture.current = true;
@@ -171,8 +121,8 @@ export function FeedbackPanel(): React.JSX.Element | null {
       )
       .then(prepareCapture)
       .then((picture) => {
-        if (latest.current.captures.length < MAX_CAPTURES) {
-          setCapture(latest.current.captures.length);
+        if (draftRef.current.captures.length < MAX_CAPTURES) {
+          setCapture(draftRef.current.captures.length);
           setDraft((value) => ({
             ...value,
             captures: [...value.captures, picture].slice(0, MAX_CAPTURES)
@@ -191,42 +141,37 @@ export function FeedbackPanel(): React.JSX.Element | null {
         busyCapture.current = false;
         setPhase("review");
       });
-  }, [bridge]);
-  useEffect(() => {
-    function open(): void {
-      opener.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
-      setPhase("review");
-      setNote(undefined);
-      if (bridge)
-        void bridge
-          .list()
-          .then((receipts) =>
-            Promise.all(
-              receipts
-                .filter((receipt) => receipt.status === "pending")
-                .map((receipt) => bridge.retry(receipt.id))
-            )
+  }, [bridge, draftRef]);
+  function open(): void {
+    opener.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    setPhase("review");
+    setNote(undefined);
+    if (bridge)
+      void bridge
+        .list()
+        .then((receipts) =>
+          Promise.all(
+            receipts
+              .filter((receipt) => receipt.status === "pending")
+              .map((receipt) => bridge.retry(receipt.id))
           )
-          .catch(() => {});
-      if (latest.current.captures.length === 0 && bridge) void takeCapture();
-      else setCapture((value) => Math.min(value, Math.max(0, latest.current.captures.length - 1)));
-    }
-    window.addEventListener("arden:feedback", open);
-    return () => window.removeEventListener("arden:feedback", open);
-  }, [bridge, takeCapture]);
-  useEffect(() => {
-    if (phase === "review" && !image && note === undefined) message.current?.focus();
-  }, [phase, image, note]);
-  useEffect(() => {
-    if (replyOpen && !replyWasOpen.current) emailField.current?.focus();
-    replyWasOpen.current = replyOpen;
-  }, [replyOpen]);
+        )
+        .catch(() => {});
+    if (draft.captures.length === 0 && bridge) void takeCapture();
+    else setCapture((value) => Math.min(value, Math.max(0, draft.captures.length - 1)));
+  }
+  useEventListener(window, "arden:feedback", open);
+  useFocusWhen(phase === "review" && !image && note === undefined, () => message.current?.focus());
+  useFocusWhen(replyOpen, () => {
+    if (replyOpenedWithDraft.current) replyOpenedWithDraft.current = false;
+    else emailField.current?.focus();
+  });
   function change(patch: Partial<FeedbackDraft>): void {
     setDraft((value) => ({ ...value, ...patch }));
   }
   function activate(index: number | undefined): void {
-    const keep = latest.current.notes.map((item, i) => Boolean(item.comment.trim()) || i === index);
+    const keep = draft.notes.map((item, i) => Boolean(item.comment.trim()) || i === index);
     if (keep.every(Boolean)) {
       setNote(index);
       return;
@@ -278,7 +223,7 @@ export function FeedbackPanel(): React.JSX.Element | null {
   const sendable = hasSomethingToSend(draft) && compileFeedback(draft).comment.length <= 4000;
   const send = useCallback(async () => {
     if (!bridge || submission.current) return;
-    const report = compileFeedback(latest.current);
+    const report = compileFeedback(draftRef.current);
     submission.current = report.id;
     setOperation({ kind: "busy", label: "Sending…" });
     await attempt(() => bridge.submit(report))
@@ -299,7 +244,7 @@ export function FeedbackPanel(): React.JSX.Element | null {
       .finally(() => {
         if (submission.current === report.id) submission.current = undefined;
       });
-  }, [bridge]);
+  }, [bridge, draftRef]);
   useShortcut(
     "sendFeedback",
     (event) => {
@@ -411,107 +356,37 @@ export function FeedbackPanel(): React.JSX.Element | null {
               {phase !== "sent" && phase !== "queued" && phase !== "editing" && (
                 <SwapBranch
                   key="review"
-                  as="form"
+                  form
                   onSubmit={(event) => {
                     event.preventDefault();
                     if (!busy && sendable) void send();
                   }}
                 >
-                  {draft.captures.length > 0 && (
-                    <div className="feedback-shots" role="group" aria-label="Screenshots">
-                      {draft.captures.map((shot, index) => (
-                        <AttachedImageThumb
-                          key={index}
-                          src={shot}
-                          alt={`Screenshot ${index + 1}`}
-                          removeLabel={`Remove screenshot ${index + 1}`}
-                          disabled={busy}
-                          selected={draft.captures.length > 1 && index === capture}
-                          onSelect={() => {
-                            setCapture(index);
-                            setNote(undefined);
-                          }}
-                          onRemove={() => replaceCapture(index, undefined, false)}
-                        />
-                      ))}
-                    </div>
-                  )}
-                  <fieldset disabled={busy}>
-                    {/* The reply row is a disclosure: the composer under it stays put
-                while the field wipes in. */}
-                    <Collapse open={replyOpen}>
-                      <label className="feedback-reply">
-                        <span>Your email, if you want a reply</span>
-                        <Input
-                          ref={emailField}
-                          disabled={busy}
-                          type="email"
-                          maxLength={254}
-                          placeholder="you@example.com"
-                          value={draft.email}
-                          onChange={(event) => change({ email: event.target.value })}
-                        />
-                      </label>
-                    </Collapse>
-                    <NoteTextarea
-                      disabled={busy}
-                      ref={message}
-                      aria-label="Your feedback"
-                      placeholder={placeholder}
-                      rows={2}
-                      maxLength={4000}
-                      value={draft.comment}
-                      onChange={(event) => change({ comment: event.target.value })}
-                    />
-                  </fieldset>
-                  <CardFoot
-                    className="feedback-tools"
-                    end={
-                      <Button
-                        type="submit"
-                        variant="primary"
-                        size="sm"
-                        disabled={busy || !bridge || !sendable}
-                      >
-                        {busy ? operation.label : "Send"}
-                      </Button>
-                    }
-                  >
-                    <Button
-                      iconOnly
-                      size="xs"
-                      aria-label={
-                        draft.captures.length ? "Take another screenshot" : "Take a screenshot"
-                      }
-                      disabled={busy || !bridge || draft.captures.length >= MAX_CAPTURES}
-                      onClick={() => void takeCapture()}
-                    >
-                      <Image size={ICON.SM} />
-                    </Button>
-                    {image && (
-                      <Button
-                        iconOnly
-                        size="xs"
-                        aria-label="Edit screenshot"
-                        disabled={busy}
-                        onClick={() => {
-                          setNote(undefined);
-                          setPhase("editing");
-                        }}
-                      >
-                        <Edit3 size={ICON.SM} />
-                      </Button>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      active={replyOpen}
-                      disabled={busy}
-                      onClick={() => setReplyOpen(!replyOpen)}
-                    >
-                      {draft.email.trim() || "Add email"}
-                    </Button>
-                  </CardFoot>
+                  <FeedbackReviewForm
+                    draft={draft}
+                    capture={capture}
+                    image={image}
+                    busy={busy}
+                    bridgeReady={Boolean(bridge)}
+                    sendable={sendable}
+                    placeholder={placeholder}
+                    replyOpen={replyOpen}
+                    setReplyOpen={setReplyOpen}
+                    emailField={emailField}
+                    message={message}
+                    busyLabel={operation.kind === "busy" ? operation.label : undefined}
+                    change={change}
+                    selectCapture={(index) => {
+                      setCapture(index);
+                      setNote(undefined);
+                    }}
+                    removeCapture={(index) => replaceCapture(index, undefined, false)}
+                    takeCapture={() => void takeCapture()}
+                    editCapture={() => {
+                      setNote(undefined);
+                      setPhase("editing");
+                    }}
+                  />
                 </SwapBranch>
               )}
             </AnimatePresence>

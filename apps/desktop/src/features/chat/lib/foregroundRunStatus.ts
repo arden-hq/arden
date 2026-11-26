@@ -1,4 +1,4 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import type { State, UiMessage } from "@/stores";
 
 export function selectForegroundApprovalCount(state: State): number {

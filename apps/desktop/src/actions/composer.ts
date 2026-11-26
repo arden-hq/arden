@@ -1,3 +1,4 @@
+import { afterFrames } from "@/lib/dom/schedule";
 import { placeCaretAtEnd } from "@/lib/dom/caret";
 import { useStore } from "@/stores";
 import { buttonDraftPatch, composerDraftKey } from "@/stores/composer-draft";
@@ -14,7 +15,7 @@ export function putInComposer(
   const patch = buttonDraftPatch(state.composers.get(key)?.text ?? "", text);
   state.patchComposerDraft(key, answer ? patch : { ...patch, answerText: null });
   if (!onStage) return;
-  requestAnimationFrame(() => {
+  afterFrames(1, () => {
     const input = document.getElementById("message-input");
     if (!input) return;
     input.focus();

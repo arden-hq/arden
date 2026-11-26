@@ -2,14 +2,12 @@ import { sessionById } from "@/stores/session-sets";
 import { daemonClient } from "@/api/daemon";
 import { serviceBridge } from "@/lib/desktop/bridge";
 import { serviceLifecycle } from "@/lib/desktop/serviceLifecycle";
-import { publishWorkChange } from "@/lib/data/workChanges";
 import { sessionPages } from "@/stores/session-pages";
 import { applyTaskWorkChanged, refreshTasks, resyncTaskScopes, useTaskStore } from "@/stores/tasks";
 import { selectSessionSpaceKey } from "@/stores/session-space";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useStore } from "@/stores";
 import { automationsRemote } from "@/stores/server-lists";
-import { resyncMountedWorkCollections } from "@/lib/data/workResync";
 import { refreshSpaceProposals, resyncProposals } from "@/stores/proposals";
 import { refreshFocusChoice, resyncFocusChoices } from "@/stores/focusChoices";
 import { applyAppDestination, currentDestination } from "@/actions/navigation";
@@ -25,7 +23,7 @@ import {
   invalidateSessionCollectionsRefreshes,
   upsertAgentSessionRow,
   refreshSessions
-} from "@/actions/sessions";
+} from "@/actions/session-roster";
 import { isPrimarySessionSuppressed } from "@/stores/suppressed-sessions";
 import type { AutomationEvent } from "@/api/automationEvents";
 import { invalidateMemoryArtifactCache } from "@/api/memoryArtifacts";
@@ -36,7 +34,8 @@ import { coalesce } from "@/lib/data/coalesce";
 import { isReadMarkOnly } from "@/domain/chat/readMark";
 import { showToast } from "@/lib/toast/toast";
 import { publishAutomationEvent } from "@/lib/data/automationEventTaps";
-import { invalidateRunProgress } from "@/stores/run-progress";
+import { invalidateRunProgress, RUN_PROGRESS_TARGET } from "@/stores/run-progress";
+import { useSubscription } from "@/lib/react/useSubscription";
 
 interface AutomationProjectionRefreshes {
   automations: () => Promise<void>;
@@ -88,13 +87,7 @@ const projectionRefreshes: AutomationProjectionRefreshes = {
   spaces: refreshSpaces,
   spacesOverview: fetchSpacesOverview,
   spaceDetail: fetchSpaceDetail,
-  work: async () => {
-    const [tasks, collections] = await Promise.all([
-      resyncTaskScopes(),
-      resyncMountedWorkCollections()
-    ]);
-    return tasks && collections;
-  },
+  work: resyncTaskScopes,
   authority: async () => {
     const [proposals] = await Promise.all([resyncProposals(), refreshQuestions()]);
     const choices = await resyncFocusChoices();
@@ -241,7 +234,11 @@ function handleAutomationEvent(
     invalidateSessionCollectionsRefreshes();
     const spaceIds = sessionSpaceIds(event.session.session_id, event.session.space_id);
     refreshAffectedSpace({ sessionId: event.session.session_id, spaceIds });
-    reread.questions({ session_id: event.session.session_id, space_ids: spaceIds });
+    reread.questions({
+      session_id: event.session.session_id,
+      item_id: null,
+      space_ids: spaceIds ?? null
+    });
     reread.spacesOverview();
     if (backgroundAgentFromSession(event.session)) upsertAgentSessionRow(event.session);
     else if (!isPrimarySessionSuppressed(event.session.session_id)) {
@@ -253,7 +250,10 @@ function handleAutomationEvent(
       store().patchSession(event.session);
       return undefined;
     }
-    invalidateRunProgress({ sessionId: event.session.session_id });
+    invalidateRunProgress({
+      kind: RUN_PROGRESS_TARGET.session,
+      sessionId: event.session.session_id
+    });
     reread.tasks({ runSessionId: event.session.session_id });
     reread.inbox();
     void reconcileVisibleDecisions(event.session.session_id).catch(() => undefined);
@@ -264,7 +264,11 @@ function handleAutomationEvent(
       refreshAffectedSpace({ sessionId: event.session.session_id, spaceIds });
       reread.spacesOverview();
     }
-    reread.questions({ session_id: event.session.session_id, space_ids: spaceIds });
+    reread.questions({
+      session_id: event.session.session_id,
+      item_id: null,
+      space_ids: spaceIds ?? null
+    });
     if (backgroundAgentFromSession(event.session)) upsertAgentSessionRow(event.session);
     else if (!isPrimarySessionSuppressed(event.session.session_id)) {
       store().patchSession(event.session);
@@ -283,32 +287,41 @@ function handleAutomationEvent(
   } else if (event.type === "question_changed") {
     const task = event.item_id ? useTaskStore.getState().tasks.get(event.item_id) : undefined;
     const spaceIds = task ? taskSpaceIds(task.space_id) : sessionSpaceIds(event.session_id);
-    reread.questions({ session_id: event.session_id, item_id: event.item_id, space_ids: spaceIds });
+    reread.questions({
+      session_id: event.session_id,
+      item_id: event.item_id,
+      space_ids: spaceIds ?? null
+    });
     if (event.item_id) {
       reread.tasks({ itemId: event.item_id });
-      publishWorkChange(event.item_id);
     }
     refreshAffectedSpace({ sessionId: event.session_id, spaceIds, itemId: event.item_id });
     reread.inbox();
   } else if (event.type === "task_visibility_changed") {
     reread.tasks({ itemId: event.item_id });
-    reread.questions({ item_id: event.item_id, space_ids: taskSpaceIds(event.space_id) });
+    reread.questions({
+      session_id: null,
+      item_id: event.item_id,
+      space_ids: taskSpaceIds(event.space_id)
+    });
     reread.spacesOverview();
     if (event.space_id !== null && useStore.getState().spaces.openSpaceKey === event.space_id)
       reread.spaceDetail(event.space_id);
   } else if (event.type === "work_changed") {
-    reread.questions({ item_id: event.item_id, space_ids: taskSpaceIds(event.space_id) });
-    publishWorkChange(event.item_id);
+    reread.questions({
+      session_id: null,
+      item_id: event.item_id,
+      space_ids: taskSpaceIds(event.space_id)
+    });
     reread.tasks({ itemId: event.item_id });
     refreshWorkProjections(event.space_id);
   } else if (event.type === "task_proposal_changed") {
     void refreshSpaceProposals(event.space_id);
   } else if (event.type === "focus_choice_changed") {
     void refreshFocusChoice(event.space_id, event.question_id);
-    reread.questions({ space_ids: [event.space_id] });
+    reread.questions({ session_id: null, item_id: null, space_ids: [event.space_id] });
   } else if (event.type === "task_work_changed") {
     applyTaskWorkChanged(event);
-    publishWorkChange(event.item_id);
     reread.tasks({ itemId: event.item_id });
     refreshWorkProjections(event.space_id);
   } else if (event.type === "stream_reset") {
@@ -331,7 +344,7 @@ export function useAutomationEvents(): () => void {
   const cursorRef = useRef<number | undefined>(undefined);
   const permanentFailureRef = useRef(false);
 
-  useEffect(() => {
+  useSubscription(() => {
     const desktopEvents = daemonClient().events;
     if (permanentFailureRef.current) return;
     const controller = new AbortController();

@@ -3,7 +3,7 @@ export function ReleaseNotesLists({
   notes
 }: {
   readonly notes: { readonly new: readonly string[]; readonly fixed: readonly string[] };
-}) {
+}): React.JSX.Element {
   const sections = [
     { name: "New", items: notes.new },
     { name: "Fixed", items: notes.fixed }

@@ -1,14 +1,11 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type RefObject
-} from "react";
+import { useCallback, useMemo, useRef, useState, type RefObject } from "react";
 import { readStoredText, writeStoredText } from "@/lib/data/storage";
+import { decodeJsonText } from "@/lib/data/jsonText";
 import { slugify } from "@arden-hq/std/slug";
+import { usePollLoop } from "@/lib/react/usePollLoop";
+import { useLatest } from "@/lib/react/useLatest";
+import { useMirror } from "@/lib/react/useMirror";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 import { resolveMemoryPath } from "@/api/memoryPath";
 import { useStore } from "@/stores";
 import { panelOf } from "@/stores/workspace";
@@ -46,12 +43,14 @@ function focusToken(element: HTMLElement, scroller: HTMLElement): string | null 
 }
 
 function restoreFocusToken(value: string, scroller: HTMLElement) {
-  let token: MemoryFocusToken;
+  let decoded: unknown;
   try {
-    token = JSON.parse(value) as MemoryFocusToken;
+    decoded = decodeJsonText(value);
   } catch {
     return;
   }
+  if (typeof decoded !== "object" || decoded === null) return;
+  const token = decoded as MemoryFocusToken;
   if (
     (token.kind !== "wikilink" && token.kind !== "inline") ||
     typeof token.target !== "string" ||
@@ -80,6 +79,17 @@ interface UseMemoryNavigationOptions {
   onWorkspaceOpened: () => void;
 }
 
+export type UseMemoryNavigationResult = {
+  selectedPath: string | null;
+  selectedArtifact: MemoryArtifactSummary | null;
+  navigationVersion: number;
+  recentPaths: string[];
+  navigateTo: (requestedPath: string, anchor?: string | null) => void;
+  selectFile: (path: string) => void;
+  clearSelection: (path?: string) => void;
+  isSelected: (path: string) => boolean;
+};
+
 export function useMemoryNavigation({
   artifacts,
   activeDetail,
@@ -90,7 +100,7 @@ export function useMemoryNavigation({
   layoutRef,
   mutationPendingRef,
   onWorkspaceOpened
-}: UseMemoryNavigationOptions) {
+}: UseMemoryNavigationOptions): UseMemoryNavigationResult {
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [historyLocations, setHistoryLocations] = useState<readonly NavigationLocation[]>([]);
   const [navigationVersion, setNavigationVersion] = useState(0);
@@ -104,20 +114,15 @@ export function useMemoryNavigation({
   const selectedArtifact =
     selectedPath === null ? null : (resolveMemoryPath(artifacts, selectedPath) ?? null);
   const currentPath = selectedArtifact?.path ?? selectedPath;
-  const currentPathRef = useRef(currentPath);
-  useLayoutEffect(() => {
-    currentPathRef.current = currentPath;
+  const currentPathRef = useLatest(currentPath);
+
+  useMirror(selectedPath, (path) => {
+    if (path) writeStoredText(LAST_PATH_KEY, path);
   });
 
-  useEffect(() => {
-    if (!selectedPath) return;
-    writeStoredText(LAST_PATH_KEY, selectedPath);
-  }, [selectedPath]);
-
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     if (loading || mutationPendingRef.current) return;
     if (workspaceEmpty && tabs.length === 0) {
-      // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- selection repair in a layout effect, read by the target navigation in the same commit
       if (selectedPath !== null) setSelectedPath(null);
       return;
     }
@@ -169,7 +174,7 @@ export function useMemoryNavigation({
       scrollTop: scroller?.scrollTop ?? 0,
       focusSelector
     };
-  }, [layoutRef]);
+  }, [currentPathRef, layoutRef]);
 
   const navigateTo = useCallback(
     (requestedPath: string, anchor: string | null = null) => {
@@ -206,10 +211,17 @@ export function useMemoryNavigation({
       setNavigationVersion((version) => version + 1);
       setSelectedPath(path);
     },
-    [artifacts, currentLocation, mutationPendingRef, onWorkspaceOpened, workspaceEmpty]
+    [
+      artifacts,
+      currentLocation,
+      currentPathRef,
+      mutationPendingRef,
+      onWorkspaceOpened,
+      workspaceEmpty
+    ]
   );
 
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     if (loading || !memoryTarget) return;
     const target = resolveMemoryPath(artifacts, memoryTarget.path);
     if (!target) return;
@@ -218,48 +230,49 @@ export function useMemoryNavigation({
     navigateTo(target.path, memoryTarget.anchor);
   }, [artifacts, clearPanelTarget, loading, memoryTarget, navigateTo, selectedPath]);
 
-  useEffect(() => {
-    setPanelCurrent("memory", currentPath);
-  }, [currentPath, setPanelCurrent]);
+  useMirror(currentPath, (path) => setPanelCurrent("memory", path), {
+    restartOn: [setPanelCurrent]
+  });
 
-  useEffect(() => {
-    const detail = activeDetail;
-    const location = pendingRestore.current;
-    if (!detail || !location || location.path !== detail.path) return;
-    let timer = 0;
-    let attempts = 0;
-    const restore = () => {
-      const article = Array.from(
-        layoutRef.current?.querySelectorAll<HTMLElement>("[data-memory-note-path]") ?? []
-      ).find((candidate) => candidate.dataset.memoryNotePath === location.path);
-      const scroller = article?.querySelector<HTMLElement>("[data-memory-note-scroll]");
-      if (!scroller) {
-        attempts += 1;
-        if (attempts < 60) timer = window.setTimeout(restore, 16);
-        return;
-      }
-      pendingRestore.current = null;
-      if (location.anchor) {
-        const normalized = slugify(location.anchor);
-        const heading = Array.from(
-          scroller.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")
-        ).find(
-          (candidate) =>
-            candidate.id === location.anchor || slugify(candidate.textContent ?? "") === normalized
-        );
-        if (heading) {
-          heading.tabIndex = -1;
-          heading.scrollIntoView({ block: "start" });
-          heading.focus({ preventScroll: true });
-          return;
+  usePollLoop(
+    () => {
+      const detail = activeDetail;
+      const location = pendingRestore.current;
+      let attempts = 0;
+      return () => {
+        if (!detail || !location || location.path !== detail.path) return null;
+        const article = Array.from(
+          layoutRef.current?.querySelectorAll<HTMLElement>("[data-memory-note-path]") ?? []
+        ).find((candidate) => candidate.dataset.memoryNotePath === location.path);
+        const scroller = article?.querySelector<HTMLElement>("[data-memory-note-scroll]");
+        if (!scroller) {
+          attempts += 1;
+          return attempts < 60 ? 16 : null;
         }
-      }
-      scroller.scrollTop = location.scrollTop;
-      if (location.focusSelector) restoreFocusToken(location.focusSelector, scroller);
-    };
-    timer = window.setTimeout(restore, 0);
-    return () => window.clearTimeout(timer);
-  }, [activeDetail, historyLocations, layoutRef]);
+        pendingRestore.current = null;
+        if (location.anchor) {
+          const normalized = slugify(location.anchor);
+          const heading = Array.from(
+            scroller.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")
+          ).find(
+            (candidate) =>
+              candidate.id === location.anchor ||
+              slugify(candidate.textContent ?? "") === normalized
+          );
+          if (heading) {
+            heading.tabIndex = -1;
+            heading.scrollIntoView({ block: "start" });
+            heading.focus({ preventScroll: true });
+            return null;
+          }
+        }
+        scroller.scrollTop = location.scrollTop;
+        if (location.focusSelector) restoreFocusToken(location.focusSelector, scroller);
+        return null;
+      };
+    },
+    { firstMs: 0, restartOn: [activeDetail, historyLocations, layoutRef] }
+  );
 
   const recentPaths = useMemo(() => {
     const seen = new Set<string>();
@@ -276,7 +289,10 @@ export function useMemoryNavigation({
     setSelectedPath((current) => (path == null || current === path ? null : current));
   }, []);
 
-  const isSelected = useCallback((path: string) => currentPathRef.current === path, []);
+  const isSelected = useCallback(
+    (path: string) => currentPathRef.current === path,
+    [currentPathRef]
+  );
   const selectFile = useCallback(
     (path: string) => {
       navigateTo(path, null);

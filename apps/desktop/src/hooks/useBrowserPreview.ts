@@ -1,6 +1,9 @@
 import { isWindowPresented, subscribeWindowPresentation } from "@/lib/dom/windowPresentation";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
+import { useLatest } from "@/lib/react/useLatest";
 import { browserBridge } from "@/lib/desktop/bridge";
+import { useTimeout } from "@/lib/react/useTimeout";
+import { useSubscription } from "@/lib/react/useSubscription";
 
 const CURSOR_LINGER_MS = 2_000;
 
@@ -39,17 +42,17 @@ export function useBrowserPreview({
   const [display, setDisplay] = useState<DisplayedPreview>();
   const [lastPointer, setLastPointer] = useState<PreviewPointer>();
   const [lingering, setLingering] = useState(false);
-  const currentTab = useRef(tab);
-  useLayoutEffect(() => {
-    currentTab.current = tab;
-  }, [tab]);
+  const agentActive = tab?.agent_active === true;
+  if (agentActive && !lingering) setLingering(true);
+  useTimeout(() => setLingering(false), agentActive ? null : CURSOR_LINGER_MS);
+  const currentTab = useLatest(tab);
 
-  useEffect(() => {
+  useSubscription(() => {
     if (!enabled || !presented) return;
     return () => browserBridge().setPreviewTab(null);
   }, [enabled, presented]);
 
-  useEffect(() => {
+  useSubscription(() => {
     if (!enabled || !presented || tabRef === undefined) return;
     const bridge = browserBridge();
     let disposed = false;
@@ -87,17 +90,6 @@ export function useBrowserPreview({
       stopPointer();
     };
   }, [enabled, presented, tabRef]);
-
-  const agentActive = tab?.agent_active === true;
-  useEffect(() => {
-    if (agentActive) {
-      // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- pointer lingers after activity ends; its timer shares the activity lifetime
-      setLingering(true);
-      return;
-    }
-    const timer = window.setTimeout(() => setLingering(false), CURSOR_LINGER_MS);
-    return () => window.clearTimeout(timer);
-  }, [agentActive]);
 
   const revoked = display !== undefined && !previewOwnerPresent(tabs, display.tab);
   const retained = enabled && !revoked ? display : undefined;

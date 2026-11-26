@@ -2,10 +2,9 @@ import type { EntityChangedEvent, EntityKind } from "@arden-hq/protocol";
 import { fetchAutomations } from "@/actions/automations";
 import { fetchSpaceDetail, fetchSpacesOverview, refreshSpaces } from "@/actions/spaces/records";
 import { fetchInbox } from "@/actions/inbox-view";
-import { invalidateSessionCollectionsRefreshes, refreshSessions } from "@/actions/sessions";
+import { invalidateSessionCollectionsRefreshes, refreshSessions } from "@/actions/session-roster";
 import { announcePermissionsChanged } from "@/api/permissions";
 import { coalesce } from "@/lib/data/coalesce";
-import { resyncMountedWorkCollections } from "@/lib/data/workResync";
 import { useStore } from "@/stores";
 import { resyncProposals } from "@/stores/proposals";
 import { sessionPages } from "@/stores/session-pages";
@@ -31,9 +30,7 @@ const rereads: Record<EntityKind, (id: string | null) => void> = {
   automation: () => coalesce("entity:automations", fetchAutomations),
   permission: () => announcePermissionsChanged(),
   task: () => {
-    coalesce("entity:tasks", () =>
-      Promise.all([resyncTaskScopes(), resyncMountedWorkCollections()])
-    );
+    coalesce("entity:tasks", resyncTaskScopes);
     coalesce("entity:spaces-overview", fetchSpacesOverview);
     coalesce("entity:inbox", fetchInbox);
     rereadOpenSpace(null);

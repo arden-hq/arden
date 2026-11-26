@@ -7,7 +7,7 @@ import {
 } from "@/components/layout/ComposerPickerLayout";
 import { PickerRow } from "@/components/ui/PickerRow";
 import { PickerFooter } from "@/features/chat/components/CommandPicker";
-import { useOverlayFootprint } from "@/lib/dom/overlayStack";
+import { useOverlayFootprint } from "@/lib/dom/overlayFootprint";
 
 export function PromptHistoryPicker({
   prompts,
@@ -19,7 +19,7 @@ export function PromptHistoryPicker({
   index: number;
   setIndex: (index: number) => void;
   onSelect: (prompt: string) => void;
-}) {
+}): React.JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null);
   useOverlayFootprint(rootRef, true);
   return (

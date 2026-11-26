@@ -1,7 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
+import { useMirror } from "@/lib/react/useMirror";
 import { create } from "zustand";
 import { PREVIEW_EXIT_DELAY_MS } from "@/lib/shell/previewCard";
 import { useStore } from "@/stores";
+import { useTimeout } from "@/lib/react/useTimeout";
 
 type EngagementSource = "browser" | "computer";
 
@@ -17,6 +19,20 @@ const useEngagements = create<Record<EngagementSource, Engagement | undefined>>(
 }));
 
 const NOTHING: ReadonlySet<string> = new Set();
+
+function engagementLeftIn(
+  engagement: Engagement | undefined,
+  now: {
+    readonly running: boolean;
+    readonly currentRunId: string | null;
+    readonly currentSessionId: string | null;
+  }
+): number | null {
+  if (engagement === undefined) return null;
+  if (engagement.sessionId !== now.currentSessionId) return 0;
+  if (now.running && engagement.runId === now.currentRunId) return null;
+  return now.running ? 0 : PREVIEW_EXIT_DELAY_MS;
+}
 
 interface Observation {
   readonly run: { readonly sessionId: string; readonly runId: string } | undefined;
@@ -62,43 +78,51 @@ export function useTrackRunEngagement(
   const sessionRef = useRef<string | null | undefined>(undefined);
   const { sessionId, marks, active, newSessionIsUse } = input;
 
-  useEffect(() => {
-    const before = marksRef.current;
-    const sessionBefore = sessionRef.current;
-    marksRef.current = marks;
-    sessionRef.current = sessionId;
-    useEngagements.setState((all) => {
-      const next = engagedAfter(all[source], {
-        run:
-          running && currentRunId && currentSessionId
-            ? { sessionId: currentSessionId, runId: currentRunId }
-            : undefined,
-        sessionBefore,
-        sessionId,
-        before,
-        marks,
-        active,
-        newSessionIsUse
+  useMirror(
+    marks,
+    () => {
+      const before = marksRef.current;
+      const sessionBefore = sessionRef.current;
+      marksRef.current = marks;
+      sessionRef.current = sessionId;
+      useEngagements.setState((all) => {
+        const next = engagedAfter(all[source], {
+          run:
+            running && currentRunId && currentSessionId
+              ? { sessionId: currentSessionId, runId: currentRunId }
+              : undefined,
+          sessionBefore,
+          sessionId,
+          before,
+          marks,
+          active,
+          newSessionIsUse
+        });
+        return next === all[source] ? all : { ...all, [source]: next };
       });
-      return next === all[source] ? all : { ...all, [source]: next };
-    });
-  }, [source, sessionId, marks, active, newSessionIsUse, running, currentRunId, currentSessionId]);
+    },
+    {
+      restartOn: [
+        source,
+        sessionId,
+        active,
+        newSessionIsUse,
+        running,
+        currentRunId,
+        currentSessionId
+      ]
+    }
+  );
 
   const engagement = useEngagements((all) => all[source]);
-  useEffect(() => {
-    if (engagement === undefined) return;
-    const forget = () =>
+  useTimeout(
+    () =>
       useEngagements.setState((all) =>
         all[source] === engagement ? { ...all, [source]: undefined } : all
-      );
-    if (engagement.sessionId !== currentSessionId) {
-      forget();
-      return;
-    }
-    if (running && engagement.runId === currentRunId) return;
-    const timer = window.setTimeout(forget, running ? 0 : PREVIEW_EXIT_DELAY_MS);
-    return () => window.clearTimeout(timer);
-  }, [source, engagement, running, currentRunId, currentSessionId]);
+      ),
+    engagementLeftIn(engagement, { running, currentRunId, currentSessionId }),
+    { restartOn: [source, engagement, running, currentRunId, currentSessionId] }
+  );
 }
 
 export function useRunEngaged(source: EngagementSource): ReadonlySet<string> {

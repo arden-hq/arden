@@ -2,7 +2,7 @@ import type { ChangeEntry, ChangeEvidence } from "@arden-hq/protocol/chat";
 import { parseAppDestinationHref, type AppDestinationRef } from "@/lib/navigation/appDestination";
 import { filePlace } from "@/lib/navigation/fileLocation";
 import { parseLocalFileHref } from "@/lib/navigation/localFileHref";
-import type { ActivityItem } from "@/stores/types";
+import type { ActivityItem } from "@/stores/activity-types";
 
 type ChangeDomain = ChangeEntry["domain"];
 
@@ -50,9 +50,9 @@ function isShown(domain: ChangeDomain): domain is ChangedDomain {
 
 function evidenceOf(item: ActivityItem): readonly ChangeEvidence[] {
   const nested = (item.codeModeTrace?.tools ?? []).flatMap((tool) =>
-    tool.changeEvidence === undefined ? [] : [tool.changeEvidence]
+    tool.changeEvidence === null ? [] : [tool.changeEvidence]
   );
-  return item.changeEvidence === undefined ? nested : [item.changeEvidence, ...nested];
+  return item.changeEvidence === null ? nested : [item.changeEvidence, ...nested];
 }
 
 function hrefOpen(href: string | undefined): ChangeOpen | null {

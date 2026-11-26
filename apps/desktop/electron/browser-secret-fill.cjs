@@ -1,6 +1,5 @@
 const { randomUUID } = require("node:crypto");
 const { BrowserToolHostError, safeDetail } = require("./browser-tool-errors.cjs");
-const { targetMiss } = require("./browser-targets.cjs");
 const { originMatches, redactSecrets } = require("./site-secrets.cjs");
 const {
   afterHandover,
@@ -11,27 +10,10 @@ const {
   focusedCardFrameIs,
   typeCardField
 } = require("./browser-card-fill.cjs");
-const { checkFocus, topFrameId, typedIntoChecked } = require("./browser-field-check.cjs");
 const { handOverTab, steeredByAnotherSite } = require("./browser-card-gate.cjs");
 const { cardTitle } = require("./vendor/std.cjs");
-const { isRecord } = require("./unknown.cjs");
-
-/** @param {unknown} value @returns {Record<string, unknown> | null} */
-function record(value) {
-  return isRecord(value) && !Array.isArray(value) ? value : null;
-}
-
-const SECRET_REFUSALS = {
-  origin:
-    "The page is no longer on the site this secret was saved for, so nothing was typed. Take a fresh snapshot.",
-  frame:
-    "The field is inside an embedded frame, so Arden did not type the secret. The user can sign in with Take control.",
-  field:
-    "Arden types a saved secret only into a password field, so nothing was typed. Target the password field from a fresh snapshot.",
-  user: "The user took control of this tab, so nothing was typed.",
-  unavailable:
-    "Arden's browser connection is not ready, so nothing was typed. Take a fresh snapshot and retry."
-};
+const { plantMark, readMark, typeSiteSecret } = require("./browser-secret-typing.cjs");
+const { redactRecord, redactValue } = require("./browser-secret-redact.cjs");
 
 const TYPING_REFUSED =
   "Arden did not type this text, so nothing was changed. Take a fresh interactive snapshot, or ask the user to type it with Take control.";
@@ -42,152 +24,16 @@ const TYPING_REFUSED =
  * first character, and the agent gets nothing from it (`browser-card-gate.cjs`).
  * @param {string} text @param {readonly string[]} values
  */
-const scrub = (text, values) => redactSecrets(text, values);
-
 const SCREENSHOT_REFUSED =
   "Arden typed a saved secret on this page, so it takes no screenshot of it until the page loads again. Use browser_snapshot instead.";
-
-const MARK_WORLD = 7_313;
-
-const MARK_KEY = "__ardenSecretMark";
-
-/**
- * @param {import("electron").WebContents} contents
- * @param {string} token
- */
-async function plantMark(contents, token) {
-  await contents.executeJavaScriptInIsolatedWorld(MARK_WORLD, [
-    { code: `globalThis.${MARK_KEY} = ${JSON.stringify(token)};` }
-  ]);
-}
-
-/**
- * @param {import("electron").WebContents} contents
- * @returns {Promise<unknown>}
- */
-function readMark(contents) {
-  return contents.executeJavaScriptInIsolatedWorld(MARK_WORLD, [
-    { code: `globalThis.${MARK_KEY}` }
-  ]);
-}
-
-/**
- * @param {unknown} value
- * @param {readonly string[]} secrets
- * @returns {unknown}
- */
-function redactValue(value, secrets) {
-  if (typeof value === "string") return scrub(value, secrets);
-  if (Array.isArray(value)) return value.map((item) => redactValue(item, secrets));
-  const input = record(value);
-  return input ? redactRecord(input, secrets) : value;
-}
-
-/**
- * @param {Record<string, unknown>} input
- * @param {readonly string[]} secrets
- * @returns {Record<string, unknown>}
- */
-function redactRecord(input, secrets) {
-  return Object.fromEntries(
-    Object.entries(input).map(([key, item]) => [key, redactValue(item, secrets)])
-  );
-}
-
-/**
- * @param {{
- *   adapter: import("./browser-tool-host.cjs").BrowserToolAdapter,
- *   tab: import("./browser-manager.cjs").BrowserTab,
- *   origin: string,
- *   pageOrigin: () => string,
- *   value: string,
- *   nodeRef: string,
- *   signal: AbortSignal | undefined,
- *   token: string,
- *   onTyped: () => void,
- * }} input
- */
-async function typeSiteSecret({
-  adapter,
-  tab,
-  origin,
-  pageOrigin,
-  value,
-  nodeRef,
-  signal,
-  token,
-  onTyped
-}) {
-  const click = await adapter
-    .execute(tab.id, "click", [nodeRef], { signal, timeoutMs: 10_000 })
-    .catch(() => undefined);
-  const miss = targetMiss(click);
-  if (miss !== undefined) {
-    throw new BrowserToolHostError(
-      "browser_action_failed",
-      `Nothing was typed: ${safeDetail(miss, "no element matched the target").slice(0, 600)} Take a fresh interactive snapshot.`
-    );
-  }
-  const contents = tab.guest;
-  const debuggerApi = contents && !contents.isDestroyed() ? contents.debugger : null;
-  if (!contents || !debuggerApi?.isAttached()) {
-    throw new BrowserToolHostError("browser_action_failed", SECRET_REFUSALS.unavailable);
-  }
-  if (tab.ownership !== "agent") {
-    throw new BrowserToolHostError("browser_action_failed", SECRET_REFUSALS.user);
-  }
-  const topFrame = await topFrameId(debuggerApi);
-  const focus =
-    topFrame === undefined
-      ? { facts: null, element: undefined }
-      : await checkFocus(debuggerApi, topFrame, undefined);
-  const focused = focus.facts;
-  if (!originMatches(origin, pageOrigin()) || !originMatches(origin, focused?.origin)) {
-    throw new BrowserToolHostError("browser_action_failed", SECRET_REFUSALS.origin);
-  }
-  if (focused?.field !== "input" || focused.password !== true) {
-    throw new BrowserToolHostError(
-      "browser_action_failed",
-      focused?.field === "frame" ? SECRET_REFUSALS.frame : SECRET_REFUSALS.field
-    );
-  }
-  if (tab.ownership !== "agent") {
-    throw new BrowserToolHostError("browser_action_failed", SECRET_REFUSALS.user);
-  }
-  try {
-    await plantMark(contents, token);
-  } catch {
-    throw new BrowserToolHostError("browser_action_failed", SECRET_REFUSALS.unavailable);
-  }
-  let typed = false;
-  try {
-    await debuggerApi.sendCommand("Input.insertText", { text: value });
-    typed = true;
-  } catch {
-  } finally {
-    onTyped();
-  }
-  const present = await readMark(contents).then(
-    (found) => found === token,
-    () => false
-  );
-  const landed = typed && (await typedIntoChecked(debuggerApi, undefined, focus.element, value));
-  if (!landed || !present) {
-    throw new BrowserToolHostError(
-      "browser_action_outcome_unknown",
-      "Arden started typing the saved secret but could not confirm it went into the password field. Take a fresh interactive snapshot; do not repeat it blindly.",
-      { outcomeUnknown: true }
-    );
-  }
-}
 
 /**
  * @param {{
  *   manager: Pick<import("./browser-tool-host.cjs").BrowserToolManager, "listTabs" | "selectTab" | "requireTab">,
  *   adapter: import("./browser-tool-host.cjs").BrowserToolAdapter,
  *   siteSecrets: () => import("./browser-tool-host.cjs").BrowserSiteSecrets | null,
- *   requireTab: (sessionId: string, tabRef: string) => import("./browser-manager.cjs").BrowserTab,
- *   tabOrigin: (tab: import("./browser-manager.cjs").BrowserTab) => string,
+ *   requireTab: (sessionId: string, tabRef: string) => import("./browser-tab.cjs").BrowserTab,
+ *   tabOrigin: (tab: import("./browser-tab.cjs").BrowserTab) => string,
  *   onTypedSecret: (notice: { sessionId: string, origin: string }) => void,
  *   cardPayments?: () => import("./browser-tool-host.cjs").BrowserCardPayments | null,
  * }} options
@@ -223,13 +69,13 @@ function createSiteSecretTools({
     current.held = found === current.token;
   };
 
-  /** @param {import("./browser-manager.cjs").BrowserTab} tab @returns {string} */
+  /** @param {import("./browser-tab.cjs").BrowserTab} tab @returns {string} */
   const tokenFor = (tab) => {
     const existing = tab.guest ? marks.get(tab.guest) : undefined;
     return existing?.token ?? randomUUID();
   };
 
-  /** @param {import("./browser-manager.cjs").BrowserTab} tab @param {string} value @param {string} token */
+  /** @param {import("./browser-tab.cjs").BrowserTab} tab @param {string} value @param {string} token */
   const mark = (tab, value, token) => {
     const guest = tab.guest;
     if (!guest) return;
@@ -246,7 +92,7 @@ function createSiteSecretTools({
     current.held = true;
   };
 
-  /** @param {import("./browser-manager.cjs").BrowserTab} tab @returns {string[]} */
+  /** @param {import("./browser-tab.cjs").BrowserTab} tab @returns {string[]} */
   const typedInto = (tab) => {
     const current = tab.guest ? marks.get(tab.guest) : undefined;
     return current?.held ? [...current.values] : [];
@@ -467,7 +313,7 @@ function createSiteSecretTools({
   return Object.freeze({
     /**
      * @param {string} sessionId
-     * @param {import("./browser-tool-host.cjs").BrowserOperation} operation
+     * @param {import("./browser-tool-operation.cjs").BrowserOperation} operation
      * @param {AbortSignal | undefined} signal
      */
     execute: (sessionId, operation, signal) => {
@@ -479,7 +325,7 @@ function createSiteSecretTools({
       if (operation.type === "card_frame") return cardFrame(sessionId, operation);
       return undefined;
     },
-    /** @param {import("./browser-manager.cjs").BrowserTab} tab */
+    /** @param {import("./browser-tab.cjs").BrowserTab} tab */
     refuseScreenshot: (tab) => {
       if (typedInto(tab).length > 0) {
         throw new BrowserToolHostError("browser_action_failed", SCREENSHOT_REFUSED);
@@ -487,7 +333,7 @@ function createSiteSecretTools({
     },
     /**
      * @param {string} sessionId
-     * @param {import("./browser-manager.cjs").BrowserTab} tab
+     * @param {import("./browser-tab.cjs").BrowserTab} tab
      * @param {{ action: string, value?: string, values?: string[] }} operation
      */
     refuseTypedSecret: async (sessionId, tab, operation) => {
@@ -530,22 +376,22 @@ function createSiteSecretTools({
             { retryable: true }
           );
         }
-        cause.message = scrub(cause.message, values);
+        cause.message = redactSecrets(cause.message, values);
         throw cause;
       }
       const values = secrets();
       if (values.length === 0) return output;
       return {
         ...output,
-        result: scrub(output.result, values),
-        preview: scrub(output.preview, values),
+        result: redactSecrets(output.result, values),
+        preview: redactSecrets(output.preview, values),
         ...(output.data === undefined ? {} : { data: redactRecord(output.data, values) })
       };
     },
     /**
      * Prepares a page read of a tab before it is cut to size, so a cut cannot leave part of a
      * typed password behind.
-     * @param {import("./browser-manager.cjs").BrowserTab} tab
+     * @param {import("./browser-tab.cjs").BrowserTab} tab
      * @param {unknown} page
      */
     scrubPage: (tab, page) => {

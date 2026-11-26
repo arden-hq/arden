@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { selectSettledSession, sessionById } from "@/stores/session-sets";
 import { useStore } from "@/stores";
 import { resolveChatHeader } from "@/features/chat/lib/header";
@@ -38,6 +38,8 @@ import {
   clearChatBottom,
   writeChatBottom
 } from "@/features/chat/lib/chatBottom";
+import { useAfterLayout } from "@/lib/react/observeLayout";
+import { useFocusWhen } from "@/lib/react/useFocusWhen";
 
 function ChatHeader({ actions, title }: { actions?: ReactNode; title?: string | undefined }) {
   const sessionId = useStore((s) => s.currentSessionId);
@@ -129,7 +131,7 @@ export function Chat({
 }: {
   headerTitle?: string | undefined;
   hostStatus?: ReactNode;
-} = {}) {
+} = {}): React.JSX.Element {
   const sessionId = useStore((s) => s.currentSessionId);
   const runCopy = useStore((s) => {
     const session = selectSettledSession(s);
@@ -137,15 +139,16 @@ export function Chat({
   });
   const draftId = useStore((s) => s.pendingNewChatDraftId);
   const empty = useStore(selectChatEmpty);
-  useLayoutEffect(() => {
-    if (sessionId === null)
-      document.getElementById("message-input")?.focus({ preventScroll: true });
-  }, [sessionId, draftId]);
+  useFocusWhen(
+    sessionId === null,
+    () => document.getElementById("message-input")?.focus({ preventScroll: true }),
+    { restartOn: [draftId], beforePaint: true }
+  );
   useConversationReadMarker(sessionId);
   useChatTriage();
 
   const bottomStackRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     const el = bottomStackRef.current;
     if (!el) return;
     const host = el.closest<HTMLElement>(".board-chat") ?? document.documentElement;

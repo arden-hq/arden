@@ -46,7 +46,7 @@ export function SpaceHomeStatus({
   coldFailure: boolean;
   refreshFailed: boolean;
   onRetry: () => void;
-}) {
+}): React.JSX.Element | null {
   const { phase, retry } = useQuestionScope({ space_id: spaceKey });
   const spaceHeld = useHeldForOutage({ failed: coldFailure || refreshFailed, retry: onRetry });
   const questionsHeld = useHeldForOutage({ failed: phase === "error", retry });
@@ -76,14 +76,14 @@ export function SpaceTasksList({
   finished: readonly SpaceTask[];
   mutable: boolean;
   onClose: () => void;
-}) {
+}): React.JSX.Element {
   const rowOf = (item: SpaceTask) => (
     <li key={item.item_id}>
       <SpaceTaskRow
         item={item}
         onOpen={() => {
           onClose();
-          openTaskPeek(item.item_id, { from: item });
+          openTaskPeek(item.item_id, item);
         }}
       />
     </li>

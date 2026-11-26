@@ -42,7 +42,7 @@ export function DestinationLink({
   href?: string | undefined;
   className?: string | undefined;
   children: React.ReactNode;
-}) {
+}): React.JSX.Element {
   const href = writtenHref ?? appDestinationHref(destinationRef);
   const [unavailableHref, setUnavailableHref] = useState<string | null>(null);
   const sessionRef = destinationRef.kind === "session" ? destinationRef.session_ref : null;

@@ -1,3 +1,4 @@
+import type { PermissionRuleItem, PermissionRuleDecision } from "@arden-hq/protocol/permissions";
 import { useMemo } from "react";
 import type { SpaceDetail } from "@/api/spaces";
 import { listSpaceRules } from "@/api/permissions";
@@ -11,7 +12,18 @@ import { useStore } from "@/stores";
 import { selectSpaceKind } from "@/stores/session-space";
 import { useSpaceMutable } from "./SpaceMutationContext";
 
-export function useSpaceRules(spaceKey: string) {
+export type UseSpaceRulesResult = {
+  rules: PermissionRuleItem[] | undefined;
+  readFailed: boolean;
+  refresh: () => Promise<boolean>;
+  failed: boolean;
+  busy: (rule: PermissionRuleItem) => boolean;
+  decide: (rule: PermissionRuleItem, decision: PermissionRuleDecision) => undefined;
+  remove: (rule: PermissionRuleItem) => undefined;
+  saved: (next: PermissionRuleItem[]) => void;
+};
+
+export function useSpaceRules(spaceKey: string): UseSpaceRulesResult {
   return useRuleList(`space-rules:${spaceKey}`, () => listSpaceRules(spaceKey));
 }
 
@@ -21,9 +33,13 @@ export function useSpaceLinks(detail: SpaceDetail, onOpenRules: () => void): Lin
   const target = useMemo(() => spaceActionTarget(detail, kind), [detail, kind]);
   const memory = useMemo(
     () =>
-      spaceActionsOffered({ space: target, reach: "aimed", mutable, atSpaceHome: true }).find(
-        (action) => action.id === "open-memory"
-      ),
+      spaceActionsOffered({
+        space: target,
+        reach: "aimed",
+        mutable,
+        panels: [],
+        atSpaceHome: true
+      }).find((action) => action.id === "open-memory"),
     [target, mutable]
   );
   const rules = useSpaceRules(detail.key);

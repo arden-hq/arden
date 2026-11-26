@@ -1,6 +1,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { errorCode, isRecord } = require("./unknown.cjs");
+const { parseJsonText } = require("./api-response.cjs");
 
 /** @typedef {import("@arden-hq/protocol/google").GoogleOAuthClient} GoogleOAuthClient */
 
@@ -62,7 +63,7 @@ async function loadGoogleOAuthClient({ isPackaged, resourcesPath, appRoot }) {
     if (errorCode(error) === "ENOENT") return null;
     throw error;
   }
-  return decodeGoogleOAuthClient(JSON.parse(raw));
+  return decodeGoogleOAuthClient(parseJsonText(raw));
 }
 
 /**
@@ -88,7 +89,9 @@ async function importGoogleOAuthClient({ chooseFile, decodeClient, configure }) 
         bytesRead += chunk.bytesRead;
       }
       if (bytesRead > 65_536) return { status: "failed", reason: "invalid_file" };
-      const downloaded = decodeClient(JSON.parse(buffer.subarray(0, bytesRead).toString("utf8")));
+      const downloaded = decodeClient(
+        parseJsonText(buffer.subarray(0, bytesRead).toString("utf8"))
+      );
       client = {
         clientId: downloaded.installed.client_id,
         clientSecret: downloaded.installed.client_secret

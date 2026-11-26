@@ -26,7 +26,11 @@ export default [
     message: "Files rows name pages by title (filesLabel), never by filename stem."
   },
   {
-    files: ["src/features/memory/components/ArtifactMemoryView.tsx"],
+    files: [
+      "src/features/memory/components/ArtifactMemoryView.tsx",
+      "src/features/memory/components/MemoryMain.tsx",
+      "src/features/memory/components/MemoryInspectorPlane.tsx"
+    ],
     forbid:
       "Identifier[name=/^(CONTENT_SWAP_VARIANTS|RISE_IN|PanelLeftClose|PanelLeftOpen)$/], JSXIdentifier[name=/^(PanelLeftClose|PanelLeftOpen)$/]",
     message:
@@ -47,18 +51,22 @@ export default [
     message: "Memory has no records pane or pinned record detail: the peek holds links and history."
   },
   {
-    files: ["src/features/memory/components/ArtifactMemoryView.tsx"],
+    files: ["src/features/memory/components/MemoryMain.tsx"],
     require: "Identifier[name='ROUTE_FADE_TRANSITION']",
     message: "A note change moves on the route cross-fade (ROUTE_FADE_TRANSITION)."
   },
   {
-    files: ["src/features/memory/components/ArtifactMemoryView.tsx"],
+    files: ["src/features/memory/components/MemoryInspectorPlane.tsx"],
     require:
       "JSXOpeningElement[name.name='WorkspaceResizeHandle'] > JSXAttribute[name.name='cssVar'][value.value='--mw-ctx-w']",
     message: "The memory context peek drags its own width (--mw-ctx-w)."
   },
   {
-    files: ["src/features/memory/components/ArtifactMemoryView.tsx"],
+    files: [
+      "src/features/memory/components/ArtifactMemoryView.tsx",
+      "src/features/memory/components/MemoryMain.tsx",
+      "src/features/memory/components/MemoryInspectorPlane.tsx"
+    ],
     forbid:
       "Literal[value=/memory\\.railWidth|ctx-hidden/], Literal[value=516], Literal[value=720]",
     message:
@@ -72,7 +80,7 @@ export default [
   },
   {
     files: ["src/features/memory/hooks/useInstrumentsFit.ts"],
-    require: "NewExpression[callee.name='ResizeObserver']",
+    require: "CallExpression[callee.name='useResizeObserver']",
     message: "The instruments re-measure their fit on a ResizeObserver."
   },
   {

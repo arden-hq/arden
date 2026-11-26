@@ -1,6 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { focusHolds } from "@/lib/dom/panelFocus";
+import { retryEachFrame, type Cancel } from "@/lib/dom/schedule";
+import { useRef, useState } from "react";
 import { NotchReply } from "@/components/layout/NotchParts";
 import { notchBridge } from "@/lib/desktop/bridge";
+import { useOnMount } from "@/lib/react/useOnMount";
+import { useLatest } from "@/lib/react/useLatest";
 
 const FOCUS_FRAMES = 60;
 
@@ -25,15 +29,15 @@ export function Composer({
   readonly onSend: (text: string) => Promise<void>;
   readonly onStop?: (() => void) | undefined;
   readonly onTyping: (on: boolean) => void;
-}) {
+}): React.JSX.Element {
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const [failed, setFailed] = useState(false);
   const typing = useRef<"no" | "taking" | "held">("no");
-  const frame = useRef(0);
+  const retry = useRef<Cancel | undefined>(undefined);
 
   const release = () => {
-    cancelAnimationFrame(frame.current);
+    retry.current?.();
     if (typing.current === "no") return;
     typing.current = "no";
     onTyping(false);
@@ -45,23 +49,17 @@ export function Composer({
     onTyping(true);
     await notchBridge().setTyping(true);
     // The window becomes key before Chromium marks the page focused: retry until it holds.
-    const attempt = (tries: number) => {
+    const attempt = () => {
       const field = input.current;
-      if (field === null || typing.current !== "taking") return;
-      window.focus();
-      field.focus();
-      if (document.hasFocus() && document.activeElement === field) typing.current = "held";
-      else if (tries < FOCUS_FRAMES)
-        frame.current = requestAnimationFrame(() => attempt(tries + 1));
-      else release();
+      if (field === null || typing.current !== "taking") return true;
+      if (!focusHolds(field, (held) => held.focus())) return false;
+      typing.current = "held";
+      return true;
     };
-    attempt(0);
+    if (!attempt()) retry.current = retryEachFrame(attempt, FOCUS_FRAMES, release);
   };
-  const leave = useRef(release);
-  useEffect(() => {
-    leave.current = release;
-  });
-  useEffect(() => () => leave.current(), []);
+  const leave = useLatest(release);
+  useOnMount(() => () => leave.current());
 
   return (
     <NotchReply

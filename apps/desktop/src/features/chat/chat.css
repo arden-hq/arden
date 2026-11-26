@@ -494,10 +494,6 @@
   color: var(--muted);
 }
 
-.board-live-row__subject {
-  color: var(--activity-ink);
-}
-
 .board-live-row__label {
   flex: 0 1 auto;
   min-width: 0;

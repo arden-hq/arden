@@ -20,23 +20,18 @@ import { DestinationLink } from "@/components/domain/DestinationLink";
 import { taskTitle } from "@/domain/task/title";
 import { Markdown } from "@/components/ui/Markdown";
 import { Button } from "@/components/ui/Button";
-import { ContextMenuItem, MenuFieldRow } from "@/components/ui/MenuItem";
-import { navigateToRun } from "@/actions/navigation";
-import {
-  continuationText,
-  pickedAnswer,
-  questionAnswerFailureMessage
-} from "@/domain/run/runQuestion";
+import { pickedAnswer, questionAnswerFailureMessage } from "@/domain/run/runQuestion";
 import { AskPart, AskShell, type AskHead } from "@/components/ui/AskShell";
 import { CardFoot } from "@/components/ui/CardParts";
 import { FocusAsk } from "@/components/domain/FocusAsk";
-import { Check, Clock } from "@/components/icons";
-import { ICON } from "@/lib/theme/icons";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { questionContext } from "@/domain/run/questionContext";
 import { answerText, continuityRecordKey, OFFER_CLOSE } from "@/components/domain/askAnswers";
 import { InlineError } from "@/components/ui/InlineError";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
+import { ChoiceRows } from "@/components/domain/AskChoiceRows";
+import { type OtherRow } from "@/components/domain/askChoiceModel";
+import { continuationStatus } from "@/components/domain/askContinuation";
 
 type Answer = Parameters<typeof resolveQuestion>[1];
 
@@ -45,8 +40,6 @@ export type OptionKeys = ComponentType<{
   answer: (event: KeyboardEvent) => "absent" | "ready";
   fire: (event: KeyboardEvent) => void;
 }>;
-
-const CONTINUATION_IS_NEWS_MS = 10 * 60_000;
 
 export function AskBlock({
   question: supplied,
@@ -70,7 +63,7 @@ export function AskBlock({
   composer?: string;
   trail?: ReactNode;
   optionKeys?: OptionKeys | undefined;
-}) {
+}): React.JSX.Element {
   const cached = useQuestionStore((state) => state.records.get(supplied.question_id));
   const question = scopeOwned(cached, supplied);
   const context = useMemo(
@@ -143,7 +136,7 @@ export function AskBlock({
       return;
     }
     answerInComposer(
-      answering ? undefined : { sessionId: composer, questionId: question.question_id, picked }
+      answering ? null : { sessionId: composer, questionId: question.question_id, picked }
     );
     if (!answering) document.getElementById("message-input")?.focus({ preventScroll: true });
   };
@@ -485,161 +478,5 @@ export function AskBlock({
         </AskPart>
       )}
     </AskShell>
-  );
-}
-
-const digitKey = (n: number) => (n > 9 ? undefined : String(n));
-
-type OtherRow =
-  | { kind: "field"; filled: boolean; field: ReactNode }
-  | { kind: "button"; open: boolean; onOpen: () => void }
-  | null;
-
-function ChoiceRows({
-  question,
-  choices,
-  disabled,
-  picked,
-  onPick,
-  other,
-  numbered
-}: {
-  question: Question;
-  choices: Question["content"]["choices"];
-  disabled: boolean;
-  picked?: ReadonlySet<string> | undefined;
-  onPick: (choiceId: string) => void;
-  other: OtherRow;
-  numbered: boolean;
-}) {
-  const role = picked === undefined ? "radio" : "checkbox";
-  const mark = (checked: boolean) =>
-    picked === undefined ? undefined : (
-      <span
-        className="arden-select-mark ask-block__mark"
-        aria-hidden
-        data-checked={checked ? "true" : undefined}
-      >
-        <Check size={ICON.XS} />
-      </span>
-    );
-  return (
-    <div
-      className="ask-block__choices"
-      role={picked === undefined ? "radiogroup" : "group"}
-      aria-label={question.content.prompt}
-      onKeyDown={(event) => {
-        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-        const rows = [...event.currentTarget.querySelectorAll<HTMLButtonElement>(`[role=${role}]`)];
-        const at = rows.findIndex((row) => row === event.target);
-        if (at < 0) return;
-        event.preventDefault();
-        const step = event.key === "ArrowDown" ? 1 : -1;
-        rows[(at + step + rows.length) % rows.length]?.focus();
-      }}
-    >
-      {choices.map((choice, index) => (
-        <ContextMenuItem
-          key={choice.id}
-          role={role}
-          aria-checked={picked?.has(choice.id) ?? false}
-          tabIndex={index === 0 ? 0 : -1}
-          rich
-          className="ask-block__choice"
-          disabled={disabled}
-          leading={mark(picked?.has(choice.id) ?? false)}
-          shortcut={numbered ? digitKey(index + 1) : undefined}
-          aria-keyshortcuts={numbered && index < 9 ? String(index + 1) : undefined}
-          onClick={() => onPick(choice.id)}
-        >
-          <span className="ask-block__choice-text">
-            <span className="ask-block__choice-label">{choice.label}</span>
-            {choice.detail !== undefined && (
-              <span className="ask-block__choice-detail">{choice.detail}</span>
-            )}
-          </span>
-        </ContextMenuItem>
-      ))}
-      {other !== null &&
-        (other.kind === "field" ? (
-          <MenuFieldRow
-            className="ask-block__choice ask-block__other"
-            leading={picked !== undefined ? mark(other.filled) : undefined}
-            shortcut={numbered ? digitKey(choices.length + 1) : undefined}
-          >
-            {other.field}
-          </MenuFieldRow>
-        ) : (
-          <ContextMenuItem
-            role={role}
-            aria-checked={other.open}
-            tabIndex={-1}
-            rich
-            className="ask-block__choice"
-            disabled={disabled}
-            leading={mark(other.open)}
-            shortcut={numbered ? digitKey(choices.length + 1) : undefined}
-            aria-keyshortcuts={
-              numbered && choices.length < 9 ? String(choices.length + 1) : undefined
-            }
-            onClick={other.onOpen}
-          >
-            <span className="ask-block__choice-text">
-              <span className="ask-block__choice-label ask-block__choice-label--other">
-                Something else…
-              </span>
-            </span>
-          </ContextMenuItem>
-        ))}
-    </div>
-  );
-}
-
-function continuationStatus(question: Question): { key: string; line: ReactNode } | null {
-  const continuation = question.continuation;
-  if (continuation === null || question.resolution?.answer.kind === "hold") return null;
-  if (continuation.kind === "withdrawn")
-    return {
-      key: "withdrawn",
-      line: (
-        <p className="ask-block__status" role="status">
-          {continuationText(continuation)}
-        </p>
-      )
-    };
-  if (!continuationIsNews(question)) return null;
-  if (continuation.kind === "steered") return null;
-  if (continuation.kind === "queued" || continuation.kind === "steering")
-    return {
-      key: continuation.kind,
-      line: (
-        <p className="ask-block__status" role="status">
-          <Clock size={ICON.XS} aria-hidden />
-          {continuationText(continuation)}
-        </p>
-      )
-    };
-  return {
-    key: "started",
-    line: (
-      <p className="ask-block__status" role="status">
-        <Check size={ICON.XS} aria-hidden />
-        Arden picked this up.{" "}
-        <button
-          type="button"
-          className="ask-block__run"
-          onClick={() => void navigateToRun(continuation.run_id)}
-        >
-          View progress
-        </button>
-      </p>
-    )
-  };
-}
-
-function continuationIsNews(question: Question): boolean {
-  return (
-    question.resolution !== null &&
-    Date.now() - Date.parse(question.resolution.resolved_at) < CONTINUATION_IS_NEWS_MS
   );
 }

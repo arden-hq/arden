@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
+import { useMirror } from "@/lib/react/useMirror";
 import { maybeTriageChat } from "@/actions/triage";
 import { useStore } from "@/stores";
 
@@ -12,12 +13,16 @@ export function useChatTriage(): void {
     active: false
   });
 
-  useEffect(() => {
-    const prior = previous.current;
-    previous.current = { sessionId, active: isActive };
-    if (sessionId === null) return;
-    if (prior.sessionId === sessionId && prior.active && !isActive) {
-      void maybeTriageChat(sessionId);
-    }
-  }, [isActive, sessionId]);
+  useMirror(
+    isActive,
+    (active) => {
+      const prior = previous.current;
+      previous.current = { sessionId, active };
+      if (sessionId === null) return;
+      if (prior.sessionId === sessionId && prior.active && !active) {
+        void maybeTriageChat(sessionId);
+      }
+    },
+    { restartOn: [sessionId] }
+  );
 }

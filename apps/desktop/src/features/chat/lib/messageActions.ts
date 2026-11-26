@@ -1,11 +1,13 @@
-import { UI_ROLE } from "@/stores/types";
+import { afterFrames } from "@/lib/dom/schedule";
+import { UI_ROLE } from "@/stores/message-types";
 import { quoteInReply } from "@/features/chat/lib/replyQuotes";
 import { useStore } from "@/stores";
-import type { QueuedMessage, State } from "@/stores/types";
+import type { QueuedMessage } from "@/stores/queue-types";
+import type { State } from "@/stores/types";
 import { placeCaretAtEnd } from "@/lib/dom/caret";
 import { draftOfMessage } from "@/features/chat/lib/composerHelpers";
 import { composerDraftKey, selectPendingFiles, selectPendingImages } from "@/stores/composer-draft";
-import { editStopsRun } from "@/actions/messages";
+import { editStopsRun } from "@/actions/send-message";
 import { isWaitingQueuedMessage } from "@/features/chat/lib/queue";
 
 export function editMessage(id: string): void {
@@ -23,7 +25,7 @@ export function editMessage(id: string): void {
     files: draft.files,
     images: draft.images
   });
-  requestAnimationFrame(() => {
+  afterFrames(1, () => {
     const input = document.querySelector<HTMLElement>("#message-input");
     if (!input) return;
     input.focus();
@@ -42,17 +44,19 @@ function lastSentMessageId(
   });
 }
 
+export const COMPOSER_EDIT = { queued: "queued", sent: "sent" } as const;
+
 type ComposerEdit = { kind: "queued"; message: QueuedMessage } | { kind: "sent"; id: string };
 
 export function previousComposerEdit(state: State): ComposerEdit | undefined {
   if (state.editingId || selectPendingFiles(state).length || selectPendingImages(state).length)
     return undefined;
   const queued = state.queuedMessages.findLast(isWaitingQueuedMessage);
-  if (queued) return { kind: "queued", message: queued };
+  if (queued) return { kind: COMPOSER_EDIT.queued, message: queued };
   if (state.currentSessionId !== null && editStopsRun(state, state.currentSessionId))
     return undefined;
   const id = lastSentMessageId(state);
-  return id === undefined ? undefined : { kind: "sent", id };
+  return id === undefined ? undefined : { kind: COMPOSER_EDIT.sent, id };
 }
 
 export function replyToMessage(
@@ -66,7 +70,7 @@ export function replyToMessage(
     role,
     content: message.content
   });
-  requestAnimationFrame(() => {
+  afterFrames(1, () => {
     document.querySelector<HTMLElement>("#message-input")?.focus();
   });
 }

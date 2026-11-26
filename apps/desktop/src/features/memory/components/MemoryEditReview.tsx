@@ -1,10 +1,11 @@
 import { NoticeSlot } from "@/components/layout/NoticeSlot";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { InlineError } from "@/components/ui/InlineError";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { DiffReview } from "@/components/ui/DiffReview";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { useResizeObserver } from "@/lib/react/observeLayout";
 
 const REVISION_LABEL_LENGTH = 8;
 
@@ -41,19 +42,19 @@ export function MemoryEditReview({
   onRebase?: () => void;
   closing?: boolean;
   onExitComplete?: () => void;
-}) {
+}): React.JSX.Element {
   const sheetRef = useRef<HTMLDivElement>(null);
   const [stacked, setStacked] = useState(true);
 
-  useEffect(() => {
-    const container = sheetRef.current;
-    if (!container || typeof ResizeObserver === "undefined") return;
-    const measure = () => setStacked(container.clientWidth < 860);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(container);
-    return () => observer.disconnect();
-  }, []);
+  useResizeObserver(
+    sheetRef,
+    () => {
+      const container = sheetRef.current;
+      if (container) setStacked(container.clientWidth < 860);
+    },
+    [],
+    { immediate: true }
+  );
 
   const shown = kind === "conflict" ? conflict : undefined;
   return (

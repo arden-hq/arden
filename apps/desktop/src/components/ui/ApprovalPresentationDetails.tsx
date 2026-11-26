@@ -26,7 +26,7 @@ export function ApprovalPresentationDetails({
   presentation,
   mailShowFrom,
   mailEditing
-}: ApprovalPresentationDetailsProps) {
+}: ApprovalPresentationDetailsProps): React.JSX.Element | null {
   const command = readCommandApproval(toolName, presentation);
   if (command) return <CommandDetails command={command} />;
   const mail = readMailApproval(toolName, presentation);

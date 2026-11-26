@@ -1,7 +1,7 @@
 import { SettingsRows } from "@/components/layout/SettingsRows";
 import { DECISION_WORD } from "@arden-hq/protocol/permissions";
 import { ICON } from "@/lib/theme/icons";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useMutationState } from "@/hooks/useMutationState";
 import { permissionsBridge } from "@/lib/desktop/bridge";
 import { Button } from "@/components/ui/Button";
@@ -27,6 +27,7 @@ import {
   type SystemPermissionId,
   type SystemPermissionSnapshot
 } from "@/lib/desktop/systemPermissions";
+import { useSubscription } from "@/lib/react/useSubscription";
 
 type State =
   | { kind: "loading" }
@@ -62,11 +63,11 @@ function StateMark({ mark }: { mark: Mark }) {
   );
 }
 
-export function SystemPermissionsSection() {
+export function SystemPermissionsSection(): React.JSX.Element | null {
   const bridge = permissionsBridge();
   const [state, setState] = useState<State>({ kind: "loading" });
   const mutation = useMutationState<Busy>();
-  useEffect(() => {
+  useSubscription(() => {
     if (!bridge) return;
     let active = true;
     const update = (value: unknown) => {

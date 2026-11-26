@@ -1,7 +1,8 @@
 import { DECISION_WORD } from "@arden-hq/protocol/permissions";
 import { useMutationState } from "@/hooks/useMutationState";
 import { ApprovalDecisionRow } from "@/components/domain/ApprovalDecisionRow";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
+import { useTimeout } from "@/lib/react/useTimeout";
 import { encode } from "uqr";
 import {
   createRelayPairOfferApi,
@@ -14,7 +15,7 @@ import { Button } from "@/components/ui/Button";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { showNotice } from "@/lib/toast/toast";
 import { PageModal } from "@/components/ui/PageModal";
-import { useVisibilityPoll } from "@/hooks/useVisibilityPoll";
+import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
 
 const POLL_MS = 1_000;
 const REFRESH_BEFORE_MS = 30_000;
@@ -30,7 +31,7 @@ export function PairIphoneDialog({
   open: boolean;
   onClose: (denial?: Promise<void>) => void;
   onStatus: (status: RelayStatus) => void;
-}) {
+}): React.JSX.Element {
   const [offer, setOffer] = useState<RelayPairOffer>();
   const [offerFailed, setOfferFailed] = useState(false);
   const [request, setRequest] = useState<PairRequest | null>(null);
@@ -63,11 +64,9 @@ export function PairIphoneDialog({
     if (stale || request !== null) await refreshOffer();
   }, POLL_MS);
 
-  useEffect(() => {
-    if (paired === undefined) return;
-    const timer = setTimeout(onClose, PAIRED_HOLD_MS);
-    return () => clearTimeout(timer);
-  }, [paired, onClose]);
+  useTimeout(() => onClose(), paired === undefined ? null : PAIRED_HOLD_MS, {
+    restartOn: [paired]
+  });
 
   const decide = async (allow: boolean) => {
     if (request === null) return;

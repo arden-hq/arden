@@ -12,7 +12,7 @@ export function TabIndicator({
   geometry: SelectionGeometry | undefined;
   ready: boolean;
   reducedMotion: boolean;
-}) {
+}): React.JSX.Element {
   return (
     <span
       aria-hidden="true"

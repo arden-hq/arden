@@ -62,7 +62,7 @@ export function SurfaceHead({
   closeRef?: Ref<HTMLButtonElement> | undefined;
   closeLabel?: string | undefined;
   row?: boolean | undefined;
-}) {
+}): React.JSX.Element {
   const kind = useSurfaceKind();
   const Title = TITLE_TAG[kind];
   const own = titleText ?? (typeof title === "string" ? title : undefined);
@@ -137,7 +137,7 @@ export function SurfacePage({
   kind: "reading" | "editor";
   labelledBy: string;
   children: ReactNode;
-}) {
+}): React.JSX.Element {
   return (
     <SurfaceKindContext value="page">
       <article
@@ -160,7 +160,7 @@ export function SurfaceBody(
   props:
     | SurfaceBodyContent
     | { kind: "list"; label: string; rows: ReactNode; end?: ReactNode; notice?: ReactNode }
-) {
+): React.JSX.Element {
   const surfaceKind = use(SurfaceKindContext);
   if (props.kind === "list") {
     return (
@@ -191,12 +191,18 @@ export function SurfaceBody(
   return <EdgeScroll {...body} />;
 }
 
-export function SurfaceNav({ children }: { children: ReactNode }) {
+export function SurfaceNav({ children }: { children: ReactNode }): React.JSX.Element {
   return <div className="surface-nav">{children}</div>;
 }
 
 /** `start`: what sits at the foot's start edge, apart from the actions (a destructive action, an error). */
-export function SurfaceFoot({ start, children }: { start?: ReactNode; children: ReactNode }) {
+export function SurfaceFoot({
+  start,
+  children
+}: {
+  start?: ReactNode;
+  children: ReactNode;
+}): React.JSX.Element {
   return (
     <footer className="layout-foot">
       {present(start) && <div className="layout-foot__start">{start}</div>}
@@ -251,7 +257,7 @@ export function Section({
   ref?: Ref<HTMLElement> | undefined;
   variant?: "rail" | "plain" | "compact-picker" | "document" | undefined;
   children: ReactNode;
-}) {
+}): React.JSX.Element {
   const labelId = useId();
   const level = use(SurfaceKindContext) === "page" ? 2 : 3;
   const [ownOpen, setOwnOpen] = useState(fold === true || fold?.defaultOpen !== false);
@@ -318,7 +324,7 @@ export function Card({
   kind?: CardKind;
   label?: string | undefined;
   children: ReactNode;
-}) {
+}): React.JSX.Element {
   return (
     <CardFrame kind={kind} label={label}>
       {children}
@@ -332,7 +338,7 @@ export function SettingsRows({
 }: {
   children: ReactNode;
   label?: string | undefined;
-}) {
+}): React.JSX.Element {
   return (
     <CardFrame kind="rows" rowDensity="settings" label={label}>
       {children}
@@ -476,7 +482,7 @@ export interface Link {
   readonly nestedViewId?: string;
 }
 
-export function Links({ links }: { links: readonly Link[] }) {
+export function Links({ links }: { links: readonly Link[] }): React.JSX.Element | null {
   if (links.length === 0) return null;
   return (
     <ul className="layout-links" data-hangs="">
@@ -509,6 +515,6 @@ export function FactSummary({
 }: {
   kind: "headline" | "summary";
   children: ReactNode;
-}) {
+}): React.JSX.Element {
   return <FactList layout={kind}>{children}</FactList>;
 }

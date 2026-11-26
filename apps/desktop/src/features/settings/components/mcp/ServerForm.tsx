@@ -53,7 +53,7 @@ export function ServerForm({
   onClose: () => void;
   onSaved: () => Promise<void>;
   onRemoved?: () => Promise<void>;
-}) {
+}): React.JSX.Element {
   const { busy, saved, error, run } = useMutationState();
   const initialTransport = server?.transport;
 

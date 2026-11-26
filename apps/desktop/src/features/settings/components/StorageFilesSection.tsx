@@ -21,7 +21,7 @@ export function StorageFilesSection({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   ref?: Ref<HTMLDivElement>;
-}) {
+}): React.JSX.Element {
   const read = useCachedRead("storage-files", getStorageFilesApi);
   const inventory = read.value;
   const readError = read.loading || read.error === null ? null : userErrorText(read.error);

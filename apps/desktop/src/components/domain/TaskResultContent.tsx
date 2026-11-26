@@ -27,7 +27,7 @@ export function TaskResultContent({
   result: SpaceTaskResult;
   surface: "chat" | "space" | "peek";
   foot?: ReactNode;
-}) {
+}): React.JSX.Element {
   const [expandedKey, setExpandedKey] = useState<string>();
   const expanded = expandedKey === result.result_key;
   const summary = taskResultSummary(result) ?? undefined;

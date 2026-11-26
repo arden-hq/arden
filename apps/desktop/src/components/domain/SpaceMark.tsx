@@ -12,7 +12,7 @@ export function SpaceMark({
   readonly state: SpaceMarkState;
   readonly size: number;
   readonly className?: string | undefined;
-}) {
+}): React.JSX.Element {
   const motion = MOTION[state];
   if (motion === undefined) {
     return <Icon icon={CircleIcon} size={size} className={className} aria-hidden />;

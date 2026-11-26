@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, type ComponentProps } from "react";
+import { useRef, type ComponentProps } from "react";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 import { RichTextField } from "@/components/ui/RichTextField";
 import { useMergedRef } from "@/hooks/useMergedRef";
 import { placeCaretAtEnd } from "@/lib/dom/caret";
@@ -16,10 +17,10 @@ export function PlainTextField({
   value: string;
   onValueChange: (value: string) => void;
   readOnly?: boolean;
-}) {
+}): React.JSX.Element {
   const own = useRef<HTMLDivElement>(null);
   const setRef = useMergedRef(own, ref);
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     const el = own.current;
     if (!el || readPlainText(el) === value) return;
     el.textContent = value;

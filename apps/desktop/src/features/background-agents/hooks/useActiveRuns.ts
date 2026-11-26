@@ -1,5 +1,5 @@
 import { whenVisible } from "@/lib/dom/visiblePoll";
-import { useEffect } from "react";
+import { useSubscription } from "@/lib/react/useSubscription";
 import { getActiveRunsApi } from "@/api/chat";
 import type { ActiveRunSummary } from "@arden-hq/protocol/chat";
 import { useStore } from "@/stores";
@@ -21,7 +21,7 @@ export function useActiveRuns(): void {
   const connected = useStore((s) => s.connected);
   const syncActiveRuns = useStore((s) => s.syncActiveRuns);
 
-  useEffect(() => {
+  useSubscription(() => {
     if (!connected) return;
     let disposed = false;
     let cancelWait: (() => void) | undefined;

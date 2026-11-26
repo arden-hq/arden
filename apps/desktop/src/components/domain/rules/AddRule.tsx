@@ -81,7 +81,7 @@ export function AddRule({
   trigger: (props: AddRuleTrigger) => ReactNode;
   align: "start" | "end";
   onSaved: (rules: PermissionRuleItem[]) => void;
-}) {
+}): React.JSX.Element {
   const servers = useMcpServers();
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [draft, setDraft] = useState<{ readonly kind: Draft; readonly list: PermissionRuleList }>();

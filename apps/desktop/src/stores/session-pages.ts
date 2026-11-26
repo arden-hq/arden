@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import type { SessionListCursor, SessionListOptions } from "@arden-hq/protocol/sessions";
 import { listSessionsPageApi, type SessionPage } from "@/api/sessions";
 import type { SessionListItem } from "@/api/types";
@@ -16,7 +17,7 @@ export interface SessionPageSnapshot {
 interface Entry {
   snapshot: SessionPageSnapshot;
   readonly listeners: Set<() => void>;
-  request: Promise<void> | undefined;
+  request: Promise<void> | null;
 }
 
 class SessionPages {
@@ -33,7 +34,7 @@ class SessionPages {
     const entry: Entry = {
       snapshot: { status: { kind: "idle" }, loaded: false, cursor: null },
       listeners: new Set(),
-      request: undefined
+      request: null
     };
     this.entries.set(key, entry);
     return entry;
@@ -91,7 +92,7 @@ class SessionPages {
         } satisfies SessionPageSnapshot;
       })
       .then((snapshot) => {
-        entry.request = undefined;
+        entry.request = null;
         entry.snapshot = snapshot;
         notify();
       });
@@ -136,7 +137,7 @@ export function useSessionPage(key: SessionPageKey, remaining: number): SessionP
   );
   const read = useCallback(() => sessionPages.snapshot(key), [key]);
   const page = useSyncExternalStore(subscribe, read);
-  useEffect(() => {
+  useAsyncWork(() => {
     if (!connected || page.status.kind === "loading" || page.status.kind === "error") return;
     if (!page.loaded || (page.cursor && remaining <= 10)) void sessionPages.load(key);
   }, [connected, key, page, remaining]);
@@ -145,7 +146,7 @@ export function useSessionPage(key: SessionPageKey, remaining: number): SessionP
 
 export function useSessionPageOnOpen(key: SessionPageKey | undefined, open: boolean): void {
   const connected = useStore((state) => state.connected);
-  useEffect(() => {
+  useAsyncWork(() => {
     if (key && open && connected && sessionPages.snapshot(key).status.kind === "error") {
       void sessionPages.load(key, "refresh");
     }

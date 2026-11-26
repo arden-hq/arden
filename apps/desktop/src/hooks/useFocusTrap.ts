@@ -1,4 +1,6 @@
-import { useEffect, useInsertionEffect, useRef, type RefObject } from "react";
+import { useInsertionEffect, useRef, type RefObject } from "react";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useFocusWhen } from "@/lib/react/useFocusWhen";
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -27,19 +29,33 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
     wasActive.current = active;
   }, [active]);
 
-  useEffect(() => {
-    if (!active) return;
-    const node = ref.current;
-    if (!node) return;
-    const restoreTo = restoreTarget.current;
+  useFocusWhen(
+    active,
+    () => {
+      const node = ref.current;
+      if (!node) return;
+      const restoreTo = restoreTarget.current;
 
-    if (!node.contains(document.activeElement)) {
-      const first = node.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
-      (first ?? node).focus();
-    }
+      if (!node.contains(document.activeElement)) {
+        const first = node.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+        (first ?? node).focus();
+      }
 
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Tab") return;
+      return () => {
+        const current = document.activeElement;
+        const ours = current === null || current === document.body || node.contains(current);
+        if (ours && restoreTo && document.contains(restoreTo)) restoreTo.focus();
+      };
+    },
+    { restartOn: [ref] }
+  );
+
+  useEventListener(
+    ref,
+    "keydown",
+    (e) => {
+      const node = ref.current;
+      if (!node || e.key !== "Tab") return;
       const focusable = Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
         (el) => el.offsetParent !== null
       );
@@ -61,14 +77,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
         e.preventDefault();
         first.focus();
       }
-    };
-
-    node.addEventListener("keydown", onKey);
-    return () => {
-      node.removeEventListener("keydown", onKey);
-      const current = document.activeElement;
-      const ours = current === null || current === document.body || node.contains(current);
-      if (ours && restoreTo && document.contains(restoreTo)) restoreTo.focus();
-    };
-  }, [ref, active]);
+    },
+    { enabled: active }
+  );
 }

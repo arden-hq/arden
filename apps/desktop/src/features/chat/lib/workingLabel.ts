@@ -14,7 +14,7 @@ export function ongoingTopLevelCall(items: ReadonlyArray<ActivityItem>): Activit
     items.findLast(
       (item) =>
         !item.parentToolId &&
-        isPublicActivityTool({ name: item.kind, presentation: item.presentation }) &&
+        isPublicActivityTool({ name: item.kind, presentation: item.presentation ?? undefined }) &&
         activityItemStatus(item) === "ongoing"
     ) ?? null
   );

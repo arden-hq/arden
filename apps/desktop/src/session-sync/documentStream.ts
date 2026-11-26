@@ -1,6 +1,6 @@
 import type { ServerEvent } from "@arden-hq/protocol";
 import { isRunTerminalEvent } from "@arden-hq/protocol/chat";
-import type { SessionRunTransition, SessionStreamEvent } from "@/session-sync/stateMachine";
+import type { SessionRunTransition, SessionStreamEvent } from "@/session-sync/stateMachineTypes";
 
 export function validSequence(sequence: number): boolean {
   return Number.isSafeInteger(sequence) && sequence >= 0;

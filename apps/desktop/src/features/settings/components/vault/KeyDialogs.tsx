@@ -29,7 +29,7 @@ interface DialogProps {
 const ADDRESS_PLACEHOLDER = "api.todoist.com, todoist.com";
 
 /** Settings → Vault → Keys → Add: Name, Key with the eye, and Send only to. */
-export function AddKeyDialog({ open, onClose, onChanged }: DialogProps) {
+export function AddKeyDialog({ open, onClose, onChanged }: DialogProps): React.JSX.Element {
   const formId = useId();
   const [form, setForm] = useState<AddKeyForm>({ name: "", key: "", addresses: "" });
   const [addressesTouched, setAddressesTouched] = useState(false);
@@ -136,7 +136,7 @@ export function EditKeyDialog({
   saved,
   onClose,
   onChanged
-}: DialogProps & { saved: SavedVaultKey }) {
+}: DialogProps & { saved: SavedVaultKey }): React.JSX.Element {
   const formId = useId();
   const [form, setForm] = useState({ key: "", addresses: addressesShown(saved.addresses) });
   const saving = useMutationState();

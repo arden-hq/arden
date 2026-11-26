@@ -5,7 +5,18 @@ import { formatTrigger } from "@/domain/automation/agentRun";
 import { pausedLine } from "@/domain/automation/automationOutcome";
 import { formatRelativeFromNow } from "@/lib/format/format";
 
-export type HomeTag = "failing" | "needs" | "next" | "new" | "now" | "still";
+const AUTOMATION_BLOCKED = "blocked";
+const AUTOMATION_FAILED = "failed";
+
+export const HOME_TAG = {
+  failing: "failing",
+  needs: "needs",
+  next: "next",
+  new: "new",
+  now: "now",
+  still: "still"
+} as const;
+export type HomeTag = (typeof HOME_TAG)[keyof typeof HOME_TAG];
 
 export interface HomeTile {
   readonly tag: HomeTag;
@@ -28,9 +39,10 @@ export interface HomeModel {
 
 const MIN = 60_000;
 
-const isFailing = (a: Automation): boolean => a.enabled && automationState(a) === "failed";
+const isFailing = (a: Automation): boolean => a.enabled && latestFailed(a);
 
-const isBlocked = (a: Automation): boolean => automationState(a) === "blocked";
+export const isBlocked = (a: Automation): boolean => automationState(a) === AUTOMATION_BLOCKED;
+export const latestFailed = (a: Automation): boolean => automationState(a) === AUTOMATION_FAILED;
 
 const needingALook = (automations: ReadonlyArray<Automation>): Automation[] =>
   automations.filter((a) => isFailing(a) || isBlocked(a));

@@ -9,7 +9,7 @@ export function SpaceDetail({
   space: { space, ask, state, workingSessionId, workingRunId }
 }: {
   readonly space: SpaceItem;
-}) {
+}): React.JSX.Element | null {
   const working = state === "working" || state === "blocked";
   const text = useWorkingStripText({ sessionId: workingSessionId, runId: workingRunId });
   const { readout } = useSessionLiveStatus({

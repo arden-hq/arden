@@ -1,4 +1,4 @@
-import type { BackgroundAgentStatus } from "@/stores/types";
+import type { BackgroundAgentStatus } from "@/stores/activity-types";
 
 const AGENT_STATUS = {
   running: { active: true, terminal: false, toasted: false },

@@ -6,7 +6,6 @@ import {
   use,
   useCallback,
   useId,
-  useLayoutEffect,
   useState,
   type ComponentPropsWithoutRef,
   type ReactNode
@@ -18,6 +17,7 @@ import { Card, SurfaceBody, SurfaceHead, SurfacePage } from "@/components/layout
 import { StatusMark } from "@/components/ui/StatusMark";
 import { Skeleton, SkeletonGroup } from "@/components/ui/Skeleton";
 import { useLatest } from "@/lib/react/useLatest";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 
 interface SubPageHead {
   readonly title: string;
@@ -52,7 +52,7 @@ export function SettingsPage({
   title: string;
   onClose?: () => void;
   children: ReactNode;
-}) {
+}): React.JSX.Element {
   const titleId = useId();
   const [actionClaim, setActionClaim] = useState<Claim<ReactNode> | null>(null);
   const [subPageClaim, setSubPageClaim] = useState<Claim<SubPageHead> | null>(null);
@@ -82,29 +82,29 @@ export function SettingsPage({
   );
 }
 
-export function SettingsPageAction({ children }: { children: ReactNode }) {
+export function SettingsPageAction({ children }: { children: ReactNode }): null {
   const registry = use(SettingsHeadContext);
   const owner = useId();
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     if (!registry) return;
     registry.claimAction({ owner, value: children });
   }, [children, owner, registry]);
-  useLayoutEffect(() => () => registry?.releaseAction(owner), [owner, registry]);
+  useAfterLayout(() => () => registry?.releaseAction(owner), [owner, registry]);
   return null;
 }
 
-export function SettingsSubPage({ title, backLabel, onBack }: SubPageHead) {
+export function SettingsSubPage({ title, backLabel, onBack }: SubPageHead): null {
   const registry = use(SettingsHeadContext);
   const latestBack = useLatest(onBack);
   const owner = useId();
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     if (!registry) return;
     registry.claimSubPage({
       owner,
       value: { title, backLabel, onBack: () => latestBack.current() }
     });
   }, [registry, owner, title, backLabel, latestBack]);
-  useLayoutEffect(() => () => registry?.releaseSubPage(owner), [owner, registry]);
+  useAfterLayout(() => () => registry?.releaseSubPage(owner), [owner, registry]);
   return null;
 }
 
@@ -118,7 +118,7 @@ export {
   SettingsDataHead as SettingsTableHead
 } from "@/components/layout/SettingsRows";
 
-export function SettingsSkeleton({ width }: { width: number }) {
+export function SettingsSkeleton({ width }: { width: number }): React.JSX.Element {
   return (
     <SkeletonGroup className="settings-skeleton">
       <Skeleton width={width} height={10} radius={5} />
@@ -148,7 +148,7 @@ export function SettingsStatus({
   word: SettingsStatusWord;
   tone?: "warn" | "bad" | undefined;
   title?: string | undefined;
-}) {
+}): React.JSX.Element {
   return (
     <StatusMark kind="word" tone={tone} title={title}>
       {word}
@@ -159,7 +159,7 @@ export function SettingsStatus({
 export function SettingsTable({
   children,
   ...props
-}: Omit<ComponentPropsWithoutRef<"table">, "className">) {
+}: Omit<ComponentPropsWithoutRef<"table">, "className">): React.JSX.Element {
   const [focused, setFocused] = useState<HTMLElement>();
   const protect = useCallback(() => focused, [focused]);
   return (
@@ -193,7 +193,7 @@ export function SettingsFigures({
     readonly value: ReactNode;
     readonly sub: ReactNode;
   }>;
-}) {
+}): React.JSX.Element {
   return (
     <Card>
       <div className="settings-figures">
@@ -209,7 +209,13 @@ export function SettingsFigures({
   );
 }
 
-export function SettingsLink({ children, onClick }: { children: ReactNode; onClick: () => void }) {
+export function SettingsLink({
+  children,
+  onClick
+}: {
+  children: ReactNode;
+  onClick: () => void;
+}): React.JSX.Element {
   return (
     <button type="button" className="settings-link" onClick={onClick}>
       {children}
@@ -225,7 +231,7 @@ export function SettingsEmpty({
   title: string;
   detail?: ReactNode;
   action?: ReactNode;
-}) {
+}): React.JSX.Element {
   return (
     <Card>
       <div className="settings-empty">
@@ -249,7 +255,7 @@ export function SettingsError({
   title: string;
   message: ReactNode;
   onRetry?: (() => void) | undefined;
-}) {
+}): React.JSX.Element {
   return (
     <Callout
       tone="bad"

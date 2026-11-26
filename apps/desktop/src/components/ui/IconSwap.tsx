@@ -16,7 +16,7 @@ export function IconSwap({
   iconA: ReactNode;
   iconB: ReactNode;
   className?: string;
-}) {
+}): React.JSX.Element {
   return (
     <span className={clsx("t-icon-swap", className)} data-state={state} aria-hidden>
       <span className="t-icon" data-icon="a" data-glyph-hidden={state !== "a" ? "" : undefined}>
@@ -37,7 +37,7 @@ export function DynamicIconSwap({
   swapKey: string;
   children: ReactNode;
   className?: string;
-}) {
+}): React.JSX.Element {
   const reducedMotion = useReducedMotionConfig() ?? false;
   if (reducedMotion) {
     return (

@@ -5,7 +5,7 @@ import type {
   ConversationExtensionKey,
   ConversationExtensionMap
 } from "@/stores/tool-result-extensions";
-import type { Optional } from "@/stores/types";
+import type { Nullable } from "@/stores/activity-types";
 import type { ReactNode } from "react";
 
 export interface ConversationCardOf<K extends ConversationExtensionKey> {
@@ -34,7 +34,7 @@ function cardOf<K extends ConversationExtensionKey>(
   item: ActivityItem,
   key: K
 ): ConversationCardOf<K> | undefined {
-  const extensions: Optional<ConversationExtensionMap> = item;
+  const extensions: Nullable<ConversationExtensionMap> = item;
   const value = extensions[key];
-  return value === undefined ? undefined : { key, id: item.id, value };
+  return value === null ? undefined : { key, id: item.id, value };
 }

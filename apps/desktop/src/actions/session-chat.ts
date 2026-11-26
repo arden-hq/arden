@@ -1,6 +1,6 @@
 import { sendChatMessageApi } from "@/api/chat";
-import { refreshSessions } from "@/actions/sessions";
-import type { UiMessageImage } from "@/stores/types";
+import { refreshSessions } from "@/actions/session-roster";
+import type { UiMessageImage } from "@/stores/message-types";
 import type { ChatApprovalMode } from "@arden-hq/protocol/chat";
 
 export async function sendSessionChatMessage(

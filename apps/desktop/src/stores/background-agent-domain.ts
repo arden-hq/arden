@@ -1,10 +1,11 @@
 import { isSystemRun } from "@arden-hq/protocol/views";
 import { isActiveAgentStatus, parseAgentStatus } from "@/domain/run/agentStatus";
-import type { ActivityItem, BackgroundAgent, BackgroundAgentStatus, State } from "@/stores/types";
+import type { ActivityItem, BackgroundAgent, BackgroundAgentStatus } from "@/stores/activity-types";
+import type { State } from "@/stores/types";
 import type { SessionListItem } from "@/api/types";
 import { isAgentSession } from "@/domain/chat/sessionPresentation";
 
-export type { BackgroundAgent } from "@/stores/types";
+export type { BackgroundAgent } from "@/stores/activity-types";
 
 type AgentActivityInput = Pick<
   State,
@@ -51,7 +52,7 @@ export function selectAgentActivityRows(
     if (
       match !== undefined &&
       (match[1].latestRunId ?? match[1].activeRunId) !== runId &&
-      match[1].latestEventSequence !== undefined &&
+      match[1].latestEventSequence !== null &&
       observation.sequence > match[1].latestEventSequence
     ) {
       const [key, agent] = match;
@@ -62,7 +63,7 @@ export function selectAgentActivityRows(
           status: "running",
           activeRunId: runId,
           latestRunId: runId,
-          currentActivity: undefined
+          currentActivity: null
         }
       };
     }
@@ -75,14 +76,14 @@ export interface BackgroundAgentsDomainState {
   rows: Record<string, BackgroundAgent>;
 }
 
-export type BackgroundAgentUpsert = Omit<BackgroundAgent, "createdAt" | "updatedAt"> & {
-  createdAt?: number;
-  updatedAt?: number;
-};
-
 export function createBackgroundAgentsDomainState(): BackgroundAgentsDomainState {
   return { rows: {} };
 }
+
+export const BACKGROUND_AGENT_STATUS = {
+  running: "running",
+  cancelRequested: "cancel_requested"
+} as const satisfies Record<string, BackgroundAgentStatus>;
 
 export function backgroundAgentKey(sessionId: string, taskId: string): string {
   return `${sessionId}:${taskId}`;
@@ -94,12 +95,11 @@ function isActiveBackgroundAgent(agent: Pick<BackgroundAgent, "status">): boolea
 
 export function reduceBackgroundAgentUpsert(
   state: BackgroundAgentsDomainState,
-  agent: BackgroundAgentUpsert,
-  now = Date.now()
+  agent: BackgroundAgent
 ): BackgroundAgentsDomainState {
   const key = backgroundAgentKey(agent.sessionId, agent.taskId);
   const prev = state.rows[key];
-  if (prev !== undefined && agent.updatedAt !== undefined && agent.updatedAt < prev.updatedAt) {
+  if (prev !== undefined && agent.updatedAt < prev.updatedAt) {
     return state;
   }
   if (
@@ -111,16 +111,10 @@ export function reduceBackgroundAgentUpsert(
   const next: BackgroundAgent = {
     ...prev,
     ...agent,
-    status: normalizeBackgroundAgentStatus(agent.status),
-    createdAt: agent.createdAt ?? prev?.createdAt ?? now,
-    updatedAt: agent.updatedAt ?? now
+    status: normalizeBackgroundAgentStatus(agent.status)
   };
 
-  if (
-    prev &&
-    isEquivalentBackgroundAgent(prev, next) &&
-    (agent.updatedAt === undefined || prev.updatedAt === next.updatedAt)
-  ) {
+  if (prev && isEquivalentBackgroundAgent(prev, next) && prev.updatedAt === next.updatedAt) {
     return state;
   }
 
@@ -145,10 +139,8 @@ function isEquivalentBackgroundAgent(prev: BackgroundAgent, next: BackgroundAgen
     prev.childSessionId === next.childSessionId &&
     prev.command === next.command &&
     prev.status === next.status &&
-    prev.detail === next.detail &&
     prev.currentActivity?.sequence === next.currentActivity?.sequence &&
     prev.currentActivity?.run_id === next.currentActivity?.run_id &&
-    prev.resultRef === next.resultRef &&
     prev.parentToolCallId === next.parentToolCallId &&
     prev.parentRunId === next.parentRunId &&
     prev.createdAt === next.createdAt
@@ -161,21 +153,21 @@ export function backgroundAgentFromSession(session: SessionListItem): Background
   const updatedAt = Date.parse(session.last_activity);
   return {
     taskId: session.session_id,
-    activeRunId: session.active_run_id ?? undefined,
-    latestRunId: session.latest_run_id ?? session.active_run_id ?? undefined,
-    latestEventSequence: session.latest_event_seq ?? undefined,
+    activeRunId: session.active_run_id ?? null,
+    latestRunId: session.latest_run_id ?? session.active_run_id ?? null,
+    latestEventSequence: session.latest_event_seq ?? null,
     currentActivity:
       session.current_activity?.run_id === session.active_run_id && session.is_active
-        ? (session.current_activity ?? undefined)
-        : undefined,
+        ? (session.current_activity ?? null)
+        : null,
     spaceId: session.space_id ?? null,
-    agentRef: session.public_ref ?? undefined,
+    agentRef: session.public_ref ?? null,
     sessionId: session.parent_session_id,
     childSessionId: session.session_id,
     command: session.name?.trim() || "Agent",
     status: backgroundAgentStatusFromSession(session),
-    parentToolCallId: session.parent_tool_call_id ?? undefined,
-    parentRunId: session.parent_run_id ?? undefined,
+    parentToolCallId: session.parent_tool_call_id ?? null,
+    parentRunId: session.parent_run_id ?? null,
     createdAt: Number.isFinite(createdAt) ? createdAt : 0,
     updatedAt: Number.isFinite(updatedAt) ? updatedAt : 0
   };
@@ -221,7 +213,7 @@ export function reduceBackgroundAgentsFromSessions(
     rows[key] =
       previous !== undefined &&
       (previous.updatedAt > agent.updatedAt ||
-        (previous.currentActivity !== undefined &&
+        (previous.currentActivity !== null &&
           previous.currentActivity.run_id === agent.currentActivity?.run_id &&
           previous.currentActivity.sequence > agent.currentActivity.sequence))
         ? previous
@@ -250,13 +242,10 @@ export function findBackgroundAgentForActivityItem(
   const child = item.semanticKind === "agent" ? item.childAgent : undefined;
   for (const agent of Object.values(rows)) {
     if (agent.sessionId !== sessionId) continue;
-    if (agent.agentRef && agent.agentRef === child?.agentRef) {
+    if (agent.agentRef !== null && agent.agentRef === child?.sessionRef) {
       return agent;
     }
-    if (
-      agent.parentToolCallId &&
-      (agent.parentToolCallId === item.id || agent.parentToolCallId === child?.parentToolCallId)
-    ) {
+    if (agent.parentToolCallId !== null && agent.parentToolCallId === item.id) {
       return agent;
     }
     if (agent.childSessionId && agent.childSessionId === child?.childSessionId) {

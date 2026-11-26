@@ -12,7 +12,7 @@ export function Pager({
   index: number;
   total: number;
   onTurn: (step: number) => void;
-}) {
+}): React.JSX.Element | null {
   if (total < 2) return null;
   return (
     <span className="pager arden-icon-row">

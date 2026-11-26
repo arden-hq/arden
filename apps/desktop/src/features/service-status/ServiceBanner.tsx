@@ -1,5 +1,5 @@
 import { Spinner } from "@/components/ui/Spinner";
-import { useEffect } from "react";
+import { useTimeout } from "@/lib/react/useTimeout";
 import { AnimatePresence } from "motion/react";
 import { serviceBridge } from "@/lib/desktop/bridge";
 import {
@@ -23,11 +23,7 @@ export function ServiceBanner({
   readonly sidebarHidden: boolean;
 }): React.JSX.Element {
   const screen = useServiceScreen();
-  useEffect(() => {
-    if (screen.kind !== "back") return;
-    const timer = window.setTimeout(serviceScreenStore.settleBack, BACK_NOTE_MS);
-    return () => window.clearTimeout(timer);
-  }, [screen.kind]);
+  useTimeout(() => serviceScreenStore.settleBack(), screen.kind === "back" ? BACK_NOTE_MS : null);
   return (
     <AnimatePresence>
       {(screen.kind === "outage" || screen.kind === "back") && (

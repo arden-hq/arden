@@ -1,8 +1,8 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import { getTurnWorkApi, type HistoryPage } from "@/api/chat";
 import { historyMessagesToUi, turnBoundaries } from "@/stores/history-response";
 import { getState, type UiMessage } from "@/stores";
-import type { TurnWorkRequestState } from "@/stores/types";
+import type { TurnWorkRequestState } from "@/stores/message-types";
 import { appendTurnWorkPage, selectTurnWork } from "@/stores/turn-work";
 import { userErrorText } from "@/lib/format/userErrorText";
 
@@ -44,7 +44,9 @@ export async function loadTurnWorkPage({
   const items = historyMessagesToUi(response.messages, null, {
     activeTurnId: null,
     isNewestPage: false,
-    boundaries: turnBoundaries(getState().messages.values(), turnId)
+    turnShells: [],
+    boundaries: turnBoundaries(getState().messages.values(), turnId),
+    waitingToolCallIds: new Set()
   }).filter((item) => item.turnId === turnId);
 
   return { items: withHistoryAddress(items, sessionId, turnId), page: response.page };

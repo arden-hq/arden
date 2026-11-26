@@ -66,7 +66,7 @@ export function SearchModelSection({
   runIndex: Run<EmbeddingIndexStatus>;
   runLocal: Run<LocalModelsStatus>;
   onEndpointSaved: (endpoint: ModelEndpoint) => void;
-}) {
+}): React.JSX.Element {
   const [form, setForm] = useState<EndpointForm | undefined>(undefined);
   const view = searchView(status);
   const { active, reindex, keptOff } = view;

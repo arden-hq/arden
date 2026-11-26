@@ -1,7 +1,8 @@
 import { Button } from "@/components/ui/Button";
 import { SettingsRows } from "@/components/layout/SettingsRows";
 import { Kbd } from "@/components/ui/Kbd";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { useSubscription } from "@/lib/react/useSubscription";
 import { useMutationState } from "@/hooks/useMutationState";
 import { InlineError } from "@/components/ui/InlineError";
 import { handCaptureBridge, quickCaptureBridge } from "@/lib/desktop/bridge";
@@ -103,7 +104,7 @@ const MOTION_CHOICES: { id: ReduceMotion; label: string }[] = [
 ];
 const LinkOpenTabs = createTabs<LinkOpenBehavior>();
 
-export function AppearanceTab() {
+export function AppearanceTab(): React.JSX.Element {
   const prefs = useStore((s) => s.prefs);
   const {
     theme,
@@ -388,7 +389,7 @@ function ShortcutRecorder({
   const { error, fail: setError } = useMutationState();
   const ref = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
+  useSubscription(() => {
     if (!recording) return;
 
     const previous = value;
@@ -432,7 +433,6 @@ function ShortcutRecorder({
       window.removeEventListener("keydown", handler, true);
       if (!bound) void bind(previous).catch(() => false);
     };
-    // oxlint-disable-next-line react-hooks-js/exhaustive-deps -- `previous` snapshots the chord when recording starts; re-running on a later value change would re-snapshot mid-recording
   }, [recording]);
 
   return (

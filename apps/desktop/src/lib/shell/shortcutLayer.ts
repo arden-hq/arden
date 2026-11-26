@@ -1,6 +1,7 @@
-import { useEffect, useEffectEvent } from "react";
 import { isTextEntry } from "@/lib/dom/keyboard";
 import { SHORTCUTS, type ShortcutBinding, type ShortcutId } from "@/lib/shell/shortcutTable";
+import { useSubscription } from "@/lib/react/useSubscription";
+import { useLatest } from "@/lib/react/useLatest";
 
 type ShortcutHandler = (event: KeyboardEvent, index: number) => boolean;
 
@@ -60,10 +61,10 @@ function listen(): () => void {
 }
 
 export function useShortcut(id: ShortcutId, handler: ShortcutHandler, enabled = true): void {
-  const current = useEffectEvent(handler);
-  useEffect(() => {
+  const latest = useLatest(handler);
+  useSubscription(() => {
     if (!enabled) return;
-    const run: ShortcutHandler = (event, index) => current(event, index);
+    const run: ShortcutHandler = (event, index) => latest.current(event, index);
     handlers.set(id, [...(handlers.get(id) ?? []), run]);
     const stop = listen();
     return () => {
@@ -76,9 +77,9 @@ export function useShortcut(id: ShortcutId, handler: ShortcutHandler, enabled = 
 }
 
 export function useUnhandledKey(handler: (event: KeyboardEvent) => void): void {
-  const current = useEffectEvent(handler);
-  useEffect(() => {
-    const run = (event: KeyboardEvent): void => current(event);
+  const latest = useLatest(handler);
+  useSubscription(() => {
+    const run = (event: KeyboardEvent): void => latest.current(event);
     fallbacks.push(run);
     const stop = listen();
     return () => {

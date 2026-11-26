@@ -38,7 +38,7 @@ export interface ChatOpenTrace {
 }
 
 const traces: ChatOpenTrace[] = [];
-let current: { trace: ChatOpenTrace; startedMs: number; attempts: number } | undefined;
+let current: { trace: ChatOpenTrace; startedMs: number; attemptIds: Set<string> } | undefined;
 let recording = false;
 let recordingEpoch = 0;
 let recordedMarkers = 0;
@@ -105,7 +105,7 @@ export function beginChatOpen({
     status: "opening",
     events: [{ phase: "selected", elapsedMs: 0 }]
   };
-  current = { trace, startedMs: performance.now(), attempts: 0 };
+  current = { trace, startedMs: performance.now(), attemptIds: new Set() };
   recordChatOpenMarker({ phase: "selected", navigationId: trace.navigationId });
   traces.push(trace);
   if (traces.length > TRACE_LIMIT) traces.splice(0, traces.length - TRACE_LIMIT);
@@ -140,7 +140,8 @@ export function beginChatOpenAttempt({
     current.trace.status !== "opening"
   )
     return undefined;
-  const attemptId = `${current.trace.navigationId}:${generation}:${++current.attempts}`;
+  const attemptId = `${current.trace.navigationId}:${generation}:${current.attemptIds.size + 1}`;
+  current.attemptIds.add(attemptId);
   markChatOpen({ sessionId, phase: "stream_queued", attemptId });
   return attemptId;
 }
@@ -169,7 +170,7 @@ export function markChatOpen({
   )
     return;
   if (navigationId !== undefined && navigationId !== current.trace.navigationId) return;
-  if (attemptId !== undefined && !attemptId.startsWith(`${current.trace.navigationId}:`)) return;
+  if (attemptId !== undefined && !current.attemptIds.has(attemptId)) return;
   if (current.trace.events.some((event) => event.phase === phase && event.attemptId === attemptId))
     return;
   if (current.trace.events.length >= EVENT_LIMIT) current.trace.events.splice(1, 1);

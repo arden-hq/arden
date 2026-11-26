@@ -11,7 +11,7 @@ export function PeekUserContent({
 }: {
   readonly content: string;
   readonly kind?: "steer" | "brief";
-}) {
+}): React.JSX.Element {
   const sent = useMemo(() => splitAttachedFiles(content), [content]);
   return (
     <MessageContent kind={kind === "brief" ? "brief" : "end"}>

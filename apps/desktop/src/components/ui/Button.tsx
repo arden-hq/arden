@@ -90,7 +90,7 @@ export function Button({
   children,
   onClick,
   ...rest
-}: ButtonProps) {
+}: ButtonProps): React.JSX.Element {
   const widthRef = useLabelWidth<HTMLButtonElement>(animateLabelWidth);
   const [cutRef, whole] = useTruncatedWithin<HTMLButtonElement>(
     typeof children === "string" ? children : ""

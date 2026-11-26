@@ -1,9 +1,9 @@
-import type { SessionProjectionResult } from "@/session-sync/stateMachine";
+import type { SessionProjectionResult } from "@/session-sync/stateMachineTypes";
 import type {
   SessionDocumentContent,
   SessionLivePart,
   SessionSemanticEvent
-} from "@/session-sync/document";
+} from "@/session-sync/documentTypes";
 import {
   nextAnswerRetry,
   type AnswerRetry,

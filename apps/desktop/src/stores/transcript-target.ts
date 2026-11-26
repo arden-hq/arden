@@ -1,4 +1,4 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import { buildActivityItemIndex } from "@/stores/transcript-commit";
 import type { TranscriptProjectionTarget } from "@/stores/transcript-projection-types";
 import {
@@ -10,7 +10,7 @@ import {
   withRowOver
 } from "@/stores/transcript-rows";
 import { activityItemsOf } from "@/stores/activity-item";
-import type { UiMessage, UiMessageSource } from "@/stores/types";
+import type { UiMessage, UiMessageSource } from "@/stores/message-types";
 
 interface DraftTranscriptTarget extends TranscriptProjectionTarget {
   activeActivityId: string | null;
@@ -20,7 +20,7 @@ interface DraftTranscriptTarget extends TranscriptProjectionTarget {
 
 export function createTranscriptTarget(initial: ReadonlyArray<UiMessage> = []): {
   readonly target: DraftTranscriptTarget;
-  readonly source: (source: UiMessageSource) => void;
+  readonly source: (source: Partial<UiMessageSource>) => void;
   readonly items: () => UiMessage[];
   readonly takeChanges: () => {
     readonly changed: ReadonlyMap<string, UiMessage>;
@@ -30,7 +30,7 @@ export function createTranscriptTarget(initial: ReadonlyArray<UiMessage> = []): 
     readonly activeActivityId: string | null;
   };
 } {
-  let source: UiMessageSource = {};
+  let source: Partial<UiMessageSource> = {};
   const messages = new Map<string, UiMessage>();
   const order: string[] = [];
   const activityItemIndex = new Map<string, string>();
@@ -96,9 +96,9 @@ export function createTranscriptTarget(initial: ReadonlyArray<UiMessage> = []): 
       put(message);
       return true;
     },
-    finalizeActivity: (id, label = "Called", options = {}) => {
+    finalizeActivity: (id, label, interrupted) => {
       const existing = messages.get(id);
-      const message = existing && withFinalizedActivity(existing, label, options);
+      const message = existing && withFinalizedActivity(existing, label, interrupted);
       if (message) put(message);
     },
     discardMessagesAndActivityItems: (messageIds, itemIds) => {

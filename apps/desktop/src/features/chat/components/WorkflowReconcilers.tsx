@@ -8,7 +8,7 @@ import {
 } from "@/stores/workflow-trace";
 import { useReconciledWorkflowTrace } from "@/hooks/useDurableWorkflow";
 
-export function WorkflowReconcilers() {
+export function WorkflowReconcilers(): React.JSX.Element[] | null {
   const sessionId = useStore((s) => s.currentSessionId);
   const workflowRuns = useStore(useDenseArray((s) => workflowRunsFromMessages(s.messages)));
   const liveRuns = useMemo(() => workflowRuns.filter(isLiveWorkflowRun), [workflowRuns]);

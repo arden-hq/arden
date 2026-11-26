@@ -27,7 +27,7 @@ export function Toolbar({
   gap?: ToolbarGap;
   chrome?: "browser" | "terminal";
   arrows?: boolean;
-}) {
+}): React.JSX.Element {
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
     onKeyDown?.(event);
     if (!arrows || event.defaultPrevented) return;

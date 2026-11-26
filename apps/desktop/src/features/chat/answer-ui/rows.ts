@@ -3,14 +3,35 @@ import { useReducedMotionConfig } from "motion/react";
 import { EASE_OUT, MOTION } from "@/lib/motion/tokens";
 import { AnswerBlockSnapContext } from "@/features/chat/answer-ui/blockHost";
 
-export const asNumber = (v: unknown) =>
+export const asNumber = (v: unknown): number =>
   typeof v === "number" && Number.isFinite(v) ? v : Number(v);
 
 const BEAT = { duration: MOTION.snap, ease: EASE_OUT } as const;
 const ROW_IN = { opacity: 1, height: "auto" } as const;
 const ROW_OUT = { opacity: 0, height: 0 } as const;
 
-export function useRowMotion(keys: readonly string[]) {
+export type UseRowMotionResult = {
+  presence: string;
+  row:
+    | {
+        layout?: never;
+        initial?: never;
+        animate?: never;
+        exit?: never;
+        transition?: never;
+        style?: never;
+      }
+    | {
+        layout: "position";
+        initial: { readonly opacity: 0; readonly height: 0 };
+        animate: { readonly opacity: 1; readonly height: "auto" };
+        exit: { readonly opacity: 0; readonly height: 0 };
+        transition: { readonly duration: 0.12; readonly ease: readonly [0.22, 1, 0.36, 1] };
+        style: { overflow: string };
+      };
+};
+
+export function useRowMotion(keys: readonly string[]): UseRowMotionResult {
   const reduced = useReducedMotionConfig() ?? false;
   const snap = use(AnswerBlockSnapContext);
   return {

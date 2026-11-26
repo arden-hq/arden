@@ -1,4 +1,4 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import { prefetchSession } from "@/actions/prefetch";
 import { Bubble, BubbleLabel, MessageContent } from "@/components/layout/MessageContent";
 import { chatGroupAttributes } from "@/domain/chat/chatGroups";

@@ -147,7 +147,7 @@ function typedFor(card, field, focused) {
 /**
  * Arden's own debugger on the tab's page, attached if nothing holds it (after the handover the
  * agent's connection is gone, and with it the attachment it made).
- * @param {import("./browser-manager.cjs").BrowserTab} tab
+ * @param {import("./browser-tab.cjs").BrowserTab} tab
  */
 function ownDebugger(tab) {
   const contents = tab.guest;
@@ -165,7 +165,7 @@ function ownDebugger(tab) {
  * Puts the browser tool on an element by the agent's ref (a click on a card field, a focus on the
  * Pay button), before the handover: the only use of the agent's connection in a checkout.
  * @param {import("./browser-tool-host.cjs").BrowserToolAdapter} adapter
- * @param {import("./browser-manager.cjs").BrowserTab} tab
+ * @param {import("./browser-tab.cjs").BrowserTab} tab
  * @param {"click" | "focus"} command @param {string} nodeRef @param {AbortSignal | undefined} signal
  */
 async function pointAt(adapter, tab, command, nodeRef, signal) {
@@ -193,7 +193,7 @@ async function pointAt(adapter, tab, command, nodeRef, signal) {
  * frame, the kind, where each field may go) and keeps it. Nothing is typed.
  * @param {{
  *   adapter: import("./browser-tool-host.cjs").BrowserToolAdapter,
- *   tab: import("./browser-manager.cjs").BrowserTab,
+ *   tab: import("./browser-tab.cjs").BrowserTab,
  *   shop: string,
  *   grant: import("./vault-card-pay.cjs").CardGrant,
  *   fields: { nodeRef: string, field: keyof typeof FIELD_KINDS }[],
@@ -237,7 +237,7 @@ async function findCardFields({ adapter, tab, shop, grant, fields, signal }) {
 /**
  * Before the handover: puts the focus on the Pay button by its ref and keeps it by node id.
  * Nothing is clicked.
- * @param {{ adapter: import("./browser-tool-host.cjs").BrowserToolAdapter, tab: import("./browser-manager.cjs").BrowserTab, payRef: string, signal: AbortSignal | undefined }} input
+ * @param {{ adapter: import("./browser-tool-host.cjs").BrowserToolAdapter, tab: import("./browser-tab.cjs").BrowserTab, payRef: string, signal: AbortSignal | undefined }} input
  * @returns {Promise<PayButton>}
  */
 async function findPayButton({ adapter, tab, payRef, signal }) {
@@ -257,7 +257,7 @@ async function findPayButton({ adapter, tab, payRef, signal }) {
 /**
  * After the handover, with Arden's own debugger only: a kept element found again by its node id,
  * in a fresh private world of its frame, or undefined when it is gone.
- * @param {import("./browser-manager.cjs").BrowserTab} tab @param {{ frameId: string, node: number }} kept
+ * @param {import("./browser-tab.cjs").BrowserTab} tab @param {{ frameId: string, node: number }} kept
  */
 async function findKept(tab, kept) {
   const own = ownDebugger(tab);
@@ -291,7 +291,7 @@ async function findKept(tab, kept) {
  * still be there and still be the card field it was (read again in a private world), a mouse
  * click on it must give it the focus, and the 6a check runs again right before the text goes in.
  * @param {{
- *   tab: import("./browser-manager.cjs").BrowserTab,
+ *   tab: import("./browser-tab.cjs").BrowserTab,
  *   shop: string,
  *   pageOrigin: () => string,
  *   grant: import("./vault-card-pay.cjs").CardGrant,
@@ -370,7 +370,7 @@ async function typeCardField({
 /**
  * After the handover: clicks the kept Pay button, with Arden's own debugger only, when it is
  * still the same element and a click lands on it.
- * @param {import("./browser-manager.cjs").BrowserTab} tab @param {PayButton} pay
+ * @param {import("./browser-tab.cjs").BrowserTab} tab @param {PayButton} pay
  * @param {() => boolean} left
  */
 async function clickPay(tab, pay, left) {
@@ -479,7 +479,7 @@ async function locateCardField(contents, debuggerApi, shop, allowed) {
  * Whether the focused field of the tab is a card field in a frame from `frame`, placed directly
  * in the shop's page: what the "Give your card to …?" card says, checked before it is raised and
  * again when the owner allows it.
- * @param {import("./browser-manager.cjs").BrowserTab} tab
+ * @param {import("./browser-tab.cjs").BrowserTab} tab
  * @param {string} shop
  * @param {string} frame
  */

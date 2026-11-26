@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useMirror } from "@/lib/react/useMirror";
 import { Section } from "@/components/layout/Layout";
 import type { ModelEndpoint } from "@arden-hq/protocol/model-endpoints";
 import { SettingsError } from "@/features/settings/components/SettingsPage";
@@ -15,7 +16,7 @@ import { userErrorText } from "@/lib/format/userErrorText";
 
 type Failure = { readonly title: string; readonly message: string } | undefined;
 
-export function ModelSourceSections() {
+export function ModelSourceSections(): React.JSX.Element {
   const embedding = useEmbeddingStatus();
   const local = useLocalModels();
   const endpoints = useModelEndpoints();
@@ -31,12 +32,11 @@ export function ModelSourceSections() {
       : "";
   const { retry: retryEmbedding } = embedding;
   const { retry: retryDecision } = decision;
-  useEffect(() => {
-    if (installed === "") return;
+  useMirror(installed, (models) => {
+    if (models === "") return;
     retryEmbedding();
     retryDecision();
-    // oxlint-disable-next-line react-hooks-js/exhaustive-deps -- reread on a new install only
-  }, [installed]);
+  });
 
   const run =
     <T,>(title: string, apply: (change: () => Promise<T>) => Promise<void>) =>

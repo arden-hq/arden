@@ -1,5 +1,6 @@
 import { ICON } from "@/lib/theme/icons";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { usePollLoop } from "@/lib/react/usePollLoop";
 import clsx from "clsx";
 import { DotLoader, type DotLoaderVariant } from "@/components/ui/DotLoader";
 import { DOT_LOADER_STRIPS } from "@/components/ui/dot-loader/strips";
@@ -52,24 +53,19 @@ export function RunDotLoader({
   work: RunWork;
   paused: boolean;
   className?: string;
-}) {
+}): React.JSX.Element {
   const host = useRef<HTMLSpanElement>(null);
   const motion: RunMotion = paused ? "breathe" : MOTION[work];
   const [shown, setShown] = useState<Shown>({ motion, turn: 0, mount: 0 });
 
-  useEffect(() => {
-    if (shown.motion === motion) return;
-    let timer = 0;
-    const attempt = () => {
+  usePollLoop(
+    () => () => {
       const shape = SHAPES[shown.motion];
       const durationMs = DOT_LOADER_STRIPS[shown.motion].durationMs;
       const p = progressOf(host.current);
       const [lo, hi] = shape.leave;
       const atRing = p === undefined || (p >= lo && p + CHANNEL_LAG_MS / durationMs <= hi);
-      if (!atRing) {
-        timer = window.setTimeout(attempt, ((lo - p + 1) % 1) * durationMs + 16);
-        return;
-      }
+      if (!atRing) return ((lo - p + 1) % 1) * durationMs + 16;
       const next = SHAPES[motion];
       const at = shown.turn + shape.turn(p ?? 0);
       setShown((s) => ({
@@ -77,10 +73,14 @@ export function RunDotLoader({
         turn: (((at - next.turn(next.entry)) % 60) + 60) % 60,
         mount: s.mount + 1
       }));
-    };
-    timer = window.setTimeout(attempt, motion === "drip" ? FLIP_MS : 0);
-    return () => window.clearTimeout(timer);
-  }, [motion, shown]);
+      return null;
+    },
+    {
+      enabled: shown.motion !== motion,
+      firstMs: motion === "drip" ? FLIP_MS : 0,
+      restartOn: [motion, shown]
+    }
+  );
 
   return (
     <span

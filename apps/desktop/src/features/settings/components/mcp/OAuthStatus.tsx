@@ -14,7 +14,7 @@ export function OAuthStatus({
   server: McpServer;
   busy: boolean;
   onReauthenticate: () => void;
-}) {
+}): React.JSX.Element {
   const connected = server.status === "connected";
   const status = statusWord(connected ? "connected" : "signedOut", {
     signedOut: "Sign in required"

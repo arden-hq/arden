@@ -332,7 +332,10 @@ async function clickElement(debuggerApi, { topFrame, frameId, session, element, 
   return true;
 }
 
+const FIELD_KIND = Object.freeze({ input: "input", frame: "frame" });
+
 module.exports = {
+  FIELD_KIND,
   checkFocus,
   clickElement,
   elementOf,

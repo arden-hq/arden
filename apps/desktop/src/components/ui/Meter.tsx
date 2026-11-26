@@ -23,7 +23,7 @@ export function Meter({
   role = "progressbar",
   label,
   className
-}: MeterProps) {
+}: MeterProps): React.JSX.Element {
   const known = max > 0;
   const fraction = known ? Math.min(1, Math.max(0, value / max)) : 0;
   return (
@@ -59,7 +59,7 @@ export function SegmentedMeter({
   loading?: boolean;
   label?: string;
   className?: string;
-}) {
+}): React.JSX.Element {
   return (
     <div
       className={clsx("arden-meter", className)}
@@ -91,7 +91,7 @@ export function MeterField({
   readout?: ReactNode;
   children: ReactNode;
   className?: string;
-}) {
+}): React.JSX.Element {
   return (
     <span className={clsx("arden-meter-field", className)}>
       {(label !== undefined || readout !== undefined) && (

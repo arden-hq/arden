@@ -12,7 +12,7 @@ const { BrowserToolHostError } = require("./browser-tool-errors.cjs");
 /**
  * Hands a tab over to the owner for a card payment on `shop`, for the rest of its life: its live
  * connections close now, and none can be made again.
- * @param {Pick<import("./browser-manager.cjs").BrowserTab, "cardShop" | "guest">} tab
+ * @param {Pick<import("./browser-tab.cjs").BrowserTab, "cardShop" | "guest">} tab
  * @param {string} shop
  */
 function handOverTab(tab, shop) {
@@ -27,7 +27,7 @@ function handOverTab(tab, shop) {
  * opener, or a tab it opened, is open on a site other than the shop. (Within the shop's own site
  * the handle reaches only the shop, which gets the card anyway.)
  * @param {Pick<import("./browser-tool-host.cjs").BrowserToolManager, "listTabs" | "requireTab">} manager
- * @param {Pick<import("./browser-manager.cjs").BrowserTab, "id" | "openerTabId">} tab
+ * @param {Pick<import("./browser-tab.cjs").BrowserTab, "id" | "openerTabId">} tab
  * @param {string} shop
  */
 function steeredByAnotherSite(manager, tab, shop) {
@@ -61,7 +61,7 @@ const REFUSED =
  * The one check for a handed-over tab, default deny: every operation that names such a tab is
  * refused, whatever it is, except closing it.
  * @param {Pick<import("./browser-tool-host.cjs").BrowserToolManager, "requireTab">} manager
- * @param {import("./browser-tool-host.cjs").BrowserOperation} operation
+ * @param {import("./browser-tool-operation.cjs").BrowserOperation} operation
  */
 function refuseHandedOver(manager, operation) {
   if (operation.type === "close" || !("tabRef" in operation)) return;
@@ -78,8 +78,8 @@ function refuseHandedOver(manager, operation) {
 /**
  * A tab as the agent and the engine may see it: a handed-over tab shows only that it is a payment
  * tab and its shop's site, never its address, title, icon or a permission request.
- * @param {import("./browser-manager.cjs").PublicTab} shown
- * @param {Pick<import("./browser-manager.cjs").BrowserTab, "cardShop"> | undefined} tab
+ * @param {import("./browser-tab.cjs").PublicTab} shown
+ * @param {Pick<import("./browser-tab.cjs").BrowserTab, "cardShop"> | undefined} tab
  */
 function agentTabView(shown, tab) {
   if (!tab || tab.cardShop === null) return shown;

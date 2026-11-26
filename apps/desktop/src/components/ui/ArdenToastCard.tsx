@@ -26,7 +26,7 @@ export function ArdenToastCard({
   toast: Toast;
   onOpen: () => Promise<void>;
   onDismiss: () => void;
-}) {
+}): React.JSX.Element {
   return (
     <ToastLayout
       tone={TOAST_TONE[toast.status]}

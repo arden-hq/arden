@@ -1,7 +1,7 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import { useStore, type UiMessage } from "@/stores";
-import type { UiMessageOf } from "@/stores/types";
-import { sendMessage } from "@/actions/messages";
+import type { UiMessageOf } from "@/stores/message-types";
+import { sendMessage } from "@/actions/send-message";
 import { selectDraft } from "@/stores/composer-draft";
 import { isHiddenUserRow } from "@/stores/transcript-display";
 
@@ -21,7 +21,7 @@ function failedTurnPrompt(
 ): UiMessageOf<typeof UI_ROLE.user> | undefined {
   if (view.running) return undefined;
   const error = view.messages.get(errorId);
-  if (error?.role !== UI_ROLE.error || error.turnId === undefined) return undefined;
+  if (error?.role !== UI_ROLE.error || error.turnId === null) return undefined;
   const at = view.order.lastIndexOf(errorId);
   if (at < 0) return undefined;
   for (const id of view.order.slice(at + 1)) {
@@ -35,10 +35,10 @@ function failedTurnPrompt(
       message?.role === UI_ROLE.user &&
       message.turnId === error.turnId &&
       message.turnShell !== true &&
-      message.sender === undefined &&
-      message.questionAnswerId === undefined &&
-      message.connection === undefined &&
-      (message.content.trim() !== "" || (message.images?.length ?? 0) > 0)
+      message.sender === null &&
+      message.questionAnswerId === null &&
+      message.connection === null &&
+      (message.content.trim() !== "" || message.images.length > 0)
     )
       prompt = message;
   }
@@ -56,8 +56,8 @@ export async function retryFailedTurn(errorId: string): Promise<boolean> {
   const draft = selectDraft(state);
   state.setEditingId(prompt.id);
   const sent = await sendMessage(prompt.content, {
-    ...(prompt.images === undefined ? {} : { images: prompt.images }),
-    ...(prompt.replyTo === undefined ? {} : { replyTo: prompt.replyTo })
+    ...(prompt.images.length === 0 ? {} : { images: prompt.images }),
+    ...(prompt.replyTo === null ? {} : { replyTo: prompt.replyTo })
   });
   const after = useStore.getState();
   if (!sent && after.editingId === prompt.id) {

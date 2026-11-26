@@ -7,7 +7,7 @@ const LazyMarkdown = lazyComponent(() => markdownReady.then((module) => module.M
 const LazySources = lazyComponent(() => markdownReady.then((module) => module.SourceReferences));
 const LazyProseLink = lazyComponent(() => markdownReady.then((module) => module.ProseLink));
 
-export function Markdown(props: ComponentProps<Renderer["Markdown"]>) {
+export function Markdown(props: ComponentProps<Renderer["Markdown"]>): React.JSX.Element {
   if (renderer !== null) return <renderer.Markdown {...props} />;
   return (
     <Suspense fallback={<PendingLayout />}>
@@ -16,7 +16,7 @@ export function Markdown(props: ComponentProps<Renderer["Markdown"]>) {
   );
 }
 
-export function ProseLink(props: AnchorHTMLAttributes<HTMLAnchorElement>) {
+export function ProseLink(props: AnchorHTMLAttributes<HTMLAnchorElement>): React.JSX.Element {
   if (renderer !== null) return <renderer.ProseLink {...props} />;
   return (
     <Suspense fallback={<a {...props} />}>
@@ -25,7 +25,9 @@ export function ProseLink(props: AnchorHTMLAttributes<HTMLAnchorElement>) {
   );
 }
 
-export function SourceReferences(props: ComponentProps<Renderer["SourceReferences"]>) {
+export function SourceReferences(
+  props: ComponentProps<Renderer["SourceReferences"]>
+): React.JSX.Element {
   if (renderer !== null) return <renderer.SourceReferences {...props} />;
   return (
     <Suspense fallback={<PendingLayout />}>

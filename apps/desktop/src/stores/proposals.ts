@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { create } from "zustand";
 import {
   fetchTaskProposalReview,
@@ -18,10 +17,12 @@ import {
   type RemoteRead,
   type RemoteEntry
 } from "@/lib/data/remoteCollection";
+import { after, type Cancel } from "@/lib/dom/schedule";
 import { startVisiblePoll } from "@/lib/dom/visiblePoll";
 import { subscribeWindowPresentation } from "@/lib/dom/windowPresentation";
 import { moduleState } from "@/lib/data/moduleState";
 import { refreshTasks } from "@/stores/tasks";
+import { useOnMount } from "@/lib/react/useOnMount";
 
 export type ProposalDecision = ResolveTaskProposalInput["decision"];
 export type ProposalReviewEntry = RemoteEntry<TaskProposalReview | null>;
@@ -42,9 +43,9 @@ export const useProposalStore = create<ProposalsState>(() => ({
 }));
 
 const skipTimers = moduleState(
-  () => new Map<string, ReturnType<typeof setTimeout>>(),
+  () => new Map<string, Cancel>(),
   (timers) => {
-    for (const timer of timers.values()) clearTimeout(timer);
+    for (const cancel of timers.values()) cancel();
   }
 );
 
@@ -61,18 +62,18 @@ export function skipProposal(proposal: TaskProposal, undoMs: number = PROPOSAL_S
   }));
   skipTimers().set(
     key,
-    setTimeout(() => {
+    after(undoMs, () => {
       skipTimers().delete(key);
       useProposalStore.setState((state) => ({ skipping: without(state.skipping, key) }));
       resolveProposal(proposal, "reject").catch(() => undefined);
-    }, undoMs)
+    })
   );
 }
 
 export function undoSkip(key: string): void {
-  const timer = skipTimers().get(key);
-  if (timer === undefined) return;
-  clearTimeout(timer);
+  const cancel = skipTimers().get(key);
+  if (cancel === undefined) return;
+  cancel();
   skipTimers().delete(key);
   useProposalStore.setState((state) => ({ skipping: without(state.skipping, key) }));
 }
@@ -338,10 +339,8 @@ export function recheckProposal(proposal: TaskProposal): Promise<TaskProposalRev
 export async function resolveProposal(
   proposal: TaskProposal,
   decision: ProposalDecision,
-  options: {
-    readonly sessionId?: string | null;
-    readonly spaceId?: string;
-  } = {}
+  sessionId: string | null = null,
+  spaceId: string | null = null
 ): Promise<TaskProposal | null> {
   const id = proposal.proposal_id;
   const key = keyOfProposal(proposal);
@@ -355,8 +354,8 @@ export async function resolveProposal(
         expected_revision: proposal.revision,
         client_id: clientId,
         decision,
-        ...(options.sessionId ? { session_id: options.sessionId } : {}),
-        ...(options.spaceId === undefined ? {} : { space_id: options.spaceId })
+        ...(sessionId ? { session_id: sessionId } : {}),
+        ...(spaceId === null ? {} : { space_id: spaceId })
       });
       if (key !== null)
         proposalLists.land(
@@ -432,8 +431,8 @@ function putOffUntil(proposal: TaskProposal): number {
 
 const putOffClock = create<{ readonly now: number }>(() => ({ now: Date.now() }));
 const putOffTimer = moduleState(
-  () => ({ timer: undefined as ReturnType<typeof setTimeout> | undefined }),
-  (held) => clearTimeout(held.timer)
+  () => ({ cancel: undefined as Cancel | undefined }),
+  (held) => held.cancel?.()
 );
 
 function readPutOffClock(): void {
@@ -446,9 +445,8 @@ function readPutOffClock(): void {
     }
   }
   const held = putOffTimer();
-  clearTimeout(held.timer);
-  held.timer =
-    next === Number.POSITIVE_INFINITY ? undefined : setTimeout(readPutOffClock, next - now);
+  held.cancel?.();
+  held.cancel = next === Number.POSITIVE_INFINITY ? undefined : after(next - now, readPutOffClock);
   putOffClock.setState({ now });
 }
 
@@ -476,7 +474,7 @@ export function useProposalRows(proposals: readonly TaskProposal[]): readonly Pr
   const skipping = useProposalStore((state) => state.skipping);
   const settling = proposalDecisions.useStore((state) => state.settling);
   const now = putOffClock((state) => state.now);
-  useEffect(watchPutOffClock, []);
+  useOnMount(watchPutOffClock);
   return proposals.map((proposal) => ({
     proposal,
     state: proposalRowState(

@@ -12,7 +12,7 @@ import { useLocalModels } from "@/hooks/useModelReads";
 import { Badge } from "@/components/ui/Badge";
 import { formatBytes } from "@arden-hq/std/count";
 
-export function ModelsStep() {
+export function ModelsStep(): React.JSX.Element {
   const { state } = useLocalModels();
   const setPref = useStore((s) => s.setPref);
   const next = () => setPref("onboarding", "kickoff");

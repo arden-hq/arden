@@ -1,4 +1,4 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 
 export type MessageRole = typeof UI_ROLE.user | typeof UI_ROLE.assistant;
 

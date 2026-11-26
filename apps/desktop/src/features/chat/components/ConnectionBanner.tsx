@@ -9,7 +9,7 @@ import { useStore, type PendingConnection } from "@/stores";
 import { ICON } from "@/lib/theme/icons";
 import { useTaskConnections } from "./dockPages";
 
-export function ConnectionBanner() {
+export function ConnectionBanner(): React.JSX.Element {
   const taskConnections = useTaskConnections();
   const connection = useStore((state) =>
     state.pendingConnections.find(

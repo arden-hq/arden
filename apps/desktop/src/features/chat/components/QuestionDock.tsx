@@ -1,15 +1,8 @@
+import { useAfterFrames } from "@/lib/react/useFrames";
 import { useStore } from "@/stores";
 import { dockCardRoomHeight, placeDockCard } from "@/features/chat/lib/dockCardLayout";
 import { GooglePermissionIssues } from "@/components/domain/GooglePermissionIssues";
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject
-} from "react";
+import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useReducedMotionConfig } from "motion/react";
 import { useExitDeadline } from "@/lib/motion/presence";
 import { MOTION } from "@/lib/motion/tokens";
@@ -32,6 +25,10 @@ import { Pager } from "@/components/ui/Pager";
 import { useOpenRepliesIn } from "@/stores/reply-index";
 import { RepliesDock } from "./MessageReplies";
 import "@/features/chat/components/ask-dock.css";
+import { useAfterLayout } from "@/lib/react/observeLayout";
+import { useSubscription } from "@/lib/react/useSubscription";
+import { useFocusWhen } from "@/lib/react/useFocusWhen";
+import { useLatest } from "@/lib/react/useLatest";
 
 const NO_PROPOSALS: readonly PlacedProposals[] = [];
 
@@ -41,7 +38,7 @@ export function QuestionDock({
 }: {
   sessionId: string;
   composer: RefObject<HTMLFormElement | null>;
-}) {
+}): React.JSX.Element | null {
   const waiting = useWaitingPages();
   const focusedApproval = useStore((s) => s.focusedApproval);
   const loaded = useChatWork((work) => work?.questionsLoaded ?? false);
@@ -84,15 +81,11 @@ export function QuestionDock({
   const page = shown ?? held;
 
   const [settled, setSettled] = useState(false);
-  useEffect(() => {
-    if (!loaded) return;
-    const frame = requestAnimationFrame(() => setSettled(true));
-    return () => cancelAnimationFrame(frame);
-  }, [loaded]);
+  useAfterFrames(() => setSettled(true), loaded ? 1 : null);
 
   const [landings, setLandings] = useState(0);
   const keys = pages.map((entry) => entry.key).join("\n");
-  useEffect(
+  useSubscription(
     () =>
       subscribeDockLanding((questionId) => {
         const at = keys.split("\n").indexOf(questionId);
@@ -203,10 +196,9 @@ function DockedOffer({
         state={state}
         mutable={mutable}
         onStart={(spaceId) =>
-          void resolveProposal(proposal, "accept", {
-            sessionId,
-            ...(spaceId === undefined ? {} : { spaceId })
-          }).catch(() => undefined)
+          void resolveProposal(proposal, "accept", sessionId, spaceId ?? null).catch(
+            () => undefined
+          )
         }
       />
     </div>
@@ -274,10 +266,11 @@ function DockCard({
   const [settled, setSettled] = useState(arrive === "snap");
   if (!docked && settled) setSettled(false);
   const exit = useExitDeadline(docked, !docked, MOTION.base, onGone);
-  const openRef = useRef(false);
+  const open = docked && risen;
+  const openRef = useLatest(open);
   const placeRef = useRef<(() => void) | undefined>(undefined);
 
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     // A chat that opens with something already docked mounts the card and
     // the composer in one commit, and React attaches the composer's ref after
     // this effect runs (refs go in tree order). Setting up then waits a
@@ -319,25 +312,16 @@ function DockCard({
     };
   }, [composer]);
 
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      setRisen(true);
-      setSnap(false);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, []);
+  useAfterFrames(() => {
+    setRisen(true);
+    setSnap(false);
+  }, 1);
 
-  useEffect(() => {
-    const card = cardRef.current;
-    if (landings === 0 || !card) return;
-    card.focus({ preventScroll: true });
-  }, [landings]);
+  useFocusWhen(landings !== 0, () => cardRef.current?.focus({ preventScroll: true }), {
+    restartOn: [landings]
+  });
 
-  const open = docked && risen;
-  useLayoutEffect(() => {
-    openRef.current = open;
-  }, [open]);
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     placeRef.current?.();
   });
   return (

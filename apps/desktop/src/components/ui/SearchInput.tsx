@@ -38,7 +38,7 @@ export function SearchInput({
   size = "default",
   onClose,
   inputProps
-}: SearchInputProps) {
+}: SearchInputProps): React.JSX.Element {
   const command = size === "command";
   return (
     <Input

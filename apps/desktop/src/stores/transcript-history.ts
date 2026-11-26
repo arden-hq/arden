@@ -1,9 +1,11 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
+import { compareOptionalIndex } from "@/lib/compareOptionalIndex";
 import { ROLE } from "@arden-hq/std/message-vocabulary";
 import { continuesArdenWork } from "@/domain/chat/chatGroups";
 import type { ServerEvent } from "@arden-hq/protocol";
 import type { HistoryMessage, HistoryToolCall, InteractionSender } from "@arden-hq/protocol/chat";
-import type { ActivityItem, UiMessage } from "@/stores/types";
+import type { ActivityItem } from "@/stores/activity-types";
+import type { UiMessage } from "@/stores/message-types";
 import { createTranscriptTarget } from "@/stores/transcript-target";
 import { applyTranscriptOutput } from "@/stores/transcript-output";
 import { createInitialTranscriptProjectionState } from "@/stores/transcript-projection-types";
@@ -17,16 +19,18 @@ import {
 import { historyCallResultEvent } from "@/stores/transcript-ui-event";
 import { isAgentInstruction } from "@arden-hq/protocol/views";
 import { toolDisplay } from "@/domain/tool-display";
+import { turnMeta } from "@/stores/turn-meta";
+import { automationRow, userRow } from "@/stores/ui-message";
 
 export function rebuildTranscriptFromHistory(
   messages: ReadonlyArray<HistoryMessage>,
   options: {
-    activeRunId?: string | null;
-    activeTurnId?: string | null;
-    isNewestPage?: boolean;
-    waitingToolCallIds?: ReadonlySet<string>;
-    boundaries?: ReadonlyArray<SourcePosition>;
-  } = {}
+    activeRunId: string | null;
+    activeTurnId: string | null;
+    isNewestPage: boolean;
+    waitingToolCallIds: ReadonlySet<string>;
+    boundaries: ReadonlyArray<SourcePosition>;
+  }
 ): UiMessage[] {
   const callSources = new Map<string, CallSource>();
   const resultsById = new Map<string, Extract<HistoryMessage, { role: typeof ROLE.tool }>>();
@@ -65,9 +69,8 @@ export function rebuildTranscriptFromHistory(
     if (msg.role === ROLE.assistant && msg.automation) {
       endActivity(target);
       projection.activeAssistantMessageId = null;
-      const boundary: UiMessage = {
+      const boundary = automationRow({
         id: `automation:${stableId}`,
-        role: UI_ROLE.automation,
         ...turnIdentity,
         ...source,
         suppressEntryMotion: true,
@@ -78,8 +81,8 @@ export function rebuildTranscriptFromHistory(
           prompt: msg.automation.prompt,
           contextMode: msg.automation.context_mode
         },
-        turn: { startedAt: stampedAt, endedAt: stampedAt, durationMs: null }
-      };
+        turn: turnMeta({ startedAt: stampedAt, endedAt: stampedAt, durationMs: null })
+      });
       target.appendMessage(boundary);
       turnOwner = stampedAt ? (target.messages.get(boundary.id) ?? null) : null;
     }
@@ -91,18 +94,18 @@ export function rebuildTranscriptFromHistory(
       turnOwner.turnId === turnId &&
       stampedAt > turnOwner.turn.startedAt
     ) {
-      turnOwner.turn = {
+      turnOwner.turn = turnMeta({
         startedAt: turnOwner.turn.startedAt,
         endedAt: stampedAt,
         durationMs: stampedAt - turnOwner.turn.startedAt
-      };
+      });
     }
 
     if (msg.role === ROLE.user || msg.role === ROLE.interaction) {
       const startsDurableTurn = msg.turn_id === msg.message_id;
-      const sender = msg.role === ROLE.interaction ? senderOf(msg) : undefined;
+      const sender = msg.role === ROLE.interaction ? senderOf(msg) : null;
       const questionAnswerId =
-        msg.role === ROLE.user ? msg.question_answer?.question_id : undefined;
+        msg.role === ROLE.user ? (msg.question_answer?.question_id ?? null) : null;
       // The person's words always open a display turn; a row they did not
       // write opens one only when it starts its turn or draws as a handoff.
       const opensDisplayTurn =
@@ -111,7 +114,7 @@ export function rebuildTranscriptFromHistory(
         msg.from_chat !== undefined ||
         msg.forwarded_from !== undefined ||
         msg.connection !== undefined ||
-        isAgentInstruction(sender);
+        isAgentInstruction(sender ?? undefined);
       if (opensDisplayTurn) {
         endActivity(target);
         projection.activeAssistantMessageId = null;
@@ -121,24 +124,22 @@ export function rebuildTranscriptFromHistory(
         ...turnIdentity,
         ...source,
         suppressEntryMotion: true,
-        ...(replyTo === undefined ? {} : { replyTo }),
+        replyTo: replyTo ?? null,
         ...steerPhase({ startsDurableTurn, stampedAt, appliedAt }),
-        ...(startsDurableTurn ? {} : { startsTurn: false }),
-        ...(msg.role !== ROLE.user || msg.images === undefined
-          ? {}
-          : {
-              images: msg.images.map((image) => ({
+        startsTurn: startsDurableTurn,
+        images:
+          msg.role === ROLE.user
+            ? (msg.images ?? []).map((image) => ({
                 mediaType: image.media_type,
                 data: image.data
               }))
-            }),
-        ...(sender === undefined ? {} : { sender })
+            : [],
+        sender
       };
       target.appendMessage(
         msg.automation
-          ? {
+          ? automationRow({
               ...prompt,
-              role: UI_ROLE.automation,
               content: msg.automation.prompt,
               automation: {
                 taskId: msg.automation.task_id,
@@ -146,42 +147,38 @@ export function rebuildTranscriptFromHistory(
                 prompt: msg.automation.prompt,
                 contextMode: msg.automation.context_mode
               }
-            }
-          : {
+            })
+          : userRow({
               ...prompt,
-              role: UI_ROLE.user,
               content: msg.content,
-              ...(questionAnswerId === undefined ? {} : { questionAnswerId }),
-              ...(startsDurableTurn &&
-              continuesArdenWork({
-                question_answer: msg.question_answer,
-                agent_result: msg.agent_result,
-                sender
-              })
-                ? { continuesWork: true }
-                : {}),
-              ...(msg.connection === undefined ? {} : { connection: msg.connection }),
-              ...(msg.forwarded_from === undefined
-                ? {}
-                : {
-                    forwardedFrom: {
+              questionAnswerId,
+              continuesWork:
+                startsDurableTurn &&
+                continuesArdenWork({
+                  question_answer: msg.question_answer,
+                  agent_result: msg.agent_result,
+                  sender
+                }),
+              connection: msg.connection ?? null,
+              forwardedFrom:
+                msg.forwarded_from === undefined
+                  ? null
+                  : {
                       sessionId: msg.forwarded_from.session_id,
                       sessionRef: msg.forwarded_from.session_ref,
                       messageId: msg.forwarded_from.message_id
-                    }
-                  }),
-              ...(msg.from_chat === undefined
-                ? {}
-                : {
-                    fromChat: {
+                    },
+              fromChat:
+                msg.from_chat === undefined
+                  ? null
+                  : {
                       sessionId: msg.from_chat.session_id,
                       sessionRef: msg.from_chat.session_ref
-                    }
-                  }),
-              agentResult: msg.agent_result,
-              ...(msg.communication === undefined ? {} : { communication: msg.communication }),
-              ...(msg.update === undefined ? {} : { update: msg.update })
-            }
+                    },
+              agentResult: msg.agent_result ?? null,
+              communication: msg.communication ?? null,
+              update: msg.update ?? null
+            })
       );
       if (startsDurableTurn) turnOwner = stampedAt ? (target.messages.get(stableId) ?? null) : null;
       return;
@@ -230,8 +227,8 @@ export function rebuildTranscriptFromHistory(
       if (phase !== undefined) apply({ type: "TEXT_MESSAGE_PHASE", message_id: id, phase });
       target.mutateMessage(id, {
         turn: stampedAt
-          ? { startedAt: stampedAt, endedAt: stampedAt, durationMs: null }
-          : undefined,
+          ? turnMeta({ startedAt: stampedAt, endedAt: stampedAt, durationMs: null })
+          : null,
         ...(quoted === undefined ? {} : { replyTo: quoted })
       });
     };
@@ -246,7 +243,7 @@ export function rebuildTranscriptFromHistory(
             run_id: options.activeRunId ?? "history",
             tool_call_id: call.id,
             items: todo.items,
-            ...(todo.explanation === undefined ? {} : { explanation: todo.explanation })
+            explanation: todo.explanation
           });
         return;
       }
@@ -268,19 +265,23 @@ export function rebuildTranscriptFromHistory(
       });
       apply({ type: "TOOL_CALL_ARGS", tool_call_id: call.id, execution, delta: call.arguments });
       apply({ type: "TOOL_CALL_END", tool_call_id: call.id, execution });
-      const result = execution === "runtime" ? resultsById.get(call.id) : undefined;
+      const result = execution === "runtime" ? (resultsById.get(call.id) ?? null) : null;
       const resultEvent = historyCallResultEvent({ call, result });
       if (resultEvent !== undefined) {
         apply(resultEvent);
-      } else if (options.waitingToolCallIds?.has(call.id) === true) {
+      } else if (options.waitingToolCallIds.has(call.id)) {
         apply({ type: "TOOL_CALL_WAITING", tool_call_id: call.id, execution });
       }
       const itemId = execution === "provider" ? `provider:${call.id}` : call.id;
       if (sourceIndex !== undefined)
-        callSources.set(itemId, { sourceIndex, sourcePartIndex, sourceMessageId });
+        callSources.set(itemId, {
+          sourceIndex,
+          sourcePartIndex: sourcePartIndex ?? null,
+          sourceMessageId
+        });
       target.mergeActivityItem(itemId, {
         ...(msg.compact === true || result?.compact === true ? { compact: true } : {}),
-        ...(call.started_at === undefined ? { startedAt: undefined } : {})
+        ...(call.started_at === undefined ? { startedAt: null } : {})
       });
     };
 
@@ -349,9 +350,9 @@ export function rebuildTranscriptFromHistory(
   });
 
   endActivity(target);
-  const items = splitAtBoundaries(draft.items(), callSources, options.boundaries ?? []);
-  if (options.activeRunId && (options.isNewestPage ?? true)) {
-    reopenNewestHistoryActivity(items, options.activeTurnId ?? null);
+  const items = splitAtBoundaries(draft.items(), callSources, options.boundaries);
+  if (options.activeRunId && options.isNewestPage) {
+    reopenNewestHistoryActivity(items, options.activeTurnId);
   }
 
   return items;
@@ -359,7 +360,7 @@ export function rebuildTranscriptFromHistory(
 
 export interface SourcePosition {
   readonly sourceIndex: number;
-  readonly sourcePartIndex?: number | undefined;
+  readonly sourcePartIndex: number | null;
 }
 
 interface CallSource extends SourcePosition {
@@ -406,7 +407,7 @@ function splitAtBoundaries(
 
 function comparePositions(left: SourcePosition, right: SourcePosition): number {
   if (left.sourceIndex !== right.sourceIndex) return left.sourceIndex - right.sourceIndex;
-  return (left.sourcePartIndex ?? -1) - (right.sourcePartIndex ?? -1);
+  return compareOptionalIndex(left.sourcePartIndex, right.sourcePartIndex);
 }
 
 function isBetween(row: SourcePosition, after: SourcePosition, before: SourcePosition): boolean {
@@ -438,7 +439,7 @@ function steerPhase({
   appliedAt: number | undefined;
 }) {
   if (startsDurableTurn)
-    return { turn: { startedAt: stampedAt, endedAt: stampedAt, durationMs: null } };
+    return { turn: turnMeta({ startedAt: stampedAt, endedAt: stampedAt, durationMs: null }) };
   const startedAt = appliedAt ?? stampedAt;
-  return startedAt ? { turn: { startedAt, endedAt: null, durationMs: null } } : {};
+  return startedAt ? { turn: turnMeta({ startedAt, endedAt: null, durationMs: null }) } : {};
 }

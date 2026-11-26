@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { after, oncePerFrame, type Cancel } from "@/lib/dom/schedule";
+import { useMemo, useRef, useState, type RefObject } from "react";
 import { sessionById } from "@/stores/session-sets";
 import { backoffDelayMs } from "@arden-hq/std/retry";
 import { useStore } from "@/stores";
@@ -23,6 +24,9 @@ import { drawnQuestions } from "@/lib/navigation/chatLanding";
 import { useTranscriptTurnPlacement } from "@/features/chat/hooks/useTranscriptTurnPlacement";
 import { useHeldApart, useSettledSeenThrough } from "@/features/chat/components/chatQuestionHooks";
 import { mutationTouches } from "@/lib/dom/mutationTouches";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useElementBinding, useMutationObserver } from "@/lib/react/observeLayout";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 
 const NONE: readonly LaneRecord[] = [];
 const NO_DRAWN: readonly never[] = [];
@@ -78,7 +82,7 @@ export function useContinuityLane(sessionId: string | null): ContinuityLane {
           const row = display.get(id);
           return row === undefined ? null : (row.turnId ?? undefined);
         }),
-        order.map((id) => display.get(id)?.continuityEnvelope),
+        order.map((id) => display.get(id)?.continuityEnvelope ?? undefined),
         state,
         drawn,
         ownFocusOutcomes
@@ -87,7 +91,7 @@ export function useContinuityLane(sessionId: string | null): ContinuityLane {
   );
   const rowSignature = useMemo(() => lane.rows.map((row) => row.key).join("\n"), [lane]);
   const firstSignature = useRef<string | null>(null);
-  useEffect(() => {
+  useAsyncWork(() => {
     if (spaceId === null || state === null) return;
     if (firstSignature.current === null) {
       firstSignature.current = rowSignature;
@@ -173,91 +177,100 @@ export function useAcknowledgeContinuity(
   placed: boolean,
   dwellMs: number = ACKNOWLEDGE_DWELL_MS
 ): void {
-  useEffect(() => {
-    if (!placed || lane.spaceId === null || lane.unseen.length === 0) return;
-    const root = scrollRef.current;
-    if (!root) return;
-    const spaceId = lane.spaceId;
-    const unseen = lane.unseen;
-    let timer = 0;
-    let frame = 0;
-    let alive = true;
-    let armedFor: string | null = null;
-    let retries = 0;
-    const clear = () => {
-      if (timer) window.clearTimeout(timer);
-      timer = 0;
-      armedFor = null;
-      retries = 0;
-    };
-    const currentPrefix = (): readonly LaneRecord[] =>
-      document.visibilityState === "visible"
-        ? seenPrefix(unseen, visibleContinuityKeys(root))
-        : NONE;
-    const signatureOf = (prefix: readonly LaneRecord[]): string =>
-      prefix.map((row) => row.key).join("\n");
-    const settle = () => {
-      timer = 0;
-      if (!alive) return;
-      const prefix = currentPrefix();
-      if (prefix.length === 0 || signatureOf(prefix) !== armedFor) {
-        clear();
-        measure();
-        return;
-      }
-      void acknowledgeContinuity(
-        spaceId,
-        prefix.map((row) => row.record)
-      ).then((ok) => {
-        if (!alive || armedFor !== signatureOf(prefix)) return;
-        if (ok) {
+  const watching = placed && lane.spaceId !== null && lane.unseen.length > 0;
+  const watchDeps = [dwellMs, lane.spaceId, lane.unseen, placed, scrollRef];
+  const scheduled = useRef<(() => void) | undefined>(undefined);
+  const schedule = () => scheduled.current?.();
+  useElementBinding(
+    scrollRef,
+    () => {
+      const root = scrollRef.current;
+      const spaceId = lane.spaceId;
+      if (!root || spaceId === null) return;
+      const unseen = lane.unseen;
+      let timer: Cancel | undefined;
+      let alive = true;
+      let armedFor: string | null = null;
+      let retries = 0;
+      const clear = () => {
+        timer?.();
+        timer = undefined;
+        armedFor = null;
+        retries = 0;
+      };
+      const currentPrefix = (): readonly LaneRecord[] =>
+        document.visibilityState === "visible"
+          ? seenPrefix(unseen, visibleContinuityKeys(root))
+          : NONE;
+      const signatureOf = (prefix: readonly LaneRecord[]): string =>
+        prefix.map((row) => row.key).join("\n");
+      const settle = () => {
+        timer = undefined;
+        if (!alive) return;
+        const prefix = currentPrefix();
+        if (prefix.length === 0 || signatureOf(prefix) !== armedFor) {
+          clear();
+          measure();
+          return;
+        }
+        void acknowledgeContinuity(
+          spaceId,
+          prefix.map((row) => row.record)
+        ).then((ok) => {
+          if (!alive || armedFor !== signatureOf(prefix)) return;
+          if (ok) {
+            clear();
+            return;
+          }
+          if (retries >= ACKNOWLEDGE_RETRIES) {
+            clear();
+            return;
+          }
+          retries += 1;
+          timer = after(
+            backoffDelayMs({ initialMs: dwellMs, maxMs: Infinity }, retries + 1),
+            settle
+          );
+        });
+      };
+      const measure = () => {
+        if (!alive) return;
+        const prefix = currentPrefix();
+        if (prefix.length === 0) {
           clear();
           return;
         }
-        if (retries >= ACKNOWLEDGE_RETRIES) {
-          clear();
-          return;
-        }
-        retries += 1;
-        timer = window.setTimeout(
-          settle,
-          backoffDelayMs({ initialMs: dwellMs, maxMs: Infinity }, retries + 1)
-        );
-      });
-    };
-    const measure = () => {
-      frame = 0;
-      if (!alive) return;
-      const prefix = currentPrefix();
-      if (prefix.length === 0) {
+        const signature = signatureOf(prefix);
+        if (signature === armedFor) return;
         clear();
-        return;
-      }
-      const signature = signatureOf(prefix);
-      if (signature === armedFor) return;
-      clear();
-      armedFor = signature;
-      timer = window.setTimeout(settle, dwellMs);
-    };
-    const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(measure);
-    };
-    measure();
-    root.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("resize", schedule);
-    document.addEventListener("visibilitychange", schedule);
-    const rows = new MutationObserver((records) => {
+        armedFor = signature;
+        timer = after(dwellMs, settle);
+      };
+      const frame = oncePerFrame(measure);
+      scheduled.current = frame.request;
+      measure();
+      const onScroll = () => scheduled.current?.();
+      root.addEventListener("scroll", onScroll, { passive: true });
+      return () => {
+        root.removeEventListener("scroll", onScroll);
+        alive = false;
+        scheduled.current = undefined;
+        frame.cancel();
+        timer?.();
+      };
+    },
+    watchDeps,
+    { enabled: watching }
+  );
+  useEventListener(window, "resize", schedule, { enabled: watching });
+  useEventListener(document, "visibilitychange", schedule, { enabled: watching });
+  useMutationObserver(
+    scrollRef,
+    (records) => {
       if (mutationTouches(records, "[data-continuity-record]")) schedule();
-    });
-    rows.observe(root, { childList: true, subtree: true });
-    return () => {
-      alive = false;
-      root.removeEventListener("scroll", schedule);
-      window.removeEventListener("resize", schedule);
-      document.removeEventListener("visibilitychange", schedule);
-      rows.disconnect();
-      if (frame) cancelAnimationFrame(frame);
-      if (timer) window.clearTimeout(timer);
-    };
-  }, [dwellMs, lane.spaceId, lane.unseen, placed, scrollRef]);
+    },
+    { childList: true, subtree: true },
+    watchDeps,
+    { enabled: watching }
+  );
 }

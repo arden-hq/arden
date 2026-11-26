@@ -7,7 +7,7 @@ import type { Crumb } from "@/lib/menu/commandEntries/types";
 import { canDismissTopBlockingOverlay, hasBlockingOverlay } from "@/lib/dom/overlayStack";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
 
-export function CommandPalette() {
+export function CommandPalette(): React.JSX.Element {
   const open = useViewStore((s) => s.paletteOpen);
   const close = useViewStore((s) => s.closePalette);
   const togglePalette = useViewStore((s) => s.togglePalette);

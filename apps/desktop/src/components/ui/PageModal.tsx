@@ -24,6 +24,6 @@ export interface PageModalProps extends Pick<
   header?: PageModalHeader;
 }
 
-export function PageModal({ header, ...props }: PageModalProps) {
+export function PageModal({ header, ...props }: PageModalProps): React.JSX.Element {
   return <Dialog scroll={false} header={header} {...props} />;
 }

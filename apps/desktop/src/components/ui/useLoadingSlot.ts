@@ -1,6 +1,7 @@
 import { useDepsChanged } from "@/hooks/useDepsChanged";
 import { HOLD } from "@/lib/motion/tokens";
-import { useState, useEffect } from "react";
+import { useState } from "react";
+import { useTimeout } from "@/lib/react/useTimeout";
 
 export function useLoadingSlot(
   loading: boolean,
@@ -14,20 +15,14 @@ export function useLoadingSlot(
     if (loading) setHolding(true);
     else if (shownAt === null) setHolding(false);
   }
-  useEffect(() => {
-    if (loading) {
-      if (shownAt !== null) return;
-      const arm = setTimeout(() => setShownAt(performance.now()), delay * 1000);
-      return () => clearTimeout(arm);
-    }
-    if (shownAt === null) return;
-    const remaining = Math.max(0, minVisible * 1000 - (performance.now() - shownAt));
-    const release = setTimeout(() => {
+  useTimeout(() => setShownAt(Date.now()), loading && shownAt === null ? delay * 1000 : null);
+  useTimeout(
+    () => {
       setShownAt(null);
       setHolding(false);
-    }, remaining);
-    return () => clearTimeout(release);
-  }, [delay, loading, minVisible, shownAt]);
+    },
+    !loading && shownAt !== null ? { at: shownAt + minVisible * 1000 } : null
+  );
 
   return { shown: shownAt !== null, holding };
 }

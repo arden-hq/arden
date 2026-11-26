@@ -8,7 +8,13 @@ interface KbdProps extends Omit<HTMLAttributes<HTMLElement>, "children"> {
   joint?: boolean;
 }
 
-export function Kbd({ keys, variant = "key", joint = false, className, ...rest }: KbdProps) {
+export function Kbd({
+  keys,
+  variant = "key",
+  joint = false,
+  className,
+  ...rest
+}: KbdProps): React.JSX.Element | null {
   const caps = typeof keys === "string" ? shortcutKeys(keys) : keys;
   if (caps.length === 0) return null;
   if (variant === "text" || joint || caps.length === 1) {
@@ -40,11 +46,17 @@ export function Kbd({ keys, variant = "key", joint = false, className, ...rest }
 
 export type ShortcutKeys = string | readonly string[];
 
-export function RowShortcut({ keys }: { keys: ShortcutKeys }) {
+export function RowShortcut({ keys }: { keys: ShortcutKeys }): React.JSX.Element {
   return <Kbd keys={keys} joint className="list-row__shortcut" />;
 }
 
-export function MenuShortcut({ keys, rich = false }: { keys: ShortcutKeys; rich?: boolean }) {
+export function MenuShortcut({
+  keys,
+  rich = false
+}: {
+  keys: ShortcutKeys;
+  rich?: boolean;
+}): React.JSX.Element {
   return (
     <span className="arden-context-menu__shortcut" data-rich={rich || undefined} aria-hidden="true">
       <Kbd keys={keys} />

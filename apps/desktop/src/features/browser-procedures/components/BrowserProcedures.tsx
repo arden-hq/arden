@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { statusWord } from "@/domain/status/statusWord";
 import type { BrowserProcedureSummary } from "@arden-hq/protocol/browser-procedures";
 import {
@@ -24,7 +24,7 @@ import { useCachedRead } from "@/hooks/useCachedRead";
 import { useMutationState } from "@/hooks/useMutationState";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { ICON } from "@/lib/theme/icons";
-import { startVisiblePoll } from "@/lib/dom/visiblePoll";
+import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
 
 const STATUS_WORDS = {
   candidate: "Not used yet",
@@ -41,10 +41,7 @@ export function BrowserProcedures({ onClose }: { onClose: () => void }): ReactEl
   const data = read.value;
   const refresh = read.refresh;
 
-  useEffect(
-    () => startVisiblePoll({ run: () => void refresh(), everyMs: 5_000, runNow: false }),
-    [refresh]
-  );
+  useVisibilityPoll(() => void refresh(), 5_000, { runNow: false });
 
   return (
     <PageModal

@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import type { AutomationEvent, RecordToldEvent } from "@arden-hq/protocol";
 import { stripCitationMarkers } from "@arden-hq/protocol/chat";
 import {
@@ -19,14 +18,12 @@ import { openTaskPeek } from "@/stores/tasks";
 import { inboxLookupOf, rowMeta, rowTitle } from "@/features/inbox";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
 import { itemKeys, waitingItems } from "@/lib/notifications/notificationRules";
-import {
-  approvalNotificationId,
-  approvalTargetFromNotificationId,
-  type ApprovalTarget
-} from "@/lib/notifications/approvalTarget";
+import type { ApprovalTarget } from "@/lib/notifications/approvalTarget";
+import { isRecord } from "@arden-hq/std/json";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { showNotice } from "@/lib/toast/toast";
 import { firstLine } from "@arden-hq/std/text";
+import { useSubscription } from "@/lib/react/useSubscription";
 
 const targets = new Map<string, () => void>();
 const MAX_TARGETS = 60;
@@ -41,20 +38,21 @@ function notify(
   title: string,
   body: string,
   open: () => void,
-  notificationId = record.key
+  approval: ApprovalTarget | null = null
 ) {
   const bridge = notificationsBridge();
   if (!bridge || !ledger.take(record.key)) return;
   const level = useStore.getState().prefs.notificationLevel;
   if (!notifyOwner({ record, level, inFront: ardenInFront() })) return;
-  targets.set(notificationId, open);
+  targets.set(record.key, open);
   for (const stale of [...targets.keys()].slice(0, Math.max(0, targets.size - MAX_TARGETS)))
     targets.delete(stale);
   void bridge
     .show({
-      id: notificationId,
+      id: record.key,
       title: stripCitationMarkers(title),
-      body: stripCitationMarkers(body)
+      body: stripCitationMarkers(body),
+      approval
     })
     .catch(() => undefined);
 }
@@ -110,6 +108,15 @@ function noteEvent(event: AutomationEvent): void {
     notify(noticeOfEvent(event), said.title, said.body, () => openRecorded(event));
 }
 
+function approvalOf(value: unknown): ApprovalTarget | null {
+  if (!isRecord(value)) return null;
+  const { session_id, run_id, tool_call_id } = value;
+  if (typeof session_id !== "string" || typeof run_id !== "string") return null;
+  if (typeof tool_call_id !== "string") return null;
+  if (session_id === "" || run_id === "" || tool_call_id === "") return null;
+  return { session_id, run_id, tool_call_id };
+}
+
 async function openApprovalNotification(target: ApprovalTarget): Promise<void> {
   try {
     if (!(await fetchInbox())) return;
@@ -145,13 +152,14 @@ async function openApprovalNotification(target: ApprovalTarget): Promise<void> {
 }
 
 export function useNativeNotifications(): void {
-  useEffect(() => {
+  useSubscription(() => {
     const bridge = notificationsBridge();
     if (!bridge) return;
-    const unsubscribeOpen = bridge.onOpen((id) => {
-      if (typeof id !== "string") return;
-      const approval = approvalTargetFromNotificationId(id);
-      if (approval !== undefined) {
+    const unsubscribeOpen = bridge.onOpen((opened) => {
+      if (!isRecord(opened) || typeof opened.id !== "string") return;
+      const { id } = opened;
+      const approval = approvalOf(opened.approval);
+      if (approval !== null) {
         targets.delete(id);
         void openApprovalNotification(approval);
         return;
@@ -176,7 +184,13 @@ export function useNativeNotifications(): void {
           inlineLabel(rowTitle(item)),
           body,
           () => void openInboxItem(item),
-          item.source === "approval" ? approvalNotificationId(item) : `inbox:${item.key}`
+          item.source === "approval"
+            ? {
+                session_id: item.session_id,
+                run_id: item.run_id,
+                tool_call_id: item.tool_call_id
+              }
+            : null
         );
       }
     };

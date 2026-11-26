@@ -19,7 +19,7 @@ export function ApprovalAttachments({
   omitted?: ReadonlyArray<number> | undefined;
   onOmit?: ((indices: number[]) => void) | undefined;
   tabIndex?: number | undefined;
-}) {
+}): React.JSX.Element | null {
   if (attachments.length === 0) return null;
   return (
     <EdgeScroll

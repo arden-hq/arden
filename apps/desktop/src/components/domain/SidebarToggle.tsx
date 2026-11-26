@@ -13,7 +13,7 @@ export function SidebarToggle({
   hidden?: boolean;
   visible?: boolean;
   onToggle?: (() => void) | undefined;
-} = {}) {
+} = {}): React.JSX.Element {
   const storedHidden = useStore((s) => s.prefs.sidebarHidden);
   const toggleSidebar = useStore((s) => s.toggleSidebar);
   const panelHidden = hidden ?? storedHidden;

@@ -1,5 +1,5 @@
 import { TourPanel, TourText } from "@/components/layout/OnboardingLayout";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useRef, useState, type RefObject } from "react";
 import { animate, type AnimationPlaybackControls, useReducedMotionConfig } from "motion/react";
 import "@/features/onboarding/onboarding.css";
 import { onTourRequest } from "@/actions/tour";
@@ -30,6 +30,11 @@ import {
   type TourTargets
 } from "@/features/onboarding/tour/tourMachine";
 import type { TourRequest } from "@/actions/tour";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
+import { useSubscription } from "@/lib/react/useSubscription";
+import { useOnMount } from "@/lib/react/useOnMount";
+import { useFocusWhen } from "@/lib/react/useFocusWhen";
 
 type OpenTour = Extract<TourState, { kind: "open" }>;
 
@@ -46,7 +51,7 @@ const domTargets: TourTargets = (anchor) => {
   return element ? { name: element.dataset.tourName } : undefined;
 };
 
-export function TourHost() {
+export function TourHost(): React.JSX.Element | null {
   const [tour, setTour] = useState<TourState>(TOUR_CLOSED);
   const [request, setRequest] = useState<TourRequest>("all");
   const [leaving, setLeaving] = useState<OpenTour | null>(null);
@@ -64,7 +69,7 @@ export function TourHost() {
     setTour(next);
   }, []);
 
-  useEffect(
+  useSubscription(
     () =>
       onTourRequest((next) => {
         setRequest(next);
@@ -162,7 +167,7 @@ function Spotlight({
     );
   }, [stop]);
 
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     if (leaving) {
       const from = current.current;
       if (reduced || from === null || !root.current) {
@@ -207,38 +212,43 @@ function Spotlight({
     return undefined;
   }, [gone, leaving, lost, measure, paint, reduced, stop?.key, travel]);
 
-  useEffect(() => {
-    if (leaving) return;
-    const follow = () => {
+  useEventListener(
+    window,
+    "resize",
+    () => {
       const to = measure();
       if (to === undefined) lost.current();
       else paint(to);
-    };
-    window.addEventListener("resize", follow);
-    return () => window.removeEventListener("resize", follow);
-  }, [leaving, lost, measure, paint]);
+    },
+    { enabled: !leaving }
+  );
 
-  useEffect(() => {
+  useFocusWhen(true, () => {
     const before = document.activeElement;
     next.current?.focus({ preventScroll: true });
     return () => {
       if (before instanceof HTMLElement && before.isConnected)
         before.focus({ preventScroll: true });
     };
-  }, []);
+  });
 
-  useEffect(() => {
-    const focused = document.activeElement;
-    if (
-      !pop.current?.contains(focused) ||
-      (focused instanceof HTMLButtonElement && focused.disabled)
-    )
-      next.current?.focus({ preventScroll: true });
-  }, [tour.index]);
+  useFocusWhen(
+    true,
+    () => {
+      const focused = document.activeElement;
+      if (
+        !pop.current?.contains(focused) ||
+        (focused instanceof HTMLButtonElement && focused.disabled)
+      )
+        next.current?.focus({ preventScroll: true });
+    },
+    { restartOn: [tour.index] }
+  );
 
-  useEffect(() => {
-    if (leaving) return;
-    const onKey = (event: KeyboardEvent) => {
+  useEventListener(
+    window,
+    "keydown",
+    (event) => {
       if (event.metaKey || event.ctrlKey || event.altKey || isTextEntry(event.target)) return;
       if (event.key === "ArrowRight") {
         event.preventDefault();
@@ -255,21 +265,14 @@ function Spotlight({
         buttons[(at + step + buttons.length) % buttons.length]?.focus();
         event.preventDefault();
       }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [act, leaving]);
+    },
+    { enabled: !leaving }
+  );
 
-  useEffect(() => () => tween.current?.stop(), []);
+  useOnMount(() => () => tween.current?.stop());
 
   const shown = stop !== undefined;
-  useEffect(() => {
-    const inner = content.current;
-    if (!inner) return undefined;
-    const observer = new ResizeObserver(() => resizeTo(size, content, reduced));
-    observer.observe(inner);
-    return () => observer.disconnect();
-  }, [reduced, shown]);
+  useResizeObserver(content, () => resizeTo(size, content, reduced), [reduced, shown]);
 
   if (!stop) return null;
   return (

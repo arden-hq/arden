@@ -1,8 +1,9 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import { agentTaskStatus } from "@/domain/activity/agent";
 import { isShellCommandTool } from "@/domain/approval/approvalCommand";
-import type { ActivityItem, ApprovalState, UiMessage } from "@/stores/types";
-import { isRecord } from "@arden-hq/std/json";
+import type { ActivityItem, ApprovalState } from "@/stores/activity-types";
+import type { UiMessage } from "@/stores/message-types";
+import { parseCallArgs } from "@arden-hq/protocol/views";
 
 type AgentTerminalStatus =
   | "running"
@@ -53,14 +54,13 @@ export function projectAgentTerminals({
       const toolCallId = item.toolCallId ?? item.id;
       const runId =
         item.runId ??
-        (turnId !== undefined && turnId === activeTurnId ? (activeRunId ?? undefined) : undefined);
+        (turnId !== null && turnId === activeTurnId ? (activeRunId ?? undefined) : undefined);
       const approvalPending =
-        turnId !== undefined &&
+        turnId !== null &&
         turnId === activeTurnId &&
         pendingApprovals.some(
           (approval) =>
-            approval.toolId === item.id &&
-            (approval.runId === undefined || approval.runId === runId)
+            approval.toolId === item.id && (approval.runId === null || approval.runId === runId)
         );
       const status = terminalStatus({
         item,
@@ -71,26 +71,26 @@ export function projectAgentTerminals({
         runId,
         terminalRunIds
       });
-      const args = parseArguments(item.args);
-      const useLiveOutput = status === "running" || item.result === undefined;
+      const args = parseArguments(item.args ?? undefined);
+      const useLiveOutput = status === "running" || item.result === null;
       return [
         {
           key: JSON.stringify([turnId ?? message.id, toolCallId]),
-          turnId,
-          runId,
+          turnId: turnId ?? undefined,
+          runId: runId ?? undefined,
           toolCallId,
           activityItemId: item.id,
-          arguments: item.args,
+          arguments: item.args ?? undefined,
           command: item.compact ? undefined : args?.command,
           cwd: item.compact ? undefined : args?.working_dir,
           access: item.compact ? undefined : args?.access,
           status,
-          output: useLiveOutput ? (item.liveOutput ?? item.result) : item.result,
+          output: (useLiveOutput ? (item.liveOutput ?? item.result) : item.result) ?? undefined,
           outputTruncated:
             item.compact === true || (useLiveOutput && item.liveOutputTruncated === true),
           compact: item.compact === true,
-          durationMs: item.durationMs,
-          exitCode: exitCodeOf(status, item.result),
+          durationMs: item.durationMs ?? undefined,
+          exitCode: exitCodeOf(status, item.result ?? undefined),
           leftRunning: item.result?.startsWith("Process running with session ID") === true
         }
       ];
@@ -141,14 +141,8 @@ function parseArguments(raw: string | undefined):
       access: "host" | "network" | "sandbox" | undefined;
     }
   | undefined {
-  if (!raw) return undefined;
-  let value: unknown;
-  try {
-    value = JSON.parse(raw);
-  } catch {
-    return undefined;
-  }
-  if (!isRecord(value)) return undefined;
+  const value = parseCallArgs(raw);
+  if (!value) return undefined;
   return {
     command: stringField(value.cmd) ?? stringField(value.command),
     working_dir: stringField(value.workdir) ?? stringField(value.working_dir),

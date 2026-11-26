@@ -47,7 +47,7 @@ export function Callout({
   children,
   action,
   className
-}: CalloutProps) {
+}: CalloutProps): React.JSX.Element {
   const t = TONE[tone];
   const reducedMotion = useReducedMotionConfig();
   return (

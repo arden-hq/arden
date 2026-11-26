@@ -1,6 +1,6 @@
+import { useOncePerFrame } from "@/lib/react/useFrames";
 import {
   useCallback,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -22,6 +22,7 @@ import {
   snapSliderInput
 } from "@/components/ui/sliderGeometry";
 import { CORNER } from "@/components/layout/corners";
+import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
 
 type SliderScale =
   | {
@@ -92,7 +93,6 @@ export function Slider(props: SliderProps): ReactNode {
     clearance: 0
   });
   const shownRef = useRef<{ ratio: number; value: number; covered: boolean } | null>(null);
-  const reconcileRef = useRef<number | null>(null);
   const latestValue = useLatest(bounded);
   const latestOnChange = useLatest(onChange);
   const latestOnPreview = useLatest(props.onPreview);
@@ -137,6 +137,10 @@ export function Slider(props: SliderProps): ReactNode {
     },
     [format, ratioOf, readout]
   );
+  const settleInstant = useOncePerFrame(() => rootRef.current?.classList.remove("is-instant"));
+  const reconcile = useOncePerFrame(() => {
+    if (!gestureRef.current) paint(latestValue.current, latestValue.current);
+  });
 
   const measure = useCallback((): boolean => {
     const root = rootRef.current;
@@ -159,47 +163,33 @@ export function Slider(props: SliderProps): ReactNode {
     return previous !== metricsRef.current.width;
   }, [readout]);
 
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     if (gestureRef.current) return;
     paint(bounded, bounded);
   }, [bounded, paint]);
 
-  useLayoutEffect(() => {
-    const root = rootRef.current;
+  useAfterLayout(() => {
     measure();
     shownRef.current = null;
     paint(latestValue.current, latestValue.current);
-    if (!root || typeof ResizeObserver === "undefined") return;
-    let frame = 0;
-    const observer = new ResizeObserver(() => {
-      if (!measure()) return;
-      root.classList.add("is-instant");
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => root.classList.remove("is-instant"));
-    });
-    observer.observe(root);
-    if (readoutRef.current) observer.observe(readoutRef.current);
-    return () => {
-      observer.disconnect();
-      cancelAnimationFrame(frame);
-    };
+    return settleInstant.cancel;
   }, [editing, editable, latestValue, measure, paint]);
-
-  useLayoutEffect(
-    () => () => {
-      if (reconcileRef.current !== null) cancelAnimationFrame(reconcileRef.current);
+  useResizeObserver(
+    () => (rootRef.current ? [rootRef.current, readoutRef.current] : []),
+    () => {
+      const root = rootRef.current;
+      if (!root || !measure()) return;
+      root.classList.add("is-instant");
+      settleInstant.request();
     },
-    []
+    [editing, editable, latestValue, measure, paint],
+    { beforePaint: true }
   );
 
   const commit = (next: number) => {
     paint(next, next);
     if (next !== latestValue.current) latestOnChange.current(next);
-    if (reconcileRef.current !== null) cancelAnimationFrame(reconcileRef.current);
-    reconcileRef.current = requestAnimationFrame(() => {
-      reconcileRef.current = null;
-      if (!gestureRef.current) paint(latestValue.current, latestValue.current);
-    });
+    reconcile.request();
   };
 
   const valueAt = (gesture: Gesture, clientX: number): number => {

@@ -52,12 +52,16 @@ export function reduceDictation(state: DictationState, event: DictationEvent): D
     case "retry":
       return state.kind === "failed" ? { kind: "transcribing", clip: state.clip } : state;
     case "quiet":
-      return (state.kind === "failed" || state.kind === "blocked") && state.told
-        ? { ...state, told: false }
-        : state;
+      return dictationTold(state) ? { ...state, told: false } : state;
     case "cancel":
       return state.kind === "idle" || state.kind === "blocked" ? state : DICTATION_IDLE;
   }
+}
+
+export function dictationTold(
+  state: DictationState
+): state is Extract<DictationState, { readonly told: boolean }> {
+  return "told" in state && state.told;
 }
 
 export function dictationTakesEscape(state: DictationState): boolean {

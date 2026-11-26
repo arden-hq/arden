@@ -36,7 +36,7 @@ export function taskMenuEntries({
   const cancellable = isTaskUnfinished(item.status);
   const opens: MenuAction[] = [
     ...(surface !== "peek"
-      ? [{ id: "open", label: "Open task", run: () => openTaskPeek(item.item_id, { from: item }) }]
+      ? [{ id: "open", label: "Open task", run: () => openTaskPeek(item.item_id, item) }]
       : []),
     ...(origin ? [{ id: "source", label: "Show source chat", run: handlers.openSource }] : [])
   ];

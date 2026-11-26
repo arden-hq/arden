@@ -1,4 +1,5 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
+import { type UsageReading } from "@/stores/usage-types";
 import { selectSettledSession } from "@/stores/session-sets";
 import { approvalFromEvent } from "@/domain/approval/approvalSnapshot";
 import { pendingConnectionFromEvent } from "@/domain/approval/connectionSnapshot";
@@ -23,9 +24,11 @@ import {
   reduceRunThinking
 } from "@/stores/run-lifecycle";
 import { reduceSessionRenamed } from "@/stores/session-rows";
-import type { ToolResultEvent } from "@/stores/tool-result-extensions";
+import type { ToolResultEvent } from "@/stores/tool-result-event";
 import { toolDisplay } from "@/domain/tool-display";
 import type { ToolDisplay } from "@arden-hq/protocol/tools";
+import { turnMeta } from "@/stores/turn-meta";
+import { userRow } from "@/stores/ui-message";
 
 export type ServerEventEffect =
   | { type: "mark_read"; sessionId: string }
@@ -41,7 +44,7 @@ export type ServerEventEffect =
       app: DesktopToolApp;
       toolCallId: string;
       sessionId: string | null;
-      arguments: string | undefined;
+      arguments: string | null;
     };
 
 type DesktopToolApp = NonNullable<ToolDisplay["app"]>;
@@ -62,11 +65,13 @@ const RUN_OUTPUT_TYPES: ReadonlySet<ServerEvent["type"]> = new Set([
 
 export { LIVE_WORK_TAIL_ITEMS };
 
-function heldToolArguments(toolCallId: string): string | undefined {
+function heldToolArguments(toolCallId: string): string | null {
   const state = getState();
   const owner = state.activityItemIndex.get(toolCallId);
-  if (owner === undefined) return undefined;
-  return activityItemsOf(state.messages.get(owner)).find((item) => item.id === toolCallId)?.args;
+  if (owner === undefined) return null;
+  return (
+    activityItemsOf(state.messages.get(owner)).find((item) => item.id === toolCallId)?.args ?? null
+  );
 }
 
 function toolResultEffects(event: ToolResultEvent): readonly ServerEventEffect[] {
@@ -103,13 +108,34 @@ function applyRunFinishedUsage(
   )
     return;
   s.accumulateUsage({
-    ...event.usage,
-    prompt: event.usage.prompt ?? 0,
-    completion: event.usage.completion ?? 0,
-    cost: event.usage.cost ?? 0,
-    contextInputTokens: event.context_input_tokens,
-    messageCount: event.message_count
+    ...usageReading(event.usage),
+    contextInputTokens: event.context_input_tokens ?? null,
+    messageCount: event.message_count ?? null,
+    scope: null
   });
+}
+
+function usageReading(usage: {
+  readonly prompt?: number;
+  readonly completion?: number;
+  readonly total?: number;
+  readonly cache_read?: number;
+  readonly cache_write?: number;
+  readonly cost?: number;
+  readonly exclusive_cost?: number;
+}): UsageReading {
+  return {
+    prompt: usage.prompt ?? 0,
+    completion: usage.completion ?? 0,
+    total: usage.total ?? null,
+    cache_read: usage.cache_read ?? null,
+    cache_write: usage.cache_write ?? null,
+    cost: usage.cost ?? null,
+    exclusive_cost: usage.exclusive_cost ?? null,
+    contextInputTokens: null,
+    messageCount: null,
+    scope: null
+  };
 }
 
 function applyTokenUsage(event: Extract<ServerEvent, { readonly type: "token_usage" }>): void {
@@ -119,13 +145,12 @@ function applyTokenUsage(event: Extract<ServerEvent, { readonly type: "token_usa
     return;
   if (event.replay === true && event.scope === "tool") return;
   s.updateLiveUsage({
-    ...event.usage,
-    prompt: event.usage.prompt ?? 0,
-    completion: event.usage.completion ?? 0,
-    cost: event.cost,
-    contextInputTokens: event.context_input_tokens,
-    messageCount: event.message_count ?? undefined,
-    scope: event.scope === "run" || event.scope === "tool" ? event.scope : undefined
+    ...usageReading(event.usage),
+    cost: event.cost ?? null,
+    exclusive_cost: null,
+    contextInputTokens: event.context_input_tokens ?? null,
+    messageCount: event.message_count ?? null,
+    scope: event.scope === "run" || event.scope === "tool" ? event.scope : null
   });
 }
 
@@ -200,13 +225,13 @@ export function applyAcceptedServerEvent(event: ServerEvent): readonly ServerEve
       return noEffects;
     }
     case "approval_needed":
-      s.addPendingApproval(approvalFromEvent(event), { replay: event.replay === true });
+      s.addPendingApproval(approvalFromEvent(event), event.replay === true);
       return noEffects;
     case "approval_resolved":
       s.resolvePendingApproval({ runId: event.run_id, toolId: event.tool_id });
       return noEffects;
     case "connection_needed":
-      s.addPendingConnection(pendingConnectionFromEvent(event), { replay: event.replay === true });
+      s.addPendingConnection(pendingConnectionFromEvent(event), event.replay === true);
       return noEffects;
     case "connection_resolved":
       s.resolvePendingConnection(event.run_id, event.tool_id, event.connection_id);
@@ -232,15 +257,20 @@ export function applyAcceptedServerEvent(event: ServerEvent): readonly ServerEve
       if (queued === undefined) return noEffects;
       s.removeQueuedMessage(event.client_id);
       if (!s.messages.has(event.client_id)) {
-        s.appendLocalMessage({
-          id: event.client_id,
-          role: UI_ROLE.user,
-          ...(s.currentTurnId === null ? {} : { turnId: s.currentTurnId }),
-          sourceMessageId: event.client_id,
-          content: queued.text,
-          turn: { startedAt: event.timestamp ?? Date.now(), endedAt: null, durationMs: null },
-          suppressEntryMotion: event.replay === true
-        });
+        s.appendLocalMessage(
+          userRow({
+            id: event.client_id,
+            turnId: s.currentTurnId,
+            sourceMessageId: event.client_id,
+            content: queued.text,
+            turn: turnMeta({
+              startedAt: event.timestamp ?? Date.now(),
+              endedAt: null,
+              durationMs: null
+            }),
+            suppressEntryMotion: event.replay === true
+          })
+        );
       }
       return noEffects;
     }
@@ -256,7 +286,7 @@ export function applyAcceptedServerEvent(event: ServerEvent): readonly ServerEve
           reduceRunCompleted(state, {
             runId: event.run_id,
             turnId: event.turn_id,
-            sessionId: event.session_id
+            sessionId: event.session_id ?? null
           })
         );
       return acceptedEffects(event);
@@ -282,7 +312,7 @@ export function applyAcceptedServerEvent(event: ServerEvent): readonly ServerEve
           reduceRunStarted(state, {
             runId: event.run_id,
             turnId: event.turn_id,
-            sessionId: event.session_id
+            sessionId: event.session_id ?? null
           })
         );
       }
@@ -293,7 +323,7 @@ export function applyAcceptedServerEvent(event: ServerEvent): readonly ServerEve
           reduceRunCompleted(state, {
             runId: event.run_id,
             turnId: event.turn_id,
-            sessionId: event.session_id
+            sessionId: event.session_id ?? null
           })
         );
       return acceptedEffects(event);
@@ -303,7 +333,7 @@ export function applyAcceptedServerEvent(event: ServerEvent): readonly ServerEve
           reduceRunFailed(state, {
             runId: event.run_id,
             turnId: event.turn_id,
-            sessionId: event.session_id
+            sessionId: event.session_id ?? null
           })
         );
       return acceptedEffects(event);
@@ -348,8 +378,7 @@ export function applyAcceptedServerEvent(event: ServerEvent): readonly ServerEve
 
 function hasCanonicalChildSession(data: unknown): boolean {
   try {
-    const child = childAgentFromToolResultData(data);
-    return child?.childSessionId !== undefined && child.childRunId !== undefined;
+    return childAgentFromToolResultData(data) !== undefined;
   } catch {
     return false;
   }

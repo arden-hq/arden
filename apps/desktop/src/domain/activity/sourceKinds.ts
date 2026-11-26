@@ -8,9 +8,11 @@ import {
   MessageSquare,
   type ArdenIcon
 } from "@/components/icons";
-import type { ReadPlace } from "@/stores/sourceRefs";
 
-export function readKind(place: ReadPlace): { label: string; Icon: ArdenIcon } {
+export function readKind(place: { readonly provider: string; readonly kind: string }): {
+  label: string;
+  Icon: ArdenIcon;
+} {
   switch (place.provider.toLowerCase()) {
     case "memory":
       return { label: "Memory", Icon: BookOpen01 };

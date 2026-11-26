@@ -71,7 +71,7 @@ export function NewAutomationMenu({
   onClose: () => void;
   anchor: RefObject<HTMLElement | null>;
   onPick: (preset: CreateAutomationInput | null) => void;
-}) {
+}): React.JSX.Element {
   const pick = (preset: CreateAutomationInput | null) => {
     onPick(preset);
     onClose();

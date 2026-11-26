@@ -1,3 +1,5 @@
+const { parseJsonText, readJsonBody } = require("./api-response.cjs");
+
 /**
  * @param {unknown} value
  * @returns {value is Record<string, unknown>}
@@ -53,4 +55,13 @@ function errorCode(error) {
   return fieldOf(error, "code");
 }
 
-module.exports = { errorCode, errorText, fieldOf, errorMessage, isOneOf, isRecord };
+module.exports = {
+  errorCode,
+  errorText,
+  fieldOf,
+  errorMessage,
+  isOneOf,
+  isRecord,
+  parseJsonText,
+  readJsonBody
+};

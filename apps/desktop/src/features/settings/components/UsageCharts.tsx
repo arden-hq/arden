@@ -24,7 +24,7 @@ export function CompositionBar({
   series: Series[];
   day: string;
   metric: Metric;
-}) {
+}): React.JSX.Element {
   const present = series
     .map((entry, index) => ({ entry, index, value: metricOf(entry.rows.get(day), metric) }))
     .filter(({ value }) => value > 0);
@@ -70,7 +70,7 @@ export function StackedChart({
   focusDay: string | null;
   pickedKey: string | null;
   onToggleFocus: (day: string) => void;
-}) {
+}): React.JSX.Element {
   const WIDTH = 848;
   const HEIGHT = 236;
   const PAD_LEFT = 4;

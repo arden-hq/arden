@@ -1,4 +1,6 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
+import { turnMeta } from "@/stores/turn-meta";
+import { assistantRow, userRow } from "@/stores/ui-message";
 import { expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { ServerEvent } from "@arden-hq/protocol";
@@ -10,7 +12,8 @@ import {
   type SessionDocumentContent
 } from "@/session-sync/document";
 import { materializeSessionSyncTransition } from "@/session-sync/materializer";
-import { createSessionSyncReducer, createSessionSyncState } from "@/session-sync/stateMachine";
+import { createSessionSyncReducer } from "@/session-sync/stateMachine";
+import { createSessionSyncState } from "@/session-sync/sessionSyncStates";
 import { getState, setState } from "@/stores";
 
 test("tool output batches by frame and flushes before completion", async () => {
@@ -106,14 +109,13 @@ test("tool output batches by frame and flushes before completion", async () => {
       current: state
     });
     getState().setHistory([
-      { id: "earlier", role: UI_ROLE.assistant, content: "Earlier answer" },
-      {
+      assistantRow({ id: "earlier", content: "Earlier answer" }),
+      userRow({
         id: "turn",
         turnId: "turn",
-        role: UI_ROLE.user,
         content: "Continue",
-        turn: { startedAt: 1, endedAt: 2, durationMs: 1 }
-      }
+        turn: turnMeta({ startedAt: 1, endedAt: 2, durationMs: 1 })
+      })
     ]);
     send({ type: "RUN_STARTED", run_id: "run", turn_id: "turn", timestamp: 1 });
     send({ type: "TOOL_CALL_START", tool_call_id: "tool", tool_call_name: "exec_command" });
@@ -122,7 +124,7 @@ test("tool output batches by frame and flushes before completion", async () => {
     output("error", "stderr");
     output("-last", "stdout");
 
-    expect(tool()?.liveOutput).toBeUndefined();
+    expect(tool()?.liveOutput).toBeNull();
     expect(frames.size).toBe(1);
     for (const [id, frame] of frames) {
       frames.delete(id);
@@ -133,7 +135,7 @@ test("tool output batches by frame and flushes before completion", async () => {
     output("-before-result", "stdout");
     send({ type: "TOOL_CALL_RESULT", tool_call_id: "tool", name: "exec_command", content: "final" });
     expect(tool()?.result).toBe("final");
-    expect(tool()?.liveOutput).toBeUndefined();
+    expect(tool()?.liveOutput).toBeNull();
     expect(frames.size).toBe(0);
   } finally {
     setState(saved);

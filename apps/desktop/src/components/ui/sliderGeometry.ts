@@ -1,6 +1,6 @@
 import { countOf } from "@arden-hq/std/count";
 
-export const clamp = (value: number, min: number, max: number) =>
+export const clamp = (value: number, min: number, max: number): number =>
   Math.max(min, Math.min(max, value));
 
 export function snapSliderInput(raw: number, min: number, max: number, step: number): number {

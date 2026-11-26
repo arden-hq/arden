@@ -1,21 +1,22 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import { isAgentInstruction } from "@arden-hq/protocol/views";
-import type { UiMessage } from "@/stores/types";
+import type { UiMessage } from "@/stores/message-types";
 import { appDestinationHref } from "@/lib/navigation/appDestination";
 
 export interface HandoffSource {
   readonly sessionRef: string;
-  readonly displayName?: string | undefined;
+  readonly displayName: string | null;
 }
 
 export function handoffSource(message: UiMessage | undefined): HandoffSource | null {
-  if (message?.role !== UI_ROLE.user || message.forwardedFrom !== undefined) return null;
-  if (message.fromChat !== undefined) return message.fromChat;
+  if (message?.role !== UI_ROLE.user || message.forwardedFrom !== null) return null;
+  if (message.fromChat !== null)
+    return { sessionRef: message.fromChat.sessionRef, displayName: null };
   const sender = message.sender;
-  if (sender === undefined || !isAgentInstruction(sender)) return null;
+  if (sender === null || !isAgentInstruction(sender)) return null;
   return {
     sessionRef: sender.from.id,
-    displayName: sender.from.name ?? undefined
+    displayName: sender.from.name ?? null
   };
 }
 

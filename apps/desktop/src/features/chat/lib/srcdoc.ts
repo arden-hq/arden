@@ -5,6 +5,7 @@ import {
 } from "@/components/ui/charts/chartLayoutRecipe";
 import { ROW_LIST_HAIRLINES } from "@/components/ui/ListRow";
 import { createScrollFadeRuntime, SCROLL_FADE } from "@/components/ui/scrollFadeRuntime";
+import { after, oncePerFrame } from "@/lib/dom/schedule";
 import { VISUALIZATION_RUNTIME_VERSION, type VisualizationLibrary } from "@arden-hq/protocol";
 import visualizationStyles from "./visualization.css?raw";
 import cornerStyles from "@/components/layout/corners.css?raw";
@@ -17,6 +18,10 @@ import reducedMotionStyles from "@/design/reduced-motion.css?raw";
 import scrollStyles from "@/design/scroll.css?raw";
 import tickMask from "@/design/tick.svg?inline";
 import visualizationCharts from "./visualization-charts.js?raw";
+import visualizationChartMarks from "./visualization-chart-marks.js?raw";
+import visualizationChartAxes from "./visualization-chart-axes.js?raw";
+import visualizationChartCursor from "./visualization-chart-cursor.js?raw";
+import visualizationChartSvg from "./visualization-chart-svg.js?raw";
 import visualizationTip from "./visualization-tip.js?raw";
 import visualizationTimeline from "./visualization-timeline.js?raw";
 import visualizationHistogram from "./visualization-histogram.js?raw";
@@ -150,11 +155,13 @@ export function buildSrcdoc({
 const chartPartAttributes = ${chartPartAttributes.toString()};
 const chartTipShellAttributes = ${chartTipShellAttributes.toString()};
 const chartHairlines = ${JSON.stringify(ROW_LIST_HAIRLINES)};`;
+  const scheduleSource = `const after = ${after.toString()};
+const oncePerFrame = ${oncePerFrame.toString()};`;
   const scrollFadeSource = `const scrollFade = (${createScrollFadeRuntime.toString()})({className:${JSON.stringify(SCROLL_FADE)}});`;
   return (
     `<!doctype html><html style="color-scheme:${theme}" data-visualization-runtime="${VISUALIZATION_RUNTIME_VERSION}">` +
     `<head><meta charset="utf-8">${VISUALIZATION_CSP_META}` +
-    `<style>${fontFaces}:root{${themeVars};--tick-mask:url("${tickMask}")}${visualizationStyles}${chartStyles}${layoutStyles}${chartLayoutStyles}${cornerStyles}${rowStyles}${rowHairlines}${scrollStyles}${reducedMotionStyles}</style>${librariesSource}${script(`(() => {\n"use strict";\n${chartLayoutSource}\n${scrollFadeSource}\n${visualizationCharts}\n${visualizationTip}\n${visualizationTimeline}\n${visualizationHistogram}\n${visualizationHeatmap}\n${visualizationDiagram}\n${visualizationRuntime}\n})();`)}` +
+    `<style>${fontFaces}:root{${themeVars};--tick-mask:url("${tickMask}")}${visualizationStyles}${chartStyles}${layoutStyles}${chartLayoutStyles}${cornerStyles}${rowStyles}${rowHairlines}${scrollStyles}${reducedMotionStyles}</style>${librariesSource}${script(`(() => {\n"use strict";\n${chartLayoutSource}\n${scheduleSource}\n${scrollFadeSource}\n${visualizationCharts}\n${visualizationChartMarks}\n${visualizationChartAxes}\n${visualizationChartCursor}\n${visualizationChartSvg}\n${visualizationTip}\n${visualizationTimeline}\n${visualizationHistogram}\n${visualizationHeatmap}\n${visualizationDiagram}\n${visualizationRuntime}\n})();`)}` +
     `</head><body>${html}</body></html>`
   );
 }

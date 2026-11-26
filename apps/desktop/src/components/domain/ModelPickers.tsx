@@ -1,12 +1,5 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject
-} from "react";
+import { useAfterFrames } from "@/lib/react/useFrames";
+import { useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { emptyLineClass } from "@/components/ui/emptyLineClass";
 import { Combobox } from "@base-ui/react/combobox";
 import clsx from "clsx";
@@ -24,6 +17,7 @@ import { OverlayLayerScope, useOverlayLayer, type LayerHandle } from "@/lib/dom/
 import { serverModelsRemote } from "@/stores/server-lists";
 import { pickModelName } from "@/components/domain/modelPickerOptions";
 import { CORNER } from "@/components/layout/corners";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 
 const PICKER_POSITIONING = {
   sideOffset: 6,
@@ -69,16 +63,14 @@ function usePickerOverlay(
  */
 function useHeldSide(popup: HTMLDivElement | null): "top" | "bottom" | undefined {
   const [held, setHeld] = useState<{ popup: HTMLDivElement; side: "top" | "bottom" } | null>(null);
-  useEffect(() => {
-    if (!popup) return;
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => {
-        const side = popup.dataset.side;
-        if (side === "top" || side === "bottom") setHeld({ popup, side });
-      });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [popup]);
+  useAfterFrames(
+    () => {
+      const side = popup?.dataset.side;
+      if (popup && (side === "top" || side === "bottom")) setHeld({ popup, side });
+    },
+    popup ? 2 : null,
+    { restartOn: [popup] }
+  );
   return held?.popup === popup ? held.side : undefined;
 }
 
@@ -262,11 +254,10 @@ function SizedLane({
   const [widths, setWidths] = useState<Record<string, number>>({});
   const sizers = useRef(new Map<string, HTMLSpanElement>());
 
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     const measured: Record<string, number> = {};
     for (const [option, node] of sizers.current)
       measured[option] = Math.ceil(node.getBoundingClientRect().width);
-    // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- measures the options' widths before paint
     setWidths((previous) => {
       const same = options.every((option) => previous[option] === measured[option]);
       return same ? previous : measured;
@@ -348,7 +339,7 @@ function EffortScale({
   );
 }
 
-export function ModelPicker(props: ModelPickerProps) {
+export function ModelPicker(props: ModelPickerProps): React.JSX.Element {
   const {
     currentModel,
     currentEffort,

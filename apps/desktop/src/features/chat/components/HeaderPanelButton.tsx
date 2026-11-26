@@ -11,7 +11,7 @@ export function HeaderPanelButton({
   active?: boolean | undefined;
   children: ReactNode;
   ref?: Ref<HTMLButtonElement>;
-}) {
+}): React.JSX.Element {
   return (
     <button
       ref={ref}

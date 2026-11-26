@@ -18,7 +18,7 @@ export function SitePermissionPrompt({
   tab: BrowserTab;
   anchor: RefObject<HTMLElement | null>;
   hidden: boolean;
-}) {
+}): React.JSX.Element {
   const request = tab.ownership === "user" ? tab.permission_request : null;
   const [closedRef, setClosedRef] = useState<string | null>(null);
   const open = !hidden && request !== null && request.request_ref !== closedRef;

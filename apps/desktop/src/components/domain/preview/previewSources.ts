@@ -7,7 +7,7 @@ import { fetchWorkPage } from "@/api/spaces";
 import { prefetchSpace } from "@/actions/prefetch";
 import { cachedMemoryPageVersion, readMemoryArtifactDetail } from "@/api/memoryArtifacts";
 import type { SessionListItem } from "@/api/types";
-import { resolveSessionRef } from "@/actions/sessions";
+import { resolveSessionRef } from "@/actions/session-roster";
 import { isAgentSession } from "@/domain/chat/sessionPresentation";
 import { automationScheduleLabel } from "@/domain/automation/automationLabels";
 import { attachmentTextFormat } from "@/domain/work/attachmentFormat";

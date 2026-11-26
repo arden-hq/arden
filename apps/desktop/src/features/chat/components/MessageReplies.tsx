@@ -1,7 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { OverlayLayerScope, useOverlayLayer } from "@/lib/dom/overlayStack";
 import type { ChatReplyContext } from "@arden-hq/protocol/chat";
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import { Bubble } from "@/components/layout/MessageContent";
 import { RepliesPanel, RepliesPanelItem, RepliesPanelText } from "@/components/layout/RepliesPanel";
 import { ReplyCount, ReplyLine, type ReplySide } from "@/components/layout/ReplyLine";
@@ -17,6 +17,7 @@ import {
   toggleReplies,
   useOpenRepliesIn
 } from "@/stores/reply-index";
+import { useMirror } from "@/lib/react/useMirror";
 
 function showOriginal(sessionId: string | null, messageId: string, excerpt: string): void {
   if (!sessionId) return;
@@ -53,14 +54,20 @@ export function ReplyLines({
 }: {
   replyTo: ReadonlyArray<ChatReplyContext> | undefined;
   side: ReplySide;
-}) {
+}): React.JSX.Element[] | null {
   if (replyTo === undefined || replyTo.length === 0) return null;
   return replyTo.map((quoted) => (
     <ReplyQuoteLine key={`${quoted.messageId}:${quoted.content}`} replyTo={quoted} side={side} />
   ));
 }
 
-export function RepliesCount({ id, side }: { id: string; side: ReplySide }) {
+export function RepliesCount({
+  id,
+  side
+}: {
+  id: string;
+  side: ReplySide;
+}): React.JSX.Element | null {
   const sessionId = useStore((s) => s.currentSessionId);
   const messageId = useStore((s) => {
     const message = s.messages.get(id);
@@ -84,15 +91,15 @@ export function RepliesCount({ id, side }: { id: string; side: ReplySide }) {
 
 const NO_REPLIES: readonly string[] = [];
 
-export function RepliesDock({ messageId }: { messageId: string }) {
+export function RepliesDock({ messageId }: { messageId: string }): React.JSX.Element {
   const sessionId = useStore((s) => s.currentSessionId);
   const panel = useRef<HTMLDivElement>(null);
   const layer = useOverlayLayer(panel, true, closeReplies, { blocksInput: false });
   const rows = useStore((s) => selectReplyIndex(s).replies.get(messageId) ?? NO_REPLIES);
   const gone = rows.length === 0;
-  useEffect(() => {
-    if (gone) closeReplies();
-  }, [gone]);
+  useMirror(gone, (vanished) => {
+    if (vanished) closeReplies();
+  });
   const origin = useStore((s) => {
     const quoted =
       rows[0] === undefined

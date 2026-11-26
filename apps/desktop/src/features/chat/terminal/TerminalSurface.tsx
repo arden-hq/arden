@@ -1,5 +1,5 @@
 import { NoticeSlot } from "@/components/layout/NoticeSlot";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import type { UserTerminalBridge, UserTerminalSnapshot } from "@/lib/desktop/userTerminal";
@@ -9,6 +9,9 @@ import { followTerminalTheme, type TerminalThemeFollower } from "@/features/chat
 import "@xterm/xterm/css/xterm.css";
 import { useMutationState } from "@/hooks/useMutationState";
 import { InlineError } from "@/components/ui/InlineError";
+import { useSubscription } from "@/lib/react/useSubscription";
+import { useLatest } from "@/lib/react/useLatest";
+import { useMirror } from "@/lib/react/useMirror";
 
 export function TerminalSurface({
   bridge,
@@ -26,14 +29,13 @@ export function TerminalSurface({
     terminal.state.kind === "exited" ? terminal.state.exitCode : undefined
   );
   const { id, sessionId } = terminal;
-  const dimensionsOnAttach = useEffectEvent(() => ({ cols: terminal.cols, rows: terminal.rows }));
-  const exitedOnAttach = useEffectEvent(() => terminal.state.kind === "exited");
-  useEffect(() => {
+  const attaching = useLatest(terminal);
+  useSubscription(() => {
     const element = host.current;
     if (!element) return;
     let disposed = false;
     let visible = false;
-    let exited = exitedOnAttach();
+    let exited = attaching.current.state.kind === "exited";
     let accessible = false;
     let instance:
       | { term: Terminal; fit: FitAddon; theme: TerminalThemeFollower; dispose: () => void }
@@ -51,7 +53,8 @@ export function TerminalSurface({
     const ensureTerminal = () => {
       if (instance) return instance.term;
       const term = new Terminal({
-        ...dimensionsOnAttach(),
+        cols: attaching.current.cols,
+        rows: attaching.current.rows,
         fontFamily: getComputedStyle(element).getPropertyValue("--mono").trim() || "monospace",
         fontSize: 13,
         lineHeight: 1.25,
@@ -144,9 +147,9 @@ export function TerminalSurface({
       instance?.dispose();
     };
   }, [bridge, id, sessionId, setError]);
-  useEffect(() => {
-    visibility.current?.(active);
-  }, [active, bridge, id, sessionId]);
+  useMirror(active, (shown) => visibility.current?.(shown), {
+    restartOn: [bridge, id, sessionId]
+  });
   return (
     <div
       className="chat-terminal__surface"

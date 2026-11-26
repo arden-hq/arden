@@ -24,7 +24,7 @@ export function ChartTip({
   title?: ReactNode;
   rows: readonly ChartTipRow[];
   formatTotal?: (amount: number) => string;
-}) {
+}): React.JSX.Element {
   return (
     <AnchoredPopover
       open={hover.active !== null}

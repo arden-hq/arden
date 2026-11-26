@@ -3,6 +3,7 @@ import type { PlanLimitsReport } from "@arden-hq/protocol/runs";
 import type { LimitSettings, LimitSettingsPatch } from "@arden-hq/protocol/settings";
 import { getLimitSettingsApi, getPlanLimitsApi, updateLimitSettingsApi } from "@/api/limits";
 import { readStoredText, writeStoredText } from "@/lib/data/storage";
+import { after, type Cancel } from "@/lib/dom/schedule";
 import { startVisiblePoll } from "@/lib/dom/visiblePoll";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { showNotice } from "@/lib/toast/toast";
@@ -56,12 +57,11 @@ export async function updatePlanLimits(patch: LimitSettingsPatch): Promise<void>
 
 const EDIT_SETTLE_MS = 400;
 let pendingEdit: LimitSettingsPatch = {};
-let editTimer: ReturnType<typeof setTimeout> | undefined;
+let cancelEdit: Cancel | undefined;
 
-export function editPlanLimits(patch: {
-  readonly ardenLimitPercent?: number | null;
-  readonly backgroundLimitPercent?: number | null;
-}): void {
+export function editPlanLimits(
+  patch: Partial<Pick<LimitSettings, "ardenLimitPercent" | "backgroundLimitPercent">>
+): void {
   usePlanLimitsStore.setState((state) =>
     state.settings === null
       ? {}
@@ -80,12 +80,12 @@ export function editPlanLimits(patch: {
         }
   );
   pendingEdit = { ...pendingEdit, ...patch };
-  clearTimeout(editTimer);
-  editTimer = setTimeout(() => {
+  cancelEdit?.();
+  cancelEdit = after(EDIT_SETTLE_MS, () => {
     const edit = pendingEdit;
     pendingEdit = {};
     void updatePlanLimits(edit);
-  }, EDIT_SETTLE_MS);
+  });
 }
 
 const POLL_MS = 60_000;

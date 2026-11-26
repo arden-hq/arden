@@ -1,7 +1,8 @@
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
 import { foregroundRunControl, type LiveReadout } from "@/domain/run/liveStatus";
 import clsx from "clsx";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useTimeout } from "@/lib/react/useTimeout";
 import { Clock } from "@/components/icons";
 import { useStore } from "@/stores";
 import { toggleWorkPeek } from "@/actions/workPeek";
@@ -29,7 +30,7 @@ export function LiveTraceRow({
 }: {
   turnChildIds: readonly string[];
   answering: boolean;
-}) {
+}): React.JSX.Element | null {
   const reading = useStore(
     (state) =>
       state.running &&
@@ -96,7 +97,8 @@ const RECONNECTING_READOUT: LiveReadout = {
   text: "Reconnecting…",
   work: "model",
   waiting: true,
-  title: null
+  title: null,
+  callId: null
 };
 
 export function LiveTraceRowView({
@@ -110,7 +112,7 @@ export function LiveTraceRowView({
   mirror?: WorkingStripTarget | undefined;
   /** Opens the turn's steps. Without it the row only reports. */
   onOpen?: (() => void) | undefined;
-}) {
+}): React.JSX.Element {
   const foregroundConnected = useStore((state) => state.connected);
   const connected = surfaceConnected ?? foregroundConnected;
   const shown = connected ? readout : RECONNECTING_READOUT;
@@ -118,10 +120,7 @@ export function LiveTraceRowView({
   usePublishWorkingStripText(mirror, label);
 
   const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    const id = window.setTimeout(() => setVisible(true), APPEAR_DELAY_MS);
-    return () => window.clearTimeout(id);
-  }, []);
+  useTimeout(() => setVisible(true), APPEAR_DELAY_MS);
   return (
     <button
       type="button"
@@ -144,16 +143,7 @@ export function LiveTraceRowView({
       >
         {visible && (
           <BlurSwap swapKey={label} variant="drift" className="max-w-full">
-            <span className={clsx("truncate", !shown.waiting && "dp-running-text")}>
-              {shown.target ? (
-                <>
-                  {label.slice(0, label.length - shown.target.length)}
-                  <span className="board-live-row__subject">{shown.target}</span>
-                </>
-              ) : (
-                label
-              )}
-            </span>
+            <span className={clsx("truncate", !shown.waiting && "dp-running-text")}>{label}</span>
           </BlurSwap>
         )}
       </span>

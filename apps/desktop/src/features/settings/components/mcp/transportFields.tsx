@@ -23,7 +23,7 @@ export function StdioFields({
   onArgs: (v: string[]) => void;
   environment: McpSecretDraft[];
   onEnvironment: (drafts: McpSecretDraft[]) => void;
-}) {
+}): React.JSX.Element {
   return (
     <>
       <Input
@@ -74,7 +74,7 @@ export function HttpFields({
   auth: McpAuthMode;
   onAuth: (value: McpAuthMode) => void;
   oauthSection?: ReactNode;
-}) {
+}): React.JSX.Element {
   return (
     <>
       <Input

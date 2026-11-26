@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { updateBridge } from "@/lib/desktop/bridge";
 import { showNotice } from "@/lib/toast/toast";
+import { useSubscription } from "@/lib/react/useSubscription";
 
 const NO_UPDATES: UpdateStatus = {
   state: { kind: "disabled" },
@@ -19,7 +20,7 @@ const NO_UPDATES: UpdateStatus = {
 
 export function useUpdateState(): UpdateStatus {
   const [status, setStatus] = useState<UpdateStatus>(NO_UPDATES);
-  useEffect(() => {
+  useSubscription(() => {
     const bridge = updateBridge();
     if (bridge === undefined) return;
     let live = true;
@@ -40,7 +41,7 @@ export async function actOnUpdate(from: "row" | "notice" = "row"): Promise<void>
 }
 
 export function useUpdateNotices(): void {
-  useEffect(() => {
+  useSubscription(() => {
     const bridge = updateBridge();
     if (bridge === undefined) return;
     return bridge.onNotice((notice) => {

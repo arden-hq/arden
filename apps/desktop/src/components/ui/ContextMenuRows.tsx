@@ -19,7 +19,7 @@ export function ContextMenuRows({
   entries: readonly MenuEntry[];
   onClose: () => void;
   openView: (id: string) => void;
-}) {
+}): React.JSX.Element[] {
   return entries.map((entry) => {
     if (isDivider(entry)) return <EntryDivider key={entry.id} entry={entry} />;
     if ("children" in entry) {
@@ -48,7 +48,7 @@ export function ContextMenuRows({
   });
 }
 
-export function EntryDivider({ entry }: { entry: MenuDivider }) {
+export function EntryDivider({ entry }: { entry: MenuDivider }): React.JSX.Element {
   switch (entry.type) {
     case "separator":
       return <div className="arden-context-menu__separator" role="separator" />;
@@ -62,7 +62,10 @@ export function EntryDivider({ entry }: { entry: MenuDivider }) {
 export function SubmenuRow({
   entry,
   ...props
-}: { entry: MenuSubmenu } & Omit<ComponentProps<typeof ContextMenuItem>, "children">) {
+}: { entry: MenuSubmenu } & Omit<
+  ComponentProps<typeof ContextMenuItem>,
+  "children"
+>): React.JSX.Element {
   const Icon = entry.icon;
   return (
     <ContextMenuItem
@@ -86,7 +89,10 @@ function MenuValue({ children }: { children: string }) {
 export function MenuActionItem({
   entry,
   ...props
-}: { entry: MenuAction } & Omit<ComponentProps<typeof ContextMenuItem>, "children">) {
+}: { entry: MenuAction } & Omit<
+  ComponentProps<typeof ContextMenuItem>,
+  "children"
+>): React.JSX.Element {
   const Icon = entry.icon;
   const leading = Icon ? <Icon size={ICON.SM} aria-hidden /> : entry.mark;
   const twoLines = entry.hint !== undefined || entry.suffix !== undefined;

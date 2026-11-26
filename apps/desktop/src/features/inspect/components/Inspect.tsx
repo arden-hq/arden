@@ -3,13 +3,15 @@ import { ListRow } from "@/components/ui/ListRow";
 import { Toolbar } from "@/components/ui/Toolbar";
 import { Button } from "@/components/ui/Button";
 import { createTabs } from "@/components/ui/Tabs";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { InspectOverlay, type InspectTarget } from "@/features/inspect/components/InspectOverlay";
 import { useReanchor } from "@/hooks/useReanchor";
-import { useOverlayFootprint } from "@/lib/dom/overlayStack";
+import { useOverlayFootprint } from "@/lib/dom/overlayFootprint";
 import { resolveInspectTarget, type InspectMode } from "@/features/inspect/lib/target";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useOnMount } from "@/lib/react/useOnMount";
 
 const { Tabs, Tab } = createTabs<InspectMode>();
 
@@ -27,7 +29,7 @@ export function Inspect({
 }: {
   onClose: () => void;
   controlsVisible?: boolean;
-}) {
+}): React.JSX.Element | null {
   const [hoverEl, setHoverEl] = useState<Element | null>(null);
   const [pins, setPins] = useState<Pin[]>([]);
   const [mode, setMode] = useState<InspectMode>("control");
@@ -37,49 +39,46 @@ export function Inspect({
   const controls = useRef<HTMLDivElement>(null);
   useOverlayFootprint(controls, controlsVisible);
 
-  useEffect(() => {
+  useOnMount(() => {
     document.body.classList.add("inspect-active");
+    return () => document.body.classList.remove("inspect-active");
+  });
 
-    const onMove = (e: MouseEvent) => {
-      const el = document.elementFromPoint(e.clientX, e.clientY);
-      if (el?.closest("[data-inspect-ui]")) return;
-      setHoverEl(el && el !== document.body && el !== document.documentElement ? el : null);
-    };
+  useEventListener(window, "mousemove", (e) => {
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    if (el?.closest("[data-inspect-ui]")) return;
+    setHoverEl(el && el !== document.body && el !== document.documentElement ? el : null);
+  });
 
-    const pinTarget = (e: MouseEvent | KeyboardEvent) => {
-      const target = e.target;
-      if (!(target instanceof Element) || target.closest("[data-inspect-ui]")) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.shiftKey) {
-        setPins((prev) => {
-          const idx = prev.findIndex(
-            (p) => resolveInspectTarget(p.el, mode) === resolveInspectTarget(target, mode)
-          );
-          if (idx >= 0) return prev.filter((_, i) => i !== idx);
-          return [
-            ...prev,
-            { el: target, color: PALETTE[prev.length % PALETTE.length] ?? PALETTE[0] }
-          ];
-        });
-      } else {
-        setPins([{ el: target, color: PALETTE[0] }]);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
+  const pinTarget = (e: MouseEvent | KeyboardEvent) => {
+    const target = e.target;
+    if (!(target instanceof Element) || target.closest("[data-inspect-ui]")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.shiftKey) {
+      setPins((prev) => {
+        const idx = prev.findIndex(
+          (p) => resolveInspectTarget(p.el, mode) === resolveInspectTarget(target, mode)
+        );
+        if (idx >= 0) return prev.filter((_, i) => i !== idx);
+        return [
+          ...prev,
+          { el: target, color: PALETTE[prev.length % PALETTE.length] ?? PALETTE[0] }
+        ];
+      });
+    } else {
+      setPins([{ el: target, color: PALETTE[0] }]);
+    }
+  };
+  useEventListener(window, "click", pinTarget, { capture: true });
+  useEventListener(
+    window,
+    "keydown",
+    (e) => {
       if (e.key === "Enter" || e.key === " ") pinTarget(e);
-    };
-
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("click", pinTarget, true);
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => {
-      document.body.classList.remove("inspect-active");
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("click", pinTarget, true);
-      window.removeEventListener("keydown", onKeyDown, true);
-    };
-  }, [mode]);
+    },
+    { capture: true }
+  );
 
   useReanchor({ active: true, onReposition: () => forceRemeasure((n) => n + 1) });
 

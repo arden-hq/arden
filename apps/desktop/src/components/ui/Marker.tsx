@@ -8,7 +8,10 @@ export function Marker({
   as = "div",
   className,
   ...props
-}: Omit<ComponentProps<"button">, "ref"> & { variant?: MarkerVariant; as?: "div" | "button" }) {
+}: Omit<ComponentProps<"button">, "ref"> & {
+  variant?: MarkerVariant;
+  as?: "div" | "button";
+}): React.JSX.Element {
   const Tag = as as "button";
   return (
     <Tag
@@ -25,7 +28,7 @@ export function Marker({
   );
 }
 
-export function MarkerIcon({ className, ...props }: ComponentProps<"span">) {
+export function MarkerIcon({ className, ...props }: ComponentProps<"span">): React.JSX.Element {
   return (
     <span
       aria-hidden="true"
@@ -35,7 +38,7 @@ export function MarkerIcon({ className, ...props }: ComponentProps<"span">) {
   );
 }
 
-export function MarkerContent({ className, ...props }: ComponentProps<"span">) {
+export function MarkerContent({ className, ...props }: ComponentProps<"span">): React.JSX.Element {
   return (
     <span
       className={clsx(

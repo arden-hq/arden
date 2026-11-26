@@ -1,4 +1,4 @@
-import type { QueuedMessage } from "@/stores/types";
+import type { QueuedMessage } from "@/stores/queue-types";
 import { SPRING_DISCLOSURE } from "@/lib/motion/tokens";
 
 export const QUEUE_MIRROR_MS = 2000;

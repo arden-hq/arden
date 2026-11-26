@@ -25,7 +25,7 @@ export function GooglePermissionIssues({
     presentation?: ApprovalPresentation | null | undefined;
   }>;
   mutable?: boolean;
-}) {
+}): React.JSX.Element {
   const states = useGoogleConsent();
   const affected = new Map<string, number>();
   for (const approval of approvals) {

@@ -2,10 +2,7 @@ const PROPER_NOUNS = new Set(["Arden", "Space", "Gmail", "Google", "Home", "Task
 
 const nameShaped = (word: string): boolean => /\p{Lu}/u.test(word.slice(1));
 
-export function toolDisplayName(
-  name: string,
-  { connector }: { readonly connector?: string | undefined } = {}
-): string {
+export function toolDisplayName(name: string, connector: string | null = null): string {
   const words = name.split(" ");
   const named = connectorWords(words, connector);
   return words
@@ -18,7 +15,7 @@ export function toolDisplayName(
     .join(" ");
 }
 
-function connectorWords(words: readonly string[], connector: string | undefined): Set<number> {
+function connectorWords(words: readonly string[], connector: string | null): Set<number> {
   const phrase = connector?.trim().split(/\s+/u) ?? [];
   const found = new Set<number>();
   if (phrase.length === 0) return found;

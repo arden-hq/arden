@@ -3,6 +3,7 @@ import clsx from "clsx";
 import { chatGroupAttributes } from "@/domain/chat/chatGroups";
 import { CHAT_ROLE, chatRole } from "@/domain/chat/chatRole";
 import { useStore } from "@/stores";
+import { UI_ROLE } from "@/stores/message-types";
 import { turnsContinuingWork } from "@/stores/transcript-display";
 import { messageChatGroupMark } from "@/stores/transcript-display";
 import { WikiLinks } from "@/components/domain/WikiLinks";
@@ -11,7 +12,7 @@ import { Bubble } from "@/components/layout/MessageContent";
 import {
   SOURCE_FOCUS_SCROLL_CLASS,
   entryAnimation,
-  useMessage,
+  useRoleMessage,
   useSourceFocused
 } from "@/features/chat/lib/messageShared";
 import { AssistantProse } from "@/features/chat/components/AssistantProse";
@@ -23,7 +24,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   id: string;
   isFinal?: boolean;
 }) {
-  const message = useMessage(id);
+  const message = useRoleMessage(id, UI_ROLE.assistant);
   const sourceFocused = useSourceFocused(id);
   const streamingTurn = useStore((s) => (s.running ? s.currentTurnId : null));
   const currentSessionId = useStore((s) => s.currentSessionId);
@@ -42,7 +43,7 @@ export const AssistantMessage = memo(function AssistantMessage({
     <article
       className={clsx(
         "board-assistant board-assistant--bubble group grid grid-cols-[minmax(0,1fr)] min-w-0",
-        message.replacesAnswer === true
+        message.replacesAnswer
           ? "animate-answer-replace"
           : entryAnimation(message, "animate-fade-in"),
         isStreaming && "is-streaming",
@@ -51,8 +52,8 @@ export const AssistantMessage = memo(function AssistantMessage({
       data-id={id}
       data-reveal-scope
       {...chatRole(CHAT_ROLE.agent)}
-      {...chatGroupAttributes(messageChatGroupMark(message, { continues }))}
-      data-phase={"assistantPhase" in message ? message.assistantPhase : undefined}
+      {...chatGroupAttributes(messageChatGroupMark(message, continues))}
+      data-phase={message.assistantPhase}
       data-source-focus={sourceFocused ? "true" : undefined}
       data-source-index={message.sourceIndex}
     >
@@ -64,7 +65,7 @@ export const AssistantMessage = memo(function AssistantMessage({
               messageId={id}
               sessionId={currentSessionId}
               streaming={isStreaming}
-              beingFixed={message.beingFixed === true}
+              beingFixed={message.beingFixed}
             />
           </WikiLinks>
         </Bubble>

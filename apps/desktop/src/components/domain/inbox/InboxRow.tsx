@@ -1,7 +1,7 @@
 import { isMenuKey, menuAtPointer, menuAtRow } from "@/components/ui/rowMenu";
 import type { MenuEntry } from "@/lib/menu/model";
 import clsx from "clsx";
-import { useLayoutEffect, useRef, useState, type FocusEvent } from "react";
+import { useRef, useState, type FocusEvent } from "react";
 import type { InboxItem } from "@/api/inbox";
 import { AlertCircle, Check, Clock, HelpCircle, PauseCircle, X } from "@/components/icons";
 import { ContextMenu, type ContextMenuPosition } from "@/components/ui/ContextMenu";
@@ -21,6 +21,7 @@ import {
   type InboxRowKind
 } from "@/domain/inbox/inboxView";
 import { InboxRowActions } from "@/components/domain/inbox/InboxRowActions";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 
 const KIND_TONE: Record<InboxRowKind, string | undefined> = {
   question: "accent",
@@ -81,7 +82,7 @@ export function InboxRow({
   mutable: boolean;
   leaving?: boolean;
   lane?: "kind" | "dot";
-}) {
+}): React.JSX.Element {
   const meta = rowMeta(item, lookup);
   const kind = rowKind(item);
   const Kind = KIND_ICON[kind];
@@ -90,7 +91,7 @@ export function InboxRow({
   const [slot, setSlot] = useState<"a" | "b">("a");
   const [menu, setMenu] = useState<ContextMenuPosition | null>(null);
 
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     const el = shell.current;
     if (!el) return;
     if (!leaving) {

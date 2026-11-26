@@ -1,4 +1,4 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import { runFailureText } from "@arden-hq/protocol/chat";
 import { LIVE_WORK_TAIL_ITEMS } from "@/stores/transcript-projection-types";
 import { isActivityContinuationMessage } from "@/domain/chat/messageVisibility";
@@ -6,13 +6,8 @@ import {
   mayCloseJsonContainer,
   projectToolCallArguments
 } from "@/domain/activity/toolCallMetadata";
-import type {
-  ActivityItem,
-  ActivityItemPatch,
-  ActivityMessage,
-  TodoListState,
-  UiMessage
-} from "@/stores/types";
+import type { ActivityItem, ActivityItemPatch } from "@/stores/activity-types";
+import type { ActivityMessage, TodoListState, UiMessage } from "@/stores/message-types";
 import { activityItemOf } from "@/stores/activity-item";
 import { mergeSourceRefs } from "@/stores/sourceRefs";
 import { isHiddenUserRow, transcriptDisplayMeta } from "@/stores/transcript-display";
@@ -22,21 +17,23 @@ import {
   type TranscriptProjectionState,
   type TranscriptProjectionTarget
 } from "@/stores/transcript-projection-types";
+import { parseCallArgs } from "@arden-hq/protocol/views";
 import { isRecord } from "@arden-hq/std/json";
 import { toolDisplay } from "@/domain/tool-display";
+import { turnMeta } from "@/stores/turn-meta";
+import { activityRow, assistantRow, errorRow } from "@/stores/ui-message";
 
 export function turnErrorRow(
   turnId: string,
-  failure: { readonly code: string | undefined; readonly message: string }
+  failure: { readonly code: string | null; readonly message: string }
 ): UiMessage {
-  const { text, detail } = runFailureText(failure.code, failure.message);
-  return {
+  const { text, detail } = runFailureText(failure.code ?? undefined, failure.message);
+  return errorRow({
     id: `error:${turnId}`,
-    role: UI_ROLE.error,
     turnId,
     content: text,
-    ...(detail === undefined ? {} : { detail })
-  };
+    detail: detail ?? null
+  });
 }
 
 export function isTodoToolName(name: string | null | undefined): boolean {
@@ -93,19 +90,15 @@ function newestHistoryActivity(items: UiMessage[], turnId: string | null): Activ
 }
 
 export function todoStateFromArgs(argsJson: string): TodoListState | null {
-  try {
-    const parsed = JSON.parse(argsJson || "{}");
-    if (!isRecord(parsed)) return null;
-    const items = normalizeTodoItems(parsed.items);
-    if (items.length === 0) return null;
-    const explanation = parsed.explanation;
-    return {
-      items,
-      explanation: typeof explanation === "string" ? explanation : null
-    };
-  } catch {
-    return null;
-  }
+  const parsed = parseCallArgs(argsJson);
+  if (!parsed) return null;
+  const items = normalizeTodoItems(parsed.items);
+  if (items.length === 0) return null;
+  const explanation = parsed.explanation;
+  return {
+    items,
+    explanation: typeof explanation === "string" ? explanation : null
+  };
 }
 
 export function normalizeTodoItems(rawItems: unknown): TodoListState["items"] {
@@ -134,8 +127,8 @@ export function createProjectionContext(
   return context;
 }
 
-export function assistantIdFrom(event: { message_id?: string }): string {
-  return event.message_id || crypto.randomUUID();
+export function assistantIdFrom(messageId: string | undefined): string {
+  return messageId || crypto.randomUUID();
 }
 
 function setActiveAssistantMessageId(
@@ -149,7 +142,7 @@ export function ensureAssistantMessage(
   context: ProjectionContext,
   id: string,
   startedAt: number,
-  suppressEntryMotion?: boolean
+  suppressEntryMotion: boolean
 ): void {
   const state = context.getTarget();
   setActiveAssistantMessageId(context, id);
@@ -169,15 +162,16 @@ export function ensureAssistantMessage(
     return;
   }
 
-  state.appendMessage({
-    id,
-    role: UI_ROLE.assistant,
-    ...(state.currentTurnId === null ? {} : { turnId: state.currentTurnId }),
-    sourceMessageId: id,
-    content: "",
-    turn: { startedAt, endedAt: null, durationMs: null },
-    suppressEntryMotion
-  });
+  state.appendMessage(
+    assistantRow({
+      id,
+      turnId: state.currentTurnId,
+      sourceMessageId: id,
+      content: "",
+      turn: turnMeta({ startedAt, endedAt: null, durationMs: null }),
+      suppressEntryMotion
+    })
+  );
 }
 
 export function appendAssistantDelta(
@@ -185,7 +179,7 @@ export function appendAssistantDelta(
   id: string,
   delta: string,
   startedAt: number,
-  suppressEntryMotion?: boolean
+  suppressEntryMotion: boolean
 ): void {
   const state = context.getTarget();
   setActiveAssistantMessageId(context, id);
@@ -206,15 +200,16 @@ export function appendAssistantDelta(
   }
 
   endActivity(state);
-  state.appendMessage({
-    id,
-    role: UI_ROLE.assistant,
-    ...(state.currentTurnId === null ? {} : { turnId: state.currentTurnId }),
-    sourceMessageId: id,
-    content: delta,
-    turn: { startedAt, endedAt: null, durationMs: null },
-    suppressEntryMotion
-  });
+  state.appendMessage(
+    assistantRow({
+      id,
+      turnId: state.currentTurnId,
+      sourceMessageId: id,
+      content: delta,
+      turn: turnMeta({ startedAt, endedAt: null, durationMs: null }),
+      suppressEntryMotion
+    })
+  );
 }
 
 export function reconcileAssistantContent(
@@ -222,7 +217,7 @@ export function reconcileAssistantContent(
   id: string,
   content: string,
   startedAt: number,
-  suppressEntryMotion?: boolean
+  suppressEntryMotion: boolean
 ): void {
   const state = context.getTarget();
   setActiveAssistantMessageId(context, id);
@@ -247,15 +242,16 @@ export function reconcileAssistantContent(
   if (content.length === 0) return;
 
   endActivity(state);
-  state.appendMessage({
-    id,
-    role: UI_ROLE.assistant,
-    ...(state.currentTurnId === null ? {} : { turnId: state.currentTurnId }),
-    sourceMessageId: id,
-    content,
-    turn: { startedAt, endedAt: null, durationMs: null },
-    suppressEntryMotion
-  });
+  state.appendMessage(
+    assistantRow({
+      id,
+      turnId: state.currentTurnId,
+      sourceMessageId: id,
+      content,
+      turn: turnMeta({ startedAt, endedAt: null, durationMs: null }),
+      suppressEntryMotion
+    })
+  );
 }
 
 export function activityGroupId(firstItemId: string): string {
@@ -264,8 +260,8 @@ export function activityGroupId(firstItemId: string): string {
 
 export function conversationPresentation(
   presentation: string | undefined
-): "conversation" | "status" | undefined {
-  return presentation === "conversation" || presentation === "status" ? presentation : undefined;
+): "conversation" | "status" | null {
+  return presentation === "conversation" || presentation === "status" ? presentation : null;
 }
 
 export function activityInsertAnchor(context: ProjectionContext): string | null {
@@ -320,12 +316,15 @@ export function activityItemFromPending(id: string, pending: PendingToolCall): A
     semanticKind: pending.semanticKind,
     displayName: pending.displayName,
     displayTitle: projected.displayTitle,
-    target: formatCallTarget(pending.name, projected.args || "{}", pending.displayName),
+    target: formatCallTarget(
+      pending.name,
+      projected.args || "{}",
+      pending.displayName ?? undefined
+    ),
     args: projected.args,
     status: "ongoing",
-    result: undefined,
     startedAt: pending.startedAt,
-    parentToolId: pending.parentId ?? undefined,
+    parentToolId: pending.parentId,
     icon: pending.icon,
     noun: pending.noun,
     source: pending.source
@@ -335,11 +334,15 @@ export function activityItemFromPending(id: string, pending: PendingToolCall): A
 export function activityPatchFromPending(pending: PendingToolCall): ActivityItemPatch {
   const projected = projectToolCallArguments(pending.argsBuffer, pending.displayTitle);
   const patch: ActivityItemPatch = {
-    target: formatCallTarget(pending.name, projected.args || "{}", pending.displayName),
+    target: formatCallTarget(
+      pending.name,
+      projected.args || "{}",
+      pending.displayName ?? undefined
+    ),
     args: projected.args,
     displayTitle: projected.displayTitle,
     startedAt: pending.startedAt,
-    parentToolId: pending.parentId ?? undefined
+    parentToolId: pending.parentId
   };
   if (pending.semanticKind) patch.semanticKind = pending.semanticKind;
   if (pending.displayName) patch.displayName = pending.displayName;
@@ -353,7 +356,7 @@ function activityPatchFromItem(item: ActivityItem): ActivityItemPatch {
     displayTitle: item.displayTitle,
     parentToolId: item.parentToolId,
     semanticKind: item.semanticKind,
-    childAgent: item.semanticKind === "agent" ? item.childAgent : undefined,
+    childAgent: item.semanticKind === "agent" ? item.childAgent : null,
     sourceRefs: item.sourceRefs
   };
   if (item.displayName) patch.displayName = item.displayName;
@@ -363,7 +366,7 @@ function activityPatchFromItem(item: ActivityItem): ActivityItemPatch {
 export function appendActivityItemImmediately(
   context: ProjectionContext,
   item: ActivityItem,
-  suppressEntryMotion?: boolean
+  suppressEntryMotion: boolean
 ): void {
   const state = context.getTarget();
   const pendingPatch = takePendingResultPatch(context, item.id);
@@ -379,17 +382,14 @@ export function appendActivityItemImmediately(
   if (!activityId) {
     const newId = activityGroupId(nextItem.id);
     state.insertMessageBefore(
-      {
+      activityRow({
         id: newId,
-        role: UI_ROLE.activity,
-        ...(state.currentTurnId === null ? {} : { turnId: state.currentTurnId }),
-        ...(context.state.activeAssistantMessageId
-          ? { sourceMessageId: context.state.activeAssistantMessageId }
-          : {}),
+        turnId: state.currentTurnId,
+        sourceMessageId: context.state.activeAssistantMessageId,
         content: "",
         activity: { items: [nextItem], label: "Calling", done: false },
         suppressEntryMotion
-      },
+      }),
       activityInsertAnchor(context)
     );
     state.setActiveActivityId(newId);
@@ -443,7 +443,7 @@ export function mergeOrBufferActivityPatch(
   context: ProjectionContext,
   itemIds: Array<string | null | undefined>,
   patch: ActivityItemPatch
-) {
+): void {
   const uniqueIds = Array.from(new Set(itemIds.filter((id): id is string => !!id)));
   const state = context.getTarget();
   for (const itemId of uniqueIds) {
@@ -467,12 +467,10 @@ export function takePendingResultPatch(
 export function endActivity(
   s: TranscriptProjectionTarget,
   label: "Called" | "Stopped" = "Called",
-  options: { readonly interrupted?: boolean } = {}
-) {
+  interrupted: boolean = label === "Stopped"
+): void {
   if (s.activeActivityId) {
-    s.finalizeActivity(s.activeActivityId, label, {
-      interrupted: options.interrupted ?? label === "Stopped"
-    });
+    s.finalizeActivity(s.activeActivityId, label, interrupted);
     s.setActiveActivityId(null);
   }
 }
@@ -521,18 +519,12 @@ function renderArgValue(value: unknown): string {
 export function formatCallTarget(name: string, argsJson: string, displayName?: string): string {
   const label = toolLabel(name, displayName);
   if (!mayCloseJsonContainer(argsJson)) return label;
-  try {
-    const projected = projectToolCallArguments(argsJson);
-    const parsed = JSON.parse(projected.args || "{}");
-    if (parsed && typeof parsed === "object") {
-      const args = parsed as Record<string, unknown>;
-      const entries = Object.entries(args);
-      if (entries.length === 0) return label;
-      const parts = entries.map(([key, value]) => {
-        return `${key}=${renderArgValue(value)}`;
-      });
-      return `${label}(${parts.join(", ")})`;
-    }
-  } catch {}
-  return label;
+  const args = parseCallArgs(projectToolCallArguments(argsJson).args);
+  if (!args) return label;
+  const entries = Object.entries(args);
+  if (entries.length === 0) return label;
+  const parts = entries.map(([key, value]) => {
+    return `${key}=${renderArgValue(value)}`;
+  });
+  return `${label}(${parts.join(", ")})`;
 }

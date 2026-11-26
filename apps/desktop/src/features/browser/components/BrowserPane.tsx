@@ -1,15 +1,8 @@
+import { useOncePerFrame } from "@/lib/react/useFrames";
 import type { MenuEntry } from "@/lib/menu/model";
 import { Toolbar } from "@/components/ui/Toolbar";
 import { browserBridge, linksBridge } from "@/lib/desktop/bridge";
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-  type FormEvent
-} from "react";
+import { useCallback, useRef, useState, type ReactNode, type FormEvent } from "react";
 import clsx from "clsx";
 import {
   ArrowLeft,
@@ -46,6 +39,10 @@ import { useDepsChanged } from "@/hooks/useDepsChanged";
 import { SitePermissionPrompt } from "./SitePermissionPrompt";
 import { agentUsesTab } from "@/domain/browser/openPages";
 import { useRunEngaged } from "@/hooks/useRunEngagement";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useAfterLayout, useMutationObserver, useResizeObserver } from "@/lib/react/observeLayout";
+import { useOnMount } from "@/lib/react/useOnMount";
+import { useFocusWhen } from "@/lib/react/useFocusWhen";
 
 function selectedTab(state: BrowserState): BrowserTab | null {
   return state.tabs.find((tab) => tab.selected) ?? state.tabs[0] ?? null;
@@ -73,7 +70,7 @@ export function BrowserPane({
   onAutoScaleChange: (enabled: boolean) => void;
   onExpandedChange: (expanded: boolean) => void;
   onClose: () => void;
-}) {
+}): React.JSX.Element | null {
   const tab = selectedTab(state);
   const engaged = useRunEngaged("browser");
   const paneRef = useRef<HTMLElement>(null);
@@ -109,44 +106,44 @@ export function BrowserPane({
     }
   }, [tabRef]);
 
-  useLayoutEffect(() => {
-    if (hidden) {
-      publishViewportRect("pane", null);
-      return;
-    }
-    const node = pageRef.current;
-    if (tabRef === null) publishViewportRect("pane", null);
-    if (!node || tabRef === null) return;
-    let frame = 0;
-    const schedule = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(syncSurface);
-    };
-    schedule();
-    const observer = new ResizeObserver(schedule);
-    observer.observe(node);
-    const profileObserver = new MutationObserver(schedule);
-    profileObserver.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["data-corners"]
-    });
-    window.addEventListener("resize", schedule);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-      profileObserver.disconnect();
-      window.removeEventListener("resize", schedule);
-    };
-  }, [expanded, hidden, syncSurface, tabRef]);
-  useEffect(() => () => publishViewportRect("pane", null), []);
+  const surfaceFrame = useOncePerFrame(syncSurface);
+  const scheduleSurface = surfaceFrame.request;
+  const placing = !hidden && tabRef !== null;
+  const surfaceDeps = [expanded, hidden, syncSurface, tabRef];
+  useAfterLayout(() => {
+    if (!placing) publishViewportRect("pane", null);
+    if (!placing || !pageRef.current) return;
+    scheduleSurface();
+    return surfaceFrame.cancel;
+  }, surfaceDeps);
+  useResizeObserver(pageRef, scheduleSurface, surfaceDeps, {
+    enabled: placing,
+    beforePaint: true
+  });
+  useMutationObserver(
+    () => (pageRef.current ? [document.documentElement] : []),
+    scheduleSurface,
+    { attributes: true, attributeFilter: ["data-corners"] },
+    surfaceDeps,
+    { enabled: placing, beforePaint: true }
+  );
+  useEventListener(window, "resize", scheduleSurface, {
+    enabled: placing,
+    beforePaint: true
+  });
+  useOnMount(() => () => publishViewportRect("pane", null));
 
-  useEffect(() => {
-    const input = addressRef.current;
-    if (hidden || pendingFocus === undefined || pendingFocus !== tab?.tab_ref || !input) return;
-    clearAddressFocus();
-    input.focus();
-    input.select();
-  }, [hidden, pendingFocus, tab?.tab_ref]);
+  useFocusWhen(
+    !hidden && pendingFocus !== undefined && pendingFocus === tab?.tab_ref,
+    () => {
+      const input = addressRef.current;
+      if (!input) return;
+      clearAddressFocus();
+      input.focus();
+      input.select();
+    },
+    { restartOn: [pendingFocus] }
+  );
 
   const navigate = (event: FormEvent) => {
     event.preventDefault();

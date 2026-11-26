@@ -16,7 +16,7 @@ export function MemoryLink({
   className?: string | undefined;
   onOpen: () => void;
   children: ReactNode;
-}) {
+}): React.JSX.Element {
   const preview = usePreview(
     { kind: "memory", path },
     { label: children, revealTruncatedLabel: true }

@@ -79,7 +79,7 @@ export default [
   {
     files: ["src/app/QuickCapture.tsx"],
     forbid:
-      "Identifier[name=/^(captureScreen|ResizeObserver)$/], MemberExpression[property.name='resize']",
+      "Identifier[name=/^(captureScreen|ResizeObserver|useResizeObserver)$/], MemberExpression[property.name='resize']",
     message:
       "Quick Capture neither captures the screen nor resizes its window: the fixed window cannot clip the card."
   }

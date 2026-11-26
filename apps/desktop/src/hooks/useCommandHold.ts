@@ -1,6 +1,8 @@
-import { useEffect, useReducer } from "react";
+import { useReducer } from "react";
+import { useTimeout } from "@/lib/react/useTimeout";
 import { reduceCommandHold } from "@/lib/dom/commandHold";
 import { HOLD } from "@/lib/motion/tokens";
+import { useEventListener } from "@/lib/react/useEventListener";
 
 interface CommandHoldOptions {
   readonly starts?: (event: KeyboardEvent) => boolean;
@@ -15,33 +17,24 @@ export const COMPOSER_HOLD: CommandHoldOptions = {
 
 export function useCommandHold({ starts, wait, passes }: CommandHoldOptions): boolean {
   const [state, dispatch] = useReducer(reduceCommandHold, "idle");
-  useEffect(() => {
-    const down = (event: KeyboardEvent) => {
+  const pointer = (event: PointerEvent | WheelEvent) => {
+    if (event.metaKey) dispatch({ kind: "pointer", passes: passes(event) });
+  };
+  useEventListener(
+    window,
+    "keydown",
+    (event) => {
       if (event.key === "Meta" && starts !== undefined && !starts(event)) return;
       dispatch({ kind: "key-down", key: event.key, passes: passes(event) });
-    };
-    const up = (event: KeyboardEvent) => dispatch({ kind: "key-up", key: event.key });
-    const pointer = (event: PointerEvent | WheelEvent) => {
-      if (event.metaKey) dispatch({ kind: "pointer", passes: passes(event) });
-    };
-    const blur = () => dispatch({ kind: "blur" });
-    window.addEventListener("keydown", down, true);
-    window.addEventListener("keyup", up, true);
-    window.addEventListener("pointerdown", pointer, true);
-    window.addEventListener("wheel", pointer, { capture: true, passive: true });
-    window.addEventListener("blur", blur);
-    return () => {
-      window.removeEventListener("keydown", down, true);
-      window.removeEventListener("keyup", up, true);
-      window.removeEventListener("pointerdown", pointer, true);
-      window.removeEventListener("wheel", pointer, { capture: true });
-      window.removeEventListener("blur", blur);
-    };
-  }, [starts, passes]);
-  useEffect(() => {
-    if (state !== "arming") return;
-    const timer = window.setTimeout(() => dispatch({ kind: "beat" }), Math.round(wait * 1000));
-    return () => window.clearTimeout(timer);
-  }, [state, wait]);
+    },
+    { capture: true }
+  );
+  useEventListener(window, "keyup", (event) => dispatch({ kind: "key-up", key: event.key }), {
+    capture: true
+  });
+  useEventListener(window, "pointerdown", pointer, { capture: true });
+  useEventListener(window, "wheel", pointer, { capture: true, passive: true });
+  useEventListener(window, "blur", () => dispatch({ kind: "blur" }));
+  useTimeout(() => dispatch({ kind: "beat" }), state === "arming" ? Math.round(wait * 1000) : null);
   return state === "held";
 }

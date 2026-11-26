@@ -1,6 +1,6 @@
 import { useCallback, type ReactNode } from "react";
 import { CHAT_GAP_CSS, type ChatGapKind } from "@/features/chat/lib/chatVirtualizer";
-import type { ScrollEngine } from "@/lib/dom/scrollEngine";
+import type { ScrollEngine } from "@/lib/dom/scrollEngineTypes";
 import { observeChatSurfaceBoundaries } from "@/features/chat/lib/chatSurfaceBoundaries";
 
 export function ChatRow({
@@ -17,7 +17,7 @@ export function ChatRow({
   readonly joinBelow: boolean;
   readonly observe: ScrollEngine["observe"];
   readonly children: ReactNode;
-}) {
+}): React.JSX.Element {
   const attach = useCallback(
     (node: HTMLDivElement | null) => {
       observe(rowKey, node);

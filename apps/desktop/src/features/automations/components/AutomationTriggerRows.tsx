@@ -155,7 +155,7 @@ export function AutomationTriggerRows({
   const kinds = rows.map(triggerKind);
   const eventTypes = rows.flatMap((row) => (row.kind === "event" ? [row.event] : []));
   const appEventsAdded = rows.flatMap((row) =>
-    row.kind === "event" && row.mcpEvent !== undefined
+    row.kind === "event" && row.mcpEvent !== null
       ? [`${row.mcpEvent.server}/${row.mcpEvent.event}`]
       : []
   );

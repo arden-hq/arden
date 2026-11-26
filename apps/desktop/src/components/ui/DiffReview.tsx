@@ -68,7 +68,7 @@ export function DiffReview({
   rawPatch,
   bare = false,
   fileHeader = false
-}: DiffReviewProps) {
+}: DiffReviewProps): React.JSX.Element {
   const availableModes = modes.length ? modes : (["rendered"] as const);
   const fallbackMode =
     initialMode && availableModes.includes(initialMode)
@@ -159,4 +159,4 @@ export function DiffReview({
   );
 }
 
-export type { DiffReviewMode, DiffReviewProps } from "@/components/ui/diffReviewTypes";
+export type { DiffReviewProps } from "@/components/ui/diffReviewTypes";

@@ -360,6 +360,6 @@ export function SourceReferences({
   references
 }: {
   references: readonly (string | import("@arden-hq/protocol/source-titles").SourceMetadataInput)[];
-}) {
+}): React.JSX.Element {
   return <SourceList sources={references} />;
 }

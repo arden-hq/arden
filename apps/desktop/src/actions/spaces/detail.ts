@@ -1,3 +1,4 @@
+import { framesPassed } from "@/lib/dom/schedule";
 import { sleep } from "@arden-hq/std/sleep";
 import { beginNavigation } from "@/lib/navigation/navigationIntent";
 import { navigationYields, type NavigationMode } from "@/actions/navigationMode";
@@ -10,7 +11,8 @@ import {
 } from "@/api/spaces";
 import type { SpaceDetail } from "@/api/spaces";
 import { getState } from "@/stores";
-import { refreshSessions, switchSession } from "@/actions/sessions";
+import { refreshSessions } from "@/actions/session-roster";
+import { switchSession } from "@/actions/sessions";
 import { isSpaceConversation } from "@/domain/chat/sessionPresentation";
 import {
   fetchSpaceDetail,
@@ -81,7 +83,7 @@ export async function openSpace(
   }
   if (previousSpace !== key) {
     getState().openSpace(key);
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await framesPassed(1);
     await sleep(0);
     if (navigationYields(intent, mode)) return yielded();
   }

@@ -87,7 +87,13 @@ function hunkRowsOf(
   return { rows, hidden: total - rows.length, changed };
 }
 
-export function ProseHunkDiff({ patch, maxRows = 9 }: { patch: string; maxRows?: number }) {
+export function ProseHunkDiff({
+  patch,
+  maxRows = 9
+}: {
+  patch: string;
+  maxRows?: number;
+}): React.JSX.Element {
   const { rows, hidden } = useMemo(() => hunkRows(patch, maxRows), [patch, maxRows]);
   if (rows.length === 0) return <CodeWell>{patch}</CodeWell>;
   return (
@@ -214,7 +220,7 @@ export function ProseTextDiff({
   before: string;
   after: string;
   maxRows?: number;
-}) {
+}): React.JSX.Element | null {
   const { rewrite, sections } = useMemo(() => textSections(before, after), [before, after]);
   if (sections.every((rows) => rows.length === 0)) return null;
   const [edited] = sections;

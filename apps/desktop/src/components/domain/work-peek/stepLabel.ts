@@ -1,6 +1,6 @@
 import { operationLabel } from "@/domain/activity/operationLabel";
 import { stepState } from "@/domain/work/workPeek";
-import type { ActivityItem } from "@/stores/types";
+import type { ActivityItem } from "@/stores/activity-types";
 
 /** The step's words. While it runs: its own title ("Checking the calendar"). Once it is over:
  *  the verb and what it acted on ("Read the calendar"), as the chat's rows say it, so a

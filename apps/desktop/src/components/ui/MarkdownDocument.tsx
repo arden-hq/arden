@@ -5,7 +5,10 @@ import { Properties } from "@/components/ui/Properties";
 import { parseMarkdownFile } from "@/lib/markdown/frontmatter";
 import { codeDocument } from "@/lib/markdown/markdownFence";
 
-export function MarkdownDocument({ content, ...props }: ComponentProps<typeof Markdown>) {
+export function MarkdownDocument({
+  content,
+  ...props
+}: ComponentProps<typeof Markdown>): React.JSX.Element {
   const file = useMemo(() => parseMarkdownFile(content), [content]);
   if (file.kind === "invalid")
     return (

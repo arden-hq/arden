@@ -1,20 +1,20 @@
 import { rebaseRetainedHistoryResults } from "@/stores/retained-history";
-import { invalidateRunProgress } from "@/stores/run-progress";
+import { invalidateRunProgress, RUN_PROGRESS_TARGET } from "@/stores/run-progress";
 import { measurePhase } from "@/lib/dom/mainThreadPerformance";
 import { currentChatOpenNavigationId, markChatOpen } from "@/lib/dom/chatOpenPerformance";
 import { moduleState } from "@/lib/data/moduleState";
+import { oncePerFrame } from "@/lib/dom/schedule";
 import type { ServerEvent, SessionUpdatedEvent } from "@arden-hq/protocol";
 import { isRunTerminalEvent } from "@arden-hq/protocol/chat";
 import { RUN_PROGRESS_EVENT_TYPES } from "@arden-hq/protocol/runs";
-import type { SessionDocumentContent, SessionSemanticEvent } from "@/session-sync/document";
+import type { SessionDocumentContent, SessionSemanticEvent } from "@/session-sync/documentTypes";
 import {
   createSessionUiCursor,
   projectSessionDocumentUi,
   type SessionUiCursor
 } from "@/session-sync/uiProjection";
-import type { SessionSyncRuntimeTransition } from "@/session-sync/runtime";
-import type { SessionSyncState } from "@/session-sync/stateMachine";
-import { getState, setState, type UiMessage } from "@/stores";
+import type { SessionSyncRuntimeTransition } from "@/session-sync/runtimeTypes";
+import { getState, setState } from "@/stores";
 import {
   applyAcceptedServerEvent,
   LIVE_WORK_TAIL_ITEMS,
@@ -40,10 +40,8 @@ import { reapplyRetainedHistoryContext } from "@/session-sync/historyReapply";
 import { clearRetainedHistoryContext } from "@/stores/retained-history";
 import { isStreamedDelta, queueStreamedDelta } from "@/session-sync/streamedDeltas";
 import { holdsLiveEvent, redrawsForRetry, type AnswerRetry } from "@/session-sync/answerRetry";
-import { commitTranscript } from "@/stores/transcript-commit";
-import { applyOpenedTurns, overlayLocalRows } from "@/stores/local-transcript";
+import { commitProjectedRows, type RendererSyncState } from "@/session-sync/commitProjection";
 
-type RendererSyncState = SessionSyncState<SessionDocumentContent, ServerEvent>;
 type RendererSyncTransition = SessionSyncRuntimeTransition<SessionDocumentContent, ServerEvent>;
 
 interface MaterializedCursor {
@@ -89,7 +87,7 @@ class SessionSyncMaterializer {
       (transition.frame.type === "event" &&
         RUN_PROGRESS_EVENT_TYPES.has(transition.frame.event.payload.type))
     ) {
-      invalidateRunProgress({ sessionId: transition.sessionId });
+      invalidateRunProgress({ kind: RUN_PROGRESS_TARGET.session, sessionId: transition.sessionId });
     }
     if (this.#sink.selectedSessionId() !== transition.sessionId) {
       const renamed = renameHeard(transition);
@@ -239,13 +237,12 @@ interface PendingDeltas {
 }
 interface DeltaBatch {
   pending: PendingDeltas | null;
-  frame: number;
 }
-const deltas = moduleState<DeltaBatch>(() => ({ pending: null, frame: 0 }), dropStreamedDeltas);
+const deltas = moduleState<DeltaBatch>(() => ({ pending: null }), dropStreamedDeltas);
+const deltaFrame = oncePerFrame(flushStreamedDeltas);
 
 function dropStreamedDeltas(batch: DeltaBatch = deltas()): void {
-  if (batch.frame) cancelAnimationFrame(batch.frame);
-  batch.frame = 0;
+  deltaFrame.cancel();
   batch.pending = null;
 }
 
@@ -269,7 +266,7 @@ function flushStreamedDeltas(): void {
     }
     for (const event of pending.events)
       selectedProjectionCursor.apply(event, pending.state.projection.document.content);
-    commitProjectedRows(pending.state);
+    commitProjectedRows(pending.state, selectedProjectionCursor?.takeChanges());
     if (pending.events.some((event) => event.type === "REASONING_MESSAGE_CONTENT"))
       trimSelectedLiveWork(pending.state);
   });
@@ -277,134 +274,6 @@ function flushStreamedDeltas(): void {
 
 function applyAcceptedEffects(event: ServerEvent): void {
   runEffects(applyAcceptedServerEvent(event));
-}
-
-function projectedActiveActivityId(
-  changes: ReturnType<SessionUiCursor["takeChanges"]>,
-  current: string | null,
-  rows: ReadonlyMap<string, unknown>
-): string | null {
-  if (!changes.activityChanged) return current;
-  const id = changes.activeActivityId;
-  return id !== null && rows.has(id) ? id : null;
-}
-
-function commitProjectedRows(state: RendererSyncState): void {
-  const changes = selectedProjectionCursor?.takeChanges();
-  if (
-    changes === undefined ||
-    (changes.changed.size === 0 &&
-      changes.removed.size === 0 &&
-      changes.inserted.length === 0 &&
-      !changes.activityChanged)
-  )
-    return;
-  setState((current) => {
-    if (current.currentSessionId !== state.sessionId) return {};
-    const rowsChanged =
-      changes.changed.size > 0 || changes.removed.size > 0 || changes.inserted.length > 0;
-    if (!rowsChanged) {
-      const activeActivityId = projectedActiveActivityId(
-        changes,
-        current.activeActivityId,
-        current.messages
-      );
-      return activeActivityId === current.activeActivityId ? {} : { activeActivityId };
-    }
-    const local = current.localTranscript;
-    const hasStructuralOverlay =
-      local.rows.size > 0 || local.itemPatches.size > 0 || local.hiddenAfter !== undefined;
-
-    if (
-      !hasStructuralOverlay &&
-      local.openedTurns.size > 0 &&
-      changes.removed.size === 0 &&
-      changes.inserted.length === 0 &&
-      current.messages.size === current.order.length
-    ) {
-      // Match the full overlay's transcript order without rebuilding placement for unchanged rows.
-      const messages = new Map<string, UiMessage>();
-      const changed = new Set<string>();
-      for (const id of current.order) {
-        const previous = current.messages.get(id);
-        if (previous === undefined) continue;
-        const row = changes.changed.get(id) ?? previous;
-        messages.set(id, row);
-        if (row !== previous) changed.add(id);
-      }
-      if (messages.size === current.messages.size) {
-        const localTranscript = applyOpenedTurns(local, messages, current.currentRunId, changed);
-        return {
-          localTranscript,
-          activeActivityId: projectedActiveActivityId(changes, current.activeActivityId, messages),
-          ...commitTranscript(current, { messages, changed })
-        };
-      }
-    }
-    const messages = new Map(current.messages);
-    const insertedIds = new Set(changes.inserted.map((entry) => entry.id));
-    const visibleChanged: string[] = [];
-    let order = current.order;
-    if (changes.removed.size > 0) {
-      for (const id of changes.removed) messages.delete(id);
-      order = order.filter((id) => !changes.removed.has(id));
-    }
-    for (const [id, row] of changes.changed) {
-      if (!current.messages.has(id) && !insertedIds.has(id)) continue;
-      messages.set(id, row);
-      visibleChanged.push(id);
-    }
-    for (const insertion of changes.inserted) {
-      if (!messages.has(insertion.id)) continue;
-      if (order.includes(insertion.id)) continue;
-      const at = insertion.beforeId === null ? -1 : order.indexOf(insertion.beforeId);
-      if (order === current.order) order = [...order];
-      if (at < 0) order.push(insertion.id);
-      else order.splice(at, 0, insertion.id);
-    }
-    if (hasStructuralOverlay || local.openedTurns.size > 0) {
-      for (const id of local.rows.keys()) {
-        if (!changes.changed.has(id)) messages.delete(id);
-      }
-      const overlaid = overlayLocalRows(
-        local,
-        messages,
-        order.filter((id) => messages.has(id)),
-        { previousOrder: current.order, activeRunId: current.currentRunId }
-      );
-      const activeActivityId = projectedActiveActivityId(
-        changes,
-        current.activeActivityId,
-        overlaid.rows
-      );
-      const orderChanged =
-        overlaid.order.length !== current.order.length ||
-        overlaid.order.some((id, index) => id !== current.order[index]);
-      return {
-        localTranscript: overlaid.local,
-        activeActivityId,
-        ...commitTranscript(current, {
-          messages: overlaid.rows,
-          ...(orderChanged
-            ? { order: overlaid.order }
-            : {
-                changed: [...overlaid.rows.keys()].filter(
-                  (id) => overlaid.rows.get(id) !== current.messages.get(id)
-                )
-              })
-        })
-      };
-    }
-    const activeActivityId = projectedActiveActivityId(changes, current.activeActivityId, messages);
-    return {
-      activeActivityId,
-      ...commitTranscript(current, {
-        messages,
-        ...(order === current.order ? {} : { order }),
-        ...(changes.removed.size > 0 ? {} : { changed: visibleChanged })
-      })
-    };
-  });
 }
 
 function trimSelectedLiveWork(state: RendererSyncState): void {
@@ -439,13 +308,14 @@ const storeSink = {
         rebaseRetainedHistoryResults({
           sessionId: event.session_id,
           visit: getState().sessionView.historyVisit,
+          history: null,
           liveResults: [event]
         });
       measurePhase("sync:apply-event", () => {
         applyAcceptedEffects(event);
         if (state.projection.kind === "authoritative" && selectedProjectionCursor !== null) {
           selectedProjectionCursor.apply(event, state.projection.document.content);
-          commitProjectedRows(state);
+          commitProjectedRows(state, selectedProjectionCursor?.takeChanges());
           if (
             event.type === "TOOL_CALL_START" ||
             event.type === "TOOL_CALL_RESULT" ||
@@ -468,7 +338,7 @@ const storeSink = {
     batch.pending ??= { sessionId, visit, state, events: [] };
     batch.pending.state = state;
     queueStreamedDelta(batch.pending.events, event);
-    if (!batch.frame) batch.frame = requestAnimationFrame(flushStreamedDeltas);
+    deltaFrame.request();
   },
   fail: (state) => {
     flushStreamedDeltas();

@@ -1,15 +1,35 @@
-import type { SpaceTask, SpaceTaskStatus, SpaceTaskWaitingOn } from "@/api/spaces";
+import type {
+  SpaceTask,
+  SpaceTaskStatus,
+  SpaceTaskWaitingOn,
+  UpdateSpaceTaskPatch
+} from "@/api/spaces";
+import type { SpaceTaskOwner } from "@arden-hq/protocol/spaces/work";
 
-export type WorkState =
-  | "needs_you"
-  | "on_hold"
-  | "waiting"
-  | "working"
-  | "stopped"
-  | "open"
-  | "deferred"
-  | "done"
-  | "cancelled";
+export const WORK_STATE = {
+  needsYou: "needs_you",
+  onHold: "on_hold",
+  waiting: "waiting",
+  working: "working",
+  stopped: "stopped",
+  open: "open",
+  deferred: "deferred",
+  done: "done",
+  cancelled: "cancelled"
+} as const;
+export const TASK_OWNER = {
+  worker: "worker",
+  user: "user",
+  external: "external"
+} as const satisfies Record<SpaceTaskOwner, SpaceTaskOwner>;
+export const TASK_STATUS = {
+  open: "open",
+  deferred: "deferred",
+  done: "done",
+  cancelled: "cancelled"
+} as const satisfies Record<SpaceTaskStatus, SpaceTaskStatus>;
+
+export type WorkState = (typeof WORK_STATE)[keyof typeof WORK_STATE];
 
 const STATE_ORDER: WorkState[] = [
   "needs_you",
@@ -34,13 +54,7 @@ export const STATE_LABEL: Record<WorkState, string> = {
   cancelled: "Cancelled"
 };
 
-export interface WorkPatch {
-  status?: SpaceTaskStatus;
-  blocked?: boolean;
-  waiting_on?: SpaceTaskWaitingOn | null;
-}
-
-export const STATE_PATCH: Record<SpaceTaskStatus, WorkPatch> = {
+export const STATE_PATCH: Record<SpaceTaskStatus, UpdateSpaceTaskPatch> = {
   open: { status: "open" },
   deferred: { status: "deferred" },
   done: { status: "done", blocked: false },

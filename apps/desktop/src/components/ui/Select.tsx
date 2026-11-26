@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { afterFrames } from "@/lib/dom/schedule";
+import { useAfterFrames } from "@/lib/react/useFrames";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { ListRow } from "@/components/ui/ListRow";
 import { ChevronDown } from "@/components/icons";
 import { ChoiceCheck } from "@/components/ui/ChoiceCheck";
@@ -39,7 +41,7 @@ export function Select<T extends string>({
   disabled = false,
   size = "md",
   appearance = "field"
-}: SelectProps<T>) {
+}: SelectProps<T>): React.JSX.Element {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -56,18 +58,18 @@ export function Select<T extends string>({
   const select = (v: T) => {
     onChange(v);
     setOpen(false);
-    requestAnimationFrame(() => triggerRef.current?.focus());
+    afterFrames(1, () => triggerRef.current?.focus());
   };
 
-  useEffect(() => {
-    if (!open) return;
-    const id = requestAnimationFrame(() => {
+  useAfterFrames(
+    () => {
       const items = listRef.current?.querySelectorAll<HTMLElement>('[role="option"]');
       if (!items || items.length === 0) return;
       (items[selectedIndex >= 0 ? selectedIndex : 0] ?? items[0])?.focus();
-    });
-    return () => cancelAnimationFrame(id);
-  }, [open, selectedIndex]);
+    },
+    open ? 1 : null,
+    { restartOn: [selectedIndex] }
+  );
 
   const onTriggerKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (

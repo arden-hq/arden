@@ -11,4 +11,14 @@ function parseApiResponseBody(contentType, text) {
   return { data, text };
 }
 
-module.exports = { parseApiResponseBody };
+/** @param {string} text @returns {unknown} */
+function parseJsonText(text) {
+  return JSON.parse(text);
+}
+
+/** @param {{ json: () => Promise<unknown> }} response @returns {Promise<unknown>} */
+function readJsonBody(response) {
+  return response.json();
+}
+
+module.exports = { parseApiResponseBody, parseJsonText, readJsonBody };

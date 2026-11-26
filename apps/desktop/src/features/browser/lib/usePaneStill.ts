@@ -1,9 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useState, type RefObject } from "react";
-import { useOverlapsRect, type OverlayRect } from "@/lib/dom/overlayStack";
+import { useMemo, useState, type RefObject } from "react";
+import { useAfterLayout } from "@/lib/react/observeLayout";
+import { useMirror } from "@/lib/react/useMirror";
+import { useOverlapsRect, type OverlayRect } from "@/lib/dom/overlayFootprint";
 import { setPaneFrozen, SETTLE_MS, STILL_RELEASE_MS } from "./paneFreeze";
 import { refreshStill, useStill } from "./paneStillCache";
 import { useViewportPlacements } from "./viewportRect";
-import { startVisiblePoll } from "@/lib/dom/visiblePoll";
+import { useTimeout } from "@/lib/react/useTimeout";
+import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
+import { useEventListener } from "@/lib/react/useEventListener";
 
 const REFRESH_MS = 4000;
 const SETTLE_CAPTURE_MS = 250;
@@ -17,29 +21,27 @@ const GEOMETRY = new Set(["left", "right", "top", "bottom", "width", "height"]);
  */
 function useBoxGliding(box: RefObject<HTMLElement | null>, mounted: boolean): boolean {
   const [gliding, setGliding] = useState(false);
-  useLayoutEffect(() => {
-    const node = box.current;
-    if (!node || !mounted) return;
-    const running = new Set<string>();
-    const onRun = (event: TransitionEvent) => {
-      if (event.target !== node || !GEOMETRY.has(event.propertyName)) return;
-      running.add(event.propertyName);
-      setGliding(true);
-    };
-    const onEnd = (event: TransitionEvent) => {
-      if (event.target !== node || !running.delete(event.propertyName)) return;
-      if (running.size === 0) setGliding(false);
-    };
-    node.addEventListener("transitionrun", onRun);
-    node.addEventListener("transitionend", onEnd);
-    node.addEventListener("transitioncancel", onEnd);
-    return () => {
-      node.removeEventListener("transitionrun", onRun);
-      node.removeEventListener("transitionend", onEnd);
-      node.removeEventListener("transitioncancel", onEnd);
+  const [running] = useState(() => new Set<string>());
+  const onRun = (event: TransitionEvent) => {
+    if (event.target !== box.current || !GEOMETRY.has(event.propertyName)) return;
+    running.add(event.propertyName);
+    setGliding(true);
+  };
+  const onEnd = (event: TransitionEvent) => {
+    if (event.target !== box.current || !running.delete(event.propertyName)) return;
+    if (running.size === 0) setGliding(false);
+  };
+  const track = { enabled: mounted, beforePaint: true };
+  useEventListener(box, "transitionrun", onRun, track);
+  useEventListener(box, "transitionend", onEnd, track);
+  useEventListener(box, "transitioncancel", onEnd, track);
+  useAfterLayout(
+    () => () => {
+      running.clear();
       setGliding(false);
-    };
-  }, [box, mounted]);
+    },
+    [box, mounted, running]
+  );
   return gliding;
 }
 
@@ -71,34 +73,31 @@ export function usePaneStill({
   const gliding = useBoxGliding(box, tabRef !== null);
   const frozen = !hidden && tabRef !== null && (overlapped || gliding);
 
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     setPaneFrozen(frozen);
     return () => setPaneFrozen(false);
   }, [frozen]);
 
   const latest = useStill(tabRef);
 
-  useEffect(() => {
-    if (tabRef === null || loading) return;
-    const soon = window.setTimeout(() => refreshStill(tabRef), SETTLE_CAPTURE_MS);
-    return () => window.clearTimeout(soon);
-  }, [tabRef, loading, url, hidden]);
-  useEffect(() => {
-    if (tabRef === null || hidden || frozen || frameWidth === undefined) return;
-    const settled = window.setTimeout(() => refreshStill(tabRef), SETTLE_MS);
-    return () => window.clearTimeout(settled);
-  }, [tabRef, hidden, frozen, frameWidth, frameHeight]);
-  useEffect(() => {
-    if (tabRef === null || hidden || frozen) return;
-    return startVisiblePoll({
-      run: () => refreshStill(tabRef),
-      everyMs: REFRESH_MS,
-      runNow: false
-    });
-  }, [tabRef, hidden, frozen]);
-  useEffect(() => {
-    if (frozen && tabRef !== null) refreshStill(tabRef);
-  }, [frozen, tabRef]);
+  const refreshShown = () => {
+    if (tabRef !== null) refreshStill(tabRef);
+  };
+  useTimeout(refreshShown, tabRef === null || loading ? null : SETTLE_CAPTURE_MS, {
+    restartOn: [tabRef, url, hidden]
+  });
+  useTimeout(
+    refreshShown,
+    tabRef === null || hidden || frozen || frameWidth === undefined ? null : SETTLE_MS,
+    { restartOn: [tabRef, frameWidth, frameHeight] }
+  );
+  useVisibilityPoll(refreshShown, tabRef === null || hidden || frozen ? null : REFRESH_MS, {
+    runNow: false,
+    restartOn: [tabRef]
+  });
+  useMirror(frozen ? tabRef : null, (stillRef) => {
+    if (stillRef !== null) refreshStill(stillRef);
+  });
 
   const [holding, setHolding] = useState(false);
   const [wasFrozen, setWasFrozen] = useState(false);
@@ -106,11 +105,7 @@ export function usePaneStill({
     setWasFrozen(frozen);
     if (frozen) setHolding(true);
   }
-  useEffect(() => {
-    if (frozen) return;
-    const timer = window.setTimeout(() => setHolding(false), STILL_RELEASE_MS);
-    return () => window.clearTimeout(timer);
-  }, [frozen]);
+  useTimeout(() => setHolding(false), frozen ? null : STILL_RELEASE_MS);
 
   if (tabRef === null || hidden || !(frozen || holding)) return null;
   return latest ?? null;

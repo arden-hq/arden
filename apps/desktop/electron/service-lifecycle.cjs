@@ -16,7 +16,7 @@ const REASONS = new Set([
  */
 const isServiceReason = (reason) => REASONS.has(/** @type {ServiceReason} */ (reason));
 
-/** @typedef {import("./server-supervisor.cjs").ServerState} ServerState */
+/** @typedef {import("./server-supervisor-config.cjs").ServerState} ServerState */
 const MAX_DETAIL_CHARS = 500;
 
 /**

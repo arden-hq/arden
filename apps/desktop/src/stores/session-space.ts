@@ -24,8 +24,8 @@ export function selectAtSpaceHome(
   return isAtSpaceHome({
     spaceKey,
     currentSessionId,
-    currentSession: sessionById(state.sessions, currentSessionId),
-    conversationSessionId
+    currentSession: sessionById(state.sessions, currentSessionId) ?? null,
+    conversationSessionId: conversationSessionId ?? null
   });
 }
 

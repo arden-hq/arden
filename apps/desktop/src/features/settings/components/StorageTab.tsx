@@ -1,17 +1,14 @@
 import { SettingsRows } from "@/components/layout/SettingsRows";
 import type {
   StorageCategory,
-  StorageCleanupAction,
   StorageCleanupContext,
   StorageCleanupPlan,
   StorageOverview,
   StorageSettings
 } from "@arden-hq/protocol/storage";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { SegmentedMeter } from "@/components/ui/Meter";
-import { useBackfillLine } from "./useBackfillLine";
-
-import { fetchArchivedSessions, refreshSessions } from "@/actions/sessions";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { fetchArchivedSessions } from "@/actions/session-archive";
+import { refreshSessions } from "@/actions/session-roster";
 import {
   executeStorageCleanupApi,
   getStorageOverviewApi,
@@ -21,21 +18,16 @@ import {
   updateStorageSettingsApi
 } from "@/api/storage";
 import { Button } from "@/components/ui/Button";
-import { ConfirmAction } from "@/components/ui/ConfirmAction";
 import { Input } from "@/components/ui/Input";
 import { Slider, SliderSkeleton } from "@/components/ui/Slider";
 import { SwitchControl } from "@/components/ui/SwitchControl";
 import {
-  SettingsDataRow,
   SettingsError,
-  SettingsTable,
   SettingsPageAction,
   SettingsSettingRow,
   SettingsSkeleton,
   SettingsSubRow
 } from "@/features/settings/components/SettingsPage";
-import { ChartKey } from "@/components/ui/charts/ChartSwatch";
-import { seriesColor } from "@/components/ui/charts/series";
 import { useAutosave } from "@/features/settings/lib/useAutosave";
 import { createReadCache } from "@/lib/data/readCache";
 import { userErrorText } from "@/lib/format/userErrorText";
@@ -44,13 +36,12 @@ import { useMutationState } from "@/hooks/useMutationState";
 import { useCachedRead } from "@/hooks/useCachedRead";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
 import { useStore } from "@/stores";
-
-import { StatusMark } from "@/components/ui/StatusMark";
 import { StorageFilesSection } from "./StorageFilesSection";
 import { StorageRetentionSettings } from "./StorageRetentionSettings";
-import { countOf, formatBytes, listWords } from "@arden-hq/std/count";
-import { startVisiblePoll } from "@/lib/dom/visiblePoll";
-import { CardBlock, Stack, Section } from "@/components/layout/Layout";
+import { formatBytes } from "@arden-hq/std/count";
+import { Stack, Section } from "@/components/layout/Layout";
+import { CleanupPlan, SpaceUsed } from "@/features/settings/components/StorageParts";
+import { measuredLine, useNow } from "@/features/settings/lib/storageUsage";
 
 const MAX_SPACE_ISSUE = "Enter at least 0.1 GB, or leave it empty for no limit.";
 
@@ -66,24 +57,7 @@ const MAX_KEPT_CHATS = 1_000;
 
 const storageCache = createReadCache<StorageOverview>();
 
-const goesWith = (action: StorageCleanupAction): string => {
-  const parts = [
-    ...(action.agents > 0 ? [countOf(action.agents, "agent")] : []),
-    ...(action.sideChats > 0 ? [countOf(action.sideChats, "side chat")] : [])
-  ];
-  return parts.length === 0 ? "" : ` with ${listWords(parts)}`;
-};
-
-const actionLine = (action: StorageCleanupAction): string => {
-  switch (action.kind) {
-    case "delete_archived_session":
-      return `Archived chat${goesWith(action)}, ${formatBytes(action.sizeBytes)}`;
-    case "delete_inactive_session":
-      return `Unused chat${goesWith(action)}, ${formatBytes(action.sizeBytes)}`;
-  }
-};
-
-export function StorageTab() {
+export function StorageTab(): React.JSX.Element {
   const openPanel = useStore((state) => state.openPanel);
   const filesSection = useRef<HTMLDivElement>(null);
   const [filesOpen, setFilesOpen] = useState(false);
@@ -452,197 +426,4 @@ export function StorageTab() {
       <StorageFilesSection ref={filesSection} open={filesOpen} onOpenChange={setFilesOpen} />
     </>
   );
-}
-
-function CleanupPlan({
-  plan,
-  busy,
-  cleaning,
-  onCancel,
-  onDelete
-}: {
-  plan: StorageCleanupPlan;
-  busy: boolean;
-  cleaning: boolean;
-  onCancel: () => void;
-  onDelete: () => void;
-}) {
-  const count = plan.actions.length;
-  const chats = `${count} ${count === 1 ? "chat" : "chats"}`;
-  const blockers = plan.blockers.join(" ");
-  return (
-    <>
-      {plan.actions.map((action) => (
-        <SettingsDataRow
-          key={`${action.kind}:${action.resourceId}`}
-          columns="skill"
-          title={action.name}
-          sub={actionLine(action)}
-        />
-      ))}
-      <SettingsSettingRow
-        title=""
-        detail={
-          count === 0
-            ? `Nothing matches your cleanup rules.${blockers ? ` ${blockers}` : ""}`
-            : `These chats match your rules.${blockers ? ` ${blockers}` : ""}`
-        }
-        control={
-          <>
-            <Button variant="quiet" disabled={cleaning} onClick={onCancel}>
-              Cancel
-            </Button>
-            {count > 0 && (
-              <ConfirmAction
-                label={`Delete ${chats} for good`}
-                description="Also removes each chat’s instruction, permission and decision history. This can’t be undone."
-                confirmLabel="Delete chats"
-                triggerVariant="secondary"
-                triggerSize="md"
-                disabled={busy}
-                busy={cleaning}
-                onConfirm={onDelete}
-              >
-                {cleaning ? "Deleting…" : `Delete ${chats}`}
-              </ConfirmAction>
-            )}
-          </>
-        }
-      />
-    </>
-  );
-}
-
-function SpaceUsed({
-  overview,
-  categories,
-  stale,
-  action
-}: {
-  overview: StorageOverview | undefined;
-  categories: ReadonlyArray<StorageCategory>;
-  stale: boolean;
-  action: (id: StorageCategory["id"]) => React.ReactNode;
-}) {
-  const backfill = useBackfillLine();
-  if (overview === undefined) {
-    return (
-      <SettingsRows>
-        <CardBlock kind="summary">
-          <SettingsSkeleton width={90} />
-        </CardBlock>
-        <CardBlock kind="meter">
-          <SegmentedMeter segments={[]} loading />
-        </CardBlock>
-        <SettingsTable>
-          <tbody>
-            {[0, 1, 2, 3].map((index) => (
-              <tr key={index}>
-                <td>
-                  <SettingsSkeleton width={110} />
-                </td>
-                <td>
-                  <SettingsSkeleton width={90} />
-                </td>
-                <td className="settings-num">
-                  <SettingsSkeleton width={48} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </SettingsTable>
-      </SettingsRows>
-    );
-  }
-  const status = overview.status;
-  const total = status.totalBytes;
-  const present = categories.filter((category) => category.totalBytes > 0);
-  const share = (bytes: number): string =>
-    total === 0 ? "0%" : `${Math.round((bytes / total) * 100)}%`;
-  return (
-    <SettingsRows>
-      <CardBlock kind="summary">
-        <span className="settings-space-total">{formatBytes(total)}</span>
-        {backfill !== undefined && (
-          <StatusMark kind="word" live>
-            {backfill}
-          </StatusMark>
-        )}
-        {status.maxBytes !== null && status.overBudgetBytes > 0 && (
-          <StatusMark kind="word" tone="warn">
-            {formatBytes(status.overBudgetBytes)} over your {formatBytes(status.maxBytes)} limit
-          </StatusMark>
-        )}
-      </CardBlock>
-      <CardBlock kind="meter">
-        <SegmentedMeter
-          label="Storage by kind"
-          segments={present.map((category) => ({
-            key: category.id,
-            value: category.totalBytes,
-            color: seriesColor(categories.indexOf(category)),
-            title: `${category.label}, ${formatBytes(category.totalBytes)}`
-          }))}
-        />
-      </CardBlock>
-      <SettingsTable data-stale={stale || undefined}>
-        <thead>
-          <tr>
-            <th>What</th>
-            <th />
-            <th className="settings-num">Size</th>
-            <th className="settings-num">Share</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {categories.map((category, index) => (
-            <tr key={category.id}>
-              <td title={category.description}>
-                <ChartKey color={seriesColor(index)}>{category.label}</ChartKey>
-              </td>
-              <td className="settings-detail">{category.detail}</td>
-              <td className="settings-num">{formatBytes(category.totalBytes)}</td>
-              <td className="settings-num settings-share">{share(category.totalBytes)}</td>
-              <td className="settings-table-action">{action(category.id)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </SettingsTable>
-    </SettingsRows>
-  );
-}
-
-function measuredLine({
-  measuring,
-  checkedAt,
-  now
-}: {
-  measuring: boolean;
-  checkedAt: string | undefined;
-  now: number;
-}): string {
-  if (checkedAt === undefined) return measuring ? "Measuring…" : "";
-  const ago = measuredAgo(checkedAt, now);
-  return measuring ? `Measuring… last measured ${ago}` : `Measured ${ago}`;
-}
-
-function measuredAgo(checkedAt: string, now: number): string {
-  const at = new Date(checkedAt).getTime();
-  if (Number.isNaN(at)) return "just now";
-  const minutes = Math.floor(Math.max(0, now - at) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
-  const days = Math.floor(hours / 24);
-  return `${days} ${days === 1 ? "day" : "days"} ago`;
-}
-
-function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    return startVisiblePoll({ run: () => setNow(Date.now()), everyMs: 30_000, runNow: false });
-  }, []);
-  return now;
 }

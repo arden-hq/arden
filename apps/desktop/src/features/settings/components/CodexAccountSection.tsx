@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/Button";
 import { Section } from "@/components/layout/Layout";
 import { SettingsSettingRow, SettingsSkeleton } from "@/features/settings/components/SettingsPage";
 
-export function CodexAccountSection() {
+export function CodexAccountSection(): React.JSX.Element {
   const { status, busy, changeConnection } = useCodexAccount();
   const state = status?.state;
 

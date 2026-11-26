@@ -8,7 +8,7 @@ export interface VaultKeyApproval {
   readonly kind: "use" | "ask";
   readonly name: string;
   readonly addresses: readonly string[];
-  readonly reason: string | undefined;
+  readonly reason: string | null;
 }
 
 export function readVaultKeyApproval(
@@ -33,7 +33,7 @@ export function readVaultKeyApproval(
     kind: card === "vault_key_use" ? "use" : "ask",
     name,
     addresses,
-    reason: field(APPROVAL_FIELD_LABEL.reason)
+    reason: field(APPROVAL_FIELD_LABEL.reason) ?? null
   };
 }
 

@@ -294,7 +294,24 @@ export const FURNITURE_TRANSITION = { duration: MOTION.sheet, ease: EASE_OUT } a
 export const PEEK_EXIT_TRANSITION = { duration: MOTION.snap, ease: EASE_OUT } as const;
 export const SHEET_EXIT_TRANSITION = { duration: MOTION.snap, ease: EASE_OUT } as const;
 
-export function sheetMotion({ open, reducedMotion }: { open: boolean; reducedMotion: boolean }) {
+export type SheetMotionResult =
+  | { pose: { opacity: number }; transition: { duration: 0.001 } }
+  | {
+      pose: { readonly opacity: 1; readonly y: 0 };
+      transition: { readonly duration: 0.3; readonly ease: readonly [0.31, 0.6, 0.01, 1] };
+    }
+  | {
+      pose: { readonly opacity: 0; readonly y: 28 };
+      transition: { readonly duration: 0.12; readonly ease: readonly [0.22, 1, 0.36, 1] };
+    };
+
+export function sheetMotion({
+  open,
+  reducedMotion
+}: {
+  open: boolean;
+  reducedMotion: boolean;
+}): SheetMotionResult {
   if (reducedMotion)
     return { pose: { opacity: open ? 1 : 0 }, transition: { duration: MOTION.reduced } };
   return open

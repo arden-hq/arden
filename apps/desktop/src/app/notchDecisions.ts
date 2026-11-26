@@ -1,7 +1,7 @@
-import { useEffect } from "react";
 import { notchDecisionsBridge, notchListeningBridge } from "@/lib/desktop/bridge";
 import { tellDecision } from "@/actions/decisions";
 import type { DecisionAttempt, DecisionPhase } from "@/stores/decision-receipts";
+import { useSubscription } from "@/lib/react/useSubscription";
 
 export function applyNotchDecision(value: unknown): void {
   const decision = notchDecision(value);
@@ -9,7 +9,7 @@ export function applyNotchDecision(value: unknown): void {
 }
 
 export function useNotchDecisions(): void {
-  useEffect(() => {
+  useSubscription(() => {
     const stop = notchDecisionsBridge()?.(applyNotchDecision);
     notchListeningBridge()?.();
     return stop;
@@ -37,7 +37,7 @@ function notchDecision(
         kind: "approval",
         runId,
         toolId,
-        ...(askedAt === undefined ? {} : { askedAt })
+        askedAt: askedAt ?? null
       },
       sessionId,
       attempt

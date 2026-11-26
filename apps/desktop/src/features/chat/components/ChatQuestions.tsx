@@ -1,5 +1,5 @@
-import { UI_ROLE } from "@/stores/types";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { UI_ROLE } from "@/stores/message-types";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import type { ChatGroupMark } from "@/domain/chat/chatGroups";
 import { sessionById } from "@/stores/session-sets";
 import { createStore } from "zustand";
@@ -46,6 +46,8 @@ import {
   type ChatLoadFailure,
   type ChatWorkState
 } from "@/features/chat/components/chatQuestionHooks";
+import { useLatest } from "@/lib/react/useLatest";
+import { useMirror } from "@/lib/react/useMirror";
 
 const NO_DRAWN: readonly DrawnQuestion[] = [];
 const NO_PROPOSALS: readonly PlacedProposals[] = [];
@@ -60,13 +62,19 @@ function useAnchoredQuestionIds(): ReadonlySet<string> {
     const ids = new Set<string>();
     for (const id of order) {
       const questionId = display.get(id)?.questionAnswerId;
-      if (questionId !== undefined) ids.add(questionId);
+      if (questionId != null) ids.add(questionId);
     }
     return ids;
   }, [order, display]);
 }
 
-export function ChatQuestions({ sessionId, children }: { sessionId: string; children: ReactNode }) {
+export function ChatQuestions({
+  sessionId,
+  children
+}: {
+  sessionId: string;
+  children: ReactNode;
+}): React.JSX.Element {
   const spaceScope = useStore((state) => {
     const session = sessionById(state.sessions, sessionId);
     return session && isSpaceConversation(session) ? (session.space_id ?? null) : null;
@@ -124,12 +132,9 @@ export function ChatQuestions({ sessionId, children }: { sessionId: string; chil
   if (!questionsLoaded && questionPhase === "ready" && questionsRead && proposalsRead)
     setQuestionsLoaded(true);
   const initialTimelineRead = questionsRead && proposalsRead;
-  const retries = useRef({ questions: retryQuestions, tasks: retry });
-  useLayoutEffect(() => {
-    retries.current = { questions: retryQuestions, tasks: retry };
-  });
-  const retryQuestionsNow = useCallback(() => retries.current.questions(), []);
-  const retryTasksNow = useCallback(() => retries.current.tasks(), []);
+  const retries = useLatest({ questions: retryQuestions, tasks: retry });
+  const retryQuestionsNow = useCallback(() => retries.current.questions(), [retries]);
+  const retryTasksNow = useCallback(() => retries.current.tasks(), [retries]);
   const questionsFailed = questionPhase === "error" && !questionsHeld;
   const tasksFailed = phase === "error" && !tasksHeld;
   const loadFailures = useMemo<readonly ChatLoadFailure[]>(
@@ -176,7 +181,7 @@ export function ChatQuestions({ sessionId, children }: { sessionId: string; chil
     ]
   );
   const [store] = useState(() => createStore<ChatWorkState | null>(() => work));
-  useLayoutEffect(() => store.setState(work, true), [store, work]);
+  useMirror(work, (next) => store.setState(next, true), { restartOn: [store], beforePaint: true });
   return <ChatWork value={store}>{children}</ChatWork>;
 }
 
@@ -199,7 +204,13 @@ export function ChatLanding({
   return null;
 }
 
-export function TurnQuestions({ turnId, userId }: { turnId: string; userId: string | null }) {
+export function TurnQuestions({
+  turnId,
+  userId
+}: {
+  turnId: string;
+  userId: string | null;
+}): React.JSX.Element {
   const asks = useChatWork(
     useShallow((work) => (work === null ? NO_DRAWN : asksUnderTurn(work.drawn, turnId, userId)))
   );
@@ -208,13 +219,16 @@ export function TurnQuestions({ turnId, userId }: { turnId: string; userId: stri
   );
   return (
     <>
-      <AskTimeline asks={asks} after={{ turnId, at: null, until: endedAt }} />
+      <AskTimeline
+        asks={asks}
+        after={{ runId: null, turnId, at: null, until: endedAt, continues: false }}
+      />
       <ChatProposals at={{ kind: "turn", turnKey: turnId }} />
     </>
   );
 }
 
-export function ChatLoadErrors() {
+export function ChatLoadErrors(): React.JSX.Element | null {
   const failures = useChatWork((work) => work?.loadFailures ?? NO_FAILURES);
   if (failures.length === 0) return null;
   return (
@@ -226,7 +240,7 @@ export function ChatLoadErrors() {
   );
 }
 
-export function ChatHeadAsks() {
+export function ChatHeadAsks(): React.JSX.Element | null {
   const asks = useChatWork(
     useShallow((work) => (work === null ? NO_DRAWN : asksAtHead(work.drawn)))
   );
@@ -312,7 +326,7 @@ function AskTimeline({
   );
 }
 
-export function AnsweredAsk({ id }: { id: string }) {
+export function AnsweredAsk({ id }: { id: string }): React.JSX.Element | null {
   const questionId = useStore((state) => {
     const message = state.messages.get(id);
     return message?.role === UI_ROLE.user ? message.questionAnswerId : undefined;
@@ -338,7 +352,7 @@ export function AnsweredAsk({ id }: { id: string }) {
   );
 }
 
-export function ForeignSource({ question }: { question: Question }) {
+export function ForeignSource({ question }: { question: Question }): React.JSX.Element {
   const name = useStore((state) => foreignSourceName(state, question)) || "Another chat";
   const chatRef = useStore((state) => foreignSourceRef(state, question));
   const task = question.context.task;
@@ -354,7 +368,8 @@ function foreignSourceRef(state: State, question: Question): string | undefined 
   return (
     sessionById(state.sessions, origin)?.public_ref ??
     Object.values(state.backgroundAgents.rows).find((agent) => agent.childSessionId === origin)
-      ?.agentRef
+      ?.agentRef ??
+    undefined
   );
 }
 
@@ -378,7 +393,7 @@ function foreignSourceName(state: State, question: Question): string {
   );
 }
 
-export function ChatProposals({ at }: { at: ProposalPlace }) {
+export function ChatProposals({ at }: { at: ProposalPlace }): React.JSX.Element | null {
   const attach = useCallback((node: HTMLDivElement | null) => {
     if (node === null || node.closest(".chat-row") !== null) return;
     return observeChatSurfaceBoundaries(node);

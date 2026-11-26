@@ -1,5 +1,5 @@
 import { DECISION_WORD } from "@arden-hq/protocol/permissions";
-import type { ApprovalState } from "@/stores/types";
+import type { ApprovalState } from "@/stores/activity-types";
 import { approvalControls } from "@/domain/approval/approvalControls";
 import { readSiteSecretApproval } from "@/domain/approval/siteSecretApproval";
 import { readVaultKeyApproval } from "@/domain/approval/vaultKeyApproval";

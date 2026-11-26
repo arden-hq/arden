@@ -1,6 +1,6 @@
+import { oncePerFrame } from "@/lib/dom/schedule";
 import {
   useCallback,
-  useLayoutEffect,
   useRef,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent
@@ -8,6 +8,7 @@ import {
 import { readStored, removeStored, writeStored } from "@/lib/data/storage";
 import { endPaneResize, startPaneResize } from "@/lib/dom/paneResizing";
 import { DEFAULT_PREFS, useStore } from "@/stores";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 
 export interface WidthStore {
   readonly origin: "prefs" | "local";
@@ -111,7 +112,7 @@ export function useDragWidth({
   onKeyEnd: () => void;
   measure: () => { width: number; min: number; max: number };
 } {
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     if (store.origin !== "local") return;
     const restore = (): void => {
       const element = target();
@@ -126,7 +127,6 @@ export function useDragWidth({
     // a microtask still lands before the first paint.
     if (target()) restore();
     else queueMicrotask(restore);
-    // oxlint-disable-next-line react-hooks-js/exhaustive-deps -- restore once per mount; later drags own the var
   }, []);
 
   const maxNow = useCallback(() => (typeof max === "number" ? max : max()), [max]);
@@ -157,20 +157,18 @@ export function useDragWidth({
       document.body.style.userSelect = "none";
       startPaneResize();
       let live = startWidth;
-      let frame = 0;
       const paint = () => {
-        frame = 0;
         element.style.setProperty(cssVar, px(live));
         onWidth?.(live);
       };
+      const frame = oncePerFrame(paint);
       const onMove = (moveEvent: MouseEvent) => {
         const dx = moveEvent.clientX - startX;
         live = clamp(edge === "end" ? startWidth + dx : startWidth - dx, min, maxWidth);
-        if (!frame) frame = requestAnimationFrame(paint);
+        frame.request();
       };
       const end = () => {
-        cancelAnimationFrame(frame);
-        frame = 0;
+        frame.cancel();
         document.body.style.cursor = "";
         document.body.style.userSelect = "";
         endPaneResize();
@@ -208,7 +206,7 @@ export function useDragWidth({
     store.write(unsaved.current);
     unsaved.current = undefined;
   }, [store]);
-  useLayoutEffect(() => onKeyEnd, [onKeyEnd]);
+  useAfterLayout(() => onKeyEnd, [onKeyEnd]);
   const onKeyDown = useCallback(
     (event: ReactKeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;

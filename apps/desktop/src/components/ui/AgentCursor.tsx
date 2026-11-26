@@ -1,6 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { createCursorMotion, cursorTransforms } from "@/lib/motion/cursorMotion";
 import { reduceMotion } from "@/lib/motion/reduceMotion";
+import { useOnMount } from "@/lib/react/useOnMount";
+import { useMirror } from "@/lib/react/useMirror";
 
 export function AgentCursor({
   x,
@@ -12,31 +14,35 @@ export function AgentCursor({
   y: number;
   frame: { width: number; height: number };
   label?: string | null;
-}) {
+}): React.JSX.Element {
   const node = useRef<HTMLSpanElement>(null);
   const glyph = useRef<SVGSVGElement>(null);
   const motion = useRef<ReturnType<typeof createCursorMotion> | null>(null);
   const placed = useRef(false);
 
-  useEffect(() => {
+  useOnMount(() => {
     motion.current = createCursorMotion((state) => {
       const transforms = cursorTransforms(state);
       if (node.current) node.current.style.transform = transforms.node;
       if (glyph.current) glyph.current.style.transform = transforms.glyph;
     }, reduceMotion);
     return () => motion.current?.stop();
-  }, []);
+  });
 
   const { width, height } = frame;
-  useEffect(() => {
-    if (!motion.current || width < 1 || height < 1) return;
-    if (!placed.current) {
-      placed.current = true;
-      motion.current.place({ x, y });
-      return;
-    }
-    motion.current.moveTo({ x, y }, { width, height });
-  }, [x, y, width, height]);
+  useMirror(
+    x,
+    (left) => {
+      if (!motion.current || width < 1 || height < 1) return;
+      if (!placed.current) {
+        placed.current = true;
+        motion.current.place({ x: left, y });
+        return;
+      }
+      motion.current.moveTo({ x: left, y }, { width, height });
+    },
+    { restartOn: [y, width, height] }
+  );
 
   return (
     <span ref={node} className="browser-cursor" aria-hidden>

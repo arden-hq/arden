@@ -22,7 +22,7 @@ export function Palette({
   /** "command": one-line rows; "detailed": rows with a title and a detail line. */
   kind: "command" | "detailed";
   children: ReactNode;
-}) {
+}): React.ReactPortal | null {
   const panelRef = useRef<HTMLDivElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
   const reducedMotion = useReducedMotionConfig() ?? false;

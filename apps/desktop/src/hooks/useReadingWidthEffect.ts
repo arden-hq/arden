@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useMirror } from "@/lib/react/useMirror";
 import { useStore, type ReadingWidth } from "@/stores";
 
 export const READING_WIDTHS: {
@@ -17,11 +17,11 @@ export const READING_WIDTHS: {
 export function useReadingWidthEffect(): void {
   const readingWidth = useStore((s) => s.prefs.readingWidth);
 
-  useEffect(() => {
-    const rung = READING_WIDTHS.find((w) => w.id === readingWidth) ?? READING_WIDTHS[1];
+  useMirror(readingWidth, (width) => {
+    const rung = READING_WIDTHS.find((w) => w.id === width) ?? READING_WIDTHS[1];
     if (rung === undefined) return;
     const root = document.documentElement;
     root.style.setProperty("--reading-width", rung.measure);
     root.style.setProperty("--chat-text-width", rung.textMeasure);
-  }, [readingWidth]);
+  });
 }

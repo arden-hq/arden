@@ -17,7 +17,7 @@ export function RemoteImage({
   readonly src: string;
   readonly alt: string;
   readonly trustable?: boolean;
-}) {
+}): React.JSX.Element | null {
   const host = remoteImageHost(src);
   const waiting = useWaitingRemoteImages(host === undefined ? [] : [{ src, host }]);
   if (host === undefined) return null;
@@ -34,7 +34,7 @@ export function RemoteImageCard({
 }: {
   readonly images: readonly RemoteImageSource[];
   readonly trustable?: boolean;
-}) {
+}): React.JSX.Element {
   const hosts = [...new Set(images.map((image) => image.host))];
   const host = hosts.length === 1 ? hosts[0] : undefined;
   const srcs = images.map((image) => image.src);

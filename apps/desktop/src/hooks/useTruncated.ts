@@ -1,19 +1,27 @@
-import { useCallback, useLayoutEffect, useState, type ReactNode, type RefCallback } from "react";
+import { useCallback, useState, type ReactNode, type RefCallback } from "react";
+import { useResizeObserver } from "@/lib/react/observeLayout";
 
 export function useTruncated<T extends HTMLElement>(text: string): [RefCallback<T>, boolean] {
   const [element, setElement] = useState<T | null>(null);
   const [truncated, setTruncated] = useState(false);
-  useLayoutEffect(() => {
-    if (element === null) return;
-    const read = () => setTruncated(element.scrollWidth > element.clientWidth);
-    read();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(read);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [element, text]);
+  useResizeObserver(
+    () => [element],
+    () => {
+      if (element !== null) setTruncated(element.scrollWidth > element.clientWidth);
+    },
+    [element, text],
+    { beforePaint: true, immediate: true }
+  );
   const ref = useCallback((node: T | null) => setElement(node), []);
   return [ref, truncated];
+}
+
+function truncatedBox(node: Element): boolean {
+  return (
+    node instanceof HTMLElement &&
+    node.scrollWidth > node.clientWidth &&
+    getComputedStyle(node).textOverflow === "ellipsis"
+  );
 }
 
 export function useTruncatedWithin<T extends HTMLElement>(
@@ -21,22 +29,16 @@ export function useTruncatedWithin<T extends HTMLElement>(
 ): [RefCallback<T>, string | null] {
   const [element, setElement] = useState<T | null>(null);
   const [whole, setWhole] = useState<string | null>(null);
-  useLayoutEffect(() => {
-    if (element === null) return;
-    const cut = (node: Element) =>
-      node instanceof HTMLElement &&
-      node.scrollWidth > node.clientWidth &&
-      getComputedStyle(node).textOverflow === "ellipsis";
-    const read = () => {
-      const found = cut(element) || [...element.querySelectorAll("*")].some(cut);
+  useResizeObserver(
+    () => [element],
+    () => {
+      if (element === null) return;
+      const found = truncatedBox(element) || [...element.querySelectorAll("*")].some(truncatedBox);
       setWhole(found ? (element.textContent ?? "") : null);
-    };
-    read();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(read);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [element, text]);
+    },
+    [element, text],
+    { beforePaint: true, immediate: true }
+  );
   const ref = useCallback((node: T | null) => setElement(node), []);
   return [ref, whole];
 }

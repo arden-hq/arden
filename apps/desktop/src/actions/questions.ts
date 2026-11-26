@@ -24,7 +24,8 @@ export async function resolveQuestion(
     const itemId = question.context.task?.item_id;
     await refreshQuestions({
       session_id: question.session_id,
-      ...(itemId === undefined ? {} : { item_id: itemId })
+      item_id: itemId ?? null,
+      space_ids: null
     });
     throw error;
   } finally {

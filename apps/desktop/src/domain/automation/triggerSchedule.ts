@@ -19,15 +19,29 @@ import type {
 import { daysPhrase, everyPhrase, intervalOf } from "@/domain/automation/cadence";
 
 type ComparisonInput = Extract<AutomationConditionInput, { kind: "compare" }>;
+export type ConditionOperand =
+  | { readonly given: false }
+  | { readonly given: true; readonly value: JsonValue };
+
 export type ConditionRow = Omit<ComparisonInput, "value"> & {
-  readonly value?: JsonValue | undefined;
+  readonly operand: ConditionOperand;
 };
+
+const NO_OPERAND: ConditionOperand = { given: false };
+
+export const givenOperand = (value: JsonValue): ConditionOperand => ({ given: true, value });
+
+export const shownOperand = (operand: ConditionOperand): JsonValue =>
+  operand.given ? operand.value : null;
+
+const operandOf = (value: JsonValue | undefined): ConditionOperand =>
+  value === undefined ? NO_OPERAND : givenOperand(value);
 
 type ScheduleKind = "at" | "every" | "event" | "idle" | "count";
 const DEFAULT_EVENT_TYPE: AutomationEventType = "wiki.changed";
 
 export interface Schedule {
-  id: string | undefined;
+  id: string | null;
   kind: ScheduleKind;
   at: string;
   on: string;
@@ -37,9 +51,9 @@ export interface Schedule {
   end: string;
   event: AutomationEventType;
   lead: string;
-  mcpEvent: McpEventSelector | undefined;
+  mcpEvent: McpEventSelector | null;
   conditions: ConditionRow[];
-  nestedCondition: AutomationCondition | undefined;
+  nestedCondition: AutomationCondition | null;
   runOnlyIf: string;
   idleMinutes: string;
   everyN: string;
@@ -47,7 +61,7 @@ export interface Schedule {
 }
 
 export const DEFAULT_SCHEDULE: Schedule = {
-  id: undefined,
+  id: null,
   kind: "at",
   at: "09:00",
   on: "",
@@ -57,9 +71,9 @@ export const DEFAULT_SCHEDULE: Schedule = {
   end: "",
   event: DEFAULT_EVENT_TYPE,
   lead: "",
-  mcpEvent: undefined,
+  mcpEvent: null,
   conditions: [],
-  nestedCondition: undefined,
+  nestedCondition: null,
   runOnlyIf: "",
   idleMinutes: "10",
   everyN: "10",
@@ -70,30 +84,35 @@ function conditionToForm(
   input: AutomationCondition | AutomationConditionInput | null | undefined
 ): Pick<Schedule, "conditions" | "nestedCondition"> {
   if (input === null || input === undefined) {
-    return { conditions: [], nestedCondition: undefined };
+    return { conditions: [], nestedCondition: null };
   }
   const condition = normalizeCondition(input);
   if (condition.kind === "compare") {
-    return { conditions: [{ ...condition }], nestedCondition: undefined };
+    return { conditions: [conditionRow(condition)], nestedCondition: null };
   }
   if (condition.kind === "and" && condition.conditions.every(isComparison)) {
     return {
-      conditions: condition.conditions.map((entry) => ({ ...entry })),
-      nestedCondition: undefined
+      conditions: condition.conditions.map(conditionRow),
+      nestedCondition: null
     };
   }
   return { conditions: [], nestedCondition: condition };
 }
 
+function conditionRow(entry: ComparisonInput): ConditionRow {
+  const { value, ...rest } = entry;
+  return { ...rest, operand: operandOf(value) };
+}
+
 function conditionFromForm(schedule: Schedule): AutomationConditionInput | undefined {
-  if (schedule.nestedCondition !== undefined) return normalizeCondition(schedule.nestedCondition);
+  if (schedule.nestedCondition !== null) return normalizeCondition(schedule.nestedCondition);
   const conditions = schedule.conditions.filter((row) => row.field.trim() && row.op);
   if (conditions.length === 0) return undefined;
   const normalized = conditions.map((row): ComparisonInput => ({
     kind: "compare",
     field: row.field,
     op: row.op,
-    ...(row.value === undefined ? {} : { value: row.value })
+    ...(row.operand.given ? { value: row.operand.value } : {})
   }));
   return normalized.length === 1 ? normalized[0] : { kind: "and", conditions: normalized };
 }
@@ -127,7 +146,7 @@ function isComparison(
 }
 
 export function scheduleFromTrigger(t: AutomationTrigger | AutomationTriggerInput): Schedule {
-  const base = { ...DEFAULT_SCHEDULE, id: t.id };
+  const base = { ...DEFAULT_SCHEDULE, id: t.id ?? null };
   if (t.type === "time" && t.every) {
     return {
       ...base,
@@ -149,7 +168,7 @@ export function scheduleFromTrigger(t: AutomationTrigger | AutomationTriggerInpu
       lead: t.lead_minutes === undefined ? "" : String(t.lead_minutes),
       mcpEvent:
         t.mcp_event === undefined || t.mcp_event === null
-          ? undefined
+          ? null
           : {
               server: t.mcp_event.server,
               event: t.mcp_event.event,
@@ -173,7 +192,7 @@ export function scheduleFromTrigger(t: AutomationTrigger | AutomationTriggerInpu
 }
 
 export function triggerFromSchedule(s: Schedule): AutomationTriggerInput {
-  return s.id === undefined ? triggerInput(s) : { ...triggerInput(s), id: s.id };
+  return s.id === null ? triggerInput(s) : { ...triggerInput(s), id: s.id };
 }
 
 function triggerInput(s: Schedule): AutomationTriggerInput {
@@ -193,7 +212,7 @@ function triggerInput(s: Schedule): AutomationTriggerInput {
       ...(s.event === "event_approaching" && leadMinutes !== undefined
         ? { lead_minutes: leadMinutes }
         : {}),
-      ...(s.event === "mcp.event" && s.mcpEvent !== undefined ? { mcp_event: s.mcpEvent } : {}),
+      ...(s.event === "mcp.event" && s.mcpEvent !== null ? { mcp_event: s.mcpEvent } : {}),
       ...(kept === undefined ? {} : { condition: kept }),
       ...(sentence === undefined ? {} : { run_only_if: sentence })
     };
@@ -257,7 +276,7 @@ function eventPhrase(s: Schedule): string {
     const lead = s.lead.trim();
     return lead ? `${lead} minutes before a calendar event` : "Before a calendar event";
   }
-  if (s.event === "mcp.event" && s.mcpEvent !== undefined) {
+  if (s.event === "mcp.event" && s.mcpEvent !== null) {
     return `${s.mcpEvent.server}: ${appEventLabel(s.mcpEvent.event)}`;
   }
   return AUTOMATION_EVENTS[s.event].label;

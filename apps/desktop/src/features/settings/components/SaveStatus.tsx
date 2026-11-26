@@ -26,7 +26,7 @@ export function SaveStatus({
   busy: boolean;
   saved: boolean;
   className?: string;
-}) {
+}): React.JSX.Element {
   const settledState = saved ? "saved" : "idle";
   const state = busy ? "saving" : settledState;
   const CELL = "col-start-1 row-start-1 inline-flex items-center gap-1 whitespace-nowrap";

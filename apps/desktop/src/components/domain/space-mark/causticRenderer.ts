@@ -1,3 +1,4 @@
+import { after, afterFrames, type Cancel } from "@/lib/dom/schedule";
 import type { SpaceMarkLook, SpaceMarkMedium } from "@arden-hq/protocol/spaces";
 import type { MarkCues, MarkFrame, MarkWorkerRequest } from "./causticFrames";
 import { lensTerms, MEDIUM_SLOT, type LensTerms } from "./spaceLook";
@@ -123,8 +124,7 @@ let worker: Worker | "failed" | undefined;
 let inFlight = false;
 let nextId = 0;
 const canvasIds = new WeakMap<HTMLCanvasElement, number>();
-let wakeTimer = 0;
-let frame = 0;
+let wake: Cancel | undefined;
 let last = 0;
 let cadenceMs = 1000 / TRANSITION_FPS;
 interface Observers {
@@ -295,8 +295,7 @@ function frameMs(steady: boolean): number {
 
 function start(): void {
   if (
-    frame !== 0 ||
-    wakeTimer !== 0 ||
+    wake !== undefined ||
     inFlight ||
     worker === "failed" ||
     entries.size === 0 ||
@@ -304,17 +303,14 @@ function start(): void {
   )
     return;
   const wait = Math.max(0, cadenceMs - (performance.now() - last) - VSYNC_SLACK_MS);
-  wakeTimer = window.setTimeout(() => {
-    wakeTimer = 0;
-    frame = requestAnimationFrame(tick);
-  }, wait);
+  wake = after(wait, () => {
+    wake = afterFrames(1, tick);
+  });
 }
 
 function stop(): void {
-  if (frame !== 0) cancelAnimationFrame(frame);
-  frame = 0;
-  window.clearTimeout(wakeTimer);
-  wakeTimer = 0;
+  wake?.();
+  wake = undefined;
 }
 
 function workerOf(): Worker | undefined {
@@ -338,7 +334,7 @@ function workerOf(): Worker | undefined {
 }
 
 function tick(now: number): void {
-  frame = 0;
+  wake = undefined;
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
   const worker = workerOf();

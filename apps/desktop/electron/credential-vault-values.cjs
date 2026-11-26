@@ -1,3 +1,5 @@
+const { parseJsonText } = require("./unknown.cjs");
+
 const MAX_JSON_DEPTH = 16;
 const MAX_JSON_NODES = 10_000;
 const MAX_JSON_STRING = 65_536;
@@ -41,7 +43,7 @@ function validateJson(value, budget, depth, fail) {
 /** @param {unknown} value @param {() => Error} fail @returns {unknown} */
 function cloneJson(value, fail) {
   try {
-    return JSON.parse(JSON.stringify(value));
+    return parseJsonText(JSON.stringify(value));
   } catch {
     throw fail();
   }

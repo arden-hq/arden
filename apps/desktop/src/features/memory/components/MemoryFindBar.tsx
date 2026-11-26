@@ -1,9 +1,15 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { afterFrames } from "@/lib/dom/schedule";
+import { useCallback, useRef, useState, type RefObject } from "react";
 import { useShortcut } from "@/lib/shell/shortcutLayer";
 import { FindBar } from "@/components/ui/FindBar";
 import { clearFindRanges, collectFindRanges, paintFindRanges } from "@/lib/dom/findHighlights";
+import { useOnMount } from "@/lib/react/useOnMount";
 
-export function MemoryFindBar({ scrollerRef }: { scrollerRef: RefObject<HTMLElement | null> }) {
+export function MemoryFindBar({
+  scrollerRef
+}: {
+  scrollerRef: RefObject<HTMLElement | null>;
+}): React.JSX.Element | null {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -37,12 +43,12 @@ export function MemoryFindBar({ scrollerRef }: { scrollerRef: RefObject<HTMLElem
     clearFindRanges();
   }, []);
 
-  useEffect(() => () => clearFindRanges(), []);
+  useOnMount(() => () => clearFindRanges());
 
   useShortcut("findInMemory", (event) => {
     event.preventDefault();
     setOpen(true);
-    requestAnimationFrame(() => inputRef.current?.select());
+    afterFrames(1, () => inputRef.current?.select());
     return true;
   });
 

@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutationState } from "@/hooks/useMutationState";
 import { codexBridge } from "@/lib/desktop/bridge";
 import { fetchServerConfig } from "@/actions/server";
+import { useSubscription } from "@/lib/react/useSubscription";
 
 const CONNECT_FAILED: CodexAuthStatus = {
   state: "disconnected",
@@ -21,7 +22,7 @@ export function useCodexAccount(): CodexAccount {
   const [status, setStatus] = useState<CodexAuthStatus | null>(null);
   const mutation = useMutationState();
 
-  useEffect(() => {
+  useSubscription(() => {
     let disposed = false;
     const unsubscribe = bridge.onStatus((next) => {
       if (!disposed) setStatus(next);

@@ -6,7 +6,11 @@ import { useCodeHighlighter } from "@/hooks/useCodeHighlighter";
 import type { FileChangeApproval } from "@/domain/approval/approvalFileChange";
 import { Stack } from "@/components/layout/Layout";
 
-export function ApprovalFileChangeDetails({ change }: { change: FileChangeApproval }) {
+export function ApprovalFileChangeDetails({
+  change
+}: {
+  change: FileChangeApproval;
+}): React.JSX.Element {
   return (
     <div className="grid gap-2.5" data-approval-file-change>
       <ApprovalMetaLine where={change.directory} what={change.meta} />

@@ -7,7 +7,7 @@ import {
   type ImageGroupHandle
 } from "@/components/ui/imageGroupMember";
 
-export function ImageGroup({ children }: { readonly children: ReactNode }) {
+export function ImageGroup({ children }: { readonly children: ReactNode }): React.ReactNode {
   if (use(ImageGroupContext) !== null) return children;
   return <OwnImageGroup>{children}</OwnImageGroup>;
 }

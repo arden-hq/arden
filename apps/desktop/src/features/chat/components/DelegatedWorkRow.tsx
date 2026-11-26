@@ -21,7 +21,10 @@ export function DelegatedWorkRow({
     live: {
       control: status === undefined || status === "running" ? { kind: "none" } : { kind: status },
       work: "tool",
-      reading: false
+      reading: false,
+      call: null,
+      thinking: false,
+      answering: false
     }
   });
   // Only this chat's own row opens its newest turn's steps; the helper chat peek shows another session.

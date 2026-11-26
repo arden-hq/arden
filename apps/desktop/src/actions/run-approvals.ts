@@ -73,10 +73,15 @@ export async function openRunApprovalAt(
   if (getState().currentSessionId !== displaySessionId) {
     throw new Error("Couldn’t open the approval’s Chat.");
   }
-  const call = { kind: "approval", runId: target.run_id, toolId: target.tool_call_id } as const;
+  const call = {
+    kind: "approval",
+    runId: target.run_id,
+    toolId: target.tool_call_id,
+    askedAt: null
+  } as const;
   const fresh = await freshRead(target.session_id, [call]);
   if (fresh === undefined) throw new Error("The Chat changed while opening this approval.");
-  const asksHere = (card: { readonly runId?: string | undefined; readonly toolId: string }) =>
+  const asksHere = (card: { readonly runId: string | null; readonly toolId: string }) =>
     card.runId === target.run_id && card.toolId === target.tool_call_id;
   const shown = getState();
   if (shown.pendingApprovals.some(asksHere)) {
@@ -156,7 +161,7 @@ async function freshRead(
 ): Promise<FreshRead | undefined> {
   const read = crypto.randomUUID();
   const projection = getState().currentSessionId;
-  getState().startRead({ read, projection: projection ?? undefined, calls });
+  getState().startRead({ read, projection, calls });
   try {
     const { runtime } = await getChatHistoryApi({ sessionId, limit: 1 });
     const fresh =

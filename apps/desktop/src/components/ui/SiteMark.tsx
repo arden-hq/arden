@@ -10,7 +10,7 @@ export function SiteMark({
   url: string;
   favicon: string | null;
   agent?: boolean;
-}) {
+}): React.JSX.Element {
   const mark = <SiteGlyph url={url} favicon={favicon} />;
   if (!agent) return mark;
   return (

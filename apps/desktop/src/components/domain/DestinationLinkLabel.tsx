@@ -1,7 +1,13 @@
 import { use, type ReactNode } from "react";
 import { LinkGlyphContext } from "@/lib/markdown/proseLinkContext";
 
-export function DestinationLinkLabel({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+export function DestinationLinkLabel({
+  icon,
+  children
+}: {
+  icon: ReactNode;
+  children: ReactNode;
+}): React.JSX.Element {
   const showGlyph = use(LinkGlyphContext);
   if (!showGlyph) return <>{children}</>;
   const parts: readonly ReactNode[] = Array.isArray(children) ? children : [children];

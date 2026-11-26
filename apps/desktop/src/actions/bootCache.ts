@@ -2,6 +2,7 @@ import { spaceDecoders } from "@arden-hq/protocol/spaces";
 import { sessionDecoders } from "@arden-hq/protocol/sessions";
 import { SESSION_FIRST_PAGE_SIZE } from "@/api/sessions";
 import { readStored, writeStored } from "@/lib/data/storage";
+import { after, type Cancel } from "@/lib/dom/schedule";
 import { getState, useStore } from "@/stores";
 
 const KEYS = {
@@ -19,22 +20,22 @@ export function paintBootCache(): void {
 }
 
 export function persistBootCache(): () => void {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancelWrite: Cancel | undefined;
   const unsubscribe = useStore.subscribe((next, previous) => {
     if (next.sessions === previous.sessions && next.spaces.overview === previous.spaces.overview)
       return;
-    clearTimeout(timer);
-    timer = setTimeout(() => {
+    cancelWrite?.();
+    cancelWrite = after(WRITE_DELAY_MS, () => {
       const state = getState();
       write(KEYS.sessions, {
         sessions: state.sessions.slice(0, SESSION_FIRST_PAGE_SIZE),
         next_cursor: null
       });
       if (state.spaces.overview) write(KEYS.overview, state.spaces.overview);
-    }, WRITE_DELAY_MS);
+    });
   });
   return () => {
-    clearTimeout(timer);
+    cancelWrite?.();
     unsubscribe();
   };
 }

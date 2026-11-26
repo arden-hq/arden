@@ -1,4 +1,4 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import "@/components/layout/transcript.css";
 import { memo, useState } from "react";
 import clsx from "clsx";
@@ -75,12 +75,12 @@ export const ErrorMessage = memo(function ErrorMessage({ id }: { id: string }) {
         className="board-error-message__card chat-card bg-bad-soft border border-bad-line text-bad text-base leading-[var(--leading-body)] whitespace-pre-wrap break-words"
       >
         {message.content}
-        {detail === undefined && retry && (
+        {detail === null && retry && (
           <div className="board-error-message__actions" data-line="">
             {retry}
           </div>
         )}
-        {detail !== undefined && (
+        {detail !== null && (
           <>
             <div className="board-error-message__actions" data-line="">
               {retry}

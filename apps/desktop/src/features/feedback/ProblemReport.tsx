@@ -2,7 +2,7 @@ import { attempt } from "@arden-hq/std/attempt";
 import { useMutationState } from "@/hooks/useMutationState";
 import { Spinner } from "@/components/ui/Spinner";
 import { ICON } from "@/lib/theme/icons";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import { Dialog } from "@/components/ui/Dialog";
 import { feedbackBridge, serviceBridge } from "@/lib/desktop/bridge";
@@ -29,6 +29,8 @@ import { ProblemReportLayout } from "@/components/layout/ProblemReportLayout";
 import { InlineError } from "@/components/ui/InlineError";
 import { cutText } from "@arden-hq/std/text";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useSubscription } from "@/lib/react/useSubscription";
 
 type Phase = "closed" | "capturing" | "form" | "sending" | "sent" | "queued";
 type Item = "what" | "app" | "log" | "screenshot";
@@ -93,17 +95,12 @@ export function ProblemReport(): React.JSX.Element | null {
     [bridge, setError]
   );
 
-  useEffect(() => {
-    const listener = (): void => void open();
-    const windowListener = (event: Event): void =>
-      void open(event instanceof CustomEvent ? reportedProblem(event.detail) : undefined);
-    window.addEventListener(PROBLEM_REPORT_EVENT, windowListener);
-    const stopTray = serviceBridge().onReportProblem(listener);
-    return () => {
-      window.removeEventListener(PROBLEM_REPORT_EVENT, windowListener);
-      stopTray();
-    };
-  }, [open]);
+  useEventListener(
+    window,
+    PROBLEM_REPORT_EVENT,
+    (event) => void open(event instanceof CustomEvent ? reportedProblem(event.detail) : undefined)
+  );
+  useSubscription(() => serviceBridge().onReportProblem(() => void open()), [open]);
 
   if (!bridge) return null;
   const view = shown ? phase : lastShown;

@@ -2,6 +2,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { parseJsonText } = require("./api-response.cjs");
 
 /** Chromium draws 25%–500%; past these levels Arden's chrome stops fitting. */
 const MIN_LEVEL = -3;
@@ -15,7 +16,7 @@ const isZoomLevel = (value) =>
 function readLevel(file) {
   try {
     /** @type {unknown} */
-    const stored = JSON.parse(fs.readFileSync(file, "utf8"));
+    const stored = parseJsonText(fs.readFileSync(file, "utf8"));
     const level =
       typeof stored === "object" && stored !== null ? Reflect.get(stored, "level") : undefined;
     return isZoomLevel(level) ? level : 0;

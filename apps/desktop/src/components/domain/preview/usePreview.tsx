@@ -1,12 +1,4 @@
-import {
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type FocusEvent,
-  type ReactNode
-} from "react";
+import { useId, useMemo, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { PreviewCard, type PreviewCitation, type PreviewPhase } from "./PreviewCard";
 import { cachedPreview, loadPreview, PreviewMissing, type PreviewResult } from "./previewSources";
@@ -14,6 +6,8 @@ import { opensBeforeRead, type PreviewKind, type PreviewTarget } from "./preview
 import { useHoverPeek } from "./useHoverPeek";
 import { useTruncatedWithin } from "@/hooks/useTruncated";
 import { useMergedRef } from "@/hooks/useMergedRef";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useMirror } from "@/lib/react/useMirror";
 import "./preview.css";
 
 interface PreviewOptions {
@@ -75,17 +69,21 @@ export function usePreview(target: PreviewTarget | undefined, options: PreviewOp
   const labelHint = options.revealTruncatedLabel === true && wholeLabel !== null;
   const open = hover.open && (previewable || labelHint);
   const nothing = hover.open && phase.kind === "none" && !labelHint;
-  useEffect(() => {
-    if (nothing) hover.dismiss();
-  }, [nothing, hover]);
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
+  useMirror(
+    nothing,
+    (empty) => {
+      if (empty) hover.dismiss();
+    },
+    { restartOn: [hover] }
+  );
+  useEventListener(
+    document,
+    "keydown",
+    (event) => {
       if (event.key === "Escape") hover.close();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open, hover]);
+    },
+    { enabled: open }
+  );
   if (target === undefined && !options.revealTruncatedLabel)
     return { triggerProps: {}, card: null };
   if (target === undefined && !labelHint) return { triggerProps: { ref: triggerRef }, card: null };

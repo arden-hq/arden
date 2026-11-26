@@ -1,4 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { useTimeout } from "@/lib/react/useTimeout";
 import { selectSettledSession } from "@/stores/session-sets";
 import clsx from "clsx";
 import { useStore } from "@/stores";
@@ -16,19 +18,19 @@ export function SpaceRoom({
 }: {
   spaceKey: string;
   renderChat: (input: { headerTitle?: string; hostStatus?: ReactNode }) => ReactNode;
-}) {
+}): React.JSX.Element {
   const detail = useStore((s) => s.spaces.detailByKey[spaceKey]);
   const phase = useStore((s) => s.spaces.detailPhaseByKey[spaceKey] ?? "idle");
   const currentSessionId = useStore((s) => s.currentSessionId);
   const currentSessionSpaceKey = useStore((s) => selectSessionSpaceKey(s, s.currentSessionId));
   const currentSession = useStore((s) =>
-    s.currentSessionId === null ? undefined : selectSettledSession(s)
+    s.currentSessionId === null ? null : (selectSettledSession(s) ?? null)
   );
   const atHome = isAtSpaceHome({
     spaceKey,
     currentSessionId,
     currentSession,
-    conversationSessionId: detail?.conversation_session_id
+    conversationSessionId: detail?.conversation_session_id ?? null
   });
   const spaceSessionReady =
     currentSessionId !== null && (currentSessionSpaceKey === spaceKey || atHome);
@@ -37,15 +39,11 @@ export function SpaceRoom({
 
   const readyChanged = useDepsChanged([phase === "ready"]);
   if (readyChanged) setFailedRefreshSpace(undefined);
-  useEffect(() => {
-    if (phase !== "error" || !detail) return;
-    const timer = window.setTimeout(() => setFailedRefreshSpace(spaceKey), 1_000);
-    return () => window.clearTimeout(timer);
-  }, [spaceKey, detail, phase]);
+  useTimeout(() => setFailedRefreshSpace(spaceKey), phase === "error" && detail ? 1_000 : null, {
+    restartOn: [spaceKey, detail]
+  });
 
-  useEffect(() => {
-    void fetchSpaceDetail(spaceKey);
-  }, [spaceKey]);
+  useAsyncWork(() => fetchSpaceDetail(spaceKey), [spaceKey]);
 
   if (!spaceSessionReady) {
     return <SpaceLoadState spaceKey={spaceKey} failed={detailFailed} frame="page" />;

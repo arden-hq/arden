@@ -4,7 +4,7 @@ import { navigateToSession } from "@/actions/navigation";
 import { forkClockTime, forkedParentName } from "@/features/chat/lib/fork";
 import { Badge } from "@/components/ui/Badge";
 
-export function ForkedFromRow() {
+export function ForkedFromRow(): React.JSX.Element | null {
   const session = useStore((s) => selectSettledSession(s));
   const sessions = useStore((s) => s.sessions);
   const fork = session?.fork;

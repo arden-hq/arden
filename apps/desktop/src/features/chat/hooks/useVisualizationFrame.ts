@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useCallback, useRef, useState } from "react";
 import { hostContext, hostTheme } from "@/features/chat/lib/srcdoc";
 import { useLatest } from "@/lib/react/useLatest";
+import { useMutationObserver } from "@/lib/react/observeLayout";
+import { useMirror } from "@/lib/react/useMirror";
 
 export const VISUALIZATION_FRAME_SRC = "visualization-frame.html";
 
@@ -26,13 +29,20 @@ interface BridgeMessage {
   };
 }
 
+export type UseVisualizationFrameResult = {
+  frame: React.RefObject<HTMLIFrameElement | null>;
+  height: number | null;
+  initialize: () => void;
+  post: (method: string, params: unknown) => void;
+};
+
 export function useVisualizationFrame({
   srcdoc,
   onEvent
 }: {
   readonly srcdoc: string;
   readonly onEvent: (event: FrameEvent) => void;
-}) {
+}): UseVisualizationFrameResult {
   const frame = useRef<HTMLIFrameElement>(null);
   const loaded = useRef<HTMLIFrameElement | null>(null);
   const [height, setHeight] = useState<number | null>(null);
@@ -55,13 +65,18 @@ export function useVisualizationFrame({
     frame.current?.contentWindow?.postMessage({ jsonrpc: "2.0", method, params }, "*");
   }, []);
 
-  useEffect(() => {
-    if (loaded.current !== null && loaded.current === frame.current) initialize();
-  }, [srcdoc, initialize]);
+  useMirror(
+    srcdoc,
+    () => {
+      if (loaded.current !== null && loaded.current === frame.current) initialize();
+    },
+    { restartOn: [initialize] }
+  );
 
-  useEffect(() => {
-    if (!ready) return;
-    const onMessage = (event: MessageEvent) => {
+  useEventListener(
+    window,
+    "message",
+    (event) => {
       if (event.source !== frame.current?.contentWindow) return;
       const message = event.data as BridgeMessage | null;
       if (message?.jsonrpc !== "2.0") return;
@@ -99,24 +114,24 @@ export function useVisualizationFrame({
         case "ui/spec-drawn":
           report({ kind: "drawn" });
       }
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  }, [ready, onEventRef]);
+    },
+    { enabled: ready }
+  );
 
-  useEffect(() => {
-    if (!ready) return;
-    const root = document.documentElement;
-    const observer = new MutationObserver(() => {
+  useMutationObserver(
+    () => [document.documentElement],
+    () => {
+      const root = document.documentElement;
       if (frame.current) frame.current.style.colorScheme = hostTheme(root);
       post("ui/host-context-changed", hostContext(root, MAX_HEIGHT));
-    });
-    observer.observe(root, {
+    },
+    {
       attributes: true,
       attributeFilter: ["class", "data-theme", "data-accent", "data-reduce-motion"]
-    });
-    return () => observer.disconnect();
-  }, [ready, post]);
+    },
+    [post],
+    { enabled: ready }
+  );
 
   return { frame, height, initialize, post };
 }

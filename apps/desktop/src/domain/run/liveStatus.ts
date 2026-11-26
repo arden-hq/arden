@@ -5,8 +5,7 @@ import { activityItemStatus } from "@/domain/activity/agent";
 export interface LiveReadout {
   readonly step: string;
   readonly text: string;
-  readonly callId?: string | undefined;
-  readonly target?: string | undefined;
+  readonly callId: string | null;
   readonly work: RunWork;
   readonly waiting: boolean;
   readonly title: string | null;
@@ -22,12 +21,20 @@ export type PrimaryRunControl =
   | { readonly kind: "waiting" };
 
 export interface ForegroundRunControlInput {
-  readonly approvalPending?: boolean;
-  readonly compacting?: boolean;
-  readonly connectionLabel?: string | null;
-  readonly serverStatus?: string | null;
-  readonly stopping?: boolean;
+  readonly approvalPending: boolean;
+  readonly compacting: boolean;
+  readonly connectionLabel: string | null;
+  readonly serverStatus: string | null;
+  readonly stopping: boolean;
 }
+
+export const NO_CONTROL_SIGNALS: ForegroundRunControlInput = {
+  approvalPending: false,
+  compacting: false,
+  connectionLabel: null,
+  serverStatus: null,
+  stopping: false
+};
 
 export function foregroundRunControl(input: ForegroundRunControlInput): PrimaryRunControl {
   if (input.serverStatus) return { kind: "server", text: input.serverStatus };
@@ -38,16 +45,21 @@ export function foregroundRunControl(input: ForegroundRunControlInput): PrimaryR
   return { kind: "none" };
 }
 
-export function primaryRunActivity(input: {
+export const compactingControl = (compacting: boolean): PrimaryRunControl =>
+  foregroundRunControl({ ...NO_CONTROL_SIGNALS, compacting });
+
+export interface LiveFacts {
   readonly control: PrimaryRunControl;
-  readonly purpose: string | undefined;
   readonly work: RunWork;
   readonly reading: boolean;
-  readonly call?: ActivityItem | null;
-  readonly thinking?: boolean;
-  readonly answering?: boolean;
-  readonly remainingWork?: boolean;
-}): { readonly readout: LiveReadout; readonly immediate: boolean; readonly visible: boolean } {
+  readonly call: ActivityItem | null;
+  readonly thinking: boolean;
+  readonly answering: boolean;
+}
+
+export function primaryRunActivity(
+  input: LiveFacts & { readonly purpose: string | null; readonly remainingWork: boolean }
+): { readonly readout: LiveReadout; readonly immediate: boolean; readonly visible: boolean } {
   const control = controlPresentation(input.control);
   const [step, text] =
     control !== undefined ? [`control:${input.control.kind}`, control.text] : stepWords(input);
@@ -55,8 +67,7 @@ export function primaryRunActivity(input: {
     readout: {
       step,
       text,
-      callId:
-        input.call && activityItemStatus(input.call) === "ongoing" ? input.call.id : undefined,
+      callId: input.call && activityItemStatus(input.call) === "ongoing" ? input.call.id : null,
       work: input.control.kind === "compacting" ? "compacting" : input.work,
       waiting: control?.waiting ?? false,
       title: control === undefined && !input.reading ? (input.purpose ?? null) : null
@@ -72,13 +83,13 @@ export function primaryRunActivity(input: {
 }
 
 function stepWords(input: {
-  readonly purpose: string | undefined;
+  readonly purpose: string | null;
   readonly reading: boolean;
-  readonly thinking?: boolean;
+  readonly thinking: boolean;
 }): readonly [string, string] {
   if (input.reading) return ["reading", "Reading your message"];
   if (input.thinking === true) return ["thinking", "Thinking"];
-  if (input.purpose !== undefined) return [`purpose:${input.purpose}`, input.purpose];
+  if (input.purpose !== null) return [`purpose:${input.purpose}`, input.purpose];
   return ["working", "Working"];
 }
 

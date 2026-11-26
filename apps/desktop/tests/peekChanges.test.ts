@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { ChangeEntry, ChangeEvidence } from "@arden-hq/protocol/chat";
 import { peekChanges } from "@/domain/work/peekChanges";
-import type { ActivityItem } from "@/stores/types";
+import type { ActivityItem } from "@/stores/activity-types";
+import { activityItemOf } from "@/stores/activity-item";
 
 const DOCS = "/Users/tim/src/interaction/docs";
 
@@ -31,12 +32,14 @@ const evidence = (id: string, entries: readonly ChangeEntry[]): ChangeEvidence =
   retention: "tool_trace_and_owner_history"
 });
 
-const step = (id: string, ...entries: ChangeEntry[]): ActivityItem => ({
-  id,
-  kind: "file_write",
-  target: "",
-  changeEvidence: evidence(id, entries)
-});
+const step = (id: string, ...entries: ChangeEntry[]): ActivityItem =>
+  activityItemOf({
+    id,
+    kind: "file_write",
+    target: "",
+    semanticKind: null,
+    changeEvidence: evidence(id, entries)
+  });
 
 const created = entry({
   resource_ref: `file:${DOCS}/data.md`,
@@ -96,10 +99,11 @@ describe("peekChanges", () => {
   });
 
   test("a workflow's own calls are read", () => {
-    const script: ActivityItem = {
+    const script: ActivityItem = activityItemOf({
       id: "script",
       kind: "code_mode",
       target: "",
+      semanticKind: "code",
       codeModeTrace: {
         phases: [],
         agents: [],
@@ -116,7 +120,7 @@ describe("peekChanges", () => {
           }
         ]
       }
-    };
+    });
     expect(peekChanges([script]).map((row) => row.name)).toEqual(["data.md"]);
   });
 });

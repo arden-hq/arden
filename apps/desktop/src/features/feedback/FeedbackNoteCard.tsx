@@ -1,11 +1,12 @@
 import { ICON } from "@/lib/theme/icons";
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { NoteCard } from "@/components/layout/FeedbackLayout";
 import { NoteTextarea } from "@/components/ui/NoteField";
 import { Button } from "@/components/ui/Button";
 import { CornerDownLeft, Trash2 } from "@/components/icons";
 import { placementOf } from "./capture";
 import type { FeedbackNote } from "./model";
+import { useFocusWhen } from "@/lib/react/useFocusWhen";
 
 export function FeedbackNoteCard({
   note,
@@ -27,12 +28,11 @@ export function FeedbackNoteCard({
   onDone: () => void;
 }): React.JSX.Element {
   const field = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (!active) return;
+  useFocusWhen(active, () => {
     const element = field.current;
     element?.focus();
     element?.setSelectionRange(element.value.length, element.value.length);
-  }, [active]);
+  });
   const place = placementOf(note.region);
   return (
     <div

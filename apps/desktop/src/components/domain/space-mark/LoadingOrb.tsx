@@ -8,6 +8,6 @@ export function LoadingOrb({
 }: {
   readonly spaceKey?: string | null | undefined;
   readonly size?: number;
-}) {
+}): React.JSX.Element {
   return <SpaceMark spaceKey={spaceKey || ARDEN_KEY} state="working" size={size} contrast />;
 }

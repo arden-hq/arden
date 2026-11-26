@@ -56,7 +56,7 @@ function failedItems(reason, detail) {
 }
 
 /**
- * @param {Readonly<import("./server-supervisor.cjs").ServerState> | undefined} state
+ * @param {Readonly<import("./server-supervisor-config.cjs").ServerState> | undefined} state
  * @returns {TrayItem[]}
  */
 function serviceTrayItems(state) {

@@ -1,6 +1,8 @@
 import { activityItemsOf } from "@/stores/activity-item";
 import { buildTranscriptDisplay, withTranscriptDisplayRows } from "@/stores/transcript-display";
-import type { ActivityItem, State, UiMessage } from "@/stores/types";
+import type { ActivityItem } from "@/stores/activity-types";
+import type { State } from "@/stores/types";
+import type { UiMessage } from "@/stores/message-types";
 
 export type TranscriptCommitted = Pick<
   State,
@@ -9,8 +11,8 @@ export type TranscriptCommitted = Pick<
 
 export interface TranscriptChange {
   readonly messages: Map<string, UiMessage>;
-  readonly order?: string[];
-  readonly changed?: Iterable<string>;
+  readonly order: string[] | null;
+  readonly changed: Iterable<string> | null;
 }
 
 export function commitTranscript(
@@ -19,9 +21,7 @@ export function commitTranscript(
 ): TranscriptCommitted {
   const order = change.order ?? state.order;
   const incremental =
-    change.changed === undefined
-      ? undefined
-      : commitChangedRows(state, change.messages, change.changed);
+    change.changed === null ? undefined : commitChangedRows(state, change.messages, change.changed);
   if (incremental !== undefined) {
     return { messages: change.messages, order, ...incremental };
   }
@@ -32,6 +32,33 @@ export function commitTranscript(
     activityItemIndex: buildActivityItemIndex(change.messages),
     activityChildrenIndex: buildActivityChildrenIndex(change.messages)
   };
+}
+
+export function commitRebuilt(
+  state: TranscriptCommitted,
+  messages: Map<string, UiMessage>,
+  order: string[] | null
+): TranscriptCommitted {
+  return commitTranscript(state, { messages, order, changed: null });
+}
+
+export function commitChanged(
+  state: TranscriptCommitted,
+  messages: Map<string, UiMessage>,
+  changed: Iterable<string>
+): TranscriptCommitted {
+  return commitTranscript(state, { messages, order: null, changed });
+}
+
+export function sameOrder(next: readonly string[], previous: readonly string[]): boolean {
+  return next.length === previous.length && next.every((id, index) => id === previous[index]);
+}
+
+export function changedRowIds(
+  next: ReadonlyMap<string, UiMessage>,
+  previous: ReadonlyMap<string, UiMessage>
+): string[] {
+  return [...next.keys()].filter((id) => next.get(id) !== previous.get(id));
 }
 
 type DerivedFields = Omit<TranscriptCommitted, "messages" | "order">;

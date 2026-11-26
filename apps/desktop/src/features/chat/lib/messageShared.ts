@@ -1,5 +1,5 @@
 import { useStore, type Role, type UiMessage } from "@/stores";
-import { hasRole, type UiMessageOf } from "@/stores/types";
+import { hasRole, type UiMessageOf } from "@/stores/message-types";
 import { messageInSourceFocus } from "@/domain/chat/messageSourceFocus";
 
 export const SOURCE_FOCUS_SCROLL_CLASS = "scroll-mt-20";

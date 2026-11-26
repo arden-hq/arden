@@ -1,5 +1,9 @@
+import { useAfterFrames } from "@/lib/react/useFrames";
 import { isMenuKey, menuAtPointer, menuAtRow } from "@/components/ui/rowMenu";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { useAfterLayout } from "@/lib/react/observeLayout";
+import { useMirror } from "@/lib/react/useMirror";
 import { readStoredText, writeStoredText } from "@/lib/data/storage";
 import { useStore } from "@/stores";
 import { panelOf } from "@/stores/workspace";
@@ -46,7 +50,7 @@ function loadLastTab(): TabId | null {
   return isSettingsTab(stored) ? stored : null;
 }
 
-export function SettingsModal() {
+export function SettingsModal(): React.JSX.Element {
   const requestedTab = useStore((s) => panelOf(s.workspace, "settings")?.tab ?? null);
   const open = useStore((s) => s.workspace?.panel === "settings");
   const closePanel = useStore((s) => s.closePanel);
@@ -59,26 +63,17 @@ export function SettingsModal() {
   const activeTab = SETTINGS_TABS[active];
   const ActivePanel = activeTab.Panel;
 
-  useEffect(() => {
-    if (!open) return;
-    void fetchServerConfig();
-  }, [open]);
+  useAsyncWork(() => (open ? fetchServerConfig() : undefined), [open]);
 
-  useEffect(() => {
-    if (!open) return;
-    const frame = requestAnimationFrame(() => contentRef.current?.focus());
-    return () => cancelAnimationFrame(frame);
-  }, [open]);
+  useAfterFrames(() => contentRef.current?.focus(), open ? 1 : null);
 
-  useEffect(() => {
-    // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- the last tab comes from browser storage, which is impure in render
+  useAfterLayout(() => {
     if (open) setActive(availableTab(requestedTab ?? loadLastTab()));
   }, [open, requestedTab]);
 
-  useEffect(() => {
-    if (!open) return;
-    writeStoredText(LAST_TAB_KEY, active);
-  }, [active, open]);
+  useMirror(open ? active : null, (tab) => {
+    if (tab !== null) writeStoredText(LAST_TAB_KEY, tab);
+  });
 
   const selectSection = useCallback((tab: TabId) => setActive(tab), []);
 

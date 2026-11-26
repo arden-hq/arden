@@ -9,6 +9,7 @@ import { retryableStatus } from "@arden-hq/std/retry";
 import { createServerEventParser } from "@/api/serverEventParser";
 import type { DesktopStreamFailure } from "@/lib/desktop/serviceLifecycle";
 import { userErrorText } from "@/lib/format/userErrorText";
+import { after, type Cancel } from "@/lib/dom/schedule";
 import {
   CHAT_OPEN_SERVER_TIMINGS,
   CHAT_OPEN_TIMING_REQUEST_HEADER,
@@ -229,11 +230,11 @@ function createEventBatch({
   now?: () => number;
 }): { readonly push: (event: unknown) => void; readonly flush: () => void } {
   let pending: unknown[] = [];
-  let timer: ReturnType<typeof globalThis.setTimeout> | undefined;
+  let cancelFlush: Cancel | undefined;
   let lastSentAt = Number.NEGATIVE_INFINITY;
   const flush = (): void => {
-    if (timer !== undefined) globalThis.clearTimeout(timer);
-    timer = undefined;
+    cancelFlush?.();
+    cancelFlush = undefined;
     if (pending.length === 0) return;
     const events = pending;
     pending = [];
@@ -243,8 +244,8 @@ function createEventBatch({
   return {
     push: (event) => {
       pending.push(event);
-      if (timer !== undefined) return;
-      timer = globalThis.setTimeout(flush, Math.max(0, windowMs - (now() - lastSentAt)));
+      if (cancelFlush !== undefined) return;
+      cancelFlush = after(Math.max(0, windowMs - (now() - lastSentAt)), flush);
     },
     flush
   };

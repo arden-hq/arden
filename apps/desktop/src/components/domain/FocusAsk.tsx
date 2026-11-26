@@ -37,7 +37,7 @@ export function FocusAsk({
   mutable: boolean;
   head: (when: ReactNode) => AskHead | null;
   record?: string | undefined;
-}) {
+}): React.JSX.Element {
   const entry = useFocusChoice(question);
   const busy = focusDecisions.useStore((state) => state.settling.has(question.question_id));
   const { error, fail: setError } = useMutationState();

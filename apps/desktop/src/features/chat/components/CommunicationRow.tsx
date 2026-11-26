@@ -6,14 +6,14 @@ export function NewLineFor({
   recordKey: key
 }: {
   recordKey: string | undefined | readonly string[];
-}) {
+}): React.JSX.Element | null {
   const mark = useContext(ContinuityMark);
   if (key === undefined || mark.before === null) return null;
   if (typeof key === "string" ? mark.before !== key : !key.includes(mark.before)) return null;
   return <NewLine label={mark.label} />;
 }
 
-export function NewLine({ label }: { label: string }) {
+export function NewLine({ label }: { label: string }): React.JSX.Element {
   return (
     <Marker
       variant="separator"

@@ -10,7 +10,7 @@ export function ComposerReplyBanner({
 }: {
   replyTo: ChatReplyContext;
   onCancel: () => void;
-}) {
+}): React.JSX.Element {
   return (
     <ComposerRailItem
       icon={<Reply aria-hidden size={ICON.SM} className="shrink-0 text-muted" />}
@@ -24,7 +24,7 @@ export function ComposerReplyBanner({
   );
 }
 
-export function ComposerAnswerBanner({ onCancel }: { onCancel: () => void }) {
+export function ComposerAnswerBanner({ onCancel }: { onCancel: () => void }): React.JSX.Element {
   return (
     <ComposerRailItem
       icon={<HelpCircle aria-hidden size={ICON.SM} className="shrink-0 text-muted" />}

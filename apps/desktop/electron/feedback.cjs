@@ -3,7 +3,7 @@ const path = require("node:path");
 const { backoffDelayMs, resolveArdenDir, writeAtomic } = require("./vendor/std.cjs");
 const { ipcContract, defineHandlers, mainFrameTrust } = require("./ipc-contract.cjs");
 const { withPane } = require("./image-composite.cjs");
-const { errorCode, isRecord } = require("./unknown.cjs");
+const { errorCode, fieldOf, isRecord, parseJsonText, readJsonBody } = require("./unknown.cjs");
 const {
   mergeProblemLogs,
   normalizeProblem,
@@ -147,7 +147,9 @@ function createFeedback({ directory, home, fetch: send = fetch, diagnostics }) {
   /** @returns {Promise<FeedbackEntry[]>} */
   async function read() {
     try {
-      return JSON.parse(await fs.readFile(file, "utf8"));
+      const entries = parseJsonText(await fs.readFile(file, "utf8"));
+      if (!Array.isArray(entries)) throw new TypeError("The feedback outbox is not a list");
+      return /** @type {FeedbackEntry[]} */ (entries);
     } catch (error) {
       if (errorCode(error) === "ENOENT") return [];
       throw error;
@@ -229,8 +231,9 @@ function createFeedback({ directory, home, fetch: send = fetch, diagnostics }) {
           redirect: "error"
         });
         if (!response.ok) return summary(entry);
-        const receipt = await response.json();
-        if (receipt?.id !== report.id || receipt?.status !== "received") return summary(entry);
+        const receipt = await readJsonBody(response);
+        if (fieldOf(receipt, "id") !== report.id || fieldOf(receipt, "status") !== "received")
+          return summary(entry);
         return await update((entries) => {
           const saved = entries.find((item) => item.id === report.id);
           if (!saved) throw new Error("Report not found");

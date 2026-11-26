@@ -4,7 +4,7 @@ import { SPACE_CARD_MARK_SIZE } from "@/components/domain/space-mark/SpaceMark";
 import { SidebarCard } from "@/components/workspace/SidebarCard";
 import { SidebarPlaceSlot } from "@/components/workspace/SidebarPlaceSlot";
 import { WorkspaceRail, WorkspaceRailFooter } from "@/components/workspace/WorkspaceRail";
-import { useVisibilityPoll } from "@/hooks/useVisibilityPoll";
+import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
 import { useStore } from "@/stores";
 import { SpacesPlace, SpaceTile, useSpaces, type SpaceItem } from "@/features/sessions";
 
@@ -16,7 +16,7 @@ export function AppSidebar({
 }: {
   readonly collapsed: boolean;
   readonly settled: boolean;
-}) {
+}): React.JSX.Element {
   useVisibilityPoll(() => void fetchInbox(), INBOX_POLL_MS);
   return (
     <WorkspaceRail label="Sidebar">
@@ -36,7 +36,7 @@ function SidebarBody() {
   return <SpacesPlace />;
 }
 
-export function AppSidebarCard({ collapsed }: { readonly collapsed: boolean }) {
+export function AppSidebarCard({ collapsed }: { readonly collapsed: boolean }): React.JSX.Element {
   const dock = useStore((s) => s.prefs.sidebarDock);
   const setPref = useStore((s) => s.setPref);
   const spaces = useSpaces();

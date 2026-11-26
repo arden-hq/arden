@@ -20,12 +20,16 @@ export const nameTaken = (name: string): string =>
 /** A key's addresses as its row and its field show them. */
 export const addressesShown = (addresses: readonly string[]): string => addresses.join(", ");
 
-interface KeySaveRequest {
+interface NewKeyRequest {
   readonly name: string;
-  readonly value?: string;
+  readonly value: string;
   readonly addresses: string[];
-  readonly onlyNew?: true;
+  readonly onlyNew: true;
 }
+
+type EditKeyRequest =
+  | { readonly name: string; readonly addresses: string[] }
+  | { readonly name: string; readonly addresses: string[]; readonly value: string };
 
 export interface AddKeyForm {
   readonly name: string;
@@ -42,7 +46,7 @@ type AddressIssue =
 export type AddKeyRead =
   | { readonly kind: "incomplete" }
   | AddressIssue
-  | { readonly kind: "ready"; readonly request: KeySaveRequest };
+  | { readonly kind: "ready"; readonly request: NewKeyRequest };
 
 /** Ready once Name, Key and Send only to are filled and every address reads. */
 export function readAddKeyForm(form: AddKeyForm): AddKeyRead {
@@ -62,7 +66,7 @@ export type EditKeyRead =
   | { readonly kind: "unchanged" }
   | { readonly kind: "incomplete" }
   | AddressIssue
-  | { readonly kind: "ready"; readonly request: KeySaveRequest };
+  | { readonly kind: "ready"; readonly request: EditKeyRequest };
 
 /** The edit dialog's save: the addresses always, the key only when a new one was typed. */
 export function readEditKeyForm(

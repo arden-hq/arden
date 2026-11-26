@@ -1,4 +1,4 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import { isShellCommandTool } from "@/domain/approval/approvalCommand";
 import { equalChatGroupMarks, type ChatGroupMark } from "@/domain/chat/chatGroups";
 import { handoffSource } from "@/domain/chat/handoff";
@@ -10,7 +10,7 @@ import {
 } from "@/domain/chat/senders";
 import { hasVisibleTurnWork } from "@/domain/chat/turnWorkVisibility";
 import { isAskCall } from "@arden-hq/protocol/views";
-import type { AssistantMessage, Role, UiMessage, UiMessageOf } from "@/stores/types";
+import type { AssistantMessage, Role, UiMessage, UiMessageOf } from "@/stores/message-types";
 
 type TranscriptPhaseRole = "card" | "input" | "work" | "report" | "message";
 
@@ -25,17 +25,17 @@ export interface TranscriptDisplayMeta {
   hasConversationContent: boolean;
   hasTraceContent: boolean;
   phaseRole: TranscriptPhaseRole;
-  assistantPhase?: AssistantMessage["assistantPhase"] | undefined;
+  assistantPhase: AssistantMessage["assistantPhase"] | null;
   userContent: string | null;
-  sourceIndex?: number | undefined;
-  sourceMessageId?: string | undefined;
+  sourceIndex: number | null;
+  sourceMessageId: string | null;
   isCorrespondence: boolean;
   isArrival: boolean;
   askOnly: boolean;
   hasAutomationPrompt: boolean;
   hasSenderRow: boolean;
   continuityEnvelope: Extract<UiMessage, { role: typeof UI_ROLE.user }>["communication"];
-  questionAnswerId: string | undefined;
+  questionAnswerId: string | null;
   agentTerminalCount: number;
 }
 
@@ -81,19 +81,18 @@ export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta
     hasTraceContent:
       !correspondence && (hasWorkItems || (hiddenPrompt && sender) || hasPagedToolWork),
     phaseRole,
-    assistantPhase: message.role === UI_ROLE.assistant ? message.assistantPhase : undefined,
+    assistantPhase: message.role === UI_ROLE.assistant ? message.assistantPhase : null,
     userContent: userContentOf(message),
     sourceIndex: message.sourceIndex,
     sourceMessageId: message.sourceMessageId,
     isCorrespondence: correspondence,
-    isArrival:
-      !correspondence && message.role === UI_ROLE.user && message.communication !== undefined,
+    isArrival: !correspondence && message.role === UI_ROLE.user && message.communication !== null,
     askOnly,
     hasAutomationPrompt: message.role === UI_ROLE.automation && message.content.trim().length > 0,
     hasSenderRow: sender,
     continuityEnvelope:
-      message.role === UI_ROLE.user && !correspondence ? message.communication : undefined,
-    questionAnswerId: message.role === UI_ROLE.user ? steeredAnswerId(message) : undefined,
+      message.role === UI_ROLE.user && !correspondence ? message.communication : null,
+    questionAnswerId: message.role === UI_ROLE.user ? steeredAnswerId(message) : null,
     agentTerminalCount:
       activity?.items.filter(
         (item) => isShellCommandTool(item.kind) && item.toolExecution !== "provider"
@@ -103,13 +102,10 @@ export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta
 
 export function messageChatGroupMark(
   message: UiMessage,
-  {
-    continues = message.role === UI_ROLE.user && message.continuesWork === true
-  }: {
-    readonly continues?: boolean;
-  } = {}
+  continues: boolean = message.role === UI_ROLE.user && message.continuesWork === true
 ): ChatGroupMark {
   return {
+    runId: null,
     turnId: message.turnId ?? null,
     at: message.turn?.startedAt ?? null,
     until:
@@ -131,26 +127,25 @@ export function isHiddenUserRow(message: UiMessage): boolean {
  *  person did not write whose payload and sender have no row. The person's own
  *  words always draw. */
 export function bringsNothingToDraw(message: UiMessageOf<typeof UI_ROLE.user>): boolean {
-  if (message.communication !== undefined || message.update !== undefined) return true;
+  if (message.communication !== null || message.update !== null) return true;
   const sender = message.sender;
-  if (sender === undefined)
+  if (sender === null)
     return (
-      message.turnShell === true ||
-      (message.questionAnswerId !== undefined && steeredAnswerId(message) === undefined)
+      message.turnShell || (message.questionAnswerId !== null && steeredAnswerId(message) === null)
     );
   return !(
-    message.agentResult !== undefined ||
-    message.fromChat !== undefined ||
-    message.forwardedFrom !== undefined ||
-    message.connection !== undefined ||
+    message.agentResult !== null ||
+    message.fromChat !== null ||
+    message.forwardedFrom !== null ||
+    message.connection !== null ||
     senderDrawsRow(sender)
   );
 }
 
 /** The question an answer taken into a running turn settles: it draws as that
  *  question's answered card. */
-export function steeredAnswerId(message: UiMessageOf<typeof UI_ROLE.user>): string | undefined {
-  return message.startsTurn === false ? message.questionAnswerId : undefined;
+export function steeredAnswerId(message: UiMessageOf<typeof UI_ROLE.user>): string | null {
+  return message.startsTurn === false ? message.questionAnswerId : null;
 }
 
 function phaseRoleOf(
@@ -220,7 +215,9 @@ export function withTranscriptDisplayRows(
   return next;
 }
 
-export function createTurnDisplaySelector(ids: readonly string[]) {
+export function createTurnDisplaySelector(
+  ids: readonly string[]
+): (messages: ReadonlyMap<string, UiMessage>) => ReadonlyMap<string, TranscriptDisplayMeta> {
   const rows = new Map<string, UiMessage>();
   let display = new Map<string, TranscriptDisplayMeta>();
   return (messages: ReadonlyMap<string, UiMessage>): ReadonlyMap<string, TranscriptDisplayMeta> => {
@@ -249,7 +246,7 @@ function userContentOf(message: UiMessage): string | null {
   if (message.role === UI_ROLE.automation) return `Automation: ${message.automation.name}`;
   return message.role === UI_ROLE.user &&
     !isHiddenUserRow(message) &&
-    message.questionAnswerId === undefined &&
+    message.questionAnswerId === null &&
     handoffSource(message) === null &&
     !isInternalWork(message)
     ? message.content.trim()

@@ -28,7 +28,10 @@ import { ICON } from "@/lib/theme/icons";
 
 const WideTableContext = createContext(false);
 
-export function TableCell({ children, ...rest }: React.TdHTMLAttributes<HTMLTableCellElement>) {
+export function TableCell({
+  children,
+  ...rest
+}: React.TdHTMLAttributes<HTMLTableCellElement>): React.JSX.Element {
   const text = extractText(children).trim();
   const wide = use(WideTableContext);
   return (
@@ -68,7 +71,7 @@ export function SortableTable({
 }: {
   children?: ReactNode;
   inSheet?: boolean;
-}) {
+}): React.JSX.Element {
   const [picked, setPicked] = useState<{ readonly key: string; readonly sort: TableSort }>();
   const [expanded, setExpanded] = useState(false);
   const [menu, setMenu] = useState<MenuAt | null>(null);

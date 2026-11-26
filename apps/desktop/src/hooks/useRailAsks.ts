@@ -1,8 +1,7 @@
 import { useMemo } from "react";
 import type { RunQuestion } from "@arden-hq/protocol/runs";
-import { asksOf } from "@/domain/task/asks";
+import { openAsks } from "@/domain/task/asks";
 import { isOnboardingChat } from "@/domain/chat/sessionPresentation";
-import { useWorkCollection } from "@/hooks/useWorkCollection";
 import { useStore } from "@/stores";
 import { useQuestionScope } from "@/stores/questions";
 
@@ -21,12 +20,10 @@ interface RailAsks {
 
 export function useRailAsks(): RailAsks {
   const { questions } = useQuestionScope({});
-  const work = useWorkCollection();
   const sessions = useStore((s) => s.sessions);
   return useMemo(() => {
     const quiet = new Set(sessions.filter(isOnboardingChat).map((session) => session.session_id));
-    const asks = asksOf(
-      work.items,
+    const asks = openAsks(
       questions.filter((question) => !quiet.has(question.destination_session_id))
     );
     const spaceOfSession = new Map(
@@ -39,15 +36,12 @@ export function useRailAsks(): RailAsks {
       spaceId: spaceOfSession.get(question.destination_session_id),
       since: question.created_at
     });
-    const all: RailAsk[] = [
-      ...asks.asked.map(questionAsk),
-      ...asks.looseQuestions.map(questionAsk)
-    ];
+    const all = asks.map(questionAsk);
     return {
       all,
       bySpace: groupBySpace(all)
     };
-  }, [questions, sessions, work.items]);
+  }, [questions, sessions]);
 }
 
 function groupBySpace<T extends { readonly spaceId: string | undefined }>(

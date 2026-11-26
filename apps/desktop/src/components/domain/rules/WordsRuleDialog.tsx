@@ -28,7 +28,7 @@ export function WordsRuleDialog({
   replaces?: string;
   onClose: () => void;
   onSaved: (rules: PermissionRuleItem[]) => void;
-}) {
+}): React.JSX.Element {
   const [text, setText] = useState(initial ?? "");
   const [compiled, setCompiled] = useState<PermissionWordsCompiled>();
   const { busy, error, run } = useMutationState();

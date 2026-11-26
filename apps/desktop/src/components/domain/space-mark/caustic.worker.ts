@@ -1,3 +1,4 @@
+import { after } from "@/lib/dom/schedule";
 import { CAUSTIC_FRAGMENT } from "./causticShader";
 import type { MarkFrame, MarkWorkerRequest } from "./causticFrames";
 import { findFrame, frameKey, keepFrame, loadFrames } from "./causticCache";
@@ -100,11 +101,11 @@ self.addEventListener("message", (event: MessageEvent<MarkWorkerRequest>) => {
 let drawing: Promise<void> = Promise.resolve();
 
 function keepLater(key: string, canvas: OffscreenCanvas): void {
-  setTimeout(() => void keepFrame(key, canvas), 150);
+  after(150, () => void keepFrame(key, canvas));
 }
 
 function rethrowLater(error: unknown): void {
-  setTimeout(() => {
+  after(0, () => {
     throw error;
   });
 }

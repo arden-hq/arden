@@ -6,7 +6,7 @@ export function BlockHeader({
 }: {
   readonly title: ReactNode;
   readonly subtitle?: ReactNode;
-}) {
+}): React.JSX.Element {
   return (
     <div className="au-header">
       <div className="au-header__title">{title}</div>

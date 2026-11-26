@@ -1,4 +1,5 @@
-import { useCallback, useLayoutEffect, useRef, type RefCallback } from "react";
+import { useCallback, type RefCallback } from "react";
+import { useLatest } from "@/lib/react/useLatest";
 import { titleCase, type MenuEntry } from "@/lib/menu/model";
 import { contextMenuBridge } from "@/lib/desktop/bridge";
 
@@ -19,17 +20,17 @@ const owned = new WeakMap<Element, () => readonly MenuEntry[]>();
 export function useNativeMenu<T extends Element>(
   build: (element: T) => readonly MenuEntry[]
 ): RefCallback<T> {
-  const latest = useRef(build);
-  useLayoutEffect(() => {
-    latest.current = build;
-  });
-  return useCallback((element: T | null) => {
-    if (!element) return;
-    owned.set(element, () => latest.current(element));
-    return () => {
-      owned.delete(element);
-    };
-  }, []);
+  const latest = useLatest(build);
+  return useCallback(
+    (element: T | null) => {
+      if (!element) return;
+      owned.set(element, () => latest.current(element));
+      return () => {
+        owned.delete(element);
+      };
+    },
+    [latest]
+  );
 }
 
 export const ownedItems: NativeMenuResolver = (target) => {

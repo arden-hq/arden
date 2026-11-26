@@ -6,7 +6,7 @@ type PickerRowProps = Omit<ListRowProps, "as" | "selected" | "highlighted"> & {
   children?: ReactNode;
 };
 
-export function PickerRow({ active, ...rest }: PickerRowProps) {
+export function PickerRow({ active, ...rest }: PickerRowProps): React.JSX.Element {
   return (
     <ListRow
       as="button"

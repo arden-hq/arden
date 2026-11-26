@@ -61,7 +61,7 @@ const settingsRow: RuleRowChassis = ({ icon, title, state, end, onContextMenu })
 
 const readRules = (): Promise<PermissionRuleItem[]> => listRules();
 
-export function PermissionsTab() {
+export function PermissionsTab(): React.JSX.Element {
   const { mode, setMode } = useDefaultApprovalMode();
   const list = useRuleList("permission-rules", readRules);
   const rules = list.rules;

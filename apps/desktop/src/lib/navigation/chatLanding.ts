@@ -1,9 +1,13 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useState } from "react";
+import { useAfterLayout } from "@/lib/react/observeLayout";
+import { useMirror } from "@/lib/react/useMirror";
 import { settledQuestionDrawn, type RunQuestion as Question } from "@arden-hq/protocol/runs";
 import type { WorkState } from "@/domain/work/workState";
 import { askedOrder, timerTook } from "@/domain/run/answeredStretches";
 import { turnAt, type TurnStart } from "@/domain/chat/proposalPlacement";
-import type { ScrollEngine, ScrollInset } from "@/lib/dom/scrollEngine";
+import type { ScrollEngine, ScrollInset } from "@/lib/dom/scrollEngineTypes";
+import { after, afterFrames } from "@/lib/dom/schedule";
+import { compareOptionalIndex } from "@/lib/compareOptionalIndex";
 
 export interface ChatBlock {
   readonly key: string;
@@ -177,8 +181,6 @@ export function turnsHostingBlocks(drawn: readonly DrawnQuestion[]): ReadonlySet
   return turns;
 }
 
-const rank = (target: ChatLandingTarget): number => target.segmentIndex ?? -1;
-
 export function placeChatBlocks(
   blocks: readonly ChatBlock[],
   segmentIndexByTurn: ReadonlyMap<string, number>
@@ -189,7 +191,7 @@ export function placeChatBlocks(
       const segmentIndex = segmentIndexByTurn.get(block.turnId);
       return segmentIndex === undefined ? [] : [{ ...block, segmentIndex }];
     })
-    .sort((left, right) => rank(left) - rank(right));
+    .sort((left, right) => compareOptionalIndex(left.segmentIndex, right.segmentIndex));
 }
 
 export interface ChatTranscript {
@@ -222,7 +224,7 @@ export function usePublishChatLanding(source: ChatTranscript): void {
   const [current] = useState<{ current: ChatTranscript }>(() => ({ current: source }));
   setPublished(current, source);
   const engine = source.engine;
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     transcript = current;
     engine.attachInset(inset);
     announce();
@@ -237,7 +239,7 @@ export function usePublishChatLanding(source: ChatTranscript): void {
   const said = source.targets
     .map((target) => `${target.key}:${target.state}:${target.segmentIndex}`)
     .join("\n");
-  useEffect(announce, [said]);
+  useMirror(said, announce);
 }
 
 function drawn(target: ChatLandingTarget): HTMLElement | null {
@@ -277,7 +279,7 @@ export function landOnChatElement(element: HTMLElement): (() => void) | undefine
   const source = transcript?.current;
   if (!source?.scrollRef.current?.contains(element)) return undefined;
   return source.engine.land({
-    key: element.closest<HTMLElement>("[data-scroll-key]")?.dataset.scrollKey ?? "",
+    key: element.closest<HTMLElement>("[data-scroll-key]")?.dataset.scrollKey,
     find: revealForLanding(() => (element.isConnected ? element : undefined)),
     align: "center",
     motion: "glide"
@@ -330,8 +332,11 @@ function landOnChatTarget(target: ChatLandingTarget): void {
   }
   const source = transcript?.current;
   if (!source) return;
-  const key = target.segmentIndex === null ? "" : source.keyAt(target.segmentIndex);
-  if (key === undefined) return;
+  let key: string | undefined;
+  if (target.segmentIndex !== null) {
+    key = source.keyAt(target.segmentIndex);
+    if (key === undefined) return;
+  }
   source.engine.land({
     key,
     find: revealForLanding(() => drawn(target) ?? undefined),
@@ -350,14 +355,18 @@ export function landOnChatKey(keys: readonly string[], waitMs = 4_000): void {
     return undefined;
   };
   let stop = (): void => {};
-  const timer = setTimeout(() => stop(), waitMs);
+  const cancelLimit = after(waitMs, () => stop());
   const land = (): void => {
     const target = find();
     if (!target) return;
-    clearTimeout(timer);
+    cancelLimit();
     stop();
     landOnChatTarget(target);
   };
-  stop = subscribeChatLanding(land);
-  requestAnimationFrame(land);
+  const unsubscribe = subscribeChatLanding(land);
+  const cancelFrame = afterFrames(1, land);
+  stop = () => {
+    unsubscribe();
+    cancelFrame();
+  };
 }

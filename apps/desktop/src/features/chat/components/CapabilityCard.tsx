@@ -35,7 +35,7 @@ export function CapabilityCard({
   proposal: CapabilityProposal;
   connect?: typeof connectMcpPreset;
   connectServer?: typeof connectMcpServer;
-}) {
+}): React.JSX.Element {
   const openPanel = useStore((s) => s.openPanel);
   const servers = useMcpServers();
   const sessionId = useStore((s) => s.currentSessionId);

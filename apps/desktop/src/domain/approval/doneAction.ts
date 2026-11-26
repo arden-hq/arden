@@ -1,4 +1,5 @@
 import { DECISION_WORD } from "@arden-hq/protocol/permissions";
+import { parseCallArgs } from "@arden-hq/protocol/views";
 import { quoted } from "@arden-hq/std/count";
 import { readAmount } from "@arden-hq/std/vault-card";
 import { gmailDraftsUrl, gmailThreadUrl } from "@/stores/gmail-receipt";
@@ -10,8 +11,10 @@ import type { ActivityItem } from "@/stores";
 
 export interface DoneAction {
   readonly lead: string;
-  readonly at?: string | undefined;
+  readonly at: string | null;
 }
+
+const said = (lead: string, at: string | null = null): DoneAction => ({ lead, at });
 
 const link = (text: string, href: string | null): string =>
   href === null ? escapeInline(text) : `[${escapeInline(text)}](${href})`;
@@ -22,10 +25,10 @@ export function connectionDoneAction(connection: {
   readonly at: string;
 }): DoneAction {
   const server = escapeInline(quoted(connection.server));
-  return {
-    lead: connection.outcome === "connected" ? `Connected ${server}` : `Not connected ${server}`,
-    at: connection.at
-  };
+  return said(
+    connection.outcome === "connected" ? `Connected ${server}` : `Not connected ${server}`,
+    connection.at
+  );
 }
 
 export function chatDoorDoneAction(
@@ -35,42 +38,42 @@ export function chatDoorDoneAction(
 ): DoneAction {
   const place =
     sessionRef === null ? null : appDestinationHref({ kind: "session", session_ref: sessionRef });
-  return { lead: `${verb} ${link(name, place)}` };
+  return said(`${verb} ${link(name, place)}`);
 }
 
 export function doneActionOf(item: ActivityItem): DoneAction | null {
   const approval = item.approval;
   if (approval?.by !== "user") return null;
   const display = toolDisplay(item.kind);
-  const changes = approval.edits !== undefined && approval.edits.length > 0;
+  const changes = approval.edits.length > 0;
   const withChanges = changes ? " with your changes" : "";
   if (display.mail !== undefined) {
     const to = argument(item, "recipient") ?? item.mailSent?.receipt.recipient ?? null;
     const plain = to === null ? "Email" : `Email to ${escapeInline(to)}`;
-    if (approval.decision === "rejected") return { lead: `${plain}, denied` };
-    if (item.mailDraft !== undefined) {
+    if (approval.decision === "rejected") return said(`${plain}, denied`);
+    if (item.mailDraft !== null) {
       const name = link(to ?? "Email", gmailDraftsUrl(item.mailDraft));
-      return { lead: `${to === null ? name : `Email to ${name}`}, saved as a draft` };
+      return said(`${to === null ? name : `Email to ${name}`}, saved as a draft`);
     }
-    if (item.mailSent !== undefined) {
+    if (item.mailSent !== null) {
       const { recipient, confirmed_at: at } = item.mailSent.receipt;
-      return {
-        lead: `Email to ${link(recipient, gmailThreadUrl(item.mailSent))}, sent${withChanges}`,
+      return said(
+        `Email to ${link(recipient, gmailThreadUrl(item.mailSent))}, sent${withChanges}`,
         at
-      };
+      );
     }
     switch (activityOutcomeState(item).label) {
       case "Running":
-        return { lead: `${plain}, sending` };
+        return said(`${plain}, sending`);
       case "Completed":
-        return { lead: `${plain}, allowed` };
+        return said(`${plain}, allowed`);
       case "Uncertain":
-        return { lead: `${plain}, not confirmed as sent` };
+        return said(`${plain}, not confirmed as sent`);
       case "Failed":
       case "Cancelled":
       case "Interrupted":
       case DECISION_WORD.denied:
-        return { lead: `${plain}, not sent` };
+        return said(`${plain}, not sent`);
       case "Blocked":
       case "Awaiting approval":
         return null;
@@ -80,28 +83,27 @@ export function doneActionOf(item: ActivityItem): DoneAction | null {
   if (display.card === "vault_card_frame") {
     const frame = hostOf(argument(item, "frame"));
     if (frame === null) return null;
-    return {
-      lead: escapeInline(
+    return said(
+      escapeInline(
         approval.decision === "rejected"
           ? `${frame}, denied`
           : `${DECISION_WORD.allowed} ${frame} once`
       )
-    };
+    );
   }
   if (display.card === "automation") {
     const created = item.automationCreated;
-    if (created === undefined) {
+    if (created === null) {
       if (approval.decision !== "rejected") return null;
       const name = argument(item, "name");
-      const note =
-        approval.feedback === undefined ? "" : `: ${escapeInline(quoted(approval.feedback))}`;
-      return { lead: `${escapeInline(name ?? "Automation")}, denied${note}` };
+      const note = approval.feedback === null ? "" : `: ${escapeInline(quoted(approval.feedback))}`;
+      return said(`${escapeInline(name ?? "Automation")}, denied${note}`);
     }
     const place = appDestinationHref({
       kind: "automation",
       automation_ref: created.automationRef
     });
-    return { lead: `Created ${link(created.name, place)}${withChanges}` };
+    return said(`Created ${link(created.name, place)}${withChanges}`);
   }
   return null;
 }
@@ -113,26 +115,20 @@ export function doneActionOf(item: ActivityItem): DoneAction | null {
 function paymentDone(item: ActivityItem, denied: boolean): DoneAction | null {
   if (!denied) {
     const paid = item.cardPayment;
-    return paid === undefined
+    return paid === null
       ? null
-      : { lead: escapeInline(`Approved ${paid.amount} at ${paid.shop} with ${paid.card}`) };
+      : said(escapeInline(`Approved ${paid.amount} at ${paid.shop} with ${paid.card}`));
   }
   const amount = readAmount(argument(item, "amount") ?? "", argument(item, "currency") ?? "");
   const shop = hostOf(argument(item, "shop"));
   if (amount.kind !== "ok" || shop === null) return null;
-  return { lead: escapeInline(`Pay ${amount.text} at ${shop}, denied`) };
+  return said(escapeInline(`Pay ${amount.text} at ${shop}, denied`));
 }
 
 const hostOf = (origin: string | null): string | null =>
   origin !== null && URL.canParse(origin) ? new URL(origin).host : null;
 
 function argument(item: ActivityItem, field: string): string | null {
-  try {
-    const args: unknown = JSON.parse(item.args ?? "");
-    if (typeof args !== "object" || args === null) return null;
-    const value: unknown = Reflect.get(args, field);
-    return typeof value === "string" && value !== "" ? value : null;
-  } catch {
-    return null;
-  }
+  const value = parseCallArgs(item.args ?? undefined)?.[field];
+  return typeof value === "string" && value !== "" ? value : null;
 }

@@ -11,7 +11,7 @@ export function approvalHeadline({
 }: {
   verifiesOutcome: boolean;
   fileChange: FileChangeApproval | null;
-  title: string | undefined;
+  title: string | null;
   toolLabel: string;
 }): string {
   if (verifiesOutcome) return "Did this tool complete?";

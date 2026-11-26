@@ -1,75 +1,40 @@
-import { useMutationState } from "@/hooks/useMutationState";
-import { CHAT_MESSAGE_MAX_LENGTH, canDenyApprovalByReply } from "@arden-hq/protocol/chat";
-import { attempt } from "@arden-hq/std/attempt";
+import { afterFrames } from "@/lib/dom/schedule";
 import { sessionById } from "@/stores/session-sets";
 import { useViewStore } from "@/stores/view";
-import { filterEntityReferences, referenceDetail } from "@/lib/navigation/entityReferences";
 import { navigateToAppDestinationRef } from "@/actions/navigation";
 import { parseAppDestinationHref } from "@/lib/navigation/appDestination";
-import { useEntityReferences } from "../lib/useEntityReferences";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence } from "motion/react";
-import { ComposerStatusLine } from "@/features/chat/components/ComposerStatusLine";
+import { useCallback, useRef, useState } from "react";
+import { useTimeout } from "@/lib/react/useTimeout";
 import clsx from "clsx";
 import { useComposerLayout } from "@/features/chat/hooks/useComposerLayout";
 import { useComposerDraft } from "@/features/chat/hooks/useComposerDraft";
 import { useStore } from "@/stores";
 import {
   composerDraftKey,
-  draftFor,
-  selectAnswerSentFrom,
-  selectDraft,
-  selectDraftAt,
   selectPendingFiles,
   selectPendingImages,
   selectReplyTo
 } from "@/stores/composer-draft";
 import { viewSkill } from "@/actions/skills";
-import {
-  cancelQueuedMessage,
-  enqueueMessage,
-  sendMessage,
-  steerMessage,
-  stopRun
-} from "@/actions/messages";
-import { parseBuiltinCommand, runBuiltinCommand } from "@/actions/builtins";
+import { cancelQueuedMessage } from "@/actions/queued-messages";
+import { stopRun } from "@/actions/stop-run";
+import { parseBuiltinCommand } from "@/actions/builtins";
 import { QueueCard } from "@/features/chat/components/QueueCard";
 import { CommandPicker } from "@/features/chat/components/CommandPicker";
 import { selectComposerPlaceholder } from "@/features/chat/lib/emptyChat";
 import { useServiceOutage } from "@/lib/desktop/serviceScreen";
-import { ComposerEditingBanner } from "@/features/chat/components/ComposerEditingBanner";
-import {
-  ComposerAnswerBanner,
-  ComposerReplyBanner
-} from "@/features/chat/components/ComposerReplyBanner";
 import { QuestionDock } from "@/features/chat/components/QuestionDock";
 import { useComposerAnswer } from "@/features/chat/hooks/useComposerAnswer";
-import { ComposerTerminalNote } from "@/features/chat/terminal/ComposerTerminalNote";
-import { ComposerLimitBanner } from "@/features/chat/components/ComposerLimitBanner";
-import { useChatLimitState } from "@/features/chat/components/useChatLimitState";
-import { ComposerImageStrip } from "@/features/chat/components/ComposerImageStrip";
 import { HeightGlide } from "@/components/ui/HeightGlide";
 import { RichTextField } from "@/components/ui/RichTextField";
 import { ComposerToolbar, type ComposerAction } from "@/features/chat/components/ComposerToolbar";
 import { ComposerDictation } from "@/features/chat/components/ComposerDictation";
 import { useDictation } from "@/features/chat/hooks/useDictation";
 import { speechBridge } from "@/lib/desktop/bridge";
-import { useListNav } from "@/hooks/useListNav";
-import {
-  filterCommands,
-  mentionEntries,
-  useChatTargetList,
-  useCommandList,
-  type CommandEntry
-} from "@/features/chat/lib/commands";
-import {
-  draftOfMessage,
-  mentionQueryAt,
-  withAttachedFiles
-} from "@/features/chat/lib/composerHelpers";
-import { pasteIntoComposer, readAttachments } from "@/features/chat/lib/composerAttachments";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { draftOfMessage } from "@/features/chat/lib/composerHelpers";
+import { pasteIntoComposer } from "@/features/chat/lib/composerAttachments";
 import { usePromptHistory } from "@/features/chat/hooks/usePromptHistory";
-import { withoutQuote } from "@/features/chat/lib/replyQuotes";
 import { carriesDragPayload, readDragPayload } from "@/lib/dom/drag";
 import {
   caretOffset,
@@ -80,7 +45,6 @@ import {
   serializeEditor
 } from "@/features/chat/lib/mentionEditor";
 import { placeCaretAtEnd } from "@/lib/dom/caret";
-import { editMessage, previousComposerEdit } from "@/features/chat/lib/messageActions";
 import { QUEUE_CAP } from "@/stores/queue-cap";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
 import {
@@ -90,20 +54,20 @@ import {
   ComposerStack,
   ComposerWrap
 } from "@/components/layout/ComposerLayout";
+import { useMounted } from "@/lib/react/useMounted";
+import { useAfterLayout } from "@/lib/react/observeLayout";
+import { useComposerPicker } from "@/features/chat/hooks/useComposerPicker";
+import { useComposerSend } from "@/features/chat/hooks/useComposerSend";
+import { handleComposerKey } from "@/features/chat/lib/composerKeys";
+import { ComposerBanners } from "@/features/chat/components/ComposerBanners";
 
-export function Composer() {
+export function Composer(): React.JSX.Element {
   const sessionId = useStore((state) => state.currentSessionId);
   return <SessionComposer key={sessionId ?? "new-chat"} sessionId={sessionId} />;
 }
 
 function SessionComposer({ sessionId }: { sessionId: string | null }) {
-  const mounted = useRef(true);
-  useLayoutEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const mounted = useMounted();
   const { draft, typeDraft, writeDraft: setDraft, flushDraft } = useComposerDraft(sessionId);
   const running = useStore((s) => s.running);
   const connected = useStore((s) => s.connected);
@@ -111,16 +75,12 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
   const setEditingId = useStore((s) => s.setEditingId);
   const replyTo = useStore(selectReplyTo);
   const setReplyTo = useStore((s) => s.setReplyTo);
-  const pickerOpen = useViewStore((s) => s.commandPickerOpen);
   const pickerIndex = useViewStore((s) => s.commandPickerIndex);
-  const setPickerOpen = useViewStore((s) => s.setCommandPickerOpen);
   const setPickerIndex = useViewStore((s) => s.setCommandPickerIndex);
   const skills = useStore((s) => s.skills);
   const sessions = useStore((s) => s.sessions);
   const pendingImages = useStore(selectPendingImages);
-  const appendDraftImages = useStore((s) => s.appendDraftImages);
   const pendingFiles = useStore(selectPendingFiles);
-  const appendDraftFiles = useStore((s) => s.appendDraftFiles);
   const removePendingFile = useStore((s) => s.removePendingFile);
   const patchComposerDraft = useStore((s) => s.patchComposerDraft);
   const removePendingImage = useStore((s) => s.removePendingImage);
@@ -138,68 +98,32 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
   const canDictate = speechBridge() !== undefined;
   const dictation = useDictation(inputRef, { enabled: canDictate });
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const attachmentTasksRef = useRef(0);
-  const attachmentFailedRef = useRef(false);
-  const pendingSubmitRef = useRef<"queue" | "steer" | null>(null);
-  const [attachmentPendingCount, setAttachmentPendingCount] = useState(0);
-  const { error: attachmentError, fail: setAttachmentError } = useMutationState();
 
   const [caret, setCaret] = useState(0);
-  const mention = useMemo(() => mentionQueryAt(draft, caret), [draft, caret]);
-  const query = mention?.query ?? null;
-  const allCommands = useCommandList();
-  const chatTargets = useChatTargetList(mention?.trigger === "@" ? (query ?? "") : "");
-  const entitySearch = useEntityReferences(mention?.trigger === "@");
-  const referenceTargets = useMemo(
-    (): CommandEntry[] =>
-      filterEntityReferences(entitySearch.entries, query ?? "").map((reference) => ({
-        kind: "reference",
-        name: reference.label,
-        description: referenceDetail(reference),
-        reference
-      })),
-    [entitySearch.entries, query]
-  );
-  const filteredCommands = useMemo(() => {
-    if (query === null) return [];
-    if (mention?.trigger === "@") {
-      return mentionEntries(
-        referenceTargets,
-        filterCommands(allCommands, query).filter((entry) => entry.kind === "skill"),
-        chatTargets
-      );
-    }
-    const matches = filterCommands(allCommands, query);
-    return mention !== null && mention.start > 0
-      ? matches.filter((entry) => entry.kind === "skill")
-      : matches;
-  }, [allCommands, referenceTargets, chatTargets, mention, query]);
-
+  const picker = useComposerPicker({
+    draft,
+    caret,
+    setCaret,
+    setDraft,
+    inputRef,
+    skills,
+    pickerIndex,
+    setPickerIndex
+  });
+  const { mention, query, filteredCommands, pickerOpen, pickerNav, applyPickerSelection } = picker;
   const history = usePromptHistory({ draft, caret, blocked: pickerOpen, setDraft });
-  const dismissedQueryRef = useRef<string | null>(null);
 
-  useEffect(() => {
-    if (query === null) {
-      dismissedQueryRef.current = null;
-      if (pickerOpen) setPickerOpen(false);
-      return;
-    }
-    if (query === dismissedQueryRef.current) {
-      if (pickerOpen) setPickerOpen(false);
-      return;
-    }
-    // Nothing to pick: no picker. An empty box is never drawn, for either trigger.
-    if (filteredCommands.length === 0) {
-      if (pickerOpen) setPickerOpen(false);
-      return;
-    }
-    if (!pickerOpen) setPickerOpen(true);
-  }, [query, filteredCommands.length, pickerOpen, setPickerOpen]);
-
+  const { submit, attachFiles, attachmentPendingCount, attachmentError } = useComposerSend({
+    sessionId,
+    answer,
+    remember: history.remember,
+    flushDraft,
+    mounted,
+    inputRef
+  });
   const hasDraft = draft.trim().length > 0;
   const hasAttachments = pendingImages.length > 0 || pendingFiles.length > 0;
   const hasContent = hasDraft || hasAttachments;
-  const limit = useChatLimitState();
   const disabled = outage || !connected || !hasContent || attachmentPendingCount > 0;
   const runningContentAction: ComposerAction = replyTo === null ? "queue" : "steer";
   const runningAction: ComposerAction = hasContent ? runningContentAction : "stop";
@@ -211,13 +135,9 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
   const runningChanged = useDepsChanged([running]);
   if (runningChanged) setWorking(false);
   const showWorking = running && working;
-  useEffect(() => {
-    if (!running) return;
-    const id = window.setTimeout(() => setWorking(true), 350);
-    return () => window.clearTimeout(id);
-  }, [running]);
+  useTimeout(() => setWorking(true), running ? 350 : null);
 
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     const el = inputRef.current;
     if (!el) return;
     if (serializeEditor(el) === draft) return;
@@ -225,148 +145,15 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
     if (document.activeElement === el) placeCaretAtEnd(el);
   }, [draft, skills, sessions]);
 
-  const measureLayout = useComposerLayout({ bodyRef });
-  useLayoutEffect(measureLayout, [measureLayout, draft, skills, sessions]);
+  useComposerLayout({ bodyRef, content: [draft, skills, sessions] });
 
-  useEffect(() => {
-    const handler = () => {
-      const el = inputRef.current;
-      if (!el || document.activeElement !== el) return;
-      setCaret(caretOffset(el));
-    };
-    document.addEventListener("selectionchange", handler);
-    return () => document.removeEventListener("selectionchange", handler);
-  }, []);
+  useEventListener(document, "selectionchange", () => {
+    const el = inputRef.current;
+    if (!el || document.activeElement !== el) return;
+    setCaret(caretOffset(el));
+  });
 
   const [dragOver, setDragOver] = useState(false);
-
-  function applyPickerSelection(entry: CommandEntry) {
-    setPickerOpen(false);
-    const el = inputRef.current;
-
-    if (entry.kind === "builtin") {
-      setDraft("");
-      void runBuiltinCommand(entry.name, "");
-      return;
-    }
-
-    if (entry.kind === "reference") {
-      if (!entry.reference || !el || mention === null) return;
-      insertEntityReference(el, mention.start, caret, entry.reference);
-      setDraft(serializeEditor(el));
-      setCaret(caretOffset(el));
-      return;
-    }
-    if (entry.kind === "chat") {
-      if (!entry.session || !el || mention === null) return;
-      insertChatMention(el, mention.start, caret, entry.session);
-      setDraft(serializeEditor(el));
-      setCaret(caretOffset(el));
-      return;
-    }
-    const skill = skills.find((s) => s.name === entry.name);
-    if (!skill || !el || mention === null) return;
-    insertMention(el, mention.start, caret, skill);
-    setDraft(serializeEditor(el));
-    setCaret(caretOffset(el));
-  }
-
-  const pickerNav = useListNav(
-    filteredCommands.length,
-    (i) => {
-      const entry = filteredCommands[i];
-      if (entry) applyPickerSelection(entry);
-    },
-    { index: pickerIndex, setIndex: setPickerIndex }
-  );
-
-  function submit(delivery: "queue" | "steer" = "queue") {
-    if (attachmentTasksRef.current > 0) {
-      pendingSubmitRef.current = delivery;
-      return;
-    }
-    flushDraft();
-    const snapshot = useStore.getState();
-    const files = selectPendingFiles(snapshot);
-    const text = withAttachedFiles(selectDraft(snapshot), files);
-    if (text.trim().length > CHAT_MESSAGE_MAX_LENGTH) {
-      setAttachmentError("Message is too long. Shorten it or attach the text as a file.");
-      return;
-    }
-    const images = selectPendingImages(snapshot);
-    const replyTo = selectReplyTo(snapshot);
-    const attached = files.length > 0 || images.length > 0 || replyTo !== null;
-    const sent = { images, sentFrom: selectAnswerSentFrom(snapshot, attached) };
-    if (!text.trim() && images.length === 0) return;
-    const visibleApproval =
-      snapshot.visibleApproval?.sessionId === snapshot.currentSessionId
-        ? snapshot.visibleApproval
-        : null;
-    const approval = snapshot.pendingApprovals.find(
-      (pending) =>
-        pending.runId === visibleApproval?.runId && pending.toolId === visibleApproval?.toolId
-    );
-    const reason = selectDraft(snapshot).trim();
-    if (
-      !snapshot.editingId &&
-      visibleApproval &&
-      (approval === undefined || canDenyApprovalByReply(approval)) &&
-      reason &&
-      !parseBuiltinCommand(reason)
-    ) {
-      const key = composerDraftKey(snapshot.currentSessionId);
-      patchComposerDraft(key, { text: "" });
-      void steerMessage(reason, {
-        approvalReply: { runId: visibleApproval.runId, toolId: visibleApproval.toolId }
-      }).then((accepted) => {
-        if (!accepted && !draftFor(useStore.getState(), key).text.trim())
-          patchComposerDraft(key, { text: selectDraft(snapshot) });
-      });
-      return;
-    }
-    if (answer.active) {
-      if (!text.trim()) return;
-      const key = composerDraftKey(snapshot.currentSessionId);
-      patchComposerDraft(key, { text: "", files: [] });
-      answer.send(text.trim(), () =>
-        patchComposerDraft(key, { text: selectDraft(snapshot), files })
-      );
-      return;
-    }
-    const key = composerDraftKey(snapshot.currentSessionId);
-    const command = parseBuiltinCommand(text);
-    if (!snapshot.editingId && images.length === 0 && files.length === 0 && command) {
-      void runBuiltinCommand(command.name, command.args);
-      patchComposerDraft(key, { text: "", replyTo: null, files: [] });
-      setPickerOpen(false);
-      return;
-    }
-    const isRunning = snapshot.running;
-    const isQueueFull = snapshot.queuedMessages.length >= QUEUE_CAP;
-    if (isRunning && delivery === "queue" && isQueueFull) return;
-
-    patchComposerDraft(key, { text: "", replyTo: null, files: [] });
-    clearPendingImages();
-    setPickerOpen(false);
-    if (sent.sentFrom === undefined) history.remember(reason);
-
-    if (snapshot.editingId) {
-      void sendMessage(text, { images, editDraft: draftFor(snapshot, key) });
-      return;
-    }
-
-    if (isRunning) {
-      void (delivery === "steer" || replyTo !== null
-        ? steerMessage(text, { ...sent, ...(replyTo === null ? {} : { replyTo }) })
-        : enqueueMessage(text, sent));
-      inputRef.current?.focus({ preventScroll: true });
-    } else {
-      void sendMessage(text, {
-        ...sent,
-        ...(replyTo === null ? {} : { replyTo })
-      });
-    }
-  }
 
   function cancelEdit() {
     setEditingId(null);
@@ -377,14 +164,10 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
 
   const editQueuedMessage = useCallback(
     (message: import("@/stores").QueuedMessage) => {
-      const queued = draftOfMessage(message.text, message.images);
+      const { text, files, images } = draftOfMessage(message.text, message.images);
       cancelQueuedMessage(message.clientId);
-      patchComposerDraft(composerDraftKey(sessionId), {
-        text: queued.text,
-        files: queued.files,
-        images: queued.images
-      });
-      requestAnimationFrame(() => {
+      patchComposerDraft(composerDraftKey(sessionId), { text, files, images });
+      afterFrames(1, () => {
         const el = inputRef.current;
         if (!el) return;
         el.focus({ preventScroll: true });
@@ -393,51 +176,6 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
     },
     [patchComposerDraft, sessionId]
   );
-
-  async function attachFiles(source: FileList | File[] | { text: string } | null) {
-    if (!source) return;
-    const pasted = "text" in source ? source : undefined;
-    const files = "text" in source ? [source] : Array.from(source);
-    if (files.length === 0) return;
-    if (attachmentTasksRef.current === 0) {
-      attachmentFailedRef.current = false;
-      setAttachmentError(null);
-    }
-    attachmentTasksRef.current += 1;
-    setAttachmentPendingCount(attachmentTasksRef.current);
-    const apply = (read: Awaited<ReturnType<typeof readAttachments>>) => {
-      const key = composerDraftKey(sessionId);
-      if (read.images.length > 0) appendDraftImages(key, read.images);
-      if (read.files.length > 0) appendDraftFiles(key, read.files);
-      if (read.failure !== undefined && pasted !== undefined) {
-        if (mounted.current) flushDraft();
-        const current = selectDraftAt(useStore.getState(), key);
-        patchComposerDraft(key, { text: current ? `${current}\n\n${pasted.text}` : pasted.text });
-      }
-      if (!mounted.current) return;
-      if (read.failure !== undefined) {
-        attachmentFailedRef.current = true;
-        pendingSubmitRef.current = null;
-        setAttachmentError(read.failure);
-      }
-    };
-    const settle = () => {
-      attachmentTasksRef.current -= 1;
-      if (mounted.current) setAttachmentPendingCount(attachmentTasksRef.current);
-      if (mounted.current && attachmentTasksRef.current === 0 && !attachmentFailedRef.current) {
-        const pendingDelivery = pendingSubmitRef.current;
-        pendingSubmitRef.current = null;
-        if (pendingDelivery)
-          queueMicrotask(() => {
-            if (mounted.current && useStore.getState().currentSessionId === sessionId)
-              submit(pendingDelivery);
-          });
-      }
-    };
-    await attempt(() => readAttachments(files))
-      .then(apply)
-      .finally(settle);
-  }
 
   const toolbar = (
     <ComposerToolbar
@@ -459,8 +197,8 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
         {sessionId !== null && <QuestionDock sessionId={sessionId} composer={formRef} />}
         {pickerOpen && query !== null && (
           <CommandPicker
-            referenceTargets={referenceTargets}
-            error={entitySearch.error}
+            referenceTargets={picker.referenceTargets}
+            error={picker.entityError}
             query={query}
             trigger={mention?.trigger ?? "/"}
             onSelect={applyPickerSelection}
@@ -542,55 +280,32 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
           <ComposerLayout role="full">
             <HeightGlide snap={false} pin="end">
               <ComposerPrelude>
-                <AnimatePresence initial={false}>
-                  {editingId && (
-                    <ComposerEditingBanner key="editing-banner" onCancel={cancelEdit} />
-                  )}
-                </AnimatePresence>
-                <AnimatePresence initial={false}>
-                  {limit.state.kind !== "clear" && (
-                    <ComposerLimitBanner key="limit-banner" state={limit.state} now={limit.now} />
-                  )}
-                </AnimatePresence>
-                <AnimatePresence initial={false}>
-                  {sessionId !== null && (
-                    <ComposerTerminalNote key="terminal-note" sessionId={sessionId} />
-                  )}
-                </AnimatePresence>
-                <AnimatePresence initial={false}>
-                  {replyTo?.map((quoted, index) => (
-                    <ComposerReplyBanner
-                      key={`reply:${quoted.messageId}:${quoted.content}`}
-                      replyTo={quoted}
-                      onCancel={() => setReplyTo(withoutQuote(replyTo, index))}
-                    />
-                  ))}
-                </AnimatePresence>
-                <AnimatePresence initial={false}>
-                  {answer.active && (
-                    <ComposerAnswerBanner key="answer-banner" onCancel={answer.stop} />
-                  )}
-                </AnimatePresence>
-                <AnimatePresence initial={false}>
-                  {hasAttachments && (
-                    <ComposerImageStrip
-                      key="pending-images"
-                      images={pendingImages}
-                      onRemove={removePendingImage}
-                      files={pendingFiles}
-                      onRemoveFile={removePendingFile}
-                    />
-                  )}
-                </AnimatePresence>
-                <AnimatePresence initial={false}>
-                  {(attachmentPendingCount > 0 || attachmentError || answer.error) && (
-                    <ComposerStatusLine
-                      key="attachment-status"
-                      alert={Boolean(attachmentError || answer.error)}
-                      text={attachmentError ?? answer.error ?? "Attaching files…"}
-                    />
-                  )}
-                </AnimatePresence>
+                <ComposerBanners
+                  sessionId={sessionId}
+                  editing={Boolean(editingId)}
+                  cancelEdit={cancelEdit}
+                  replyTo={replyTo}
+                  setReplyTo={setReplyTo}
+                  answer={answer}
+                  attachments={
+                    hasAttachments
+                      ? {
+                          images: pendingImages,
+                          files: pendingFiles,
+                          removeImage: removePendingImage,
+                          removeFile: removePendingFile
+                        }
+                      : null
+                  }
+                  status={
+                    attachmentPendingCount > 0 || attachmentError || answer.error
+                      ? {
+                          alert: Boolean(attachmentError || answer.error),
+                          text: attachmentError ?? answer.error ?? "Attaching files…"
+                        }
+                      : null
+                  }
+                />
               </ComposerPrelude>
             </HeightGlide>
             <input
@@ -676,79 +391,25 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
                       );
                       document.execCommand("delete");
                     }}
-                    onKeyDown={(e) => {
-                      if (history.onKeyDown(e)) return;
-                      if (e.key === "Escape" && !pickerOpen && answer.active) {
-                        e.preventDefault();
-                        answer.stop();
-                        return;
-                      }
-                      if (e.key === "Escape" && !pickerOpen && replyTo !== null) {
-                        e.preventDefault();
-                        setReplyTo(withoutQuote(replyTo, replyTo.length - 1));
-                        return;
-                      }
-                      if (e.key === "Escape" && !pickerOpen && editingId) {
-                        e.preventDefault();
-                        cancelEdit();
-                        return;
-                      }
-                      if (e.key === "Escape" && !pickerOpen && running) {
-                        e.preventDefault();
-                        void stopRun();
-                        return;
-                      }
-                      if (pickerOpen && filteredCommands.length > 0) {
-                        if (e.key === "Tab") {
-                          e.preventDefault();
-                          const selection = filteredCommands[pickerIndex];
-                          if (selection) applyPickerSelection(selection);
-                          return;
-                        }
-                        if (e.key === "Escape") {
-                          e.preventDefault();
-                          dismissedQueryRef.current = query;
-                          setPickerOpen(false);
-                          return;
-                        }
-                        if (
-                          e.key === "ArrowDown" ||
-                          e.key === "ArrowUp" ||
-                          (e.key === "Enter" &&
-                            !e.shiftKey &&
-                            !e.metaKey &&
-                            !e.ctrlKey &&
-                            !e.altKey)
-                        ) {
-                          pickerNav.onKeyDown(e);
-                          return;
-                        }
-                      }
-                      if (
-                        !pickerOpen &&
-                        e.key === "ArrowUp" &&
-                        !e.shiftKey &&
-                        !e.altKey &&
-                        !e.metaKey &&
-                        !e.ctrlKey &&
-                        !answer.active &&
-                        replyTo === null &&
-                        inputRef.current &&
-                        serializeEditor(inputRef.current).trim() === ""
-                      ) {
-                        const previous = previousComposerEdit(useStore.getState());
-                        if (previous) {
-                          e.preventDefault();
-                          if (previous.kind === "queued") editQueuedMessage(previous.message);
-                          else editMessage(previous.id);
-                          return;
-                        }
-                      }
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        submit((e.metaKey || e.ctrlKey) && running ? "steer" : "queue");
-                      }
-                    }}
+                    onKeyDown={(e) =>
+                      handleComposerKey(e, {
+                        history,
+                        answer,
+                        pickerOpen,
+                        filteredCommands,
+                        pickerNav,
+                        applyPickerSelection,
+                        dismissPicker: picker.dismiss,
+                        replyTo,
+                        setReplyTo,
+                        editingId,
+                        cancelEdit,
+                        running,
+                        inputRef,
+                        editQueuedMessage,
+                        submit
+                      })
+                    }
                     onPaste={(e) =>
                       pasteIntoComposer(e, selectPendingFiles(useStore.getState()), attachFiles)
                     }

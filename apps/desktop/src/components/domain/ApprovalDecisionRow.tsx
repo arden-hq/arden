@@ -1,7 +1,7 @@
 import "@/components/layout/card-layout.css";
 import { DECISION_WORD } from "@arden-hq/protocol/permissions";
 import { useState, type ReactNode } from "react";
-import type { ApprovalState } from "@/stores/types";
+import type { ApprovalState } from "@/stores/activity-types";
 import { useApproveChordHint } from "@/hooks/useApproveChordHint";
 import {
   approvalDecisionChoices,
@@ -50,7 +50,7 @@ export type ApprovalDecisionRowProps = {
     }
 );
 
-export function ApprovalDecisionRow(props: ApprovalDecisionRowProps) {
+export function ApprovalDecisionRow(props: ApprovalDecisionRowProps): React.JSX.Element {
   return <DecisionRow key={decisionIdentity(props)} {...props} />;
 }
 

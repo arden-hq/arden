@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { usePollLoop } from "@/lib/react/usePollLoop";
 import {
   isLiveWorkflowStatus,
   type ScriptDetail,
@@ -39,29 +40,12 @@ function useDurableWorkflow(
   const interval = Number.isFinite(pollIntervalMs) ? Math.max(1, pollIntervalMs) : 2_000;
   const key = JSON.stringify([sessionId, itemId, workflowRef]);
 
-  useEffect(() => {
-    if (itemId === undefined || workflowRef === undefined || sessionId === undefined) return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const reconcile = async (): Promise<void> => {
-      try {
-        const next = await fetchWorkflow({ workflowRef, sessionId });
-        if (!active) return;
-        reconcileWorkflowDetail({ sessionId, itemId, detail: next });
-        setState((current) => {
-          const previous = current?.key === key ? current.read.detail : undefined;
-          return {
-            key,
-            read: {
-              kind: "ready",
-              detail: previous && previous.script.version > next.script.version ? previous : next
-            }
-          };
-        });
-        if (isLiveWorkflowStatus(next.script.status))
-          timer = setTimeout(() => void reconcile(), interval);
-      } catch {
-        if (!active) return;
+  usePollLoop(
+    (signal) => async () => {
+      if (itemId === undefined || workflowRef === undefined || sessionId === undefined) return null;
+      const next = await fetchWorkflow({ workflowRef, sessionId }).catch(() => null);
+      if (signal.aborted) return null;
+      if (next === null) {
         setState((current) => ({
           key,
           read: {
@@ -69,16 +53,37 @@ function useDurableWorkflow(
             detail: current?.key === key ? current.read.detail : undefined
           }
         }));
-        if (observedStatus !== undefined && isLiveWorkflowStatus(observedStatus))
-          timer = setTimeout(() => void reconcile(), interval);
+        return observedStatus !== undefined && isLiveWorkflowStatus(observedStatus)
+          ? interval
+          : null;
       }
-    };
-    void reconcile();
-    return () => {
-      active = false;
-      if (timer !== undefined) clearTimeout(timer);
-    };
-  }, [itemId, workflowRef, sessionId, observedVersion, observedStatus, interval, key, retryCount]);
+      reconcileWorkflowDetail({ sessionId, itemId, detail: next });
+      setState((current) => {
+        const previous = current?.key === key ? current.read.detail : undefined;
+        return {
+          key,
+          read: {
+            kind: "ready",
+            detail: previous && previous.script.version > next.script.version ? previous : next
+          }
+        };
+      });
+      return isLiveWorkflowStatus(next.script.status) ? interval : null;
+    },
+    {
+      enabled: itemId !== undefined && workflowRef !== undefined && sessionId !== undefined,
+      restartOn: [
+        itemId,
+        workflowRef,
+        sessionId,
+        observedVersion,
+        observedStatus,
+        interval,
+        key,
+        retryCount
+      ]
+    }
+  );
 
   return {
     read: state?.key === key ? state.read : { kind: "loading", detail: undefined },

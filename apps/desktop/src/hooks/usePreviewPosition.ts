@@ -1,12 +1,13 @@
 import {
   useCallback,
-  useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent
 } from "react";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useAfterLayout } from "@/lib/react/observeLayout";
+import { useLatest } from "@/lib/react/useLatest";
 
 const PREVIEW_MARGIN = 12;
 const PREVIEW_TOP_INSET = 44;
@@ -14,6 +15,20 @@ const DRAG_THRESHOLD = 4;
 
 export type PreviewPosition = { x: number; y: number };
 type Size = { width: number; height: number; topOverflow?: number };
+
+export type UsePreviewPositionResult = {
+  currentPosition: PreviewPosition;
+  dragging: boolean;
+  settling: boolean;
+  handlers: {
+    onPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
+    onPointerMove: (event: ReactPointerEvent<HTMLElement>) => void;
+    onPointerUp: (event: ReactPointerEvent<HTMLElement>) => void;
+    onPointerCancel: (event: ReactPointerEvent<HTMLElement>) => void;
+    onLostPointerCapture: (event: ReactPointerEvent<HTMLElement>) => void;
+    onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
+  };
+};
 
 export function usePreviewPosition({
   position,
@@ -27,7 +42,7 @@ export function usePreviewPosition({
   width: number;
   height: number;
   topOverflow?: number;
-}) {
+}): UsePreviewPositionResult {
   const size = { width, height, topOverflow };
   const [currentPosition, setCurrentPosition] = useState(() =>
     inside(position ?? defaultPosition(size), size)
@@ -42,14 +57,11 @@ export function usePreviewPosition({
   } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [pointerActive, setPointerActive] = useState(false);
-  const onPositionChangeRef = useRef(onPositionChange);
-  useLayoutEffect(() => {
-    onPositionChangeRef.current = onPositionChange;
-  }, [onPositionChange]);
+  const onPositionChangeRef = useLatest(onPositionChange);
 
   const positionX = position?.x;
   const positionY = position?.y;
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     if (dragRef.current !== null) return;
     const next = inside(
       positionX === undefined || positionY === undefined
@@ -61,26 +73,25 @@ export function usePreviewPosition({
     setCurrentPosition(next);
   }, [positionX, positionY, width, height, topOverflow]);
 
-  useEffect(() => {
-    const onResize = () => {
-      if (dragRef.current !== null) return;
-      const next = inside(positionRef.current, { width, height, topOverflow });
-      positionRef.current = next;
-      setCurrentPosition(next);
-    };
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, [width, height, topOverflow]);
+  useEventListener(window, "resize", () => {
+    if (dragRef.current !== null) return;
+    const next = inside(positionRef.current, { width, height, topOverflow });
+    positionRef.current = next;
+    setCurrentPosition(next);
+  });
 
-  const finishPointer = useCallback((pointerId: number) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== pointerId) return;
-    dragRef.current = null;
-    setPointerActive(false);
-    if (!drag.moved) return;
-    setDragging(false);
-    onPositionChangeRef.current(positionRef.current);
-  }, []);
+  const finishPointer = useCallback(
+    (pointerId: number) => {
+      const drag = dragRef.current;
+      if (!drag || drag.pointerId !== pointerId) return;
+      dragRef.current = null;
+      setPointerActive(false);
+      if (!drag.moved) return;
+      setDragging(false);
+      onPositionChangeRef.current(positionRef.current);
+    },
+    [onPositionChangeRef]
+  );
 
   const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     if (
@@ -120,25 +131,19 @@ export function usePreviewPosition({
     setCurrentPosition(next);
   };
 
-  useEffect(() => {
-    if (!pointerActive) return;
-    const finishWindow = (event: PointerEvent) => {
-      finishPointer(event.pointerId);
-    };
-    const finishMouse = () => {
-      if (dragRef.current !== null) finishPointer(dragRef.current.pointerId);
-    };
-    window.addEventListener("pointerup", finishWindow, true);
-    window.addEventListener("pointercancel", finishWindow, true);
-    window.addEventListener("mouseup", finishMouse, true);
-    window.addEventListener("blur", finishMouse);
-    return () => {
-      window.removeEventListener("pointerup", finishWindow, true);
-      window.removeEventListener("pointercancel", finishWindow, true);
-      window.removeEventListener("mouseup", finishMouse, true);
-      window.removeEventListener("blur", finishMouse);
-    };
-  }, [pointerActive, finishPointer]);
+  const finishWindow = (event: PointerEvent) => {
+    finishPointer(event.pointerId);
+  };
+  const finishMouse = () => {
+    if (dragRef.current !== null) finishPointer(dragRef.current.pointerId);
+  };
+  useEventListener(window, "pointerup", finishWindow, { capture: true, enabled: pointerActive });
+  useEventListener(window, "pointercancel", finishWindow, {
+    capture: true,
+    enabled: pointerActive
+  });
+  useEventListener(window, "mouseup", finishMouse, { capture: true, enabled: pointerActive });
+  useEventListener(window, "blur", finishMouse, { enabled: pointerActive });
 
   const finish = (event: ReactPointerEvent<HTMLElement>) => finishPointer(event.pointerId);
 

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useAfterFrames } from "@/lib/react/useFrames";
+import { useRef, useState } from "react";
 import { EmptyLine } from "@/components/ui/EmptyLine";
 import { FileText } from "@/components/icons";
 import { PaletteList } from "@/components/ui/PaletteList";
@@ -90,17 +91,14 @@ export function MemoryQuickSwitcher({
   recentPaths: string[];
   onClose: () => void;
   onSelect: (path: string) => void;
-}) {
+}): React.JSX.Element {
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const results = rankSwitcherMatches(artifacts, query, recentPaths);
 
   const openChanged = useDepsChanged([open]);
   if (openChanged && open) setQuery("");
-  useEffect(() => {
-    if (!open) return;
-    requestAnimationFrame(() => inputRef.current?.focus());
-  }, [open]);
+  useAfterFrames(() => inputRef.current?.focus(), open ? 1 : null);
 
   return (
     <Palette open={open} onClose={onClose} label="Quick switcher" kind="detailed">

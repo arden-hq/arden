@@ -26,7 +26,7 @@ export function ChartKey({
   color: string;
   shape?: "square" | "line";
   children: ReactNode;
-}) {
+}): React.JSX.Element {
   return (
     <ChartLayout part="key">
       <ChartSwatch color={color} {...(shape === undefined ? {} : { shape })} />

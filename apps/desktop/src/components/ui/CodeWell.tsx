@@ -15,7 +15,7 @@ export function CodeWell({
   size,
   className,
   ...props
-}: CodeWellProps) {
+}: CodeWellProps): React.JSX.Element {
   const body = useRef<HTMLPreElement>(null);
   useScrollFade(body, true);
   return (

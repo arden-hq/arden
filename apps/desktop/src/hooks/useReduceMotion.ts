@@ -1,4 +1,5 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
+import { useMirror } from "@/lib/react/useMirror";
 import { useStore } from "@/stores";
 import {
   reduceMotion,
@@ -12,5 +13,5 @@ export function useReduceMotion(): boolean {
 
 export function useReduceMotionPref(): void {
   const pref = useStore((s) => s.prefs.reduceMotion);
-  useEffect(() => setReduceMotionPref(pref), [pref]);
+  useMirror(pref, setReduceMotionPref);
 }

@@ -9,7 +9,11 @@ import { outcomeLabel } from "@/domain/automation/automationOutcome";
 import { RailRow } from "@/components/workspace/RailRow";
 import { RailList } from "@/components/layout/RailList";
 
-export function AutomationUpdates({ rows }: { readonly rows: readonly Automation[] }) {
+export function AutomationUpdates({
+  rows
+}: {
+  readonly rows: readonly Automation[];
+}): React.JSX.Element {
   return (
     <RailList>
       {rows.map((automation) => {

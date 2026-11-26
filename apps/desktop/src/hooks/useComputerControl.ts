@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { usePollLoop } from "@/lib/react/usePollLoop";
 import { useMutationState } from "@/hooks/useMutationState";
 import type { ComputerStatus } from "@arden-hq/protocol/computer";
 import { attempt } from "@arden-hq/std/attempt";
@@ -18,29 +19,15 @@ export function useComputerControl(): ComputerControlState {
   const { error, busy: pending, run } = useMutationState();
   const revision = useRef(0);
   const changing = useRef(false);
-  useEffect(() => {
-    const abort = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    const refresh = async () => {
-      const before = revision.current;
-      await attempt(() => readComputerStatus(abort.signal))
-        .then((next) => {
-          if (!abort.signal.aborted && !changing.current && before === revision.current)
-            setStatus(next);
-        })
-        .catch(() => {
-          // Keep takeover available through a temporary connection failure.
-        })
-        .finally(() => {
-          if (!abort.signal.aborted) timer = setTimeout(() => void refresh(), 1000);
-        });
-    };
-    void refresh();
-    return () => {
-      abort.abort();
-      clearTimeout(timer);
-    };
-  }, []);
+  usePollLoop((signal) => async () => {
+    const before = revision.current;
+    await attempt(() => readComputerStatus(signal))
+      .then((next) => {
+        if (!signal.aborted && !changing.current && before === revision.current) setStatus(next);
+      })
+      .catch(() => undefined);
+    return 1000;
+  });
   const perform = async (operation: () => Promise<ComputerStatus>) => {
     if (changing.current) return;
     revision.current++;

@@ -22,14 +22,14 @@ export function useComposerAnswer(sessionId: string | null): {
     error,
     stop: () => {
       setError(null);
-      answerInComposer(undefined);
+      answerInComposer(null);
     },
     send: (text, restore) => {
       if (answering === undefined || question === undefined) return;
       const answer = pickedAnswer(question, answering.picked, text);
       if (answer === undefined) return;
       setError(null);
-      answerInComposer(undefined);
+      answerInComposer(null);
       resolveQuestion(question, answer).catch((cause: unknown) => {
         restore();
         answerInComposer(answering);

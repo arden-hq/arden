@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { HistoryMessage } from "@arden-hq/protocol/chat";
 import { rebuildTranscriptFromHistory } from "@/stores/transcript-history";
 import { selectReplyIndex } from "@/stores/reply-index";
-import type { UiMessage } from "@/stores/types";
+import type { UiMessage } from "@/stores/message-types";
 import {
   firstMessageIdInSourceFocus,
   messageInSourceFocus
@@ -25,7 +25,13 @@ const said = (
 });
 
 function rebuilt(messages: HistoryMessage[]) {
-  const rows = rebuildTranscriptFromHistory(messages);
+  const rows = rebuildTranscriptFromHistory(messages, {
+    activeRunId: null,
+    activeTurnId: null,
+    isNewestPage: true,
+    waitingToolCallIds: new Set(),
+    boundaries: []
+  });
   const map = new Map<string, UiMessage>(rows.map((row) => [row.id, row]));
   return { order: rows.map((row) => row.id), messages: map };
 }
@@ -168,7 +174,7 @@ test("the replies panel lands on the row it names, not the first row of its mess
     ["c", { sourceMessageId: "m" }],
     ["f", { sourceMessageId: "m" }]
   ]);
-  const focus = { phase: "ready" as const, sessionId: "s", messageStartId: "m", rowId: "f", nonce: 1 };
+  const focus = { phase: "ready" as const, sessionId: "s", messageId: "m", rowId: "f", nonce: 1 };
   expect(firstMessageIdInSourceFocus(["c", "f"], messages, focus, "s")).toBe("f");
   expect(messageInSourceFocus("c", messages.get("c"), focus, "s")).toBe(false);
   expect(messageInSourceFocus("f", messages.get("f"), focus, "s")).toBe(true);

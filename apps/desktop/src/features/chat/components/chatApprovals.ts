@@ -30,7 +30,7 @@ export function useChatApprovals(): readonly ChatApproval[] {
     const named = pending.map((approval): ChatApproval => {
       if (!approval.sessionId || approval.sessionId === sessionId) return approval;
       if (approval.work !== undefined) {
-        const work = workSource(approval.work, automations, taskNames);
+        const work = workSource(approval.work ?? undefined, automations, taskNames);
         return work === undefined ? approval : { ...approval, from: work };
       }
       const agent = Object.values(agents).find((row) => row.childSessionId === approval.sessionId);
@@ -40,9 +40,7 @@ export function useChatApprovals(): readonly ChatApproval[] {
         from: {
           name: agent.command,
           destination:
-            agent.agentRef === undefined
-              ? undefined
-              : { kind: "session", session_ref: agent.agentRef }
+            agent.agentRef === null ? undefined : { kind: "session", session_ref: agent.agentRef }
         }
       };
     });

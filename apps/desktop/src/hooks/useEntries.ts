@@ -35,13 +35,8 @@ import {
 } from "@/components/icons";
 import { getState, useStore } from "@/stores";
 import { refreshSessionSync } from "@/session-sync/client";
-import {
-  archiveSession,
-  askToRenameChat,
-  branchAtMessage,
-  confirmArchiveChat,
-  setChatModel
-} from "@/actions/sessions";
+import { archiveSession, confirmArchiveChat } from "@/actions/session-archive";
+import { askToRenameChat, branchAtMessage, setChatModel } from "@/actions/sessions";
 import { confirmWithOwner } from "@/lib/desktop/ask";
 import { createSpace } from "@/actions/spaces/effects";
 import {
@@ -52,7 +47,7 @@ import {
   navigateToSession
 } from "@/actions/navigation";
 import { openBrowserOnNewTab } from "@/actions/browserPane";
-import { stopRun } from "@/actions/messages";
+import { stopRun } from "@/actions/stop-run";
 import { openChildChatDraft } from "@/actions/child-chat";
 import { runBuiltinCommand } from "@/actions/builtins";
 import { compactSessionApi } from "@/api/core";
@@ -62,7 +57,7 @@ import { lastAssistantId } from "@/lib/menu/commandEntries/filter";
 import { buildProviderView, buildThemeView, modelLabel } from "@/lib/menu/commandEntries/views";
 import { updateModelSettingsOptimistic } from "@/actions/server";
 import type { CommandEntry } from "@/lib/menu/commandEntries/types";
-import type { ThemeChoice } from "@/stores/types";
+import type { ThemeChoice } from "@/stores/pref-types";
 import { chatName, isListedChat } from "@/domain/chat/sessionPresentation";
 import { showToast } from "@/lib/toast/toast";
 import { reportActionFailure } from "@/lib/format/actionFailure";

@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { focusHolds } from "@/lib/dom/panelFocus";
+import { useFrameRetry } from "@/lib/react/useFrames";
+import { useCallback, useRef, useState } from "react";
 import { sessionById } from "@/stores/session-sets";
 import { InlineError } from "@/components/ui/InlineError";
 import { quickCaptureBridge } from "@/lib/desktop/bridge";
@@ -31,6 +33,7 @@ import { MotionPolicy } from "@/components/MotionPolicy";
 import { useReduceMotionPref } from "@/hooks/useReduceMotion";
 import { loadPrefs } from "@/stores/prefs";
 import { chatName, isConversationSession } from "@/domain/chat/sessionPresentation";
+import { useSubscription } from "@/lib/react/useSubscription";
 
 type Phase = "compose" | "exit-submit" | "exit-cancel";
 
@@ -41,7 +44,7 @@ interface PickerItem {
   label: string;
 }
 
-export function QuickCapture() {
+export function QuickCapture(): React.JSX.Element {
   useReduceMotionPref();
   useThemeEffect();
   useCornerProfileEffect();
@@ -84,7 +87,7 @@ export function QuickCapture() {
     setPickerOpen(true);
   };
 
-  useEffect(() => {
+  useSubscription(() => {
     const present = () => {
       useStore.setState({ prefs: loadPrefs() });
       setPhase("compose");
@@ -108,22 +111,11 @@ export function QuickCapture() {
   // key before Chromium marks the page focused, so a single .select() can
   // land in a still-unfocused document and the keystrokes die before the
   // field. Retry across frames until focus actually sticks.
-  useEffect(() => {
-    let raf = 0;
-    let tries = 0;
-    const attempt = () => {
-      const el = inputRef.current;
-      if (el) {
-        window.focus();
-        selectContents(el);
-        if (document.hasFocus() && document.activeElement === el) return;
-      }
-      tries = tries + 1;
-      if (tries < 60) raf = requestAnimationFrame(attempt);
-    };
-    raf = requestAnimationFrame(attempt);
-    return () => cancelAnimationFrame(raf);
-  }, [summonId]);
+  useFrameRetry(
+    () => inputRef.current !== null && focusHolds(inputRef.current, selectContents),
+    60,
+    [summonId]
+  );
 
   const onSubmit = useCallback(async () => {
     const trimmed = text.trim();
@@ -165,7 +157,7 @@ export function QuickCapture() {
   // Esc arrives via IPC: AppKit consumes the key at the NSPanel layer
   // before the DOM ever sees it, so main claims it as a global shortcut
   // while the panel is visible and signals us instead.
-  useEffect(() => quickCaptureBridge().onDismiss(onClose), [onClose]);
+  useSubscription(() => quickCaptureBridge().onDismiss(onClose), [onClose]);
 
   const choosePickerItem = useCallback(
     (item: PickerItem) => {

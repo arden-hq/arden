@@ -41,7 +41,7 @@ export function CardDialog({
   onClose,
   onChanged,
   saved
-}: DialogProps & { saved?: SavedVaultCard }) {
+}: DialogProps & { saved?: SavedVaultCard }): React.JSX.Element {
   const formId = useId();
   const contacts = useCachedRead("vault-contacts", readContacts);
   const [form, setForm] = useState<CardForm>(() => cardForm(saved));

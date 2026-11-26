@@ -12,7 +12,13 @@ export interface Notice {
   action?: { label: string; onClick: () => void } | { label: string; copy: string };
 }
 
-export function NoticeToastCard({ id, notice }: { id: string | number; notice: Notice }) {
+export function NoticeToastCard({
+  id,
+  notice
+}: {
+  id: string | number;
+  notice: Notice;
+}): React.JSX.Element {
   const action = notice.action;
   const labelled = action && "onClick" in action ? action : undefined;
   return (

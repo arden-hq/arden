@@ -1,15 +1,9 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type InputHTMLAttributes,
-  type Ref,
-  type ReactNode
-} from "react";
+import { useRef, useState, type InputHTMLAttributes, type Ref, type ReactNode } from "react";
 import clsx from "clsx";
 import { View, ViewOff, X } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
 import { FieldGroup } from "@/components/ui/FieldGroup";
+import { useFocusWhen } from "@/lib/react/useFocusWhen";
 
 interface InputBaseProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "size"> {
   ref?: Ref<HTMLInputElement>;
@@ -75,7 +69,7 @@ export function Input({
   className,
   "aria-describedby": describedBy,
   ...rest
-}: InputProps) {
+}: InputProps): React.JSX.Element {
   const [revealed, setRevealed] = useState(false);
   // The saved secret the owner asked to see (`showSaved`); held only while it is on screen.
   const [saved, setSaved] = useState<string>();
@@ -90,13 +84,11 @@ export function Input({
   const showClear = clearable && hasValue && onClear !== undefined;
   const savedShown = !hasValue && saved !== undefined;
   const shown = revealed || savedShown;
-  useEffect(() => {
-    if (!savedShown) return;
-    // Focused and selected, so Copy takes it at once.
+  useFocusWhen(savedShown, () => {
     const input = shellRef.current?.querySelector("input");
     input?.focus();
     input?.select();
-  }, [savedShown]);
+  });
   const toggleEye = async () => {
     if (savedShown) return setSaved(undefined);
     if (hasValue || showSaved === undefined) return setRevealed(!revealed);

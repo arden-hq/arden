@@ -1,6 +1,7 @@
 import "@/features/sessions/components/space-look-picker.css";
 import { useMutationState } from "@/hooks/useMutationState";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useMirror } from "@/lib/react/useMirror";
 import {
   SPACE_MARK_COLOURS,
   SPACE_MARK_MEDIA,
@@ -81,7 +82,7 @@ export function SpaceLookPicker({
   readonly space: SpaceSummary;
   readonly anchor: HTMLElement;
   readonly onClose: () => void;
-}) {
+}): React.JSX.Element | null {
   const saved = useSpaceLook(space.key);
   const [draft, setDraft] = useState(saved);
   const [preview, setPreview] = useState<PreviewState>("idle");
@@ -90,9 +91,13 @@ export function SpaceLookPicker({
   const busy = saving || closing;
   const changed = !sameLook(draft, saved);
   const attached = anchor.isConnected;
-  useEffect(() => {
-    if (!attached) onClose();
-  }, [attached, onClose]);
+  useMirror(
+    attached,
+    (on) => {
+      if (!on) onClose();
+    },
+    { restartOn: [onClose] }
+  );
   const edit = (patch: Partial<SpaceMarkLook>) => setDraft((look) => ({ ...look, ...patch }));
   const save = async () => {
     const mark = sameLook(draft, defaultLook(space.kind)) ? null : draft;

@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useAfterFrames } from "@/lib/react/useFrames";
+import { useMemo, useRef, useState } from "react";
 import { useIsStreaming, type ComponentRenderer } from "@openuidev/react-lang";
 import { AnimatePresence } from "motion/react";
 import { ChartSpec, DiagramSpec, type PartProps } from "@arden-hq/answer-ui";
 import type { VisualizationLibrary } from "@arden-hq/protocol";
-import { sendMessage } from "@/actions/messages";
+import { sendMessage } from "@/actions/send-message";
 import { Download } from "@/components/icons";
 import { HoverActions } from "@/components/ui/ExpandSheet";
 import { Button } from "@/components/ui/Button";
@@ -24,9 +25,11 @@ import {
   loadVisualizationLibrarySources
 } from "@/features/chat/lib/visualizationLibraries";
 import { useLatest } from "@/lib/react/useLatest";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { linksBridge } from "@/lib/desktop/bridge";
 import { downloadText } from "@/lib/dom/sessionExport";
 import { cutText, foldSpace } from "@arden-hq/std/text";
+import { useMirror } from "@/lib/react/useMirror";
 
 const NO_LIBRARIES: readonly VisualizationLibrary[] = [];
 
@@ -35,18 +38,16 @@ function useSrcdoc(html: string | undefined, libraries: readonly VisualizationLi
     { readonly libraries: VisualizationLibrarySources; readonly fontFaces: string } | undefined
   >(undefined);
   const wantsD3 = libraries.includes("d3");
-  useEffect(() => {
-    let live = true;
-    void Promise.all([
-      loadVisualizationLibrarySources(wantsD3 ? ["d3"] : []),
-      loadVisualizationFontFaces()
-    ]).then(([librarySources, fontFaces]) => {
-      if (live) setSources({ libraries: librarySources, fontFaces });
-    });
-    return () => {
-      live = false;
-    };
-  }, [wantsD3]);
+  useAsyncWork(
+    (signal) =>
+      Promise.all([
+        loadVisualizationLibrarySources(wantsD3 ? ["d3"] : []),
+        loadVisualizationFontFaces()
+      ]).then(([librarySources, fontFaces]) => {
+        if (!signal.aborted) setSources({ libraries: librarySources, fontFaces });
+      }),
+    [wantsD3]
+  );
   return useMemo(() => {
     if (html === undefined || sources === undefined) return "";
     return buildSrcdoc({
@@ -64,17 +65,7 @@ const RESERVED_HEIGHT = { chart: 230, diagram: 120 } as const;
 
 function usePlaced(measured: boolean, height: number | null): boolean {
   const [placed, setPlaced] = useState(false);
-  useEffect(() => {
-    if (placed || !measured) return undefined;
-    let next = 0;
-    const first = requestAnimationFrame(() => {
-      next = requestAnimationFrame(() => setPlaced(true));
-    });
-    return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(next);
-    };
-  }, [placed, measured, height]);
+  useAfterFrames(() => setPlaced(true), placed || !measured ? null : 2, { restartOn: [height] });
   return placed;
 }
 
@@ -114,10 +105,14 @@ function SpecFrame({
       if (shownRef.current !== undefined) post("ui/spec-changed", { kind, spec: shownRef.current });
     }
   });
-  useEffect(() => {
-    if (ready.current && shownKey !== undefined)
-      post("ui/spec-changed", { kind, spec: shownRef.current });
-  }, [kind, shownKey, shownRef, post]);
+  useMirror(
+    shownKey,
+    (key) => {
+      if (ready.current && key !== undefined)
+        post("ui/spec-changed", { kind, spec: shownRef.current });
+    },
+    { restartOn: [kind, shownRef, post] }
+  );
   const placed = usePlaced(drawn, height);
   const problem = !streaming && !checked.success ? checked.error.issues[0] : undefined;
   const waiting = !drawn && problem === undefined;

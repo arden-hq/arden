@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { useLatest } from "@/lib/react/useLatest";
+import { useSubscription } from "@/lib/react/useSubscription";
 import { attempt } from "@arden-hq/std/attempt";
 import type { ReadCache } from "@/lib/data/readCache";
 import { useServerBootGeneration } from "@/lib/data/serverBoot";
@@ -27,10 +29,7 @@ export function useCachedRead<K extends string | number, V>(
     loading: key !== null,
     error: null
   }));
-  const latestRead = useRef(read);
-  useLayoutEffect(() => {
-    latestRead.current = read;
-  });
+  const latestRead = useLatest(read);
   const flight = useRef<AbortController | null>(null);
 
   const start = useCallback(
@@ -57,11 +56,11 @@ export function useCachedRead<K extends string | number, V>(
         return false;
       });
     },
-    [cache]
+    [cache, latestRead]
   );
 
   const boot = useServerBootGeneration();
-  useEffect(() => {
+  useSubscription(() => {
     if (key === null) return;
     const inFlight = flight;
     void start(key);

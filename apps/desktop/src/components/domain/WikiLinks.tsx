@@ -3,7 +3,7 @@ import { navigateToMemory } from "@/actions/navigation";
 import { WikiLinkContext, type WikiLinkHandlers } from "@/lib/markdown/wikilink";
 import { isMemoryPage, useMemoryLinkIndex } from "@/components/domain/memoryLinkIndex";
 
-export function WikiLinks({ children }: { children: ReactNode }) {
+export function WikiLinks({ children }: { children: ReactNode }): React.JSX.Element {
   const pages = useMemoryLinkIndex();
   const handlers = useMemo<WikiLinkHandlers>(
     () => ({

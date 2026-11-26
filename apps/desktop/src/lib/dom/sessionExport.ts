@@ -20,7 +20,7 @@ export function downloadText({
   downloadBlob(new Blob([content], { type: mediaType }), filename);
 }
 
-export function downloadBlob(blob: Blob, filename: string): void {
+function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;

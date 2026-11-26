@@ -46,7 +46,7 @@ export function PermissionRuleRow({
   trigger?: "more" | "value";
   onDecide: (decision: PermissionRuleDecision) => void;
   onRemove: () => void;
-}) {
+}): React.JSX.Element {
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [editing, setEditing] = useState(false);
   const sentence = ruleSentence(rule.subject);
@@ -142,7 +142,7 @@ export function LockedRuleRow({
   category: LockedCategory;
   title: string;
   chassis: RuleRowChassis;
-}) {
+}): React.ReactNode {
   return chassis({
     icon: <RuleIcon icon={LOCKED_ICON[category]} />,
     title,

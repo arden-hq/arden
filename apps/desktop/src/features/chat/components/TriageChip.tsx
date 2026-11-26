@@ -8,7 +8,7 @@ import { useStore } from "@/stores";
 import { triageSuggestion } from "@/stores/triage-domain";
 import { selectMainSpaceId } from "@/stores/session-space";
 
-export function TriageChip() {
+export function TriageChip(): React.JSX.Element {
   const sessionId = useStore((state) => state.currentSessionId);
   const filed = useStore((state) =>
     state.currentSessionId ? state.triage.filedBySession[state.currentSessionId] : undefined

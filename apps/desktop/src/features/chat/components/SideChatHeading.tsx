@@ -4,7 +4,11 @@ import { navigateToSession } from "@/actions/navigation";
 import { forkedParentName } from "@/features/chat/lib/fork";
 import { usePreview } from "@/components/domain/preview/usePreview";
 
-export function SideChatHeading({ sourceSessionId }: { sourceSessionId: string }) {
+export function SideChatHeading({
+  sourceSessionId
+}: {
+  sourceSessionId: string;
+}): React.JSX.Element {
   const sessions = useStore((state) => state.sessions);
   const name = forkedParentName(sessions, sourceSessionId);
   const preview = usePreview(

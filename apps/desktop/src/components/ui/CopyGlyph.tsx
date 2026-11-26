@@ -9,7 +9,7 @@ export function CopyGlyph({
   copied: boolean;
   size: number;
   checkClassName?: string;
-}) {
+}): React.JSX.Element {
   return (
     <IconSwap
       state={copied ? "b" : "a"}

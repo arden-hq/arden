@@ -19,7 +19,7 @@ export function Checkbox({
   disabled,
   className,
   ...rest
-}: CheckboxProps) {
+}: CheckboxProps): React.JSX.Element {
   return (
     <input
       {...rest}

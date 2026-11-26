@@ -47,7 +47,7 @@ export function RunButtonGlyph({
 }: {
   stop: boolean;
   state: "completed" | "running" | "idle";
-}) {
+}): React.JSX.Element {
   if (stop) return <Stop size={ICON.SM} />;
   switch (state) {
     case "running":

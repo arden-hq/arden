@@ -4,21 +4,16 @@ import { ActivityLane } from "@/features/chat/components/ActivityLane";
 import { chatTurnRows } from "@/features/chat/lib/chatVirtualizer";
 import { useChatEntryDestination } from "@/features/chat/hooks/useChatEntryDestination";
 import { abandonMessageJump, jumpToLatest } from "@/actions/messageJump";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { recordRender } from "@/lib/dom/devRenderCounts";
 import { AnimatePresence, motion } from "motion/react";
 import { SelectionReplyPill } from "@/features/chat/components/SelectionReplyPill";
 import clsx from "clsx";
 import { ChevronDown } from "@/components/icons";
 import { useShallow } from "zustand/react/shallow";
-import { useStore, type Role } from "@/stores";
-import { visibleMessageIds } from "@/domain/chat/messageVisibility";
-import {
-  createMessageSegmentsSelector,
-  messageSegmentKey,
-  messageSegmentHasContent
-} from "@/domain/chat/messageSegments";
-import { createSenderRunsSelector, drawnRowOrder } from "@/domain/chat/senderRuns";
+import { useStore } from "@/stores";
+import { messageSegmentKey } from "@/domain/chat/messageSegments";
+import { createSenderRunsSelector } from "@/domain/chat/senderRuns";
 import { firstMessageIdInSourceFocus } from "@/domain/chat/messageSourceFocus";
 import { loadNewerHistory, loadOlderHistory } from "@/actions/history";
 import { ForkedFromRow } from "@/features/chat/components/ForkedFromRow";
@@ -47,11 +42,10 @@ import { ICON } from "@/lib/theme/icons";
 import { useChatWindow } from "@/features/chat/hooks/useChatWindow";
 import { useScrollEngine } from "@/hooks/useScrollEngine";
 import { shouldLoadOlderPage } from "@/features/chat/lib/chatPaging";
-
 import { selectChatEmpty } from "@/features/chat/lib/emptyChat";
 import { selectAtMainChat } from "@/stores/session-space";
 import { ChatHeadAsks, ChatLanding, ChatProposals } from "./ChatQuestions";
-import { useChatWork, useTurnsHostingBlocks } from "@/features/chat/components/chatQuestionHooks";
+import { useChatWork } from "@/features/chat/components/chatQuestionHooks";
 import { ContinuityMark } from "@/features/chat/lib/continuityMark";
 import { landingSegment, type Landing } from "@/domain/chat/continuity";
 import {
@@ -68,13 +62,17 @@ import { useSessionSyncFailed } from "@/session-sync/useSessionSync";
 import { countOf } from "@arden-hq/std/count";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import { CHAT_BOTTOM_READER, readChatBottom } from "@/features/chat/lib/chatBottom";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { useAfterLayout } from "@/lib/react/observeLayout";
+import { useUnreadCount } from "@/features/chat/hooks/useUnreadCount";
+import { useChatSegments } from "@/features/chat/hooks/useChatSegments";
 
 const NO_LANDING: Landing = { kind: "none" };
 const NO_IDS: readonly string[] = [];
 const TAIL_OPENING = { kind: "tail" } as const;
 const PROPOSALS_HEAD = { kind: "head" } as const;
 
-export function Messages() {
+export function Messages(): React.JSX.Element {
   recordRender("Messages");
   const order = useStore((s) => s.order);
   const currentSessionId = useStore((s) => s.currentSessionId);
@@ -105,42 +103,13 @@ export function Messages() {
   const { following, nearTail: isNearBottom } = view;
   const isNearBottomRef = useLatest(isNearBottom);
 
-  const firstDrawnRef = useRef(-1);
   const olderPageFailedRef = useRef(false);
-  const handleScroll = useCallback(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    if (
-      shouldLoadOlderPage({
-        hasMoreBefore: historyPaging.hasMoreBefore,
-        loadingBefore: historyPaging.loadingBefore,
-        firstDrawnIndex: firstDrawnRef.current,
-        scrollTopPx: el.scrollTop,
-        nearTail: isNearBottomRef.current
-      })
-    ) {
-      olderPageFailedRef.current = false;
-      void loadOlderHistory();
-    }
-
-    const bottomGap = el.scrollHeight - el.clientHeight - el.scrollTop;
-    if (bottomGap < 120 && historyPaging.hasMoreAfter && !historyPaging.loadingAfter) {
-      void loadNewerHistory();
-    }
-  }, [
-    historyPaging.hasMoreAfter,
-    historyPaging.hasMoreBefore,
-    historyPaging.loadingAfter,
-    historyPaging.loadingBefore,
-    isNearBottomRef,
-    scrollRef
-  ]);
 
   const autoFillRef = useRef<{ sessionId: string | null; pages: number }>({
     sessionId: null,
     pages: 0
   });
-  useEffect(() => {
+  useAsyncWork(() => {
     const el = scrollRef.current;
     if (!el || !sessionReady) return;
     if (autoFillRef.current.sessionId !== currentSessionId) {
@@ -161,118 +130,21 @@ export function Messages() {
     scrollRef
   ]);
 
-  const seenLastIdRef = useRef<string | null>(null);
-  const [unreadCount, setUnreadCount] = useState(0);
-
-  const onPillClick = useCallback(() => {
-    setUnreadCount(0);
-    jumpToLatest("instant");
-  }, []);
+  const onPillClick = useCallback(() => jumpToLatest("instant"), []);
 
   const transcriptDisplay = useStore((s) => s.transcriptDisplay);
-  const {
-    roles,
-    durableTurnIds,
-    hiddenPromptFlags,
-    startsTurnFlags,
-    automationPromptFlags,
-    arrivalFlags,
-    contentFlags,
-    correspondenceFlags
-  } = useMemo(() => {
-    const roles: Array<Role | null> = [];
-    const durableTurnIds: Array<string | null> = [];
-    const hiddenPromptFlags: boolean[] = [];
-    const startsTurnFlags: boolean[] = [];
-    const automationPromptFlags: boolean[] = [];
-    const arrivalFlags: boolean[] = [];
-    const contentFlags: string[] = [];
-    const correspondenceFlags: boolean[] = [];
-    for (const id of order) {
-      const meta = transcriptDisplay.get(id);
-      roles.push(meta?.role ?? null);
-      durableTurnIds.push(meta?.turnId ?? null);
-      hiddenPromptFlags.push(meta?.hiddenPrompt ?? false);
-      startsTurnFlags.push(meta?.startsTurn ?? true);
-      automationPromptFlags.push(meta?.hasAutomationPrompt ?? false);
-      arrivalFlags.push(meta?.isArrival ?? false);
-      contentFlags.push(meta?.hasAssistantText ? "x" : "");
-      correspondenceFlags.push(meta?.isCorrespondence ?? false);
-    }
-    return {
-      roles,
-      durableTurnIds,
-      hiddenPromptFlags,
-      startsTurnFlags,
-      automationPromptFlags,
-      arrivalFlags,
-      contentFlags,
-      correspondenceFlags
-    };
-  }, [order, transcriptDisplay]);
-  const visibleOrder = useMemo(
-    () =>
-      visibleMessageIds({
-        ids: order,
-        roles,
-        hiddenPromptFlags,
-        startsTurnFlags,
-        contents: contentFlags,
-        correspondenceFlags
-      }),
-    [order, roles, hiddenPromptFlags, startsTurnFlags, contentFlags, correspondenceFlags]
-  );
-
-  const hostingTurns = useTurnsHostingBlocks();
+  const { visibleOrder, hostingTurns, segments, displaySegments } = useChatSegments({
+    order,
+    transcriptDisplay,
+    running,
+    currentTurnId
+  });
   const blockLayout = useChatWork(
     useShallow((work) => [work?.drawn, work?.proposals, work?.heldApart] as const)
   );
   const layoutContent = useMemo(
     () => ({ display: transcriptDisplay, blocks: blockLayout }),
     [transcriptDisplay, blockLayout]
-  );
-  const selectSegments = useMemo(() => createMessageSegmentsSelector(), []);
-  const segments = useMemo(
-    () =>
-      selectSegments(
-        {
-          ids: order,
-          roles,
-          turnIds: durableTurnIds,
-          hiddenPromptFlags,
-          startsTurnFlags,
-          automationPromptFlags,
-          arrivalFlags,
-          visibleIds: visibleOrder
-        },
-        {
-          display: transcriptDisplay,
-          activeTurnId: running ? currentTurnId : null,
-          hosts: hostingTurns
-        }
-      ),
-    [
-      selectSegments,
-      hostingTurns,
-      transcriptDisplay,
-      running,
-      currentTurnId,
-      order,
-      roles,
-      durableTurnIds,
-      hiddenPromptFlags,
-      startsTurnFlags,
-      automationPromptFlags,
-      arrivalFlags,
-      visibleOrder
-    ]
-  );
-  const displaySegments = useMemo(
-    () =>
-      segments.filter((segment) =>
-        messageSegmentHasContent(segment, transcriptDisplay, hostingTurns)
-      ),
-    [segments, transcriptDisplay, hostingTurns]
   );
   const livePhase = useMemo(() => {
     if (!running || currentTurnId === null) return null;
@@ -310,31 +182,7 @@ export function Messages() {
     [displaySegments, selectRuns]
   );
 
-  const unreadOrder = useMemo(
-    () => drawnRowOrder(runs, displaySegments, visibleOrder),
-    [runs, displaySegments, visibleOrder]
-  );
-  useEffect(() => {
-    const lastId = unreadOrder[unreadOrder.length - 1] ?? null;
-    if (following) {
-      seenLastIdRef.current = lastId;
-      // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- the unread count is measured against refs after the rows land
-      if (unreadCount !== 0) setUnreadCount(0);
-      return;
-    }
-    if (!seenLastIdRef.current) {
-      seenLastIdRef.current = lastId;
-      return;
-    }
-    const seenIdx = unreadOrder.indexOf(seenLastIdRef.current);
-    if (seenIdx === -1) {
-      seenLastIdRef.current = lastId;
-      if (unreadCount !== 0) setUnreadCount(0);
-      return;
-    }
-    const tail = unreadOrder.length - 1 - seenIdx;
-    if (tail !== unreadCount) setUnreadCount(tail);
-  }, [unreadOrder, following, unreadCount]);
+  const unreadCount = useUnreadCount({ runs, displaySegments, visibleOrder, following });
 
   const activeTurnIndex = useMemo(
     () =>
@@ -424,7 +272,7 @@ export function Messages() {
   if (!opened && !waitsForData) setOpened(true);
   const transcriptSlot = useLoadingSlot(currentSessionId !== null && !syncFailed && !opened);
   const entryKeyRef = useRef<string | undefined>(undefined);
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     if (entryKeyRef.current !== undefined || waitsForData) return;
     if (entryDestination.kind === "navigation-pending") {
       entryDestination.onAbandon();
@@ -452,11 +300,37 @@ export function Messages() {
     following,
     scrollRef
   });
-  const firstDrawn = firstIndex ?? -1;
-  useLayoutEffect(() => {
-    firstDrawnRef.current = firstDrawn;
-  });
-  useEffect(() => {
+  const firstDrawn = firstIndex;
+  const handleScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (
+      shouldLoadOlderPage({
+        hasMoreBefore: historyPaging.hasMoreBefore,
+        loadingBefore: historyPaging.loadingBefore,
+        firstDrawnIndex: firstDrawn,
+        scrollTopPx: el.scrollTop,
+        nearTail: isNearBottomRef.current
+      })
+    ) {
+      olderPageFailedRef.current = false;
+      void loadOlderHistory();
+    }
+
+    const bottomGap = el.scrollHeight - el.clientHeight - el.scrollTop;
+    if (bottomGap < 120 && historyPaging.hasMoreAfter && !historyPaging.loadingAfter) {
+      void loadNewerHistory();
+    }
+  }, [
+    firstDrawn,
+    historyPaging.hasMoreAfter,
+    historyPaging.hasMoreBefore,
+    historyPaging.loadingAfter,
+    historyPaging.loadingBefore,
+    isNearBottomRef,
+    scrollRef
+  ]);
+  useAsyncWork(() => {
     const el = scrollRef.current;
     if (!placed || !el || olderPageFailedRef.current || firstDrawn !== 0) return;
     if (
@@ -482,7 +356,7 @@ export function Messages() {
   ]);
   useAcknowledgeContinuity(continuity, scrollRef, placed);
 
-  useEffect(() => {
+  useAfterLayout(() => {
     if (
       entryKeyRef.current === undefined ||
       !sourceFocus ||

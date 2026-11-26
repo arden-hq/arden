@@ -7,8 +7,6 @@ import {
   type WorkflowStatus
 } from "@arden-hq/protocol/workflows";
 import { chatDecoders, type ChangeEvidence } from "@arden-hq/protocol/chat";
-import { normalizeSourceRefs } from "@/stores/sourceRefs";
-import type { SourceRef } from "@/stores/types";
 import { isRecord } from "@arden-hq/std/json";
 
 export function codeModeCallsFromToolResultData(data: unknown): ReadonlyArray<string> | undefined {
@@ -60,17 +58,16 @@ interface CodeModeTraceTool {
   changesState: boolean;
   args: Record<string, unknown>;
   preview: string | null;
-  sourceRefs?: SourceRef[];
-  changeEvidence?: ChangeEvidence;
+  changeEvidence: ChangeEvidence | null;
 }
 
 export interface CodeModeTraceAgent {
-  key?: string;
-  sessionRef?: string;
-  runId?: string;
-  reusedToolCallId?: string;
-  attempts?: ReadonlyArray<ScriptAgentAttempt>;
-  executionStatus?: string;
+  key: string | null;
+  sessionRef: string | null;
+  runId: string | null;
+  reusedToolCallId: string | null;
+  attempts: ReadonlyArray<ScriptAgentAttempt>;
+  executionStatus: string | null;
   index: number;
   label: string;
   mode: NonNullable<ScriptAgent["mode"]>;
@@ -85,11 +82,10 @@ interface DetachedScript {
 }
 
 export interface CodeModeTrace {
-  history?: ReadonlyArray<{ attempt: number; trace: CodeModeTrace }>;
   phases: string[];
   tools: CodeModeTraceTool[];
   agents: CodeModeTraceAgent[];
-  detached: DetachedScript | undefined;
+  detached: DetachedScript | null;
 }
 
 // oxlint-disable-next-line arden/source-contracts -- data tags that share the tools' names, not a tool check
@@ -100,8 +96,8 @@ export function codeModeTraceFromData(data: unknown): CodeModeTrace | undefined 
   const kind = data["kind"];
   if (kind !== SCRIPT_DATA_KIND.script && kind !== SCRIPT_DATA_KIND.workflow) return undefined;
   const detachedData = kind === SCRIPT_DATA_KIND.workflow ? data : data["detached"];
-  const detached = detachedData === undefined ? undefined : detachedScript(detachedData);
-  if (detachedData !== undefined && detached === undefined) return undefined;
+  const detached = detachedData === undefined ? null : detachedScript(detachedData);
+  if (detachedData !== undefined && detached === null) return undefined;
   return {
     phases: stringArray(data["phases"]),
     tools: Array.isArray(data["tools"]) ? data["tools"].flatMap(traceTool) : [],
@@ -138,12 +134,12 @@ export function nextCodeModeTrace(
   return reported === undefined ? current : progressedCodeModeTrace(current, reported);
 }
 
-function detachedScript(value: unknown): DetachedScript | undefined {
-  if (!isRecord(value)) return undefined;
+function detachedScript(value: unknown): DetachedScript | null {
+  if (!isRecord(value)) return null;
   const { workflow_ref: workflowRef, version, attempt } = value;
   const status = parseWorkflowStatus(value["status"]);
-  if (typeof workflowRef !== "string" || workflowRef.length === 0) return undefined;
-  if (!isPositiveInt(version) || !isPositiveInt(attempt) || status === undefined) return undefined;
+  if (typeof workflowRef !== "string" || workflowRef.length === 0) return null;
+  if (!isPositiveInt(version) || !isPositiveInt(attempt) || status === undefined) return null;
   return { workflowRef, version, attempt, status };
 }
 
@@ -198,17 +194,12 @@ function traceAgent(value: unknown): CodeModeTraceAgent[] {
       mode,
       status,
       attempts,
-      ...(typeof value.key === "string" ? { key: value.key } : {}),
-      ...(typeof value.reused_tool_call_id === "string"
-        ? { reusedToolCallId: value.reused_tool_call_id }
-        : {}),
-      ...(child
-        ? {
-            sessionRef: child.session_ref,
-            ...(child.run_id ? { runId: child.run_id } : {}),
-            executionStatus: child.status
-          }
-        : {})
+      key: typeof value.key === "string" ? value.key : null,
+      reusedToolCallId:
+        typeof value.reused_tool_call_id === "string" ? value.reused_tool_call_id : null,
+      sessionRef: child?.session_ref ?? null,
+      runId: child?.run_id || null,
+      executionStatus: child?.status ?? null
     }
   ];
 }
@@ -233,24 +224,17 @@ export function withKeptCallFacts(
 ): CodeModeTrace {
   const held = new Map(
     (current?.tools ?? [])
-      .filter((tool) => tool.sourceRefs !== undefined || tool.changeEvidence !== undefined)
-      .map((tool) => [tool.toolCallId, tool] as const)
+      .filter((tool) => tool.changeEvidence !== null)
+      .map((tool) => [tool.toolCallId, tool.changeEvidence] as const)
   );
   if (held.size === 0) return next;
   return {
     ...next,
     tools: next.tools.map((tool) => {
       const kept = held.get(tool.toolCallId);
-      if (kept === undefined) return tool;
-      return {
-        ...tool,
-        ...(tool.sourceRefs === undefined && kept.sourceRefs !== undefined
-          ? { sourceRefs: kept.sourceRefs }
-          : {}),
-        ...(tool.changeEvidence === undefined && kept.changeEvidence !== undefined
-          ? { changeEvidence: kept.changeEvidence }
-          : {})
-      };
+      return tool.changeEvidence === null && kept !== undefined
+        ? { ...tool, changeEvidence: kept }
+        : tool;
     })
   };
 }
@@ -266,7 +250,6 @@ function traceTool(value: unknown): CodeModeTraceTool[] {
     return [];
   }
   const toolCallId = value["tool_call_id"];
-  const sourceRefs = normalizeSourceRefs(value["source_refs"], toolCallId);
   const changeEvidence = traceChangeEvidence(value["change_evidence"], toolCallId);
   return [
     {
@@ -276,8 +259,7 @@ function traceTool(value: unknown): CodeModeTraceTool[] {
       changesState: value["changes_state"] === true,
       args: isRecord(value["args"]) ? value["args"] : {},
       preview: typeof value["preview"] === "string" ? value["preview"] : null,
-      ...(sourceRefs.length === 0 ? {} : { sourceRefs }),
-      ...(changeEvidence === undefined ? {} : { changeEvidence })
+      changeEvidence: changeEvidence ?? null
     }
   ];
 }

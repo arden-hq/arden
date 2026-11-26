@@ -15,7 +15,7 @@ export function InspectOverlay({
 }: {
   targets: InspectTarget[];
   centers: boolean;
-}) {
+}): React.JSX.Element {
   return (
     <div data-inspect-ui className="inspect-overlay">
       {targets.map((target) => (

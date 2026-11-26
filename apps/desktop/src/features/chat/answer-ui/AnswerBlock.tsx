@@ -1,4 +1,6 @@
-import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useAfterFrames } from "@/lib/react/useFrames";
+import { use, useCallback, useMemo, useRef, useState } from "react";
+import { useTimeout } from "@/lib/react/useTimeout";
 import { completeStatements, guardBlock } from "@arden-hq/answer-ui";
 import { answerBlockBodies } from "@arden-hq/protocol/chat";
 import { Renderer, type ParseResult } from "@openuidev/react-lang";
@@ -28,6 +30,8 @@ import {
 import type { AnswerBlockValues } from "@/api/answerBlocks";
 import { toolResultProvider } from "@/features/chat/answer-ui/toolResults";
 import "@/features/chat/answer-ui/answer-ui.css";
+import { useAfterLayout } from "@/lib/react/observeLayout";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 
 export default function AnswerBlock({
   body,
@@ -35,7 +39,7 @@ export default function AnswerBlock({
 }: {
   readonly body: string;
   readonly closed: boolean;
-}) {
+}): React.JSX.Element {
   const host = use(AnswerBlockHostContext);
   const streaming = !closed;
   const guard = useMemo(() => guardBlock(body), [body]);
@@ -49,11 +53,7 @@ export default function AnswerBlock({
   const shown = whole ?? lastWhole;
   const [drawn, setDrawn] = useState(closed);
   const [enterDone, setEnterDone] = useState(closed);
-  useEffect(() => {
-    if (!closed) return undefined;
-    const timer = setTimeout(() => setEnterDone(true), MOTION.sheet * 1000);
-    return () => clearTimeout(timer);
-  }, [closed]);
+  useTimeout(() => setEnterDone(true), closed ? MOTION.sheet * 1000 : null);
   const onParseResult = useCallback((result: ParseResult | null) => {
     const children = result?.root?.props["children"];
     if (Array.isArray(children) && children.length > 0) setDrawn(true);
@@ -95,19 +95,9 @@ export default function AnswerBlock({
   const beingFixed = host?.beingFixed === true;
   const [drawnState, setDrawnState] = useState(initialState);
   const snap = initialState !== drawnState;
-  useEffect(() => {
-    if (!snap) return undefined;
-    // Motion comes back once the landed values have been drawn: react-lang
-    // seeds its store in an effect, so that takes one more render.
-    let next = 0;
-    const first = requestAnimationFrame(() => {
-      next = requestAnimationFrame(() => setDrawnState(initialState));
-    });
-    return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(next);
-    };
-  }, [snap, initialState]);
+  useAfterFrames(() => setDrawnState(initialState), snap ? 2 : null, {
+    restartOn: [initialState]
+  });
   const unsaved = useRef<AnswerBlockValues | undefined>(undefined);
   const onStateUpdate = useCallback(
     (snapshot: Record<string, unknown>) => {
@@ -118,26 +108,28 @@ export default function AnswerBlock({
     },
     [address, beingFixed, closed]
   );
-  useEffect(() => {
-    if (address === undefined) return undefined;
-    if (unsaved.current !== undefined) {
-      writeAnswerBlock(address, unsaved.current);
-      unsaved.current = undefined;
-    }
-    void loadAnswerBlockStates(address.sessionId);
-    return () => flushAnswerBlock(address);
-  }, [address]);
+  useAsyncWork(
+    (signal) => {
+      if (address === undefined) return;
+      if (unsaved.current !== undefined) {
+        writeAnswerBlock(address, unsaved.current);
+        unsaved.current = undefined;
+      }
+      signal.addEventListener("abort", () => flushAnswerBlock(address));
+      return loadAnswerBlockStates(address.sessionId);
+    },
+    [address]
+  );
   const sessionId = host?.sessionId;
   const toolProvider = useMemo(
     () => (sessionId === undefined ? null : toolResultProvider(sessionId)),
     [sessionId]
   );
   const [ready, setReady] = useState(false);
-  useLayoutEffect(() => {
-    // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- react-lang fills its store in a passive effect; a state update from a layout effect makes React run that effect and render again before the first paint, so the first frame drawn already has the block's values
+  useAfterLayout(() => {
     setReady(true);
   }, []);
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     if (content === undefined) return;
     const node = element.current;
     const container = node?.closest("[data-answer-host]") ?? null;

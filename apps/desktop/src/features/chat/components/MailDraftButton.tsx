@@ -1,10 +1,10 @@
-import { UI_ROLE } from "@/stores/types";
+import { appendError } from "@/actions/_shared";
 import { GooglePermissionIssue } from "@/domain/approval/googleConsent";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { allowDrafts } from "@/actions/gmailDrafts";
 import { Button } from "@/components/ui/Button";
 import { reportActionFailure } from "@/lib/format/actionFailure";
-import { getState } from "@/stores";
+import { useOnMount } from "@/lib/react/useOnMount";
 
 type DraftPhase = "idle" | "saving" | "consent";
 
@@ -24,10 +24,10 @@ export function MailDraftButton({
   tabIndex: number;
   disabled: boolean;
   onSave: () => void;
-}) {
+}): React.JSX.Element {
   const [phase, setPhase] = useState<DraftPhase>("idle");
   const running = useRef<AbortController | null>(null);
-  useEffect(() => () => running.current?.abort(), []);
+  useOnMount(() => () => running.current?.abort());
 
   const save = () => {
     const controller = new AbortController();
@@ -43,11 +43,7 @@ export function MailDraftButton({
         if (controller.signal.aborted) return;
         setPhase("idle");
         if (error instanceof GooglePermissionIssue) return;
-        getState().appendLocalMessage({
-          id: crypto.randomUUID(),
-          role: UI_ROLE.error,
-          content: reportActionFailure("save mail draft", error)
-        });
+        appendError(reportActionFailure("save mail draft", error));
       }
     );
   };

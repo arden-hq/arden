@@ -32,7 +32,7 @@ export function RestoreDefaultsButton({
   status?: SaveIndicator | undefined;
   noticeTitle: string;
   restore: () => (() => void | Promise<void>) | null | Promise<(() => void | Promise<void>) | null>;
-}) {
+}): React.JSX.Element {
   const { busy: pending, error, run, fail } = useMutationState();
   const onClick = async () => {
     if (pending) return;
@@ -95,7 +95,7 @@ export function RestoreDefaults<T extends object, K extends keyof T>({
         restore: () => Promise<() => void | Promise<void>>;
       }
     | undefined;
-}) {
+}): React.JSX.Element {
   return (
     <RestoreDefaultsButton
       disabled={atDefaults(current, defaults, keys) && (also?.atDefaults ?? true)}

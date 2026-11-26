@@ -22,7 +22,7 @@ export function SpacePill({
   title: string;
   disabled: boolean;
   onPick: (id: string) => void;
-}) {
+}): React.JSX.Element | null {
   const [menuAt, setMenuAt] = useState<MenuAt | null>(null);
   const current = options.find((option) => option.id === value);
   if (current === undefined) return null;

@@ -1,4 +1,4 @@
-import type { ServerEvent } from "@arden-hq/protocol";
+import type { ToolResultEvent } from "@/stores/tool-result-event";
 import {
   chatDecoders,
   type CapabilityProposal,
@@ -30,10 +30,8 @@ import {
   navigationRequestFromToolResultData,
   type NavigationRequest
 } from "@/stores/navigation-request";
-import type { ChildAgentRef, SemanticKind } from "@/stores/types";
+import type { ChildAgentRef, SemanticKind } from "@/stores/activity-types";
 import { toolDisplay } from "@/domain/tool-display";
-
-export type ToolResultEvent = Extract<ServerEvent, { readonly type: "TOOL_CALL_RESULT" }>;
 
 export interface ConversationExtensionMap {
   capabilityProposal: CapabilityProposal;
@@ -64,17 +62,17 @@ export type ConversationExtensionKey = keyof ConversationExtensionMap;
 
 interface ToolResultExtension<T> {
   readonly decode: (event: ToolResultEvent) => T | undefined;
-  readonly semanticKind?: SemanticKind;
 }
 
-type RequiredKind<K extends ToolResultExtensionKey> = K extends keyof AgentExtensionMap
-  ? { readonly semanticKind: "agent" }
-  : unknown;
-
 type ExtensionTable = {
-  readonly [K in ToolResultExtensionKey]: ToolResultExtension<ToolResultExtensionMap[K]> &
-    RequiredKind<K>;
+  readonly [K in ToolResultExtensionKey]: ToolResultExtension<ToolResultExtensionMap[K]>;
 };
+
+const AGENT_EXTENSIONS: Readonly<Record<keyof AgentExtensionMap, true>> = { childAgent: true };
+
+function isAgentExtension(key: ToolResultExtensionKey): key is keyof AgentExtensionMap {
+  return key in AGENT_EXTENSIONS;
+}
 
 const TOOL_RESULT_EXTENSIONS: ExtensionTable = {
   changeEvidence: {
@@ -100,8 +98,7 @@ const TOOL_RESULT_EXTENSIONS: ExtensionTable = {
     }
   },
   childAgent: {
-    decode: (event) => childAgentFromToolResultData(event.data),
-    semanticKind: SEMANTIC_KIND_AGENT
+    decode: (event) => childAgentFromToolResultData(event.data)
   },
   capabilityProposal: { decode: (event) => capabilityProposalFromToolResultData(event.data) },
   navigationRequest: { decode: (event) => navigationRequestFromToolResultData(event.data) },
@@ -121,15 +118,14 @@ const EXTENSION_KEYS = Object.keys(TOOL_RESULT_EXTENSIONS) as ReadonlyArray<Tool
 
 interface DecodedToolResultExtensions {
   readonly fields: Partial<ToolResultExtensionMap>;
-  readonly semanticKind: SemanticKind | undefined;
+  readonly semanticKind: SemanticKind | null;
 }
 
 export function decodeToolResultExtensions(event: ToolResultEvent): DecodedToolResultExtensions {
   const fields: Partial<ToolResultExtensionMap> = {};
-  let semanticKind: SemanticKind | undefined;
+  let semanticKind: SemanticKind | null = null;
   for (const key of EXTENSION_KEYS) {
-    if (decodeInto(fields, key, event))
-      semanticKind = TOOL_RESULT_EXTENSIONS[key].semanticKind ?? semanticKind;
+    if (decodeInto(fields, key, event) && isAgentExtension(key)) semanticKind = SEMANTIC_KIND_AGENT;
   }
   return { fields, semanticKind };
 }

@@ -1,4 +1,5 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
+import { useMirror } from "@/lib/react/useMirror";
 import clsx from "clsx";
 import {
   dropFavicon,
@@ -15,16 +16,14 @@ export function SiteFavicon({
   host: string;
   size?: number;
   className?: string;
-}) {
+}): React.JSX.Element {
   const icon = useSyncExternalStore(
     subscribeToFavicons,
     () => faviconFromCache(host),
     () => undefined
   );
 
-  useEffect(() => {
-    requestFavicon(host);
-  }, [host]);
+  useMirror(host, requestFavicon);
 
   const box = { width: size, height: size } as const;
 

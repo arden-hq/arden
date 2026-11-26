@@ -56,9 +56,9 @@ export async function startMcpOAuth(name: string): Promise<McpOAuthStartResponse
   return apiDecoded(mcpRoutes.oauth(name), mcpDecoders.oauth, { method: "POST" });
 }
 
-export type McpOfferRecord = Awaited<ReturnType<typeof listMcpOffers>>[number];
+export type McpOfferRecord = ReturnType<typeof mcpDecoders.offers>["offers"][number];
 
-export async function listMcpOffers(sessionId: string) {
+export async function listMcpOffers(sessionId: string): Promise<ReadonlyArray<McpOfferRecord>> {
   const response = await apiDecoded(mcpRoutes.offers(sessionId), mcpDecoders.offers);
   return response.offers;
 }

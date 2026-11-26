@@ -1,6 +1,9 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { after, type Cancel } from "@/lib/dom/schedule";
+import { useCallback, useRef, useState } from "react";
 import { useStore } from "@/stores";
 import { composerDraftKey, selectDraftAt } from "@/stores/composer-draft";
+import { useDepsChanged } from "@/hooks/useDepsChanged";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 
 const DRAFT_WRITE_BACK_MS = 250;
 
@@ -11,27 +14,40 @@ export interface ComposerDraftText {
   readonly flushDraft: () => void;
 }
 
+interface PendingWrite {
+  readonly cancel: Cancel;
+  readonly text: string;
+  readonly over: string;
+}
+
 export function useComposerDraft(sessionId: string | null): ComposerDraftText {
   const key = composerDraftKey(sessionId);
   const stored = useStore((state) => selectDraftAt(state, key));
   const patchComposerDraft = useStore((state) => state.patchComposerDraft);
   const [draft, setDraft] = useState(stored);
-  const written = useRef(stored);
-  const pending = useRef<{ readonly timer: number; readonly text: string } | null>(null);
+  const storedChanged = useDepsChanged([stored]);
+  if (storedChanged && stored !== draft) setDraft(stored);
+  const pending = useRef<PendingWrite | null>(null);
 
   const cancelPending = useCallback(() => {
-    if (pending.current !== null) window.clearTimeout(pending.current.timer);
+    pending.current?.cancel();
     pending.current = null;
   }, []);
 
   const commit = useCallback(
     (text: string) => {
       cancelPending();
-      written.current = text;
       patchComposerDraft(key, { text });
     },
     [cancelPending, key, patchComposerDraft]
   );
+
+  const commitPending = useCallback(() => {
+    const write = pending.current;
+    if (write === null) return;
+    if (selectDraftAt(useStore.getState(), key) === write.over) commit(write.text);
+    else cancelPending();
+  }, [cancelPending, commit, key]);
 
   const writeDraft = useCallback(
     (text: string) => {
@@ -44,28 +60,18 @@ export function useComposerDraft(sessionId: string | null): ComposerDraftText {
   const typeDraft = useCallback(
     (text: string) => {
       setDraft(text);
-      if ((text.trim().length === 0) !== (written.current.trim().length === 0)) {
+      const over = selectDraftAt(useStore.getState(), key);
+      if ((text.trim().length === 0) !== (over.trim().length === 0)) {
         commit(text);
         return;
       }
       cancelPending();
-      pending.current = { timer: window.setTimeout(() => commit(text), DRAFT_WRITE_BACK_MS), text };
+      pending.current = { cancel: after(DRAFT_WRITE_BACK_MS, commitPending), text, over };
     },
-    [cancelPending, commit]
+    [cancelPending, commit, commitPending, key]
   );
 
-  const flushDraft = useCallback(() => {
-    if (pending.current !== null) commit(pending.current.text);
-  }, [commit]);
+  useAfterLayout(() => commitPending, [commitPending]);
 
-  useLayoutEffect(() => {
-    if (stored === written.current) return;
-    written.current = stored;
-    cancelPending();
-    setDraft(stored);
-  }, [cancelPending, stored]);
-
-  useLayoutEffect(() => flushDraft, [flushDraft]);
-
-  return { draft, typeDraft, writeDraft, flushDraft };
+  return { draft, typeDraft, writeDraft, flushDraft: commitPending };
 }

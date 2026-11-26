@@ -1,6 +1,7 @@
+import { afterFrames } from "@/lib/dom/schedule";
 import { RailPlaceHead } from "@/components/layout/RailPlace";
 import { Button } from "@/components/ui/Button";
-import { forwardRef, useLayoutEffect, useRef } from "react";
+import { forwardRef, useRef } from "react";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { useShortcut } from "@/lib/shell/shortcutLayer";
 import { shortcutCaps } from "@/lib/shell/shortcuts";
@@ -10,6 +11,7 @@ import type { Automation } from "@/api/types";
 import { cubicBezierCss, EASE_SNAP, EASE_OUT, MOTION } from "@/lib/motion/tokens";
 import { ICON } from "@/lib/theme/icons";
 import { reduceMotion } from "@/lib/motion/reduceMotion";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 
 function automationsStatus(automations: readonly Automation[] | null): {
   text: string;
@@ -69,7 +71,7 @@ export const AutomationsPlaceHead = forwardRef<
   const open = search !== undefined;
   const status = automationsStatus(automations);
 
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     const element = box.current;
     const start = from.current;
     if (!element || !canAnimate(element)) return;
@@ -102,7 +104,7 @@ export const AutomationsPlaceHead = forwardRef<
   const openSearch = () => {
     if (box.current) from.current = boxOf(box.current);
     onSearch("");
-    requestAnimationFrame(() => inputRef.current?.focus());
+    afterFrames(1, () => inputRef.current?.focus());
   };
 
   useShortcut("findInAutomations", (event) => {

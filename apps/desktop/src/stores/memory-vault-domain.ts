@@ -1,4 +1,4 @@
-import type { MemoryVaultChange, SequencedMemoryVaultChange } from "@/stores/types";
+import type { MemoryVaultChange, SequencedMemoryVaultChange } from "@/stores/pref-types";
 
 const MEMORY_VAULT_CHANGE_CAP = 64;
 

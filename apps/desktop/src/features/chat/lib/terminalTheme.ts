@@ -1,3 +1,4 @@
+import { oncePerFrame } from "@/lib/dom/schedule";
 import type { ITheme } from "@xterm/xterm";
 
 /** The drawer's colors as xterm can read them. A token is stored as written
@@ -38,19 +39,16 @@ export function followTerminalTheme({
   active?: boolean;
 }): TerminalThemeFollower {
   let applied = "";
-  let frame = 0;
   let tracking = active;
   const update = () => {
-    frame = 0;
     const next = terminalTheme(element);
     const key = JSON.stringify(next);
     if (key === applied) return;
     applied = key;
     apply(next);
   };
-  const observer = new MutationObserver(() => {
-    if (!frame) frame = requestAnimationFrame(update);
-  });
+  const frame = oncePerFrame(update);
+  const observer = new MutationObserver(frame.request);
   const media = matchMedia("(prefers-color-scheme: dark)");
   const observe = () => {
     observer.observe(document.documentElement, {
@@ -62,8 +60,7 @@ export function followTerminalTheme({
   const stop = () => {
     observer.disconnect();
     media.removeEventListener("change", update);
-    cancelAnimationFrame(frame);
-    frame = 0;
+    frame.cancel();
   };
   update();
   if (tracking) observe();

@@ -1,4 +1,4 @@
-import { UI_ROLE } from "@/stores/types";
+import { appendError } from "@/actions/_shared";
 import { GooglePermissionIssue } from "@/domain/approval/googleConsent";
 import type { JsonValue } from "@arden-hq/protocol";
 import { getChatHistoryApi, submitToolResult } from "@/api/chat";
@@ -66,7 +66,7 @@ async function submitApprovalResolution(
     pending &&
     !approvalControls(pending).extras &&
     (resolution.feedback.trim().length > 0 ||
-      (resolution.standing !== "none" && (pending.rulePlaces ?? []).length === 0) ||
+      (resolution.standing !== "none" && pending.rulePlaces.length === 0) ||
       resolution.attachFolderToSpace ||
       resolution.editedArguments !== undefined ||
       resolution.alternative !== undefined)
@@ -82,16 +82,16 @@ async function submitApprovalResolution(
   const own = getState().pendingApprovals.some(
     (approval) =>
       approval.toolId === address.toolId &&
-      (approval.runId === undefined || approval.runId === address.runId)
+      (approval.runId === null || approval.runId === address.runId)
   );
   const decision = {
     address: {
       kind: "approval",
       runId: address.runId,
       toolId: address.toolId,
-      ...(pending?.askedAt === undefined ? {} : { askedAt: pending.askedAt })
+      askedAt: pending?.askedAt ?? null
     },
-    sessionId: pending?.sessionId,
+    sessionId: pending?.sessionId ?? null,
     attempt: crypto.randomUUID()
   } as const;
   try {
@@ -130,9 +130,7 @@ async function submitApprovalResolution(
     if (!own)
       await Promise.all([
         fetchInbox(),
-        refreshTasks(
-          pending?.sessionId === undefined ? undefined : { runSessionId: pending.sessionId }
-        )
+        refreshTasks(pending?.sessionId == null ? undefined : { runSessionId: pending.sessionId })
       ]);
   }
 }
@@ -167,11 +165,11 @@ export async function respondToApproval(
   approved: boolean,
   feedback = "",
   standing: StandingGrant = "none",
-  runIdHint?: string
+  runIdHint: string | null = null
 ): Promise<void> {
   const s = getState();
   const approval = s.pendingApprovals.find(
-    (a) => a.toolId === toolId && (runIdHint === undefined || a.runId === runIdHint)
+    (a) => a.toolId === toolId && (runIdHint === null || a.runId === runIdHint)
   );
   const runId = runIdHint ?? approval?.runId ?? s.currentRunId;
   if (!runId) return;
@@ -186,13 +184,13 @@ export async function respondToApproval(
 export async function respondToApprovalWithEdits(
   toolId: string,
   editedArguments: Readonly<Record<string, JsonValue>>,
-  runIdHint?: string,
+  runIdHint: string | null = null,
   { standing = "none" }: { standing?: StandingGrant } = {}
 ): Promise<void> {
   const state = getState();
   const approval = state.pendingApprovals.find(
     (candidate) =>
-      candidate.toolId === toolId && (runIdHint === undefined || candidate.runId === runIdHint)
+      candidate.toolId === toolId && (runIdHint === null || candidate.runId === runIdHint)
   );
   const runId = runIdHint ?? approval?.runId ?? state.currentRunId;
   if (!runId) return;
@@ -220,7 +218,7 @@ export async function respondToApprovalAsDraft(
   const state = getState();
   const approval = state.pendingApprovals.find(
     (candidate) =>
-      candidate.toolId === toolId && (runIdHint === undefined || candidate.runId === runIdHint)
+      candidate.toolId === toolId && (runIdHint === null || candidate.runId === runIdHint)
   );
   const runId = runIdHint ?? approval?.runId ?? state.currentRunId;
   if (!runId) return;
@@ -245,7 +243,7 @@ export async function respondToApprovalForSpace(toolId: string, runIdHint?: stri
   const state = getState();
   const approval = state.pendingApprovals.find(
     (candidate) =>
-      candidate.toolId === toolId && (runIdHint === undefined || candidate.runId === runIdHint)
+      candidate.toolId === toolId && (runIdHint === null || candidate.runId === runIdHint)
   );
   const runId = runIdHint ?? approval?.runId ?? state.currentRunId;
   if (!runId) return;
@@ -258,9 +256,5 @@ export async function respondToApprovalForSpace(toolId: string, runIdHint?: stri
 
 function reportApprovalFailure(error: unknown): void {
   if (error instanceof GooglePermissionIssue) return;
-  getState().appendLocalMessage({
-    id: crypto.randomUUID(),
-    role: UI_ROLE.error,
-    content: userErrorText(error)
-  });
+  appendError(userErrorText(error));
 }

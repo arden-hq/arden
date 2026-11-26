@@ -85,7 +85,7 @@ const lookAt = async (guest) => {
   ]).finally(() => clearTimeout(timer));
 };
 
-/** @param {{ requireTab: (tabRef: string) => import("./browser-manager.cjs").BrowserTab, hasSessionTab: (sessionId: string, tabRef: string) => boolean }} manager */
+/** @param {{ requireTab: (tabRef: string) => import("./browser-tab.cjs").BrowserTab, hasSessionTab: (sessionId: string, tabRef: string) => boolean }} manager */
 function createBrowserLearningCapture(manager) {
   /** @type {WeakSet<import("electron").WebContents>} */
   const watched = new WeakSet();

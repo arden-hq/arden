@@ -6,7 +6,7 @@ import { projectHistoryResponse, type HistoryProjection } from "@/stores/history
 import { retainedHistoryPages, type RetainedHistoryMode } from "@/stores/retained-history";
 import { isTodoToolName } from "@/stores/transcript-projection-helpers";
 import { historyToolResultEvent, toolResultPatchFrom } from "@/stores/transcript-ui-event";
-import type { ActivityItem } from "@/stores/types";
+import type { ActivityItem } from "@/stores/activity-types";
 
 export function isCurrentHistoryVisit(sessionId: string, visit: number): boolean {
   const state = getState();
@@ -26,20 +26,13 @@ function applyHistoryToolResults(messages: ReadonlyArray<HistoryMessage>): void 
     if (todoToolCallIds.has(msg.tool_call_id)) continue;
     const item = activityItemForToolCall(state, msg.tool_call_id);
     if (item === undefined) continue;
-    state.mergeActivityItem(
-      msg.tool_call_id,
-      toolResultPatchFrom(
-        historyToolResultEvent({
-          toolCallId: msg.tool_call_id,
-          name: item.kind,
-          content: msg.content,
-          data: msg.data,
-          isError: msg.is_error,
-          retryable: msg.retryable,
-          outcome: msg.outcome
-        })
-      )
-    );
+    const event = historyToolResultEvent({
+      toolCallId: msg.tool_call_id,
+      name: item.kind,
+      call: null,
+      row: msg
+    });
+    if (event !== undefined) state.mergeActivityItem(msg.tool_call_id, toolResultPatchFrom(event));
   }
 }
 

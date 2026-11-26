@@ -25,7 +25,7 @@ import { StorageTab } from "@/features/settings/components/StorageTab";
 import { ToolsTab } from "@/features/settings/components/ToolsTab";
 import { UsageTab } from "@/features/settings/components/UsageTab";
 import { VaultTab } from "@/features/settings/components/VaultTab";
-import type { SettingsTabId } from "@/stores/types";
+import type { SettingsTabId } from "@/stores/pref-types";
 import type { ComponentType } from "react";
 
 export type TabId = SettingsTabId;

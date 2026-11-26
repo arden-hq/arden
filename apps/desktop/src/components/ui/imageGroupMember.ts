@@ -1,4 +1,5 @@
-import { createContext, use, useCallback, useLayoutEffect, useState } from "react";
+import { createContext, use, useCallback, useState } from "react";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 
 export interface GroupImage {
   readonly src: string;
@@ -19,7 +20,7 @@ export function useImageGroupMember(image: GroupImage): {
   const group = use(ImageGroupContext);
   const [node, setNode] = useState<HTMLElement | null>(null);
   const { src, alt } = image;
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     if (group === null || node === null) return;
     return group.register(node, { src, alt });
   }, [group, node, src, alt]);

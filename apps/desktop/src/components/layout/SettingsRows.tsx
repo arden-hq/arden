@@ -17,7 +17,7 @@ export function SettingRow({
   control: ReactNode;
   lead?: ReactNode;
   progress?: ReactNode;
-}) {
+}): React.JSX.Element {
   return (
     <ListRow
       data-settings-row="setting"
@@ -50,7 +50,7 @@ export function DependentSettingRow({
   tag?: ReactNode;
   control: ReactNode;
   lead?: ReactNode;
-}) {
+}): React.JSX.Element {
   return (
     <ListRow
       data-settings-row="dependent"
@@ -64,7 +64,7 @@ export function DependentSettingRow({
   );
 }
 
-export function DependentSettingHint({ children }: { children: ReactNode }) {
+export function DependentSettingHint({ children }: { children: ReactNode }): React.JSX.Element {
   return (
     <div className="setting-row-hint" data-row-joined="">
       <span>{children}</span>
@@ -127,7 +127,7 @@ export function SettingsDataRow({
   onContextMenu,
   onKeyDown,
   onOpen
-}: DataRowWithEnd | DataRowOpens) {
+}: DataRowWithEnd | DataRowOpens): React.JSX.Element {
   const hasLead = columns === "connection" || columns === "archive" || columns === "rule";
   const hasCell = columns !== "skill" && columns !== "archive";
   const keepsEnd = columns !== "model" && columns !== "place" && columns !== "tool";
@@ -160,7 +160,7 @@ export function SettingsDataHead({
 }: {
   columns: DataColumns;
   labels: readonly string[];
-}) {
+}): React.JSX.Element {
   return (
     <div className="setting-data-head" data-setting-columns={columns} data-row-head="">
       {labels.map((label, index) => (
@@ -172,7 +172,7 @@ export function SettingsDataHead({
   );
 }
 
-export function SettingsRowActions({ children }: { children: ReactNode }) {
+export function SettingsRowActions({ children }: { children: ReactNode }): React.JSX.Element {
   return (
     <span className="setting-row-actions" data-reveal="">
       {children}

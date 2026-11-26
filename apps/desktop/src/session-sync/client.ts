@@ -1,24 +1,23 @@
 import { daemonClient } from "@/api/daemon";
 import { moduleState } from "@/lib/data/moduleState";
+import { after, type Cancel } from "@/lib/dom/schedule";
 import { serviceLifecycle, type ServiceLifecycle } from "@/lib/desktop/serviceLifecycle";
 import type { ServerEvent } from "@arden-hq/protocol";
-import { applySessionDocumentEvent, type SessionDocumentContent } from "@/session-sync/document";
+import { applySessionDocumentEvent } from "@/session-sync/document";
+import { type SessionDocumentContent } from "@/session-sync/documentTypes";
 import {
   SessionSyncRegistry,
   type SessionSync,
   type SessionSyncLease
 } from "@/session-sync/registry";
+import { SessionSyncRuntime } from "@/session-sync/runtime";
 import {
-  SessionSyncRuntime,
   type SessionSyncRuntimeTransition,
   type SessionSyncTimerAdapter,
   type SessionSyncTransportAdapter
-} from "@/session-sync/runtime";
-import {
-  createSessionSyncReducer,
-  type SessionDocument,
-  type SessionSyncState
-} from "@/session-sync/stateMachine";
+} from "@/session-sync/runtimeTypes";
+import { createSessionSyncReducer } from "@/session-sync/stateMachine";
+import { type SessionDocument, type SessionSyncState } from "@/session-sync/stateMachineTypes";
 import {
   createDesktopSessionSyncTransport,
   type DesktopSessionSyncConnection,
@@ -212,14 +211,14 @@ function createDefaultSessionSyncClient(): SessionSyncClient {
   const onError = (error: Error): void => {
     console.error("[arden] Session sync error", error);
   };
-  const client = createSessionSyncClient<DesktopSessionSyncConnection, number>({
+  const client = createSessionSyncClient<DesktopSessionSyncConnection, Cancel>({
     transport: createDesktopSessionSyncTransport({
       events: lateBoundDesktopEventsBridge,
       onError
     }),
     timers: {
-      schedule: ({ delayMs, onFire }) => window.setTimeout(onFire, delayMs),
-      cancel: ({ timer }) => window.clearTimeout(timer)
+      schedule: ({ delayMs, onFire }) => after(delayMs, onFire),
+      cancel: ({ timer }) => timer()
     },
     watchdogMs: 15_000,
     lifecycle: serviceLifecycle,

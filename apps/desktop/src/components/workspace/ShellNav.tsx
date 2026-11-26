@@ -3,14 +3,12 @@ import { shortcutCaps } from "@/lib/shell/shortcuts";
 import { motion, useReducedMotionConfig } from "motion/react";
 import { ArrowLeft02, ArrowRight02, House } from "@/components/icons";
 import { Button } from "@/components/ui/Button";
+import { goBack, goForward, navigateHome } from "@/actions/navigation";
 import {
   getHistorySnapshot,
-  goBack,
-  goForward,
-  navigateHome,
   readHistoryAvailability,
   subscribeToHistory
-} from "@/actions/navigation";
+} from "@/lib/navigation/historyAvailability";
 import { useStore } from "@/stores";
 import { selectAtMainChat } from "@/stores/session-space";
 import { ICON } from "@/lib/theme/icons";
@@ -22,7 +20,7 @@ function useHistoryAvailability() {
   );
 }
 
-export function ShellNav() {
+export function ShellNav(): React.JSX.Element {
   const { canBack, canForward } = useHistoryAvailability();
   const atMain = useStore(
     (s) => (s.workspace === null || s.workspace.panel === "settings") && selectAtMainChat(s)

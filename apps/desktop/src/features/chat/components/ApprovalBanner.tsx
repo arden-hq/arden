@@ -1,7 +1,10 @@
 import { ApprovalSections } from "@/components/layout/ApprovalCardParts";
 import { canDenyApprovalByReply } from "@arden-hq/protocol/chat";
 import { GooglePermissionIssues } from "@/components/domain/GooglePermissionIssues";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { useSubscription } from "@/lib/react/useSubscription";
+import { useDepsChanged } from "@/hooks/useDepsChanged";
 import { shortcutKeyList } from "@/lib/shell/shortcuts";
 import { getState, setState, useStore, type ApprovalState } from "@/stores";
 import {
@@ -49,6 +52,7 @@ import { approvalDocumentKind } from "@/domain/approval/approvalDecision";
 import { ApprovalMailEditor } from "./ApprovalMailEditor";
 import "@/components/ui/approval-document.css";
 import { Pager } from "@/components/ui/Pager";
+import { useEventListener } from "@/lib/react/useEventListener";
 
 export function ApprovalBanner({
   docked
@@ -57,18 +61,20 @@ export function ApprovalBanner({
     readonly approval: ChatApproval;
     readonly shortcut: boolean;
   };
-} = {}) {
+} = {}): React.JSX.Element | null {
   const approvals = useChatApprovals();
   const [copyPlace, setCopyPlace] = useState(0);
   const copyIndex = Math.min(copyPlace, approvals.length - 1);
   const selected = docked?.approval ?? approvals[copyIndex];
   const visibleSessionId = useStore((state) => state.currentSessionId);
   const visibleRunId =
-    docked?.shortcut === false || selected === undefined || !canDenyApprovalByReply(selected)
+    docked?.shortcut === false ||
+    selected === undefined ||
+    !canDenyApprovalByReply({ action: selected.action ?? undefined })
       ? undefined
-      : selected.runId;
+      : (selected.runId ?? undefined);
   const visibleToolId = selected?.toolId;
-  useEffect(() => {
+  useSubscription(() => {
     if (visibleRunId === undefined || visibleToolId === undefined || visibleSessionId === null)
       return;
     const address = { sessionId: visibleSessionId, runId: visibleRunId, toolId: visibleToolId };
@@ -102,7 +108,11 @@ export function ApprovalBanner({
       if (readVaultCardApproval(selected.toolName, selected.presentation) !== null)
         return "blocked";
       if (docked?.shortcut === false) return "blocked";
-      return mailApprovalSendable(selected.toolName, selected.presentation, frontEdits(selected))
+      return mailApprovalSendable(
+        selected.toolName,
+        selected.presentation ?? undefined,
+        frontEdits(selected)
+      )
         ? "ready"
         : "blocked";
     },
@@ -163,30 +173,32 @@ export function ApprovalBanner({
 
 function useGoogleAccountCount(wanted: boolean): number | null {
   const [count, setCount] = useState<number | null>(null);
-  useEffect(() => {
-    if (!wanted) return;
-    let live = true;
-    let latest = 0;
-    const read = () => {
-      latest += 1;
-      const request = latest;
-      setCount(null);
-      void listGoogleAccounts().then(
+  const [round, setRound] = useState(0);
+  const wantedChanged = useDepsChanged([wanted]);
+  if (wantedChanged) setCount(null);
+  useAsyncWork(
+    (signal) => {
+      if (!wanted) return;
+      return listGoogleAccounts().then(
         (response) => {
-          if (live && request === latest) setCount(response.accounts.length);
+          if (!signal.aborted) setCount(response.accounts.length);
         },
         () => {
-          if (live && request === latest) setCount(null);
+          if (!signal.aborted) setCount(null);
         }
       );
-    };
-    read();
-    window.addEventListener("focus", read);
-    return () => {
-      live = false;
-      window.removeEventListener("focus", read);
-    };
-  }, [wanted]);
+    },
+    [wanted, round]
+  );
+  useEventListener(
+    window,
+    "focus",
+    () => {
+      setCount(null);
+      setRound((value) => value + 1);
+    },
+    { enabled: wanted }
+  );
   return count;
 }
 
@@ -206,13 +218,13 @@ function ApprovalCard({
   const { toolId, toolName, presentation, path, diff } = approval;
   const toolLabel = useToolTitle(toolName);
   const fileChange = useMemo(
-    () => readFileChangeApproval(toolName, approval.preview, diff),
+    () => readFileChangeApproval(toolName, approval.preview ?? undefined, diff ?? undefined),
     [toolName, approval.preview, diff]
   );
   const previewLine = presentation || fileChange ? "" : approval.preview;
   const pagePatch = !fileChange ? diff : undefined;
   const extras = approvalControls(approval).extras;
-  const mail = extras ? readMailApproval(toolName, presentation) : null;
+  const mail = extras ? readMailApproval(toolName, presentation ?? undefined) : null;
   const isMail = mail !== null;
   const documentKind = presentation && approvalDocumentKind(toolName);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -261,8 +273,8 @@ function ApprovalCard({
           tabIndex: live ? 0 : -1
         };
 
-  const command = readCommandApproval(toolName, presentation);
-  const automation = extras ? readAutomationApproval(toolName, presentation) : null;
+  const command = readCommandApproval(toolName, presentation ?? undefined);
+  const automation = extras ? readAutomationApproval(toolName, presentation ?? undefined) : null;
   const siteSecret = extras ? readSiteSecretApproval(toolName, presentation) : null;
   const vaultKey = extras ? readVaultKeyApproval(toolName, presentation) : null;
   const vaultCard = extras ? readVaultCardApproval(toolName, presentation) : null;
@@ -396,7 +408,7 @@ function ApprovalCard({
           disabled={!mailWordsSendable(mailWords, mailEdit)}
           onSave={() =>
             onDismissWith("approve", () =>
-              respondToApprovalAsDraft(toolId, mailPatch, approval.runId)
+              respondToApprovalAsDraft(toolId, mailPatch, approval.runId ?? undefined)
             )
           }
         />
@@ -469,7 +481,7 @@ function ApprovalCard({
           onDecision={(decision) =>
             onDismissWith(decision === "reject" ? "reject" : "approve", () =>
               decision === "allow_for_space"
-                ? respondToApprovalForSpace(toolId, approval.runId)
+                ? respondToApprovalForSpace(toolId, approval.runId ?? undefined)
                 : respondToApproval(
                     toolId,
                     decision !== "reject",

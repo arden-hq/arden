@@ -18,7 +18,7 @@ export function Reveal({
   children: ReactNode;
   className?: string;
   ref?: Ref<HTMLDivElement> | undefined;
-}) {
+}): React.JSX.Element {
   const reducedMotion = useReducedMotionConfig();
   return (
     <motion.div

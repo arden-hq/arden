@@ -19,7 +19,7 @@ export function SwitchControl({
   "aria-label": ariaLabel,
   "aria-labelledby": labelledBy,
   ref
-}: SwitchControlProps) {
+}: SwitchControlProps): React.JSX.Element {
   return (
     <button
       ref={ref}

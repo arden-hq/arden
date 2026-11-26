@@ -18,7 +18,7 @@ export function CardHead({
   trail?: ReactNode | undefined;
   title?: ReactNode | undefined;
   className?: string | undefined;
-}) {
+}): React.ReactNode {
   if (!said(source) && !said(when)) {
     if (!said(trail)) return title;
     if (said(title))
@@ -56,7 +56,7 @@ export function CardFoot({
   end?: ReactNode | undefined;
   onSubmit?: ((event: FormEvent<HTMLFormElement>) => void) | undefined;
   className?: string | undefined;
-}) {
+}): React.JSX.Element {
   const parts = (
     <>
       {children}

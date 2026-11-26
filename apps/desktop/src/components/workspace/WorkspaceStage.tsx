@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import {
   animate,
   motion,
@@ -7,6 +7,8 @@ import {
   useReducedMotionConfig
 } from "motion/react";
 import { FURNITURE_TRANSITION } from "@/lib/motion/tokens";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 
 export function WorkspaceStage({
   geometryKey,
@@ -20,7 +22,7 @@ export function WorkspaceStage({
   drawerKey: string;
   drawerTransition: Transition;
   children: ReactNode;
-}) {
+}): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null);
   const previousCenter = useRef<number | null>(null);
   const previousRoute = useRef(routeKey);
@@ -29,7 +31,7 @@ export function WorkspaceStage({
   const x = useMotionValue(0);
   const reducedMotion = useReducedMotionConfig();
 
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     const node = ref.current;
     if (!node) return;
     const anchor = node.querySelector<HTMLElement>(".board-chat__lane") ?? node;
@@ -57,15 +59,11 @@ export function WorkspaceStage({
     return () => running.current?.stop();
   }, [drawerKey, drawerTransition, geometryKey, reducedMotion, routeKey, x]);
 
-  useEffect(() => {
-    const onResize = () => {
-      previousCenter.current = null;
-      running.current?.stop();
-      x.jump(0);
-    };
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, [x]);
+  useEventListener(window, "resize", () => {
+    previousCenter.current = null;
+    running.current?.stop();
+    x.jump(0);
+  });
 
   return (
     <motion.div

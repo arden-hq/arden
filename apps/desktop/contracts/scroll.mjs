@@ -173,8 +173,8 @@ export default [
     files: ["src/features/chat/components/**", "src/components/ui/HeightGlide.tsx"],
     ignores: ["src/features/chat/components/QuestionDock.tsx"],
     forbid: [
-      "NewExpression[callee.name='ResizeObserver'] AssignmentExpression[left.object.property.name='style'][left.property.name=/^(height|minHeight|maxHeight|blockSize|width)$/]",
-      "NewExpression[callee.name='ResizeObserver'] CallExpression[callee.object.property.name='style'][callee.property.name='setProperty']"
+      ":matches(NewExpression[callee.name='ResizeObserver'], CallExpression[callee.name='useResizeObserver']) AssignmentExpression[left.object.property.name='style'][left.property.name=/^(height|minHeight|maxHeight|blockSize|width)$/]",
+      ":matches(NewExpression[callee.name='ResizeObserver'], CallExpression[callee.name='useResizeObserver']) CallExpression[callee.object.property.name='style'][callee.property.name='setProperty']"
     ].join(", "),
     message:
       "No ResizeObserver callback in a transcript row or the bottom stack writes a size: the scroll engine's observer corrects the position once per resize, and a size written after it moves the lane again. Use a CSS transition."

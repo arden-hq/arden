@@ -1,12 +1,13 @@
 import { ListRow } from "@/components/ui/ListRow";
 import { createTabs } from "@/components/ui/Tabs";
 import { Toolbar } from "@/components/ui/Toolbar";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useMutationState } from "@/hooks/useMutationState";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { InlineError } from "@/components/ui/InlineError";
 import { useShortcut } from "@/lib/shell/shortcutLayer";
-import { useOverlayFootprint } from "@/lib/dom/overlayStack";
+import { useOverlayFootprint } from "@/lib/dom/overlayFootprint";
 import { developerBridge } from "@/lib/desktop/bridge";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/Button";
@@ -22,10 +23,13 @@ import type {
 } from "@/features/inspect/lib/developer";
 import { userErrorText } from "@/lib/format/userErrorText";
 import "./developer-panel.css";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useSubscription } from "@/lib/react/useSubscription";
+import { useFocusWhen } from "@/lib/react/useFocusWhen";
 
 const { Tabs, Tab } = createTabs<DeveloperView>();
 
-export function DeveloperPanel() {
+export function DeveloperPanel(): React.ReactPortal | null {
   const [view, setView] = useState<DeveloperView>("controls");
   const [open, setOpen] = useState(false);
   const openRef = useRef(false);
@@ -63,26 +67,23 @@ export function DeveloperPanel() {
     return true;
   });
 
-  useEffect(() => developerBridge()?.onTogglePanel(toggle), [toggle]);
+  useSubscription(() => developerBridge()?.onTogglePanel(toggle), [toggle]);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
+  useEventListener(
+    window,
+    "keydown",
+    (event) => {
       if (event.repeat || event.key !== "Escape" || !openRef.current) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       close();
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [close]);
+    },
+    { capture: true }
+  );
 
-  useEffect(() => {
-    if (open) closeButton.current?.focus({ preventScroll: true });
-  }, [open]);
+  useFocusWhen(open, () => closeButton.current?.focus({ preventScroll: true }));
 
-  useEffect(() => {
-    body.current?.scrollTo({ top: 0 });
-  }, [view]);
+  useAfterLayout(() => body.current?.scrollTo({ top: 0 }), [view]);
 
   const root = document.querySelector("#app");
   if (!root) return null;
@@ -137,7 +138,7 @@ function DeveloperControls({ visible }: { visible: boolean }) {
   const bridge = developerBridge();
   const alive = useRef(true);
 
-  useEffect(() => {
+  useSubscription(() => {
     alive.current = true;
     if (!bridge)
       return () => {

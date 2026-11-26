@@ -15,7 +15,7 @@ export function ExpandSheet({
   readonly title: string;
   readonly fill?: boolean;
   readonly children: ReactNode;
-}) {
+}): React.JSX.Element {
   return (
     <SystemSheet open={open} onClose={onClose} title={title} ariaLabel={title} fill={fill}>
       {children}
@@ -36,7 +36,7 @@ export function HoverActions({
   readonly side?: "start" | "end";
   readonly placement?: "inset" | "edge";
   readonly children?: ReactNode;
-} & Omit<ComponentPropsWithoutRef<"div">, "children">) {
+} & Omit<ComponentPropsWithoutRef<"div">, "children">): React.JSX.Element {
   const tray = (
     <div
       {...rest}

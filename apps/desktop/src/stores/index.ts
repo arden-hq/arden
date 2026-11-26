@@ -1,5 +1,9 @@
 import { create } from "zustand";
-import { createConversationActions } from "@/stores/conversation-actions";
+import { createChatFlagActions } from "@/stores/chat-flag-actions";
+import { createHistoryActions } from "@/stores/history-window";
+import { createSessionListActions } from "@/stores/session-list-actions";
+import { createTranscriptActions } from "@/stores/transcript-actions";
+import { createUsageActions } from "@/stores/usage-actions";
 import { DEFAULT_SHELL_LAYOUT, toggledSidebarPrefs } from "@/lib/shell/shellOwnership";
 import type { State, Actions } from "@/stores/types";
 import {
@@ -9,7 +13,7 @@ import {
   reduceSetPanelCurrent
 } from "@/stores/workspace";
 import { createComposerDraftActions, loadComposerDrafts } from "@/stores/composer-draft";
-import { commitTranscript } from "@/stores/transcript-commit";
+import { commitChanged, commitTranscript } from "@/stores/transcript-commit";
 import {
   withAppendedActivityItem,
   withFinalizedActivity,
@@ -71,13 +75,15 @@ import {
   reduceConnectionResolved,
   reduceDecisionAnswered,
   reduceDecisionFailed,
-  reduceDecisionStarted,
-  reduceCompacting,
+  reduceDecisionStarted
+} from "@/stores/run-asks";
+import { reduceCompacting } from "@/stores/run-lifecycle";
+import {
   reduceQueuedMessageAdded,
   reduceQueuedMessageRemoved,
   reduceQueuedMessageStatus,
   reduceQueuedMessagesHydrated
-} from "@/stores/run-lifecycle";
+} from "@/stores/queued-lifecycle";
 import { connectionAddress } from "@/stores/decision-receipts";
 import { loadPendingSteers } from "@/stores/pending-steers";
 import { loadChildChatDraft } from "@/stores/child-chat-draft";
@@ -85,25 +91,24 @@ import { viewState } from "@/stores/view";
 
 export type {
   ActivityItem,
-  Actions,
   ApprovalState,
   PendingConnection,
-  BackgroundAgent,
+  BackgroundAgent
+} from "@/stores/activity-types";
+export type { Actions, State } from "@/stores/types";
+export type { NotificationLevel } from "@/stores/pref-types";
+export type {
   CornerProfile,
   DictationEngine,
   LinkOpenBehavior,
-  NotificationLevel,
   Prefs,
-  QueuedMessage,
   ReadingTextSize,
   ReduceMotion,
   ReadingWidth,
-  Role,
-  State,
-  ThemeChoice,
-  UiMessage,
-  UiMessageImage
-} from "@/stores/types";
+  ThemeChoice
+} from "@/stores/pref-types";
+export type { QueuedMessage } from "@/stores/queue-types";
+export type { Role, UiMessage, UiMessageImage } from "@/stores/message-types";
 export {
   BROWSER_PANE_MAX_WIDTH,
   BROWSER_PANE_MIN_WIDTH,
@@ -151,7 +156,7 @@ export const useStore = create<State & Actions>((set, get) => ({
   childChatDraft: loadChildChatDraft(),
   activeActivityId: null,
   currentRunId: null,
-  acceptedRunObservation: undefined,
+  acceptedRunObservation: null,
   currentTurnId: null,
   inputTakenRunId: null,
   runStatusLine: null,
@@ -184,7 +189,11 @@ export const useStore = create<State & Actions>((set, get) => ({
   upsertSpaceRecord: (space) => set((s) => ({ spaces: reduceRecordUpserted(s.spaces, space) })),
   archiveSpaceRecord: (spaceId) =>
     set((s) => ({ spaces: reduceRecordArchived(s.spaces, spaceId) })),
-  ...createConversationActions(set),
+  ...createSessionListActions(set),
+  ...createHistoryActions(set),
+  ...createTranscriptActions(set),
+  ...createChatFlagActions(set),
+  ...createUsageActions(set),
   ...createComposerDraftActions(set),
 
   openPanel: (open) => {
@@ -205,7 +214,7 @@ export const useStore = create<State & Actions>((set, get) => ({
       if (!message) return s;
       const messages = new Map(s.messages);
       messages.set(activityId, message);
-      return commitTranscript(s, { messages, changed: [activityId] });
+      return commitChanged(s, messages, [activityId]);
     }),
 
   mergeActivityItem: (itemId, patch) => {
@@ -219,7 +228,7 @@ export const useStore = create<State & Actions>((set, get) => ({
       if (message === held) return s;
       const messages = new Map(s.messages);
       messages.set(message.id, message);
-      return { ...s, ...commitTranscript(s, { messages, changed: [message.id] }) };
+      return { ...s, ...commitChanged(s, messages, [message.id]) };
     }, true);
     return didTouch;
   },
@@ -230,21 +239,21 @@ export const useStore = create<State & Actions>((set, get) => ({
     }));
   },
 
-  finalizeActivity: (activityId, label = "Called", options = {}) =>
+  finalizeActivity: (activityId, label, interrupted) =>
     set((s) => {
       const existing = s.messages.get(activityId);
-      const message = existing && withFinalizedActivity(existing, label, options);
+      const message = existing && withFinalizedActivity(existing, label, interrupted);
       if (!message) return s;
       const messages = new Map(s.messages);
       messages.set(activityId, message);
-      return commitTranscript(s, { messages, changed: [activityId] });
+      return commitChanged(s, messages, [activityId]);
     }),
 
-  addPendingApproval: (approval, options) =>
-    set((s) => reduceApprovalRequested(s, approval, options)),
+  addPendingApproval: (approval, replay) =>
+    set((s) => reduceApprovalRequested(s, approval, replay)),
   resolvePendingApproval: (address) => set((s) => reduceApprovalResolved(s, address)),
-  addPendingConnection: (connection, options) =>
-    set((s) => reduceConnectionRequested(s, connection, options)),
+  addPendingConnection: (connection, replay) =>
+    set((s) => reduceConnectionRequested(s, connection, replay)),
   resolvePendingConnection: (runId, toolId, connectionId) =>
     set((s) => reduceConnectionResolved(s, connectionAddress({ runId, toolId, connectionId }))),
   startDecision: (attempt) => set((s) => reduceDecisionStarted(s, attempt)),
@@ -270,7 +279,9 @@ export const useStore = create<State & Actions>((set, get) => ({
         backgroundAgents.rows,
         s.currentSessionId
       );
-      return settled ? { backgroundAgents, ...commitTranscript(s, settled) } : { backgroundAgents };
+      return settled
+        ? { backgroundAgents, ...commitTranscript(s, { ...settled, order: null }) }
+        : { backgroundAgents };
     }),
   upsertBackgroundAgent: (agent) =>
     set((s) => {
@@ -280,7 +291,9 @@ export const useStore = create<State & Actions>((set, get) => ({
         backgroundAgents.rows,
         s.currentSessionId
       );
-      return settled ? { backgroundAgents, ...commitTranscript(s, settled) } : { backgroundAgents };
+      return settled
+        ? { backgroundAgents, ...commitTranscript(s, { ...settled, order: null }) }
+        : { backgroundAgents };
     }),
   setSessionTodo: (sessionId, todo) =>
     set((s) => {

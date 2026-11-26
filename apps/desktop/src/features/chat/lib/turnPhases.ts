@@ -1,5 +1,5 @@
 import type { TranscriptDisplayMeta } from "@/stores/transcript-display";
-import type { TurnMeta } from "@/stores/types";
+import type { TurnMeta } from "@/stores/message-types";
 
 export interface TurnPhase {
   readonly key: string;
@@ -15,8 +15,8 @@ type TurnPhaseEntry =
 
 export type PhaseRow = Pick<TranscriptDisplayMeta, "phaseRole">;
 
-export function turnEnded(physicalTurnDone: boolean, turn: TurnMeta | undefined): boolean {
-  return physicalTurnDone && (turn === undefined || turn.endedAt !== null);
+export function turnEnded(physicalTurnDone: boolean, turn: TurnMeta | null | undefined): boolean {
+  return physicalTurnDone && (turn == null || turn.endedAt !== null);
 }
 
 export function buildTurnPhases(

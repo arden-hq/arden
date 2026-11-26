@@ -1,8 +1,9 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import { isTerminalAgentStatus, type TerminalAgentStatus } from "@/domain/run/agentStatus";
 import { isAgent } from "@/domain/activity/agent";
 import { findBackgroundAgentForActivityItem } from "@/stores/background-agent-domain";
-import type { ActivityItem, BackgroundAgent, UiMessage } from "@/stores/types";
+import type { ActivityItem, BackgroundAgent } from "@/stores/activity-types";
+import type { UiMessage } from "@/stores/message-types";
 
 function terminalTaskStatus(status: BackgroundAgent["status"]): TerminalAgentStatus | null {
   return isTerminalAgentStatus(status) ? status : null;
@@ -31,8 +32,7 @@ export function syncTranscriptAgentsFromRoster(
       items[index] = {
         ...item,
         taskStatus: terminal,
-        status: "executed",
-        cancelRequested: false
+        status: "executed"
       };
     }
     if (!items) continue;

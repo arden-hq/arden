@@ -19,10 +19,10 @@ import { ServiceCantStart, ServiceUpdating } from "@/features/service-status";
 import { useServiceScreen } from "@/lib/desktop/serviceScreen";
 import { markBoot } from "@/lib/desktop/bootMarks";
 import { useStore } from "@/stores";
-import { useEffect } from "react";
+import { useOnMount } from "@/lib/react/useOnMount";
 
-export function App() {
-  useEffect(() => markBoot("app_mounted"), []);
+export function App(): React.JSX.Element {
+  useOnMount(() => markBoot("app_mounted"));
   return (
     <MotionPolicy>
       <AppScreens />

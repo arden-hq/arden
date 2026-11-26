@@ -5,7 +5,7 @@ import { useStore } from "@/stores";
 import { Section } from "@/components/layout/Layout";
 import { SettingsDataRow, SettingsEmpty } from "./SettingsPage";
 
-export function ImageSitesSection() {
+export function ImageSitesSection(): React.JSX.Element {
   const sites = useStore((state) => state.prefs.imageSites);
   const setPref = useStore((state) => state.setPref);
   return (

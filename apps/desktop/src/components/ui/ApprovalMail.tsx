@@ -24,7 +24,7 @@ export function ApprovalMailDetails({
   mail: MailApproval;
   showFrom?: boolean | undefined;
   editing?: MailEditing | undefined;
-}) {
+}): React.JSX.Element {
   const edits = editing;
   const headers = showFrom ? mail.headers : mail.headers.filter((row) => row.label !== "From");
   const subjectHeader = mail.headers.find((row) => row.label === "Subject");

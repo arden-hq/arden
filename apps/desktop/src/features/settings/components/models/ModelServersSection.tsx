@@ -25,7 +25,7 @@ type DialogTarget =
  * Health is not pushed, so the list is read again after every change, as the search and
  * decision endpoints are; the model list itself follows the engine's provider_changed.
  */
-export function ModelServersSection() {
+export function ModelServersSection(): React.JSX.Element {
   const endpoints = useModelEndpoints();
   const [dialog, setDialog] = useState<{ target: DialogTarget; open: boolean; key: number }>();
   const servers = endpoints.state.kind === "ready" ? endpoints.state.value.chat : [];

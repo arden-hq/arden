@@ -42,7 +42,7 @@ export function Badge({
   style,
   title,
   ref
-}: BadgeProps) {
+}: BadgeProps): React.JSX.Element {
   return (
     <span
       ref={ref}

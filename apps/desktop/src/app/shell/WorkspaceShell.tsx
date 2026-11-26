@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 import { AnimatePresence, motion } from "motion/react";
 import { openBrowserPage } from "@/actions/browserPane";
 import { AppSidebar, AppSidebarCard } from "@/app/AppSidebar";
@@ -18,7 +19,7 @@ import { MainLanding, SpaceRoom } from "@/features/spaces";
 import { ServiceBanner, ServiceUpdating } from "@/features/service-status";
 import { BrowserProcedures } from "@/features/browser-procedures";
 import { SessionSyncMirror } from "@/hooks/useEvents";
-import { useOverlayFootprint } from "@/lib/dom/overlayStack";
+import { useOverlayFootprint } from "@/lib/dom/overlayFootprint";
 import { SIDEBAR_TRANSITION } from "@/lib/motion/tokens";
 import { WORKSPACE_ROUTES } from "@/lib/navigation/workspaceRoutes";
 import type { Route } from "@/lib/shell/route";
@@ -45,7 +46,7 @@ export function WorkspaceShell({
   readonly serviceScreen: ServiceScreen;
   readonly retryLiveUpdates: () => void;
   readonly syncSessionId: string | null;
-}) {
+}): React.JSX.Element {
   const { route, sidebar, browser } = shell;
   const running = useStore((s) => s.running);
   const connected = useStore((s) => s.connected);
@@ -57,7 +58,7 @@ export function WorkspaceShell({
   const hideBrowserPane = useStore((s) => s.hideBrowserPane);
   const sidebarPeekRef = useRef<HTMLDivElement>(null);
   useOverlayFootprint(sidebarPeekRef, browser.active && shell.browserFullBleed);
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     document.documentElement.toggleAttribute("data-sidebar-hidden", sidebar.collapsed);
     return () => document.documentElement.removeAttribute("data-sidebar-hidden");
   }, [sidebar.collapsed]);

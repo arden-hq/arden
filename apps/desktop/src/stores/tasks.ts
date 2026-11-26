@@ -1,6 +1,7 @@
 import { countOf } from "@arden-hq/std/count";
 import { retryWhenServiceReady, serviceNotReady } from "@/lib/desktop/serviceLifecycle";
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
+import { useSubscription } from "@/lib/react/useSubscription";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { RefreshQueue } from "@/lib/data/refreshQueue";
@@ -104,10 +105,11 @@ export function taskApprovalAt(
 
 export function openTaskPeek(
   itemId: string,
-  { from, file }: { from?: SpaceTask; file?: number } = {}
+  from: SpaceTask | null = null,
+  file: number | null = null
 ): void {
   useStore.getState().setWorkPeek(null);
-  useTaskStore.setState({ peekId: itemId, peekSeed: from ?? null, peekFile: file ?? null });
+  useTaskStore.setState({ peekId: itemId, peekSeed: from, peekFile: file });
 }
 export function closeTaskPeek(): void {
   useTaskStore.setState({ peekId: null, peekSeed: null, peekFile: null });
@@ -253,13 +255,9 @@ export async function refreshTasks(change?: TaskChange): Promise<void> {
               .pages.get(key)
               ?.page?.items.some((item) => item.item_id === change.itemId) ||
             task?.sources.some(
-              (source) =>
-                source.kind === "chat" &&
-                source.session_id === scope.options.sessionId &&
-                (scope.options.turnId === undefined || source.turn_id === scope.options.turnId)
+              (source) => source.kind === "chat" && source.session_id === scope.options.sessionId
             ) ||
-            (scope.options.turnId === undefined &&
-              task?.home_session_id === scope.options.sessionId)
+            task?.home_session_id === scope.options.sessionId
         )
         .map(([key]) => refreshScope(key, true))
     );
@@ -267,21 +265,20 @@ export async function refreshTasks(change?: TaskChange): Promise<void> {
 }
 
 export function useTaskPage(
-  options: { sessionId: string; turnId?: string } | { itemId: string } | { spaceId: string | null }
+  options: { sessionId: string } | { itemId: string } | { spaceId: string | null }
 ): TaskPage & { retry: () => void } {
   const sessionId = "sessionId" in options ? options.sessionId : undefined;
-  const turnId = "turnId" in options ? options.turnId : undefined;
   const itemId = "itemId" in options ? options.itemId : undefined;
   const spaceId = "spaceId" in options ? (options.spaceId ?? undefined) : undefined;
   const inert = "spaceId" in options && options.spaceId === null;
-  const key = JSON.stringify([sessionId ?? null, turnId ?? null, itemId ?? null, spaceId ?? null]);
+  const key = JSON.stringify([sessionId ?? null, null, itemId ?? null, spaceId ?? null]);
   const stored = useTaskStore((state) => (inert ? loading : (state.pages.get(key) ?? loading)));
   const items = useTaskStore(
     useShallow(
       (state) => stored.page?.items.map((item) => state.tasks.get(item.item_id) ?? item) ?? []
     )
   );
-  useEffect(() => {
+  useSubscription(() => {
     if (inert) return;
     const scope = scopes.get(key);
     if (scope) scope.watchers += 1;
@@ -289,7 +286,6 @@ export function useTaskPage(
       scopes.set(key, {
         options: {
           ...(sessionId ? { sessionId } : {}),
-          ...(turnId ? { turnId } : {}),
           ...(itemId ? { itemId } : {}),
           ...(spaceId ? { spaceId } : {}),
           limit: 100
@@ -305,7 +301,7 @@ export function useTaskPage(
         releaseScope(key);
       }
     };
-  }, [key, sessionId, turnId, itemId, spaceId, inert]);
+  }, [key, sessionId, itemId, spaceId, inert]);
   return useMemo(
     () => ({
       phase: stored.phase,
@@ -361,7 +357,7 @@ export async function stopTask(item: SpaceTask): Promise<StopSpaceTaskResponse |
   } finally {
     await Promise.all([
       refreshTasks({ itemId: item.item_id }),
-      refreshQuestions({ item_id: item.item_id })
+      refreshQuestions({ session_id: null, item_id: item.item_id, space_ids: null })
     ]);
   }
 }
@@ -383,7 +379,7 @@ async function mutateTask(
     });
     await Promise.all([
       refreshTasks({ itemId: item.item_id }),
-      refreshQuestions({ item_id: item.item_id })
+      refreshQuestions({ session_id: null, item_id: item.item_id, space_ids: null })
     ]);
   }
 }
@@ -395,7 +391,7 @@ export async function moveTaskToChat(input: { itemId: string; sessionId: string 
   await moveTaskToChatApi(input);
   await Promise.all([
     refreshTasks({ itemId: input.itemId }),
-    refreshQuestions({ session_id: input.sessionId, item_id: input.itemId })
+    refreshQuestions({ session_id: input.sessionId, item_id: input.itemId, space_ids: null })
   ]);
 }
 

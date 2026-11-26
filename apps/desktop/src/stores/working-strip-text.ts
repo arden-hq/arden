@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 import { create } from "zustand";
 
 export interface WorkingStripTarget {
@@ -9,10 +9,13 @@ export interface WorkingStripTarget {
 type WorkingStrip = WorkingStripTarget & { readonly text: string };
 const useWorkingStrip = create<WorkingStrip | null>(() => null);
 
-export function usePublishWorkingStripText(target: WorkingStripTarget | undefined, text: string) {
+export function usePublishWorkingStripText(
+  target: WorkingStripTarget | undefined,
+  text: string
+): void {
   const sessionId = target?.sessionId;
   const runId = target?.runId ?? null;
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     if (sessionId == null) return undefined;
     const shown = { sessionId, runId, text };
     useWorkingStrip.setState(shown, true);

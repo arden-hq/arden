@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { afterFrames } from "@/lib/dom/schedule";
+import { useAfterFrames } from "@/lib/react/useFrames";
+import { useRef, useState } from "react";
 import { isImeKey } from "@/lib/dom/keyboard";
 
 export function InlineEditField({
@@ -25,7 +27,7 @@ export function InlineEditField({
   tabIndex?: number | undefined;
   autoFocus?: boolean | undefined;
   selectOnMount?: boolean;
-}) {
+}): React.JSX.Element {
   const inputRef = useRef<HTMLInputElement>(null);
   const settled = useRef(false);
   const original = useRef(value);
@@ -34,17 +36,13 @@ export function InlineEditField({
 
   const handBack = () => {
     if (!arrivesFocused) return;
-    requestAnimationFrame(() => {
+    afterFrames(1, () => {
       if (opener instanceof HTMLElement && opener.isConnected && opener !== document.body)
         opener.focus();
     });
   };
 
-  useEffect(() => {
-    if (!selectOnMount) return;
-    const frame = requestAnimationFrame(() => inputRef.current?.select());
-    return () => cancelAnimationFrame(frame);
-  }, [selectOnMount]);
+  useAfterFrames(() => inputRef.current?.select(), selectOnMount ? 1 : null);
 
   const settle = (finish: (() => void) | undefined) => {
     if (settled.current) return;

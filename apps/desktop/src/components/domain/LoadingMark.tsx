@@ -18,7 +18,7 @@ export function LoadingMark({
   fill?: boolean;
   block?: boolean;
   className?: string;
-}) {
+}): React.JSX.Element {
   const reduced = useReducedMotionConfig() ?? false;
   return (
     <div
@@ -61,7 +61,7 @@ export function SuspenseLoadingMark({
   label: string;
   fill?: boolean;
   block?: boolean;
-}) {
+}): React.JSX.Element {
   const { shown } = useLoadingSlot(true);
   return <LoadingMark shown={shown} label={label} fill={fill} block={block} />;
 }

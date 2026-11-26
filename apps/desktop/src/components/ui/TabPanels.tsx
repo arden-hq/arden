@@ -18,7 +18,7 @@ export function TabPanels({
   axis?: "x" | "y";
   size?: "height" | "fill";
   children: ReactNode;
-}) {
+}): React.JSX.Element {
   const [first] = useState(value);
   const [moved, setMoved] = useState(false);
   if (!moved && value !== first) setMoved(true);

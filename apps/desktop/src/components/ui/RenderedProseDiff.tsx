@@ -85,7 +85,7 @@ export function RenderedProseDiff({
   after: DiffReviewFile;
   layout: DiffReviewLayout;
   reducedMotion?: boolean;
-}) {
+}): React.JSX.Element {
   const pairs = changedPairs(
     parseMarkdownFile(before.content).body,
     parseMarkdownFile(after.content).body

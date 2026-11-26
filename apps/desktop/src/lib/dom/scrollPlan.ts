@@ -2,7 +2,7 @@ import { scrollTailTop } from "@/lib/dom/scrollTail";
 import { SPRING_SCROLL_RIVER } from "@/lib/motion/tokens";
 
 export interface ScrollAnchor {
-  readonly key: string;
+  readonly key: string | undefined;
   readonly innerId: string | undefined;
   readonly edgePx: number;
   readonly edge?: "bottom";

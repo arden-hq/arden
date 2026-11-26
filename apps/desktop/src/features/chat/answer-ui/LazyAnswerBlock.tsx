@@ -13,7 +13,7 @@ export function LazyAnswerBlock({
 }: {
   readonly body: string;
   readonly closed: boolean;
-}) {
+}): React.JSX.Element {
   return (
     <Suspense
       fallback={

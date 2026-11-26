@@ -3,7 +3,8 @@ const fs = require("node:fs/promises");
 const { rmSync, readFileSync } = require("node:fs");
 const path = require("node:path");
 const { randomBytes, timingSafeEqual } = require("node:crypto");
-const { errorText } = require("./unknown.cjs");
+const { errorText, fieldOf } = require("./unknown.cjs");
+const { parseJsonText } = require("./api-response.cjs");
 
 /**
  * @param {{ dataRoot: string, buildLabel: string, recorder: ReturnType<typeof import("./developer-menu.cjs").installDeveloperMenu> }} options
@@ -83,7 +84,7 @@ async function startPerformanceAccess({ dataRoot, buildLabel, recorder }) {
     server.close();
     server.closeAllConnections();
     try {
-      if (JSON.parse(readFileSync(discoveryPath, "utf8")).capability === capability)
+      if (fieldOf(parseJsonText(readFileSync(discoveryPath, "utf8")), "capability") === capability)
         rmSync(discoveryPath, { force: true });
     } catch {}
   };

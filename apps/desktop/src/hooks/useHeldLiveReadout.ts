@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useTimeout } from "@/lib/react/useTimeout";
 import type { LiveReadout } from "@/domain/run/liveStatus";
 
 const HOLD_MS = 800;
@@ -20,7 +21,7 @@ export function useHeldLiveReadout({
     shown.readout.work === readout.work &&
     shown.readout.waiting === readout.waiting &&
     shown.readout.title === readout.title;
-  const expiredCall = shown.readout.callId !== undefined && readout.callId === undefined;
+  const expiredCall = shown.readout.callId !== null && readout.callId === null;
   const readingBoundary = (shown.readout.step === "reading") !== (readout.step === "reading");
   const controlEnded =
     shown.readout.step.startsWith("control:") && !readout.step.startsWith("control:");
@@ -30,11 +31,9 @@ export function useHeldLiveReadout({
     // oxlint-disable-next-line react-hooks-js/purity -- the shared hold uses the render clock
     setShown({ readout, boundary, at: Date.now() });
   }
-  useEffect(() => {
-    if (replace || same) return;
-    const wait = Math.max(0, shown.at + HOLD_MS - Date.now());
-    const timer = setTimeout(() => setShown({ readout, boundary, at: Date.now() }), wait);
-    return () => clearTimeout(timer);
-  }, [readout, boundary, shown, same, replace]);
+  useTimeout(
+    () => setShown({ readout, boundary, at: Date.now() }),
+    replace || same ? null : { at: shown.at + HOLD_MS }
+  );
   return replace ? readout : shown.readout;
 }

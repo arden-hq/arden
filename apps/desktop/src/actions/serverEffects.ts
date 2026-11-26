@@ -1,6 +1,6 @@
 import { fetchAutomations } from "@/actions/automations";
 import { markConversationRead } from "@/actions/read-state";
-import { refreshSessions } from "@/actions/sessions";
+import { refreshSessions } from "@/actions/session-roster";
 import type { ServerEventEffect } from "@/stores/chat-stream";
 import { answerDesktopTool } from "@/actions/desktopTools";
 import { refreshArdenTerminals, useArdenTerminalsStore } from "@/stores/arden-terminals";

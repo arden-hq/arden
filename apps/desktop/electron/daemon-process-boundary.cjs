@@ -1,6 +1,8 @@
 const { isRecord } = require("./unknown.cjs");
 const { clipLine, cutText } = require("./vendor/std.cjs");
 
+const READY_KIND = Object.freeze({ ready: "ready", failure: "failure" });
+
 const MAX_LOG_LINE_LENGTH = 16_384;
 
 const EXPECTED_DAEMON_HANDSHAKE = Object.freeze({
@@ -43,7 +45,7 @@ function daemonReady(message, appVersion) {
     typeof message.serverUrl !== "string"
   ) {
     return {
-      kind: "failure",
+      kind: READY_KIND.failure,
       reason: "incompatible_daemon",
       detail: "Arden's desktop and local server compatibility handshake did not match"
     };
@@ -53,15 +55,15 @@ function daemonReady(message, appVersion) {
     const url = new URL(message.serverUrl);
     if (url.href !== `http://127.0.0.1:${message.port}/`) {
       return {
-        kind: "failure",
+        kind: READY_KIND.failure,
         reason: "incompatible_daemon",
         detail: "Arden's local server returned an invalid ready address"
       };
     }
-    return { kind: "ready", serverUrl: url.href };
+    return { kind: READY_KIND.ready, serverUrl: url.href };
   } catch {
     return {
-      kind: "failure",
+      kind: READY_KIND.failure,
       reason: "incompatible_daemon",
       detail: "Arden's local server returned an invalid ready address"
     };
@@ -146,6 +148,7 @@ function captureOutput(stream, source, onLine) {
 
 module.exports = {
   EXPECTED_DAEMON_HANDSHAKE,
+  READY_KIND,
   captureOutput,
   daemonReady,
   daemonStartFailure,

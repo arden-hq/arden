@@ -17,7 +17,7 @@ export function ActivityPreviewChip({
     disabled?: boolean;
     onClick: () => void;
   }>;
-}) {
+}): React.JSX.Element {
   return (
     <div className="browser-preview__chrome">
       <span className="browser-preview__where" title={title}>

@@ -14,7 +14,7 @@ export function ApprovalFields({
   fields: ApprovalPresentation["fields"];
   body: ApprovalPresentation["body"];
   scrollBody?: boolean;
-}) {
+}): React.JSX.Element {
   const bodyContent =
     body &&
     (body.before === undefined || body.before === body.text ? (

@@ -1,10 +1,10 @@
 import type { TranscriptDisplayMeta } from "@/stores/transcript-display";
 import type { DrawnQuestion } from "@/lib/navigation/chatLanding";
 import type { PlacedProposals } from "@/domain/chat/proposalPlacement";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { traceChatRowMeasurement } from "@/lib/dom/chatOpenPerformance";
-import type { ScrollEngine, ScrollWindowPort } from "@/lib/dom/scrollEngine";
+import type { ScrollEngine, ScrollWindowPort } from "@/lib/dom/scrollEngineTypes";
 import { chatRowHeights } from "@/features/chat/lib/chatRowHeights";
 import {
   buildChatVirtualLayout,
@@ -24,6 +24,7 @@ import {
   type ChatVirtualLayout,
   type ChatWindowSegment
 } from "@/features/chat/lib/chatVirtualizer";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 
 export type ChatWindowOpening =
   | { readonly kind: "tail" }
@@ -118,7 +119,7 @@ export function useChatWindow({
 
   const committedRef = useRef<Committed | undefined>(undefined);
   const requestedRef = useRef("");
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     committedRef.current = {
       layout,
       dirty: measuredRef.current !== measured,
@@ -236,11 +237,11 @@ export function useChatWindow({
     };
   });
 
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     engine.bindWindow(port);
     return () => engine.bindWindow(undefined);
   }, [engine, port]);
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     const committed = committedRef.current;
     const node = windowRef.current;
     if (committed && node) {
@@ -259,7 +260,7 @@ export function useChatWindow({
     engine.reconcile();
   }, [engine, segments, layoutContent]);
 
-  useEffect(() => {
+  useAfterLayout(() => {
     if (sessionId === null) return;
     return () => {
       const geometry = geometryRef.current;

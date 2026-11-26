@@ -5,7 +5,9 @@ import {
   refreshSpaces,
   refreshOpenSpaceDetail
 } from "@/actions/spaces/records";
-import { eachArchived, provisionSession, refreshSessions, switchSession } from "@/actions/sessions";
+import { eachArchived } from "@/actions/session-archive";
+import { provisionSession, switchSession } from "@/actions/sessions";
+import { refreshSessions } from "@/actions/session-roster";
 import {
   archiveSpaceApi,
   busySpaceChatsOf,
@@ -29,6 +31,7 @@ import { archivedSpacesRemote, automationsRemote } from "@/stores/server-lists";
 import { appDestinationHref } from "@/lib/navigation/appDestination";
 import { copyText } from "@/lib/desktop/clipboard";
 import {
+  isDangerAction,
   spaceActionBands,
   spaceActionsOffered,
   type SpaceActionContext,
@@ -138,7 +141,7 @@ function spaceMenuEntry(
   const shared = {
     id: action.id,
     label: action.label,
-    tone: action.tone,
+    tone: isDangerAction(action) ? ("danger" as const) : undefined,
     disabled: action.availability.state === "disabled"
   };
   switch (action.kind) {

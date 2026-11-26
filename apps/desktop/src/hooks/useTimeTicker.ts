@@ -1,12 +1,9 @@
-import { useEffect, useState } from "react";
-import { startVisiblePoll } from "@/lib/dom/visiblePoll";
+import { useState } from "react";
+import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
 
 export function useTimeTicker(intervalMs: number | null = 30_000): number {
   const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (intervalMs === null) return;
-    return startVisiblePoll({ run: () => setNow(Date.now()), everyMs: intervalMs });
-  }, [intervalMs]);
+  useVisibilityPoll(() => setNow(Date.now()), intervalMs);
   return now;
 }
 

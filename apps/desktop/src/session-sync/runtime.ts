@@ -1,4 +1,4 @@
-import { RecoveryDeadline, recoveryRetryDelay } from "@/lib/data/recoveryPolicy";
+import { recoveryRetryDelay } from "@/lib/data/recoveryPolicy";
 import {
   openStreamsMayContinue,
   type ServiceLifecycle,
@@ -6,128 +6,43 @@ import {
 } from "@/lib/desktop/serviceLifecycle";
 import type { SessionSync } from "@/session-sync/registry";
 import type {
-  SessionSnapshot,
-  SessionStreamEvent,
   SessionSyncCommand,
-  SessionSyncOverflowSource,
   SessionSyncState,
-  SessionSyncTransportFailure,
-  SessionSyncFailure
-} from "@/session-sync/stateMachine";
+  SessionSyncTransportFailure
+} from "@/session-sync/stateMachineTypes";
 import { toError } from "@arden-hq/std/errors";
+import { sessionFrameInput } from "@/session-sync/sessionFrameInput";
+import { SessionWatchdogs } from "@/session-sync/sessionWatchdogs";
+import { SessionRecoveries } from "@/session-sync/sessionRecoveries";
+import type {
+  RecoveryEpisode,
+  SessionSyncRuntimeOptions,
+  SessionSyncRuntimeTransition,
+  SessionSyncRuntimeTransitionFrame,
+  SessionSyncSlot,
+  SessionSyncTimerAdapter,
+  SessionSyncTransportAdapter,
+  SessionSyncTransportFrame,
+  TransportSlot,
+  WatchdogSlot
+} from "@/session-sync/runtimeTypes";
 
-export type SessionSyncTransportFrame<Content, EventPayload> =
-  | { readonly type: "snapshot"; readonly snapshot: SessionSnapshot<Content> }
-  | { readonly type: "event"; readonly event: SessionStreamEvent<EventPayload> }
-  | { readonly type: "live"; readonly caughtUpThrough: number }
-  | { readonly type: "invalidate"; readonly sequence: number }
-  | {
-      readonly type: "overflow";
-      readonly reason?: SessionSyncOverflowSource;
-      readonly cursor?: number;
-    }
-  | { readonly type: "activity" }
-  | { readonly type: "protocol_error"; readonly message: string }
-  | { readonly type: "closed"; readonly failure: SessionSyncTransportFailure }
-  | { readonly type: "fatal"; readonly failure: SessionSyncFailure };
-
-export type SessionSyncRuntimeTransitionFrame<Content, EventPayload> =
-  | SessionSyncTransportFrame<Content, EventPayload>
-  | { readonly type: "watchdog" };
-
-export interface SessionSyncTransportOpenOptions<Content, EventPayload> {
-  readonly sessionId: string;
-  readonly generation: number;
-  readonly onFrame: (frame: SessionSyncTransportFrame<Content, EventPayload>) => void;
-}
-
-export interface SessionSyncTransportAdapter<Content, EventPayload, Connection> {
-  readonly open: (
-    options: SessionSyncTransportOpenOptions<Content, EventPayload>
-  ) => Promise<Connection>;
-  readonly close: (options: { readonly connection: Connection }) => void | Promise<void>;
-}
-
-export interface SessionSyncTimerAdapter<TimerHandle> {
-  readonly schedule: (options: {
-    readonly delayMs: number;
-    readonly onFire: () => void;
-  }) => TimerHandle;
-  readonly cancel: (options: { readonly timer: TimerHandle }) => void;
-}
-
-export interface SessionSyncRuntimeOptions<Content, EventPayload, Connection, TimerHandle> {
-  readonly transport: SessionSyncTransportAdapter<Content, EventPayload, Connection>;
-  readonly timers: SessionSyncTimerAdapter<TimerHandle>;
-  readonly watchdogMs: number;
-  readonly lifecycle?: ServiceLifecycle | undefined;
-  readonly now?: (() => number) | undefined;
-  readonly onError?: ((error: Error) => void) | undefined;
-  readonly onTransition?:
-    | ((transition: SessionSyncRuntimeTransition<Content, EventPayload>) => void)
-    | undefined;
-}
-
-export interface SessionSyncRuntimeTransition<Content, EventPayload> {
-  readonly sessionId: string;
-  readonly generation: number;
-  readonly frame: SessionSyncRuntimeTransitionFrame<Content, EventPayload>;
-  readonly previous: SessionSyncState<Content, EventPayload>;
-  readonly current: SessionSyncState<Content, EventPayload>;
-}
-
-type TransportSlotState<Connection> =
-  | { readonly kind: "opening" }
-  | { readonly kind: "open"; readonly connection: Connection }
-  | { readonly kind: "failed" };
-
-interface SessionSyncSlot<Content, EventPayload> {
-  readonly sessionId: string;
-  readonly generation: number;
-  readonly sync: SessionSync<Content, EventPayload>;
-}
-
-interface TransportSlot<Content, EventPayload, Connection> extends SessionSyncSlot<
-  Content,
-  EventPayload
-> {
-  state: TransportSlotState<Connection>;
-}
-
-interface WatchdogSlotBase<Content, EventPayload> extends SessionSyncSlot<Content, EventPayload> {
-  readonly token: object;
-}
-
-type WatchdogSlot<Content, EventPayload, TimerHandle> =
-  | (WatchdogSlotBase<Content, EventPayload> & { readonly kind: "arming" })
-  | (WatchdogSlotBase<Content, EventPayload> & {
-      readonly kind: "armed";
-      readonly timer: TimerHandle;
-    });
-
-interface RecoveryEpisode<TimerHandle> {
-  deadline: RecoveryDeadline<TimerHandle>;
-  attempts: number;
-  failure: SessionSyncTransportFailure;
-  retry: TimerHandle | undefined;
-  failed: boolean;
-}
+const CLOSED_FRAME = "closed";
 
 export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> {
   readonly #transport: SessionSyncTransportAdapter<Content, EventPayload, Connection>;
   readonly #timers: SessionSyncTimerAdapter<TimerHandle>;
-  readonly #watchdogMs: number;
   readonly #onError: (error: Error) => void;
   readonly #onTransition: (transition: SessionSyncRuntimeTransition<Content, EventPayload>) => void;
   readonly #transports = new Map<string, TransportSlot<Content, EventPayload, Connection>>();
-  readonly #watchdogs = new Map<string, WatchdogSlot<Content, EventPayload, TimerHandle>>();
+  readonly #watchdogs: SessionWatchdogs<Content, EventPayload, TimerHandle>;
   readonly #lifecycle: ServiceLifecycle | undefined;
   readonly #now: () => number;
   readonly #observed = new Map<
     string,
     { sync: SessionSync<Content, EventPayload>; release: () => void }
   >();
-  readonly #recoveries = new Map<string, RecoveryEpisode<TimerHandle>>();
+  readonly #recoveries: SessionRecoveries<Content, EventPayload, TimerHandle>;
   readonly #delays = new Map<string, TimerHandle>();
   readonly #singleProbes = new Set<string>();
   #stopLifecycle: (() => void) | undefined;
@@ -150,9 +65,21 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
     this.#now = now;
     this.#transport = transport;
     this.#timers = timers;
-    this.#watchdogMs = watchdogMs;
     this.#onError = onError;
     this.#onTransition = onTransition;
+    this.#watchdogs = new SessionWatchdogs({
+      timers,
+      watchdogMs,
+      disposed: () => this.#disposed,
+      transportGeneration: (sessionId) => this.#transports.get(sessionId)?.generation,
+      onFire: (slot) => this.#fireWatchdog(slot)
+    });
+    this.#recoveries = new SessionRecoveries({
+      timers,
+      now: this.#now,
+      suspended: () => this.#service?.suspended ?? false,
+      onExpire: (sync, episode) => this.#exhaust(sync, episode)
+    });
   }
 
   readonly execute = (
@@ -183,17 +110,17 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
         this.#closeTransport(command);
         return;
       case "arm_watchdog":
-        this.#armWatchdog(command, sync);
+        this.#watchdogs.arm(command, sync);
         return;
       case "cancel_watchdog":
-        this.#cancelWatchdog(command);
+        this.#watchdogs.cancel(command);
         return;
     }
   };
 
   resetRecovery({ sessionId }: { readonly sessionId: string }): void {
     this.#singleProbes.delete(sessionId);
-    this.#clearRecovery(sessionId);
+    this.#recoveries.clear(sessionId);
   }
 
   dispose(): void {
@@ -203,10 +130,10 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
     this.#observed.clear();
     this.#stopLifecycle?.();
     this.#stopLifecycle = undefined;
-    for (const id of this.#recoveries.keys()) this.#clearRecovery(id);
+    this.#recoveries.clearAll();
     for (const id of this.#delays.keys()) this.#clearDelay(id);
     for (const slot of [...this.#transports.values()]) this.#retireTransport(slot);
-    for (const slot of [...this.#watchdogs.values()]) this.#retireWatchdog(slot);
+    this.#watchdogs.retireAll();
   }
 
   #resume(
@@ -221,7 +148,7 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
       return;
     }
     if (!this.#serviceReady()) return;
-    this.#beginRecovery(sync);
+    this.#recoveries.begin(sync);
 
     const existing = this.#transports.get(command.sessionId);
     if (existing?.generation === command.generation) return;
@@ -234,7 +161,7 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
       state: { kind: "opening" }
     };
     this.#transports.set(command.sessionId, slot);
-    this.#armWatchdog(
+    this.#watchdogs.arm(
       { type: "arm_watchdog", sessionId: slot.sessionId, generation: slot.generation },
       sync
     );
@@ -285,82 +212,18 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
     if (state.generation !== slot.generation || state.phase === "closed") return;
 
     if (frame.type === "activity") {
-      if (state.phase === "live") this.#refreshWatchdog(slot);
+      if (state.phase === "live") this.#watchdogs.refresh(slot);
       return;
     }
     if (frame.type === "snapshot" || frame.type === "event" || frame.type === "live") {
-      this.#refreshWatchdog(slot);
+      this.#watchdogs.refresh(slot);
     }
 
     const previous = slot.sync.getSnapshot();
-    switch (frame.type) {
-      case "snapshot":
-        slot.sync.dispatch({
-          type: "snapshot_received",
-          sessionId: slot.sessionId,
-          generation: slot.generation,
-          snapshot: frame.snapshot
-        });
-        break;
-      case "event":
-        slot.sync.dispatch({
-          type: "event_received",
-          sessionId: slot.sessionId,
-          generation: slot.generation,
-          event: frame.event
-        });
-        break;
-      case "live":
-        slot.sync.dispatch({
-          type: "live_received",
-          sessionId: slot.sessionId,
-          generation: slot.generation,
-          caughtUpThrough: frame.caughtUpThrough
-        });
-        break;
-      case "invalidate":
-        slot.sync.dispatch({
-          type: "invalidation_received",
-          sessionId: slot.sessionId,
-          generation: slot.generation,
-          sequence: frame.sequence
-        });
-        break;
-      case "overflow":
-        slot.sync.dispatch({
-          type: "overflow_received",
-          sessionId: slot.sessionId,
-          generation: slot.generation,
-          ...(frame.reason === undefined ? {} : { reason: frame.reason }),
-          ...(frame.cursor === undefined ? {} : { cursor: frame.cursor })
-        });
-        break;
-      case "protocol_error":
-        slot.sync.dispatch({
-          type: "protocol_error_received",
-          sessionId: slot.sessionId,
-          generation: slot.generation,
-          message: frame.message
-        });
-        break;
-      case "fatal":
-        slot.sync.dispatch({
-          type: "recovery_failed",
-          sessionId: slot.sessionId,
-          generation: slot.generation,
-          failure: frame.failure
-        });
-        break;
-      case "closed":
-        this.#retireTransport(slot);
-        slot.sync.dispatch({
-          type: "transport_closed",
-          sessionId: slot.sessionId,
-          generation: slot.generation,
-          failure: frame.failure
-        });
-        break;
-    }
+    if (frame.type === CLOSED_FRAME) this.#retireTransport(slot);
+    slot.sync.dispatch(
+      sessionFrameInput({ sessionId: slot.sessionId, generation: slot.generation }, frame)
+    );
     const current = slot.sync.getSnapshot();
     if (current === previous) return;
     this.#publishTransition({ slot, frame, previous, current });
@@ -417,7 +280,7 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
     const release = sync.subscribe(() => {
       const state = sync.getSnapshot();
       if (state.phase === "closed") {
-        this.#clearRecovery(sync.sessionId);
+        this.#recoveries.clear(sync.sessionId);
         this.#singleProbes.delete(sync.sessionId);
         this.#clearDelay(sync.sessionId);
         this.#observed.get(sync.sessionId)?.release();
@@ -427,16 +290,16 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
           this.#stopLifecycle = undefined;
         }
       } else if (state.phase === "live") {
-        this.#clearRecovery(sync.sessionId);
+        this.#recoveries.clear(sync.sessionId);
         this.#singleProbes.delete(sync.sessionId);
       } else if (state.phase === "failed" && state.failure.reason !== "transport")
-        this.#clearRecovery(sync.sessionId);
+        this.#recoveries.clear(sync.sessionId);
       else if (
         state.phase === "resuming" &&
         state.retryFailure === undefined &&
         this.#recoveries.get(sync.sessionId)?.failed
       )
-        this.#clearRecovery(sync.sessionId);
+        this.#recoveries.clear(sync.sessionId);
     });
     this.#observed.set(sync.sessionId, { sync, release });
     if (this.#lifecycle !== undefined && this.#stopLifecycle === undefined) {
@@ -465,13 +328,13 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
       const state = sync.getSnapshot();
       if (state.phase === "closed") continue;
       const episode = this.#recoveries.get(sync.sessionId);
-      if (episode !== undefined) this.#armDeadline(sync, episode);
+      if (episode !== undefined) this.#recoveries.armDeadline(sync, episode);
       if (!openStreamsMayContinue(next)) {
         if (state.phase === "failed") continue;
         const slot = this.#transports.get(sync.sessionId);
         if (slot !== undefined) this.#retireTransport(slot);
         const watchdog = this.#watchdogs.get(sync.sessionId);
-        if (watchdog !== undefined) this.#retireWatchdog(watchdog);
+        if (watchdog !== undefined) this.#watchdogs.retire(watchdog);
         if (episode?.retry !== undefined) {
           this.#timers.cancel({ timer: episode.retry });
           episode.retry = undefined;
@@ -514,35 +377,11 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
     });
   }
 
-  #beginRecovery(sync: SessionSync<Content, EventPayload>): RecoveryEpisode<TimerHandle> {
-    let episode = this.#recoveries.get(sync.sessionId);
-    if (episode === undefined) {
-      episode = {
-        deadline: new RecoveryDeadline({
-          timers: this.#timers,
-          now: this.#now,
-          suspended: this.#service?.suspended ?? false
-        }),
-        attempts: 0,
-        failure: {
-          reason: "transport",
-          kind: "error",
-          message: "Arden isn’t answering right now."
-        },
-        retry: undefined,
-        failed: false
-      };
-      this.#recoveries.set(sync.sessionId, episode);
-      this.#armDeadline(sync, episode);
-    }
-    return episode;
-  }
-
   #waitToResume(
     sync: SessionSync<Content, EventPayload>,
     failure: SessionSyncTransportFailure | undefined
   ): void {
-    const episode = this.#beginRecovery(sync);
+    const episode = this.#recoveries.begin(sync);
     if (episode.failed) return;
     if (failure !== undefined) episode.failure = failure;
     if (failure !== undefined && this.#singleProbes.has(sync.sessionId)) {
@@ -581,17 +420,6 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
     );
   }
 
-  #armDeadline(
-    sync: SessionSync<Content, EventPayload>,
-    episode: RecoveryEpisode<TimerHandle>
-  ): void {
-    episode.deadline.arm({
-      suspended: this.#service?.suspended ?? false,
-      settled: episode.failed,
-      onExpire: () => this.#exhaust(sync, episode)
-    });
-  }
-
   #exhaust(sync: SessionSync<Content, EventPayload>, episode: RecoveryEpisode<TimerHandle>): void {
     if (this.#disposed || this.#recoveries.get(sync.sessionId) !== episode) return;
     episode.failed = true;
@@ -614,39 +442,11 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
     });
   }
 
-  #clearRecovery(id: string): void {
-    const episode = this.#recoveries.get(id);
-    if (episode === undefined) return;
-    if (episode.retry !== undefined) this.#timers.cancel({ timer: episode.retry });
-    episode.deadline.cancel();
-    this.#recoveries.delete(id);
-  }
-
   #clearDelay(id: string): void {
     const timer = this.#delays.get(id);
     if (timer === undefined) return;
     this.#timers.cancel({ timer });
     this.#delays.delete(id);
-  }
-
-  #refreshWatchdog(slot: TransportSlot<Content, EventPayload, Connection>): void {
-    const state = slot.sync.getSnapshot();
-    if (
-      state.generation !== slot.generation ||
-      (state.phase !== "resuming" && state.phase !== "catching_up" && state.phase !== "live")
-    ) {
-      return;
-    }
-    const existing = this.#watchdogs.get(slot.sessionId);
-    if (existing !== undefined) this.#retireWatchdog(existing);
-    this.#armWatchdog(
-      {
-        type: "arm_watchdog",
-        sessionId: slot.sessionId,
-        generation: slot.generation
-      },
-      slot.sync
-    );
   }
 
   #closeTransport(
@@ -674,46 +474,7 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
     }
   }
 
-  #armWatchdog(
-    command: Extract<SessionSyncCommand, { readonly type: "arm_watchdog" }>,
-    sync: SessionSync<Content, EventPayload>
-  ): void {
-    const state = sync.getSnapshot();
-    if (this.#transports.get(command.sessionId)?.generation !== command.generation) return;
-    if (
-      state.generation !== command.generation ||
-      (state.phase !== "resuming" && state.phase !== "catching_up" && state.phase !== "live")
-    ) {
-      return;
-    }
-
-    const existing = this.#watchdogs.get(command.sessionId);
-    if (existing?.generation === command.generation) return;
-    if (existing !== undefined) this.#retireWatchdog(existing);
-
-    const token = {};
-    const arming: WatchdogSlot<Content, EventPayload, TimerHandle> = {
-      kind: "arming",
-      sessionId: command.sessionId,
-      generation: command.generation,
-      sync,
-      token
-    };
-    this.#watchdogs.set(command.sessionId, arming);
-    const timer = this.#timers.schedule({
-      delayMs: this.#watchdogMs,
-      onFire: () => this.#fireWatchdog(arming)
-    });
-    if (this.#disposed || this.#watchdogs.get(command.sessionId)?.token !== token) {
-      this.#timers.cancel({ timer });
-      return;
-    }
-    this.#watchdogs.set(command.sessionId, { ...arming, kind: "armed", timer });
-  }
-
   #fireWatchdog(slot: WatchdogSlot<Content, EventPayload, TimerHandle>): void {
-    if (this.#disposed || this.#watchdogs.get(slot.sessionId)?.token !== slot.token) return;
-    this.#watchdogs.delete(slot.sessionId);
     const previous = slot.sync.getSnapshot();
     const transport = this.#transports.get(slot.sessionId);
     if (transport !== undefined) this.#retireTransport(transport);
@@ -725,20 +486,5 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
     const current = slot.sync.getSnapshot();
     if (current === previous) return;
     this.#publishTransition({ slot, frame: { type: "watchdog" }, previous, current });
-  }
-
-  #cancelWatchdog(
-    command: Extract<SessionSyncCommand, { readonly type: "cancel_watchdog" }>
-  ): void {
-    const slot = this.#watchdogs.get(command.sessionId);
-    if (slot?.generation !== command.generation) return;
-    this.#retireWatchdog(slot);
-  }
-
-  #retireWatchdog(slot: WatchdogSlot<Content, EventPayload, TimerHandle>): void {
-    if (this.#watchdogs.get(slot.sessionId)?.token === slot.token) {
-      this.#watchdogs.delete(slot.sessionId);
-    }
-    if (slot.kind === "armed") this.#timers.cancel({ timer: slot.timer });
   }
 }

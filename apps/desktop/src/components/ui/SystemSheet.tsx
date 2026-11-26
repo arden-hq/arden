@@ -37,7 +37,7 @@ export function SystemSheet({
   fill = false,
   compact = false,
   dismissTransientsOnOpen = true
-}: SystemSheetProps) {
+}: SystemSheetProps): React.JSX.Element {
   return (
     <Dialog
       open={open}

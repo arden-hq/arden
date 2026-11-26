@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 import { AnimatePresence, motion, useIsPresent, useReducedMotionConfig } from "motion/react";
 import clsx from "clsx";
 import "@/components/ui/blur-swap.css";
@@ -32,7 +33,7 @@ export function BlurSwap({
   variant = "swap",
   pace = "quick",
   column = false
-}: BlurSwapProps) {
+}: BlurSwapProps): React.JSX.Element {
   const reducedMotion = useReducedMotionConfig() ?? false;
   if (variant === "block") {
     const columnMark = column ? "" : undefined;
@@ -122,7 +123,7 @@ function SwapLayer({
   const present = useIsPresent();
   const layer = useRef<HTMLSpanElement>(null);
   const width = useRef(0);
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     const element = layer.current;
     if (!keepWidth || !element) return;
     if (present) {

@@ -16,7 +16,7 @@ export function ListEditor({
   placeholder: string;
   addLabel: string;
   mono?: boolean;
-}) {
+}): React.JSX.Element {
   const update = (i: number, v: string) => {
     const next = values.slice();
     next[i] = v;
@@ -58,7 +58,7 @@ export function SecretEditor({
   onChange: (drafts: McpSecretDraft[]) => void;
   addLabel: string;
   valuePlaceholder: string;
-}) {
+}): React.JSX.Element {
   const update = (index: number, draft: McpSecretDraft) => {
     const next = drafts.slice();
     next[index] = draft;

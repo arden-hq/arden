@@ -40,12 +40,11 @@ function grantMissing(account: GoogleAccount, grant: GoogleGrant): boolean {
 }
 
 export async function ensureGoogleGrant(
-  { need, signal, onConsent }: { need: GrantNeed; signal: AbortSignal; onConsent?: () => void },
+  { need, signal }: { need: GrantNeed; signal: AbortSignal },
   deps: GrantConsentDeps
 ): Promise<void> {
   const account = accountFor(await deps.listAccounts(), need);
   if (account === undefined || !grantMissing(account, need.grant)) return;
-  onConsent?.();
   const consent = await deps.startConsent(account.id, need.grant);
   await deps.openAuthorization(consent.authorizationUrl);
   const deadline = Date.parse(consent.expiresAt);

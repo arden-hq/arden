@@ -1,5 +1,6 @@
+import { useAfterFrames } from "@/lib/react/useFrames";
 import { isWindowPresented, subscribeWindowPresentation } from "@/lib/dom/windowPresentation";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useReducedMotionConfig } from "motion/react";
 
 const PACE_FLOOR_CHARS_PER_FRAME = 24;
@@ -18,41 +19,18 @@ export function usePacedText(content: string, active: boolean): string {
   const presented = useSyncExternalStore(subscribeWindowPresentation, isWindowPresented);
   const pacing = active && !reduced && presented;
   const [shown, setShown] = useState(content);
-  const shownRef = useRef(content);
-  const targetRef = useRef(content);
-  const frameRef = useRef<number | undefined>(undefined);
-
-  useEffect(() => {
-    targetRef.current = content;
-    if (!pacing || !content.startsWith(shownRef.current)) {
-      if (frameRef.current !== undefined) cancelAnimationFrame(frameRef.current);
-      frameRef.current = undefined;
-      shownRef.current = content;
-      setShown(content);
-      return;
-    }
-    if (content.length === shownRef.current.length || frameRef.current !== undefined) return;
-    const step = () => {
-      frameRef.current = undefined;
-      const target = targetRef.current;
-      const current = shownRef.current;
-      if (!target.startsWith(current) || current.length >= target.length) return;
-      const next = target.slice(0, current.length + paceStep(target.length - current.length));
-      shownRef.current = next;
-      setShown(next);
-      if (next.length < target.length) frameRef.current = requestAnimationFrame(step);
-    };
-    frameRef.current = requestAnimationFrame(step);
-  }, [content, pacing]);
-
-  useEffect(
-    () => () => {
-      if (frameRef.current !== undefined) cancelAnimationFrame(frameRef.current);
-      frameRef.current = undefined;
-    },
-    []
+  const caught = !pacing || !content.startsWith(shown);
+  if (caught && shown !== content) setShown(content);
+  const behind = !caught && shown.length < content.length;
+  useAfterFrames(
+    () =>
+      setShown((current) =>
+        content.startsWith(current)
+          ? content.slice(0, current.length + paceStep(content.length - current.length))
+          : current
+      ),
+    behind ? 1 : null,
+    { restartOn: [shown] }
   );
-
-  if (!pacing) return content;
-  return content.startsWith(shown) ? shown : content;
+  return caught ? content : shown;
 }

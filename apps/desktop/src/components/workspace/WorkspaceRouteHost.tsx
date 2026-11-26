@@ -1,7 +1,9 @@
+import { after } from "@/lib/dom/schedule";
 import { traceChatScrollWrite } from "@/lib/dom/chatOpenPerformance";
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { useReducedMotionConfig } from "motion/react";
 import { cubicBezierCss, MOTION, ROUTE_FADE_TRANSITION } from "@/lib/motion/tokens";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 
 type Ghost = { element: HTMLElement; place(stage: HTMLElement): void };
 
@@ -13,7 +15,7 @@ export function WorkspaceRouteHost({
 }: {
   routeKey: string;
   children: ReactNode;
-}) {
+}): React.JSX.Element {
   const reducedMotion = useReducedMotionConfig() ?? false;
   const stageRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
@@ -23,7 +25,7 @@ export function WorkspaceRouteHost({
   // oxlint-disable-next-line react-hooks-js/refs -- the outgoing page's DOM snapshot must be taken in the render that changes routeKey; after commit the old page is gone
   if (shownKey.current !== routeKey && pageRef.current) ghost.current = snapshot(pageRef.current);
 
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     if (shownKey.current === routeKey) return;
     shownKey.current = routeKey;
     const stage = stageRef.current;
@@ -73,7 +75,7 @@ function fade(
     fill: "forwards"
   });
   animation.finished.then(finish, finish);
-  setTimeout(finish, duration + 50);
+  after(duration + 50, finish);
 }
 
 function snapshot(page: HTMLDivElement): Ghost {

@@ -1,7 +1,7 @@
 import { SettingsRows } from "@/components/layout/SettingsRows";
 import type { GoogleAccount, GoogleServiceId } from "@arden-hq/protocol/google";
 import { usePresenceInert } from "@/lib/motion/presence";
-import { useEffect, useRef, useState, type JSX } from "react";
+import { useRef, useState, type JSX } from "react";
 
 import {
   cancelGoogleOAuth,
@@ -29,6 +29,7 @@ import { ToolsSection } from "@/features/settings/components/mcp/ToolsSection";
 import { openAuthorization } from "@/lib/desktop/openAuthorization";
 import { useMutationState } from "@/hooks/useMutationState";
 import { CardBlock, Stack, Section } from "@/components/layout/Layout";
+import { useFocusWhen } from "@/lib/react/useFocusWhen";
 
 function authorizationFor(account: GoogleAccount, service: GoogleServiceId) {
   return account.authorizations.find((authorization) => authorization.service === service);
@@ -269,10 +270,9 @@ function SetupBranch({
 }): JSX.Element {
   const presence = usePresenceInert();
   const host = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!takeFocus) return;
-    host.current?.querySelector<HTMLElement>("input, button, [href]")?.focus();
-  }, [takeFocus]);
+  useFocusWhen(takeFocus, () =>
+    host.current?.querySelector<HTMLElement>("input, button, [href]")?.focus()
+  );
   return (
     <div ref={host} {...presence}>
       {children}

@@ -8,7 +8,13 @@ import { Button } from "@/components/ui/Button";
 import { useCachedRead } from "@/hooks/useCachedRead";
 import { loadTurnWorkPage } from "@/actions/turnWork";
 
-export function SavedAgentWork({ sessionId, turnId }: { sessionId: string; turnId: string }) {
+export function SavedAgentWork({
+  sessionId,
+  turnId
+}: {
+  sessionId: string;
+  turnId: string;
+}): React.JSX.Element {
   const [before, setBefore] = useState<string>();
   const read = useCachedRead(JSON.stringify([sessionId, turnId, before]), async () => {
     const loaded = await loadTurnWorkPage({ sessionId, turnId, ...(before ? { before } : {}) });
@@ -51,6 +57,6 @@ export function AgentWork({
 }: {
   steps: ActivityItem[];
   sessionId: string | null;
-}) {
+}): React.JSX.Element {
   return <WorkEvidence items={steps} sessionId={sessionId} />;
 }

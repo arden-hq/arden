@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { ChatReplyContext } from "@arden-hq/protocol/chat";
-import { UI_ROLE, type State, type UiMessage } from "@/stores/types";
+import { UI_ROLE, type UiMessage } from "@/stores/message-types";
+import { type State } from "@/stores/types";
 import { isHiddenUserRow } from "@/stores/transcript-display";
 import { turnAnswerId } from "@/domain/chat/turnAnswer";
 
@@ -37,7 +38,7 @@ function updateQuotes(state: ReplySource): ReadonlyMap<string, Quotes> {
   for (const id of state.order) {
     const message = state.messages.get(id);
     if (message === undefined || !message.turnId) continue;
-    if (message.role === UI_ROLE.user && message.update !== undefined && message.replyTo)
+    if (message.role === UI_ROLE.user && message.update !== null && message.replyTo)
       updates.set(message.turnId, withQuotes(updates.get(message.turnId), message.replyTo));
     const rows = turns.get(message.turnId) ?? [];
     rows.push(id);
@@ -52,7 +53,8 @@ function updateQuotes(state: ReplySource): ReadonlyMap<string, Quotes> {
 }
 
 function ownQuotes(message: UiMessage): Quotes | undefined {
-  if (message.role === UI_ROLE.user || message.role === UI_ROLE.assistant) return message.replyTo;
+  if (message.role === UI_ROLE.user || message.role === UI_ROLE.assistant)
+    return message.replyTo ?? undefined;
   return undefined;
 }
 

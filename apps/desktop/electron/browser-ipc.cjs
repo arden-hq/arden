@@ -54,7 +54,7 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
   }
 
   const pointerBatch = coalesceOncePerFrame({
-    /** @param {{ tab_ref: string, pointer: import("./browser-manager.cjs").AgentPointer }[]} updates */
+    /** @param {{ tab_ref: string, pointer: import("./browser-tab.cjs").AgentPointer }[]} updates */
     send: (updates) => {
       const contents = liveContents();
       if (!contents) return;
@@ -112,7 +112,7 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
         file: path.join(app.getPath("userData"), "browser-site-permissions.json")
       })
     });
-    manager.setPresented(presented);
+    manager.view.setPresented(presented);
   }
 
   /** Shown notices stay referenced until closed, or macOS may drop them. */
@@ -172,7 +172,7 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
   }
 
   /**
-   * @param {import("./server-supervisor.cjs").BrowserBrokerRequest} request
+   * @param {import("./server-supervisor-config.cjs").BrowserBrokerRequest} request
    */
   async function execute(request) {
     if (!toolHost || !manager) {
@@ -194,14 +194,14 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
       {
         state: () => (manager ? { ...manager.state(), available: ready } : HIDDEN_STATE),
         captureStill: async (_event, tabRef) =>
-          manager ? manager.captureStill(tabRef).catch(() => null) : null,
+          manager ? manager.view.captureStill(tabRef).catch(() => null) : null,
         // The renderer measures in its own CSS pixels; window coordinates
         // differ by the page zoom factor (Cmd+= / Cmd+- persists per origin),
         // so an unscaled rect puts the native view off from where it was
         // measured.
         setPlacements: (event, placements) =>
-          manager?.setPlacements(placements, event.sender.getZoomFactor()),
-        setPreviewTab: (_event, tabRef) => manager?.setPreviewTab(tabRef),
+          manager?.view.setPlacements(placements, event.sender.getZoomFactor()),
+        setPreviewTab: (_event, tabRef) => manager?.view.setPreviewTab(tabRef),
         setCursorTheme: (_event, theme) => cursor.setTheme(theme),
         setContext: (_event, context) => {
           if (context === null) manager?.clearActiveContext();
@@ -279,7 +279,7 @@ function createDesktopBrowser({ app, session, WebContentsView, dialog, shell, ge
     /** @param {boolean} next */
     setPresented: (next) => {
       presented = next;
-      manager?.setPresented(next);
+      manager?.view.setPresented(next);
     },
     ready: () => ready,
     create,

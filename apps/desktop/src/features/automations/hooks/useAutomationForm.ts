@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { useLatest } from "@/lib/react/useLatest";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import type { Automation } from "@/api/types";
 import type { CreateAutomationInput } from "@arden-hq/protocol/automations";
 import { generateAutomationDescription } from "@/actions/automations";
@@ -50,7 +52,7 @@ export function useAutomationForm(seed: DetailSeed, mutable: boolean): Automatio
     automation?.description ? "ready" : "idle"
   );
   const descriptionRequestTaskRef = useRef<string | null>(null);
-  const descriptionActiveTaskRef = useRef<string | null>(null);
+  const descriptionActiveTaskRef = useLatest(taskId);
   const { form, saved } = forms;
   const dirty = useMemo(() => !samePayload(form, saved), [form, saved]);
 
@@ -61,16 +63,7 @@ export function useAutomationForm(seed: DetailSeed, mutable: boolean): Automatio
     setDescriptionState(automation?.description ? "ready" : "idle");
   }
 
-  useEffect(() => {
-    descriptionActiveTaskRef.current = taskId;
-    return () => {
-      if (descriptionActiveTaskRef.current === taskId) {
-        descriptionActiveTaskRef.current = null;
-      }
-    };
-  }, [taskId]);
-
-  useEffect(() => {
+  useAsyncWork(() => {
     if (
       !mutable ||
       !taskId ||
@@ -81,7 +74,7 @@ export function useAutomationForm(seed: DetailSeed, mutable: boolean): Automatio
       return;
     descriptionRequestTaskRef.current = taskId;
     setDescriptionState("loading");
-    void generateAutomationDescription(taskId)
+    return generateAutomationDescription(taskId)
       .then((updated) => {
         if (descriptionActiveTaskRef.current !== taskId) return;
         setForms((current) => ({
@@ -93,7 +86,7 @@ export function useAutomationForm(seed: DetailSeed, mutable: boolean): Automatio
       .catch(() => {
         if (descriptionActiveTaskRef.current === taskId) setDescriptionState("error");
       });
-  }, [mutable, form.description, seed.kind, taskId]);
+  }, [mutable, form.description, seed.kind, taskId, descriptionActiveTaskRef]);
 
   return {
     form,

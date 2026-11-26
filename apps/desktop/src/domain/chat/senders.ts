@@ -1,4 +1,4 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import { INTERACTION_SOURCE, ROLE } from "@arden-hq/std/message-vocabulary";
 import { handoffSource } from "@/domain/chat/handoff";
 import {
@@ -8,7 +8,7 @@ import {
 } from "@arden-hq/protocol/chat";
 import { isCommandArrival, isInternalWorkMessage, isSenderArrival } from "@arden-hq/protocol/views";
 import { endKindOf, isQuietEnd } from "@arden-hq/protocol/runs";
-import type { UiMessage } from "@/stores/types";
+import type { UiMessage } from "@/stores/message-types";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
 
 const CONTEXT_LABEL = {
@@ -66,15 +66,15 @@ export function senderDrawsRow(sender: InteractionSender): boolean {
 
 /** Work input kept for the main agent and never drawn as a row of its own. */
 export function isInternalWork(message: UiMessage | undefined): boolean {
-  if (message?.role !== UI_ROLE.user || message.sender === undefined) return false;
+  if (message?.role !== UI_ROLE.user || message.sender === null) return false;
   return isInternalWorkMessage({
     role: ROLE.interaction,
     sender: message.sender,
-    communication: message.communication,
-    update: message.update,
-    agentResult: message.agentResult,
-    fromChat: message.fromChat,
-    forwardedFrom: message.forwardedFrom
+    communication: message.communication ?? undefined,
+    update: message.update ?? undefined,
+    agentResult: message.agentResult ?? undefined,
+    fromChat: message.fromChat ?? undefined,
+    forwardedFrom: message.forwardedFrom ?? undefined
   });
 }
 
@@ -108,7 +108,7 @@ export function senderTone(outcome: InteractionOutcome | null): "danger" | undef
   return outcome === null || isQuietEnd(endKindOf(outcome)) ? undefined : "danger";
 }
 
-function outcomeOf(sender: InteractionSender | undefined): InteractionOutcome | null {
+function outcomeOf(sender: InteractionSender | null): InteractionOutcome | null {
   if (sender?.kind !== "completion") return null;
   return sender.outcome === "completed" ? null : sender.outcome;
 }
@@ -121,9 +121,7 @@ export function senderRowModel(message: UiMessage | undefined): SenderRowModel |
   if (message?.role !== UI_ROLE.user && message?.role !== UI_ROLE.automation) return null;
   if (
     message.role === UI_ROLE.user &&
-    (message.forwardedFrom !== undefined ||
-      handoffSource(message) !== null ||
-      isInternalWork(message))
+    (message.forwardedFrom !== null || handoffSource(message) !== null || isInternalWork(message))
   )
     return null;
   const sender = message.sender;
@@ -148,7 +146,7 @@ export function senderRowModel(message: UiMessage | undefined): SenderRowModel |
     };
   }
 
-  if (sender === undefined || !isSenderArrival(sender)) return null;
+  if (sender === null || !isSenderArrival(sender)) return null;
   const kind = arrivalKind(sender);
   const body = message.content;
   return {
@@ -171,14 +169,14 @@ export function senderRowModel(message: UiMessage | undefined): SenderRowModel |
 export function isRoutineCompletion(message: UiMessage | undefined): boolean {
   if (
     message?.role !== UI_ROLE.user ||
-    message.forwardedFrom !== undefined ||
+    message.forwardedFrom !== null ||
     handoffSource(message) !== null ||
     isInternalWork(message)
   )
     return false;
   const sender = message.sender;
   return (
-    isSenderArrival(sender) &&
+    isSenderArrival(sender ?? undefined) &&
     sender?.kind === "completion" &&
     senderTone(outcomeOf(sender)) === undefined
   );
@@ -188,10 +186,10 @@ export function hasSenderRow(message: UiMessage | undefined): boolean {
   if (message?.role === UI_ROLE.automation) return true;
   if (
     message?.role !== UI_ROLE.user ||
-    message.forwardedFrom !== undefined ||
+    message.forwardedFrom !== null ||
     handoffSource(message) !== null ||
     isInternalWork(message)
   )
     return false;
-  return message.agentResult !== undefined || isSenderArrival(message.sender);
+  return message.agentResult !== null || isSenderArrival(message.sender ?? undefined);
 }

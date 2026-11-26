@@ -1,10 +1,11 @@
-import { memo, useEffect } from "react";
+import { memo } from "react";
 import { InlineError } from "@/components/ui/InlineError";
 import { Message } from "@/features/chat/components/Message";
 import { ConversationCardView } from "@/features/chat/components/ConversationCard";
 import type { ConversationCard } from "@/features/chat/components/conversationCards";
 import { TurnQuestions } from "@/features/chat/components/ChatQuestions";
 import type { TurnPhase } from "@/features/chat/lib/turnPhases";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 export interface WorkPagingProps {
   readonly owner: boolean;
   readonly loaded: boolean;
@@ -37,7 +38,7 @@ export const TurnPhaseView = memo(function TurnPhaseView({
   readonly drawsTurnQuestions?: boolean | undefined;
   readonly userId?: string | null | undefined;
 }) {
-  useEffect(() => {
+  useAsyncWork(() => {
     if (
       workPaging.owner &&
       fallbackHasWork &&

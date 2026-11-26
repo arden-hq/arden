@@ -3,7 +3,7 @@ import { ROUTE_FADE_TRANSITION, EXIT_FAST, MOTION } from "@/lib/motion/tokens";
 import type { WorkState } from "@/domain/work/workState";
 import { TaskStateGlyph } from "@/components/domain/TaskStateGlyph";
 
-export function StateMark({ state }: { state?: WorkState }) {
+export function StateMark({ state }: { state?: WorkState }): React.JSX.Element {
   return (
     <span
       className="task-peek__mark"
@@ -15,7 +15,7 @@ export function StateMark({ state }: { state?: WorkState }) {
   );
 }
 
-export function TaskPeekRule() {
+export function TaskPeekRule(): React.JSX.Element {
   const reducedMotion = useReducedMotionConfig();
   return (
     <motion.div

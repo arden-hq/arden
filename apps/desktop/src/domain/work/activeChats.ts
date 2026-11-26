@@ -20,7 +20,7 @@ export type ActiveChats = {
 export function activeChatsOf(input: {
   readonly sessions: readonly SessionListItem[];
   readonly inbox: InboxView | null;
-  readonly spaces: SpacesOverview["spaces"] | undefined;
+  readonly spaces: SpacesOverview["spaces"] | null;
   readonly automations: readonly Automation[] | null;
   readonly workingIds: ReadonlySet<string>;
   readonly unreadIds: ReadonlySet<string>;

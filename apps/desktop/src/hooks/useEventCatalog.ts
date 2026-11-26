@@ -1,18 +1,20 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import type { AutomationEventCatalogEntry } from "@arden-hq/protocol/automations";
 import { eventCatalog, refreshEventCatalog, subscribeEventCatalog } from "@/api/eventCatalog";
 import { refreshWhenStale } from "@/lib/dom/focusRefresh";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useOnMount } from "@/lib/react/useOnMount";
+
+const refreshOnFocus = refreshWhenStale(() => {
+  void refreshEventCatalog();
+});
 
 export const useEventCatalog = (): AutomationEventCatalogEntry[] => {
   const catalog = useSyncExternalStore(subscribeEventCatalog, eventCatalog, eventCatalog);
-  useEffect(() => {
+  useOnMount(() => {
     void refreshEventCatalog();
-    const refresh = refreshWhenStale(() => {
-      void refreshEventCatalog();
-    });
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
-  }, []);
+  });
+  useEventListener(window, "focus", refreshOnFocus);
   return catalog;
 };
 

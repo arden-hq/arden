@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { showNotice } from "@/lib/toast/toast";
 import { fetchBrowserScope } from "@/api/browser-scope";
 import type { BrowserScopeInput } from "@arden-hq/protocol/browser-scope";
@@ -9,6 +10,16 @@ import type { ShellWorkspace } from "@/lib/shell/shellOwnership";
 import { useStore } from "@/stores";
 import { selectMainSpaceId } from "@/stores/session-space";
 
+export type UseBrowserShellResult = {
+  state: BrowserState;
+  hidden: boolean;
+  expanded: boolean;
+  setExpanded: (expanded: boolean) => void;
+  available: boolean;
+  active: boolean;
+  turnEngaged: boolean;
+};
+
 export function useBrowserShell({
   workspace,
   spaceKey,
@@ -17,7 +28,7 @@ export function useBrowserShell({
   readonly workspace: ShellWorkspace;
   readonly spaceKey: string | null;
   readonly settingsOpen: boolean;
-}) {
+}): UseBrowserShellResult {
   const currentSessionId = useStore((s) => s.currentSessionId);
   const fallbackSpaceId = useStore((s) => s.pendingNewChatSpaceId ?? selectMainSpaceId(s));
   const connected = useStore((s) => s.connected);
@@ -68,44 +79,45 @@ export function useBrowserShell({
   const requestedScope = useRef<number | undefined>(undefined);
   const [readyScope, setReadyScope] = useState<number>();
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const browser = browserBridge();
-    const scoped = connected ? input : null;
-    const refresh = async (): Promise<void> => {
-      if (controller.signal.aborted) return;
-      const reset = !connected || requestedScope.current !== scope.generation;
-      try {
-        if (reset) {
-          requestedScope.current = scope.generation;
-          await browser.setContext(null);
-        }
-        if (scoped === null) return;
-        if (controller.signal.aborted) return;
-        const snapshot = await fetchBrowserScope(scoped, controller.signal);
-        if (controller.signal.aborted) return;
-        await browser.setContext({ sessionId: currentSessionId, snapshot });
-        if (!controller.signal.aborted) setReadyScope(scope.generation);
-      } catch {
-        if (!controller.signal.aborted) {
-          setReadyScope(undefined);
-          await browser.setContext(null);
-          if (controller.signal.aborted) return;
-          showNotice({
-            title: "Couldn’t open browser tabs",
-            action: {
-              label: "Retry",
-              onClick: () => {
-                void refresh();
+  useAsyncWork(
+    (signal) => {
+      const browser = browserBridge();
+      const scoped = connected ? input : null;
+      const refresh = async (): Promise<void> => {
+        if (signal.aborted) return;
+        const reset = !connected || requestedScope.current !== scope.generation;
+        try {
+          if (reset) {
+            requestedScope.current = scope.generation;
+            await browser.setContext(null);
+          }
+          if (scoped === null) return;
+          if (signal.aborted) return;
+          const snapshot = await fetchBrowserScope(scoped, signal);
+          if (signal.aborted) return;
+          await browser.setContext({ sessionId: currentSessionId, snapshot });
+          if (!signal.aborted) setReadyScope(scope.generation);
+        } catch {
+          if (!signal.aborted) {
+            setReadyScope(undefined);
+            await browser.setContext(null);
+            if (signal.aborted) return;
+            showNotice({
+              title: "Couldn’t open browser tabs",
+              action: {
+                label: "Retry",
+                onClick: () => {
+                  void refresh();
+                }
               }
-            }
-          });
+            });
+          }
         }
-      }
-    };
-    void refresh();
-    return () => controller.abort();
-  }, [currentSessionId, input, scope.generation, membership, connected]);
+      };
+      return refresh();
+    },
+    [currentSessionId, input, scope.generation, membership, connected]
+  );
 
   const chatSurfaceActive = workspace === "chat" || workspace === "space";
   const available =

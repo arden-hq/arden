@@ -7,7 +7,7 @@ export function ReportSentence({
   name,
   verb,
   why
-}: ReportSentenceModel & { Glyph: ArdenIcon }) {
+}: ReportSentenceModel & { Glyph: ArdenIcon }): React.JSX.Element {
   return (
     <span className="report-sentence">
       <span className="report-sentence__icon">

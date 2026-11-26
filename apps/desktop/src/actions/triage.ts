@@ -1,7 +1,7 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import type { SessionTriageDecision } from "@arden-hq/protocol/sessions";
 import { fetchSpacesOverview, refreshOpenSpaceDetail } from "@/actions/spaces/records";
-import { refreshSessions } from "@/actions/sessions";
+import { refreshSessions } from "@/actions/session-roster";
 import { isApiStatus } from "@/api/core";
 import { settleTriageApi, triageSessionApi } from "@/api/sessions";
 import type { SessionListItem } from "@/api/types";

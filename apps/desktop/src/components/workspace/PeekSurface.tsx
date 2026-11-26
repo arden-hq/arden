@@ -1,3 +1,5 @@
+import { afterFrames, type Cancel } from "@/lib/dom/schedule";
+import { useAfterFrames } from "@/lib/react/useFrames";
 import {
   AnimatePresence,
   motion,
@@ -7,13 +9,15 @@ import {
 } from "motion/react";
 import "@/components/workspace/peek-ticket.css";
 import { useExitDeadline, usePresenceInert } from "@/lib/motion/presence";
-import { useEffect, useLayoutEffect, useRef, type ReactNode, useState } from "react";
+import { useRef, type ReactNode, useState } from "react";
+import { useAfterLayout } from "@/lib/react/observeLayout";
+import { useOnMount } from "@/lib/react/useOnMount";
 import {
   OverlayLayerScope,
   useDismissOnOutsidePress,
   useOverlayLayer
 } from "@/lib/dom/overlayStack";
-import { useLatest } from "@/hooks/useLatest";
+import { useLatest } from "@/lib/react/useLatest";
 import { SurfaceKindScope } from "@/components/layout/SurfaceKind";
 import {
   DISTANCE,
@@ -85,20 +89,18 @@ export function PeekSurface({
   outsidePointerDownIgnoreSelector,
   style,
   dataMode
-}: PeekSurfaceProps) {
+}: PeekSurfaceProps): React.JSX.Element {
   const previousOpen = useRef(false);
   const sessionActive = useRef(false);
   const restoreTarget = useRef<HTMLElement | null>(null);
   const focusedInside = useRef(false);
   const latestOpen = useLatest(open);
-  const restoreFrame = useRef<number | null>(null);
+  const restoreFrame = useRef<Cancel | null>(null);
 
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     if (open && !previousOpen.current) {
-      if (restoreFrame.current !== null) {
-        cancelAnimationFrame(restoreFrame.current);
-        restoreFrame.current = null;
-      }
+      restoreFrame.current?.();
+      restoreFrame.current = null;
       if (!sessionActive.current) {
         const active = document.activeElement;
         restoreTarget.current =
@@ -118,7 +120,7 @@ export function PeekSurface({
     focusedInside.current = false;
     if (!target || !shouldRestore) return;
 
-    restoreFrame.current = requestAnimationFrame(() => {
+    restoreFrame.current = afterFrames(1, () => {
       restoreFrame.current = null;
       if (latestOpen.current || !isRestorable(target)) return;
       if (document.activeElement !== document.body && document.activeElement !== target) return;
@@ -235,27 +237,23 @@ function PeekSurfaceLayer({
     present: isPresent
   });
 
-  useEffect(
-    () => () => {
-      if (!isPresentRef.current) onExitedRef.current();
-    },
-    [isPresentRef, onExitedRef]
-  );
+  useOnMount(() => () => {
+    if (!isPresentRef.current) onExitedRef.current();
+  });
 
-  useLayoutEffect(() => {
-    if (!isPresent || !focusOnOpen || hasFocused.current) return;
-    const node = ref.current;
-    if (!node) return;
-    const frame = requestAnimationFrame(() => {
-      if (!isPresent) return;
+  useAfterFrames(
+    () => {
+      const node = ref.current;
+      if (hasFocused.current || !node) return;
       hasFocused.current = true;
       const target = node.querySelector<HTMLElement>(focusSelector);
       (target instanceof HTMLElement ? target : node).focus({
         preventScroll: true
       });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [focusOnOpen, focusSelector, isPresent]);
+    },
+    isPresent && focusOnOpen ? 1 : null,
+    { restartOn: [focusSelector], beforePaint: true }
+  );
 
   useDismissOnOutsidePress(
     ref,

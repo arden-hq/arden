@@ -6,31 +6,67 @@ import {
   type RunProgress
 } from "@arden-hq/protocol/runs";
 import { apiDecoded } from "@/api/core";
+import { after, type Cancel } from "@/lib/dom/schedule";
 
 export type RunProgressState =
   | { readonly kind: "loading" }
   | { readonly kind: "fresh"; readonly value: RunProgress }
-  | { readonly kind: "stale"; readonly value: RunProgress | undefined };
+  | { readonly kind: "stale"; readonly value: RunProgress }
+  | { readonly kind: "unavailable" };
+
+const valueOf = (state: RunProgressState): RunProgress | undefined =>
+  state.kind === "fresh" || state.kind === "stale" ? state.value : undefined;
+
+const staleOf = (state: RunProgressState): RunProgressState => {
+  const value = valueOf(state);
+  return value === undefined ? { kind: "unavailable" } : { kind: "stale", value };
+};
+
+interface RunProgressStore {
+  readonly getSnapshot: (runId: string) => RunProgressState | null;
+  readonly subscribe: (
+    runId: string,
+    listener: () => void,
+    watchIntervalMs: number | null
+  ) => () => void;
+  readonly invalidate: (target: RunProgressTarget) => void;
+  readonly visibilityChanged: () => void;
+}
 
 interface Entry {
   state: RunProgressState;
   // Each subscriber's own check interval; the entry polls at the shortest one.
   readonly listeners: Map<() => void, number>;
-  controller: AbortController | undefined;
-  timer: ReturnType<typeof setTimeout> | undefined;
-  dueAt: number | undefined;
+  controller: AbortController | null;
+  cancel: Cancel | null;
+  dueAt: number | null;
   dirty: boolean;
+}
+
+export const RUN_PROGRESS_TARGET = { run: "run", session: "session" } as const;
+
+export type RunProgressTarget =
+  | { readonly kind: typeof RUN_PROGRESS_TARGET.run; readonly runId: string }
+  | { readonly kind: typeof RUN_PROGRESS_TARGET.session; readonly sessionId: string };
+
+function targets(target: RunProgressTarget, id: string, value: RunProgress | undefined): boolean {
+  switch (target.kind) {
+    case RUN_PROGRESS_TARGET.run:
+      return id === target.runId;
+    case RUN_PROGRESS_TARGET.session:
+      return value !== undefined && value.session_id === target.sessionId;
+  }
 }
 
 export function createRunProgressStore({
   read,
-  visible = () => true,
-  intervalMs = 5_000
+  visible,
+  intervalMs
 }: {
   readonly read: (runId: string, signal: AbortSignal) => Promise<RunProgress>;
-  readonly visible?: () => boolean;
-  readonly intervalMs?: number;
-}) {
+  readonly visible: () => boolean;
+  readonly intervalMs: number;
+}): RunProgressStore {
   const entries = new Map<string, Entry>();
   const publish = (entry: Entry, state: RunProgressState) => {
     entry.state = state;
@@ -42,14 +78,14 @@ export function createRunProgressStore({
     entry.state.kind === "fresh" && !isActiveRunStatus(entry.state.value.status);
   const schedule = (runId: string, entry: Entry, delay: number) => {
     const dueAt = Date.now() + delay;
-    if (entry.timer !== undefined && entry.dueAt !== undefined && entry.dueAt <= dueAt) return;
-    clearTimeout(entry.timer);
+    if (entry.cancel !== null && entry.dueAt !== null && entry.dueAt <= dueAt) return;
+    entry.cancel?.();
     entry.dueAt = dueAt;
-    entry.timer = setTimeout(() => {
-      entry.timer = undefined;
-      entry.dueAt = undefined;
+    entry.cancel = after(delay, () => {
+      entry.cancel = null;
+      entry.dueAt = null;
       void load(runId, entry);
-    }, delay);
+    });
   };
   const load = async (runId: string, entry: Entry): Promise<void> => {
     if (!current(runId, entry) || !visible() || terminal(entry)) return;
@@ -63,45 +99,38 @@ export function createRunProgressStore({
     try {
       const value = await read(runId, controller.signal);
       if (!current(runId, entry) || controller.signal.aborted) return;
-      const previous = entry.state.kind === "loading" ? undefined : entry.state.value;
+      const previous = valueOf(entry.state);
       if (value.run_id !== runId) throw new Error("Run activity identity mismatch");
       if (!entry.dirty && (!previous || value.through_sequence >= previous.through_sequence)) {
         publish(entry, { kind: "fresh", value });
       }
     } catch {
       if (current(runId, entry) && !controller.signal.aborted) {
-        publish(entry, {
-          kind: "stale",
-          value: entry.state.kind === "loading" ? undefined : entry.state.value
-        });
+        publish(entry, staleOf(entry.state));
       }
     } finally {
       if (entry.controller !== controller) return;
-      entry.controller = undefined;
+      entry.controller = null;
       if (current(runId, entry) && visible() && !terminal(entry))
         schedule(runId, entry, entry.dirty ? 100 : intervalOf(entry));
     }
   };
   return {
-    getSnapshot: (runId: string): RunProgressState | undefined => entries.get(runId)?.state,
-    subscribe(
-      runId: string,
-      listener: () => void,
-      options: { readonly intervalMs?: number } = {}
-    ): () => void {
+    getSnapshot: (runId: string): RunProgressState | null => entries.get(runId)?.state ?? null,
+    subscribe(runId: string, listener: () => void, watchIntervalMs: number | null): () => void {
       let entry = entries.get(runId);
       if (!entry) {
         entry = {
           state: { kind: "loading" },
           listeners: new Map(),
-          controller: undefined,
-          timer: undefined,
-          dueAt: undefined,
+          controller: null,
+          cancel: null,
+          dueAt: null,
           dirty: false
         };
         entries.set(runId, entry);
       }
-      const own = options.intervalMs ?? intervalMs;
+      const own = watchIntervalMs ?? intervalMs;
       const shorter = entry.listeners.size > 0 && own < intervalOf(entry);
       entry.listeners.set(listener, own);
       if (entry.listeners.size === 1) void load(runId, entry);
@@ -113,24 +142,13 @@ export function createRunProgressStore({
         entry.listeners.delete(listener);
         if (entry.listeners.size !== 0) return;
         entries.delete(runId);
-        clearTimeout(entry.timer);
+        entry.cancel?.();
         entry.controller?.abort();
       };
     },
-    invalidate({
-      runId,
-      sessionId
-    }: {
-      readonly runId?: string;
-      readonly sessionId?: string;
-    }): void {
+    invalidate(target: RunProgressTarget): void {
       for (const [id, entry] of entries) {
-        const value = entry.state.kind === "loading" ? undefined : entry.state.value;
-        if (
-          id !== runId &&
-          (sessionId === undefined || (value !== undefined && value.session_id !== sessionId))
-        )
-          continue;
+        if (!targets(target, id, valueOf(entry.state))) continue;
         if (entry.state.kind === "fresh" && !terminal(entry))
           publish(entry, { kind: "stale", value: entry.state.value });
         if (entry.controller) entry.dirty = true;
@@ -139,13 +157,13 @@ export function createRunProgressStore({
     },
     visibilityChanged(): void {
       for (const [id, entry] of entries) {
-        clearTimeout(entry.timer);
-        entry.timer = undefined;
-        entry.dueAt = undefined;
+        entry.cancel?.();
+        entry.cancel = null;
+        entry.dueAt = null;
         if (visible()) void load(id, entry);
         else {
           entry.controller?.abort();
-          entry.controller = undefined;
+          entry.controller = null;
           if (entry.state.kind === "fresh" && !terminal(entry))
             publish(entry, { kind: "stale", value: entry.state.value });
         }
@@ -154,8 +172,8 @@ export function createRunProgressStore({
   };
 }
 
-export function selectRunProgress({ state }: { readonly state: RunProgressState | undefined }): {
-  readonly purpose: string | undefined;
+export function selectRunProgress({ state }: { readonly state: RunProgressState | null }): {
+  readonly purpose: string | null;
   readonly line: string | null;
   readonly callId: string | null;
   readonly sessionId: string | null;
@@ -163,7 +181,7 @@ export function selectRunProgress({ state }: { readonly state: RunProgressState 
   readonly stale: boolean;
   readonly terminal: boolean;
 } {
-  const value = state?.kind === "loading" ? undefined : state?.value;
+  const value = state === null ? undefined : valueOf(state);
   const terminal = value !== undefined && !isActiveRunStatus(value.status);
   const current =
     terminal || state?.kind !== "fresh"
@@ -175,42 +193,40 @@ export function selectRunProgress({ state }: { readonly state: RunProgressState 
           })
           .at(-1);
   return {
-    purpose: !terminal && state?.kind === "fresh" ? (value?.purpose ?? undefined) : undefined,
+    purpose: !terminal && state?.kind === "fresh" ? (value?.purpose ?? null) : null,
     line: current?.line ?? null,
     callId: current?.callId ?? null,
     sessionId: value?.session_id ?? null,
     startedAt: value?.started_at ?? null,
-    stale: state?.kind === "stale",
+    stale: state?.kind === "stale" || state?.kind === "unavailable",
     terminal
   };
 }
 
 const progress = createRunProgressStore({
   read: (runId, signal) => apiDecoded(runRoutes.progress(runId), runDecoders.progress, { signal }),
-  visible: () => !document.hidden
+  visible: () => !document.hidden,
+  intervalMs: 5_000
 });
 let observers = 0;
 const onVisibility = () => progress.visibilityChanged();
 
-export function invalidateRunProgress(input: {
-  readonly runId?: string;
-  readonly sessionId?: string;
-}): void {
+export function invalidateRunProgress(input: RunProgressTarget): void {
   progress.invalidate(input);
 }
 
 export function subscribeRunProgress(
   runId: string,
   listener: () => void,
-  options?: { readonly intervalMs?: number }
+  watchIntervalMs: number | null
 ): () => void {
   if (observers++ === 0) document.addEventListener("visibilitychange", onVisibility);
-  const release = progress.subscribe(runId, listener, options);
+  const release = progress.subscribe(runId, listener, watchIntervalMs);
   return () => {
     release();
     if (--observers === 0) document.removeEventListener("visibilitychange", onVisibility);
   };
 }
 
-export const runProgressSnapshot = (runId: string): RunProgressState | undefined =>
+export const runProgressSnapshot = (runId: string): RunProgressState | null =>
   progress.getSnapshot(runId);

@@ -4,7 +4,7 @@ export function radioGroupKeyDown(
   e: KeyboardEvent<HTMLElement>,
   value: string,
   onChange: (v: string) => void
-) {
+): void {
   if (!["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) return;
   const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]'));
   if (items.length === 0) return;

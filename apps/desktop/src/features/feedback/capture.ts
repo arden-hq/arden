@@ -1,12 +1,11 @@
+import { framesPassed } from "@/lib/dom/schedule";
 import { sleep } from "@arden-hq/std/sleep";
 import type { Region } from "./model";
 
 const SETTLE_LIMIT_MS = 600;
 
 export async function settledScreen(): Promise<void> {
-  const frames = (): Promise<void> =>
-    new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-  await frames();
+  await framesPassed(2);
   const running = document
     .getAnimations()
     .filter(
@@ -22,7 +21,7 @@ export async function settledScreen(): Promise<void> {
     );
   if (running.length === 0) return;
   await Promise.race([Promise.all(running), sleep(SETTLE_LIMIT_MS)]);
-  await frames();
+  await framesPassed(2);
 }
 
 export async function prepareCapture(image: string): Promise<string> {

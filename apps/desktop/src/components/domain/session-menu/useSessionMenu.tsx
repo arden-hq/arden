@@ -2,12 +2,8 @@ import { sessionById } from "@/stores/session-sets";
 import { useCallback, useState, type ReactNode } from "react";
 import type { Space, SessionListItem } from "@/api/types";
 import { useStore } from "@/stores";
-import {
-  archiveSession,
-  confirmArchiveChat,
-  exportSession,
-  toggleSessionPin
-} from "@/actions/sessions";
+import { archiveSession, confirmArchiveChat } from "@/actions/session-archive";
+import { exportSession, toggleSessionPin } from "@/actions/sessions";
 import { moveSessionToSpace } from "@/actions/spaces/effects";
 import { navigateNewChat, navigateToSession } from "@/actions/navigation";
 import {

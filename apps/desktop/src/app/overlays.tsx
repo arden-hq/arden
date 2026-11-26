@@ -25,7 +25,7 @@ export function ShellOverlays({
 }: {
   readonly shell: ShellState;
   readonly native: ReturnType<typeof useNativePreview>;
-}) {
+}): React.JSX.Element {
   const taskPeekOpen = useTaskStore((state) => state.peekId !== null);
   return (
     <>

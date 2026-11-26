@@ -31,7 +31,7 @@ const KIND_LABELS: Record<ModelRole, { title: string }> = {
 
 const SETTINGS_MODEL_KINDS: ModelRole[] = ["background", "helper"];
 
-export function ModelsTab() {
+export function ModelsTab(): React.JSX.Element {
   return (
     <>
       <CodexAccountSection />
@@ -41,7 +41,11 @@ export function ModelsTab() {
   );
 }
 
-export function ModelDefaults({ only = "chat" }: { only?: "chat" | "background-helper" }) {
+export function ModelDefaults({
+  only = "chat"
+}: {
+  only?: "chat" | "background-helper";
+}): React.JSX.Element | null {
   const { value: config, error: configError } = serverConfigRemote.useEntry();
   const { value: models, error: modelsError } = serverModelsRemote.useEntry();
   const loadError = configError ?? modelsError;

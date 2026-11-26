@@ -1,4 +1,4 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import { SEPARATOR } from "@/lib/menu/model";
 import { selectSettledSession } from "@/stores/session-sets";
 import { copyEntry } from "@/lib/menu/menuEntries";

@@ -1,6 +1,5 @@
 import {
   useCallback,
-  useEffect,
   useRef,
   useState,
   type Dispatch,
@@ -8,14 +7,9 @@ import {
   type SetStateAction
 } from "react";
 import { wikiRevisionConflict } from "@/api/wiki";
-import {
-  archiveMemoryArtifact,
-  getPageHistory,
-  getPageLinks,
-  readMemoryArtifactDetail,
-  rebuildMemoryArtifactSummaries,
-  restorePageVersion
-} from "@/api/memoryArtifacts";
+import { archiveMemoryArtifact, getPageHistory, restorePageVersion } from "@/api/memoryPageEdits";
+import { getPageLinks } from "@/api/memoryPageLinks";
+import { readMemoryArtifactDetail, rebuildMemoryArtifactSummaries } from "@/api/memoryArtifacts";
 import { pageEditRestore } from "@/features/memory/components/memoryDiff";
 import { memoryDocuments } from "@/features/memory/lib/memoryViewCache";
 import { clearDraft } from "@/features/memory/lib/draftStore";
@@ -31,6 +25,9 @@ import { useDepsChanged } from "@/hooks/useDepsChanged";
 import { useMutationState } from "@/hooks/useMutationState";
 import { userErrorText } from "@/lib/format/userErrorText";
 import type { SummaryRequest } from "@/features/memory/hooks/useMemorySummaries";
+import { useOnMount } from "@/lib/react/useOnMount";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { useMounted } from "@/lib/react/useMounted";
 
 interface UseMemoryDocumentOptions {
   selectedArtifact: MemoryArtifactSummary | null;
@@ -62,6 +59,28 @@ function restoreFailure(reason: unknown): string {
     : userErrorText(reason);
 }
 
+export type UseMemoryDocumentResult = {
+  visibleDetail: MemoryArtifactDetail | null;
+  archiveError: string | null;
+  contentLoading: boolean;
+  contentError: string | null;
+  contentNotice: string | null;
+  contentRefreshKey: number;
+  restorePending: boolean;
+  restoreError: string | null;
+  pageMutationPending: boolean;
+  invalidate: (path: string) => void;
+  clearCache: () => void;
+  refresh: () => void;
+  retry: (path: string) => void;
+  clearNotice: () => void;
+  handleSaved: (path: string, revision: string) => void;
+  handleRebased: (path: string, revision: string) => void;
+  restore: (inspector: InspectorRefresh) => Promise<void>;
+  archive: (page: Pick<MemoryArtifactDetail, "path" | "title" | "revision">) => Promise<void>;
+  clearRestoreError: () => void;
+};
+
 export function useMemoryDocument({
   selectedArtifact,
   navigationVersion,
@@ -79,7 +98,7 @@ export function useMemoryDocument({
   acceptSummaries,
   closeDiff,
   isSelected
-}: UseMemoryDocumentOptions) {
+}: UseMemoryDocumentOptions): UseMemoryDocumentResult {
   const [contentLoading, setContentLoading] = useState(false);
   const { error: contentError, fail: setContentError } = useMutationState();
   const [contentNotice, setContentNotice] = useState<string | null>(null);
@@ -98,72 +117,69 @@ export function useMemoryDocument({
     run: runArchive
   } = useMutationState();
   const restoreGeneration = useRef(0);
-  const mountedRef = useRef(true);
+  const mountedRef = useMounted();
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      restoreGeneration.current += 1;
-    };
-  }, []);
+  useOnMount(() => () => {
+    restoreGeneration.current += 1;
+  });
 
   const navigated = useDepsChanged([navigationVersion]);
   if (navigated && navigationVersion > 0) setContentNotice(null);
 
   const selectedPath = selectedArtifact?.path;
   const selectedRevision = selectedArtifact?.revision;
-  useEffect(() => {
-    const controller = new AbortController();
-    if (selectedPath === undefined) {
-      setActiveDetail(null);
-      // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- a cache hit settles inside the effect with no request to key; keying the loading flag needs a render-time read of the module cache, which the compiler would memoize (W5-24)
-      setContentLoading(false);
-      return;
-    }
-    const cached = memoryDocuments.get(selectedPath, selectedRevision);
-    if (cached) {
-      setActiveDetail(cached);
+  useAsyncWork(
+    (signal) => {
+      if (selectedPath === undefined) {
+        setActiveDetail(null);
+        setContentLoading(false);
+        return;
+      }
+      const cached = memoryDocuments.get(selectedPath, selectedRevision);
+      if (cached) {
+        setActiveDetail(cached);
+        setContentError(null);
+        setContentLoading(false);
+        return;
+      }
+      setActiveDetail((current) => (current?.path === selectedPath ? current : null));
+      setContentLoading(true);
       setContentError(null);
-      setContentLoading(false);
-      return;
-    }
-    setActiveDetail((current) => (current?.path === selectedPath ? current : null));
-    setContentLoading(true);
-    setContentError(null);
-    readMemoryArtifactDetail(selectedPath, { signal: controller.signal })
-      .then((response) => {
-        if (controller.signal.aborted || !mountedRef.current) return;
-        const detail = response.artifact;
-        setActiveDetail(detail);
-        if (detail.revision !== selectedRevision) onRevision(detail.path, detail.revision);
-        memoryDocuments.set(detail, selectedRevision ?? undefined);
-      })
-      .catch((reason) => {
-        if (controller.signal.aborted || !mountedRef.current) return;
-        if (isMissingArtifactError(reason)) {
-          onMissing(selectedPath);
-          setActiveDetail(null);
-          setContentNotice("That memory note changed or disappeared; refreshed the index.");
-          void refreshSummaries();
-          return;
-        }
-        setContentError(userErrorText(reason));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted && mountedRef.current) setContentLoading(false);
-      });
-    return () => controller.abort();
-  }, [
-    contentRefreshKey,
-    onMissing,
-    onRevision,
-    refreshSummaries,
-    selectedPath,
-    selectedRevision,
-    setActiveDetail,
-    setContentError
-  ]);
+      readMemoryArtifactDetail(selectedPath, { signal })
+        .then((response) => {
+          if (signal.aborted || !mountedRef.current) return;
+          const detail = response.artifact;
+          setActiveDetail(detail);
+          if (detail.revision !== selectedRevision) onRevision(detail.path, detail.revision);
+          memoryDocuments.set(detail, selectedRevision ?? undefined);
+        })
+        .catch((reason) => {
+          if (signal.aborted || !mountedRef.current) return;
+          if (isMissingArtifactError(reason)) {
+            onMissing(selectedPath);
+            setActiveDetail(null);
+            setContentNotice("That memory note changed or disappeared; refreshed the index.");
+            void refreshSummaries();
+            return;
+          }
+          setContentError(userErrorText(reason));
+        })
+        .finally(() => {
+          if (!signal.aborted && mountedRef.current) setContentLoading(false);
+        });
+    },
+    [
+      contentRefreshKey,
+      onMissing,
+      onRevision,
+      refreshSummaries,
+      selectedPath,
+      selectedRevision,
+      setActiveDetail,
+      setContentError,
+      mountedRef
+    ]
+  );
 
   const visibleDetail =
     activeDetail != null &&
@@ -302,7 +318,8 @@ export function useMemoryDocument({
       setActiveDetail,
       setRestoreError,
       visibleDetail,
-      setContentError
+      setContentError,
+      mountedRef
     ]
   );
 

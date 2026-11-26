@@ -1,6 +1,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { errorCode, isRecord } = require("./unknown.cjs");
+const { parseJsonText } = require("./api-response.cjs");
 
 /** @param {unknown} value @returns {{ clientId: string, clientSecret: string }} */
 function decodeMcpOAuthClient(value) {
@@ -34,7 +35,7 @@ async function readMcpOAuthClient(filename) {
       bytesRead += chunk.bytesRead;
     }
     if (bytesRead > 32768) throw new TypeError("OAuth client file is too large");
-    return decodeMcpOAuthClient(JSON.parse(buffer.subarray(0, bytesRead).toString("utf8")));
+    return decodeMcpOAuthClient(parseJsonText(buffer.subarray(0, bytesRead).toString("utf8")));
   } finally {
     await file.close();
   }
@@ -46,7 +47,7 @@ async function loadMcpOAuthClient({ isPackaged, resourcesPath, appRoot, preset =
     ? path.join(resourcesPath, `${preset}-oauth-client.json`)
     : path.join(appRoot, "dist", `${preset}-oauth-client.json`);
   try {
-    const value = JSON.parse(await fs.readFile(filename, "utf8"));
+    const value = parseJsonText(await fs.readFile(filename, "utf8"));
     return value === null ? null : decodeMcpOAuthClient(value);
   } catch (error) {
     if (errorCode(error) === "ENOENT") return null;

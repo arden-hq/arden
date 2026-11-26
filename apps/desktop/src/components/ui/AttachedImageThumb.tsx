@@ -18,7 +18,7 @@ export function AttachedImageThumb({
   onSelect?: (() => void) | undefined;
   selected?: boolean;
   disabled?: boolean;
-}) {
+}): React.JSX.Element {
   const menuRef = useNativeMenu<HTMLDivElement>(() => [
     { id: "remove-image", label: "Remove image", run: onRemove }
   ]);

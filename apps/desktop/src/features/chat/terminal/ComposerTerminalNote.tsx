@@ -7,7 +7,11 @@ import {
   useArdenTerminalsStore
 } from "@/stores/arden-terminals";
 
-export function ComposerTerminalNote({ sessionId }: { sessionId: string }) {
+export function ComposerTerminalNote({
+  sessionId
+}: {
+  sessionId: string;
+}): React.JSX.Element | null {
   const note = useArdenTerminalsStore((state) => typedTerminalNote(state.typed, sessionId));
   if (note === undefined) return null;
   return (

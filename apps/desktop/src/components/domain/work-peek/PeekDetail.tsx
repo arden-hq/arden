@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { getToolCallApi } from "@/api/chat";
 import { StepGlyph } from "@/components/domain/ActivityRows";
 import { Card, Section, SectionGroup } from "@/components/layout/Layout";
@@ -13,7 +14,7 @@ import { isActiveAgentStatus } from "@/domain/run/agentStatus";
 import { hasStoredResult } from "@/domain/work/workPeek";
 import type { useHelperSteps } from "@/hooks/useHelperSteps";
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
-import type { ActivityItem, BackgroundAgent } from "@/stores/types";
+import type { ActivityItem, BackgroundAgent } from "@/stores/activity-types";
 import { StepRows } from "./PeekRows";
 
 /** Steps a helper's list shows before the rest fold. */
@@ -27,10 +28,10 @@ export function HelperBody({
   readonly agent: BackgroundAgent;
   readonly steps: ReturnType<typeof useHelperSteps>;
   readonly onOpen: (item: ActivityItem) => void;
-}) {
+}): React.JSX.Element {
   const active = isActiveAgentStatus(agent.status);
   const status = useSessionLiveStatus({
-    sessionId: agent.childSessionId ?? null,
+    sessionId: agent.childSessionId,
     runId: active ? (agent.activeRunId ?? null) : null,
     watch: true
   });
@@ -70,17 +71,17 @@ export function StepBody({
 }: {
   readonly item: ActivityItem;
   readonly origin: ResultAddress | null;
-}) {
+}): React.JSX.Element {
   const { verb, subject, iconKey } = operationLabel(item);
-  const preview = item.preview !== undefined && item.preview !== "" ? item.preview : undefined;
-  const sources = (item.sourceRefs ?? []).filter(
+  const preview = item.preview !== null && item.preview !== "" ? item.preview : undefined;
+  const sources = item.sourceRefs.filter(
     (source, _index, all) => !(all.length === 1 && source.title === preview)
   );
   const address = item.historyAddress ?? origin;
   // A compact row's result is the short line, so it is not the full text.
   const held =
     item.compact !== true &&
-    item.result !== undefined &&
+    item.result !== null &&
     item.result !== "" &&
     item.result !== item.preview;
   const finished = activityItemStatus(item) !== "ongoing";
@@ -114,7 +115,7 @@ export function StepBody({
       {finished && hasStoredResult(item) && (held || address !== null) && (
         <FullResult
           key={item.id}
-          text={held ? item.result : undefined}
+          text={held ? (item.result ?? undefined) : undefined}
           address={address}
           toolCallId={item.toolCallId ?? item.id}
         />
@@ -163,18 +164,17 @@ function FetchedResult({
     | { readonly kind: "failed"; readonly retry: number }
   >();
   const { sessionId, turnId } = address;
-  useEffect(() => {
-    const controller = new AbortController();
-    void getToolCallApi({ sessionId, turnId, toolCallId }, { signal: controller.signal })
-      .then((response) => {
-        if (!controller.signal.aborted)
-          setView({ kind: "ready", retry, text: response.result ?? "" });
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setView({ kind: "failed", retry });
-      });
-    return () => controller.abort();
-  }, [retry, sessionId, turnId, toolCallId]);
+  useAsyncWork(
+    (signal) =>
+      getToolCallApi({ sessionId, turnId, toolCallId }, { signal })
+        .then((response) => {
+          if (!signal.aborted) setView({ kind: "ready", retry, text: response.result ?? "" });
+        })
+        .catch(() => {
+          if (!signal.aborted) setView({ kind: "failed", retry });
+        }),
+    [retry, sessionId, turnId, toolCallId]
+  );
   if (view?.retry !== retry)
     return (
       <ListState>

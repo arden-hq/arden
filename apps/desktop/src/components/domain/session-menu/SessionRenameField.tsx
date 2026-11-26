@@ -12,7 +12,7 @@ export function SessionRenameField({
   sessionId: string;
   name: string | null;
   onDone: () => void;
-}) {
+}): React.JSX.Element {
   const [draft, setDraft] = useState(name ?? "");
 
   async function commitRename() {

@@ -6,7 +6,7 @@ export function NativePreview({
   native
 }: {
   readonly native: ReturnType<typeof useNativePreview>;
-}) {
+}): React.JSX.Element {
   const position = useStore((s) => s.prefs.browserPreviewPosition);
   const setPref = useStore((s) => s.setPref);
   return (

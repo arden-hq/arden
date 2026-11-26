@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import type { Route } from "@/lib/shell/route";
+import { useMirror } from "@/lib/react/useMirror";
 import { recordCurrentDestination } from "@/actions/navigation";
 import { useRoute } from "@/app/useRoute";
 import { useBrowserShell } from "@/app/shell/useBrowserShell";
@@ -12,7 +13,30 @@ import {
 } from "@/lib/shell/shellOwnership";
 import { useStore } from "@/stores";
 
-export function useShellState() {
+export type UseShellStateResult = {
+  route: Route;
+  compact: boolean;
+  ownsRail: boolean;
+  sidebar: {
+    collapsed: boolean;
+    narrowWindow: boolean;
+    drawerSettled: boolean;
+    setDrawerSettled: React.Dispatch<React.SetStateAction<boolean>>;
+    toggle: () => void;
+  };
+  browser: {
+    state: BrowserState;
+    hidden: boolean;
+    expanded: boolean;
+    setExpanded: (expanded: boolean) => void;
+    available: boolean;
+    active: boolean;
+    turnEngaged: boolean;
+  };
+  browserFullBleed: boolean;
+};
+
+export function useShellState(): UseShellStateResult {
   const route = useRoute();
   const settingsOpen = useStore((s) => s.workspace?.panel === "settings");
   const currentSessionId = route.sessionId;
@@ -29,16 +53,14 @@ export function useShellState() {
 
   const browserFullBleed = useMediaQuery(BROWSER_PANE_FULL_BLEED_QUERY);
   const setShellLayout = useStore((s) => s.setShellLayout);
-  useEffect(() => {
-    setShellLayout({ compact, workspace: route.workspace });
-  }, [compact, setShellLayout, route.workspace]);
+  useMirror(compact, (narrow) => setShellLayout({ compact: narrow, workspace: route.workspace }), {
+    restartOn: [setShellLayout, route.workspace]
+  });
 
   const panelCurrent = useStore((s) =>
     s.workspace && "current" in s.workspace ? s.workspace.current : null
   );
-  useEffect(() => {
-    recordCurrentDestination();
-  }, [route.key, currentSessionId, panelCurrent]);
+  useMirror(route.key, recordCurrentDestination, { restartOn: [currentSessionId, panelCurrent] });
 
   useShellShortcuts({ routeOwnsRail: ownsRail, toggleSidebarCollapsed: sidebar.toggle });
 

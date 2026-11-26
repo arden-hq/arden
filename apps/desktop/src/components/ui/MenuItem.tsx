@@ -74,7 +74,7 @@ export function MenuItem({
   className,
   children,
   ...rest
-}: MenuItemProps) {
+}: MenuItemProps): React.JSX.Element {
   const appearance = use(MenuAppearanceContext);
   return (
     <button
@@ -105,7 +105,7 @@ export function MenuItem({
   );
 }
 
-export function ContextMenuItem({ leading, ...rest }: MenuItemProps) {
+export function ContextMenuItem({ leading, ...rest }: MenuItemProps): React.JSX.Element {
   return <MenuItem leading={leading} gutter={leading != null} lane {...rest} />;
 }
 
@@ -119,7 +119,7 @@ export function MenuFieldRow({
   shortcut?: string | readonly string[] | undefined;
   className?: string | undefined;
   children: ReactNode;
-}) {
+}): React.JSX.Element {
   return (
     <div className={clsx(LIST_ROW, "menu-row", className)}>
       {leading != null && <Gutter>{leading}</Gutter>}

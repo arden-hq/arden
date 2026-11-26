@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { getChatHistoryApi } from "@/api/chat";
 import { loadTurnWorkPage } from "@/actions/turnWork";
 import { isPeekStep } from "@/domain/work/workPeek";
 import { toolDisplay } from "@/domain/tool-display";
 import { activityItemsOf } from "@/stores/activity-item";
-import type { ActivityItem } from "@/stores/types";
+import type { ActivityItem } from "@/stores/activity-types";
 
 // Enough messages to include the child's newest message; only its turn id is read from them.
 const NEWEST_TURN_LOOKUP = 20;
@@ -42,26 +43,25 @@ export function useHelperSteps({
   const [attempt, setAttempt] = useState(0);
   const current = held?.childSessionId === childSessionId ? held : undefined;
 
-  useEffect(() => {
-    if (childSessionId === null) return;
-    let live = true;
-    void readNewest(childSessionId).then(
-      (read) => {
-        if (!live) return;
-        setHeld((previous) => withNewest(previous, childSessionId, read));
-      },
-      () => {
-        if (!live) return;
-        setHeld((previous) => ({
-          ...(previous?.childSessionId === childSessionId ? previous : empty(childSessionId)),
-          kind: "failed"
-        }));
-      }
-    );
-    return () => {
-      live = false;
-    };
-  }, [childSessionId, refreshKey, attempt]);
+  useAsyncWork(
+    (signal) => {
+      if (childSessionId === null) return;
+      return readNewest(childSessionId).then(
+        (read) => {
+          if (signal.aborted) return;
+          setHeld((previous) => withNewest(previous, childSessionId, read));
+        },
+        () => {
+          if (signal.aborted) return;
+          setHeld((previous) => ({
+            ...(previous?.childSessionId === childSessionId ? previous : empty(childSessionId)),
+            kind: "failed"
+          }));
+        }
+      );
+    },
+    [childSessionId, refreshKey, attempt]
+  );
 
   const turnId = current?.turnId ?? null;
   const cursor = current?.cursor ?? null;
@@ -116,7 +116,7 @@ export interface HelperRead {
 export function useHelpersSteps(helpers: readonly HelperRead[]): readonly ActivityItem[] {
   const [held, setHeld] = useState<ReadonlyMap<string, readonly ActivityItem[]>>(() => new Map());
   const asked = useRef(new Map<string, string>());
-  useEffect(() => {
+  useAsyncWork(() => {
     for (const { childSessionId, refreshKey } of helpers) {
       if (asked.current.get(childSessionId) === refreshKey) continue;
       asked.current.set(childSessionId, refreshKey);

@@ -1,4 +1,4 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import type { MessageSegment } from "@/domain/chat/messageSegments";
 import type { TranscriptDisplayMeta } from "@/stores/transcript-display";
 
@@ -20,14 +20,14 @@ export function reportSegmentOnly({
   hostingTurns,
   liveTurnId
 }: {
-  segment: MessageSegment | undefined;
-  owner: ReportOwner | undefined;
+  segment: MessageSegment | null;
+  owner: ReportOwner | null;
   hostingTurns: ReadonlySet<string>;
   liveTurnId: string | null;
 }): boolean {
-  if (segment === undefined) return false;
+  if (segment === null) return false;
   if ([segment.userId, segment.turnId].some((id) => id !== null && hostingTurns.has(id)))
     return false;
   if (liveTurnId !== null && segment.turnId === liveTurnId) return false;
-  return segment.childIds.length === 0 && reportSegmentStarts(segment, owner);
+  return segment.childIds.length === 0 && reportSegmentStarts(segment, owner ?? undefined);
 }

@@ -15,7 +15,7 @@ import { useDefaultApprovalMode } from "@/hooks/useDefaultApprovalMode";
 
 import "@/features/spaces/space.css";
 
-export function SpaceRules({ spaceKey }: { spaceKey: string }) {
+export function SpaceRules({ spaceKey }: { spaceKey: string }): React.JSX.Element {
   const mutable = useSpaceMutable();
   const { mode } = useDefaultApprovalMode();
   const rules = useSpaceRules(spaceKey);

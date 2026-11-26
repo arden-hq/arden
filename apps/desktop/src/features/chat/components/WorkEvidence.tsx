@@ -11,7 +11,7 @@ export function WorkEvidence({
   items: readonly ActivityItem[];
   sessionId: string | null;
   messageId?: string | undefined;
-}) {
+}): React.JSX.Element {
   const visibleItems = items.filter((item) => item.presentation !== "status");
   return (
     <>

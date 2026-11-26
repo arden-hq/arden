@@ -17,7 +17,7 @@ export function ResettableSetupRow({
   disabled: boolean;
   onReset: () => void;
   children: ReactNode;
-}) {
+}): React.JSX.Element {
   if (!changed) return <>{children}</>;
   return (
     <SetupReset
@@ -50,7 +50,7 @@ export function SetupMenuRow({
   disabled?: boolean;
   set?: boolean;
   entries: readonly MenuEntry[];
-}) {
+}): React.JSX.Element {
   const [at, setAt] = useState<MenuAt | null>(null);
   const open = at !== null;
   return (

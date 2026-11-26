@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { after, type Cancel } from "@/lib/dom/schedule";
+import { useMemo, useRef, useState } from "react";
+import { useMirror } from "@/lib/react/useMirror";
 import type { SpaceSummary } from "@/api/spaces";
 import type { SessionListItem } from "@/api/types";
 import {
@@ -19,6 +21,7 @@ import {
   sessionById
 } from "@/stores/session-sets";
 import { indexSpaceSessions } from "@/features/sessions/lib/spaceSessionIndex";
+import { useOnMount } from "@/lib/react/useOnMount";
 
 export interface SpaceItem {
   readonly space: SpaceSummary;
@@ -41,7 +44,7 @@ function waitingSessionIds(
   sessions: readonly SessionListItem[],
   asks: readonly RailAsk[],
   approvals: readonly InboxApprovalItem[],
-  foregroundApprovals: readonly { readonly sessionId?: string | undefined }[]
+  foregroundApprovals: readonly { readonly sessionId: string | null }[]
 ): ReadonlySet<string> {
   const waiting = new Set<string>();
   for (const row of sessions)
@@ -173,48 +176,52 @@ function useRunEndBeats(
   ) => void
 ): void {
   const runs = useRef(new Map<string, { sessionId: string; stoppedAt: number }>());
-  const timers = useRef(new Map<string, number>());
-  useEffect(() => {
-    const now = Date.now();
-    const ended: [string, SpaceMarkBeat][] = [];
-    for (const item of items) {
-      const key = item.space.key;
-      if (item.state === "working" || item.state === "blocked") {
-        if (item.workingSessionId)
-          runs.current.set(key, { sessionId: item.workingSessionId, stoppedAt: 0 });
-        continue;
+  const timers = useRef(new Map<string, Cancel>());
+  useMirror(
+    items,
+    (current) => {
+      const now = Date.now();
+      const ended: [string, SpaceMarkBeat][] = [];
+      for (const item of current) {
+        const key = item.space.key;
+        if (item.state === "working" || item.state === "blocked") {
+          if (item.workingSessionId)
+            runs.current.set(key, { sessionId: item.workingSessionId, stoppedAt: 0 });
+          continue;
+        }
+        const run = runs.current.get(key);
+        if (!run) continue;
+        if (run.stoppedAt === 0) run.stoppedAt = now;
+        const beat = beatOf(sessionById(sessions, run.sessionId));
+        if (beat === undefined && now - run.stoppedAt < RUN_END_WAIT_MS) continue;
+        runs.current.delete(key);
+        if (beat !== undefined && beat !== "none") ended.push([key, beat]);
       }
-      const run = runs.current.get(key);
-      if (!run) continue;
-      if (run.stoppedAt === 0) run.stoppedAt = now;
-      const beat = beatOf(sessionById(sessions, run.sessionId));
-      if (beat === undefined && now - run.stoppedAt < RUN_END_WAIT_MS) continue;
-      runs.current.delete(key);
-      if (beat !== undefined && beat !== "none") ended.push([key, beat]);
-    }
-    if (ended.length === 0) return;
-    setBeats((current) => new Map([...current, ...ended]));
-    for (const [key] of ended) {
-      window.clearTimeout(timers.current.get(key));
-      timers.current.set(
-        key,
-        window.setTimeout(() => {
-          timers.current.delete(key);
-          setBeats((current) => {
-            const next = new Map(current);
-            next.delete(key);
-            return next;
-          });
-        }, SPACE_BEAT_MS)
-      );
-    }
-  }, [items, sessions, setBeats]);
-  useEffect(() => {
+      if (ended.length === 0) return;
+      setBeats((current) => new Map([...current, ...ended]));
+      for (const [key] of ended) {
+        timers.current.get(key)?.();
+        timers.current.set(
+          key,
+          after(SPACE_BEAT_MS, () => {
+            timers.current.delete(key);
+            setBeats((current) => {
+              const next = new Map(current);
+              next.delete(key);
+              return next;
+            });
+          })
+        );
+      }
+    },
+    { restartOn: [sessions, setBeats] }
+  );
+  useOnMount(() => {
     const pending = timers.current;
     return () => {
-      for (const timer of pending.values()) window.clearTimeout(timer);
+      for (const cancel of pending.values()) cancel();
     };
-  }, []);
+  });
 }
 
 function reuseSpaceItems(

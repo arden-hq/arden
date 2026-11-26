@@ -1,3 +1,4 @@
+import { afterFrames } from "@/lib/dom/schedule";
 import { sessionById, sessionByRef } from "@/stores/session-sets";
 import { focusMessageInChat, jumpToLatest } from "@/actions/messageJump";
 import { askArdenPrompt, askArdenTitle, type AskArdenContext } from "@/domain/work/askArden";
@@ -13,14 +14,10 @@ import type { PanelOpen, RoutePanel } from "@/stores/workspace";
 import type { AppDestination } from "@/api/navigation";
 import type { AppDestinationRef } from "@/lib/navigation/appDestination";
 import type { LoadHistoryOptions } from "@/actions/history";
-import {
-  goToNewSessionHome,
-  provisionSession,
-  resolveSessionId,
-  resolveSessionRef,
-  switchSession
-} from "@/actions/sessions";
+import { goToNewSessionHome, provisionSession, switchSession } from "@/actions/sessions";
+import { resolveSessionId, resolveSessionRef } from "@/actions/session-roster";
 import { appHistory, replacesHistoryEntry, sameDestination } from "@/lib/navigation/appHistory";
+import { publishHistory } from "@/lib/navigation/historyAvailability";
 import { rememberReloadPlace } from "@/lib/navigation/reloadPlace";
 import { withNavigationGuard } from "@/lib/navigation/navigationGuard";
 import { getState, setState } from "@/stores";
@@ -64,39 +61,6 @@ const memoryOpen = (path: string | null | undefined, anchor?: string): PanelOpen
 export type AppNavigationResult =
   | { ok: true }
   | { ok: false; error: string; reason?: "unavailable" | "resolve_failed" };
-
-/** Whether back/forward are available, as a bitmask so useSyncExternalStore
- *  gets a referentially stable snapshot without allocating an object per
- *  read. */
-const CAN_BACK = 1;
-const CAN_FORWARD = 2;
-const historyListeners = new Set<() => void>();
-let historySnapshot = 0;
-
-function publishHistory(): void {
-  const next = (appHistory.canBack ? CAN_BACK : 0) | (appHistory.canForward ? CAN_FORWARD : 0);
-  if (next === historySnapshot) return;
-  historySnapshot = next;
-  for (const listener of historyListeners) listener();
-}
-
-export function subscribeToHistory(listener: () => void): () => void {
-  historyListeners.add(listener);
-  return () => {
-    historyListeners.delete(listener);
-  };
-}
-
-export function getHistorySnapshot(): number {
-  return historySnapshot;
-}
-
-export function readHistoryAvailability(snapshot: number) {
-  return {
-    canBack: (snapshot & CAN_BACK) !== 0,
-    canForward: (snapshot & CAN_FORWARD) !== 0
-  };
-}
 
 export function currentDestination(): AppDestination {
   const state = getState();
@@ -252,10 +216,7 @@ async function applyDestination(destination: AppDestination): Promise<AppNavigat
       else await enterPanel(WORKSPACE_ROUTES.automations.home);
       return { ok: true };
     case "task":
-      openTaskPeek(
-        destination.item_id,
-        destination.file === undefined ? {} : { file: destination.file }
-      );
+      openTaskPeek(destination.item_id, null, destination.file ?? null);
       return { ok: true };
     case "memory":
       await enterPanel(memoryOpen(destination.path));
@@ -360,7 +321,7 @@ export function askArden(context: AskArdenContext): Promise<void> {
     });
     if (!intent.aborted) {
       await switchSession(session.session_id);
-      requestAnimationFrame(() => {
+      afterFrames(1, () => {
         if (getState().currentSessionId === session.session_id)
           document.getElementById("message-input")?.focus({ preventScroll: true });
       });

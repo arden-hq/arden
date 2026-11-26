@@ -1,4 +1,5 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
+import { compareOptionalIndex } from "@/lib/compareOptionalIndex";
 import { approvalFromSnapshot } from "@/domain/approval/approvalSnapshot";
 import { pendingConnectionFromSnapshot } from "@/domain/approval/connectionSnapshot";
 import type {
@@ -21,13 +22,12 @@ import {
   type SessionScoped
 } from "@/stores/session-cache";
 import { createInitialSessionViewState, reduceHistoryLoadSucceeded } from "@/stores/session-view";
-import type {
-  ApprovalState,
-  CachedSessionState,
-  SessionContextBudget,
-  SessionUsage,
-  UiMessage
-} from "@/stores/types";
+import type { ApprovalState } from "@/stores/activity-types";
+import type { CachedSessionState } from "@/stores/peek-types";
+import type { SessionContextBudget, SessionUsage } from "@/stores/usage-types";
+import type { UiMessage } from "@/stores/message-types";
+import { turnMeta } from "@/stores/turn-meta";
+import { userRow } from "@/stores/ui-message";
 
 export type HistoryResponse = ProtocolHistoryResponse;
 
@@ -63,29 +63,26 @@ export function historyMessagesToUi(
   messages: ReadonlyArray<HistoryMessage>,
   activeRunId: string | null,
   options: {
-    activeTurnId?: string | null;
-    isNewestPage?: boolean;
-    turnShells?: HistoryResponse["turn_shells"];
-    boundaries?: ReadonlyArray<SourcePosition>;
-    waitingToolCallIds?: ReadonlySet<string>;
-  } = {}
+    activeTurnId: string | null;
+    isNewestPage: boolean;
+    turnShells: HistoryResponse["turn_shells"];
+    boundaries: ReadonlyArray<SourcePosition>;
+    waitingToolCallIds: ReadonlySet<string>;
+  }
 ): UiMessage[] {
-  const isNewestPage = options.isNewestPage ?? true;
-  const activeTurnId = options.activeTurnId ?? null;
+  const { activeTurnId, isNewestPage } = options;
   const items = rebuildTranscriptFromHistory(messages, {
     activeRunId,
     activeTurnId,
     isNewestPage,
-    ...(options.waitingToolCallIds === undefined
-      ? {}
-      : { waitingToolCallIds: options.waitingToolCallIds }),
-    ...(options.boundaries === undefined ? {} : { boundaries: options.boundaries })
+    waitingToolCallIds: options.waitingToolCallIds,
+    boundaries: options.boundaries
   });
   const turnShells = new Map(
     (options.turnShells ?? []).map((shell) => [shell.turn_id, shell] as const)
   );
   for (const item of items) {
-    if (item.turn === undefined || item.turnId === undefined) continue;
+    if (item.turn === null || item.turnId === null) continue;
     const shell = turnShells.get(item.turnId);
     if (shell === undefined) continue;
     const shellEnd = Date.parse(shell.ended_at);
@@ -102,7 +99,7 @@ export function historyMessagesToUi(
 
   if (activeRunId && activeTurnId && isNewestPage) {
     for (const item of items) {
-      if (item.id !== activeTurnId || item.turn === undefined) continue;
+      if (item.id !== activeTurnId || item.turn === null) continue;
       item.turn = { ...item.turn, endedAt: null, durationMs: null };
     }
   }
@@ -114,7 +111,7 @@ function withMissingTurnShellOwners(
   items: UiMessage[],
   messages: ReadonlyArray<HistoryMessage>,
   history: Pick<HistoryResponse, "turn_shells">,
-  options: { activeTurnId?: string | null; isActive?: boolean } = {}
+  options: { activeTurnId: string | null }
 ): UiMessage[] {
   const firstPositionByTurn = new Map<string, number>();
   messages.forEach((message, index) => {
@@ -150,7 +147,7 @@ function withMissingTurnShellOwners(
       sameTurnIndex >= 0
         ? sameTurnIndex
         : result.findIndex((item) => {
-            const itemRank = item.turnId === undefined ? undefined : turnRank.get(item.turnId);
+            const itemRank = item.turnId === null ? undefined : turnRank.get(item.turnId);
             return rank !== undefined && itemRank !== undefined && itemRank > rank;
           });
     result.splice(insertAt < 0 ? result.length : insertAt, 0, turnShellOwner(shell, options));
@@ -162,19 +159,18 @@ function shellWork(shell: NonNullable<HistoryResponse["turn_shells"]>[number]) {
   return {
     hasWork: shell.has_work,
     hasToolWork: shell.has_tool_work,
-    toolCalls: shell.tool_calls
+    toolCalls: shell.tool_calls ?? []
   };
 }
 
 function turnShellOwner(
   shell: NonNullable<HistoryResponse["turn_shells"]>[number],
-  options: { activeTurnId?: string | null; isActive?: boolean }
+  options: { activeTurnId: string | null }
 ): UiMessage {
   const startedAt = Date.parse(shell.started_at);
   const endedAt = Date.parse(shell.ended_at);
-  return {
+  return userRow({
     id: shell.turn_id,
-    role: UI_ROLE.user,
     turnId: shell.turn_id,
     turnShell: true,
     suppressEntryMotion: true,
@@ -182,20 +178,13 @@ function turnShellOwner(
     sourceIndex: shell.message_start_seq,
     sourceMessageId: shell.turn_id,
     turn:
-      options.activeTurnId === shell.turn_id || options.isActive === true
-        ? {
-            startedAt,
-            endedAt: null,
-            durationMs: null,
-            ...shellWork(shell)
-          }
+      options.activeTurnId === shell.turn_id
+        ? { ...turnMeta({ startedAt, endedAt: null, durationMs: null }), ...shellWork(shell) }
         : {
-            startedAt,
-            endedAt,
-            durationMs: endedAt - startedAt,
+            ...turnMeta({ startedAt, endedAt, durationMs: endedAt - startedAt }),
             ...shellWork(shell)
           }
-  };
+  });
 }
 
 export function projectHistoryResponse(
@@ -242,6 +231,7 @@ export function projectBoundedHistoryItems({
     activeTurnId,
     isNewestPage,
     turnShells: history.turn_shells,
+    boundaries: [],
     waitingToolCallIds
   });
   const activeWork = isNewestPage
@@ -253,6 +243,7 @@ export function projectBoundedHistoryItems({
       : historyMessagesToUi(activeWork.messages, activeRunId, {
           activeTurnId,
           isNewestPage,
+          turnShells: [],
           boundaries: turnBoundaries(conversationItems, activeWork.turn_id),
           waitingToolCallIds
         });
@@ -266,16 +257,13 @@ export function projectBoundedHistoryItems({
   });
 
   if (activeWork !== null) {
-    const owner = items.find(
-      (item) => item.turnId === activeWork.turn_id && item.turn !== undefined
-    );
+    const owner = items.find((item) => item.turnId === activeWork.turn_id && item.turn !== null);
     if (owner?.turn) {
       const hasWork = activeWork.messages.length > 0 || owner.turn.hasWork === true;
       owner.turn = {
         ...owner.turn,
         hasWork,
-        workBefore: activeWork.page.before ?? null,
-        hasEarlierWork: activeWork.page.has_more_before
+        workBefore: { known: true, before: activeWork.page.before ?? null }
       };
     }
   }
@@ -289,7 +277,7 @@ function turnErrorRows(history: HistoryResponse): UiMessage[] {
       : [
           {
             ...turnErrorRow(shell.turn_id, {
-              code: shell.error_code,
+              code: shell.error_code ?? null,
               message: shell.error_message
             }),
             sourceIndex: shell.message_end_seq,
@@ -335,7 +323,7 @@ function validatedActiveWorkTail(
 export function turnBoundaries(rows: Iterable<UiMessage>, turnId: string): SourcePosition[] {
   const positions: SourcePosition[] = [];
   for (const row of rows) {
-    if (row.turnId !== turnId || row.sourceIndex === undefined) continue;
+    if (row.turnId !== turnId || row.sourceIndex === null) continue;
     if (row.role === UI_ROLE.activity || row.role === UI_ROLE.reasoning) continue;
     if (row.role === UI_ROLE.user && bringsNothingToDraw(row)) continue;
     positions.push({ sourceIndex: row.sourceIndex, sourcePartIndex: row.sourcePartIndex });
@@ -349,7 +337,7 @@ export function compareProjectedItems(left: ProjectedPosition, right: ProjectedP
   const leftIndex = left.sourceIndex ?? Number.MAX_SAFE_INTEGER;
   const rightIndex = right.sourceIndex ?? Number.MAX_SAFE_INTEGER;
   if (leftIndex !== rightIndex) return leftIndex - rightIndex;
-  return (left.sourcePartIndex ?? -1) - (right.sourcePartIndex ?? -1);
+  return compareOptionalIndex(left.sourcePartIndex, right.sourcePartIndex);
 }
 
 export function runtimeView(

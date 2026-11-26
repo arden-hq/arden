@@ -52,7 +52,7 @@ export function DetailPlaceholder({
   children: ReactNode;
   icon?: EmptyStateProps["icon"];
   action?: ReactNode;
-}) {
+}): React.JSX.Element {
   return (
     <EmptyState icon={icon} action={action} height="detail">
       {children}
@@ -68,7 +68,7 @@ export function Empty({
   children: ReactNode;
   icon?: EmptyStateProps["icon"];
   action?: ReactNode;
-}) {
+}): React.JSX.Element {
   return (
     <EmptyState icon={icon} action={action} height="empty">
       {children}

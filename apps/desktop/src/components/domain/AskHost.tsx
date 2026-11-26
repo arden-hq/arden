@@ -2,7 +2,7 @@ import { useState, useSyncExternalStore } from "react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { answerAsk, currentAsk, subscribeAsk, type PendingAsk } from "@/lib/desktop/ask";
 
-export function AskHost() {
+export function AskHost(): React.JSX.Element {
   const ask = useSyncExternalStore(subscribeAsk, currentAsk);
   const [shown, setShown] = useState<PendingAsk | null>(null);
   const [text, setText] = useState("");

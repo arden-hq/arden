@@ -36,7 +36,7 @@ export function McpPresetRow({
   servers: ReadonlyArray<McpServer>;
   onChanged: () => Promise<void>;
   onManage: () => void;
-}) {
+}): React.JSX.Element {
   const { busy, error, run } = useMutationState();
   const installed = servers.length > 0;
   const enabled = servers.filter((server) => server.enabled);

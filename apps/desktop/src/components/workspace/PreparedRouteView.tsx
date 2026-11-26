@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { SuspenseLoadingMark } from "@/components/domain/LoadingMark";
 
-export function PreparedRouteView({ route }: { route: PreparedRoute }) {
+export function PreparedRouteView({ route }: { route: PreparedRoute }): React.JSX.Element {
   const state = useSyncExternalStore(route.subscribe, () => route.state);
   if (state === "ready") return <route.Component />;
   if (state === "failed") {

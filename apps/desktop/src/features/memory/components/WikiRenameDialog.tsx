@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { WikiPathSchema } from "@arden-hq/protocol/effect/wiki";
 import { countOf } from "@arden-hq/std/count";
 import { Result, Schema } from "effect";
@@ -10,6 +10,7 @@ import { InlineError } from "@/components/ui/InlineError";
 import { Input } from "@/components/ui/Input";
 import { useMutationState } from "@/hooks/useMutationState";
 import type { WikiRenameAsk, WikiRenameStep } from "@/features/memory/hooks/useWikiRename";
+import { useFocusWhen } from "@/lib/react/useFocusWhen";
 
 const RENAME_FORM_ID = "wiki-rename-form";
 
@@ -58,7 +59,7 @@ export function WikiRenameDialog({
   onEdit: () => void;
   onPreview: (ask: WikiRenameAsk) => void;
   onConfirm: (review: Extract<WikiRenameStep, { kind: "review" }>) => void;
-}) {
+}): React.JSX.Element | null {
   const [held, setHeld] = useState(step);
   const { error: validationError, fail: setValidationError } = useMutationState();
   if (step !== null && step !== held) {
@@ -70,11 +71,14 @@ export function WikiRenameDialog({
   const pathRef = useRef<HTMLInputElement>(null);
   const actionRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    if (step === null || pending) return;
-    const target = step.kind === "edit" ? titleRef.current : actionRef.current;
-    target?.focus({ preventScroll: true });
-  }, [pending, step]);
+  useFocusWhen(
+    step !== null && !pending,
+    () =>
+      (step?.kind === "edit" ? titleRef.current : actionRef.current)?.focus({
+        preventScroll: true
+      }),
+    { restartOn: [step] }
+  );
 
   if (shown === null) return null;
   const { ask } = shown;

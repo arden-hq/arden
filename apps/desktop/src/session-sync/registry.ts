@@ -1,13 +1,14 @@
+import { createSessionSyncState } from "@/session-sync/sessionSyncStates";
 import {
-  createSessionSyncState,
   type SessionDocument,
   type SessionSyncCommand,
   type SessionSyncInput,
   type SessionSyncReducer,
   type SessionSyncResumeMode,
   type SessionSyncState
-} from "@/session-sync/stateMachine";
+} from "@/session-sync/stateMachineTypes";
 import { toError } from "@arden-hq/std/errors";
+import { after, type Cancel } from "@/lib/dom/schedule";
 
 export interface SessionSync<Content, Event> {
   readonly sessionId: string;
@@ -130,15 +131,15 @@ export class SessionSyncRegistry<Content, Event> {
 
 const NOTIFICATION_BURST_LIMIT = 30;
 let notificationsThisTask = 0;
-let burstFlush: ReturnType<typeof setTimeout> | null = null;
+let burstFlush: Cancel | null = null;
 function noteListenerNotification(): void {
   if (!import.meta.env.DEV) return;
   notificationsThisTask += 1;
   if (burstFlush === null) {
-    burstFlush = setTimeout(() => {
+    burstFlush = after(0, () => {
       notificationsThisTask = 0;
       burstFlush = null;
-    }, 0);
+    });
   }
   if (notificationsThisTask === NOTIFICATION_BURST_LIMIT) {
     console.warn(

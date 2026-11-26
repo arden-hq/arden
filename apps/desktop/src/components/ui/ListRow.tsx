@@ -98,7 +98,7 @@ export function ListRow({
   onClick,
   children,
   ...rest
-}: ListRowProps) {
+}: ListRowProps): React.JSX.Element {
   const [titleRef, titleWhole] = useTruncatedWithin<HTMLSpanElement>(label);
   const [detailRef, detailWhole] = useTruncatedWithin<HTMLSpanElement>(detail);
   const whole = titleWhole ?? detailWhole;

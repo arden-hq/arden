@@ -1,4 +1,4 @@
-import { UI_ROLE } from "@/stores/types";
+import { appendError } from "@/actions/_shared";
 import { QUEUE_CAP } from "@/stores/queue-cap";
 import { listQueuedMessagesApi, reorderQueuedMessagesApi } from "@/api/chat";
 import { getState, setState } from "@/stores";
@@ -79,11 +79,7 @@ export function persistQueuedMove(clientId: string, toIndex: number): void {
         }
       } catch {}
       if (getState().currentSessionId === sessionId)
-        getState().appendLocalMessage({
-          id: crypto.randomUUID(),
-          role: UI_ROLE.error,
-          content: userErrorText(error, "Could not save queue order")
-        });
+        appendError(userErrorText(error, "Could not save queue order"));
     } finally {
       if (plannedOrders.get(sessionId) === order) plannedOrders.delete(sessionId);
     }
@@ -114,27 +110,26 @@ export async function fetchQueuedMessages(sessionId: string): Promise<void> {
     queued.messages.map((message) => ({
       clientId: message.client_id,
       text: message.message,
-      ...(message.images.length === 0
-        ? {}
-        : {
-            images: message.images.map((image) => ({
-              mediaType: image.media_type,
-              data: image.data
-            }))
-          }),
-      ...(message.sent_from === undefined ? {} : { sentFrom: message.sent_from }),
-      ...(message.failed_reason === undefined ? {} : { failedReason: message.failed_reason }),
-      status: message.failed_reason === undefined ? ("pending" as const) : ("failed" as const),
-      enqueuedAt: Date.parse(message.enqueued_at)
+      images: message.images.map((image) => ({
+        mediaType: image.media_type,
+        data: image.data
+      })),
+      sentFrom: message.sent_from ?? null,
+      enqueuedAt: Date.parse(message.enqueued_at),
+      ...(message.failed_reason === undefined
+        ? { status: "pending" as const }
+        : { status: "failed" as const, failedReason: message.failed_reason })
     }))
   );
 }
+
+export const QUEUE_VERDICT = { restore: "restore", stale: "stale", full: "full" } as const;
 
 export function queueRestoreVerdict(input: {
   sameSession: boolean;
   alreadyQueued: boolean;
   queueLength: number;
-}): "restore" | "stale" | "full" {
-  if (!input.sameSession || input.alreadyQueued) return "stale";
-  return input.queueLength >= QUEUE_CAP ? "full" : "restore";
+}): (typeof QUEUE_VERDICT)[keyof typeof QUEUE_VERDICT] {
+  if (!input.sameSession || input.alreadyQueued) return QUEUE_VERDICT.stale;
+  return input.queueLength >= QUEUE_CAP ? QUEUE_VERDICT.full : QUEUE_VERDICT.restore;
 }

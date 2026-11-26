@@ -1,5 +1,6 @@
+import { startedGroupMark } from "@/domain/chat/chatGroups";
 import { ChatGroupSource } from "@/domain/chat/ChatGroupSource";
-import { Fragment, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import clsx from "clsx";
 import type { RunQuestion as Question } from "@arden-hq/protocol/runs";
 import {
@@ -17,6 +18,7 @@ import { useFocusChoice } from "@/stores/focusChoices";
 import { MessageActionTray, MessageTimestamp } from "./MessageActions";
 import { NewLineFor } from "./CommunicationRow";
 import { ChatDoorLine } from "./ChatDoorLine";
+import { useResizeObserver } from "@/lib/react/observeLayout";
 
 export function AnsweredFold({
   questions,
@@ -28,7 +30,7 @@ export function AnsweredFold({
   continuity: boolean;
   fresh: boolean;
   nameOf: (question: Question) => string | undefined;
-}) {
+}): React.JSX.Element[] {
   return questions.map((question) => {
     const key = continuityRecordKey(question, continuity);
     const keys = key === undefined ? [] : [key];
@@ -47,11 +49,11 @@ export function AnsweredFold({
       <Fragment key={question.question_id}>
         <NewLineFor recordKey={keys} />
         <ChatGroupSource
-          mark={{
+          mark={startedGroupMark({
             runId: question.run_id,
             turnId: question.turn_id,
             at: Date.parse(question.created_at)
-          }}
+          })}
         >
           <div className="answered-question" data-reveal-scope>
             {at !== undefined && (
@@ -81,11 +83,11 @@ function ContinuedLine({
   const choice = useFocusChoice(question)?.value ?? null;
   return (
     <ChatGroupSource
-      mark={{
+      mark={startedGroupMark({
         runId: question.run_id,
         turnId: question.turn_id,
         at: Date.parse(question.created_at)
-      }}
+      })}
     >
       <ChatDoorLine
         verb="Continued in"
@@ -132,16 +134,16 @@ function AnswerBubble({ text }: { text: string }) {
   const clamp = useRef<HTMLDivElement | null>(null);
   const [over, setOver] = useState(false);
   const [open, setOpen] = useState(false);
-  useLayoutEffect(() => {
-    const el = clamp.current;
-    if (!el || open) return;
-    // oxlint-disable-next-line arden/source-contracts -- a two-line pill whose "more" sits inline, a CSS line clamp
-    const measure = () => setOver(el.scrollHeight > el.clientHeight + 2);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [text, open]);
+  useResizeObserver(
+    clamp,
+    () => {
+      const el = clamp.current;
+      // oxlint-disable-next-line arden/source-contracts -- a two-line pill whose "more" sits inline, a CSS line clamp
+      if (el) setOver(el.scrollHeight > el.clientHeight + 2);
+    },
+    [text],
+    { enabled: !open, beforePaint: true, immediate: true }
+  );
   const items = numberedItems(text);
   return (
     <div

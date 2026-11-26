@@ -16,7 +16,8 @@ import {
   materializeSessionSyncState,
   materializeSessionSyncTransition
 } from "@/session-sync/materializer";
-import { createSessionSyncReducer, createSessionSyncState } from "@/session-sync/stateMachine";
+import { createSessionSyncReducer } from "@/session-sync/stateMachine";
+import { createSessionSyncState } from "@/session-sync/sessionSyncStates";
 import { getState, setState } from "@/stores";
 
 const chatApi = await import("@/api/chat");

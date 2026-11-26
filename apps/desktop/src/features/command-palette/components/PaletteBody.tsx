@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { emptyLineClass } from "@/components/ui/emptyLineClass";
 import { Command } from "cmdk";
 import { PaletteBreadcrumbs } from "@/components/ui/PaletteBreadcrumbs";
@@ -34,6 +34,7 @@ import {
 } from "@/lib/menu/commandEntries/types";
 import { chatName } from "@/domain/chat/sessionPresentation";
 import { useScrollFade } from "@/components/ui/scrollFade";
+import { useFocusWhen } from "@/lib/react/useFocusWhen";
 
 const LIST_ID = "command-palette-listbox";
 const optionId = (entryId: string) => `${LIST_ID}-opt-${entryId}`;
@@ -109,6 +110,8 @@ function spacePaletteEntry(
   };
 }
 
+const NO_CRUMBS: Crumb[] = [];
+
 function resolveView(
   rootEntries: CommandEntry[],
   crumbs: readonly Crumb[]
@@ -180,7 +183,7 @@ export function PaletteBody({
   crumbs: Crumb[];
   setCrumbs: React.Dispatch<React.SetStateAction<Crumb[]>>;
   onClose: () => void;
-}) {
+}): React.JSX.Element {
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   useScrollFade(listRef, true);
@@ -196,40 +199,39 @@ export function PaletteBody({
     [rootEntries, crumbs]
   );
 
-  useEffect(() => {
-    if (staleCrumbs) setCrumbs([]);
-  }, [staleCrumbs, setCrumbs]);
+  const liveCrumbs = staleCrumbs ? NO_CRUMBS : crumbs;
 
   const filtered = useMemo(() => filterEntries(view.entries, query), [view.entries, query]);
 
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
+  useFocusWhen(true, () => inputRef.current?.focus());
 
-  useEffect(() => {
-    setIndex(0);
-    // oxlint-disable-next-line react-hooks-js/exhaustive-deps -- the reset is triggered by a new query or a crumb push or pop; the effect reads neither
-  }, [query, crumbs.length]);
+  const changeQuery = useCallback(
+    (next: string) => {
+      setQuery(next);
+      setIndex(0);
+    },
+    [setIndex, setQuery]
+  );
 
   const pushCrumb = useCallback(
     (entry: CommandEntry) => {
-      setCrumbs((prev) => [...prev, { id: entry.id, label: entry.label }]);
-      setQuery("");
+      setCrumbs([...liveCrumbs, { id: entry.id, label: entry.label }]);
+      changeQuery("");
     },
-    [setCrumbs, setQuery]
+    [changeQuery, liveCrumbs, setCrumbs]
   );
 
   const popCrumb = useCallback(() => {
-    setCrumbs((prev) => (prev.length === 0 ? prev : prev.slice(0, -1)));
-    setQuery("");
-  }, [setCrumbs, setQuery]);
+    setCrumbs(liveCrumbs.slice(0, -1));
+    changeQuery("");
+  }, [changeQuery, liveCrumbs, setCrumbs]);
 
   const popTo = useCallback(
     (depth: number) => {
-      setCrumbs((prev) => (prev.length <= depth ? prev : prev.slice(0, depth)));
-      setQuery("");
+      setCrumbs(liveCrumbs.slice(0, depth));
+      changeQuery("");
     },
-    [setCrumbs, setQuery]
+    [changeQuery, liveCrumbs, setCrumbs]
   );
 
   function activate(entry: CommandEntry) {
@@ -263,13 +265,13 @@ export function PaletteBody({
     >
       <div className="picker-layout__search">
         <div className="picker-layout__search-line">
-          <PaletteBreadcrumbs crumbs={crumbs} onJump={popTo} />
+          <PaletteBreadcrumbs crumbs={liveCrumbs} onJump={popTo} />
           <Command.Input
             ref={inputRef}
             value={query}
-            onValueChange={setQuery}
+            onValueChange={changeQuery}
             onKeyDown={(e) => {
-              if (e.key === "Backspace" && query.length === 0 && crumbs.length > 0) {
+              if (e.key === "Backspace" && query.length === 0 && liveCrumbs.length > 0) {
                 e.preventDefault();
                 popCrumb();
                 return;

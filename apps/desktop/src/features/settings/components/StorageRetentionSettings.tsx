@@ -21,7 +21,7 @@ const DEFAULT_DAYS = 30;
 const trimsMore = (next: number | null, previous: number | null): boolean =>
   next !== null && (previous === null || next < previous);
 
-export function StorageRetentionSettings() {
+export function StorageRetentionSettings(): React.JSX.Element {
   const retention = useAutosave<StorageRetention>({
     load: getStorageRetentionApi,
     save: (patch, stored) => updateStorageRetentionApi({ ...stored, ...patch })

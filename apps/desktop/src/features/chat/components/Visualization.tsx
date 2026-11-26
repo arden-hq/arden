@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { linksBridge } from "@/lib/desktop/bridge";
 import clsx from "clsx";
 import { AnimatePresence } from "motion/react";
-import { sendMessage } from "@/actions/messages";
+import { sendMessage } from "@/actions/send-message";
 import {
   visualizationContentApi,
   visualizationManifestApi,
@@ -32,6 +32,7 @@ import {
 import type { VisualizationReference } from "@/features/chat/lib/visualizationReference";
 import { PresenceRise } from "@/components/ui/PresenceRise";
 import { userErrorText } from "@/lib/format/userErrorText";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 
 type LoadedVisualization =
   | {
@@ -59,7 +60,7 @@ export function Visualization({
   readonly sessionId: string;
   readonly reference: VisualizationReference;
   readonly variant?: "inline" | "modal";
-}) {
+}): React.JSX.Element {
   const inModal = variant === "modal";
   const request = `${sessionId}\u0000${reference.ref}`;
   const [settled, setSettled] = useState<SettledRead | null>(null);
@@ -72,40 +73,40 @@ export function Visualization({
   const [promptText, setPromptText] = useState<string | null>(null);
   const [linkUrl, setLinkUrl] = useState<string | null>(null);
 
-  useEffect(() => {
-    let live = true;
-    let imageUrl: string | null = null;
-    void Promise.all([
-      visualizationManifestApi(sessionId, reference.ref),
-      visualizationContentApi(sessionId, reference.ref)
-    ])
-      .then(async ([manifest, content]) => {
-        if (!live) return;
-        if (manifest.kind === "html") {
-          const [html, librarySources, fontFaces] = await Promise.all([
-            content.text(),
-            loadVisualizationLibrarySources(manifest.libraries),
-            loadVisualizationFontFaces()
-          ]);
-          if (live)
+  useAsyncWork(
+    (signal) =>
+      Promise.all([
+        visualizationManifestApi(sessionId, reference.ref),
+        visualizationContentApi(sessionId, reference.ref)
+      ])
+        .then(async ([manifest, content]) => {
+          if (signal.aborted) return;
+          if (manifest.kind === "html") {
+            const [html, librarySources, fontFaces] = await Promise.all([
+              content.text(),
+              loadVisualizationLibrarySources(manifest.libraries),
+              loadVisualizationFontFaces()
+            ]);
+            if (!signal.aborted)
+              setSettled({
+                request,
+                loaded: { kind: "html", manifest, html, librarySources, fontFaces }
+              });
+            return;
+          }
+          const url = URL.createObjectURL(content);
+          signal.addEventListener("abort", () => URL.revokeObjectURL(url));
+          setSettled({ request, loaded: { kind: "image", manifest, url } });
+        })
+        .catch((error: unknown) => {
+          if (!signal.aborted)
             setSettled({
               request,
-              loaded: { kind: "html", manifest, html, librarySources, fontFaces }
+              loadError: userErrorText(error, "Visualization is unavailable")
             });
-          return;
-        }
-        imageUrl = URL.createObjectURL(content);
-        setSettled({ request, loaded: { kind: "image", manifest, url: imageUrl } });
-      })
-      .catch((error: unknown) => {
-        if (live)
-          setSettled({ request, loadError: userErrorText(error, "Visualization is unavailable") });
-      });
-    return () => {
-      live = false;
-      if (imageUrl !== null) URL.revokeObjectURL(imageUrl);
-    };
-  }, [sessionId, reference.ref, request]);
+        }),
+    [sessionId, reference.ref, request]
+  );
 
   const srcdoc = useMemo(
     () =>
@@ -265,7 +266,7 @@ export function VisualizationAction({
   readonly confirmLabel: string;
   readonly onConfirm: () => void;
   readonly onDismiss: () => void;
-}) {
+}): React.JSX.Element {
   return (
     <PresenceRise className="mt-2 flex items-center gap-2 rounded-inner bg-surface-soft py-2 pl-3 pr-2 text-sm text-ink-soft">
       <span className="min-w-0 flex-1 truncate">

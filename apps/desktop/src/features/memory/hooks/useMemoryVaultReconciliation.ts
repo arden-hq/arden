@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useRef } from "react";
 import { attempt } from "@arden-hq/std/attempt";
 import { useStore } from "@/stores";
 import { useLatest } from "@/lib/react/useLatest";
+import { useMounted } from "@/lib/react/useMounted";
+import { useMirror } from "@/lib/react/useMirror";
 
 interface MemoryVaultReconciliationOptions {
   selectedPath: string | null;
@@ -26,21 +28,20 @@ export function useMemoryVaultReconciliation({
   const processedSeqs = useRef(new Set(vaultChanges.map((change) => change.seq)));
   const drainRunning = useRef(false);
   const drainRequested = useRef(false);
-  const drainRef = useRef<(() => Promise<void>) | null>(null);
   const unsequencedPendingVersion = useRef<number | null>(null);
   const observedVersion = useRef(vaultVersion);
   const observedChanges = useRef(vaultChanges);
-  const mounted = useRef(true);
+  const mountedRef = useMounted();
 
   const drain = useCallback(async () => {
-    if (!mounted.current) return;
+    if (!mountedRef.current) return;
     if (drainRunning.current) {
       drainRequested.current = true;
       return;
     }
     drainRunning.current = true;
     const run = async (): Promise<void> => {
-      while (mounted.current) {
+      while (mountedRef.current) {
         const batch = changesRef.current.filter((change) => !processedSeqs.current.has(change.seq));
         const pendingVersion = unsequencedPendingVersion.current;
         const unsequenced = pendingVersion != null;
@@ -53,7 +54,7 @@ export function useMemoryVaultReconciliation({
         if (touchesSelected) invalidateDetailRef.current(currentPath);
 
         const accepted = await refreshSummariesRef.current(() => {
-          if (!mounted.current) return;
+          if (!mountedRef.current) return;
           if (touchesSelected && selectedPathRef.current === currentPath) {
             refreshSelectedDetailRef.current();
           }
@@ -66,42 +67,43 @@ export function useMemoryVaultReconciliation({
         }
       }
     };
-    await attempt(() => run()).finally(() => {
-      drainRunning.current = false;
-      if (drainRequested.current && mounted.current) {
+    const runWhileRequested = async (): Promise<void> => {
+      do {
         drainRequested.current = false;
-        queueMicrotask(() => void drainRef.current?.());
-      }
-    });
-  }, [invalidateDetailRef, refreshSelectedDetailRef, refreshSummariesRef, selectedPathRef]);
-  useLayoutEffect(() => {
-    drainRef.current = drain;
-  }, [drain]);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
+        await run();
+      } while (drainRequested.current && mountedRef.current);
     };
-  }, []);
-
-  useEffect(() => {
-    const previousVersion = observedVersion.current;
-    const previousSeqs = new Set(observedChanges.current.map((change) => change.seq));
-    const addedSequenceCount = vaultChanges.reduce(
-      (count, change) => count + (previousSeqs.has(change.seq) ? 0 : 1),
-      0
-    );
-    changesRef.current = vaultChanges;
-    const retained = new Set(vaultChanges.map((change) => change.seq));
-    processedSeqs.current = new Set(
-      [...processedSeqs.current].filter((sequence) => retained.has(sequence))
-    );
-    observedVersion.current = vaultVersion;
-    observedChanges.current = vaultChanges;
-    if (vaultVersion - previousVersion > addedSequenceCount) {
-      unsequencedPendingVersion.current = vaultVersion;
-    }
-    void drain();
-  }, [drain, vaultChanges, vaultVersion]);
+    await attempt(() => runWhileRequested()).finally(() => {
+      drainRunning.current = false;
+    });
+  }, [
+    invalidateDetailRef,
+    refreshSelectedDetailRef,
+    refreshSummariesRef,
+    selectedPathRef,
+    mountedRef
+  ]);
+  useMirror(
+    vaultChanges,
+    (changes) => {
+      const previousVersion = observedVersion.current;
+      const previousSeqs = new Set(observedChanges.current.map((change) => change.seq));
+      const addedSequenceCount = changes.reduce(
+        (count, change) => count + (previousSeqs.has(change.seq) ? 0 : 1),
+        0
+      );
+      changesRef.current = changes;
+      const retained = new Set(changes.map((change) => change.seq));
+      processedSeqs.current = new Set(
+        [...processedSeqs.current].filter((sequence) => retained.has(sequence))
+      );
+      observedVersion.current = vaultVersion;
+      observedChanges.current = changes;
+      if (vaultVersion - previousVersion > addedSequenceCount) {
+        unsequencedPendingVersion.current = vaultVersion;
+      }
+      void drain();
+    },
+    { restartOn: [vaultVersion, drain] }
+  );
 }

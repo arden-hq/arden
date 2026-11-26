@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import type { ChatApprovalMode } from "@arden-hq/protocol/chat";
 import type { SessionPermission } from "@arden-hq/protocol/permissions";
 import { getSessionPermission, setSessionPermission } from "@/api/permissions";
@@ -22,20 +23,19 @@ export function useAutomationPermission(
   const mutation = useMutationState();
   const permission = loaded !== null && loaded.chat === executionId ? loaded.permission : null;
 
-  useEffect(() => {
-    let active = true;
-    if (!executionId) return;
-    void getSessionPermission(executionId)
-      .then((value) => {
-        if (active) setLoaded({ chat: executionId, permission: value });
-      })
-      .catch(() => {
-        if (active) onError("Couldn’t load permissions.");
-      });
-    return () => {
-      active = false;
-    };
-  }, [executionId, onError]);
+  useAsyncWork(
+    (signal) => {
+      if (!executionId) return;
+      return getSessionPermission(executionId)
+        .then((value) => {
+          if (!signal.aborted) setLoaded({ chat: executionId, permission: value });
+        })
+        .catch(() => {
+          if (!signal.aborted) onError("Couldn’t load permissions.");
+        });
+    },
+    [executionId, onError]
+  );
 
   const changeMode = async (next: ChatApprovalMode) => {
     if (!executionId || permission?.kind !== "chat" || mutation.busy) return;

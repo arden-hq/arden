@@ -4,7 +4,7 @@ import { hasVisibleTurnWork } from "@/domain/chat/turnWorkVisibility";
 import { closeTaskPeek } from "@/stores/tasks";
 import { selectTurnWork } from "@/stores/turn-work";
 import { selectPeekTurnIds, selectRunSteps } from "@/stores/work-peek";
-import type { WorkPeekState } from "@/stores/types";
+import type { WorkPeekState } from "@/stores/peek-types";
 
 export function openWorkPeek(peek: WorkPeekState): void {
   const state = getState();
@@ -18,10 +18,10 @@ export function openWorkPeek(peek: WorkPeekState): void {
     // A running run is not stored yet (the route answers 404); its steps arrive live.
     if (id === state.currentTurnId) continue;
     // A finished run's work is not in the store until it is paged in; a live run's is.
-    const held =
-      selectTurnWork(state, id).page !== undefined || selectRunSteps(state, id).length > 0;
+    const held = selectTurnWork(state, id).page !== null || selectRunSteps(state, id).length > 0;
     // The run the peek was opened in is always read. Another run is read only when it worked.
-    const wanted = id === peek.turnId || hasVisibleTurnWork({ turn: state.messages.get(id)?.turn });
+    const wanted =
+      id === peek.turnId || hasVisibleTurnWork({ turn: state.messages.get(id)?.turn ?? null });
     if (!held && wanted) void loadTurnWork(id);
   }
 }
@@ -48,8 +48,8 @@ export function toggleWorkPeek(input: {
   const open = state.workPeek;
   const same =
     open?.sessionId === input.sessionId &&
-    open.replyId === undefined &&
+    open.replyId === null &&
     selectPeekTurnIds(state, open).includes(input.turnId);
   if (same) closeWorkPeek();
-  else openWorkPeek(input);
+  else openWorkPeek({ ...input, replyId: null });
 }

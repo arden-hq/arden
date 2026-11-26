@@ -1,7 +1,7 @@
 /** @type {import("../lint.contracts.mjs").SourceContract[]} */
 export default [
   {
-    files: ["src/features/automations/components/AutomationsModal.tsx"],
+    files: ["src/features/automations/components/AutomationRunPeek.tsx"],
     require:
       "JSXOpeningElement[name.name='PeekSurface']:has(JSXAttribute[name.name='className'][value.value='automation-result-peek']):has(JSXAttribute[name.name='flow'][value.value='grid'])",
     message: "The run result uses PeekSurface material and preserves its distinct grid flow."
@@ -31,26 +31,29 @@ export default [
     message: "Opening the trigger peek closes the run result (onOpenTrigger → setRunPeek(null))."
   },
   {
-    files: ["src/features/automations/components/AutomationsModal.tsx"],
+    files: ["src/features/automations/components/AutomationRunPeek.tsx"],
     require:
       "JSXOpeningElement[name.name='PeekSurface']:has(JSXAttribute[name.name='closeOnOutsidePointerDown']):has(JSXAttribute[name.name='outsidePointerDownIgnoreSelector'][value.value='.surface-popover, [data-run-peek-owner]'])",
     message:
       "The run result closes on an outside press, ignoring popovers and its owning row ([data-run-peek-owner])."
   },
   {
-    files: ["src/features/automations/components/AutomationsModal.tsx"],
+    files: ["src/features/automations/components/AutomationRunPeek.tsx"],
     require:
       "JSXOpeningElement[name.name='SurfaceHead']:has(JSXAttribute[name.name='titleText'] MemberExpression[property.name='runTitle'])",
     message:
       "The run result's header is one line: the run title in its SurfaceHead, the full title in titleText."
   },
   {
-    files: ["src/features/automations/components/AutomationsModal.tsx"],
+    files: [
+      "src/features/automations/components/AutomationsModal.tsx",
+      "src/features/automations/components/AutomationRunPeek.tsx"
+    ],
     forbid: "JSXText[value=/Run result/]",
     message: 'No "Run result" kicker over the title: the header is one line.'
   },
   {
-    files: ["src/features/automations/components/AutomationsModal.tsx"],
+    files: ["src/features/automations/components/AutomationRunPeek.tsx"],
     require:
       "JSXElement[openingElement.name.name='WikiLinks'] > JSXElement[openingElement.name.name='Markdown']",
     message:
@@ -135,7 +138,7 @@ export default [
       "The detail's changing words roll with BlurSwap and its run button's glyph with DynamicIconSwap."
   },
   {
-    files: ["src/features/automations/components/AutomationDetail.tsx"],
+    files: ["src/features/automations/components/AutomationDetailActions.tsx"],
     require: "JSXOpeningElement[name.name='DynamicIconSwap']",
     message:
       "The detail's changing words roll with BlurSwap and its run button's glyph with DynamicIconSwap."

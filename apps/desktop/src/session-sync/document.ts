@@ -1,26 +1,13 @@
 import { nextReadingRunId } from "@/lib/readingMessage";
-import type { ChatProjectionEvent, ServerEvent } from "@arden-hq/protocol";
-import type { HistoryMessage, HistoryResponse } from "@arden-hq/protocol/chat";
-import type {
-  SessionDocument,
-  SessionProjectionResult,
-  SessionRunState
-} from "@/session-sync/stateMachine";
+import type { ServerEvent } from "@arden-hq/protocol";
+import type { HistoryResponse } from "@arden-hq/protocol/chat";
+import type { SessionDocument, SessionProjectionResult } from "@/session-sync/stateMachineTypes";
 import { isForegroundRunStatus } from "@arden-hq/protocol/runs";
 import { appendLiveToolOutput } from "@/domain/activity/toolOutput";
-import { nextCodeModeTrace, type CodeModeTrace } from "@/stores/code-mode";
-import {
-  encodedBytes,
-  livePartOverhead,
-  measureLivePart,
-  retainedBytesOf,
-  stringBytes,
-  tombstoneBytes
-} from "@/session-sync/documentRetention";
-import type { AnswerRetry } from "@/session-sync/answerRetry";
+import { nextCodeModeTrace } from "@/stores/code-mode";
+import { encodedBytes, stringBytes } from "@/session-sync/documentRetention";
 import {
   applyModelResponseReset,
-  commitTransient,
   upsertSemanticEvent,
   withAnswerRetry
 } from "@/session-sync/documentMutation";
@@ -29,120 +16,19 @@ import {
   validSequence,
   validStreamSequence
 } from "@/session-sync/documentStream";
+import {
+  type SessionDocumentContent,
+  type SessionDocumentLimits
+} from "@/session-sync/documentTypes";
+import {
+  hasToolPart,
+  upsertReasoningPart,
+  upsertTextPart,
+  upsertToolPart
+} from "@/session-sync/documentParts";
 
 export { selectSessionDocument } from "@/session-sync/documentSelectors";
 export { createSessionStreamEvent } from "@/session-sync/documentStream";
-
-type ToolResultEvent = Extract<ServerEvent, { readonly type: "TOOL_CALL_RESULT" }>;
-type ToolStartEvent = Extract<ServerEvent, { readonly type: "TOOL_CALL_START" }>;
-type ToolProgressEvent = Extract<ServerEvent, { readonly type: "TOOL_CALL_PROGRESS" }>;
-type ToolExecution = "runtime" | "provider";
-type TranscriptEvent = Extract<
-  ChatProjectionEvent,
-  {
-    readonly type:
-      | "TEXT_MESSAGE_START"
-      | "TEXT_MESSAGE_CONTENT"
-      | "TEXT_MESSAGE_END"
-      | "TEXT_MESSAGE_PHASE"
-      | "REASONING_MESSAGE_START"
-      | "REASONING_MESSAGE_CONTENT"
-      | "REASONING_MESSAGE_END"
-      | `TOOL_CALL_${string}`
-      | "model_response_reset"
-      | "final_text_superseded";
-  }
->;
-type SessionControlEvent = Extract<
-  ChatProjectionEvent,
-  {
-    readonly type: "transcript_changed" | "stream_retry";
-  }
->;
-export type SessionSemanticEvent = Exclude<
-  ChatProjectionEvent,
-  TranscriptEvent | SessionControlEvent
->;
-
-interface LivePartBase {
-  readonly key: string;
-  readonly turnId: string;
-  readonly firstSequence: number;
-  readonly lastSequence: number;
-  readonly retainedBytes: number;
-}
-
-interface SessionTextPart extends LivePartBase {
-  readonly kind: "text";
-  readonly messageId: string;
-  readonly content: string;
-  readonly firstVisibleSequence: number | undefined;
-  readonly startedAt: number;
-  readonly endedAt: number | undefined;
-  readonly phase: "commentary" | "final_answer" | undefined;
-  readonly status: "streaming" | "complete";
-}
-
-interface SessionReasoningPart extends LivePartBase {
-  readonly kind: "reasoning";
-  readonly messageId: string;
-  readonly content: string;
-  readonly firstVisibleSequence: number | undefined;
-  readonly status: "streaming" | "complete";
-}
-
-interface SessionToolPart extends LivePartBase {
-  readonly kind: "tool";
-  readonly toolCallId: string;
-  readonly execution: ToolExecution;
-  readonly name: string | undefined;
-  readonly displayName: string | undefined;
-  readonly displayTitle: string | undefined;
-  readonly semanticKind: string | undefined;
-  readonly arguments: string;
-  readonly liveOutput: string;
-  readonly liveOutputTruncated: boolean;
-  readonly progress: string | undefined;
-  readonly startEvent: ToolStartEvent | undefined;
-  readonly progressEvent: ToolProgressEvent | undefined;
-  readonly codeModeTrace: CodeModeTrace | undefined;
-  readonly result: ToolResultEvent | undefined;
-  readonly status: "running" | "waiting" | "ended" | "result";
-}
-
-export type SessionLivePart = SessionTextPart | SessionReasoningPart | SessionToolPart;
-
-export interface SessionDocumentLimits {
-  readonly maxTransientBytes: number;
-  readonly maxTransientEntries: number;
-}
-
-export interface SessionDocumentContent {
-  readonly sessionId: string;
-  readonly activeTurnId: string | null;
-  readonly history: HistoryResponse;
-  readonly liveParts: ReadonlyArray<SessionLivePart>;
-  readonly semanticEvents: ReadonlyArray<SessionSemanticEvent>;
-  readonly discardedMessageIds: ReadonlyArray<string>;
-  readonly discardedToolCallIds: ReadonlyArray<string>;
-  readonly answerRetry: AnswerRetry | undefined;
-  readonly throughSequence: number;
-  readonly transientBytes: number;
-  readonly limits: SessionDocumentLimits;
-}
-
-export interface SessionDocumentSelection {
-  readonly sessionId: string;
-  readonly history: HistoryResponse;
-  readonly messages: ReadonlyArray<HistoryMessage>;
-  readonly liveParts: ReadonlyArray<SessionLivePart>;
-  readonly discardedMessageIds: ReadonlyArray<string>;
-  readonly discardedToolCallIds: ReadonlyArray<string>;
-  readonly answerRetry: AnswerRetry | undefined;
-  readonly semanticEvents: ReadonlyArray<SessionSemanticEvent>;
-  readonly run: SessionRunState;
-  readonly throughSequence: number;
-}
 
 const defaultLimits = {
   maxTransientBytes: 4 * 1_024 * 1_024,
@@ -500,211 +386,4 @@ function normalizeLimits(limits: Partial<SessionDocumentLimits>): SessionDocumen
     throw new Error("maxTransientEntries must be a positive safe integer");
   }
   return normalized;
-}
-
-function missingActiveTurn(
-  part: SessionLivePart["kind"],
-  id: string
-): SessionProjectionResult<SessionDocumentContent> {
-  return {
-    kind: "failed",
-    message: `Cannot project ${part} part ${id} without an active physical turn`
-  };
-}
-
-function upsertTextPart(
-  content: SessionDocumentContent,
-  event: { readonly seq: number; readonly timestamp: number | undefined },
-  messageId: string,
-  update: (part: SessionTextPart) => SessionTextPart,
-  retainedByteDelta?: number | ((part: SessionTextPart) => number)
-): SessionProjectionResult<SessionDocumentContent> {
-  const turnId = content.activeTurnId;
-  if (turnId === null) return missingActiveTurn("text", messageId);
-  const sequence = event.seq;
-  const key = `text:${messageId}`;
-  return upsertPart(
-    content,
-    sequence,
-    key,
-    (existing) =>
-      update(
-        existing?.kind === "text"
-          ? existing
-          : {
-              kind: "text",
-              key,
-              turnId,
-              messageId,
-              content: "",
-              firstVisibleSequence: undefined,
-              phase: undefined,
-              startedAt: event.timestamp ?? 0,
-              endedAt: undefined,
-              status: "streaming",
-              firstSequence: sequence,
-              lastSequence: sequence,
-              retainedBytes: livePartOverhead + stringBytes(key) + stringBytes(messageId)
-            }
-      ),
-    { reviveMessageId: messageId },
-    typeof retainedByteDelta === "function"
-      ? (part) => (part.kind === "text" ? retainedByteDelta(part) : 0)
-      : retainedByteDelta
-  );
-}
-
-function upsertReasoningPart(
-  content: SessionDocumentContent,
-  sequence: number,
-  messageId: string,
-  update: (part: SessionReasoningPart) => SessionReasoningPart,
-  retainedByteDelta?: number
-): SessionProjectionResult<SessionDocumentContent> {
-  const turnId = content.activeTurnId;
-  if (turnId === null) return missingActiveTurn("reasoning", messageId);
-  const key = `reasoning:${messageId}`;
-  return upsertPart(
-    content,
-    sequence,
-    key,
-    (existing) =>
-      update(
-        existing?.kind === "reasoning"
-          ? existing
-          : {
-              kind: "reasoning",
-              key,
-              turnId,
-              messageId,
-              content: "",
-              firstVisibleSequence: undefined,
-              status: "streaming",
-              firstSequence: sequence,
-              lastSequence: sequence,
-              retainedBytes: livePartOverhead + stringBytes(key) + stringBytes(messageId)
-            }
-      ),
-    { reviveMessageId: messageId },
-    retainedByteDelta
-  );
-}
-
-const toolPartKey = (event: Extract<ServerEvent, { readonly tool_call_id: string }>): string =>
-  `tool:${event.execution ?? "runtime"}:${event.tool_call_id}`;
-
-const hasToolPart = (
-  content: SessionDocumentContent,
-  event: Extract<ServerEvent, { readonly tool_call_id: string }>
-): boolean => content.liveParts.some((part) => part.key === toolPartKey(event));
-
-function upsertToolPart(
-  content: SessionDocumentContent,
-  sequence: number,
-  event: Extract<ServerEvent, { readonly tool_call_id: string }>,
-  update: (part: SessionToolPart) => SessionToolPart,
-  retainedByteDelta?: number | ((part: SessionToolPart) => number)
-): SessionProjectionResult<SessionDocumentContent> {
-  const key = toolPartKey(event);
-  const existing = content.liveParts.find((part) => part.key === key);
-  const turnId = existing?.kind === "tool" ? existing.turnId : content.activeTurnId;
-  if (turnId === null) return missingActiveTurn("tool", event.tool_call_id);
-  const execution = event.execution ?? "runtime";
-  return upsertPart(
-    content,
-    sequence,
-    key,
-    (existing) =>
-      update(
-        existing?.kind === "tool"
-          ? existing
-          : {
-              kind: "tool",
-              key,
-              turnId,
-              toolCallId: event.tool_call_id,
-              execution,
-              name: undefined,
-              displayName: undefined,
-              displayTitle: undefined,
-              semanticKind: undefined,
-              arguments: "",
-              liveOutput: "",
-              liveOutputTruncated: false,
-              progress: undefined,
-              startEvent: undefined,
-              progressEvent: undefined,
-              codeModeTrace: undefined,
-              result: undefined,
-              status: "running",
-              firstSequence: sequence,
-              lastSequence: sequence,
-              retainedBytes:
-                livePartOverhead +
-                stringBytes(key) +
-                stringBytes(event.tool_call_id) +
-                stringBytes(execution)
-            }
-      ),
-    { reviveToolCallId: event.tool_call_id },
-    typeof retainedByteDelta === "function"
-      ? (part) => (part.kind === "tool" ? retainedByteDelta(part) : 0)
-      : retainedByteDelta
-  );
-}
-
-function upsertPart(
-  content: SessionDocumentContent,
-  sequence: number,
-  key: string,
-  update: (part: SessionLivePart | undefined) => SessionLivePart,
-  revive: { reviveMessageId?: string; reviveToolCallId?: string },
-  retainedByteDelta?: number | ((part: SessionLivePart) => number)
-): SessionProjectionResult<SessionDocumentContent> {
-  const index = content.liveParts.findIndex((part) => part.key === key);
-  const previous = content.liveParts[index];
-  const updated = update(previous);
-  const byteDelta =
-    previous === undefined ? undefined : retainedBytesOf(previous, retainedByteDelta);
-  const nextPart = {
-    ...updated,
-    ...(updated.kind === "tool"
-      ? {}
-      : {
-          firstVisibleSequence:
-            updated.firstVisibleSequence ??
-            (updated.content.trim().length > 0 ? sequence : undefined)
-        }),
-    lastSequence: sequence,
-    retainedBytes:
-      byteDelta === undefined ? measureLivePart(updated) : updated.retainedBytes + byteDelta
-  };
-  const liveParts =
-    index < 0
-      ? [...content.liveParts, nextPart]
-      : content.liveParts.map((part, candidate) => (candidate === index ? nextPart : part));
-  const discardedMessageIds =
-    revive.reviveMessageId === undefined
-      ? content.discardedMessageIds
-      : content.discardedMessageIds.filter((id) => id !== revive.reviveMessageId);
-  const discardedToolCallIds =
-    revive.reviveToolCallId === undefined
-      ? content.discardedToolCallIds
-      : content.discardedToolCallIds.filter((id) => id !== revive.reviveToolCallId);
-  const revivedBytes =
-    (content.discardedMessageIds.length - discardedMessageIds.length) *
-      tombstoneBytes(revive.reviveMessageId ?? "") +
-    (content.discardedToolCallIds.length - discardedToolCallIds.length) *
-      tombstoneBytes(revive.reviveToolCallId ?? "");
-  const transientBytes =
-    content.transientBytes - (previous?.retainedBytes ?? 0) + nextPart.retainedBytes - revivedBytes;
-  return commitTransient(
-    content,
-    sequence,
-    liveParts,
-    content.semanticEvents,
-    discardedMessageIds,
-    discardedToolCallIds,
-    transientBytes
-  );
 }

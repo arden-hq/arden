@@ -1,5 +1,6 @@
 import { sessionById } from "@/stores/session-sets";
-import { useEffect, useState, type JSX, type ReactNode } from "react";
+import { useState, type JSX, type ReactNode } from "react";
+import { useOnMount } from "@/lib/react/useOnMount";
 import { useLatest } from "@/lib/react/useLatest";
 import type { Automation, AutomationTriggerInput, SessionListItem } from "@/api/types";
 import type { ChatApprovalMode } from "@arden-hq/protocol/chat";
@@ -125,7 +126,7 @@ export function AutomationRunSetup({
     onSave({ schedule: scheduleOfRows(next) });
   };
   const latestFlush = useLatest(flush);
-  useEffect(() => () => latestFlush.current(), [latestFlush]);
+  useOnMount(() => () => latestFlush.current());
 
   const setRows = (next: readonly Schedule[]) => {
     const [head, ...rest] = next;

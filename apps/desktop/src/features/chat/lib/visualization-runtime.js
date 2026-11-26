@@ -2,7 +2,6 @@
   "use strict";
 
   let prompted = false;
-  let sizeFrame = 0;
   let currentContext = null;
   document.documentElement.dataset.reduceMotion = String(
     matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -36,16 +35,13 @@
     currentContext = context;
   };
 
-  const reportSize = () => {
-    if (sizeFrame !== 0) return;
-    sizeFrame = requestAnimationFrame(() => {
-      sizeFrame = 0;
-      send("ui/size-changed", {
-        width: document.documentElement.clientWidth,
-        height: contentHeight()
-      });
-    });
-  };
+  const sizeReport = oncePerFrame(() =>
+    send("ui/size-changed", {
+      width: document.documentElement.clientWidth,
+      height: contentHeight()
+    })
+  );
+  const reportSize = () => sizeReport.request();
 
   /** The content's height, not the document's: the root's scrollHeight is
    *  never less than the frame itself, so a frame measured by it grows but
@@ -232,14 +228,14 @@
     let tooltip = null;
     let active = null;
     let pending = null;
-    let timer = 0;
+    let cancelOpen = null;
     let touchPinned = false;
 
     const triggerFor = (target) =>
       target instanceof Element ? target.closest("[data-tooltip]") : null;
     const clearTimer = () => {
-      if (timer !== 0) window.clearTimeout(timer);
-      timer = 0;
+      cancelOpen?.();
+      cancelOpen = null;
       pending = null;
     };
     const setDescription = (trigger, enabled) => {
@@ -312,7 +308,7 @@
         open(trigger);
         return;
       }
-      timer = window.setTimeout(() => open(trigger), 500);
+      cancelOpen = after(500, () => open(trigger));
     };
 
     document.addEventListener("pointerover", (event) => {

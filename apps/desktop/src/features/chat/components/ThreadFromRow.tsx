@@ -1,4 +1,4 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import { Reply } from "@/components/icons";
 import { selectSettledSession, sessionById } from "@/stores/session-sets";
 import { DestinationLink } from "@/components/domain/DestinationLink";
@@ -7,7 +7,7 @@ import { useStore } from "@/stores";
 
 const openedDay = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
 
-export function ThreadFromRow() {
+export function ThreadFromRow(): React.JSX.Element | null {
   const session = useStore((s) => selectSettledSession(s));
   const sourceName = useStore((s) => {
     const sourceId = session?.thread_source?.session_id;

@@ -6,7 +6,7 @@ export function ActivityLane({
   line,
   className,
   ...props
-}: ComponentPropsWithRef<"div"> & { activity: ReactNode; line?: "surface" }) {
+}: ComponentPropsWithRef<"div"> & { activity: ReactNode; line?: "surface" }): React.JSX.Element {
   return (
     <div {...props} className={`activity-lane ${className ?? ""}`} data-surface-line={line}>
       <div className="activity-lane__content">{children}</div>

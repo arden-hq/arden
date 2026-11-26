@@ -82,7 +82,7 @@ function backgroundWork(daily: ReadonlyArray<UsageDailyCell>): BackgroundRow[] {
 
 const SESSION_KIND = { chat: "Chat", channel: "Automation", agent: "Agent" } as const;
 
-export function UsageTab() {
+export function UsageTab(): React.JSX.Element {
   const closePanel = useStore((state) => state.closePanel);
   const [range, setRange] = useState<RangeDays>(() => usageCache.get()?.range ?? 7);
   const [groupBy, setGroupBy] = useState<GroupBy>("source");

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
+import { useMirror } from "@/lib/react/useMirror";
 import {
   serviceLifecycle,
   type ServiceLifecycle,
@@ -237,10 +238,14 @@ export function useHeldForOutage({
 }): boolean {
   const outage = useServiceOutage();
   const wasOutage = useRef(outage);
-  useEffect(() => {
-    if (wasOutage.current && !outage && failed) retry();
-    wasOutage.current = outage;
-  }, [outage, failed, retry]);
+  useMirror(
+    outage,
+    (down) => {
+      if (wasOutage.current && !down && failed) retry();
+      wasOutage.current = down;
+    },
+    { restartOn: [failed, retry] }
+  );
   return outage && failed;
 }
 

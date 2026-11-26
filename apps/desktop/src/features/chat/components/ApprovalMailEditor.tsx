@@ -13,7 +13,7 @@ export function ApprovalMailEditor({
   mail: ComponentProps<typeof ApprovalMailDetails>["mail"];
   editing: NonNullable<ComponentProps<typeof ApprovalMailDetails>["editing"]>;
   onClose: () => void;
-}) {
+}): React.JSX.Element {
   const [words, setWords] = useState(editing.words);
   return (
     <Dialog

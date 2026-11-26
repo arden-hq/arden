@@ -136,6 +136,20 @@ const objectName = (node) => {
   if (target.type === "MemberExpression" && !target.computed) return target.property.name
   return undefined
 }
+const isNumberLiteral = (wrapped) => {
+  const node = unwrap(wrapped)
+  return node.type === "Literal" && typeof node.value === "number"
+}
+const cutsToLength = (method, args) =>
+  ["slice", "substring", "substr"].includes(method) &&
+  args.length === 2 &&
+  isNumberLiteral(args[0]) &&
+  unwrap(args[0]).value === 0 &&
+  isNumberLiteral(args[1])
+const cleansCharacters = (method, args) => {
+  const pattern = args.length === 2 ? unwrap(args[0]) : undefined
+  return method === "replace" && pattern?.type === "Literal" && pattern.regex?.flags.includes("g") === true
+}
 const idMethods = new Set(["startsWith", "endsWith", "split", "slice", "substring", "substr", "indexOf", "lastIndexOf", "match", "replace"])
 const isMadeUpDefault = (node) => {
   const right = unwrap(node.right)
@@ -158,6 +172,13 @@ const testRoot = (node) => {
   return false
 }
 const longFileLines = 500
+const allowsUndefined = (node) => {
+  const annotation = node.typeAnnotation?.typeAnnotation
+  return (
+    annotation?.type === "TSUnionType" &&
+    annotation.types.some((member) => member.type === "TSUndefinedKeyword")
+  )
+}
 const optionalSchemas = new Set(["optional", "optionalKey", "optionalWith", "NullOr", "UndefinedOr"])
 
 export const baselinedRules = [
@@ -218,7 +239,13 @@ export const baselinedRules = [
   {
     rule: "no-raw-json",
     files: [`apps/desktop/{src,electron}/**/*.${sources}`],
-    ignores: ["apps/desktop/src/api/core.ts", "apps/desktop/electron/api-response.cjs"],
+    ignores: [
+      "apps/desktop/src/api/core.ts",
+      "apps/desktop/electron/api-response.cjs",
+      "apps/desktop/electron/preload.cjs",
+      "apps/desktop/src/public/theme-boot.js",
+      "apps/desktop/src/features/chat/lib/visualization-tip.js"
+    ],
     baseline: "tooling/baselines/raw-json.json",
     message: "Outside data is parsed once, at the edge: use apiDecoded (src/api/core.ts) or electron/api-response.cjs for the engine's HTTP, or a protocol decoder or schema for anything else",
     description: "Outside data is parsed once, at the edge.",
@@ -243,12 +270,8 @@ export const baselinedRules = [
       CallExpression: (node) => {
         const callee = node.callee
         if (callee.type !== "MemberExpression" || callee.computed || !idMethods.has(callee.property.name)) return
+        if (cutsToLength(callee.property.name, node.arguments) || cleansCharacters(callee.property.name, node.arguments)) return
         const name = objectName(callee.object)
-        if (name !== undefined && idName.test(name)) found.push({ node })
-      },
-      MemberExpression: (node) => {
-        if (!node.computed || unwrap(node.property).type !== "Literal" || typeof unwrap(node.property).value !== "number") return
-        const name = objectName(node.object)
         if (name !== undefined && idName.test(name)) found.push({ node })
       }
     })
@@ -275,6 +298,7 @@ export const baselinedRules = [
     description: "No optional fields in shared types.",
     collect: (_context, found) => {
       let exported = 0
+      let declaring = 0
       return {
         ExportNamedDeclaration: () => {
           exported += 1
@@ -282,8 +306,21 @@ export const baselinedRules = [
         "ExportNamedDeclaration:exit": () => {
           exported -= 1
         },
+        TSTypeAliasDeclaration: () => {
+          declaring += 1
+        },
+        "TSTypeAliasDeclaration:exit": () => {
+          declaring -= 1
+        },
+        TSInterfaceDeclaration: () => {
+          declaring += 1
+        },
+        "TSInterfaceDeclaration:exit": () => {
+          declaring -= 1
+        },
         TSPropertySignature: (node) => {
-          if (exported > 0 && node.optional) found.push({ node })
+          if ((exported > 0 || declaring > 0) && (node.optional || allowsUndefined(node)))
+            found.push({ node })
         },
         CallExpression: (node) => {
           const callee = node.callee

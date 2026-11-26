@@ -4,6 +4,7 @@ import {
   chatRoutes,
   type ChatMessageInput,
   type ChatReceipt,
+  type ChatReceiptStatus,
   type ConnectionResultInput,
   type EnqueueChatMessageInput,
   type HistoryMessage,
@@ -30,6 +31,12 @@ import { apiDecoded } from "@/api/core";
 export type { HistoryMessage, HistoryPage, HistoryResponse, TurnWorkResponse };
 
 type ConnectionResume = ReturnType<typeof chatDecoders.connectionResume>;
+
+export const RECEIPT_STATUS = { queued: "queued" } as const satisfies Record<
+  string,
+  ChatReceiptStatus
+>;
+export const RUN_NOT_FOUND = "Run not found";
 
 export async function sendChatMessageApi(input: ChatMessageInput): Promise<ChatReceipt> {
   const prepared = chatRequests.message(input);
@@ -142,14 +149,17 @@ export async function cancelRun(
   sessionId?: string | null,
   options: { readonly holdQueue?: boolean } = {}
 ): Promise<void> {
-  const byRun = runId && options.holdQueue !== true;
-  const input = byRun
-    ? { runId }
-    : { sessionId: sessionId ?? "", ...(options.holdQueue === true ? { holdQueue: true } : {}) };
-  await apiDecoded(chatRoutes.cancel, chatDecoders.cancel, {
-    method: "POST",
-    body: chatRequests.cancel(input)
-  });
+  const send = async (input: Parameters<typeof chatRequests.cancel>[0]): Promise<void> => {
+    await apiDecoded(chatRoutes.cancel, chatDecoders.cancel, {
+      method: "POST",
+      body: chatRequests.cancel(input)
+    });
+  };
+  if (runId && options.holdQueue !== true) return send({ runId });
+  if (sessionId === null || sessionId === undefined) {
+    throw new Error("Cancel needs a run or a session");
+  }
+  return send({ sessionId, ...(options.holdQueue === true ? { holdQueue: true } : {}) });
 }
 
 export async function getSessionTodoApi(sessionId: string): Promise<EffectiveSessionTodo | null> {

@@ -1,4 +1,5 @@
 import { moduleState } from "@/lib/data/moduleState";
+import { after, type Cancel } from "@/lib/dom/schedule";
 
 const COALESCE_WINDOW_MS = 200;
 
@@ -7,13 +8,13 @@ interface Lane {
   inFlight: boolean;
   queued: boolean;
   quietAt: number;
-  timer: ReturnType<typeof setTimeout> | undefined;
+  cancel: Cancel | undefined;
 }
 
 const lanes = moduleState(
   () => new Map<string, Lane>(),
   (held) => {
-    for (const lane of held.values()) clearTimeout(lane.timer);
+    for (const lane of held.values()) lane.cancel?.();
   }
 );
 
@@ -27,13 +28,13 @@ export function coalesce(
     inFlight: false,
     queued: false,
     quietAt: 0,
-    timer: undefined
+    cancel: undefined
   };
   lanes().set(key, lane);
   lane.run = run;
   if (lane.inFlight || lane.queued || now() < lane.quietAt) {
     lane.queued = true;
-    if (!lane.inFlight && lane.timer === undefined) schedule(lane, windowMs, now);
+    if (!lane.inFlight && lane.cancel === undefined) schedule(lane, windowMs, now);
     return;
   }
   start(lane, windowMs, now);
@@ -53,11 +54,8 @@ function start(lane: Lane, windowMs: number, now: () => number): void {
 }
 
 function schedule(lane: Lane, windowMs: number, now: () => number): void {
-  lane.timer = setTimeout(
-    () => {
-      lane.timer = undefined;
-      start(lane, windowMs, now);
-    },
-    Math.max(0, lane.quietAt - now())
-  );
+  lane.cancel = after(Math.max(0, lane.quietAt - now()), () => {
+    lane.cancel = undefined;
+    start(lane, windowMs, now);
+  });
 }

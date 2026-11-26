@@ -4,7 +4,7 @@ export function HistoryList({
   entries
 }: {
   entries: readonly { id: string; at: string; verb?: string | null; content: ReactNode }[];
-}) {
+}): React.JSX.Element {
   return (
     <ol className="task-peek__history" aria-label="Task history">
       {entries.map((entry) => (

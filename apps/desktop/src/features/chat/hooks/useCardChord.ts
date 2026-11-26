@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { overlayOwnsPress } from "@/lib/dom/overlayStack";
 import { viewState } from "@/stores/view";
 import { useLatest } from "@/lib/react/useLatest";
@@ -8,6 +7,7 @@ import {
   type CardChordAnswer,
   type CardChordKind
 } from "@/features/chat/lib/cardChord";
+import { useSubscription } from "@/lib/react/useSubscription";
 
 interface Claim {
   readonly kind: CardChordKind;
@@ -59,7 +59,7 @@ export function useCardChord(
 ): void {
   const latestAnswer = useLatest(answer);
   const latestFire = useLatest(fire);
-  useEffect(() => {
+  useSubscription(() => {
     if (front === undefined) return;
     const claim: Claim = {
       kind,

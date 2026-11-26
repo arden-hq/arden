@@ -1,3 +1,5 @@
+import { decodeJsonText } from "@/lib/data/jsonText";
+
 type ReadArea = Pick<Storage, "getItem">;
 type WriteArea = Pick<Storage, "setItem">;
 type RemoveArea = Pick<Storage, "removeItem">;
@@ -9,7 +11,7 @@ export function readStored<T>(
 ): T | undefined {
   try {
     const raw = (storage ?? localStorage).getItem(key);
-    return raw === null ? undefined : decode(JSON.parse(raw));
+    return raw === null ? undefined : decode(decodeJsonText(raw));
   } catch {
     return undefined;
   }

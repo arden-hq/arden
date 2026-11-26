@@ -1,4 +1,4 @@
-import type { ActivityItem, AgentCallItem, ScriptCallItem } from "@/stores/types";
+import type { ActivityItem, AgentCallItem, ScriptCallItem } from "@/stores/activity-types";
 
 export const SEMANTIC_KIND_AGENT = "agent" as const;
 export const SEMANTIC_KIND_CODE = "code" as const;
@@ -12,7 +12,7 @@ export function isCodeMode(item: ActivityItem): item is ScriptCallItem {
 }
 
 export function agentTaskStatus(item: ActivityItem): AgentCallItem["taskStatus"] {
-  return isAgent(item) ? item.taskStatus : undefined;
+  return isAgent(item) ? item.taskStatus : null;
 }
 
 export function activityItemStatus(item: ActivityItem): "ongoing" | "executed" {

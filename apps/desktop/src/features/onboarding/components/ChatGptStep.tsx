@@ -8,7 +8,7 @@ import { InlineError } from "@/components/ui/InlineError";
 
 type Slot = "loading" | "idle" | "waiting" | "connected" | "reset";
 
-export function ChatGptStep() {
+export function ChatGptStep(): React.JSX.Element {
   const { status, busy, signIn, cancelSignIn, changeConnection } = useCodexAccount();
   const setPref = useStore((s) => s.setPref);
   const [cancelled, setCancelled] = useState(false);

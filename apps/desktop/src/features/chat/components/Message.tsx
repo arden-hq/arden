@@ -1,4 +1,4 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import { useStore } from "@/stores";
 import { UserMessage } from "@/features/chat/components/UserMessage";
 import { AssistantMessage } from "@/features/chat/components/AssistantMessage";
@@ -12,7 +12,13 @@ import { handoffSource } from "@/domain/chat/handoff";
 import { HandoffMessage } from "@/features/chat/components/HandoffMessage";
 import { steeredAnswerId } from "@/stores/transcript-display";
 
-export function Message({ id, isFinal = true }: { id: string; isFinal?: boolean }) {
+export function Message({
+  id,
+  isFinal = true
+}: {
+  id: string;
+  isFinal?: boolean;
+}): React.JSX.Element | null {
   const role = useStore((s) => s.messages.get(id)?.role);
   const sender = useStore((s) => hasSenderRow(s.messages.get(id)));
   const internal = useStore((s) => {
@@ -21,12 +27,12 @@ export function Message({ id, isFinal = true }: { id: string; isFinal?: boolean 
   });
   const answered = useStore((s) => {
     const message = s.messages.get(id);
-    return message?.role === UI_ROLE.user && steeredAnswerId(message) !== undefined;
+    return message?.role === UI_ROLE.user && steeredAnswerId(message) !== null;
   });
   const handoff = useStore((s) => handoffSource(s.messages.get(id)) !== null);
   const connection = useStore((s) => {
     const message = s.messages.get(id);
-    return message?.role === UI_ROLE.user && message.connection !== undefined;
+    return message?.role === UI_ROLE.user && message.connection !== null;
   });
   if (internal) return null;
   if (connection) return <ConnectionRow id={id} />;

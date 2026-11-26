@@ -1,4 +1,5 @@
-import { UI_ROLE } from "@/stores/types";
+import { afterFrames } from "@/lib/dom/schedule";
+import { UI_ROLE } from "@/stores/message-types";
 import { useStore } from "@/stores";
 import { quoteInReply } from "@/features/chat/lib/replyQuotes";
 
@@ -35,7 +36,7 @@ export function replyToSelection(target: SelectionReplyTarget | null): void {
     role: UI_ROLE.assistant,
     content: text
   });
-  requestAnimationFrame(() =>
+  afterFrames(1, () =>
     document.querySelector<HTMLElement>("#message-input")?.focus({ preventScroll: true })
   );
 }

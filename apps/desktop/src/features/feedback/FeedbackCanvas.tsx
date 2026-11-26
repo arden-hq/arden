@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useOverlayFootprint } from "@/lib/dom/overlayStack";
+import { useCallback, useRef, useState } from "react";
+import { useOverlayFootprint } from "@/lib/dom/overlayFootprint";
 import { fractionOf, regionBetween, type Frame } from "./capture";
 import { FeedbackMark } from "./FeedbackMark";
 import { FeedbackNoteCard } from "./FeedbackNoteCard";
 import type { FeedbackNote, Region } from "./model";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useResizeObserver } from "@/lib/react/observeLayout";
 
 type Point = { x: number; y: number };
 const DRAG = 5;
@@ -44,18 +46,8 @@ export function FeedbackCanvas({
     if (rect?.width && rect.height)
       setFrame({ left: rect.left, top: rect.top, width: rect.width, height: rect.height });
   }, []);
-  useEffect(() => {
-    measure();
-    const element = frameRef.current;
-    if (!element) return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    window.addEventListener("resize", measure);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, [measure, image]);
+  useResizeObserver(frameRef, measure, [image], { immediate: true });
+  useEventListener(window, "resize", measure);
   const placeable = canAdd && !disabled;
   return (
     <div ref={canvasRef} className="feedback-canvas" data-feedback-ui>

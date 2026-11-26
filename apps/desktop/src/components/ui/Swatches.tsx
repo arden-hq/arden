@@ -22,7 +22,7 @@ export function Swatches<T extends string>({
   readonly onChange: (value: T) => void;
   readonly size?: "standard" | "compact";
   readonly appearance?: "plain" | "outlined";
-}) {
+}): React.JSX.Element {
   const byValue = new Map(options.map((option) => [option.value as string, option.value]));
   return (
     <div

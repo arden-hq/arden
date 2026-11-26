@@ -6,7 +6,7 @@ const { isRecord } = require("./unknown.cjs");
  *  @typedef {{ type: "pointer", tabRef: string, profileRef: string, origin: string, screenshotRef: string } &
  * ({ action: "click", point: Point } | { action: "drag", from: Point, to: Point })} PointerOperation
  */
-/** @typedef {import("./browser-manager.cjs").BrowserTab} BrowserTab */
+/** @typedef {import("./browser-tab.cjs").BrowserTab} BrowserTab */
 
 /** @param {unknown} input @returns {Point} */
 function point(input) {

@@ -1,5 +1,5 @@
 import { ICON } from "@/lib/theme/icons";
-import { StrictMode, useEffect, useState } from "react";
+import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/geist";
 import "@/styles.css";
@@ -9,6 +9,7 @@ import { loadPrefs } from "@/stores/prefs";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import { RunDotLoader } from "@/components/ui/RunDotLoader";
 import { withCssVars } from "@/lib/dom/cssVars";
+import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
 
 installBoardMotion(loadPrefs().reduceMotion);
 
@@ -124,11 +125,10 @@ function beatAt(at: number): Beat {
 
 function useRunClock(): number {
   const [at, setAt] = useState(0);
-  useEffect(() => {
-    const begin = performance.now();
-    const id = setInterval(() => setAt(((performance.now() - begin) / 1000) % LOOP_S), 100);
-    return () => clearInterval(id);
-  }, []);
+  const [begin] = useState(() => performance.now());
+  useVisibilityPoll(() => setAt(((performance.now() - begin) / 1000) % LOOP_S), 100, {
+    runNow: false
+  });
   return at;
 }
 

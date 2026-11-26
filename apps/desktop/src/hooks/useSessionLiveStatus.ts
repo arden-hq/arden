@@ -4,7 +4,12 @@ import { useRunProgress } from "@/hooks/useRunProgress";
 import { useHeldLiveReadout } from "@/hooks/useHeldLiveReadout";
 import { conversationActivity } from "@/domain/run/conversationActivity";
 import { agentsWorkingFor, selectAgentActivityRows } from "@/stores/background-agent-domain";
-import { foregroundRunControl, primaryRunActivity } from "@/domain/run/liveStatus";
+import {
+  foregroundRunControl,
+  NO_CONTROL_SIGNALS,
+  primaryRunActivity,
+  type LiveFacts
+} from "@/domain/run/liveStatus";
 
 export function useSessionLiveStatus({
   sessionId,
@@ -15,7 +20,7 @@ export function useSessionLiveStatus({
 }: {
   readonly sessionId: string | null;
   readonly runId: string | null;
-  readonly live?: Omit<Parameters<typeof primaryRunActivity>[0], "purpose">;
+  readonly live?: LiveFacts;
   readonly observeProgress?: boolean;
   /** True while a person is looking at this run: its progress is checked every second. */
   readonly watch?: boolean;
@@ -70,6 +75,7 @@ export function useSessionLiveStatus({
     watch
   });
   const inferredControl = foregroundRunControl({
+    ...NO_CONTROL_SIGNALS,
     approvalPending,
     connectionLabel: connectionLabel ?? null,
     stopping: stopping || childStatus === "cancel_requested"
@@ -90,7 +96,7 @@ export function useSessionLiveStatus({
     { watch }
   );
   const activity = primaryRunActivity({
-    ...(live ?? { reading, work: "model" }),
+    ...(live ?? { reading, work: "model", call: null, thinking: false, answering: false }),
     control: selectedControl,
     purpose: delegatedProgress.purpose ?? current.purpose,
     remainingWork: current.remainingWork,

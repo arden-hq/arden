@@ -68,7 +68,6 @@ const workingIds = memoizedIdSet(
   (active: ReadonlySet<string>, agents: State["backgroundAgents"]["rows"]) => {
     const ids = new Set(active);
     for (const agent of Object.values(agents)) {
-      if (agent.childSessionId === undefined) continue;
       if (isActiveAgentStatus(agent.status)) ids.add(agent.childSessionId);
       else ids.delete(agent.childSessionId);
     }

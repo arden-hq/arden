@@ -22,7 +22,7 @@ import { contactSub } from "@/domain/vault/vaultContacts";
 import { SettingsDataRow, SettingsError, SettingsSkeleton } from "./SettingsPage";
 
 /** Settings → Vault: what Arden keeps for you. Passwords, keys, cards and contact details. */
-export function VaultTab() {
+export function VaultTab(): React.JSX.Element {
   return (
     <>
       <PasswordsSection />

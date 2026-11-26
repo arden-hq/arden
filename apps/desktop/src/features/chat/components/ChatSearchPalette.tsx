@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useAfterFrames } from "@/lib/react/useFrames";
+import { useRef, useState } from "react";
+import { useTimeout } from "@/lib/react/useTimeout";
 import type { ChatSearchChat, ChatSearchResponse } from "@arden-hq/protocol/sessions";
 import { chatName } from "@arden-hq/protocol/views";
 import { searchChatsApi } from "@/api/sessions";
@@ -23,7 +25,7 @@ type Searched =
 
 /** Find across all chats: one row per chat (name, newest matching message, date),
  * chats whose name matches first. Opening a row lands on that message with find open. */
-export function ChatSearchPalette() {
+export function ChatSearchPalette(): React.JSX.Element {
   const opened = useViewStore((state) => state.chatSearch);
   const openChatSearch = useViewStore((state) => state.openChatSearch);
   const close = useViewStore((state) => state.closeChatSearch);
@@ -59,26 +61,20 @@ function ChatSearchBody({
   // The last results stay up while the next search runs, so rows never blink out.
   const response = ready && searched?.kind === "found" ? searched.response : undefined;
 
-  useEffect(() => {
-    requestAnimationFrame(() => inputRef.current?.select());
-  }, []);
+  useAfterFrames(() => inputRef.current?.select(), 1);
 
-  useEffect(() => {
-    if (!ready) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void searchChatsApi(trimmed, controller.signal)
+  useTimeout(
+    (signal) => {
+      void searchChatsApi(trimmed, signal)
         .then((found): Searched => ({ kind: "found", query: trimmed, response: found }))
         .catch((): Searched => ({ kind: "failed", query: trimmed }))
         .then((next) => {
-          if (!controller.signal.aborted) setSearched(next);
+          if (!signal.aborted) setSearched(next);
         });
-    }, SEARCH_DEBOUNCE_MS);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [ready, trimmed]);
+    },
+    ready ? SEARCH_DEBOUNCE_MS : null,
+    { restartOn: [trimmed] }
+  );
 
   const openChat = (chat: ChatSearchChat) => {
     onClose();

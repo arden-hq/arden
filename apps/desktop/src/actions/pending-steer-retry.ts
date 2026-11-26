@@ -1,4 +1,5 @@
 import { ladderDelayMs } from "@arden-hq/std/retry";
+import { after } from "@/lib/dom/schedule";
 
 export interface PendingSteerIdentity {
   sessionId: string;
@@ -20,10 +21,7 @@ const DEFAULT_RETRY_DELAYS_MS = [10_000, 30_000, 60_000] as const;
 
 const systemClock: PendingSteerRetryClock = {
   now: Date.now,
-  schedule: (callback, delayMs) => {
-    const timer = globalThis.setTimeout(callback, delayMs);
-    return () => globalThis.clearTimeout(timer);
-  }
+  schedule: (callback, delayMs) => after(delayMs, callback)
 };
 
 export function createPendingSteerRetryScheduler(options: {

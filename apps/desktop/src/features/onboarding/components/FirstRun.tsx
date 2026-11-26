@@ -1,11 +1,12 @@
 import { ICON } from "@/lib/theme/icons";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { FirstRunColumn, FirstRunPage } from "@/components/layout/OnboardingLayout";
 import "@/features/onboarding/onboarding.css";
 import { AiBrain01, Monitor, ShieldCheck } from "@/components/icons";
 import { codexBridge, linksBridge } from "@/lib/desktop/bridge";
 import { useStore } from "@/stores";
-import type { OnboardingStep } from "@/stores/types";
+import type { OnboardingStep } from "@/stores/pref-types";
 import { ChatGptStep } from "@/features/onboarding/components/ChatGptStep";
 import { ModelsStep } from "@/features/onboarding/components/ModelsStep";
 import { PrimaryAction } from "@/features/onboarding/components/FirstRunParts";
@@ -14,7 +15,7 @@ type FirstRunStep = Exclude<OnboardingStep, "kickoff" | "done">;
 
 const PRIVACY_POLICY_URL = "https://fromarden.com/privacy";
 
-export function FirstRun({ step }: { readonly step: FirstRunStep }) {
+export function FirstRun({ step }: { readonly step: FirstRunStep }): React.JSX.Element {
   const known = useExistingInstallCheck(step);
   return (
     <div className="first-run scroll-frame">
@@ -94,22 +95,21 @@ function Fact({ icon, children }: { readonly icon: ReactNode; readonly children:
 function useExistingInstallCheck(step: FirstRunStep): boolean {
   const setPref = useStore((s) => s.setPref);
   const [known, setKnown] = useState(step !== "privacy");
-  useEffect(() => {
-    if (step !== "privacy") return;
-    let disposed = false;
-    void codexBridge()
-      .status()
-      .then((status) => {
-        if (disposed) return;
-        if (status.state === "connected") setPref("onboarding", "done");
-        else setKnown(true);
-      })
-      .catch(() => {
-        if (!disposed) setKnown(true);
-      });
-    return () => {
-      disposed = true;
-    };
-  }, [step, setPref]);
+  useAsyncWork(
+    (signal) => {
+      if (step !== "privacy") return;
+      return codexBridge()
+        .status()
+        .then((status) => {
+          if (signal.aborted) return;
+          if (status.state === "connected") setPref("onboarding", "done");
+          else setKnown(true);
+        })
+        .catch(() => {
+          if (!signal.aborted) setKnown(true);
+        });
+    },
+    [step, setPref]
+  );
   return known;
 }

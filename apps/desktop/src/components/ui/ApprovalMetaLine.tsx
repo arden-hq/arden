@@ -4,7 +4,7 @@ export function ApprovalMetaLine({
 }: {
   where?: string | undefined;
   what?: string | undefined;
-}) {
+}): React.JSX.Element | null {
   if (!where && !what) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted">

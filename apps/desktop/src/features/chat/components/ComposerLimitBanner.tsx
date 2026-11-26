@@ -30,7 +30,7 @@ export function ComposerLimitBanner({
 }: {
   state: Exclude<ChatLimitState, { kind: "clear" }>;
   now: number;
-}) {
+}): React.JSX.Element | null {
   if (state.kind === "using_credits") return null;
   return (
     <ComposerRailItem

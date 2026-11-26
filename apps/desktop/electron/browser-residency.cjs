@@ -46,7 +46,7 @@ function tabsToUnload(tabs, now, limits = RESIDENCY_LIMITS) {
  * @typedef {{ url: string, title: string, entries: import("electron").NavigationEntry[], index: number }} SleepingPage
  */
 
-/** @typedef {import("./browser-manager.cjs").BrowserTab} BrowserTab */
+/** @typedef {import("./browser-tab.cjs").BrowserTab} BrowserTab */
 
 /**
  * @param {readonly BrowserTab[]} tabs @param {BrowserTab | null} shown

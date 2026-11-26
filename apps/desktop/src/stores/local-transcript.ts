@@ -1,16 +1,18 @@
-import { UI_ROLE } from "@/stores/types";
-import type { ActivityItemPatch, UiMessage } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
+import type { ActivityItemPatch } from "@/stores/activity-types";
+import type { UiMessage } from "@/stores/message-types";
 import { withMergedActivityItem } from "@/stores/transcript-rows";
 import { activityItemsOf } from "@/stores/activity-item";
+import { turnMeta } from "@/stores/turn-meta";
 
 export interface LocalTranscript {
   readonly rows: ReadonlyMap<string, UiMessage>;
   readonly order: readonly string[];
   readonly itemPatches: ReadonlyMap<string, ActivityItemPatch>;
   readonly openedTurns: ReadonlyMap<string, { readonly runId: string; readonly startedAt: number }>;
-  readonly hiddenAfter: string | undefined;
+  readonly hiddenAfter: string | null;
   readonly hiddenIds: ReadonlySet<string>;
-  readonly replacementId: string | undefined;
+  readonly replacementId: string | null;
 }
 
 export function emptyLocalTranscript(): LocalTranscript {
@@ -19,9 +21,9 @@ export function emptyLocalTranscript(): LocalTranscript {
     order: [],
     itemPatches: new Map(),
     openedTurns: new Map(),
-    hiddenAfter: undefined,
+    hiddenAfter: null,
     hiddenIds: new Set(),
-    replacementId: undefined
+    replacementId: null
   };
 }
 
@@ -69,8 +71,8 @@ export function withoutLocalRow(local: LocalTranscript, id: string): LocalTransc
 }
 
 export function withoutEditFence(local: LocalTranscript): LocalTranscript {
-  if (local.hiddenAfter === undefined && local.replacementId === undefined) return local;
-  return { ...local, hiddenAfter: undefined, hiddenIds: new Set(), replacementId: undefined };
+  if (local.hiddenAfter === null && local.replacementId === null) return local;
+  return { ...local, hiddenAfter: null, hiddenIds: new Set(), replacementId: null };
 }
 
 export function overlayLocalRows(
@@ -80,11 +82,11 @@ export function overlayLocalRows(
   {
     previousOrder,
     activeRunId,
-    historyComplete = false
+    historyComplete
   }: {
     previousOrder: readonly string[];
     activeRunId: string | null;
-    historyComplete?: boolean;
+    historyComplete: boolean;
   }
 ): {
   readonly local: LocalTranscript;
@@ -95,9 +97,8 @@ export function overlayLocalRows(
     const row = canonical.get(id);
     return row !== undefined && !(row.role === UI_ROLE.user && row.turnShell === true);
   };
-  const replacementAccepted =
-    local.replacementId !== undefined && confirmsMessage(local.replacementId);
-  const hiddenAt = local.hiddenAfter === undefined ? -1 : order.indexOf(local.hiddenAfter);
+  const replacementAccepted = local.replacementId !== null && confirmsMessage(local.replacementId);
+  const hiddenAt = local.hiddenAfter === null ? -1 : order.indexOf(local.hiddenAfter);
   const fenceResolved = replacementAccepted || (historyComplete && hiddenAt < 0);
   const canonicalOrder = fenceResolved ? order : fencedCanonicalOrder(local, order);
   const rows = new Map<string, UiMessage>();
@@ -178,9 +179,9 @@ export function overlayLocalRows(
       order: nextLocalOrder,
       itemPatches,
       openedTurns,
-      hiddenAfter: fenceResolved ? undefined : local.hiddenAfter,
+      hiddenAfter: fenceResolved ? null : local.hiddenAfter,
       hiddenIds: fenceResolved ? new Set() : local.hiddenIds,
-      replacementId: fenceResolved ? undefined : local.replacementId
+      replacementId: fenceResolved ? null : local.replacementId
     },
     rows,
     order: visibleOrder.filter((id) => rows.has(id))
@@ -207,8 +208,7 @@ export function applyOpenedTurns(
     rows.set(id, {
       ...row,
       turn: {
-        ...turn,
-        startedAt: turn?.startedAt ?? opened.startedAt,
+        ...(turn ?? turnMeta({ startedAt: opened.startedAt, endedAt: null, durationMs: null })),
         endedAt: null,
         durationMs: null
       }
@@ -220,7 +220,7 @@ export function applyOpenedTurns(
 
 export function fencedCanonicalOrder(local: LocalTranscript, order: readonly string[]): string[] {
   const anchor = local.hiddenAfter;
-  if (anchor === undefined) return [...order];
+  if (anchor === null) return [...order];
   const at = order.indexOf(anchor);
   const visible = at < 0 ? order : order.slice(0, at);
   return visible.filter((id) => !local.hiddenIds.has(id));

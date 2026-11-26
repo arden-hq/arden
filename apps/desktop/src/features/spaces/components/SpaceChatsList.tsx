@@ -27,7 +27,7 @@ export function SpaceChatsList({
   detail: SpaceDetail;
   mutable: boolean;
   onClose: () => void;
-}) {
+}): React.JSX.Element {
   const workingIds = useStore(selectWorkingChatIds);
   const unreadIds = useStore(selectUnreadSessionIds);
   const sessionRows = useStore((state) => state.sessions);

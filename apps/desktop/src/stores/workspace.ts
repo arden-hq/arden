@@ -1,4 +1,5 @@
-import type { SettingsTabId, State } from "@/stores/types";
+import type { SettingsTabId } from "@/stores/pref-types";
+import type { State } from "@/stores/types";
 
 interface AutomationTarget {
   readonly id: string;

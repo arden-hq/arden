@@ -20,7 +20,7 @@ type AskAutomationMenuProps = { disabled: boolean } & (
   | { scope: "single"; automationRef: string; name: string }
 );
 
-export function AskAutomationMenu(props: AskAutomationMenuProps) {
+export function AskAutomationMenu(props: AskAutomationMenuProps): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
 

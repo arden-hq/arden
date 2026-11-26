@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useMirror } from "@/lib/react/useMirror";
 import { useLatest } from "@/lib/react/useLatest";
 
 export function useListNav(
@@ -16,9 +17,13 @@ export function useListNav(
   const last = Math.max(0, length - 1);
   const index = Math.min(Math.max(rawIndex, 0), last);
 
-  useEffect(() => {
-    if (rawIndex !== index) setIndex(index);
-  }, [rawIndex, index, setIndex]);
+  useMirror(
+    index,
+    (clamped) => {
+      if (rawIndex !== clamped) setIndex(clamped);
+    },
+    { restartOn: [rawIndex, setIndex] }
+  );
 
   const enterRef = useLatest(onEnter);
 

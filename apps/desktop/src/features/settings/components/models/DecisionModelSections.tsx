@@ -52,7 +52,7 @@ export function DecisionModelSections({
   runDecision: Run<DecisionStatus>;
   runLocal: Run<LocalModelsStatus>;
   onEndpointSaved: (endpoint: ModelEndpoint) => void;
-}) {
+}): React.JSX.Element {
   const [opened, setForm] = useState<EndpointForm | undefined>(undefined);
   const form = opened ?? (endpoint === null ? openForm("decision", null) : undefined);
   const { source, backend } = decision;

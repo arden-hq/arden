@@ -44,7 +44,7 @@ export function ProposalRow({
   state: "offered" | "starting";
   mutable: boolean;
   onStart: (spaceId: string | undefined) => void;
-}) {
+}): React.JSX.Element {
   const [picked, setPicked] = useState<string | undefined>(undefined);
   const usable = useUsableSpaces();
   const conflict = useProposalStore((s) => s.conflicts.get(proposal.proposal_id));
@@ -169,7 +169,7 @@ export function RetirementEvidence({
   evidence
 }: {
   evidence: ReadonlyArray<TaskProposalRetirementEvidence>;
-}) {
+}): React.JSX.Element[] {
   return evidence.map((record, index) => (
     <span key={index}>
       {index > 0 && ", "}

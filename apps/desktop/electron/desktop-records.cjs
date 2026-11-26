@@ -16,7 +16,7 @@ const MAX_VERSION_CHARS = 64;
 
 /**
  * @param {Pick<import("electron").App, "isPackaged" | "getPath">} app
- * @param {typeof import("./server-supervisor.cjs").resolveDesktopDataRoot} resolveDataRoot
+ * @param {typeof import("./server-supervisor-config.cjs").resolveDesktopDataRoot} resolveDataRoot
  */
 function desktopLogsDir(app, resolveDataRoot) {
   try {

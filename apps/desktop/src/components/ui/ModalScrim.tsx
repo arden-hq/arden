@@ -8,7 +8,7 @@ import {
 import { EASE_OUT, MOTION } from "@/lib/motion/tokens";
 import { useClientRender } from "@/hooks/useClientRender";
 
-export function ModalScrim() {
+export function ModalScrim(): React.ReactPortal | null {
   const open = useSharedScrimOpen();
   const tone = useSharedScrimTone();
   const reducedMotion = useReducedMotionConfig() ?? false;

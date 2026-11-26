@@ -1,6 +1,7 @@
 import { DECISION_WORD } from "@arden-hq/protocol/permissions";
 import { activityItemStatus, agentTaskStatus } from "@/domain/activity/agent";
 import type { ActivityItem } from "@/stores";
+import { parseCallArgs } from "@arden-hq/protocol/views";
 import { toolDisplay } from "@/domain/tool-display";
 
 export function activityOutcomeState(
@@ -36,11 +37,6 @@ export function activityOutcomeState(
 }
 
 function isBlockedReport(item: ActivityItem): boolean {
-  if (toolDisplay(item.kind).row !== "report" || item.args === undefined) return false;
-  try {
-    const args: unknown = JSON.parse(item.args);
-    return typeof args === "object" && args !== null && "event" in args && args.event === "blocked";
-  } catch {
-    return false;
-  }
+  if (toolDisplay(item.kind).row !== "report" || item.args === null) return false;
+  return parseCallArgs(item.args ?? undefined)?.event === "blocked";
 }

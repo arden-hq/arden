@@ -11,7 +11,7 @@ export function RunContextDisclosure({
   skills: ReadonlyArray<string>;
   sources: ReadonlyArray<RunLocalInstructionSource>;
   className?: string;
-}) {
+}): React.JSX.Element | null {
   if (skills.length === 0 && sources.length === 0) return null;
   const [firstSource] = sources;
   const summary = [

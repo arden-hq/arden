@@ -1,8 +1,11 @@
+import { after } from "@/lib/dom/schedule";
 import { useMutationState } from "@/hooks/useMutationState";
 import { CodeWell } from "@/components/ui/CodeWell";
 import { Section } from "@/components/layout/Layout";
 import { PanelRow, PanelRows } from "@/components/ui/PanelRows";
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useImperativeHandle, useRef, useState } from "react";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { useMirror } from "@/lib/react/useMirror";
 import { Skeleton } from "@/components/ui/Skeleton";
 import {
   WORK_ATTACHMENT_MAX_BYTES,
@@ -67,7 +70,7 @@ export const TaskEvidence = forwardRef<
         anchor.href = url;
         anchor.download = attachment.name;
         anchor.click();
-        window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+        after(30_000, () => URL.revokeObjectURL(url));
       },
       (error) =>
         `Couldn’t download the file. ${reportActionFailure("download Task file", error, {
@@ -92,9 +95,9 @@ export const TaskEvidence = forwardRef<
   const asked = useTaskStore((state) => (state.peekId === task.item_id ? state.peekFile : null));
   const askedFile = attachments.find((attachment) => attachment.attachment_id === asked);
   if (askedFile && attachmentTextFormat(askedFile) && reading !== askedFile) read(askedFile);
-  useEffect(() => {
-    if (askedFile !== undefined) clearTaskPeekFile();
-  }, [askedFile]);
+  useMirror(askedFile, (file) => {
+    if (file !== undefined) clearTaskPeekFile();
+  });
   return (
     <>
       {attachments.length > 0 && (
@@ -264,27 +267,25 @@ function AttachmentPreview({
   const [attempt, setAttempt] = useState(0);
   const request = `${attachment.attachment_id}#${attempt}`;
   const state: PreviewState = settled?.request === request ? settled : LOADING_PREVIEW;
-  useEffect(() => {
-    let current = true;
-    void fetchBinary(workRoutes.attachment(attachment.attachment_id))
-      .then(async (blob) => {
-        if (!current) return;
-        const content = await blob.slice(0, PREVIEW_MAX_BYTES).text();
-        if (current)
-          setSettled({
-            request,
-            status: "ready",
-            content,
-            truncated: blob.size > PREVIEW_MAX_BYTES
-          });
-      })
-      .catch(() => {
-        if (current) setSettled({ request, status: "error" });
-      });
-    return () => {
-      current = false;
-    };
-  }, [attachment.attachment_id, request]);
+  useAsyncWork(
+    (signal) =>
+      fetchBinary(workRoutes.attachment(attachment.attachment_id))
+        .then(async (blob) => {
+          if (signal.aborted) return;
+          const content = await blob.slice(0, PREVIEW_MAX_BYTES).text();
+          if (!signal.aborted)
+            setSettled({
+              request,
+              status: "ready",
+              content,
+              truncated: blob.size > PREVIEW_MAX_BYTES
+            });
+        })
+        .catch(() => {
+          if (!signal.aborted) setSettled({ request, status: "error" });
+        }),
+    [attachment.attachment_id, request]
+  );
 
   if (state.status === "loading") return <Skeleton height="6rem" />;
   if (state.status === "error")

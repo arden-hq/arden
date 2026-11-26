@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { getPageHistory, getPageLinks } from "@/api/memoryArtifacts";
+import { useCallback, useRef, useState } from "react";
+import { getPageHistory } from "@/api/memoryPageEdits";
+import { getPageLinks } from "@/api/memoryPageLinks";
 import {
   loadMemoryInspectorPane,
   type MemoryInspectorPane,
@@ -11,9 +12,11 @@ import type {
   PageLinks
 } from "@/features/memory/lib/notebookTypes";
 import { useLatest } from "@/lib/react/useLatest";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { useRetainedWhile } from "@/hooks/useRetainedWhile";
 import { readStored, writeStored } from "@/lib/data/storage";
 import { userErrorText } from "@/lib/format/userErrorText";
+import { useOnMount } from "@/lib/react/useOnMount";
 
 const INSPECTOR_OPEN_KEY = "arden.desktop.memory.inspectorOpen";
 
@@ -38,12 +41,30 @@ interface UseMemoryInspectorOptions {
   contentRefreshKey: number;
 }
 
+export type UseMemoryInspectorResult = {
+  open: boolean;
+  pane: MemoryInspectorPane;
+  detail: MemoryArtifactDetail | null;
+  detailIsCurrent: boolean;
+  links: PageLinks | null;
+  history: PageEditHistory | null;
+  linksLoading: boolean;
+  historyLoading: boolean;
+  linkError: string | null;
+  historyError: string | null;
+  setVisible: (visible: boolean) => void;
+  openPane: (nextPane: MemoryInspectorPane) => void;
+  retryLinks: () => void;
+  beginExternalRefresh: () => void;
+  acceptExternalRefresh: (path: string, history: PageEditHistory, links: PageLinks) => void;
+};
+
 export function useMemoryInspector({
   selectedPath,
   activeDetail,
   visibleDetail,
   contentRefreshKey
-}: UseMemoryInspectorOptions) {
+}: UseMemoryInspectorOptions): UseMemoryInspectorResult {
   const [open, setOpen] = useState(loadInspectorOpen);
   const [pane, setPane] = useState<MemoryInspectorPane>(loadMemoryInspectorPane);
   const [linksSettled, setLinksSettled] = useState<Settled<PageLinks> | null>(null);
@@ -73,13 +94,10 @@ export function useMemoryInspector({
     setLinksRefreshKey((key) => key + 1);
   }, []);
 
-  useEffect(
-    () => () => {
-      linksRequestId.current += 1;
-      historyRequestId.current += 1;
-    },
-    []
-  );
+  useOnMount(() => () => {
+    linksRequestId.current += 1;
+    historyRequestId.current += 1;
+  });
 
   const shouldLoadLinks =
     open || (activeDetail?.path === selectedPath && activeDetail.content.includes("[["));
@@ -93,37 +111,39 @@ export function useMemoryInspector({
   const history = historySettled?.request === historyRequest ? historySettled : null;
   const currentRequests = useLatest({ links: linksRequest, history: historyRequest });
 
-  useEffect(() => {
-    if (!selectedPath || !shouldLoadLinks) return;
-    const controller = new AbortController();
-    const requestId = ++linksRequestId.current;
-    const settle = (value: PageLinks | null, error: string | null) => {
-      if (!controller.signal.aborted && linksRequestId.current === requestId)
-        setLinksSettled({ request: linksRequest, value, error });
-    };
-    getPageLinks({ path: selectedPath, limit: 100, offset: 0 }, { signal: controller.signal })
-      .then((links) => settle(links, null))
-      .catch((reason) => settle(null, userErrorText(reason)));
-    return () => controller.abort();
-  }, [contentRefreshKey, linksRefreshKey, selectedPath, shouldLoadLinks, linksRequest]);
+  useAsyncWork(
+    (signal) => {
+      if (!selectedPath || !shouldLoadLinks) return;
+      const requestId = ++linksRequestId.current;
+      const settle = (value: PageLinks | null, error: string | null) => {
+        if (!signal.aborted && linksRequestId.current === requestId)
+          setLinksSettled({ request: linksRequest, value, error });
+      };
+      return getPageLinks({ path: selectedPath, limit: 100, offset: 0 }, { signal })
+        .then((links) => settle(links, null))
+        .catch((reason) => settle(null, userErrorText(reason)));
+    },
+    [linksRequest]
+  );
 
-  useEffect(() => {
-    if (!selectedPath || !open || pane !== "activity") return;
-    const controller = new AbortController();
-    const requestId = ++historyRequestId.current;
-    const settle = (value: PageEditHistory | null, error: string | null) => {
-      if (!controller.signal.aborted && historyRequestId.current === requestId)
-        setHistorySettled({
-          request: historyRequest,
-          value: value === null ? null : { path: selectedPath, history: value },
-          error
-        });
-    };
-    getPageHistory({ path: selectedPath, limit: 100 }, { signal: controller.signal })
-      .then((history) => settle(history, null))
-      .catch((reason) => settle(null, userErrorText(reason)));
-    return () => controller.abort();
-  }, [contentRefreshKey, open, pane, selectedPath, historyRequest]);
+  useAsyncWork(
+    (signal) => {
+      if (!selectedPath || !open || pane !== "activity") return;
+      const requestId = ++historyRequestId.current;
+      const settle = (value: PageEditHistory | null, error: string | null) => {
+        if (!signal.aborted && historyRequestId.current === requestId)
+          setHistorySettled({
+            request: historyRequest,
+            value: value === null ? null : { path: selectedPath, history: value },
+            error
+          });
+      };
+      return getPageHistory({ path: selectedPath, limit: 100 }, { signal })
+        .then((history) => settle(history, null))
+        .catch((reason) => settle(null, userErrorText(reason)));
+    },
+    [historyRequest]
+  );
 
   const retainedDetail = useRetainedWhile(Boolean(visibleDetail), visibleDetail);
   const detail = visibleDetail ?? (selectedPath ? (retainedDetail ?? null) : null);

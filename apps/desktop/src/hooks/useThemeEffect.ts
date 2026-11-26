@@ -1,50 +1,32 @@
-import { useEffect } from "react";
-import { useStore, type ThemeChoice } from "@/stores";
+import { afterFrames, type Cancel } from "@/lib/dom/schedule";
+import { useMirror } from "@/lib/react/useMirror";
+import { useStore } from "@/stores";
+import { useIsDark } from "@/components/domain/ThemeToggle";
 import { applyAccentPalette } from "@/lib/theme/palettes";
 import { setRootSwitch } from "@/lib/dom/rootRules";
 
-const DARK_QUERY = "(prefers-color-scheme: dark)";
-
-function resolveDark(choice: ThemeChoice): boolean {
-  if (choice === "dark") return true;
-  if (choice === "light") return false;
-  return window.matchMedia(DARK_QUERY).matches;
-}
+let settleTheme: Cancel | undefined;
 
 function repaintWithoutTransitions(mutate: () => void): void {
   const root = document.documentElement;
   setRootSwitch("themeSwitching", "");
   mutate();
   void root.offsetHeight;
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      setRootSwitch("themeSwitching", undefined);
-    });
-  });
+  settleTheme?.();
+  settleTheme = afterFrames(2, () => setRootSwitch("themeSwitching", undefined));
 }
 
-function applyDarkMode(choice: ThemeChoice): void {
+function applyDarkMode(dark: boolean): void {
   const root = document.documentElement;
-  const dark = resolveDark(choice);
   repaintWithoutTransitions(() => {
     root.dataset.theme = dark ? "dark" : "light";
   });
 }
 
 export function useThemeEffect(): void {
-  const theme = useStore((s) => s.prefs.theme);
+  const dark = useIsDark();
   const accent = useStore((s) => s.prefs.accent);
 
-  useEffect(() => {
-    applyDarkMode(theme);
-    if (theme !== "system") return;
-    const mql = window.matchMedia(DARK_QUERY);
-    const onChange = () => applyDarkMode("system");
-    mql.addEventListener("change", onChange);
-    return () => mql.removeEventListener("change", onChange);
-  }, [theme]);
-
-  useEffect(() => {
-    repaintWithoutTransitions(() => applyAccentPalette(accent));
-  }, [accent]);
+  useMirror(dark, applyDarkMode);
+  useMirror(accent, (palette) => repaintWithoutTransitions(() => applyAccentPalette(palette)));
 }

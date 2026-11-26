@@ -17,7 +17,9 @@ export function drawnRowOrder(
   return quiet.size === 0 ? visibleOrder : visibleOrder.filter((id) => !quiet.has(id));
 }
 
-export function createSenderRunsSelector() {
+export function createSenderRunsSelector(): (
+  entries: readonly { readonly key: string }[]
+) => SenderRun[] {
   let previous: SenderRun[] = [];
   return (entries: readonly { readonly key: string }[]): SenderRun[] => {
     const byKey = new Map(previous.map((run) => [run.key, run]));

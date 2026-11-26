@@ -1,5 +1,5 @@
 import { NoticeSlot } from "@/components/layout/NoticeSlot";
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useRef } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { attempt } from "@arden-hq/std/attempt";
@@ -10,6 +10,12 @@ import { followTerminalTheme } from "@/features/chat/lib/terminalTheme";
 import "@xterm/xterm/css/xterm.css";
 import { useMutationState } from "@/hooks/useMutationState";
 import { InlineError } from "@/components/ui/InlineError";
+import { useResizeObserver } from "@/lib/react/observeLayout";
+import { usePollLoop } from "@/lib/react/usePollLoop";
+import { useFocusWhen } from "@/lib/react/useFocusWhen";
+import { useSubscription } from "@/lib/react/useSubscription";
+import { useLatest } from "@/lib/react/useLatest";
+import { useMirror } from "@/lib/react/useMirror";
 
 const OUTPUT_POLL_MS = 300;
 
@@ -27,15 +33,15 @@ export function ArdenTerminalSurface({
   onStop: () => void;
 }): React.JSX.Element {
   const host = useRef<HTMLDivElement>(null);
+  const fitting = useRef<FitAddon | undefined>(undefined);
   const instance = useRef<Terminal | undefined>(undefined);
   const cursor = useRef(0);
   const { error, fail: setError } = useMutationState();
   const running = terminal.state === "running";
   const typing = running && !working && terminal.tty;
   const { id } = terminal;
-  const canType = useEffectEvent(() => typing);
-  const onKeys = useEffectEvent((data: string) => {
-    if (!canType()) return;
+  const onKeys = useLatest((data: string) => {
+    if (!typing) return;
     recordTerminalInput(sessionId, terminal, data);
     void terminalInputApi(sessionId, id, data).then(
       (response) => {
@@ -46,7 +52,7 @@ export function ArdenTerminalSurface({
     );
   });
 
-  useEffect(() => {
+  useSubscription(() => {
     const element = host.current;
     if (!element) return;
     const term = new Terminal({
@@ -68,11 +74,8 @@ export function ArdenTerminalSurface({
         term.options.theme = theme;
       }
     });
-    const observer = new ResizeObserver(() => {
-      if (element.clientWidth && element.clientHeight) fit.fit();
-    });
-    observer.observe(element);
-    const input = term.onData((data) => onKeys(data));
+    fitting.current = fit;
+    const input = term.onData((data) => onKeys.current(data));
     term.attachCustomKeyEventHandler((event) => {
       if ((event.ctrlKey || event.metaKey) && event.code === "Backquote") return false;
       if (event.metaKey && (event.key === "c" || event.key === "v")) return false;
@@ -82,43 +85,42 @@ export function ArdenTerminalSurface({
     return () => {
       input.dispose();
       theme.dispose();
-      observer.disconnect();
+      fitting.current = undefined;
       term.dispose();
       instance.current = undefined;
     };
   }, [sessionId, id]);
+  useResizeObserver(host, () => {
+    const element = host.current;
+    if (element?.clientWidth && element.clientHeight) fitting.current?.fit();
+  }, [sessionId, id]);
 
-  useEffect(() => {
-    if (!active) return;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const pull = async () => {
+  usePollLoop(
+    (signal) => async () => {
       await attempt(() => terminalOutputApi(sessionId, id, cursor.current))
         .then((next) => {
-          if (stopped) return;
+          if (signal.aborted) return;
           if (next.start > cursor.current && cursor.current > 0)
             instance.current?.write("\r\n[earlier output dropped]\r\n");
           if (next.output.length > 0) instance.current?.write(next.output);
           cursor.current = next.cursor;
         })
         .catch((cause: unknown) => {
-          if (!stopped) setError(userErrorText(cause));
-        })
-        .finally(() => {
-          if (!stopped && running) timer = setTimeout(() => void pull(), OUTPUT_POLL_MS);
+          if (!signal.aborted) setError(userErrorText(cause));
         });
-    };
-    void pull();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [active, running, sessionId, id, setError]);
+      return running ? OUTPUT_POLL_MS : null;
+    },
+    { enabled: active, restartOn: [running, sessionId, id, setError] }
+  );
 
-  useEffect(() => {
-    if (instance.current) instance.current.options.disableStdin = !typing;
-    if (active && typing) instance.current?.focus();
-  }, [active, typing]);
+  useMirror(
+    typing,
+    (open) => {
+      if (instance.current) instance.current.options.disableStdin = !open;
+    },
+    { restartOn: [active] }
+  );
+  useFocusWhen(active && typing, () => instance.current?.focus());
 
   return (
     <div

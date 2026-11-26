@@ -13,7 +13,7 @@ import {
 
 export type ScrimTone = "default" | "media";
 
-interface OverlayEntry {
+export interface OverlayEntry {
   id: symbol;
   serial: number;
   element: HTMLElement;
@@ -63,23 +63,6 @@ function notePress(event: Event): void {
   pressedChain = openerChain(stack, event.target instanceof Node ? event.target : null);
 }
 
-export interface OverlayRect {
-  readonly left: number;
-  readonly top: number;
-  readonly right: number;
-  readonly bottom: number;
-}
-
-type OverlayArea = "window" | OverlayRect;
-
-interface Footprint {
-  measure: () => OverlayRect | undefined;
-}
-const footprints = new Set<Footprint>();
-const NO_AREAS: readonly OverlayArea[] = [];
-let areas = NO_AREAS;
-const areaListeners = new Set<() => void>();
-let frame = 0;
 const originalInert = new Map<HTMLElement, boolean>();
 const subscribers = new Set<() => void>();
 let listening = false;
@@ -95,7 +78,7 @@ function hasBlockingOverlayAbove(element: HTMLElement): boolean {
 
 export function useCoveredByOverlay(layer: RefObject<HTMLElement | null>): boolean {
   return useSyncExternalStore(
-    subscribe,
+    subscribeOverlays,
     () => layer.current !== null && hasBlockingOverlayAbove(layer.current),
     () => false
   );
@@ -144,146 +127,28 @@ export function overlayOwnsPress(target: EventTarget | null): boolean {
 }
 
 export function useHasAnyOverlay(): boolean {
-  return useSyncExternalStore(subscribe, hasAnyOverlay, () => false);
+  return useSyncExternalStore(subscribeOverlays, hasAnyOverlay, () => false);
 }
 
 function notifyOverlayChange(): void {
-  refreshAreas();
-  scheduleMeasure();
   for (const subscriber of subscribers) subscriber();
 }
 
-function intersects(a: OverlayRect, b: OverlayRect): boolean {
-  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-}
-
-function overlapsRect(layers: readonly OverlayArea[], rect: OverlayRect): boolean {
-  if (rect.right <= rect.left || rect.bottom <= rect.top) return false;
-  return layers.some((area) => area === "window" || intersects(area, rect));
-}
-
-function boundsOf(element: Element | null | undefined): OverlayRect | undefined {
-  if (!element?.isConnected) return undefined;
-  const { left, top, right, bottom } = element.getBoundingClientRect();
-  return right > left && bottom > top ? { left, top, right, bottom } : undefined;
-}
-
-function collectAreas(): readonly OverlayArea[] {
-  const found: OverlayArea[] = [];
-  for (const entry of stack) {
-    if (entry.blocksInput || entry.sharedScrim) {
-      found.push("window");
-      continue;
-    }
-    const rect = boundsOf(entry.element);
-    if (rect) found.push(rect);
-  }
-  for (const footprint of footprints) {
-    const rect = footprint.measure();
-    if (rect) found.push(rect);
-  }
-  return found;
-}
-
-function sameArea(a: OverlayArea, b: OverlayArea | ""): boolean {
-  if (a === "window" || b === "window" || b === "") return a === b;
-  return a.left === b.left && a.top === b.top && a.right === b.right && a.bottom === b.bottom;
-}
-
-function refreshAreas(): void {
-  const next = collectAreas();
-  const previous = areas;
-  if (
-    next.length === previous.length &&
-    next.every((area, i) => sameArea(area, previous[i] ?? ""))
-  ) {
-    return;
-  }
-  areas = next.length === 0 ? NO_AREAS : next;
-  for (const listener of areaListeners) listener();
-}
-
-function hasLayers(): boolean {
-  return stack.length > 0 || footprints.size > 0;
-}
-
-function scheduleMeasure(): void {
-  if (frame !== 0 || areaListeners.size === 0 || !hasLayers()) return;
-  if (typeof requestAnimationFrame === "undefined") return;
-  frame = requestAnimationFrame(() => {
-    frame = 0;
-    refreshAreas();
-    scheduleMeasure();
-  });
-}
-
-function subscribeAreas(listener: () => void): () => void {
-  areaListeners.add(listener);
-  refreshAreas();
-  scheduleMeasure();
-  return () => {
-    areaListeners.delete(listener);
-    if (areaListeners.size === 0 && frame !== 0) {
-      cancelAnimationFrame(frame);
-      frame = 0;
-    }
-  };
-}
-
-const subscribeNoAreas = (): (() => void) => () => {};
-const readNoAreas = () => NO_AREAS;
-const readAreas = () => areas;
-
-export function useOverlapsRect(rect: OverlayRect | null): boolean {
-  const current = useSyncExternalStore(
-    rect === null ? subscribeNoAreas : subscribeAreas,
-    rect === null ? readNoAreas : readAreas,
-    readNoAreas
-  );
-  return rect !== null && overlapsRect(current, rect);
-}
-
-export function useOverlayFootprint(
-  source: RefObject<HTMLElement | null> | (() => OverlayRect | undefined),
-  active: boolean
-): void {
-  const latest = useRef(source);
-  useLayoutEffect(() => {
-    latest.current = source;
-  });
-  useEffect(() => {
-    if (!active) return;
-    const footprint: Footprint = {
-      measure: () => {
-        const current = latest.current;
-        return typeof current === "function" ? current() : boundsOf(current.current);
-      }
-    };
-    footprints.add(footprint);
-    refreshAreas();
-    scheduleMeasure();
-    return () => {
-      footprints.delete(footprint);
-      refreshAreas();
-    };
-  }, [active]);
-}
-
-function subscribe(listener: () => void): () => void {
+export function subscribeOverlays(listener: () => void): () => void {
   subscribers.add(listener);
   return () => subscribers.delete(listener);
 }
 
 export function useHasBlockingOverlay(): boolean {
-  return useSyncExternalStore(subscribe, hasBlockingOverlay, () => false);
+  return useSyncExternalStore(subscribeOverlays, hasBlockingOverlay, () => false);
 }
 
 export function useSharedScrimOpen(): boolean {
-  return useSyncExternalStore(subscribe, hasSharedScrimOpen, () => false);
+  return useSyncExternalStore(subscribeOverlays, hasSharedScrimOpen, () => false);
 }
 
 export function useSharedScrimTone(): ScrimTone {
-  return useSyncExternalStore(subscribe, topSharedScrimTone, () => "default");
+  return useSyncExternalStore(subscribeOverlays, topSharedScrimTone, () => "default");
 }
 
 export function canDismissTopBlockingOverlay(): boolean {
@@ -421,7 +286,7 @@ export function useCloseWhenAnchorUnreachable(
       if (!isAnchorReachable(element)) onClose.current();
     };
     check();
-    const unsubscribe = subscribe(check);
+    const unsubscribe = subscribeOverlays(check);
     const mutations = new MutationObserver(check);
     mutations.observe(document.body, {
       subtree: true,
@@ -539,7 +404,7 @@ export function OverlayLayerScope({
 }: {
   readonly layer: LayerHandle;
   readonly children: ReactNode;
-}) {
+}): React.FunctionComponentElement<React.ProviderProps<LayerHandle | null>> {
   return createElement(OwnerLayer.Provider, { value: layer }, children);
 }
 
@@ -656,4 +521,12 @@ export function useDismissOnOutsidePress(
     window.addEventListener("pointerdown", onPress, true);
     return () => window.removeEventListener("pointerdown", onPress, true);
   }, [active, ref]);
+}
+
+export function overlayCount(): number {
+  return stack.length;
+}
+
+export function overlayEntries(): readonly OverlayEntry[] {
+  return stack;
 }

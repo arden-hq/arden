@@ -104,7 +104,7 @@ export function RedirectCard({
   toolCallId?: string;
   request: NavigationRequest;
   navigate?: typeof navigateToAppDestinationRef;
-}) {
+}): React.JSX.Element {
   const [picked, setState] = useState<CardState>({ phase: "offered" });
   const openedLive = useOpenedNavigationStore(
     (s) => toolCallId !== undefined && s.toolCallIds.has(toolCallId)

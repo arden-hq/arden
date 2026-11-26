@@ -1,3 +1,5 @@
+import { afterFrames } from "@/lib/dom/schedule";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 import { isMenuKey, menuAtPointer, menuAtRow } from "@/components/ui/rowMenu";
 import { RailPlaceHead, RailContent } from "@/components/layout/RailPlace";
 import {
@@ -7,18 +9,13 @@ import {
   RailNotes,
   RailNoteRow
 } from "@/components/layout/RailTree";
-import { markdownWords } from "@arden-hq/protocol/chat";
 import { createTabs } from "@/components/ui/Tabs";
 import type { MenuEntry } from "@/lib/menu/model";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { ROW_REACH } from "@/components/ui/ListRow";
-import { readStored, writeStored } from "@/lib/data/storage";
-import { setDragPayload } from "@/lib/dom/drag";
-import { entityHref } from "@/lib/navigation/entityReferences";
 import {
   useCallback,
   useDeferredValue,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -36,7 +33,6 @@ import { ListError, ListSkeleton } from "@/components/ui/ListColumn";
 import { ContextMenu, type ContextMenuPosition } from "@/components/ui/ContextMenu";
 import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores";
-import { stripCites } from "@/features/memory/lib/format";
 import { keptWikiPageRank } from "@/api/wiki";
 import type { MemoryArtifactSummary } from "@/features/memory/lib/notebookTypes";
 import {
@@ -55,88 +51,24 @@ import { RailRow } from "@/components/workspace/RailRow";
 import { RailList } from "@/components/layout/RailList";
 import { Section } from "@/components/layout/Layout";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import {
+  FOLDER_PAGE_CAP,
+  NOTEBOOK_COLLAPSED_KEY,
+  OPEN_FOLDERS_KEY,
+  SEARCH_RESULT_CAP,
+  ancestorsOf,
+  loadStringSet,
+  matchesSearch,
+  normalizeSearchText,
+  persistStringSet,
+  summaryLine
+} from "@/features/memory/lib/notebookRailModel";
+import { highlight, memoryDrag } from "@/features/memory/components/NotebookRailParts";
 
 const { Tabs } = createTabs<MemoryRailMode>();
 
-function memoryDrag(artifact: Pick<MemoryArtifactSummary, "path" | "title">) {
-  return {
-    draggable: true,
-    onDragStart: (event: React.DragEvent) => {
-      const label = displayTitle(artifact);
-      setDragPayload(
-        event.dataTransfer,
-        [{ kind: "ref", label, href: entityHref("memory", artifact.path) }],
-        label
-      );
-    }
-  };
-}
-
-const OPEN_FOLDERS_KEY = "arden.desktop.memory.files.open";
-const NOTEBOOK_COLLAPSED_KEY = "arden.desktop.memory.notebook.collapsed";
-const FOLDER_PAGE_CAP = 8;
-const SEARCH_RESULT_CAP = 30;
-
 interface FileContextMenuState extends ContextMenuPosition {
   artifact: MemoryArtifactSummary;
-}
-
-function loadStringSet(key: string): Set<string> {
-  const stored = readStored(key, (parsed) =>
-    Array.isArray(parsed)
-      ? parsed.filter((value): value is string => typeof value === "string")
-      : undefined
-  );
-  return new Set(stored);
-}
-
-function persistStringSet(key: string, value: Set<string>): void {
-  writeStored(key, [...value]);
-}
-
-function normalizeSearchText(value: string): string {
-  return value
-    .normalize("NFKD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLocaleLowerCase();
-}
-
-function matchesSearch(artifact: MemoryArtifactSummary, tokens: string[]): boolean {
-  const searchable = normalizeSearchText(`${displayTitle(artifact)} ${artifact.path}`);
-  return tokens.every((token) => searchable.includes(token));
-}
-
-function ancestorsOf(path: string): string[] {
-  return path
-    .split("/")
-    .slice(0, -1)
-    .map((_, index, parts) => `${parts.slice(0, index + 1).join("/")}/`);
-}
-
-function summaryLine(artifact: MemoryArtifactSummary): string {
-  return (
-    markdownWords(stripCites(artifact.snippet ?? artifact.summary ?? ""))
-      // The synthesizer's `(from chat)` tags render as chips in the page. Here
-      // they would eat a third of the two visible lines.
-      .replace(
-        /\s*\((?:from [a-z0-9_.:-]+(?: \+ [a-z0-9_.:-]+)*|inferred(?: \+ [a-z0-9_.:-]+)*)\)/g,
-        ""
-      )
-      .trim()
-  );
-}
-
-function highlight(title: string, word: string | undefined): ReactNode {
-  if (!word) return title;
-  const index = normalizeSearchText(title).indexOf(word);
-  if (index < 0) return title;
-  return (
-    <>
-      {title.slice(0, index)}
-      <b className="memory-search__hit">{title.slice(index, index + word.length)}</b>
-      {title.slice(index + word.length)}
-    </>
-  );
 }
 
 export function NotebookRail({
@@ -167,7 +99,7 @@ export function NotebookRail({
   onRetry: () => void;
   onRebuild: () => void;
   pageMenu: (artifact: MemoryArtifactSummary, open: () => void) => MenuEntry[];
-}) {
+}): React.JSX.Element {
   const [openFolders, setOpenFolders] = useState<Set<string>>(() =>
     loadStringSet(OPEN_FOLDERS_KEY)
   );
@@ -200,10 +132,9 @@ export function NotebookRail({
     [allNotes, searchTokens]
   );
 
-  useEffect(() => {
+  useAfterLayout(() => {
     if (!selectedPath) return;
     const ancestors = ancestorsOf(selectedPath);
-    // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- revealing the page opens its folders (and stores them), shows a long folder whole and schedules a scroll frame in one step
     setOpenFolders((current) => {
       if (ancestors.every((ancestor) => current.has(ancestor))) return current;
       const next = new Set([...current, ...ancestors]);
@@ -226,12 +157,11 @@ export function NotebookRail({
       siblings.findIndex((artifact) => artifact.path === selectedPath) >= FOLDER_PAGE_CAP;
     if (parent !== undefined && hidden)
       setShownWhole((current) => (current.has(parent) ? current : new Set([...current, parent])));
-    const frame = requestAnimationFrame(() => {
+    return afterFrames(1, () => {
       scrollerRef.current
         ?.querySelector<HTMLElement>(`[data-memory-entry="${CSS.escape(selectedPath)}"]`)
         ?.scrollIntoView({ block: "nearest" });
     });
-    return () => cancelAnimationFrame(frame);
   }, [allNotes, mode, selectedPath]);
 
   const toggleFolder = (path: string) => {
@@ -256,12 +186,12 @@ export function NotebookRail({
 
   const openSearch = () => {
     setSearchOpen(true);
-    requestAnimationFrame(() => searchInputRef.current?.focus());
+    afterFrames(1, () => searchInputRef.current?.focus());
   };
   const closeSearch = () => {
     setSearchOpen(false);
     setSearchQuery("");
-    requestAnimationFrame(() => searchButtonRef.current?.focus());
+    afterFrames(1, () => searchButtonRef.current?.focus());
   };
 
   const openFileContextMenu = useCallback(

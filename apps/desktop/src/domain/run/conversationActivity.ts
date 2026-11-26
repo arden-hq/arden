@@ -45,13 +45,19 @@ export function conversationActivity({
   readonly sessionId: string | null;
   readonly runId: string | null;
 }): {
-  readonly purpose: string | undefined;
+  readonly purpose: string | null;
   readonly remainingWork: boolean;
-  readonly delegatedRunId?: string | undefined;
+  readonly delegatedRunId: string | null;
   readonly delegated: ReturnType<typeof delegatedWorkState>;
 } {
   const own = sessionActivity(state, sessionId, runId);
-  if (sessionId === null) return { purpose: undefined, remainingWork: false, delegated: undefined };
+  if (sessionId === null)
+    return {
+      purpose: null,
+      delegatedRunId: null,
+      remainingWork: false,
+      delegated: undefined
+    };
   const rows = selectAgentActivityRows(state);
   const agents = agentsWorkingFor(rows, sessionId, "nearest");
   const active = agents.filter((agent) => agent.status === "running");
@@ -62,11 +68,11 @@ export function conversationActivity({
     ) ?? active.find((agent) => agent.activeRunId !== undefined);
   const childPurpose =
     child?.currentActivity?.run_id === child?.activeRunId
-      ? (child?.currentActivity?.purpose ?? undefined)
-      : undefined;
+      ? (child?.currentActivity?.purpose ?? null)
+      : null;
   return {
     purpose: own?.purpose ?? childPurpose,
-    ...(runId === null && child?.activeRunId ? { delegatedRunId: child.activeRunId } : {}),
+    delegatedRunId: runId === null && child?.activeRunId ? child.activeRunId : null,
     remainingWork: (own?.active_tool_call_ids?.length ?? 0) > 0 || agents.length > 0,
     delegated:
       (own?.active_tool_call_ids?.length ?? 0) > 0

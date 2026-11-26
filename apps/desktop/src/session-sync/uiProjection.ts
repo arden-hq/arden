@@ -1,5 +1,5 @@
 import { INTERACTION_SOURCE } from "@arden-hq/std/message-vocabulary";
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import { continuesArdenWork } from "@/domain/chat/chatGroups";
 import type { ServerEvent } from "@arden-hq/protocol";
 import {
@@ -12,19 +12,21 @@ import type {
   SessionDocumentContent,
   SessionDocumentSelection,
   SessionLivePart
-} from "@/session-sync/document";
+} from "@/session-sync/documentTypes";
 import { selectSessionDocument } from "@/session-sync/document";
-import type { SessionDocument } from "@/session-sync/stateMachine";
+import type { SessionDocument } from "@/session-sync/stateMachineTypes";
 import { projectBoundedHistoryItems } from "@/stores/history-response";
 import { endActivity, endTurn, turnErrorRow } from "@/stores/transcript-projection-helpers";
 import { createTranscriptTarget } from "@/stores/transcript-target";
+import { automationRow, userRow } from "@/stores/ui-message";
 import { applyTranscriptOutput } from "@/stores/transcript-output";
 import { createInitialTranscriptProjectionState } from "@/stores/transcript-projection-types";
-import type { UiMessage } from "@/stores/types";
+import type { UiMessage } from "@/stores/message-types";
 import type { TranscriptProjectionState } from "@/stores/transcript-projection-types";
 import { livePartEvents } from "@/session-sync/livePartEvents";
 import { answerRetryPlacement } from "@/session-sync/answerRetry";
 import { isSenderArrival } from "@arden-hq/protocol/views";
+import { turnMeta } from "@/stores/turn-meta";
 
 export interface SessionUiProjection {
   readonly selection: SessionDocumentSelection;
@@ -126,7 +128,7 @@ function buildSessionSelectionUi(
     .filter(
       (message) =>
         discarded.has(message.id) ||
-        (message.sourceMessageId !== undefined && discarded.has(message.sourceMessageId))
+        (message.sourceMessageId !== null && discarded.has(message.sourceMessageId))
     )
     .map((message) => message.id);
   draft.target.discardMessagesAndActivityItems(
@@ -193,7 +195,7 @@ function buildSessionSelectionUi(
       if (
         message.role === UI_ROLE.assistant &&
         (sentBack.has(message.id) ||
-          (message.sourceMessageId !== undefined && sentBack.has(message.sourceMessageId)))
+          (message.sourceMessageId !== null && sentBack.has(message.sourceMessageId)))
       ) {
         draft.target.mutateMessage(message.id, { beingFixed: true });
       }
@@ -239,8 +241,8 @@ function buildSessionSelectionUi(
 }
 
 /** Who sent the row that started a run, without its text. */
-function senderOfRun(interaction: Interaction | undefined): InteractionSender | undefined {
-  if (interaction === undefined) return undefined;
+function senderOfRun(interaction: Interaction | undefined): InteractionSender | null {
+  if (interaction === undefined) return null;
   const { content: _content, ...sender } = interaction;
   return sender;
 }
@@ -266,8 +268,7 @@ function applySemanticRowEvent(
           ? { continuesWork: true }
           : {}),
         turn: {
-          ...existing.turn,
-          startedAt: existing.turn?.startedAt ?? startedAt,
+          ...(existing.turn ?? turnMeta({ startedAt, endedAt: null, durationMs: null })),
           endedAt: null,
           durationMs: null
         }
@@ -278,19 +279,18 @@ function applySemanticRowEvent(
         event.agent_result === undefined &&
         sender?.kind === "message" &&
         sender.from.source === INTERACTION_SOURCE.agent;
-      const arrival = isSenderArrival(sender);
+      const arrival = isSenderArrival(sender ?? undefined);
       const opened = {
         id: event.turn_id,
         turnId: event.turn_id,
-        turn: { startedAt, endedAt: null, durationMs: null },
+        turn: turnMeta({ startedAt, endedAt: null, durationMs: null }),
         suppressEntryMotion: replay,
-        ...(sender === undefined || awaitingInput ? {} : { sender })
+        sender: awaitingInput ? null : sender
       };
       draft.target.appendMessage(
         event.automation_task_id
-          ? {
+          ? automationRow({
               ...opened,
-              role: UI_ROLE.automation,
               content: event.automation_prompt ?? "",
               automation: {
                 taskId: event.automation_task_id,
@@ -298,30 +298,25 @@ function applySemanticRowEvent(
                 prompt: event.automation_prompt ?? "",
                 contextMode: event.automation_context_mode ?? "continue"
               }
-            }
-          : {
+            })
+          : userRow({
               ...opened,
-              role: UI_ROLE.user,
-              ...(continuesArdenWork({
+              continuesWork: continuesArdenWork({
                 question_answer: event.question_answer,
                 agent_result: event.agent_result,
                 sender
-              })
-                ? { continuesWork: true }
-                : {}),
+              }),
               content: awaitingInput
                 ? ""
                 : (event.agent_result?.content ??
                   event.update?.line ??
                   (arrival ? (event.interaction?.content ?? "") : "")),
-              // The row that started the run is not loaded yet: this one stands in.
-              ...(awaitingInput ||
-              (event.agent_result === undefined && event.update === undefined && !arrival)
-                ? { turnShell: true }
-                : {}),
-              ...(event.agent_result === undefined ? {} : { agentResult: event.agent_result }),
-              ...(event.update === undefined ? {} : { update: event.update })
-            }
+              turnShell:
+                awaitingInput ||
+                (event.agent_result === undefined && event.update === undefined && !arrival),
+              agentResult: event.agent_result ?? null,
+              update: event.update ?? null
+            })
       );
     }
   }
@@ -330,7 +325,7 @@ function applySemanticRowEvent(
       const currentTurnId = draft.target.currentTurnId;
       draft.source({ turnId: event.turn_id, suppressEntryMotion: replay });
       draft.target.insertMessageBefore(
-        turnErrorRow(event.turn_id, { code: event.code, message: event.message }),
+        turnErrorRow(event.turn_id, { code: event.code ?? null, message: event.message }),
         draft.target.activeActivityId
       );
       draft.source({
@@ -342,9 +337,9 @@ function applySemanticRowEvent(
     return;
   }
   if (event.type === "RUN_ERROR") {
-    endActivity(draft.target, "Called", { interrupted: true });
+    endActivity(draft.target, "Called", true);
     draft.target.appendMessage(
-      turnErrorRow(event.turn_id, { code: event.code, message: event.message })
+      turnErrorRow(event.turn_id, { code: event.code ?? null, message: event.message })
     );
     endTurn(draft.target, { endedAt: event.timestamp ?? 0, turnId: event.turn_id });
   }

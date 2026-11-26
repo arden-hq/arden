@@ -15,7 +15,7 @@ export function Row({
   entry: CommandEntry;
   optionId?: string;
   onClick: () => void;
-}) {
+}): React.JSX.Element {
   const Icon = entry.icon;
   return (
     <Command.Item

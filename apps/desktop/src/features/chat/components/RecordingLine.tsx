@@ -1,45 +1,48 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { useReducedMotionConfig } from "motion/react";
 import { DictationLine } from "@/features/chat/lib/dictationLine";
 import { MOTION } from "@/lib/motion/tokens";
-import { startPresentedFrames, startVisiblePoll } from "@/lib/dom/visiblePoll";
+import { useLatest } from "@/lib/react/useLatest";
+import { usePresentedPaint } from "@/lib/react/useFrames";
 
 const BAR = 2;
 const PITCH = 4;
 const REACH = 0.6;
 const FADE_PX = 32;
 
-export function RecordingLine({ readLevel, busy }: { readLevel: () => number; busy: boolean }) {
+export function RecordingLine({
+  readLevel,
+  busy
+}: {
+  readLevel: () => number;
+  busy: boolean;
+}): React.JSX.Element {
   const canvas = useRef<HTMLCanvasElement>(null);
   const line = useRef(new DictationLine());
-  const isBusy = useRef(busy);
+  const isBusy = useLatest(busy);
   const reduced = useReducedMotionConfig() === true;
 
-  useEffect(() => {
-    isBusy.current = busy;
-  }, [busy]);
-
-  useEffect(() => {
-    const el = canvas.current;
-    if (!el) return;
-    let last = performance.now();
-    let busySince: number | undefined;
-    const paint = (now: number) => {
-      const dt = Math.min(50, now - last);
-      last = now;
-      busySince = isBusy.current ? (busySince ?? now) : undefined;
-      if (busySince === undefined) line.current.feed(readLevel(), dt);
-      draw(el, line.current, {
-        now,
-        busySince,
-        still: reduced
-      });
-    };
-    if (reduced) {
-      return startVisiblePoll({ run: () => paint(performance.now()), everyMs: 1_000 });
-    }
-    return startPresentedFrames(paint);
-  }, [readLevel, reduced]);
+  usePresentedPaint(
+    () => {
+      const el = canvas.current;
+      if (!el) return null;
+      let last = performance.now();
+      let busySince: number | undefined;
+      const paint = (now: number) => {
+        const dt = Math.min(50, now - last);
+        last = now;
+        busySince = isBusy.current ? (busySince ?? now) : undefined;
+        if (busySince === undefined) line.current.feed(readLevel(), dt);
+        draw(el, line.current, {
+          now,
+          busySince,
+          still: reduced
+        });
+      };
+      return paint;
+    },
+    { everyMs: reduced ? 1_000 : null, restartOn: [readLevel, reduced] }
+  );
 
   return <canvas ref={canvas} className="composer-dictation__line" aria-hidden />;
 }

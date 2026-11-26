@@ -7,10 +7,17 @@ import type { SessionListItem } from "@/api/types";
 import { formatRelativePast } from "@/lib/format/format";
 import { filterChatTargets } from "@/features/chat/lib/chatMentions";
 
+export const ENTRY_KIND = {
+  builtin: "builtin",
+  skill: "skill",
+  chat: "chat",
+  reference: "reference"
+} as const;
+
 export interface CommandEntry {
   name: string;
   description: string;
-  kind: "builtin" | "skill" | "chat" | "reference";
+  kind: (typeof ENTRY_KIND)[keyof typeof ENTRY_KIND];
   reference?: EntityReference | undefined;
   session?: SessionListItem | undefined;
 }

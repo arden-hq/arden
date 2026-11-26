@@ -1,9 +1,10 @@
 import { isAskCall, isPublicActivityTool } from "@arden-hq/protocol/views";
+import type { ToolDisplay } from "@arden-hq/protocol/tools";
 import { activityItemStatus, isAgent } from "@/domain/activity/agent";
 import { isConversationItem } from "@/domain/activity/trace";
 import { agentsWorkingFor } from "@/stores/background-agent-domain";
 import { isActiveAgentStatus, isTerminalAgentStatus } from "@/domain/run/agentStatus";
-import type { ActivityItem, BackgroundAgent } from "@/stores/types";
+import type { ActivityItem, BackgroundAgent } from "@/stores/activity-types";
 
 /** Steps the first view shows before the rest fold behind a count. */
 export const WORK_PEEK_SHOWN = 3;
@@ -28,20 +29,17 @@ export function hasStoredResult(item: ActivityItem): boolean {
  *  the tool catalog lookup, passed in so this file stays free of the store and runs without a DOM. */
 export function isPeekTool(
   name: string,
-  display: (name: string) => { trail?: string; row?: string },
+  display: (name: string) => ToolDisplay,
   presentation?: ActivityItem["presentation"]
 ): boolean {
-  if (!isPublicActivityTool({ name, presentation })) return false;
+  if (!isPublicActivityTool({ name, presentation: presentation ?? undefined })) return false;
   const shown = display(name.toLowerCase());
   // Skill loads are 9% of calls in owner-started chats and say nothing to the owner (D-07).
   return shown.trail === undefined && shown.row !== "skill";
 }
 
 /** True for a step the owner reads as work. */
-export function isPeekStep(
-  item: ActivityItem,
-  display: (name: string) => { trail?: string; row?: string }
-): boolean {
+export function isPeekStep(item: ActivityItem, display: (name: string) => ToolDisplay): boolean {
   if (isAgent(item) || isConversationItem(item)) return false;
   return isPeekTool(item.kind, display, item.presentation);
 }
@@ -88,18 +86,14 @@ export function peekHelpers({
   const agents = Object.values(rows);
   const underChat = latestTurn ? agentsWorkingFor(rows, sessionId) : [];
   const fromTurn = agents.filter(
-    (agent) =>
-      isActiveAgentStatus(agent.status) &&
-      agent.childSessionId !== undefined &&
-      spawned.has(agent.childSessionId)
+    (agent) => isActiveAgentStatus(agent.status) && spawned.has(agent.childSessionId)
   );
   const working = [...new Set([...underChat, ...fromTurn])];
-  const busy = new Set(working.flatMap((agent) => agent.childSessionId ?? []));
+  const busy = new Set(working.map((agent) => agent.childSessionId));
   const finished = agents
     .filter(
       (agent) =>
         isTerminalAgentStatus(agent.status) &&
-        agent.childSessionId !== undefined &&
         spawned.has(agent.childSessionId) &&
         !busy.has(agent.childSessionId)
     )

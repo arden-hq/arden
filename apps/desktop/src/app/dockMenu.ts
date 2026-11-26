@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { automationsRemote } from "@/stores/server-lists";
 import { navigateNewChat, navigateToSession } from "@/actions/navigation";
 import { dockBridge } from "@/lib/desktop/bridge";
 import { useStore } from "@/stores";
 import { selectUnreadSessionIds, selectWorkingChatIds } from "@/stores/session-sets";
 import { type ActiveRow, activeChatsOf } from "@/domain/work/activeChats";
+import { useSubscription } from "@/lib/react/useSubscription";
+import { useMirror } from "@/lib/react/useMirror";
 
 const wire = (rows: readonly ActiveRow[]) =>
   rows.map((row) => ({ id: row.chat.session_id, name: row.chat.name ?? "" }));
@@ -12,12 +14,12 @@ const wire = (rows: readonly ActiveRow[]) =>
 export function useDockMenu(): void {
   const sessions = useStore((s) => s.sessions);
   const inbox = useStore((s) => s.inbox.view);
-  const spaces = useStore((s) => s.spaces.overview?.spaces);
+  const spaces = useStore((s) => s.spaces.overview?.spaces ?? null);
   const automations = automationsRemote.useValue();
   const workingIds = useStore(selectWorkingChatIds);
   const unreadIds = useStore(selectUnreadSessionIds);
 
-  useEffect(() => {
+  useSubscription(() => {
     const bridge = dockBridge();
     if (!bridge) return;
     const offNew = bridge.onNewChat(() => void navigateNewChat());
@@ -42,11 +44,5 @@ export function useDockMenu(): void {
     return { needsYou: wire(yourTurn), working: wire(working) };
   }, [automations, spaces, inbox, sessions, unreadIds, workingIds]);
 
-  const sent = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    const key = JSON.stringify(chats);
-    if (key === sent.current) return;
-    sent.current = key;
-    dockBridge()?.setChats(chats);
-  }, [chats]);
+  useMirror(JSON.stringify(chats), () => dockBridge()?.setChats(chats));
 }

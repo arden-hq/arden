@@ -61,7 +61,7 @@ export function StepGlyph({
   errored: boolean;
   size?: number;
   appIcon?: string | undefined;
-}) {
+}): React.JSX.Element {
   if (appIcon !== undefined && !errored)
     return <img className="step-app-glyph" src={appIcon} alt="" width={size} height={size} />;
   const Icon = errored ? AlertCircle : ICON_BY_KEY[iconKey];
@@ -76,7 +76,7 @@ export function CallObject({
   kind: CallSubjectKind;
   value: string;
   className: string;
-}) {
+}): React.JSX.Element {
   return (
     <span className={className} data-subject={kind}>
       <bdi>{value}</bdi>

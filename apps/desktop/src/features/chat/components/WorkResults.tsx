@@ -12,7 +12,7 @@ export function WorkResults({
   items: readonly ActivityItem[];
   children?: ReactNode;
   messageId?: string | undefined;
-}) {
+}): React.JSX.Element | null {
   const done = items.flatMap((item) => doneActionOf(item) ?? []);
   const parts = Children.toArray([
     children,

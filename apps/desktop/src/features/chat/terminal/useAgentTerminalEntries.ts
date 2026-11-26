@@ -1,4 +1,4 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import { type AgentTerminalEntry, projectAgentTerminals } from "@/features/chat/lib/agentTerminal";
 import { useStore } from "@/stores/index";
 import { useDenseArray } from "@/lib/react/useDenseArray";

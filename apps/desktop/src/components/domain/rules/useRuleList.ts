@@ -4,7 +4,21 @@ import { useCachedRead } from "@/hooks/useCachedRead";
 import { useMutationState } from "@/hooks/useMutationState";
 import { usePermissionsRevision } from "@/hooks/usePermissionsRevision";
 
-export function useRuleList(key: string, read: () => Promise<PermissionRuleItem[]>) {
+export type UseRuleListResult = {
+  rules: PermissionRuleItem[] | undefined;
+  readFailed: boolean;
+  refresh: () => Promise<boolean>;
+  failed: boolean;
+  busy: (rule: PermissionRuleItem) => boolean;
+  decide: (rule: PermissionRuleItem, decision: PermissionRuleDecision) => undefined;
+  remove: (rule: PermissionRuleItem) => undefined;
+  saved: (next: PermissionRuleItem[]) => void;
+};
+
+export function useRuleList(
+  key: string,
+  read: () => Promise<PermissionRuleItem[]>
+): UseRuleListResult {
   const cached = useCachedRead(key, read, { epoch: usePermissionsRevision() });
   const writes = useMutationState();
 

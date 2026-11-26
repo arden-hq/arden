@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { MarkdownViewState } from "@/stores/types";
+import type { MarkdownViewState } from "@/stores/peek-types";
 
 interface ViewState {
   commandPickerOpen: boolean;

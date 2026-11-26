@@ -1,10 +1,11 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import { withKeptCallFacts } from "@/stores/code-mode";
 import { replaceEqualDeep } from "@/lib/data/structuralSharing";
 import { mergeSourceRefs } from "@/stores/sourceRefs";
 import { activityItemOf } from "@/stores/activity-item";
 import { isActivityContinuationMessage } from "@/domain/chat/messageVisibility";
-import type { ActivityItem, ActivityItemPatch, ActivityLabel, UiMessage } from "@/stores/types";
+import type { ActivityItem, ActivityItemPatch, ActivityLabel } from "@/stores/activity-types";
+import type { UiMessage } from "@/stores/message-types";
 
 export function withRowOver(existing: UiMessage, next: UiMessage): UiMessage {
   return Object.assign({}, existing, next);
@@ -15,14 +16,13 @@ export function withAppendedActivityItem(
   item: ActivityItem
 ): UiMessage | undefined {
   if (message.role !== UI_ROLE.activity) return undefined;
-  const nextItem = item.status ? item : { ...item, status: "ongoing" as const };
   return {
     ...message,
     activity: {
       ...message.activity,
       done: false,
       label: "Calling",
-      items: [...message.activity.items, nextItem]
+      items: [...message.activity.items, item]
     }
   };
 }
@@ -38,15 +38,15 @@ export function withMergedActivityItem(
   if (existing === undefined) return undefined;
   const sourceRefs = mergeSourceRefs(existing.sourceRefs, patch.sourceRefs);
   const codeModeTrace =
-    patch.codeModeTrace === undefined
+    patch.codeModeTrace == null
       ? undefined
-      : withKeptCallFacts(existing.codeModeTrace, patch.codeModeTrace);
+      : withKeptCallFacts(existing.codeModeTrace ?? undefined, patch.codeModeTrace);
   const nextItem = replaceEqualDeep(
     existing,
     activityItemOf({
       ...existing,
       ...patch,
-      ...(sourceRefs === undefined ? {} : { sourceRefs }),
+      sourceRefs,
       ...(codeModeTrace === undefined ? {} : { codeModeTrace })
     })
   );
@@ -59,7 +59,7 @@ export function withMergedActivityItem(
 export function withFinalizedActivity(
   message: UiMessage,
   label: ActivityLabel,
-  options: { readonly interrupted?: boolean }
+  interrupted: boolean
 ): UiMessage | undefined {
   if (message.role !== UI_ROLE.activity) return undefined;
   return {
@@ -71,7 +71,7 @@ export function withFinalizedActivity(
       items: message.activity.items.map((item) => ({
         ...item,
         status: "executed" as const,
-        ...(options.interrupted && item.result == null ? { error: true } : {})
+        ...(interrupted && item.result == null ? { error: true } : {})
       }))
     }
   };

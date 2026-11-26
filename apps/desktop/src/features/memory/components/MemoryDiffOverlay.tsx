@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { readPageEditPatch } from "@/api/memoryArtifacts";
+import { readPageEditPatch } from "@/api/memoryPageEdits";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { MOTION } from "@/lib/motion/tokens";
@@ -33,7 +34,7 @@ export function MemoryDiffOverlay({
   restorePending?: boolean;
   restoreError?: string | null;
   onRestore?: (() => void) | undefined;
-}) {
+}): React.JSX.Element {
   const exit = useExitDeadline(open, !open, MOTION.base, onExitComplete);
   const [loaded, setLoaded] = useState<PatchLoad>();
   const loadedPatch = loaded?.event === event && loaded.kind === "ready" ? loaded.patch : undefined;
@@ -41,24 +42,25 @@ export function MemoryDiffOverlay({
   const patchError =
     loaded?.event === event && loaded.kind === "error" ? loaded.message : undefined;
   const lines = useMemo(() => (patch === undefined ? [] : diffLines(patch)), [patch]);
-  useEffect(() => {
-    if (!open || event.diff.kind === "inline") return;
-    const controller = new AbortController();
-    void readPageEditPatch(event, controller.signal).then(
-      (patch) => {
-        if (!controller.signal.aborted) setLoaded({ kind: "ready", event, patch });
-      },
-      (error: unknown) => {
-        if (!controller.signal.aborted)
-          setLoaded({
-            kind: "error",
-            event,
-            message: userErrorText(error, "Could not load this change.")
-          });
-      }
-    );
-    return () => controller.abort();
-  }, [event, open]);
+  useAsyncWork(
+    (signal) => {
+      if (!open || event.diff.kind === "inline") return;
+      void readPageEditPatch(event, signal).then(
+        (patch) => {
+          if (!signal.aborted) setLoaded({ kind: "ready", event, patch });
+        },
+        (error: unknown) => {
+          if (!signal.aborted)
+            setLoaded({
+              kind: "error",
+              event,
+              message: userErrorText(error, "Could not load this change.")
+            });
+        }
+      );
+    },
+    [event, open]
+  );
   const requestClose = useCallback(() => onOpenChange(false), [onOpenChange]);
 
   const when = formatMessageTime(Date.parse(event.occurredAt));

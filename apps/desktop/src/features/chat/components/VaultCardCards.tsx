@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ApprovalSections } from "@/components/layout/ApprovalCardParts";
 import { ApprovalDecisionRow } from "@/components/domain/ApprovalDecisionRow";
 import { CardHead } from "@/components/ui/CardParts";
@@ -14,6 +14,7 @@ import {
 import { useMutationState } from "@/hooks/useMutationState";
 import { vaultBridge } from "@/lib/desktop/bridge";
 import type { ApprovalState } from "@/stores";
+import { useOnMount } from "@/lib/react/useOnMount";
 
 interface CardProps<Kind extends VaultCardApproval["kind"]> {
   approval: ApprovalState;
@@ -45,11 +46,16 @@ function useCardStep(
 ) {
   const mutation = useMutationState();
   const [dismissing, setDismissing] = useState(false);
-  const run = async (step: () => Promise<string>, done: string) => {
+  const run = async (step: (sessionId: string) => Promise<string>, done: string) => {
     if (mutation.busy || dismissing) return;
+    const { sessionId } = approval;
+    if (sessionId === null) {
+      mutation.fail(cardRefusalLine("no_approval", shopHost));
+      return;
+    }
     const answer: { value: string } = { value: "cancelled" };
     const ran = await mutation.run(async () => {
-      answer.value = await step();
+      answer.value = await step(sessionId);
     });
     if (ran && answer.value === done) {
       setDismissing(true);
@@ -84,9 +90,14 @@ const isRefusal = (answer: string): answer is CardPaymentRefusal => REFUSALS.has
  * main process prompts Touch ID with the shop and the amount; without Touch ID on this Mac the
  * card says so and offers only Deny.
  */
-export function PayCard({ approval, card, live, onDismissWith }: CardProps<"pay">) {
+export function PayCard({
+  approval,
+  card,
+  live,
+  onDismissWith
+}: CardProps<"pay">): React.JSX.Element {
   const [touchId, setTouchId] = useState<boolean | undefined>();
-  useEffect(() => {
+  useOnMount(() => {
     let current = true;
     vaultBridge()
       .canPayWithCard()
@@ -97,13 +108,13 @@ export function PayCard({ approval, card, live, onDismissWith }: CardProps<"pay"
     return () => {
       current = false;
     };
-  }, []);
+  });
   const step = useCardStep(approval, card.shopHost, onDismissWith);
   const pay = () =>
     void step.run(
-      () =>
+      (sessionId) =>
         vaultBridge().payWithCard({
-          sessionId: approval.sessionId ?? "",
+          sessionId,
           tabRef: card.tabRef,
           cardId: card.cardId,
           shop: card.shop,
@@ -136,13 +147,18 @@ export function PayCard({ approval, card, live, onDismissWith }: CardProps<"pay"
 }
 
 /** "Give your card to pay.example.com?": a payment frame Arden does not know. Allow once / Deny. */
-export function FrameCard({ approval, card, live, onDismissWith }: CardProps<"frame">) {
+export function FrameCard({
+  approval,
+  card,
+  live,
+  onDismissWith
+}: CardProps<"frame">): React.JSX.Element {
   const step = useCardStep(approval, card.shopHost, onDismissWith);
   const allow = () =>
     void step.run(
-      () =>
+      (sessionId) =>
         vaultBridge().allowCardFrame({
-          sessionId: approval.sessionId ?? "",
+          sessionId,
           tabRef: card.tabRef,
           cardId: card.cardId,
           frame: card.frame

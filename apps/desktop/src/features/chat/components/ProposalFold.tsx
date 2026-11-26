@@ -1,3 +1,4 @@
+import { startedGroupMark } from "@/domain/chat/chatGroups";
 import { Button } from "@/components/ui/Button";
 import { taskTitle } from "@/domain/task/title";
 import { ChatGroupSource } from "@/domain/chat/ChatGroupSource";
@@ -29,17 +30,17 @@ export function ProposalFold({
   proposal: TaskProposal;
   state: SettledProposalState;
   fresh: boolean;
-}) {
+}): React.JSX.Element {
   const verb = proposal.owner === "worker" ? "Start" : "Add";
   const title = taskTitle(proposal.text);
   const at = state === "later" ? proposal.updated_at : proposal.settled_at;
   return (
     <ChatGroupSource
-      mark={{
+      mark={startedGroupMark({
         runId: proposal.source_run_id,
         turnId: proposal.source_turn_id,
         at: Date.parse(proposal.created_at)
-      }}
+      })}
     >
       <SettledCard
         actions={foldAction({ proposal, state })}

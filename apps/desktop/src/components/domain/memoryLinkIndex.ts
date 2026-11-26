@@ -1,7 +1,8 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { readSharedMemoryIndex } from "@/api/memoryArtifacts";
 import { resolveMemoryPath } from "@/api/memoryPath";
 import { moduleState } from "@/lib/data/moduleState";
+import { useOnMount } from "@/lib/react/useOnMount";
 
 interface MemoryPageIdentity {
   readonly pageId: string | undefined;
@@ -56,7 +57,7 @@ function subscribe(listener: () => void): () => void {
 const snapshot = (): readonly MemoryPageIdentity[] | undefined => state().pages;
 
 export function useMemoryLinkIndex(): readonly MemoryPageIdentity[] | undefined {
-  useEffect(refresh, []);
+  useOnMount(refresh);
   return useSyncExternalStore(subscribe, snapshot);
 }
 

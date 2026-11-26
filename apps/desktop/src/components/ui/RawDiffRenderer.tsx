@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import clsx from "clsx";
 import {
   buildDiffLineGroups,
@@ -9,6 +9,7 @@ import {
 import { DiffFileHeader } from "@/components/ui/DiffFileHeader";
 import "@/components/layout/diff-layout.css";
 import { withCssVars } from "@/lib/dom/cssVars";
+import { onThemeChange } from "@/lib/theme/themeChanges";
 
 type Side = "before" | "after";
 type Change = "removed" | "added";
@@ -21,18 +22,12 @@ function lineCount(content: string) {
   return content === "" ? 0 : content.split("\n").length;
 }
 
+function readDarkTheme(): boolean {
+  return document.documentElement.dataset.theme === "dark";
+}
+
 function useDarkTheme() {
-  const read = () => document.documentElement.dataset.theme === "dark";
-  const [dark, setDark] = useState(read);
-  useEffect(() => {
-    const observer = new MutationObserver(() => setDark(read()));
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["data-theme"]
-    });
-    return () => observer.disconnect();
-  }, []);
-  return dark;
+  return useSyncExternalStore(onThemeChange, readDarkTheme);
 }
 
 function RawCell({
@@ -386,7 +381,7 @@ export function RawDiffRenderer({
   reducedMotion = false,
   bare = false,
   fileHeader = false
-}: RawDiffRendererProps) {
+}: RawDiffRendererProps): React.JSX.Element {
   const dark = useDarkTheme();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const groups = useMemo(

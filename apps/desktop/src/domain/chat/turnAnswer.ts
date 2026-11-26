@@ -1,22 +1,26 @@
-import { UI_ROLE } from "@/stores/types";
-import type { Role } from "@/stores/types";
-import type { AssistantMessage } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
+import type { AssistantMessage, UiMessage } from "@/stores/message-types";
+import type { TranscriptDisplayMeta } from "@/stores/transcript-display";
 
-interface AnswerRow {
-  readonly role: Role;
-  readonly assistantPhase?: AssistantMessage["assistantPhase"] | undefined;
+type AnswerRow = UiMessage | TranscriptDisplayMeta;
+
+function phaseOf(row: AnswerRow): AssistantMessage["assistantPhase"] | undefined {
+  return row.role === UI_ROLE.assistant ? row.assistantPhase : undefined;
 }
 
 export function turnAnswerId(
   itemIds: readonly string[],
   rowOf: (id: string) => AnswerRow | undefined
 ): string | null {
-  const marked = itemIds.findLast((id) => rowOf(id)?.assistantPhase === "final_answer");
+  const marked = itemIds.findLast((id) => {
+    const row = rowOf(id);
+    return row !== undefined && phaseOf(row) === "final_answer";
+  });
   if (marked !== undefined) return marked;
   return (
     itemIds.findLast((id) => {
       const row = rowOf(id);
-      return row?.role === UI_ROLE.assistant && row.assistantPhase !== "commentary";
+      return row?.role === UI_ROLE.assistant && phaseOf(row) !== "commentary";
     }) ?? null
   );
 }

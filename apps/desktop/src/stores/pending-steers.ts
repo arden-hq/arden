@@ -1,62 +1,55 @@
-import { UI_ROLE } from "@/stores/types";
-import { isApprovalMode } from "@arden-hq/protocol/permissions";
-import type { PendingSteer, UiMessage, UiMessageImage } from "@/stores/types";
-import type { ChatApprovalMode, ChatReplyContext, ChatSentFrom } from "@arden-hq/protocol/chat";
+import { UI_ROLE } from "@/stores/message-types";
+import type { PendingSteer } from "@/stores/queue-types";
+import type { UiMessage, UiMessageImage } from "@/stores/message-types";
+import { userRow } from "@/stores/ui-message";
+import type { ChatReplyContext, ChatSentFrom } from "@arden-hq/protocol/chat";
 import { readStored, removeStored, writeStored } from "@/lib/data/storage";
 import { isRecord } from "@arden-hq/std/json";
+import { turnMeta } from "@/stores/turn-meta";
 
 const STORAGE_KEY = "arden.desktop.pendingSteers";
-const STORAGE_VERSION = 2;
+const STORAGE_VERSION = 3;
+const FIRST_READABLE_VERSION = 2;
 const MAX_PENDING_STEERS = 100;
 
 interface StoredPendingSteer {
-  approvalMode?: ChatApprovalMode;
-  approvalReply?: { readonly runId: string; readonly toolId: string };
+  approvalReply: { readonly runId: string; readonly toolId: string } | null;
   sessionId: string;
   clientId: string;
-  turnId?: string;
+  turnId: string | null;
   content: string;
-  startedAt?: number;
-  images?: Array<{
-    mediaType: "image/png" | "image/jpeg";
-    data: string;
-  }>;
-  replyTo?: ReadonlyArray<ChatReplyContext>;
-  sentFrom?: ChatSentFrom;
+  startedAt: number | null;
+  images: UiMessageImage[];
+  replyTo: ReadonlyArray<ChatReplyContext> | null;
+  sentFrom: ChatSentFrom | null;
 }
 
-export function loadPendingSteers(
-  options: { storage?: Pick<Storage, "getItem"> } = {}
-): PendingSteer[] {
-  return readStored(STORAGE_KEY, decodeStoredPendingSteers, options.storage) ?? [];
+export function loadPendingSteers(): PendingSteer[] {
+  return readStored(STORAGE_KEY, decodeStoredPendingSteers) ?? [];
 }
 
-export function tryPersistPendingSteers(
-  pendingSteers: PendingSteer[],
-  options: { storage?: Pick<Storage, "removeItem" | "setItem"> } = {}
-): boolean {
+export function tryPersistPendingSteers(pendingSteers: PendingSteer[]): boolean {
   if (pendingSteers.length > MAX_PENDING_STEERS) {
     throw new Error(`Cannot persist more than ${MAX_PENDING_STEERS} pending steers`);
   }
-  if (pendingSteers.length === 0) return removeStored(STORAGE_KEY, options.storage);
+  if (pendingSteers.length === 0) return removeStored(STORAGE_KEY);
   let items: StoredPendingSteer[];
   try {
     items = pendingSteers.map(encodeStoredPendingSteer);
   } catch {
     return false;
   }
-  return writeStored(STORAGE_KEY, { version: STORAGE_VERSION, items }, options.storage);
+  return writeStored(STORAGE_KEY, { version: STORAGE_VERSION, items });
 }
 
 export function admitPendingSteer(
   pendingSteers: PendingSteer[],
-  pendingSteer: PendingSteer,
-  options: { storage?: Pick<Storage, "removeItem" | "setItem"> } = {}
+  pendingSteer: PendingSteer
 ): PendingSteer[] | undefined {
-  if (!pendingSteer.message.turnId && pendingSteer.approvalReply === undefined) return undefined;
+  if (!pendingSteer.message.turnId && pendingSteer.approvalReply === null) return undefined;
   const next = reducePendingSteerAdded(pendingSteers, pendingSteer);
   if (next !== pendingSteers) {
-    return tryPersistPendingSteers(next, options) ? next : undefined;
+    return tryPersistPendingSteers(next) ? next : undefined;
   }
   return pendingSteers.some(
     (item) =>
@@ -134,32 +127,29 @@ export function pendingSteerMessages(
 
 function encodeStoredPendingSteer(pendingSteer: PendingSteer): StoredPendingSteer {
   const turnId = pendingSteer.message.turnId;
-  if (!turnId && pendingSteer.approvalReply === undefined)
+  if (!turnId && pendingSteer.approvalReply === null)
     throw new Error("Cannot persist a steer without physical turn identity");
   return {
     sessionId: pendingSteer.sessionId,
-    ...(pendingSteer.approvalMode === undefined ? {} : { approvalMode: pendingSteer.approvalMode }),
-    ...(pendingSteer.approvalReply === undefined
-      ? {}
-      : { approvalReply: pendingSteer.approvalReply }),
+    approvalReply: pendingSteer.approvalReply,
     clientId: pendingSteer.message.id,
-    ...(turnId === undefined ? {} : { turnId }),
+    turnId: turnId ?? null,
     content: pendingSteer.message.content,
-    ...(pendingSteer.message.turn === undefined
-      ? {}
-      : { startedAt: pendingSteer.message.turn.startedAt }),
-    ...(pendingSteer.message.images === undefined ? {} : { images: pendingSteer.message.images }),
-    ...(pendingSteer.message.replyTo === undefined
-      ? {}
-      : { replyTo: pendingSteer.message.replyTo }),
-    ...(pendingSteer.message.sentFrom === undefined
-      ? {}
-      : { sentFrom: pendingSteer.message.sentFrom })
+    startedAt: pendingSteer.message.turn?.startedAt ?? null,
+    images: pendingSteer.message.images,
+    replyTo: pendingSteer.message.replyTo ?? null,
+    sentFrom: pendingSteer.message.sentFrom ?? null
   };
 }
 
 function decodeStoredPendingSteers(value: unknown): PendingSteer[] | undefined {
-  if (!isRecord(value) || value.version !== STORAGE_VERSION || !Array.isArray(value.items)) {
+  if (
+    !isRecord(value) ||
+    typeof value.version !== "number" ||
+    value.version < FIRST_READABLE_VERSION ||
+    value.version > STORAGE_VERSION ||
+    !Array.isArray(value.items)
+  ) {
     return undefined;
   }
   if (value.items.length > MAX_PENDING_STEERS) return undefined;
@@ -176,58 +166,63 @@ function decodeStoredPendingSteers(value: unknown): PendingSteer[] | undefined {
   return pendingSteers;
 }
 
-function decodeStoredPendingSteer(value: unknown): PendingSteer | undefined {
+function decodeStoredPendingSteer(stored: unknown): PendingSteer | undefined {
+  if (!isRecord(stored)) return undefined;
+  const value: Record<string, unknown> = {
+    ...stored,
+    turnId: stored.turnId ?? null,
+    approvalReply: stored.approvalReply ?? null,
+    startedAt: stored.startedAt ?? null,
+    images: stored.images ?? [],
+    replyTo: stored.replyTo ?? null,
+    sentFrom: stored.sentFrom ?? null
+  };
   if (
     !isRecord(value) ||
     typeof value.sessionId !== "string" ||
     value.sessionId.length === 0 ||
     typeof value.clientId !== "string" ||
     value.clientId.length === 0 ||
-    (value.turnId === undefined
-      ? value.approvalReply === undefined
+    (value.turnId === null
+      ? value.approvalReply === null
       : typeof value.turnId !== "string" || value.turnId.length === 0) ||
     typeof value.content !== "string" ||
-    (value.startedAt !== undefined &&
+    (value.startedAt !== null &&
       (typeof value.startedAt !== "number" ||
         !Number.isFinite(value.startedAt) ||
         value.startedAt < 0))
   ) {
     return undefined;
   }
-  const approvalReply = decodeApprovalReply(value.approvalReply);
-  if (value.approvalReply !== undefined && approvalReply === undefined) return undefined;
-  if (value.approvalMode !== undefined && !isApprovalMode(value.approvalMode)) return undefined;
-  const images = value.images === undefined ? undefined : decodeImages(value.images);
-  if (value.images !== undefined && images === undefined) return undefined;
-  const replyTo = value.replyTo === undefined ? undefined : decodeReplyQuotes(value.replyTo);
-  if (value.replyTo !== undefined && replyTo === undefined) return undefined;
-  if (value.content.trim().length === 0 && (images === undefined || images.length === 0)) {
-    return undefined;
-  }
+  const approvalReply =
+    value.approvalReply === null ? null : decodeApprovalReply(value.approvalReply);
+  if (approvalReply === undefined) return undefined;
+  const images = decodeImages(value.images);
+  if (images === undefined) return undefined;
+  const replyTo = value.replyTo === null ? undefined : decodeReplyQuotes(value.replyTo);
+  if (value.replyTo !== null && replyTo === undefined) return undefined;
+  if (value.content.trim().length === 0 && images.length === 0) return undefined;
   return {
     sessionId: value.sessionId,
-    ...(approvalReply === undefined ? {} : { approvalReply }),
-    ...(isApprovalMode(value.approvalMode) ? { approvalMode: value.approvalMode } : {}),
-    message: {
+    approvalReply,
+    message: userRow({
       id: value.clientId,
-      role: UI_ROLE.user,
-      ...(typeof value.turnId === "string" ? { turnId: value.turnId } : {}),
+      turnId: typeof value.turnId === "string" ? value.turnId : null,
       sourceMessageId: value.clientId,
       content: value.content,
       startsTurn: false,
-      ...(value.startedAt === undefined
-        ? {}
-        : { turn: { startedAt: value.startedAt, endedAt: null, durationMs: null } }),
-      ...(images === undefined ? {} : { images }),
-      ...(replyTo === undefined ? {} : { replyTo }),
-      ...(value.sentFrom === "answer" || value.sentFrom === "visualization"
-        ? { sentFrom: value.sentFrom }
-        : {})
-    }
+      turn:
+        typeof value.startedAt === "number"
+          ? turnMeta({ startedAt: value.startedAt, endedAt: null, durationMs: null })
+          : null,
+      images,
+      replyTo: replyTo ?? null,
+      sentFrom:
+        value.sentFrom === "answer" || value.sentFrom === "visualization" ? value.sentFrom : null
+    })
   };
 }
 
-/** A steer saved before multi-quote holds one quote, not a list. */
 function decodeReplyQuotes(value: unknown): ReadonlyArray<ChatReplyContext> | undefined {
   const quotes = (Array.isArray(value) ? value : [value]).map(decodeReplyContext);
   const decoded = quotes.filter((quote) => quote !== undefined);
@@ -264,7 +259,7 @@ function decodeImages(value: unknown): UiMessageImage[] | undefined {
   return images;
 }
 
-function decodeApprovalReply(value: unknown): PendingSteer["approvalReply"] {
+function decodeApprovalReply(value: unknown): { runId: string; toolId: string } | undefined {
   if (!isRecord(value)) return undefined;
   const { runId, toolId } = value;
   if (typeof runId !== "string" || !runId || typeof toolId !== "string" || !toolId)

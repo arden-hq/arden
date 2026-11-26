@@ -42,7 +42,7 @@ export default [
   },
   {
     files: [
-      "src/features/chat/lib/visualization-charts.js",
+      "src/features/chat/lib/visualization-chart-cursor.js",
       "src/features/chat/lib/visualization-runtime.js"
     ],
     require: "CallExpression[callee.name='showTooltipContent']",
@@ -164,7 +164,7 @@ export default [
   },
   {
     files: [
-      "src/features/chat/lib/visualization-charts.js",
+      "src/features/chat/lib/visualization-chart-cursor.js",
       "src/features/chat/lib/visualization-runtime.js"
     ],
     require: "CallExpression[callee.name='chartTooltipShell']",
@@ -630,7 +630,11 @@ export default [
   {
     files: [
       "src/features/chat/lib/visualization-tip.js",
-      "src/features/chat/lib/visualization-charts.js"
+      "src/features/chat/lib/visualization-charts.js",
+      "src/features/chat/lib/visualization-chart-marks.js",
+      "src/features/chat/lib/visualization-chart-axes.js",
+      "src/features/chat/lib/visualization-chart-cursor.js",
+      "src/features/chat/lib/visualization-chart-svg.js"
     ],
     forbid:
       "Literal[value=/^(layout-stack|chart-legend(?:__series)?|chart-key|chart-tip__(?:body|rows|row|total)|chart-plot__(?:body|column))$/], MemberExpression[object.property.name='dataset'][property.name=/^(gap|row|nowrap|align)$/]",

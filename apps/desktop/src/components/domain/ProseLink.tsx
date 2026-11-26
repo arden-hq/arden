@@ -1,5 +1,6 @@
 import { ExternalLinkFaviconContext, LinkActionContext } from "@/lib/markdown/proseLinkContext";
-import { use, useEffect, useSyncExternalStore } from "react";
+import { use, useSyncExternalStore } from "react";
+import { useMirror } from "@/lib/react/useMirror";
 import clsx from "clsx";
 import { Globe02 } from "@/components/icons";
 import { ExternalLink } from "@/components/ui/ExternalLink";
@@ -21,7 +22,7 @@ export function ProseLink({
   children,
   className,
   ...attributes
-}: React.AnchorHTMLAttributes<HTMLAnchorElement>) {
+}: React.AnchorHTMLAttributes<HTMLAnchorElement>): React.JSX.Element {
   const action = use(LinkActionContext);
   const rest = {
     ...attributes,
@@ -128,9 +129,7 @@ function ExternalLinkIcon({ domain }: { domain: string }) {
     () => faviconFromCache(domain),
     () => undefined
   );
-  useEffect(() => {
-    requestFavicon(domain);
-  }, [domain]);
+  useMirror(domain, requestFavicon);
   return (
     <span
       className="external-link__icon"

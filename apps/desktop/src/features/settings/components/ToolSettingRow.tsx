@@ -31,7 +31,11 @@ function ToolSettingRow({ tool }: { tool: ToolCatalogEntry }) {
   );
 }
 
-export function ToolTable({ tools }: { tools: ReadonlyArray<ToolCatalogEntry> }) {
+export function ToolTable({
+  tools
+}: {
+  tools: ReadonlyArray<ToolCatalogEntry>;
+}): React.JSX.Element {
   return (
     <SettingsRows>
       {tools.map((tool) => (

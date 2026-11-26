@@ -2,7 +2,8 @@ import { useInitialRead } from "@/lib/data/useInitialRead";
 import { refreshWhenStale } from "@/lib/dom/focusRefresh";
 import { startVisiblePoll } from "@/lib/dom/visiblePoll";
 import { mergeRunQuestion } from "@/domain/run/runQuestion";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useMemo } from "react";
+import { useSubscription } from "@/lib/react/useSubscription";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { RefreshQueue } from "@/lib/data/refreshQueue";
@@ -36,7 +37,7 @@ interface QuestionsState {
   readonly busy: ReadonlySet<string>;
   readonly drafts: ReadonlyMap<string, string>;
   readonly scopes: ReadonlyMap<string, QuestionScope>;
-  readonly answering: ComposerAnswer | undefined;
+  readonly answering: ComposerAnswer | null;
 }
 export const useQuestionStore = create<QuestionsState>(() => ({
   ownFocusOutcomes: loadOwnFocusOutcomes(),
@@ -44,7 +45,7 @@ export const useQuestionStore = create<QuestionsState>(() => ({
   busy: new Set(),
   drafts: new Map(),
   scopes: new Map(),
-  answering: undefined
+  answering: null
 }));
 const active = new Map<
   string,
@@ -68,12 +69,12 @@ function ingest(questions: readonly RunQuestion[]): void {
       if (question.status !== "open") drafts.delete(question.question_id);
     }
     const answering =
-      state.answering !== undefined &&
+      state.answering !== null &&
       questions.some(
         (question) =>
           question.question_id === state.answering?.questionId && question.status !== "open"
       )
-        ? undefined
+        ? null
         : state.answering;
     return { drafts, records, answering };
   });
@@ -127,7 +128,7 @@ export function rememberOwnFocusChoice(input: {
   });
 }
 
-export function answerInComposer(answer: ComposerAnswer | undefined): void {
+export function answerInComposer(answer: ComposerAnswer | null): void {
   useQuestionStore.setState({ answering: answer });
 }
 
@@ -243,18 +244,16 @@ function refreshScope(key: string, invalidate = false): Promise<void> {
 }
 
 export async function refreshQuestions(change?: {
-  session_id?: string | undefined;
-  item_id?: string | null | undefined;
-  space_ids?: readonly string[] | undefined;
+  session_id: string | null;
+  item_id: string | null;
+  space_ids: readonly string[] | null;
 }): Promise<void> {
   await Promise.all(
     [...active]
       .filter(([, scope]) => {
         if (!change) return true;
         if (scope.options.space_id)
-          return (
-            change.space_ids === undefined || change.space_ids.includes(scope.options.space_id)
-          );
+          return change.space_ids === null || change.space_ids.includes(scope.options.space_id);
         if (scope.options.item_id)
           return (
             scope.options.item_id === change.item_id ||
@@ -300,7 +299,14 @@ function useScopeQuestions(key: string | null): readonly RunQuestion[] {
   );
 }
 
-export function useQuestionScope(options: RunQuestionListOptions) {
+interface QuestionScopeView {
+  readonly questions: readonly RunQuestion[];
+  readonly phase: QuestionScope["phase"];
+  readonly initialRead: boolean;
+  readonly retry: () => void;
+}
+
+export function useQuestionScope(options: RunQuestionListOptions): QuestionScopeView {
   const key = scopeKey(options);
   const phase = useQuestionStore((state) => state.scopes.get(key)?.phase ?? "loading");
   const questions = useScopeQuestions(key);
@@ -308,7 +314,7 @@ export function useQuestionScope(options: RunQuestionListOptions) {
   const sessionId = options.session_id;
   const itemId = options.item_id;
   const state = options.state;
-  useEffect(() => {
+  useSubscription(() => {
     const found = active.get(key);
     if (found) found.watchers += 1;
     else {

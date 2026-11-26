@@ -14,7 +14,7 @@ export function DoneActionCards({
   glyph?: ReactNode;
   fresh?: boolean;
   recordKeys?: readonly string[];
-}) {
+}): React.JSX.Element[] {
   return actions.map((action, index) => (
     <SettledCard key={index} fresh={fresh} {...(recordKeys === undefined ? {} : { recordKeys })}>
       <SettledCardSection>
@@ -22,7 +22,7 @@ export function DoneActionCards({
           <p className="ask-fold__question ask-fold__question--inline">
             {glyph}
             <InlineMarkup text={action.lead} />
-            {action.at !== undefined && (
+            {action.at !== null && (
               <span className="ask-fold__time">{settledClock(action.at)}</span>
             )}
           </p>

@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { after, type Cancel } from "@/lib/dom/schedule";
+import { useCallback, useRef, useState } from "react";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { useOnMount } from "@/lib/react/useOnMount";
 import { SAVED_HOLD_MS, useMutationState } from "@/hooks/useMutationState";
 import { useTimeoutFlag } from "@/hooks/useTimeoutFlag";
 import { useLatest } from "@/lib/react/useLatest";
@@ -60,7 +63,7 @@ export function useAutosave<T extends object>({
   const draftRef = useRef<T | null>(null);
   const storedRef = useRef<T | null>(null);
   const editedRef = useRef(new Set<keyof T>());
-  const timerRef = useRef<number | undefined>(undefined);
+  const timerRef = useRef<Cancel | undefined>(undefined);
   const busyRef = useRef(false);
   const disposedRef = useRef(false);
   const latest = useLatest({ save, validate });
@@ -84,7 +87,7 @@ export function useAutosave<T extends object>({
 
   const flush = useCallback(() => {
     const send = (): void => {
-      window.clearTimeout(timerRef.current);
+      timerRef.current?.();
       timerRef.current = undefined;
       if (busyRef.current || storedRef.current === null) return;
       const patch = pendingPatch();
@@ -120,7 +123,7 @@ export function useAutosave<T extends object>({
         if (!disposedRef.current && editedRef.current.size === 0) fireConfirmed();
         if (editedRef.current.size > 0 && timerRef.current === undefined) {
           if (disposedRef.current) send();
-          else timerRef.current = window.setTimeout(send, debounceMs);
+          else timerRef.current = after(debounceMs, send);
         }
       });
     };
@@ -137,8 +140,8 @@ export function useAutosave<T extends object>({
       setHasEdits(editedRef.current.size > 0);
       setDraft(merged);
       setIssues(latest.current.validate?.(merged) ?? {});
-      window.clearTimeout(timerRef.current);
-      timerRef.current = window.setTimeout(flush, debounceMs);
+      timerRef.current?.();
+      timerRef.current = after(debounceMs, flush);
     },
     [debounceMs, flush, latest]
   );
@@ -150,39 +153,38 @@ export function useAutosave<T extends object>({
 
   const reload = useCallback(() => setLoadRequest((n) => n + 1), []);
 
-  useEffect(() => {
-    let cancelled = false;
-    const request = loadRequest;
-    void load().then(
-      (next) => {
-        if (cancelled) return;
-        storedRef.current = next;
-        draftRef.current = next;
-        editedRef.current.clear();
-        setHasEdits(false);
-        setStored(next);
-        setDraft(next);
-        setIssues(latest.current.validate?.(next) ?? {});
-        setSettled({ request, status: { kind: "ready" } });
-      },
-      (cause: unknown) => {
-        if (cancelled) return;
-        setSettled({ request, status: { kind: "unavailable", error: userErrorText(cause) } });
-      }
-    );
-    return () => {
-      cancelled = true;
-    };
-    // oxlint-disable-next-line react-hooks-js/exhaustive-deps -- `load` is a stable API function; `loadRequest` is the retry trigger
-  }, [loadRequest]);
+  useAsyncWork(
+    (signal) => {
+      const request = loadRequest;
+      return load().then(
+        (next) => {
+          if (signal.aborted) return;
+          storedRef.current = next;
+          draftRef.current = next;
+          editedRef.current.clear();
+          setHasEdits(false);
+          setStored(next);
+          setDraft(next);
+          setIssues(latest.current.validate?.(next) ?? {});
+          setSettled({ request, status: { kind: "ready" } });
+        },
+        (cause: unknown) => {
+          if (signal.aborted) return;
+          setSettled({ request, status: { kind: "unavailable", error: userErrorText(cause) } });
+        }
+      );
+    },
+    [loadRequest]
+  );
 
-  useEffect(() => {
+  const latestFlush = useLatest(flush);
+  useOnMount(() => {
     disposedRef.current = false;
     return () => {
       disposedRef.current = true;
-      flush();
+      latestFlush.current();
     };
-  }, [flush]);
+  });
 
   return {
     status,

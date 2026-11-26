@@ -90,7 +90,11 @@ export function settleFocusChoice(
         decision
       });
       focusChoices.land(request, () => ({ value: receipt.choice, phase: "ready" }));
-      void refreshQuestions({ session_id: question.session_id, space_ids: [choice.space_id] });
+      void refreshQuestions({
+        session_id: question.session_id,
+        item_id: null,
+        space_ids: [choice.space_id]
+      });
       return receipt;
     } catch (error) {
       if (isApiStatus(error, 409)) await focusChoices.refresh(request);

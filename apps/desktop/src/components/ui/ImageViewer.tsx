@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Dialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Button";
 import { ChevronLeft, ChevronRight, X } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useFocusWhen } from "@/lib/react/useFocusWhen";
 
 interface ImageViewerAction {
   readonly id: string;
@@ -31,33 +33,37 @@ export function ImageViewer({
   readonly alt: string;
   readonly actions?: readonly ImageViewerAction[] | undefined;
   readonly step?: ImageViewerStep | undefined;
-}) {
+}): React.JSX.Element {
   const [held, setHeld] = useState({ src, alt });
   if (open && (held.src !== src || held.alt !== alt)) setHeld({ src, alt });
   const previous = step !== undefined && step.index > 0 ? step.index - 1 : undefined;
   const next = step !== undefined && step.index < step.count - 1 ? step.index + 1 : undefined;
   const closeButton = useRef<HTMLButtonElement>(null);
   const stepIndex = step?.index;
-  useEffect(() => {
-    if (!open || stepIndex === undefined) return;
-    const focused = document.activeElement;
-    if (focused === null || focused === document.body || (focused as HTMLButtonElement).disabled)
-      closeButton.current?.focus();
-  }, [open, stepIndex]);
-  useEffect(() => {
-    if (!open || step === undefined) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+  useFocusWhen(
+    open && stepIndex !== undefined,
+    () => {
+      const focused = document.activeElement;
+      if (focused === null || focused === document.body || (focused as HTMLButtonElement).disabled)
+        closeButton.current?.focus();
+    },
+    { restartOn: [stepIndex] }
+  );
+  useEventListener(
+    window,
+    "keydown",
+    (event) => {
+      if (step === undefined || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
+        return;
       let target: number | undefined;
       if (event.key === "ArrowLeft") target = previous;
       else if (event.key === "ArrowRight") target = next;
       if (target === undefined) return;
       event.preventDefault();
       step.go(target);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, step, previous, next]);
+    },
+    { enabled: open && step !== undefined }
+  );
   return (
     <Dialog
       open={open}

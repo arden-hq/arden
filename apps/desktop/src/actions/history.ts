@@ -3,7 +3,7 @@ import { getChatHistoryApi, type HistoryMessage, type HistoryResponse } from "@/
 import { getState, setState } from "@/stores";
 import { cachedSessionFromHistory, projectHistoryResponse } from "@/stores/history-response";
 import { putSessionCache } from "@/stores/session-cache";
-import type { CachedSessionState } from "@/stores/types";
+import type { CachedSessionState } from "@/stores/peek-types";
 import { isForegroundRunStatus } from "@arden-hq/protocol/runs";
 import { retainHistoryPage, type RetainedHistoryMode } from "@/stores/retained-history";
 import {
@@ -219,7 +219,7 @@ async function loadHistoryPage(sessionId: string, options: LoadHistoryPageOption
     const projection = projectHistoryResponse(history, false);
     await nextTask();
     if (!isCurrentHistoryVisit(sessionId, visit)) return;
-    retainHistoryPage({ sessionId, visit, page: { mode: options.mode, history } });
+    retainHistoryPage({ sessionId, visit, page: { mode: options.mode, history }, replace: false });
     applyHistoryPage({ sessionId, visit, mode: options.mode, history, projection });
     applyRetainedHistoryToolResults({ sessionId, visit });
     return;
@@ -227,7 +227,8 @@ async function loadHistoryPage(sessionId: string, options: LoadHistoryPageOption
   retainHistoryPage({
     sessionId,
     visit,
-    page: { mode: options.mode, history }
+    page: { mode: options.mode, history },
+    replace: false
   });
   applyHistoryPage({ sessionId, visit, mode: options.mode, history });
   applyRetainedHistoryToolResults({ sessionId, visit });

@@ -1,12 +1,4 @@
-import {
-  Children,
-  isValidElement,
-  use,
-  useCallback,
-  useEffect,
-  useState,
-  type ReactNode
-} from "react";
+import { Children, isValidElement, use, useCallback, useState, type ReactNode } from "react";
 import "@/components/layout/content-layout.css";
 import { fadeEdges } from "@/components/ui/scrollFade";
 import { HoverActions } from "@/components/ui/ExpandSheet";
@@ -16,6 +8,8 @@ import { FenceTail, settledFence, streamingFence } from "@/components/ui/markdow
 import { useCodeHighlighter } from "@/hooks/useCodeHighlighter";
 import { extractText } from "@/lib/markdown/nodeText";
 import { fencesClosed } from "@/lib/markdown/markdownFence";
+import { useIntersectionObserver } from "@/lib/react/observeLayout";
+import { useMirror } from "@/lib/react/useMirror";
 
 const NEAR_VIEWPORT_MARGIN = "600px 0px";
 
@@ -51,28 +45,23 @@ function useNearViewport(
   const [near, setNear] = useState(
     !watch || typeof IntersectionObserver === "undefined" || DRAWN.has(key)
   );
-  useEffect(() => {
-    if (near || !el) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setNear(true);
-          observer.disconnect();
-        }
-      },
-      { root: scrollParent(el), rootMargin: NEAR_VIEWPORT_MARGIN }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [near, el]);
-  useEffect(() => {
-    if (!near || !watch) return;
-    DRAWN.add(key);
+  useIntersectionObserver(
+    () => [el],
+    (entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) setNear(true);
+    },
+    () => ({ root: el && scrollParent(el), rootMargin: NEAR_VIEWPORT_MARGIN }),
+    [el],
+    { enabled: !near }
+  );
+  useMirror(near && watch ? key : null, (drawn) => {
+    if (drawn === null) return;
+    DRAWN.add(drawn);
     if (DRAWN.size > DRAWN_LIMIT) {
       const oldest = DRAWN.values().next().value;
       if (oldest !== undefined) DRAWN.delete(oldest);
     }
-  }, [near, watch, key]);
+  });
   return [near, setEl];
 }
 
@@ -84,7 +73,7 @@ export function CodeBlock({
   children?: ReactNode;
   streaming: boolean;
   end?: number | undefined;
-}) {
+}): React.ReactNode {
   const codeNode = firstCodeChild(children);
   const className = codeNode?.props.className ?? "";
   const language = className.match(/(?:^|\s)language-(\S+)/)?.[1] ?? "";

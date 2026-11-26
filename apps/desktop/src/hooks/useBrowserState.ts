@@ -1,7 +1,7 @@
-import { useEffect } from "react";
 import { browserBridge } from "@/lib/desktop/bridge";
 import { create } from "zustand";
 import { replaceEqualDeep } from "@/lib/data/structuralSharing";
+import { useOnMount } from "@/lib/react/useOnMount";
 
 const EMPTY_BROWSER_STATE: BrowserState = {
   available: false,
@@ -61,6 +61,6 @@ const whole = (state: BrowserState): BrowserState => state;
 export function useBrowserState(): BrowserState;
 export function useBrowserState<T>(select: (state: BrowserState) => T): T;
 export function useBrowserState<T>(select?: (state: BrowserState) => T): T | BrowserState {
-  useEffect(hold, []);
+  useOnMount(hold);
   return useBrowserStore((store) => (select ?? whole)(store.state));
 }

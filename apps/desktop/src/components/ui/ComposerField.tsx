@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { ComposerInputRow, ComposerLayout } from "@/components/layout/ComposerLayout";
 import { ComposerControls } from "@/components/layout/ComposerControls";
 import { PlainTextField } from "@/components/ui/PlainTextField";
@@ -8,6 +8,7 @@ import { Collapse } from "@/components/ui/Collapse";
 import { HeightGlide } from "@/components/ui/HeightGlide";
 import { clipboardMarkdown } from "@/lib/dom/clipboardMarkdown";
 import { ICON } from "@/lib/theme/icons";
+import { useFocusWhen } from "@/lib/react/useFocusWhen";
 
 export function ComposerField({
   layout = "expanding",
@@ -42,13 +43,11 @@ export function ComposerField({
   submitLabel?: string;
   autoFocus?: boolean;
   onDismiss?: () => void;
-}) {
+}): React.JSX.Element {
   const [focused, setFocused] = useState(autoFocus);
   const fileRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (autoFocus) inputRef.current?.focus();
-  }, [autoFocus]);
+  useFocusWhen(autoFocus === true, () => inputRef.current?.focus());
   const hasDraft = value.trim().length > 0;
   const expanded = layout === "inline" || focused || hasDraft || busy;
   const sendable = hasDraft && !busy && !waiting;

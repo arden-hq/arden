@@ -9,7 +9,7 @@ export function PeekRowLine({
   text: string;
   tone: "muted" | "bad";
   title?: string;
-}) {
+}): React.JSX.Element {
   return (
     <span
       className={clsx(

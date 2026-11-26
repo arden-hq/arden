@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { BrowserToolHostError } = require("./browser-tool-errors.cjs");
 const { fieldOf, isOneOf, isRecord } = require("./unknown.cjs");
+const { parseJsonText } = require("./api-response.cjs");
 
 /** @typedef {"camera" | "microphone" | "location"} SitePermission */
 /** @typedef {"once" | "always" | "deny"} PermissionAnswer */
@@ -122,7 +123,7 @@ function readGrants(file) {
   /** @type {unknown} */
   let value;
   try {
-    value = JSON.parse(fs.readFileSync(file, "utf8"));
+    value = parseJsonText(fs.readFileSync(file, "utf8"));
   } catch {
     return profiles;
   }

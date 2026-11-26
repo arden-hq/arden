@@ -1,11 +1,8 @@
 import type { ChatProjectionEvent, ServerEvent } from "@arden-hq/protocol";
 import { chatDecoders } from "@arden-hq/protocol/chat";
-import {
-  createSessionDocument,
-  createSessionStreamEvent,
-  type SessionDocumentContent
-} from "@/session-sync/document";
-import type { SessionSyncTransportFrame } from "@/session-sync/runtime";
+import { createSessionDocument, createSessionStreamEvent } from "@/session-sync/document";
+import { type SessionDocumentContent } from "@/session-sync/documentTypes";
+import type { SessionSyncTransportFrame } from "@/session-sync/runtimeTypes";
 
 type SessionSyncProtocolFrame = SessionSyncTransportFrame<SessionDocumentContent, ServerEvent>;
 

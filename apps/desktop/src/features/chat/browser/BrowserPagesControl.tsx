@@ -21,7 +21,11 @@ import "./pages-control.css";
 
 const STACKED_MARKS = 3;
 
-export function BrowserPagesControl({ sessionId }: { sessionId: string | null }) {
+export function BrowserPagesControl({
+  sessionId
+}: {
+  sessionId: string | null;
+}): React.JSX.Element | null {
   const open = useOpenPages(sessionId);
   const browserHasTabs = useBrowserState((state) => state.available && state.tabs.length > 0);
   const paneHidden = useStore((state) => state.browserPaneHidden);

@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { goBack, goForward, navigateToSpace, navigateToPanel } from "@/actions/navigation";
 import { goBridge } from "@/lib/desktop/bridge";
 import { hasBlockingOverlay } from "@/lib/dom/overlayStack";
 import { useStore } from "@/stores";
+import { useSubscription } from "@/lib/react/useSubscription";
+import { useMirror } from "@/lib/react/useMirror";
 
 export function useGoMenu(): void {
   const overview = useStore((s) => s.spaces.overview);
 
-  useEffect(() => goBridge()?.onNavigate(go), []);
+  useSubscription(() => goBridge()?.onNavigate(go), []);
 
   const spaces = useMemo(
     () =>
@@ -18,13 +20,7 @@ export function useGoMenu(): void {
     [overview]
   );
 
-  const sent = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    const key = JSON.stringify(spaces);
-    if (key === sent.current) return;
-    sent.current = key;
-    goBridge()?.setSpaces(spaces);
-  }, [spaces]);
+  useMirror(JSON.stringify(spaces), () => goBridge()?.setSpaces(spaces));
 }
 
 function go(action: unknown): void {

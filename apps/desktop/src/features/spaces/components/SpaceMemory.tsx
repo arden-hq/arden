@@ -7,7 +7,7 @@ import { Card, Section } from "@/components/layout/Layout";
 import { spaceFacts, type SpaceFactMark } from "@/domain/space/spaceActions";
 import { ICON } from "@/lib/theme/icons";
 
-export function SpaceMemory({ detail }: { detail: SpaceDetail }) {
+export function SpaceMemory({ detail }: { detail: SpaceDetail }): React.JSX.Element | null {
   const facts = useMemo(() => spaceFacts(detail), [detail]);
   if (facts.length === 0) return null;
   return (
@@ -19,7 +19,7 @@ export function SpaceMemory({ detail }: { detail: SpaceDetail }) {
             <li key={fact.label}>
               <PanelRow
                 wrap
-                tone={fact.tone}
+                tone={fact.tone ?? undefined}
                 lead={<FactMark mark={fact.mark} />}
                 label={fact.label}
                 detail={fact.body}

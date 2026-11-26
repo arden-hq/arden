@@ -18,7 +18,7 @@ export function InlineError({
   readonly onRetry?: () => void;
   readonly action?: ReactNode;
   readonly className?: string;
-}) {
+}): React.JSX.Element {
   return (
     <p
       id={id}

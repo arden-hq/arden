@@ -1,5 +1,6 @@
 import { APPROVAL_FIELD_LABEL, type ApprovalPresentation } from "@arden-hq/protocol/chat";
 import { isRecord } from "@arden-hq/std/json";
+import type { ToolResultEvent } from "@/stores/tool-result-event";
 import { toolDisplay } from "@/domain/tool-display";
 
 /**
@@ -13,7 +14,7 @@ export type VaultCardApproval =
       /** The amount and currency code as the agent gave them: "84.20", "USD". */
       readonly amount: string;
       readonly currency: string;
-      readonly reason: string | undefined;
+      readonly reason: string | null;
     })
   | (CardApprovalBase & {
       readonly kind: "frame";
@@ -67,7 +68,13 @@ export function readVaultCardApproval(
   const [amount, currency, ...rest] = (field(APPROVAL_FIELD_LABEL.amount) ?? "").split(" ");
   if (amount === undefined || currency === undefined || amount === "" || rest.length > 0)
     return null;
-  return { ...base, kind: "pay", amount, currency, reason: field(APPROVAL_FIELD_LABEL.reason) };
+  return {
+    ...base,
+    kind: "pay",
+    amount,
+    currency,
+    reason: field(APPROVAL_FIELD_LABEL.reason) ?? null
+  };
 }
 
 /** What a payment step that opened nothing says on its card, by the main process's reason. */
@@ -95,8 +102,10 @@ export function cardRefusalLine(refusal: CardPaymentRefusal, shopHost: string): 
 export const AMOUNT_SOURCE = "Arden read the amount on the page.";
 
 /** What Arden checked before raising the frame card: where the shop's card fields come from. */
-export const frameSource = (card: { readonly shopHost: string; readonly frameHost: string }) =>
-  `The card fields on ${card.shopHost} come from ${card.frameHost}.`;
+export const frameSource = (card: {
+  readonly shopHost: string;
+  readonly frameHost: string;
+}): string => `The card fields on ${card.shopHost} come from ${card.frameHost}.`;
 
 /** Without Touch ID on this Mac, the pay card offers only Deny and says why. */
 export const NO_TOUCH_ID = "This Mac can’t ask for Touch ID, so Arden can’t use saved cards.";
@@ -111,11 +120,9 @@ export interface CardPayment {
   readonly shop: string;
 }
 
-export function cardPaymentFromToolResult(event: {
-  readonly name?: string | undefined;
-  readonly is_error?: boolean | undefined;
-  readonly data?: unknown;
-}): CardPayment | undefined {
+export function cardPaymentFromToolResult(
+  event: Pick<ToolResultEvent, "name" | "is_error" | "data">
+): CardPayment | undefined {
   if (event.name === undefined || toolDisplay(event.name).card !== "vault_card_pay")
     return undefined;
   if (event.is_error === true || !isRecord(event.data)) return undefined;

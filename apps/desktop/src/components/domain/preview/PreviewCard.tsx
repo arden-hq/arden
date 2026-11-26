@@ -75,7 +75,7 @@ export function PreviewCard({
   label: ReactNode;
   phase: PreviewPhase;
   citations?: readonly PreviewCitation[] | undefined;
-}) {
+}): React.JSX.Element {
   if (phase.kind === "ready" && phase.data.kind === "agent")
     return <AgentLinkPeek key={phase.data.session.session_id} session={phase.data.session} />;
   const data = phase.kind === "ready" && phase.data.kind === "object" ? phase.data : undefined;

@@ -7,7 +7,7 @@ export function NoteInput({
   ref,
   className,
   ...rest
-}: InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> }) {
+}: InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> }): React.JSX.Element {
   return <input ref={ref} className={clsx("arden-note-field", className)} {...rest} />;
 }
 
@@ -15,7 +15,9 @@ export function NoteTextarea({
   ref,
   className,
   ...rest
-}: TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> }) {
+}: TextareaHTMLAttributes<HTMLTextAreaElement> & {
+  ref?: Ref<HTMLTextAreaElement>;
+}): React.JSX.Element {
   const field = useRef<HTMLTextAreaElement>(null);
   const setRef = useMergedRef(field, ref);
   useScrollFade(field, true, rest.value);

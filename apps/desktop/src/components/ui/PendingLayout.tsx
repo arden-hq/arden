@@ -1,3 +1,3 @@
-export function PendingLayout() {
+export function PendingLayout(): React.JSX.Element {
   return <span hidden data-pending-layout="" />;
 }

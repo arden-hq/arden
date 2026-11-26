@@ -18,7 +18,7 @@ export function ChatDoorLine({
   name: string | undefined;
   recordKeys?: readonly string[];
   fresh?: boolean;
-}) {
+}): React.JSX.Element {
   const liveName = useStore((s) =>
     sessionRef === null ? undefined : sessionByRef(s.sessions, sessionRef)?.name?.trim()
   );

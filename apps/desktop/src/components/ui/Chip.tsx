@@ -55,7 +55,7 @@ export function Chip({
   className,
   ref,
   ...rest
-}: ChipProps) {
+}: ChipProps): React.JSX.Element {
   const ariaPressed = rest["aria-pressed"] ?? active;
   return (
     <button

@@ -17,7 +17,7 @@ export function SpaceAutomationsList({
 }: {
   detail: SpaceDetail;
   onClose: () => void;
-}) {
+}): React.JSX.Element {
   const automations = useAutomations();
   const sessions = useStore((state) => state.sessions);
   const rows = useMemo(() => {

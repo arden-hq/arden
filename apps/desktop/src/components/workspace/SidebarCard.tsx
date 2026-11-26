@@ -1,8 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { afterFrames } from "@/lib/dom/schedule";
+import { useRef, useState, type ReactNode } from "react";
 import { useReducedMotionConfig } from "motion/react";
 import { cubicBezierCss, EASE_SNAP, MOTION } from "@/lib/motion/tokens";
 import { clampSidebarDockY, snapSidebarDock } from "@/lib/shell/shellOwnership";
-import type { SidebarDock } from "@/stores/types";
+import type { SidebarDock } from "@/stores/pref-types";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
 
 const DRAG_THRESHOLD_PX = 4;
 const ms = (seconds: number) => Math.round(seconds * 1000);
@@ -21,7 +24,7 @@ export function SidebarCard({
   readonly children: ReactNode;
   readonly foot: ReactNode;
   readonly onDock: (dock: SidebarDock) => void;
-}) {
+}): React.JSX.Element {
   const cardRef = useRef<HTMLElement>(null);
   const reducedMotion = useReducedMotionConfig() ?? false;
 
@@ -61,29 +64,24 @@ export function SidebarCard({
         { duration: ms(MOTION.sheet), easing: cubicBezierCss(EASE_SNAP) }
       );
     }
-    requestAnimationFrame(() => setDragging(false));
+    afterFrames(1, () => setDragging(false));
   };
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     if (flip.current) settleFrom();
   });
 
   const [view, setView] = useState(() => ({ height: window.innerHeight }));
   const [cardHeight, setCardHeight] = useState(0);
-  useEffect(() => {
-    const onResize = () => setView({ height: window.innerHeight });
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
-  useLayoutEffect(() => {
-    const card = cardRef.current;
-    if (!card) return;
-    const measure = () => setCardHeight(card.offsetHeight);
-    measure();
-    if (typeof ResizeObserver !== "function") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(card);
-    return () => observer.disconnect();
-  }, []);
+  useEventListener(window, "resize", () => setView({ height: window.innerHeight }));
+  useResizeObserver(
+    cardRef,
+    () => {
+      const card = cardRef.current;
+      if (card) setCardHeight(card.offsetHeight);
+    },
+    [],
+    { beforePaint: true, immediate: true }
+  );
   const top = clampSidebarDockY(dock.y, cardHeight, view.height);
 
   return (

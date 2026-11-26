@@ -7,7 +7,7 @@ import { BlurSwap } from "@/components/ui/BlurSwap";
 import { FactChip } from "@/components/ui/FactList";
 import { PeekAgentRow, type RowStop } from "@/components/domain/PeekAgentRow";
 import { navigateToSession } from "@/actions/navigation";
-import { cancelAgent } from "@/actions/messages";
+import { cancelAgent } from "@/actions/stop-run";
 import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores";
 import {
@@ -17,7 +17,7 @@ import {
 } from "@/stores/background-agent-domain";
 import { closeTaskPeek } from "@/stores/tasks";
 
-export function TaskAgentsChip({ sessionId }: { sessionId: string }) {
+export function TaskAgentsChip({ sessionId }: { sessionId: string }): React.JSX.Element | null {
   const agents = useStore(
     useShallow((s) => agentsWorkingFor(selectAgentActivityRows(s), sessionId))
   );

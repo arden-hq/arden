@@ -10,7 +10,7 @@ export function ConversationCardView<K extends ConversationExtensionKey>({
 }: {
   readonly card: ConversationCardOf<K>;
   readonly messageId: string;
-}) {
+}): React.ReactNode {
   const message = useStore((state) => state.messages.get(messageId));
   const content = CARDS[card.key](card);
   if (message === undefined) return content;

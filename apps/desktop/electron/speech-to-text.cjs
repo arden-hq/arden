@@ -4,7 +4,7 @@ const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { execFile } = require("node:child_process");
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
-const { fieldOf, isRecord } = require("./unknown.cjs");
+const { fieldOf, isRecord, parseJsonText } = require("./unknown.cjs");
 
 /**
  * @typedef {"unavailable" | "denied" | "failed"} SpeechFailureKind
@@ -27,7 +27,7 @@ function parseSpeechOutput(stdout, mode) {
   /** @type {unknown} */
   let value;
   try {
-    value = JSON.parse(line);
+    value = parseJsonText(line);
   } catch {
     return { kind: "failed", message: "The speech helper gave no answer." };
   }

@@ -1,5 +1,5 @@
 import "@/components/layout/table-layout.css";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useIsStreaming, type ComponentRenderer } from "@openuidev/react-lang";
 import { AnimatePresence, motion } from "motion/react";
 import type { Format, PartProps } from "@arden-hq/answer-ui";
@@ -10,6 +10,7 @@ import { Figure, Glyph } from "@/features/chat/answer-ui/partKit";
 import { asNumber, useRowKeys, useRowMotion } from "@/features/chat/answer-ui/rows";
 import { isLongCell, isWholeToken } from "@/lib/table/longCell";
 import { sortedRowOrder, type SortDirection } from "@/features/chat/answer-ui/tableSort";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 
 export const HeaderPart: ComponentRenderer<PartProps<"Header">> = ({ props }) => (
   <BlockHeader title={props.title} subtitle={props.subtitle} />
@@ -86,7 +87,7 @@ function useLockedColumns(labels: readonly string[], rows: string) {
   const held = useRef<{ readonly shape: string; readonly widths: readonly number[] } | undefined>(
     undefined
   );
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     const node = grid.current;
     if (node === null) return;
     const track = (widths: readonly number[]) =>

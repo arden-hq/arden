@@ -1,9 +1,15 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import { useMemo } from "react";
 import { messageSegmentRelation, type MessageSegment } from "@/domain/chat/messageSegments";
 import { reportSegmentOnly, reportSegmentStarts } from "@/domain/chat/reportSegments";
 import type { TranscriptDisplayMeta } from "@/stores/transcript-display";
 import type { ChatGapKind } from "@/features/chat/lib/chatVirtualizer";
+
+export type UseSegmentRhythmResult = {
+  continuesListAt: (at: number) => boolean;
+  startsReportAt: (at: number) => boolean;
+  gapBeforeAt: (at: number) => ChatGapKind;
+};
 
 export function useSegmentRhythm({
   runs,
@@ -19,7 +25,7 @@ export function useSegmentRhythm({
   running: boolean;
   currentTurnId: string | null;
   transcriptDisplay: ReadonlyMap<string, TranscriptDisplayMeta>;
-}) {
+}): UseSegmentRhythmResult {
   return useMemo(() => {
     const ownerOf = (segment: MessageSegment | undefined) =>
       transcriptDisplay.get(segment?.userId ?? segment?.turnId ?? "");
@@ -27,8 +33,8 @@ export function useSegmentRhythm({
       if (at === undefined) return false;
       const segment = displaySegments[at];
       return reportSegmentOnly({
-        segment,
-        owner: ownerOf(segment),
+        segment: segment ?? null,
+        owner: ownerOf(segment) ?? null,
         hostingTurns,
         liveTurnId: running ? currentTurnId : null
       });

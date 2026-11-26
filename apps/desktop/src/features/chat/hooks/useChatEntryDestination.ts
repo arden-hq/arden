@@ -1,16 +1,17 @@
 import type { MessageSegment } from "@/domain/chat/messageSegments";
 import type { SenderRun } from "@/domain/chat/senderRuns";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { useTimeout } from "@/lib/react/useTimeout";
 import { abandonMessageJump, completeMessageJump } from "@/actions/messageJump";
 import type { MessageSourceFocus } from "@/domain/chat/messageSourceFocus";
 import type { Landing } from "@/domain/chat/continuity";
-import type { LandCommand } from "@/lib/dom/scrollEngine";
+import type { LandCommand } from "@/lib/dom/scrollEngineTypes";
 
 const CONTINUITY_WAIT_MS = 1_200;
 
 type ChatTarget = Omit<LandCommand, "motion">;
 
-export type ChatEntryDestination =
+type ChatEntryDestination =
   | { readonly kind: "pending" }
   | { readonly kind: "navigation-loading"; readonly key: string; readonly onAbandon: () => void }
   | { readonly kind: "navigation-pending"; readonly key: string; readonly onAbandon: () => void }
@@ -21,6 +22,12 @@ export type ChatEntryDestination =
       readonly index: number | undefined;
       readonly land: ChatTarget;
     };
+
+export type UseChatEntryDestinationResult = {
+  entryDestination: ChatEntryDestination;
+  sourceDestination: ChatTarget | undefined;
+  indexForMessage: (messageId: string) => number | undefined;
+};
 
 export function useChatEntryDestination({
   currentSessionId,
@@ -42,7 +49,7 @@ export function useChatEntryDestination({
   readonly continuityReady: boolean;
   readonly newLineLanding: Landing;
   readonly newLineKey: string | null;
-}) {
+}): UseChatEntryDestinationResult {
   const segmentIndexByMessage = useMemo(() => {
     const indexes = new Map<string, number>();
     runs.forEach((run, row) => {
@@ -66,11 +73,10 @@ export function useChatEntryDestination({
   const sourceFocusKey = runs[sourceFocusSegmentIndex]?.key;
 
   const [continuityExpired, setContinuityExpired] = useState(false);
-  useEffect(() => {
-    if (!sessionReady || continuityReady) return;
-    const timer = window.setTimeout(() => setContinuityExpired(true), CONTINUITY_WAIT_MS);
-    return () => window.clearTimeout(timer);
-  }, [continuityReady, sessionReady]);
+  useTimeout(
+    () => setContinuityExpired(true),
+    sessionReady && !continuityReady ? CONTINUITY_WAIT_MS : null
+  );
 
   const sourceDestination = useMemo((): ChatTarget | undefined => {
     if (!sourceFocus || sourceFocus.sessionId !== currentSessionId || sourceFocusKey === undefined)
@@ -112,7 +118,7 @@ export function useChatEntryDestination({
       key: `unread:${newLineKey}`,
       index: newLineLanding.kind === "row" ? newLineLanding.index : undefined,
       land: {
-        key: newLineRowKey ?? "",
+        key: newLineRowKey,
         find: (content) => content.querySelector("[data-new-line]") ?? undefined,
         align: "start"
       }

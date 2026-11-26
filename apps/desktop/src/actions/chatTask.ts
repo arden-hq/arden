@@ -12,7 +12,7 @@ import { getState } from "@/stores";
 import { changeTask, refreshTasks, useTaskStore } from "@/stores/tasks";
 import { appendError, appendStatus } from "@/actions/_shared";
 import { userErrorText } from "@/lib/format/userErrorText";
-import { sendMessage } from "@/actions/messages";
+import { sendMessage } from "@/actions/send-message";
 import { STATE_LABEL, stateOf } from "@/domain/work/workState";
 
 function chatTaskOf(tasks: Iterable<SpaceTask>, sessionId: string | null): SpaceTask | undefined {

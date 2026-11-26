@@ -4,7 +4,11 @@ import type { ApprovalPresentation } from "@arden-hq/protocol/chat";
 import { ApprovalFields } from "@/components/ui/ApprovalFields";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
 
-export function ApprovalCalendar({ presentation }: { presentation: ApprovalPresentation }) {
+export function ApprovalCalendar({
+  presentation
+}: {
+  presentation: ApprovalPresentation;
+}): React.JSX.Element {
   const heading =
     presentation.fields.find((field) => field.label === "Event") ??
     presentation.fields.find((field) => field.label === "Title" && field.from === undefined);

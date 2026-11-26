@@ -33,6 +33,5 @@
   "size|apps/desktop/src/features/computer/ComputerControl.tsx": 2,
   "size|apps/desktop/src/features/memory/components/MemoryEditReview.tsx": 2,
   "size|apps/desktop/src/features/sessions/components/SpaceTile.tsx": 2,
-  "size|apps/desktop/src/features/settings/components/AppearanceTab.tsx": 2,
-  "size|apps/desktop/src/features/work/components/TaskPeek.tsx": 1
+  "size|apps/desktop/src/features/settings/components/AppearanceTab.tsx": 2
 }

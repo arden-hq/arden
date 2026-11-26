@@ -24,7 +24,15 @@ function announce(label: string, path: string, failure: LocalFileFailure): void 
   );
 }
 
-export function useLocalFileOpener(path: string, label: string) {
+export type UseLocalFileOpenerResult = {
+  failure: LocalFileFailure | undefined;
+  recovering: boolean;
+  retry: (signal?: AbortSignal) => Promise<void>;
+  open: () => void;
+  dismiss: () => void;
+};
+
+export function useLocalFileOpener(path: string, label: string): UseLocalFileOpenerResult {
   const [failure, setFailure] = useState<LocalFileFailure>();
   const [recovering, setRecovering] = useState(false);
   const retry = useCallback(

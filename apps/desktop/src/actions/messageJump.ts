@@ -1,10 +1,11 @@
 import { useStore } from "@/stores";
 import type { MessageSourceFocus } from "@/domain/chat/messageSourceFocus";
 import { followChatTail } from "@/lib/navigation/chatLanding";
+import { after, type Cancel } from "@/lib/dom/schedule";
 
 export const CHAT_JUMP_WASH_MS = 1400;
 
-let wash: { readonly focus: MessageSourceFocus; readonly timer: number } | undefined;
+let wash: { readonly focus: MessageSourceFocus; readonly cancel: Cancel } | undefined;
 let lastNonce = 0;
 
 export function focusMessageInChat(
@@ -15,16 +16,16 @@ export function focusMessageInChat(
     rowId
   }: { readonly phase?: "loading" | "ready"; readonly rowId?: string | undefined } = {}
 ): MessageSourceFocus {
-  if (wash) window.clearTimeout(wash.timer);
+  wash?.cancel();
   wash = undefined;
   const nonce = Math.max(Date.now(), lastNonce + 1);
   lastNonce = nonce;
   const focus = {
     sessionId,
-    messageStartId: messageId,
+    messageId,
+    rowId: rowId ?? null,
     nonce,
-    phase,
-    ...(rowId === undefined ? {} : { rowId })
+    phase
   };
   useStore.getState().setSourceFocus(focus);
   return focus;
@@ -39,19 +40,19 @@ export function readyMessageJump(focus: MessageSourceFocus): void {
 export function completeMessageJump(focus: MessageSourceFocus): void {
   const current = useStore.getState().sourceFocus;
   if (!sameJump(current, focus) || current?.phase !== "ready") return;
-  if (wash) window.clearTimeout(wash.timer);
+  wash?.cancel();
   const settled = { ...current, phase: "settled" } as const;
   useStore.getState().setSourceFocus(settled);
-  const timer = window.setTimeout(() => {
+  const cancel = after(CHAT_JUMP_WASH_MS, () => {
     if (useStore.getState().sourceFocus === settled) useStore.getState().setSourceFocus(null);
     if (wash?.focus === settled) wash = undefined;
-  }, CHAT_JUMP_WASH_MS);
-  wash = { focus: settled, timer };
+  });
+  wash = { focus: settled, cancel };
 }
 
 export function abandonMessageJump(focus: MessageSourceFocus): void {
   if (!sameJump(useStore.getState().sourceFocus, focus)) return;
-  if (wash) window.clearTimeout(wash.timer);
+  wash?.cancel();
   wash = undefined;
   useStore.getState().setSourceFocus(null);
 }

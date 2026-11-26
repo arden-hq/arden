@@ -1,15 +1,15 @@
 import { useViewStore } from "@/stores/view";
+import { MARKDOWN_VIEW } from "@/stores/peek-types";
 import { Stack } from "@/components/layout/Layout";
 import { MarkdownDocument } from "@/components/ui/MarkdownDocument";
 import { SystemSheet } from "@/components/ui/SystemSheet";
 import { Button } from "@/components/ui/Button";
-import { Download, Folder } from "@/components/icons";
+import { Folder } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
 import { revealLocalPath } from "@/actions/localFiles";
 import { filePlace } from "@/lib/navigation/fileLocation";
-import { downloadBlob } from "@/lib/dom/sessionExport";
 
-export function MarkdownViewer() {
+export function MarkdownViewer(): React.JSX.Element {
   const view = useViewStore((s) => s.viewingMarkdown);
   const close = useViewStore((s) => s.setViewingMarkdown);
 
@@ -22,26 +22,14 @@ export function MarkdownViewer() {
       closeLabel="Close Markdown viewer"
       headerAction={
         <>
-          {view?.path !== undefined && (
+          {view?.kind === MARKDOWN_VIEW.file && (
             <Button
               iconOnly
-              onClick={() => view.path !== undefined && void revealLocalPath(view.path)}
+              onClick={() => void revealLocalPath(view.path)}
               aria-label="Show in Finder"
               title="Show in Finder"
             >
               <Folder size={ICON.SM} />
-            </Button>
-          )}
-          {view?.download && (
-            <Button
-              iconOnly
-              onClick={() =>
-                view.download && downloadBlob(view.download.blob, view.download.filename)
-              }
-              aria-label={`Download ${view.download.filename}`}
-              title="Download"
-            >
-              <Download size={ICON.SM} />
             </Button>
           )}
         </>
@@ -51,8 +39,10 @@ export function MarkdownViewer() {
         <>
           <article className="mx-auto max-w-[46rem]">
             <Stack gap="lg">
-              {view.subtitle && <p className="text-xs font-mono text-muted">{view.subtitle}</p>}
-              {view.path !== undefined && <FileWhere path={view.path} />}
+              {view.kind === MARKDOWN_VIEW.skill && view.subtitle && (
+                <p className="text-xs font-mono text-muted">{view.subtitle}</p>
+              )}
+              {view.kind === MARKDOWN_VIEW.file && <FileWhere path={view.path} />}
               <MarkdownDocument content={view.content} />
             </Stack>
           </article>

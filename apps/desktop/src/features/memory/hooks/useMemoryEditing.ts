@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useMemo, useRef, useState, type RefObject } from "react";
 import { useShortcut } from "@/lib/shell/shortcutLayer";
 import { wikiRevisionConflict } from "@/api/wiki";
-import { applyPageEdit, previewPageEdit } from "@/api/memoryArtifacts";
+import { applyPageEdit, previewPageEdit } from "@/api/memoryPageEdits";
 import type { MemoryConflict } from "@/features/memory/components/MemoryEditReview";
 import {
   clearDraft,
@@ -16,12 +16,18 @@ import {
 } from "@/lib/markdown/frontmatter";
 import type { MemoryArtifactDetail, PageEditPreview } from "@/features/memory/lib/notebookTypes";
 import { useLatest } from "@/lib/react/useLatest";
+import { useAfterLayout } from "@/lib/react/observeLayout";
+import { useMirror } from "@/lib/react/useMirror";
 import { useExitDeadline } from "@/lib/motion/presence";
 import { MOTION } from "@/lib/motion/tokens";
 import { useMutationState } from "@/hooks/useMutationState";
 import { userErrorText } from "@/lib/format/userErrorText";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useOnMount } from "@/lib/react/useOnMount";
+import { useNoteFocusReturn } from "@/features/memory/hooks/useNoteFocusReturn";
+import { useMounted } from "@/lib/react/useMounted";
 
-export interface EditingSession {
+interface EditingSession {
   path: string;
   title: string;
   baseRevision: string;
@@ -115,6 +121,24 @@ function isInteractiveShortcutTarget(element: Element | null): boolean {
   return element instanceof HTMLElement && element.closest(INTERACTIVE_SELECTOR) != null;
 }
 
+export type UseMemoryEditingResult = {
+  editing: EditingSession | null;
+  review: ReviewState | null;
+  reviewClosing: boolean;
+  editPending: boolean;
+  reviewPending: boolean;
+  error: string | null;
+  reviewPresentation: ReviewPresentation | null;
+  beginEditing: () => void;
+  closeEditor: () => void;
+  changeDraft: (draftContent: string) => void;
+  saveFrontmatter: (next: Frontmatter) => void;
+  finishReviewExit: () => void;
+  returnFromReview: () => void;
+  rebaseConflict: () => void;
+  applyReview: () => Promise<void>;
+};
+
 export function useMemoryEditing({
   detail,
   visibleDetail,
@@ -123,7 +147,7 @@ export function useMemoryEditing({
   mutationPendingRef,
   onSaved,
   onRebased
-}: UseMemoryEditingOptions) {
+}: UseMemoryEditingOptions): UseMemoryEditingResult {
   const [editing, setEditing] = useState<EditingSession | null>(null);
   const [review, setReview] = useState<ReviewState | null>(null);
   const [reviewClosing, setReviewClosing] = useState(false);
@@ -142,17 +166,13 @@ export function useMemoryEditing({
   const reviewGeneration = useRef(0);
   const applyGeneration = useRef(0);
   const restoreNoteFocus = useRef(false);
-  const mountedRef = useRef(true);
+  const mountedRef = useMounted();
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      requestGeneration.current += 1;
-      applyGeneration.current += 1;
-      previewController.current?.abort();
-    };
-  }, []);
+  useOnMount(() => () => {
+    requestGeneration.current += 1;
+    applyGeneration.current += 1;
+    previewController.current?.abort();
+  });
 
   const closeEditor = useCallback(() => {
     requestGeneration.current += 1;
@@ -196,7 +216,7 @@ export function useMemoryEditing({
     [editingRef]
   );
 
-  useEffect(() => {
+  useAfterLayout(() => {
     if (
       !editing ||
       !detail ||
@@ -208,7 +228,6 @@ export function useMemoryEditing({
     const currentContent = detail.editableContent ?? detail.content;
     if (editing.draftContent === editing.baseContent) {
       clearDraft(editing.path, editing.baseRevision);
-      // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- clears the stored draft in the same step
       setEditing({
         path: detail.path,
         title: detail.title,
@@ -267,7 +286,7 @@ export function useMemoryEditing({
           setEditPending(false);
       });
     },
-    [editingRef, setError]
+    [editingRef, setError, mountedRef]
   );
 
   const saveFrontmatter = useCallback(
@@ -326,9 +345,13 @@ export function useMemoryEditing({
   }, [reviewRef]);
   const reviewExit = useExitDeadline(reviewClosing, reviewClosing, MOTION.base, runReviewExit);
   const finishReviewExit = reviewExit.onExitComplete;
-  useEffect(() => {
-    if (review === null && reviewClosing) finishReviewExit();
-  }, [review, reviewClosing, finishReviewExit]);
+  useMirror(
+    review === null && reviewClosing,
+    (exited) => {
+      if (exited) finishReviewExit();
+    },
+    { restartOn: [finishReviewExit] }
+  );
 
   const completeLocalSave = useCallback(
     (revision: string, snapshot: EditSnapshot, activeReviewGeneration: number) => {
@@ -347,7 +370,7 @@ export function useMemoryEditing({
       }
       requestReviewExit(finish, { survivesClear: true });
     },
-    [editingRef, onSaved, requestReviewExit, reviewRef, setError]
+    [editingRef, onSaved, requestReviewExit, reviewRef, setError, mountedRef]
   );
 
   const returnFromReview = useCallback(() => {
@@ -412,25 +435,26 @@ export function useMemoryEditing({
     await runApply(perform).finally(() => {
       if (applyGeneration.current === transactionGeneration) mutationPendingRef.current = false;
     });
-  }, [runApply, completeLocalSave, mutationPendingRef, reviewRef, setError]);
+  }, [runApply, completeLocalSave, mutationPendingRef, reviewRef, setError, mountedRef]);
 
-  useEffect(() => {
+  useAfterLayout(() => {
     if (mutationPendingRef.current || !editing || selectedPath === editing.path) return;
     setEditing(null);
     setReview(null);
     setError(null);
   }, [editing, mutationPendingRef, selectedPath, setError]);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
+  useEventListener(
+    window,
+    "keydown",
+    (event) => {
       if (event.key !== "Escape" || !editingRef.current || reviewRef.current) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       closeEditor();
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [closeEditor, editingRef, reviewRef]);
+    },
+    { capture: true }
+  );
 
   const editorOwnsKey = (event: KeyboardEvent): boolean => {
     if (mutationPendingRef.current) return false;
@@ -452,8 +476,7 @@ export function useMemoryEditing({
     if (!editing && (!visibleDetail?.editable || visibleDetail.editableContent == null))
       return false;
     event.preventDefault();
-    if (editing) closeEditor();
-    else beginEditing();
+    (editing ? closeEditor : beginEditing)();
     return true;
   });
   useShortcut("previewMemoryEdit", (event) => {
@@ -463,28 +486,12 @@ export function useMemoryEditing({
     return true;
   });
 
-  useEffect(() => {
-    if (!restoreNoteFocus.current || editing || review || !visibleDetail) return;
-    const tryFocus = () => {
-      const article = Array.from(
-        layoutRef.current?.querySelectorAll<HTMLElement>("[data-memory-note-path]") ?? []
-      )
-        .filter((candidate) => candidate.dataset.memoryNotePath === visibleDetail.path)
-        .at(-1);
-      if (!article) return;
-      if (
-        document.activeElement !== document.body &&
-        document.activeElement !== article &&
-        !restoreNoteFocus.current
-      )
-        return;
-      article.focus({ preventScroll: true });
-      if (document.activeElement === article) restoreNoteFocus.current = false;
-    };
-    queueMicrotask(tryFocus);
-    const retry = window.setTimeout(tryFocus, 260);
-    return () => window.clearTimeout(retry);
-  }, [editing, layoutRef, review, visibleDetail]);
+  useNoteFocusReturn({
+    pending: restoreNoteFocus,
+    layoutRef,
+    visibleDetail,
+    overlaid: Boolean(editing) || Boolean(review)
+  });
 
   const reviewPresentation = useMemo<ReviewPresentation | null>(() => {
     if (!review) return null;

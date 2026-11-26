@@ -17,12 +17,15 @@ import { Button } from "@/components/ui/Button";
 import { EndSlot } from "@/components/ui/EndSlot";
 import { endMarks, type LineEnd } from "@/components/ui/lineEnd";
 import { Textarea } from "@/components/ui/Textarea";
+import type { JsonValue } from "@arden-hq/protocol";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import {
   hasOldCondition,
   keepOldCondition,
   RUN_ONLY_IF_MAX,
+  givenOperand,
+  shownOperand,
   type ConditionRow,
   type KeptCondition,
   type Schedule
@@ -103,7 +106,7 @@ function EventHeading({
 
 function AppEventRow({ schedule }: { schedule: Schedule }): JSX.Element | null {
   const app = schedule.mcpEvent;
-  if (app === undefined) return null;
+  if (app === null) return null;
   const filters =
     Object.keys(app.arguments).length === 0 ? "" : ` (${JSON.stringify(app.arguments)})`;
   return (
@@ -238,7 +241,7 @@ function RunOnlyIfField({
                   if (kept.kind !== "sentence") return;
                   onChange({
                     conditions: [],
-                    nestedCondition: undefined,
+                    nestedCondition: null,
                     runOnlyIf: kept.sentence
                   });
                 }}
@@ -249,7 +252,7 @@ function RunOnlyIfField({
             <Button
               size="sm"
               variant="quiet"
-              onClick={() => onChange({ conditions: [], nestedCondition: undefined })}
+              onClick={() => onChange({ conditions: [], nestedCondition: null })}
             >
               Remove
             </Button>
@@ -297,7 +300,7 @@ function ConditionRows({
   event: AutomationEventType;
   fields: ReadonlyArray<AutomationEventCatalogField>;
   rows: ReadonlyArray<ConditionRow>;
-  nested: AutomationCondition | undefined;
+  nested: AutomationCondition | null;
   onChange: (rows: ConditionRow[]) => void;
 }): JSX.Element | null {
   const [keyed, setKeyed] = useState<RowKeys>(NO_ROW_KEYS);
@@ -305,7 +308,7 @@ function ConditionRows({
   if (fitted !== keyed) setKeyed(fitted);
   const keys = fitted.keys;
 
-  if (nested !== undefined) {
+  if (nested !== null) {
     return (
       <OnlyWhen>
         <p className="automation-trigger-editor__sentence">
@@ -323,7 +326,7 @@ function ConditionRows({
     kind: "compare",
     field: first.field,
     op: firstOperator,
-    value: first.type === "bool" ? false : ""
+    operand: givenOperand(first.type === "bool" ? false : "")
   });
   const update = (index: number, patch: Partial<ConditionRow>): void => {
     onChange(rows.map((row, rowIndex) => (rowIndex === index ? { ...row, ...patch } : row)));
@@ -346,6 +349,7 @@ function ConditionRows({
             {rows.map((row, index) => {
               const field = fieldFor(row.field);
               const operators = field?.operators ?? [];
+              const shown = shownOperand(row.operand);
               return (
                 <ConditionItem key={keys[index]}>
                   <Select
@@ -361,7 +365,8 @@ function ConditionRows({
                       update(index, {
                         field: nextField.field,
                         op: nextOperator ?? firstNextOperator,
-                        value: nextField.type === field?.type ? row.value : emptyValue
+                        operand:
+                          nextField.type === field?.type ? row.operand : givenOperand(emptyValue)
                       });
                     }}
                     options={fields.map((option) => ({
@@ -394,8 +399,10 @@ function ConditionRows({
                   {row.op !== "exists" &&
                     (field?.type === "bool" ? (
                       <Select
-                        value={typeof row.value === "boolean" ? (`${row.value}` as const) : ""}
-                        onChange={(value) => update(index, { value: value === "true" })}
+                        value={typeof shown === "boolean" ? (`${shown}` as const) : ""}
+                        onChange={(value) =>
+                          update(index, { operand: givenOperand(value === "true") })
+                        }
                         options={[
                           { value: "true", label: "True" },
                           { value: "false", label: "False" }
@@ -406,12 +413,12 @@ function ConditionRows({
                     ) : (
                       <Input
                         size="sm"
-                        value={
-                          row.value === null || row.value === undefined ? "" : String(row.value)
-                        }
+                        value={shown === null ? "" : String(shown)}
                         onChange={(event) =>
                           update(index, {
-                            value: coerceConditionValue(event.target.value, field?.type)
+                            operand: givenOperand(
+                              coerceConditionValue(event.target.value, field?.type)
+                            )
                           })
                         }
                         placeholder={field?.hint || "value"}
@@ -479,7 +486,7 @@ function ConditionItem({ children }: { children: ReactNode }): JSX.Element {
 function coerceConditionValue(
   raw: string,
   declared: AutomationEventCatalogField["type"] | undefined
-): ConditionRow["value"] {
+): JsonValue {
   if (declared === "int" || declared === "float") {
     const number = Number(raw);
     return raw.trim() && Number.isFinite(number) ? number : raw;

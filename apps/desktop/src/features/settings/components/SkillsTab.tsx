@@ -5,8 +5,8 @@ import { MoreRow } from "@/components/ui/PanelRows";
 import { useFold } from "@/components/ui/useFold";
 import { Toolbar } from "@/components/ui/Toolbar";
 import type { MarketplaceSkill, Skill } from "@arden-hq/protocol/skills";
-import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-
+import { useMemo, useRef, useState, type ReactElement } from "react";
+import { useTimeout } from "@/lib/react/useTimeout";
 import { revealLocalPath } from "@/actions/localFiles";
 import { viewSkill } from "@/actions/skills";
 import {
@@ -16,7 +16,7 @@ import {
   searchMarketplaceSkills,
   setSkillEnabled
 } from "@/api/skills";
-import { Check, MoreHorizontal } from "@/components/icons";
+import { MoreHorizontal } from "@/components/icons";
 import { AnimatedValue } from "@/components/ui/AnimatedValue";
 import { Button } from "@/components/ui/Button";
 import { ConfirmAction } from "@/components/ui/ConfirmAction";
@@ -42,39 +42,19 @@ import { useMutationState } from "@/hooks/useMutationState";
 import { useStore } from "@/stores";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { ICON } from "@/lib/theme/icons";
-import { compactCount, quoted } from "@arden-hq/std/count";
+import { quoted } from "@arden-hq/std/count";
+import { MarketplaceSkills } from "@/features/settings/components/MarketplaceSkills";
+import {
+  MARKETPLACE_SEARCH_DELAY_MS,
+  formatSkillCount,
+  shownMarketplace,
+  type MarketplaceResult,
+  type MarketplaceState
+} from "@/features/settings/lib/marketplaceState";
 
 type View = "installed" | "browse";
 const { Tabs, Tab } = createTabs<View>();
-type MarketplaceResult =
-  | {
-      readonly kind: "ready";
-      readonly attempt: number;
-      readonly query: string;
-      readonly skills: ReadonlyArray<MarketplaceSkill>;
-    }
-  | {
-      readonly kind: "error";
-      readonly attempt: number;
-      readonly query: string;
-      readonly message: string;
-    };
-type MarketplaceState =
-  | { readonly kind: "too_short"; readonly query: string }
-  | { readonly kind: "loading"; readonly query: string }
-  | MarketplaceResult;
 
-function shownMarketplace(
-  result: MarketplaceResult | null,
-  query: string,
-  attempt: number
-): MarketplaceState {
-  if (query.length < 2) return { kind: "too_short", query };
-  if (result !== null && result.attempt === attempt) return result;
-  return { kind: "loading", query };
-}
-
-const MARKETPLACE_SEARCH_DELAY_MS = 300;
 const SHARED_ROOT = "~/.agents/skills";
 
 const NO_SKILLS: Skill[] = [];
@@ -103,37 +83,29 @@ export function SkillsTab(): ReactElement {
   }, [skills, needle]);
   const marketplace = shownMarketplace(marketplaceResult, marketplaceQuery, marketplaceAttempt);
 
-  useEffect(() => {
-    if (view !== "browse" || marketplaceQuery.length < 2) return;
-    let active = true;
-    const attempt = marketplaceAttempt;
-    const timer = window.setTimeout(() => {
-      void searchMarketplaceSkills(marketplaceQuery).then(
+  useTimeout(
+    (signal) => {
+      const attempt = marketplaceAttempt;
+      const searched = marketplaceQuery;
+      void searchMarketplaceSkills(searched).then(
         (nextSkills) => {
-          if (active)
-            setMarketplaceResult({
-              kind: "ready",
-              attempt,
-              query: marketplaceQuery,
-              skills: nextSkills
-            });
+          if (!signal.aborted)
+            setMarketplaceResult({ kind: "ready", attempt, query: searched, skills: nextSkills });
         },
         (failure: unknown) => {
-          if (!active) return;
+          if (signal.aborted) return;
           setMarketplaceResult({
             kind: "error",
             attempt,
-            query: marketplaceQuery,
+            query: searched,
             message: userErrorText(failure)
           });
         }
       );
-    }, MARKETPLACE_SEARCH_DELAY_MS);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [view, marketplaceQuery, marketplaceAttempt]);
+    },
+    view === "browse" && marketplaceQuery.length >= 2 ? MARKETPLACE_SEARCH_DELAY_MS : null,
+    { restartOn: [marketplaceQuery, marketplaceAttempt] }
+  );
 
   const showView = (next: View): void => {
     if (next === "browse" && view !== "browse") nextMarketplaceAttempt();
@@ -495,91 +467,4 @@ function skillMenuEntries(
       run: row.onRemove
     }
   ];
-}
-
-function MarketplaceSkills({
-  state,
-  mutationBusy,
-  onInstall,
-  onRetry
-}: {
-  readonly state: MarketplaceState;
-  readonly mutationBusy: boolean;
-  readonly onInstall: (skill: MarketplaceSkill) => void;
-  readonly onRetry: () => void;
-}): ReactElement {
-  switch (state.kind) {
-    case "too_short":
-      return <SettingsEmpty title="Search skills.sh" detail="Type at least 2 characters." />;
-    case "error":
-      return (
-        <SettingsError
-          title="Couldn’t search skills.sh"
-          message={settingsErrorMessage(state.message)}
-          onRetry={onRetry}
-        />
-      );
-    case "loading":
-      return (
-        <Section label="Results">
-          <SettingsRows>
-            {[0, 1, 2].map((index) => (
-              <SettingsDataRow
-                key={index}
-                columns="skill"
-                title={<SettingsSkeleton width={140} />}
-                sub={<SettingsSkeleton width={260} />}
-              />
-            ))}
-          </SettingsRows>
-        </Section>
-      );
-    case "ready":
-      if (state.skills.length === 0) {
-        return <SettingsEmpty title={`No skills on skills.sh match ${quoted(state.query)}`} />;
-      }
-      return (
-        <Section label="Results" meta={`${state.skills.length}`}>
-          <SettingsRows>
-            {state.skills.map((skill) => (
-              <SettingsDataRow
-                key={skill.id}
-                columns="skill"
-                title={
-                  <a
-                    href={skill.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="settings-skill-name"
-                  >
-                    {skill.name}
-                  </a>
-                }
-                sub={`by ${skill.author}, ${skill.source}, ${compactCount(skill.installs)} installs`}
-                end={
-                  skill.installed ? (
-                    <span
-                      className="settings-installed-mark"
-                      role="img"
-                      aria-label="Installed"
-                      title="Installed"
-                    >
-                      <Check size={ICON.SM} />
-                    </span>
-                  ) : (
-                    <Button size="sm" disabled={mutationBusy} onClick={() => onInstall(skill)}>
-                      Install
-                    </Button>
-                  )
-                }
-              />
-            ))}
-          </SettingsRows>
-        </Section>
-      );
-  }
-}
-
-function formatSkillCount(count: number): string {
-  return count === 1 ? "1 skill" : `${count} skills`;
 }

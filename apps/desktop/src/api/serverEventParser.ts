@@ -1,4 +1,5 @@
 import { isKnownServerEventType } from "@arden-hq/protocol";
+import { decodeJsonText } from "@/lib/data/jsonText";
 
 const MAX_EVENT_CHARS = 10 * 1024 * 1024;
 const LINE_BREAK = /\r\n|\r|\n/g;
@@ -28,7 +29,7 @@ export function createServerEventParser({
     eventName = undefined;
     data = undefined;
     if (text === undefined) return;
-    const payload: unknown = JSON.parse(text);
+    const payload: unknown = decodeJsonText(text);
     if (
       typeof payload !== "object" ||
       payload === null ||

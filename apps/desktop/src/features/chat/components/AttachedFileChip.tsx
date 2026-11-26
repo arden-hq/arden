@@ -23,7 +23,7 @@ export function AttachedFileChip({
   onClick: () => void;
   ref?: Ref<HTMLButtonElement> | undefined;
   "aria-label"?: string | undefined;
-}) {
+}): React.JSX.Element {
   const Glyph = directory ? Folder : File01;
   return (
     <Chip
@@ -50,7 +50,7 @@ export function SentFileChip({
   name: string;
   path: string;
   directory: boolean;
-}) {
+}): React.JSX.Element {
   const { recovering, retry, open, dismiss } = useLocalFileOpener(path, name);
   const menuRef = useNativeMenu<HTMLButtonElement>(() => fileItems(path, open));
   return (

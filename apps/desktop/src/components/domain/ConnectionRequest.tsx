@@ -16,7 +16,7 @@ export function ConnectionRequest({
   mutable?: boolean;
   onResolve: (approved: boolean) => Promise<void>;
   children?: ReactNode;
-}) {
+}): React.JSX.Element {
   const openPanel = useStore((state) => state.openPanel);
   const { busy, isBusy, error, runAs } = useMutationState<"check" | "skip">();
   const resolve = async (approved: boolean) => {

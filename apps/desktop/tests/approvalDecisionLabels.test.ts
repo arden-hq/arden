@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { APPROVAL_FIELD_LABEL, type ApprovalPresentation } from "@arden-hq/protocol/chat";
 import { approvalDecisionLabels } from "../src/domain/approval/approvalDecision";
-import type { ApprovalState } from "../src/stores/types";
+import type { ApprovalState } from "../src/stores/activity-types";
 
 const secretCard = (labels: Partial<ApprovalPresentation>): ApprovalPresentation => ({
   title: "Sign in to github.com",
@@ -16,7 +16,18 @@ const pending = (toolName: string, presentation?: ApprovalPresentation): Approva
   toolId: "tool-1",
   toolName,
   status: "pending",
-  presentation
+  presentation,
+  path: undefined,
+  diff: undefined,
+  preview: undefined,
+  source: undefined,
+  askedAt: undefined,
+  runId: undefined,
+  sessionId: undefined,
+  action: undefined,
+  rulePlaces: [],
+  canAttachFolderToSpace: false,
+  work: undefined
 });
 
 test("a password card shows the words the tool sent", () => {

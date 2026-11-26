@@ -1,5 +1,6 @@
 import { sleep } from "@arden-hq/std/sleep";
 import { useSyncExternalStore } from "react";
+import { after, type Cancel } from "@/lib/dom/schedule";
 import {
   fetchAnswerBlockStates,
   saveAnswerBlockState,
@@ -18,7 +19,7 @@ const READ_WAIT_MS = 250;
 interface ChatValues {
   readonly blocks: Map<string, AnswerBlockValues>;
   read: "none" | "reading" | "done";
-  wait: Promise<void> | undefined;
+  wait: Promise<void> | null;
   version: number;
 }
 
@@ -29,7 +30,7 @@ const pending = new Map<
   {
     readonly address: AnswerBlockAddress;
     values: AnswerBlockValues;
-    timer: ReturnType<typeof setTimeout>;
+    cancel: Cancel;
   }
 >();
 
@@ -40,7 +41,7 @@ const pendingKey = (address: AnswerBlockAddress) =>
 const chatValues = (sessionId: string): ChatValues => {
   const existing = chats.get(sessionId);
   if (existing !== undefined) return existing;
-  const created: ChatValues = { blocks: new Map(), read: "none", wait: undefined, version: 0 };
+  const created: ChatValues = { blocks: new Map(), read: "none", wait: null, version: 0 };
   chats.set(sessionId, created);
   return created;
 };
@@ -73,7 +74,7 @@ export async function loadAnswerBlockStates(sessionId: string): Promise<void> {
 
 export function answerBlockRead(sessionId: string): Promise<void> | undefined {
   const chat = chats.get(sessionId);
-  return chat?.read === "reading" ? chat.wait : undefined;
+  return chat?.read === "reading" ? (chat.wait ?? undefined) : undefined;
 }
 
 export function savedAnswerBlock(address: AnswerBlockAddress): AnswerBlockValues | undefined {
@@ -95,11 +96,11 @@ export function writeAnswerBlock(address: AnswerBlockAddress, values: AnswerBloc
   chat.blocks.set(key, values);
   const id = pendingKey(address);
   const waiting = pending.get(id);
-  if (waiting !== undefined) clearTimeout(waiting.timer);
+  waiting?.cancel();
   pending.set(id, {
     address,
     values,
-    timer: setTimeout(() => flushAnswerBlock(address), SAVE_DELAY_MS)
+    cancel: after(SAVE_DELAY_MS, () => flushAnswerBlock(address))
   });
 }
 
@@ -107,7 +108,7 @@ export function flushAnswerBlock(address: AnswerBlockAddress): void {
   const id = pendingKey(address);
   const waiting = pending.get(id);
   if (waiting === undefined) return;
-  clearTimeout(waiting.timer);
+  waiting.cancel();
   pending.delete(id);
   const { sessionId, messageId, blockIndex } = address;
   void saveAnswerBlockState(sessionId, messageId, blockIndex, waiting.values)

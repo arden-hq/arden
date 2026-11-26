@@ -29,7 +29,7 @@ export function CopyButton({
   className,
   tone,
   ...rest
-}: CopyButtonProps) {
+}: CopyButtonProps): React.JSX.Element {
   const [copied, copy] = useCopy();
   return (
     <Button

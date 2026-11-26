@@ -67,7 +67,7 @@ function cropRect(box, viewport) {
  * }} deps
  */
 function createBrowserTargetReader({ nativeImage, adapter }) {
-  /** @param {{ tab: import("./browser-manager.cjs").BrowserTab, nodeRef: string, cropAllowed: boolean, signal?: AbortSignal }} input */
+  /** @param {{ tab: import("./browser-tab.cjs").BrowserTab, nodeRef: string, cropAllowed: boolean, signal?: AbortSignal }} input */
   return async function readTarget({ tab, nodeRef, cropAllowed, signal }) {
     const reply = record(await adapter.box(tab.id, nodeRef, { signal }));
     const box = boxOf(reply?.success === false ? null : (record(reply?.data) ?? reply));
@@ -91,7 +91,7 @@ function createBrowserTargetReader({ nativeImage, adapter }) {
     return { context, crop: await capture({ tab, box, viewport, signal }).catch(() => null) };
   };
 
-  /** @param {{ tab: import("./browser-manager.cjs").BrowserTab, box: Box, viewport: Box, signal?: AbortSignal }} input */
+  /** @param {{ tab: import("./browser-tab.cjs").BrowserTab, box: Box, viewport: Box, signal?: AbortSignal }} input */
   async function capture({ tab, box, viewport, signal }) {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), "arden-browser-target-"));
     try {
@@ -137,9 +137,9 @@ function createBrowserTargetReader({ nativeImage, adapter }) {
 /**
  * @param {{
  *   manager: unknown,
- *   secrets: { refuseScreenshot: (tab: import("./browser-manager.cjs").BrowserTab) => void },
+ *   secrets: { refuseScreenshot: (tab: import("./browser-tab.cjs").BrowserTab) => void },
  *   readTarget: ReturnType<typeof createBrowserTargetReader>,
- *   requireSessionTab: (manager: any, sessionId: string, tabRef: string) => import("./browser-manager.cjs").BrowserTab
+ *   requireSessionTab: (manager: any, sessionId: string, tabRef: string) => import("./browser-tab.cjs").BrowserTab
  * }} deps
  */
 function targetAnswerer({ manager, secrets, readTarget, requireSessionTab }) {

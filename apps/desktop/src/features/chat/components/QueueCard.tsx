@@ -2,7 +2,7 @@ import { withFileNames } from "@arden-hq/protocol/chat";
 import { isImeKey } from "@/lib/dom/keyboard";
 import { shortcutCaps } from "@/lib/shell/shortcuts";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { memo, useEffect, useRef, useState, type ComponentProps } from "react";
+import { memo, useRef, useState, type ComponentProps } from "react";
 import { AnimatePresence, motion, useAnimationControls, useIsPresent } from "motion/react";
 import { usePresenceInert } from "@/lib/motion/presence";
 import { useShallow } from "zustand/react/shallow";
@@ -11,10 +11,10 @@ import {
   cancelQueuedMessageUndoable,
   moveQueuedMessage,
   sendQueuedMessageNow
-} from "@/actions/messages";
+} from "@/actions/queued-messages";
 import { fetchQueuedMessages } from "@/actions/queue";
-import { startVisiblePoll } from "@/lib/dom/visiblePoll";
 import { useStore, type QueuedMessage } from "@/stores";
+import { QUEUED_STATUS } from "@/stores/queue-types";
 import { selectDraft, selectPendingFiles, selectPendingImages } from "@/stores/composer-draft";
 import { ICON } from "@/lib/theme/icons";
 import { MotionMark } from "@/components/ui/MotionMark";
@@ -34,6 +34,10 @@ import { useDepsChanged } from "@/hooks/useDepsChanged";
 import { useLatest } from "@/lib/react/useLatest";
 import { useCardChord } from "@/features/chat/hooks/useCardChord";
 import { countOf } from "@arden-hq/std/count";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
+import { useMirror } from "@/lib/react/useMirror";
 
 interface QueueCardProps {
   onEdit: (message: QueuedMessage) => void;
@@ -46,14 +50,11 @@ export const QueueCard = memo(function QueueCard({ onEdit }: QueueCardProps) {
   const [next] = queued;
   const sessionId = useStore((state) => state.currentSessionId);
   const waiting = queued.length > 0;
-  useEffect(() => {
-    if (sessionId === null || !waiting) return;
-    return startVisiblePoll({
-      run: () => void fetchQueuedMessages(sessionId),
-      everyMs: QUEUE_MIRROR_MS,
-      runNow: false
-    });
-  }, [sessionId, waiting]);
+  useVisibilityPoll(
+    () => (sessionId === null ? undefined : fetchQueuedMessages(sessionId)),
+    sessionId !== null && waiting ? QUEUE_MIRROR_MS : null,
+    { runNow: false, restartOn: [sessionId] }
+  );
   useCardChord(
     "queued",
     next?.clientId,
@@ -100,16 +101,8 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
   const dragStartYRef = useRef(0);
   const queueLengthRef = useLatest(stackCount);
 
-  const [isTouch, setIsTouch] = useState(false);
+  const isTouch = useMediaQuery("(hover: none)");
   const [tapExpanded, setTapExpanded] = useState(false);
-  useEffect(() => {
-    const media = window.matchMedia?.("(hover: none)");
-    if (!media) return;
-    const update = () => setIsTouch(media.matches);
-    update();
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
   const stackChanged = useDepsChanged([stackCount]);
   if (stackChanged && stackCount === 0) setTapExpanded(false);
 
@@ -119,27 +112,32 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
 
   const stackBump = useAnimationControls();
   const previousCountRef = useRef(stackCount);
-  useEffect(() => {
-    const previous = previousCountRef.current;
-    previousCountRef.current = stackCount;
-    if (stackCount > previous && previous > 0 && !stackExpanded) {
-      stackBump.set({ y: -7 });
-      void stackBump.start({
-        y: 0,
-        transition: SPRING_BUMP
-      });
-    }
-  }, [stackBump, stackCount, stackExpanded]);
+  useMirror(
+    stackCount,
+    (count) => {
+      const previous = previousCountRef.current;
+      previousCountRef.current = count;
+      if (count > previous && previous > 0 && !stackExpanded) {
+        stackBump.set({ y: -7 });
+        void stackBump.start({ y: 0, transition: SPRING_BUMP });
+      }
+    },
+    { restartOn: [stackBump] }
+  );
 
-  useEffect(() => {
-    if (!pointerDownId || !isPresent) return;
-    let started = false;
-    const onMove = (event: PointerEvent) => {
+  const dragActive = pointerDownId !== null && isPresent;
+  const releasePointer = () => {
+    setPointerDownId(null);
+    setDraggingId(null);
+  };
+  useEventListener(
+    window,
+    "pointermove",
+    (event) => {
       const element = stackRef.current;
-      if (!element) return;
-      if (!started) {
+      if (!element || !pointerDownId) return;
+      if (draggingId === null) {
         if (Math.abs(event.clientY - dragStartYRef.current) < 4) return;
-        started = true;
         setDraggingId(pointerDownId);
       }
       const rect = element.getBoundingClientRect();
@@ -154,20 +152,11 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
       moveQueuedMessage(pointerDownId, slot);
       const minY = -(queueLengthRef.current - 1) * (QUEUE_ITEM_HEIGHT_PX + QUEUE_STACK_GAP_PX);
       setDragY(Math.max(minY, Math.min(0, event.clientY - rect.bottom + QUEUE_ITEM_HEIGHT_PX / 2)));
-    };
-    const onUp = () => {
-      setPointerDownId(null);
-      setDraggingId(null);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
-    return () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-    };
-  }, [isPresent, pointerDownId, queueLengthRef]);
+    },
+    { enabled: dragActive }
+  );
+  useEventListener(window, "pointerup", releasePointer, { enabled: dragActive });
+  useEventListener(window, "pointercancel", releasePointer, { enabled: dragActive });
 
   return (
     <motion.div
@@ -231,7 +220,7 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
                   };
               const content =
                 withFileNames(message.text) ||
-                (message.images?.length ? countOf(message.images.length, "attachment") : "");
+                (message.images.length > 0 ? countOf(message.images.length, "attachment") : "");
 
               return (
                 <QueuePresenceArticle
@@ -279,7 +268,7 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
                   }}
                   aria-label={`Queued message: ${content}`}
                 >
-                  {message.images && message.images.length > 0 && (
+                  {message.images.length > 0 && (
                     <span className="board-queue-stack__thumbnails" aria-hidden>
                       {message.images.slice(0, 3).map((image, imageIndex) => (
                         <img
@@ -295,7 +284,10 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
                   {index === 0 && message.status !== "failed" && (
                     <MotionMark motion="queue" size={ICON.SM} className="text-muted" />
                   )}
-                  <Tooltip label={message.failedReason ?? ""} disabled={!message.failedReason}>
+                  <Tooltip
+                    label={failedReasonOf(message)}
+                    disabled={failedReasonOf(message) === ""}
+                  >
                     <strong className={message.status === "failed" ? "is-failed" : undefined}>
                       {content}
                     </strong>
@@ -355,4 +347,8 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
 function QueuePresenceArticle(props: ComponentProps<typeof motion.article>) {
   const presence = usePresenceInert();
   return <motion.article {...props} {...presence} />;
+}
+
+function failedReasonOf(message: QueuedMessage): string {
+  return message.status === QUEUED_STATUS.failed ? (message.failedReason ?? "") : "";
 }

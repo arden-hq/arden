@@ -1,16 +1,22 @@
-import { useEffect, useState } from "react";
+import { useCallback, useSyncExternalStore } from "react";
+
+function matchesNow(queryText: string): boolean {
+  return typeof window.matchMedia === "function" ? window.matchMedia(queryText).matches : false;
+}
 
 export function useMediaQuery(queryText: string): boolean {
-  const [matches, setMatches] = useState(() =>
-    typeof window.matchMedia === "function" ? window.matchMedia(queryText).matches : false
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      if (typeof window.matchMedia !== "function") return () => undefined;
+      const query = window.matchMedia(queryText);
+      query.addEventListener("change", notify);
+      return () => query.removeEventListener("change", notify);
+    },
+    [queryText]
   );
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return;
-    const query = window.matchMedia(queryText);
-    const sync = () => setMatches(query.matches);
-    sync();
-    query.addEventListener("change", sync);
-    return () => query.removeEventListener("change", sync);
-  }, [queryText]);
-  return matches;
+  return useSyncExternalStore(
+    subscribe,
+    () => matchesNow(queryText),
+    () => false
+  );
 }

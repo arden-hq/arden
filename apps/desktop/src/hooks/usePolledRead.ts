@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { useSubscription } from "@/lib/react/useSubscription";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { whenVisible } from "@/lib/dom/visiblePoll";
 
@@ -25,7 +26,7 @@ export function usePolledRead<T>({
   const movingSince = useRef<number | undefined>(undefined);
   const moving = state.kind === "ready" && running(state.value);
 
-  useEffect(() => {
+  useSubscription(() => {
     let live = true;
     let cancelNext: (() => void) | undefined;
     const delay = (value: T): number =>
@@ -53,7 +54,6 @@ export function usePolledRead<T>({
       live = false;
       cancelNext?.();
     };
-    // oxlint-disable-next-line react-hooks-js/exhaustive-deps -- `read` and `running` are module functions at every caller; a new job or a retry restarts the loop
   }, [asked, moving, everyMs]);
 
   const apply = useCallback(async (change: () => Promise<T>) => {

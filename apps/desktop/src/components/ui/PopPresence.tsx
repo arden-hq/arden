@@ -119,7 +119,7 @@ export function PopPresence({
 }: {
   children: ReactNode;
   initial?: boolean;
-}) {
+}): React.JSX.Element {
   return (
     <AnimatePresence initial={initial}>
       {Children.map(children, (child) =>

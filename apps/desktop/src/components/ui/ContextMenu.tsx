@@ -1,4 +1,5 @@
-import { useId, useRef, useState } from "react";
+import { useTimerSlot } from "@/lib/react/useTimeout";
+import { useId, useState } from "react";
 import { NestedViews } from "@/components/ui/NestedViews";
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { HOLD } from "@/lib/motion/tokens";
@@ -42,26 +43,20 @@ export function ContextMenu({
   className?: string | undefined;
   dismissGroup?: string | undefined;
   drill?: boolean | undefined;
-}) {
+}): React.JSX.Element {
   const ownGroup = useId();
   const dismissGroup = group ?? ownGroup;
   const [depth, setDepth] = useState(0);
   const [sub, setSub] = useState<{ id: string; row: DOMRect; keyboard: boolean } | null>(null);
-  const subCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const subCloseTimer = useTimerSlot();
 
   const rootChanged = useDepsChanged([state]);
   if (rootChanged && !state) setSub(null);
 
-  const cancelSubClose = () => {
-    if (subCloseTimer.current !== null) {
-      clearTimeout(subCloseTimer.current);
-      subCloseTimer.current = null;
-    }
-  };
+  const cancelSubClose = subCloseTimer.cancel;
 
   const scheduleSubClose = () => {
-    cancelSubClose();
-    subCloseTimer.current = setTimeout(() => setSub(null), HOLD.aim * 1000);
+    subCloseTimer.start(HOLD.aim * 1000, () => setSub(null));
   };
 
   const openSub = (entry: { id: string }, element: HTMLElement, keyboard: boolean) => {

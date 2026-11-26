@@ -20,7 +20,7 @@ export function ReleaseChangelog({
   readonly history: readonly ReleaseNotes[];
   readonly installed: string;
   readonly dismissGroup: string;
-}) {
+}): React.JSX.Element {
   return (
     <AnchoredPopover
       open={open}

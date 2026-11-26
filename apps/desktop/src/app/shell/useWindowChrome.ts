@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { linksBridge, windowBridge } from "@/lib/desktop/bridge";
 import { installNativeContextMenu } from "@/lib/menu/nativeContextMenu";
 import { APP_CONTEXT_MENU } from "@/app/contextMenuItems";
@@ -8,13 +7,25 @@ import { useCornerProfileEffect } from "@/hooks/useCornerProfileEffect";
 import { useReduceMotionPref } from "@/hooks/useReduceMotion";
 import { useReadingTextSizeEffect } from "@/hooks/useReadingTextSizeEffect";
 import { useReadingWidthEffect } from "@/hooks/useReadingWidthEffect";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useSubscription } from "@/lib/react/useSubscription";
+import { useOnMount } from "@/lib/react/useOnMount";
+import { useMirror } from "@/lib/react/useMirror";
 
 function useNativeContextMenu(): void {
-  useEffect(() => installNativeContextMenu(APP_CONTEXT_MENU), []);
+  useOnMount(() => installNativeContextMenu(APP_CONTEXT_MENU));
+}
+
+function syncWindowZoom(): void {
+  void windowBridge()
+    .syncZoom()
+    .then((zoom) => {
+      document.documentElement.style.setProperty("--window-zoom", String(zoom));
+    });
 }
 
 function useFullscreenClass(): void {
-  useEffect(() => {
+  useSubscription(() => {
     const root = document.documentElement;
     const setFullscreen = (isFullScreen: boolean) => {
       root.dataset.fullscreen = isFullScreen ? "true" : "false";
@@ -24,39 +35,30 @@ function useFullscreenClass(): void {
     // Page zoom persists per origin and changes under Cmd+= / Cmd+-; each
     // change resizes the CSS viewport. The native buttons follow, and the
     // chrome learns the factor so it can reserve their unscaled width.
-    const syncZoom = () =>
-      void windowBridge()
-        .syncZoom()
-        .then((zoom) => {
-          root.style.setProperty("--window-zoom", String(zoom));
-        });
-    syncZoom();
-    window.addEventListener("resize", syncZoom);
+    syncWindowZoom();
     return () => {
-      window.removeEventListener("resize", syncZoom);
       root.style.removeProperty("--window-zoom");
       unsubscribe?.();
       delete root.dataset.fullscreen;
     };
   }, []);
+  useEventListener(window, "resize", syncWindowZoom);
 }
 
 function useDockWidthVars(): void {
   const sidebarWidth = useStore((s) => s.prefs.sidebarWidth);
   const browserPaneWidth = useStore((s) => s.prefs.browserPaneWidth);
-  useEffect(() => {
-    document.documentElement.style.setProperty("--sidebar-width", `${sidebarWidth}px`);
-  }, [sidebarWidth]);
-  useEffect(() => {
-    document.documentElement.style.setProperty("--browser-pane-width", `${browserPaneWidth}px`);
-  }, [browserPaneWidth]);
+  useMirror(sidebarWidth, (width) =>
+    document.documentElement.style.setProperty("--sidebar-width", `${width}px`)
+  );
+  useMirror(browserPaneWidth, (width) =>
+    document.documentElement.style.setProperty("--browser-pane-width", `${width}px`)
+  );
 }
 
 export function useWindowChrome(): void {
   const linkOpenBehavior = useStore((s) => s.prefs.linkOpenBehavior);
-  useEffect(() => {
-    void linksBridge().setOpenBehavior(linkOpenBehavior);
-  }, [linkOpenBehavior]);
+  useMirror(linkOpenBehavior, (behavior) => void linksBridge().setOpenBehavior(behavior));
   useDockWidthVars();
   useThemeEffect();
   useCornerProfileEffect();

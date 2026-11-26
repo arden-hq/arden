@@ -1,16 +1,10 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-  type RefObject
-} from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { ChevronDown, ChevronUp, X } from "@/components/icons";
 import { Button } from "@/components/ui/Button";
 import { AnimatedValue } from "@/components/ui/AnimatedValue";
 import { ICON } from "@/lib/theme/icons";
+import { useFocusWhen } from "@/lib/react/useFocusWhen";
+import { useLatest } from "@/lib/react/useLatest";
 
 export function FindBar({
   label,
@@ -35,25 +29,26 @@ export function FindBar({
   returnFocus?: () => HTMLElement | null;
   /** Controls between the match arrows and the close button. */
   actions?: ReactNode;
-}) {
+}): React.JSX.Element {
   const [opener] = useState(() =>
     document.activeElement instanceof HTMLElement && document.activeElement !== document.body
       ? document.activeElement
       : null
   );
   const boxRef = useRef<HTMLDivElement>(null);
-  const returnFocusRef = useRef(returnFocus);
-  useEffect(() => {
-    returnFocusRef.current = returnFocus;
-  });
-  useLayoutEffect(() => {
-    const box = boxRef.current;
-    return () => {
-      if (box === null || !box.contains(document.activeElement)) return;
-      const back = opener?.isConnected === true ? opener : returnFocusRef.current?.();
-      back?.focus({ preventScroll: true });
-    };
-  }, [opener]);
+  const returnFocusRef = useLatest(returnFocus);
+  useFocusWhen(
+    true,
+    () => {
+      const box = boxRef.current;
+      return () => {
+        if (box === null || !box.contains(document.activeElement)) return;
+        const back = opener?.isConnected === true ? opener : returnFocusRef.current?.();
+        back?.focus({ preventScroll: true });
+      };
+    },
+    { restartOn: [opener], beforePaint: true }
+  );
   const total = count?.total ?? 0;
   const countText =
     count === undefined || !query.trim() ? "" : `${total ? count.active + 1 : 0} of ${total}`;

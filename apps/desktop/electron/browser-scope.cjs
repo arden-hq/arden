@@ -38,12 +38,12 @@ function parseScopeSnapshot(value) {
   throw new BrowserToolHostError("invalid_browser_request", "Invalid browser scope");
 }
 
-/** @param {Map<string, import("./browser-manager.cjs").BrowserTab>} tabs */
+/** @param {Map<string, import("./browser-tab.cjs").BrowserTab>} tabs */
 function createBrowserScopes(tabs) {
   /** @type {Map<string, import("@arden-hq/protocol/browser-scope").BrowserScope>} */
   const sessions = new Map();
   let revision = 0;
-  /** @param {import("./browser-manager.cjs").BrowserTab} tab */
+  /** @param {import("./browser-tab.cjs").BrowserTab} tab */
   const tabScope = (tab) =>
     tab.sessionId === null ? tab.directScope : sessions.get(tab.sessionId);
   /** @param {import("@arden-hq/protocol/browser-scope").BrowserScope} scope */
@@ -60,7 +60,7 @@ function createBrowserScopes(tabs) {
       ? forScope(scope)
       : [...tabs.values()].filter((tab) => tab.sessionId === sessionId);
   };
-  /** @param {import("./browser-manager.cjs").BrowserTab} tab */
+  /** @param {import("./browser-tab.cjs").BrowserTab} tab */
   const peers = (tab) => {
     const scope = tabScope(tab);
     return scope ? forScope(scope) : forSession(tab.sessionId);

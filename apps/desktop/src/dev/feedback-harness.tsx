@@ -1,5 +1,5 @@
 import { openFeedback } from "@/actions/feedback";
-import { StrictMode, useEffect } from "react";
+import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
@@ -11,6 +11,7 @@ import type { FeedbackReceipt, Report } from "@/features/feedback/model";
 import screen from "./screen.jpg";
 import { installBoardMotion } from "@/lib/motion/boardMotion";
 import { loadPrefs } from "@/stores/prefs";
+import { useOnMount } from "@/lib/react/useOnMount";
 
 installBoardMotion(loadPrefs().reduceMotion);
 
@@ -54,11 +55,11 @@ Object.assign(window, { __feedbackSent: sent });
 
 let opened = false;
 function Harness(): React.JSX.Element {
-  useEffect(() => {
+  useOnMount(() => {
     if (opened) return;
     opened = true;
     openFeedback();
-  }, []);
+  });
   return (
     <>
       <img

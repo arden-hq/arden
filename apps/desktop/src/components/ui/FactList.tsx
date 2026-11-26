@@ -55,7 +55,7 @@ export function Fact({
   editing?: boolean;
   end?: ReactNode;
   children?: ReactNode;
-}) {
+}): React.JSX.Element {
   const document = use(FactDocumentContext);
   const content = (
     <>
@@ -162,7 +162,9 @@ export function FactChips({
   className,
   children,
   ...rest
-}: Omit<HTMLAttributes<HTMLUListElement>, "children"> & { children: ReactNode }) {
+}: Omit<HTMLAttributes<HTMLUListElement>, "children"> & {
+  children: ReactNode;
+}): React.JSX.Element {
   return (
     <ul {...rest} className={clsx("fact-strip", className)}>
       {children}
@@ -180,7 +182,7 @@ export function FactChip({
   detail?: string | undefined;
   ref?: Ref<HTMLButtonElement>;
   children: ReactNode;
-}) {
+}): React.JSX.Element {
   const pill = pillAttributes({ icon: true });
   return (
     <li>

@@ -49,7 +49,7 @@ export function ModelServerDialog({
   /** The saved servers changed (also when the save answers after Cancel): read them again. */
   onChanged: () => void;
   onRemoved: (endpoints: ModelEndpoints) => void;
-}) {
+}): React.JSX.Element {
   const formId = useId();
   const [form, setForm] = useState<ServerForm>(() => openServerForm(saved));
   // The dialog opens on its first text field; a field a service switch mounts later does not

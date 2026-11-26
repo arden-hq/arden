@@ -219,7 +219,7 @@ export function AutomationRail({
   onOpenChannel: (sessionId: string) => void;
   onDelete: (automation: Automation) => void;
   search?: string | undefined;
-}) {
+}): React.JSX.Element {
   const [contextMenu, setContextMenu] = useState<AutomationContextMenuState | null>(null);
   const sessions = useStore((state) => state.sessions);
   const [orderCache] = useState(() => new Map<string, string[]>());

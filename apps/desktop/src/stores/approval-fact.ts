@@ -1,15 +1,4 @@
-import { isRuleSavedIn, type RuleSavedIn } from "@arden-hq/protocol/runs";
-export interface ToolApprovalFact {
-  readonly by: "user" | "mode" | "helper";
-  readonly decision: "approved" | "rejected";
-  readonly reason?: string;
-  readonly mode?: "safe" | "allow";
-  readonly saved_rule?: true;
-  readonly saved_in?: RuleSavedIn;
-  readonly feedback?: string;
-  readonly rule?: string;
-  readonly edits?: ReadonlyArray<ApprovalEdit>;
-}
+import { isRecord } from "@arden-hq/std/json";
 
 interface ApprovalEdit {
   readonly field: string;
@@ -18,34 +7,31 @@ interface ApprovalEdit {
   readonly to: string;
 }
 
+export type ToolApprovalFact =
+  | {
+      readonly by: "user";
+      readonly decision: "approved" | "rejected";
+      readonly feedback: string | null;
+      readonly edits: ReadonlyArray<ApprovalEdit>;
+    }
+  | {
+      readonly by: "mode" | "helper";
+      readonly decision: "approved" | "rejected";
+    };
+
 export function approvalFactFromToolResultData(data: unknown): ToolApprovalFact | undefined {
-  if (!data || typeof data !== "object") return undefined;
-  const record = data as { approval?: unknown; approval_rule?: unknown; approval_edits?: unknown };
-  const fact = record.approval;
-  if (!fact || typeof fact !== "object") return undefined;
-  const { by, decision, mode, saved_rule, saved_in, feedback, reason } = fact as Record<
-    string,
-    unknown
-  >;
-  if (
-    (by !== "user" && by !== "mode" && by !== "helper") ||
-    (decision !== "approved" && decision !== "rejected")
-  )
-    return undefined;
+  if (!isRecord(data)) return undefined;
+  const fact = data.approval;
+  if (!isRecord(fact)) return undefined;
+  const { by, decision, feedback } = fact;
+  if (decision !== "approved" && decision !== "rejected") return undefined;
+  if (by === "mode" || by === "helper") return { by, decision };
+  if (by !== "user") return undefined;
   return {
     by,
     decision,
-    ...(mode === "safe" || mode === "allow" ? { mode } : {}),
-    ...(saved_rule === true ? { saved_rule: true } : {}),
-    ...(isRuleSavedIn(saved_in) ? { saved_in } : {}),
-    ...(typeof feedback === "string" && feedback.length > 0 ? { feedback } : {}),
-    ...(typeof reason === "string" && reason.length > 0 ? { reason } : {}),
-    ...(typeof record.approval_rule === "string" && record.approval_rule.length > 0
-      ? { rule: record.approval_rule }
-      : {}),
-    ...(by === "user" && Array.isArray(record.approval_edits)
-      ? { edits: record.approval_edits.filter(isApprovalEdit) }
-      : {})
+    feedback: typeof feedback === "string" && feedback.length > 0 ? feedback : null,
+    edits: Array.isArray(data.approval_edits) ? data.approval_edits.filter(isApprovalEdit) : []
   };
 }
 

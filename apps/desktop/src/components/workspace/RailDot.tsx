@@ -9,7 +9,12 @@ const TONE = {
   blocked: "warn"
 } as const satisfies Record<Exclude<RailStatus, "calm">, string>;
 
-export function railDot(status: RailStatus) {
+export type RailDotResult = {
+  readonly mark: React.JSX.Element | null;
+  readonly markData: { readonly "data-state": RailStatus; readonly "data-lane": "dot" };
+};
+
+export function railDot(status: RailStatus): RailDotResult {
   return {
     mark:
       status === "calm" ? null : (

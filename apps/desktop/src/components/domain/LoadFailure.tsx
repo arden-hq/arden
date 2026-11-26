@@ -7,6 +7,12 @@ const LOAD_FAILURE_WORDS = {
 
 export type LoadFailureKind = keyof typeof LOAD_FAILURE_WORDS;
 
-export function LoadFailure({ kind, onRetry }: { kind: LoadFailureKind; onRetry: () => void }) {
+export function LoadFailure({
+  kind,
+  onRetry
+}: {
+  kind: LoadFailureKind;
+  onRetry: () => void;
+}): React.JSX.Element {
   return <InlineError onRetry={onRetry}>{LOAD_FAILURE_WORDS[kind]}</InlineError>;
 }

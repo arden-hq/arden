@@ -11,7 +11,7 @@ export function InlineMarkup({
   text: string;
   max?: number | undefined;
   className?: string | undefined;
-}) {
+}): React.JSX.Element {
   const nodes = useMemo(() => {
     const parsed = parseInline(text);
     return max === undefined ? parsed : truncateInline(parsed, max);

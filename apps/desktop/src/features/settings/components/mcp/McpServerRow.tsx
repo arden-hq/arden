@@ -31,7 +31,7 @@ export function McpServerRow({
   server: McpServer;
   onManage: () => void;
   onChanged: () => Promise<void>;
-}) {
+}): React.JSX.Element {
   const { busy, error, run } = useMutationState();
   const oauth = server.transport.type === "http" && server.transport.auth === "oauth";
   const toolLabel = `${server.tools.length} ${server.tools.length === 1 ? "tool" : "tools"}`;

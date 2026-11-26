@@ -19,7 +19,7 @@ const GLYPH = {
   command: Terminal
 } as const;
 
-export function SenderRow({ id }: { id: string }) {
+export function SenderRow({ id }: { id: string }): React.JSX.Element | null {
   const message = useMessage(id);
   const [open, setOpen] = useState(false);
   const sender = useSenderRow(id);

@@ -37,7 +37,6 @@ export function backgroundAgentToast(
   return {
     id: `bg:${agent.sessionId}:${agent.taskId}`,
     title: agent.command,
-    detail: agent.detail,
     status: agent.status,
     target: { kind: "session", sessionId: agent.sessionId }
   };

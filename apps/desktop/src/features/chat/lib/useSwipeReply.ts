@@ -1,9 +1,11 @@
-import { useEffect, type RefObject } from "react";
-import { UI_ROLE } from "@/stores/types";
+import { after, oncePerFrame, type Cancel } from "@/lib/dom/schedule";
+import type { RefObject } from "react";
+import { UI_ROLE } from "@/stores/message-types";
 import { replyToMessage } from "@/features/chat/lib/messageActions";
 import { slotIn, type HostedRow } from "@/features/chat/lib/messageRow";
 import { isMomentumTail, MOMENTUM_SAMPLE_SIZE } from "@/features/chat/lib/trackpadMomentum";
 import { hapticTickBridge, optionalWindowBridge } from "@/lib/desktop/bridge";
+import { useSubscription } from "@/lib/react/useSubscription";
 
 const ARM_PX = 64;
 const DISARM_PX = 56;
@@ -54,7 +56,7 @@ const offsetFor = (travel: number): number => {
 };
 
 export function useSwipeReply(scrollRef: RefObject<HTMLElement | null>): void {
-  useEffect(() => {
+  useSubscription(() => {
     const desktop = optionalWindowBridge();
     const releaseIdleMs = desktop ? DESKTOP_RELEASE_FALLBACK_MS : RELEASE_IDLE_MS;
     let phase: Phase = "idle";
@@ -63,12 +65,9 @@ export function useSwipeReply(scrollRef: RefObject<HTMLElement | null>): void {
     let armed = false;
     let row: Row | null = null;
     let deltas: number[] = [];
-    let quiet: ReturnType<typeof setTimeout> | undefined;
+    let quiet: Cancel | undefined;
     let quietMs = releaseIdleMs;
-    let frame = 0;
-
     const paint = () => {
-      frame = 0;
       if (!row || phase !== "tracking") return;
       const offset = offsetFor(travel);
       const progress = Math.min(offset / ARM_PX, 1);
@@ -78,10 +77,10 @@ export function useSwipeReply(scrollRef: RefObject<HTMLElement | null>): void {
         row.cue.style.scale = String(armed ? 1 : 0.5 + 0.4 * progress);
       }
     };
+    const frame = oncePerFrame(paint);
 
     const snapBack = (moved: Row) => {
-      cancelAnimationFrame(frame);
-      frame = 0;
+      frame.cancel();
       moved.message.removeAttribute("data-swipe-active");
       moved.message.removeAttribute("data-swipe-armed");
       moved.box.style.transform = "";
@@ -101,14 +100,14 @@ export function useSwipeReply(scrollRef: RefObject<HTMLElement | null>): void {
       armed = false;
       phase = replied ? "ignored" : "idle";
       quietMs = replied ? REPLY_COOLDOWN_MS : releaseIdleMs;
-      quiet = replied ? setTimeout(release, REPLY_COOLDOWN_MS) : undefined;
+      quiet = replied ? after(REPLY_COOLDOWN_MS, release) : undefined;
       if (!moved) return;
       snapBack(moved);
       if (replied) replyToMessage(moved.hosted.id, moved.hosted.role);
     };
 
     const lift = () => {
-      clearTimeout(quiet);
+      quiet?.();
       release();
     };
 
@@ -116,11 +115,11 @@ export function useSwipeReply(scrollRef: RefObject<HTMLElement | null>): void {
       if (event.shiftKey || event.ctrlKey) return;
       const scroller = scrollRef.current;
       if (!scroller || !(event.target instanceof Node) || !scroller.contains(event.target)) return;
-      clearTimeout(quiet);
+      quiet?.();
       step(event, scroller);
-      clearTimeout(quiet);
+      quiet?.();
       if (phase !== "idle")
-        quiet = setTimeout(release, phase === "tracking" ? quietMs : RELEASE_IDLE_MS);
+        quiet = after(phase === "tracking" ? quietMs : RELEASE_IDLE_MS, release);
     };
 
     const step = (event: WheelEvent, scroller: Element) => {
@@ -156,12 +155,12 @@ export function useSwipeReply(scrollRef: RefObject<HTMLElement | null>): void {
         row.message.toggleAttribute("data-swipe-armed", armed);
         if (armed) hapticTickBridge()?.();
       }
-      if (frame === 0) frame = requestAnimationFrame(paint);
+      frame.request();
     };
 
     const offBegin = desktop?.onTrackpadScrollBegin(() => {
       if (phase !== "ignored" || quietMs === REPLY_COOLDOWN_MS) return;
-      clearTimeout(quiet);
+      quiet?.();
       phase = "idle";
       quietMs = releaseIdleMs;
     });
@@ -174,7 +173,7 @@ export function useSwipeReply(scrollRef: RefObject<HTMLElement | null>): void {
       offBegin?.();
       offEnd?.();
       document.removeEventListener("wheel", onWheel);
-      clearTimeout(quiet);
+      quiet?.();
       if (row) snapBack(row);
     };
   }, [scrollRef]);

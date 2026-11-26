@@ -1,11 +1,6 @@
-import type {
-  applyPageEdit,
-  getPageHistory,
-  getPageLinks,
-  MemoryArtifactDetail,
-  MemoryArtifactSummary,
-  previewPageEdit
-} from "@/api/memoryArtifacts";
+import type { applyPageEdit, getPageHistory, previewPageEdit } from "@/api/memoryPageEdits";
+import type { getPageLinks } from "@/api/memoryPageLinks";
+import type { MemoryArtifactDetail, MemoryArtifactSummary } from "@/api/memoryArtifactTypes";
 
 export type { MemoryArtifactDetail, MemoryArtifactSummary };
 

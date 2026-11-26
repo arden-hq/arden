@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import { useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import type { RecordToldEvent } from "@arden-hq/protocol";
 import { cancelRun, sendChatMessageApi } from "@/api/chat";
 import { fetchSpacesOverview } from "@/actions/spaces/records";
@@ -15,6 +15,7 @@ import {
 } from "@/components/layout/NotchShape";
 import { hapticTickBridge, notchBridge } from "@/lib/desktop/bridge";
 import { useLatest } from "@/lib/react/useLatest";
+import { useTimeout } from "@/lib/react/useTimeout";
 import { useStore } from "@/stores";
 import {
   LINGER_MS,
@@ -42,6 +43,10 @@ import { AskCard } from "./AskCard";
 import { PlaceCard } from "./PlaceCard";
 import { PlaceFace, type PlaceState } from "./PlaceFace";
 import { PlaceList } from "./PlaceList";
+import { useSubscription } from "@/lib/react/useSubscription";
+import { useOnMount } from "@/lib/react/useOnMount";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { useMirror } from "@/lib/react/useMirror";
 
 /** What the card holds, resolved against what the engine lists now. */
 type Content =
@@ -53,7 +58,7 @@ type Content =
  * Arden in the notch: another view of the Spaces and chats Arden already has. It reads the
  * engine's phone views and answers into them; it never makes a chat or a Space.
  */
-export function Notch({ geometry }: { readonly geometry: NotchGeometry }) {
+export function Notch({ geometry }: { readonly geometry: NotchGeometry }): React.JSX.Element {
   const bridge = notchBridge();
   const [snapshot, setSnapshot] = useState<NotchSnapshot>(EMPTY_NOTCH_SNAPSHOT);
   const [sent, setSent] = useState<readonly NotchSent[]>([]);
@@ -74,10 +79,8 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }) {
   const overview = useStore((store) => store.spaces.overview);
   const looks = useMemo(() => spaceLooksOf(overview?.spaces ?? []), [overview]);
   const spaceKeys = snapshot.spaces.spaces.map((space) => space.id).join("\n");
-  useEffect(warmMarks, []);
-  useEffect(() => {
-    void fetchSpacesOverview();
-  }, [spaceKeys]);
+  useOnMount(warmMarks);
+  useAsyncWork(() => fetchSpacesOverview(), [spaceKeys]);
 
   const cardSession = content.kind === "card" ? content.place.sessionId : undefined;
   const reads = useLatest({
@@ -87,7 +90,7 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }) {
   });
   const latest = useLatest(snapshot);
   const watcher = useRef<ReturnType<typeof watchNotchWork>>(undefined);
-  useEffect(() => {
+  useSubscription(() => {
     const told = async (event: RecordToldEvent) => {
       const inFront = await notchBridge()
         .inFront()
@@ -119,55 +122,52 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }) {
   const refresh = () => watcher.current?.refresh();
 
   const askKeys = view.asks.map((item) => item.key).join("\n");
-  useEffect(() => {
-    dispatch({ type: "asks", keys: askKeys === "" ? [] : askKeys.split("\n") });
-  }, [askKeys, state.typing]);
+  useMirror(
+    askKeys,
+    (keys) => dispatch({ type: "asks", keys: keys === "" ? [] : keys.split("\n") }),
+    {
+      restartOn: [state.typing]
+    }
+  );
   const peekId = peek?.id;
-  useEffect(() => {
-    if (peekId === undefined) return;
-    const timer = window.setTimeout(() => dispatch({ type: "peek-elapsed", id: peekId }), PEEK_MS);
-    return () => window.clearTimeout(timer);
-  }, [peekId]);
+  useTimeout(
+    () => {
+      if (peekId !== undefined) dispatch({ type: "peek-elapsed", id: peekId });
+    },
+    peekId === undefined ? null : PEEK_MS,
+    { restartOn: [peekId] }
+  );
   // A card that opened for ended work closes by itself, unless the pointer came on it.
   const notice = panel.kind === "card" && panel.notice === true;
-  useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => dispatch({ type: "notice-elapsed" }), NOTICE_MS);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
+  useTimeout(() => dispatch({ type: "notice-elapsed" }), notice ? NOTICE_MS : null);
   // With nothing to list and nothing asked the notch stays shut and lets clicks through.
   const empty = view.listed.length === 0 && view.working.length === 0 && view.asks.length === 0;
   const open = panel.kind !== "closed" && !(content.kind === "list" && view.listed.length === 0);
   const hit = state.over && (open || !empty);
-  useEffect(() => {
-    notchBridge().setHit(hit);
-    if (state.over) return;
-    const timer = window.setTimeout(() => dispatch({ type: "lingered" }), LINGER_MS);
-    return () => window.clearTimeout(timer);
-  }, [state.over, hit]);
+  useMirror(hit, (on) => notchBridge().setHit(on));
+  useTimeout(() => dispatch({ type: "lingered" }), state.over ? null : LINGER_MS);
   const working = view.working.map((place) => place.key);
-  const workingNow = useLatest(working);
   // The pointer rests on the closed body: it opens after a moment, not at a touch.
   const resting = state.resting && panel.kind === "closed";
-  useEffect(() => {
-    if (!resting) return;
-    const timer = window.setTimeout(() => {
+  useTimeout(
+    () => {
       // The owner opened it with the pointer: one trackpad tick, as boring.notch gives.
       hapticTickBridge()?.();
-      dispatch({ type: "open", working: workingNow.current });
-    }, REST_MS);
-    return () => window.clearTimeout(timer);
-  }, [resting, workingNow]);
+      dispatch({ type: "open", working });
+    },
+    resting ? REST_MS : null
+  );
+
   const close = () => {
     dispatch({ type: "close" });
     void notchBridge().setTyping(false);
   };
   const closer = useLatest(close);
-  useEffect(() => notchBridge().onCancel(() => closer.current()), [closer]);
+  useSubscription(() => notchBridge().onCancel(() => closer.current()), [closer]);
   // A chat that opens is read at once, not on the next tick.
-  useEffect(() => {
-    if (cardSession !== undefined) watcher.current?.refresh();
-  }, [cardSession]);
+  useMirror(cardSession, (session) => {
+    if (session !== undefined) watcher.current?.refresh();
+  });
 
   const onTyping = (on: boolean) => dispatch({ type: "typing", on });
   const send = async (sessionId: string, text: string) => {

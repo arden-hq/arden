@@ -1,219 +1,34 @@
-export type SessionRunState =
-  | { readonly kind: "idle" }
-  | { readonly kind: "running"; readonly runId: string; readonly turnId: string | null };
-
-export interface SessionDocument<Content> {
-  readonly content: Content;
-  readonly run: SessionRunState;
-}
-
-type SessionProjection<Content> =
-  | { readonly kind: "empty" }
-  | { readonly kind: "preview"; readonly document: SessionDocument<Content> }
-  | { readonly kind: "authoritative"; readonly document: SessionDocument<Content> };
-
-export type SessionRunTransition =
-  | { readonly kind: "unchanged" }
-  | { readonly kind: "started"; readonly runId: string; readonly turnId: string | null }
-  | { readonly kind: "terminal"; readonly runId: string; readonly turnId: string | null };
-
-export interface SessionStreamEvent<Event> {
-  readonly sequence: number;
-  readonly payload: Event;
-  readonly run: SessionRunTransition;
-}
-
-export interface SessionSnapshot<Content> {
-  readonly sequence: number;
-  readonly document: SessionDocument<Content>;
-}
-
-export type SessionProjectionResult<Content> =
-  | { readonly kind: "applied"; readonly content: Content }
-  | { readonly kind: "failed"; readonly message: string };
-
-export type SessionSyncTransportFailure =
-  | { readonly reason: "transport"; readonly kind: "error"; readonly message: string }
-  | { readonly reason: "transport"; readonly kind: "closed"; readonly message: string };
-
-export type SessionSyncOverflowSource = "follower_buffer" | "active_projection";
-
-export type SessionSyncFailure =
-  | SessionSyncTransportFailure
-  | { readonly reason: "overflow"; readonly message: string }
-  | { readonly reason: "projection"; readonly message: string }
-  | { readonly reason: "protocol"; readonly message: string }
-  | { readonly reason: "http"; readonly status: number; readonly message: string };
-
-export type SessionSyncResumeMode = "incremental" | "cold";
-
-interface SessionSyncStateBase<Content> {
-  readonly sessionId: string;
-  readonly generation: number;
-  readonly observerCount: number;
-  readonly appliedSequence: number;
-  readonly overflowRestarts: number;
-  readonly projection: SessionProjection<Content>;
-}
-
-interface ClosedSessionSyncState<Content> extends SessionSyncStateBase<Content> {
-  readonly phase: "closed";
-}
-
-interface ResumingSessionSyncState<Content, Event> extends SessionSyncStateBase<Content> {
-  readonly phase: "resuming";
-  readonly mode: SessionSyncResumeMode;
-  readonly refreshQueued: boolean;
-  readonly retryFailure: SessionSyncTransportFailure | undefined;
-  readonly pending: ReadonlyArray<PendingStreamItem<Event>>;
-}
-
-interface CatchingUpSessionSyncState<Content> extends SessionSyncStateBase<Content> {
-  readonly phase: "catching_up";
-  readonly mode: SessionSyncResumeMode;
-  readonly refreshQueued: boolean;
-  readonly retryFailure: SessionSyncTransportFailure | undefined;
-}
-
-interface LiveSessionSyncState<Content> extends SessionSyncStateBase<Content> {
-  readonly phase: "live";
-  readonly catchUpThrough: number;
-}
-
-interface FailedSessionSyncState<Content> extends SessionSyncStateBase<Content> {
-  readonly phase: "failed";
-  readonly failure: SessionSyncFailure;
-}
-
-export type SessionSyncState<Content, Event> =
-  | ClosedSessionSyncState<Content>
-  | ResumingSessionSyncState<Content, Event>
-  | CatchingUpSessionSyncState<Content>
-  | LiveSessionSyncState<Content>
-  | FailedSessionSyncState<Content>;
-
-type PendingStreamItem<Event> =
-  | { readonly kind: "event"; readonly event: SessionStreamEvent<Event> }
-  | { readonly kind: "live"; readonly caughtUpThrough: number };
-
-interface SessionInputBase {
-  readonly sessionId: string;
-}
-
-interface GenerationInputBase extends SessionInputBase {
-  readonly generation: number;
-}
-
-export type SessionSyncInput<Content, Event> =
-  | (SessionInputBase & {
-      readonly type: "observer_acquired";
-      readonly initialMode: SessionSyncResumeMode;
-    })
-  | (SessionInputBase & { readonly type: "observer_released" })
-  | (SessionInputBase & { readonly type: "refresh_requested" })
-  | (SessionInputBase & {
-      readonly type: "cache_preview_received";
-      readonly document: SessionDocument<Content>;
-    })
-  | (GenerationInputBase & {
-      readonly type: "snapshot_received";
-      readonly snapshot: SessionSnapshot<Content>;
-    })
-  | (GenerationInputBase & {
-      readonly type: "event_received";
-      readonly event: SessionStreamEvent<Event>;
-    })
-  | (GenerationInputBase & {
-      readonly type: "live_received";
-      readonly caughtUpThrough: number;
-    })
-  | (GenerationInputBase & {
-      readonly type: "invalidation_received";
-      readonly sequence: number;
-    })
-  | (GenerationInputBase & {
-      readonly type: "overflow_received";
-      readonly reason?: SessionSyncOverflowSource;
-      readonly cursor?: number;
-    })
-  | (GenerationInputBase & {
-      readonly type: "protocol_error_received";
-      readonly message: string;
-    })
-  | (GenerationInputBase & {
-      readonly type: "projection_error_received";
-      readonly message: string;
-    })
-  | (GenerationInputBase & {
-      readonly type: "transport_closed";
-      readonly failure: SessionSyncTransportFailure;
-    })
-  | (GenerationInputBase & {
-      readonly type: "recovery_failed";
-      readonly failure: SessionSyncFailure;
-    })
-  | (GenerationInputBase & { readonly type: "watchdog_fired" });
-
-export type SessionSyncCommand =
-  | {
-      readonly type: "resume";
-      readonly sessionId: string;
-      readonly generation: number;
-      readonly delayMs?: number;
-    }
-  | {
-      readonly type: "close_transport";
-      readonly sessionId: string;
-      readonly generation: number;
-    }
-  | {
-      readonly type: "arm_watchdog";
-      readonly sessionId: string;
-      readonly generation: number;
-    }
-  | {
-      readonly type: "cancel_watchdog";
-      readonly sessionId: string;
-      readonly generation: number;
-    };
-
-interface SessionSyncTransition<Content, Event> {
-  readonly state: SessionSyncState<Content, Event>;
-  readonly commands: ReadonlyArray<SessionSyncCommand>;
-}
-
-export interface SessionSyncReducerOptions<Content, Event> {
-  readonly applyEvent: (content: Content, event: Event) => SessionProjectionResult<Content>;
-  readonly maxPendingItems?: number;
-  readonly maxOverflowRestarts?: number;
-  readonly overflowStrategy?: "cold_resume" | "fail";
-}
-
-export type SessionSyncReducer<Content, Event> = (
-  state: SessionSyncState<Content, Event>,
-  input: SessionSyncInput<Content, Event>
-) => SessionSyncTransition<Content, Event>;
-
-const OVERFLOW_RESUME_DELAY_STEP_MS = 500;
-const MAX_ACTIVE_PROJECTION_RESUME_DELAY_MS = 30_000;
-
-export function createSessionSyncState<Content, Event>({
-  sessionId,
-  generation = 0
-}: {
-  sessionId: string;
-  generation?: number;
-}): SessionSyncState<Content, Event> {
-  return {
-    phase: "closed",
-    sessionId,
-    generation,
-    observerCount: 0,
-    appliedSequence: 0,
-    overflowRestarts: 0,
-    projection: { kind: "empty" }
-  };
-}
+import {
+  type CatchingUpSessionSyncState,
+  type LiveSessionSyncState,
+  type PendingStreamItem,
+  type ResumingSessionSyncState,
+  type SessionDocument,
+  type SessionRunState,
+  type SessionRunTransition,
+  type SessionSnapshot,
+  type SessionSyncCommand,
+  type SessionSyncFailure,
+  type SessionSyncOverflowSource,
+  type SessionSyncReducer,
+  type SessionSyncReducerOptions,
+  type SessionSyncResumeMode,
+  type SessionSyncState,
+  type SessionSyncTransition,
+  type SessionSyncTransportFailure
+} from "@/session-sync/stateMachineTypes";
+import {
+  MAX_ACTIVE_PROJECTION_RESUME_DELAY_MS,
+  OVERFLOW_RESUME_DELAY_STEP_MS,
+  cancelWatchdog,
+  changed,
+  closeTransport,
+  installPreview,
+  resumeCommands,
+  startResuming,
+  toClosed,
+  unchanged
+} from "@/session-sync/sessionSyncStates";
 
 export function createSessionSyncReducer<Content, Event>({
   applyEvent,
@@ -352,14 +167,6 @@ function releaseObserver<Content, Event>(
     commands.push(closeTransport(state));
   }
   return changed(toClosed(state), commands);
-}
-
-function installPreview<Content, Event>(
-  state: SessionSyncState<Content, Event>,
-  document: SessionDocument<Content>
-): SessionSyncTransition<Content, Event> {
-  if (state.projection.kind === "authoritative") return unchanged(state);
-  return changed({ ...state, projection: { kind: "preview", document } });
 }
 
 function installSnapshot<Content, Event>(
@@ -574,43 +381,6 @@ function restart<Content, Event>(
   return changed(next, commands);
 }
 
-function startResuming<Content, Event>(
-  state: SessionSyncState<Content, Event>,
-  mode: SessionSyncResumeMode,
-  generation: number,
-  observerCount: number,
-  overflowRestarts: number,
-  retryFailure: SessionSyncTransportFailure | undefined
-): ResumingSessionSyncState<Content, Event> {
-  return {
-    phase: "resuming",
-    sessionId: state.sessionId,
-    generation,
-    observerCount,
-    appliedSequence: state.appliedSequence,
-    overflowRestarts,
-    projection: state.projection,
-    mode,
-    refreshQueued: false,
-    retryFailure,
-    pending: []
-  };
-}
-
-function toClosed<Content, Event>(
-  state: SessionSyncState<Content, Event>
-): ClosedSessionSyncState<Content> {
-  return {
-    phase: "closed",
-    sessionId: state.sessionId,
-    generation: state.generation,
-    observerCount: 0,
-    appliedSequence: state.appliedSequence,
-    overflowRestarts: state.overflowRestarts,
-    projection: state.projection
-  };
-}
-
 function fail<Content, Event>(
   state: SessionSyncState<Content, Event>,
   failure: SessionSyncFailure,
@@ -636,21 +406,6 @@ function fail<Content, Event>(
     },
     commands
   );
-}
-
-function resumeCommands<Content, Event>(
-  state: ResumingSessionSyncState<Content, Event>,
-  delayMs?: number
-): ReadonlyArray<SessionSyncCommand> {
-  return [
-    {
-      type: "resume",
-      sessionId: state.sessionId,
-      generation: state.generation,
-      ...(delayMs === undefined ? {} : { delayMs })
-    },
-    { type: "arm_watchdog", sessionId: state.sessionId, generation: state.generation }
-  ];
 }
 
 function retryMode<Content, Event>(state: SessionSyncState<Content, Event>): SessionSyncResumeMode {
@@ -679,26 +434,6 @@ function preferTransportFailure(
   }
 }
 
-function closeTransport<Content, Event>(
-  state: SessionSyncState<Content, Event>
-): SessionSyncCommand {
-  return {
-    type: "close_transport",
-    sessionId: state.sessionId,
-    generation: state.generation
-  };
-}
-
-function cancelWatchdog<Content, Event>(
-  state: SessionSyncState<Content, Event>
-): SessionSyncCommand {
-  return {
-    type: "cancel_watchdog",
-    sessionId: state.sessionId,
-    generation: state.generation
-  };
-}
-
 function isCurrentGeneration<Content, Event>(
   state: SessionSyncState<Content, Event>,
   generation: number
@@ -713,17 +448,4 @@ function hasWatchdog<Content, Event>(
   | CatchingUpSessionSyncState<Content>
   | LiveSessionSyncState<Content> {
   return state.phase === "resuming" || state.phase === "catching_up" || state.phase === "live";
-}
-
-function unchanged<Content, Event>(
-  state: SessionSyncState<Content, Event>
-): SessionSyncTransition<Content, Event> {
-  return { state, commands: [] };
-}
-
-function changed<Content, Event>(
-  state: SessionSyncState<Content, Event>,
-  commands: ReadonlyArray<SessionSyncCommand> = []
-): SessionSyncTransition<Content, Event> {
-  return { state, commands };
 }

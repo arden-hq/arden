@@ -1,4 +1,5 @@
-import { UI_ROLE } from "@/stores/types";
+import { after, type Cancel } from "@/lib/dom/schedule";
+import { UI_ROLE } from "@/stores/message-types";
 import { NoticeSlot } from "@/components/layout/NoticeSlot";
 import { useRefReader } from "@/hooks/useRefReader";
 import type { MenuEntry } from "@/lib/menu/model";
@@ -9,13 +10,13 @@ import { Spinner } from "@/components/ui/Spinner";
 import { InlineError } from "@/components/ui/InlineError";
 import { EmptyLine } from "@/components/ui/EmptyLine";
 import { dialogBridge, terminalBridge } from "@/lib/desktop/bridge";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { Folder, Minus, Plus, Terminal } from "@/components/icons";
 import { Button } from "@/components/ui/Button";
 import { useStore } from "@/stores/index";
 import type { UserTerminalBridge, UserTerminalSnapshot } from "@/lib/desktop/userTerminal";
-import type { UiMessage } from "@/stores/types";
+import type { UiMessage } from "@/stores/message-types";
 import { AgentTerminalPanel } from "./AgentTerminalPanel";
 import { useAgentTerminalEntries, useAgentTerminalCount } from "./useAgentTerminalEntries";
 import { TerminalSurface } from "./TerminalSurface";
@@ -29,16 +30,11 @@ import { revealLocalPath } from "@/actions/localFiles";
 import { useMutationState } from "@/hooks/useMutationState";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { fileName } from "@/lib/navigation/fileLocation";
+import { selectionFor, type Selected } from "./terminalSelection";
 import "./terminal.css";
 import { ICON } from "@/lib/theme/icons";
-
-type Selected = { kind: "agent" } | { kind: "arden"; id: number } | { kind: "manual"; id: string };
-
-function selectionOf(id: string): Selected {
-  if (id.startsWith("arden-")) return { kind: "arden", id: Number(id.slice("arden-".length)) };
-  if (id.startsWith("manual-")) return { kind: "manual", id: id.slice("manual-".length) };
-  return { kind: "agent" };
-}
+import { useSubscription } from "@/lib/react/useSubscription";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 
 function tabIdOf(
   selected: Selected,
@@ -134,7 +130,7 @@ function ConnectedTerminalDrawer({
       ? (terminals.find((item) => item.id === selected.id) ?? terminals[0])
       : undefined;
 
-  useEffect(() => {
+  useSubscription(() => {
     alive.current = true;
     let current = true;
     const unsubscribe = bridge.onEvent((event) => {
@@ -148,10 +144,7 @@ function ConnectedTerminalDrawer({
               terminals: previous.terminals.map((item) =>
                 item.id !== event.id
                   ? item
-                  : {
-                      ...item,
-                      state: { kind: "exited", exitCode: event.exitCode }
-                    }
+                  : { ...item, state: { kind: "exited", exitCode: event.exitCode } }
               )
             }
       );
@@ -217,18 +210,17 @@ function ConnectedTerminalDrawer({
     });
   };
   const inputWaiting = useTerminalInputStore((store) => store.request?.sessionId === sessionId);
-  const openWithInput = useEffectEvent(() => {
+  useAsyncWork(() => {
+    if (!inputWaiting || state.kind !== "ready") return;
     const text = takeTerminalInput(sessionId);
-    if (text !== undefined) void openTerminal(false, text);
-  });
-  useEffect(() => {
-    if (inputWaiting && state.kind === "ready") openWithInput();
+    return text === undefined ? undefined : openTerminal(false, text);
   }, [inputWaiting, state.kind]);
   const isAlive = useRefReader(alive);
   const closeTerminal = (id: string) =>
     closeShell({ bridge, alive: isAlive, setSelected, setState, setError }, id);
 
   const selectedTabId = tabIdOf(selected, ardenActive?.id, active?.id);
+  const selectionOf = selectionFor(ardenTerminals, terminals);
 
   return (
     <section className="chat-terminal" aria-label="Terminal">
@@ -409,7 +401,7 @@ function callTitles(
     if (message.role !== UI_ROLE.activity) continue;
     for (const item of message.activity.items) {
       const title = item.displayTitle?.trim();
-      if (item.toolCallId !== undefined && title && wanted.has(item.toolCallId))
+      if (item.toolCallId !== null && title && wanted.has(item.toolCallId))
         titles[item.toolCallId] = title;
     }
   }
@@ -504,24 +496,23 @@ function typeWhenSettled(
   terminal: UserTerminalSnapshot,
   text: string
 ): void {
-  let quiet: ReturnType<typeof setTimeout> | undefined;
+  let quiet: Cancel | undefined;
   const write = () => {
-    clearTimeout(quiet);
-    clearTimeout(limit);
+    quiet?.();
+    limit();
     unsubscribe();
     void bridge.write(terminal.id, text).catch(() => undefined);
   };
   const unsubscribe = bridge.onEvent((event) => {
     if (event.id !== terminal.id) return;
+    quiet?.();
     if (event.type === "exit") {
-      clearTimeout(quiet);
-      clearTimeout(limit);
+      limit();
       unsubscribe();
       return;
     }
-    clearTimeout(quiet);
-    quiet = setTimeout(write, SHELL_SETTLE_MS);
+    quiet = after(SHELL_SETTLE_MS, write);
   });
-  const limit = setTimeout(write, SHELL_SETTLE_LIMIT_MS);
-  if (terminal.output.length > 0) quiet = setTimeout(write, SHELL_SETTLE_MS);
+  const limit = after(SHELL_SETTLE_LIMIT_MS, write);
+  if (terminal.output.length > 0) quiet = after(SHELL_SETTLE_MS, write);
 }

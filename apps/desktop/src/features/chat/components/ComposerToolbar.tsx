@@ -52,7 +52,7 @@ export function ComposerToolbar({
   onStop: () => void;
   onSteer: () => void;
   dictation?: ReactNode;
-}) {
+}): React.JSX.Element {
   const commandHeld = useCommandHold(COMPOSER_HOLD);
   const heldSteer = action === "queue" && commandHeld;
   const shown: ComposerAction = heldSteer ? "steer" : action;

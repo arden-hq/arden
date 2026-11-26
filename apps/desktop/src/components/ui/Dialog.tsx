@@ -94,7 +94,7 @@ export function Dialog({
   origin = null,
   scrimTone = "default",
   onExited
-}: DialogProps) {
+}: DialogProps): React.ReactPortal | null {
   const panelRef = useRef<HTMLDivElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
   const reducedMotion = useReducedMotionConfig() ?? false;

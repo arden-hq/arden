@@ -13,7 +13,7 @@ export function WorkspaceRail({
 }: {
   children: ReactNode;
   label?: string;
-}) {
+}): React.JSX.Element {
   return (
     <aside {...CORNER.edge} className={classes("workspace-rail", ROW_LIST)} aria-label={label}>
       {children}
@@ -21,7 +21,13 @@ export function WorkspaceRail({
   );
 }
 
-export function WorkspaceRailFooter({ children, label }: { children: ReactNode; label: string }) {
+export function WorkspaceRailFooter({
+  children,
+  label
+}: {
+  children: ReactNode;
+  label: string;
+}): React.JSX.Element {
   return (
     <nav className="workspace-rail__footer" aria-label={label}>
       {children}

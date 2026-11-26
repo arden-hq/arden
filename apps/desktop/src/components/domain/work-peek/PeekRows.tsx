@@ -28,7 +28,7 @@ import { WORK_PEEK_SHOWN, foldTail, stepState } from "@/domain/work/workPeek";
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
 import { ICON } from "@/lib/theme/icons";
 import { useQuestionStore } from "@/stores/questions";
-import type { ActivityItem, BackgroundAgent } from "@/stores/types";
+import type { ActivityItem, BackgroundAgent } from "@/stores/activity-types";
 
 /** Longest result line a done step shows at its row end. */
 const PREVIEW_MAX = 28;
@@ -62,7 +62,7 @@ function StepRow({ item, onOpen }: { item: ActivityItem; onOpen: () => void }) {
   const runId = item.runId;
   // The question the step waits on, as the ask card words it.
   const prompt = useQuestionStore((store) => {
-    if (state !== "waiting" || runId === undefined) return null;
+    if (state !== "waiting" || runId === null) return null;
     for (const record of store.records.values()) {
       if (record.status === "open" && record.run_id === runId) return record.content.prompt;
     }
@@ -71,7 +71,7 @@ function StepRow({ item, onOpen }: { item: ActivityItem; onOpen: () => void }) {
   const words = state === "waiting" ? (prompt ?? stepLabel(item)) : stepLabel(item);
   const preview = item.preview;
   const meta =
-    state === "done" && preview !== undefined && preview !== "" && preview.length <= PREVIEW_MAX
+    state === "done" && preview !== null && preview !== "" && preview.length <= PREVIEW_MAX
       ? preview
       : undefined;
   let lead = <StepGlyph iconKey={iconKey} errored={state === "failed"} />;
@@ -114,7 +114,7 @@ export function StepRows({
   readonly live?: string | null | undefined;
   readonly onOpen: (item: ActivityItem) => void;
   readonly onOpenEarlier?: (() => void) | undefined;
-}) {
+}): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const { shown } = foldTail(steps, cap, open);
   const toggle = () => {
@@ -143,7 +143,7 @@ export function StepRows({
 }
 
 function WorkingHelper({ agent, onOpen }: { agent: BackgroundAgent; onOpen: () => void }) {
-  const child = agent.childSessionId ?? null;
+  const child = agent.childSessionId;
   const status = useSessionLiveStatus({
     sessionId: child,
     runId: agent.activeRunId ?? null,
@@ -178,7 +178,7 @@ export function HelperRows({
   readonly working: readonly BackgroundAgent[];
   readonly finished: readonly BackgroundAgent[];
   readonly onOpen: (agent: BackgroundAgent) => void;
-}) {
+}): React.JSX.Element | null {
   const [open, setOpen] = useState(false);
   const { shown } = foldTail(finished, WORK_PEEK_SHOWN, open);
   if (working.length + finished.length === 0) return null;
@@ -193,7 +193,6 @@ export function HelperRows({
           as="button"
           quiet
           tone={agent.status === "failed" ? "danger" : undefined}
-          disabled={agent.childSessionId === undefined}
           lead={
             agent.status === "failed" ? (
               <AlertCircle size={ICON.XS} />
@@ -268,7 +267,11 @@ function ChangeRow({
   );
 }
 
-export function ChangeRows({ changes }: { readonly changes: readonly PeekChange[] }) {
+export function ChangeRows({
+  changes
+}: {
+  readonly changes: readonly PeekChange[];
+}): React.JSX.Element {
   return (
     <Card kind="rows">
       {changes.map((change) => {

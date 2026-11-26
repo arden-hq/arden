@@ -4,7 +4,8 @@ import { isWindowPresented, subscribeWindowPresentation } from "@/lib/dom/window
 import { ICON } from "@/lib/theme/icons";
 import { Toolbar } from "@/components/ui/Toolbar";
 import { invalidateEventCatalog } from "@/api/eventCatalog";
-import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { useLatest } from "@/lib/react/useLatest";
 import type { CliToolsReport } from "@arden-hq/protocol/cli-tools";
 import type { GoogleAccountListResponse, GoogleServiceId } from "@arden-hq/protocol/google";
 import type {
@@ -49,6 +50,8 @@ import {
 import { settingsErrorMessage } from "@/features/settings/lib/settingsLoadState";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { quoted } from "@arden-hq/std/count";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useSubscription } from "@/lib/react/useSubscription";
 
 type View =
   | { kind: "list" }
@@ -89,7 +92,7 @@ async function readConnections(): Promise<Connections> {
   return { google, presets, servers, github, cliTools };
 }
 
-export function ConnectionsTab() {
+export function ConnectionsTab(): React.JSX.Element {
   const read = useCachedRead("connections", readConnections, { cache: connectionsCache });
   const google = read.value?.google;
   const presets = read.value?.presets ?? [];
@@ -115,21 +118,17 @@ export function ConnectionsTab() {
     );
     await refresh();
   };
-  const checkCliToolsOnReturn = useEffectEvent(() => void checkCliToolsAgain());
 
-  useEffect(() => {
-    const refreshWhenVisible = (): void => {
-      if (!isWindowPresented()) return;
-      void refresh();
-      if (cliToolsRecheck().take()) checkCliToolsOnReturn();
-    };
-    window.addEventListener("focus", refreshWhenVisible);
-    const stopPresentation = subscribeWindowPresentation(refreshWhenVisible);
-    return () => {
-      window.removeEventListener("focus", refreshWhenVisible);
-      stopPresentation();
-    };
-  }, [refresh]);
+  const refreshWhenVisible = useLatest((): void => {
+    if (!isWindowPresented()) return;
+    void refresh();
+    if (cliToolsRecheck().take()) void checkCliToolsAgain();
+  });
+  useEventListener(window, "focus", () => refreshWhenVisible.current());
+  useSubscription(
+    () => subscribeWindowPresentation(() => refreshWhenVisible.current()),
+    [refreshWhenVisible]
+  );
 
   const loaded = read.value !== undefined;
   const editing =

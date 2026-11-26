@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { bootstrap, startServerConnectionPolling } from "@/actions/bootstrap";
 import { prefetchSettingsWhenIdle } from "@/app/shell/settingsModal";
 import { useDockMenu } from "@/app/dockMenu";
@@ -18,22 +18,22 @@ import {
 import { useUpdateNotices } from "@/lib/desktop/appUpdate";
 import { useStore } from "@/stores";
 import { startPlanLimitsPolling } from "@/stores/plan-limits";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useOnMount } from "@/lib/react/useOnMount";
+import { useSubscription } from "@/lib/react/useSubscription";
+import { useMirror } from "@/lib/react/useMirror";
 
 export function useHash(): string {
   const [hash, setHash] = useState(() => window.location.hash);
-  useEffect(() => {
-    const handler = () => setHash(window.location.hash);
-    window.addEventListener("hashchange", handler);
-    return () => window.removeEventListener("hashchange", handler);
-  }, []);
+  useEventListener(window, "hashchange", () => setHash(window.location.hash));
   return hash;
 }
 
 export function useAppServices(hash: string): { readonly retryLiveUpdates: () => void } {
-  useEffect(prefetchSettingsWhenIdle, []);
-  useEffect(prefetchMemoryWhenIdle, []);
+  useOnMount(prefetchSettingsWhenIdle);
+  useOnMount(prefetchMemoryWhenIdle);
 
-  useEffect(() => {
+  useSubscription(() => {
     if (hash === "#trace-demo") return;
     const stopPolling = startServerConnectionPolling();
     const stopPlanLimits = startPlanLimitsPolling();
@@ -54,20 +54,12 @@ export function useAppServices(hash: string): { readonly retryLiveUpdates: () =>
   useNotchDecisions();
 
   const quickCaptureShortcut = useStore((s) => s.prefs.quickCaptureShortcut);
-  useEffect(() => {
-    void quickCaptureBridge().setShortcut(quickCaptureShortcut);
-  }, [quickCaptureShortcut]);
+  useMirror(quickCaptureShortcut, (shortcut) => void quickCaptureBridge().setShortcut(shortcut));
   const handCaptureShortcut = useStore((s) => s.prefs.handCaptureShortcut);
-  useEffect(() => {
-    void handCaptureBridge()?.setShortcut(handCaptureShortcut);
-  }, [handCaptureShortcut]);
+  useMirror(handCaptureShortcut, (shortcut) => void handCaptureBridge()?.setShortcut(shortcut));
   const automaticUpdates = useStore((s) => s.prefs.automaticUpdates);
-  useEffect(() => {
-    void updateBridge()?.setAutomatic(automaticUpdates);
-  }, [automaticUpdates]);
+  useMirror(automaticUpdates, (automatic) => void updateBridge()?.setAutomatic(automatic));
   const showInNotch = useStore((s) => s.prefs.showInNotch);
-  useEffect(() => {
-    void notchShownBridge()?.(showInNotch);
-  }, [showInNotch]);
+  useMirror(showInNotch, (shown) => void notchShownBridge()?.(shown));
   return { retryLiveUpdates };
 }

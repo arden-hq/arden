@@ -17,7 +17,7 @@ export function SpaceLoadState({
   failed: boolean;
   frame: "page" | "inline";
   onRetry?: () => void;
-}) {
+}): React.JSX.Element {
   const retry = useCallback(() => {
     if (onRetry) onRetry();
     else if (spaceKey !== null) void fetchSpaceDetail(spaceKey);

@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { usePollLoop } from "@/lib/react/usePollLoop";
 import { AnimatePresence } from "motion/react";
 import { attempt } from "@arden-hq/std/attempt";
 import { AgentCursor } from "@/components/ui/AgentCursor";
@@ -49,7 +50,7 @@ export function ComputerControl({
   visible: boolean;
   position: PreviewPosition | null;
   onPositionChange: (position: PreviewPosition | null) => void;
-}) {
+}): React.JSX.Element {
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [frame, setFrame] = useState<{ image: ComputerPreview; surface: string } | null>(null);
   const status = control.status;
@@ -68,25 +69,21 @@ export function ComputerControl({
   const frameId = shown ? status?.preview?.id : undefined;
   const surface = status?.preview?.surface;
   const sessionId = status?.session_id;
-  useEffect(() => {
-    if (frameId === undefined || surface === undefined || frame?.image.id === frameId) return;
-    const abort = new AbortController();
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    const refresh = async () => {
-      const next = await attempt(() => readComputerPreview(abort.signal)).catch(() => undefined);
-      if (abort.signal.aborted) return;
+  usePollLoop(
+    (signal) => async () => {
+      const next = await attempt(() => readComputerPreview(signal)).catch(() => undefined);
+      if (signal.aborted || surface === undefined || frameId === undefined) return null;
       if (next?.id === frameId && next.session_id === sessionId) {
         setFrame({ image: next, surface });
-        return;
+        return null;
       }
-      retry = setTimeout(() => void refresh(), 1000);
-    };
-    void refresh();
-    return () => {
-      abort.abort();
-      clearTimeout(retry);
-    };
-  }, [frameId, surface, sessionId, frame?.image.id]);
+      return 1000;
+    },
+    {
+      enabled: frameId !== undefined && surface !== undefined && frame?.image.id !== frameId,
+      restartOn: [frameId, surface, sessionId, frame?.image.id]
+    }
+  );
   const image =
     frame !== null && frame.surface === surface && frame.image.session_id === sessionId
       ? frame.image

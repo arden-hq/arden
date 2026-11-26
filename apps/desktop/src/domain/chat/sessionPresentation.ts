@@ -40,8 +40,8 @@ export function isSpaceConversation(session: SessionListItem): boolean {
 export function isAtSpaceHome(input: {
   readonly spaceKey: string;
   readonly currentSessionId: string | null;
-  readonly currentSession: SessionListItem | undefined;
-  readonly conversationSessionId: string | null | undefined;
+  readonly currentSession: SessionListItem | null;
+  readonly conversationSessionId: string | null;
 }): boolean {
   const { spaceKey, currentSessionId, currentSession, conversationSessionId } = input;
   return (

@@ -7,7 +7,7 @@ const { randomUUID } = require("node:crypto");
 const { spawn, execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const { createInterface } = require("node:readline");
-const { errorMessage, errorText, fieldOf, isRecord } = require("./unknown.cjs");
+const { errorMessage, errorText, fieldOf, isRecord, parseJsonText } = require("./unknown.cjs");
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
 
 const MAX_SIDE = 1600;
@@ -161,7 +161,7 @@ function createHandCapture({ binary, systemPreferences, onPressed, globalShortcu
     let front;
     try {
       const { stdout } = await run(binary, ["--front-window"]);
-      front = parseFrontWindow(JSON.parse(stdout));
+      front = parseFrontWindow(parseJsonText(stdout));
     } catch (error) {
       return { kind: "failed", reason: errorText(error) };
     }

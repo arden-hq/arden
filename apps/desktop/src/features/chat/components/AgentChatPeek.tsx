@@ -1,235 +1,70 @@
-import { INTERACTION_SOURCE, ROLE } from "@arden-hq/std/message-vocabulary";
-import { UI_ROLE } from "@/stores/types";
+import { ROLE } from "@arden-hq/std/message-vocabulary";
+import { UI_ROLE } from "@/stores/message-types";
 import { CONTENT_LINE } from "@/components/ui/ListRow";
 import { SurfaceHead } from "@/components/layout/Layout";
-import { ActivityLane } from "@/features/chat/components/ActivityLane";
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
 import { transcriptDisplayMeta } from "@/stores/transcript-display";
-import { CodeWell } from "@/components/ui/CodeWell";
 import { Fact, FactList } from "@/components/ui/FactList";
 import { formatClock } from "@arden-hq/std/time";
-import { isRunTerminalEvent, markdownWords, splitLeadingJson } from "@arden-hq/protocol/chat";
+import { isRunTerminalEvent, markdownWords } from "@arden-hq/protocol/chat";
 import { sessionById } from "@/stores/session-sets";
-import { Skeleton } from "@/components/ui/Skeleton";
-import type { ChatApprovalMode } from "@arden-hq/protocol/chat";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useStore } from "@/stores";
 import { PeekSurface } from "@/components/workspace/PeekSurface";
 import { Button } from "@/components/ui/Button";
-import { ListState } from "@/components/layout/ListState";
-import { EmptyLine } from "@/components/ui/EmptyLine";
-import { useMutationState } from "@/hooks/useMutationState";
-import { InlineError } from "@/components/ui/InlineError";
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
-import { ComposerAttachments, ComposerFoot } from "@/components/layout/ComposerLayout";
-import { ComposerField } from "@/components/ui/ComposerField";
-import { AssistantProse } from "@/features/chat/components/AssistantProse";
-import { ArrowLeft, SlidersHorizontal, Maximize2, X } from "@/components/icons";
+import { SlidersHorizontal, Maximize2 } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
-import { AgentWork, SavedAgentWork } from "@/features/chat/components/AgentWork";
 import { isAgent } from "@/domain/activity/agent";
-import { withAttachedFiles } from "@/features/chat/lib/composerHelpers";
-import { readAttachments } from "@/features/chat/lib/composerAttachments";
-import { withAddedFiles, type AttachedFile } from "@/stores/composer-draft";
-import { PeekUserContent } from "@/features/chat/components/PeekUserContent";
 import { SideChatHeading } from "@/features/chat/components/SideChatHeading";
 import { LiveTraceRowView } from "@/features/chat/components/LiveTraceRow";
 import { DelegatedWorkRow } from "@/features/chat/components/DelegatedWorkRow";
 import { ongoingTopLevelCall } from "@/features/chat/lib/workingLabel";
 import { agentPeekState } from "@/components/domain/preview/agentPeekState";
-import { foregroundRunControl, primaryRunActivity } from "@/domain/run/liveStatus";
-import { isAnsweringMessage } from "@/features/chat/lib/foregroundRunStatus";
-import type {
-  ActivityItem,
-  AgentChatPeekState,
-  ChildChatDraftState,
-  UiMessage,
-  UiMessageImage
-} from "@/stores/types";
+import { compactingControl, type LiveFacts } from "@/domain/run/liveStatus";
+import type { AgentChatPeekState, ChildChatDraftState } from "@/stores/peek-types";
 import { getChatHistoryApi, type HistoryMessage } from "@/api/chat";
-import { dismissChildChat, sendChildChatDraft } from "@/actions/child-chat";
-import { sendSessionChatMessage } from "@/actions/session-chat";
+import { dismissChildChat } from "@/actions/child-chat";
 import { isRunCopy } from "@/domain/chat/sessionPresentation";
-import { isHiddenTranscriptMessage } from "@/domain/chat/messageVisibility";
 import { useConversationReadMarker } from "@/features/chat/hooks/useConversationReadMarker";
 import { navigateToMessage } from "@/actions/navigation";
 import { resolveAgentChatPeekTitle } from "@/features/chat/lib/header";
 import { forkedParentName } from "@/features/chat/lib/fork";
 import { navigateToSession } from "@/actions/navigation";
-import { selectSessionDocument, type SessionDocumentSelection } from "@/session-sync/document";
-import { projectSessionSelectionUi } from "@/session-sync/uiProjection";
-import { refreshSessionSync } from "@/session-sync/client";
+import { selectSessionDocument } from "@/session-sync/document";
 import { selectReadingMessage } from "@/session-sync/documentSelectors";
 import { useSessionSync } from "@/session-sync/useSessionSync";
 import { RunContextDisclosure } from "@/features/chat/components/RunContext";
 import { loadedSkillNames } from "@/features/chat/components/loadedSkills";
 import { useRunDetail } from "@/hooks/useRunDetail";
 import { useScrollEngine } from "@/hooks/useScrollEngine";
-import { reportActionFailure } from "@/lib/format/actionFailure";
 import { Badge } from "@/components/ui/Badge";
-import { WorkflowDelivery } from "@/features/chat/components/WorkflowWork";
+import { useOnMount } from "@/lib/react/useOnMount";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { AgentChatPeekTranscript } from "@/features/chat/components/AgentChatPeekTranscript";
+import { CHILD_CHAT_PHASE } from "@/stores/child-chat-draft";
+import {
+  PEEK_ROLE,
+  SESSION_VIEW,
+  agentChatTranscript,
+  spawnTask,
+  type AgentSessionView
+} from "@/features/chat/lib/agentChatTranscript";
+import { ComposerAttachments, ComposerFoot } from "@/components/layout/ComposerLayout";
+import { X } from "@/components/icons";
+import { ComposerField } from "@/components/ui/ComposerField";
+import { InlineError } from "@/components/ui/InlineError";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { ActivityLane } from "@/features/chat/components/ActivityLane";
+import { readAttachments } from "@/features/chat/lib/composerAttachments";
+import { withAddedFiles } from "@/stores/composer-draft";
+import {
+  useAgentPeekComposer,
+  type AgentPeekComposerState,
+  type SideDraft
+} from "@/features/chat/lib/useAgentPeekComposer";
 
-const PEEK_ROLE = {
-  user: UI_ROLE.user,
-  assistant: UI_ROLE.assistant,
-  error: UI_ROLE.error,
-  workflow: "workflow"
-} as const;
-
-type AgentChatReply =
-  | AgentChatTextReply
-  | {
-      id: string;
-      role: typeof PEEK_ROLE.workflow;
-      content: "";
-      workflowRef: string;
-    };
-
-interface AgentChatTextReply {
-  id: string;
-  role: typeof PEEK_ROLE.user | typeof PEEK_ROLE.assistant | typeof PEEK_ROLE.error;
-  content: string;
-  streaming?: boolean;
-  trace?: ActivityItem[] | undefined;
-  savedTurnId?: string | undefined;
-}
-
-function agentChatTranscript(
-  selection: SessionDocumentSelection,
-  messages: ReadonlyArray<HistoryMessage>
-): {
-  readonly replies: AgentChatReply[];
-  readonly answering: boolean;
-  readonly reasoning: UiMessage | undefined;
-} {
-  const items = projectSessionSelectionUi(selection, { messages }).items;
-  const out: AgentChatReply[] = [];
-  let pendingTrace: ActivityItem[] = [];
-  const savedTurns = new Set(
-    (selection.history.turn_shells ?? [])
-      .filter(
-        (turn) =>
-          turn.has_work &&
-          turn.turn_id !== (selection.run.kind === "running" ? selection.run.turnId : null)
-      )
-      .map((turn) => turn.turn_id)
-  );
-  const flushPendingTrace = () => {
-    if (pendingTrace.length === 0) return;
-    const firstId = pendingTrace[0]?.id ?? "unknown";
-    out.push({
-      id: `trace-only:${firstId}`,
-      role: PEEK_ROLE.assistant,
-      content: "",
-      trace: pendingTrace
-    });
-    pendingTrace = [];
-  };
-  for (const item of items) {
-    const display = transcriptDisplayMeta(item);
-    if (display.isCorrespondence) continue;
-    if (item.role === UI_ROLE.user && item.sender?.from.source === INTERACTION_SOURCE.workflow) {
-      flushPendingTrace();
-      out.push({
-        id: item.id,
-        role: PEEK_ROLE.workflow,
-        content: "",
-        workflowRef: item.sender.from.id
-      });
-      continue;
-    }
-    if (item.role === UI_ROLE.error) {
-      flushPendingTrace();
-      out.push({ id: item.id, role: item.role, content: item.content });
-      continue;
-    }
-    if (item.role === UI_ROLE.activity) {
-      pendingTrace.push(...item.activity.items);
-    }
-    if (item.role !== UI_ROLE.user && item.role !== UI_ROLE.assistant) continue;
-    if (
-      isHiddenTranscriptMessage({
-        role: item.role,
-        content: item.content,
-        hiddenPrompt: display.hiddenPrompt
-      })
-    ) {
-      continue;
-    }
-    if (!item.content.trim()) continue;
-    if (item.role === UI_ROLE.user) {
-      flushPendingTrace();
-      out.push({
-        id: item.id,
-        role: item.role,
-        content: item.content
-      });
-      continue;
-    }
-    const trace = pendingTrace.length ? pendingTrace : undefined;
-    pendingTrace = [];
-    const savedTurnId = item.turnId && savedTurns.delete(item.turnId) ? item.turnId : undefined;
-    out.push({
-      id: item.id,
-      role: item.role,
-      content: item.content,
-      trace,
-      savedTurnId,
-      streaming:
-        selection.run.kind === "running" &&
-        item.turnId === selection.run.turnId &&
-        item.turn?.endedAt === null
-    });
-  }
-  flushPendingTrace();
-  for (const turnId of savedTurns)
-    out.push({
-      id: `saved-work:${turnId}`,
-      role: PEEK_ROLE.assistant,
-      content: "",
-      savedTurnId: turnId
-    });
-  const current = items.findLast(
-    (item) =>
-      selection.run.kind === "running" &&
-      item.turnId === selection.run.turnId &&
-      (item.role === UI_ROLE.assistant ||
-        item.role === UI_ROLE.activity ||
-        item.role === UI_ROLE.reasoning ||
-        item.role === UI_ROLE.user ||
-        item.role === UI_ROLE.automation)
-  );
-  return {
-    replies: out,
-    answering: isAnsweringMessage(current),
-    reasoning: current?.role === UI_ROLE.reasoning ? current : undefined
-  };
-}
-
-type AgentSessionView =
-  | { readonly kind: "loading" }
-  | { readonly kind: "failed" }
-  | { readonly kind: "ready"; readonly selection: SessionDocumentSelection };
-
-function spawnTask(item: ActivityItem | null): string | null {
-  if (!item) return null;
-  try {
-    const args: unknown = JSON.parse(item.args || "{}");
-    if (args && typeof args === "object") {
-      const task =
-        (args as { task?: unknown; prompt?: unknown }).task ??
-        (args as { prompt?: unknown }).prompt;
-      if (typeof task === "string" && task.trim()) return task;
-    }
-  } catch {}
-  return item.target || null;
-}
-
-const looksLikeJson = (content: string): boolean => {
-  const leading = splitLeadingJson(content);
-  return leading !== null && leading.rest.trim() === "";
-};
+type FetchedPrompt = { readonly sessionId: string; readonly prompt: string | null };
 
 const emptyMessages: ReadonlyArray<HistoryMessage> = [];
 
@@ -242,14 +77,14 @@ type PeekTarget =
   | { readonly kind: "agent"; readonly peek: AgentChatPeekState }
   | { readonly kind: "side"; readonly draft: Exclude<ChildChatDraftState, { phase: "closing" }> };
 
-export function AgentChatPeek() {
+export function AgentChatPeek(): React.JSX.Element | null {
   const peek = useStore((s) => s.agentChatPeek);
   const side = useStore((s) => s.childChatDraft);
-  useEffect(() => {
-    if (useStore.getState().childChatDraft?.phase === "closing") dismissChildChat();
-  }, []);
+  useOnMount(() => {
+    if (useStore.getState().childChatDraft?.phase === CHILD_CHAT_PHASE.closing) dismissChildChat();
+  });
   if (peek) return <AgentChatPeekContent key={peek.sessionId} target={{ kind: "agent", peek }} />;
-  if (side && side.phase !== "closing")
+  if (side && side.phase !== CHILD_CHAT_PHASE.closing)
     return <AgentChatPeekContent key={side.requestId} target={{ kind: "side", draft: side }} />;
   return null;
 }
@@ -261,6 +96,16 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
   const disposable = side !== undefined;
   const sessionId =
     target.kind === "agent" ? target.peek.sessionId : (target.draft.sessionId ?? null);
+  const childChat = side?.sourceSessionId !== undefined;
+  const { engine, attachScroller } = useScrollEngine();
+  const { attachContent } = engine;
+  const composer = useAgentPeekComposer({
+    side,
+    sessionId,
+    childChat,
+    follow: () => engine.follow({ motion: "instant" })
+  });
+  const { submittedText, sending, preparing } = composer;
   const sync = useSessionSync({ sessionId });
   const sessionView = useMemo<AgentSessionView>(() => {
     if (sync?.projection.kind === "authoritative")
@@ -271,24 +116,8 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
   const root = useStore((s) =>
     peek?.anchorMessageId ? s.messages.get(peek?.anchorMessageId) : undefined
   );
-  const [draft, setDraft] = useState("");
-  const [submittedText, setSubmittedText] = useState<string>();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const detailsAnchor = useRef<HTMLButtonElement>(null);
-  const preparing = side !== undefined && side.phase !== "open";
-  const [images, setImages] = useState<UiMessageImage[]>([]);
-  const [files, setFiles] = useState<AttachedFile[]>([]);
-  const sendState = useMutationState();
-  const sending = sendState.busy;
-  const [retry, setRetry] = useState<{
-    readonly clientId: string;
-    readonly displayText: string;
-    readonly payload: string;
-    readonly images: UiMessageImage[];
-    readonly approvalMode: ChatApprovalMode | undefined;
-  } | null>(null);
-  const composerText = preparing ? side.text : (retry?.displayText ?? draft);
-  const { error: sendError, fail: setSendError } = sendState;
   const close = () => {
     if (!disposable) {
       setAgentChatPeek(null);
@@ -304,7 +133,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
   );
   const paneTitle = disposable ? "Side chat" : storedTitle;
   const sideSource = side?.sourceSessionId;
-  const selection = sessionView.kind === "ready" ? sessionView.selection : undefined;
+  const selection = sessionView.kind === SESSION_VIEW.ready ? sessionView.selection : undefined;
   const messages = selection?.messages ?? emptyMessages;
   const running = selection?.run.kind === "running";
   const terminalEventKey = useMemo(() => {
@@ -325,13 +154,13 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
   const reading = selection !== undefined && selectReadingMessage(selection);
   const lastReply = replies[replies.length - 1];
   const resolvedRun = useMemo(() => agentPeekState(selection, undefined), [selection]);
-  const submitted = side?.phase === "sending" ? side.submittedText : submittedText;
+  const submitted = side?.phase === CHILD_CHAT_PHASE.sending ? side.submittedText : submittedText;
   const firstSendPending =
-    side?.phase === "sending" ||
-    (side?.phase === "open" &&
+    side?.phase === CHILD_CHAT_PHASE.sending ||
+    (side?.phase === CHILD_CHAT_PHASE.open &&
       submittedText !== undefined &&
       replies.length === 0 &&
-      sessionView.kind !== "failed");
+      sessionView.kind !== SESSION_VIEW.failed);
   const liveStands = firstSendPending || sending || running;
   const liveSegment =
     liveStands && lastReply?.role === PEEK_ROLE.assistant && !lastReply.content.trim()
@@ -351,14 +180,14 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
     return {
       control:
         resolvedRun.control.kind === "none"
-          ? foregroundRunControl({ compacting: compaction?.type === "compaction_started" })
+          ? compactingControl(compaction?.type === "compaction_started")
           : resolvedRun.control,
       reading,
       work: ongoing !== null ? "tool" : "model",
       call: ongoing,
       thinking: reasoning !== undefined,
       answering
-    } satisfies Omit<Parameters<typeof primaryRunActivity>[0], "purpose">;
+    } satisfies LiveFacts;
   }, [liveRunId, liveSteps, resolvedRun, reasoning, selection, reading, answering]);
   const liveActivity = useSessionLiveStatus({
     sessionId,
@@ -366,64 +195,9 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
     live: liveFacts
   });
 
-  const { engine, attachScroller } = useScrollEngine();
-  const { attachContent } = engine;
-
   const showInChat = () => {
     if (!currentSessionId || !peek?.anchorMessageId) return;
     void navigateToMessage(currentSessionId, root?.sourceMessageId ?? peek?.anchorMessageId);
-  };
-
-  const send = () => {
-    if (!composerText.trim() || sending || side?.phase === "sending") return;
-    engine.follow({ motion: "instant" });
-    if (preparing) {
-      setSubmittedText(composerText.trim());
-      setSendError(null);
-      void sendChildChatDraft().catch((error) =>
-        setSendError(reportActionFailure("Start side chat", error))
-      );
-      return;
-    }
-    if (sessionId === null) return;
-    const text = retry?.payload ?? withAttachedFiles(draft.trim(), files);
-    const pendingImages = retry?.images ?? images;
-    const clientId = retry?.clientId ?? crypto.randomUUID();
-    const approvalMode: ChatApprovalMode | undefined = childChat ? "ask" : retry?.approvalMode;
-    const options = {
-      clientId,
-      ...(approvalMode === undefined ? {} : { approvalMode }),
-      images: pendingImages
-    };
-    void sendState.run(
-      async () => {
-        try {
-          await sendSessionChatMessage(sessionId, text, options);
-        } catch (error) {
-          setRetry(
-            (current) =>
-              current ?? {
-                clientId,
-                displayText: draft,
-                payload: text,
-                images: pendingImages,
-                approvalMode
-              }
-          );
-          throw error;
-        }
-        refreshSessionSync({ sessionId });
-        setDraft("");
-        setImages([]);
-        setFiles([]);
-        setRetry(null);
-      },
-      (error) =>
-        `Couldn’t send this message. ${reportActionFailure("send chat message", error, {
-          context: { sessionId },
-          refused: "The agent may have finished."
-        })} Your text is still here.`
-    );
   };
 
   const spawnItem = useMemo(() => {
@@ -435,10 +209,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
     );
   }, [root, sessionId]);
   const spawnPrompt = useMemo(() => spawnTask(spawnItem), [spawnItem]);
-  const runId =
-    peek?.runId ??
-    selection?.history.runtime.active_run?.run_id ??
-    spawnItem?.childAgent?.childRunId;
+  const runId = selection?.history.runtime.active_run?.run_id ?? spawnItem?.childAgent?.childRunId;
   const runDetail = useRunDetail(runId);
   const displayedRun = runDetail?.run_id === runId ? runDetail : undefined;
   const loadedSkills = useMemo(
@@ -448,38 +219,34 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
       ),
     [replies]
   );
-  const [fetchedPrompt, setFetchedPrompt] = useState<{
-    sessionId: string;
-    prompt: string | null;
-  } | null>(null);
+  const [fetchedPrompt, setFetchedPrompt] = useState<FetchedPrompt | null>(null);
   const needsFetchedPrompt =
     !disposable &&
     !spawnPrompt &&
-    sessionView.kind === "ready" &&
+    sessionView.kind === SESSION_VIEW.ready &&
     replies.length > 0 &&
     replies[0]?.role !== PEEK_ROLE.user;
-  useEffect(() => {
-    if (!needsFetchedPrompt || sessionId === null) return;
-    if (fetchedPrompt?.sessionId === sessionId) return;
-    let active = true;
-    getChatHistoryApi({ sessionId, aroundSeq: 0, limit: 20 })
-      .then((history) => {
-        if (!active) return;
-        const first = history.messages.find(
-          (message) =>
-            message.role === ROLE.interaction &&
-            message.kind === "assignment" &&
-            message.content.trim()
-        );
-        setFetchedPrompt({ sessionId, prompt: first?.content ?? null });
-      })
-      .catch(() => {
-        if (active) setFetchedPrompt({ sessionId, prompt: null });
-      });
-    return () => {
-      active = false;
-    };
-  }, [needsFetchedPrompt, sessionId, fetchedPrompt]);
+  useAsyncWork(
+    (signal) => {
+      if (!needsFetchedPrompt || sessionId === null) return;
+      if (fetchedPrompt?.sessionId === sessionId) return;
+      return getChatHistoryApi({ sessionId, aroundSeq: 0, limit: 20 })
+        .then((history) => {
+          if (signal.aborted) return;
+          const first = history.messages.find(
+            (message) =>
+              message.role === ROLE.interaction &&
+              message.kind === "assignment" &&
+              message.content.trim()
+          );
+          setFetchedPrompt({ sessionId, prompt: first?.content ?? null });
+        })
+        .catch(() => {
+          if (!signal.aborted) setFetchedPrompt({ sessionId, prompt: null });
+        });
+    },
+    [needsFetchedPrompt, sessionId, fetchedPrompt]
+  );
   const pinnedPrompt =
     spawnPrompt ?? (fetchedPrompt?.sessionId === sessionId ? fetchedPrompt.prompt : null);
   const rootStamp = root?.turn?.startedAt ?? spawnItem?.startedAt ?? null;
@@ -489,7 +256,6 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
   const sessions = useStore((s) => s.sessions);
   const peekSession = sessionById(sessions, sessionId);
   const fork = peekSession?.fork;
-  const childChat = sideSource !== undefined;
   const forkParentId = peekSession?.parent_session_id;
   const readOnly = peekSession !== undefined && isRunCopy(peekSession);
   const stripPreview = rootPreview || `Started an agent, ${paneTitle}`;
@@ -521,18 +287,6 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
         style={{ width: "var(--peek-width)" }}
       >
         <SurfaceHead
-          back={
-            peek?.returnTo ? (
-              <Button
-                iconOnly
-                aria-label="Back to parent agent"
-                title="Back to parent agent"
-                onClick={() => setAgentChatPeek(peek?.returnTo ?? null)}
-              >
-                <ArrowLeft size={ICON.SM} />
-              </Button>
-            ) : undefined
-          }
           title={
             sideSource !== undefined ? <SideChatHeading sourceSessionId={sideSource} /> : paneTitle
           }
@@ -619,151 +373,116 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
                 />
               ) : (
                 !running &&
-                sessionView.kind === "ready" && <DelegatedWorkRow sessionId={sessionId} />
+                sessionView.kind === SESSION_VIEW.ready && (
+                  <DelegatedWorkRow sessionId={sessionId} />
+                )
               )
             }
           >
-            {firstSendPending && replies.length === 0 && submitted && (
-              <div className="board-user agent-chat-peek__reply" data-role="user">
-                <PeekUserContent content={submitted} />
-              </div>
-            )}
-            {pinnedPrompt && replies[0]?.role !== PEEK_ROLE.user && (
-              <div className="board-user agent-chat-peek__reply" data-role="user">
-                <PeekUserContent content={pinnedPrompt} kind="brief" />
-              </div>
-            )}
-            {shownReplies.map((reply) => {
-              if (reply.role === PEEK_ROLE.workflow)
-                return sessionId !== null && reply.workflowRef ? (
-                  <WorkflowDelivery
-                    key={`${sessionId}:${reply.id}`}
-                    workflowRef={reply.workflowRef}
-                    sessionId={sessionId}
-                  />
-                ) : null;
-              if (reply.role === PEEK_ROLE.error)
-                return <InlineError key={reply.id}>{reply.content}</InlineError>;
-              return reply.role === UI_ROLE.assistant ? (
-                <div
-                  key={reply.id}
-                  data-scroll-key={reply.id}
-                  className="board-assistant agent-chat-peek__reply"
-                  data-role="assistant"
-                >
-                  {reply.content.trim() &&
-                    (looksLikeJson(reply.content) ? (
-                      <CodeWell>{reply.content.trim()}</CodeWell>
-                    ) : (
-                      <AssistantProse
-                        content={reply.content}
-                        messageId={reply.id}
-                        sessionId={sessionId}
-                        streaming={reply.streaming === true}
-                        beingFixed={false}
-                      />
-                    ))}
-                  {reply.savedTurnId && sessionId !== null && (
-                    <SavedAgentWork
-                      key={reply.savedTurnId}
-                      sessionId={sessionId}
-                      turnId={reply.savedTurnId}
-                    />
-                  )}
-                  {reply.trace && <AgentWork steps={reply.trace} sessionId={sessionId} />}
-                </div>
-              ) : (
-                <div
-                  key={reply.id}
-                  data-scroll-key={reply.id}
-                  className="board-user agent-chat-peek__reply"
-                  data-role="user"
-                >
-                  <PeekUserContent
-                    content={reply.content}
-                    kind={!childChat && reply === replies[0] ? "brief" : "steer"}
-                  />
-                </div>
-              );
-            })}
-            {replies.length === 0 &&
-              !liveStands &&
-              !preparing &&
-              sessionView.kind === "loading" && <Skeleton height="4rem" />}
-            {replies.length === 0 && !liveStands && !preparing && sessionView.kind === "failed" && (
-              <InlineError>Couldn’t load replies.</InlineError>
-            )}
-            {replies.length === 0 && !liveStands && !preparing && sessionView.kind === "ready" && (
-              <ListState>
-                <EmptyLine>No replies yet.</EmptyLine>
-              </ListState>
-            )}
+            <AgentChatPeekTranscript
+              sessionId={sessionId}
+              childChat={childChat}
+              replies={replies}
+              shownReplies={shownReplies}
+              submitted={submitted}
+              pinnedPrompt={pinnedPrompt}
+              firstSendPending={firstSendPending}
+              liveStands={liveStands}
+              preparing={preparing}
+              sessionViewKind={sessionView.kind}
+            />
           </ActivityLane>
         </EdgeScroll>
-        {!readOnly && (
-          <ComposerFoot>
-            {sendError && <InlineError>{sendError}</InlineError>}
-            {(images.length > 0 || files.length > 0) && (
-              <ComposerAttachments>
-                {images.map((_image, index) => (
-                  <button
-                    key={index}
-                    type="button"
-                    className="agent-chat-peek__attachment"
-                    title="Remove image"
-                    disabled={retry !== null}
-                    onClick={() => setImages((current) => current.filter((_, i) => i !== index))}
-                  >
-                    Image {index + 1} <X size={ICON.XS} aria-hidden />
-                  </button>
-                ))}
-                {files.map((file) => (
-                  <button
-                    key={file.path}
-                    type="button"
-                    className="agent-chat-peek__attachment"
-                    title={file.path}
-                    aria-label={`Remove attached file ${file.name}`}
-                    disabled={retry !== null}
-                    onClick={() =>
-                      setFiles((current) => current.filter((held) => held.path !== file.path))
-                    }
-                  >
-                    <span className="max-w-[24ch] truncate">{file.name}</span>
-                    <X size={ICON.XS} aria-hidden />
-                  </button>
-                ))}
-              </ComposerAttachments>
-            )}
-            <ComposerField
-              layout="inline"
-              value={side?.phase === "sending" ? "" : composerText}
-              onChange={(value) => {
-                if (side?.phase === "editing")
-                  useStore.getState().setChildChatDraft({ ...side, text: value });
-                else if (!preparing && retry === null) setDraft(value);
-              }}
-              onSubmit={send}
-              placeholder={childChat ? "Message side chat…" : "Steer agent…"}
-              ariaLabel={childChat ? "Message side chat" : "Steer agent"}
-              busy={sending || side?.phase === "sending"}
-              autoFocus
-              submitLabel={side?.phase === "retry" ? "Retry side chat" : "Send"}
-              attach={{
-                disabled: preparing || retry !== null,
-                label: "Attach files",
-                onFiles: (picked: File[]) => {
-                  void readAttachments(picked).then((read) => {
-                    setImages((current) => [...current, ...read.images]);
-                    setFiles((current) => withAddedFiles(current, read.files));
-                    setSendError(read.failure ?? null);
-                  });
-                }
-              }}
-            />
-          </ComposerFoot>
-        )}
+        {!readOnly && <AgentPeekComposer side={side} childChat={childChat} composer={composer} />}
       </PeekSurface>
     </div>
+  );
+}
+
+function AgentPeekComposer({
+  side,
+  childChat,
+  composer
+}: {
+  side: SideDraft | undefined;
+  childChat: boolean;
+  composer: AgentPeekComposerState;
+}): React.JSX.Element {
+  const {
+    images,
+    setImages,
+    files,
+    setFiles,
+    retry,
+    preparing,
+    sending,
+    sendError,
+    setSendError,
+    composerText,
+    setDraft,
+    send
+  } = composer;
+  return (
+    <ComposerFoot>
+      {sendError && <InlineError>{sendError}</InlineError>}
+      {(images.length > 0 || files.length > 0) && (
+        <ComposerAttachments>
+          {images.map((_image, index) => (
+            <button
+              key={index}
+              type="button"
+              className="agent-chat-peek__attachment"
+              title="Remove image"
+              disabled={retry !== null}
+              onClick={() => setImages((current) => current.filter((_, i) => i !== index))}
+            >
+              Image {index + 1} <X size={ICON.XS} aria-hidden />
+            </button>
+          ))}
+          {files.map((file) => (
+            <button
+              key={file.path}
+              type="button"
+              className="agent-chat-peek__attachment"
+              title={file.path}
+              aria-label={`Remove attached file ${file.name}`}
+              disabled={retry !== null}
+              onClick={() =>
+                setFiles((current) => current.filter((held) => held.path !== file.path))
+              }
+            >
+              <span className="max-w-[24ch] truncate">{file.name}</span>
+              <X size={ICON.XS} aria-hidden />
+            </button>
+          ))}
+        </ComposerAttachments>
+      )}
+      <ComposerField
+        layout="inline"
+        value={side?.phase === CHILD_CHAT_PHASE.sending ? "" : composerText}
+        onChange={(value) => {
+          if (side?.phase === CHILD_CHAT_PHASE.editing)
+            useStore.getState().setChildChatDraft({ ...side, text: value });
+          else if (!preparing && retry === null) setDraft(value);
+        }}
+        onSubmit={send}
+        placeholder={childChat ? "Message side chat…" : "Steer agent…"}
+        ariaLabel={childChat ? "Message side chat" : "Steer agent"}
+        busy={sending || side?.phase === CHILD_CHAT_PHASE.sending}
+        autoFocus
+        submitLabel={side?.phase === CHILD_CHAT_PHASE.retry ? "Retry side chat" : "Send"}
+        attach={{
+          disabled: preparing || retry !== null,
+          label: "Attach files",
+          onFiles: (picked: File[]) => {
+            void readAttachments(picked).then((read) => {
+              setImages((current) => [...current, ...read.images]);
+              setFiles((current) => withAddedFiles(current, read.files));
+              setSendError(read.failure ?? null);
+            });
+          }
+        }}
+      />
+    </ComposerFoot>
   );
 }

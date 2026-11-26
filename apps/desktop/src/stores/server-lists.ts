@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import type { ConfigSettings } from "@arden-hq/protocol/config";
 import type { McpServer } from "@arden-hq/protocol/mcp";
 import type { ModelCatalog } from "@arden-hq/protocol/models";
@@ -29,7 +29,7 @@ export const mcpServersRemote = createRemoteValue<McpServer[]>({
 
 export function useMcpServers(): McpServer[] | null {
   const servers = mcpServersRemote.useValue();
-  useEffect(() => {
+  useAsyncWork(() => {
     if (servers === null) void mcpServersRemote.refresh().catch(() => undefined);
   }, [servers]);
   return servers;
@@ -43,7 +43,7 @@ export const automationsRemote = createRemoteValue<Automation[]>({
 
 export function useAutomations(): Automation[] | null {
   const automations = automationsRemote.useValue();
-  useEffect(() => {
+  useAsyncWork(() => {
     if (automations === null) void automationsRemote.refresh().catch(() => undefined);
   }, [automations]);
   return automations;

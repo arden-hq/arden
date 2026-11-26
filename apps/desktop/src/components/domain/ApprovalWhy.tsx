@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/Button";
 import { HelpCircle } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
 
-export function ApprovalWhy({ why }: { why: string | undefined }) {
+export function ApprovalWhy({ why }: { why: string | undefined }): React.JSX.Element | null {
   const [pinned, setPinned] = useState(false);
   if (why === undefined) return null;
   return (

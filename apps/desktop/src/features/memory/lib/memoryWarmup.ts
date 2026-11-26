@@ -1,4 +1,6 @@
-import { getPageLinks, readSharedMemoryIndex } from "@/api/memoryArtifacts";
+import { after, whenIdle, type Cancel } from "@/lib/dom/schedule";
+import { getPageLinks } from "@/api/memoryPageLinks";
+import { readSharedMemoryIndex } from "@/api/memoryArtifacts";
 import { memoryIndexCache } from "@/features/memory/lib/memoryViewCache";
 import { runWhenQuiet } from "@/lib/data/whenQuiet";
 import { WORKSPACE_ROUTES } from "@/lib/navigation/workspaceRoutes";
@@ -41,15 +43,13 @@ export function prefetchMemoryWhenIdle(): void {
       },
       subscribe: (listener) => useStore.subscribe(listener),
       afterIdle: (callback) => {
-        let idleHandle: number | undefined;
-        const settle = window.setTimeout(() => {
-          const idle = window.requestIdleCallback;
-          if (typeof idle === "function") idleHandle = idle(callback, { timeout: 5_000 });
-          else callback();
-        }, MEMORY_WARM_SETTLE_MS);
+        let cancelIdle: Cancel | undefined;
+        const cancelSettle = after(MEMORY_WARM_SETTLE_MS, () => {
+          cancelIdle = whenIdle(callback, { timeoutMs: 5_000, fallbackMs: 0 });
+        });
         return () => {
-          window.clearTimeout(settle);
-          if (idleHandle !== undefined) window.cancelIdleCallback?.(idleHandle);
+          cancelSettle();
+          cancelIdle?.();
         };
       }
     },

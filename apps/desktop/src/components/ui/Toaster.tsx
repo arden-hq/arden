@@ -4,7 +4,7 @@ import { Toaster as SonnerToaster, useSonner } from "sonner";
    `unstyled` turns off. Positioning, stacking and the swipe transforms live in
    this sheet ungated, so it stays even though the card is entirely Arden's. */
 import "sonner/dist/styles.css";
-import { useOverlayFootprint, type OverlayRect } from "@/lib/dom/overlayStack";
+import { useOverlayFootprint, type OverlayRect } from "@/lib/dom/overlayFootprint";
 import { TOAST_LIFETIME_MS, TOAST_VISIBLE } from "@/lib/toast/taskToast";
 
 function toastsRect(): OverlayRect | undefined {
@@ -24,7 +24,7 @@ function toastsRect(): OverlayRect | undefined {
   return found;
 }
 
-export function Toaster() {
+export function Toaster(): React.ReactPortal | null {
   const { toasts } = useSonner();
   useOverlayFootprint(toastsRect, toasts.length > 0);
   if (typeof document === "undefined") return null;

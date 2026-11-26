@@ -51,7 +51,7 @@ function taskItemText(node: Element): string {
   return out.replace(/\s+/g, " ").trim();
 }
 
-export function rehypeTaskIndex() {
+export function rehypeTaskIndex(): (tree: Root) => void {
   return (tree: Root) => {
     let index = 0;
     visit(tree, "element", (node: Element, _i, parent) => {

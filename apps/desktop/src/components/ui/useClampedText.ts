@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from "react";
+import { useRef, useState, type CSSProperties, type Ref } from "react";
+import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
 
 const CODE_OVERSHOOT_LINES = 10;
 
@@ -49,21 +50,19 @@ export function useClampedText(
   const [limit, setLimit] = useState<number | undefined>(undefined);
   const [ownOpen, setOwnOpen] = useState(false);
   const open = held?.open ?? ownOpen;
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const measure = () => {
+  useResizeObserver(
+    ref,
+    () => {
+      const el = ref.current;
+      if (!el) return;
       const fold = foldHeight(el, lines);
       setLimit(el.scrollHeight > fold + 2 ? fold : undefined);
-    };
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [lines]);
+    },
+    [lines],
+    { beforePaint: true, immediate: true }
+  );
   const folded = limit !== undefined && !open;
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     const el = ref.current;
     if (!el || !folded || limit === undefined) return;
     const top = el.getBoundingClientRect().top;

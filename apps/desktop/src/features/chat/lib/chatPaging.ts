@@ -9,7 +9,7 @@ export function shouldLoadOlderPage({
 }: {
   readonly hasMoreBefore: boolean;
   readonly loadingBefore: boolean;
-  readonly firstDrawnIndex: number;
+  readonly firstDrawnIndex: number | undefined;
   readonly scrollTopPx: number;
   readonly nearTail: boolean;
 }): boolean {

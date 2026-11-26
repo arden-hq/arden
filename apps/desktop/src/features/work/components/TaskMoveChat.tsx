@@ -24,7 +24,7 @@ export function TaskMoveChat({
   mutable: boolean;
   choosing: boolean;
   onClose: () => void;
-}) {
+}): React.JSX.Element | null {
   const { busy: pending, error, run } = useMutationState();
   const mainId = useStore(selectMainSpaceId);
   const spaceId = task.space_id ?? mainId;

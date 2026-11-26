@@ -11,7 +11,7 @@ export function SpaceStateMark({
 }: {
   readonly spaceKey: string;
   readonly size?: number | undefined;
-}) {
+}): React.JSX.Element {
   return <SpaceMark spaceKey={spaceKey} state={useSpaceMarkState(spaceKey)} size={size} />;
 }
 
@@ -27,7 +27,7 @@ export function SpaceName({
   readonly className?: string | undefined;
   readonly textRef?: Ref<HTMLSpanElement> | undefined;
   readonly children: ReactNode;
-}) {
+}): React.JSX.Element {
   return (
     <span
       className={clsx("space-name", className)}

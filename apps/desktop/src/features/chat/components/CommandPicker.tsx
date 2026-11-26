@@ -1,7 +1,7 @@
 import { DESTINATION_ICONS } from "@/components/domain/DestinationLink";
 import { useViewStore } from "@/stores/view";
 import { parseAppDestinationHref } from "@/lib/navigation/appDestination";
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo, useRef } from "react";
 import {
   CornerDownLeft,
   DollarSign,
@@ -16,7 +16,7 @@ import {
   Trash2,
   type ArdenIcon
 } from "@/components/icons";
-import { useOverlayFootprint } from "@/lib/dom/overlayStack";
+import { useOverlayFootprint } from "@/lib/dom/overlayFootprint";
 import { ICON } from "@/lib/theme/icons";
 import {
   filterCommands,
@@ -35,6 +35,8 @@ import {
 } from "@/components/layout/ComposerPickerLayout";
 import { quoted } from "@arden-hq/std/count";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { useOnMount } from "@/lib/react/useOnMount";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 
 const BUILTIN_ICONS: Record<string, ArdenIcon> = {
   help: HelpCircle,
@@ -71,10 +73,14 @@ export function CommandPicker({
   trigger: "/" | "@";
   onSelect: (entry: CommandEntry) => void;
   skillsOnly?: boolean | undefined;
-}) {
-  const open = useViewStore((s) => s.commandPickerOpen);
-  const index = useViewStore((s) => s.commandPickerIndex);
+}): React.JSX.Element {
+  const storedIndex = useViewStore((s) => s.commandPickerIndex);
   const setIndex = useViewStore((s) => s.setCommandPickerIndex);
+  const setOpen = useViewStore((s) => s.setCommandPickerOpen);
+  useOnMount(() => {
+    setOpen(true);
+    return () => setOpen(false);
+  });
   const all = useCommandList();
   const chatTargets = useChatTargetList(trigger === "@" ? query : "");
   const filtered = useMemo(() => {
@@ -89,7 +95,7 @@ export function CommandPicker({
   }, [all, referenceTargets, chatTargets, query, skillsOnly, trigger]);
   const containerRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
-  useOverlayFootprint(rootRef, open);
+  useOverlayFootprint(rootRef, true);
 
   const sections = useMemo(() => {
     const cut = (title: string, keep: (entry: CommandEntry) => boolean) => ({
@@ -120,10 +126,7 @@ export function CommandPicker({
       });
   }, [filtered, trigger]);
 
-  useEffect(() => {
-    if (index >= filtered.length && filtered.length > 0) setIndex(filtered.length - 1);
-    if (index < 0) setIndex(0);
-  }, [filtered.length, index, setIndex]);
+  const index = Math.min(Math.max(storedIndex, 0), Math.max(0, filtered.length - 1));
 
   // A row the pointer picked is already under the pointer. Scrolling to it would
   // slide the next row under the pointer and pick that one: the list runs away.
@@ -132,7 +135,7 @@ export function CommandPicker({
     pointed.current = true;
     setIndex(next);
   };
-  useEffect(() => {
+  useAfterLayout(() => {
     if (pointed.current) {
       pointed.current = false;
       return;
@@ -140,8 +143,6 @@ export function CommandPicker({
     const el = containerRef.current?.querySelector<HTMLElement>(`[data-cmd-idx="${index}"]`);
     el?.scrollIntoView({ block: "nearest" });
   }, [index]);
-
-  if (!open) return null;
 
   const active = filtered[index];
 
@@ -226,7 +227,7 @@ function Footer({ active, trigger }: { active?: CommandEntry | undefined; trigge
   return <PickerFooter action={footerAction(active, trigger)} />;
 }
 
-export function PickerFooter({ action }: { action: string }) {
+export function PickerFooter({ action }: { action: string }): React.JSX.Element {
   return (
     <ComposerPickerFooter>
       <ComposerPickerHint icon={<span className="font-mono">↑↓</span>} label="navigate" />

@@ -1,31 +1,24 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { StorageBackfill } from "@arden-hq/protocol/storage";
 import { getStorageBackfillsApi } from "@/api/storage";
+import { usePollLoop } from "@/lib/react/usePollLoop";
 
 const POLL_MS = 5_000;
 
 export function useBackfillLine(): string | undefined {
   const [line, setLine] = useState<string | undefined>(undefined);
-  useEffect(() => {
-    let timer: number | undefined;
-    let live = true;
-    const read = (): void => {
-      void getStorageBackfillsApi().then(
+  usePollLoop(
+    (signal) => () =>
+      getStorageBackfillsApi().then(
         ({ backfills }) => {
-          if (!live) return;
+          if (signal.aborted) return null;
           const next = backfillLine(backfills);
           setLine(next);
-          if (next !== undefined) timer = window.setTimeout(read, POLL_MS);
+          return next === undefined ? null : POLL_MS;
         },
-        () => undefined
-      );
-    };
-    read();
-    return () => {
-      live = false;
-      window.clearTimeout(timer);
-    };
-  }, []);
+        () => null
+      )
+  );
   return line;
 }
 

@@ -1,3 +1,4 @@
+import { whenIdle } from "@/lib/dom/schedule";
 import { refreshCachedSessionHistory } from "@/actions/history";
 import { fetchSpaceDetail } from "@/actions/spaces/records";
 import { getState } from "@/stores";
@@ -27,7 +28,5 @@ export function prefetchSpacesWhenIdle(): void {
   const warm = async () => {
     for (const space of getState().spaces.overview?.spaces ?? []) await prefetchSpace(space.key);
   };
-  const idle = window.requestIdleCallback;
-  if (typeof idle === "function") idle(() => void warm(), { timeout: 3_000 });
-  else window.setTimeout(() => void warm(), 1_500);
+  whenIdle(() => void warm(), { timeoutMs: 3_000, fallbackMs: 1_500 });
 }

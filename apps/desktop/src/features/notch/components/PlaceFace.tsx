@@ -21,7 +21,7 @@ export function PlaceFace({
 }: {
   readonly place: Pick<NotchPlace, "spaceKey">;
   readonly state: PlaceState;
-}) {
+}): React.JSX.Element {
   if (place.spaceKey !== undefined)
     return (
       <NotchFace>

@@ -1,0 +1,152 @@
+import type { ConnectionAction, ConnectionState, ToolOutcome } from "@arden-hq/protocol";
+import type { AgentMode, ApprovalPresentation } from "@arden-hq/protocol/chat";
+import type { RuleSavedIn, RunApprovalWork } from "@arden-hq/protocol/runs";
+import type { AgentExtensionMap, CallExtensionMap } from "@/stores/tool-result-extensions";
+
+export type BackgroundAgentStatus =
+  | "running"
+  | "waiting"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "interrupted"
+  | "cancel_requested";
+
+export interface BackgroundAgent {
+  currentActivity: import("@arden-hq/protocol/chat").RunActivity | null;
+  taskId: string;
+  activeRunId: string | null;
+  latestRunId: string | null;
+  latestEventSequence: number | null;
+  spaceId: string | null;
+  agentRef: string | null;
+  sessionId: string;
+  childSessionId: string;
+  command: string;
+  status: BackgroundAgentStatus;
+  parentToolCallId: string | null;
+  parentRunId: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ChildAgentRef {
+  sessionRef: string;
+  mode: AgentMode;
+  childRunId: string;
+  childSessionId: string;
+  status: string;
+}
+
+export interface SourceRef {
+  provider: string;
+  kind: string;
+  ref: string;
+  title: string;
+}
+
+export type Nullable<T> = { [K in keyof T]: T[K] | null };
+
+interface ActivityItemBase extends Nullable<CallExtensionMap> {
+  id: string;
+  presentation: "work" | "conversation" | "status" | null;
+  toolCallId: string | null;
+  toolExecution: "runtime" | "provider" | null;
+  kind: string;
+  displayName: string | null;
+  displayTitle: string | null;
+  icon: string | null;
+  noun: string | null;
+  source: string | null;
+  target: string;
+  args: string | null;
+  result: string | null;
+  preview: string | null;
+  compact: boolean | null;
+  historyAddress: { sessionId: string; turnId: string; toolCallId: string } | null;
+  liveOutput: string | null;
+  liveOutputTruncated: boolean | null;
+  status: "ongoing" | "executed";
+  waiting: boolean | null;
+  startedAt: number | null;
+  runId: string | null;
+  parentToolId: string | null;
+  error: boolean | null;
+  retryable: boolean | null;
+  durationMs: number | null;
+  outcome: ToolOutcome | null;
+  sourceRefs: SourceRef[];
+}
+
+interface ToolCallItem extends ActivityItemBase {
+  semanticKind: null;
+}
+
+export interface AgentCallItem extends ActivityItemBase, Nullable<AgentExtensionMap> {
+  semanticKind: "agent";
+  taskStatus: "running" | "completed" | "failed" | "cancelled" | "interrupted" | null;
+}
+
+export interface ScriptCallItem extends ActivityItemBase {
+  semanticKind: "code";
+}
+
+export type ActivityItem = ToolCallItem | AgentCallItem | ScriptCallItem;
+
+export type SemanticKind = NonNullable<ActivityItem["semanticKind"]>;
+
+type ActivityItemFields = ActivityItemBase &
+  Partial<Omit<AgentCallItem, keyof ActivityItemBase | "semanticKind">> & {
+    semanticKind: SemanticKind | null;
+  };
+
+type ActivityItemIdentity = "id" | "kind" | "target" | "semanticKind";
+
+export type ActivityItemDraft = Pick<ActivityItemFields, ActivityItemIdentity> &
+  Partial<Omit<ActivityItemFields, ActivityItemIdentity>>;
+
+export type ActivityItemPatch = Partial<ActivityItemFields>;
+
+export type ActivityLabel = "Calling" | "Called" | "Stopped";
+
+export interface ActivityState {
+  items: ActivityItem[];
+  label: ActivityLabel;
+  done: boolean;
+}
+
+export interface ApprovalState {
+  toolId: string;
+  toolName: string;
+  presentation: ApprovalPresentation | null;
+  path: string | null;
+  diff: string | null;
+  preview: string | null;
+  status: "pending";
+  source: "run" | "deferred" | null;
+  askedAt: string | null;
+  runId: string | null;
+  sessionId: string | null;
+  action: string | null;
+  rulePlaces: ReadonlyArray<RuleSavedIn>;
+  canAttachFolderToSpace: boolean;
+  work: RunApprovalWork | null;
+}
+
+export interface PendingConnection {
+  runId: string;
+  decisionDelivery: "blocking" | "deferred";
+  sessionId: string | null;
+  toolId: string;
+  integrationId: string;
+  connectionId: string;
+  label: string;
+  reason: ConnectionState;
+  detail: string;
+  capability: string;
+  action: ConnectionAction;
+  settingsTab: string;
+  requiredScopes: string[];
+  source: "recovery" | "suggestion";
+  accountRef: string | null;
+}

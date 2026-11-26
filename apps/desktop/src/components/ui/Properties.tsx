@@ -9,18 +9,10 @@ import {
 import { PropertyValue, PropertyValueList } from "@/components/ui/PropertyValue";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import {
-  Fragment,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-  type RefObject
-} from "react";
+import { Fragment, useRef, useState, type ReactNode } from "react";
 import { PopPresence } from "@/components/ui/PopPresence";
-import { usePresenceInert } from "@/lib/motion/presence";
 import clsx from "clsx";
-import { Result, Schema } from "effect";
+import { Result } from "effect";
 import {
   withValueAt,
   parseNewPropertyValue,
@@ -29,153 +21,22 @@ import {
   type FrontmatterValue
 } from "@/lib/markdown/frontmatter";
 import { Plus, X } from "@/components/icons";
-import { Fact, FactAction, FactField, FactList, FactValue } from "@/components/ui/FactList";
+import { Fact, FactField, FactList, FactValue } from "@/components/ui/FactList";
 import { Section } from "@/components/layout/Layout";
 import { FactSpan } from "@/components/layout/FactSpan";
 import { ICON } from "@/lib/theme/icons";
 import { InlineError } from "@/components/ui/InlineError";
-
-const PRODUCER_LABELS: Readonly<Record<string, string>> = {
-  [WIKI_REPORT_FIELDS.automationId]: "Automation",
-  [WIKI_REPORT_FIELDS.runId]: "Run",
-  [WIKI_REPORT_FIELDS.period]: "Observation period",
-  [WIKI_REPORT_FIELDS.sources]: "Sources",
-  [WIKI_REPORT_FIELDS.legacyNote]: "Provenance note"
-};
-
-type PropKind = "tags" | "list" | "map" | "checkbox" | "number" | "date" | "text";
-
-function propType(key: string, value: FrontmatterValue): PropKind {
-  if (key === "tags" || key === "aliases") return "tags";
-  if (Array.isArray(value)) return "list";
-  if (isMap(value)) return "map";
-  if (typeof value === "boolean") return "checkbox";
-  if (typeof value === "number") return "number";
-  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value)) return "date";
-  return "text";
-}
-
-const PROP_EDIT_ERROR_ID = "doc-prop-edit-error";
-
-const parsePropertyJson = Schema.decodeUnknownResult(Schema.fromJsonString(Schema.MutableJson));
-
-function listOf(value: FrontmatterValue | undefined): FrontmatterValue[] {
-  if (value === undefined) return [];
-  return Array.isArray(value) ? value : [value];
-}
-
-type FrontmatterMap = { [key: string]: FrontmatterValue };
-
-function isMap(value: FrontmatterValue | undefined): value is FrontmatterMap {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-const MAX_DEPTH = 3;
-
-function NestedRows({
-  map,
-  path,
-  renderValue,
-  editingKey
-}: {
-  map: FrontmatterMap;
-  path: readonly string[];
-  renderValue: (path: readonly string[], value: FrontmatterValue) => ReactNode;
-  editingKey: string | undefined;
-}) {
-  const depth = path.length;
-  return Object.entries(map).map(([key, item]) => (
-    <Fragment key={key}>
-      <Fact
-        label={key}
-        depth={Math.min(depth, MAX_DEPTH)}
-        kind="chips"
-        editing={editingKey === [...path, key].join("\u0000")}
-      >
-        {isMap(item) ? null : renderValue([...path, key], item)}
-      </Fact>
-      {isMap(item) && (
-        <NestedRows
-          map={item}
-          path={[...path, key]}
-          renderValue={renderValue}
-          editingKey={editingKey}
-        />
-      )}
-    </Fragment>
-  ));
-}
-
-function AddPropertyButton({ onOpen }: { onOpen: () => void }) {
-  const presence = usePresenceInert();
-  return (
-    <FactAction presence={presence} onClick={onOpen}>
-      <Plus size={ICON.XS} aria-hidden />
-      Add property
-    </FactAction>
-  );
-}
-
-function AddPropertyRow({
-  keyRef,
-  valueRef,
-  onCancel,
-  onCommit,
-  error
-}: {
-  keyRef: RefObject<HTMLInputElement | null>;
-  valueRef: RefObject<HTMLInputElement | null>;
-  onCancel: () => void;
-  onCommit: (key: string, raw: string) => void;
-  error: string | null;
-}) {
-  const presence = usePresenceInert();
-  return (
-    <Fact
-      kind="chips"
-      {...presence}
-      label={
-        <FactField>
-          <Input
-            size="sm"
-            ref={keyRef}
-            aria-label="Property name"
-            aria-invalid={error !== null}
-            aria-describedby={error ? PROP_EDIT_ERROR_ID : undefined}
-            placeholder="key"
-            autoFocus
-            spellCheck={false}
-          />
-        </FactField>
-      }
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) onCancel();
-      }}
-      onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
-        if (e.key === "Escape") {
-          e.stopPropagation();
-          onCancel();
-          return;
-        }
-        if (e.key !== "Enter") return;
-        const key = keyRef.current?.value.trim() ?? "";
-        if (key === "") return;
-        onCommit(key, valueRef.current?.value ?? "");
-      }}
-    >
-      <FactField>
-        <Input
-          size="sm"
-          ref={valueRef}
-          aria-label="Property value"
-          placeholder="value"
-          spellCheck={false}
-        />
-      </FactField>
-      {error && <InlineError id={PROP_EDIT_ERROR_ID}>{error}</InlineError>}
-    </Fact>
-  );
-}
+import {
+  PRODUCER_LABELS,
+  PROP_EDIT_ERROR_ID,
+  type PropKind,
+  isMap,
+  listOf,
+  parsePropertyJson,
+  propType
+} from "@/components/ui/propertyModel";
+import { AddPropertyButton, AddPropertyRow } from "@/components/ui/PropertyAdd";
+import { NestedRows } from "@/components/ui/PropertyNested";
 
 export function Properties({
   frontmatter,
@@ -189,7 +50,7 @@ export function Properties({
   hidden?: ReadonlySet<string> | undefined;
   defaultOpen?: boolean;
   onChange?: ((next: Frontmatter) => void) | undefined;
-}) {
+}): React.JSX.Element | null {
   const [editState, setEdit] = useState<
     | { key: string; mode: "edit" | "append" }
     | { key: string; mode: "items"; source: FrontmatterValue }

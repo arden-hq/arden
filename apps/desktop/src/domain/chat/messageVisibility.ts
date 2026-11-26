@@ -1,80 +1,67 @@
-import { UI_ROLE } from "@/stores/types";
-import type { Role } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
+import type { Role, UiMessage } from "@/stores/message-types";
 
-type MessageVisibilityInput = {
-  id?: string | undefined;
+type PromptVisibility = {
   role: Role | null;
-  content?: string | undefined;
-  hiddenPrompt?: boolean | undefined;
-  startsTurn?: boolean | undefined;
-  isCorrespondence?: boolean | undefined;
+  hiddenPrompt: boolean;
 };
 
-type MessageDisplayPolicy = {
-  hiddenInTranscript: boolean;
-  breaksTurn: boolean;
-  breaksActivity: boolean;
-};
+type TurnBoundaryInput = PromptVisibility & { startsTurn: boolean };
 
-function messageDisplayPolicy(message: MessageVisibilityInput): MessageDisplayPolicy {
-  const isReasoning = message.role === UI_ROLE.reasoning;
-  const isEmptyAssistant =
-    message.role === UI_ROLE.assistant && (message.content ?? "").trim().length === 0;
-  const isHiddenUser = message.role === UI_ROLE.user && message.hiddenPrompt === true;
-  const isAutomation = message.role === UI_ROLE.automation;
-  const isHiddenPrompt = isHiddenUser || isAutomation;
-  const isHiddenPromptBoundary = isHiddenPrompt && message.startsTurn !== false;
-  const isHiddenPromptContinuation = isHiddenPrompt && message.startsTurn === false;
-  const isTodoState = message.role === UI_ROLE.todo;
-  const isHiddenContinuation = isReasoning || isEmptyAssistant || isTodoState;
-  const keepsActivityOpen = isEmptyAssistant || isTodoState || isHiddenPromptContinuation;
+type HiddenTranscriptInput = PromptVisibility & { content: string };
 
-  return {
-    hiddenInTranscript: isHiddenContinuation || isHiddenPrompt || message.isCorrespondence === true,
-    breaksTurn: isHiddenPromptBoundary,
-    breaksActivity: isHiddenPromptBoundary || !keepsActivityOpen
-  };
+function isEmptyAssistant(role: Role | null, content: string): boolean {
+  return role === UI_ROLE.assistant && content.trim().length === 0;
 }
 
-export function isActivityContinuationMessage(message: MessageVisibilityInput): boolean {
-  return !messageDisplayPolicy(message).breaksActivity;
+function isHiddenPromptRow(message: PromptVisibility): boolean {
+  return (
+    (message.role === UI_ROLE.user && message.hiddenPrompt) || message.role === UI_ROLE.automation
+  );
 }
 
-export function isHiddenTranscriptMessage(message: MessageVisibilityInput): boolean {
-  return messageDisplayPolicy(message).hiddenInTranscript;
+export function isActivityContinuationMessage(message: UiMessage): boolean {
+  return (
+    isEmptyAssistant(message.role, message.content) ||
+    message.role === UI_ROLE.todo ||
+    (message.role === UI_ROLE.automation && message.startsTurn === false)
+  );
 }
 
-export function isHiddenTurnBoundary(message: MessageVisibilityInput): boolean {
-  return messageDisplayPolicy(message).breaksTurn;
+export function isHiddenTranscriptMessage(message: HiddenTranscriptInput): boolean {
+  return (
+    message.role === UI_ROLE.reasoning ||
+    isEmptyAssistant(message.role, message.content) ||
+    message.role === UI_ROLE.todo ||
+    isHiddenPromptRow(message)
+  );
+}
+
+export function isHiddenTurnBoundary(message: TurnBoundaryInput): boolean {
+  return isHiddenPromptRow(message) && message.startsTurn;
 }
 
 export function visibleMessageIds({
   ids,
   roles,
   hiddenPromptFlags,
-  startsTurnFlags,
   contents,
   correspondenceFlags
 }: {
   ids: string[];
   roles: (Role | null)[];
-  hiddenPromptFlags?: boolean[] | undefined;
-  startsTurnFlags?: boolean[] | undefined;
-  contents?: string[] | undefined;
-  correspondenceFlags?: boolean[] | undefined;
+  hiddenPromptFlags: boolean[];
+  contents: string[];
+  correspondenceFlags: boolean[];
 }): string[] {
-  return ids.filter((id, index) => {
+  return ids.filter((_id, index) => {
     const role = roles[index];
     if (role === null || role === undefined) return false;
-    const assumed = role === UI_ROLE.assistant ? "visible" : "";
-    const content = contents ? (contents[index] ?? "") : assumed;
+    if (correspondenceFlags[index] === true) return false;
     return !isHiddenTranscriptMessage({
-      id,
       role,
-      content,
-      hiddenPrompt: hiddenPromptFlags?.[index] ?? false,
-      startsTurn: startsTurnFlags?.[index] ?? true,
-      isCorrespondence: correspondenceFlags?.[index] ?? false
+      content: contents[index] ?? "",
+      hiddenPrompt: hiddenPromptFlags[index] ?? false
     });
   });
 }

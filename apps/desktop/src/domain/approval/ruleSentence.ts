@@ -9,18 +9,16 @@ import { toolDisplayName } from "@/domain/activity/toolTitle";
 
 export interface RuleSentence {
   readonly before: string;
-  readonly code: string | undefined;
+  readonly code: string | null;
   readonly after: string;
 }
 
-const plain = (text: string): RuleSentence => ({ before: text, code: undefined, after: "" });
+const plain = (text: string): RuleSentence => ({ before: text, code: null, after: "" });
 
 export function ruleSentence(subject: PermissionRuleSubject): RuleSentence {
   switch (subject.kind) {
     case "tool": {
-      const title = toolDisplayName(subject.title, {
-        connector: subject.server_title ?? undefined
-      });
+      const title = toolDisplayName(subject.title, subject.server_title);
       const server = subject.server_title;
       const named = server === null || title.toLowerCase().includes(server.toLowerCase());
       return plain(named ? title : `${title} on ${server}`);

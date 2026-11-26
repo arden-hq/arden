@@ -1,17 +1,12 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type Dispatch,
-  type SetStateAction
-} from "react";
+import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { attempt } from "@arden-hq/std/attempt";
 import { listMemoryArtifactSummaries, rebuildMemoryArtifactSummaries } from "@/api/memoryArtifacts";
 import { memoryIndexCache } from "@/features/memory/lib/memoryViewCache";
 import type { MemoryArtifactSummary } from "@/features/memory/lib/notebookTypes";
 import { useMutationState } from "@/hooks/useMutationState";
 import { userErrorText } from "@/lib/format/userErrorText";
+import { useOnMount } from "@/lib/react/useOnMount";
+import { useMounted } from "@/lib/react/useMounted";
 
 export interface SummaryRequest {
   epoch: number;
@@ -41,15 +36,11 @@ export function useMemorySummaries(): {
   const [rebuilding, setRebuilding] = useState(false);
   const { error, fail: setError } = useMutationState();
   const summaryRequest = useRef<SummaryRequest | null>(null);
-  const mountedRef = useRef(true);
+  const mountedRef = useMounted();
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      summaryRequest.current?.controller.abort();
-    };
-  }, []);
+  useOnMount(() => () => {
+    summaryRequest.current?.controller.abort();
+  });
 
   const beginSummaryRequest = useCallback((): SummaryRequest => {
     summaryRequest.current?.controller.abort();
@@ -65,12 +56,12 @@ export function useMemorySummaries(): {
     setLoading(false);
     setRebuilding(false);
     return next;
-  }, []);
+  }, [mountedRef]);
 
   const isCurrentSummaryRequest = useCallback(
     (request: SummaryRequest) =>
       mountedRef.current && summaryRequest.current?.epoch === request.epoch,
-    []
+    [mountedRef]
   );
 
   const acceptSummaries = useCallback(
@@ -83,7 +74,7 @@ export function useMemorySummaries(): {
       setArtifacts(next);
       if (nextDirectories) setDirectories(nextDirectories);
     },
-    []
+    [mountedRef]
   );
 
   const load = useCallback(
@@ -108,7 +99,7 @@ export function useMemorySummaries(): {
           if (isCurrentSummaryRequest(request)) setLoading(false);
         });
     },
-    [acceptSummaries, beginSummaryRequest, isCurrentSummaryRequest, setError]
+    [acceptSummaries, beginSummaryRequest, isCurrentSummaryRequest, setError, mountedRef]
   );
 
   const rebuild = () => {

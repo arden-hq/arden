@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import {
   forgetLandingFailure,
   landWhereNothingIsOpen,
@@ -9,14 +9,14 @@ import { useStore } from "@/stores";
 import { selectMainSpaceId } from "@/stores/session-space";
 import { SpaceLoadState } from "./SpaceLoadState";
 
-export function MainLanding() {
+export function MainLanding(): React.JSX.Element {
   const connected = useStore((s) => s.connected);
   const mainId = useStore(selectMainSpaceId);
   const panelOpen = useStore((s) => s.workspace !== null);
   const failed = useLanding((s) => s.failed);
-  useEffect(() => {
-    if (!connected) forgetLandingFailure();
-    else if (!panelOpen) void landWhereNothingIsOpen();
+  useAsyncWork(() => {
+    if (!connected) return forgetLandingFailure();
+    return panelOpen ? undefined : landWhereNothingIsOpen();
   }, [connected, mainId, panelOpen]);
   return (
     <SpaceLoadState

@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useRef, useState, type ReactNode } from "react";
 import { EmptyLine } from "@/components/ui/EmptyLine";
 import { Spinner } from "@/components/ui/Spinner";
 import { useShortcut } from "@/lib/shell/shortcutLayer";
@@ -10,8 +10,10 @@ import {
   useArdenTerminalsStore
 } from "@/stores/arden-terminals";
 import { useTerminalInputStore, useTerminalToggleStore } from "@/stores/terminal-input";
-import { startVisiblePoll } from "@/lib/dom/visiblePoll";
 import "./terminal.css";
+import { useAfterLayout } from "@/lib/react/observeLayout";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
 
 const TERMINAL_POLL_MS = 2_000;
 
@@ -61,17 +63,14 @@ export function ChatTerminalLayout({
   const polling = useArdenTerminalsStore(
     (state) => sessionId !== null && hasRunningArdenTerminal(state, sessionId)
   );
-  useEffect(() => {
+  useAsyncWork(() => {
     if (sessionId !== null) void refreshArdenTerminals(sessionId);
   }, [sessionId]);
-  useEffect(() => {
-    if (sessionId === null || !polling) return;
-    return startVisiblePoll({
-      run: () => void refreshArdenTerminals(sessionId),
-      everyMs: TERMINAL_POLL_MS,
-      runNow: false
-    });
-  }, [sessionId, polling]);
+  useVisibilityPoll(
+    () => (sessionId === null ? undefined : refreshArdenTerminals(sessionId)),
+    sessionId !== null && polling ? TERMINAL_POLL_MS : null,
+    { runNow: false, restartOn: [sessionId] }
+  );
   useShortcut("toggleTerminal", (event) => {
     if (!available) return false;
     event.preventDefault();
@@ -83,7 +82,7 @@ export function ChatTerminalLayout({
     setHeight(Math.round(Math.max(160, Math.min(maximum(), next))));
   };
   const separator = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     separator.current?.setAttribute("aria-valuemax", String(Math.round(maximum())));
   });
   return (

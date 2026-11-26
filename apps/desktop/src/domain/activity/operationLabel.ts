@@ -33,24 +33,24 @@ function truncate(s: string): string {
 
 const parsedArgs = new WeakMap<
   ActivityItem,
-  { readonly args: string | undefined; readonly parsed: Record<string, unknown> | null }
+  { readonly args: string | null; readonly parsed: Record<string, unknown> | null }
 >();
 
 function itemArgs(item: ActivityItem): Record<string, unknown> | null {
   const held = parsedArgs.get(item);
   if (held !== undefined && held.args === item.args) return held.parsed;
-  const parsed = parseCallArgs(item.args);
+  const parsed = parseCallArgs(item.args ?? undefined);
   parsedArgs.set(item, { args: item.args, parsed });
   return parsed;
 }
 
 function callWords(item: ActivityItem): CallWordsInput {
-  if (item.mailDraft !== undefined) {
+  if (item.mailDraft !== null) {
     return { name: SAVED_DRAFT_WORDS, displayName: undefined, args: null };
   }
   return {
     name: item.kind,
-    displayName: item.displayName,
+    displayName: item.displayName ?? undefined,
     args: itemArgs(item),
     icon: item.icon,
     noun: item.noun
@@ -75,13 +75,13 @@ export function operationLabel(item: ActivityItem): OperationLabel {
   const base = operationKindLabel(item);
   const title = callTitle(item);
   const script = isCodeMode(item);
-  const summary = script ? codeModeCallSummary(item.codeModeCalls, "done") : undefined;
+  const summary = script ? codeModeCallSummary(item.codeModeCalls ?? undefined, "done") : undefined;
   // A workflow that went on in the background: say who did the work, when that is known.
   const agents = script ? (item.codeModeTrace?.agents.length ?? 0) : 0;
   let moved: string | undefined;
-  if (script && item.codeModeTrace?.detached !== undefined)
+  if (script && item.codeModeTrace?.detached !== null)
     moved = agents > 0 ? `with ${countOf(agents, "agent")}` : "moved to the background";
-  if (item.computerStep !== undefined) {
+  if (item.computerStep !== null) {
     return {
       verb: title ?? item.computerStep.title,
       subject:
@@ -92,7 +92,7 @@ export function operationLabel(item: ActivityItem): OperationLabel {
       noun: base.noun
     };
   }
-  if (item.mailDraft !== undefined) {
+  if (item.mailDraft !== null) {
     return {
       verb: title ?? `Saved as a draft in ${item.mailDraft.account}`,
       subject: null,

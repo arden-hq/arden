@@ -1,5 +1,5 @@
 import { ICON } from "@/lib/theme/icons";
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { Trash2, type ArdenIcon } from "@/components/icons";
 import { Spinner } from "@/components/ui/Spinner";
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
@@ -59,18 +59,14 @@ export function ConfirmAction({
   triggerVariant = "quiet",
   triggerSize = "sm",
   anchor
-}: ConfirmActionProps) {
+}: ConfirmActionProps): React.JSX.Element {
   const [ownOpen, setOwnOpen] = useState(false);
   const open = openProp ?? ownOpen;
   const setOpen = (next: boolean) => {
     if (openProp === undefined) setOwnOpen(next);
-    else onOpenChange?.(next);
+    onOpenChange?.(next);
   };
   const trigger = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (openProp === undefined) onOpenChange?.(ownOpen);
-  }, [openProp, ownOpen, onOpenChange]);
 
   const close = () => setOpen(false);
   const answers: ReadonlyArray<ConfirmChoice> =

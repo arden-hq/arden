@@ -6,152 +6,27 @@ const { createInterface } = require("node:readline");
 const { pathToFileURL } = require("node:url");
 const { ipcContract, defineHandlers } = require("./ipc-contract.cjs");
 const { ardenWindowArguments } = require("./renderer-frames.cjs");
-const { isWithin } = require("./vendor/std.cjs");
-const { fieldOf, isRecord } = require("./unknown.cjs");
+const { fieldOf, isRecord, parseJsonText } = require("./unknown.cjs");
 const { nativeHelper } = require("./native-helpers.cjs");
+const { helperBounds, isRect } = require("./permission-helper-layout.cjs");
+const {
+  FOLDERS,
+  FULL_DISK_PROBES,
+  GUIDES,
+  PANES,
+  folderId,
+  permissionId,
+  probe,
+  readAnswered,
+  resolvePermissionOwner
+} = require("./system-permission-targets.cjs");
 
-const PRIVACY = "x-apple.systempreferences:com.apple.preference.security?";
-/** @type {Readonly<Record<PermissionId, string>>} */
-const PANES = Object.freeze({
-  files: `${PRIVACY}Privacy_FilesAndFolders`,
-  fullDiskAccess: `${PRIVACY}Privacy_AllFiles`,
-  screenRecording: `${PRIVACY}Privacy_ScreenCapture`,
-  notifications: "x-apple.systempreferences:com.apple.Notifications-Settings.extension",
-  location: `${PRIVACY}Privacy_LocationServices`,
-  microphone: `${PRIVACY}Privacy_Microphone`
-});
-
-/** @typedef {import("./ipc-payloads.cjs").SystemPermissionId} PermissionId */
-const GUIDES = Object.freeze({
-  fullDiskAccess: { list: "Full Disk Access" },
-  screenRecording: { list: "Screen Recording" }
-});
-/** @typedef {keyof typeof GUIDES} GuidedPermissionId */
-/** @type {Readonly<Record<FolderId, string>>} */
-const FOLDERS = Object.freeze({
-  desktop: "Desktop",
-  documents: "Documents",
-  downloads: "Downloads"
-});
-/** @typedef {import("./ipc-payloads.cjs").GuardedFolderId} FolderId */
-/**
- * `notDetermined`: macOS hasn't answered yet, so listing the folder would show
- * its prompt; only an explicit ask does that. `missing`: no such folder.
- * @typedef {Exclude<import("./ipc-payloads.cjs").GuardedFolderStatus, "asking">} FolderAccess
- */
-const FULL_DISK_PROBES = ["Library/Safari", "Library/Mail", "Library/Messages"];
-/**
- * @typedef {{ kind: "packaged" | "development", name: string, bundlePath: string }
- *   | { kind: "unavailable", name: string }} PermissionOwner
- */
-/** @typedef {{ x: number, y: number, width: number, height: number }} Rect */
-/** @typedef {{ sender: import("electron").WebContents, senderFrame: import("electron").WebFrameMain | null }} SenderEvent */
-
-/** @param {unknown} value @returns {PermissionId} */
-function permissionId(value) {
-  if (typeof value !== "string" || !Object.hasOwn(PANES, value))
-    throw new Error("Invalid permission");
-  return /** @type {PermissionId} */ (value);
-}
-
-/**
- * @param {{ executable: string, packaged: boolean }} options
- * @returns {PermissionOwner}
- */
-function resolvePermissionOwner({ executable, packaged }) {
-  try {
-    const resolved = fs.realpathSync(executable);
-    let candidate = path.dirname(resolved);
-    while (candidate !== path.dirname(candidate)) {
-      if (candidate.endsWith(".app") && isWithin(path.join(candidate, "Contents"), resolved)) {
-        return {
-          kind: packaged ? "packaged" : "development",
-          name: path.basename(candidate),
-          bundlePath: candidate
-        };
-      }
-      candidate = path.dirname(candidate);
-    }
-  } catch {}
-  return { kind: "unavailable", name: "Application bundle unavailable" };
-}
-
-/** @param {unknown} value @returns {FolderId} */
-function folderId(value) {
-  if (typeof value !== "string" || !Object.hasOwn(FOLDERS, value))
-    throw new Error("Invalid folder");
-  return /** @type {FolderId} */ (value);
-}
-
-/**
- * Lists a folder: the only way macOS lets an app learn its access. EPERM is a
- * privacy refusal, EACCES the folder's own file permissions; both block Arden.
- * @param {string} target
- * @returns {Promise<"granted" | "denied" | "missing" | "unknown">}
- */
-async function probe(target) {
-  try {
-    await fs.promises.readdir(target);
-    return "granted";
-  } catch (error) {
-    const code = fieldOf(error, "code");
-    if (code === "EPERM" || code === "EACCES") return "denied";
-    if (code === "ENOENT" || code === "ENOTDIR") return "missing";
-    return "unknown";
-  }
-}
-
-/** @param {string | undefined} file @returns {FolderId[]} */
-function readAnswered(file) {
-  if (!file) return [];
-  try {
-    /** @type {unknown} */
-    const value = JSON.parse(fs.readFileSync(file, "utf8"));
-    const ids = fieldOf(value, "answered");
-    return Array.isArray(ids) ? ids.filter((id) => Object.hasOwn(FOLDERS, id)).map(folderId) : [];
-  } catch {
-    return [];
-  }
-}
-
-/** @param {{ x: unknown, y: unknown, width: unknown, height: unknown }} value @returns {value is Rect} */
-function isRect(value) {
-  return [value.x, value.y, value.width, value.height].every(Number.isFinite);
-}
-
-const HELPER_HEIGHT = 64;
-const HELPER_GAP = 8;
-
-/**
- * @param {{ frame?: Rect, area: Rect }} placement
- */
-function helperBounds({ frame, area }) {
-  const height = Math.min(HELPER_HEIGHT, area.height);
-  if (!frame) {
-    const width = Math.min(560, area.width);
-    return {
-      x: Math.round(area.x + (area.width - width) / 2),
-      y: Math.round(area.y + area.height - height - 24),
-      width,
-      height
-    };
-  }
-  const width = Math.min(Math.max(frame.width, 480), area.width);
-  const x = Math.max(
-    area.x,
-    Math.min(frame.x + (frame.width - width) / 2, area.x + area.width - width)
-  );
-  const below = frame.y + frame.height + HELPER_GAP;
-  const y =
-    below + height <= area.y + area.height ? below : frame.y + frame.height - height - HELPER_GAP;
-  return {
-    x: Math.round(x),
-    y: Math.round(Math.max(area.y, Math.min(y, area.y + area.height - height))),
-    width,
-    height
-  };
-}
-
+/** @typedef {import("./system-permission-targets.cjs").PermissionId} PermissionId */
+/** @typedef {import("./system-permission-targets.cjs").FolderId} FolderId */
+/** @typedef {import("./system-permission-targets.cjs").FolderAccess} FolderAccess */
+/** @typedef {import("./system-permission-targets.cjs").GuidedPermissionId} GuidedPermissionId */
+/** @typedef {import("./system-permission-targets.cjs").SenderEvent} SenderEvent */
+/** @typedef {import("./permission-helper-layout.cjs").Rect} Rect */
 /**
  * @param {{
  *   app: Pick<import("electron").App, "isPackaged" | "on" | "off">,
@@ -348,7 +223,7 @@ function createSystemPermissions({
       /** @type {unknown} */
       let value;
       try {
-        value = JSON.parse(line);
+        value = parseJsonText(line);
       } catch {
         return;
       }
@@ -563,4 +438,4 @@ function createSystemPermissions({
   };
 }
 
-module.exports = { createSystemPermissions, resolvePermissionOwner };
+module.exports = { createSystemPermissions };

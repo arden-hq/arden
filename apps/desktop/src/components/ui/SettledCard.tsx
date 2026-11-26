@@ -21,7 +21,7 @@ export function SettledCard({
   recordKeys?: readonly string[];
   attributes?: DataAttributes;
   children: ReactNode;
-}) {
+}): React.JSX.Element {
   const reducedMotion = useReducedMotionConfig() ?? false;
   const source = useContext(ChatGroupSourceContext);
   return (
@@ -43,7 +43,13 @@ export function SettledCard({
   );
 }
 
-export function SettledCardSection({ children, id }: { children: ReactNode; id?: string }) {
+export function SettledCardSection({
+  children,
+  id
+}: {
+  children: ReactNode;
+  id?: string;
+}): React.JSX.Element {
   return (
     <div className="settled-card__section" data-id={id}>
       {children}
@@ -56,7 +62,7 @@ export interface ChoicePill {
   readonly chosen: boolean;
 }
 
-export function ChoicePills({ pills }: { pills: readonly ChoicePill[] }) {
+export function ChoicePills({ pills }: { pills: readonly ChoicePill[] }): React.JSX.Element | null {
   if (pills.length === 0) return null;
   return (
     <SettledCardPart kind="answer">

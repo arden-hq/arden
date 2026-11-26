@@ -1,5 +1,5 @@
 import { SettingsRows } from "@/components/layout/SettingsRows";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { statusWord } from "@/domain/status/statusWord";
 import { useMutationState } from "@/hooks/useMutationState";
 import {
@@ -11,7 +11,7 @@ import {
 import { Button } from "@/components/ui/Button";
 import { ConfirmAction } from "@/components/ui/ConfirmAction";
 import { SwitchControl } from "@/components/ui/SwitchControl";
-import { useVisibilityPoll } from "@/hooks/useVisibilityPoll";
+import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
 import { appBridge } from "@/lib/desktop/bridge";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { showNotice } from "@/lib/toast/toast";
@@ -20,10 +20,11 @@ import { PairIphoneDialog } from "./PairIphoneDialog";
 import { Section } from "@/components/layout/Layout";
 import { SettingsDataRow, SettingsError, SettingsSettingRow } from "./SettingsPage";
 import "@/features/settings/settings.css";
+import { useOnMount } from "@/lib/react/useOnMount";
 
 const POLL_MS = 1_500;
 
-export function IphoneTab() {
+export function IphoneTab(): React.JSX.Element {
   const [status, setStatus] = useState<RelayStatus>();
   const [pairing, setPairing] = useState(false);
   const [pairKey, setPairKey] = useState(0);
@@ -151,7 +152,7 @@ export function IphoneTab() {
 
 function OpenAtLoginRow() {
   const [open, setOpen] = useState<boolean>();
-  useEffect(() => {
+  useOnMount(() => {
     let live = true;
     void appBridge()
       .openAtLogin()
@@ -162,7 +163,7 @@ function OpenAtLoginRow() {
     return () => {
       live = false;
     };
-  }, []);
+  });
   return (
     <SettingsSettingRow
       title="Open Arden at login"

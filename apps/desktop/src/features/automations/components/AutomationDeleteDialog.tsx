@@ -12,7 +12,7 @@ export function AutomationDeleteDialog({
   mutable: boolean;
   onCancel: () => void;
   onConfirm: () => void;
-}) {
+}): React.JSX.Element {
   return (
     <ConfirmDialog
       open={open}

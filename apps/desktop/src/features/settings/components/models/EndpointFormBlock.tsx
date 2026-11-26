@@ -92,7 +92,7 @@ export function EndpointFormBlock({
   saved: ModelEndpoint | null;
   onChange: (next: EndpointForm) => void;
   onSaved: (endpoint: ModelEndpoint) => void;
-}) {
+}): React.JSX.Element {
   const edit = (patch: Partial<EndpointForm>) =>
     onChange({ ...form, ...patch, check: { kind: "empty" } });
   const draft = draftOf(form, kind, saved);

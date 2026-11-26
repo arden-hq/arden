@@ -6,81 +6,23 @@ import {
   landingEdgePx,
   nextScrollMode,
   plannedScrollTop,
-  type Glide,
   type ScrollAnchor,
   type ScrollEvent,
   type ScrollMode
 } from "@/lib/dom/scrollPlan";
+import { anchorTopOf as anchorTopFor, captureAnchor } from "@/lib/dom/scrollAnchor";
+import type {
+  FollowCommand,
+  Gliding,
+  Landing,
+  LandCommand,
+  ScrollEngine,
+  ScrollInset,
+  ScrollView,
+  ScrollWindowPort
+} from "@/lib/dom/scrollEngineTypes";
 
 const NEAR_TAIL_PX = 70;
-
-export interface ScrollView {
-  readonly following: boolean;
-  readonly nearTail: boolean;
-}
-
-export interface LandCommand {
-  readonly key: string;
-  readonly find?: ScrollAnchor["find"];
-  readonly align: "start" | "center";
-  readonly focus?: boolean | undefined;
-  readonly motion: "instant" | "glide";
-  readonly onSettled?: (() => void) | undefined;
-  readonly onInterrupted?: (() => void) | undefined;
-  readonly onUnavailable?: (() => void) | undefined;
-  readonly opening?: boolean | undefined;
-}
-
-interface FollowCommand {
-  readonly motion: "instant" | "glide";
-}
-
-export interface ScrollWindowPort {
-  readonly reveal: (key: string) => boolean;
-  readonly rowKey: (key: string) => string | undefined;
-  readonly viewportMoved: (move: {
-    readonly scroller: HTMLElement;
-    readonly flush: boolean;
-    readonly keep: readonly string[];
-  }) => void;
-  readonly rowMeasured: (row: {
-    readonly key: string;
-    readonly element: HTMLElement;
-    readonly heightPx: number;
-    readonly widthPx: number;
-  }) => void;
-}
-
-export interface ScrollInset {
-  readonly element: HTMLElement;
-  readonly apply: () => void;
-}
-
-export interface ScrollEngine {
-  readonly attachScroller: (node: HTMLElement | null) => void;
-  readonly attachContent: (node: HTMLElement | null) => void;
-  readonly attachInset: (inset: ScrollInset | undefined) => void;
-  readonly observe: (key: string, node: HTMLElement | null) => void;
-  readonly bindWindow: (port: ScrollWindowPort | undefined) => void;
-  readonly follow: (command: FollowCommand) => void;
-  readonly land: (command: LandCommand) => () => void;
-  readonly hold: () => void;
-  readonly reconcile: () => void;
-  readonly subscribe: (listener: () => void) => () => void;
-  readonly view: () => ScrollView;
-}
-
-interface Landing {
-  readonly command: LandCommand;
-  reached: "none" | "key" | "target";
-}
-
-interface Gliding {
-  state: Glide;
-  frame: number;
-  lastTick: number;
-  held: ScrollAnchor;
-}
 
 const bound = new WeakMap<HTMLElement, ScrollEngine>();
 
@@ -268,9 +210,9 @@ export function createScrollEngine({
     settleAtTail(element);
     followedAnchor = mode.kind === "following" ? capture(element, "bottom") : undefined;
     const keep: string[] = [];
-    if (landing && landing.command.key !== "") keep.push(landing.command.key);
-    if (mode.kind === "reading" && mode.anchor.key !== "") keep.push(mode.anchor.key);
-    if (glide && glide.held.key !== "") keep.push(glide.held.key);
+    if (landing && landing.command.key !== undefined) keep.push(landing.command.key);
+    if (mode.kind === "reading" && mode.anchor.key !== undefined) keep.push(mode.anchor.key);
+    if (glide && glide.held.key !== undefined) keep.push(glide.held.key);
     port?.viewportMoved({ scroller: element, flush, keep });
     publish(element);
   }
@@ -284,75 +226,16 @@ export function createScrollEngine({
   }
 
   function capture(element: HTMLElement, at: "top" | "bottom" = "top"): ScrollAnchor {
-    const root = content ?? element;
-    const viewport = element.getBoundingClientRect();
-    const edge = viewport.top;
-    let anchor: HTMLElement | undefined;
-    const candidates = [...root.querySelectorAll<HTMLElement>("[data-scroll-key]")];
-    if (at === "bottom") candidates.reverse();
-    for (const candidate of candidates) {
-      anchor = candidate;
-      const box = anchorSurface(element, candidate).getBoundingClientRect();
-      if (at === "bottom" ? box.top < viewport.bottom : box.bottom > edge) break;
-    }
-    if (!anchor)
-      return {
-        key: "",
-        innerId: undefined,
-        edgePx: root.getBoundingClientRect().top - edge,
-        find: undefined
-      };
-    let inner: HTMLElement | undefined;
-    const messages = [...anchor.querySelectorAll<HTMLElement>("[data-id]")];
-    if (at === "bottom") messages.reverse();
-    for (const candidate of messages) {
-      const box = anchorSurface(element, candidate).getBoundingClientRect();
-      if (at === "bottom" ? box.top < viewport.bottom : box.bottom > edge) {
-        inner = candidate;
-        break;
-      }
-    }
-    return {
-      key: anchor.dataset.scrollKey ?? "",
-      innerId: inner?.dataset.id,
-      edgePx: anchorSurface(element, inner ?? anchor).getBoundingClientRect()[at] - edge,
-      ...(at === "bottom" ? { edge: "bottom" as const } : {}),
-      find: undefined
-    };
+    return captureAnchor(element, content ?? element, at);
   }
 
   function anchorTopOf(element: HTMLElement, anchor: ScrollAnchor): number | undefined {
-    const box = anchorBox(element, anchor);
-    if (!box) return undefined;
-    return (
-      box.getBoundingClientRect()[anchor.edge ?? "top"] -
-      element.getBoundingClientRect().top +
-      element.scrollTop
-    );
+    return anchorTopFor(element, anchor, content ?? element, (key) => keyed(element, key));
   }
 
-  function anchorBox(element: HTMLElement, anchor: ScrollAnchor): Element | Range | undefined {
-    if (anchor.find !== undefined) return anchor.find(content ?? element);
-    const inner =
-      anchor.innerId === undefined
-        ? undefined
-        : (content ?? element).querySelector(`[data-id="${CSS.escape(anchor.innerId)}"]`);
-    const target = inner ?? keyed(element, anchor.key);
-    return target ? anchorSurface(element, target) : undefined;
-  }
-
-  function anchorSurface(root: HTMLElement, target: Element): Element {
-    let surface = target;
-    for (let node = target.parentElement; node && node !== root; node = node.parentElement) {
-      const overflow = getComputedStyle(node).overflowY;
-      if (overflow === "auto" || overflow === "scroll") surface = node;
-    }
-    return surface;
-  }
-
-  function keyed(element: HTMLElement, key: string): HTMLElement | undefined {
+  function keyed(element: HTMLElement, key: string | undefined): HTMLElement | undefined {
     const root = content ?? element;
-    if (key === "") return root;
+    if (key === undefined) return root;
     const row = port?.rowKey(key) ?? key;
     return (
       rows.get(row) ??
@@ -607,7 +490,7 @@ export function createScrollEngine({
       stopGlide();
       const element = scroller;
       const known =
-        command.key === "" ||
+        command.key === undefined ||
         port?.reveal(command.key) === true ||
         (element !== undefined && keyed(element, command.key) !== undefined);
       if (!element || !known) {

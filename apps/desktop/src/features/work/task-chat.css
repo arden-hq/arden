@@ -47,11 +47,13 @@
 .task-peek__meaning-next {
   display: flex;
   align-items: baseline;
-  gap: 0;
 }
 .task-peek__meaning-next strong {
   color: var(--ink);
   font-weight: var(--weight-medium);
+}
+.task-menu__rows {
+  width: 188px;
 }
 .task-peek__facts {
   flex: none;

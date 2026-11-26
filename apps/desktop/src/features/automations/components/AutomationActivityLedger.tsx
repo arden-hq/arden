@@ -54,7 +54,7 @@ export function AutomationActivityLedger({
   runsError: string | null;
   ledger: readonly LedgerEntry[];
   onRetry: () => void;
-}) {
+}): React.JSX.Element {
   const [openFolds, setOpenFolds] = useState<ReadonlySet<string>>(() => new Set());
   if (runs === null) {
     return (

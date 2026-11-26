@@ -2,6 +2,7 @@ import { DECISION_WORD } from "@arden-hq/protocol/permissions";
 import { upperFirst } from "@arden-hq/std/text";
 import { previewMarkup } from "@arden-hq/protocol/chat";
 import type { ConnectionState } from "@arden-hq/protocol";
+import type { SessionListItem } from "@arden-hq/protocol/sessions";
 import type {
   InboxApprovalItem,
   InboxBlockedTaskItem,
@@ -93,11 +94,7 @@ export interface InboxLookup {
 }
 
 export function inboxLookupOf(state: {
-  readonly sessions: ReadonlyArray<{
-    session_id: string;
-    space_id?: string | null;
-    name: string | null;
-  }>;
+  readonly sessions: ReadonlyArray<Pick<SessionListItem, "session_id" | "space_id" | "name">>;
   readonly spaces: ReadonlyArray<{ key: string; title: string }>;
   readonly automations: ReadonlyArray<{ task_id: string; name: string }>;
 }): InboxLookup {
@@ -127,7 +124,7 @@ function oneLine(value: string): string {
 
 export interface InboxMetaPart {
   text: string;
-  mono?: boolean;
+  mono: boolean;
 }
 
 const CONNECTION_VERB: Record<ConnectionState, string> = {
@@ -275,32 +272,38 @@ export function rowMeta(item: InboxItem, lookup: InboxLookup = EMPTY_LOOKUP): In
   switch (item.source) {
     case "question": {
       const sessionId = item.question.destination_session_id;
-      return [{ text: lookup.chatName(sessionId) ?? lookup.spaceForSession(sessionId) ?? "Chat" }];
+      return [
+        {
+          text: lookup.chatName(sessionId) ?? lookup.spaceForSession(sessionId) ?? "Chat",
+          mono: false
+        }
+      ];
     }
     case "blocked_task":
       return [{ text: ticketLabel(item.space_title, item.seq), mono: true }];
     case "approval": {
       const where = approvalWhere(item, lookup);
       const argument = oneLine(item.presentation?.fields[0]?.value ?? "");
-      const mono = argument.length > 0 && !/\s/.test(argument) ? true : undefined;
+      const mono = argument.length > 0 && !/\s/.test(argument);
       return [
-        ...(where ? [{ text: where }] : []),
-        ...(argument && item.presentation?.title
-          ? [{ text: argument, ...(mono ? { mono } : {}) }]
-          : [])
+        ...(where ? [{ text: where, mono: false }] : []),
+        ...(argument && item.presentation?.title ? [{ text: argument, mono }] : [])
       ];
     }
     case "failure":
       return [
-        { text: failureWhere(item, lookup) },
-        ...(item.run_count > 1 ? [{ text: runCountLabel(item.run_count) }] : [])
+        { text: failureWhere(item, lookup), mono: false },
+        ...(item.run_count > 1 ? [{ text: runCountLabel(item.run_count), mono: false }] : [])
       ];
     case "incident":
-      return [{ text: "Delivery" }, { text: item.delivery_id, mono: true }];
+      return [
+        { text: "Delivery", mono: false },
+        { text: item.delivery_id, mono: true }
+      ];
     case "plan_limit":
       return [
-        { text: `Codex ${windowName(item)}` },
-        { text: `${Math.round(item.used_percent)}% used` }
+        { text: `Codex ${windowName(item)}`, mono: false },
+        { text: `${Math.round(item.used_percent)}% used`, mono: false }
       ];
   }
 }

@@ -21,6 +21,7 @@
 
 const { fieldOf, isRecord } = require("./unknown.cjs");
 
+const PLACEMENT_SURFACE = Object.freeze({ pane: "pane" });
 const MAX_PLACEMENTS = 16;
 const MIN_SCALE = 0.05;
 const MAX_SCALE = 1;
@@ -42,7 +43,7 @@ function parsePlacements(value) {
   for (const item of value.slice(0, MAX_PLACEMENTS)) {
     if (!isRecord(item)) continue;
     const { surface, tab_ref: tabRef, rect, radius, scale, visible } = item;
-    if (surface !== "pane") continue;
+    if (surface !== PLACEMENT_SURFACE.pane) continue;
     if (typeof tabRef !== "string" || tabRef === "") continue;
     const x = finite(fieldOf(rect, "x"));
     const y = finite(fieldOf(rect, "y"));
@@ -108,4 +109,13 @@ function layoutFor(bounds, scale) {
   };
 }
 
-module.exports = { layoutFor, parsePlacements, resolvePlacements };
+/**
+ * @param {ReadonlyMap<string, ViewPlacement>} placements
+ * @returns {Generator<[string, ViewPlacement]>}
+ */
+function* visiblePanes(placements) {
+  for (const entry of placements)
+    if (entry[1].surface === PLACEMENT_SURFACE.pane && entry[1].visible) yield entry;
+}
+
+module.exports = { layoutFor, parsePlacements, resolvePlacements, visiblePanes };

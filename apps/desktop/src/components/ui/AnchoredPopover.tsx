@@ -1,9 +1,7 @@
 import { flipsToOpposite } from "@/components/ui/flipSide";
 import {
   useCallback,
-  useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
   type HTMLAttributes,
@@ -43,6 +41,9 @@ import {
   type PopoverPosition,
   type Viewport
 } from "@/components/ui/popoverPlacement";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useAfterLayout } from "@/lib/react/observeLayout";
+import { useFocusWhen } from "@/lib/react/useFocusWhen";
 
 const CONTEXT_MENU_EDGE = 8;
 
@@ -68,6 +69,7 @@ interface AnchoredPopoverBaseProps extends Pick<
   ariaLabel?: string;
   id?: string;
   role?: "dialog" | "tooltip" | undefined;
+  holdsForm?: boolean | undefined;
   closeOnScroll?: boolean;
   focusOnOpen?: boolean;
   instant?: boolean;
@@ -189,6 +191,7 @@ export function AnchoredPopover({
   ariaLabel,
   id,
   role,
+  holdsForm = false,
   closeOnScroll = false,
   focusOnOpen,
   instant = false,
@@ -199,7 +202,7 @@ export function AnchoredPopover({
   onMouseEnter,
   onMouseLeave,
   children
-}: AnchoredPopoverProps) {
+}: AnchoredPopoverProps): React.ReactPortal | null {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const body = useRef<HTMLDivElement>(null);
@@ -245,22 +248,19 @@ export function AnchoredPopover({
       ? `min(${ownCap}, ${roomCap})`
       : (ownCap ?? roomCap);
   const capped = maxHeight !== undefined;
-  useScrollFade(body, open && capped, `${pointKey ?? ""}:${capped}`);
+  useScrollFade(body, open && capped, [pointKey, capped].join(":"));
 
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     if (!isContextMenu || !open) return;
     restoreRef.current = restoreFocusTarget ?? (document.activeElement as HTMLElement | null);
     restoreFocusOnClose.current = true;
   }, [isContextMenu, open, pointKey, restoreFocusTarget]);
 
-  useEffect(() => {
-    if (!isContextMenu || !open) return;
-    return () => {
-      if (!restoreFocusOnClose.current) return;
-      const el = restoreRef.current;
-      if (el && document.contains(el)) el.focus();
-    };
-  }, [isContextMenu, open]);
+  useFocusWhen(isContextMenu && open, () => () => {
+    if (!restoreFocusOnClose.current) return;
+    const el = restoreRef.current;
+    if (el && document.contains(el)) el.focus();
+  });
 
   if (!open && pos.ready) setPos({ ...pos, ready: false });
   const place = useCallback(() => {
@@ -309,7 +309,7 @@ export function AnchoredPopover({
         : { ...next, ready: true }
     );
   }, [align, anchor, gap, isContextMenu, matchAnchorWidth, open, side]);
-  useLayoutEffect(place, [place]);
+  useAfterLayout(place, [place]);
   useReanchor({
     active: open,
     onReposition: place,
@@ -337,11 +337,11 @@ export function AnchoredPopover({
     }
   });
 
-  useEffect(() => {
-    const shouldFocus = !passive && (focusOnOpen ?? (!isContextMenu && isMenu));
-    if (!isMenu || !shouldFocus || !open || !pos.ready) return;
-    ref.current?.querySelector<HTMLElement>(MENU_ITEM_SELECTOR)?.focus();
-  }, [focusOnOpen, isContextMenu, isMenu, open, passive, pos.ready, pointKey]);
+  useFocusWhen(
+    isMenu && !passive && (focusOnOpen ?? !isContextMenu) && open && pos.ready,
+    () => ref.current?.querySelector<HTMLElement>(MENU_ITEM_SELECTOR)?.focus(),
+    { restartOn: [focusOnOpen, isContextMenu, passive, pointKey] }
+  );
 
   useDismissOnOutsidePress(
     ref,
@@ -357,14 +357,7 @@ export function AnchoredPopover({
     }
   );
 
-  useEffect(() => {
-    if (!isContextMenu || !open) return;
-    const closeWithoutFocusRestore = () => dismiss(false);
-    window.addEventListener("blur", closeWithoutFocusRestore);
-    return () => {
-      window.removeEventListener("blur", closeWithoutFocusRestore);
-    };
-  }, [dismiss, isContextMenu, open]);
+  useEventListener(window, "blur", () => dismiss(false), { enabled: isContextMenu && open });
 
   const moveMenuFocus = useCallback((key: string) => {
     const items = Array.from(ref.current?.querySelectorAll<HTMLElement>(MENU_ITEM_SELECTOR) ?? []);
@@ -375,9 +368,10 @@ export function AnchoredPopover({
     return true;
   }, []);
 
-  useEffect(() => {
-    if (!isContextMenu || !open) return;
-    const onContextMenuKeyDown = (event: KeyboardEvent) => {
+  useEventListener(
+    window,
+    "keydown",
+    (event) => {
       if (event.defaultPrevented || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key))
         return;
       if (
@@ -387,10 +381,9 @@ export function AnchoredPopover({
       )
         return;
       if (moveMenuFocus(event.key)) event.preventDefault();
-    };
-    window.addEventListener("keydown", onContextMenuKeyDown);
-    return () => window.removeEventListener("keydown", onContextMenuKeyDown);
-  }, [isContextMenu, moveMenuFocus, open]);
+    },
+    { enabled: isContextMenu && open }
+  );
 
   const onMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (!isMenu) return;
@@ -449,7 +442,7 @@ export function AnchoredPopover({
               transformOrigin: pos.transformOrigin
             }}
             onContextMenu={isMenu ? (e) => e.preventDefault() : undefined}
-            role={isMenu ? (role ?? "menu") : role}
+            role={isMenu ? (role ?? (holdsForm ? "dialog" : "menu")) : role}
             tabIndex={role === "tooltip" ? undefined : -1}
             data-popover-group={dismissGroup}
             aria-label={ariaLabel}

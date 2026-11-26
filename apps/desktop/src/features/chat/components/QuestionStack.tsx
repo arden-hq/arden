@@ -5,7 +5,12 @@ import { continuityRecordKey } from "@/components/domain/askAnswers";
 import { questionPieces } from "@/domain/run/answeredStretches";
 import { NewLineFor } from "./CommunicationRow";
 import { AnsweredFold } from "./AnsweredFold";
-import { chatGroupAttributes, sameChatGroup, type ChatGroupMark } from "@/domain/chat/chatGroups";
+import {
+  chatGroupAttributes,
+  sameChatGroup,
+  startedGroupMark,
+  type ChatGroupMark
+} from "@/domain/chat/chatGroups";
 import { observeChatSurfaceBoundaries } from "@/features/chat/lib/chatSurfaceBoundaries";
 
 export function QuestionTimeline({
@@ -24,13 +29,17 @@ export function QuestionTimeline({
   answeredElsewhere: ReadonlySet<string>;
   nameOf: (question: Question) => string | undefined;
   children: (question: Question) => ReactNode;
-}) {
+}): React.JSX.Element | null {
   const pieces = questionPieces(questions, answeredElsewhere);
   const first = pieces[0]?.questions[0];
   const mark: ChatGroupMark | null =
     first === undefined
       ? null
-      : { runId: first.run_id, turnId: first.turn_id, at: Date.parse(first.created_at) };
+      : startedGroupMark({
+          runId: first.run_id,
+          turnId: first.turn_id,
+          at: Date.parse(first.created_at)
+        });
   const attach = useCallback((node: HTMLDivElement | null) => {
     if (node === null || node.closest(".chat-row") !== null) return;
     return observeChatSurfaceBoundaries(node);

@@ -12,7 +12,7 @@ export function FactSpan({
   reveal?: boolean;
   ref?: Ref<HTMLDivElement> | undefined;
   children: ReactNode;
-}) {
+}): React.JSX.Element {
   const className =
     kind === "columns" ? "layout-fact-span layout-fact-span--columns" : "layout-fact-span";
   return reveal ? (

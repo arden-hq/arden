@@ -11,7 +11,7 @@ export function MotionMark({
   readonly motion: DotLoaderVariant;
   readonly size: number;
   readonly className?: string | undefined;
-}) {
+}): React.JSX.Element {
   return (
     <span
       aria-hidden

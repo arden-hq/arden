@@ -1,6 +1,8 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { ipcContract, defineHandlers } = require("./ipc-contract.cjs");
+const { parseJsonText } = require("./api-response.cjs");
+const { fieldOf } = require("./unknown.cjs");
 
 const HIT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MISS_TTL_MS = 3 * 24 * 60 * 60 * 1000;
@@ -54,14 +56,16 @@ async function readCache(cacheDir, host) {
   }
   let entry;
   try {
-    entry = JSON.parse(raw);
+    entry = parseJsonText(raw);
   } catch {
     return null;
   }
-  if (typeof entry?.at !== "number") return null;
-  const ttl = entry.icon ? HIT_TTL_MS : MISS_TTL_MS;
-  if (Date.now() - entry.at > ttl) return null;
-  return { icon: typeof entry.icon === "string" ? entry.icon : null };
+  const at = fieldOf(entry, "at");
+  const icon = fieldOf(entry, "icon");
+  if (typeof at !== "number") return null;
+  const ttl = icon ? HIT_TTL_MS : MISS_TTL_MS;
+  if (Date.now() - at > ttl) return null;
+  return { icon: typeof icon === "string" ? icon : null };
 }
 
 /** @param {string} cacheDir @param {string} host @param {string | null} icon */

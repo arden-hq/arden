@@ -3,7 +3,7 @@ import { openWorkflowReference } from "@/actions/workflows";
 import { InlineError } from "@/components/ui/InlineError";
 import { Spinner } from "@/components/ui/Spinner";
 import { useMemo } from "react";
-import type { ScriptCallItem } from "@/stores/types";
+import type { ScriptCallItem } from "@/stores/activity-types";
 import { workflowRunFromItem, settledTrace } from "@/stores/workflow-trace";
 import { useReconciledWorkflowTrace } from "@/hooks/useDurableWorkflow";
 import { WorkResults } from "@/features/chat/components/WorkResults";
@@ -16,7 +16,7 @@ export function WorkflowWork({
   item: ScriptCallItem;
   sessionId: string | null;
   messageId?: string | undefined;
-}) {
+}): React.JSX.Element {
   const run = useMemo(() => workflowRunFromItem(item), [item]);
   const { read, retry } = useReconciledWorkflowTrace(run, sessionId);
   const detail = read.detail;
@@ -49,7 +49,7 @@ export function WorkflowDelivery({
 }: {
   workflowRef: string;
   sessionId: string;
-}) {
+}): React.JSX.Element {
   const read = useCachedRead(JSON.stringify([sessionId, workflowRef]), () =>
     openWorkflowReference({ workflowRef, sessionId })
   );

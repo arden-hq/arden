@@ -1,47 +1,27 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
+import { useMirror } from "@/lib/react/useMirror";
+import { useSubscription } from "@/lib/react/useSubscription";
 import { AnimatePresence } from "motion/react";
 import { useMutationState } from "@/hooks/useMutationState";
-import { MoreHorizontal } from "@/components/icons";
-import type { MenuEntry } from "@/lib/menu/model";
-import { RunButtonGlyph } from "./AutomationDetailParts";
-
 import {
   groupLabel,
-  runMenuEntries,
   systemNote,
   ledgerKeyOf,
   stopTargetOf,
   runButtonLabel
 } from "@/features/automations/components/automationDetailModel";
-import { ICON } from "@/lib/theme/icons";
 import { HOLD } from "@/lib/motion/tokens";
-import {
-  createAutomation,
-  deleteAutomation,
-  fetchAutomations,
-  resetAutomationSetting,
-  runAutomation,
-  toggleAutomation,
-  updateAutomation
-} from "@/actions/automations";
 import { automationMenuEntries } from "@/actions/automationMenu";
 import { useStore } from "@/stores";
 import type { Automation, AutomationRun } from "@/api/types";
-import {
-  automationPermissionChat,
-  type SystemAutomationSetting
-} from "@arden-hq/protocol/automations";
+import { automationPermissionChat } from "@arden-hq/protocol/automations";
 import type { ChatApprovalMode } from "@arden-hq/protocol/chat";
-import { cancelRun } from "@/api/chat";
 import { runSummary } from "@/features/automations/lib/runSummary";
 import { TEMPLATES } from "@/features/automations/lib/templates";
 import {
   automationName,
-  buildCreatePayload,
-  buildPayload,
   followsChatModel,
-  formFromPreset,
-  type FormState
+  formFromPreset
 } from "@/features/automations/lib/schedule";
 import {
   isRuntimeTriggerType,
@@ -51,41 +31,33 @@ import {
 import { useAutomationForm, type DetailSeed } from "@/features/automations/hooks/useAutomationForm";
 import { useAutomationLedger } from "@/features/automations/hooks/useAutomationLedger";
 import { useAutomationPermission } from "@/features/automations/hooks/useAutomationPermission";
-import { ContextMenu, type ContextMenuPosition } from "@/components/ui/ContextMenu";
+import { ContextMenu } from "@/components/ui/ContextMenu";
 import { menuUnder, type MenuAt } from "@/components/ui/menuAt";
 import { Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { BlurSwap } from "@/components/ui/BlurSwap";
-import { DynamicIconSwap } from "@/components/ui/IconSwap";
 import { TabPanels } from "@/components/ui/TabPanels";
 import { AutomationRunSetup } from "./AutomationRunSetup";
 import { automationTimingStatus } from "@/features/automations/components/automationTiming";
 import { AutomationDeleteDialog } from "./AutomationDeleteDialog";
-import { AskAutomationMenu } from "./AskAutomationMenu";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
+import { useTimeout } from "@/lib/react/useTimeout";
 import { AutomationActivityLedger } from "./AutomationActivityLedger";
-import { runStampParts } from "@/features/automations/components/runStampParts";
 import { AutomationInstructions } from "./AutomationInstructions";
 import { useAutomationPlanHold } from "@/features/automations/components/useAutomationPlanHold";
-import { reportActionFailure } from "@/lib/format/actionFailure";
-import {
-  Card,
-  Section,
-  SurfaceBody,
-  SurfaceFoot,
-  SurfaceHead,
-  SurfacePage
-} from "@/components/layout/Layout";
+import { Card, Section, SurfaceBody, SurfaceHead, SurfacePage } from "@/components/layout/Layout";
 import { EditableTitle } from "@/components/layout/EditableTitle";
-import { openRunApprovalAt } from "@/actions/run-approvals";
-import { showNotice } from "@/lib/toast/toast";
-
-type BusyAction = "create" | "delete" | "reset" | "run" | "stop" | "toggle";
-
-interface RunContextMenuState extends ContextMenuPosition {
-  run: AutomationRun;
-  runTitle: string;
-}
+import { AutomationDetailActions } from "@/features/automations/components/AutomationDetailActions";
+import { AutomationApprovalCallout } from "@/features/automations/components/AutomationApprovalCallout";
+import {
+  AutomationDraftFoot,
+  AutomationTemplates
+} from "@/features/automations/components/AutomationDraftExtras";
+import { useAutomationRunMenus } from "@/features/automations/hooks/useAutomationRunMenus";
+import {
+  useAutomationActions,
+  type BusyAction
+} from "@/features/automations/hooks/useAutomationActions";
 
 export function AutomationDetail({
   mutable = true,
@@ -119,7 +91,7 @@ export function AutomationDetail({
   onDuplicate?: (() => void) | undefined;
   openLatestRun?: boolean | undefined;
   onLatestRunConsumed?: (() => void) | undefined;
-}) {
+}): React.JSX.Element {
   const automation = seed.kind === "existing" ? seed.automation : null;
   const foldKey = automation?.task_id ?? "new";
   const builtin = Boolean(automation?.builtin);
@@ -155,10 +127,8 @@ export function AutomationDetail({
   const mutationError = actions.error;
   const saves = useMutationState();
   const saving = saves.busy;
-  const saveSeq = useRef(0);
   const [moreMenu, setMoreMenu] = useState<MenuAt | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-  const [runContextMenu, setRunContextMenu] = useState<RunContextMenuState | null>(null);
   const taskId = automation?.task_id ?? null;
   const pendingApprovals = automation?.pending_approvals;
   const running = automation?.running_since != null;
@@ -202,29 +172,17 @@ export function AutomationDetail({
     automation?.running_since ?? null
   );
   const ledgerKey = ledgerKeyOf({ runs, runsError, ledger });
-  useEffect(() => onRunsRead?.(runs), [onRunsRead, runs]);
-  const wasRunning = useRef(running);
+  useMirror(runs, (read) => onRunsRead?.(read), { restartOn: [onRunsRead] });
   const [runCompleted, setRunCompleted] = useState(false);
-
-  useEffect(() => {
-    let timer: number | undefined;
-    if (running) {
-      // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- the completion flash reads the wasRunning ref in the same step
-      setRunCompleted(false);
-    } else if (wasRunning.current) {
-      setRunCompleted(true);
-      timer = window.setTimeout(() => setRunCompleted(false), HOLD.acknowledge * 1000);
-    }
-    wasRunning.current = running;
-    return () => {
-      if (timer !== undefined) window.clearTimeout(timer);
-    };
-  }, [running]);
+  const runningChanged = useDepsChanged([running]);
+  if (runningChanged) setRunCompleted(!running);
+  useTimeout(() => setRunCompleted(false), runCompleted ? HOLD.acknowledge * 1000 : null, {
+    restartOn: [running]
+  });
 
   const liveRun = runs?.find((row) => row.status === "running") ?? null;
   const stopTarget = stopTargetOf(liveRun, automation?.chat?.session_id);
   const [stopSent, setStopSent] = useState(false);
-  const runningChanged = useDepsChanged([running]);
   if (runningChanged && !running) setStopSent(false);
   const canStop = running && !waiting && mutable && stopTarget !== null;
   const toggleLabel = automation?.enabled ? "Pause" : "Resume";
@@ -239,176 +197,57 @@ export function AutomationDetail({
     stopping
   });
 
-  useEffect(() => {
-    onDirtyChange?.(unsaved);
-  }, [unsaved, onDirtyChange]);
+  useMirror(unsaved, (dirty) => onDirtyChange?.(dirty), { restartOn: [onDirtyChange] });
+  useSubscription(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
-  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
-
-  const persist = async (patch: Partial<FormState>): Promise<boolean> => {
-    clearMutationError();
-    const next = { ...form, ...patch };
-    updateFormFields(patch);
-    if (!mutable || !taskId || seed.kind !== "existing") return true;
-    const seq = ++saveSeq.current;
-    if (next.prompt.trim().length === 0 || !runtimeTriggersOnly(next.schedule)) {
-      revert();
-      setMutationError("Couldn’t save changes: an automation needs instructions and a trigger.");
-      return false;
-    }
-    const outdated = { failed: false };
-    const saved = await saves.run(
-      async () => {
-        try {
-          const updated = await updateAutomation(taskId, buildPayload(next));
-          if (seq === saveSeq.current) markSaved(updated);
-        } catch (error) {
-          if (seq !== saveSeq.current) {
-            outdated.failed = true;
-            return;
-          }
-          revert();
-          throw error;
-        }
-      },
-      {
-        describe: (error) => `Couldn’t save changes. ${reportActionFailure("save changes", error)}`,
-        onError: setMutationError
-      }
-    );
-    return saved && !outdated.failed;
-  };
-
-  const create = async () => {
-    if (!mutable || busy || !valid || setup === null) return;
-    const payload = {
-      ...buildCreatePayload(form, setup),
-      ...(sharedChat ? {} : { approval_mode: draftMode })
-    };
-    await actions.runAs(
-      "create",
-      async () => {
-        const created = await createAutomation(payload);
-        onDirtyChange?.(false);
-        onCreated(created);
-      },
-      (error) => `Couldn’t create automation. ${reportActionFailure("create automation", error)}`
-    );
-  };
-
-  const toggle = async () => {
-    if (!mutable || !taskId || busy || unsaved) return;
-    await actions.runAs(
-      "toggle",
-      async () => {
-        await toggleAutomation(taskId);
-      },
-      (error) => `Couldn’t update automation. ${reportActionFailure("update automation", error)}`
-    );
-  };
-
-  const run = async () => {
-    if (!mutable || !taskId || busy || unsaved || !automation?.enabled || running) return;
-    await actions.runAs(
-      "run",
-      async () => {
-        await runAutomation(taskId);
-      },
-      (error) => `Couldn’t start this run. ${reportActionFailure("start this run", error)}`
-    );
-  };
-
-  const stop = async () => {
-    if (!canStop || stopSent || busy) return;
-    await actions.runAs(
-      "stop",
-      async () => {
-        await cancelRun(stopTarget.runId, stopTarget.sessionId);
-        setStopSent(true);
-      },
-      (error) => `Couldn’t stop this run. ${reportActionFailure("stop this run", error)}`
-    );
-  };
-
-  const reset = async (setting: SystemAutomationSetting) => {
-    if (!mutable || !taskId || busy || unsaved) return;
-    await actions.runAs(
-      "reset",
-      async () => {
-        markSaved(await resetAutomationSetting(taskId, setting));
-      },
-      (error) => `Couldn’t reset this setting. ${reportActionFailure("reset this setting", error)}`
-    );
-  };
-
-  const remove = async () => {
-    if (!mutable || !taskId || busy) return;
-    await actions.runAs(
-      "delete",
-      async () => {
-        await deleteAutomation(taskId);
-        setDeleteConfirmOpen(false);
-        onDirtyChange?.(false);
-        onDeleted?.();
-      },
-      (error) => `Couldn’t delete automation. ${reportActionFailure("delete automation", error)}`
-    );
-  };
-
+  const { persist, create, toggle, run, stop, reset, remove } = useAutomationActions({
+    mutable,
+    existing: seed.kind === "existing",
+    automation,
+    taskId,
+    form,
+    valid,
+    setup,
+    sharedChat,
+    draftMode,
+    unsaved,
+    running,
+    canStop,
+    stopSent,
+    stopTarget,
+    busy,
+    actions,
+    saves,
+    updateFormFields,
+    markSaved,
+    revert,
+    onDirtyChange,
+    onCreated,
+    onDeleted,
+    setStopSent,
+    setDeleteConfirmOpen
+  });
   const updateForm: typeof updateFormFields = (patch) => {
     clearMutationError();
     updateFormFields(patch);
   };
 
-  const openRunContextMenu = useCallback(
-    (run: AutomationRun, runTitle: string, position: ContextMenuPosition) => {
-      if (!onOpenRun && !(run.chat_session_id && openRunChat)) return;
-      setRunContextMenu({ run, runTitle, ...position });
-    },
-    [onOpenRun, openRunChat]
-  );
-
-  const openRunResult = useCallback(
-    (run: AutomationRun, runTitle: string) => {
-      onOpenRun?.(run, runTitle);
-    },
-    [onOpenRun]
-  );
-
-  const openRunDestination = useCallback(
-    (run: AutomationRun, runTitle: string) => {
-      if (run.chat_session_id && openRunChat) {
-        openRunChat(run.chat_session_id);
-        return;
-      }
-      openRunResult(run, runTitle);
-    },
-    [openRunChat, openRunResult]
-  );
-
-  useEffect(() => {
-    if (!openLatestRun || runs === null) return;
-    onLatestRunConsumed?.();
-    const run = runs[0];
-    if (!run) return;
-    const stamp = runStampParts(run.started_at);
-    openRunDestination(run, `${stamp.day} ${stamp.time}`.trim());
-  }, [onLatestRunConsumed, openLatestRun, openRunDestination, runs]);
-
-  const runContextEntries = useMemo<MenuEntry[]>(() => {
-    if (!runContextMenu) return [];
-    return runMenuEntries({
-      run: runContextMenu.run,
-      runTitle: runContextMenu.runTitle,
-      sessions,
-      mutable,
-      onOpenRunChannel: openRunChat,
-      onOpenResult: onOpenRun ? openRunResult : undefined,
-      onStopFailed: (error) =>
-        setMutationError(`Couldn’t stop this run. ${reportActionFailure("stop this run", error)}`)
-    });
-  }, [mutable, onOpenRun, openRunChat, openRunResult, runContextMenu, sessions, setMutationError]);
-
+  const {
+    runContextMenu,
+    closeRunContextMenu,
+    runContextEntries,
+    openRunContextMenu,
+    openRunDestination
+  } = useAutomationRunMenus({
+    runs,
+    sessions,
+    mutable,
+    onOpenRun,
+    openRunChat,
+    openLatestRun,
+    onLatestRunConsumed,
+    setMutationError
+  });
   const moreEntries = automation
     ? automationMenuEntries({
         automation,
@@ -457,61 +296,31 @@ export function AutomationDetail({
         }
         actions={
           seed.kind === "existing" ? (
-            <>
-              {automation?.automation_ref && (
-                <AskAutomationMenu
-                  scope="single"
-                  automationRef={automation.automation_ref}
-                  name={automation.name}
-                  disabled={Boolean(busy)}
-                />
-              )}
-              <Button
-                iconOnly
-                active={moreMenu !== null}
-                aria-label="More automation actions"
-                title="More"
-                onClick={(event) => setMoreMenu(moreMenu ? null : menuUnder(event, "end"))}
-              >
-                <MoreHorizontal size={ICON.MD} />
-              </Button>
-              <Button
-                size="md"
-                className="automation-detail__pause"
-                onClick={() => void toggle()}
-                disabled={!mutable || Boolean(busy) || unsaved}
-                aria-describedby="automation-timing-status"
-              >
-                <BlurSwap swapKey={pauseLabel}>{pauseLabel}</BlurSwap>
-              </Button>
-              {(automation?.manual_run === true || canStop) && (
-                <Button
-                  variant={unsaved ? "secondary" : "primary"}
-                  size="md"
-                  disabled={
-                    canStop
-                      ? stopSent || Boolean(busy)
-                      : !mutable ||
-                        !automation?.enabled ||
-                        running ||
-                        runCompleted ||
-                        unsaved ||
-                        Boolean(busy)
-                  }
-                  onClick={() => void (canStop ? stop() : run())}
-                >
-                  <DynamicIconSwap
-                    swapKey={canStop && !stopSent && busy !== "stop" ? "stop" : runVisualState}
-                  >
-                    <RunButtonGlyph
-                      stop={canStop && !stopSent && busy !== "stop"}
-                      state={runVisualState}
-                    />
-                  </DynamicIconSwap>
-                  <BlurSwap swapKey={runLabel}>{runLabel}</BlurSwap>
-                </Button>
-              )}
-            </>
+            <AutomationDetailActions
+              automation={automation}
+              busy={Boolean(busy)}
+              moreOpen={moreMenu !== null}
+              onMore={(event) => setMoreMenu(moreMenu ? null : menuUnder(event, "end"))}
+              pauseLabel={pauseLabel}
+              pauseDisabled={!mutable || Boolean(busy) || unsaved}
+              onToggle={() => void toggle()}
+              showRun={automation?.manual_run === true || canStop}
+              runPrimary={!unsaved}
+              runDisabled={
+                canStop
+                  ? stopSent || Boolean(busy)
+                  : !mutable ||
+                    !automation?.enabled ||
+                    running ||
+                    runCompleted ||
+                    unsaved ||
+                    Boolean(busy)
+              }
+              stopGlyph={canStop && !stopSent && busy !== "stop"}
+              runVisualState={runVisualState}
+              runLabel={runLabel}
+              onRunOrStop={() => void (canStop ? stop() : run())}
+            />
           ) : undefined
         }
       />
@@ -528,37 +337,7 @@ export function AutomationDetail({
             </p>
           )}
         </div>
-        {pendingApprovals && (
-          <Callout
-            tone="warn"
-            title="Approval waiting"
-            action={
-              <Button
-                variant="quiet"
-                size="sm"
-                onClick={() => {
-                  void openRunApprovalAt(pendingApprovals.first)
-                    .then((result) => {
-                      if (result === "resolved") void fetchAutomations();
-                    })
-                    .catch((error: unknown) =>
-                      showNotice({
-                        title: "Couldn’t open approval",
-                        detail: reportActionFailure("open approval", error),
-                        status: { word: "failed", tone: "danger" }
-                      })
-                    );
-                }}
-              >
-                Open in chat
-              </Button>
-            }
-          >
-            {pendingApprovals.count === 1
-              ? "1 approval waiting."
-              : `${pendingApprovals.count} approvals waiting.`}
-          </Callout>
-        )}
+        {pendingApprovals && <AutomationApprovalCallout pending={pendingApprovals} />}
         {(system === null || system.settable.includes("prompt")) && (
           <AutomationInstructions
             key={`${foldKey}:instructions`}
@@ -575,26 +354,14 @@ export function AutomationDetail({
           <p className="automation-detail__read-only-note">{systemNote(system)}</p>
         )}
         {seed.kind === "draft" && !form.prompt.trim() && (
-          <div className="automation-detail__templates">
-            <span>Start with a template</span>
-            <div>
-              {templates.map((template) => (
-                <Button
-                  key={template.id}
-                  size="sm"
-                  leadingIcon={template.icon}
-                  onClick={() => {
-                    clearMutationError();
-                    replaceForm(formFromPreset(template.payload));
-                  }}
-                >
-                  {template.name}
-                </Button>
-              ))}
-            </div>
-          </div>
+          <AutomationTemplates
+            templates={templates}
+            onPick={(template) => {
+              clearMutationError();
+              replaceForm(formFromPreset(template.payload));
+            }}
+          />
         )}
-
         <Section key={`${foldKey}:setup`} label="Run setup" fold>
           <Card kind="rows">
             <AutomationRunSetup
@@ -666,23 +433,16 @@ export function AutomationDetail({
       {/* Changes save as they are picked; only a new automation has something
         to commit, so only a draft has a footer. */}
       {seed.kind === "draft" && (
-        <SurfaceFoot>
-          <Button variant="quiet" onClick={onDiscardDraft} disabled={busy === "create"}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            onClick={() => void create()}
-            disabled={!mutable || !valid || busy === "create"}
-          >
-            {busy === "create" ? "Creating" : "Create"}
-          </Button>
-        </SurfaceFoot>
+        <AutomationDraftFoot
+          creating={busy === "create"}
+          canCreate={mutable && valid}
+          onDiscard={onDiscardDraft}
+          onCreate={() => void create()}
+        />
       )}
-
       <ContextMenu
         state={runContextMenu}
-        onClose={() => setRunContextMenu(null)}
+        onClose={closeRunContextMenu}
         entries={runContextEntries}
         ariaLabel="Run actions"
       />

@@ -1,5 +1,5 @@
 import { chatDecoders, type PersistedChildAgentMetadata } from "@arden-hq/protocol/chat";
-import type { ChildAgentRef } from "@/stores/types";
+import type { ChildAgentRef } from "@/stores/activity-types";
 
 export function childAgentFromToolResultData(data: unknown): ChildAgentRef | undefined {
   if (!data || typeof data !== "object") return undefined;
@@ -13,7 +13,6 @@ export function childAgentFromToolResultData(data: unknown): ChildAgentRef | und
   }
 
   return {
-    agentRef: child.session_ref,
     sessionRef: child.session_ref,
     mode: child.mode,
     childRunId: child.run_id,

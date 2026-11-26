@@ -17,7 +17,7 @@ export function ComposerImageStrip({
   onRemove: (index: number) => void;
   files: ReadonlyArray<AttachedFile>;
   onRemoveFile: (index: number) => void;
-}) {
+}): React.JSX.Element {
   const reducedMotion = useReducedMotionConfig();
   return (
     <motion.div

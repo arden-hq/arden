@@ -1,6 +1,6 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import {
-  useEffect,
+  useRef,
   useState,
   type ReactNode,
   type RefObject,
@@ -23,6 +23,7 @@ import { HoverActions } from "@/components/ui/ExpandSheet";
 import { messageCopyText } from "@/features/chat/answer-ui/blockValues";
 import { formatMessageTime } from "@/lib/format/format";
 import { slotIn, type HostedRow, type MessageRole } from "@/features/chat/lib/messageRow";
+import { useEventListener } from "@/lib/react/useEventListener";
 
 export function MessageFrame({
   id,
@@ -34,7 +35,7 @@ export function MessageFrame({
   readonly role: MessageRole;
   readonly actions?: boolean;
   readonly children: ReactNode;
-}) {
+}): React.JSX.Element {
   const side = role === UI_ROLE.user ? "end" : "start";
   const replyTo = useStore((s) => selectReplyIndex(s).quotes.get(id));
   return (
@@ -69,7 +70,7 @@ export function MessageActionTray({
   side = "end",
   children,
   ...attributes
-}: ComponentPropsWithoutRef<"div"> & { side?: "start" | "end" }) {
+}: ComponentPropsWithoutRef<"div"> & { side?: "start" | "end" }): React.JSX.Element {
   return (
     <HoverActions
       placement="edge"
@@ -85,36 +86,38 @@ export function MessageActionTray({
   );
 }
 
-export function MessageActionsHost({ scrollRef }: { scrollRef: RefObject<HTMLElement | null> }) {
+export function MessageActionsHost({
+  scrollRef
+}: {
+  scrollRef: RefObject<HTMLElement | null>;
+}): React.ReactPortal | null {
   const [row, setRow] = useState<HostedRow | undefined>(undefined);
-  useEffect(() => {
-    const inChat = (target: EventTarget | null): target is Node =>
-      target instanceof Node && scrollRef.current?.contains(target) === true;
-    let current: HostedRow | undefined;
-    const fill = (next: HostedRow | undefined, { force }: { readonly force: boolean }) => {
-      if (next === undefined || next.slot === current?.slot) return;
-      const held =
-        current !== undefined &&
-        current.slot.isConnected &&
-        (current.slot.contains(document.activeElement) ||
-          current.slot.querySelector('[aria-expanded="true"]') !== null);
-      if (held && !force) return;
-      current = next;
-      setRow(next);
-    };
-    const onPointer = (event: PointerEvent) => {
+  const current = useRef<HostedRow | undefined>(undefined);
+  const inChat = (target: EventTarget | null): target is Node =>
+    target instanceof Node && scrollRef.current?.contains(target) === true;
+  const fill = (next: HostedRow | undefined, { force }: { readonly force: boolean }) => {
+    const shown = current.current;
+    if (next === undefined || next.slot === shown?.slot) return;
+    const held =
+      shown !== undefined &&
+      shown.slot.isConnected &&
+      (shown.slot.contains(document.activeElement) ||
+        shown.slot.querySelector('[aria-expanded="true"]') !== null);
+    if (held && !force) return;
+    current.current = next;
+    setRow(next);
+  };
+  useEventListener(
+    document,
+    "pointerover",
+    (event) => {
       if (inChat(event.target)) fill(slotIn(event.target), { force: false });
-    };
-    const onFocus = (event: FocusEvent) => {
-      if (inChat(event.target)) fill(slotIn(event.target), { force: true });
-    };
-    document.addEventListener("pointerover", onPointer, { passive: true });
-    document.addEventListener("focusin", onFocus);
-    return () => {
-      document.removeEventListener("pointerover", onPointer);
-      document.removeEventListener("focusin", onFocus);
-    };
-  }, [scrollRef]);
+    },
+    { passive: true }
+  );
+  useEventListener(document, "focusin", (event) => {
+    if (inChat(event.target)) fill(slotIn(event.target), { force: true });
+  });
   if (row === undefined || !row.slot.isConnected) return null;
   return createPortal(<MessageActionButtons key={row.id} id={row.id} role={row.role} />, row.slot);
 }
@@ -171,7 +174,7 @@ function MessageActionButtons({ id, role }: { id: string; role: MessageRole }) {
           onClick={() => {
             const state = useStore.getState();
             const turnId = state.messages.get(id)?.turnId;
-            if (state.currentSessionId !== null && turnId !== undefined)
+            if (state.currentSessionId !== null && turnId != null)
               openWorkPeek({ sessionId: state.currentSessionId, turnId, replyId: id });
           }}
           title="Show steps"
@@ -184,7 +187,13 @@ function MessageActionButtons({ id, role }: { id: string; role: MessageRole }) {
   );
 }
 
-export function MessageTimestamp({ at, role = "assistant" }: { at: number; role?: MessageRole }) {
+export function MessageTimestamp({
+  at,
+  role = "assistant"
+}: {
+  at: number;
+  role?: MessageRole;
+}): React.JSX.Element | null {
   if (!Number.isFinite(at) || at <= 0) return null;
   return (
     <ActionTime side={role === UI_ROLE.user ? "start" : "end"}>{formatMessageTime(at)}</ActionTime>

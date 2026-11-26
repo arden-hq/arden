@@ -1,4 +1,4 @@
-import type { SessionLivePart, SessionSemanticEvent } from "@/session-sync/document";
+import type { SessionLivePart, SessionSemanticEvent } from "@/session-sync/documentTypes";
 
 const utf8 = new TextEncoder();
 
@@ -19,6 +19,14 @@ export function stringBytes(value: string): number {
 
 export function tombstoneBytes(id: string): number {
   return tombstoneOverhead + stringBytes(id);
+}
+
+export function revivedBytesOf(
+  before: readonly string[],
+  after: readonly string[],
+  id: string | undefined
+): number {
+  return id === undefined ? 0 : (before.length - after.length) * tombstoneBytes(id);
 }
 
 export function measureLivePart(part: SessionLivePart): number {
@@ -74,7 +82,7 @@ export function semanticEventKey(event: SessionSemanticEvent): string {
     case "session_updated":
       return `session:${event.session_id}`;
     case "token_usage":
-      return `usage:${event.run_id}:${event.scope ?? ""}:${event.task_id ?? ""}`;
+      return ["usage", event.run_id, event.scope, event.task_id].join(":");
     case "run_activity":
       return `activity:${event.run_id}`;
     case "thinking":

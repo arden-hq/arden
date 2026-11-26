@@ -1,12 +1,8 @@
-import { UI_ROLE } from "@/stores/types";
-import type {
-  Actions,
-  ActivityMessage,
-  CachedSessionState,
-  SessionUsage,
-  State,
-  UiMessage
-} from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
+import type { ActivityMessage, UiMessage } from "@/stores/message-types";
+import type { CachedSessionState } from "@/stores/peek-types";
+import type { SessionUsage, UsageSnapshot } from "@/stores/usage-types";
+import type { State } from "@/stores/types";
 import { createInitialSessionViewState } from "@/stores/session-view";
 import { isActivityContinuationMessage } from "@/domain/chat/messageVisibility";
 import { mergeSourceRefs } from "@/stores/sourceRefs";
@@ -25,18 +21,14 @@ export const initialUsage: SessionUsage = {
   contextBudget: null
 };
 
-export function reduceUsageSnapshot(
-  usage: SessionUsage,
-  snapshot: Parameters<Actions["hydrateUsageSnapshot"]>[0]
-): SessionUsage {
+export function reduceUsageSnapshot(usage: SessionUsage, snapshot: UsageSnapshot): SessionUsage {
   return {
     ...usage,
     contextInputTokens: snapshot.contextInputTokens,
     contextCachedTokens:
       snapshot.contextInputTokens === usage.contextInputTokens ? usage.contextCachedTokens : null,
     messageCount: snapshot.messageCount,
-    contextBudget:
-      snapshot.contextBudget === undefined ? usage.contextBudget : snapshot.contextBudget
+    contextBudget: snapshot.contextBudget
   };
 }
 
@@ -228,11 +220,7 @@ function mergeActivity(
       )
     );
     const sourceRefs = mergeSourceRefs(kept.sourceRefs, item.sourceRefs);
-    items[at] = {
-      ...kept,
-      ...filler,
-      ...(sourceRefs === undefined ? {} : { sourceRefs })
-    };
+    items[at] = { ...kept, ...filler, sourceRefs };
   }
   messages.set(targetId, {
     ...target,

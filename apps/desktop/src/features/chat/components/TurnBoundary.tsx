@@ -2,7 +2,13 @@ import type { ReactNode } from "react";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { Marker, MarkerContent } from "@/components/ui/Marker";
 
-export function TurnBoundary({ turnKey, children }: { turnKey: string; children: ReactNode }) {
+export function TurnBoundary({
+  turnKey,
+  children
+}: {
+  turnKey: string;
+  children: ReactNode;
+}): React.JSX.Element {
   return (
     <ErrorBoundary
       label={`transcript turn ${turnKey}`}

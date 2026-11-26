@@ -1,7 +1,130 @@
 import { type FunctionComponent, use } from "react";
 import clsx from "clsx";
 import { HugeiconsIcon, type HugeiconsProps, type IconSvgElement } from "@hugeicons/react";
-import * as Hugeicons from "./iconData";
+import {
+  Activity01Icon as Activity01IconData,
+  AiBrain01Icon as AiBrain01IconData,
+  AiMagicIcon as AiMagicIconData,
+  AlertCircle as AlertCircleData,
+  AppWindow as AppWindowData,
+  Archive as ArchiveData,
+  Archive01Icon as Archive01IconData,
+  ArrowDown02Icon as ArrowDown02IconData,
+  ArrowLeft as ArrowLeftData,
+  ArrowLeft02Icon as ArrowLeft02IconData,
+  ArrowRight as ArrowRightData,
+  ArrowRight02Icon as ArrowRight02IconData,
+  ArrowTurnForwardIcon as ArrowTurnForwardIconData,
+  ArrowUp as ArrowUpData,
+  ArrowUpDouble as ArrowUpDoubleData,
+  ArrowUpRight as ArrowUpRightData,
+  Asterisk02Icon as Asterisk02IconData,
+  AttachmentIcon as AttachmentIconData,
+  Bell as BellData,
+  BookOpen01Icon as BookOpen01IconData,
+  Bot as BotData,
+  Box as BoxData,
+  Brain as BrainData,
+  Brain01Icon as Brain01IconData,
+  Briefcase as BriefcaseData,
+  Calendar as CalendarData,
+  CalendarClock as CalendarClockData,
+  CalendarDays as CalendarDaysData,
+  CancelCircleIcon as CancelCircleIconData,
+  CheckListIcon as CheckListIconData,
+  CheckmarkCircle02Icon as CheckmarkCircle02IconData,
+  ChevronDown as ChevronDownData,
+  ChevronLeft as ChevronLeftData,
+  ChevronRight as ChevronRightData,
+  ChevronUp as ChevronUpData,
+  Circle as CircleData,
+  Clock as ClockData,
+  CloudIcon as CloudIconData,
+  Copy as CopyData,
+  CornerDownLeft as CornerDownLeftData,
+  DashedLineCircleIcon as DashedLineCircleIconData,
+  Database as DatabaseData,
+  DollarSign as DollarSignData,
+  Download04Icon as Download04IconData,
+  DragDropVertical as DragDropVerticalData,
+  Eraser as EraserData,
+  File01Icon as File01IconData,
+  FileAddIcon as FileAddIconData,
+  FileSearch as FileSearchData,
+  FileText as FileTextData,
+  Folder as FolderData,
+  FolderPlus as FolderPlusData,
+  GitBranch as GitBranchData,
+  GitPullRequest as GitPullRequestData,
+  Globe as GlobeData,
+  Globe02Icon as Globe02IconData,
+  Hash as HashData,
+  HelpCircleIcon as HelpCircleIconData,
+  History as HistoryData,
+  Hourglass as HourglassData,
+  House as HouseData,
+  Image as ImageData,
+  Inbox as InboxData,
+  Key01Icon as Key01IconData,
+  Layers as LayersData,
+  LeftToRightListBulletIcon as LeftToRightListBulletIconData,
+  Link01Icon as Link01IconData,
+  Link2 as Link2Data,
+  Loading03Icon as Loading03IconData,
+  LockPasswordIcon as LockPasswordIconData,
+  Mail as MailData,
+  Maximize2 as Maximize2Data,
+  MessageCircle as MessageCircleData,
+  MessageSquare as MessageSquareData,
+  Minimize2 as Minimize2Data,
+  Minus as MinusData,
+  Monitor as MonitorData,
+  Moon as MoonData,
+  Moon02Icon as Moon02IconData,
+  MoreHorizontal as MoreHorizontalData,
+  Notebook01Icon as Notebook01IconData,
+  PaintBoardIcon as PaintBoardIconData,
+  PanelLeft as PanelLeftData,
+  PanelLeftClose as PanelLeftCloseData,
+  PanelLeftOpen as PanelLeftOpenData,
+  Pause as PauseData,
+  PauseCircleIcon as PauseCircleIconData,
+  Pencil as PencilData,
+  PencilEdit02Icon as PencilEdit02IconData,
+  Play as PlayData,
+  Plug as PlugData,
+  Plug02Icon as Plug02IconData,
+  Plus as PlusData,
+  Power as PowerData,
+  RefreshCw as RefreshCwData,
+  Reply as ReplyData,
+  RotateCcw as RotateCcwData,
+  RotateCw as RotateCwData,
+  Search as SearchData,
+  Settings as SettingsData,
+  Shield01Icon as Shield01IconData,
+  ShieldBanIcon as ShieldBanIconData,
+  ShieldCheck as ShieldCheckData,
+  SlidersHorizontal as SlidersHorizontalData,
+  SmartPhone01Icon as SmartPhone01IconData,
+  Sparkles as SparklesData,
+  SquareLock02Icon as SquareLock02IconData,
+  SquarePen as SquarePenData,
+  StopIcon as StopIconData,
+  Sun as SunData,
+  TableIcon as TableIconData,
+  Target as TargetData,
+  Terminal as TerminalData,
+  Text as TextData,
+  TimeScheduleIcon as TimeScheduleIconData,
+  Trash2 as Trash2Data,
+  UserAdd01Icon as UserAdd01IconData,
+  ViewIcon as ViewIconData,
+  ViewOffSlashIcon as ViewOffSlashIconData,
+  Wrench as WrenchData,
+  X as XData,
+  Zap as ZapData
+} from "./iconData";
 import { TICK_GLYPH } from "./tick";
 import { IconContext } from "@/components/iconContext";
 import { withCssVars } from "@/lib/dom/cssVars";
@@ -38,7 +161,7 @@ export function Icon({
   spin,
   className,
   ...props
-}: ArdenIconProps & { icon: IconSvgElement; bearing?: number | undefined }) {
+}: ArdenIconProps & { icon: IconSvgElement; bearing?: number | undefined }): React.JSX.Element {
   const defaults = use(IconContext);
   const resolvedColor = color ?? defaults.color;
   const resolvedSize = size ?? defaults.size;
@@ -81,131 +204,131 @@ function defineIcon(icon: IconSvgElement, displayName: string): ArdenIcon {
   return Component;
 }
 
-export const AlertCircle = defineIcon(Hugeicons.AlertCircle, "AlertCircle");
-export const AppWindow = defineIcon(Hugeicons.AppWindow, "AppWindow");
-export const Activity01 = defineIcon(Hugeicons.Activity01Icon, "Activity01");
-export const AiBrain01 = defineIcon(Hugeicons.AiBrain01Icon, "AiBrain01");
-export const AiMagic = defineIcon(Hugeicons.AiMagicIcon, "AiMagic");
-export const Archive = defineIcon(Hugeicons.Archive, "Archive");
-export const Archive01 = defineIcon(Hugeicons.Archive01Icon, "Archive01");
-export const ArrowDown02 = defineIcon(Hugeicons.ArrowDown02Icon, "ArrowDown02");
-export const ArrowLeft = defineIcon(Hugeicons.ArrowLeft, "ArrowLeft");
-export const ArrowLeft02 = defineIcon(Hugeicons.ArrowLeft02Icon, "ArrowLeft02");
-export const ArrowRight = defineIcon(Hugeicons.ArrowRight, "ArrowRight");
-export const ArrowRight02 = defineIcon(Hugeicons.ArrowRight02Icon, "ArrowRight02");
-export const ArrowTurnForward = defineIcon(Hugeicons.ArrowTurnForwardIcon, "ArrowTurnForward");
-export const ArrowUp = defineIcon(Hugeicons.ArrowUp, "ArrowUp");
-export const ArrowUpDouble = defineIcon(Hugeicons.ArrowUpDouble, "ArrowUpDouble");
-export const ArrowUpRight = defineIcon(Hugeicons.ArrowUpRight, "ArrowUpRight");
-export const Asterisk02 = defineIcon(Hugeicons.Asterisk02Icon, "Asterisk02");
-export const Bell = defineIcon(Hugeicons.Bell, "Bell");
-export const Bot = defineIcon(Hugeicons.Bot, "Bot");
-export const Box = defineIcon(Hugeicons.Box, "Box");
-export const Brain = defineIcon(Hugeicons.Brain, "Brain");
-export const Brain01 = defineIcon(Hugeicons.Brain01Icon, "Brain01");
-export const BookOpen01 = defineIcon(Hugeicons.BookOpen01Icon, "BookOpen01");
-export const Briefcase = defineIcon(Hugeicons.Briefcase, "Briefcase");
-export const Calendar = defineIcon(Hugeicons.Calendar, "Calendar");
-export const CalendarClock = defineIcon(Hugeicons.CalendarClock, "CalendarClock");
-export const CalendarDays = defineIcon(Hugeicons.CalendarDays, "CalendarDays");
-export const CancelCircle = defineIcon(Hugeicons.CancelCircleIcon, "CancelCircle");
+export const AlertCircle = defineIcon(AlertCircleData, "AlertCircle");
+export const AppWindow = defineIcon(AppWindowData, "AppWindow");
+export const Activity01 = defineIcon(Activity01IconData, "Activity01");
+export const AiBrain01 = defineIcon(AiBrain01IconData, "AiBrain01");
+export const AiMagic = defineIcon(AiMagicIconData, "AiMagic");
+export const Archive = defineIcon(ArchiveData, "Archive");
+export const Archive01 = defineIcon(Archive01IconData, "Archive01");
+export const ArrowDown02 = defineIcon(ArrowDown02IconData, "ArrowDown02");
+export const ArrowLeft = defineIcon(ArrowLeftData, "ArrowLeft");
+export const ArrowLeft02 = defineIcon(ArrowLeft02IconData, "ArrowLeft02");
+export const ArrowRight = defineIcon(ArrowRightData, "ArrowRight");
+export const ArrowRight02 = defineIcon(ArrowRight02IconData, "ArrowRight02");
+export const ArrowTurnForward = defineIcon(ArrowTurnForwardIconData, "ArrowTurnForward");
+export const ArrowUp = defineIcon(ArrowUpData, "ArrowUp");
+export const ArrowUpDouble = defineIcon(ArrowUpDoubleData, "ArrowUpDouble");
+export const ArrowUpRight = defineIcon(ArrowUpRightData, "ArrowUpRight");
+export const Asterisk02 = defineIcon(Asterisk02IconData, "Asterisk02");
+export const Bell = defineIcon(BellData, "Bell");
+export const Bot = defineIcon(BotData, "Bot");
+export const Box = defineIcon(BoxData, "Box");
+export const Brain = defineIcon(BrainData, "Brain");
+export const Brain01 = defineIcon(Brain01IconData, "Brain01");
+export const BookOpen01 = defineIcon(BookOpen01IconData, "BookOpen01");
+export const Briefcase = defineIcon(BriefcaseData, "Briefcase");
+export const Calendar = defineIcon(CalendarData, "Calendar");
+export const CalendarClock = defineIcon(CalendarClockData, "CalendarClock");
+export const CalendarDays = defineIcon(CalendarDaysData, "CalendarDays");
+export const CancelCircle = defineIcon(CancelCircleIconData, "CancelCircle");
 export const Check = defineIcon(TICK_GLYPH, "Check");
-export const CheckList = defineIcon(Hugeicons.CheckListIcon, "CheckList");
-export const CheckCircle2 = defineIcon(Hugeicons.CheckmarkCircle02Icon, "CheckCircle2");
-export const ChevronDown = defineIcon(Hugeicons.ChevronDown, "ChevronDown");
-export const ChevronLeft = defineIcon(Hugeicons.ChevronLeft, "ChevronLeft");
-export const ChevronRight = defineIcon(Hugeicons.ChevronRight, "ChevronRight");
-export const ChevronUp = defineIcon(Hugeicons.ChevronUp, "ChevronUp");
-export const Circle = defineIcon(Hugeicons.Circle, "Circle");
-export const Clock = defineIcon(Hugeicons.Clock, "Clock");
-export const Cloud = defineIcon(Hugeicons.CloudIcon, "Cloud");
-export const Copy = defineIcon(Hugeicons.Copy, "Copy");
-export const CornerDownLeft = defineIcon(Hugeicons.CornerDownLeft, "CornerDownLeft");
-export const DashedCircle = defineIcon(Hugeicons.DashedLineCircleIcon, "DashedCircle");
-export const Reply = defineIcon(Hugeicons.Reply, "Reply");
-export const Database = defineIcon(Hugeicons.Database, "Database");
-export const DollarSign = defineIcon(Hugeicons.DollarSign, "DollarSign");
-export const Download = defineIcon(Hugeicons.Download04Icon, "Download");
-export const Edit3 = defineIcon(Hugeicons.PencilEdit02Icon, "Edit3");
-export const Eraser = defineIcon(Hugeicons.Eraser, "Eraser");
-export const FilePlus2 = defineIcon(Hugeicons.FileAddIcon, "FilePlus2");
-export const File01 = defineIcon(Hugeicons.File01Icon, "File01");
-export const FileSearch = defineIcon(Hugeicons.FileSearch, "FileSearch");
-export const FileText = defineIcon(Hugeicons.FileText, "FileText");
-export const Folder = defineIcon(Hugeicons.Folder, "Folder");
-export const FolderPlus = defineIcon(Hugeicons.FolderPlus, "FolderPlus");
-export const GitBranch = defineIcon(Hugeicons.GitBranch, "GitBranch");
-export const GitPullRequest = defineIcon(Hugeicons.GitPullRequest, "GitPullRequest");
-export const Globe = defineIcon(Hugeicons.Globe, "Globe");
-export const Globe02 = defineIcon(Hugeicons.Globe02Icon, "Globe02");
-export const Hash = defineIcon(Hugeicons.Hash, "Hash");
-export const HelpCircle = defineIcon(Hugeicons.HelpCircleIcon, "HelpCircle");
-export const History = defineIcon(Hugeicons.History, "History");
-export const Hourglass = defineIcon(Hugeicons.Hourglass, "Hourglass");
-export const House = defineIcon(Hugeicons.House, "House");
-export const Image = defineIcon(Hugeicons.Image, "Image");
-export const Inbox = defineIcon(Hugeicons.Inbox, "Inbox");
-export const Key01 = defineIcon(Hugeicons.Key01Icon, "Key01");
-export const Layers = defineIcon(Hugeicons.Layers, "Layers");
-export const Link2 = defineIcon(Hugeicons.Link2, "Link2");
-export const Link01 = defineIcon(Hugeicons.Link01Icon, "Link01");
+export const CheckList = defineIcon(CheckListIconData, "CheckList");
+export const CheckCircle2 = defineIcon(CheckmarkCircle02IconData, "CheckCircle2");
+export const ChevronDown = defineIcon(ChevronDownData, "ChevronDown");
+export const ChevronLeft = defineIcon(ChevronLeftData, "ChevronLeft");
+export const ChevronRight = defineIcon(ChevronRightData, "ChevronRight");
+export const ChevronUp = defineIcon(ChevronUpData, "ChevronUp");
+export const Circle = defineIcon(CircleData, "Circle");
+export const Clock = defineIcon(ClockData, "Clock");
+export const Cloud = defineIcon(CloudIconData, "Cloud");
+export const Copy = defineIcon(CopyData, "Copy");
+export const CornerDownLeft = defineIcon(CornerDownLeftData, "CornerDownLeft");
+export const DashedCircle = defineIcon(DashedLineCircleIconData, "DashedCircle");
+export const Reply = defineIcon(ReplyData, "Reply");
+export const Database = defineIcon(DatabaseData, "Database");
+export const DollarSign = defineIcon(DollarSignData, "DollarSign");
+export const Download = defineIcon(Download04IconData, "Download");
+export const Edit3 = defineIcon(PencilEdit02IconData, "Edit3");
+export const Eraser = defineIcon(EraserData, "Eraser");
+export const FilePlus2 = defineIcon(FileAddIconData, "FilePlus2");
+export const File01 = defineIcon(File01IconData, "File01");
+export const FileSearch = defineIcon(FileSearchData, "FileSearch");
+export const FileText = defineIcon(FileTextData, "FileText");
+export const Folder = defineIcon(FolderData, "Folder");
+export const FolderPlus = defineIcon(FolderPlusData, "FolderPlus");
+export const GitBranch = defineIcon(GitBranchData, "GitBranch");
+export const GitPullRequest = defineIcon(GitPullRequestData, "GitPullRequest");
+export const Globe = defineIcon(GlobeData, "Globe");
+export const Globe02 = defineIcon(Globe02IconData, "Globe02");
+export const Hash = defineIcon(HashData, "Hash");
+export const HelpCircle = defineIcon(HelpCircleIconData, "HelpCircle");
+export const History = defineIcon(HistoryData, "History");
+export const Hourglass = defineIcon(HourglassData, "Hourglass");
+export const House = defineIcon(HouseData, "House");
+export const Image = defineIcon(ImageData, "Image");
+export const Inbox = defineIcon(InboxData, "Inbox");
+export const Key01 = defineIcon(Key01IconData, "Key01");
+export const Layers = defineIcon(LayersData, "Layers");
+export const Link2 = defineIcon(Link2Data, "Link2");
+export const Link01 = defineIcon(Link01IconData, "Link01");
 export const LeftToRightListBullet = defineIcon(
-  Hugeicons.LeftToRightListBulletIcon,
+  LeftToRightListBulletIconData,
   "LeftToRightListBullet"
 );
-export const Loader2 = defineIcon(Hugeicons.Loading03Icon, "Loader2");
-export const Mail = defineIcon(Hugeicons.Mail, "Mail");
-export const Maximize2 = defineIcon(Hugeicons.Maximize2, "Maximize2");
-export const MessageCircle = defineIcon(Hugeicons.MessageCircle, "MessageCircle");
-export const MessageSquare = defineIcon(Hugeicons.MessageSquare, "MessageSquare");
-export const Minimize2 = defineIcon(Hugeicons.Minimize2, "Minimize2");
-export const Minus = defineIcon(Hugeicons.Minus, "Minus");
-export const Monitor = defineIcon(Hugeicons.Monitor, "Monitor");
-export const Moon = defineIcon(Hugeicons.Moon, "Moon");
-export const Moon02 = defineIcon(Hugeicons.Moon02Icon, "Moon02");
-export const Lock = defineIcon(Hugeicons.SquareLock02Icon, "Lock");
-export const LockPassword = defineIcon(Hugeicons.LockPasswordIcon, "LockPassword");
-export const MoreHorizontal = defineIcon(Hugeicons.MoreHorizontal, "MoreHorizontal");
-export const DragDropVertical = defineIcon(Hugeicons.DragDropVertical, "DragDropVertical");
-export const Notebook01 = defineIcon(Hugeicons.Notebook01Icon, "Notebook01");
-export const PauseCircle = defineIcon(Hugeicons.PauseCircleIcon, "PauseCircle");
-export const Paperclip = defineIcon(Hugeicons.AttachmentIcon, "Paperclip");
-export const PaintBoard = defineIcon(Hugeicons.PaintBoardIcon, "PaintBoard");
-export const PanelLeft = defineIcon(Hugeicons.PanelLeft, "PanelLeft");
-export const PanelLeftClose = defineIcon(Hugeicons.PanelLeftClose, "PanelLeftClose");
-export const PanelLeftOpen = defineIcon(Hugeicons.PanelLeftOpen, "PanelLeftOpen");
-export const Pause = defineIcon(Hugeicons.Pause, "Pause");
-export const Pencil = defineIcon(Hugeicons.Pencil, "Pencil");
-export const PencilEdit02 = defineIcon(Hugeicons.PencilEdit02Icon, "PencilEdit02");
-export const Play = defineIcon(Hugeicons.Play, "Play");
-export const Plug = defineIcon(Hugeicons.Plug, "Plug");
-export const Plug02 = defineIcon(Hugeicons.Plug02Icon, "Plug02");
-export const Plus = defineIcon(Hugeicons.Plus, "Plus");
-export const UserAdd01 = defineIcon(Hugeicons.UserAdd01Icon, "UserAdd01");
-export const Power = defineIcon(Hugeicons.Power, "Power");
-export const RefreshCw = defineIcon(Hugeicons.RefreshCw, "RefreshCw");
-export const RotateCcw = defineIcon(Hugeicons.RotateCcw, "RotateCcw");
-export const RotateCw = defineIcon(Hugeicons.RotateCw, "RotateCw");
-export const Search = defineIcon(Hugeicons.Search, "Search");
-export const Shield = defineIcon(Hugeicons.Shield01Icon, "Shield");
-export const ShieldCheck = defineIcon(Hugeicons.ShieldCheck, "ShieldCheck");
-export const ShieldOff = defineIcon(Hugeicons.ShieldBanIcon, "ShieldOff");
-export const Settings = defineIcon(Hugeicons.Settings, "Settings");
-export const SlidersHorizontal = defineIcon(Hugeicons.SlidersHorizontal, "SlidersHorizontal");
-export const Smartphone = defineIcon(Hugeicons.SmartPhone01Icon, "Smartphone");
-export const Sparkles = defineIcon(Hugeicons.Sparkles, "Sparkles");
-export const Stop = defineIcon(Hugeicons.StopIcon, "Stop");
-export const Sun = defineIcon(Hugeicons.Sun, "Sun");
-export const TimeSchedule = defineIcon(Hugeicons.TimeScheduleIcon, "TimeSchedule");
-export const Table = defineIcon(Hugeicons.TableIcon, "Table");
-export const Target = defineIcon(Hugeicons.Target, "Target");
-export const Terminal = defineIcon(Hugeicons.Terminal, "Terminal");
-export const Text = defineIcon(Hugeicons.Text, "Text");
-export const Trash2 = defineIcon(Hugeicons.Trash2, "Trash2");
-export const View = defineIcon(Hugeicons.ViewIcon, "View");
-export const ViewOff = defineIcon(Hugeicons.ViewOffSlashIcon, "ViewOff");
-export const Wrench = defineIcon(Hugeicons.Wrench, "Wrench");
-export const X = defineIcon(Hugeicons.X, "X");
-export const Zap = defineIcon(Hugeicons.Zap, "Zap");
+export const Loader2 = defineIcon(Loading03IconData, "Loader2");
+export const Mail = defineIcon(MailData, "Mail");
+export const Maximize2 = defineIcon(Maximize2Data, "Maximize2");
+export const MessageCircle = defineIcon(MessageCircleData, "MessageCircle");
+export const MessageSquare = defineIcon(MessageSquareData, "MessageSquare");
+export const Minimize2 = defineIcon(Minimize2Data, "Minimize2");
+export const Minus = defineIcon(MinusData, "Minus");
+export const Monitor = defineIcon(MonitorData, "Monitor");
+export const Moon = defineIcon(MoonData, "Moon");
+export const Moon02 = defineIcon(Moon02IconData, "Moon02");
+export const Lock = defineIcon(SquareLock02IconData, "Lock");
+export const LockPassword = defineIcon(LockPasswordIconData, "LockPassword");
+export const MoreHorizontal = defineIcon(MoreHorizontalData, "MoreHorizontal");
+export const DragDropVertical = defineIcon(DragDropVerticalData, "DragDropVertical");
+export const Notebook01 = defineIcon(Notebook01IconData, "Notebook01");
+export const PauseCircle = defineIcon(PauseCircleIconData, "PauseCircle");
+export const Paperclip = defineIcon(AttachmentIconData, "Paperclip");
+export const PaintBoard = defineIcon(PaintBoardIconData, "PaintBoard");
+export const PanelLeft = defineIcon(PanelLeftData, "PanelLeft");
+export const PanelLeftClose = defineIcon(PanelLeftCloseData, "PanelLeftClose");
+export const PanelLeftOpen = defineIcon(PanelLeftOpenData, "PanelLeftOpen");
+export const Pause = defineIcon(PauseData, "Pause");
+export const Pencil = defineIcon(PencilData, "Pencil");
+export const PencilEdit02 = defineIcon(PencilEdit02IconData, "PencilEdit02");
+export const Play = defineIcon(PlayData, "Play");
+export const Plug = defineIcon(PlugData, "Plug");
+export const Plug02 = defineIcon(Plug02IconData, "Plug02");
+export const Plus = defineIcon(PlusData, "Plus");
+export const UserAdd01 = defineIcon(UserAdd01IconData, "UserAdd01");
+export const Power = defineIcon(PowerData, "Power");
+export const RefreshCw = defineIcon(RefreshCwData, "RefreshCw");
+export const RotateCcw = defineIcon(RotateCcwData, "RotateCcw");
+export const RotateCw = defineIcon(RotateCwData, "RotateCw");
+export const Search = defineIcon(SearchData, "Search");
+export const Shield = defineIcon(Shield01IconData, "Shield");
+export const ShieldCheck = defineIcon(ShieldCheckData, "ShieldCheck");
+export const ShieldOff = defineIcon(ShieldBanIconData, "ShieldOff");
+export const Settings = defineIcon(SettingsData, "Settings");
+export const SlidersHorizontal = defineIcon(SlidersHorizontalData, "SlidersHorizontal");
+export const Smartphone = defineIcon(SmartPhone01IconData, "Smartphone");
+export const Sparkles = defineIcon(SparklesData, "Sparkles");
+export const Stop = defineIcon(StopIconData, "Stop");
+export const Sun = defineIcon(SunData, "Sun");
+export const TimeSchedule = defineIcon(TimeScheduleIconData, "TimeSchedule");
+export const Table = defineIcon(TableIconData, "Table");
+export const Target = defineIcon(TargetData, "Target");
+export const Terminal = defineIcon(TerminalData, "Terminal");
+export const Text = defineIcon(TextData, "Text");
+export const Trash2 = defineIcon(Trash2Data, "Trash2");
+export const View = defineIcon(ViewIconData, "View");
+export const ViewOff = defineIcon(ViewOffSlashIconData, "ViewOff");
+export const Wrench = defineIcon(WrenchData, "Wrench");
+export const X = defineIcon(XData, "X");
+export const Zap = defineIcon(ZapData, "Zap");
 
-export const SquarePen = defineIcon(Hugeicons.SquarePen, "SquarePen");
+export const SquarePen = defineIcon(SquarePenData, "SquarePen");

@@ -1,8 +1,8 @@
 import { useCallback, useSyncExternalStore } from "react";
 import type { ServerEvent } from "@arden-hq/protocol";
-import type { SessionDocumentContent } from "@/session-sync/document";
+import type { SessionDocumentContent } from "@/session-sync/documentTypes";
 import { acquireSessionSync, getSessionSync } from "@/session-sync/client";
-import type { SessionSyncState } from "@/session-sync/stateMachine";
+import type { SessionSyncState } from "@/session-sync/stateMachineTypes";
 
 export function useSessionSync({
   sessionId

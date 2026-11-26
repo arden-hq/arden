@@ -20,7 +20,7 @@ export function LocalFileLink({
   className?: string | undefined;
   title?: string | undefined;
   children: ReactNode;
-}) {
+}): React.JSX.Element {
   const label = typeof children === "string" ? children : fileName(path);
   const { failure, recovering, retry, open, dismiss } = useLocalFileOpener(path, label);
   const [labelRef, wholeLabel] = useTruncatedWithin<HTMLAnchorElement>(children);

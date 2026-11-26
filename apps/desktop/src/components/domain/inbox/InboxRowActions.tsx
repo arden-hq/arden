@@ -10,7 +10,7 @@ interface InboxRowActionsProps {
   mutable: boolean;
 }
 
-export function InboxRowActions({ item, mutable }: InboxRowActionsProps) {
+export function InboxRowActions({ item, mutable }: InboxRowActionsProps): React.JSX.Element | null {
   switch (item.source) {
     case "failure":
       return item.automation_paused && item.automation_task_id ? (

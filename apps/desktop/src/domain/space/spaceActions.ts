@@ -19,6 +19,11 @@ function clock(value: string): string {
 
 const SPACE_BANDS = ["destinations", "change", "panels", "danger"] as const;
 type SpaceActionBand = (typeof SPACE_BANDS)[number];
+const DANGER_BAND: SpaceActionBand = SPACE_BANDS[3];
+
+export function isDangerAction(action: { readonly band: SpaceActionBand }): boolean {
+  return action.band === DANGER_BAND;
+}
 
 type SpaceActionAvailability =
   | { readonly state: "available" }
@@ -27,11 +32,6 @@ type SpaceActionAvailability =
 
 interface SpaceActionShortcut {
   readonly keys: readonly string[];
-}
-
-interface SpaceActionUndo {
-  readonly label: string;
-  readonly reverses: "archive";
 }
 
 type SpacePanel = "chats" | "mark";
@@ -49,7 +49,6 @@ interface SpaceActionShape {
   readonly band: SpaceActionBand;
   readonly rank: number;
   readonly availability: SpaceActionAvailability;
-  readonly tone?: "danger";
   readonly keywords: readonly string[];
 }
 
@@ -66,8 +65,7 @@ type SpaceAction =
   | (SpaceActionShape & {
       readonly kind: "async";
       readonly id: SpaceAsyncId;
-      readonly trailing?: SpaceActionShortcut;
-      readonly undo?: SpaceActionUndo;
+      readonly trailing: SpaceActionShortcut | null;
     });
 
 export type SpaceOfferedAction = Exclude<
@@ -87,9 +85,9 @@ export interface SpaceActionTarget {
 export interface SpaceActionContext {
   readonly space: SpaceActionTarget;
   readonly reach: SpaceReach;
-  readonly mutable?: boolean | undefined;
-  readonly panels?: readonly SpacePanel[] | undefined;
-  readonly atSpaceHome?: boolean | undefined;
+  readonly mutable: boolean;
+  readonly panels: readonly SpacePanel[];
+  readonly atSpaceHome: boolean;
 }
 
 function spaceCheckFailure(detail: SpaceDetail): string | null {
@@ -107,9 +105,9 @@ export type SpaceFactMark = "working" | "failed" | "scheduled";
 
 export interface SpaceFact {
   readonly label: string;
-  readonly value?: string;
-  readonly tone?: "danger";
-  readonly body?: string;
+  readonly value: string;
+  readonly tone: "danger" | null;
+  readonly body: string | null;
   readonly mark: SpaceFactMark;
 }
 
@@ -117,7 +115,15 @@ export function spaceFacts(detail: SpaceDetail): readonly SpaceFact[] {
   const agent = detail.agent;
   if (!agent) return [];
   if (agent.running_since) {
-    return [{ label: "Working since", value: clock(agent.running_since), mark: "working" }];
+    return [
+      {
+        label: "Working since",
+        value: clock(agent.running_since),
+        tone: null,
+        body: null,
+        mark: "working"
+      }
+    ];
   }
   if (!agent.last_checked) return [];
   const failed = spaceCheckFailure(detail);
@@ -132,7 +138,13 @@ export function spaceFacts(detail: SpaceDetail): readonly SpaceFact[] {
     });
   }
   if (agent.next_check) {
-    facts.push({ label: "Next check", value: clock(agent.next_check), mark: "scheduled" });
+    facts.push({
+      label: "Next check",
+      value: clock(agent.next_check),
+      tone: null,
+      body: null,
+      mark: "scheduled"
+    });
   }
   return facts;
 }
@@ -140,10 +152,8 @@ export function spaceFacts(detail: SpaceDetail): readonly SpaceFact[] {
 const STALE = "This Space didn’t refresh. Try again first.";
 const AVAILABLE: SpaceActionAvailability = { state: "available" };
 
-const ARCHIVE_UNDO: SpaceActionUndo = { label: "Undo", reverses: "archive" };
-
 function spaceActions(context: SpaceActionContext): readonly SpaceAction[] {
-  const { space, reach, mutable = true, panels = [], atSpaceHome = false } = context;
+  const { space, reach, mutable, panels, atSpaceHome } = context;
   const writable: SpaceActionAvailability = mutable
     ? AVAILABLE
     : { state: "disabled", reason: STALE };
@@ -177,6 +187,7 @@ function spaceActions(context: SpaceActionContext): readonly SpaceAction[] {
     band: "destinations",
     rank: 60,
     availability: AVAILABLE,
+    trailing: null,
     keywords: ["copy", "link", "address", "reference"]
   });
 
@@ -233,11 +244,10 @@ function spaceActions(context: SpaceActionContext): readonly SpaceAction[] {
     id: "archive",
     label: "Archive",
     icon: Trash2,
-    band: "danger",
+    band: DANGER_BAND,
     rank: 10,
-    tone: "danger",
     availability: archiveAvailability,
-    undo: ARCHIVE_UNDO,
+    trailing: null,
     keywords: ["archive", "set", "aside", "remove", "space"]
   });
 

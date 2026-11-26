@@ -1,10 +1,10 @@
-import { useEffect } from "react";
 import { useStore } from "@/stores";
 import { backgroundAgentToast, isTerminalStatus } from "@/lib/toast/taskToast";
 import { showToast } from "@/lib/toast/toast";
+import { useSubscription } from "@/lib/react/useSubscription";
 
-export function useTaskResultToasts() {
-  useEffect(() => {
+export function useTaskResultToasts(): void {
+  useSubscription(() => {
     type Rows = ReturnType<typeof useStore.getState>["backgroundAgents"]["rows"];
     const handleRows = (rows: Rows, previousRows?: Rows) => {
       const agentSessionIds = new Set(

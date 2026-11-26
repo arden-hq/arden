@@ -2,7 +2,7 @@ import { resolveMemoryPath } from "@/api/memoryPath";
 import type { MemoryArtifactSummary, PageLinks } from "@/features/memory/lib/notebookTypes";
 import type { WikiLinkHandlers } from "@/lib/markdown/wikilink";
 
-export function isMissingArtifactError(error: unknown) {
+export function isMissingArtifactError(error: unknown): boolean {
   return (
     error instanceof Error && error.message.toLowerCase().includes("memory artifact not found")
   );

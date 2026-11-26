@@ -1,4 +1,5 @@
-import { use, useEffect, useMemo, useState, type JSX } from "react";
+import { use, useMemo, useState, type JSX } from "react";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import type { SourceMetadata, SourceMetadataInput } from "@arden-hq/protocol/source-titles";
 import { readSourceReferences } from "@/api/sourceTitles";
 import { Stack } from "@/components/layout/Layout";
@@ -17,7 +18,7 @@ import { Button } from "@/components/ui/Button";
 import { Link2 } from "@/components/icons";
 import { faviconHost } from "@/lib/desktop/favicons";
 import { ICON } from "@/lib/theme/icons";
-import { browserOpenableSourceUrl, type ReadPlace } from "@/stores/sourceRefs";
+import { browserOpenableSourceUrl } from "@/stores/sourceRefs";
 import { markdownUrlTransform } from "@/lib/navigation/appDestination";
 import { formatMessageTime } from "@/lib/format/format";
 import { navigateToRun, navigateToAutomations } from "@/actions/navigation";
@@ -27,7 +28,7 @@ export function SourceList({
   sources,
   label
 }: {
-  sources: readonly (ReadPlace | SourceMetadataInput | string)[];
+  sources: readonly (SourceMetadataInput | string)[];
   label?: string | undefined;
 }): JSX.Element {
   const inValue = use(FactValueContext);
@@ -38,20 +39,19 @@ export function SourceList({
     | { kind: "ready"; key: string; retry: number; sources: readonly SourceMetadata[] }
     | { kind: "error"; key: string; retry: number }
   >();
-  useEffect(() => {
-    if (view?.key === key && view.retry === retry) return;
-    let active = true;
-    void readSourceReferences(input)
-      .then((items) => {
-        if (active) setView({ kind: "ready", key, retry, sources: items });
-      })
-      .catch(() => {
-        if (active) setView({ kind: "error", key, retry });
-      });
-    return () => {
-      active = false;
-    };
-  }, [input, key, retry, view]);
+  useAsyncWork(
+    (signal) => {
+      if (view?.key === key && view.retry === retry) return;
+      return readSourceReferences(input)
+        .then((items) => {
+          if (!signal.aborted) setView({ kind: "ready", key, retry, sources: items });
+        })
+        .catch(() => {
+          if (!signal.aborted) setView({ kind: "error", key, retry });
+        });
+    },
+    [input, key, retry, view]
+  );
   if (view?.key !== key || view.retry !== retry)
     return <LoadingMark shown label="Reading sources…" block={!inValue} />;
   if (view.kind === "error")
@@ -80,18 +80,8 @@ export function SourceList({
   );
 }
 
-function metadataInput(source: ReadPlace | SourceMetadataInput | string): SourceMetadataInput {
-  if (typeof source === "string") return { ref: source };
-  if (!("key" in source)) return source;
-  return {
-    ref: source.ref ?? source.href ?? source.url ?? source.key,
-    provider: source.provider,
-    kind: source.kind,
-    title: source.title,
-    ...(source.href === undefined && source.url === undefined
-      ? {}
-      : { href: source.href ?? source.url })
-  };
+function metadataInput(source: SourceMetadataInput | string): SourceMetadataInput {
+  return typeof source === "string" ? { ref: source } : source;
 }
 
 function SourceRow({
@@ -101,12 +91,7 @@ function SourceRow({
   source: SourceMetadata;
   presentation?: "row" | "value";
 }): JSX.Element {
-  const { Icon, label } = readKind({
-    provider: source.provider,
-    kind: source.kind,
-    key: source.ref,
-    title: ""
-  });
+  const { Icon, label } = readKind({ provider: source.provider, kind: source.kind });
   const address = source.status === "resolved" ? source.href : browserOpenableSourceUrl(source.ref);
   const host = faviconHost(address ?? undefined);
   const lead =

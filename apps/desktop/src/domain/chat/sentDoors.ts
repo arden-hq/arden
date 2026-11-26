@@ -1,4 +1,5 @@
 import { isRecord } from "@arden-hq/std/json";
+import type { ToolResultEvent } from "@/stores/tool-result-event";
 import { toolDisplay } from "@/domain/tool-display";
 
 export interface ChatSent {
@@ -6,11 +7,9 @@ export interface ChatSent {
   readonly name: string;
 }
 
-export function chatSentFromToolResult(event: {
-  readonly name?: string | undefined;
-  readonly is_error?: boolean | undefined;
-  readonly data?: unknown;
-}): ChatSent | undefined {
+export function chatSentFromToolResult(
+  event: Pick<ToolResultEvent, "name" | "is_error" | "data">
+): ChatSent | undefined {
   if (event.name === undefined || toolDisplay(event.name).result !== "chat_sent") return undefined;
   if (event.is_error === true) return undefined;
   const data = event.data;

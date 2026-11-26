@@ -22,7 +22,7 @@ function selectTranscriptTurnPlacement({ order, transcriptDisplay: display }: St
     turns: turnStarts(
       order.map((id) => {
         const row = display.get(id);
-        return { turnId: row?.turnId ?? undefined, at: row?.groupMark.at ?? undefined };
+        return { turnId: row?.turnId ?? null, at: row?.groupMark.at ?? null };
       })
     )
   };
@@ -30,6 +30,13 @@ function selectTranscriptTurnPlacement({ order, transcriptDisplay: display }: St
   return next;
 }
 
-export function useTranscriptTurnPlacement() {
+export type UseTranscriptTurnPlacementResult = {
+  readonly order: State["order"];
+  readonly display: State["transcriptDisplay"];
+  readonly loaded: ReturnType<typeof loadedTurns>;
+  readonly turns: ReturnType<typeof turnStarts>;
+};
+
+export function useTranscriptTurnPlacement(): UseTranscriptTurnPlacementResult {
   return useStore(selectTranscriptTurnPlacement);
 }

@@ -2,11 +2,9 @@ import type {
   ActivityItem,
   ActivityItemPatch,
   ActivityLabel,
-  SemanticKind,
-  TodoMessage,
-  UiMessage,
-  UiMessagePatch
-} from "@/stores/types";
+  SemanticKind
+} from "@/stores/activity-types";
+import type { TodoMessage, UiMessage, UiMessagePatch } from "@/stores/message-types";
 
 export const LIVE_WORK_TAIL_ITEMS = 200;
 
@@ -14,17 +12,16 @@ export interface PendingToolCall {
   toolCallId: string;
   execution: "runtime" | "provider";
   name: string;
-  displayName?: string | undefined;
-  displayTitle?: string | undefined;
+  displayName: string | null;
+  displayTitle: string | null;
   argsBuffer: string;
   parentId: string | null;
-  semanticKind: SemanticKind | undefined;
-  presentation?: "work" | "conversation" | "status" | undefined;
+  semanticKind: SemanticKind | null;
+  presentation: "conversation" | "status" | null;
   startedAt: number;
-  startSeq?: number | undefined;
-  icon?: string | undefined;
-  noun?: string | undefined;
-  source?: string | undefined;
+  icon: string | null;
+  noun: string | null;
+  source: string | null;
 }
 
 export interface TranscriptProjectionState {
@@ -67,11 +64,7 @@ export interface TranscriptProjectionTarget {
   setActiveActivityId(id: string | null): void;
   appendActivityItem(activityId: string, item: ActivityItem): void;
   mergeActivityItem(itemId: string, patch: ActivityItemPatch): boolean;
-  finalizeActivity(
-    activityId: string,
-    label?: ActivityLabel,
-    options?: { readonly interrupted?: boolean }
-  ): void;
+  finalizeActivity(activityId: string, label: ActivityLabel, interrupted: boolean): void;
   discardMessagesAndActivityItems(messageIds: string[], activityItemIds: string[]): void;
   upsertTodoList(message: TodoMessage, beforeId?: string | null): void;
 }

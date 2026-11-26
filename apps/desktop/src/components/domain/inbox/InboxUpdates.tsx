@@ -10,7 +10,7 @@ export function InboxUpdates({
   extra
 }: {
   readonly extra?: { readonly title: string; readonly rows: React.ReactNode } | undefined;
-}) {
+}): React.JSX.Element {
   const inbox = useStore((s) => s.inbox.view);
   const view = useMemo(() => (inbox ? failuresOf(inbox) : null), [inbox]);
   const phase = useStore((s) => s.inbox.phase);

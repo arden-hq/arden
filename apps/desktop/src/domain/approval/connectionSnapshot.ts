@@ -1,16 +1,14 @@
 import type { ConnectionNeededEvent } from "@arden-hq/protocol";
 import type { RuntimeConnectionSnapshot } from "@arden-hq/protocol/chat";
-import type { PendingConnection } from "@/stores/types";
+import type { PendingConnection } from "@/stores/activity-types";
 
 export function pendingConnectionFromSnapshot(
   connection: RuntimeConnectionSnapshot
 ): PendingConnection {
   return {
     runId: connection.run_id,
-    ...(connection.decision_delivery === undefined
-      ? {}
-      : { decisionDelivery: connection.decision_delivery }),
-    sessionId: connection.session_id ?? undefined,
+    decisionDelivery: connection.decision_delivery ?? "blocking",
+    sessionId: connection.session_id ?? null,
     toolId: connection.tool_id,
     integrationId: connection.integration_id,
     connectionId: connection.connection_id,
@@ -22,7 +20,7 @@ export function pendingConnectionFromSnapshot(
     settingsTab: connection.settings_tab,
     requiredScopes: [...connection.required_scopes],
     source: connection.source,
-    accountRef: connection.account_ref ?? undefined
+    accountRef: connection.account_ref ?? null
   };
 }
 

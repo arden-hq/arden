@@ -12,7 +12,7 @@ export function EmptyLine({
   readonly action?: ReactNode;
   readonly centered?: boolean;
   readonly className?: string;
-}) {
+}): React.JSX.Element {
   if (action === undefined)
     return <p className={clsx(emptyLineClass(centered), className)}>{children}</p>;
   return (

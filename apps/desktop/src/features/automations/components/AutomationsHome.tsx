@@ -1,37 +1,29 @@
-import { upperFirst } from "@arden-hq/std/text";
+import { after } from "@/lib/dom/schedule";
 import { ContextMenu } from "@/components/ui/ContextMenu";
 import { menuUnder, type MenuAt } from "@/components/ui/menuAt";
 import { MoreHorizontal } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
 import { readStored, writeStored } from "@/lib/data/storage";
 import { isRecord } from "@arden-hq/std/json";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { DndContext, closestCenter, type DragEndEvent, type Modifier } from "@dnd-kit/core";
 import { SortableContext, rectSwappingStrategy, useSortable } from "@dnd-kit/sortable";
 import { useReorderSensors } from "@/hooks/useReorderSensors";
 import { CSS } from "@dnd-kit/utilities";
 import { LayoutGroup, motion } from "motion/react";
 import type { Automation } from "@/api/types";
-import { automationState, type CreateAutomationInput } from "@arden-hq/protocol/automations";
+import { type CreateAutomationInput } from "@arden-hq/protocol/automations";
 import { Button } from "@/components/ui/Button";
-import { InlineMarkup } from "@/components/ui/InlineMarkup";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
 import {
   deriveHome,
-  dueLine,
-  HEADLINE_WIDTH,
   packRows,
-  runsLine,
-  runningFor,
   sinceLabel,
   startOfToday,
-  triggerLine,
   type HomeTag,
   type HomeTile
 } from "@/features/automations/lib/home";
-import { lastCompletedLine } from "@/domain/automation/agentRun";
 import { headline } from "@/domain/automation/automationOutcome";
-import { formatRelativeFromNow } from "@/lib/format/format";
 import { SPRING_LAYOUT } from "@/lib/motion/tokens";
 import { withCssVars } from "@/lib/dom/cssVars";
 import "./automations-home.css";
@@ -40,7 +32,14 @@ import { useScrollFade } from "@/components/ui/scrollFade";
 import { reduceMotion } from "@/lib/motion/reduceMotion";
 import { StatusMark } from "@/components/ui/StatusMark";
 import type { StatusTone } from "@/lib/theme/statusTone";
-import { startVisiblePoll } from "@/lib/dom/visiblePoll";
+import { useOnMount } from "@/lib/react/useOnMount";
+import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
+import {
+  TileActions,
+  TileExtra,
+  TileSub
+} from "@/features/automations/components/AutomationTileParts";
+import { isBlocked } from "@/features/automations/lib/home";
 
 const LAYOUT_KEY = "arden.desktop.automations.home.layout";
 const SEEN_KEY = "arden.desktop.automations.home.seen";
@@ -96,10 +95,8 @@ const TAG_WORD: Record<HomeTag, string> = {
   still: "Still"
 };
 
-const latestBlocked = (a: Automation): boolean => automationState(a) === "blocked";
-
 function tagWord(tile: HomeTile): string {
-  return tile.tag === "failing" && latestBlocked(tile.automation) ? "Blocked" : TAG_WORD[tile.tag];
+  return tile.tag === "failing" && isBlocked(tile.automation) ? "Blocked" : TAG_WORD[tile.tag];
 }
 
 type TileTone = "failing" | "running" | undefined;
@@ -118,180 +115,6 @@ const TILE_STATUS_TONE: Record<NonNullable<TileTone> | "calm", StatusTone> = {
   running: "accent",
   calm: "quiet"
 };
-
-type TileLink = (a: Automation, label?: string, open?: () => void) => ReactNode;
-
-function tileSub(
-  tile: HomeTile,
-  {
-    now,
-    link,
-    onOpenChannel,
-    onOpenLatestRun
-  }: {
-    now: number;
-    link: TileLink;
-    onOpenChannel: (sessionId: string) => void;
-    onOpenLatestRun: (taskId: string) => void;
-  }
-): ReactNode {
-  const a = tile.automation;
-  const chat = a.chat;
-  switch (tile.tag) {
-    case "needs": {
-      const request = a.waiting_on === "connection" ? "connection required" : "approval required";
-      return (
-        <span className="automation-home__sub">
-          {chat ? link(a, request, () => onOpenChannel(chat.session_id)) : "open to continue"}
-        </span>
-      );
-    }
-    case "failing":
-      return (
-        <span className="automation-home__sub">
-          {/* The error is the latest attempt; the date is the last
-              success — two facts, said apart (I-28). */}
-          {link(a, latestBlocked(a) ? "the reason" : "the error", () => onOpenLatestRun(a.task_id))}
-          {`, ${lastCompletedLine(a) ?? "no success yet"}`}
-        </span>
-      );
-    case "next":
-      return (
-        <span className="automation-home__sub" title={triggerLine(a)}>
-          {dueLine(a.next_run_at as string, now)}
-        </span>
-      );
-    case "now":
-      return (
-        <span className="automation-home__sub">
-          {/* A system automation's chat stays hidden. */}
-          {chat && a.system === null
-            ? link(a, runningFor(a, now), () => onOpenChannel(chat.session_id))
-            : runningFor(a, now)}
-        </span>
-      );
-    case "still":
-      return <span className="automation-home__sub">never run</span>;
-    case "new":
-      return null;
-  }
-}
-
-function Headline({ markdown }: { markdown: string }) {
-  return <InlineMarkup text={headline(markdown)} max={HEADLINE_WIDTH} />;
-}
-
-function tileExtra(tile: HomeTile, cols: number): ReactNode {
-  const a = tile.automation;
-  switch (tile.tag) {
-    case "failing":
-      if (cols < 8) return null;
-      return (
-        <span className="automation-home__extra">
-          {a.recent_statuses.length ? <span>Last runs: {runsLine(a.recent_statuses)}</span> : null}
-          {a.last_result ? (
-            <span>
-              {/* A blocked run's own headline already opens with "Blocked:". */}
-              {latestBlocked(a) ? null : "failed, "}
-              <Headline markdown={a.last_result} />
-            </span>
-          ) : null}
-          <span>{triggerLine(a)}</span>
-        </span>
-      );
-    case "next":
-      if (cols < 6) return null;
-      return (
-        <span className="automation-home__extra">
-          {a.last_run_at ? (
-            <span>
-              {upperFirst(lastCompletedLine(a) ?? "")}
-              {a.last_result && automationState(a) !== "failed" ? (
-                <>
-                  {", "}
-                  <Headline markdown={a.last_result} />
-                </>
-              ) : null}
-            </span>
-          ) : null}
-          {automationState(a) === "failed" ? (
-            <span>
-              Latest attempt failed
-              {a.last_result ? (
-                <>
-                  {", "}
-                  <Headline markdown={a.last_result} />
-                </>
-              ) : null}
-            </span>
-          ) : null}
-        </span>
-      );
-    case "still":
-      if (cols < 6) return null;
-      return (
-        <span className="automation-home__extra">
-          <span>
-            made {formatRelativeFromNow(a.created_at)}, {triggerLine(a)}
-            {a.next_run_at ? `, due ${formatRelativeFromNow(a.next_run_at)}` : ""}
-          </span>
-        </span>
-      );
-    case "now":
-      if (cols < 6) return null;
-      return (
-        <span className="automation-home__extra">
-          <span>
-            {triggerLine(a)}
-            {a.last_run_at ? `, ${lastCompletedLine(a)}` : ""}
-          </span>
-        </span>
-      );
-    case "needs":
-    case "new":
-      return null;
-  }
-}
-
-function tileActions(
-  tile: HomeTile,
-  {
-    onRunNow,
-    onToggle
-  }: { onRunNow: (automation: Automation) => void; onToggle: (automation: Automation) => void }
-): ReactNode {
-  const a = tile.automation;
-  switch (tile.tag) {
-    case "failing":
-      return (
-        <span className="automation-home__actions" data-tile-actions>
-          {a.manual_run && (
-            <Button variant="primary" size="sm" onClick={() => onRunNow(a)}>
-              Run now
-            </Button>
-          )}
-          {/* The toggle resumes a paused automation, so its label follows the state. */}
-          <Button size="sm" onClick={() => onToggle(a)}>
-            {a.enabled ? "Pause automation" : "Resume automation"}
-          </Button>
-        </span>
-      );
-    case "next":
-    case "still":
-      if (!a.manual_run) return null;
-      return (
-        <span className="automation-home__actions" data-tile-actions>
-          <Button size="sm" onClick={() => onRunNow(a)}>
-            Run now
-          </Button>
-        </span>
-      );
-    case "needs":
-    case "new":
-    case "now":
-      return null;
-  }
-}
 
 const tileKey = (t: HomeTile): string =>
   ["needs", "now", "still"].includes(t.tag) ? `${t.tag}:${t.automation.task_id}` : t.tag;
@@ -314,7 +137,7 @@ export function AutomationsHome({
   onToggle: (automation: Automation) => void;
   onNew: (preset: CreateAutomationInput | null) => void;
   onBrowseTemplates: () => void;
-}) {
+}): React.JSX.Element {
   const homeRef = useRef<HTMLElement>(null);
   useScrollFade(homeRef, true);
   const [showAllNew, setShowAllNew] = useState(false);
@@ -357,23 +180,21 @@ export function AutomationsHome({
     writeStored(SEEN_KEY, next);
   }, []);
 
-  useEffect(() => {
-    return startVisiblePoll({
-      run: () => {
-        const m = Math.floor(Date.now() / 60_000);
-        setMinute((current) => (current === m ? current : m));
-      },
-      everyMs: 5_000,
-      runNow: false
-    });
-  }, []);
+  useVisibilityPoll(
+    () => {
+      const m = Math.floor(Date.now() / 60_000);
+      setMinute((current) => (current === m ? current : m));
+    },
+    5_000,
+    { runNow: false }
+  );
 
   const gridRef = useRef<HTMLDivElement>(null);
   const reduced = reduceMotion();
   const arrived = useRef(false);
-  useEffect(() => {
+  useOnMount(() => {
     arrived.current = true;
-  }, []);
+  });
   const sensors = useReorderSensors();
   const stayInGrid = useCallback<Modifier>(({ transform, draggingNodeRect }) => {
     const bounds = gridRef.current?.getBoundingClientRect();
@@ -407,12 +228,11 @@ export function AutomationsHome({
       return;
     }
     const fresh = gridRef.current?.querySelector<HTMLElement>('[data-tile="new"]');
+    const next = { at: stamp, before: seen.at };
     if (fresh && !reduced) {
       fresh.classList.add("automation-home__tile--gone");
-      window.setTimeout(() => persistSeen({ at: stamp, before: seen.at }), 170);
-    } else {
-      persistSeen({ at: stamp, before: seen.at });
-    }
+      after(170, () => persistSeen(next));
+    } else persistSeen(next);
   };
   const showingWasNew = seen.before != null && seen.at > seen.before;
   const customised =
@@ -534,10 +354,16 @@ export function AutomationsHome({
                                   link(a)
                                 )}
                               </span>
-                              {tileSub(tile, { now, link, onOpenChannel, onOpenLatestRun })}
+                              <TileSub
+                                tile={tile}
+                                now={now}
+                                link={link}
+                                onOpenChannel={onOpenChannel}
+                                onOpenLatestRun={onOpenLatestRun}
+                              />
                             </span>
                             {/* a tile with room says more: the hero and a full-width strip */}
-                            {tileExtra(tile, cols)}
+                            <TileExtra tile={tile} cols={cols} />
                           </div>
 
                           <Button
@@ -556,7 +382,7 @@ export function AutomationsHome({
                             <MoreHorizontal size={ICON.SM} />
                           </Button>
 
-                          {tileActions(tile, { onRunNow, onToggle })}
+                          <TileActions tile={tile} onRunNow={onRunNow} onToggle={onToggle} />
                         </Tile>
                       );
                     })}

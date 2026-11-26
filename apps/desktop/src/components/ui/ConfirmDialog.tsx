@@ -1,8 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { isImeKey } from "@/lib/dom/keyboard";
+import { useFocusWhen } from "@/lib/react/useFocusWhen";
 
 interface ConfirmField {
   label: string;
@@ -36,7 +37,7 @@ export function ConfirmDialog({
   field?: ConfirmField | undefined;
   onCancel: () => void;
   onConfirm: () => void;
-}) {
+}): React.JSX.Element {
   const blocked = busy || confirmDisabled;
   return (
     <Dialog
@@ -81,9 +82,7 @@ function ConfirmDialogField({
   onEnter: (() => void) | undefined;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (open) inputRef.current?.select();
-  }, [open]);
+  useFocusWhen(open, () => inputRef.current?.select());
   return (
     <Input
       ref={inputRef}

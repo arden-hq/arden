@@ -4,7 +4,7 @@ import { SpaceName } from "@/components/domain/space-mark/SpaceName";
 import { WorkList, WorkListRow } from "@/components/layout/WorkList";
 import { sessionByRef } from "@/stores/session-sets";
 import type { MenuEntry } from "@/lib/menu/model";
-import { createContext, memo, use, useCallback, useEffect, useRef, useState } from "react";
+import { createContext, memo, use, useCallback, useRef, useState } from "react";
 import { WorkRow } from "@/components/domain/WorkRows";
 import { usePreview } from "@/components/domain/preview/usePreview";
 import { openTaskPeek, stopFailure, stopTask, useTaskPage, useTaskStore } from "@/stores/tasks";
@@ -40,6 +40,7 @@ import "@/features/chat/components/inline-rows.css";
 import { useLatest } from "@/lib/react/useLatest";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { CORNER } from "@/components/layout/corners";
+import { useMirror } from "@/lib/react/useMirror";
 
 const PAGE_ROWS = 10;
 
@@ -47,9 +48,13 @@ const RowNames = createContext<((href: string, name: string) => void) | null>(nu
 
 function useRowName(href: string, name: string | undefined): void {
   const report = use(RowNames);
-  useEffect(() => {
-    if (name !== undefined) report?.(href, name);
-  }, [report, href, name]);
+  useMirror(
+    name,
+    (named) => {
+      if (named !== undefined) report?.(href, named);
+    },
+    { restartOn: [report, href] }
+  );
 }
 
 function rowDrag(item: DragPayload, label: string) {
@@ -62,7 +67,7 @@ function rowDrag(item: DragPayload, label: string) {
   };
 }
 
-export function InlineRowsPlaceholder({ body }: { readonly body: string }) {
+export function InlineRowsPlaceholder({ body }: { readonly body: string }): React.JSX.Element {
   const lines = body.split("\n").filter((line) => line.trim().length > 0).length;
   return (
     <div className="inline-rows" {...CORNER.menu} aria-hidden>
@@ -229,7 +234,7 @@ function InlineWorkRow({ itemId }: { readonly itemId: string }) {
         item={item}
         spaceTitle={spaceTitle ?? ""}
         showSpace={spaceTitle !== undefined}
-        onOpen={(target) => openTaskPeek(target.item_id, { from: target })}
+        onOpen={(target) => openTaskPeek(target.item_id, target)}
         mainTrigger={{ ...menu.triggers, ...preview.triggerProps }}
       />
       {preview.card}

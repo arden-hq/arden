@@ -12,7 +12,13 @@ import { Button } from "@/components/ui/Button";
 import { showToast } from "@/lib/toast/toast";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 
-export function NewSpaceModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function NewSpaceModal({
+  open,
+  onClose
+}: {
+  open: boolean;
+  onClose: () => void;
+}): React.JSX.Element {
   const upsertSpaceRecord = useStore((s) => s.upsertSpaceRecord);
   const formId = useId();
   const [name, setName] = useState("");

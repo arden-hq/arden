@@ -1,7 +1,7 @@
 const crypto = require("node:crypto");
 const http = require("node:http");
 const { WebSocketServer } = require("ws");
-const { errorText } = require("./unknown.cjs");
+const { errorText, isRecord, parseJsonText } = require("./unknown.cjs");
 
 /** @typedef {{ x: number, y: number, type: "move" | "press" | "release" | "scroll", button: unknown }} AgentInput */
 /**
@@ -200,7 +200,12 @@ function createCdpBridge({ ttlMs = 30_000, port = 0 } = {}) {
         if (closed) return;
         let message;
         try {
-          message = JSON.parse(String(raw));
+          const parsed = parseJsonText(String(raw));
+          if (!isRecord(parsed)) throw new TypeError("CDP message is not an object");
+          message =
+            /** @type {{ id?: unknown, method?: unknown, params?: any, sessionId?: any }} */ (
+              parsed
+            );
         } catch {
           connection.close(1003, "invalid JSON");
           return;

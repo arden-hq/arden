@@ -1,3 +1,4 @@
+import { after, type Cancel } from "@/lib/dom/schedule";
 import type { RecordToldEvent } from "@arden-hq/protocol";
 import { decodeAutomationEvent } from "@/api/automationEvents";
 import { daemonClient } from "@/api/daemon";
@@ -41,8 +42,8 @@ export function watchNotchWork({
   let stopped = false;
   let loading = false;
   let stale = false;
-  let timer: number | undefined;
-  let nudge: number | undefined;
+  let cancelNext: Cancel | undefined;
+  let nudge: Cancel | undefined;
 
   const load = async (): Promise<void> => {
     if (loading) {
@@ -50,7 +51,7 @@ export function watchNotchWork({
       return;
     }
     loading = true;
-    window.clearTimeout(timer);
+    cancelNext?.();
     let busy = true;
     try {
       const [home, spaces, sessions] = await Promise.all([
@@ -93,15 +94,15 @@ export function watchNotchWork({
       void load();
       return;
     }
-    timer = window.setTimeout(() => void load(), busy ? BUSY_MS : IDLE_MS);
+    cancelNext = after(busy ? BUSY_MS : IDLE_MS, () => void load());
   };
 
   const activity = engineActivity((event) => {
     if (event !== undefined) onTold(event);
-    nudge ??= window.setTimeout(() => {
+    nudge ??= after(NUDGE_MS, () => {
       nudge = undefined;
       void load();
-    }, NUDGE_MS);
+    });
   });
 
   void load();
@@ -109,8 +110,8 @@ export function watchNotchWork({
     refresh: () => void load(),
     stop: () => {
       stopped = true;
-      window.clearTimeout(timer);
-      window.clearTimeout(nudge);
+      cancelNext?.();
+      nudge?.();
       activity.stop();
     }
   };

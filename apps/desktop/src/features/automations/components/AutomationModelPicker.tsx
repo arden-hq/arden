@@ -22,7 +22,7 @@ export function AutomationModelPicker({
   chatModel?: string | null | undefined;
   changed?: boolean | undefined;
   onChange: (model: string | null) => void;
-}) {
+}): React.JSX.Element {
   const catalog = serverModelsRemote.useValue();
   const config = serverConfigRemote.useValue();
   const { busy: pendingEffort, run } = useMutationState();

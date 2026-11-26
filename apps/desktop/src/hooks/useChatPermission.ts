@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import type { SessionPermission } from "@arden-hq/protocol/permissions";
 import { DEFAULT_APPROVAL_MODE } from "@arden-hq/protocol/permissions";
 import type { ChatApprovalMode } from "@arden-hq/protocol/chat";
@@ -10,6 +11,7 @@ import {
 } from "@/api/permissions";
 import { useStore } from "@/stores";
 import { reportActionFailure } from "@/lib/format/actionFailure";
+import { useSubscription } from "@/lib/react/useSubscription";
 
 type PermissionState =
   | { kind: "loading" }
@@ -31,7 +33,7 @@ export function useChatPermission(sessionId: string | null): {
 } {
   const connected = useStore((state) => state.connected);
   const [permissionRevision, setPermissionRevision] = useState(0);
-  useEffect(
+  useSubscription(
     () => onPermissionsChanged(() => setPermissionRevision((revision) => revision + 1)),
     []
   );
@@ -40,22 +42,22 @@ export function useChatPermission(sessionId: string | null): {
   const state = held?.request === request ? held.state : LOADING;
   const setState = (next: PermissionState) => setHeld({ request, state: next });
   const generation = useRef(0);
-  useEffect(() => {
-    const current = ++generation.current;
-    if (sessionId === null) return;
-    void getSessionPermission(sessionId).then(
-      (permission) => {
-        if (generation.current !== current) return;
-        setHeld({ request, state: { kind: "ready", permission } });
-      },
-      () => {
-        if (generation.current === current) setHeld({ request, state: { kind: "error" } });
-      }
-    );
-    return () => {
-      generation.current += 1;
-    };
-  }, [sessionId, connected, permissionRevision, request]);
+  useAsyncWork(
+    (signal) => {
+      const current = ++generation.current;
+      if (sessionId === null) return;
+      const settled = () => !signal.aborted && generation.current === current;
+      return getSessionPermission(sessionId).then(
+        (permission) => {
+          if (settled()) setHeld({ request, state: { kind: "ready", permission } });
+        },
+        () => {
+          if (settled()) setHeld({ request, state: { kind: "error" } });
+        }
+      );
+    },
+    [sessionId, connected, permissionRevision, request]
+  );
 
   const permission = "permission" in state ? state.permission : undefined;
   const savedMode =

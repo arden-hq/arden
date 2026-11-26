@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useMirror } from "@/lib/react/useMirror";
 import { useStore } from "@/stores";
 import { approveChordHintShown } from "@/domain/approval/approveChordHint";
 
@@ -6,13 +7,17 @@ export function useApproveChordHint(wanted: boolean): boolean {
   const hint = useStore((s) => s.prefs.approveChordHint);
   const [now] = useState(() => Date.now());
   const shown = wanted && approveChordHintShown(hint, now);
-  useEffect(() => {
-    if (shown && hint.firstShownAt === null) {
-      useStore
-        .getState()
-        .setPref("approveChordHint", { ...hint, firstShownAt: new Date().toISOString() });
-    }
-  }, [shown, hint]);
+  useMirror(
+    shown,
+    (visible) => {
+      if (visible && hint.firstShownAt === null) {
+        useStore
+          .getState()
+          .setPref("approveChordHint", { ...hint, firstShownAt: new Date().toISOString() });
+      }
+    },
+    { restartOn: [hint] }
+  );
   return shown;
 }
 

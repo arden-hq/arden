@@ -17,6 +17,8 @@ function tightestWindow(plan: PlanLimits | undefined, now: number): PlanWindow |
     );
 }
 
+export const CHAT_LIMIT_CLEAR = "clear" as const;
+
 export type ChatLimitState =
   | { readonly kind: "clear" }
   | { readonly kind: "low"; readonly window: PlanWindow }

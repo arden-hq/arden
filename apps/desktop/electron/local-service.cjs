@@ -26,7 +26,7 @@ function serviceResources({ packaged, resourcesPath, appRoot }) {
  *   rendererOrigin: string | null,
  *   resources: { modulePath: string },
  *   lifecycle: ReturnType<typeof import("./service-lifecycle.cjs").createServiceLifecycle>,
- *   onStateChange: (state: Readonly<import("./server-supervisor.cjs").ServerState>) => void,
+ *   onStateChange: (state: Readonly<import("./server-supervisor-config.cjs").ServerState>) => void,
  *   onProviderChange: () => void,
  *   onKeepAwake?: (hold: boolean) => void,
  *   onLoginPath?: (path: string) => void,
@@ -103,11 +103,11 @@ function createLocalService({
    *   codexAuth: ReturnType<typeof import("./codex-auth.cjs").createCodexAuth>,
    *   credentialVault: unknown,
    *   googleOAuthClient: unknown,
-   *   browserBroker: (request: import("./server-supervisor.cjs").BrowserBrokerRequest) => unknown,
+   *   browserBroker: (request: import("./server-supervisor-config.cjs").BrowserBrokerRequest) => unknown,
    * }} options
    */
   function start({ dataRootPath, codexAuth, credentialVault, googleOAuthClient, browserBroker }) {
-    /** @param {import("./server-supervisor.cjs").CredentialBrokerRequest} credentialRequest */
+    /** @param {import("./server-supervisor-config.cjs").CredentialBrokerRequest} credentialRequest */
     const credentialBroker = async (credentialRequest) => {
       try {
         return (await codexAuth.getCredential(credentialRequest)) ?? null;

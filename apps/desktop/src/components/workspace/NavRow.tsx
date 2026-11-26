@@ -18,7 +18,7 @@ export function NavRow({
   active?: boolean;
   trailing?: React.ReactNode;
   onMenu?: (position: ContextMenuPosition) => void;
-}) {
+}): React.JSX.Element {
   return (
     <RailRow
       kind="nav"

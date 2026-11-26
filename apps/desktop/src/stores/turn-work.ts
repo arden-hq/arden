@@ -1,18 +1,37 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import type { HistoryPage } from "@/api/chat";
-import type { State, TurnWorkRequestState, TurnWorkState, UiMessage } from "@/stores/types";
+import type { State } from "@/stores/types";
+import type {
+  TurnMeta,
+  TurnWorkRequestState,
+  TurnWorkState,
+  UiMessage
+} from "@/stores/message-types";
+import { sameAuthority, UNKNOWN_AUTHORITY, type WorkAuthority } from "@/stores/work-authority";
 
-export function selectTurnWork(state: State, turnId: string) {
-  const authorityBefore = state.messages.get(turnId)?.turn?.workBefore;
+export type SelectTurnWorkResult = {
+  authorityBefore: WorkAuthority;
+  page: TurnWorkState | null;
+  request: TurnWorkRequestState | null;
+};
+
+export function unknownWork(turn: TurnMeta): TurnMeta {
+  return { ...turn, hasWork: true, workBefore: UNKNOWN_AUTHORITY };
+}
+
+export function selectTurnWork(state: State, turnId: string): SelectTurnWorkResult {
+  const authorityBefore = state.messages.get(turnId)?.turn?.workBefore ?? UNKNOWN_AUTHORITY;
   const held = state.turnWork.get(turnId);
   const pending = state.turnWorkRequests.get(turnId);
-  const page = held?.authorityBefore === authorityBefore ? held : undefined;
+  const page =
+    held !== undefined && sameAuthority(held.authorityBefore, authorityBefore) ? held : null;
   const request =
-    pending?.authorityBefore === authorityBefore &&
+    pending !== undefined &&
+    sameAuthority(pending.authorityBefore, authorityBefore) &&
     pending?.sessionId === state.currentSessionId &&
     pending?.visit === state.sessionView.historyVisit
       ? pending
-      : undefined;
+      : null;
   return { authorityBefore, page, request };
 }
 
@@ -23,7 +42,7 @@ export function carryTurnWork(
   const kept = new Map<string, TurnWorkState>();
   for (const [turnId, work] of held.turnWork) {
     const turn = messages.get(turnId)?.turn;
-    if (turn === undefined || turn.workBefore !== work.authorityBefore) continue;
+    if (turn == null || !sameAuthority(turn.workBefore, work.authorityBefore)) continue;
     const rows = work.ids.map((id) => messages.get(id) ?? held.messages.get(id));
     if (rows.some((row) => row === undefined)) continue;
     for (const row of rows)
@@ -41,16 +60,16 @@ export function carryTurnWorkRequests(
   for (const [turnId, request] of requests) {
     if (request.phase !== "loading") continue;
     const turn = messages.get(turnId)?.turn;
-    if (turn === undefined || turn.workBefore !== request.authorityBefore) continue;
+    if (turn == null || !sameAuthority(turn.workBefore, request.authorityBefore)) continue;
     kept.set(turnId, request);
   }
   return kept.size === requests.size ? requests : kept;
 }
 
 export function appendTurnWorkPage(
-  previous: TurnWorkState | undefined,
+  previous: TurnWorkState | null,
   loaded: { readonly items: readonly UiMessage[]; readonly page: HistoryPage },
-  authorityBefore: string | null | undefined
+  authorityBefore: WorkAuthority
 ): { work: TurnWorkState; evictedIds: string[] } {
   const ids = loaded.items.flatMap((item) =>
     item.role === UI_ROLE.activity || item.role === UI_ROLE.reasoning ? [item.id] : []

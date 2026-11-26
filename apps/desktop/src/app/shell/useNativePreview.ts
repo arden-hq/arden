@@ -1,12 +1,16 @@
 import { useMemo } from "react";
 import { useBrowserState } from "@/hooks/useBrowserState";
-import { useComputerControl } from "@/hooks/useComputerControl";
+import { useComputerControl, type ComputerControlState } from "@/hooks/useComputerControl";
 import { useRunEngaged, useTrackRunEngagement } from "@/hooks/useRunEngagement";
 import { useStore } from "@/stores";
 
 const WINDOW = "window";
 
-export function useNativePreview() {
+export function useNativePreview(): {
+  control: ComputerControlState;
+  active: boolean;
+  sessionId: string | null;
+} {
   const control = useComputerControl();
   const browserState = useBrowserState();
   const currentSessionId = useStore((s) => s.currentSessionId);

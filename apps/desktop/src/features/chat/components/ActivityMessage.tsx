@@ -1,4 +1,4 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import { useStore } from "@/stores";
 import { memo } from "react";
 import { useRoleMessage } from "@/features/chat/lib/messageShared";

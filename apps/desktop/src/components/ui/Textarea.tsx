@@ -20,7 +20,7 @@ export function Textarea({
   className,
   "aria-describedby": describedBy,
   ...rest
-}: TextareaProps) {
+}: TextareaProps): React.JSX.Element {
   return (
     <FieldGroup
       kind="textarea"

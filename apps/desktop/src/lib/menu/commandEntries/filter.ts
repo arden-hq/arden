@@ -1,4 +1,4 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import { SECTION_ORDER, type CommandEntry } from "@/lib/menu/commandEntries/types";
 
 export function lastAssistantId(

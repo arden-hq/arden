@@ -1,12 +1,12 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import { useDenseArray } from "@/lib/react/useDenseArray";
-import { memo, useEffect, useMemo, useRef } from "react";
+import { memo, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { loadTurnWork, retryTurnWork } from "@/actions/turnWork";
 import { isConversationItem } from "@/domain/activity/trace";
 import { useStore } from "@/stores";
 import { activityOf } from "@/stores/activity-item";
-import type { ActivityMessage } from "@/stores/types";
+import type { ActivityMessage } from "@/stores/message-types";
 import { createKeyedSelector } from "@/lib/data/keyedSelector";
 import { compareProjectedItems } from "@/stores/history-response";
 import { recordRender } from "@/lib/dom/devRenderCounts";
@@ -23,16 +23,9 @@ import { TurnQuestions } from "@/features/chat/components/ChatQuestions";
 import { useContinuedTargets } from "@/features/chat/components/chatQuestionHooks";
 import { repeatedDoors } from "@/domain/chat/sentDoors";
 import { hasVisibleTurnWork } from "@/domain/chat/turnWorkVisibility";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 
 const NO_IDS: readonly string[] = [];
-
-function useRecordUpdates(name: string): void {
-  const mounted = useRef(false);
-  useEffect(() => {
-    if (mounted.current) recordRender(name);
-    mounted.current = true;
-  });
-}
 
 export const TurnGroup = memo(function TurnGroup({
   turnId,
@@ -43,7 +36,7 @@ export const TurnGroup = memo(function TurnGroup({
   userId: string | null;
   childIds: string[];
 }) {
-  useRecordUpdates(`TurnGroup:${turnId}`);
+  recordRender(`TurnGroup:${turnId}`);
   const turn = useStore((state) => state.messages.get(turnId)?.turn);
   const ownerRole = useStore((state) => state.messages.get(turnId)?.role);
   const isDone = useStore((state) => !(state.running && state.currentTurnId === turnId));
@@ -56,7 +49,7 @@ export const TurnGroup = memo(function TurnGroup({
   const hydratedWorkIds = hydratedPage?.ids ?? NO_IDS;
   const workLoading = activeRequest?.phase === "loading";
   const workError = activeRequest?.phase === "failed" ? activeRequest.error : null;
-  const workLoaded = hydratedPage !== undefined || authorityBefore !== undefined;
+  const workLoaded = hydratedPage !== null || authorityBefore.known;
 
   const candidateIds = useMemo(
     () => Array.from(new Set([...childIds, ...hydratedWorkIds])),
@@ -68,8 +61,8 @@ export const TurnGroup = memo(function TurnGroup({
         const message = state.messages.get(id);
         return [
           message?.role === UI_ROLE.reasoning,
-          message?.sourceIndex,
-          message?.sourcePartIndex
+          message?.sourceIndex ?? null,
+          message?.sourcePartIndex ?? null
         ];
       })
     )
@@ -103,7 +96,7 @@ export const TurnGroup = memo(function TurnGroup({
       })
     )
   );
-  const hasVisibleWork = hasVisibleTurnWork({ turn });
+  const hasVisibleWork = hasVisibleTurnWork({ turn: turn ?? null });
   const fallbackWorkPhaseKey =
     !hasProjectedWork && hasVisibleWork ? (phases[0]?.key ?? turnId) : null;
   const pagingOwnerKey =
@@ -132,7 +125,7 @@ export const TurnGroup = memo(function TurnGroup({
     !workLoading &&
     workError === null &&
     sessionId !== null;
-  useEffect(() => {
+  useAsyncWork(() => {
     if (needsRowsForPhases) void loadTurnWork(turnId);
   }, [needsRowsForPhases, turnId]);
   const [ownerPaging, otherPaging] = useMemo(() => {
@@ -180,7 +173,7 @@ export const TurnGroup = memo(function TurnGroup({
 function orderedTurnItemIds(
   candidateIds: readonly string[],
   hydratedWorkIds: readonly string[],
-  itemKeys: readonly (boolean | number | undefined)[]
+  itemKeys: readonly (boolean | number | null)[]
 ): string[] {
   const hydrated = new Set(hydratedWorkIds);
   const entries = candidateIds.flatMap((id, index) => {
@@ -189,8 +182,8 @@ function orderedTurnItemIds(
     return [
       {
         id,
-        sourceIndex: itemKeys[index * 3 + 1] as number | undefined,
-        sourcePartIndex: itemKeys[index * 3 + 2] as number | undefined
+        sourceIndex: itemKeys[index * 3 + 1] as number | null,
+        sourcePartIndex: itemKeys[index * 3 + 2] as number | null
       }
     ];
   });
@@ -214,7 +207,7 @@ function turnCardsOf(
   );
   const repeated = repeatedDoors(
     items.flatMap(({ item }) =>
-      item.chatSent === undefined ? [] : [{ id: item.id, sessionRef: item.chatSent.sessionRef }]
+      item.chatSent === null ? [] : [{ id: item.id, sessionRef: item.chatSent.sessionRef }]
     ),
     continuedIn
   );

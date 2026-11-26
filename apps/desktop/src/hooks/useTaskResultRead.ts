@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useElementBinding, useIntersectionObserver } from "@/lib/react/observeLayout";
 import type { SpaceTaskResult } from "@arden-hq/protocol/spaces/work";
 import { readTaskResult, useTaskStore } from "@/stores/tasks";
 import { useHasAnyOverlay } from "@/lib/dom/overlayStack";
@@ -23,38 +25,53 @@ export function useTaskResultRead({
   const itemId = result?.item_id;
   const resultKey = result?.result_key;
   const unseen = result?.unseen;
-  useEffect(() => {
-    const node = ref.current;
-    if (!node || !result || !unseen || obscured || typeof IntersectionObserver === "undefined")
+  const watching = result !== undefined && unseen === true && !obscured;
+  const session = useRef<object | null>(null);
+  const visible = useRef(false);
+  const attempted = useRef(false);
+  const acknowledge = () => {
+    const current = session.current;
+    if (
+      current === null ||
+      result === undefined ||
+      !visible.current ||
+      document.hidden ||
+      !document.hasFocus() ||
+      attempted.current
+    )
       return;
-    let current = true;
-    let visible = false;
-    let attempted = false;
-    const acknowledge = () => {
-      if (!current || !visible || document.hidden || !document.hasFocus() || attempted) return;
-      attempted = true;
-      void readTaskResult(result).catch(() => {
-        if (current) setErrorKey(result.result_key);
-      });
-    };
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        visible = Boolean(entry?.isIntersecting && entry.intersectionRatio > 0);
-        acknowledge();
-      },
-      { threshold: 0, rootMargin: "-16px 0px" }
-    );
-    observer.observe(node);
-    window.addEventListener("focus", acknowledge);
-    document.addEventListener("visibilitychange", acknowledge);
-    return () => {
-      current = false;
-      observer.disconnect();
-      window.removeEventListener("focus", acknowledge);
-      document.removeEventListener("visibilitychange", acknowledge);
-    };
-    // oxlint-disable-next-line react-hooks-js/exhaustive-deps -- the result text does not control acknowledgment: identity and unseen state do
-  }, [itemId, resultKey, unseen, attempt, obscured]);
+    attempted.current = true;
+    void readTaskResult(result).catch(() => {
+      if (session.current === current) setErrorKey(result.result_key);
+    });
+  };
+  const deps = [itemId, resultKey, unseen, attempt, obscured];
+  useElementBinding(
+    ref,
+    (elements) => {
+      if (elements.length === 0) return;
+      session.current = {};
+      visible.current = false;
+      attempted.current = false;
+      return () => {
+        session.current = null;
+      };
+    },
+    deps,
+    { enabled: watching }
+  );
+  useIntersectionObserver(
+    ref,
+    ([entry]) => {
+      visible.current = Boolean(entry?.isIntersecting && entry.intersectionRatio > 0);
+      acknowledge();
+    },
+    () => ({ threshold: 0, rootMargin: "-16px 0px" }),
+    deps,
+    { enabled: watching }
+  );
+  useEventListener(window, "focus", acknowledge, { enabled: watching });
+  useEventListener(document, "visibilitychange", acknowledge, { enabled: watching });
   return {
     ref,
     failed: unseen === true && errorKey === resultKey,

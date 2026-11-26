@@ -64,7 +64,7 @@ export function MemoryNote({
   wikiHandlers: WikiLinkHandlers;
   onFrontmatterChange?: ((next: Frontmatter) => void) | undefined;
   onRetry: () => void;
-}) {
+}): React.JSX.Element {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const listSlot = useLoadingSlot(!summary && listLoading);
   const noteSlot = useLoadingSlot(

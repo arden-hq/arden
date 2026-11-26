@@ -1,12 +1,14 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary";
-import { UI_ROLE } from "@/stores/types";
+import { todoRow } from "@/stores/ui-message";
 import type { ServerEvent } from "@arden-hq/protocol";
-import type { GmailSendReceipt, HistoryMessage, HistoryToolCall } from "@arden-hq/protocol/chat";
+import type { HistoryMessage, HistoryToolCall } from "@arden-hq/protocol/chat";
 import { normalizeSourceRefs, sourceRefsFromToolResultData } from "@/stores/sourceRefs";
-import { decodeToolResultExtensions, type ToolResultEvent } from "@/stores/tool-result-extensions";
+import { decodeToolResultExtensions } from "@/stores/tool-result-extensions";
+import type { ToolResultEvent } from "@/stores/tool-result-event";
 import { semanticKindOf } from "@/stores/activity-item";
 import { normalizeTodoItems } from "@/stores/transcript-projection-helpers";
-import type { ActivityItemPatch, TodoMessage } from "@/stores/types";
+import type { ActivityItemPatch } from "@/stores/activity-types";
+import type { TodoMessage } from "@/stores/message-types";
 import { isRecord } from "@arden-hq/std/json";
 
 type ProjectableEvent = Extract<
@@ -36,19 +38,20 @@ export function applyTranscriptUiEvent(
       );
       return;
     case "todo_updated":
-      target.upsertTodo({
-        id:
-          typeof event.tool_call_id === "string" && event.tool_call_id.length > 0
-            ? `todo:${event.tool_call_id}`
-            : `todo-${event.run_id}`,
-        role: UI_ROLE.todo,
-        content: "",
-        todo: {
-          items: normalizeTodoItems(event.items),
-          explanation: event.explanation ?? null
-        },
-        suppressEntryMotion: event.replay === true
-      });
+      target.upsertTodo(
+        todoRow({
+          id:
+            typeof event.tool_call_id === "string" && event.tool_call_id.length > 0
+              ? `todo:${event.tool_call_id}`
+              : `todo-${event.run_id}`,
+          content: "",
+          todo: {
+            items: normalizeTodoItems(event.items),
+            explanation: event.explanation ?? null
+          },
+          suppressEntryMotion: event.replay === true
+        })
+      );
       return;
   }
 }
@@ -63,10 +66,10 @@ export function toolResultPatchFrom(event: ToolResultEvent): ActivityItemPatch {
     // `result` falls back to the short line, so only `preview` tells a short line from full text.
     ...(event.preview === undefined || event.preview === "" ? {} : { preview: event.preview }),
     status: "executed",
-    liveOutput: undefined,
-    liveOutputTruncated: undefined
+    liveOutput: null,
+    liveOutputTruncated: null
   };
-  const sourceRefs = normalizeSourceRefs(event.source_refs, event.tool_call_id);
+  const sourceRefs = normalizeSourceRefs(event.source_refs);
   if (sourceRefs.length > 0) patch.sourceRefs = sourceRefs;
   const semanticKind = semanticKindOf(event.kind, event.name);
   if (semanticKind) patch.semanticKind = semanticKind;
@@ -88,37 +91,42 @@ export function toolResultPatchFrom(event: ToolResultEvent): ActivityItemPatch {
   return patch;
 }
 
-export function historyToolResultEvent(source: {
+type HistoryToolRow = Extract<HistoryMessage, { role: typeof ROLE.tool }>;
+
+export function historyToolResultEvent({
+  toolCallId,
+  name,
+  call,
+  row
+}: {
   readonly toolCallId: string;
   readonly name: string;
-  readonly execution?: "runtime" | "provider" | undefined;
-  readonly content: string | undefined;
-  readonly data: unknown;
-  readonly isError: boolean | undefined;
-  readonly retryable: boolean | null | undefined;
-  readonly outcome: ToolResultEvent["outcome"] | undefined;
-  readonly gmailSendReceipt?: GmailSendReceipt | undefined;
-  readonly durationMs?: number | undefined;
-  readonly kind?: string | undefined;
-  readonly displayName?: string | undefined;
-}): ToolResultEvent {
+  readonly call: HistoryToolCall | null;
+  readonly row: HistoryToolRow | null;
+}): ToolResultEvent | undefined {
+  const content = call?.result ?? row?.content;
+  const data = row?.data ?? call?.data;
+  if (content === undefined && data === undefined) return undefined;
+  const isError = row?.is_error ?? call?.is_error;
+  const retryable = row?.retryable === undefined ? call?.retryable : row.retryable;
+  const outcome = row?.outcome ?? call?.outcome;
   return {
     type: "TOOL_CALL_RESULT",
-    tool_call_id: source.toolCallId,
-    name: source.name,
-    ...(source.execution === undefined ? {} : { execution: source.execution }),
-    ...(source.content === undefined ? {} : { content: source.content }),
-    ...(isRecord(source.data) ? { data: source.data } : {}),
-    source_refs: sourceRefsFromToolResultData(source.data, source.toolCallId),
-    ...(source.isError === undefined ? {} : { is_error: source.isError }),
-    ...(source.retryable === undefined ? {} : { retryable: source.retryable }),
-    ...(source.outcome === undefined ? {} : { outcome: source.outcome }),
-    ...(source.gmailSendReceipt === undefined
+    tool_call_id: toolCallId,
+    name,
+    ...(call === null ? {} : { execution: call.execution ?? "runtime" }),
+    ...(content === undefined ? {} : { content }),
+    ...(isRecord(data) ? { data } : {}),
+    source_refs: sourceRefsFromToolResultData(data),
+    ...(isError === undefined ? {} : { is_error: isError }),
+    ...(retryable === undefined ? {} : { retryable }),
+    ...(outcome === undefined ? {} : { outcome }),
+    ...(call?.gmail_send_receipt === undefined
       ? {}
-      : { gmail_send_receipt: source.gmailSendReceipt }),
-    ...(source.durationMs === undefined ? {} : { duration_ms: source.durationMs }),
-    ...(source.kind === undefined ? {} : { kind: source.kind }),
-    ...(source.displayName === undefined ? {} : { display_name: source.displayName })
+      : { gmail_send_receipt: call.gmail_send_receipt }),
+    ...(call?.duration_ms === undefined ? {} : { duration_ms: call.duration_ms }),
+    ...(call?.kind === undefined ? {} : { kind: call.kind }),
+    ...(call?.display_name === undefined ? {} : { display_name: call.display_name })
   };
 }
 
@@ -127,24 +135,12 @@ export function historyCallResultEvent({
   result
 }: {
   readonly call: HistoryToolCall;
-  readonly result: Extract<HistoryMessage, { role: typeof ROLE.tool }> | undefined;
+  readonly result: HistoryToolRow | null;
 }): ToolResultEvent | undefined {
-  const row = call.execution === "provider" ? undefined : result;
-  const content = call.result ?? row?.content;
-  const data = row?.data ?? call.data;
-  if (content === undefined && data === undefined) return undefined;
   return historyToolResultEvent({
     toolCallId: call.id,
     name: call.name,
-    execution: call.execution ?? "runtime",
-    content,
-    data,
-    isError: row?.is_error ?? call.is_error,
-    retryable: row?.retryable === undefined ? call.retryable : row.retryable,
-    outcome: row?.outcome ?? call.outcome,
-    gmailSendReceipt: call.gmail_send_receipt,
-    durationMs: call.duration_ms,
-    kind: call.kind,
-    displayName: call.display_name
+    call,
+    row: call.execution === "provider" ? null : result
   });
 }

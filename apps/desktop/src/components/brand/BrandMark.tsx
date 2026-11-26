@@ -11,7 +11,7 @@ export function BrandMark({
   label: string;
   size?: number;
   className?: string;
-}) {
+}): React.JSX.Element {
   if (!isBrandSlug(slug)) {
     return (
       <span

@@ -46,7 +46,9 @@ const UPDATE_ICON = {
   alert: AlertCircle
 } as const satisfies Record<UpdateStatus["row"]["icon"], unknown>;
 
-export function AppMenu({ compact = false }: { readonly compact?: boolean } = {}) {
+export function AppMenu({
+  compact = false
+}: { readonly compact?: boolean } = {}): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const [changelog, setChangelog] = useState(false);
   if (!open && changelog) setChangelog(false);

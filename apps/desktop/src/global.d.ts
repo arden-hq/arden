@@ -287,8 +287,13 @@ interface ArdenDesktopSignatures {
     onCancel: (callback: () => void) => () => void;
   };
   notifications: {
-    show: (notification: { id: string; title: string; body: string }) => Promise<boolean>;
-    onOpen: (callback: (id: unknown) => void) => () => void;
+    show: (notification: {
+      id: string;
+      title: string;
+      body: string;
+      approval: { session_id: string; run_id: string; tool_call_id: string } | null;
+    }) => Promise<boolean>;
+    onOpen: (callback: (opened: unknown) => void) => () => void;
   };
   dock: {
     setChats: (chats: {

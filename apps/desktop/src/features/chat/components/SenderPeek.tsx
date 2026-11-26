@@ -19,7 +19,7 @@ export function SenderPeek({
   sender: SenderRowModel;
   open: boolean;
   onClose: () => void;
-}) {
+}): React.JSX.Element {
   const namedTitle = sender.name ? `${sender.label}, ${sender.name}` : sender.label;
   const title =
     sender.kind === "agent" && sender.isReport ? `Report from ${sender.name}` : namedTitle;

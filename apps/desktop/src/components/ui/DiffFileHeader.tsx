@@ -6,7 +6,13 @@ import { MOTION } from "@/lib/motion/tokens";
 import { splitFilePath } from "@/lib/navigation/fileLocation";
 import { ICON } from "@/lib/theme/icons";
 
-export function DiffFileHeader({ path, from }: { path: string; from?: string | undefined }) {
+export function DiffFileHeader({
+  path,
+  from
+}: {
+  path: string;
+  from?: string | undefined;
+}): React.JSX.Element {
   const { directory: dir, name } = splitFilePath(path);
   const [copied, flashCopied] = useTimeoutFlag(MOTION.copyFeedback * 1000);
   return (

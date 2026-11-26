@@ -29,7 +29,7 @@ export function ReadingPeek({
   actions?: ReactNode;
   bar?: ReactNode;
   children: ReactNode;
-}) {
+}): React.ReactPortal | null {
   const root =
     typeof document === "undefined" ? null : (document.querySelector("#app") ?? document.body);
   if (!root) return null;

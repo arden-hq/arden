@@ -1,9 +1,11 @@
+import { after } from "@/lib/dom/schedule";
 import { usePreviewPosition, type PreviewPosition } from "@/hooks/usePreviewPosition";
 import { ActivityPreviewGlow, ActivityPreviewShell } from "@/components/ui/ActivityPreviewShell";
 import { ActivityPreviewChip } from "@/components/ui/ActivityPreviewChip";
 import { PREVIEW_CARD, PREVIEW_EXIT_DELAY_MS } from "@/lib/shell/previewCard";
 import { isWindowPresented, subscribeWindowPresentation } from "@/lib/dom/windowPresentation";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useStore } from "@/stores";
 import { selectWorkingSessionIds } from "@/stores/session-sets";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
@@ -26,6 +28,7 @@ import { siteHost } from "@/lib/browser/siteHost";
 import { shrinkImage } from "../lib/shrinkImage";
 import { agentUsesTab } from "@/domain/browser/openPages";
 import { useRunEngaged } from "@/hooks/useRunEngagement";
+import { useThrottledRun } from "@/lib/react/useTimeout";
 
 const { Tabs: TaskTabs, Tab: TaskTab } = createTabs<string>();
 
@@ -50,7 +53,7 @@ export function BrowserBackgroundPreview({
   position: BrowserPreviewPosition | null;
   onPositionChange: (position: BrowserPreviewPosition | null) => void;
   onOpen: (tabRef: string) => void;
-}) {
+}): React.JSX.Element | null {
   const presented = useSyncExternalStore(subscribeWindowPresentation, isWindowPresented);
   const sessions = useStore((state) => state.sessions);
   const workingSessionIds = useStore(selectWorkingSessionIds);
@@ -113,9 +116,8 @@ export function BrowserBackgroundPreview({
       .join("|") || null;
   const agentActive = groups.some((group) => group.lifecycle === "active");
   const activityAt = Math.max(...tabs.map((page) => page.agent_activity_at));
-  useEffect(() => {
+  useAfterLayout(() => {
     if (activityKey === null || activityAt === undefined || dismissedActivity === activityKey) {
-      // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- visibility follows the activity key with its dismissal timer
       setVisible(false);
       return;
     }
@@ -131,8 +133,7 @@ export function BrowserBackgroundPreview({
       return;
     }
     setVisible(true);
-    const timer = window.setTimeout(() => setVisible(false), remaining);
-    return () => window.clearTimeout(timer);
+    return after(remaining, () => setVisible(false));
   }, [activityKey, activityAt, agentActive, dismissedActivity, turnActive, turnBrowserEngaged]);
 
   const showing = target !== undefined && visible;
@@ -151,27 +152,19 @@ export function BrowserBackgroundPreview({
   const [glow, setGlow] = useState<
     { owner: Pick<BrowserTab, "tab_ref" | "session_ref">; image: string } | undefined
   >(undefined);
-  const glowAt = useRef(0);
   const frameSrc = frame?.src;
   const sessionRef = tab?.session_ref ?? null;
-  useEffect(() => {
-    if (!presented || !showing || !tabRef || !frameSrc) return;
-    let stopped = false;
-    const timer = window.setTimeout(
-      () => {
-        glowAt.current = Date.now();
-        void shrinkImage(frameSrc, GLOW_WIDTH).then((image) => {
-          if (!stopped && image !== null)
-            setGlow({ owner: { tab_ref: tabRef, session_ref: sessionRef }, image });
-        });
-      },
-      Math.max(0, GLOW_REFRESH_MS - (Date.now() - glowAt.current))
-    );
-    return () => {
-      stopped = true;
-      window.clearTimeout(timer);
-    };
-  }, [presented, showing, tabRef, sessionRef, frameSrc]);
+  useThrottledRun(
+    (signal) => {
+      if (!tabRef || !frameSrc) return;
+      void shrinkImage(frameSrc, GLOW_WIDTH).then((image) => {
+        if (!signal.aborted && image !== null)
+          setGlow({ owner: { tab_ref: tabRef, session_ref: sessionRef }, image });
+      });
+    },
+    presented && showing && tabRef && frameSrc ? GLOW_REFRESH_MS : null,
+    [tabRef, sessionRef, frameSrc]
+  );
 
   const open = tab !== undefined && visible && activityKey !== null;
 

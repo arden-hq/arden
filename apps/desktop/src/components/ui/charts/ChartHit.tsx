@@ -25,7 +25,7 @@ export function ChartHit({
   className,
   style,
   children
-}: ChartHitProps) {
+}: ChartHitProps): React.JSX.Element {
   const Tag = as;
   const hot = hover.active?.key === hitKey;
   return (

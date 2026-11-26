@@ -9,6 +9,7 @@ import {
 import type { ApprovalPresentation, ChatApprovalMode } from "@arden-hq/protocol/chat";
 import { type CallArguments } from "@/domain/approval/approvalEdits";
 import { sameJson } from "@arden-hq/std/json";
+import { decodeJsonText } from "@/lib/data/jsonText";
 import { formatDayClock } from "@arden-hq/std/time";
 import { toolDisplay } from "@/domain/tool-display";
 
@@ -98,7 +99,7 @@ export function firstRunWords(at: number, now: number): string {
 }
 
 function triggersJson(triggers: ReadonlyArray<AutomationTriggerInput>): JsonValue {
-  const json: unknown = JSON.parse(JSON.stringify(triggers));
+  const json = decodeJsonText(JSON.stringify(triggers));
   return json as JsonValue;
 }
 

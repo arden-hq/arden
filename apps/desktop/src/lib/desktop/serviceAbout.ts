@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { attempt } from "@arden-hq/std/attempt";
 import { serviceBridge } from "@/lib/desktop/bridge";
+import { useOnMount } from "@/lib/react/useOnMount";
 
 interface ServiceAbout {
   readonly version: string;
@@ -12,7 +13,7 @@ let known: Promise<ServiceAbout> | undefined;
 
 export function useServiceAbout(): ServiceAbout {
   const [about, setAbout] = useState(UNKNOWN);
-  useEffect(() => {
+  useOnMount(() => {
     let live = true;
     if (known === undefined) {
       known = attempt(() => serviceBridge().about()).catch(() => {
@@ -26,6 +27,6 @@ export function useServiceAbout(): ServiceAbout {
     return () => {
       live = false;
     };
-  }, []);
+  });
   return about;
 }

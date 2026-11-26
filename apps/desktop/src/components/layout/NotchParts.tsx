@@ -1,5 +1,4 @@
 import {
-  useLayoutEffect,
   useRef,
   useState,
   type ChangeEventHandler,
@@ -17,7 +16,8 @@ import { StatusMark } from "@/components/ui/StatusMark";
 import { withCssVars } from "@/lib/dom/cssVars";
 import { reduceMotion } from "@/lib/motion/reduceMotion";
 import { ICON } from "@/lib/theme/icons";
-import { NOTCH_TILE } from "./NotchShape";
+import { NOTCH_TILE } from "./notchGeometry";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 
 /** The sizes a place's small mark is drawn at: beside the camera's row of tabs, and in a list row. */
 const HOME_SIZE = { tab: 18, row: 28 } as const;
@@ -212,7 +212,7 @@ export function NotchTalk({ lines }: { readonly lines: readonly NotchLine[] }): 
   const last = lines.at(-1);
   const lastKey = last?.key;
   const mine = last?.kind === "me";
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     const box = scroller.current;
     if (box === null) return;
     if (!mounted.current) {

@@ -28,7 +28,18 @@ const describe = (reason: unknown): string =>
     ? "Memory changed while Arden checked the rename. Try again."
     : userErrorText(reason);
 
-export function useWikiRename(onRenamed: (plan: WikiRenamePlan) => void) {
+export type UseWikiRenameResult = {
+  step: WikiRenameStep | null;
+  pending: boolean;
+  error: string | null;
+  open: (page: { pageId: string; path: string; title: string }) => void;
+  close: () => void;
+  edit: () => void;
+  preview: (ask: WikiRenameAsk) => Promise<void>;
+  confirm: (review: Extract<WikiRenameStep, { kind: "review" }>) => Promise<void>;
+};
+
+export function useWikiRename(onRenamed: (plan: WikiRenamePlan) => void): UseWikiRenameResult {
   const [step, setStep] = useState<WikiRenameStep | null>(null);
   const { busy: pending, error, run, reset } = useMutationState();
 

@@ -17,7 +17,7 @@ export function ChartLegend({
   entries: readonly ChartLegendEntry[];
   shape?: "square" | "line";
   steady?: boolean;
-}) {
+}): React.JSX.Element {
   return (
     <ChartLayout part="legend" steady={steady}>
       {entries.map((entry) => (

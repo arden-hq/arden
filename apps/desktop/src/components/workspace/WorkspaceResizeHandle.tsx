@@ -1,5 +1,7 @@
-import { useCallback, useLayoutEffect, useRef, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useRef, type MouseEvent as ReactMouseEvent } from "react";
 import { useDragWidth, type DragWidthOptions } from "@/hooks/useDragWidth";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 
 function placeHint(handle: HTMLElement, clientY: number): void {
   handle.style.setProperty("--resize-hint-y", `${clientY - handle.getBoundingClientRect().top}px`);
@@ -12,7 +14,7 @@ export function WorkspaceResizeHandle({
 }: DragWidthOptions & {
   label: string;
   className?: string;
-}) {
+}): React.JSX.Element {
   const handleRef = useRef<HTMLDivElement>(null);
   const onWidth = useCallback((width: number) => {
     handleRef.current?.setAttribute("aria-valuenow", String(Math.round(width)));
@@ -21,19 +23,16 @@ export function WorkspaceResizeHandle({
     ...drag,
     onWidth
   });
-  useLayoutEffect(() => {
+  const sync = useCallback(() => {
     const handle = handleRef.current;
-    const sync = () => {
-      if (!handle) return;
-      const { width, min, max } = measure();
-      handle.setAttribute("aria-valuemin", String(min));
-      handle.setAttribute("aria-valuemax", String(max));
-      handle.setAttribute("aria-valuenow", String(Math.round(width)));
-    };
-    sync();
-    handle?.addEventListener("focus", sync);
-    return () => handle?.removeEventListener("focus", sync);
+    if (!handle) return;
+    const { width, min, max } = measure();
+    handle.setAttribute("aria-valuemin", String(min));
+    handle.setAttribute("aria-valuemax", String(max));
+    handle.setAttribute("aria-valuenow", String(Math.round(width)));
   }, [measure]);
+  useAfterLayout(sync, [sync]);
+  useEventListener(handleRef, "focus", sync);
 
   const onHandleMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
     const handle = event.currentTarget;

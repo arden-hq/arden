@@ -9,7 +9,7 @@ const subscribe = (listener: () => void) => {
 };
 const read = () => slot;
 
-export function SidebarPlaceSlot({ label }: { readonly label: string }) {
+export function SidebarPlaceSlot({ label }: { readonly label: string }): React.JSX.Element {
   const attach = useCallback((element: HTMLDivElement | null) => {
     slot = element;
     for (const listener of listeners) listener();
@@ -17,7 +17,11 @@ export function SidebarPlaceSlot({ label }: { readonly label: string }) {
   return <div ref={attach} className="sidebar-place-slot" aria-label={label} role="region" />;
 }
 
-export function SidebarPlacePortal({ children }: { readonly children: ReactNode }) {
+export function SidebarPlacePortal({
+  children
+}: {
+  readonly children: ReactNode;
+}): React.ReactPortal | null {
   const target = useSyncExternalStore(subscribe, read, read);
   return target ? createPortal(children, target) : null;
 }

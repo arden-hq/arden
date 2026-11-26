@@ -1,5 +1,6 @@
+import { useAfterFrames } from "@/lib/react/useFrames";
 import { Kbd } from "@/components/ui/Kbd";
-import { useEffect, useRef, useState, type JSX } from "react";
+import { useRef, useState, type JSX } from "react";
 import { EmptyLine } from "@/components/ui/EmptyLine";
 import { ChevronDown } from "@/components/icons";
 import { Button } from "@/components/ui/Button";
@@ -125,16 +126,13 @@ function InstructionsEditor({
   const textRef = useRef<HTMLTextAreaElement>(null);
   const edited = text !== prompt;
 
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      const field = textRef.current;
-      if (!field) return;
-      field.focus();
-      field.setSelectionRange(0, 0);
-      field.scrollTop = 0;
-    });
-    return () => cancelAnimationFrame(frame);
-  }, []);
+  useAfterFrames(() => {
+    const field = textRef.current;
+    if (!field) return;
+    field.focus();
+    field.setSelectionRange(0, 0);
+    field.scrollTop = 0;
+  }, 1);
 
   const cancel = () => {
     if (edited) {

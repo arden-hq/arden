@@ -39,7 +39,12 @@ function Title({ approval, fallback }: { approval: ApprovalState; fallback: stri
 }
 
 /** "Use your Todoist key?": where Arden sends it, the agent's reason, Allow once / Always allow / Deny. */
-export function KeyUseCard({ approval, vaultKey, live, onDismissWith }: CardProps) {
+export function KeyUseCard({
+  approval,
+  vaultKey,
+  live,
+  onDismissWith
+}: CardProps): React.JSX.Element {
   return (
     <div className="site-secret-card">
       <Title approval={approval} fallback={`Use your ${vaultKey.name} key?`} />
@@ -79,7 +84,12 @@ export function KeyUseCard({ approval, vaultKey, live, onDismissWith }: CardProp
  * Arden saves it from the renderer's own bridge; the agent learns only that it was saved, and
  * the run may use it (the engine allows it for this run only, never as a standing rule).
  */
-export function KeyAskCard({ approval, vaultKey, live, onDismissWith }: CardProps) {
+export function KeyAskCard({
+  approval,
+  vaultKey,
+  live,
+  onDismissWith
+}: CardProps): React.JSX.Element {
   const [value, setValue] = useState("");
   const [sendTo, setSendTo] = useState(() => addressesShown(vaultKey.addresses));
   const [taken, setTaken] = useState(false);

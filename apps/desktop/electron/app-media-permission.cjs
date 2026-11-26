@@ -20,4 +20,25 @@ function allowsAppMicrophone({
   return mediaTypes.every((type) => type === "audio") && isAppDocument(requestingUrl);
 }
 
-module.exports = { allowsAppMicrophone };
+/**
+ * @param {{
+ *   session: import("electron").Session,
+ *   getMainWindow: () => import("electron").BrowserWindow | null,
+ *   isAppDocument: (url: string) => boolean
+ * }} options
+ */
+function installMicrophonePermission({ session, getMainWindow, isAppDocument }) {
+  session.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    callback(
+      allowsAppMicrophone({
+        permission,
+        mediaTypes: "mediaTypes" in details ? details.mediaTypes : undefined,
+        requestingUrl: details.requestingUrl ?? "",
+        fromMainWindow: webContents === getMainWindow()?.webContents,
+        isAppDocument
+      })
+    );
+  });
+}
+
+module.exports = { installMicrophonePermission };

@@ -8,11 +8,11 @@ import {
   isSidebarDock,
   type ImageSite,
   type DictationEngine,
-  type NotificationLevel,
   type OnboardingStep,
   type Prefs,
   type SidebarDock
-} from "@/stores/types";
+} from "@/stores/pref-types";
+import { type NotificationLevel } from "@/stores/pref-types";
 import { DEFAULT_ACCENT } from "@/lib/theme/palettes";
 import type { StoreApi } from "zustand";
 import { isRecord } from "@arden-hq/std/json";

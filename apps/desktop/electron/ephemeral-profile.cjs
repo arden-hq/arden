@@ -2,7 +2,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 /** The folder name `scripts/dev.mjs --ephemeral` gives a throwaway profile under the temp folder. */
+const EPHEMERAL_FLAG = "1";
 const EPHEMERAL_PREFIX = "arden-ephemeral-dev-";
+
+/** @param {Record<string, string | undefined>} env */
+function ephemeralRequested(env) {
+  return env.ARDEN_EPHEMERAL === EPHEMERAL_FLAG;
+}
 
 /**
  * `bun run dev --ephemeral` (scripts/dev.mjs) hands a throwaway userData so a run inherits no
@@ -14,7 +20,7 @@ const EPHEMERAL_PREFIX = "arden-ephemeral-dev-";
  */
 function applyEphemeralProfile(app, env) {
   const userData =
-    !app.isPackaged && env.ARDEN_EPHEMERAL === "1" ? env.ARDEN_DESKTOP_USER_DATA : undefined;
+    !app.isPackaged && ephemeralRequested(env) ? env.ARDEN_DESKTOP_USER_DATA : undefined;
   if (!userData) return undefined;
   app.setPath("userData", userData);
   return userData;
@@ -53,4 +59,4 @@ function onThrowawayProfile(app, applied) {
   return !app.isPackaged && isThrowawayProfile(applied, app.getPath("temp"));
 }
 
-module.exports = { applyEphemeralProfile, onThrowawayProfile };
+module.exports = { applyEphemeralProfile, ephemeralRequested, onThrowawayProfile };

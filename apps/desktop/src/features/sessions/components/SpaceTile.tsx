@@ -21,7 +21,7 @@ export function SpaceTile({
   readonly markSize?: number;
   /** Mark a Space that waits on you or has something unread, where no row says it. */
   readonly dot?: boolean;
-} & Omit<ButtonProps, "children" | "size" | "iconOnly" | "onClick">) {
+} & Omit<ButtonProps, "children" | "size" | "iconOnly" | "onClick">): React.JSX.Element {
   const { space, ask, state, active, unread } = item;
   const blocked = state === "blocked";
   const said = [space.title, ask, dot && unread ? "unread" : undefined].filter(Boolean);

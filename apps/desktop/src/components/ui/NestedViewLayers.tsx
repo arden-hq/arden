@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useReducedMotionConfig } from "motion/react";
 import "@/components/ui/nested-views.css";
 import "@/components/layout/navigation.css";
+import { useResizeObserver } from "@/lib/react/observeLayout";
 
 export interface NestedLayer {
   readonly id: string;
@@ -16,21 +17,21 @@ export function NestedViewLayers({
 }: {
   activeId: string;
   layers: readonly NestedLayer[];
-}) {
+}): React.JSX.Element {
   const [size, setSize] = useState<{ width: number; height: number }>();
   const liveRef = useRef<HTMLDivElement>(null);
   const [initialId] = useState(activeId);
   const reducedMotion = useReducedMotionConfig();
 
-  useLayoutEffect(() => {
-    const node = liveRef.current;
-    if (!node) return;
-    const measure = () => setSize({ width: node.offsetWidth, height: node.offsetHeight });
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [activeId]);
+  useResizeObserver(
+    liveRef,
+    () => {
+      const node = liveRef.current;
+      if (node) setSize({ width: node.offsetWidth, height: node.offsetHeight });
+    },
+    [activeId],
+    { beforePaint: true, immediate: true }
+  );
 
   return (
     <div

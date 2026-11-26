@@ -39,7 +39,7 @@ export function SpacePeek({
   name: string;
   open: boolean;
   onClose: () => void;
-}) {
+}): React.JSX.Element {
   useSessionPageOnOpen(`space:${spaceKey}`, open);
   const detail = useStore((s) => s.spaces.detailByKey[spaceKey]);
   const failed = useStore((s) => (s.spaces.detailPhaseByKey[spaceKey] ?? "idle") === "error");

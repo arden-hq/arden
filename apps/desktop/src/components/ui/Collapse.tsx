@@ -1,4 +1,5 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 import { motion, useReducedMotionConfig, type Transition } from "motion/react";
 import clsx from "clsx";
 import { PopPresence } from "@/components/ui/PopPresence";
@@ -31,7 +32,7 @@ export function Collapse({
   transition,
   lazy,
   onClosed
-}: CollapseProps) {
+}: CollapseProps): React.JSX.Element {
   const reducedMotion = useReducedMotionConfig();
   if (mode === "height") {
     return (
@@ -123,7 +124,7 @@ function HeightCollapse({
     observerRef.current = observer;
   }, []);
 
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     if (open && innerRef.current && innerRef.current.offsetHeight > 0) {
       setContentHeight(innerRef.current.offsetHeight);
     }

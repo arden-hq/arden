@@ -43,7 +43,7 @@ function secureOrigin(value) {
  * @typedef {{ cardId: string, origin: string, expiresAt: number, place: string | undefined, allowedFrames: Set<string>, title: string, amount: string }} CardGrant
  * @typedef {{ canPrompt(): boolean, prompt(reason: string): Promise<void> }} TouchId
  * @typedef {"no_touch_id" | "no_card" | "tab" | "shop" | "amount" | "cancelled" | "no_approval" | "frame"} CardPaymentCode
- * @typedef {{ tab: import("./browser-manager.cjs").BrowserTab, guest: import("electron").WebContents, origin: string }} AgentTab
+ * @typedef {{ tab: import("./browser-tab.cjs").BrowserTab, guest: import("electron").WebContents, origin: string }} AgentTab
  */
 
 /**
@@ -138,7 +138,7 @@ class CardPaymentError extends Error {
  *   cards: Pick<ReturnType<typeof import("./vault-cards.cjs").createVaultCards>, "list" | "resolve">,
  *   touchId: TouchId,
  *   findTab: (sessionId: string, tabRef: string) => AgentTab | undefined,
- *   checkFrame?: (tab: import("./browser-manager.cjs").BrowserTab, shop: string, frame: string) => Promise<boolean>,
+ *   checkFrame?: (tab: import("./browser-tab.cjs").BrowserTab, shop: string, frame: string) => Promise<boolean>,
  *   now?: () => number,
  * }} options
  */

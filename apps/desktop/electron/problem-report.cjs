@@ -1,6 +1,6 @@
 const fs = require("node:fs/promises");
 const os = require("node:os");
-const { errorCode, isRecord } = require("./unknown.cjs");
+const { errorCode, isRecord, parseJsonText } = require("./unknown.cjs");
 const { cutText } = require("./vendor/std.cjs");
 
 const MAX_LOG_LINES = 200;
@@ -86,7 +86,7 @@ function parseJsonObject(text) {
   const trimmed = text.trim();
   if (!trimmed.startsWith("{")) return undefined;
   try {
-    const parsed = JSON.parse(trimmed);
+    const parsed = parseJsonText(trimmed);
     return isRecord(parsed) && !Array.isArray(parsed) ? parsed : undefined;
   } catch {
     return undefined;

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { useMirror } from "@/lib/react/useMirror";
 import { ListRow } from "@/components/ui/ListRow";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { useScrollFade } from "@/components/ui/scrollFade";
@@ -43,7 +44,7 @@ export function PaletteList<T>({
   readonly empty?: ReactNode;
   /** Shown after the rows. */
   readonly foot?: ReactNode;
-}) {
+}): React.JSX.Element {
   const [highlighted, setHighlighted] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
   useScrollFade(listRef, true);
@@ -52,11 +53,11 @@ export function PaletteList<T>({
   const optionId = (item: T) => `${listId}-${itemKey(item)}`;
   const current = items[active];
 
-  useEffect(() => {
+  useMirror(active, () =>
     listRef.current
       ?.querySelector('[role="option"][data-active="true"]')
-      ?.scrollIntoView({ block: "nearest" });
-  }, [active]);
+      ?.scrollIntoView({ block: "nearest" })
+  );
 
   return (
     <>

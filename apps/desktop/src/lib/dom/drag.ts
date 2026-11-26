@@ -1,3 +1,4 @@
+import { decodeJsonText } from "@/lib/data/jsonText";
 import type { EntityReference } from "@/lib/navigation/entityReferences";
 
 const REF_DRAG_TYPE = "application/x-arden-ref";
@@ -22,7 +23,7 @@ export function readDragPayload(dataTransfer: DataTransfer): DragPayload[] {
   if (!raw) return [];
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    parsed = decodeJsonText(raw);
   } catch {
     return [];
   }

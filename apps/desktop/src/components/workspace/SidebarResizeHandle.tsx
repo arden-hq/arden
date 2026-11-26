@@ -11,7 +11,7 @@ const SIDEBAR_WIDTH = prefsWidth("sidebarWidth");
 const SIDEBAR_SNAP = { points: SIDEBAR_SNAP_POINTS, threshold: SIDEBAR_SNAP_THRESHOLD_PX };
 const documentRoot = () => document.documentElement;
 
-export function SidebarResizeHandle() {
+export function SidebarResizeHandle(): React.JSX.Element {
   return (
     <WorkspaceResizeHandle
       edge="end"

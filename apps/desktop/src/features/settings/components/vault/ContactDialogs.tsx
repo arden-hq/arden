@@ -33,7 +33,7 @@ export function ContactDialog({
   onClose,
   onChanged,
   saved
-}: DialogProps & { saved?: SavedVaultContact }) {
+}: DialogProps & { saved?: SavedVaultContact }): React.JSX.Element {
   const formId = useId();
   const [form, setForm] = useState<ContactForm>(() => contactForm(saved));
   // A field's error shows once the field was left, or Save was pressed.

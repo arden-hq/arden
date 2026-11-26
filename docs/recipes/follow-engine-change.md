@@ -28,7 +28,7 @@ limit from `@arden-hq/protocol/chat`. Never copy an engine constant into the app
 ## 3. The client call
 
 `apps/desktop/src/api/chat.ts` hands the input to `chatRequests.message`, so it did
-not change. Both option types in `apps/desktop/src/actions/messages.ts` did:
+not change. Both option types in `apps/desktop/src/actions/send-message.ts` and `apps/desktop/src/actions/steering.ts` did:
 `replyTo?: ReadonlyArray<ChatReplyContext> | undefined;`.
 Past mistake: `apps/desktop/electron/daemon-messages.cjs` kept the old shape (`57e7eed`).
 
@@ -86,7 +86,7 @@ change, after `just check`. `just engine sync` goes back to the pin.
 ## Check
 
 ```bash
-node tooling/engine-source.mjs check && bun run --cwd apps/desktop typecheck && node tooling/lint.mjs apps/desktop/src/features/chat apps/desktop/src/stores apps/desktop/src/actions/messages.ts && bun run --cwd apps/desktop test
+node tooling/engine-source.mjs check && bun run --cwd apps/desktop typecheck && node tooling/lint.mjs apps/desktop/src/features/chat apps/desktop/src/stores apps/desktop/src/actions/send-message.ts apps/desktop/src/actions/steering.ts && bun run --cwd apps/desktop test
 ```
 
 Lint the folders you touched; it prints nothing when it passes. It takes about 11 seconds and must end with (the count

@@ -1,16 +1,13 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import type { ServerEvent } from "@arden-hq/protocol";
-import type {
-  ActivityItem,
-  ActivityItemPatch,
-  ReasoningMessage,
-  TodoMessage
-} from "@/stores/types";
+import type { ActivityItem, ActivityItemPatch } from "@/stores/activity-types";
+import type { ReasoningMessage, TodoMessage } from "@/stores/message-types";
 import { activityItemsOf, semanticKindOf } from "@/stores/activity-item";
 import { projectToolCallArguments } from "@/domain/activity/toolCallMetadata";
 import { appendLiveToolOutput } from "@/domain/activity/toolOutput";
 import { nextCodeModeTrace } from "@/stores/code-mode";
 import { applyTranscriptUiEvent } from "@/stores/transcript-ui-event";
+import { reasoningRow } from "@/stores/ui-message";
 import {
   activityInsertAnchor,
   activityItemFromPending,
@@ -101,24 +98,30 @@ export function applyTranscriptOutput(
   };
   switch (event.type) {
     case "TEXT_MESSAGE_START":
-      ensureAssistantMessage(context, assistantIdFrom(event), ts, suppressEntryMotion);
+      ensureAssistantMessage(context, assistantIdFrom(event.message_id), ts, suppressEntryMotion);
       break;
 
     case "TEXT_MESSAGE_CONTENT":
-      appendAssistantDelta(context, assistantIdFrom(event), event.delta, ts, suppressEntryMotion);
+      appendAssistantDelta(
+        context,
+        assistantIdFrom(event.message_id),
+        event.delta,
+        ts,
+        suppressEntryMotion
+      );
       break;
 
     case "TEXT_MESSAGE_END": {
       if (event.content !== undefined) {
         reconcileAssistantContent(
           context,
-          assistantIdFrom(event),
+          assistantIdFrom(event.message_id),
           event.content,
           ts,
           suppressEntryMotion
         );
       }
-      const id = assistantIdFrom(event);
+      const id = assistantIdFrom(event.message_id);
       const message = getTarget().messages.get(id);
       if (message?.turn && message.turn.endedAt === null) {
         getTarget().mutateMessage(id, {
@@ -133,7 +136,7 @@ export function applyTranscriptOutput(
     }
 
     case "TEXT_MESSAGE_PHASE": {
-      const message = s.messages.get(assistantIdFrom(event));
+      const message = s.messages.get(assistantIdFrom(event.message_id));
       if (message?.role === UI_ROLE.assistant)
         s.appendMessage({ ...message, assistantPhase: event.phase });
       break;
@@ -150,13 +153,14 @@ export function applyTranscriptOutput(
         const reasoningMessageIds = new Map(context.state.reasoningMessageIds);
         reasoningMessageIds.set(event.message_id, messageId);
         context.update({ ...context.state, reasoningMessageIds });
-        insertReasoningMessage(context, {
-          id: messageId,
-          role: UI_ROLE.reasoning,
-          title: "Reasoning",
-          content: event.content,
-          suppressEntryMotion
-        });
+        insertReasoningMessage(
+          context,
+          reasoningRow({
+            id: messageId,
+            content: event.content,
+            suppressEntryMotion
+          })
+        );
       }
       break;
     }
@@ -194,13 +198,14 @@ export function applyTranscriptOutput(
       const reasoningMessageIds = new Map(context.state.reasoningMessageIds);
       reasoningMessageIds.set(event.message_id, messageId);
       context.update({ ...context.state, reasoningMessageIds });
-      insertReasoningMessage(context, {
-        id: messageId,
-        role: UI_ROLE.reasoning,
-        title: "Reasoning",
-        content: "",
-        suppressEntryMotion
-      });
+      insertReasoningMessage(
+        context,
+        reasoningRow({
+          id: messageId,
+          content: "",
+          suppressEntryMotion
+        })
+      );
       break;
     }
 
@@ -216,13 +221,14 @@ export function applyTranscriptOutput(
         const reasoningMessageIds = new Map(context.state.reasoningMessageIds);
         reasoningMessageIds.set(event.message_id, messageId);
         context.update({ ...context.state, reasoningMessageIds });
-        insertReasoningMessage(context, {
-          id: messageId,
-          role: UI_ROLE.reasoning,
-          title: "Reasoning",
-          content: event.delta,
-          suppressEntryMotion
-        });
+        insertReasoningMessage(
+          context,
+          reasoningRow({
+            id: messageId,
+            content: event.delta,
+            suppressEntryMotion
+          })
+        );
       }
       break;
     }
@@ -235,19 +241,16 @@ export function applyTranscriptOutput(
         toolCallId: event.tool_call_id,
         execution,
         name: event.tool_call_name,
-        displayName: event.display_name,
-        displayTitle: event.display_title,
+        displayName: event.display_name ?? null,
+        displayTitle: event.display_title ?? null,
         argsBuffer: "",
         parentId: typeof event.parent_id === "string" ? event.parent_id : null,
         semanticKind: semanticKindOf(event.kind, event.tool_call_name),
-        ...(conversationPresentation(event.presentation) === undefined
-          ? {}
-          : { presentation: event.presentation }),
+        presentation: conversationPresentation(event.presentation),
         startedAt: ts,
-        startSeq: typeof event.seq === "number" ? event.seq : undefined,
-        icon: event.icon ?? undefined,
-        noun: event.noun ?? undefined,
-        source: event.source ?? undefined
+        icon: event.icon ?? null,
+        noun: event.noun ?? null,
+        source: event.source ?? null
       };
       const pendingToolCalls = new Map(context.state.pendingToolCalls);
       pendingToolCalls.set(itemId, pending);
@@ -284,7 +287,11 @@ export function applyTranscriptOutput(
       s.mergeActivityItem(itemId, {
         args: projected.args,
         displayTitle: projected.displayTitle,
-        target: formatCallTarget(pending.name, projected.args || "{}", pending.displayName)
+        target: formatCallTarget(
+          pending.name,
+          projected.args || "{}",
+          pending.displayName ?? undefined
+        )
       });
       break;
     }
@@ -292,10 +299,10 @@ export function applyTranscriptOutput(
     case "TOOL_CALL_OUTPUT_DELTA": {
       const itemId = activityToolId(event.tool_call_id, event.execution);
       const item = activityItemById(s, itemId);
-      const next = appendLiveToolOutput(item?.liveOutput, event.delta, event.stream);
+      const next = appendLiveToolOutput(item?.liveOutput ?? undefined, event.delta, event.stream);
       s.mergeActivityItem(itemId, {
         liveOutput: next.output,
-        liveOutputTruncated: next.truncated || item?.liveOutputTruncated
+        liveOutputTruncated: next.truncated || (item?.liveOutputTruncated ?? null)
       });
       break;
     }
@@ -305,11 +312,8 @@ export function applyTranscriptOutput(
       const codeModeTrace =
         event.data === undefined
           ? undefined
-          : nextCodeModeTrace(activityItemById(s, itemId)?.codeModeTrace, event.data);
-      s.mergeActivityItem(itemId, {
-        progress: event.message,
-        ...(codeModeTrace === undefined ? {} : { codeModeTrace })
-      });
+          : nextCodeModeTrace(activityItemById(s, itemId)?.codeModeTrace ?? undefined, event.data);
+      if (codeModeTrace !== undefined) s.mergeActivityItem(itemId, { codeModeTrace });
       break;
     }
 

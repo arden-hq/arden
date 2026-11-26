@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { after, afterFrames, type Cancel } from "@/lib/dom/schedule";
+import { useCallback, useRef, useState } from "react";
 import { landOnChatMatch } from "@/lib/navigation/chatLanding";
 import { useShortcut } from "@/lib/shell/shortcutLayer";
 import { useStore } from "@/stores";
@@ -10,6 +11,8 @@ import { FindBar } from "@/components/ui/FindBar";
 import { shortcutLabel } from "@/lib/shell/shortcuts";
 import { clearFindRanges, collectFindRanges, paintFindRanges } from "@/lib/dom/findHighlights";
 import { hasBlockingOverlay } from "@/lib/dom/overlayStack";
+import { useElementBinding, useMutationObserver } from "@/lib/react/observeLayout";
+import { useTimeout } from "@/lib/react/useTimeout";
 import {
   activeMarkIndex,
   findMatches,
@@ -20,9 +23,13 @@ import {
   type FindMatch
 } from "@/features/chat/lib/chatFind";
 import { registerChatFindHost, type FindOpening } from "@/features/chat/lib/chatFindRequest";
+import { useSubscription } from "@/lib/react/useSubscription";
+import { useOnMount } from "@/lib/react/useOnMount";
+import { useLatest } from "@/lib/react/useLatest";
 
 const FIND_DEBOUNCE_MS = 150;
 const REPAINT_MS = 100;
+const LANDING_INTERRUPTS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 
 interface Found {
   readonly sessionId: string;
@@ -37,7 +44,7 @@ interface Target {
 }
 
 /** Find in the open chat. A find across all chats is ChatSearchPalette. */
-export function ChatFindBar({ sessionId }: { sessionId: string | null }) {
+export function ChatFindBar({ sessionId }: { sessionId: string | null }): React.JSX.Element | null {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<Found | undefined>(undefined);
@@ -57,12 +64,12 @@ export function ChatFindBar({ sessionId }: { sessionId: string | null }) {
       : undefined;
   const total = current?.matches.length ?? 0;
 
-  const openRef = useRef(shown);
+  const openRef = useLatest(shown);
   const openFind = useCallback(({ query: typed, messageId }: FindOpening) => {
     setOpen(true);
     setLandOn(messageId === undefined ? undefined : { messageId });
     if (typed !== undefined) setQuery(typed);
-    requestAnimationFrame(() => inputRef.current?.select());
+    afterFrames(1, () => inputRef.current?.select());
   }, []);
 
   const close = useCallback(() => {
@@ -89,7 +96,7 @@ export function ChatFindBar({ sessionId }: { sessionId: string | null }) {
       if (rows.length === 0)
         await loadHistoryAround(chatSessionId, { around: match.messageId }).catch(() => undefined);
       if (!newest() || useStore.getState().currentSessionId !== chatSessionId) return;
-      const frame = requestAnimationFrame(() => {
+      cancelLandingRef.current = afterFrames(1, () => {
         if (!newest() || useStore.getState().currentSessionId !== chatSessionId) return;
         const current = useStore.getState();
         let cached: { range: Range; text: string } | undefined;
@@ -106,7 +113,6 @@ export function ChatFindBar({ sessionId }: { sessionId: string | null }) {
           }
         });
       });
-      cancelLandingRef.current = () => cancelAnimationFrame(frame);
     },
     [landings, trimmed]
   );
@@ -121,37 +127,29 @@ export function ChatFindBar({ sessionId }: { sessionId: string | null }) {
     },
     [active, current, sessionId, land, total]
   );
-  const stepRef = useRef(step);
-  useEffect(() => {
-    stepRef.current = step;
-    openRef.current = shown;
-  });
+  const stepRef = useLatest(step);
 
-  useEffect(
-    () => () => {
-      landings.cancel();
-      cancelLandingRef.current?.();
-      cancelLandingRef.current = undefined;
+  useElementBinding(
+    () => [document.querySelector<HTMLElement>(".board-chat__scroll")],
+    (scrollers) => {
+      const cancel = () => {
+        landings.cancel();
+        cancelLandingRef.current?.();
+        cancelLandingRef.current = undefined;
+      };
+      for (const input of LANDING_INTERRUPTS)
+        for (const scroller of scrollers)
+          scroller.addEventListener(input, cancel, { passive: true });
+      return () => {
+        cancel();
+        for (const input of LANDING_INTERRUPTS)
+          for (const scroller of scrollers) scroller.removeEventListener(input, cancel);
+      };
     },
-    [landings, trimmed, shown]
+    [landings, sessionId, trimmed, shown]
   );
 
-  useEffect(() => {
-    const scroller = document.querySelector<HTMLElement>(".board-chat__scroll");
-    const cancel = () => {
-      landings.cancel();
-      cancelLandingRef.current?.();
-      cancelLandingRef.current = undefined;
-    };
-    const inputs = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
-    for (const input of inputs) scroller?.addEventListener(input, cancel, { passive: true });
-    return () => {
-      cancel();
-      for (const input of inputs) scroller?.removeEventListener(input, cancel);
-    };
-  }, [landings, sessionId]);
-
-  useEffect(() => registerChatFindHost(openFind), [openFind]);
+  useSubscription(() => registerChatFindHost(openFind), [openFind]);
 
   useShortcut("findInChat", (event) => {
     if (hasBlockingOverlay() || useStore.getState().workspace !== null) return false;
@@ -173,15 +171,14 @@ export function ChatFindBar({ sessionId }: { sessionId: string | null }) {
     return true;
   });
 
-  useEffect(() => {
-    if (!shown || !trimmed || sessionId === null) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void findInChatApi(sessionId, trimmed, controller.signal)
+  useTimeout(
+    (signal) => {
+      if (sessionId === null) return;
+      void findInChatApi(sessionId, trimmed, signal)
         .then((response) => findMatches(response.hits))
         .catch((): FindMatch[] => [])
         .then((matches) => {
-          if (controller.signal.aborted) return;
+          if (signal.aborted) return;
           setFound({ sessionId, query: trimmed, matches });
           const carried =
             landOn === undefined
@@ -193,63 +190,50 @@ export function ChatFindBar({ sessionId }: { sessionId: string | null }) {
           if (match) void land(sessionId, match);
           else setTarget(undefined);
         });
-    }, FIND_DEBOUNCE_MS);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [sessionId, land, shown, trimmed, landOn]);
+    },
+    shown && trimmed && sessionId !== null ? FIND_DEBOUNCE_MS : null,
+    { restartOn: [sessionId, land, trimmed, landOn] }
+  );
 
   const paintQuery = shown ? (current?.query ?? "") : "";
-  useEffect(() => {
-    if (!paintQuery) {
-      clearFindRanges();
-      return;
-    }
-    const stage = inputRef.current?.closest<HTMLElement>(".board-chat__stage");
-    const scroller = stage?.querySelector<HTMLElement>(".board-chat__scroll");
-    const lane = scroller?.querySelector(".board-chat__lane");
-    if (!scroller || !lane) {
-      clearFindRanges();
-      return;
-    }
-    const paint = () => {
-      const ranges = collectFindRanges(lane, paintQuery);
-      const state = useStore.getState();
-      let activeRange: Range | undefined;
-      if (target !== undefined && target.sessionId === state.currentSessionId) {
-        const rows = rowsForStoredMessage(state.order, state.messages, target.messageId).flatMap(
-          (id) => {
-            const row = lane.querySelector(`[data-id="${CSS.escape(id)}"]`);
-            return row ? [row] : [];
-          }
-        );
-        const marks = ranges.filter((range) =>
-          rows.some((row) => row.contains(range.startContainer))
-        );
-        const index = activeMarkIndex(target.occurrence, marks.length);
-        activeRange = index === undefined ? undefined : marks[index];
+  const chatLane = () =>
+    inputRef.current
+      ?.closest<HTMLElement>(".board-chat__stage")
+      ?.querySelector<HTMLElement>(".board-chat__scroll")
+      ?.querySelector(".board-chat__lane");
+  const repaintTimer = useRef<Cancel | undefined>(undefined);
+  const findDeps = [paintQuery, sessionId, target];
+  useElementBinding(
+    () => [chatLane()],
+    ([lane]) => {
+      if (!paintQuery || !lane) {
+        clearFindRanges();
+        return;
       }
-      paintFindRanges(ranges, activeRange);
-    };
-    let timer = 0;
-    const schedule = () => {
-      if (!timer) timer = window.setTimeout(run, REPAINT_MS);
-    };
-    const run = () => {
-      timer = 0;
-      paint();
-    };
-    run();
-    const observer = new MutationObserver(schedule);
-    observer.observe(lane, { childList: true, subtree: true, characterData: true });
-    return () => {
-      observer.disconnect();
-      window.clearTimeout(timer);
-    };
-  }, [paintQuery, sessionId, target]);
+      paintMarks(lane, paintQuery, target);
+      return () => {
+        repaintTimer.current?.();
+        repaintTimer.current = undefined;
+      };
+    },
+    findDeps
+  );
+  useMutationObserver(
+    () => [chatLane()],
+    () => {
+      if (repaintTimer.current) return;
+      repaintTimer.current = after(REPAINT_MS, () => {
+        repaintTimer.current = undefined;
+        const lane = chatLane();
+        if (lane) paintMarks(lane, paintQuery, target);
+      });
+    },
+    { childList: true, subtree: true, characterData: true },
+    findDeps,
+    { enabled: paintQuery !== "" }
+  );
 
-  useEffect(() => () => clearFindRanges(), []);
+  useOnMount(() => () => clearFindRanges());
 
   if (!shown) return null;
 
@@ -281,4 +265,22 @@ export function ChatFindBar({ sessionId }: { sessionId: string | null }) {
       }
     />
   );
+}
+
+function paintMarks(lane: Element, query: string, target: Target | undefined): void {
+  const ranges = collectFindRanges(lane, query);
+  const state = useStore.getState();
+  let activeRange: Range | undefined;
+  if (target !== undefined && target.sessionId === state.currentSessionId) {
+    const rows = rowsForStoredMessage(state.order, state.messages, target.messageId).flatMap(
+      (id) => {
+        const row = lane.querySelector(`[data-id="${CSS.escape(id)}"]`);
+        return row ? [row] : [];
+      }
+    );
+    const marks = ranges.filter((range) => rows.some((row) => row.contains(range.startContainer)));
+    const index = activeMarkIndex(target.occurrence, marks.length);
+    activeRange = index === undefined ? undefined : marks[index];
+  }
+  paintFindRanges(ranges, activeRange);
 }

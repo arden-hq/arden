@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { writeAtomicSync } = require("./vendor/std.cjs");
+const { parseJsonText } = require("./api-response.cjs");
 
 const SAVE_DELAY_MS = 1000;
 const WINDOW_SIZE = { width: 1320, height: 880, minWidth: 980, minHeight: 660 };
@@ -58,7 +59,7 @@ function createWindowBounds({ app, screen }) {
   /** @type {SavedBounds | null} */
   let saved = null;
   try {
-    saved = decodeBounds(JSON.parse(fs.readFileSync(file, "utf8")));
+    saved = decodeBounds(parseJsonText(fs.readFileSync(file, "utf8")));
   } catch {}
 
   return {

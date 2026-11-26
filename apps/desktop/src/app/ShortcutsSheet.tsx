@@ -3,7 +3,7 @@ import { SystemSheet } from "@/components/ui/SystemSheet";
 import { shortcutGroups } from "@/lib/shell/shortcuts";
 import { useViewStore } from "@/stores/view";
 
-export function ShortcutsSheet() {
+export function ShortcutsSheet(): React.JSX.Element {
   const open = useViewStore((s) => s.shortcutsOpen);
   const close = useViewStore((s) => s.closeShortcuts);
   return (

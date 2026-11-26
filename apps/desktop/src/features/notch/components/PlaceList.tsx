@@ -9,7 +9,7 @@ export function PlaceList({
 }: {
   readonly places: readonly NotchPlace[];
   readonly onOpen: (place: NotchPlace) => void;
-}) {
+}): React.JSX.Element {
   return (
     <NotchRows label="Spaces">
       {places.map((place) => (

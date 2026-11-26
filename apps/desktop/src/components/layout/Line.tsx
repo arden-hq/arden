@@ -20,7 +20,7 @@ export function Line({
   children: ReactNode;
   data?: Readonly<Record<`data-${string}`, string | undefined>>;
   on?: Pick<HTMLAttributes<HTMLElement>, "onKeyDown" | "onContextMenu"> | undefined;
-}) {
+}): React.JSX.Element {
   const hasLead = lead != null && lead !== false;
   return (
     <Tag

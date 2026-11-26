@@ -1,4 +1,4 @@
-export function ArdenMark({ size = 16 }: { size?: number }) {
+export function ArdenMark({ size = 16 }: { size?: number }): React.JSX.Element {
   return (
     <svg
       className="arden-mark"

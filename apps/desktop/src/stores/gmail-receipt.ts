@@ -1,6 +1,7 @@
 import type { GmailSendReceipt } from "@arden-hq/protocol/chat";
 import { gmailThreadUrl as threadUrl, gmailViewUrl } from "@arden-hq/protocol/google";
 import { isRecord } from "@arden-hq/std/json";
+import type { ToolResultEvent } from "@/stores/tool-result-event";
 import { toolDisplay } from "@/domain/tool-display";
 
 export interface MailSendProof {
@@ -8,12 +9,9 @@ export interface MailSendProof {
   readonly accountRef: string | null;
 }
 
-export function mailSendProofFromToolResult(event: {
-  readonly name: string;
-  readonly is_error?: boolean;
-  readonly gmail_send_receipt?: GmailSendReceipt;
-  readonly data?: unknown;
-}): MailSendProof | undefined {
+export function mailSendProofFromToolResult(
+  event: Pick<ToolResultEvent, "name" | "is_error" | "gmail_send_receipt" | "data">
+): MailSendProof | undefined {
   if (
     toolDisplay(event.name).mail === undefined ||
     event.is_error !== false ||
@@ -31,11 +29,9 @@ export interface MailDraftSaved {
   readonly account: string;
 }
 
-export function mailDraftFromToolResult(event: {
-  readonly name: string;
-  readonly is_error?: boolean;
-  readonly data?: unknown;
-}): MailDraftSaved | undefined {
+export function mailDraftFromToolResult(
+  event: Pick<ToolResultEvent, "name" | "is_error" | "data">
+): MailDraftSaved | undefined {
   if (
     toolDisplay(event.name).mail === undefined ||
     event.is_error !== false ||

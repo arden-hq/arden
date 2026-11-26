@@ -10,7 +10,7 @@ export function TranscriptRun({
   run: SenderRunBlock;
   segments: readonly MessageSegment[];
   onManualResize: () => void;
-}) {
+}): (React.JSX.Element | null)[] {
   return run.indexes.map((at) => {
     const segment = segments[at];
     return segment ? <SegmentRows key={messageSegmentKey(segment)} segment={segment} /> : null;

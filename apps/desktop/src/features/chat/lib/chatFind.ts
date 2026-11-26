@@ -30,7 +30,7 @@ export function activeMarkIndex(occurrence: number, drawn: number): number | und
 
 export function rowsForStoredMessage(
   order: readonly string[],
-  messages: ReadonlyMap<string, { readonly sourceMessageId?: string | undefined }>,
+  messages: ReadonlyMap<string, { readonly sourceMessageId: string | null }>,
   messageId: string
 ): string[] {
   return order.filter((id) => (messages.get(id)?.sourceMessageId ?? id) === messageId);

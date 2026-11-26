@@ -1,6 +1,8 @@
-import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
+import { after, type Cancel } from "@/lib/dom/schedule";
+import { useCallback, useRef, type RefObject } from "react";
 import { MOTION } from "@/lib/motion/tokens";
 import { reduceMotion } from "@/lib/motion/reduceMotion";
+import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
 
 function labelText(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
@@ -18,13 +20,13 @@ export function useLabelWidth<T extends HTMLElement>(animate = true): RefObject<
   const element = useRef<T | null>(null);
   const text = useRef<string | null>(null);
   const settled = useRef(0);
-  const swapping = useRef<{ hold: number; done: number } | null>(null);
+  const swapping = useRef<{ hold: Cancel; done: Cancel } | null>(null);
 
   const stop = useCallback(() => {
     const active = swapping.current;
     if (active === null) return;
-    window.clearTimeout(active.hold);
-    window.clearTimeout(active.done);
+    active.hold();
+    active.done();
     swapping.current = null;
   }, []);
 
@@ -37,7 +39,7 @@ export function useLabelWidth<T extends HTMLElement>(animate = true): RefObject<
     settled.current = el.getBoundingClientRect().width;
   }, [stop]);
 
-  useLayoutEffect(() => {
+  useAfterLayout(() => {
     const el = element.current;
     if (el === null) return;
     if (!animate) {
@@ -60,27 +62,25 @@ export function useLabelWidth<T extends HTMLElement>(animate = true): RefObject<
     if (from === 0 || Math.abs(from - to) < 1) return;
     el.style.transition = "none";
     el.style.width = `${from}px`;
-    const hold = window.setTimeout(() => {
+    const hold = after(MOTION.snap * 1000, () => {
       el.style.transition = `width ${MOTION.base}s var(--smooth-out)`;
       el.style.width = `${to}px`;
-    }, MOTION.snap * 1000);
-    const done = window.setTimeout(finish, (MOTION.snap + MOTION.base) * 1000 + 50);
+    });
+    const done = after((MOTION.snap + MOTION.base) * 1000 + 50, finish);
     swapping.current = { hold, done };
   });
 
-  useLayoutEffect(() => {
-    const el = element.current;
-    if (el === null || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver((entries) => {
-      if (swapping.current !== null) return;
+  useResizeObserver(
+    element,
+    (entries) => {
+      const el = element.current;
       const entry = entries[0];
-      if (entry) settled.current = entry.borderBoxSize[0]?.inlineSize ?? el.offsetWidth;
-    });
-    observer.observe(el);
-    return () => {
-      observer.disconnect();
-      stop();
-    };
-  }, [stop]);
+      if (swapping.current !== null || el === null || !entry) return;
+      settled.current = entry.borderBoxSize[0]?.inlineSize ?? el.offsetWidth;
+    },
+    [],
+    { beforePaint: true }
+  );
+  useAfterLayout(() => stop, [stop]);
   return element;
 }

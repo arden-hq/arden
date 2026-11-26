@@ -8,6 +8,8 @@ import {
   type DaemonAccessBridge,
   type DaemonFetch
 } from "@/api/daemonAccess";
+import { decodeJsonText } from "@/lib/data/jsonText";
+import { after } from "@/lib/dom/schedule";
 import { serviceBridge } from "@/lib/desktop/bridge";
 import { noteServerBoot } from "@/lib/data/serverBoot";
 import { admitWrite } from "@/lib/desktop/writeAdmission";
@@ -193,12 +195,9 @@ async function withDeadline<T>(
   run: (deadline: AbortSignal) => Promise<T>
 ): Promise<T> {
   const controller = new AbortController();
-  const timer =
+  const cancelTimeout =
     timeout > 0
-      ? globalThis.setTimeout(
-          () => controller.abort(new Error(`Request timed out for ${method} ${path}`)),
-          timeout
-        )
+      ? after(timeout, () => controller.abort(new Error(`Request timed out for ${method} ${path}`)))
       : undefined;
   const abort = (): void =>
     controller.abort(signal?.reason ?? new DOMException("Aborted", "AbortError"));
@@ -211,7 +210,7 @@ async function withDeadline<T>(
     return restarting;
   } finally {
     signal?.removeEventListener("abort", abort);
-    if (timer !== undefined) globalThis.clearTimeout(timer);
+    cancelTimeout?.();
   }
 }
 
@@ -234,7 +233,7 @@ function unavailable(message: string): DaemonBinaryResponse {
 function parseJsonBody(contentType: string, text: string): unknown {
   if (!contentType.includes("application/json") || text === "") return null;
   try {
-    return JSON.parse(text);
+    return decodeJsonText(text);
   } catch {
     return null;
   }

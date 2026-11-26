@@ -1,5 +1,5 @@
 import { WORKSPACE_ROUTES } from "@/lib/navigation/workspaceRoutes";
-import type { Prefs, SidebarDock } from "@/stores/types";
+import type { Prefs, SidebarDock } from "@/stores/pref-types";
 import type { RoutePanel } from "@/stores/workspace";
 
 export const COMPACT_SHELL_QUERY = "(max-width: 46.25rem)";

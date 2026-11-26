@@ -20,7 +20,7 @@ import { quoted } from "@arden-hq/std/count";
 const NO_TOOLS: ToolCatalogEntry[] = [];
 const readTools = async (): Promise<ToolCatalogEntry[]> => [...(await listToolsApi()).tools];
 
-export function ToolsTab() {
+export function ToolsTab(): React.JSX.Element {
   const read = useCachedRead("tools", readTools);
   const loadError = read.loading || read.error === null ? null : userErrorText(read.error);
   const tools = read.error === null ? (read.value ?? null) : NO_TOOLS;

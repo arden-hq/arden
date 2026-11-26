@@ -1,9 +1,10 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import type { ChatReplyContext } from "@arden-hq/protocol/chat";
 import { isRecord } from "@arden-hq/std/json";
 import type { StoreApi } from "zustand";
 import { readStored, removeStored, writeStored } from "@/lib/data/storage";
-import type { Actions, State, UiMessageImage } from "./types";
+import type { Actions, State } from "@/stores/types";
+import type { UiMessageImage } from "@/stores/message-types";
 
 export interface AttachedFile {
   readonly path: string;
@@ -151,21 +152,14 @@ function storedDrafts(
   return drafts;
 }
 
-function persistComposerDrafts(
-  composers: State["composers"],
-  options: { readonly storage?: Pick<Storage, "removeItem" | "setItem"> } = {}
-): boolean {
+function persistComposerDrafts(composers: State["composers"]): boolean {
   const save = (drafts: Record<string, ComposerDraft>) =>
-    Object.keys(drafts).length === 0
-      ? removeStored(STORAGE_KEY, options.storage)
-      : writeStored(STORAGE_KEY, drafts, options.storage);
+    Object.keys(drafts).length === 0 ? removeStored(STORAGE_KEY) : writeStored(STORAGE_KEY, drafts);
   return save(storedDrafts(composers, "kept")) || save(storedDrafts(composers, "dropped"));
 }
 
-export function loadComposerDrafts(
-  options: { readonly storage?: Pick<Storage, "getItem"> } = {}
-): Map<string, ComposerDraft> {
-  return readStored(STORAGE_KEY, decodeComposerDrafts, options.storage) ?? new Map();
+export function loadComposerDrafts(): Map<string, ComposerDraft> {
+  return readStored(STORAGE_KEY, decodeComposerDrafts) ?? new Map();
 }
 
 function decodeComposerDrafts(value: unknown): Map<string, ComposerDraft> | undefined {

@@ -1,17 +1,12 @@
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ComponentType,
-  type ReactNode
-} from "react";
+import { afterFrames } from "@/lib/dom/schedule";
+import { useCallback, useId, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { useReducedMotionConfig } from "motion/react";
 import { ArrowLeft } from "@/components/icons";
 import { ContextMenuItem } from "@/components/ui/MenuItem";
 import { ICON } from "@/lib/theme/icons";
 import { NestedViewLayers } from "./NestedViewLayers";
+import { useFocusWhen } from "@/lib/react/useFocusWhen";
+import { useMirror } from "@/lib/react/useMirror";
 
 export interface NestedView {
   readonly id: string;
@@ -31,7 +26,7 @@ export function NestedViews({
   views: readonly NestedView[];
   kind?: "menu" | "peek";
   onDepthChange?: (depth: number) => void;
-}) {
+}): React.JSX.Element {
   const [stack, setStack] = useState<readonly string[]>([]);
   const backRef = useRef<HTMLButtonElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -45,7 +40,7 @@ export function NestedViews({
   const back = useCallback(() => {
     const leaving = stack[stack.length - 1];
     setStack(stack.slice(0, -1));
-    requestAnimationFrame(() => {
+    afterFrames(1, () => {
       for (const opener of rootRef.current?.querySelectorAll<HTMLElement>("[data-nested-opener]") ??
         []) {
         if (opener.dataset["nestedOpener"] === leaving) {
@@ -56,21 +51,22 @@ export function NestedViews({
     });
   }, [kind, stack]);
 
-  useEffect(() => {
-    onDepthChange?.(depth);
-  }, [depth, onDepthChange]);
+  useMirror(depth, (nested) => onDepthChange?.(nested), { restartOn: [onDepthChange] });
 
-  useEffect(() => {
-    if (!liveId) return;
-    if (backRef.current) {
-      backRef.current.focus();
-      return;
-    }
-    const marked = [
-      ...(rootRef.current?.querySelectorAll<HTMLElement>("[data-nested-back]") ?? [])
-    ];
-    marked.find((element) => element.closest("[inert]") === null)?.focus();
-  }, [liveId]);
+  useFocusWhen(
+    Boolean(liveId),
+    () => {
+      if (backRef.current) {
+        backRef.current.focus();
+        return;
+      }
+      const marked = [
+        ...(rootRef.current?.querySelectorAll<HTMLElement>("[data-nested-back]") ?? [])
+      ];
+      marked.find((element) => element.closest("[inert]") === null)?.focus();
+    },
+    { restartOn: [liveId] }
+  );
 
   return (
     <div

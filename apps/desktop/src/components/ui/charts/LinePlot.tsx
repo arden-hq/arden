@@ -39,7 +39,7 @@ export function LinePlot({
   title?: string | undefined;
   snap?: boolean;
   children?: ReactNode;
-}) {
+}): React.JSX.Element {
   const ticksHeight = `calc(${height}px + 1lh)`;
   return (
     <Card>

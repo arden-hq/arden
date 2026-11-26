@@ -24,6 +24,7 @@ export function openChildChatDraft(): void {
     sourceSessionId,
     requestId: crypto.randomUUID(),
     phase: "editing",
+    sessionId: null,
     text: ""
   });
 }
@@ -132,7 +133,7 @@ async function deleteChildChatDraft(): Promise<void> {
       sourceSessionId: draft.sourceSessionId,
       requestId: draft.requestId,
       phase: "closing",
-      ...(draft.sessionId ? { sessionId: draft.sessionId } : {})
+      sessionId: draft.sessionId
     });
     if (getState().childChatDraft?.phase !== "closing")
       throw new Error("Could not save side chat state");

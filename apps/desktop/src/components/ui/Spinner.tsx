@@ -14,7 +14,7 @@ export function Spinner({
   readonly delay?: boolean;
   readonly tone?: "muted" | "current";
   readonly className?: string;
-}) {
+}): React.JSX.Element {
   const glyph = <Loader2 size={size} spin="loader" />;
   const classes = clsx(
     "inline-flex",

@@ -356,7 +356,7 @@ async function waitForDownload(downloads, sessionId, { tabRef, timeoutMs }, sign
 
 /**
  * @param {{
- *   tab: import("./browser-manager.cjs").BrowserTab | undefined,
+ *   tab: import("./browser-tab.cjs").BrowserTab | undefined,
  *   downloads: ReturnType<typeof createDownloadRegistry> | null,
  *   event: import("electron").Event,
  *   item: import("electron").DownloadItem,
@@ -382,7 +382,7 @@ function acceptBrowserDownload({ tab, downloads, event, item, agentUseAt }) {
 
 /**
  * @param {Map<string, number>} agentUseAt
- * @param {ReadonlyMap<string, import("./browser-manager.cjs").BrowserTab>} tabs
+ * @param {ReadonlyMap<string, import("./browser-tab.cjs").BrowserTab>} tabs
  * @param {string | null} sessionId
  * @param {string} [tabRef]
  */

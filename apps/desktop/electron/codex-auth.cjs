@@ -1,219 +1,41 @@
-const crypto = require("node:crypto");
-const fs = require("node:fs/promises");
-const http = require("node:http");
 const path = require("node:path");
-const { writeAtomic } = require("./vendor/std.cjs");
-const { errorCode, fieldOf, isRecord } = require("./unknown.cjs");
+const {
+  CodexAuthError,
+  PERMANENT_REFRESH,
+  STATUS_MESSAGES,
+  issueMessage
+} = require("./codex-tokens.cjs");
+const { createCodexTokenStore } = require("./codex-token-store.cjs");
+const { createCodexTokenRequests } = require("./codex-token-requests.cjs");
+const {
+  CALLBACK_PATH,
+  authorizeUrl,
+  listenOnCallbackPort,
+  newPkceSession,
+  respond
+} = require("./codex-sign-in-page.cjs");
 
-const CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
-const DEFAULT_ISSUER = "https://auth.openai.com";
-const CALLBACK_HOST = "127.0.0.1";
-const CALLBACK_PORT = 1455;
-const CALLBACK_PATH = "/auth/callback";
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1_000;
-const TOKEN_TIMEOUT_MS = 30_000;
 const REFRESH_MARGIN_MS = 5 * 60 * 1_000;
-const PERMANENT_REFRESH_CODES = new Set([
-  "invalid_grant",
-  "refresh_token_expired",
-  "refresh_token_reused",
-  "refresh_token_invalidated"
-]);
-
-const STATUS_MESSAGES = Object.freeze({
-  secure_storage: "Secure credential storage is unavailable on this device.",
-  saved_credentials: "Saved Codex credentials could not be opened.",
-  callback_server: "Codex sign-in could not start. Check whether another app is using port 1455.",
-  browser: "The sign-in page could not be opened.",
-  oauth_state: "Sign-in verification failed. Try again.",
-  oauth_denied: "OpenAI sign-in was cancelled.",
-  token_exchange: "OpenAI sign-in did not complete. Try again.",
-  timeout: "Sign-in expired. Try again.",
-  cancelled: "Sign-in was cancelled.",
-  sign_out: "Codex credentials could not be removed."
+const RESETTABLE_ISSUES = new Set(["saved_credentials", "sign_out"]);
+const STATUS_STATE = Object.freeze({
+  connected: "connected",
+  disconnected: "disconnected",
+  unavailable: "unavailable",
+  signingIn: "signing_in"
 });
+const NOT_FOUND = 404;
+const CONFLICT = 409;
+const METHOD_GET = "GET";
 
-/** @typedef {keyof typeof STATUS_MESSAGES} StatusIssue */
-/** @typedef {StatusIssue | "permanent_refresh"} CodexAuthErrorCode */
-/** @typedef {{ access: string, refresh: string, expires: number, accountId: string | null }} CodexTokens */
-/**
- * @typedef {Readonly<
- *   | { state: "unavailable", message: string | undefined, canReset?: true }
- *   | { state: "signing_in" }
- *   | { state: "connected" | "disconnected", message?: string }
- * >} CodexStatus
- */
-/**
- * @typedef {{
- *   server: import("node:http").Server,
- *   state: string,
- *   verifier: string,
- *   redirectUri: string,
- *   generation: number,
- *   abort: AbortController,
- *   completing: boolean,
- *   resolve: (status: CodexStatus) => void,
- *   timeout: ReturnType<typeof setTimeout>,
- * }} PendingSignIn
- */
-/**
- * @typedef {{
- *   encryptString(plainText: string): Buffer,
- *   decryptString(encrypted: Buffer): string,
- *   isEncryptionAvailable?: () => boolean,
- *   getSelectedStorageBackend?: () => string,
- * }} CodexSafeStorage
- */
-
-/** @param {CodexAuthErrorCode} code @returns {string | undefined} */
-function issueMessage(code) {
-  return code === "permanent_refresh" ? undefined : STATUS_MESSAGES[code];
-}
-
-class CodexAuthError extends Error {
-  /** @param {CodexAuthErrorCode} code */
-  constructor(code) {
-    super(issueMessage(code) ?? STATUS_MESSAGES.token_exchange);
-    this.name = "CodexAuthError";
-    this.code = code;
-  }
-}
-
-/** @param {Buffer} value */
-function base64Url(value) {
-  return Buffer.from(value).toString("base64url");
-}
-
-/** @param {unknown} token @returns {Record<string, unknown> | null} */
-function decodeJwtClaims(token) {
-  if (typeof token !== "string") return null;
-  const parts = token.split(".");
-  if (parts.length !== 3) return null;
-  try {
-    /** @type {unknown} */
-    const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
-    return isRecord(claims) && !Array.isArray(claims) ? claims : null;
-  } catch {
-    return null;
-  }
-}
-
-/** @param {Record<string, unknown> | null} claims @returns {string | null} */
-function accountIdFromClaims(claims) {
-  if (!claims) return null;
-  const direct = claims.chatgpt_account_id;
-  if (typeof direct === "string" && direct.length > 0) return direct;
-  const auth = claims["https://api.openai.com/auth"];
-  if (isRecord(auth)) {
-    const nested = auth.chatgpt_account_id;
-    if (typeof nested === "string" && nested.length > 0) return nested;
-  }
-  /** @type {unknown} */
-  const firstOrg = Array.isArray(claims.organizations) ? claims.organizations[0] : null;
-  const orgId = fieldOf(firstOrg, "id");
-  return typeof orgId === "string" && orgId.length > 0 ? orgId : null;
-}
-
-/** @param {unknown} value */
-function accountIdFromResponse(value) {
-  return (
-    accountIdFromClaims(decodeJwtClaims(fieldOf(value, "id_token"))) ??
-    accountIdFromClaims(decodeJwtClaims(fieldOf(value, "access_token")))
-  );
-}
-
-/** @param {unknown} value @returns {Readonly<CodexTokens> | null} */
-function parseStoredTokens(value) {
-  if (!isRecord(value) || Array.isArray(value)) return null;
-  if (typeof value.access !== "string" || value.access.length === 0) return null;
-  if (typeof value.refresh !== "string" || value.refresh.length === 0) return null;
-  if (typeof value.expires !== "number" || !Number.isFinite(value.expires) || value.expires <= 0)
-    return null;
-  const accountId =
-    typeof value.accountId === "string" && value.accountId.length > 0 ? value.accountId : null;
-  return Object.freeze({
-    access: value.access,
-    refresh: value.refresh,
-    expires: Math.trunc(value.expires),
-    accountId
-  });
-}
-
-/**
- * @param {unknown} value
- * @param {string | null} [fallbackRefresh]
- * @param {string | null} [fallbackAccountId]
- * @returns {Readonly<CodexTokens>}
- */
-function tokensFromResponse(value, fallbackRefresh = null, fallbackAccountId = null) {
-  if (!isRecord(value) || Array.isArray(value)) {
-    throw new CodexAuthError("token_exchange");
-  }
-  const access = value.access_token;
-  const refresh = value.refresh_token ?? fallbackRefresh;
-  if (typeof access !== "string" || access.length === 0) {
-    throw new CodexAuthError("token_exchange");
-  }
-  if (typeof refresh !== "string" || refresh.length === 0) {
-    throw new CodexAuthError("token_exchange");
-  }
-  const expiresIn =
-    typeof value.expires_in === "number" &&
-    Number.isFinite(value.expires_in) &&
-    value.expires_in > 0
-      ? value.expires_in
-      : 3_600;
-  return Object.freeze({
-    access,
-    refresh,
-    expires: Date.now() + Math.trunc(expiresIn * 1_000),
-    accountId: accountIdFromResponse(value) ?? fallbackAccountId
-  });
-}
-
-/** @param {CodexTokens} tokens */
-function storedJson(tokens) {
-  return JSON.stringify({
-    type: "oauth",
-    access: tokens.access,
-    refresh: tokens.refresh,
-    expires: tokens.expires,
-    ...(tokens.accountId ? { accountId: tokens.accountId } : {})
-  });
-}
-
-/** @param {CodexTokens | null | undefined} left @param {CodexTokens | null | undefined} right */
-function sameTokens(left, right) {
-  return (
-    left?.access === right?.access &&
-    left?.refresh === right?.refresh &&
-    left?.expires === right?.expires &&
-    left?.accountId === right?.accountId
-  );
-}
-
-/** @param {unknown} value @param {number} [depth] @returns {boolean} */
-function hasPermanentRefreshCode(value, depth = 0) {
-  if (typeof value === "string") return PERMANENT_REFRESH_CODES.has(value);
-  if (!isRecord(value) || depth >= 4) return false;
-  return (
-    hasPermanentRefreshCode(value.error, depth + 1) ||
-    hasPermanentRefreshCode(value.code, depth + 1)
-  );
-}
-
-/** @param {boolean} ok */
-function successPage(ok) {
-  const title = ok ? "Authorization successful" : "Authorization failed";
-  const detail = ok
-    ? "You can close this window and return to Arden."
-    : "Return to Arden and try again.";
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Arden — Codex</title></head><body style="font-family:system-ui;padding:48px;background:#131010;color:#f1ecec"><h1>${title}</h1><p>${detail}</p><script>setTimeout(()=>window.close(),2000)</script></body></html>`;
-}
+/** @typedef {import("./codex-tokens.cjs").CodexTokens} CodexTokens */
+/** @typedef {import("./codex-tokens.cjs").CodexStatus} CodexStatus */
+/** @typedef {import("./codex-tokens.cjs").PendingSignIn} PendingSignIn */
+/** @typedef {import("./codex-tokens.cjs").CodexAuthErrorCode} CodexAuthErrorCode */
 
 /**
  * @param {{
- *   safeStorage?: CodexSafeStorage,
+ *   safeStorage?: import("./codex-tokens.cjs").CodexSafeStorage,
  *   userDataPath?: unknown,
  *   fetch?: (input: string, init: RequestInit) => Promise<Response>,
  *   openExternal?: (url: string) => Promise<unknown>,
@@ -230,7 +52,6 @@ function createCodexAuth(options) {
     onStatusChange = () => {},
     onCredentialTiming = () => {}
   } = options ?? {};
-
   if (
     !givenSafeStorage ||
     typeof givenSafeStorage.encryptString !== "function" ||
@@ -243,12 +64,12 @@ function createCodexAuth(options) {
   }
   if (typeof givenFetch !== "function") throw new TypeError("A fetch implementation is required");
   if (typeof givenOpenExternal !== "function") throw new TypeError("openExternal is required");
-
-  const safeStorage = givenSafeStorage;
-  const fetchImpl = givenFetch;
   const openExternal = givenOpenExternal;
-
-  const encryptedPath = path.join(userDataPath, "auth", "openai-codex-auth.bin");
+  const store = createCodexTokenStore({
+    safeStorage: givenSafeStorage,
+    encryptedPath: path.join(userDataPath, "auth", "openai-codex-auth.bin")
+  });
+  const requests = createCodexTokenRequests({ fetch: givenFetch });
   /** @type {Readonly<CodexTokens> | null | undefined} */
   let tokens;
   /** @type {Promise<Readonly<CodexTokens> | null> | null} */
@@ -264,45 +85,18 @@ function createCodexAuth(options) {
   let authGeneration = 0;
   /** @type {AbortController | null} */
   let refreshAbort = null;
-  /** @type {Promise<unknown>} */
-  let storageTail = Promise.resolve();
-
-  /**
-   * @template T
-   * @param {() => Promise<T>} operation
-   * @returns {Promise<T>}
-   */
-  function mutateStorage(operation) {
-    const run = storageTail.then(operation, operation);
-    storageTail = run.catch(() => {});
-    return run;
-  }
-
-  function encryptionAvailable() {
-    try {
-      if (
-        typeof safeStorage.isEncryptionAvailable !== "function" ||
-        !safeStorage.isEncryptionAvailable()
-      ) {
-        return false;
-      }
-      return true;
-    } catch {
-      return false;
-    }
-  }
 
   /** @returns {CodexStatus} */
   function snapshot() {
     if (issue) {
       return Object.freeze({
-        state: "unavailable",
+        state: STATUS_STATE.unavailable,
         message: issueMessage(issue),
-        ...(["saved_credentials", "sign_out"].includes(issue) ? { canReset: true } : {})
+        ...(RESETTABLE_ISSUES.has(issue) ? { canReset: true } : {})
       });
     }
-    if (pending) return Object.freeze({ state: "signing_in" });
-    return Object.freeze({ state: tokens ? "connected" : "disconnected" });
+    if (pending) return Object.freeze({ state: STATUS_STATE.signingIn });
+    return Object.freeze({ state: tokens ? STATUS_STATE.connected : STATUS_STATE.disconnected });
   }
 
   function notify() {
@@ -311,64 +105,17 @@ function createCodexAuth(options) {
     } catch {}
   }
 
-  /** @returns {Promise<Readonly<CodexTokens> | null>} */
-  async function readEncrypted() {
-    let encrypted;
-    try {
-      encrypted = await fs.readFile(encryptedPath);
-    } catch (error) {
-      if (errorCode(error) === "ENOENT") return null;
-      throw new CodexAuthError("saved_credentials");
-    }
-    try {
-      return parseStoredTokens(JSON.parse(safeStorage.decryptString(encrypted)));
-    } catch {
-      throw new CodexAuthError("saved_credentials");
-    }
-  }
-
-  /** @param {CodexTokens} nextTokens */
-  async function writeEncryptedUnlocked(nextTokens) {
-    if (!encryptionAvailable()) throw new CodexAuthError("secure_storage");
-    const directory = path.dirname(encryptedPath);
-    await fs.mkdir(directory, { recursive: true, mode: 0o700 });
-    try {
-      const encrypted = safeStorage.encryptString(storedJson(nextTokens));
-      if (!Buffer.isBuffer(encrypted)) throw new CodexAuthError("secure_storage");
-      await writeAtomic(encryptedPath, encrypted);
-    } catch (error) {
-      throw error instanceof CodexAuthError ? error : new CodexAuthError("secure_storage");
-    }
-    const verified = await readEncrypted();
-    if (verified === null || !sameTokens(nextTokens, verified))
-      throw new CodexAuthError("secure_storage");
-    return verified;
-  }
-
-  /** @param {CodexTokens} nextTokens */
-  function writeEncrypted(nextTokens) {
-    return mutateStorage(() => writeEncryptedUnlocked(nextTokens));
-  }
-
-  /** @param {CodexTokens} expected */
-  function removeEncryptedIfMatches(expected) {
-    return mutateStorage(async () => {
-      const current = await readEncrypted().catch(() => null);
-      if (sameTokens(current, expected)) await fs.rm(encryptedPath, { force: true });
-    });
-  }
-
   async function loadTokens() {
     if (tokens !== undefined) return tokens;
     if (loadPromise) return loadPromise;
     const generation = authGeneration;
     loadPromise = (async () => {
-      if (!encryptionAvailable()) throw new CodexAuthError("secure_storage");
-      return readEncrypted();
+      if (!store.encryptionAvailable()) throw new CodexAuthError("secure_storage");
+      return store.read();
     })()
       .then(async (value) => {
         if (generation !== authGeneration) {
-          if (value) await removeEncryptedIfMatches(value).catch(() => {});
+          if (value) await store.removeIfMatches(value).catch(() => {});
           return null;
         }
         tokens = value;
@@ -387,78 +134,14 @@ function createCodexAuth(options) {
     return loadPromise;
   }
 
-  /**
-   * @param {Record<string, string>} form
-   * @param {{ signal?: AbortSignal, refresh?: boolean }} [options]
-   * @returns {Promise<unknown>}
-   */
-  async function postToken(form, { signal, refresh = false } = {}) {
-    let response;
-    try {
-      const timeoutSignal = AbortSignal.timeout(TOKEN_TIMEOUT_MS);
-      response = await fetchImpl(`${DEFAULT_ISSUER}/oauth/token`, {
-        method: "POST",
-        headers: {
-          "Content-Type": refresh ? "application/json" : "application/x-www-form-urlencoded"
-        },
-        body: refresh ? JSON.stringify(form) : new URLSearchParams(form),
-        redirect: "error",
-        signal: signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal
-      });
-    } catch {
-      throw new CodexAuthError("token_exchange");
-    }
-    if (!response?.ok) {
-      if (refresh) {
-        const value = await response.json().catch(() => null);
-        if (response?.status === 401 || hasPermanentRefreshCode(value)) {
-          throw new CodexAuthError("permanent_refresh");
-        }
-      }
-      throw new CodexAuthError("token_exchange");
-    }
-    try {
-      return await response.json();
-    } catch {
-      throw new CodexAuthError("token_exchange");
-    }
-  }
-
-  /** @param {string} code @param {string} redirectUri @param {string} verifier @param {AbortSignal} signal */
-  async function exchangeCode(code, redirectUri, verifier, signal) {
-    const value = await postToken(
-      {
-        grant_type: "authorization_code",
-        code,
-        redirect_uri: redirectUri,
-        client_id: CLIENT_ID,
-        code_verifier: verifier
-      },
-      { signal }
-    );
-    return tokensFromResponse(value);
-  }
-
   /** @param {Readonly<CodexTokens>} current @param {number} generation @param {AbortSignal} signal */
   async function refresh(current, generation, signal) {
     try {
-      const value = await postToken(
-        {
-          grant_type: "refresh_token",
-          refresh_token: current.refresh,
-          client_id: CLIENT_ID
-        },
-        { signal, refresh: true }
-      );
-      const returnedAccountId = accountIdFromResponse(value);
-      if (current.accountId && returnedAccountId && returnedAccountId !== current.accountId) {
-        throw new CodexAuthError("permanent_refresh");
-      }
-      const next = tokensFromResponse(value, current.refresh, current.accountId);
+      const next = await requests.refreshTokens(current, signal);
       if (generation !== authGeneration || signal.aborted) throw new CodexAuthError("cancelled");
-      const verified = await writeEncrypted(next);
+      const verified = await store.write(next);
       if (generation !== authGeneration) {
-        await removeEncryptedIfMatches(verified).catch(() => {});
+        await store.removeIfMatches(verified).catch(() => {});
         throw new CodexAuthError("cancelled");
       }
       if (signal.aborted) throw new CodexAuthError("cancelled");
@@ -467,31 +150,17 @@ function createCodexAuth(options) {
       notify();
       return verified;
     } catch (error) {
-      if (error instanceof CodexAuthError && error.code === "permanent_refresh") {
+      if (error instanceof CodexAuthError && error.code === PERMANENT_REFRESH) {
         if (generation === authGeneration) {
           authGeneration += 1;
           tokens = null;
           issue = null;
-          await mutateStorage(() => fs.rm(encryptedPath, { force: true }));
+          await store.remove();
           notify();
         }
       }
       throw error;
     }
-  }
-
-  /** @param {import("node:http").ServerResponse} response @param {boolean} ok */
-  function respond(response, ok) {
-    if (response.headersSent) return;
-    const body = successPage(ok);
-    response.writeHead(ok ? 200 : 400, {
-      "Content-Type": "text/html; charset=utf-8",
-      "Content-Length": Buffer.byteLength(body),
-      "Cache-Control": "no-store",
-      "Content-Security-Policy":
-        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'"
-    });
-    response.end(body);
   }
 
   /** @param {PendingSignIn} target @param {"connected" | "disconnected"} state @param {string | null} [message] */
@@ -508,81 +177,78 @@ function createCodexAuth(options) {
     notify();
   }
 
+  /** @param {PendingSignIn} target */
+  function isSuperseded(target) {
+    return (
+      pending !== target || target.generation !== authGeneration || target.abort.signal.aborted
+    );
+  }
+
   /** @param {import("node:http").IncomingMessage} request @param {import("node:http").ServerResponse} response */
   async function handleCallback(request, response) {
     const target = pending;
-    if (!target || request.method !== "GET") {
-      response.writeHead(404).end();
+    if (!target || request.method !== METHOD_GET) {
+      response.writeHead(NOT_FOUND).end();
       return;
     }
     let callback;
     try {
       callback = new URL(String(request.url), target.redirectUri);
     } catch {
-      response.writeHead(404).end();
+      response.writeHead(NOT_FOUND).end();
       return;
     }
     if (callback.pathname !== CALLBACK_PATH) {
-      response.writeHead(404).end();
+      response.writeHead(NOT_FOUND).end();
       return;
     }
     if (target.completing) {
-      response.writeHead(409).end();
+      response.writeHead(CONFLICT).end();
       return;
     }
     target.completing = true;
-
     const state = callback.searchParams.get("state");
     if (state !== target.state) {
       respond(response, false);
-      finishLogin(target, "disconnected", STATUS_MESSAGES.oauth_state);
+      finishLogin(target, STATUS_STATE.disconnected, STATUS_MESSAGES.oauth_state);
       return;
     }
     const oauthError = callback.searchParams.get("error");
     if (oauthError) {
       respond(response, false);
-      finishLogin(target, "disconnected", STATUS_MESSAGES.oauth_denied);
+      finishLogin(target, STATUS_STATE.disconnected, STATUS_MESSAGES.oauth_denied);
       return;
     }
     const code = callback.searchParams.get("code");
     if (!code) {
       respond(response, false);
-      finishLogin(target, "disconnected", STATUS_MESSAGES.oauth_state);
+      finishLogin(target, STATUS_STATE.disconnected, STATUS_MESSAGES.oauth_state);
       return;
     }
-
     try {
-      const exchanged = await exchangeCode(
+      const exchanged = await requests.exchangeCode(
         code,
         target.redirectUri,
         target.verifier,
         target.abort.signal
       );
-      if (
-        pending !== target ||
-        target.generation !== authGeneration ||
-        target.abort.signal.aborted
-      ) {
+      if (isSuperseded(target)) {
         respond(response, false);
         return;
       }
-      const verified = await writeEncrypted(exchanged);
-      if (
-        pending !== target ||
-        target.generation !== authGeneration ||
-        target.abort.signal.aborted
-      ) {
-        await removeEncryptedIfMatches(verified).catch(() => {});
+      const verified = await store.write(exchanged);
+      if (isSuperseded(target)) {
+        await store.removeIfMatches(verified).catch(() => {});
         respond(response, false);
         return;
       }
       tokens = verified;
       issue = null;
       respond(response, true);
-      finishLogin(target, "connected");
+      finishLogin(target, STATUS_STATE.connected);
     } catch {
       respond(response, false);
-      finishLogin(target, "disconnected", STATUS_MESSAGES.token_exchange);
+      finishLogin(target, STATUS_STATE.disconnected, STATUS_MESSAGES.token_exchange);
     }
   }
 
@@ -591,50 +257,18 @@ function createCodexAuth(options) {
     await loadTokens();
     if (issue) return snapshot();
     if (tokens) return snapshot();
-
-    const verifier = base64Url(crypto.randomBytes(64));
-    const challenge = base64Url(crypto.createHash("sha256").update(verifier).digest());
-    const state = base64Url(crypto.randomBytes(32));
-    /** @type {import("node:http").Server | undefined} */
-    let server;
-    try {
-      const listening = http.createServer((request, response) => {
-        void handleCallback(request, response);
+    const { verifier, challenge, state } = newPkceSession();
+    const listening = await listenOnCallbackPort((request, response) => {
+      void handleCallback(request, response);
+    });
+    if (listening === null) {
+      return Object.freeze({
+        state: STATUS_STATE.disconnected,
+        message: STATUS_MESSAGES.callback_server
       });
-      server = listening;
-      await /** @type {Promise<void>} */ (
-        new Promise((resolve, reject) => {
-          /** @param {unknown} error */
-          const onError = (error) => reject(error);
-          listening.once("error", onError);
-          listening.listen(CALLBACK_PORT, CALLBACK_HOST, () => {
-            listening.off("error", onError);
-            resolve();
-          });
-        })
-      );
-    } catch {
-      server?.close();
-      return Object.freeze({ state: "disconnected", message: STATUS_MESSAGES.callback_server });
     }
-
-    const address = server.address();
-    const actualPort = typeof address === "object" && address ? address.port : CALLBACK_PORT;
-    const redirectUri = `http://localhost:${actualPort}${CALLBACK_PATH}`;
-    const authorize = new URL("/oauth/authorize", DEFAULT_ISSUER);
-    authorize.search = new URLSearchParams({
-      response_type: "code",
-      client_id: CLIENT_ID,
-      redirect_uri: redirectUri,
-      scope: "openid profile email offline_access",
-      code_challenge: challenge,
-      code_challenge_method: "S256",
-      id_token_add_organizations: "true",
-      codex_cli_simplified_flow: "true",
-      state,
-      originator: "arden"
-    }).toString();
-
+    const { server, redirectUri } = listening;
+    const authorize = authorizeUrl({ redirectUri, challenge, state });
     /** @type {Promise<CodexStatus>} */
     const result = new Promise((resolve) => {
       /** @type {PendingSignIn} */
@@ -648,18 +282,17 @@ function createCodexAuth(options) {
         completing: false,
         resolve,
         timeout: setTimeout(() => {
-          finishLogin(target, "disconnected", STATUS_MESSAGES.timeout);
+          finishLogin(target, STATUS_STATE.disconnected, STATUS_MESSAGES.timeout);
         }, LOGIN_TIMEOUT_MS)
       };
       pending = target;
     });
     notify();
-
     try {
       await openExternal(authorize.href);
     } catch {
       const target = pending;
-      if (target) finishLogin(target, "disconnected", STATUS_MESSAGES.browser);
+      if (target) finishLogin(target, STATUS_STATE.disconnected, STATUS_MESSAGES.browser);
     }
     return result;
   }
@@ -704,8 +337,6 @@ function createCodexAuth(options) {
   /** @param {{ forceRefresh?: boolean, signal?: AbortSignal }} [request] */
   async function getCredential({ forceRefresh = false, signal } = {}) {
     if (signal?.aborted) return null;
-    // Split the wait into its two parts: reading the saved tokens (file and
-    // Keychain) and the network refresh. `refreshMs` is null when none ran.
     const startedAt = performance.now();
     const current = await loadTokens();
     const loadMs = Math.round(performance.now() - startedAt);
@@ -748,11 +379,11 @@ function createCodexAuth(options) {
     authGeneration += 1;
     refreshAbort?.abort();
     const target = pending;
-    if (target) finishLogin(target, "disconnected", STATUS_MESSAGES.cancelled);
+    if (target) finishLogin(target, STATUS_STATE.disconnected, STATUS_MESSAGES.cancelled);
     tokens = null;
     issue = null;
     try {
-      await mutateStorage(() => fs.rm(encryptedPath, { force: true }));
+      await store.remove();
     } catch {
       tokens = null;
       issue = "sign_out";
@@ -764,7 +395,7 @@ function createCodexAuth(options) {
   function dispose() {
     refreshAbort?.abort();
     const target = pending;
-    if (target) finishLogin(target, "disconnected", STATUS_MESSAGES.cancelled);
+    if (target) finishLogin(target, STATUS_STATE.disconnected, STATUS_MESSAGES.cancelled);
   }
 
   return Object.freeze({ status, signIn, signOut, getCredential, dispose });

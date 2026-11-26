@@ -24,7 +24,7 @@ export function ActivityPreviewShell({
   dragHandlers: PreviewDragHandlers;
   owner: "user" | "agent";
   children: ReactNode;
-}) {
+}): React.JSX.Element {
   const presence = usePresenceInert();
   const reducedMotion = useReducedMotionConfig();
   const presented = useSyncExternalStore(subscribeWindowPresentation, isWindowPresented);
@@ -68,7 +68,7 @@ export function ActivityPreviewGlow({
   style: { left: number; top: number; width: number; height: number };
   active: boolean;
   settling: boolean;
-}) {
+}): React.JSX.Element {
   const reducedMotion = useReducedMotionConfig();
   const presented = useSyncExternalStore(subscribeWindowPresentation, isWindowPresented);
   return (

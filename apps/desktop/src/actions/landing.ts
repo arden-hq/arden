@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { navigationYields } from "@/actions/navigationMode";
-import { resolveSessionId, switchSession } from "@/actions/sessions";
+import { resolveSessionId } from "@/actions/session-roster";
+import { switchSession } from "@/actions/sessions";
 import { openMainSpace, type SpaceOpening } from "@/actions/spaces/detail";
 import { beginNavigation } from "@/lib/navigation/navigationIntent";
 import { takeReloadPlace } from "@/lib/navigation/reloadPlace";

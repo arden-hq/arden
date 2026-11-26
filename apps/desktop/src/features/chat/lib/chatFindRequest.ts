@@ -1,3 +1,5 @@
+import { after } from "@/lib/dom/schedule";
+
 export interface FindOpening {
   readonly query?: string;
   /** Land on this message's first match instead of the newest match. */
@@ -30,8 +32,8 @@ export function carryChatFind(opening: FindOpening, settled: Promise<unknown>): 
       host(opening);
       return;
     }
-    setTimeout(() => {
+    after(1_000, () => {
       if (pending === opening) pending = null;
-    }, 1_000);
+    });
   });
 }

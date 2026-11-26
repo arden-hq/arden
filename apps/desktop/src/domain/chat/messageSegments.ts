@@ -1,4 +1,4 @@
-import { UI_ROLE } from "@/stores/types";
+import { UI_ROLE } from "@/stores/message-types";
 import { replaceEqualDeep } from "@/lib/data/structuralSharing";
 import type { TranscriptDisplayMeta } from "@/stores/transcript-display";
 import type { Role } from "@/stores";
@@ -40,7 +40,7 @@ export function messageSegmentRelation({
   return sharesTurn ? "same-turn" : "independent";
 }
 
-export function messageSegments({
+function messageSegments({
   ids,
   roles,
   turnIds = [],
@@ -141,7 +141,7 @@ export function messageSegments({
     if (
       isHiddenTurnBoundary({
         role,
-        hiddenPrompt: hiddenPromptFlags[i],
+        hiddenPrompt: hiddenPromptFlags[i] ?? false,
         startsTurn: startsTurnFlags[i] ?? true
       })
     ) {
@@ -222,7 +222,7 @@ function oneSegmentPerTurn(segments: MessageSegment[]): MessageSegment[] {
 export function messageSegmentHasContent(
   segment: MessageSegment,
   display: ReadonlyMap<string, TranscriptDisplayMeta>,
-  hosts: ReadonlySet<string> | undefined
+  hosts: ReadonlySet<string> | null
 ): boolean {
   return (
     [segment.turnId, segment.userId].some((key) => key !== null && hosts?.has(key) === true) ||
@@ -233,16 +233,18 @@ export function messageSegmentHasContent(
   );
 }
 
-export function createMessageSegmentsSelector() {
+export type MessageSegmentsSelector = (
+  input: Parameters<typeof messageSegments>[0],
+  presentation: {
+    display: ReadonlyMap<string, TranscriptDisplayMeta>;
+    activeTurnId: string | null;
+    hosts: ReadonlySet<string> | null;
+  }
+) => ReturnType<typeof messageSegments>;
+
+export function createMessageSegmentsSelector(): MessageSegmentsSelector {
   let previous: ReturnType<typeof messageSegments> = [];
-  return (
-    input: Parameters<typeof messageSegments>[0],
-    presentation: {
-      display: ReadonlyMap<string, TranscriptDisplayMeta>;
-      activeTurnId: string | null;
-      hosts?: ReadonlySet<string>;
-    }
-  ) => {
+  return (input, presentation) => {
     const byId = new Map(previous.map((segment) => [messageSegmentKey(segment), segment]));
     const segmented = messageSegments({
       ...input,

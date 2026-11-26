@@ -1,12 +1,5 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useReducer,
-  useRef,
-  useState,
-  type RefObject
-} from "react";
+import { after } from "@/lib/dom/schedule";
+import { useCallback, useReducer, useRef, useState, type RefObject } from "react";
 import { transcribeAudio } from "@/api/settings";
 import { speechBridge } from "@/lib/desktop/bridge";
 import { blobBase64 } from "@/lib/dom/blobBase64";
@@ -23,11 +16,18 @@ import { rmsOf } from "@/features/chat/lib/dictationLine";
 import {
   DICTATION_IDLE,
   dictationTakesEscape,
+  dictationTold,
   reduceDictation,
   type DictationClip,
   type DictationState
 } from "@/features/chat/lib/dictation";
 import { registerDictationHost } from "@/features/chat/lib/dictationRequest";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useTimeout } from "@/lib/react/useTimeout";
+import { useSubscription } from "@/lib/react/useSubscription";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { useLatest } from "@/lib/react/useLatest";
+import { useOnMount } from "@/lib/react/useOnMount";
 
 const PREPARING_AFTER_MS = 600;
 const TOLD_MS = 4_000;
@@ -47,14 +47,14 @@ export function useDictation(
   { enabled }: { enabled: boolean }
 ): Dictation {
   const [state, dispatch] = useReducer(reduceDictation, DICTATION_IDLE);
+  useTimeout(() => dispatch({ type: "quiet" }), dictationTold(state) ? TOLD_MS : null, {
+    restartOn: [state]
+  });
   const live = useRef<Recording | undefined>(undefined);
   const prepared = useRef<Promise<SpeechResult> | undefined>(undefined);
   const [preparing, setPreparing] = useState(false);
   const caret = useRef<Range | undefined>(undefined);
-  const stateRef = useRef(state);
-  useLayoutEffect(() => {
-    stateRef.current = state;
-  }, [state]);
+  const stateRef = useLatest(state);
 
   const release = useCallback(() => {
     live.current?.close();
@@ -73,9 +73,8 @@ export function useDictation(
       dispatch({ type: "opened", at: performance.now() });
     } catch (error) {
       dispatch({ type: "refused", reason: refusalOf(error) });
-      setTimeout(() => dispatch({ type: "quiet" }), TOLD_MS);
     }
-  }, [editor]);
+  }, [editor, stateRef]);
 
   const stop = useCallback(async () => {
     const recording = live.current;
@@ -84,7 +83,7 @@ export function useDictation(
     live.current = undefined;
     const clip = await recording.finish(performance.now() - now.startedAt);
     dispatch({ type: "stopped", clip });
-  }, []);
+  }, [stateRef]);
 
   const press = useCallback(() => {
     switch (stateRef.current.kind) {
@@ -102,7 +101,7 @@ export function useDictation(
       case "transcribing":
         return;
     }
-  }, [start, stop]);
+  }, [start, stop, stateRef]);
 
   const cancel = useCallback(() => {
     release();
@@ -110,69 +109,65 @@ export function useDictation(
   }, [release]);
 
   const clip = state.kind === "transcribing" ? state.clip : undefined;
-  useEffect(() => {
-    if (!clip) return;
-    let gone = false;
-    const abort = new AbortController();
-    const answer = async (): Promise<SpeechResult> => {
-      if (useStore.getState().prefs.dictationEngine === "chatgpt")
-        return transcribeWithChatGpt(clip, abort.signal);
-      const ready = prepared.current ?? prepareSpeech();
-      prepared.current = ready;
-      const slow = window.setTimeout(() => {
-        if (!gone) setPreparing(true);
-      }, PREPARING_AFTER_MS);
-      const readiness = await ready;
-      window.clearTimeout(slow);
-      if (!gone) setPreparing(false);
-      if (readiness.kind !== "ready") {
-        prepared.current = undefined;
-        return readiness;
-      }
-      return transcribeClip(clip);
-    };
-    void answer().then((result) => {
-      if (gone) return;
-      switch (result.kind) {
-        case "text":
-          dispatch({ type: "transcribed" });
-          if (result.text.trim()) insertAt(editor.current, caret.current, result.text.trim());
-          return;
-        case "denied":
-        case "unavailable":
-          dispatch({
-            type: "unusable",
-            reason: result.kind === "denied" ? "speechDenied" : "noSpeechModel"
-          });
-          break;
-        case "ready":
-        case "failed":
-          dispatch({ type: "failed" });
-          break;
-      }
-      setTimeout(() => dispatch({ type: "quiet" }), TOLD_MS);
-    });
-    return () => {
-      gone = true;
-      abort.abort();
-      setPreparing(false);
-    };
-  }, [clip, editor]);
+  useAsyncWork(
+    (signal) => {
+      if (!clip) return;
+      signal.addEventListener("abort", () => setPreparing(false));
+      const answer = async (): Promise<SpeechResult> => {
+        if (useStore.getState().prefs.dictationEngine === "chatgpt")
+          return transcribeWithChatGpt(clip, signal);
+        const ready = prepared.current ?? prepareSpeech();
+        prepared.current = ready;
+        const slow = after(PREPARING_AFTER_MS, () => {
+          if (!signal.aborted) setPreparing(true);
+        });
+        const readiness = await ready;
+        slow();
+        if (!signal.aborted) setPreparing(false);
+        if (readiness.kind !== "ready") {
+          prepared.current = undefined;
+          return readiness;
+        }
+        return transcribeClip(clip);
+      };
+      return answer().then((result) => {
+        if (signal.aborted) return;
+        switch (result.kind) {
+          case "text":
+            dispatch({ type: "transcribed" });
+            if (result.text.trim()) insertAt(editor.current, caret.current, result.text.trim());
+            return;
+          case "denied":
+          case "unavailable":
+            dispatch({
+              type: "unusable",
+              reason: result.kind === "denied" ? "speechDenied" : "noSpeechModel"
+            });
+            break;
+          case "ready":
+          case "failed":
+            dispatch({ type: "failed" });
+            break;
+        }
+      });
+    },
+    [clip, editor]
+  );
 
   const takesEscape = dictationTakesEscape(state);
-  useEffect(() => {
-    if (!takesEscape) return;
-    const onKey = (event: KeyboardEvent) => {
+  useEventListener(
+    window,
+    "keydown",
+    (event) => {
       if (event.key !== "Escape" || event.isComposing) return;
       event.preventDefault();
       event.stopPropagation();
       cancel();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [takesEscape, cancel]);
+    },
+    { capture: true, enabled: takesEscape }
+  );
 
-  useEffect(() => {
+  useSubscription(() => {
     if (!enabled) return;
     return registerDictationHost(() => {
       const el = editor.current;
@@ -184,7 +179,7 @@ export function useDictation(
     });
   }, [editor, press, enabled]);
 
-  useEffect(() => release, [release]);
+  useOnMount(() => release);
 
   const readLevel = useCallback(() => live.current?.level() ?? 0, []);
   return { state, preparing, readLevel, press, cancel };

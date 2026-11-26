@@ -33,7 +33,7 @@ const ADVANCED_KEYS = [
 const SUB_AGENT_STOPS = ["Off", "One level", "Two levels"] as const;
 const toPercent = (fraction: number): number => Math.round(fraction * 100);
 
-export function AdvancedTab() {
+export function AdvancedTab(): React.JSX.Element {
   const { value: config } = serverConfigRemote.useEntry();
   const settings = useAutosave<IntelligenceSettings>({
     load: getIntelligenceSettingsApi,

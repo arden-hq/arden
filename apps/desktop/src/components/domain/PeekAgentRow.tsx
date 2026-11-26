@@ -25,11 +25,11 @@ export function PeekAgentRow({
   agent: BackgroundAgent;
   stop: RowStop;
   onOpen?: (() => void) | undefined;
-}) {
+}): React.JSX.Element {
   const running = isActiveAgentStatus(agent.status);
   const failed = agent.status === "failed";
   const progress = useSessionLiveStatus({
-    sessionId: agent.childSessionId ?? null,
+    sessionId: agent.childSessionId,
     runId: running ? (agent.activeRunId ?? null) : null
   });
   const canStop = agent.status === "running" && !!agent.childSessionId;

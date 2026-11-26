@@ -28,7 +28,9 @@ import {
   selectTurnSteps
 } from "@/stores/work-peek";
 import { useWorkingStripText } from "@/stores/working-strip-text";
-import type { ActivityItem, TurnMeta, WorkPeekState } from "@/stores/types";
+import type { ActivityItem } from "@/stores/activity-types";
+import type { TurnMeta } from "@/stores/message-types";
+import type { WorkPeekState } from "@/stores/peek-types";
 import { HelperBody, StepBody, type ResultAddress } from "./PeekDetail";
 import { ChangeRows, HelperRows, StepRows } from "./PeekRows";
 import { stepLabel } from "./stepLabel";
@@ -41,14 +43,14 @@ type View =
 
 const FIRST: View = { kind: "first" };
 
-export function WorkPeek() {
+export function WorkPeek(): React.JSX.Element | null {
   const peek = useStore((state) => state.workPeek);
   const currentSessionId = useStore((state) => state.currentSessionId);
   const { shown, onExited } = useRetainedPeek(peek);
   // After navigating away the peek stays for its exit, but its selectors would read the new chat.
   return shown && shown.sessionId === currentSessionId ? (
     <PeekTurn
-      key={`${shown.sessionId}:${shown.turnId}:${shown.replyId ?? ""}`}
+      key={[shown.sessionId, shown.turnId, shown.replyId].join(":")}
       peek={shown}
       open={peek !== null}
       onExited={onExited}
@@ -101,11 +103,10 @@ function PeekTurn({
     refreshKey: agent === undefined ? "" : helperRefreshKey(agent)
   });
   const helperSteps = useHelpersSteps(
-    [...helpers.working, ...helpers.finished].flatMap((row) =>
-      row.childSessionId === undefined
-        ? []
-        : [{ childSessionId: row.childSessionId, refreshKey: helperRefreshKey(row) }]
-    )
+    [...helpers.working, ...helpers.finished].map((row) => ({
+      childSessionId: row.childSessionId,
+      refreshKey: helperRefreshKey(row)
+    }))
   );
   const changes = peekChanges([...steps, ...helperSteps]);
 
@@ -192,8 +193,7 @@ function PeekTurn({
           working={helpers.working}
           finished={helpers.finished}
           onOpen={(row) => {
-            if (row.childSessionId !== undefined)
-              setView({ kind: "helper", child: row.childSessionId });
+            setView({ kind: "helper", child: row.childSessionId });
           }}
         />
       </>

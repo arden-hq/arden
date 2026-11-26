@@ -25,6 +25,20 @@ const {
   writeCertificateFile
 } = require("./vault-key-certs.cjs");
 const { addressCovers, isLoopbackHost } = require("./vendor/std.cjs");
+const {
+  SWAP_SIDE,
+  decodeSafe,
+  fakeShapedLike,
+  realToFake,
+  swapped
+} = require("./key-proxy-swaps.cjs");
+const {
+  defaultLookup,
+  hostHeader,
+  isLocalAddress,
+  originForm,
+  targetOf
+} = require("./key-proxy-targets.cjs");
 
 const PROXY_USER = "arden";
 const MAX_SESSIONS = 256;
@@ -67,33 +81,6 @@ const HOP_BY_HOP = new Set([
  *   caBundleFile: string,
  * }} KeySession
  */
-
-/**
- * A fake value shaped like the key: the same length, a random letter where it has a letter (of
- * the same case), a random digit where it has a digit, and its other characters (`-`, `_`, `.`)
- * in their places. Nothing else of the key is in it, and it is never the key.
- * @param {string} real
- * @param {(size: number) => Buffer} [random]
- */
-function fakeShapedLike(real, random = crypto.randomBytes) {
-  for (;;) {
-    const bytes = random(real.length);
-    const fake = [...real]
-      .map((char, index) => {
-        const byte = bytes[index] ?? 0;
-        if (/[a-z]/.test(char)) return String.fromCharCode(97 + (byte % 26));
-        if (/[A-Z]/.test(char)) return String.fromCharCode(65 + (byte % 26));
-        if (/[0-9]/.test(char)) return String.fromCharCode(48 + (byte % 10));
-        return /[-_.]/.test(char) ? char : String.fromCharCode(97 + (byte % 26));
-      })
-      .join("");
-    if (fake !== real) return fake;
-  }
-}
-
-/** @param {string} text @param {string} from @param {string} to */
-const replaceAll = (text, from, to) => text.split(from).join(to);
-
 /**
  * @param {{
  *   keys: ProxyKeySource,
@@ -442,7 +429,7 @@ function createKeyProxy({
     const headers = {};
     for (const [header, value] of Object.entries(request.headers)) {
       if (HOP_BY_HOP.has(header) || header === "host" || value === undefined) continue;
-      headers[header] = swapped(value, swaps, "fake");
+      headers[header] = swapped(value, swaps, SWAP_SIDE.fake);
     }
     headers.host = hostHeader(target);
     if (answered.length > 0) {
@@ -493,7 +480,7 @@ function createKeyProxy({
         // The proxy frames the answer itself: it may change as it is read.
         if (header === "transfer-encoding") continue;
         if (answered.length > 0 && header === "content-length") continue;
-        back[header] = swapped(value, answered, "real");
+        back[header] = swapped(value, answered, SWAP_SIDE.real);
       }
       response.writeHead(incoming.statusCode ?? 502, incoming.statusMessage, back);
       if (answered.length === 0) incoming.pipe(response);
@@ -515,149 +502,6 @@ function createKeyProxy({
 
   return Object.freeze({ session, end, endAll, close, certificate: authority.certificate });
 }
-
-/**
- * @param {string | string[]} value
- * @param {{ fake: string, value: string }[]} swaps
- * @param {"fake" | "real"} from which side is replaced
- * @returns {string | string[]}
- */
-function swapped(value, swaps, from) {
-  const one = (/** @type {string} */ text) =>
-    swaps.reduce(
-      (out, swap) =>
-        from === "fake"
-          ? replaceAll(out, swap.fake, swap.value)
-          : replaceAll(out, swap.value, swap.fake),
-      text
-    );
-  return Array.isArray(value) ? value.map(one) : one(value);
-}
-
-/**
- * Replaces each real key in a response body with its fake, across chunk edges. The two have
- * the same length, so Content-Length stays right.
- * @param {{ fake: string, value: string }[]} swaps
- */
-function realToFake(swaps) {
-  const keep = Math.max(...swaps.map((swap) => Buffer.byteLength(swap.value))) - 1;
-  let carry = Buffer.alloc(0);
-  const scrub = (/** @type {Buffer} */ bytes) => {
-    let text = bytes.toString("latin1");
-    for (const swap of swaps)
-      text = replaceAll(
-        text,
-        Buffer.from(swap.value).toString("latin1"),
-        Buffer.from(swap.fake).toString("latin1")
-      );
-    return Buffer.from(text, "latin1");
-  };
-  return new Transform({
-    transform(chunk, _encoding, done) {
-      const joined = scrub(Buffer.concat([carry, chunk]));
-      const cut = Math.max(0, joined.length - keep);
-      carry = joined.subarray(cut);
-      done(null, joined.subarray(0, cut));
-    },
-    flush(done) {
-      done(null, scrub(carry));
-    }
-  });
-}
-
-/** @param {string} text */
-function decodeSafe(text) {
-  try {
-    return decodeURIComponent(text);
-  } catch {
-    return text;
-  }
-}
-
-/**
- * A request target as a path on its host: "/a?b" as it is, an absolute "http://h/a?b" as
- * "/a?b". Anything else (an authority, "*") has no path to send.
- * @param {string} target
- * @returns {string | undefined}
- */
-function originForm(target) {
-  if (target.startsWith("/")) return target;
-  if (!/^https?:\/\//i.test(target) || !URL.canParse(target)) return undefined;
-  const parsed = new URL(target);
-  return `${parsed.pathname}${parsed.search}`;
-}
-
-/** The Host header for a target: its host, and its port when not the scheme's default. @param {{ host: string, port: number, secure: boolean }} target */
-function hostHeader(target) {
-  const host =
-    target.host.includes(":") && !target.host.startsWith("[") ? `[${target.host}]` : target.host;
-  return target.port === (target.secure ? 443 : 80) ? host : `${host}:${target.port}`;
-}
-
-/**
- * @param {string} authority "host:port" or "[v6]:port"
- * @param {number} fallback
- * @returns {{ host: string, port: number } | undefined}
- */
-function targetOf(authority, fallback) {
-  if (!URL.canParse(`http://${authority}`)) return undefined;
-  const url = new URL(`http://${authority}`);
-  if (url.username !== "" || url.pathname !== "/" || url.hostname === "") return undefined;
-  const portText = /:(\d+)$/.exec(authority)?.[1];
-  return {
-    host: url.hostname.toLowerCase(),
-    port: portText === undefined ? fallback : Number(portText)
-  };
-}
-
-/**
- * An address on this machine or no machine: loopback, unspecified, link-local, and the IPv6 forms
- * that wrap them (an IPv4-mapped or IPv4-compatible address is checked as its IPv4 address).
- * @param {string} input an IP address
- */
-function isLocalAddress(input) {
-  const address = ipv4Inside(input) ?? input;
-  const list = new net.BlockList();
-  list.addSubnet("127.0.0.0", 8, "ipv4");
-  list.addSubnet("0.0.0.0", 8, "ipv4");
-  list.addSubnet("169.254.0.0", 16, "ipv4");
-  list.addAddress("::1", "ipv6");
-  list.addAddress("::", "ipv6");
-  list.addSubnet("fe80::", 10, "ipv6");
-  return list.check(address, net.isIPv6(address) ? "ipv6" : "ipv4");
-}
-
-/**
- * The IPv4 address inside an IPv4-mapped (::ffff:a.b.c.d) or IPv4-compatible (::a.b.c.d) IPv6
- * address, in either spelling (dotted or hex groups); undefined for any other address.
- * @param {string} address
- * @returns {string | undefined}
- */
-function ipv4Inside(address) {
-  if (!net.isIPv6(address)) return undefined;
-  const lower = address.toLowerCase();
-  const dotted = /^(?:0{0,4}:){0,5}(?:0{0,4}|ffff):((?:\d{1,3}\.){3}\d{1,3})$/.exec(
-    lower.replace(/^::/, "0::")
-  );
-  const [head = "", tail] = lower.split("::");
-  const left = head === "" ? [] : head.split(":");
-  const right = tail === undefined || tail === "" ? [] : tail.split(":");
-  if (right.some((group) => group.includes(".")) || left.some((group) => group.includes(".")))
-    return dotted?.[1];
-  const fill = tail === undefined ? [] : Array(8 - left.length - right.length).fill("0");
-  const groups = [...left, ...fill, ...right].map((group) => Number.parseInt(group, 16));
-  if (groups.length !== 8 || groups.slice(0, 5).some((group) => group !== 0)) return undefined;
-  if (groups[5] !== 0xffff && groups[5] !== 0) return undefined;
-  const high = groups[6] ?? 0;
-  const low = groups[7] ?? 0;
-  return [high >> 8, high & 0xff, low >> 8, low & 0xff].join(".");
-}
-
-/** @param {string} host */
-async function defaultLookup(host) {
-  return (await dns.lookup(host)).address;
-}
-
 /** @param {number} status @param {string} message */
 function statusLine(status, message) {
   const body = `${message}\n`;

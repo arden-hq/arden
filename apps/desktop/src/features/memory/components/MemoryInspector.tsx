@@ -115,7 +115,7 @@ export function MemoryInspector({
   onClose: () => void;
   onOpenDiff?: (event: PageEditEvent, trigger: HTMLButtonElement) => void;
   activePane?: MemoryInspectorPane;
-}) {
+}): React.JSX.Element {
   const contentRef = useRef<HTMLDivElement>(null);
   const pane = activePane;
   const [linkDirection, setLinkDirection] = useState<LinkDirection>("outgoing");

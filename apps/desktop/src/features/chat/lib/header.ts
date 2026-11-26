@@ -1,7 +1,7 @@
 import { sessionById } from "@/stores/session-sets";
 import type { SessionOwner } from "@arden-hq/protocol";
 import type { Space, SessionListItem } from "@/api/types";
-import type { BackgroundAgent } from "@/stores/types";
+import type { BackgroundAgent } from "@/stores/activity-types";
 import { chatName, isAgentSession } from "@/domain/chat/sessionPresentation";
 
 interface ChatHeaderSpace {
