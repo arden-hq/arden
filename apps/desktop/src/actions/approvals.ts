@@ -3,6 +3,7 @@ import { appendError } from "@/actions/_shared";
 import { GooglePermissionIssue } from "@/domain/approval/googleConsent";
 import type { JsonValue } from "@arden-hq/protocol";
 import {
+  APPROVAL_ALTERNATIVE,
   APPROVED_AS,
   ARGUMENT_EDITS,
   DECISION_ASKED,
@@ -30,8 +31,13 @@ import {
   approvalFromRun,
   type ApprovalAddress
 } from "@/domain/approval/approvalSnapshot";
-import { approvalControls } from "@/domain/approval/approvalControls";
-import { type StandingGrant, STANDING_GRANT } from "@/domain/approval/approvalDecision";
+import {
+  APPROVAL_DECISION,
+  type ApprovalDecision,
+  type StandingGrant,
+  STANDING_GRANT
+} from "@/domain/approval/approvalDecision";
+import { DECISION_ROUTE_SOURCE_KIND } from "@/lib/protocolValues/chat";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { INBOX_ITEM_SOURCE } from "@/lib/protocolValues/inbox";
 
@@ -114,16 +120,32 @@ async function submitApprovalResolution(
   resolution: ApprovalResolution
 ): Promise<void> {
   const pending = pendingDecisionAt(address);
-  if (
-    pending &&
-    !approvalControls(pending).extras &&
-    (resolution.feedback.trim().length > 0 ||
-      (resolution.standing !== STANDING_GRANT.none && pending.rulePlaces.length === 0) ||
-      resolution.attachFolderToSpace ||
-      resolution.editedArguments !== undefined ||
-      resolution.alternative !== undefined)
-  ) {
-    throw new Error("This approval can only be approved once or rejected.");
+  if (pending) {
+    const offersStanding = (decision: ApprovalDecision) =>
+      pending.actions.standing.some((option) => option.decision === decision);
+    const disallowedStanding =
+      (resolution.standing === STANDING_GRANT.default &&
+        !offersStanding(APPROVAL_DECISION.alwaysAllow)) ||
+      (resolution.standing === STANDING_GRANT.everywhere &&
+        !offersStanding(APPROVAL_DECISION.alwaysAllowEverywhere));
+    const disallowedFolder =
+      resolution.attachFolderToSpace && !offersStanding(APPROVAL_DECISION.allowForSpace);
+    const disallowedEdit = resolution.editedArguments !== undefined && !pending.actions.editable;
+    const disallowedAlternative =
+      resolution.alternative !== undefined &&
+      pending.actions.alternative.kind !== APPROVAL_ALTERNATIVE.offered;
+    const disallowedDeferredFeedback =
+      pending.source === DECISION_ROUTE_SOURCE_KIND.deferred &&
+      resolution.feedback.trim().length > 0;
+    if (
+      disallowedStanding ||
+      disallowedFolder ||
+      disallowedEdit ||
+      disallowedAlternative ||
+      disallowedDeferredFeedback
+    ) {
+      throw new Error("This approval does not offer that decision.");
+    }
   }
   if (resolution.approved && resolution.alternative === undefined) {
     await approveWhenGranted(

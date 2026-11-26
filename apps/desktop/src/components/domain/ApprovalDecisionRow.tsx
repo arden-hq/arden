@@ -5,8 +5,6 @@ import { useState, type ReactNode } from "react";
 import type { ApprovalState } from "@/stores/activity-types";
 import { useApproveChordHint } from "@/hooks/useApproveChordHint";
 import {
-  approvalDecisionChoices,
-  approvalDecisionLabels,
   commandRuleWords,
   type AlwaysAllowPlace,
   type ApprovalDecision,
@@ -78,9 +76,11 @@ function DecisionRow({
 }: ApprovalDecisionRowProps) {
   const chordShown = useApproveChordHint(shortcut !== undefined);
   const choices: ApprovalDecisionChoices = approval
-    ? approvalDecisionChoices(approval)
+    ? { kind: approval.actions.kind, always: approval.actions.standing }
     : { kind: "permission", always: nativePlaces(browserPermission, devicePermission) };
-  const labels = approvalDecisionLabels(approval);
+  const labels = approval
+    ? { approve: approval.actions.primary.label, reject: approval.actions.reject.label }
+    : { approve: DECISION_WORD.allowOnce, reject: DECISION_WORD.deny };
   const noteText = approval?.presentation && presentationText(approval.presentation.note);
   const approve = canApprove && !devicePermission && (
     <Button

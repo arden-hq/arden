@@ -1,6 +1,10 @@
 import type { ValueTable } from "@/lib/valueTable";
 import type { ApprovalNeededEvent, ConnectionAction, ConnectionState } from "@arden-hq/protocol";
-import type { AgentMode, ApprovalPresentation } from "@arden-hq/protocol/chat";
+import type {
+  AgentMode,
+  ApprovalActionsDescriptor,
+  ApprovalPresentation
+} from "@arden-hq/protocol/chat";
 import type { RuleSavedIn, RunApprovalWork } from "@arden-hq/protocol/runs";
 import type { AgentExtensionMap, CallExtensionMap } from "@/stores/tool-result-extensions";
 import { HISTORY_TOOL_CALL_EXECUTION } from "@/lib/protocolValues/chat";
@@ -166,6 +170,7 @@ export interface ApprovalState {
   rulePlaces: ReadonlyArray<RuleSavedIn>;
   canAttachFolderToSpace: boolean;
   work: RunApprovalWork | null;
+  actions: ApprovalActionsDescriptor;
 }
 
 export interface PendingConnection {
