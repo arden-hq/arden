@@ -1,5 +1,5 @@
 import { isAgent, isCodeMode } from "@/domain/activity/agent";
-import { isActiveAgentStatus, isTerminalAgentStatus } from "@/domain/run/agentStatus";
+import { isActiveAgentStatus } from "@/domain/run/agentStatus";
 import { isPeekStep, isPeekTool, startedByStep } from "@/domain/work/workPeek";
 import { toolDisplay } from "@/domain/tool-display";
 import { activityItemsOf } from "@/stores/activity-item";
@@ -170,20 +170,17 @@ export function selectPeekRunning(state: State, peek: PeekTarget): boolean {
 }
 
 export function selectTurnSpawnedChildIds(state: State, peek: PeekTarget): readonly string[] {
-  const items = spanItems(state, peek);
+  const span = spanOf(state, peek);
+  const items = span.rows.flatMap(activityItemsOf);
   const workflows = items.filter(isCodeMode);
-  const time = selectPeekTurn(state, peek);
+  const spanTurnIds = new Set(span.turnIds);
   const agents = Object.values(selectAgentActivityRows(state));
   const fromRows = agents.flatMap((agent) => {
     const started = workflows.some((item) => startedByStep(agent, item));
-    const end = time?.endedAt ?? Infinity;
-    const began = time !== undefined && agent.createdAt >= time.startedAt && agent.createdAt < end;
-    const reported =
-      time !== undefined &&
-      isTerminalAgentStatus(agent.status) &&
-      agent.updatedAt > time.startedAt &&
-      agent.updatedAt <= end;
-    const here = agent.sessionId === state.currentSessionId && (began || reported);
+    const here =
+      agent.sessionId === state.currentSessionId &&
+      agent.parentTurnId !== null &&
+      spanTurnIds.has(agent.parentTurnId);
     return started || here ? [agent.childSessionId] : [];
   });
   const ids = [
