@@ -1,32 +1,26 @@
 import { proposalChatId, proposalPutOffUntil, proposalSpaceId } from "@/domain/task/proposalFacts";
 import {
   RESOLVED_PROPOSAL_TASK,
-  TASK_PROPOSAL_REVIEW_STATE as TASK_PROPOSAL_REVIEW_STATE_PROTOCOL,
   TASK_PROPOSAL_ACCEPTED_IN,
   TASK_PROPOSAL_START_SPACE
 } from "@arden-hq/protocol/proposals";
 import { TASK_PROPOSAL_DECISION } from "@/lib/protocolValues/proposals";
 import { create } from "zustand";
 import {
-  fetchTaskProposalReview,
   fetchTaskProposals,
-  requestTaskProposalReview,
   resolveTaskProposal,
   taskProposalConflictOf,
   type ResolveTaskProposalInput,
   type TaskProposalConflict,
-  type TaskProposalReview,
   type TaskProposal,
   type TaskProposalScope
 } from "@/api/taskProposals";
 import {
   createRemoteCollection,
   createRemoteDecisions,
-  type RemoteRead,
-  type RemoteEntry
+  type RemoteRead
 } from "@/lib/data/remoteCollection";
 import { after, type Cancel } from "@/lib/dom/schedule";
-import { startVisiblePoll } from "@/lib/dom/visiblePoll";
 import { subscribeWindowPresentation } from "@/lib/dom/windowPresentation";
 import { moduleState } from "@/lib/data/moduleState";
 import { refreshTasks } from "@/stores/tasks";
@@ -34,14 +28,11 @@ import { useOnMount } from "@/lib/react/useOnMount";
 import {
   TASK_PROPOSAL_CONFLICT_KIND,
   TASK_PROPOSAL_PLACE,
-  TASK_PROPOSAL_REVIEW_STATE,
   TASK_PROPOSAL_STATUS
 } from "@/lib/protocolValues/proposals";
-import { LOAD_PHASE } from "@/lib/data/loadView";
 
 export type ProposalDecision = ResolveTaskProposalInput["decision"];
 
-export type ProposalReviewEntry = RemoteEntry<TaskProposalReview | null>;
 export interface ProposalConflictState {
   readonly revision: number;
   readonly conflict: TaskProposalConflict;
@@ -101,116 +92,6 @@ function without(set: ReadonlySet<string>, id: string): ReadonlySet<string> {
   return next;
 }
 
-const REVIEW_POLL_MS = 1_500;
-const reviewPollers = moduleState(
-  () => new Map<string, () => void>(),
-  (stops) => {
-    for (const stop of stops.values()) stop();
-  }
-);
-const reviewRequests = moduleState(() => new Map<string, Promise<TaskProposalReview>>());
-
-const proposalReviews = createRemoteCollection<string, TaskProposalReview | null>({
-  name: "proposal-reviews",
-  keyOf: (proposalId) => proposalId,
-  read: async (proposalId) => {
-    try {
-      const status = await fetchTaskProposalReview(proposalId);
-      const review =
-        status.state === TASK_PROPOSAL_REVIEW_STATE_PROTOCOL.unrequested ? null : status;
-      if (review === null) updateReviewPolling(proposalId, null);
-      return review;
-    } catch (error) {
-      updateReviewPolling(proposalId, null);
-      throw error;
-    }
-  },
-  onReady: (review) => {
-    if (review === null) return;
-    updateReviewPolling(review.proposal.proposal_id, review);
-    landReviewedProposal(review.proposal);
-  },
-  initial: null,
-  refreshing: "held"
-});
-
-function updateReviewPolling(proposalId: string, review: TaskProposalReview | null): void {
-  const timers = reviewPollers();
-  const pending =
-    review?.proposal.status === TASK_PROPOSAL_STATUS.offered &&
-    (review.state === TASK_PROPOSAL_REVIEW_STATE.queued ||
-      review.state === TASK_PROPOSAL_REVIEW_STATE.running);
-  const current = timers.get(proposalId);
-  if (pending && current === undefined) {
-    timers.set(
-      proposalId,
-      startVisiblePoll({
-        run: () => void proposalReviews.refresh(proposalId),
-        everyMs: REVIEW_POLL_MS,
-        runNow: false
-      })
-    );
-  } else if (!pending && current !== undefined) {
-    current();
-    timers.delete(proposalId);
-  }
-}
-
-function landReviewedProposal(proposal: TaskProposal): void {
-  const key = keyOfProposal(proposal);
-  if (key === null) return;
-  const held = proposalLists.get(key);
-  const current = held?.value.find((row) => row.proposal_id === proposal.proposal_id);
-  const staleOrSettled =
-    current !== undefined &&
-    (current.revision > proposal.revision ||
-      (current.status !== TASK_PROPOSAL_STATUS.offered &&
-        proposal.status === TASK_PROPOSAL_STATUS.offered));
-  const alreadyCurrent =
-    current !== undefined &&
-    current.revision === proposal.revision &&
-    current.status === proposal.status;
-  if (current !== undefined && !staleOrSettled && !alreadyCurrent) {
-    proposalLists.land(
-      key,
-      (entry) =>
-        entry && {
-          ...entry,
-          value: entry.value.map((row) =>
-            row.proposal_id === proposal.proposal_id ? proposal : row
-          )
-        }
-    );
-  }
-  useProposalStore.setState((state) => {
-    const conflict = state.conflicts.get(proposal.proposal_id);
-    return conflict !== undefined &&
-      (proposal.status !== TASK_PROPOSAL_STATUS.offered || proposal.revision > conflict.revision)
-      ? { conflicts: withoutMap(state.conflicts, proposal.proposal_id) }
-      : {};
-  });
-}
-
-function landReview(review: TaskProposalReview): void {
-  proposalReviews.land(review.proposal.proposal_id, () => ({ value: review, phase: "ready" }));
-  updateReviewPolling(review.proposal.proposal_id, review);
-  landReviewedProposal(review.proposal);
-}
-
-function readReviews(proposals: readonly TaskProposal[]): void {
-  for (const proposal of proposals) {
-    if (proposalSpaceId(proposal) === null) continue;
-    if (
-      proposal.status === TASK_PROPOSAL_STATUS.offered ||
-      reviewPollers().has(proposal.proposal_id)
-    ) {
-      void proposalReviews.refresh(proposal.proposal_id);
-    } else {
-      updateReviewPolling(proposal.proposal_id, null);
-    }
-  }
-}
-
 function reconcileProposalConflicts(proposals: readonly TaskProposal[]): void {
   const current = new Map(proposals.map((proposal) => [proposal.proposal_id, proposal]));
   useProposalStore.setState((state) => {
@@ -260,7 +141,6 @@ const proposalLists = createRemoteCollection<ProposalListKey, readonly TaskPropo
   read: async (key) => {
     const proposals = (await fetchTaskProposals(scopeOfKey(key))).proposals;
     reconcileProposalConflicts(proposals);
-    readReviews(proposals);
     return proposals;
   },
   initial: [],
@@ -282,98 +162,34 @@ export function useSpaceProposals(spaceId: string | null): RemoteRead<readonly T
   );
 }
 
-export function useProposalReview(proposalId: string | null): ProposalReviewEntry | null {
-  return proposalReviews.useEntry(proposalId);
-}
-
-export function refreshProposalReview(proposalId: string): Promise<void> {
-  return proposalReviews.refresh(proposalId);
-}
-
 export const PROPOSAL_START_STATE = {
   ready: "ready",
-  blocked: "blocked",
-  rechecking: "rechecking"
+  blocked: "blocked"
 } as const;
 type ProposalStartState = (typeof PROPOSAL_START_STATE)[keyof typeof PROPOSAL_START_STATE];
 
 export function proposalStartState(
   proposal: TaskProposal,
-  conflictState: ProposalConflictState | undefined,
-  reviewEntry: ProposalReviewEntry | null | undefined
+  conflictState: ProposalConflictState | undefined
 ): ProposalStartState {
   const sourceConflict =
     (conflictState?.conflict.kind === TASK_PROPOSAL_CONFLICT_KIND.sourceChanged ||
       conflictState?.conflict.kind === TASK_PROPOSAL_CONFLICT_KIND.sourceUnavailable) &&
     proposal.revision <= conflictState.revision;
-  if (reviewEntry === null || reviewEntry?.phase === LOAD_PHASE.loading) return "rechecking";
-  if (reviewEntry?.phase === LOAD_PHASE.error) return "blocked";
-  const review = reviewEntry?.value;
-  if (
-    review?.state === TASK_PROPOSAL_REVIEW_STATE.queued ||
-    review?.state === TASK_PROPOSAL_REVIEW_STATE.running
-  )
-    return "rechecking";
-  if (sourceConflict) return "blocked";
-  if (review !== undefined && review !== null) {
-    return proposal.revision > review.expected_revision ? "ready" : "blocked";
-  }
-  return "ready";
+  return sourceConflict ? "blocked" : "ready";
 }
 
 export function proposalIssueMessage(
   proposal: TaskProposal,
-  conflictState: ProposalConflictState | undefined,
-  reviewEntry: ProposalReviewEntry | null | undefined
+  conflictState: ProposalConflictState | undefined
 ): string | undefined {
-  if (reviewEntry?.phase === LOAD_PHASE.error) return "Couldn’t check this suggestion. Try again.";
-  const review = reviewEntry?.value;
-  if (
-    review?.state === TASK_PROPOSAL_REVIEW_STATE.queued ||
-    review?.state === TASK_PROPOSAL_REVIEW_STATE.running
-  )
-    return review.message;
   if (
     (conflictState?.conflict.kind === TASK_PROPOSAL_CONFLICT_KIND.sourceChanged ||
       conflictState?.conflict.kind === TASK_PROPOSAL_CONFLICT_KIND.sourceUnavailable) &&
     proposal.revision <= conflictState.revision
   )
     return conflictState.conflict.message;
-  if (review !== undefined && review !== null && proposal.revision > review.expected_revision)
-    return undefined;
-  return review?.message ?? conflictState?.conflict.message;
-}
-
-export function recheckProposal(proposal: TaskProposal): Promise<TaskProposalReview> {
-  const id = proposal.proposal_id;
-  const pending = reviewRequests().get(id);
-  if (pending !== undefined) return pending;
-  useProposalStore.setState((state) => ({ failed: without(state.failed, id) }));
-  const request = requestTaskProposalReview(id, { expected_revision: proposal.revision })
-    .then((review) => {
-      landReview(review);
-      return review;
-    })
-    .catch(async (error: unknown) => {
-      const conflict = taskProposalConflictOf(error);
-      if (conflict !== undefined) {
-        useProposalStore.setState((state) => ({
-          conflicts: new Map(state.conflicts).set(id, { revision: proposal.revision, conflict }),
-          failed: without(state.failed, id)
-        }));
-        const key = keyOfProposal(proposal);
-        if (key !== null) await proposalLists.refresh(key);
-      } else {
-        useProposalStore.setState((state) => ({ failed: new Set(state.failed).add(id) }));
-      }
-      throw error;
-    });
-  reviewRequests().set(id, request);
-  const clearRequest = () => {
-    if (reviewRequests().get(id) === request) reviewRequests().delete(id);
-  };
-  void request.then(clearRequest, clearRequest);
-  return request;
+  return conflictState?.conflict.message;
 }
 
 export async function resolveProposal(

@@ -38,7 +38,6 @@ import type { SpaceTask } from "@arden-hq/protocol/spaces/work";
 import { CHATS, MAIN, SPACE, iso, type Json, MODEL, TASKS } from "./world";
 
 export interface World {
-  readonly liveSpaces: Set<string>;
   extraSpaces: { readonly key: string; readonly title: string }[];
   pinnedSpaces: string[];
   readonly spaceMarks: Map<string, SpaceMarkLook>;
@@ -100,7 +99,6 @@ function pinnedIds(body: Json): string[] {
 export class Daemon {
   readonly problems: string[] = [];
   readonly world: World = {
-    liveSpaces: new Set(),
     extraSpaces: [{ key: "work", title: "Work" }, { key: "health", title: "Health" }],
     pinnedSpaces: [],
     spaceMarks: new Map(),
@@ -222,9 +220,9 @@ export class Daemon {
   }
 
   private spacesOverview(): SpacesOverview {
-    const main = spaceSummary({ key: MAIN.key, title: MAIN.title, kind: "main", live: this.world.liveSpaces.has(MAIN.key), mark: this.world.spaceMarks.get(MAIN.key) ?? null, updated_at: this.iso() });
+    const main = spaceSummary({ key: MAIN.key, title: MAIN.title, kind: "main", mark: this.world.spaceMarks.get(MAIN.key) ?? null, updated_at: this.iso() });
     const all = [SPACE, ...this.world.extraSpaces].map((space) =>
-      spaceSummary({ key: space.key, title: space.title, live: this.world.liveSpaces.has(space.key), mark: this.world.spaceMarks.get(space.key) ?? null, updated_at: this.iso() })
+      spaceSummary({ key: space.key, title: space.title, mark: this.world.spaceMarks.get(space.key) ?? null, updated_at: this.iso() })
     );
     const pinned = this.world.pinnedSpaces.flatMap((key) => all.filter((space) => space.key === key));
     const rest = all.filter((space) => !this.world.pinnedSpaces.includes(space.key));

@@ -33,7 +33,6 @@ export const MODEL_CALL_KIND = {
   claimCheck: "claim_check",
   compaction: "compaction",
   automationPrefilter: "automation_prefilter",
-  spaceReviewGate: "space_review_gate",
   composerShortcut: "composer_shortcut"
 } as const;
 
@@ -65,7 +64,6 @@ export const RUN_ORIGIN_KIND = {
   chat: "chat",
   automation: "automation",
   task: "task",
-  space: "space",
   unrecorded: "unrecorded"
 } as const satisfies Record<string, RunQuestion["context"]["origin"]["kind"]>;
 

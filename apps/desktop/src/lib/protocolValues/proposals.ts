@@ -1,4 +1,4 @@
-import type { TaskProposal, TaskProposalReview } from "@arden-hq/protocol/proposals";
+import type { TaskProposal } from "@arden-hq/protocol/proposals";
 import type { TaskProposalRetirementEvidence } from "@arden-hq/protocol/proposals";
 import type { ResolveTaskProposalInput } from "@arden-hq/protocol/proposals";
 
@@ -10,13 +10,6 @@ export const TASK_PROPOSAL_STATUS = {
   retired: "retired",
   held: "held"
 } as const satisfies Record<string, TaskProposal["status"]>;
-
-export const TASK_PROPOSAL_REVIEW_STATE = {
-  running: "running",
-  failed: "failed",
-  queued: "queued",
-  completed: "completed"
-} as const satisfies Record<string, TaskProposalReview["state"]>;
 
 export const TASK_PROPOSAL_PLACE = { space: "space", chat: "chat" } as const;
 
