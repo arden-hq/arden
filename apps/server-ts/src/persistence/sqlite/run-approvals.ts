@@ -21,6 +21,7 @@ import {
 } from "@arden-hq/protocol/runs"
 import { RuleSavedInSchema } from "@arden-hq/protocol/effect/runs"
 import { storedApprovalPresentation } from "../tools/approval-draft.js"
+import { buildApprovalActions } from "../tools/approval-actions.js"
 import { Effect, Option, Schema } from "effect"
 import { JsonObjectSchema, type JsonObject } from "../json.js"
 import { grantFolderOf } from "../permissions/grant-folder.js"
@@ -66,6 +67,9 @@ export const decodeRunApproval = Effect.fn("decodeRunApproval")(function* (row: 
   const kind = connection ? "integration_connection" : row.kind
   const subject = kind === LEGACY_SUBAGENT_RESULT ? text(payload, "task") : null
   const presentation = storedApprovalPresentation(payload.presentation)
+  const rulePlaces = storedRulePlaces(payload)
+  const canAttachFolderToSpace = payload.can_attach_folder_to_space === true
+  const source = row.source === DECISION_DELIVERY.deferred ? "deferred" : "run"
   return {
     at: row.requested_at,
     run_id: row.run_id,
@@ -90,9 +94,20 @@ export const decodeRunApproval = Effect.fn("decodeRunApproval")(function* (row: 
     detail: approvalText(text(payload, "detail")),
     subject: approvalText(connection?.label ?? subject),
     card: approvalCard(presentation),
-    rule_places: storedRulePlaces(payload),
-    can_attach_folder_to_space: payload.can_attach_folder_to_space === true,
-    grant_folder: grantFolderOf(row.tool_name, data)
+    rule_places: rulePlaces,
+    can_attach_folder_to_space: canAttachFolderToSpace,
+    grant_folder: grantFolderOf(row.tool_name, data),
+    actions: buildApprovalActions({
+      toolName: row.tool_name,
+      action: row.action,
+      kind,
+      source,
+      preview: row.preview,
+      diff: row.diff,
+      presentation,
+      rulePlaces,
+      canAttachFolderToSpace
+    })
   } satisfies RunApproval
 })
 
@@ -131,9 +146,6 @@ export const approvalPreview = (text: string | null): ApprovalPreview =>
 
 export const approvalDiff = (patch: string | null): ApprovalDiff =>
   patch === null ? { kind: APPROVAL_DIFF.none } : { kind: APPROVAL_DIFF.diff, patch }
-
-export const storedCard = (presentation: unknown): ApprovalCard =>
-  approvalCard(storedApprovalPresentation(presentation))
 
 export const approvalCard = (presentation: ApprovalPresentation | undefined): ApprovalCard =>
   presentation === undefined

@@ -28,7 +28,16 @@ const approval = (toolCallId: string, toolName: string): RunApproval => ({
   diff: { kind: "no_diff" },
   rule_places: [],
   can_attach_folder_to_space: false,
-  grant_folder: { kind: "none" }
+  grant_folder: { kind: "none" },
+  actions: {
+    kind: "permission",
+    headline: `Allow “${toolName}”?`,
+    primary: { label: "Allow once", decision: "approve" },
+    reject: { label: "Deny", decision: "reject" },
+    standing: [],
+    alternative: { kind: "none" },
+    editable: false
+  }
 })
 
 const displays: Readonly<Record<string, ToolDisplay>> = {

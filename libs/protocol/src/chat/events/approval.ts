@@ -6,6 +6,7 @@ import {
   event,
   sessionEvent
 } from "../../common/schema.js"
+import { ApprovalActionsDescriptorSchema, type ApprovalActionsDescriptor } from "../approvals.js"
 import {
   ApprovalAskedSchema,
   ApprovalAskerSchema,
@@ -73,6 +74,7 @@ export interface ApprovalNeededEvent extends JsonRecord {
   readonly card: ApprovalCard
   readonly decision_route: DecisionRoute
   readonly asker: ApprovalAsker
+  readonly actions: ApprovalActionsDescriptor
 }
 
 export interface ApprovalResolvedEvent extends JsonRecord {
@@ -133,7 +135,8 @@ export const ApprovalNeededEventSchema = sessionEvent(
     grant_folder: ApprovalGrantFolderSchema,
     card: ApprovalCardSchema,
     decision_route: DecisionRouteSchema,
-    asker: ApprovalAskerSchema
+    asker: ApprovalAskerSchema,
+    actions: ApprovalActionsDescriptorSchema
   }
 )
 
