@@ -3,7 +3,7 @@ import { Effect } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { expect, it } from "vitest"
 import { AutomationQueue } from "../src/persistence/automations/queue.js"
-import { spaceJobId, taskJobId } from "../src/persistence/space-job-id.js"
+import { taskJobId } from "../src/persistence/space-job-id.js"
 import { sessionPresentations } from "../src/persistence/sqlite/session-presentation.js"
 import { WorkStore } from "../src/persistence/work/store.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
@@ -26,7 +26,6 @@ const makeTask = Effect.gen(function* () {
     { kind: "space", spaceId: "space-1" },
     { key: "background", text: "In the background" }
   )
-  yield* sql`DELETE FROM automation_event_queue WHERE task_id = ${spaceJobId("space-1")}`
   return task
 })
 
