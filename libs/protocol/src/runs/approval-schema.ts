@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import { IsoDateTimeStringSchema } from "../common/schema.js"
+import { ApprovalActionsDescriptorSchema } from "../chat/approvals.js"
 import {
   ApprovalAskerSchema,
   ApprovalCardSchema,
@@ -48,7 +49,8 @@ export const runApprovalFields = {
   diff: ApprovalDiffSchema,
   rule_places: Schema.Array(RuleSavedInSchema),
   can_attach_folder_to_space: Schema.Boolean,
-  grant_folder: ApprovalGrantFolderSchema
+  grant_folder: ApprovalGrantFolderSchema,
+  actions: ApprovalActionsDescriptorSchema
 } as const
 
 export const checkRunApprovalConnection = (

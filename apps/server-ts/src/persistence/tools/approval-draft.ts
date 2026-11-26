@@ -1,4 +1,5 @@
 import {
+  APPROVAL_ATTACHMENT,
   APPROVAL_PRESENTATION_LIMITS,
   EDITABLE_KIND,
   IMAGE_RING,
@@ -276,13 +277,65 @@ const sanitizeEditable = (value: unknown): ApprovalPresentationEditable | undefi
 
 const EditableArgumentsSchema = Schema.Record(Schema.String, Schema.Json)
 
+const attachmentPayload = (attachment: ApprovalAttachment): JsonObject =>
+  attachment.kind === APPROVAL_ATTACHMENT.file
+    ? {
+        kind: attachment.kind,
+        index: attachment.index,
+        name: attachment.name,
+        media_type: attachment.media_type,
+        size: attachment.size
+      }
+    : {
+        kind: attachment.kind,
+        name: attachment.name,
+        media_type: attachment.media_type,
+        url: attachment.url
+      }
+
+const editablePayload = (editable: ApprovalPresentationEditable): JsonObject => ({
+  kind: editable.kind,
+  fields: [...editable.fields],
+  arguments: editable.arguments,
+  ...(editable.kind === EDITABLE_KIND.mailDraft ? { account: editable.account } : {})
+})
+
+const imagePayload = (image: ApprovalImageDraft): JsonObject => ({
+  src: image.src,
+  width: image.width,
+  height: image.height,
+  ...(image.ring === undefined
+    ? {}
+    : {
+        ring: {
+          x: image.ring.x,
+          y: image.ring.y,
+          width: image.ring.width,
+          height: image.ring.height
+        }
+      })
+})
+
 export const draftPayload = (presentation: ApprovalPresentationDraft): JsonObject => ({
   title: presentation.title,
   ...(presentation.subject === undefined ? {} : { subject: presentation.subject }),
-  fields: presentation.fields.map((field) => ({ label: field.label, value: field.value })),
+  fields: presentation.fields.map((field) => ({
+    label: field.label,
+    value: field.value,
+    ...(field.from === undefined ? {} : { from: field.from })
+  })),
+  ...(presentation.attachments === undefined
+    ? {}
+    : { attachments: presentation.attachments.map(attachmentPayload) }),
   ...(presentation.body === undefined
     ? {}
-    : { body: { label: presentation.body.label, text: presentation.body.text } }),
+    : {
+        body: {
+          label: presentation.body.label,
+          text: presentation.body.text,
+          ...(presentation.body.before === undefined ? {} : { before: presentation.body.before })
+        }
+      }),
   ...(presentation.approve_label === undefined
     ? {}
     : { approve_label: presentation.approve_label }),
@@ -290,5 +343,17 @@ export const draftPayload = (presentation: ApprovalPresentationDraft): JsonObjec
   ...(presentation.note === undefined ? {} : { note: presentation.note }),
   ...(presentation.why === undefined ? {} : { why: presentation.why }),
   ...(presentation.grant_label === undefined ? {} : { grant_label: presentation.grant_label }),
-  ...(presentation.grant_rule === undefined ? {} : { grant_rule: presentation.grant_rule })
+  ...(presentation.grant_rule === undefined ? {} : { grant_rule: presentation.grant_rule }),
+  ...(presentation.needs_grant === undefined
+    ? {}
+    : {
+        needs_grant: {
+          grant: presentation.needs_grant.grant,
+          account: presentation.needs_grant.account
+        }
+      }),
+  ...(presentation.editable === undefined
+    ? {}
+    : { editable: editablePayload(presentation.editable) }),
+  ...(presentation.image === undefined ? {} : { image: imagePayload(presentation.image) })
 })

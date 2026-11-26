@@ -1,12 +1,14 @@
 import { TOOL_APPROVAL_KIND } from "./tool-rows.js"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
 import {
-  storedCard,
+  approvalCard,
   approvalDiff,
   approvalPreview,
   askerOf,
   storedRulePlaces
 } from "./run-approvals.js"
+import { buildApprovalActions } from "../tools/approval-actions.js"
+import { storedApprovalPresentation } from "../tools/approval-draft.js"
 import { disposableForkSql } from "../schema/fork-disposition.js"
 import type { RuntimeApprovalSnapshot } from "@arden-hq/protocol/chat"
 import { Effect, Predicate, Schema } from "effect"
@@ -54,10 +56,13 @@ export const decodePendingApprovals = (
       const optionalBoolean = (key: string): boolean | undefined =>
         Predicate.isBoolean(payload[key]) ? payload[key] : undefined
       const rulePlaces = storedRulePlaces(payload)
+      const source = row.source ?? "run"
+      const canAttachFolderToSpace = optionalBoolean("can_attach_folder_to_space") === true
+      const presentation = storedApprovalPresentation(payload.presentation)
       return {
         tool_id: row.tool_call_id,
         tool_name: row.tool_name,
-        source: row.source ?? "run",
+        source,
         preview: approvalPreview(row.preview),
         diff: approvalDiff(row.diff),
         status: "pending",
@@ -66,10 +71,21 @@ export const decodePendingApprovals = (
         session_id: row.session_id,
         action: row.action,
         rule_places: rulePlaces,
-        can_attach_folder_to_space: optionalBoolean("can_attach_folder_to_space") === true,
+        can_attach_folder_to_space: canAttachFolderToSpace,
         grant_folder: grantFolderOf(row.tool_name, payload.approval_data),
-        card: storedCard(payload.presentation),
-        asker: askerOf(row.work_json ?? null)
+        card: approvalCard(presentation),
+        asker: askerOf(row.work_json ?? null),
+        actions: buildApprovalActions({
+          toolName: row.tool_name,
+          action: row.action,
+          kind: row.kind,
+          source,
+          preview: row.preview,
+          diff: row.diff,
+          presentation,
+          rulePlaces,
+          canAttachFolderToSpace
+        })
       } satisfies RuntimeApprovalSnapshot
     })
   )

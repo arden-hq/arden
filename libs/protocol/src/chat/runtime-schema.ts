@@ -1,6 +1,7 @@
 import { Schema } from "effect"
 import { RuleSavedInSchema } from "../runs/questions.js"
 import { ConnectionActionSchema, ConnectionStateSchema, withExtras } from "../common/schema.js"
+import { ApprovalActionsDescriptorSchema } from "./approvals.js"
 import {
   ApprovalAskerSchema,
   ApprovalCardSchema,
@@ -25,7 +26,8 @@ export const RuntimeApprovalSnapshotSchema = withExtras({
   can_attach_folder_to_space: Schema.Boolean,
   grant_folder: ApprovalGrantFolderSchema,
   card: ApprovalCardSchema,
-  asker: ApprovalAskerSchema
+  asker: ApprovalAskerSchema,
+  actions: ApprovalActionsDescriptorSchema
 })
 
 export const RuntimeConnectionSnapshotSchema = withExtras({

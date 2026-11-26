@@ -10,6 +10,7 @@ import {
   CONNECTION_ACCOUNT,
   CONTENT_START,
   CONTEXT_SIZE,
+  DECISION_ROUTE_SOURCE,
   MESSAGE_CLOSURE,
   RUN_ACTIVITY_TARGET,
   RUN_CAUSE,
@@ -17,14 +18,18 @@ import {
   SESSION_NAME,
   TODO_EXPLANATION,
   TOKEN_USAGE_SCOPE,
-  isTokenUsageScope
+  isTokenUsageScope,
+  type ApprovalPresentation
 } from "@arden-hq/protocol/chat"
 import { PROVIDER_COST } from "@arden-hq/protocol"
 import {
+  ApprovalActionsDescriptorSchema,
   ApprovalPresentationSchema,
   ChatProjectionEventSchema
 } from "@arden-hq/protocol/effect/chat"
+import { RuleSavedInSchema } from "@arden-hq/protocol/effect/runs"
 import { storedApprovalPresentation } from "../tools/approval-draft.js"
+import { buildApprovalActions } from "../tools/approval-actions.js"
 import { type Effect, Option, Schema } from "effect"
 import { isJsonObject, JsonObjectSchema, type JsonObject } from "../json.js"
 import { storedToolEventUpgrades } from "./stored-tool-event.js"
@@ -74,6 +79,8 @@ const connectionNeeded: StoredEventUpgrade = (event, sessionId) => {
 const asJson = Schema.decodeUnknownSync(JsonObjectSchema)
 
 const isWirePresentation = Schema.is(ApprovalPresentationSchema)
+const isWireActions = Schema.is(ApprovalActionsDescriptorSchema)
+const StoredRulePlacesSchema = Schema.Array(RuleSavedInSchema)
 
 const withWireCard = (event: JsonObject): JsonObject => {
   const card = event["card"]
@@ -89,8 +96,54 @@ const withWireCard = (event: JsonObject): JsonObject => {
   }
 }
 
+const wirePresentationOf = (event: JsonObject): ApprovalPresentation | undefined => {
+  const card = event["card"]
+  if (!isJsonObject(card) || card["kind"] !== APPROVAL_CARD.presented) return undefined
+  return isWirePresentation(card["presentation"]) ? card["presentation"] : undefined
+}
+
+const withActions = (event: JsonObject): JsonObject => {
+  if (isWireActions(event["actions"])) return event
+  const preview = event["preview"]
+  const diff = event["diff"]
+  const route = event["decision_route"]
+  const source =
+    isJsonObject(route) && route["source_kind"] === DECISION_ROUTE_SOURCE.deferred
+      ? DECISION_ROUTE_SOURCE.deferred
+      : DECISION_ROUTE_SOURCE.run
+  const rulePlaces = Option.getOrElse(
+    Schema.decodeUnknownOption(StoredRulePlacesSchema)(event["rule_places"]),
+    () => []
+  )
+  return {
+    ...event,
+    actions: asJson(
+      buildApprovalActions({
+        toolName: textOr(event["name"], ""),
+        action: textOr(event["action"], ""),
+        source,
+        preview:
+          isJsonObject(preview) &&
+          preview["kind"] === APPROVAL_PREVIEW.preview &&
+          typeof preview["text"] === "string"
+            ? preview["text"]
+            : null,
+        diff:
+          isJsonObject(diff) &&
+          diff["kind"] === APPROVAL_DIFF.diff &&
+          typeof diff["patch"] === "string"
+            ? diff["patch"]
+            : null,
+        presentation: wirePresentationOf(event),
+        rulePlaces,
+        canAttachFolderToSpace: event["can_attach_folder_to_space"] === true
+      })
+    )
+  }
+}
+
 const approvalNeeded: StoredEventUpgrade = (event, sessionId) =>
-  withWireCard("asked" in event ? event : legacyApprovalNeeded(event, sessionId))
+  withActions(withWireCard("asked" in event ? event : legacyApprovalNeeded(event, sessionId)))
 
 const legacyApprovalNeeded: StoredEventUpgrade = (event, sessionId) => {
   const asked = event["asked_at"]

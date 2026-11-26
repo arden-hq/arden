@@ -13,6 +13,14 @@ import type { ServerEvent } from "./events/contracts.js"
 
 export type { JsonPrimitive, JsonValue, JsonRecord } from "./common/json.js"
 export type {
+  ApprovalActionDecision,
+  ApprovalActionKind,
+  ApprovalActionOption,
+  ApprovalActionsDescriptor,
+  ApprovalAlternative,
+  ApprovalStandingDecision
+} from "./chat/approvals.js"
+export type {
   ApprovalPresentationField,
   ApprovalPresentationBody,
   ApprovalPresentation

@@ -7,6 +7,7 @@ import {
   wireApprovalPresentation,
   type ApprovalPresentationDraft
 } from "../tools/approval-draft.js"
+import { buildApprovalActions } from "../tools/approval-actions.js"
 import { Effect, Schema } from "effect"
 import {
   ConnectionRequiredDataSchema,
@@ -121,32 +122,47 @@ const approvalNeededDraft = (
   input: PendingToolApprovalInput,
   sourceKind: "run" | "deferred",
   askedAt: string
-): EventDraft => ({
-  event: {
-    type: "approval_needed",
-    tool_id: input.toolCallId,
-    asked: { kind: APPROVAL_ASKED.recorded, at: askedAt },
-    name: input.toolName,
-    preview: approvalPreview(input.preview),
-    diff: approvalDiff(input.diff ?? null),
-    card: approvalCard(
-      input.presentation === undefined ? undefined : wireApprovalPresentation(input.presentation)
-    ),
-    run_id: input.runId,
-    session_id: input.sessionId,
-    decision_route: {
-      source_kind: sourceKind,
-      source_session_id: input.sessionId,
-      basis: "source_v1"
-    },
-    action: input.action,
-    rule_places: input.permissionContext?.places ?? [],
-    can_attach_folder_to_space: canAttachFolderToSpace(input),
-    grant_folder: grantFolderOf(input.toolName, input.data),
-    asker: { kind: APPROVAL_ASKER.chat }
-  } satisfies ChatProjectionEvent,
-  runId: input.runId
-})
+): EventDraft => {
+  const presentation =
+    input.presentation === undefined ? undefined : wireApprovalPresentation(input.presentation)
+  const rulePlaces = input.permissionContext?.places ?? []
+  const attachFolder = canAttachFolderToSpace(input)
+  return {
+    event: {
+      type: "approval_needed",
+      tool_id: input.toolCallId,
+      asked: { kind: APPROVAL_ASKED.recorded, at: askedAt },
+      name: input.toolName,
+      preview: approvalPreview(input.preview),
+      diff: approvalDiff(input.diff ?? null),
+      card: approvalCard(presentation),
+      run_id: input.runId,
+      session_id: input.sessionId,
+      decision_route: {
+        source_kind: sourceKind,
+        source_session_id: input.sessionId,
+        basis: "source_v1"
+      },
+      action: input.action,
+      rule_places: rulePlaces,
+      can_attach_folder_to_space: attachFolder,
+      grant_folder: grantFolderOf(input.toolName, input.data),
+      asker: { kind: APPROVAL_ASKER.chat },
+      actions: buildApprovalActions({
+        toolName: input.toolName,
+        action: input.action,
+        kind: input.kind,
+        source: sourceKind,
+        preview: input.preview,
+        diff: input.diff ?? null,
+        presentation,
+        rulePlaces,
+        canAttachFolderToSpace: attachFolder
+      })
+    } satisfies ChatProjectionEvent,
+    runId: input.runId
+  }
+}
 
 export const pendingDecisionDraft = Effect.fn("SqliteToolExecutionStore.pendingDecisionDraft")(
   function* (

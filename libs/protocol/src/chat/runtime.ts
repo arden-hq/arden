@@ -1,3 +1,4 @@
+import type { ApprovalActionsDescriptor } from "./approvals.js"
 import type { ApprovalPresentation } from "./approval-presentation.js"
 import type { JsonRecord } from "../common/json.js"
 import type { RunApprovalWork } from "../runs/context.js"
@@ -55,6 +56,7 @@ export interface RuntimeApprovalSnapshot extends JsonRecord {
   readonly grant_folder: ApprovalGrantFolder
   readonly card: ApprovalCard
   readonly asker: ApprovalAsker
+  readonly actions: ApprovalActionsDescriptor
 }
 
 export const CONNECTION_ACCOUNT = { default: "default", account: "account" } as const

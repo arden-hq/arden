@@ -1,3 +1,4 @@
+import type { ApprovalActionsDescriptor } from "../chat/approvals.js"
 import type {
   ApprovalAsker,
   ApprovalCard,
@@ -54,4 +55,5 @@ export interface RunApproval extends JsonRecord {
   readonly rule_places: ReadonlyArray<RuleSavedIn>
   readonly can_attach_folder_to_space: boolean
   readonly grant_folder: ApprovalGrantFolder
+  readonly actions: ApprovalActionsDescriptor
 }

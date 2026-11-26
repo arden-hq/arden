@@ -219,6 +219,19 @@ export {
   type ToolDuration
 } from "./history-tool-call.js"
 export {
+  APPROVAL_ACTION_DECISION,
+  APPROVAL_ACTION_KIND,
+  APPROVAL_ALTERNATIVE
+} from "./approvals.js"
+export type {
+  ApprovalActionDecision,
+  ApprovalActionKind,
+  ApprovalActionOption,
+  ApprovalActionsDescriptor,
+  ApprovalAlternative,
+  ApprovalStandingDecision
+} from "./approvals.js"
+export {
   APPROVAL_ATTACHMENT,
   APPROVAL_PRESENTATION_LIMITS,
   COMMAND_BODY_LABEL,
