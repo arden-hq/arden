@@ -1,7 +1,7 @@
 import { INTERACTION_KIND, INTERACTION_SOURCE } from "@arden-hq/std/message-vocabulary"
 import { cutText, foldSpace } from "@arden-hq/std/text"
 import { WORKFLOW_STATUS, type WorkflowSourceRef } from "@arden-hq/protocol/workflows"
-import { Cause, Effect, Schema } from "effect"
+import { Cause, Effect, Schema, type Scope } from "effect"
 
 import { errorMessage } from "@arden-hq/std/errors"
 import { workflowDeliveryClientId } from "../persistence/chat/workflow-delivery.js"
@@ -18,7 +18,8 @@ import {
   type ManagedOutputDescriptor,
   type ManagedOutputWriter
 } from "../artifacts/managed-output/managed-output.js"
-import { drainOutbox, pollEverySecond, runOutbox, type Outbox } from "../runtime/outbox.js"
+import { DELIVERY_OUTBOX, DeliveryScheduler } from "../runtime/delivery-scheduler.js"
+import { drainOutbox, type Outbox } from "../runtime/outbox.js"
 
 class ScriptDeliveryError extends Schema.TaggedError<ScriptDeliveryError>()("ScriptDeliveryError", {
   message: Schema.String,
@@ -293,5 +294,9 @@ export const drainScriptResults = (
   input: ScriptResultDrainInput
 ): Effect.Effect<number, ScriptResultError> => drainOutbox(scriptResultOutbox(input))
 
-export const retryScriptResults = (input: ScriptResultDrainInput): Effect.Effect<never> =>
-  runOutbox(scriptResultOutbox(input), pollEverySecond)
+export const scheduleScriptResults = Effect.fn("ScriptResultDelivery.schedule")(function* (
+  input: ScriptResultDrainInput
+): Effect.fn.Return<void, never, Scope.Scope> {
+  const scheduler = yield* DeliveryScheduler
+  yield* scheduler.register(DELIVERY_OUTBOX.scriptResults, scriptResultOutbox(input))
+})

@@ -7,6 +7,7 @@ import { workError } from "./work-records.js"
 import { takesAnswersMidRunSql } from "./authority-sql.js"
 import { activeRunStatusList } from "./status-sets.js"
 import { iso } from "../../runtime/clock.js"
+import { DELIVERY_OUTBOX, notifyDeliveryAfterCommit } from "../../runtime/delivery-scheduler.js"
 import { sha256Hex } from "@arden-hq/std/hash"
 import type { Row } from "effect/unstable/sql/SqlConnection"
 
@@ -134,6 +135,7 @@ export const enqueueRunDelivery = Effect.fn(function* (options: {
     'pending', ${options.now}, '[]') ON CONFLICT(delivery_id) DO NOTHING`.pipe(
     Effect.mapError((cause) => workError("storage", "Could not queue the Run delivery", cause))
   )
+  yield* notifyDeliveryAfterCommit(DELIVERY_OUTBOX.workArrivals)
   return deliveryId
 })
 

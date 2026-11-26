@@ -33,6 +33,7 @@ import {
 import { CHAT_WRITE_START, ChatWriteStore } from "../src/persistence/chat/store.js"
 import { JOB_PURPOSE } from "../src/persistence/job-classification.js"
 import { MemoryCaptureStore } from "../src/persistence/memory/store.js"
+import { SessionLifecycleEvents } from "../src/persistence/sessions/events.js"
 import { SessionQueries } from "../src/persistence/sessions/queries.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import { TranscriptQueries } from "../src/persistence/transcript/queries.js"
@@ -157,7 +158,9 @@ const makeMemoryCaptureHarness = Effect.fn("makeMemoryCaptureHarness")(function*
     return receipt(input, started.runId, "running")
   })
 
-  const awaitRun = (chatRunId: string) => awaitEnded(queue.observeChatRun(chatRunId))
+  const sessionEvents = yield* SessionLifecycleEvents
+  const awaitRun = (chatRunId: string) =>
+    awaitEnded(queue.observeChatRun(chatRunId), { sessionEvents, runId: chatRunId })
   const runItem = makeHandlerItemRunner({
     chat: { startAutomation },
     handlerItems,

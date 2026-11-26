@@ -23,6 +23,7 @@ import {
   type AutomationRunner,
   type AwaitAutomationRun
 } from "./runner.js"
+import type { SessionLifecycleEvents } from "../persistence/sessions/events.js"
 import { CHAT_CONFLICT_KIND, ChatMessageConflictError } from "../chat/message-errors.js"
 import { TRANSIENT_RUN_ERROR_CODES } from "@arden-hq/protocol/chat"
 import { JOB_RETRY_LADDER_MS } from "../persistence/automations/retry-ladders.js"
@@ -85,6 +86,7 @@ export const makeAutomationJobRunner = (services: {
     AutomationQueue["Service"],
     "prepareRunSession" | "prepareForkSession" | "prepareOwnChat" | "observeOccurrence"
   >
+  readonly sessionEvents: Pick<SessionLifecycleEvents["Service"], "open">
   readonly executeHandler: AutomationRunner
 }): ((job: AutomationJobLease) => Effect.Effect<AutomationJobSettlement, Error>) => {
   const runSession = Effect.fn("AutomationJobRunner.runSession")(function* (
@@ -147,7 +149,10 @@ export const makeAutomationJobRunner = (services: {
       if (receipt.runId === null) throw new Error("Automation Chat run has no identity")
     }
 
-    const observe = () => awaitEnded(services.queue.observeOccurrence(job.payload.automationRunId))
+    const observe = () =>
+      awaitEnded(services.queue.observeOccurrence(job.payload.automationRunId), {
+        sessionEvents: services.sessionEvents
+      })
     const once =
       job.payload.purpose === JOB_PURPOSE.taskExecution ||
       job.payload.purpose === JOB_PURPOSE.spaceReview ||

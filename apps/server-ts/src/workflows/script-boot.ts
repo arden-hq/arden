@@ -12,7 +12,7 @@ import {
   ScriptStore,
   type ScriptRecord
 } from "../persistence/scripts/store.js"
-import { retryScriptResults } from "./delivery.js"
+import { scheduleScriptResults } from "./delivery.js"
 import { WorkflowHost } from "./host.js"
 import { ScriptRunner } from "./script-runner.js"
 import { SessionLifecycleEvents } from "../persistence/sessions/events.js"
@@ -81,11 +81,11 @@ const resumeScripts = Effect.fn("ScriptBoot.resume")(function* () {
   yield* Effect.forEach(yield* store.running(), resumeOne, { discard: true })
 })
 
-const retryResults = Effect.fn("ScriptBoot.results")(function* () {
+const scheduleResults = Effect.fn("ScriptBoot.results")(function* () {
   const results = yield* ScriptResults
   const message = yield* ChatMessage
   const outputs = yield* ManagedOutputs
-  return yield* retryScriptResults({
+  yield* scheduleScriptResults({
     results,
     limit: 25,
     send: (request) => Effect.runPromise(message.send(request)),
@@ -127,6 +127,6 @@ export const ScriptBoot = Layer.effectDiscard(
         )
       )
     )
-    yield* Effect.forkScoped(retryResults())
+    yield* scheduleResults()
   })
 )

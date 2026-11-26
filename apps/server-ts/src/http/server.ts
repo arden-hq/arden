@@ -106,6 +106,7 @@ import { commandLineAccess } from "./middleware/command-line-access.js"
 import { RequestIdMiddleware } from "./middleware/request-id.js"
 import { BootIdMiddleware } from "./middleware/boot-id.js"
 import { ServerLifecycle, serverLifecycleLayer } from "../runtime/lifecycle.js"
+import { deliverySchedulerLayer } from "../runtime/delivery-scheduler.js"
 import { LifecycleMiddleware } from "./middleware/lifecycle.js"
 import { rulesMoveLayer } from "../context/global-instructions.js"
 import { BrowserProcedures } from "../browser/procedures/service.js"
@@ -484,4 +485,8 @@ export const serverLayer = (
             })
       return composeServer(config, root, options, record)
     })
-  ).pipe(Layer.provide(dataRootLayer(config.data)), Layer.provideMerge(serverLifecycleLayer))
+  ).pipe(
+    Layer.provide(dataRootLayer(config.data)),
+    Layer.provideMerge(serverLifecycleLayer),
+    Layer.provideMerge(deliverySchedulerLayer)
+  )
