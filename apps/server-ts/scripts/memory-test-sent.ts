@@ -10,7 +10,6 @@ import { ChatWriteStore } from "../src/persistence/chat/store.js"
 import { RunQueries } from "../src/persistence/runs/queries.js"
 import { SessionQueries } from "../src/persistence/sessions/queries.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
-import { SummaryStore } from "../src/persistence/summaries/store.js"
 import { WorkStore } from "../src/persistence/work/store.js"
 import { Wiki, wikiLayer } from "../src/wiki/service.js"
 import { runOnReplayCopy } from "../test/fixtures/replay-copy.js"
@@ -101,7 +100,6 @@ it("scores whether a new chat is sent the pages that answer each question", asyn
   const scoreAll = Effect.gen(function* () {
     const services = {
       spaces: yield* SpaceStore,
-      summaries: yield* SummaryStore,
       work: yield* WorkStore,
       chat: yield* ChatWriteStore
     }

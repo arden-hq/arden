@@ -15,7 +15,7 @@ import type { Actor } from "../execution/authority.js"
 import { corePageBudget, STANDING_FACTS_PAGES } from "../memory/core-memory.js"
 import { recallQuery, type MemorySources, type RenderedMemory } from "../memory/retrieval.js"
 import { RUNTIME_SECTION, textSection, type RuntimeSection } from "./runtime-update.js"
-import { renderSpaceContext, type SpaceView } from "./space-render.js"
+import { renderSpaceContext, SPACE_INSTRUCTIONS_MAX_BYTES, type SpaceView } from "./space-render.js"
 
 export const memoryReaderOf = (actor: Actor): RunMemoryReader | undefined =>
   actor.kind === ACTOR.person ? "owner" : undefined
@@ -37,7 +37,7 @@ const MEMORY_BUDGET = {
   standing_frame: 1_000,
   space: 10_000,
   space_page_list: 2_000,
-  space_instructions: 4_000,
+  space_instructions: SPACE_INSTRUCTIONS_MAX_BYTES,
   space_page: 4_000,
   recall: 7_000
 } as const satisfies RunMemoryBudget

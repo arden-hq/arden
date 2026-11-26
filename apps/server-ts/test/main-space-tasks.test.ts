@@ -183,12 +183,19 @@ it("a Task filed by the id of an agent session is refused", async () => {
   )
 })
 
-it("the Space detail lists every chat; only the model context keeps the 50 newest", async () => {
+it("the Space detail lists every chat; only the model context keeps the 50 newest with summaries from spaces.detail", async () => {
   await withTempDatabase(
     Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
       const sessions = yield* SessionStore
       const main = yield* mainSpace
-      for (let index = 0; index < 55; index += 1) yield* sessions.create({ name: `Chat ${index}` })
+      let newestSessionId = ""
+      for (let index = 0; index < 55; index += 1) {
+        const created = yield* sessions.create({ name: `Chat ${index}` })
+        newestSessionId = created.sessionId
+      }
+      yield* sql`INSERT INTO chat_summaries (session_id, title, summary, topics_json, through_sequence, run_id, updated_at)
+        VALUES (${newestSessionId}, 'Latest', 'Carried directly from Space detail.', '[]', 2, NULL, ${AT})`
       const spaces = yield* SpaceStore
       const detail = yield* spaces.detail(main.space_id)
       expect(detail?.sessions).toHaveLength(55)
@@ -196,12 +203,14 @@ it("the Space detail lists every chat; only the model context keeps the 50 newes
         spaceId: main.space_id,
         sessionId: "none",
         spaces,
-        summaries: { chats: () => Effect.succeed(new Map()) },
         memory: undefined,
         work: yield* WorkStore
       })
       expect(context?.view.chats.length).toBeGreaterThanOrEqual(49)
       expect(context?.view.chats.length).toBeLessThanOrEqual(50)
+      expect(context?.view.chats.find((chat) => chat.session_id === newestSessionId)?.summary).toBe(
+        "Carried directly from Space detail."
+      )
     })
   )
 })

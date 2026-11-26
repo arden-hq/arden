@@ -2,7 +2,7 @@ import { SPECIAL_CHAT_KIND } from "./special-chat.js"
 import { RUNTIME_SECTION, SECTION_LIFETIME } from "./runtime-update.js"
 import { SPACE_KIND } from "@arden-hq/protocol/spaces"
 import { AGENT_MODE } from "@arden-hq/protocol/chat"
-import { ACTOR } from "../execution/authority.js"
+import { ACTOR, type RunAuthority } from "../execution/authority.js"
 import { requestedSkillsContext } from "./requested-skills.js"
 import { ContextExperiments } from "./experiments.js"
 import type { ToolApprovalPolicy } from "../tools/approval-policy.js"
@@ -16,7 +16,6 @@ import type { ChatRunnerMessage } from "../chat/runner-contract.js"
 import type { Memory, MemoryTurn } from "../memory/service.js"
 import type { RunMemoryReader } from "@arden-hq/protocol/runs"
 import type { SpaceStore } from "../persistence/spaces/store.js"
-import type { SummaryStore } from "../persistence/summaries/store.js"
 import type { RunQueries } from "../persistence/runs/queries.js"
 import { sessionLineage } from "../persistence/sessions/lineage.js"
 import type { SessionQueries } from "../persistence/sessions/queries.js"
@@ -27,7 +26,7 @@ import type { SkillCatalog } from "../skills/service.js"
 import type { Wiki } from "../wiki/service.js"
 import { assembleMemoryContext, memoryReaderOf, prepareSpaceMemory } from "./memory-context.js"
 import type { ChatWriteStore } from "../persistence/chat/store.js"
-import { spaceConversationContextSnapshot } from "./space.js"
+import { spaceConversationContextSnapshot, spaceInstructionsContext } from "./space.js"
 import { spaceAsksContext } from "./space-asks.js"
 import { renderThreadLocations } from "./thread.js"
 import {
@@ -42,7 +41,6 @@ import { latestAnswer, renderAnswerBlockNote } from "./answer-block-note.js"
 import { textSection, type RuntimeContext, type RuntimeSection } from "./runtime-update.js"
 import { effectiveAccessContext, renderAuthority } from "./effective-access.js"
 import { boundAuthority } from "../chat/run-authority.js"
-import type { RunAuthority } from "../execution/authority.js"
 import {
   renderAgentFamilyContext,
   renderCliToolsContext,
@@ -67,7 +65,6 @@ export interface TurnContextServices {
   readonly memory: Memory["Service"]
   readonly todos: TodoStore["Service"]
   readonly spaces: SpaceStore["Service"]
-  readonly summaries: SummaryStore["Service"]
   readonly work: WorkStore["Service"]
   readonly wiki: Wiki["Service"]
   readonly cliTools: CliTools["Service"]
@@ -162,6 +159,16 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
       []
     ),
     todo: services.todos.getOverride(input.sessionId),
+    spaceInstructions:
+      space === undefined
+        ? spaceInstructionsContext({
+            spaceId: origin.header?.spaceId ?? authority.owns.space_id ?? undefined,
+            actor: authority.actor,
+            spaces: services.spaces,
+            sessionId: input.sessionId,
+            runId: input.runId
+          })
+        : Effect.succeed(undefined),
     spaceAsks: measure(
       "space",
       spaceAsksContext({
@@ -315,6 +322,7 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
       ...preparedSkills,
       ...textSection("Space context authority", space?.authority),
       ...(memoryContext?.space ?? []),
+      ...textSection("Space instructions", context.spaceInstructions),
       ...textSection("Asked on this Space", context.spaceAsks),
       ...(memoryContext?.recall ?? []),
       ...textSection("Answer block values", context.answerBlocks, "turn"),
@@ -341,7 +349,7 @@ type TurnMeasure = <A, E, R>(
 ) => Effect.Effect<A, E, R>
 
 export const prefetchTurnMemory = Effect.fn("Context.prefetchTurnMemory")(function* (
-  services: Pick<TurnContextServices, "spaces" | "summaries" | "work" | "chat">,
+  services: Pick<TurnContextServices, "spaces" | "work" | "chat">,
   input: {
     readonly sessionId: string
     readonly runId: string
@@ -358,7 +366,6 @@ export const prefetchTurnMemory = Effect.fn("Context.prefetchTurnMemory")(functi
       spaceId: input.spaceId,
       sessionId: input.sessionId,
       spaces: services.spaces,
-      summaries: services.summaries,
       memory: input.memory,
       work: services.work
     }),

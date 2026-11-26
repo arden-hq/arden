@@ -1,12 +1,13 @@
 import { RUN_PAGE, RUN_QUESTION_FILTER, RUN_QUESTION_STATE } from "@arden-hq/protocol/runs"
 import { Effect } from "effect"
+import { ACTOR, isUserAutomation, type Actor } from "../execution/authority.js"
+import { isSpaceWorkJob } from "../persistence/job-classification.js"
 import type { SpaceStore } from "../persistence/spaces/store.js"
-import type { SummaryStore } from "../persistence/summaries/store.js"
 import type { WorkStore } from "../persistence/work/store.js"
 import type { MemoryTurn } from "../memory/service.js"
 import { PROMPTS } from "../prompts/catalog.js"
 import type { SpacePageInput } from "./memory-context.js"
-import type { SpaceView } from "./space-render.js"
+import { renderSpaceInstructionsSection, type SpaceView } from "./space-render.js"
 import { cutText } from "@arden-hq/std/text"
 import { renderPromptSection } from "../prompts/format.js"
 
@@ -33,20 +34,12 @@ interface SpaceConversationContextInput {
   readonly spaceId: string | undefined
   readonly sessionId: string
   readonly spaces: SpaceStore["Service"]
-  readonly summaries: Pick<SummaryStore["Service"], "chats">
   readonly memory: MemoryTurn | undefined
   readonly work: Pick<WorkStore["Service"], "questions">
 }
 
 export const spaceConversationContextSnapshot = Effect.fn("Context.spaceConversationSnapshot")(
-  function* ({
-    spaceId,
-    sessionId,
-    spaces,
-    summaries,
-    memory,
-    work
-  }: SpaceConversationContextInput) {
+  function* ({ spaceId, sessionId, spaces, memory, work }: SpaceConversationContextInput) {
     if (spaceId === undefined) return undefined
     const space = yield* spaces.get(spaceId)
     if (space === null) return undefined
@@ -56,9 +49,6 @@ export const spaceConversationContextSnapshot = Effect.fn("Context.spaceConversa
     )
     const chats = (detail?.sessions ?? []).filter(
       (session) => session.session_id !== detail?.conversation_session_id
-    )
-    const summarized = yield* summaries.chats(
-      (detail?.sessions ?? []).map((session) => session.session_id)
     )
     const questions = yield* work.questions({
       filter: { kind: RUN_QUESTION_FILTER.space, space_id: spaceId },
@@ -85,13 +75,13 @@ export const spaceConversationContextSnapshot = Effect.fn("Context.spaceConversa
                 session_id: conversation.session_id,
                 session_ref: conversation.session_ref,
                 name: conversation.name ?? "Untitled",
-                summary: summarized.get(conversation.session_id)?.summary
+                summary: conversation.summary ?? undefined
               },
         chats: chats.map((session) => ({
           session_id: session.session_id,
           session_ref: session.session_ref,
           name: session.name ?? "Untitled",
-          summary: summarized.get(session.session_id)?.summary
+          summary: session.summary ?? undefined
         })),
         page: page === undefined ? undefined : { path: page.path, content: page.content },
         questions: questions.questions.map((question) => ({
@@ -126,3 +116,45 @@ export const spaceConversationContextSnapshot = Effect.fn("Context.spaceConversa
     Effect.logWarning("Space conversation context unavailable", cause).pipe(Effect.as(undefined))
   )
 )
+
+const receivesSpaceInstructions = (actor: Actor): boolean => {
+  switch (actor.kind) {
+    case ACTOR.person:
+    case ACTOR.unrecorded:
+      return false
+    case ACTOR.automation:
+      return isUserAutomation(actor) || isSpaceWorkJob(actor)
+    case ACTOR.taskWorker:
+    case ACTOR.spaceReview:
+      return true
+    case ACTOR.agent:
+      return actor.root !== ACTOR.unrecorded
+  }
+}
+
+export const spaceInstructionsContext = Effect.fn("Context.spaceInstructions")(function* ({
+  spaceId,
+  actor,
+  spaces,
+  sessionId,
+  runId
+}: {
+  readonly spaceId: string | undefined
+  readonly actor: Actor
+  readonly spaces: Pick<SpaceStore["Service"], "get">
+  readonly sessionId: string
+  readonly runId: string
+}) {
+  if (spaceId === undefined || !receivesSpaceInstructions(actor)) return undefined
+  return yield* spaces.get(spaceId).pipe(
+    Effect.map((found) => (found === null ? undefined : renderSpaceInstructionsSection(found))),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Space instructions unavailable", {
+        sessionId,
+        runId,
+        spaceId,
+        cause
+      }).pipe(Effect.as(undefined))
+    )
+  )
+})

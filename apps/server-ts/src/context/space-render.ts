@@ -3,6 +3,7 @@ import { isTaskUnfinished } from "@arden-hq/protocol/spaces/work"
 import { activityWords } from "../persistence/work/public.js"
 import { Schema } from "effect"
 import { PROMPTS } from "../prompts/catalog.js"
+import { renderPromptSection } from "../prompts/format.js"
 import { sha256Base64Url } from "@arden-hq/std/hash"
 import { byteLength, clipLine, cutBytes, cutText } from "@arden-hq/std/text"
 import { chatHref } from "../sessions/chat-href.js"
@@ -49,6 +50,7 @@ type SpaceTaskView = Pick<
   | "next_attempt_at"
 >
 
+export const SPACE_INSTRUCTIONS_MAX_BYTES = 4_000
 const SPACE_PAGE_MAX_BYTES = 4_000
 const SPACE_CHANGES_MAX_BYTES = 4_000
 const SETTLED_TASKS_SHOWN = 15
@@ -146,6 +148,23 @@ export const renderSpaceContext = (
 const fitInstructions = (instructions: string, room: number): string =>
   cutBytes(instructions, Math.max(0, room), { suffix: INSTRUCTIONS_CUT })
 
+export const renderSpaceInstructionsSection = (
+  space: {
+    readonly space_id: string
+    readonly name: string
+    readonly instructions: string | null | undefined
+  },
+  maxBytes: number = SPACE_INSTRUCTIONS_MAX_BYTES
+): string | undefined => {
+  const trimmed = space.instructions?.trim()
+  if (trimmed === undefined || trimmed === "") return undefined
+  const preamble = `Operating instructions for Space "${space.name}" (space_id ${space.space_id}). Follow them within higher-priority instructions.\n\n`
+  return renderPromptSection(
+    "Space instructions",
+    `${preamble}${fitInstructions(trimmed, maxBytes)}`
+  )
+}
+
 export interface SpacePageShown {
   readonly outcome: "whole" | "cut" | "dropped"
   readonly sent: number
@@ -223,7 +242,7 @@ export const renderSpaceChanges = (
       : [
           view.instructions === undefined
             ? "The Space no longer has instructions."
-            : `The Space instructions changed; they now read:\n${cutText(view.instructions, 4_000)}`
+            : `The Space instructions changed; they now read:\n${fitInstructions(view.instructions, SPACE_INSTRUCTIONS_MAX_BYTES)}`
         ]),
     ...pageChange(previous, current, view)
   ]

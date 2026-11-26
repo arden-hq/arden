@@ -13,7 +13,7 @@ Keep the Space board, Task state, and attached page current.
 
 - Use `space_list` only when the Space is not already known. Reuse the exact `space_id` it returns.
 - Use `space_board_read` before creating or updating Work. It returns the exact `item_id` for Task links or `app_open`, plus `stable_key` and `updated_at` for mutations and recent comments.
-- Use `space_page_read` for durable Space context. Continue by `offset` when `content_truncated` is true.
+- Use `wiki_read_page` with the Space's attached `page_path` for durable Space context. Continue by `offset` when `content_truncated` is true.
 
 ## Work loop
 
@@ -46,8 +46,8 @@ Keep the Space board, Task state, and attached page current.
 
 ## Space page edits
 
-- Use `space_page_patch` for one exact replacement after `space_page_read` proves the old block.
-- Use `space_page_write` only when the whole Markdown body must be replaced and the current page was read first.
+- Use `wiki_patch_page` for one exact replacement on the Space's attached page after `wiki_read_page` proves the old block.
+- Use `wiki_edit_page` only when the whole Markdown body must be replaced and `wiki_read_page` read the current page first.
 - Keep Task progress on the Task and durable Space knowledge on the attached page; do not duplicate the same text in both.
 
 ## Completion rules

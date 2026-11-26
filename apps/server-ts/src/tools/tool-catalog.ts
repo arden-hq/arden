@@ -134,7 +134,6 @@ const INPUT_SOURCES: Readonly<Record<string, ReadonlyArray<ToolInputSource>>> = 
   wiki_merge_page: inputs(["path", "wiki_search"], ["into", "wiki_search"]),
   wiki_move_page: inputs(["path", "wiki_search"]),
   wiki_restore_page: inputs(["path", "wiki_search"], ["at", "wiki_page_history"]),
-  space_page_patch: inputs(["old_text", "space_page_read"]),
   space_settings_update: inputs(["space_id", "space_list"], ["expected_updated_at", "space_list"]),
   space_archive: inputs(["space_id", "space_list"]),
   task_start: inputs(["key", "space_board_read", "task_get"]),
