@@ -20,6 +20,7 @@ import { HANDOFF_BYTES_PER_TOKEN, handoffContent } from "./handoff.js"
 
 const STOP_FINISH = "stop"
 const MAX_PROMPT_HEADROOM_TOKENS = 2_000
+const HANDOFF_BYTES_PER_WORD = 6
 const OMITTED_HISTORY = "[oldest history omitted because it did not fit the summarizer context]"
 
 const fitSource = (
@@ -32,7 +33,8 @@ const fitSource = (
     MAX_PROMPT_HEADROOM_TOKENS,
     Math.max(1, Math.floor(contextWindow / 4))
   )
-  const maxChars = Math.max(1, contextWindow - maxOutputTokens - promptHeadroom)
+  const maxChars =
+    Math.max(1, contextWindow - maxOutputTokens - promptHeadroom) * HANDOFF_BYTES_PER_TOKEN
   const prior =
     priorSummary === undefined
       ? ""
@@ -89,11 +91,12 @@ export const summarizeContext = async (input: SummarizeContextInput): Promise<st
   const maxBytes = handoffTokens * HANDOFF_BYTES_PER_TOKEN
   const summaryBytes = maxBytes - Buffer.byteLength(handoffContent({ ...input, summary: "" }))
   if (summaryBytes <= 0) throw new Error("Compaction budget cannot fit its recovery reference")
-  const instruction = `${withUntrustedDataRule(PROMPTS.compaction)}\n\nReturn only the handoff, targeting at most ${Math.floor(summaryBytes / 20)} words and never exceeding ${summaryBytes} UTF-8 bytes. The full transcript is recoverable through session_search_transcripts and session_read using session_ref ${JSON.stringify(input.sessionRef)}. Include short, distinctive lookup hints for omitted details. Recent messages will also be retained verbatim, so keep their detail concise. Do not call tools.`
+  const compactionSystem = withUntrustedDataRule(PROMPTS.compaction)
+  const taskSuffix = `Return only the handoff, targeting at most ${Math.max(1, Math.floor(summaryBytes / HANDOFF_BYTES_PER_WORD))} words and never exceeding ${summaryBytes} UTF-8 bytes. The full transcript is recoverable through session_search_transcripts and session_read using session_ref ${JSON.stringify(input.sessionRef)}. Include short, distinctive lookup hints for omitted details. Recent messages will also be retained verbatim, so keep their detail concise. Do not call tools.`
   const standalone: ModelProviderRequest = {
     model: input.model,
     messages: [
-      { role: ROLE.system, content: withUntrustedDataRule(PROMPTS.compaction) },
+      { role: ROLE.system, content: compactionSystem },
       {
         role: ROLE.user,
         content: fitSource(
@@ -112,12 +115,14 @@ export const summarizeContext = async (input: SummarizeContextInput): Promise<st
     },
     ...(input.reasoningEffort === null ? {} : { reasoningEffort: input.reasoningEffort })
   }
+  const instructionFor = (target: ModelProviderRequest): string =>
+    target === standalone ? taskSuffix : `${compactionSystem}\n\n${taskSuffix}`
   if (input.cachedRequest === undefined && input.fallback === DECISION_FALLBACK.none)
     throw new Error("No reusable request for idle compaction")
   let request = input.cachedRequest ?? standalone
   let summary: string
   try {
-    summary = await complete(input, request, instruction, requestTokens)
+    summary = await complete(input, request, instructionFor(request), requestTokens)
   } catch (cause) {
     if (
       input.signal?.aborted === true ||
@@ -126,13 +131,13 @@ export const summarizeContext = async (input: SummarizeContextInput): Promise<st
     )
       throw cause
     request = standalone
-    summary = await complete(input, request, instruction, requestTokens)
+    summary = await complete(input, request, instructionFor(request), requestTokens)
   }
   if (Buffer.byteLength(handoffContent({ ...input, summary })) > maxBytes) {
     summary = await complete(
       input,
       request,
-      `${instruction}\nThe previous candidate was too long. Rewrite more concisely: keep active constraints and next actions; replace historical detail with lookup hints. Stay within the stated budget.`,
+      `${instructionFor(request)}\nThe previous candidate was too long. Rewrite more concisely: keep active constraints and next actions; replace historical detail with lookup hints. Stay within the stated budget.`,
       requestTokens
     )
   }

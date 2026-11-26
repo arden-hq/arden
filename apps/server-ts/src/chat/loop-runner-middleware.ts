@@ -1,5 +1,6 @@
 import { SKILL_CREATE_TOOL_NAME, SKILL_UPDATE_TOOL_NAME } from "../skills/guard.js"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { ladderDelayMs } from "@arden-hq/std/retry"
 import { pendingBackgroundCalls, ToolChoice } from "@arden-hq/loop"
 import type {
   ChatMessage,
@@ -67,14 +68,25 @@ const withStableSystemPrefix = (
   return [...prefix, ...replacement.filter((message) => message.role !== ROLE.system)]
 }
 
+const PROACTIVE_BACKOFF_STEPS = [1, 2, 4] as const
+const MAX_CONSECUTIVE_OVERFLOW_FAILURES = 3
+
 export const makeCompactionMiddleware = (
   compact: NonNullable<LoopChatRunnerOptions["compact"]>,
   input: ChatRunnerInput
 ): ModelRequestMiddleware => {
-  let disabled = false
+  let consecutiveFailures = 0
+  let skipProactiveSteps = 0
+  let consecutiveOverflowFailures = 0
   return async (request: ModelRequest, next: ModelRequestNext) => {
     const prepared = await next(request)
-    if (disabled) return prepared
+    const overflow = prepared.contextOverflow === true
+    if (overflow) {
+      if (consecutiveOverflowFailures >= MAX_CONSECUTIVE_OVERFLOW_FAILURES) return prepared
+    } else if (skipProactiveSteps > 0) {
+      skipProactiveSteps -= 1
+      return prepared
+    }
     const pending = pendingBackgroundCalls(prepared.messages)
     const result = await compact({
       sessionId: input.sessionId,
@@ -83,21 +95,35 @@ export const makeCompactionMiddleware = (
       reasoningEffort: prepared.reasoningEffort ?? input.reasoningEffort,
       messages: toLoopMessages(prepared.messages),
       inputTokens: previousInputTokens(prepared),
-      overflow: prepared.contextOverflow === true,
+      overflow,
       pendingCallIds: new Set(pending.map((call) => call.toolCall.id)),
       signal: input.signal
     })
-    if (result.kind === LOOP_COMPACTION_RESULT.disabledForRun) {
-      disabled = true
-      return prepared
-    }
-    if (result.kind === LOOP_COMPACTION_RESULT.unchanged) return prepared
-    const compacted = withStableSystemPrefix(prepared.messages, toLoopMessages(result.messages))
-    const { contextOverflow: _, ...answered } = prepared
-    return {
-      ...answered,
-      messages: compacted,
-      compactionReplacement: compacted
+    switch (result.kind) {
+      case LOOP_COMPACTION_RESULT.retryableError: {
+        consecutiveFailures += 1
+        skipProactiveSteps = ladderDelayMs(PROACTIVE_BACKOFF_STEPS, consecutiveFailures)
+        if (overflow) consecutiveOverflowFailures += 1
+        return prepared
+      }
+      case LOOP_COMPACTION_RESULT.unchanged:
+        return prepared
+      case LOOP_COMPACTION_RESULT.replacement: {
+        consecutiveFailures = 0
+        skipProactiveSteps = 0
+        consecutiveOverflowFailures = 0
+        const compacted = withStableSystemPrefix(prepared.messages, toLoopMessages(result.messages))
+        const { contextOverflow: _, ...answered } = prepared
+        return {
+          ...answered,
+          messages: compacted,
+          compactionReplacement: compacted
+        }
+      }
+      default: {
+        const _exhaustive: never = result
+        return _exhaustive
+      }
     }
   }
 }

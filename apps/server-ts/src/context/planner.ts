@@ -10,7 +10,7 @@ import { isSessionHandoff, isWrittenByPerson } from "../persistence/transcript/m
 import type { StoredMessageEnvelope } from "../persistence/transcript/model.js"
 import { ownerText } from "../persistence/transcript/owner-words.js"
 import { compactAnswerBlocks } from "../persistence/transcript/content.js"
-import { readHandoff } from "./handoff.js"
+import { messageTextBytes, readHandoff } from "./handoff.js"
 import { TIME_SINCE_LAST_MESSAGE_CONTEXT } from "./idle-gap.js"
 
 const DEFAULT_COMPACTION_KEEP_RATIO = 0.2
@@ -322,7 +322,7 @@ export const planCompaction = (
     }
   }
   const sizes = messages.map((message) =>
-    isRuntimeContext(message) ? 0 : Buffer.byteLength(JSON.stringify(message))
+    isRuntimeContext(message) ? 0 : messageTextBytes(message)
   )
   const targetBytes = sizes.reduce((total, size) => total + size, 0) * keepRatio
   let tailBytes = sizes.slice(tailStart).reduce((total, size) => total + size, 0)
