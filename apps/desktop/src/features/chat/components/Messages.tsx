@@ -18,6 +18,7 @@ import clsx from "clsx";
 import { ChevronDown } from "@/components/icons";
 import { useShallow } from "zustand/react/shallow";
 import { useStore } from "@/stores";
+import { selectCurrentSessionRunning } from "@/stores/run-lifecycle";
 import { messageSegmentKey } from "@/domain/chat/messageSegments";
 import { createSenderRunsSelector } from "@/domain/chat/senderRuns";
 import {
@@ -93,7 +94,7 @@ export function Messages(): React.JSX.Element {
   const canonicalHistoryRequired = useStore((s) => s.sessionView.canonicalHistoryRequired);
   const syncFailed = useSessionSyncFailed({ sessionId: currentSessionId });
   const sourceFocus = useStore((s) => s.sourceFocus);
-  const running = useStore((s) => s.running);
+  const running = useStore(selectCurrentSessionRunning);
   const currentTurnId = useStore((s) => s.currentTurnId);
   const compacting = useStore((s) => s.compacting);
   const historyPaging = useStore(

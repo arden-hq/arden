@@ -1,4 +1,3 @@
-import { recoveryRetryDelay } from "@/lib/data/recoveryPolicy";
 import {
   openStreamsMayContinue,
   type ServiceLifecycle,
@@ -16,7 +15,7 @@ import {
 import { toError } from "@arden-hq/std/errors";
 import { sessionFrameInput } from "@/session-sync/sessionFrameInput";
 import { SessionWatchdogs } from "@/session-sync/sessionWatchdogs";
-import { SessionRecoveries } from "@/session-sync/sessionRecoveries";
+import { isExplicitRefreshTransition, SessionRecoveries } from "@/session-sync/sessionRecoveries";
 import {
   type RecoveryEpisode,
   type SessionSyncRuntimeOptions,
@@ -50,7 +49,7 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
   >();
   readonly #recoveries: SessionRecoveries<Content, EventPayload, TimerHandle>;
   readonly #delays = new Map<string, TimerHandle>();
-  readonly #singleProbes = new Set<string>();
+  readonly #internalRefreshes = new Set<string>();
   #stopLifecycle: (() => void) | undefined;
   #service: ServiceLifecycleState | undefined;
   #disposed = false;
@@ -125,8 +124,8 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
   };
 
   resetRecovery({ sessionId }: { readonly sessionId: string }): void {
-    this.#singleProbes.delete(sessionId);
-    this.#recoveries.clear(sessionId);
+    this.#recoveries.reset(sessionId);
+    this.#clearDelay(sessionId);
   }
 
   dispose(): void {
@@ -300,11 +299,13 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
       sync.getSnapshot().phase === SESSION_SYNC_STATE_PHASE.closed
     )
       return;
+    let previous = sync.getSnapshot();
     const release = sync.subscribe(() => {
       const state = sync.getSnapshot();
+      const prior = previous;
+      previous = state;
       if (state.phase === SESSION_SYNC_STATE_PHASE.closed) {
-        this.#recoveries.clear(sync.sessionId);
-        this.#singleProbes.delete(sync.sessionId);
+        this.#recoveries.reset(sync.sessionId);
         this.#clearDelay(sync.sessionId);
         this.#observed.get(sync.sessionId)?.release();
         this.#observed.delete(sync.sessionId);
@@ -313,19 +314,37 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
           this.#stopLifecycle = undefined;
         }
       } else if (state.phase === SESSION_SYNC_STATE_PHASE.live) {
-        this.#recoveries.clear(sync.sessionId);
-        this.#singleProbes.delete(sync.sessionId);
+        this.#recoveries.reset(sync.sessionId);
+      } else if (state.phase === SESSION_SYNC_STATE_PHASE.failed) {
+        if (
+          state.failure.reason === SESSION_SYNC_FAILURE_REASON.overflow ||
+          state.failure.reason === SESSION_SYNC_FAILURE_REASON.projection
+        ) {
+          if (!this.#disposed) {
+            this.#recoveries.scheduleColdResume(sync, {
+              serviceReady: this.#serviceReady(),
+              onRefresh: () => {
+                if (this.#disposed || !this.#serviceReady()) return;
+                if (sync.getSnapshot().phase === SESSION_SYNC_STATE_PHASE.failed)
+                  this.#dispatchInternalRefresh(sync);
+              }
+            });
+          }
+        } else if (state.failure.reason !== SESSION_SYNC_FAILURE_REASON.transport) {
+          this.#recoveries.clear(sync.sessionId);
+        }
       } else if (
-        state.phase === SESSION_SYNC_STATE_PHASE.failed &&
-        state.failure.reason !== SESSION_SYNC_FAILURE_REASON.transport
-      )
-        this.#recoveries.clear(sync.sessionId);
-      else if (
+        !this.#internalRefreshes.has(sync.sessionId) &&
+        isExplicitRefreshTransition(prior, state)
+      ) {
+        this.resetRecovery({ sessionId: sync.sessionId });
+      } else if (
         state.phase === SESSION_SYNC_STATE_PHASE.resuming &&
         state.retryFailure === undefined &&
         this.#recoveries.get(sync.sessionId)?.failed
-      )
+      ) {
         this.#recoveries.clear(sync.sessionId);
+      }
     });
     this.#observed.set(sync.sessionId, { sync, release });
     if (this.#lifecycle !== undefined && this.#stopLifecycle === undefined) {
@@ -356,24 +375,27 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
       const episode = this.#recoveries.get(sync.sessionId);
       if (episode !== undefined) this.#recoveries.armDeadline(sync, episode);
       if (!openStreamsMayContinue(next)) {
+        this.#recoveries.cancelRetry(sync.sessionId);
         if (state.phase === SESSION_SYNC_STATE_PHASE.failed) continue;
         const slot = this.#transports.get(sync.sessionId);
         if (slot !== undefined) this.#retireTransport(slot);
         const watchdog = this.#watchdogs.get(sync.sessionId);
         if (watchdog !== undefined) this.#watchdogs.retire(watchdog);
-        if (episode?.retry !== undefined) {
-          this.#timers.cancel({ timer: episode.retry });
-          episode.retry = undefined;
-        }
         this.#loseConnection(sync, "Arden isn’t answering right now.");
       } else if (previous?.status !== SERVICE_STATUS.ready || previous.suspended) {
         if (state.phase === SESSION_SYNC_STATE_PHASE.failed) {
-          if (state.failure.reason === SESSION_SYNC_FAILURE_REASON.transport) {
-            this.#singleProbes.add(sync.sessionId);
-            sync.dispatch({ type: "refresh_requested", sessionId: sync.sessionId });
-          }
+          if (this.#recoveries.beginProbe(sync.sessionId)) this.#dispatchInternalRefresh(sync);
         } else if (state.phase === SESSION_SYNC_STATE_PHASE.resuming) this.#attempt(sync);
       }
+    }
+  }
+
+  #dispatchInternalRefresh(sync: SessionSync<Content, EventPayload>): void {
+    this.#internalRefreshes.add(sync.sessionId);
+    try {
+      sync.dispatch({ type: "refresh_requested", sessionId: sync.sessionId });
+    } finally {
+      this.#internalRefreshes.delete(sync.sessionId);
     }
   }
 
@@ -414,25 +436,12 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
     sync: SessionSync<Content, EventPayload>,
     failure: SessionSyncTransportFailure | undefined
   ): void {
-    const episode = this.#recoveries.begin(sync);
-    if (episode.failed) return;
-    if (failure !== undefined) episode.failure = failure;
-    if (failure !== undefined && this.#singleProbes.has(sync.sessionId)) {
-      this.#exhaust(sync, episode);
-      return;
-    }
-    if (this.#service?.status === SERVICE_STATUS.failed && !this.#service.suspended) {
-      this.#exhaust(sync, episode);
-      return;
-    }
-    if (!this.#serviceReady() || episode.retry !== undefined) return;
-    const delayMs = recoveryRetryDelay(episode.attempts++);
-    episode.retry = this.#timers.schedule({
-      delayMs,
-      onFire: () => {
-        episode.retry = undefined;
-        this.#attempt(sync);
-      }
+    this.#recoveries.scheduleTransportRetry(sync, {
+      failure,
+      serviceFailed: this.#service?.status === SERVICE_STATUS.failed && !this.#service.suspended,
+      serviceReady: this.#serviceReady(),
+      onExhaust: (episode) => this.#exhaust(sync, episode),
+      onAttempt: () => this.#attempt(sync)
     });
   }
 
@@ -440,12 +449,8 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
     if (this.#disposed || !this.#serviceReady()) return;
     const state = sync.getSnapshot();
     if (state.phase !== SESSION_SYNC_STATE_PHASE.resuming) return;
-    const episode = this.#recoveries.get(sync.sessionId);
-    if (episode?.failed) return;
-    if (episode?.retry !== undefined) {
-      this.#timers.cancel({ timer: episode.retry });
-      episode.retry = undefined;
-    }
+    if (this.#recoveries.get(sync.sessionId)?.failed) return;
+    this.#recoveries.cancelRetry(sync.sessionId);
     this.#resume(
       { type: "resume", sessionId: sync.sessionId, generation: state.generation },
       sync,
@@ -455,10 +460,7 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
 
   #exhaust(sync: SessionSync<Content, EventPayload>, episode: RecoveryEpisode<TimerHandle>): void {
     if (this.#disposed || this.#recoveries.get(sync.sessionId) !== episode) return;
-    episode.failed = true;
-    if (episode.retry !== undefined) this.#timers.cancel({ timer: episode.retry });
-    episode.deadline.cancel();
-    episode.retry = undefined;
+    this.#recoveries.settle(episode);
     const previous = sync.getSnapshot();
     if (
       previous.phase === SESSION_SYNC_STATE_PHASE.closed ||

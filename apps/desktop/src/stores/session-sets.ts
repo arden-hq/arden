@@ -6,6 +6,7 @@ import { isAgentSession } from "@/domain/chat/sessionPresentation";
 import { isSystemRun } from "@arden-hq/protocol/views";
 import { delegatedWorkState, selectAgentActivityRows } from "./background-agent-domain";
 import { DELEGATED_WORK_STATE } from "@/stores/background-agent-domain";
+import { selectIsSessionRunning } from "@/stores/run-lifecycle";
 
 export function sessionById<Row extends { readonly session_id: string }>(
   sessions: readonly Row[],
@@ -67,8 +68,17 @@ export function selectUnreadSessionIds(state: State): ReadonlySet<string> {
 }
 
 const workingIds = memoizedIdSet(
-  (active: ReadonlySet<string>, agents: State["backgroundAgents"]["rows"]) => {
-    const ids = new Set(active);
+  (
+    active: ReadonlySet<string>,
+    currentSessionId: string | null,
+    currentRunning: boolean,
+    agents: State["backgroundAgents"]["rows"]
+  ) => {
+    const ids = new Set<string>();
+    for (const id of active) {
+      if (id !== currentSessionId) ids.add(id);
+    }
+    if (currentSessionId !== null && currentRunning) ids.add(currentSessionId);
     for (const agent of Object.values(agents)) {
       if (isActiveAgentStatus(agent.status)) ids.add(agent.childSessionId);
       else ids.delete(agent.childSessionId);
@@ -78,7 +88,12 @@ const workingIds = memoizedIdSet(
 );
 
 export function selectWorkingSessionIds(state: State): ReadonlySet<string> {
-  return workingIds(state.activeRunSessionIds, selectAgentActivityRows(state));
+  return workingIds(
+    state.activeRunSessionIds,
+    state.currentSessionId,
+    selectIsSessionRunning(state, state.currentSessionId),
+    selectAgentActivityRows(state)
+  );
 }
 
 const workingChatIds = memoizedIdSet(
