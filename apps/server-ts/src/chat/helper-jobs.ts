@@ -1,10 +1,8 @@
 import { Cause, Effect, Scope, type Semaphore } from "effect"
 import { ModelProviderService } from "../models/provider.js"
 import { StructuredCompletion } from "../models/structured-completion.js"
-import { SpaceStore } from "../persistence/spaces/store.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { SessionStore } from "../persistence/sessions/store.js"
-import { makeLetterSubject } from "./letter-subject.js"
 import { isNamingInput, type ChatSendInput } from "./message-input.js"
 import { makeSessionNaming } from "./naming.js"
 import { makeRunPurpose, type RunPurposeInput } from "./run-purpose.js"
@@ -18,10 +16,6 @@ export interface HelperJobs {
     input: RunPurposeInput & { readonly settled: () => void }
   ) => Effect.Effect<void>
   readonly scheduleNaming: (input: ChatSendInput) => Effect.Effect<void>
-  readonly scheduleLetterSubject: (
-    sessionId: string,
-    input: { readonly messageId: string; readonly text: string }
-  ) => Effect.Effect<void>
 }
 
 export const makeHelperJobs = Effect.fn("ChatMessage.helperJobs")(function* (input: {
@@ -34,7 +28,6 @@ export const makeHelperJobs = Effect.fn("ChatMessage.helperJobs")(function* (inp
   | StructuredCompletion
   | SessionQueries
   | SessionStore
-  | SpaceStore
   | ChatWriteStore
   | ChatEventStore
   | RunQueries
@@ -52,7 +45,6 @@ export const makeHelperJobs = Effect.fn("ChatMessage.helperJobs")(function* (inp
   const completion = yield* StructuredCompletion
   const sessions = yield* SessionQueries
   const sessionStore = yield* SessionStore
-  const spaces = yield* SpaceStore
   const modelProvider = yield* ModelProviderService
   const store = yield* ChatWriteStore
   const events = yield* ChatEventStore
@@ -67,7 +59,6 @@ export const makeHelperJobs = Effect.fn("ChatMessage.helperJobs")(function* (inp
     transcript
   })
   const naming = makeSessionNaming({ completion, sessions, store: sessionStore })
-  const letterSubject = makeLetterSubject({ completion, sessions, spaces })
   const unavailable = (): boolean => modelProvider.current() === undefined
 
   const scheduleNaming = (send: ChatSendInput): Effect.Effect<void> =>
@@ -114,23 +105,6 @@ export const makeHelperJobs = Effect.fn("ChatMessage.helperJobs")(function* (inp
     return Effect.forkIn(job, serverScope).pipe(Effect.asVoid)
   }
 
-  const scheduleLetterSubject: HelperJobs["scheduleLetterSubject"] = (sessionId, subject) => {
-    if (unavailable()) return Effect.void
-    const job = letterSubject({ sessionId, ...subject }).pipe(
-      Effect.catchCause((cause) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.void
-          : Effect.logWarning("Could not generate the letter subject", {
-              sessionId,
-              messageId: subject.messageId,
-              cause
-            })
-      ),
-      Effect.asVoid
-    )
-    return Effect.forkIn(job, serverScope).pipe(Effect.asVoid)
-  }
-
   const scheduleRunPurpose: HelperJobs["scheduleRunPurpose"] = (request) => {
     if (unavailable()) return Effect.sync(request.settled)
     return Effect.forkIn(
@@ -149,5 +123,5 @@ export const makeHelperJobs = Effect.fn("ChatMessage.helperJobs")(function* (inp
     ).pipe(Effect.asVoid)
   }
 
-  return { scheduleNaming, scheduleLetterSubject, scheduleRunPurpose }
+  return { scheduleNaming, scheduleRunPurpose }
 })

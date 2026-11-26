@@ -199,6 +199,7 @@ import { navigationStates } from "./0198_navigation_states.js"
 import { lifecycleEventLinks } from "./0199_lifecycle_event_links.js"
 import { sessionSnapshotStates } from "./0200_session_snapshot_states.js"
 import { memoryContextStates } from "./0201_memory_context_states.js"
+import { retireHomeLetter } from "./0202_retire_home_letter.js"
 
 export const FOREIGN_KEY_CHECK = {
   enforced: "enforced",
@@ -420,7 +421,8 @@ export const migrations: ReadonlyArray<Migration> = [
   navigationStates,
   lifecycleEventLinks,
   sessionSnapshotStates,
-  memoryContextStates
+  memoryContextStates,
+  retireHomeLetter
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

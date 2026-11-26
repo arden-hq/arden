@@ -7,8 +7,7 @@ export {
   MOBILE_CHAT_LINK,
   MOBILE_CONVERSATION_ITEM,
   MOBILE_DIFF_LINE,
-  MOBILE_FILING,
-  MOBILE_LINK
+  MOBILE_FILING
 } from "./schema.js"
 
 export type {
@@ -21,8 +20,6 @@ export type {
   MobileConversationItem,
   MobileSpaces,
   MobileHome,
-  MobileLetter,
-  MobileLink,
   MobileStateLine
 } from "./schema.js"
 

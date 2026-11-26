@@ -357,7 +357,7 @@ export const makeAutomationJobClaim = ({
                      ${startedAt}, NULL, 'running', NULL, NULL, ${JSON.stringify(origin)},
                      ${taskBinding?.item_id ?? null}, ${taskBinding?.generation ?? null},
                      ${work.job.purpose}, ${work.handler}, ${work.contextMode}, ${triggerJson},
-                     ${JSON.stringify(context.home_letter_input ?? context.space_review_input) ?? null}, 1,
+                     ${JSON.stringify(context.space_review_input) ?? null}, 1,
                      ${work.instructionRevisionId})
               RETURNING id
             `

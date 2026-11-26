@@ -25,14 +25,6 @@ export const triggerContextForClaim = (options: {
         ? undefined
         : { source: "scheduled", queued_at, scheduled_for: options.context.scheduled_for }
     case AUTOMATION_OCCURRENCE.idle:
-      return options.context.home_letter_input === undefined
-        ? undefined
-        : {
-            source: "home",
-            queued_at,
-            window_id: options.context.home_letter_input.snapshot.window.id,
-            fingerprint: options.context.home_letter_input.snapshot.fingerprint
-          }
     case AUTOMATION_OCCURRENCE.count:
     case AUTOMATION_OCCURRENCE.event:
       return undefined

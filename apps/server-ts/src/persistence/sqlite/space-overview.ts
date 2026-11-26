@@ -4,7 +4,7 @@ import { SPACE_UNSEEN, type SpacesOverview } from "@arden-hq/protocol/spaces"
 import { SpacesOverviewSchema } from "@arden-hq/protocol/effect/spaces"
 import { DateTime, Effect, Schema } from "effect"
 import { publicMark } from "../spaces/mark.js"
-import { lastLine, letterSubject, publicPage } from "../spaces/public.js"
+import { lastLine, publicPage } from "../spaces/public.js"
 import { SpaceStoreError, type SpaceStore } from "../spaces/store.js"
 import { previewLine } from "../transcript/preview-line.js"
 import { decodeRow, storeError, type SpaceRow } from "./space-row.js"
@@ -23,7 +23,6 @@ interface UnreadSpaceMessageRow {
   readonly session_id: string
   readonly created_at: string
   readonly search_text: string | null
-  readonly subject: string | null
 }
 
 interface CompletedBriefRow {
@@ -92,7 +91,7 @@ export const makeSpaceOverview = (
 
       const unreadRows = yield* reader<UnreadSpaceMessageRow>`
       WITH ranked AS (
-        SELECT s.space_id, m.session_id, m.created_at, m.search_text, ls.subject,
+        SELECT s.space_id, m.session_id, m.created_at, m.search_text,
                ROW_NUMBER() OVER (
                  PARTITION BY s.space_id
                  ORDER BY m.created_at DESC, m.seq DESC, m.message_id DESC
@@ -102,8 +101,6 @@ export const makeSpaceOverview = (
           ON active_space.space_id = s.space_id
          AND active_space.archived_at IS NULL
         JOIN session_messages AS m ON m.session_id = s.session_id
-        LEFT JOIN letter_subjects AS ls
-          ON ls.session_id = m.session_id AND ls.message_id = m.message_id
         WHERE s.archived_at IS NULL
           AND s.session_type = 'chat'
           AND s.parent_session_id IS NULL
@@ -111,7 +108,7 @@ export const makeSpaceOverview = (
           AND s.has_unread = 1
           AND m.role = ${ROLE.assistant}
       )
-      SELECT space_id, session_id, created_at, search_text, subject
+      SELECT space_id, session_id, created_at, search_text
       FROM ranked
       WHERE rank = 1
       ORDER BY created_at DESC, session_id DESC
@@ -186,8 +183,7 @@ export const makeSpaceOverview = (
             kind: SPACE_UNSEEN.unseen,
             at: row.created_at,
             session_id: row.session_id,
-            line: previewLine(row.search_text) ?? "",
-            subject: letterSubject(row.subject)
+            line: previewLine(row.search_text) ?? ""
           }
         ])
       )
@@ -217,8 +213,7 @@ export const makeSpaceOverview = (
           space_title: titles.get(row.space_id) ?? row.space_id,
           at: row.created_at,
           session_id: row.session_id,
-          line: previewLine(row.search_text) ?? "",
-          subject: letterSubject(row.subject)
+          line: previewLine(row.search_text) ?? ""
         })),
         brief: {
           done: completedRows.map((row) => ({

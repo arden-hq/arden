@@ -1,4 +1,3 @@
-import { SYSTEM_HANDLER } from "../automations/model.js"
 import { JOB_PURPOSE } from "../job-classification.js"
 import {
   AUTOMATION_OCCURRENCE,
@@ -46,14 +45,12 @@ export interface BatchWindow {
 }
 
 const SPACE_REVIEW_WINDOW: BatchWindow = { quietMs: 10 * 60_000, maxWaitMs: 30 * 60_000 }
-const HOME_WINDOW: BatchWindow = { quietMs: 30_000, maxWaitMs: 120_000 }
 
 export const batchWindow = (job: {
   readonly purpose: string
   readonly handler: string | null
 }): BatchWindow | undefined => {
   if (job.purpose === JOB_PURPOSE.spaceReview) return SPACE_REVIEW_WINDOW
-  if (job.handler === SYSTEM_HANDLER.homeLetter) return HOME_WINDOW
   return undefined
 }
 

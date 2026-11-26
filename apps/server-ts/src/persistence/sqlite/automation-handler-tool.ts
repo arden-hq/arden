@@ -9,7 +9,7 @@ import {
   loadFullResult
 } from "./tool-result-storage.js"
 
-export const handlerToolContent = Effect.fn("AutomationHandlerTool.content")(function* (
+const handlerToolContent = Effect.fn("AutomationHandlerTool.content")(function* (
   sql: SqlClient.SqlClient,
   input: { readonly runId: string; readonly tool: HandlerToolName }
 ) {

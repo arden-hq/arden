@@ -212,31 +212,6 @@ export const makeSpaceStore = ({
     }
   )
 
-  const recordLetterSubject = Effect.fn("SqliteSpaceStore.recordLetterSubject")(function* (
-    sessionId: string,
-    messageId: string,
-    subject: string
-  ): Effect.fn.Return<void, SpaceStoreError> {
-    yield* writer
-      .run(
-        sql`
-      INSERT OR REPLACE INTO letter_subjects (session_id, message_id, subject)
-      SELECT m.session_id, m.message_id, ${subject}
-      FROM session_messages AS m
-      JOIN sessions AS s ON s.session_id = m.session_id
-      WHERE m.session_id = ${sessionId}
-        AND m.message_id = ${messageId}
-        AND s.space_id IS NOT NULL
-    `
-      )
-      .pipe(
-        Effect.mapError((cause) =>
-          storeError("update", "storage", "Could not store the letter subject", undefined, cause)
-        ),
-        Effect.asVoid
-      )
-  })
-
   const linkChat = Effect.fn("SqliteSpaceStore.linkChat")(function* (
     spaceId: string,
     sessionId: string,
@@ -402,7 +377,6 @@ export const makeSpaceStore = ({
     archive,
     restore,
     detail,
-    recordLetterSubject,
     linkChat,
     unlinkedSpaces,
     overview,

@@ -134,7 +134,6 @@ export const tableTells = {
   session_event_checkpoints: { silent: journal },
   journal_retention_cursors: { silent: journal },
   journal_retention_held: { silent: journal },
-  letter_subjects: { silent: "Home's letter reads it when it writes the next letter." },
   usage_daily: { silent: "Usage: Settings reads it when opened." },
   transcript_search_clock: { silent: search },
   transcript_search_changes: { silent: search },
@@ -199,9 +198,7 @@ export const tableTells = {
   space_task_events: { tell: "task", id: "{row}.item_id", scope: "{row}.space_id" },
   [TASK_COMMENT_TABLE]: { tell: "task", id: "{row}.item_id", scope: "{row}.space_id" },
   [TASK_ATTACHMENT_TABLE]: { tell: "task", id: "{row}.item_id", scope: "{row}.space_id" },
-  home_presence: { silent: "Home reads it when it opens and on its own refresh." },
-  home_letter: { silent: "Home reads it when it opens and on its own refresh." },
-  home_letters: { silent: "Home reads it when it opens and on its own refresh." },
+  owner_presence: { silent: "Presence lease: relay push and offer expiry read it." },
   inbox_reads: { silent: "The Inbox that marked it applies it; the Inbox rereads on its own." },
   inbox_dismissals: {
     silent: "The Inbox that dismissed it applies it; the Inbox rereads on its own."

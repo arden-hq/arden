@@ -6,7 +6,7 @@ import {
   wireRunQuestionList
 } from "../../persistence/runs/stored-question.js"
 import { StopTaskRecordSchema, WorkPageRecordSchema } from "../../persistence/work/task-record.js"
-import { HomeStore } from "../../persistence/home/store.js"
+import { OwnerPresenceStore } from "../../persistence/presence/store.js"
 import { SpaceWorkPageQuerySchema } from "@arden-hq/protocol/effect/spaces/work"
 import { runQuestionListOptions, workerAttemptPageOptions } from "@arden-hq/protocol/effect/runs"
 import { chatTaskDraft, taskDraft } from "../../persistence/work/task-input.js"
@@ -105,15 +105,15 @@ export const WorkHandlers = HttpApiBuilder.group(
   ArdenApi,
   "work",
   Effect.fn("WorkHandlers")(function* (handlers) {
-    const home = yield* HomeStore
+    const presence = yield* OwnerPresenceStore
     const store = yield* WorkStore
     const chat = yield* ChatMessage
     return handlers
       .handle("history", ({ params, query }) =>
         store.history({ id: params.itemId, ...query }).pipe(Effect.catch(failStore))
       )
-      .handle("homePresence", ({ payload }) =>
-        home.homePresence(payload).pipe(Effect.as({ ok: true as const }), Effect.catch(failStore))
+      .handle("ownerPresence", ({ payload }) =>
+        presence.record(payload).pipe(Effect.as({ ok: true as const }), Effect.catch(failStore))
       )
       .handle("moveToChat", ({ params, payload }) =>
         store

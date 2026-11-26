@@ -123,12 +123,6 @@ export const PROMPTS = Object.freeze({
     slots: ["untrusted_data_rule"],
     values: { untrusted_data_rule: untrustedDataRule }
   }),
-  letterSubject: fixedPrompt({
-    id: "auxiliary.letter-subject",
-    sourcePath: "auxiliary/letter-subject.md",
-    slots: ["untrusted_data_rule"],
-    values: { untrusted_data_rule: untrustedDataRule }
-  }),
   sessionTriage: fixedPrompt({
     id: "auxiliary.session-triage",
     sourcePath: "auxiliary/session-triage.md",

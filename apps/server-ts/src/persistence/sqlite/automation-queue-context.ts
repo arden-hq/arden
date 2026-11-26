@@ -1,7 +1,6 @@
 import { SpaceReviewInputSchema } from "../automations/space-review.js"
 import { Schema } from "effect"
 import { AutomationTriggerContextSchema } from "@arden-hq/protocol/effect/automations"
-import { HomeLetterInputSchema } from "../home/model.js"
 import { HandlerItemSchema } from "../automations/handler-item.js"
 import { Effect } from "effect"
 import { AutomationStoreError } from "../automations/store.js"
@@ -37,7 +36,6 @@ export const QueueContextSchema = Schema.Struct({
   from_skipped_run: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
   person_change_at: Schema.optionalKey(Schema.String),
   space_review_input: Schema.optionalKey(SpaceReviewInputSchema),
-  home_letter_input: Schema.optionalKey(HomeLetterInputSchema),
   handler_item: Schema.optionalKey(HandlerItemSchema)
 })
 export type QueueContext = typeof QueueContextSchema.Type

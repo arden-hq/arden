@@ -149,11 +149,6 @@ export class SpaceStore extends Context.Service<
       spaceId: string,
       options?: { readonly recentChats?: number }
     ) => Effect.Effect<SpaceDetailRecord | null, SpaceStoreError>
-    readonly recordLetterSubject: (
-      sessionId: string,
-      messageId: string,
-      subject: string
-    ) => Effect.Effect<void, SpaceStoreError>
     readonly linkChat: (
       spaceId: string,
       sessionId: string,

@@ -5,7 +5,6 @@ import { ConnectionItemStore } from "../src/persistence/connections/store.js"
 import { DayActivity } from "../src/persistence/automations/day-activity.js"
 import { TaskProposalStore } from "../src/persistence/proposals/store.js"
 import { assertItemEvidence } from "../src/persistence/sqlite/connection-item-evidence.js"
-import { homeOfferJson } from "../src/persistence/sqlite/task-proposal-home.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 
 const AT = "2026-11-20T00:00:00.000Z"
@@ -241,41 +240,6 @@ it("a fetch stores items with no routing step, and the Daily note lists them wit
   })
 })
 
-it("Main letter evidence names the item an offer cites, whatever source comes first", async () => {
-  const cited = await withTempDatabase(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient
-      yield* seedItem(sql, "item-1")
-      yield* chatWithTurn(sql, {
-        session: "automation",
-        run: "automation-run",
-        spaceId: null
-      })
-      yield* mainOffer(sql, {
-        id: "offer",
-        sources: JSON.stringify([
-          {
-            kind: "chat",
-            session_id: "automation",
-            turn_id: "turn-1",
-            revision: "turn-1"
-          },
-          { kind: "connection_item", item_id: "item-1", revision: "item-1" }
-        ]),
-        authoredIn: { session: "automation", run: "automation-run" }
-      })
-      yield* sql`UPDATE task_proposals SET signal_json = json_object('source', 'gmail',
-        'title', 'Invoice', 'from', 'Ann')`
-      const rows = yield* sql<{
-        readonly offer: string
-      }>`SELECT ${homeOfferJson(sql)} AS offer
-        FROM task_proposals AS offer`
-      return JSON.parse(rows[0]?.offer ?? "{}").item.item_id
-    })
-  )
-  expect(cited).toBe("item-1")
-})
-
 it("Start refuses an offer whose cited item expired, on both start paths", async () => {
   const refused = await withTempDatabase(
     Effect.gen(function* () {
@@ -326,33 +290,4 @@ it("Start refuses an offer whose cited item expired, on both start paths", async
     noSpace: "source_unavailable",
     inMain: "source_unavailable"
   })
-})
-
-it("Main letter evidence names no item when the first one an offer cites expired", async () => {
-  const cited = await withTempDatabase(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient
-      yield* seedItem(sql, "item-2")
-      yield* chatWithTurn(sql, {
-        session: "automation",
-        run: "automation-run",
-        spaceId: null
-      })
-      yield* mainOffer(sql, {
-        id: "offer",
-        sources: JSON.stringify([
-          { kind: "connection_item", item_id: "item-1", revision: "item-1" },
-          { kind: "connection_item", item_id: "item-2", revision: "item-2" }
-        ]),
-        authoredIn: { session: "automation", run: "automation-run" }
-      })
-      yield* sql`UPDATE task_proposals SET signal_json = json_object('source', 'gmail',
-        'title', 'Invoice', 'from', 'Ann')`
-      const rows = yield* sql<{ readonly item_id: string | null }>`SELECT
-        json_extract(${homeOfferJson(sql)}, '$.item.item_id') AS item_id
-        FROM task_proposals AS offer`
-      return rows[0]?.item_id
-    })
-  )
-  expect(cited).toBeNull()
 })

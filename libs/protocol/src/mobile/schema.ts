@@ -89,36 +89,8 @@ export const MobileAskSchema = Schema.Union([
   })
 ]).pipe(Schema.toTaggedUnion("kind"))
 
-export const MOBILE_LINK = { session: "session", space: "space", url: "url" } as const
-
-export const MobileLinkSchema = Schema.Struct({
-  kind: Schema.Literals(Object.values(MOBILE_LINK)),
-  id: Id
-})
-
-export const MobileLetterSchema = Schema.Struct({
-  run_id: Id,
-  generated_at: At,
-  paragraphs: Schema.Array(
-    Schema.Array(
-      Schema.Union([
-        Schema.Struct({ kind: Schema.Literal("text"), text: Schema.String }),
-        Schema.Struct({ kind: Schema.Literal("link"), text: Schema.String, link: MobileLinkSchema })
-      ])
-    )
-  )
-})
-
 export const MobileHomeSchema = Schema.Struct({
   asks: Schema.Array(MobileAskSchema),
-  letter: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal("awaiting") }),
-    Schema.Struct({ kind: Schema.Literal("written"), ...MobileLetterSchema.fields })
-  ]),
-  next: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal("paused") }),
-    Schema.Struct({ kind: Schema.Literal("due"), at: At })
-  ]),
   cursor: Seq
 })
 
@@ -245,8 +217,6 @@ export type MobileDetail = typeof MobileDetailSchema.Type
 export type MobileChatLink = typeof MobileChatLinkSchema.Type
 export type MobileChange = typeof MobileChangeSchema.Type
 export type MobileAsk = typeof MobileAskSchema.Type
-export type MobileLink = typeof MobileLinkSchema.Type
-export type MobileLetter = typeof MobileLetterSchema.Type
 export type MobileHome = typeof MobileHomeSchema.Type
 export type MobileStateLine = typeof MobileStateLineSchema.Type
 export type MobileSpaces = typeof MobileSpacesSchema.Type

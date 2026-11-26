@@ -22,7 +22,7 @@ type AutomationBlockedKind = (typeof AUTOMATION_BLOCKED_KIND)[keyof typeof AUTOM
 export const AutomationBlockedKindSchema = Schema.Literals(Object.values(AUTOMATION_BLOCKED_KIND))
 export const isAutomationBlockedKind = Schema.is(AutomationBlockedKindSchema)
 
-export const HANDLER_TOOL_NAMES = ["publish_home_letter", "post_message"] as const
+export const HANDLER_TOOL_NAMES = ["post_message"] as const
 export type HandlerToolName = (typeof HANDLER_TOOL_NAMES)[number]
 
 export interface AutomationBlockedReport {

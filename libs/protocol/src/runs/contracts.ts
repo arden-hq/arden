@@ -11,7 +11,7 @@ export {
   INTEGRATION_CONNECTION_APPROVAL,
   isConnectionApproval
 } from "./approvals.js"
-export type { HomePresenceInput } from "./home.js"
+export type { OwnerPresenceInput } from "./presence.js"
 import type { ChatProjectionEvent } from "../chat/events/stream.js"
 import type { EventUsage } from "../common/event-fields.js"
 import type { JsonRecord, JsonValue } from "../common/json.js"

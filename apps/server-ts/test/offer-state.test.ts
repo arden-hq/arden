@@ -41,7 +41,7 @@ it("an offer expires only after the owner was around to see it", async () => {
       const proposals = yield* TaskProposalStore
       yield* mainOffer(sql, "offer_a", OFFER_EXPIRY_HOURS + 300)
       const away = [yield* proposals.expireOffers(), yield* states(sql)]
-      yield* sql`INSERT INTO home_presence (client_id, sequence, last_seen_at, lease_until)
+      yield* sql`INSERT INTO owner_presence (client_id, sequence, last_seen_at, lease_until)
         VALUES ('c', 1, ${at(0)}, ${new Date(Date.now() + 30_000).toISOString()})`
       yield* mainOffer(sql, "offer_b", 1)
       yield* sql`UPDATE task_proposals SET waiting_since = ${at(OFFER_EXPIRY_HOURS + 1)}

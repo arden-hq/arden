@@ -3,7 +3,6 @@ import { makeAutomationFollowup } from "./automation-followup.js"
 import { AutomationCatalog } from "../automations/catalog.js"
 import type { SpaceReviewStore } from "../automations/space-review-store.js"
 import type { AutomationHandlerItems } from "../automations/handler-items.js"
-import type { HomeLetterInputs } from "../automations/home-letter-inputs.js"
 import { AutomationQueue } from "../automations/queue.js"
 import type { AutomationTriggers } from "../automations/triggers.js"
 import type { WikiEventOutbox } from "../automations/wiki-event-outbox.js"
@@ -11,7 +10,6 @@ import { makeAutomationCatalogEdits } from "./automation-catalog-edit.js"
 import { makeAutomationCatalog } from "./automation-catalog.js"
 import { makeAutomationDiagnostics } from "./automation-diagnostics.js"
 import { makeHandlerItems } from "./automation-handler-item.js"
-import { makeHomeLetterInputs } from "./automation-home-input.js"
 import { makeHandlerToolResults } from "./automation-handler-tool.js"
 import type { DayActivity } from "../automations/day-activity.js"
 import { makeDayActivity } from "./day-activity.js"
@@ -34,7 +32,6 @@ export const makeAutomationStores = (
   readonly queue: AutomationQueue["Service"]
   readonly triggers: AutomationTriggers["Service"]
   readonly wikiOutbox: WikiEventOutbox["Service"]
-  readonly homeLetterInputs: HomeLetterInputs["Service"]
   readonly dayActivity: DayActivity["Service"]
   readonly spaceReviews: SpaceReviewStore["Service"]
   readonly handlerItems: AutomationHandlerItems["Service"]
@@ -63,7 +60,6 @@ export const makeAutomationStores = (
     }),
     triggers,
     wikiOutbox: outbox,
-    homeLetterInputs: makeHomeLetterInputs({ writer }),
     dayActivity: makeDayActivity({ reader }),
     spaceReviews: makeSpaceReviewStore({ writer, sessionEvents }),
     handlerItems: makeHandlerItems({ writer, rules, sessionEvents })

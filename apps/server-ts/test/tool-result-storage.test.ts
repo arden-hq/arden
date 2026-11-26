@@ -455,20 +455,20 @@ it("a handler reads its whole result back from a slim row", async () => {
     const out = await Effect.runPromise(
       Effect.gen(function* () {
         const run = yield* startRun
-        const letter = {
-          ...identityOf(run, "letter"),
-          toolName: "publish_home_letter"
+        const message = {
+          ...identityOf(run, "post"),
+          toolName: "post_message"
         }
-        yield* settle(letter, {
+        yield* settle(message, {
           content,
-          preview: "Home letter ready",
+          preview: "Message posted",
           data: { body }
         })
         return {
-          slim: JSON.parse(yield* storedRow("letter")).stored_result !== undefined,
+          slim: JSON.parse(yield* storedRow("post")).stored_result !== undefined,
           read: yield* (yield* AutomationQueue).handlerToolResult({
             runId: run.runId,
-            tool: "publish_home_letter"
+            tool: "post_message"
           })
         }
       }).pipe(Effect.provide(storage(rig, { slim: true })))
@@ -487,19 +487,19 @@ it("a handler refuses a slim row whose digest does not name its saved object", a
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient
         const run = yield* startRun
-        const letter = {
-          ...identityOf(run, "letter"),
-          toolName: "publish_home_letter"
+        const message = {
+          ...identityOf(run, "post"),
+          toolName: "post_message"
         }
-        yield* settle(letter, {
+        yield* settle(message, {
           content: JSON.stringify(body),
-          preview: "Home letter ready",
+          preview: "Message posted",
           data: { body }
         })
         yield* sql`UPDATE tool_calls SET result_json = json_set(result_json, '$.stored_result.sha256',
-          ${"0".repeat(64)}) WHERE tool_call_id = 'letter'`
+          ${"0".repeat(64)}) WHERE tool_call_id = 'post'`
         const failure = yield* (yield* AutomationQueue)
-          .handlerToolResult({ runId: run.runId, tool: "publish_home_letter" })
+          .handlerToolResult({ runId: run.runId, tool: "post_message" })
           .pipe(Effect.flip)
         return Reflect.get(failure, "reason")
       }).pipe(Effect.provide(storage(rig, { slim: true })))

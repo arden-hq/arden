@@ -9,16 +9,14 @@ import type { SessionListItem } from "@arden-hq/protocol/sessions"
 import { chatName } from "@arden-hq/protocol/views"
 import { Array as Arr, Effect } from "effect"
 import { HttpApiBuilder, HttpApiError } from "effect/unstable/httpapi"
-import { addressedHomeLetter } from "../../automations/home-letter-links.js"
 import { ChatHistory } from "../../chat/history.js"
 import { ChatHistoryInvalidCursor, ChatSessionNotFound } from "../../chat/history-errors.js"
 import { filingOf, mobileAsks, type AskPlace } from "../../mobile/asks.js"
 import { conversationLookupKeys, conversationPage } from "../../mobile/conversation.js"
 import { isSpaceHome, looseChats, mobileSpace } from "../../mobile/spaces.js"
-import { letterLookupKeys, mobileLetter, type PhoneHome } from "../../mobile/letter.js"
+import { type PhoneHome } from "../../mobile/places.js"
 import { AnswerBlockStore } from "../../persistence/answer-blocks/store.js"
 import { SpaceStore } from "../../persistence/spaces/store.js"
-import { HomeStore } from "../../persistence/home/store.js"
 import { InboxStore } from "../../persistence/inbox/store.js"
 import { RunQueries } from "../../persistence/runs/queries.js"
 import { SessionLifecycleEvents } from "../../persistence/sessions/events.js"
@@ -47,7 +45,6 @@ export const MobileHandlers = HttpApiBuilder.group(
     const spaces = yield* SpaceStore
     const answerBlocks = yield* AnswerBlockStore
     const inbox = yield* InboxStore
-    const home = yield* HomeStore
     const runs = yield* RunQueries
     const work = yield* WorkStore
     const history = yield* ChatHistory
@@ -132,33 +129,7 @@ export const MobileHandlers = HttpApiBuilder.group(
     const homeView = Effect.fn("MobileHandlers.home")(function* () {
       const cursor = yield* busHead
       const asks = yield* loadAsks()
-      const letters = yield* addressedHomeLetter(home)
-      const newest = letters.letters.find((letter) => letter.body.paragraphs.length > 0)
-      const { refs, taskIds } =
-        newest === undefined ? { refs: [], taskIds: [] } : letterLookupKeys(newest)
-      const resolved = yield* Effect.forEach(refs, (sessionRef) =>
-        list({ sessionRef, scope: "all", limit: 1 }).pipe(
-          Effect.map((rows) => rows.map((row): [string, string] => [sessionRef, row.session_id]))
-        )
-      )
-      return {
-        asks,
-        letter:
-          newest === undefined
-            ? { kind: "awaiting" as const }
-            : {
-                kind: "written" as const,
-                ...mobileLetter(newest, {
-                  sessionIds: new Map(resolved.flat()),
-                  taskPlaces: yield* taskPlaces(taskIds)
-                })
-              },
-        next:
-          letters.next_at === null
-            ? { kind: "paused" as const }
-            : { kind: "due" as const, at: letters.next_at },
-        cursor
-      }
+      return { asks, cursor }
     })
 
     const spacesView = Effect.fn("MobileHandlers.spaces")(function* () {

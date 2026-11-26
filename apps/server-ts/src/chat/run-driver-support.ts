@@ -39,10 +39,6 @@ export interface RunHost extends ToolHost {
   readonly runner: ChatRunner
   readonly planReading: (model: string) => PlanReading | undefined
   readonly continueTask: (input: TaskContinuationInput) => Effect.Effect<void>
-  readonly scheduleLetterSubject: (
-    sessionId: string,
-    input: { readonly messageId: string; readonly text: string }
-  ) => Effect.Effect<void>
   readonly waitForPendingMessages: (runId: string, signal: AbortSignal) => Promise<void>
 }
 
