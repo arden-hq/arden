@@ -2,10 +2,10 @@ import { RunProgressSchema } from "./progress.js"
 export type { RunProgress } from "./progress.js"
 export { RUN_PROGRESS_EVENT_TYPES, RUN_PURPOSE, TOOL_TITLE } from "./progress.js"
 import {
-  HomePresenceResponseSchema,
-  encodeHomePresenceEffect,
-  type HomePresenceInput
-} from "./home.js"
+  OwnerPresenceResponseSchema,
+  encodeOwnerPresenceEffect,
+  type OwnerPresenceInput
+} from "./presence.js"
 import { decoderFor, runBoundary } from "../common/boundary.js"
 import { WorkerAttemptPageSchema } from "./attempts.js"
 import type {
@@ -74,7 +74,7 @@ export {
 export type { AnswerWithdrawalReason, RuleSavedIn, RunQuestionStatus } from "./questions.js"
 
 export const runDecoders = {
-  homePresence: decoderFor(HomePresenceResponseSchema, "Invalid Home presence response"),
+  ownerPresence: decoderFor(OwnerPresenceResponseSchema, "Invalid owner presence response"),
   attempts: decoderFor(WorkerAttemptPageSchema, "Invalid worker attempts"),
   question: decoderFor(RunQuestionSchema, "Invalid Run question"),
   questions: decoderFor(RunQuestionListSchema, "Invalid Run questions"),
@@ -88,7 +88,7 @@ export const runDecoders = {
 } as const
 
 export const runRoutes = {
-  homePresence: "/home/presence",
+  ownerPresence: "/owner/presence",
   taskAttempts(itemId: string, options: WorkerAttemptPageOptions): string {
     return runBoundary(
       encodeTaskAttemptsPathEffect({ itemId, options }),
@@ -138,11 +138,8 @@ export const runRoutes = {
 export const runEncoders = {
   answerQuestion(value: unknown): string {
     return runBoundary(encodeResolveRunQuestionEffect(value), "Invalid question answer", "encode")
+  },
+  ownerPresence(input: OwnerPresenceInput): string {
+    return runBoundary(encodeOwnerPresenceEffect(input), "Invalid owner presence", "encode")
   }
 } as const
-
-export const homeRequests = {
-  presence(input: HomePresenceInput): string {
-    return runBoundary(encodeHomePresenceEffect(input), "Invalid Home presence", "encode")
-  }
-}

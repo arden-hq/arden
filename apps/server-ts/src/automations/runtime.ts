@@ -3,8 +3,6 @@ import { JOB_PURPOSE } from "../persistence/job-classification.js"
 import { QUOTA_CLASS, QUOTA_DECISION } from "../models/plan-limits.js"
 import { WIKI_PAGE_LIFECYCLE } from "@arden-hq/protocol/wiki"
 import { backoffDelayMs } from "@arden-hq/std/retry"
-import { HomeStore } from "../persistence/home/store.js"
-import { HomeLetterInputs } from "../persistence/automations/home-letter-inputs.js"
 import { DayActivity } from "../persistence/automations/day-activity.js"
 import { SpaceReviewStore } from "../persistence/automations/space-review-store.js"
 import { AutomationHandlerItems } from "../persistence/automations/handler-items.js"
@@ -87,7 +85,6 @@ export class AutomationRuntime extends Context.Service<
     | AutomationCatalog
     | AutomationQueue
     | AutomationTriggers
-    | HomeLetterInputs
     | DayActivity
     | SpaceReviewStore
     | AutomationHandlerItems
@@ -97,7 +94,6 @@ export class AutomationRuntime extends Context.Service<
     | Wiki
     | ReaderPositions
     | StoragePolicyStore
-    | HomeStore
     | IntelligenceSettingsStore
     | LimitSettingsStore
     | ModelProviderService
@@ -123,13 +119,11 @@ export class AutomationRuntime extends Context.Service<
       const store = yield* AutomationCatalog
       const queue = yield* AutomationQueue
       const triggers = yield* AutomationTriggers
-      const homeLetterInputs = yield* HomeLetterInputs
       const dayActivity = yield* DayActivity
       const spaceReviews = yield* SpaceReviewStore
       const handlerItems = yield* AutomationHandlerItems
       const chat = yield* ChatMessage
       const work = yield* WorkStore
-      const home = yield* HomeStore
       const memory = yield* Memory
       const sessionEvents = yield* SessionLifecycleEvents
       const wiki = yield* Wiki
@@ -180,10 +174,8 @@ export class AutomationRuntime extends Context.Service<
       const services: SystemHandlerServices = {
         chat,
         queue,
-        homeLetterInputs,
         dayActivity,
         handlerItems,
-        home,
         memory,
         wiki,
         positions,

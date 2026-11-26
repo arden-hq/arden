@@ -10,7 +10,6 @@ const queued = { queued_at: IsoDateTimeStringSchema }
 export const AUTOMATION_OCCURRENCE = {
   scheduled: "scheduled",
   manual: "manual",
-  home: "home",
   idle: "idle",
   count: "count",
   event: "event",
@@ -35,7 +34,6 @@ export type AutomationCountThrough = typeof AutomationCountThroughSchema.Type
 export const AUTOMATION_TRIGGER_SOURCE = {
   scheduled: "scheduled",
   manual: "manual",
-  home: "home",
   idle: "idle",
   count: "count",
   event: "event",
@@ -53,12 +51,6 @@ const DirectAutomationTriggerContextSchema = Schema.Union([
     scheduled_for: IsoDateTimeStringSchema
   }),
   Schema.Struct({ ...queued, source: Schema.Literal(AUTOMATION_OCCURRENCE.manual) }),
-  Schema.Struct({
-    ...queued,
-    source: Schema.Literal(AUTOMATION_OCCURRENCE.home),
-    window_id: Schema.NonEmptyString,
-    fingerprint: Schema.NonEmptyString
-  }),
   Schema.Struct({
     ...queued,
     source: Schema.Literal(AUTOMATION_OCCURRENCE.idle),

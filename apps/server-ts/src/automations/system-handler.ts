@@ -11,10 +11,8 @@ import type {
 import type { SystemAutomationSpec, SystemHandlerId } from "../persistence/automations/model.js"
 import type { AutomationQueue } from "../persistence/automations/queue.js"
 import type { HandlerItemOwnerId } from "../persistence/automations/store.js"
-import type { HomeLetterInputs } from "../persistence/automations/home-letter-inputs.js"
 import type { DayActivity } from "../persistence/automations/day-activity.js"
 import type { AutomationHandlerItems } from "../persistence/automations/handler-items.js"
-import type { HomeStore } from "../persistence/home/store.js"
 import type { SessionStore } from "../persistence/sessions/store.js"
 import type { StoragePolicyStore } from "../persistence/storage/store.js"
 import type { SummaryStore } from "../persistence/summaries/store.js"
@@ -28,10 +26,8 @@ import type { AutomationRunner, AwaitAutomationRun } from "./runner.js"
 export interface SystemHandlerServices {
   readonly chat: ChatMessage["Service"]
   readonly queue: AutomationQueue["Service"]
-  readonly homeLetterInputs: HomeLetterInputs["Service"]
   readonly dayActivity: DayActivity["Service"]
   readonly handlerItems: AutomationHandlerItems["Service"]
-  readonly home: HomeStore["Service"]
   readonly memory: Memory["Service"]
   readonly wiki: Wiki["Service"]
   readonly positions: ReaderPositions["Service"]

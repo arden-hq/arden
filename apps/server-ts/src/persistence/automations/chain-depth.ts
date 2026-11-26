@@ -15,7 +15,6 @@ export const wakeChainDepth = (wokenBy: AutomationTriggerContext | undefined): n
       return wokenBy.chain_depth
     case AUTOMATION_TRIGGER_SOURCE.scheduled:
     case AUTOMATION_TRIGGER_SOURCE.manual:
-    case AUTOMATION_TRIGGER_SOURCE.home:
     case AUTOMATION_TRIGGER_SOURCE.idle:
     case AUTOMATION_TRIGGER_SOURCE.count:
     case AUTOMATION_TRIGGER_SOURCE.wake:

@@ -126,9 +126,7 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
         )
         const modelProvider = yield* ModelProviderService
         const chatRunner = chatRunnerSource(options, modelProvider)
-        const { scheduleNaming, scheduleLetterSubject, scheduleRunPurpose } = yield* makeHelperJobs(
-          { lifecycle }
-        )
+        const { scheduleNaming, scheduleRunPurpose } = yield* makeHelperJobs({ lifecycle })
 
         const { requestCancellation, cancelAgent, stopRuns } = makeCancellation({
           store,
@@ -149,7 +147,6 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
             runner,
             planReading: (model) => planReadingFor(modelProvider.current(), model),
             continueTask,
-            scheduleLetterSubject,
             scheduleRunPurpose,
             waitForPendingMessages: pendingArrivals.wait
           }

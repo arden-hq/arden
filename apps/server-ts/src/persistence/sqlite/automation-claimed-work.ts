@@ -91,10 +91,6 @@ export const jobHandler = (
       return context.space_review_input === undefined
         ? { handler: id }
         : { handler: id, spaceReviewInput: context.space_review_input }
-    case SYSTEM_HANDLER.homeLetter:
-      return context.home_letter_input === undefined
-        ? { handler: id }
-        : { handler: id, homeLetterInput: context.home_letter_input }
     case SYSTEM_HANDLER.memoryCapture:
     case SYSTEM_HANDLER.dailySummary:
     case SYSTEM_HANDLER.wikiMaintenance:

@@ -96,7 +96,6 @@ export interface TriggerArming {
       | "release"
       | "recover"
       | "prepare_run_session"
-      | "prepare_home_letter"
       | "handler_item"
       | "observe_chat_run"
       | "seed_builtin"

@@ -7,7 +7,6 @@ import {
 } from "../persistence/automations/model.js"
 import { chatSummariesHandler } from "./handlers/chat-summaries.js"
 import { dailySummaryHandler } from "./handlers/daily-summary.js"
-import { homeLetterHandler } from "./handlers/home-letter.js"
 import { managedHistoryHandler } from "./handlers/managed-history.js"
 import { memoryCaptureHandler } from "./handlers/memory-capture.js"
 import { eventsHandler } from "./handlers/events.js"
@@ -18,7 +17,6 @@ import type { AutomationId } from "../persistence/automations/model.js"
 export const SYSTEM_HANDLERS: { readonly [Id in SystemHandlerId]: SystemAutomationHandler<Id> } = {
   memory_capture: memoryCaptureHandler,
   daily_summary: dailySummaryHandler,
-  home_letter: homeLetterHandler,
   managed_history_collection: managedHistoryHandler,
   wiki_maintenance: wikiMaintenanceHandler,
   chat_summaries: chatSummariesHandler,

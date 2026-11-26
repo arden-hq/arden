@@ -21,8 +21,8 @@ import {
   WorkOkResponseSchema
 } from "@arden-hq/protocol/effect/spaces/work"
 import {
-  HomePresenceInputSchema,
-  HomePresenceResponseSchema,
+  OwnerPresenceInputSchema,
+  OwnerPresenceResponseSchema,
   ResolveRunQuestionInputSchema,
   RunQuestionListQuerySchema,
   RunQuestionListSchema,
@@ -41,9 +41,9 @@ export class WorkApi extends HttpApiGroup.make("work", { topLevel: true }).add(
     success: RecordedHistoryPageSchema,
     error: storeErrors
   }),
-  HttpApiEndpoint.post("homePresence", "/home/presence", {
-    payload: HomePresenceInputSchema,
-    success: HomePresenceResponseSchema,
+  HttpApiEndpoint.post("ownerPresence", "/owner/presence", {
+    payload: OwnerPresenceInputSchema,
+    success: OwnerPresenceResponseSchema,
     error: storeErrors
   }),
   HttpApiEndpoint.post("moveToChat", "/spaces/work/:itemId/chat", {

@@ -1,6 +1,6 @@
 import { DateTime, Effect } from "effect"
 import { Statement, type SqlClient } from "effect/unstable/sql"
-import { ownerPresentSql } from "./home-presence.js"
+import { ownerPresentSql } from "./owner-presence.js"
 import { OFFER_EXPIRY_HOURS, OFFER_LATER_HOURS } from "./offer-rules.js"
 import type { ProposalRow } from "./task-proposal-support.js"
 import { workError } from "./work-records.js"
@@ -27,7 +27,7 @@ export const restartOfferWait = Statement.fragment([
   Statement.literal("put_off_until = NULL, waiting_since = NULL")
 ])
 
-export const offerInSightSql = (
+const offerInSightSql = (
   sql: SqlClient.SqlClient,
   alias: string | undefined,
   at: string

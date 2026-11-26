@@ -140,17 +140,10 @@ export interface SpaceEndConflict extends JsonRecord {
   readonly chats: ReadonlyArray<{ readonly name: string; readonly running: ChatRunningWork }>
 }
 
-export const LETTER_SUBJECT = { none: "none", given: "given" } as const
-
-export type LetterSubject =
-  | { readonly kind: typeof LETTER_SUBJECT.none }
-  | { readonly kind: typeof LETTER_SUBJECT.given; readonly subject: string }
-
 export interface SpaceUnseen extends JsonRecord {
   readonly at: string
   readonly session_id: string
   readonly line: string
-  readonly subject: LetterSubject
 }
 
 export interface SpaceUnseenEntry extends SpaceUnseen {

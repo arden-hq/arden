@@ -62,13 +62,6 @@ const hasRetainedWork = (sql: SqlClient.SqlClient, sessionId: Statement.Fragment
       json_extract(delivery.payload, '$.sessionId') = ${sessionId}
       OR EXISTS (SELECT 1 FROM json_each(delivery.payload, '$.runIds') AS member
         JOIN chat_runs AS run ON run.run_id = member.value WHERE run.session_id = ${sessionId})))
-  OR EXISTS (SELECT 1 FROM home_letter AS letter JOIN chat_runs AS run ON run.run_id = letter.run_id
-    WHERE run.session_id = ${sessionId})
-  OR EXISTS (SELECT 1 FROM home_letter AS letter, json_each(letter.sources_json) AS source
-    WHERE json_extract(source.value, '$.session_id') = ${sessionId}
-      OR json_extract(source.value, '$.question.session_id') = ${sessionId}
-      OR EXISTS (SELECT 1 FROM chat_runs AS run WHERE run.session_id = ${sessionId}
-        AND run.run_id = json_extract(source.value, '$.run_ref')))
 )`
 
 export const sessionActiveWorkSql = (

@@ -1,6 +1,6 @@
 import { SQLITE_MEMORY_FILENAME } from "./deps.js"
-import { HomeStore } from "../home/store.js"
-import { makeHomeStore } from "./home-letter.js"
+import { OwnerPresenceStore } from "../presence/store.js"
+import { makeOwnerPresenceStore } from "./owner-presence.js"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { Reactivity } from "effect/unstable/reactivity"
@@ -73,7 +73,6 @@ import { makeReaderPositions } from "./reader-position.js"
 import { AutomationCatalog } from "../automations/catalog.js"
 import { AutomationRules } from "../automations/model.js"
 import { WikiEventOutbox } from "../automations/wiki-event-outbox.js"
-import { HomeLetterInputs } from "../automations/home-letter-inputs.js"
 import { DayActivity } from "../automations/day-activity.js"
 import { SpaceReviewStore } from "../automations/space-review-store.js"
 import { AutomationHandlerItems } from "../automations/handler-items.js"
@@ -205,12 +204,11 @@ const persistencePorts = (built: BuiltStores) => {
     Context.make(AutomationQueue, automations.queue),
     Context.make(AutomationTriggers, automations.triggers),
     Context.make(WikiEventOutbox, automations.wikiOutbox),
-    Context.make(HomeLetterInputs, automations.homeLetterInputs),
     Context.make(DayActivity, automations.dayActivity),
     Context.make(SpaceReviewStore, automations.spaceReviews),
     Context.make(AutomationHandlerItems, automations.handlerItems),
     Context.make(SpaceStore, makeSpaceStore(deps)),
-    Context.make(HomeStore, makeHomeStore(deps)),
+    Context.make(OwnerPresenceStore, makeOwnerPresenceStore(deps)),
     Context.make(WorkStore, makeWorkStore(deps)),
     Context.make(TaskProposalStore, proposals),
     Context.make(ConnectionItemStore, makeConnectionItemStore(deps)),

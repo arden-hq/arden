@@ -419,5 +419,3 @@ export interface RunAutomationResponse extends JsonRecord {
 export interface DeleteAutomationResponse extends JsonRecord {
   readonly status: "deleted"
 }
-
-export const HOME_LETTER_AUTOMATION_REF = "builtin-home-letter"

@@ -1,6 +1,3 @@
-import { type HomeLetter } from "../persistence/home/letter-schema.js"
-import { MOBILE_LINK, type MobileLetter, type MobileLink } from "@arden-hq/protocol/mobile"
-
 const ARDEN_PLACE = { sessionRef: "session_ref", space: "space", task: "task" } as const
 
 export type ArdenPlace =
@@ -40,21 +37,13 @@ export function ardenPlace(href: string): ArdenPlace | undefined {
   return ADDRESS_PLACE[kind](id)
 }
 
-function letterPlace(
-  href: string | null | undefined
-): ArdenPlace | { readonly kind: typeof MOBILE_LINK.url; readonly id: string } | undefined {
-  if (href === null || href === undefined) return undefined
-  if (/^https?:/i.test(href)) return { kind: MOBILE_LINK.url, id: href }
-  return ardenPlace(href)
-}
-
 export interface PhonePlaces {
   readonly sessionIds: ReadonlyMap<string, string>
   readonly taskPlaces: ReadonlyMap<string, PhoneHome>
 }
 
 export interface PhoneHome {
-  readonly kind: typeof MOBILE_LINK.session | typeof MOBILE_LINK.space
+  readonly kind: "session" | "space"
   readonly id: string
 }
 
@@ -62,7 +51,7 @@ export function placeHome(place: ArdenPlace, resolved: PhonePlaces): PhoneHome |
   switch (place.kind) {
     case ARDEN_PLACE.sessionRef: {
       const id = resolved.sessionIds.get(place.ref)
-      return id === undefined ? undefined : { kind: MOBILE_LINK.session, id }
+      return id === undefined ? undefined : { kind: "session", id }
     }
     case ARDEN_PLACE.space:
       return place
@@ -82,36 +71,6 @@ export function addLinkKeys(keys: LinkKeys, href: string | null | undefined): vo
   const place = href === null || href === undefined ? undefined : ardenPlace(href)
   if (place?.kind === ARDEN_PLACE.sessionRef) keys.refs.add(place.ref)
   if (place?.kind === ARDEN_PLACE.task) keys.taskIds.add(place.id)
-}
-
-export function letterLookupKeys(letter: HomeLetter): {
-  readonly refs: string[]
-  readonly taskIds: string[]
-} {
-  const keys = newLinkKeys()
-  for (const paragraph of letter.body.paragraphs)
-    for (const segment of paragraph) addLinkKeys(keys, segment.href)
-  return { refs: [...keys.refs], taskIds: [...keys.taskIds] }
-}
-
-export function mobileLetter(letter: HomeLetter, resolved: PhonePlaces): MobileLetter {
-  const linkOf = (href: string | null | undefined): MobileLink | undefined => {
-    const place = letterPlace(href)
-    if (place === undefined) return undefined
-    if (place.kind === MOBILE_LINK.url) return place
-    return placeHome(place, resolved)
-  }
-  const segmentOf = (segment: { readonly text: string; readonly href?: string | null }) => {
-    const link = linkOf(segment.href)
-    return link === undefined
-      ? { kind: "text" as const, text: segment.text }
-      : { kind: "link" as const, text: segment.text, link }
-  }
-  return {
-    run_id: letter.run_id,
-    generated_at: letter.generated_at,
-    paragraphs: letter.body.paragraphs.map((paragraph) => paragraph.map(segmentOf))
-  }
 }
 
 const safeDecode = (value: string): string | undefined => {

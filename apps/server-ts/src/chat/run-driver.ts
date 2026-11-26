@@ -1,4 +1,3 @@
-import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { ContextExperiments } from "../context/experiments.js"
 import { TOOL_KIND, TOOL_PRESENTATION } from "@arden-hq/protocol/chat"
 import type { StoredRunTerminalResult } from "../persistence/runs/stored-result.js"
@@ -344,9 +343,6 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
     }
 
     const messages = yield* projector.result(result)
-    const terminalMessage = [...messages]
-      .reverse()
-      .find((message) => message.role === ROLE.assistant)
     const terminalTextId = terminalTextAnchor(messages)
     const totals = accumulateRunTotals(input.totals, result)
     const usage = runTotalsUsage(totals)
@@ -396,24 +392,12 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
     purpose?.stop()
     if (terminal._tag === CHAT_WRITE_FINISH.continued) {
       input.eventSequence.value = terminal.eventSequence
-      if (typeof terminalMessage?.message_id === "string") {
-        yield* host.scheduleLetterSubject(input.sessionId, {
-          messageId: terminalMessage.message_id,
-          text: result.text
-        })
-      }
       return yield* runChat(host, {
         ...input,
         storedMessages: terminal.activeMessages,
         assistantMessageId: terminal.assistantMessageId,
         mintedMessageIds: [],
         totals
-      })
-    }
-    if (typeof terminalMessage?.message_id === "string") {
-      yield* host.scheduleLetterSubject(input.sessionId, {
-        messageId: terminalMessage.message_id,
-        text: result.text
       })
     }
     if (input.automation === null) {

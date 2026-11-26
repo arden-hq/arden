@@ -11,7 +11,7 @@ import type {
   IdleAutomationTrigger,
   TimeSchedule
 } from "@arden-hq/protocol/automations"
-import { AUTOMATION_EVENT_TYPE, HOME_LETTER_AUTOMATION_REF } from "@arden-hq/protocol/automations"
+import { AUTOMATION_EVENT_TYPE } from "@arden-hq/protocol/automations"
 import { Context, type Effect, Schema } from "effect"
 import type { InternalLifecycleEvent } from "../sessions/internal-events.js"
 import type { AutomationStoreError } from "./store.js"
@@ -21,7 +21,6 @@ import type { HandlerItemKind } from "./handler-item.js"
 export const SYSTEM_HANDLER = {
   memoryCapture: "memory_capture",
   dailySummary: "daily_summary",
-  homeLetter: "home_letter",
   managedHistoryCollection: "managed_history_collection",
   wikiMaintenance: "wiki_maintenance",
   chatSummaries: "chat_summaries",
@@ -35,7 +34,6 @@ export const isSystemHandlerId = Schema.is(SystemHandlerIdSchema)
 export const AutomationId = Schema.NonEmptyString.pipe(Schema.brand("AutomationId"))
 export type AutomationId = typeof AutomationId.Type
 
-export const HOME_LETTER_AUTOMATION_ID = AutomationId.make(HOME_LETTER_AUTOMATION_REF)
 export const DAILY_SUMMARY_AUTOMATION_ID = AutomationId.make("builtin-daily-summary")
 export const EVENTS_AUTOMATION_ID = AutomationId.make("builtin-urgent-events")
 

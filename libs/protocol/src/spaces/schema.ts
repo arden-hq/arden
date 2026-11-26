@@ -128,16 +128,10 @@ export const SpaceEndConflictSchema: Schema.Codec<SpaceEndConflict> = withExtras
   chats: Schema.Array(Schema.Struct({ name: Schema.String, running: ChatRunningWorkSchema }))
 })
 
-const LetterSubjectSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("none") }),
-  Schema.Struct({ kind: Schema.Literal("given"), subject: Schema.String })
-]).pipe(Schema.toTaggedUnion("kind"))
-
 const spaceUnseenFields = {
   at: IsoDateTimeStringSchema,
   session_id: Schema.NonEmptyString,
-  line: Schema.String,
-  subject: LetterSubjectSchema
+  line: Schema.String
 } as const
 
 export const SpaceUnseenEntrySchema = withExtras({

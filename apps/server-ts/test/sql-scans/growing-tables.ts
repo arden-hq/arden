@@ -15,7 +15,6 @@ const ROWS_AFTER_FIVE_MONTHS: Readonly<Record<string, RowsAfterFiveMonths>> = {
   session_turns: 17_000,
   chat_runs: 16_000,
   execution_budgets: 9_700,
-  letter_subjects: 7_000,
   run_endings: 6_300,
   session_revisions: 6_200,
   sessions: 5_100,
@@ -28,7 +27,7 @@ const ROWS_AFTER_FIVE_MONTHS: Readonly<Record<string, RowsAfterFiveMonths>> = {
   approval_reviews: 4_200,
   automation_deliveries: 2_500,
   automation_delivery_runs: "one or more per delivery",
-  home_presence: 2_400,
+  owner_presence: 2_400,
   usage_daily: 2_200,
   space_task_events: 2_000
 }

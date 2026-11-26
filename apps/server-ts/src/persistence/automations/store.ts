@@ -1,7 +1,6 @@
 import { storeErrorFields } from "../errors.js"
 import type { SpaceReviewInput } from "./space-review.js"
 import type { JobPurpose } from "../job-classification.js"
-import type { HomeLetterInput } from "../home/model.js"
 import type { HandlerItem } from "./handler-item.js"
 import type { AutomationJobPrompt } from "./job-prompt.js"
 import {
@@ -19,7 +18,7 @@ import type { AutomationId } from "./model.js"
 
 export type AutomationQueueSource = Exclude<
   AutomationOccurrence,
-  typeof AUTOMATION_OCCURRENCE.home | typeof AUTOMATION_OCCURRENCE.coalesced
+  typeof AUTOMATION_OCCURRENCE.coalesced
 >
 
 interface AutomationJobPayloadFields<Prompt> {
@@ -97,7 +96,6 @@ export type HandlerItemOwnerId = Extract<
 
 export type AutomationJobHandler =
   | { readonly handler: null; readonly spaceReviewInput?: SpaceReviewInput }
-  | { readonly handler: "home_letter"; readonly homeLetterInput?: HomeLetterInput }
   | { readonly handler: HandlerItemOwnerId; readonly handlerItem?: HandlerItem }
   | { readonly handler: "managed_history_collection" | "chat_summaries" }
   | { readonly handler: "events"; readonly itemIds: ReadonlyArray<string> }
@@ -176,7 +174,6 @@ export class AutomationStoreError extends Schema.TaggedError<AutomationStoreErro
         "release",
         "recover",
         "prepare_run_session",
-        "prepare_home_letter",
         "space_review",
         "handler_item",
         "observe_chat_run",

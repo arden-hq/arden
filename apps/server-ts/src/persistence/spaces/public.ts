@@ -10,12 +10,10 @@ import {
   SPACE_AGENT,
   SPACE_CONVERSATION,
   LAST_LINE,
-  LETTER_SUBJECT,
   SPACE_INSTRUCTIONS,
   SPACE_PAGE,
   SPACE_STATE,
   type LastLine,
-  type LetterSubject,
   type Space,
   type SpaceAgent,
   type SpaceDetail,
@@ -62,9 +60,6 @@ export const publicSpace = (space: SpaceRecord): Space => ({
       ? { kind: SPACE_STATE.active }
       : { kind: SPACE_STATE.archived, archived_at: space.archived_at }
 })
-
-export const letterSubject = (subject: string | null): LetterSubject =>
-  subject === null ? { kind: LETTER_SUBJECT.none } : { kind: LETTER_SUBJECT.given, subject }
 
 const publicLine = (line: string | null): LastLine =>
   line === null ? { kind: LAST_LINE.none } : { kind: LAST_LINE.line, text: line }

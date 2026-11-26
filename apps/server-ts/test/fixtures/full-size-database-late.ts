@@ -48,8 +48,8 @@ export const lateSteps = ({
      CASE WHEN c.n < 8 THEN 'user' ELSE 'automation' END,
      CASE c.n % 3 WHEN 0 THEN 'chat' WHEN 1 THEN 'agent' ELSE 'channel' END,
      CASE WHEN c.n % 2 = 0 THEN 'claude-sonnet-4-5' ELSE 'gpt-5' END,
-     CASE c.n % 5 WHEN 0 THEN 'chat' WHEN 1 THEN 'chat_title' WHEN 2 THEN 'compaction'
-       WHEN 3 THEN 'letter_subject' ELSE 'run_activity' END,
+     CASE c.n % 4 WHEN 0 THEN 'chat' WHEN 1 THEN 'chat_title' WHEN 2 THEN 'compaction'
+       ELSE 'run_activity' END,
      50000 + c.n * 1000, 3000, 40000, 2000, 5 + c.n
    FROM nums AS d JOIN nums AS c ON c.n < 15 WHERE d.n < ${SPAN}`,
 
@@ -72,10 +72,7 @@ export const lateSteps = ({
    SELECT run_id, tool_call_id, session_id, tool_name, started_at, 'default', 'allow', 'outcome', 'allow',
      'low', 'high', 'owner', 'none'
    FROM tool_calls WHERE changes_state = 1 LIMIT ${growsWithHistory(4_200)}`,
-  `INSERT INTO letter_subjects (session_id, message_id, subject)
-   SELECT session_id, run_id || '-a2', 'Report on ' || run_id FROM runs
-   WHERE kind IN ('fork', 'thread', 'user') ORDER BY idx DESC LIMIT ${growsWithHistory(7_000)}`,
-  `INSERT INTO home_presence (client_id, sequence, last_seen_at, lease_until)
+  `INSERT INTO owner_presence (client_id, sequence, last_seen_at, lease_until)
    SELECT 'device-' || n, n, ${at(`n * ${span} / ${growsWithHistory(2_400)}`)}, ${at(`n * ${span} / ${growsWithHistory(2_400)} + 60`)}
    FROM nums WHERE n < ${growsWithHistory(2_400)}`,
   `INSERT INTO browser_procedure_settings (singleton, enabled, since)

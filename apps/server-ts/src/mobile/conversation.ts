@@ -51,7 +51,7 @@ import {
 } from "@arden-hq/protocol/views"
 
 import type { JsonObject } from "../persistence/json.js"
-import { addLinkKeys, ardenPlace, newLinkKeys, placeHome, type PhoneHome } from "./letter.js"
+import { addLinkKeys, ardenPlace, newLinkKeys, placeHome, type PhoneHome } from "./places.js"
 
 type Page = Pick<MobileConversation, "items" | "live" | "before" | "latest_event_seq">
 
