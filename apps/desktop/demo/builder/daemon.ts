@@ -755,8 +755,7 @@ export class Daemon {
     { method: "GET", path: /^\/permissions\/rules\/spaces\/[^/]+$/, serve: () => ({ rules: [] }), decode: permissionDecoders.rules },
     { method: "GET", path: /^\/permissions\/default-mode$/, serve: () => ({ approval_mode: "ask" }), decode: permissionDecoders.defaultMode },
     { method: "GET", path: /^\/local-models$/, serve: () => ({ models: [], free_bytes: null, runtime: { state: "stopped" } }), decode: localModelsDecoders.status },
-    { method: "GET", path: /^\/model-endpoints$/, serve: () => ({ search: null, decision: null }), decode: modelEndpointDecoders.endpoints },
-    { method: "GET", path: /^\/decisions\/status$/, serve: () => ({ source: "off", backend: { state: "off" }, sites: [] }), decode: modelEndpointDecoders.decisionStatus }
+    { method: "GET", path: /^\/model-endpoints$/, serve: () => ({ search: { state: "unset" }, chat: [] }), decode: modelEndpointDecoders.endpoints }
   ];
 }
 

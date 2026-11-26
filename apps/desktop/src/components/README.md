@@ -243,7 +243,7 @@ Feature code hand-builds these today (counted in the baselines). Add the shared 
 
 ## Current radius routes
 
-The #38 Where it decides rows live in Settings → Advanced → ModelSourceSections → DecisionModelSections → SettingsDataRow → ListRow inside a rows Card. ModelsTab has no decision sections. The #42 common parents are NotebookRail Files/Notebook/search and MemoryInstruments Links → MemoryInspector → SurfaceHead with pill Tabs. NotebookRail's closed RailPlaceHead content slot places both Tabs and SearchInput; Find uses Button's shared md icon size. Other Memory and rail placement remains outside this bounded move. Passing common radius captures do not retire that debt or cover #43 viewers.
+The #42 common parents are NotebookRail Files/Notebook/search and MemoryInstruments Links → MemoryInspector → SurfaceHead with pill Tabs. NotebookRail's closed RailPlaceHead content slot places both Tabs and SearchInput; Find uses Button's shared md icon size. Other Memory and rail placement remains outside this bounded move. Passing common radius captures do not retire that debt or cover #43 viewers.
 
 ### Panel edge geometry
 

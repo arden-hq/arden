@@ -14,23 +14,22 @@ describe("keyAuth", () => {
   });
 });
 
-describe("the search and decision form keeps its key through the shared rule", () => {
+describe("the search endpoint form keeps its key through the shared rule", () => {
   test("an edit of a saved endpoint sends keep", () => {
     const saved = {
-      kind: "decision" as const,
+      kind: "search" as const,
       baseUrl: "https://openrouter.ai/api/v1",
-      format: "openrouter-decisions" as const,
-      model: "typesafe/jev-1.14",
-      input: "text+image" as const,
+      format: "openai-embeddings" as const,
+      model: "openai/text-embedding-3-small",
+      input: "text" as const,
       auth: { kind: "bearer" as const },
-      dimensions: null,
       health: { state: "works" as const }
     };
-    expect(draftOf(openForm("decision", saved), "decision", saved)).toEqual({
+    expect(draftOf(openForm(saved), saved)).toEqual({
       baseUrl: "https://openrouter.ai/api/v1",
-      format: "openrouter-decisions",
-      model: "typesafe/jev-1.14",
-      input: "text+image",
+      format: "openai-embeddings",
+      model: "openai/text-embedding-3-small",
+      input: "text",
       auth: { kind: "keep" }
     });
   });

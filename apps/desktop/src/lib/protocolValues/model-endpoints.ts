@@ -2,24 +2,8 @@ import type {
   ChatEndpointSaveResult,
   ChatEndpointService,
   ChatEndpointSkip,
-  DecisionSiteStatus,
-  DecisionSource,
-  ModelEndpointInput,
-  ModelEndpointKind,
   ModelEndpointSaveResult
 } from "@arden-hq/protocol/model-endpoints";
-
-export const MODEL_ENDPOINT_KIND = {
-  search: "search",
-  decision: "decision"
-} as const satisfies Record<string, ModelEndpointKind>;
-
-export const MODEL_ENDPOINT_FORMAT = {
-  openaiEmbeddings: "openai-embeddings",
-  openaiDecisions: "openai-decisions",
-  systemone: "systemone",
-  openrouterDecisions: "openrouter-decisions"
-} as const;
 
 export const MODEL_ENDPOINT_AUTH_INFO_KIND = { bearer: "bearer", header: "header" } as const;
 
@@ -66,25 +50,8 @@ export const CHAT_ENDPOINT_SAVE_RESULT = {
   modelMissing: "model_missing"
 } as const satisfies Record<string, ChatEndpointSaveResult["result"]>;
 
-export const MODEL_ENDPOINT_INPUT = {
-  text: "text",
-  textImage: "text+image"
-} as const satisfies Record<string, ModelEndpointInput>;
-
 export const MODEL_SOURCE = {
   off: "off",
   local: "local",
   endpoint: "endpoint"
-} as const satisfies Record<string, DecisionSource>;
-
-export const DECISION_BACKEND_STATE = {
-  unavailable: "unavailable",
-  ready: "ready",
-  off: "off",
-  failing: "failing"
 } as const;
-
-export const DECISION_SITE_STATUS_STATE = {
-  helper: "helper",
-  decisionModel: "decision_model"
-} as const satisfies Record<string, DecisionSiteStatus["state"]>;
