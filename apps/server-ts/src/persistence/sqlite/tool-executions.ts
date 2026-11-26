@@ -24,6 +24,7 @@ import {
   lineageColumns,
   recordAgentCall
 } from "./call-lineage.js"
+import { detachedOwnedCalls } from "./detached-workflow-calls.js"
 import type { PersistenceDeps } from "./deps.js"
 import {
   type ChatRunRow,
@@ -215,8 +216,9 @@ export const makeToolExecutions = ({
             const unresolved = yield* sql<{
               readonly tool_call_id: string
               readonly status: string
+              readonly script_tool_call_id: string | null
             }>`
-          SELECT tool_call_id, status
+          SELECT tool_call_id, status, script_tool_call_id
           FROM tool_calls
           WHERE run_id = ${identity.runId}
             AND changes_state = 1
@@ -233,9 +235,44 @@ export const makeToolExecutions = ({
               )
             )
             const backgrounded = options.backgrounded ?? new Set<string>()
-            const blocking = unresolved.filter(
+            const activeUnresolved = unresolved.filter(
               (row) => row.status !== TOOL_STATUS.running || !backgrounded.has(row.tool_call_id)
             )
+            const crossLane = activeUnresolved.filter(
+              (row) => (row.script_tool_call_id ?? undefined) !== lineage.script
+            )
+            const detachedOwners =
+              crossLane.length === 0
+                ? new Set<string>()
+                : yield* detachedOwnedCalls(
+                    sql,
+                    identity.runId,
+                    new Map([
+                      ...(lineage.script === undefined
+                        ? []
+                        : [[identity.toolCallId, lineage.script] as const]),
+                      ...crossLane.flatMap((row) =>
+                        row.script_tool_call_id === null
+                          ? []
+                          : [[row.tool_call_id, row.script_tool_call_id] as const]
+                      )
+                    ])
+                  ).pipe(
+                    Effect.mapError((cause) =>
+                      toolError(
+                        "begin",
+                        "storage",
+                        "Could not verify detached workflow mutation isolation",
+                        identity,
+                        cause
+                      )
+                    )
+                  )
+            const callerDetached = detachedOwners.has(identity.toolCallId)
+            const blocking = activeUnresolved.filter((row) => {
+              if ((row.script_tool_call_id ?? undefined) === lineage.script) return true
+              return !callerDetached && !detachedOwners.has(row.tool_call_id)
+            })
             if (blocking.length > 0) {
               return yield* toolError(
                 "begin",

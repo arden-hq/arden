@@ -1,7 +1,7 @@
 import { boundAuthority } from "./run-authority.js"
 import { Context, Effect } from "effect"
 import { RunQueries } from "../persistence/runs/queries.js"
-import { runPolicyOf } from "../execution/policy.js"
+import { runApprovalMode, runPolicyOf } from "../execution/policy.js"
 import type { ServerToolRun } from "./runner-contract.js"
 import { chatRunnerSource } from "./runner-source.js"
 import { makeDurableTools, type ToolHost } from "./durable-tools.js"
@@ -59,7 +59,7 @@ export const makeDetachedRun = ({
       runId: input.runId,
       policy,
       authority,
-      approvalMode: "ask",
+      approvalMode: runApprovalMode(policy),
       executeTool: tools.execute,
       executeDetachedTool: tools.executeDetached,
       spawnAgent: tools.spawnAgent,

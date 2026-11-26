@@ -2,6 +2,9 @@ import { JOB_SUBJECT_KIND } from "../space-job-id.js"
 import { Effect, Option, Schema } from "effect"
 import { ApprovalModeSchema } from "@arden-hq/protocol/effect/permissions"
 import {
+  APPROVAL_MODE,
+  AUTOMATION_APPROVAL,
+  DEFAULT_APPROVAL_MODE,
   isApprovalMode,
   narrowerApprovalMode,
   type ApprovalMode
@@ -14,6 +17,7 @@ import {
   meetCapabilities,
   runApprovalMode,
   RUN_CAPABILITY,
+  RUN_EXECUTION_MODE,
   runAuthorityChat,
   SessionResourceReachSchema,
   type SessionResourceReach,
@@ -21,7 +25,6 @@ import {
   type RunPolicy
 } from "../../execution/policy.js"
 import { ACTOR, RunAuthoritySchema } from "../../execution/authority.js"
-import { RUN_EXECUTION_MODE } from "../../execution/policy.js"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
 import { TaskInferencePolicySchema } from "@arden-hq/protocol/effect/spaces"
 import { WorkStoreError } from "../work/store.js"
@@ -32,11 +35,6 @@ import {
   readBudgetRemaining,
   readExecutionBudget
 } from "./execution-budgets.js"
-import {
-  APPROVAL_MODE,
-  AUTOMATION_APPROVAL,
-  DEFAULT_APPROVAL_MODE
-} from "@arden-hq/protocol/permissions"
 import { readCopySource } from "./automation-copy.js"
 import { taskOpenSql } from "./task-status-sql.js"
 import { defaultModeSql } from "./default-approval-mode.js"
@@ -456,6 +454,7 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
       execution: { mode: options.mode, observe },
       capabilities,
       auto_approve: approvalMode === APPROVAL_MODE.allow,
+      approval_mode: approvalMode,
       google_accounts: googleAccounts,
       resource_sessions: resourceSessions,
       space

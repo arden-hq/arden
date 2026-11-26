@@ -18,7 +18,8 @@ const TOKEN_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [
     /\b([A-Za-z_-]*(?:token|secret|password|passwd|api[_-]?key)[A-Za-z_-]*)(\s*[=:]\s*)(["']?)[^\s"']{4,}/gi,
     `$1$2$3${REDACTED}`
-  ]
+  ],
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, REDACTED]
 ]
 
 export class StderrTail {
@@ -46,15 +47,18 @@ export class StderrTail {
   }
 }
 
+export const redactTextSecrets = (text: string): string =>
+  TOKEN_PATTERNS.reduce(
+    (current, [pattern, replacement]) => current.replace(pattern, replacement),
+    text
+  )
+
 export const redactSecrets = (text: string, secrets: ReadonlyArray<string>): string | undefined => {
   if (secrets.some((secret) => secret.length < MIN_REDACTABLE_CHARS)) return undefined
   const saved = [...secrets]
     .sort((left, right) => right.length - left.length)
     .reduce((current, secret) => current.split(secret).join(REDACTED), text)
-  return TOKEN_PATTERNS.reduce(
-    (current, [pattern, replacement]) => current.replace(pattern, replacement),
-    saved
-  ).slice(-MAX_TAIL_CHARS)
+  return redactTextSecrets(saved).slice(-MAX_TAIL_CHARS)
 }
 
 export const lastLine = (tail: string | undefined): string | undefined =>

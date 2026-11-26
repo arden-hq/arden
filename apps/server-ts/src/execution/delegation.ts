@@ -254,8 +254,9 @@ const narrowerMemory = (left: MemoryAuthority, right: MemoryAuthority): MemoryAu
 const memoryWithin = (child: MemoryAuthority, parent: MemoryAuthority): boolean => {
   switch (parent._tag) {
     case MEMORY_AUTHORITY.global:
-    case MEMORY_AUTHORITY.capture:
       return true
+    case MEMORY_AUTHORITY.capture:
+      return child._tag === MEMORY_AUTHORITY.none || child._tag === MEMORY_AUTHORITY.capture
     case MEMORY_AUTHORITY.space:
       return (
         child._tag === MEMORY_AUTHORITY.none ||
