@@ -56,7 +56,6 @@ export const AUTOMATION_EVENT_TYPE = {
   automationRunEnded: "automation.run_ended",
   automationSystemRunEnded: "automation.system_run_ended",
   askWaiting: "ask.waiting",
-  spaceProposalReviewRequested: "space.proposal_review_requested",
   mcpEvent: "mcp.event"
 } as const satisfies Record<string, AutomationEventType>;
 
