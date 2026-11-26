@@ -22,6 +22,7 @@ import {
   isToolSearchCall,
   MISSING_TOOL_OUTPUT,
   orderToolHistory,
+  type MessageRoute,
   type ToolHistoryBatch,
   type ToolHistoryWire,
   isAgentMail,
@@ -30,7 +31,14 @@ import {
 } from "../kit/index.js"
 import { PROVIDER_ERROR_CODE } from "../../errors.js"
 import { OpenAiResponsesProviderError } from "./errors.js"
-import { API, asRecord, RESPONSE_ITEM_TYPE, WEB_SEARCH_TOOL_NAME, type InputItem } from "./items.js"
+import {
+  API,
+  asRecord,
+  DEFAULT_PROVIDER_ID,
+  RESPONSE_ITEM_TYPE,
+  WEB_SEARCH_TOOL_NAME,
+  type InputItem
+} from "./items.js"
 import { responseItems } from "./stored-items.js"
 import {
   clientToolSearchTool,
@@ -145,19 +153,34 @@ const userContent = (message: ChatMessage): string | ReadonlyArray<InputItem> =>
 export interface ResponsesRoute {
   readonly agentMessages: DeliveryMode
   readonly asyncTools: DeliveryMode
+  readonly providerId?: string
+  readonly stripEncryptedReasoning?: boolean
 }
 
-export const responsesRoute = (capabilities: ModelCapabilities): ResponsesRoute => ({
+export const responsesRoute = (
+  capabilities: ModelCapabilities,
+  providerId: string = DEFAULT_PROVIDER_ID
+): ResponsesRoute => ({
   agentMessages: capabilities.agentMessages ?? DELIVERY_MODE.message,
-  asyncTools: capabilities.asyncTools ?? DELIVERY_MODE.message
+  asyncTools: capabilities.asyncTools ?? DELIVERY_MODE.message,
+  providerId
 })
+
+export const hasEncryptedReasoning = (payload: ResponsesPayload): boolean =>
+  payload.input.some(
+    (item) =>
+      item.type === RESPONSE_ITEM_TYPE.reasoning &&
+      typeof item.encrypted_content === "string" &&
+      item.encrypted_content.length > 0
+  )
 
 const convertMessages = (
   stored: ReadonlyArray<ChatMessage>,
   renderInteraction: ModelProviderRequest["renderInteraction"],
   toolSearch: ToolSearch | undefined,
   asyncTools: ReadonlySet<string>,
-  route: ResponsesRoute
+  route: ResponsesRoute,
+  messageRoute: MessageRoute
 ): { readonly instructions?: string; readonly input: ReadonlyArray<InputItem> } => {
   const instructions: Array<string> = []
   const batches: Array<ToolHistoryBatch<InputItem>> = []
@@ -260,7 +283,12 @@ const convertMessages = (
       continue
     }
 
-    const replay = responseItems(message, asyncTools)
+    const replay = responseItems(
+      message,
+      asyncTools,
+      messageRoute,
+      route.stripEncryptedReasoning === true
+    )
     const providerCalls = message.provider_tool_calls ?? []
     if (!Array.isArray(providerCalls)) {
       throw new OpenAiResponsesProviderError("Stored provider tool history is invalid")
@@ -390,12 +418,18 @@ const buildPayload = (
       tool.async === true ? [tool.name] : []
     )
   )
+  const messageRoute: MessageRoute = {
+    provider: route.providerId ?? DEFAULT_PROVIDER_ID,
+    api: API,
+    requested_model: request.model
+  }
   const history = convertMessages(
     request.messages,
     request.renderInteraction,
     request.toolSearch,
     asyncTools,
-    route
+    route,
+    messageRoute
   )
   const catalog = decodeTools(request.tools)
   const tools =

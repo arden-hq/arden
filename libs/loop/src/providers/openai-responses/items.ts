@@ -97,7 +97,7 @@ interface MessageOutputItem {
 export interface ReasoningOutputItem {
   readonly type: typeof RESPONSE_ITEM_TYPE.reasoning
   readonly id: string
-  readonly encrypted_content?: string | null
+  readonly encrypted_content?: string
   readonly summary: ReadonlyArray<SummaryPart>
   readonly content?: ReadonlyArray<ReasoningTextPart>
   readonly status: ItemStatus
@@ -179,6 +179,7 @@ export type RawResponseEvent = Readonly<Record<string, unknown>>
 export const WEB_SEARCH_TOOL_NAME = "web_search"
 export const PROVIDER_STATE_KEY = "openai-responses"
 export const API = "openai-responses"
+export const DEFAULT_PROVIDER_ID = "openai"
 
 export const asRecord = (value: unknown): Readonly<Record<string, unknown>> | null =>
   isRecord(value) ? value : null
@@ -250,7 +251,7 @@ export const normalizeOutputItem = (value: unknown, fallbackId: string): OutputI
     return {
       type: "reasoning",
       id: stringValue(raw.id) ?? fallbackId,
-      ...(typeof raw.encrypted_content === "string" || raw.encrypted_content === null
+      ...(typeof raw.encrypted_content === "string" && raw.encrypted_content.length > 0
         ? { encrypted_content: raw.encrypted_content }
         : {}),
       summary,

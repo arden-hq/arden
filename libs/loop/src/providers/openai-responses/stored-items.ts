@@ -1,6 +1,6 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import type { AssistantMessage, ChatMessage } from "../../contracts/messages.js"
-import { SemanticResponseError } from "../kit/index.js"
+import { sameRoute, SemanticResponseError, type MessageRoute } from "../kit/index.js"
 import { OpenAiResponsesProviderError } from "./errors.js"
 import {
   asRecord,
@@ -92,11 +92,15 @@ const replayedFoundTool = (tool: unknown, asyncTools: ReadonlySet<string>): unkn
 
 export const responseItems = (
   message: ChatMessage,
-  asyncTools: ReadonlySet<string>
+  asyncTools: ReadonlySet<string>,
+  route: MessageRoute,
+  stripEncryptedReasoning = false
 ): ReadonlyArray<InputItem> | undefined => {
   if (message.role !== ROLE.assistant) return undefined
   const stored = storedResponseItems(message)
   if (stored === undefined) return undefined
+  const replayReasoning =
+    !stripEncryptedReasoning && message.origin !== undefined && sameRoute(message.origin, route)
   const nativeAsync = new Set(
     (message.tool_calls ?? []).flatMap((call) => (call.async === true ? [call.id] : []))
   )
@@ -118,20 +122,20 @@ export const responseItems = (
             : { ...kept, namespace: providerNamespace(item.namespace) }
         ]
       }
-      if (
-        item.type === RESPONSE_ITEM_TYPE.reasoning &&
-        outputIdOrigin(item.id) === OUTPUT_ID_ORIGIN.arden
-      ) {
-        return []
-      }
       if (item.type === RESPONSE_ITEM_TYPE.reasoning) {
+        if (
+          outputIdOrigin(item.id) === OUTPUT_ID_ORIGIN.arden ||
+          !replayReasoning ||
+          typeof item.encrypted_content !== "string" ||
+          item.encrypted_content.length === 0
+        ) {
+          return []
+        }
         return [
           {
             type: "reasoning",
             id: item.id,
-            ...(item.encrypted_content === undefined
-              ? {}
-              : { encrypted_content: item.encrypted_content }),
+            encrypted_content: item.encrypted_content,
             summary: item.summary,
             ...(item.content === undefined ? {} : { content: item.content })
           }

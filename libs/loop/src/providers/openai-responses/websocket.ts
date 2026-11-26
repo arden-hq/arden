@@ -1,10 +1,8 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import type { Metadata } from "../../contracts/messages.js"
 import {
-  DELIVERY_MODE,
   isCompletionResponse,
   STEERING_MODE,
-  type ModelCapabilities,
   type ModelProvider,
   type ModelProviderSession,
   type ModelStreamItem,
@@ -16,14 +14,14 @@ import {
   backoffSleep,
   isRetryableFailure,
   nextRetry,
-  retryDelayMs,
   RetryableProviderError,
   HttpStatusError
 } from "../kit/index.js"
 import { errorMessage } from "@arden-hq/std/errors"
 import { abortAfter, every } from "@arden-hq/std/timer"
-import { isResponseErrorCode, OpenAiResponsesProviderError, RESPONSE_ERROR_CODE } from "./errors.js"
+import { isResponseErrorCode, OpenAiResponsesProviderError } from "./errors.js"
 import {
+  API,
   asRecord,
   INCOMPLETE_REASON,
   incompleteReason,
@@ -33,6 +31,17 @@ import {
 } from "./items.js"
 import { makePayload, responsesRoute } from "./request.js"
 import { makeEventMapper, responseCode, responseFailureMessage } from "./response.js"
+import {
+  classifyWebSocketRecovery,
+  ConnectionFailure,
+  createResponseEvent,
+  fallbackRetryDelayMs,
+  isPortable,
+  isResponseProgressEvent,
+  RECOVERED_REJECTION,
+  websocketRecoveryRetry,
+  type RecoveredRejection
+} from "./websocket-recovery.js"
 import {
   continuationInput,
   incrementalInput,
@@ -47,9 +56,6 @@ const NEXT_REQUEST = { create: "create", automatic: "automatic", required: "requ
 type NextRequest = (typeof NEXT_REQUEST)[keyof typeof NEXT_REQUEST]
 
 const STEER = { submitted: "submitted", accepted: "accepted" } as const
-
-const isPortable = (capabilities: ModelCapabilities): boolean =>
-  capabilities.steering !== STEERING_MODE.native && capabilities.asyncTools !== DELIVERY_MODE.native
 
 export interface ResponsesWebSocket {
   readonly isClosed: () => boolean
@@ -110,7 +116,7 @@ export const openResponsesSession = (options: {
 
   const streamAttempt = async function* (
     request: ModelProviderRequest,
-    recoveredRejections: Set<"context" | "missing">,
+    recoveredRejections: Set<RecoveredRejection>,
     forceRefresh: boolean
   ): AsyncGenerator<ModelStreamItem> {
     const capabilities = await options.capabilities(request.model)
@@ -129,13 +135,14 @@ export const openResponsesSession = (options: {
       options.omitMaxOutputTokens === true
         ? (({ maxOutputTokens: _, ...rest }) => rest)(request)
         : request
-    const payload = makePayload(
-      requestPayload,
-      options.modelPrefix,
-      options.defaultInstructions,
-      responsesRoute(capabilities)
-    )
-    const delta =
+    const payloadRoute = responsesRoute(capabilities, options.providerId)
+    let payload = makePayload(requestPayload, options.modelPrefix, options.defaultInstructions, {
+      ...payloadRoute,
+      ...(recoveredRejections.has(RECOVERED_REJECTION.encryptedReasoning)
+        ? { stripEncryptedReasoning: true }
+        : {})
+    })
+    let delta =
       capabilities.steering === STEERING_MODE.native || previous === undefined
         ? undefined
         : incrementalInput(payload, previous)
@@ -182,7 +189,7 @@ export const openResponsesSession = (options: {
           { ...request, messages, tools: [], deferredTools: [] },
           options.modelPrefix,
           undefined,
-          responsesRoute(capabilities)
+          payloadRoute
         ).input
         steeredInput = [...steeredInput, ...input]
         if (connection === undefined)
@@ -220,28 +227,23 @@ export const openResponsesSession = (options: {
     try {
       connection ??= await connect()
       if (next !== NEXT_REQUEST.automatic) {
-        const { stream: _, ...body } = payload
         if (next === NEXT_REQUEST.required && responseId !== undefined) {
           const input = additionalInput
           if (!input.some((item) => item.type === RESPONSE_ITEM_TYPE.functionCallOutput))
             throw new OpenAiResponsesProviderError("Steering continuation requires tool output")
-          connection.socket.send({
-            type: "response.create",
-            ...body,
-            previous_response_id: responseId,
-            input
-          })
-        } else
-          connection.socket.send({
-            type: "response.create",
-            ...body,
-            ...(delta === undefined || previous === undefined
-              ? {}
-              : {
-                  previous_response_id: previous.responseId,
-                  input: delta
-                })
-          })
+          connection.socket.send(
+            createResponseEvent(payload, { previousResponseId: responseId, input })
+          )
+        } else {
+          connection.socket.send(
+            createResponseEvent(
+              payload,
+              delta === undefined || previous === undefined
+                ? undefined
+                : { previousResponseId: previous.responseId, input: delta }
+            )
+          )
+        }
       }
       next = NEXT_REQUEST.create
       priorInput = payload.input
@@ -271,42 +273,46 @@ export const openResponsesSession = (options: {
         const event = asRecord(read.value)
         if (event === null || typeof event.type !== "string")
           throw new OpenAiResponsesProviderError("Invalid OpenAI WebSocket event")
-        if (event.type.startsWith("response.") && event.type !== RESPONSE_EVENT_TYPE.created)
-          progressed = true
-        if (
-          event.type === RESPONSE_EVENT_TYPE.error &&
-          responseCode(event) === RESPONSE_ERROR_CODE.nativeTurnContextMismatch &&
-          isPortable(capabilities) &&
-          !automatic &&
-          !progressed &&
-          !recoveredRejections.has("context")
-        ) {
-          recoveredRejections.add("context")
-          close()
-          yield {
-            _tag: "ProviderStreamRetry",
-            attempt: 1,
-            maxAttempts: 2,
-            delayMs: 0,
-            reason: "turn context mismatch"
+        if (isResponseProgressEvent(event.type)) progressed = true
+        const recovery = classifyWebSocketRecovery({
+          event,
+          portable: isPortable(capabilities),
+          automatic,
+          progressed,
+          hasDelta: delta !== undefined,
+          payload,
+          recoveredRejections
+        })
+        if (recovery !== undefined) {
+          recoveredRejections.add(recovery)
+          const retry = websocketRecoveryRetry(recovery)
+          if (retry !== undefined) yield retry
+          if (recovery === RECOVERED_REJECTION.context) {
+            close()
+            connection = await connect()
+          } else if (recovery === RECOVERED_REJECTION.missing) {
+            previous = undefined
+          } else {
+            generating = false
+            responseId = undefined
+            previous = undefined
+            delta = undefined
+            payload = makePayload(
+              requestPayload,
+              options.modelPrefix,
+              options.defaultInstructions,
+              {
+                ...payloadRoute,
+                stripEncryptedReasoning: true
+              }
+            )
+            if (connection.socket.isClosed()) {
+              close()
+              connection = await connect()
+            }
           }
-          connection = await connect()
-          const { stream: _, ...body } = payload
-          connection.socket.send({ type: "response.create", ...body })
+          connection.socket.send(createResponseEvent(payload))
           priorInput = payload.input
-          continue
-        }
-        if (
-          event.type === RESPONSE_EVENT_TYPE.error &&
-          responseCode(event) === RESPONSE_ERROR_CODE.previousResponseNotFound &&
-          delta !== undefined &&
-          !progressed &&
-          !recoveredRejections.has("missing")
-        ) {
-          recoveredRejections.add("missing")
-          previous = undefined
-          const { stream: _, ...body } = payload
-          connection.socket.send({ type: "response.create", ...body })
           continue
         }
         if (event.type === RESPONSE_EVENT_TYPE.error && isResponseErrorCode(responseCode(event)))
@@ -401,7 +407,12 @@ export const openResponsesSession = (options: {
                     [...request.tools, ...request.deferredTools].flatMap((tool) =>
                       tool.async === true ? [tool.name] : []
                     )
-                  )
+                  ),
+                  route: {
+                    provider: options.providerId,
+                    api: API,
+                    requested_model: request.model
+                  }
                 })
               : undefined
           yield deferredOutputs || failedSteer ? { ...terminal, continuation: true } : terminal
@@ -433,7 +444,7 @@ export const openResponsesSession = (options: {
         lifetime.signal,
         ...(request.signal === undefined ? [] : [request.signal])
       ])
-      const recoveredRejections = new Set<"context" | "missing">()
+      const recoveredRejections = new Set<RecoveredRejection>()
       let authRetried = false
       let forceRefresh = false
       for (let attempt = 1; ; attempt++) {
@@ -464,11 +475,7 @@ export const openResponsesSession = (options: {
           if (!isRetryableFailure(cause)) throw cause
           const delayMs = nextRetry(attempt, cause, { maxAttempts: options.maxAttempts })
           if (delayMs === undefined) {
-            const fallbackDelayMs =
-              cause instanceof HttpStatusError &&
-              (cause.retryAfter !== null || cause.retryAfterMs !== null)
-                ? retryDelayMs(attempt, cause)
-                : 0
+            const fallbackDelayMs = fallbackRetryDelayMs(attempt, cause)
             socketUnavailable = true
             yield {
               _tag: "ProviderStreamRetry",
@@ -493,11 +500,5 @@ export const openResponsesSession = (options: {
         }
       }
     }
-  }
-}
-
-class ConnectionFailure extends Error {
-  constructor(cause: unknown) {
-    super("OpenAI WebSocket connection failed", { cause })
   }
 }

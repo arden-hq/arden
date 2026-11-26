@@ -22,7 +22,8 @@ import {
   RetryableProviderError,
   SemanticResponseError
 } from "../kit/index.js"
-import { TERMINAL_RESPONSE_CODES } from "./errors.js"
+import { PROVIDER_ERROR_CODE } from "../../errors.js"
+import { INVALID_REQUEST_ERROR_TYPE, TERMINAL_RESPONSE_CODES } from "./errors.js"
 import {
   API,
   asRecord,
@@ -200,7 +201,14 @@ export const responseCode = (event: RawResponseEvent): string | null => {
   )
 }
 
-const responseMessage = (event: RawResponseEvent): string | null => {
+export const responseErrorType = (event: RawResponseEvent): string | null => {
+  const response = asRecord(event.response)
+  const responseError = asRecord(response?.error)
+  const eventError = asRecord(event.error)
+  return stringValue(responseError?.type) ?? stringValue(eventError?.type)
+}
+
+export const responseMessage = (event: RawResponseEvent): string | null => {
   const response = asRecord(event.response)
   const responseError = asRecord(response?.error)
   const eventError = asRecord(event.error)
@@ -481,6 +489,9 @@ export const makeEventMapper = ({
         const message = responseFailureMessage(event)
         const declared = TERMINAL_RESPONSE_CODES[responseCode(event) ?? ""]
         if (declared !== undefined) throw new SemanticResponseError(message, declared)
+        if (responseErrorType(event) === INVALID_REQUEST_ERROR_TYPE) {
+          throw new SemanticResponseError(message, PROVIDER_ERROR_CODE.requestInvalid)
+        }
         throw new RetryableProviderError(message)
       }
       case RESPONSE_EVENT_TYPE.created:

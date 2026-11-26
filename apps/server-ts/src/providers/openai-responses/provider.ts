@@ -27,6 +27,7 @@ export interface OpenAiResponsesProviderOptions {
   readonly observeWebSocketEvent?: (event: unknown) => void
   readonly capabilities?: ModelProvider["capabilities"]
   readonly baseUrl: string
+  readonly providerId?: string
   readonly credentials: OpenAiCredentialSource
   readonly headers?: Readonly<Record<string, string>>
   readonly idleTimeoutMs?: number

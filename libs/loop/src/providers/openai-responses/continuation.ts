@@ -1,6 +1,7 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import type { Metadata } from "../../contracts/messages.js"
 import type { ProviderMessage } from "../../contracts/provider.js"
+import type { MessageRoute } from "../kit/index.js"
 import { RESPONSE_ITEM_TYPE, TOOL_SEARCH_EXECUTION, type InputItem } from "./items.js"
 import type { ResponsesPayload } from "./request.js"
 import { responseItems } from "./stored-items.js"
@@ -16,20 +17,24 @@ export const responseContinuation = ({
   payload,
   message,
   responseId,
-  asyncTools
+  asyncTools,
+  route
 }: {
   readonly payload: ResponsesPayload
   readonly message: ProviderMessage
   readonly responseId: string
   readonly asyncTools: ReadonlySet<string>
+  readonly route: MessageRoute
 }): ResponseContinuation | undefined => {
   const output = responseItems(
     {
       role: ROLE.assistant,
       tool_calls: message.tool_calls ?? [],
-      ...(message.provider_state === undefined ? {} : { provider_state: message.provider_state })
+      ...(message.provider_state === undefined ? {} : { provider_state: message.provider_state }),
+      ...(message.origin === undefined ? {} : { origin: message.origin })
     },
-    asyncTools
+    asyncTools,
+    route
   )
   if (output === undefined) return undefined
   const { input: _, stream: __, ...properties } = payload
