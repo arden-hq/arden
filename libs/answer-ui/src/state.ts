@@ -1,8 +1,15 @@
 import type { ElementNode, ParseResult } from "@openuidev/lang-core"
-import { AST_KIND, isElement } from "./ast.js"
-import { CONTROL_VALUE_PROP, unboundFieldName } from "./controls.js"
-import { readAnswerBlock } from "./read.js"
+import {
+  CONTROL_VALUE_PROP,
+  isElement,
+  isFieldValue,
+  stateRefName,
+  unboundFieldName,
+  walkElements
+} from "./ast.js"
+import { utf8Bytes } from "./fence.js"
 import { ANSWER_PARTS, isComponentName } from "./parts.js"
+import { readAnswerBlock } from "./read.js"
 
 export const ANSWER_BLOCK_STATE_MAX_BYTES = 8 * 1024
 
@@ -19,19 +26,33 @@ export type SavedBlockState =
   | { readonly kind: typeof SAVED_BLOCK_STATE_KIND.tooLarge }
   | { readonly kind: typeof SAVED_BLOCK_STATE_KIND.unreadable }
 
+interface Binding {
+  readonly part: ElementNode
+  readonly prop: string
+}
+
+const isStateRef = (value: unknown) => stateRefName(value) !== undefined
+
 export function savedBlockState(source: string, sent: AnswerBlockState): SavedBlockState {
   const parsed = readAnswerBlock(source)
   if (parsed === undefined) return { kind: SAVED_BLOCK_STATE_KIND.unreadable }
   const bindings = new Map<string, Array<Binding>>()
-  if (parsed.root !== null) collectBindings(parsed.root, bindings)
+  const unbound = new Map<string, ElementNode>()
+  walkElements(parsed.root, (el) => {
+    for (const [prop, propValue] of Object.entries(el.props)) {
+      const target = stateRefName(propValue)
+      if (target !== undefined)
+        bindings.set(target, [...(bindings.get(target) ?? []), { part: el, prop }])
+    }
+    const field = unboundFieldName(el, isStateRef)
+    if (field !== undefined && !unbound.has(field)) unbound.set(field, el)
+  })
   const state: Record<string, unknown> = {}
   for (const [key, initial] of Object.entries(parsed.stateDeclarations)) {
     if (!Object.hasOwn(sent, key)) continue
     const value = checkedValue(sent[key], initial, bindings.get(key) ?? [])
     if (value !== undefined) state[key] = value
   }
-  const unbound = new Map<string, ElementNode>()
-  if (parsed.root !== null) collectUnbound(parsed.root, unbound)
   for (const [field, part] of unbound) {
     const sentField = sent[field]
     if (!isFieldValue(sentField)) continue
@@ -43,46 +64,15 @@ export function savedBlockState(source: string, sent: AnswerBlockState): SavedBl
     : { kind: SAVED_BLOCK_STATE_KIND.saved, state }
 }
 
-interface Binding {
-  readonly part: ElementNode
-  readonly prop: string
-}
-
-function collectBindings(value: unknown, into: Map<string, Array<Binding>>): void {
-  if (Array.isArray(value)) {
-    for (const item of value) collectBindings(item, into)
-    return
-  }
-  if (!isElement(value)) return
-  for (const [prop, propValue] of Object.entries(value.props)) {
-    const target = stateRefName(propValue)
-    if (target !== undefined) into.set(target, [...(into.get(target) ?? []), { part: value, prop }])
-    else collectBindings(propValue, into)
-  }
-}
-
 export function blockHasControls(parsed: ParseResult): boolean {
   if (Object.keys(parsed.stateDeclarations).length > 0) return true
-  const unbound = new Map<string, ElementNode>()
-  if (parsed.root !== null) collectUnbound(parsed.root, unbound)
-  return unbound.size > 0
-}
-
-const isStateRef = (value: unknown) => stateRefName(value) !== undefined
-
-function collectUnbound(value: unknown, into: Map<string, ElementNode>): void {
-  if (Array.isArray(value)) {
-    for (const item of value) collectUnbound(item, into)
-    return
-  }
-  if (!isElement(value)) return
-  const field = unboundFieldName(value, isStateRef)
-  if (field !== undefined && !into.has(field)) into.set(field, value)
-  for (const propValue of Object.values(value.props)) collectUnbound(propValue, into)
-}
-
-function isFieldValue(value: unknown): value is { readonly value: unknown } {
-  return typeof value === "object" && value !== null && !Array.isArray(value) && "value" in value
+  let found = false
+  walkElements(parsed.root, (el) => {
+    if (unboundFieldName(el, isStateRef) === undefined) return undefined
+    found = true
+    return false
+  })
+  return found
 }
 
 function checkedValue(value: unknown, initial: unknown, bindings: ReadonlyArray<Binding>): unknown {
@@ -131,21 +121,4 @@ function propSchema(typeName: string, prop: string) {
 function kindOf(value: unknown): string {
   if (value === null) return "null"
   return Array.isArray(value) ? "array" : typeof value
-}
-
-function stateRefName(value: unknown): string | undefined {
-  if (typeof value !== "object" || value === null) return undefined
-  if (!("k" in value) || value.k !== AST_KIND.StateRef || !("n" in value)) return undefined
-  return typeof value.n === "string" ? value.n : undefined
-}
-
-function utf8Bytes(text: string): number {
-  let bytes = 0
-  for (const char of text) {
-    const point = char.codePointAt(0) ?? 0
-    if (point < 0x80) bytes += 1
-    else if (point < 0x800) bytes += 2
-    else bytes += point < 0x10000 ? 3 : 4
-  }
-  return bytes
 }

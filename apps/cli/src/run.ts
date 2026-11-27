@@ -1,8 +1,3 @@
-import { abortAfter } from "@arden-hq/std/timer"
-import { latestChats, oneSession } from "./session-list.js"
-import { newChat, wholeFork } from "./session-requests.js"
-import { receiptFromRun } from "./run-receipt-detail.js"
-import { nameText, runIsActive, spaceIdOf } from "@arden-hq/protocol/sessions"
 import {
   HeadlessHttpError,
   HeadlessTimeoutError,
@@ -10,62 +5,73 @@ import {
   type RunDetail,
   type SubmittedRun
 } from "@arden-hq/headless"
-import { runMessage, type OutputSchema } from "./run-message.js"
 import {
+  ANSWER_SHAPE,
+  APPROVAL_REPLY,
   CANCEL_TARGET,
+  CHAT_CAPTURE,
   CHAT_MESSAGE_MAX_LENGTH,
+  REQUESTED_MODE,
+  SENT_FROM,
   type ChatApprovalMode,
-  type ChatImageInput
+  type ChatImageInput,
+  type ChatMessageInput
 } from "@arden-hq/protocol/chat"
 import { CONFIGURED_SERVER_EXIT } from "@arden-hq/protocol/daemon"
-
+import {
+  BRANCH_REQUEST,
+  nameText,
+  PARENT_MESSAGE,
+  runIsActive,
+  SESSION_LIST_FILTER,
+  SESSION_LIST_PAGE,
+  SESSION_MODEL,
+  SESSION_NAME,
+  SESSION_ORIGIN,
+  SESSION_SPACE,
+  spaceIdOf,
+  type BranchSessionRequest,
+  type CreateSessionRequest,
+  type SessionListOptions
+} from "@arden-hq/protocol/sessions"
+import { errorMessage } from "@arden-hq/std/errors"
+import { parseJsonText } from "@arden-hq/std/json-text"
+import { IMAGE_MEDIA_TYPE } from "@arden-hq/std/message-vocabulary"
+import { abortAfter } from "@arden-hq/std/timer"
+import { extname } from "node:path"
 import {
   createCliClient,
   NoModelError,
   OlderServerError,
   plainHttpMessage,
-  resolveServer,
   ProviderUnavailableError,
+  resolveServer,
   ServerUnavailableError,
   UsageError,
+  type ApprovalHandling,
   type CliClient,
-  type CliDependencies
+  type CliDependencies,
+  type CliOutputFormat
 } from "./command.js"
-import { errorMessage } from "@arden-hq/std/errors"
-import { requestResponder, type RunResponder } from "./terminal.js"
-import { parseJsonText } from "@arden-hq/std/json-text"
 import {
-  type CliOutputFormat,
-  type CommandReceiptV1,
-  type DeclinedRequest,
-  type ReceiptIdentity,
   failedReceipt,
   noIdentity,
   progressWriter,
+  receiptFromRun,
   submittedReceipt,
   writeReceipt,
-  type CommandReceiptError
+  type CommandReceiptError,
+  type CommandReceiptV1,
+  type DeclinedRequest,
+  type ReceiptIdentity
 } from "./run-receipt.js"
-
-import {
-  CLI_OUTPUT_FORMAT,
-  RECEIPT_STATUS,
-  SESSION_TARGET,
-  STDIN_KIND,
-  type ApprovalHandling
-} from "./cli-words.js"
-import { readImages } from "./run-images.js"
-export type { ApprovalHandling }
+import { requestResponder, type RunResponder } from "./terminal.js"
 
 export type SessionTarget =
-  | {
-      readonly kind: typeof SESSION_TARGET.new
-      readonly space: string | undefined
-      readonly model: string | undefined
-    }
-  | { readonly kind: typeof SESSION_TARGET.existing; readonly sessionId: string }
-  | { readonly kind: typeof SESSION_TARGET.latest }
-  | { readonly kind: typeof SESSION_TARGET.fork; readonly sessionId: string }
+  | { readonly kind: "new"; readonly space: string | undefined; readonly model: string | undefined }
+  | { readonly kind: "existing"; readonly sessionId: string }
+  | { readonly kind: "latest" }
+  | { readonly kind: "fork"; readonly sessionId: string }
 
 export interface RunOptions {
   readonly promptArgument: string | undefined
@@ -88,22 +94,102 @@ export interface WaitOptions {
   readonly timeoutMs: number | undefined
 }
 
+export interface SessionsOptions {
+  readonly urlArgument: string | undefined
+  readonly limit: number
+  readonly output: "text" | "json"
+}
+
+export interface ModelsOptions {
+  readonly urlArgument: string | undefined
+  readonly output: "text" | "json"
+}
+
+type OutputSchema = Extract<
+  ChatMessageInput["outputSchema"],
+  { readonly kind: typeof ANSWER_SHAPE.schema }
+>["schema"]
+
+export { liveSessions } from "./command.js"
+
+const latestChats = (limit: number): SessionListOptions => ({
+  scope: "primary",
+  live: false,
+  sort: "activity",
+  limit,
+  filter: { kind: SESSION_LIST_FILTER.all },
+  page: { kind: SESSION_LIST_PAGE.first }
+})
+
+const oneSession = (sessionId: string): SessionListOptions => ({
+  scope: "all",
+  live: false,
+  sort: "activity",
+  limit: 1,
+  filter: { kind: SESSION_LIST_FILTER.sessions, session_ids: [sessionId] },
+  page: { kind: SESSION_LIST_PAGE.first }
+})
+
+export const newChat = (input: {
+  readonly spaceId: string | undefined
+  readonly model: string | undefined
+}): CreateSessionRequest => ({
+  name: { kind: SESSION_NAME.unnamed },
+  space:
+    input.spaceId === undefined
+      ? { kind: SESSION_SPACE.none }
+      : { kind: SESSION_SPACE.space, space_id: input.spaceId },
+  chat_model:
+    input.model === undefined
+      ? { kind: SESSION_MODEL.inherited }
+      : { kind: SESSION_MODEL.pinned, model_id: input.model },
+  origin: SESSION_ORIGIN.ordinary
+})
+
+export const wholeFork: BranchSessionRequest = {
+  disposition: "retained",
+  request: { kind: BRANCH_REQUEST.once },
+  share_resources: false,
+  name: { kind: SESSION_NAME.unnamed },
+  up_to: { kind: PARENT_MESSAGE.whole }
+}
+
+const MEDIA_TYPES: Readonly<Record<string, ChatImageInput["mediaType"]>> = {
+  ".png": IMAGE_MEDIA_TYPE.png,
+  ".jpg": IMAGE_MEDIA_TYPE.jpeg,
+  ".jpeg": IMAGE_MEDIA_TYPE.jpeg
+}
+
+const readImages = (
+  paths: ReadonlyArray<string>,
+  dependencies: CliDependencies
+): Promise<Array<ChatImageInput>> =>
+  Promise.all(
+    paths.map(async (path) => {
+      const mediaType = MEDIA_TYPES[extname(path).toLowerCase()]
+      if (mediaType === undefined) throw new UsageError(`--image takes .png or .jpg files: ${path}`)
+      try {
+        return {
+          mediaType,
+          data: Buffer.from(await dependencies.readFile(path)).toString("base64")
+        }
+      } catch (cause) {
+        throw new UsageError(`Cannot read image ${path}: ${errorMessage(cause)}`)
+      }
+    })
+  )
+
 const promptFor = async (options: RunOptions, dependencies: CliDependencies): Promise<string> => {
   const argument = options.promptArgument?.trim()
   if (argument !== undefined && argument.length > 0) {
-    if (dependencies.stdin !== STDIN_KIND.pipe && dependencies.stdin !== STDIN_KIND.file)
-      return argument
+    if (dependencies.stdin !== "pipe" && dependencies.stdin !== "file") return argument
     const piped = (await dependencies.readStdin()).trim()
     return piped.length === 0 ? argument : `${argument}\n\n<stdin>\n${piped}\n</stdin>`
   }
-  if (dependencies.stdin === STDIN_KIND.terminal) {
+  if (dependencies.stdin === "terminal")
     throw new UsageError("Provide a prompt argument or pipe a prompt on stdin")
-  }
   return (await dependencies.readStdin()).trim()
 }
-
-const isJsonObject = (value: unknown): value is OutputSchema =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
 
 const readOutputSchema = async (
   path: string | undefined,
@@ -122,9 +208,9 @@ const readOutputSchema = async (
   } catch (cause) {
     throw new UsageError(`The output schema ${path} is not JSON: ${errorMessage(cause)}`)
   }
-  if (!isJsonObject(parsed))
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
     throw new UsageError(`The output schema ${path} must be a JSON Schema object`)
-  return parsed
+  return parsed as OutputSchema
 }
 
 const resolveSpace = async (client: CliClient, reference: string): Promise<string> => {
@@ -133,9 +219,8 @@ const resolveSpace = async (client: CliClient, reference: string): Promise<strin
   if (byId !== undefined) return byId.space_id
   const wanted = reference.trim().toLowerCase()
   const named = spaces.filter((space) => space.name.trim().toLowerCase() === wanted)
-  const [only, ...others] = named
-  if (only !== undefined && others.length === 0) return only.space_id
-  if (only !== undefined) {
+  if (named.length === 1 && named[0] !== undefined) return named[0].space_id
+  if (named.length > 1) {
     throw new UsageError(
       `More than one Space is named "${reference}"; pass its id: ${named.map((space) => space.space_id).join(", ")}`
     )
@@ -146,31 +231,32 @@ const resolveSpace = async (client: CliClient, reference: string): Promise<strin
   )
 }
 
-interface ResolvedSession {
-  readonly sessionId: string
-  readonly created: boolean
-}
-
 const resolveSession = async (
   client: CliClient,
   target: SessionTarget
-): Promise<ResolvedSession> => {
+): Promise<{ readonly sessionId: string; readonly created: boolean }> => {
   switch (target.kind) {
-    case SESSION_TARGET.existing:
+    case "existing":
       return { sessionId: target.sessionId, created: false }
-    case SESSION_TARGET.latest: {
-      const page = await client.listSessions(latestChats(1))
-      const latest = page.sessions[0]
+    case "latest": {
+      const latest = (await client.listSessions(latestChats(1))).sessions[0]
       if (latest === undefined) throw new UsageError("There is no chat to continue")
       return { sessionId: latest.session_id, created: false }
     }
-    case SESSION_TARGET.fork:
+    case "fork":
       return {
         sessionId: (await client.branchSession(target.sessionId, wholeFork)).session_id,
         created: false
       }
-    case SESSION_TARGET.new: {
-      if (target.model !== undefined) await requireModel(client, target.model)
+    case "new": {
+      if (target.model !== undefined) {
+        const ids = (await client.listModels()).providers.flatMap((p) => p.models.map((m) => m.id))
+        if (!ids.includes(target.model)) {
+          throw new UsageError(
+            `This server has no model ${target.model}. ${ids.length === 0 ? "It lists none." : `It lists: ${ids.join(", ")}`}`
+          )
+        }
+      }
       const spaceId =
         target.space === undefined ? undefined : await resolveSpace(client, target.space)
       const created = await client.createSession(newChat({ spaceId, model: target.model }))
@@ -179,64 +265,39 @@ const resolveSession = async (
   }
 }
 
-const requireModel = async (client: CliClient, model: string): Promise<void> => {
-  const ids = (await client.listModels()).providers.flatMap((provider) =>
-    provider.models.map((entry) => entry.id)
-  )
-  if (ids.includes(model)) return
-  throw new UsageError(
-    `This server has no model ${model}. ${ids.length === 0 ? "It lists none." : `It lists: ${ids.join(", ")}`}`
-  )
-}
-
 const discardIfEmpty = async (client: CliClient, sessionId: string): Promise<void> => {
   try {
-    const page = await client.listSessions(oneSession(sessionId))
-    const session = page.sessions.find((candidate) => candidate.session_id === sessionId)
+    const session = (await client.listSessions(oneSession(sessionId))).sessions.find(
+      (candidate) => candidate.session_id === sessionId
+    )
     if (session === undefined || session.message_count > 0 || runIsActive(session.run)) return
     await client.deleteSession(sessionId)
   } catch {}
 }
 
-const OLDER_ENGINE_COMMAND_LINE_MODES: ReadonlySet<ChatApprovalMode> = new Set(["read_only", "ask"])
-
-const submitted403 = (cause: unknown, mode: ChatApprovalMode): unknown =>
-  cause instanceof HeadlessHttpError &&
-  cause.status === 403 &&
-  !OLDER_ENGINE_COMMAND_LINE_MODES.has(mode)
-    ? new OlderServerError()
-    : cause
-
 export const failureOf = (
   cause: unknown
 ): { readonly error: CommandReceiptError; readonly exitCode: number } => {
-  if (cause instanceof UsageError) {
+  if (cause instanceof UsageError)
     return { error: { code: "invalid_input", message: cause.message }, exitCode: 2 }
-  }
-  if (cause instanceof ServerUnavailableError) {
+  if (cause instanceof ServerUnavailableError)
     return { error: { code: "server_unavailable", message: cause.message }, exitCode: 1 }
-  }
-  if (cause instanceof ProviderUnavailableError) {
+  if (cause instanceof ProviderUnavailableError)
     return {
       error: { code: "provider_unavailable", message: cause.message },
       exitCode: CONFIGURED_SERVER_EXIT.providerUnreachable
     }
-  }
-  if (cause instanceof NoModelError) {
+  if (cause instanceof NoModelError)
     return { error: { code: "no_model", message: cause.message }, exitCode: 1 }
-  }
-  if (cause instanceof OlderServerError) {
+  if (cause instanceof OlderServerError)
     return { error: { code: "server_outdated", message: cause.message }, exitCode: 1 }
-  }
-  if (cause instanceof HeadlessHttpError) {
+  if (cause instanceof HeadlessHttpError)
     return { error: { code: "command_failed", message: plainHttpMessage(cause) }, exitCode: 1 }
-  }
   return { error: { code: "command_failed", message: errorMessage(cause) }, exitCode: 1 }
 }
 
 class InterruptError extends Error {
   override readonly name = "InterruptError"
-
   constructor() {
     super("Interrupted by SIGINT")
   }
@@ -248,13 +309,8 @@ const followAnswers = async (
   follow: (runId: string) => Promise<RunDetail>
 ): Promise<RunDetail> => {
   let detail = first
-  for (
-    let next = await responder.afterRun();
-    next !== undefined;
-    next = await responder.afterRun()
-  ) {
+  for (let next = await responder.afterRun(); next !== undefined; next = await responder.afterRun())
     detail = await follow(next)
-  }
   return detail
 }
 
@@ -304,12 +360,7 @@ export const runCommand = async (
       failedReceipt(
         "run",
         { code: status, message },
-        {
-          identity: identity(),
-          status,
-          exitCode: status === RECEIPT_STATUS.interrupted ? 130 : 124,
-          declined
-        }
+        { identity: identity(), status, exitCode: status === "interrupted" ? 130 : 124, declined }
       )
     )
 
@@ -350,9 +401,30 @@ export const runCommand = async (
     if (resolved.created) unsent = resolved.sessionId
     if (interruptRequested) return stopped("interrupted", "Interrupted by SIGINT")
 
-    const message = runMessage({ sessionId, prompt, images, outputSchema, ...options })
+    const message: ChatMessageInput = {
+      sessionId,
+      clientId: globalThis.crypto.randomUUID(),
+      message: prompt,
+      images,
+      replyTo: [],
+      approvalReply: { kind: APPROVAL_REPLY.none },
+      approvalMode: { kind: REQUESTED_MODE.mode, mode: options.approvalMode },
+      sentFrom: { kind: SENT_FROM.typed },
+      capture: { kind: CHAT_CAPTURE.none },
+      outputSchema:
+        outputSchema === undefined
+          ? { kind: ANSWER_SHAPE.free }
+          : { kind: ANSWER_SHAPE.schema, schema: outputSchema }
+    }
     const accepted = await client.submit(message).catch((cause: unknown) => {
-      throw submitted403(cause, options.approvalMode)
+      if (
+        cause instanceof HeadlessHttpError &&
+        cause.status === 403 &&
+        options.approvalMode !== "read_only" &&
+        options.approvalMode !== "ask"
+      )
+        throw new OlderServerError()
+      throw cause
     })
     submitted = accepted
     unsent = undefined
@@ -470,12 +542,6 @@ export const waitCommand = async (
   }
 }
 
-export interface SessionsOptions {
-  readonly urlArgument: string | undefined
-  readonly limit: number
-  readonly output: "text" | "json"
-}
-
 export const sessionsCommand = async (
   options: SessionsOptions,
   dependencies: CliDependencies
@@ -485,27 +551,56 @@ export const sessionsCommand = async (
       dependencies,
       await resolveServer(options.urlArgument, dependencies)
     )
-    const page = await client.listSessions(latestChats(options.limit))
-    const sessions = page.sessions.map((session) => ({
-      session_id: session.session_id,
-      name: nameText(session.name),
-      space_id: spaceIdOf(session.space),
-      last_activity: session.last_activity,
-      is_active: runIsActive(session.run),
-      pending_approvals: session.pending_approvals_count
+    const sessions = (await client.listSessions(latestChats(options.limit))).sessions.map((s) => ({
+      session_id: s.session_id,
+      name: nameText(s.name),
+      space_id: spaceIdOf(s.space),
+      last_activity: s.last_activity,
+      is_active: runIsActive(s.run),
+      pending_approvals: s.pending_approvals_count
     }))
-    if (options.output === CLI_OUTPUT_FORMAT.json) {
+    if (options.output === "json") {
       dependencies.writeStdout(
         `${JSON.stringify({ version: 1, type: "session_list", sessions })}\n`
       )
       return 0
     }
-    for (const session of sessions) {
-      const state =
-        session.pending_approvals > 0 ? `  (${session.pending_approvals} to approve)` : ""
+    for (const s of sessions) {
+      const state = s.pending_approvals > 0 ? `  (${s.pending_approvals} to approve)` : ""
       dependencies.writeStdout(
-        `${session.session_id}  ${session.last_activity}  ${session.name ?? "Untitled chat"}${state}\n`
+        `${s.session_id}  ${s.last_activity}  ${s.name ?? "Untitled chat"}${state}\n`
       )
+    }
+    return 0
+  } catch (cause) {
+    const failure = failureOf(cause)
+    dependencies.writeStderr(`arden: ${failure.error.message}\n`)
+    return failure.exitCode
+  }
+}
+
+export const modelsCommand = async (
+  options: ModelsOptions,
+  dependencies: CliDependencies
+): Promise<number> => {
+  try {
+    const client = createCliClient(
+      dependencies,
+      await resolveServer(options.urlArgument, dependencies)
+    )
+    const { providers } = await client.listModels()
+    if (options.output === "json") {
+      dependencies.writeStdout(`${JSON.stringify({ version: 1, type: "model_list", providers })}\n`)
+      return 0
+    }
+    for (const provider of providers) {
+      for (const model of provider.models) {
+        const efforts =
+          model.reasoningEfforts.length === 0
+            ? ""
+            : `  efforts: ${model.reasoningEfforts.join(", ")}`
+        dependencies.writeStdout(`${model.id}  ${provider.name}${efforts}\n`)
+      }
     }
     return 0
   } catch (cause) {

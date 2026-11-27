@@ -3,11 +3,8 @@ import type { SQLQueryBindings } from "bun:sqlite"
 import type { ServerWebSocket } from "bun"
 import { isDeviceId, KEEPALIVE, MAX_FRAME_BYTES, RELAY_PATH } from "@arden-hq/relay-protocol"
 import { every } from "@arden-hq/std/timer"
-import type { Pusher } from "../core/pusher.js"
-import { RelayCore } from "../core/relay-core.js"
-import type { Attachment, Conns } from "../core/connections.js"
-import { migrate, SqlStore } from "../core/sql-store.js"
-import type { Sql } from "../core/sql-store.js"
+import { RelayCore, type Attachment, type Conns, type Pusher } from "../core/relay-core.js"
+import { migrate, SqlStore, type Sql } from "../core/sql-store.js"
 
 interface SocketData {
   readonly mac: string

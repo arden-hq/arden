@@ -1,15 +1,11 @@
-import { PAUSE_REASON, PauseRequested, ToolExecutionError } from "../errors.js"
+import { errorMessage } from "@arden-hq/std/errors"
 import {
   CONTENT_BLOCK_TYPE,
-  type StandardSchemaV1,
   type ChatMessage,
-  type JsonObject,
-  type ModelContentBlock
-} from "../contracts/messages.js"
-import {
-  canRunInBackground,
-  TOOL_PHASE,
   type EndsTurn,
+  type JsonObject,
+  type ModelContentBlock,
+  type StandardSchemaV1,
   type ToolApprovalContext,
   type ToolCallRequest,
   type ToolDisplayTitle,
@@ -20,10 +16,11 @@ import {
   type ToolProgressUpdate,
   type ToolResult,
   type Toolset
-} from "../contracts/tools.js"
+} from "../contracts/index.js"
+import { canRunInBackground } from "../contracts/helpers.js"
+import { PAUSE_REASON, PauseRequested, ToolExecutionError } from "../errors.js"
 import { normalizeToolResult } from "../internal/validate.js"
-import { withToolDisplayTitleParameter } from "./display-title.js"
-import { errorMessage } from "@arden-hq/std/errors"
+import { withToolDisplayTitleParameter } from "./dispatch.js"
 
 export interface ToolContext<RunCtx = void> {
   readonly beforeExecute?: ToolCallRequest["beforeExecute"]
@@ -154,100 +151,26 @@ export interface CreateToolsetOptions<
   readonly scrub?: (text: string) => Promise<string>
 }
 
-const pathKey = (segment: PropertyKey | StandardSchemaV1.PathSegment): PropertyKey =>
-  typeof segment === "object" ? segment.key : segment
-
-const withoutRefusedNulls = (
-  value: unknown,
-  issues: ReadonlyArray<StandardSchemaV1.Issue>
-): unknown =>
-  issues.reduce<unknown>((current, issue) => {
-    const path = (issue.path ?? []).map(pathKey)
-    return path.length === 0 ? current : removeNullAt(current, path)
-  }, value)
+export const INVALID_ARGUMENTS_OUTCOME = "invalid_arguments"
 
 const removeNullAt = (value: unknown, path: ReadonlyArray<PropertyKey>): unknown => {
   const [head, ...rest] = path
   if (value === null || typeof value !== "object" || head === undefined) return value
   if (Array.isArray(value)) {
-    const index = typeof head === "number" ? head : Number(head)
-    if (!Number.isInteger(index) || rest.length === 0) return value
-    const item = removeNullAt(value[index], rest)
-    return item === value[index] ? value : value.map((entry, at) => (at === index ? item : entry))
+    const idx = typeof head === "number" ? head : Number(head)
+    if (!Number.isInteger(idx) || rest.length === 0) return value
+    const item = removeNullAt(value[idx], rest)
+    return item === value[idx] ? value : value.map((e, i) => (i === idx ? item : e))
   }
   const entries = Object.entries(value)
-  const found = entries.find(([key]) => key === String(head))
+  const found = entries.find(([k]) => k === String(head))
   if (found === undefined) return value
   if (rest.length === 0)
-    return found[1] === null
-      ? Object.fromEntries(entries.filter(([key]) => key !== found[0]))
-      : value
+    return found[1] === null ? Object.fromEntries(entries.filter(([k]) => k !== found[0])) : value
   const field = removeNullAt(found[1], rest)
   return field === found[1]
     ? value
-    : Object.fromEntries(entries.map(([key, entry]) => [key, key === found[0] ? field : entry]))
-}
-
-export const INVALID_ARGUMENTS_OUTCOME = "invalid_arguments"
-
-const invalidArgumentsResult = (
-  name: string,
-  issues: ReadonlyArray<StandardSchemaV1.Issue>
-): Required<ToolResult> => {
-  const detail = issues
-    .map((issue) => {
-      const path = (issue.path ?? [])
-        .map((segment) =>
-          String(typeof segment === "object" && segment !== null ? segment.key : segment)
-        )
-        .join(".")
-      return path.length > 0 ? `${path}: ${issue.message}` : issue.message
-    })
-    .join("; ")
-  return normalizeToolResult({
-    content:
-      `The ${name} tool was called with invalid arguments: ${detail || "the input does not match the schema"}. ` +
-      "Rewrite the input so it satisfies the schema and retry the tool call.",
-    preview: "Invalid tool arguments",
-    is_error: true,
-    retryable: false,
-    data: { outcome: INVALID_ARGUMENTS_OUTCOME }
-  })
-}
-
-const toMeta = <RunCtx, HostMeta extends object>(
-  definition: ToolDefinition<StandardSchemaV1, RunCtx, HostMeta>
-): ToolMeta => {
-  const metadata = definition.metadata
-  return {
-    name: definition.name,
-    ...(metadata.background === true ? { background: true } : {}),
-    ...(metadata.detached === true ? { detached: true } : {}),
-    ...(metadata.hosted === true ? { hosted: true } : {}),
-    changes_state: metadata.changes_state ?? false,
-    concurrency_group: metadata.concurrency_group ?? null,
-    ends_turn: metadata.ends_turn ?? false,
-    deferred: metadata.deferred ?? false,
-    ...(metadata.group === undefined ? {} : { group: metadata.group }),
-    ...(metadata.input_sources === undefined ? {} : { input_sources: metadata.input_sources }),
-    host: hostRecord(metadata)
-  }
-}
-
-const hostRecord = (metadata: object): Readonly<Record<string, unknown>> => ({ ...metadata })
-
-const outputToResult = (output: ToolResultOutput | string): Required<ToolResult> => {
-  const value = typeof output === "string" ? { result: output } : output
-  if (typeof value !== "object" || value === null || typeof value.result !== "string") {
-    throw new TypeError("tool execute must return a string or a { result } object")
-  }
-  return normalizeToolResult({
-    content: value.result,
-    preview: value.preview ?? value.result,
-    ...(value.data === undefined ? {} : { data: value.data }),
-    ...(value.host === undefined ? {} : { host: value.host }),
-    ...(value.model_content === undefined ? {} : { model_content: value.model_content })
-  })
+    : Object.fromEntries(entries.map(([k, v]) => [k, k === found[0] ? field : v]))
 }
 
 const pauseUntilApproved = async <RunCtx, HostMeta extends object>(
@@ -255,20 +178,14 @@ const pauseUntilApproved = async <RunCtx, HostMeta extends object>(
   execute: (ctx: ToolContext<RunCtx>) => Promise<Required<ToolResult>>
 ): Promise<Required<ToolResult>> => {
   const { definition, input, ctx } = call
-  const required =
-    definition.approvalRequirement === undefined
-      ? undefined
-      : await definition.approvalRequirement(input, ctx)
+  const required = await definition.approvalRequirement?.(input, ctx)
   if (
     ctx.approval !== undefined ||
     (required === undefined && call.decision !== TOOL_APPROVAL_DECISION.ask)
   )
     return execute(ctx)
-  const prompt =
-    required ??
-    (definition.approvalPrompt === undefined
-      ? { preview: definition.description }
-      : await definition.approvalPrompt(input, ctx))
+  const prompt = required ??
+    (await definition.approvalPrompt?.(input, ctx)) ?? { preview: definition.description }
   throw new PauseRequested(PAUSE_REASON.approval, prompt.preview, prompt)
 }
 
@@ -279,61 +196,31 @@ export const createTool = <
 >(
   definition: ToolDefinition<S, RunCtx, HostMeta>
 ): Tool<RunCtx, HostMeta> => {
-  if (typeof definition.name !== "string" || definition.name.length === 0) {
+  if (typeof definition.name !== "string" || definition.name.length === 0)
     throw new TypeError("createTool requires a non-empty name")
-  }
-  if (typeof definition.metadata !== "object" || definition.metadata === null) {
+  if (typeof definition.metadata !== "object" || definition.metadata === null)
     throw new TypeError(`createTool(${definition.name}) requires a metadata object`)
-  }
-  if (typeof definition.parameters?.["~standard"]?.validate !== "function") {
+  if (typeof definition.parameters?.["~standard"]?.validate !== "function")
     throw new TypeError(`createTool(${definition.name}) requires Standard Schema parameters`)
-  }
-  if (definition.metadata.background === true && !canRunInBackground(definition.metadata)) {
+  if (definition.metadata.background === true && !canRunInBackground(definition.metadata))
     throw new TypeError(
       `createTool(${definition.name}): hosted, turn-ending and detached tools cannot run in the background`
     )
-  }
   const erased = definition as unknown as ToolDefinition<StandardSchemaV1, RunCtx, HostMeta>
-  const execute = async (
-    args: Readonly<Record<string, unknown>>,
-    ctx: ToolContext<RunCtx>,
-    options: ToolExecuteOptions<RunCtx, HostMeta> = {}
-  ): Promise<Required<ToolResult>> => {
-    const sent = ctx.approval?.edited?.arguments ?? args
-    const validate = async (value: unknown) =>
-      await definition.parameters["~standard"].validate(value)
-    let validated = await validate(sent)
-    if (validated.issues !== undefined) {
-      const absent = withoutRefusedNulls(sent, validated.issues)
-      if (absent !== sent) {
-        const retried = await validate(absent)
-        if (retried.issues === undefined) validated = retried
-      }
-    }
-    if (validated.issues !== undefined) {
-      return invalidArgumentsResult(definition.name, validated.issues)
-    }
-    const input = validated.value
-    const gate = options.gate ?? pauseUntilApproved
-    options.phase?.(TOOL_PHASE.waiting)
-    return gate(
-      {
-        definition: erased,
-        input,
-        ctx,
-        decision:
-          options.decision ??
-          (definition.metadata.approval === TOOL_APPROVAL_POLICY.ask
-            ? TOOL_APPROVAL_DECISION.ask
-            : TOOL_APPROVAL_DECISION.approve)
-      },
-      async (callCtx) => {
-        const refusal = await options.beforeExecute?.()
-        if (refusal !== undefined) return normalizeToolResult(refusal)
-        options.phase?.(TOOL_PHASE.executing)
-        return outputToResult(await definition.execute(input, callCtx))
-      }
-    )
+  const meta: ToolMeta = {
+    name: definition.name,
+    ...(definition.metadata.background === true ? { background: true } : {}),
+    ...(definition.metadata.detached === true ? { detached: true } : {}),
+    ...(definition.metadata.hosted === true ? { hosted: true } : {}),
+    changes_state: definition.metadata.changes_state ?? false,
+    concurrency_group: definition.metadata.concurrency_group ?? null,
+    ends_turn: definition.metadata.ends_turn ?? false,
+    deferred: definition.metadata.deferred ?? false,
+    ...(definition.metadata.group === undefined ? {} : { group: definition.metadata.group }),
+    ...(definition.metadata.input_sources === undefined
+      ? {}
+      : { input_sources: definition.metadata.input_sources }),
+    host: { ...(definition.metadata as object) }
   }
   return Object.freeze({
     definition: erased,
@@ -347,18 +234,77 @@ export const createTool = <
           displayTitle === undefined
             ? parameters
             : withToolDisplayTitleParameter(parameters, definition.name, displayTitle),
-        meta: toMeta(erased)
+        meta
       }
     },
-    execute
+    execute: async (
+      args: Readonly<Record<string, unknown>>,
+      ctx: ToolContext<RunCtx>,
+      options: ToolExecuteOptions<RunCtx, HostMeta> = {}
+    ): Promise<Required<ToolResult>> => {
+      const sent = ctx.approval?.edited?.arguments ?? args
+      let validated = await definition.parameters["~standard"].validate(sent)
+      if (validated.issues !== undefined) {
+        const absent = validated.issues.reduce<unknown>((cur, issue) => {
+          const path = (issue.path ?? []).map((s) => (typeof s === "object" ? s.key : s))
+          return path.length === 0 ? cur : removeNullAt(cur, path)
+        }, sent)
+        if (absent !== sent) {
+          const retried = await definition.parameters["~standard"].validate(absent)
+          if (retried.issues === undefined) validated = retried
+        }
+      }
+      if (validated.issues !== undefined) {
+        const detail = validated.issues
+          .map((issue) => {
+            const path = (issue.path ?? [])
+              .map((s) => String(typeof s === "object" && s !== null ? s.key : s))
+              .join(".")
+            return path.length > 0 ? `${path}: ${issue.message}` : issue.message
+          })
+          .join("; ")
+        return normalizeToolResult({
+          content: `The ${definition.name} tool was called with invalid arguments: ${detail || "the input does not match the schema"}. Rewrite the input so it satisfies the schema and retry the tool call.`,
+          preview: "Invalid tool arguments",
+          is_error: true,
+          retryable: false,
+          data: { outcome: INVALID_ARGUMENTS_OUTCOME }
+        })
+      }
+      const input = validated.value
+      const gate = options.gate ?? pauseUntilApproved
+      options.phase?.("waiting")
+      return gate(
+        {
+          definition: erased,
+          input,
+          ctx,
+          decision:
+            options.decision ??
+            (definition.metadata.approval === TOOL_APPROVAL_POLICY.ask
+              ? TOOL_APPROVAL_DECISION.ask
+              : TOOL_APPROVAL_DECISION.approve)
+        },
+        async (callCtx) => {
+          const refusal = await options.beforeExecute?.()
+          if (refusal !== undefined) return normalizeToolResult(refusal)
+          options.phase?.("executing")
+          const raw = await definition.execute(input, callCtx)
+          const value = typeof raw === "string" ? { result: raw } : raw
+          if (typeof value !== "object" || value === null || typeof value.result !== "string")
+            throw new TypeError("tool execute must return a string or a { result } object")
+          return normalizeToolResult({
+            content: value.result,
+            preview: value.preview ?? value.result,
+            ...(value.data === undefined ? {} : { data: value.data }),
+            ...(value.host === undefined ? {} : { host: value.host }),
+            ...(value.model_content === undefined ? {} : { model_content: value.model_content })
+          })
+        }
+      )
+    }
   })
 }
-
-const defaultExecuteError = (error: unknown, request: ToolCallRequest): ToolExecutionError =>
-  new ToolExecutionError(errorMessage(error), {
-    diagnosticRef: `tool-call:${request.toolCallId}`,
-    retryable: null
-  })
 
 const neverAborted = new AbortController().signal
 
@@ -366,30 +312,27 @@ export const createToolset = <RunCtx, HostMeta extends object = Record<never, ne
   tools: ReadonlyArray<Tool<RunCtx, HostMeta>>,
   options: CreateToolsetOptions<RunCtx, HostMeta>
 ): ((run: RunCtx) => Toolset) => {
-  if (typeof options?.toJsonSchema !== "function") {
+  if (typeof options?.toJsonSchema !== "function")
     throw new TypeError("createToolset requires a toJsonSchema converter")
-  }
   const byName = new Map<string, Tool<RunCtx, HostMeta>>()
   for (const tool of tools) {
-    if (byName.has(tool.definition.name)) {
+    if (byName.has(tool.definition.name))
       throw new TypeError(`createToolset received duplicate tool name: ${tool.definition.name}`)
-    }
     byName.set(tool.definition.name, tool)
   }
   const scrub = options.scrub
   const scrubResult = async (result: Required<ToolResult>): Promise<Required<ToolResult>> => {
     if (scrub === undefined) return result
     const [content, preview] = await Promise.all([scrub(result.content), scrub(result.preview)])
-    const modelContent = await Promise.all(
-      result.model_content.map(async (block) => {
-        if (block.type === CONTENT_BLOCK_TYPE.text)
-          return { ...block, text: await scrub(block.text) }
-        if (block.type === CONTENT_BLOCK_TYPE.context && typeof block.content === "string")
-          return { ...block, content: await scrub(block.content) }
-        return block
+    const model_content = await Promise.all(
+      result.model_content.map(async (b) => {
+        if (b.type === CONTENT_BLOCK_TYPE.text) return { ...b, text: await scrub(b.text) }
+        if (b.type === CONTENT_BLOCK_TYPE.context && typeof b.content === "string")
+          return { ...b, content: await scrub(b.content) }
+        return b
       })
     )
-    return { ...result, content, preview, model_content: modelContent }
+    return { ...result, content, preview, model_content }
   }
   const scrubFailure = async (failure: ToolExecutionError): Promise<ToolExecutionError> => {
     if (scrub === undefined) return failure
@@ -403,43 +346,43 @@ export const createToolset = <RunCtx, HostMeta extends object = Record<never, ne
     })
   }
   const scope = options.scope === undefined ? null : new Set(options.scope)
-  const displayTitle = options.displayTitle
-  const allEntries = tools.map((tool) => tool.entry(options.toJsonSchema, displayTitle))
-  const entries =
-    scope === null ? allEntries : allEntries.filter((entry) => scope.has(entry.meta.name))
-  const metas = new Map(allEntries.map((entry) => [entry.meta.name, entry.meta]))
-  const entryNames = entries.map((entry) => entry.meta.name)
-  const onExecuteError = options.onExecuteError ?? defaultExecuteError
+  const allEntries = tools.map((t) => t.entry(options.toJsonSchema, options.displayTitle))
+  const entries = scope === null ? allEntries : allEntries.filter((e) => scope.has(e.meta.name))
+  const metas = new Map(allEntries.map((e) => [e.meta.name, e.meta]))
+  const entryNames = entries.map((e) => e.meta.name)
+  const onExecuteError =
+    options.onExecuteError ??
+    ((error: unknown, request: ToolCallRequest) =>
+      new ToolExecutionError(errorMessage(error), {
+        diagnosticRef: `tool-call:${request.toolCallId}`,
+        retryable: null
+      }))
   const approvals = options.approvals
 
   return (run: RunCtx): Toolset => {
     const loaded = new Set<string>()
+    const addLoaded = (names: ReadonlySet<string>): void => {
+      for (const name of names) if (byName.has(name)) loaded.add(name)
+    }
     return {
-      ...(displayTitle === undefined ? {} : { displayTitle }),
+      ...(options.displayTitle === undefined ? {} : { displayTitle: options.displayTitle }),
       entries:
         approvals === undefined
           ? () => entries
           : async () => {
               const decisions = await approvals(run, entryNames)
-              return entries.filter(
-                (entry) => decisions[entry.meta.name] !== TOOL_APPROVAL_DECISION.deny
-              )
+              return entries.filter((e) => decisions[e.meta.name] !== TOOL_APPROVAL_DECISION.deny)
             },
       metadata: (name) => metas.get(name),
       loadedNames: () => new Set(loaded),
-      load: (names) => {
-        for (const name of names) if (byName.has(name)) loaded.add(name)
-      },
-      seedLoadedNames: (names) => {
-        for (const name of names) if (byName.has(name)) loaded.add(name)
-      },
+      load: addLoaded,
+      seedLoadedNames: addLoaded,
       execute: async (request: ToolCallRequest): Promise<Required<ToolResult>> => {
         const tool = byName.get(request.name)
-        if (tool === undefined) {
+        if (tool === undefined)
           throw new ToolExecutionError(`Tool '${request.name}' does not exist in this toolset.`, {
             retryable: false
           })
-        }
         try {
           if (scope !== null && !scope.has(request.name)) {
             throw new ToolExecutionError(

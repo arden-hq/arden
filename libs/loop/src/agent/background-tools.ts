@@ -1,27 +1,37 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { after, type Timer } from "@arden-hq/std/timer"
-import { AgentInvariantError } from "../errors.js"
 import { raceAbort } from "../abort.js"
-import { launchReceipt } from "../tools/dispatch.js"
-import { parseToolCalls } from "../tools/tool-calls.js"
-import type { BackgroundedCall, CallSettlement, DispatchOutput } from "../tools/dispatch.js"
-import type { ChatMessage } from "../contracts/messages.js"
-import type {
-  HeldToolCall,
-  PendingToolCall,
-  ToolDisplayTitle,
-  ToolMeta,
-  ToolResult
-} from "../contracts/tools.js"
+import {
+  DELIVERY_MODE,
+  mayEndTurn,
+  type ChatMessage,
+  type DeliveryMode,
+  type HeldToolCall,
+  type PendingToolCall,
+  type ToolCall,
+  type ToolDisplayTitle,
+  type ToolMeta,
+  type ToolResult
+} from "../contracts/index.js"
+import { canRunInBackground } from "../contracts/helpers.js"
+import { AgentInvariantError } from "../errors.js"
 import { normalizeToolResult } from "../internal/validate.js"
-import type { HistoryBuffer } from "./history-journal.js"
-
-const JOB_STATE = { running: "running", settled: "settled", failed: "failed" } as const
+import {
+  launchReceipt,
+  parseToolCalls,
+  type BackgroundedCall,
+  type CallSettlement,
+  type DispatchOutput
+} from "../tools/dispatch.js"
+import type { HistoryBuffer } from "./history.js"
+import type { Run, StepView } from "./run.js"
+import { admitToolCalls, hookCall, loadDeferredCalls } from "./support.js"
 
 type JobState =
-  | { readonly kind: typeof JOB_STATE.running }
-  | { readonly kind: typeof JOB_STATE.settled; readonly outcome: CallSettlement }
-  | { readonly kind: typeof JOB_STATE.failed; readonly cause: unknown }
+  | { readonly kind: "running" }
+  | { readonly kind: "settled"; readonly outcome: CallSettlement }
+  | { readonly kind: "failed"; readonly cause: unknown }
+
 interface BackgroundJob {
   readonly settled: Promise<void>
   readonly graceUntil: number
@@ -43,6 +53,16 @@ const capacityRejection: ToolResult = {
   is_error: true,
   retryable: true
 }
+
+export const isBackgroundCall = (
+  call: PendingToolCall,
+  meta: ToolMeta | undefined,
+  mode: DeliveryMode
+): boolean =>
+  call.argumentError === undefined &&
+  meta?.background === true &&
+  canRunInBackground(meta) &&
+  (mode === DELIVERY_MODE.message || call.toolCall.async === true)
 
 export class BackgroundTools {
   private readonly jobs = new Map<string, BackgroundJob>()
@@ -74,7 +94,7 @@ export class BackgroundTools {
 
   running(): ReadonlyArray<HeldToolCall> {
     return [...this.jobs.values()].flatMap((job) =>
-      job.state.kind === JOB_STATE.running ? [job.held] : []
+      job.state.kind === "running" ? [job.held] : []
     )
   }
 
@@ -119,9 +139,13 @@ export class BackgroundTools {
   private async start(input: BackgroundLaunch): Promise<void> {
     if (input.calls.length === 0) return
     for (const call of input.calls) {
-      if (this.jobs.has(call.toolCall.id)) continue
       const id = call.toolCall.id
-      if (this.options.history.messages.some((message) => isLaunchReceipt(message, id))) {
+      if (this.jobs.has(id)) continue
+      if (
+        this.options.history.messages.some(
+          (message) => message.role === ROLE.tool && message.async_tool_launch?.call_id === id
+        )
+      ) {
         if (input.recovered === undefined)
           throw new AgentInvariantError(`Background tool call id was reused: ${id}`)
         continue
@@ -178,7 +202,21 @@ export class BackgroundTools {
       held: {
         toolCallId: id,
         result: settled.then(
-          (outcome) => outcomeResult(outcome, id),
+          (outcome) => {
+            const event = outcome.output.completions.find((item) => item.tool_id === id)
+            return event === undefined
+              ? undefined
+              : {
+                  content: event.result,
+                  preview: event.preview,
+                  is_error: event.is_error,
+                  retryable: event.retryable,
+                  data: event.data,
+                  message_extras: event.message_extras,
+                  host: event.host,
+                  model_content: event.model_content
+                }
+          },
           () => undefined
         ),
         stop
@@ -186,10 +224,7 @@ export class BackgroundTools {
       state: { kind: "running" },
       settled: settled.then(
         (outcome) => {
-          job.state = {
-            kind: "settled",
-            outcome
-          }
+          job.state = { kind: "settled", outcome }
         },
         (cause: unknown) => {
           job.state = { kind: "failed", cause }
@@ -210,7 +245,7 @@ export class BackgroundTools {
     if (
       options.wait === true &&
       this.jobs.size > 0 &&
-      ![...this.jobs.values()].some((job) => job.state.kind !== JOB_STATE.running)
+      ![...this.jobs.values()].some((job) => job.state.kind !== "running")
     ) {
       const completion = Promise.race([
         ...[...this.jobs.values()].map((job) => job.settled),
@@ -222,8 +257,8 @@ export class BackgroundTools {
     const completions: DispatchOutput["completions"][number][] = []
     const paused: DispatchOutput["paused"][number][] = []
     for (const [id, job] of this.jobs) {
-      if (job.state.kind === JOB_STATE.failed) throw job.state.cause
-      if (job.state.kind === JOB_STATE.running) continue
+      if (job.state.kind === "failed") throw job.state.cause
+      if (job.state.kind === "running") continue
       changed = true
       this.options.history.append(...job.state.outcome.messages)
       completions.push(...job.state.outcome.output.completions)
@@ -238,7 +273,7 @@ export class BackgroundTools {
   private async awaitGrace(): Promise<void> {
     const now = this.options.clock()
     const fresh = [...this.jobs.values()].filter(
-      (job) => job.state.kind === JOB_STATE.running && job.graceUntil > now
+      (job) => job.state.kind === "running" && job.graceUntil > now
     )
     if (fresh.length === 0) return
     const closesInMs = Math.max(...fresh.map((job) => job.graceUntil)) - now
@@ -258,24 +293,6 @@ export class BackgroundTools {
     }
   }
 }
-
-const outcomeResult = (outcome: CallSettlement, id: string): ToolResult | undefined => {
-  const event = outcome.output.completions.find((completion) => completion.tool_id === id)
-  if (event === undefined) return undefined
-  return {
-    content: event.result,
-    preview: event.preview,
-    is_error: event.is_error,
-    retryable: event.retryable,
-    data: event.data,
-    message_extras: event.message_extras,
-    host: event.host,
-    model_content: event.model_content
-  }
-}
-
-const isLaunchReceipt = (message: ChatMessage, id: string): boolean =>
-  message.role === ROLE.tool && message.async_tool_launch?.call_id === id
 
 export const pendingBackgroundCalls = (
   messages: ReadonlyArray<ChatMessage>,
@@ -298,4 +315,93 @@ export const pendingBackgroundCalls = (
     ),
     options.displayTitle
   )
+}
+
+export interface StreamedToolResults {
+  readonly ids: ReadonlySet<string>
+  readonly output: DispatchOutput
+}
+
+type StreamedSettlement =
+  | {
+      readonly kind: "completed"
+      readonly output: DispatchOutput
+      readonly messages: ReadonlyArray<ChatMessage>
+    }
+  | { readonly kind: "failed"; readonly cause: unknown }
+
+export class StreamingTools {
+  private readonly ids = new Set<string>()
+  private readonly pending: Array<Promise<StreamedSettlement>> = []
+
+  constructor(
+    private readonly options: {
+      readonly run: Run
+      readonly view: StepView
+      readonly reserveToolCall: () => boolean
+      readonly execute: (
+        call: PendingToolCall,
+        messages: ReadonlyArray<ChatMessage>,
+        appendMessages: (...messages: ReadonlyArray<ChatMessage>) => void
+      ) => Promise<DispatchOutput>
+    }
+  ) {}
+
+  async start(raw: ToolCall, checkpoint: () => Promise<void>): Promise<void> {
+    const { run, view } = this.options
+    const meta = view.metas.get(raw.function.name)
+    if (mayEndTurn(meta) || this.ids.has(raw.id)) return
+    const { calls, deferredNames } = admitToolCalls({
+      rawCalls: [raw],
+      view,
+      displayTitle: run.wiring.toolset.displayTitle
+    })
+    const call = calls[0]
+    if (call === undefined || !this.options.reserveToolCall()) return
+    await loadDeferredCalls({
+      calls,
+      deferredNames,
+      load: (names) => run.wiring.toolset.load(names)
+    })
+    await checkpoint()
+    this.ids.add(raw.id)
+    if (isBackgroundCall(call, meta, view.asyncMode)) {
+      const output = await run.background.launch({ calls: [call], metas: view.metas })
+      if (output.completions.length > 0 || output.paused.length > 0)
+        this.pending.push(Promise.resolve({ kind: "completed", output, messages: [] }))
+      return
+    }
+    const snapshot = run.messages
+    const produced: ChatMessage[] = []
+    this.pending.push(
+      this.options
+        .execute(call, snapshot, (...items) => {
+          produced.push(...items)
+        })
+        .then(
+          (output): StreamedSettlement => ({ kind: "completed", output, messages: produced }),
+          (cause: unknown): StreamedSettlement => ({ kind: "failed", cause })
+        )
+    )
+  }
+
+  async settle(): Promise<StreamedToolResults> {
+    const completions: Array<DispatchOutput["completions"][number]> = []
+    const paused: Array<DispatchOutput["paused"][number]> = []
+    for (const pending of this.pending) {
+      const settled = await pending
+      if (settled.kind === "failed") throw settled.cause
+      this.options.run.history.append(...settled.messages)
+      completions.push(...settled.output.completions)
+      paused.push(...settled.output.paused)
+    }
+    if (this.pending.length > 0) {
+      await this.options.run.history.checkpoint((messages, change) =>
+        hookCall("onCheckpoint", () =>
+          this.options.run.wiring.hooks.onCheckpoint?.(messages, change)
+        )
+      )
+    }
+    return { ids: this.ids, output: { completions, paused } }
+  }
 }

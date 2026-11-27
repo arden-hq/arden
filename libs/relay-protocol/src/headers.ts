@@ -41,16 +41,52 @@ export const HEADER_TAG = {
 } as const
 export type HeaderTag = (typeof HEADER_TAG)[keyof typeof HEADER_TAG]
 
-const devPattern = /^[A-Za-z0-9_-]{22}$/
-const idPattern = /^[A-Za-z0-9_-]{1,64}$/
-const key32Pattern = /^[A-Za-z0-9_-]{43}$/
-const sig64Pattern = /^[A-Za-z0-9_-]{86}$/
-const apnsTokenPattern = /^[0-9a-fA-F]{64,200}$/
-const topicPattern = /^[A-Za-z0-9.-]{1,128}$/
-const categoryPattern = /^[A-Za-z0-9._-]{1,64}$/
+export const APNS_ENVIRONMENT = { sandbox: "sandbox", production: "production" } as const
+export type ApnsEnvironment = (typeof APNS_ENVIRONMENT)[keyof typeof APNS_ENVIRONMENT]
+export const PUSH_PRIORITY = { high: "high", normal: "normal" } as const
+export type PushPriority = (typeof PUSH_PRIORITY)[keyof typeof PUSH_PRIORITY]
+export const UNDELIVERABLE_REASON = {
+  offline: "offline",
+  unknown_peer: "unknown_peer",
+  queue_full: "queue_full"
+} as const
+export type UndeliverableReason = (typeof UNDELIVERABLE_REASON)[keyof typeof UNDELIVERABLE_REASON]
+export const PUSH_STATUS = {
+  accepted: "accepted",
+  rejected: "rejected",
+  unavailable: "unavailable"
+} as const
+export type PushStatus = (typeof PUSH_STATUS)[keyof typeof PUSH_STATUS]
+// https://developer.apple.com/documentation/usernotifications/handling-notification-responses-from-apns
+export const APNS_REASON = {
+  BadDeviceToken: "BadDeviceToken",
+  ExpiredProviderToken: "ExpiredProviderToken",
+  Unregistered: "Unregistered"
+} as const
+export type ApnsReason = (typeof APNS_REASON)[keyof typeof APNS_REASON]
+export const RELAY_ERROR_CODE = {
+  bad_frame: "bad_frame",
+  auth_failed: "auth_failed",
+  unknown_device: "unknown_device",
+  forbidden: "forbidden",
+  bad_signature: "bad_signature",
+  mac_offline: "mac_offline",
+  limit: "limit"
+} as const
+export type RelayErrorCode = (typeof RELAY_ERROR_CODE)[keyof typeof RELAY_ERROR_CODE]
+// https://developer.apple.com/documentation/usernotifications/generating-a-remote-notification
+export const MAX_PUSH_PAYLOAD_BYTES = 4096
 
-export const isDeviceId = (value: unknown): value is string =>
-  typeof value === "string" && devPattern.test(value)
+export const CloseCode = {
+  Protocol: 4000,
+  AuthFailed: 4001,
+  Revoked: 4003,
+  Replaced: 4004,
+  Denied: 4005,
+  Left: 4006,
+  Timeout: 4008,
+  TooBig: 1009
+} as const
 
 export interface AuthHeader {
   readonly t: typeof HEADER_TAG.auth
@@ -105,10 +141,6 @@ export interface PairOfferHeader {
   readonly token_hash: string
   readonly expires: number
 }
-export const APNS_ENVIRONMENT = { sandbox: "sandbox", production: "production" } as const
-export type ApnsEnvironment = (typeof APNS_ENVIRONMENT)[keyof typeof APNS_ENVIRONMENT]
-export const PUSH_PRIORITY = { high: "high", normal: "normal" } as const
-export type PushPriority = (typeof PUSH_PRIORITY)[keyof typeof PUSH_PRIORITY]
 export interface PushHeader {
   readonly t: typeof HEADER_TAG.push
   readonly id: string
@@ -120,9 +152,6 @@ export interface PushHeader {
   readonly category?: string
   readonly priority: PushPriority
 }
-
-// https://developer.apple.com/documentation/usernotifications/generating-a-remote-notification
-export const MAX_PUSH_PAYLOAD_BYTES = 4096
 
 export type ClientHeader =
   | AuthHeader
@@ -171,12 +200,6 @@ export interface StoredHeader {
   readonly t: typeof HEADER_TAG.stored
   readonly id: string
 }
-export const UNDELIVERABLE_REASON = {
-  offline: "offline",
-  unknown_peer: "unknown_peer",
-  queue_full: "queue_full"
-} as const
-export type UndeliverableReason = (typeof UNDELIVERABLE_REASON)[keyof typeof UNDELIVERABLE_REASON]
 export interface UndeliverableHeader {
   readonly t: typeof HEADER_TAG.undeliverable
   readonly id: string
@@ -219,12 +242,6 @@ export interface DeviceLeftHeader {
   readonly dev: string
   readonly sig: string
 }
-export const PUSH_STATUS = {
-  accepted: "accepted",
-  rejected: "rejected",
-  unavailable: "unavailable"
-} as const
-export type PushStatus = (typeof PUSH_STATUS)[keyof typeof PUSH_STATUS]
 export type PushOutcome =
   | { readonly status: typeof PUSH_STATUS.accepted }
   | {
@@ -235,25 +252,6 @@ export type PushedHeader = {
   readonly t: typeof HEADER_TAG.pushed
   readonly id: string
 } & PushOutcome
-
-// https://developer.apple.com/documentation/usernotifications/handling-notification-responses-from-apns
-export const APNS_REASON = {
-  BadDeviceToken: "BadDeviceToken",
-  ExpiredProviderToken: "ExpiredProviderToken",
-  Unregistered: "Unregistered"
-} as const
-export type ApnsReason = (typeof APNS_REASON)[keyof typeof APNS_REASON]
-
-export const RELAY_ERROR_CODE = {
-  bad_frame: "bad_frame",
-  auth_failed: "auth_failed",
-  unknown_device: "unknown_device",
-  forbidden: "forbidden",
-  bad_signature: "bad_signature",
-  mac_offline: "mac_offline",
-  limit: "limit"
-} as const
-export type RelayErrorCode = (typeof RELAY_ERROR_CODE)[keyof typeof RELAY_ERROR_CODE]
 export interface ErrorHeader {
   readonly t: typeof HEADER_TAG.error
   readonly code: RelayErrorCode
@@ -279,222 +277,149 @@ export type RelayHeader =
   | PushedHeader
   | ErrorHeader
 
-export const CloseCode = {
-  Protocol: 4000,
-  AuthFailed: 4001,
-  Revoked: 4003,
-  Replaced: 4004,
-  Denied: 4005,
-  Left: 4006,
-  Timeout: 4008,
-  TooBig: 1009
-} as const
+const devPattern = /^[A-Za-z0-9_-]{22}$/
+export const isDeviceId = (value: unknown): value is string =>
+  typeof value === "string" && devPattern.test(value)
+
+type Field = { readonly parse: (value: unknown) => unknown; readonly optional?: true }
+const req = (parse: (value: unknown) => unknown): Field => ({ parse })
+const opt = (field: Field): Field => ({ parse: field.parse, optional: true })
+const str = req((v) => (typeof v === "string" ? v : undefined))
+const match = (re: RegExp) => req((v) => (typeof v === "string" && re.test(v) ? v : undefined))
+const num = req((v) => (typeof v === "number" && Number.isFinite(v) ? v : undefined))
+const bool = req((v) => (typeof v === "boolean" ? v : undefined))
+const oneOf = (table: Readonly<Record<string, string>>) => {
+  const allowed: ReadonlySet<unknown> = new Set(Object.values(table))
+  return req((v) => (allowed.has(v) ? v : undefined))
+}
+const dev = match(devPattern)
+const id = match(/^[A-Za-z0-9_-]{1,64}$/)
+const key = match(/^[A-Za-z0-9_-]{43}$/)
+const sig = match(/^[A-Za-z0-9_-]{86}$/)
+const name = req((v) => (typeof v === "string" && v.length >= 1 && v.length <= 64 ? v : undefined))
+
+function parseShape(
+  record: Record<string, unknown>,
+  shape: Record<string, Field>
+): Record<string, unknown> | undefined {
+  const out: Record<string, unknown> = {}
+  for (const [field, spec] of Object.entries(shape)) {
+    const raw = record[field]
+    if (raw === undefined) {
+      if (spec.optional) continue
+      return undefined
+    }
+    const parsed = spec.parse(raw)
+    if (parsed === undefined) return undefined
+    out[field] = parsed
+  }
+  return out
+}
+
+const PEER_SHAPE: Record<string, Field> = {
+  dev,
+  role: oneOf(ROLE),
+  name: str,
+  online: bool,
+  state: oneOf(PRESENCE_STATE),
+  last_seen: num
+}
+
+const peerList = req((v) => {
+  if (!Array.isArray(v)) return undefined
+  const out: Record<string, unknown>[] = []
+  for (const item of v) {
+    const parsed = isRecord(item) ? parseShape(item, PEER_SHAPE) : undefined
+    if (parsed === undefined) return undefined
+    out.push(parsed)
+  }
+  return out
+})
+
+const CLIENT_SHAPES: Record<string, Record<string, Field>> = {
+  auth: {
+    mac: dev,
+    dev,
+    role: oneOf(ROLE),
+    sig,
+    ed_pub: opt(key),
+    x_pub: opt(key),
+    name: opt(name),
+    pair_token: opt(key)
+  },
+  msg: { to: dev, id },
+  queued: { id },
+  qack: { id },
+  presence: { state: oneOf(AWAKE_STATE) },
+  add_device: { dev, ed_pub: key, name, sig_mac: sig },
+  remove_device: { dev, sig_mac: sig },
+  leave: { sig },
+  pair_offer: { token_hash: key, expires: num },
+  pair_deny: { dev },
+  push: {
+    id,
+    dev,
+    token: match(/^[0-9a-fA-F]{64,200}$/),
+    env: oneOf(APNS_ENVIRONMENT),
+    topic: match(/^[A-Za-z0-9.-]{1,128}$/),
+    collapse_id: id,
+    category: opt(match(/^[A-Za-z0-9._-]{1,64}$/)),
+    priority: oneOf(PUSH_PRIORITY)
+  }
+}
+
+const RELAY_SHAPES: Record<string, Record<string, Field>> = {
+  challenge: { nonce: key, now: num },
+  ready: { peers: peerList },
+  pair_pending: {},
+  msg: { from: dev, id },
+  queued: { id, from: dev },
+  stored: { id },
+  undeliverable: { id, reason: oneOf(UNDELIVERABLE_REASON) },
+  presence: { dev, state: oneOf(PRESENCE_STATE), last_seen: num },
+  pair_request: { dev, ed_pub: key, x_pub: key, name },
+  pair_gone: { dev },
+  pair_offered: { token_hash: key },
+  device_added: { dev },
+  device_removed: { dev },
+  left: {},
+  device_left: { dev, sig },
+  error: { code: oneOf(RELAY_ERROR_CODE), message: str }
+}
+
+function parseTagged<T>(
+  shapes: Record<string, Record<string, Field>>,
+  header: unknown
+): T | undefined {
+  if (!isRecord(header) || typeof header["t"] !== "string") return undefined
+  const tag = header["t"]
+  const shape = Object.hasOwn(shapes, tag) ? shapes[tag] : undefined
+  if (shape === undefined) return undefined
+  const body = parseShape(header, shape)
+  if (body === undefined) return undefined
+  const out: Record<string, unknown> = { t: tag, ...body }
+  return out as T
+}
 
 export const parseClientHeader = (header: unknown): ClientHeader | undefined =>
-  readRecord(header, (r): ClientHeader | undefined => {
-    switch (r.tag) {
-      case HEADER_TAG.auth: {
-        const ed_pub = r.optional("ed_pub", r.key)
-        const x_pub = r.optional("x_pub", r.key)
-        const name = r.optional("name", r.name)
-        const pair_token = r.optional("pair_token", r.key)
-        return {
-          t: HEADER_TAG.auth,
-          mac: r.dev("mac"),
-          dev: r.dev("dev"),
-          role: r.oneOf("role", ROLE),
-          sig: r.sig("sig"),
-          ...(ed_pub === undefined ? {} : { ed_pub }),
-          ...(x_pub === undefined ? {} : { x_pub }),
-          ...(name === undefined ? {} : { name }),
-          ...(pair_token === undefined ? {} : { pair_token })
-        }
+  parseTagged<ClientHeader>(CLIENT_SHAPES, header)
+
+export const parseRelayHeader = (header: unknown): RelayHeader | undefined => {
+  if (isRecord(header) && header["t"] === HEADER_TAG.pushed) {
+    const base = parseShape(header, { id, status: oneOf(PUSH_STATUS) })
+    if (base === undefined) return undefined
+    if (base["status"] === PUSH_STATUS.accepted) {
+      const out: Record<string, unknown> = {
+        t: HEADER_TAG.pushed,
+        id: base["id"],
+        status: PUSH_STATUS.accepted
       }
-      case HEADER_TAG.msg:
-        return { t: HEADER_TAG.msg, to: r.dev("to"), id: r.id("id") }
-      case HEADER_TAG.queued:
-        return { t: HEADER_TAG.queued, id: r.id("id") }
-      case HEADER_TAG.qack:
-        return { t: HEADER_TAG.qack, id: r.id("id") }
-      case HEADER_TAG.presence:
-        return { t: HEADER_TAG.presence, state: r.oneOf("state", AWAKE_STATE) }
-      case HEADER_TAG.add_device:
-        return {
-          t: HEADER_TAG.add_device,
-          dev: r.dev("dev"),
-          ed_pub: r.key("ed_pub"),
-          name: r.name("name"),
-          sig_mac: r.sig("sig_mac")
-        }
-      case HEADER_TAG.remove_device:
-        return { t: HEADER_TAG.remove_device, dev: r.dev("dev"), sig_mac: r.sig("sig_mac") }
-      case HEADER_TAG.leave:
-        return { t: HEADER_TAG.leave, sig: r.sig("sig") }
-      case HEADER_TAG.pair_offer:
-        return {
-          t: HEADER_TAG.pair_offer,
-          token_hash: r.key("token_hash"),
-          expires: r.number("expires")
-        }
-      case HEADER_TAG.pair_deny:
-        return { t: HEADER_TAG.pair_deny, dev: r.dev("dev") }
-      case HEADER_TAG.push: {
-        const category = r.optional("category", r.matching(categoryPattern))
-        return {
-          t: HEADER_TAG.push,
-          id: r.id("id"),
-          dev: r.dev("dev"),
-          token: r.matching(apnsTokenPattern)("token"),
-          env: r.oneOf("env", APNS_ENVIRONMENT),
-          topic: r.matching(topicPattern)("topic"),
-          collapse_id: r.id("collapse_id"),
-          priority: r.oneOf("priority", PUSH_PRIORITY),
-          ...(category === undefined ? {} : { category })
-        }
-      }
-      default:
-        return undefined
+      return out as PushedHeader
     }
-  })
-
-export const parseRelayHeader = (header: unknown): RelayHeader | undefined =>
-  readRecord(header, (r): RelayHeader | undefined => {
-    switch (r.tag) {
-      case HEADER_TAG.challenge:
-        return { t: HEADER_TAG.challenge, nonce: r.key("nonce"), now: r.number("now") }
-      case HEADER_TAG.ready:
-        return { t: HEADER_TAG.ready, peers: r.list("peers", readPeer) }
-      case HEADER_TAG.pair_pending:
-        return { t: HEADER_TAG.pair_pending }
-      case HEADER_TAG.msg:
-        return { t: HEADER_TAG.msg, from: r.dev("from"), id: r.id("id") }
-      case HEADER_TAG.queued:
-        return { t: HEADER_TAG.queued, id: r.id("id"), from: r.dev("from") }
-      case HEADER_TAG.stored:
-        return { t: HEADER_TAG.stored, id: r.id("id") }
-      case HEADER_TAG.undeliverable:
-        return {
-          t: HEADER_TAG.undeliverable,
-          id: r.id("id"),
-          reason: r.oneOf("reason", UNDELIVERABLE_REASON)
-        }
-      case HEADER_TAG.presence:
-        return {
-          t: HEADER_TAG.presence,
-          dev: r.dev("dev"),
-          state: r.oneOf("state", PRESENCE_STATE),
-          last_seen: r.number("last_seen")
-        }
-      case HEADER_TAG.pair_request:
-        return {
-          t: HEADER_TAG.pair_request,
-          dev: r.dev("dev"),
-          ed_pub: r.key("ed_pub"),
-          x_pub: r.key("x_pub"),
-          name: r.name("name")
-        }
-      case HEADER_TAG.pair_gone:
-        return { t: HEADER_TAG.pair_gone, dev: r.dev("dev") }
-      case HEADER_TAG.pair_offered:
-        return { t: HEADER_TAG.pair_offered, token_hash: r.key("token_hash") }
-      case HEADER_TAG.device_added:
-        return { t: HEADER_TAG.device_added, dev: r.dev("dev") }
-      case HEADER_TAG.device_removed:
-        return { t: HEADER_TAG.device_removed, dev: r.dev("dev") }
-      case HEADER_TAG.left:
-        return { t: HEADER_TAG.left }
-      case HEADER_TAG.device_left:
-        return { t: HEADER_TAG.device_left, dev: r.dev("dev"), sig: r.sig("sig") }
-      case HEADER_TAG.pushed: {
-        const id = r.id("id")
-        const status = r.oneOf("status", PUSH_STATUS)
-        return status === PUSH_STATUS.accepted
-          ? { t: HEADER_TAG.pushed, id, status }
-          : { t: HEADER_TAG.pushed, id, status, reason: r.string("reason") }
-      }
-      case HEADER_TAG.error:
-        return {
-          t: HEADER_TAG.error,
-          code: r.oneOf("code", RELAY_ERROR_CODE),
-          message: r.string("message")
-        }
-      default:
-        return undefined
-    }
-  })
-
-const readPeer = (item: Record<string, unknown>): Peer => {
-  const r = reader(item)
-  return {
-    dev: r.dev("dev"),
-    role: r.oneOf("role", ROLE),
-    name: r.string("name"),
-    online: r.boolean("online"),
-    state: r.oneOf("state", PRESENCE_STATE),
-    last_seen: r.number("last_seen")
+    const reason = str.parse(header["reason"])
+    if (reason === undefined) return undefined
+    const out: Record<string, unknown> = { t: HEADER_TAG.pushed, ...base, reason }
+    return out as PushedHeader
   }
-}
-
-const invalid = Symbol("invalid header field")
-
-const readRecord = <T>(
-  value: unknown,
-  read: (r: ReturnType<typeof reader>) => T
-): T | undefined => {
-  if (!isRecord(value)) return undefined
-  try {
-    return read(reader(value))
-  } catch (error) {
-    if (error === invalid) return undefined
-    throw error
-  }
-}
-
-const fail = (): never => {
-  throw invalid
-}
-
-const reader = (record: Record<string, unknown>) => {
-  const string = (field: string): string => {
-    const value = record[field]
-    return typeof value === "string" ? value : fail()
-  }
-  const matching =
-    (pattern: RegExp) =>
-    (field: string): string => {
-      const value = string(field)
-      return pattern.test(value) ? value : fail()
-    }
-  return {
-    tag: record["t"],
-    string,
-    matching,
-    name: (field: string): string => {
-      const value = string(field)
-      return value.length >= 1 && value.length <= 64 ? value : fail()
-    },
-    number: (field: string): number => {
-      const value = record[field]
-      return typeof value === "number" && Number.isFinite(value) ? value : fail()
-    },
-    boolean: (field: string): boolean => {
-      const value = record[field]
-      return typeof value === "boolean" ? value : fail()
-    },
-    oneOf: <V extends string>(field: string, table: Readonly<Record<string, V>>): V => {
-      const value = record[field]
-      return Object.values(table).find((candidate) => candidate === value) ?? fail()
-    },
-    list: <T>(field: string, read: (item: Record<string, unknown>) => T): T[] => {
-      const value = record[field]
-      if (!Array.isArray(value)) return fail()
-      return value.map((item: unknown): T => (isRecord(item) ? read(item) : fail()))
-    },
-    dev: matching(devPattern),
-    id: matching(idPattern),
-    key: matching(key32Pattern),
-    sig: matching(sig64Pattern),
-    optional: <T>(field: string, read: (field: string) => T): T | undefined =>
-      record[field] === undefined ? undefined : read(field)
-  }
+  return parseTagged<RelayHeader>(RELAY_SHAPES, header)
 }

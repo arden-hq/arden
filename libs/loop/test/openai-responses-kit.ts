@@ -1,7 +1,7 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 
-import { renderInteraction } from "../src/agent/interactions.js"
-import type { ModelProviderRequest } from "../src/contracts/provider.js"
+import { renderInteraction } from "../src/agent/history.js"
+import type { ModelProviderRequest } from "../src/contracts/index.js"
 
 const encoder = new TextEncoder()
 

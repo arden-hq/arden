@@ -4,9 +4,8 @@ import { ardenCliDir } from "@arden-hq/std/paths"
 import { spawn } from "node:child_process"
 
 import type { CliDependencies } from "./command.js"
-import { LOGIN_ACTION, type LoginAction } from "./cli-words.js"
 
-export type { LoginAction }
+export type LoginAction = "sign_in" | "status" | "sign_out"
 
 export const loginCommand = async (
   action: LoginAction,
@@ -15,18 +14,18 @@ export const loginCommand = async (
   const store = chatGptLoginFile(ardenCliDir(dependencies.homeDirectory))
   try {
     switch (action) {
-      case LOGIN_ACTION.status: {
+      case "status": {
         const tokens = await store.read()
         dependencies.writeStdout(
           tokens === undefined ? "Not signed in. Run `arden login`.\n" : "Signed in with ChatGPT.\n"
         )
         return tokens === undefined ? 1 : 0
       }
-      case LOGIN_ACTION.signOut:
+      case "sign_out":
         await store.remove()
         dependencies.writeStdout("Signed out.\n")
         return 0
-      case LOGIN_ACTION.signIn:
+      case "sign_in":
         return await signIn(store, dependencies)
     }
   } catch (cause) {

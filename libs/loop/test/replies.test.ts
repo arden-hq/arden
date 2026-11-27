@@ -1,7 +1,7 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { expect, it } from "vitest"
 import type { ChatMessage, ReplyContext } from "../src/index.js"
-import { projectReplies } from "../src/agent/replies.js"
+import { projectReplies } from "../src/agent/history.js"
 
 const earlier: ReplyContext = { messageId: "a1", role: ROLE.assistant, content: "Earlier answer" }
 const later: ReplyContext = { messageId: "a2", role: ROLE.assistant, content: "Later answer" }

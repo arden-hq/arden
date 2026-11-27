@@ -1,6 +1,6 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { expect, it } from "vitest"
-import { makeHistoryBuffer } from "../src/agent/history-journal.js"
+import { makeHistoryBuffer } from "../src/agent/history.js"
 
 it("checkpoints appended history, invalidates the cursor on replacement, and retries a failed write", async () => {
   const history = makeHistoryBuffer([{ message_id: "first", role: ROLE.user, content: "Start" }])

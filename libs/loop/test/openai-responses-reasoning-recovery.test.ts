@@ -1,12 +1,7 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { describe, expect, it } from "vitest"
-import type {
-  AssistantMessage,
-  ChatMessage,
-  JsonObject,
-  Metadata
-} from "../src/contracts/messages.js"
-import type { ModelProviderRequest } from "../src/contracts/provider.js"
+import type { AssistantMessage, ChatMessage, JsonObject, Metadata } from "../src/contracts/index.js"
+import type { ModelProviderRequest } from "../src/contracts/index.js"
 import { EventQueue } from "../src/internal/stream.js"
 import {
   makeOpenAiResponsesProvider,

@@ -1,20 +1,22 @@
-import { parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
-import { WEB_PROTOCOL } from "@arden-hq/std/url"
-import { APP_KIND, FOUND_SERVER, type StdinKind } from "./cli-words.js"
-import type { PendingChatGptLogin } from "@arden-hq/headless/chatgpt-login"
 import {
   createHeadlessClient,
-  type HeadlessHttpError,
   type ConfiguredServer,
   type ConfiguredServerConnection,
-  type HeadlessClient
+  type HeadlessClient,
+  type HeadlessHttpError
 } from "@arden-hq/headless"
+import type { PendingChatGptLogin } from "@arden-hq/headless/chatgpt-login"
+import { parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
 import { CLI_ACCESS_FILE, daemonDecoders, LOCAL_CAPABILITY_HEADER } from "@arden-hq/protocol/daemon"
 import { ARDEN_DIR_VARIABLE, ardenCliDir, resolveArdenDir } from "@arden-hq/std/paths"
 import { sleep } from "@arden-hq/std/sleep"
+import { WEB_PROTOCOL } from "@arden-hq/std/url"
 import { join } from "node:path"
-
 import type { AppLauncher } from "./app-launch.js"
+
+export type StdinKind = "terminal" | "pipe" | "file" | "other"
+export type CliOutputFormat = "text" | "json" | "jsonl"
+export type ApprovalHandling = "wait" | "decline" | "ask_then_decline"
 
 export type CliClient = Pick<
   HeadlessClient,
@@ -35,17 +37,11 @@ export type CliClient = Pick<
   | "waitForRun"
 >
 
-interface StartServerInput {
+export type StartServer = (input: {
   readonly config: string
   readonly logFile: string | undefined
   readonly env: Readonly<Record<string, string | undefined>>
-}
-
-export type StartServer = (
-  input: StartServerInput
-) => Promise<Pick<ConfiguredServer, "connection" | "stop">>
-
-export type { StdinKind } from "./cli-words.js"
+}) => Promise<Pick<ConfiguredServer, "connection" | "stop">>
 
 export type ServerConnection = ConfiguredServerConnection
 
@@ -71,21 +67,32 @@ export interface CliDependencies {
 export class UsageError extends Error {
   override readonly name = "UsageError"
 }
-
 export class NoModelError extends Error {
   override readonly name = "NoModelError"
 }
-
 export class OlderServerError extends Error {
   override readonly name = "OlderServerError"
   constructor() {
     super("This Arden is older than the CLI. Update Arden, or add --mode ask.")
   }
 }
+export class ServerUnavailableError extends Error {
+  override readonly name = "ServerUnavailableError"
+}
+export class ProviderUnavailableError extends Error {
+  override readonly name = "ProviderUnavailableError"
+}
 
 export const plainHttpMessage = (cause: HeadlessHttpError): string => {
-  const detail = detailOf(cause.detail)
-  if (detail !== undefined) return detail
+  const body = parseJsonTextOrUndefined(cause.detail)
+  if (
+    typeof body === "object" &&
+    body !== null &&
+    "detail" in body &&
+    typeof body.detail === "string" &&
+    body.detail.length > 0
+  )
+    return body.detail
   if (cause.status === 401 || cause.status === 403)
     return "Arden does not let the command line do this."
   if (cause.status === 404) return "Arden has no such chat, Run or question."
@@ -93,20 +100,6 @@ export const plainHttpMessage = (cause: HeadlessHttpError): string => {
     return "Arden cannot do this right now; the chat is busy or already moved on."
   if (cause.status >= 500) return "Arden hit an error. Try again, or look at its log."
   return "Arden could not do this."
-}
-
-const detailOf = (text: string): string | undefined => {
-  const body = parseJsonTextOrUndefined(text)
-  if (typeof body !== "object" || body === null || !("detail" in body)) return undefined
-  return typeof body.detail === "string" && body.detail.length > 0 ? body.detail : undefined
-}
-
-export class ServerUnavailableError extends Error {
-  override readonly name = "ServerUnavailableError"
-}
-
-export class ProviderUnavailableError extends Error {
-  override readonly name = "ProviderUnavailableError"
 }
 
 export const createCliClient = (
@@ -123,21 +116,18 @@ export const valueAfter = (
   inline: string | undefined
 ): { readonly value: string; readonly nextIndex: number } => {
   const value = inline ?? args[index + 1]
-  if (value === undefined || value.startsWith("--")) {
+  if (value === undefined || value.startsWith("--"))
     throw new UsageError(`${name} requires a value`)
-  }
   return { value, nextIndex: inline === undefined ? index + 1 : index }
 }
 
 export const timeoutMilliseconds = (value: string): number => {
   const seconds = Number(value)
-  if (!Number.isFinite(seconds) || seconds <= 0) {
+  if (!Number.isFinite(seconds) || seconds <= 0)
     throw new UsageError("--timeout must be a positive number of seconds")
-  }
   const milliseconds = Math.ceil(seconds * 1_000)
-  if (!Number.isSafeInteger(milliseconds) || milliseconds > 2_147_483_647) {
+  if (!Number.isSafeInteger(milliseconds) || milliseconds > 2_147_483_647)
     throw new UsageError("--timeout is too large")
-  }
   return milliseconds
 }
 
@@ -148,14 +138,22 @@ const parseServerUrl = (value: string): URL => {
   } catch {
     throw new UsageError("Arden server URL is invalid")
   }
-  if (url.protocol !== WEB_PROTOCOL.http && url.protocol !== WEB_PROTOCOL.https) {
+  if (url.protocol !== WEB_PROTOCOL.http && url.protocol !== WEB_PROTOCOL.https)
     throw new UsageError("Arden server URL must use http or https")
-  }
   return url
 }
 
 const NOT_RUNNING =
   "Arden is not running. Open Arden, start `arden serve`, or set --url (or ARDEN_URL) to a server, or ARDEN_DIR to the data folder of an `arden serve`."
+const TOO_OLD_TO_START =
+  "Arden is not running, and the installed Arden is too old to start from the command line. Open Arden, or update it."
+export const TOO_OLD_FOR_PROMPT =
+  "The installed Arden is too old to start in the background; this prompt runs on a server of its own, without your accounts."
+
+export type FoundServer =
+  | { readonly kind: "found"; readonly connection: ServerConnection }
+  | { readonly kind: "none" }
+  | { readonly kind: "too_old" }
 
 export const resolveServer = async (
   argument: string | undefined,
@@ -163,30 +161,12 @@ export const resolveServer = async (
 ): Promise<ServerConnection> => {
   if (dependencies.connect !== undefined) return dependencies.connect()
   const explicit = argument?.trim() || dependencies.env["ARDEN_URL"]?.trim()
-  if (explicit !== undefined && explicit.length > 0) {
+  if (explicit !== undefined && explicit.length > 0)
     return { url: parseServerUrl(explicit), headers: {} }
-  }
   const found = await findServer(dependencies)
-  switch (found.kind) {
-    case FOUND_SERVER.found:
-      return found.connection
-    case FOUND_SERVER.none:
-      throw new ServerUnavailableError(NOT_RUNNING)
-    case FOUND_SERVER.tooOld:
-      throw new ServerUnavailableError(TOO_OLD_TO_START)
-  }
+  if (found.kind === "found") return found.connection
+  throw new ServerUnavailableError(found.kind === "too_old" ? TOO_OLD_TO_START : NOT_RUNNING)
 }
-
-export type FoundServer =
-  | { readonly kind: typeof FOUND_SERVER.found; readonly connection: ServerConnection }
-  | { readonly kind: typeof FOUND_SERVER.none }
-  | { readonly kind: typeof FOUND_SERVER.tooOld }
-
-const TOO_OLD_TO_START =
-  "Arden is not running, and the installed Arden is too old to start from the command line. Open Arden, or update it."
-
-export const TOO_OLD_FOR_PROMPT =
-  "The installed Arden is too old to start in the background; this prompt runs on a server of its own, without your accounts."
 
 export const findServer = async (dependencies: CliDependencies): Promise<FoundServer> => {
   const local = await findLocalServer(dependencies)
@@ -194,7 +174,7 @@ export const findServer = async (dependencies: CliDependencies): Promise<FoundSe
   if ((dependencies.env[ARDEN_DIR_VARIABLE]?.trim() ?? "") !== "") return { kind: "none" }
   const app = await dependencies.appLauncher.find()
   if (app === undefined) return { kind: "none" }
-  if (app.kind === APP_KIND.tooOld) return { kind: FOUND_SERVER.tooOld }
+  if (app.kind === "too_old") return { kind: "too_old" }
   return { kind: "found", connection: await startAppInBackground(app.path, dependencies) }
 }
 
@@ -213,9 +193,8 @@ const startAppInBackground = async (
       access !== undefined &&
       access.pid !== stale?.pid &&
       dependencies.isProcessAlive(access.pid)
-    ) {
+    )
       return connectionOf(access)
-    }
     await sleep(launcher.pollMs)
   }
   throw new ServerUnavailableError(
@@ -232,19 +211,10 @@ const findLocalServer = async (
       ? [app, join(ardenCliDir(dependencies.homeDirectory), "data")]
       : [app]
   for (const folder of folders) {
-    const found = await serverIn(folder, dependencies)
-    if (found !== undefined) return found
+    const access = await accessIn(folder, dependencies)
+    if (access !== undefined && dependencies.isProcessAlive(access.pid)) return connectionOf(access)
   }
   return undefined
-}
-
-const serverIn = async (
-  folder: string,
-  dependencies: CliDependencies
-): Promise<ServerConnection | undefined> => {
-  const access = await accessIn(folder, dependencies)
-  if (access === undefined || !dependencies.isProcessAlive(access.pid)) return undefined
-  return connectionOf(access)
 }
 
 type CliAccess = ReturnType<typeof daemonDecoders.cliAccess>
@@ -271,3 +241,12 @@ const connectionOf = (access: CliAccess): ServerConnection => ({
   url: parseServerUrl(access.serverUrl),
   headers: { [LOCAL_CAPABILITY_HEADER]: access.capability }
 })
+
+export const liveSessions = {
+  scope: "all",
+  live: true,
+  sort: "activity",
+  limit: 100,
+  filter: { kind: "all" },
+  page: { kind: "first" }
+} as const

@@ -1,9 +1,15 @@
-import { autoClose, split, tokenize, type ParseResult } from "@openuidev/lang-core"
+import {
+  autoClose,
+  createLibrary,
+  createParser,
+  split,
+  tokenize,
+  type ParseResult
+} from "@openuidev/lang-core"
 import { answerBlockFits } from "./fence.js"
-import { parseUnguarded } from "./library.js"
+import { ANSWER_PARTS, COMPONENT_NAME } from "./parts.js"
 
 const MAX_EXPANDED_TOKENS = 40_000
-
 const IDENT = 16
 const STATE_VAR = 18
 const MINUS = 21
@@ -11,7 +17,15 @@ const NUM = 15
 const COLON = 8
 const LITERAL_TOKENS: ReadonlySet<number> = new Set([3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, NUM, 0])
 
+export const ANSWER_UI_ROOT = COMPONENT_NAME.Stack
 export const ROOT_STATEMENT = "root"
+
+export const library = createLibrary({
+  root: ANSWER_UI_ROOT,
+  components: Object.values(ANSWER_PARTS)
+})
+
+const parser = createParser(library.toJSONSchema(), ANSWER_UI_ROOT)
 
 export interface Statement {
   readonly name: string
@@ -70,7 +84,7 @@ export function readBlock(source: string): BlockRead {
   try {
     return {
       kind: BLOCK_READ_KIND.parsed,
-      parsed: parseUnguarded(source),
+      parsed: parser.parse(source),
       statements: guard.statements
     }
   } catch {
@@ -78,11 +92,6 @@ export function readBlock(source: string): BlockRead {
   }
 }
 
-/** The body of a block that is still being written, cut after its last whole
- *  statement. A statement is whole once a line ends it with every bracket and
- *  string closed, as lang-core's own streaming parser counts them. A half-written
- *  one (`Image("https://ima`, `Callout("wa`) is left out, so nothing draws a
- *  value that is still arriving. */
 export function completeStatements(source: string, statements: ReadonlyArray<Statement>): string {
   const last = statements.at(-1)
   if (last === undefined) return ""
@@ -93,9 +102,8 @@ export function completeStatements(source: string, statements: ReadonlyArray<Sta
   let line = last.end
   for (const text of source.slice(last.end).split("\n")) {
     const trimmed = text.trim()
-    if (trimmed !== "" && !trimmed.startsWith("//") && !trimmed.startsWith("#")) {
+    if (trimmed !== "" && !trimmed.startsWith("//") && !trimmed.startsWith("#"))
       return source.slice(0, line)
-    }
     line += text.length + 1
   }
   return source
@@ -118,9 +126,15 @@ function readStatements(source: string): ReadonlyArray<Statement> | undefined {
         raw.tokens.flatMap((token) =>
           token.t === kind && typeof token.v === "string" ? [token.v] : []
         )
+      const literal = raw.tokens.every(
+        (token, index) =>
+          LITERAL_TOKENS.has(token.t) ||
+          (token.t === MINUS && raw.tokens[index + 1]?.t === NUM) ||
+          (token.t === IDENT && raw.tokens[index + 1]?.t === COLON)
+      )
       return {
         name,
-        computed: name.startsWith("$") && !isLiteralValue(raw.tokens),
+        computed: name.startsWith("$") && !literal,
         line: start >= 0 ? start + 1 : cursor,
         isState: name.startsWith("$"),
         idents: values(IDENT),
@@ -133,15 +147,6 @@ function readStatements(source: string): ReadonlyArray<Statement> | undefined {
   } catch {
     return undefined
   }
-}
-
-function isLiteralValue(tokens: ReadonlyArray<{ readonly t: number }>): boolean {
-  return tokens.every(
-    (token, index) =>
-      LITERAL_TOKENS.has(token.t) ||
-      (token.t === MINUS && tokens[index + 1]?.t === NUM) ||
-      (token.t === IDENT && tokens[index + 1]?.t === COLON)
-  )
 }
 
 function startsStatement(text: string, name: string): boolean {

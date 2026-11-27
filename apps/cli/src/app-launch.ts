@@ -3,15 +3,10 @@ import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { promisify } from "node:util"
 import { PLATFORM } from "@arden-hq/std/process"
-import { APP_KIND, BOOLEAN_PLIST } from "./cli-words.js"
-
-type PlistTrue = (typeof BOOLEAN_PLIST)[keyof typeof BOOLEAN_PLIST]
-const isPlistTrue = (value: string | undefined): value is PlistTrue =>
-  value === BOOLEAN_PLIST.one || value === BOOLEAN_PLIST.true
 
 export type InstalledApp =
-  | { readonly kind: typeof APP_KIND.background; readonly path: string }
-  | { readonly kind: typeof APP_KIND.tooOld; readonly path: string }
+  | { readonly kind: "background"; readonly path: string }
+  | { readonly kind: "too_old"; readonly path: string }
 
 export interface AppLauncher {
   readonly find: () => Promise<InstalledApp | undefined>
@@ -23,7 +18,6 @@ export interface AppLauncher {
 const BUNDLE_ID = "com.arden.desktop"
 const DEFAULT_PATH = "/Applications/Arden.app"
 const BACKGROUND_KEY = "ArdenBackgroundLaunch"
-
 const run = promisify(execFile)
 
 export const installedAppAt = async (path: string): Promise<InstalledApp> => {
@@ -34,7 +28,9 @@ export const installedAppAt = async (path: string): Promise<InstalledApp> => {
     join(path, "Contents", "Info.plist")
   ]).catch(() => undefined)
   const value = declared?.stdout.trim()
-  return isPlistTrue(value) ? { kind: APP_KIND.background, path } : { kind: APP_KIND.tooOld, path }
+  return value === "1" || value === "true"
+    ? { kind: "background", path }
+    : { kind: "too_old", path }
 }
 
 const bundlePath = async (): Promise<string | undefined> => {

@@ -1,9 +1,9 @@
 import { INTERACTION_KIND, INTERACTION_SOURCE, ROLE } from "@arden-hq/std/message-vocabulary"
 import { expect, it } from "vitest"
 import type { InteractionMessage } from "../src/index.js"
-import { renderInteraction } from "../src/agent/interactions.js"
-import { makePayload as chatCompletionsPayload } from "../src/providers/chat-completions/request.js"
-import { DEFAULT_COMPAT } from "../src/providers/chat-completions/compat.js"
+import { renderInteraction } from "../src/agent/history.js"
+import { makePayload as chatCompletionsPayload } from "../src/providers/chat-completions/provider.js"
+import { DEFAULT_COMPAT } from "../src/providers/chat-completions/provider.js"
 import { makePayload as responsesPayload } from "../src/providers/openai-responses/request.js"
 
 const workflow: InteractionMessage = {

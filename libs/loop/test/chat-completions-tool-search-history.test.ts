@@ -1,7 +1,7 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { describe, expect, it } from "vitest"
 
-import type { AssistantMessage, ChatMessage } from "../src/contracts/messages.js"
+import type { AssistantMessage, ChatMessage } from "../src/contracts/index.js"
 import { makeAgent } from "../src/index.js"
 import { makeOpenAiResponsesProvider } from "../src/providers/openai-responses/provider.js"
 import { collect, completionOf, defined, recordOf, scriptedFetch, sseResponse } from "./kit.js"

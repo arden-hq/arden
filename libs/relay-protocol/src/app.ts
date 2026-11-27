@@ -1,7 +1,7 @@
-import { randomBytes } from "@noble/hashes/utils.js"
-import { concat, fromB64url, fromUtf8, toB64url, toHex, utf8 } from "./encoding.js"
 import { isRecord } from "@arden-hq/std/json"
 import { parseJsonText } from "@arden-hq/std/json-text"
+import { randomBytes } from "@noble/hashes/utils.js"
+import { concat, fromB64url, fromUtf8, toB64url, toHex, utf8 } from "./encoding.js"
 
 export const APP_MESSAGE_TAG = {
   hs1: "hs1",
@@ -98,7 +98,6 @@ export interface CommandMessage {
   readonly kind: CommandKind
   readonly args: unknown
 }
-
 export type PhoneMessage =
   | ResumeMessage
   | RequestMessage
@@ -131,114 +130,93 @@ export interface CommandAckMessage {
   readonly state: CommandAckState
   readonly result?: unknown
 }
-
 export type MacMessage = ResponseMessage | EventMessage | ResetMessage | CommandAckMessage
 
-const string = (value: unknown): value is string => typeof value === "string" && value.length > 0
-const integer = (value: unknown): value is number =>
-  typeof value === "number" && Number.isSafeInteger(value) && value >= 0
-const oneOf = <V extends string>(
-  table: Readonly<Record<string, V>>,
-  value: unknown
-): V | undefined => Object.values(table).find((candidate) => candidate === value)
+const nonEmpty = (v: unknown): v is string => typeof v === "string" && v.length > 0
+const nonNegInt = (v: unknown): v is number =>
+  typeof v === "number" && Number.isSafeInteger(v) && v >= 0
+const oneOf = <V extends string>(table: Readonly<Record<string, V>>, v: unknown): V | undefined =>
+  Object.values(table).find((c) => c === v)
 
 export const decodeHandshake = (value: unknown): HandshakeMessage | undefined => {
-  if (!isRecord(value) || !string(value["e"])) return undefined
-  switch (value["t"]) {
-    case APP_MESSAGE_TAG.hs1:
-      return { t: APP_MESSAGE_TAG.hs1, e: value["e"] }
-    case APP_MESSAGE_TAG.hs2:
-      return { t: APP_MESSAGE_TAG.hs2, e: value["e"] }
-    default:
-      return undefined
-  }
+  if (!isRecord(value) || !nonEmpty(value["e"])) return undefined
+  const t = value["t"]
+  return t === APP_MESSAGE_TAG.hs1 || t === APP_MESSAGE_TAG.hs2 ? { t, e: value["e"] } : undefined
 }
 
 export const decodePhoneMessage = (value: unknown): PhoneMessage | undefined => {
   if (!isRecord(value)) return undefined
-  switch (value["t"]) {
-    case APP_MESSAGE_TAG.resume: {
-      const streams = value["streams"]
-      const pending = value["pending"]
-      if (!isRecord(streams) || !Object.values(streams).every(integer)) return undefined
-      if (!Array.isArray(pending) || !pending.every(string)) return undefined
-      return {
-        t: APP_MESSAGE_TAG.resume,
-        streams: Object.fromEntries(
-          Object.entries(streams).filter((e): e is [string, number] => integer(e[1]))
-        ),
-        pending
-      }
+  const t = value["t"]
+  if (t === APP_MESSAGE_TAG.resume) {
+    const { streams, pending } = value
+    if (!isRecord(streams) || !Object.values(streams).every(nonNegInt)) return undefined
+    if (!Array.isArray(pending) || !pending.every(nonEmpty)) return undefined
+    return {
+      t,
+      streams: Object.fromEntries(
+        Object.entries(streams).filter((e): e is [string, number] => nonNegInt(e[1]))
+      ),
+      pending
     }
-    case APP_MESSAGE_TAG.req: {
-      const { rid, method, path } = value
-      const knownMethod = oneOf(HTTP_METHOD, method)
-      if (!string(rid) || knownMethod === undefined || !string(path)) return undefined
-      return "body" in value
-        ? { t: APP_MESSAGE_TAG.req, rid, method: knownMethod, path, body: value["body"] }
-        : { t: APP_MESSAGE_TAG.req, rid, method: knownMethod, path }
-    }
-    case APP_MESSAGE_TAG.cancel:
-      return string(value["rid"]) ? { t: APP_MESSAGE_TAG.cancel, rid: value["rid"] } : undefined
-    case APP_MESSAGE_TAG.sub: {
-      const { sid, path, from_seq } = value
-      if (!string(sid) || !string(path)) return undefined
-      if (from_seq === undefined) return { t: APP_MESSAGE_TAG.sub, sid, path }
-      return integer(from_seq) ? { t: APP_MESSAGE_TAG.sub, sid, path, from_seq } : undefined
-    }
-    case APP_MESSAGE_TAG.unsub:
-      return string(value["sid"]) ? { t: APP_MESSAGE_TAG.unsub, sid: value["sid"] } : undefined
-    case APP_MESSAGE_TAG.ack: {
-      const { sid, seq } = value
-      return string(sid) && integer(seq) ? { t: APP_MESSAGE_TAG.ack, sid, seq } : undefined
-    }
-    case APP_MESSAGE_TAG.cmd: {
-      const { cid, ts, kind } = value
-      const knownKind = oneOf(COMMAND_KIND, kind)
-      if (!string(cid) || !integer(ts) || knownKind === undefined) return undefined
-      return { t: APP_MESSAGE_TAG.cmd, cid, ts, kind: knownKind, args: value["args"] }
-    }
-    default:
-      return undefined
   }
+  if (t === APP_MESSAGE_TAG.req) {
+    const method = oneOf(HTTP_METHOD, value["method"])
+    if (!nonEmpty(value["rid"]) || method === undefined || !nonEmpty(value["path"]))
+      return undefined
+    return "body" in value
+      ? { t, rid: value["rid"], method, path: value["path"], body: value["body"] }
+      : { t, rid: value["rid"], method, path: value["path"] }
+  }
+  if (t === APP_MESSAGE_TAG.cancel)
+    return nonEmpty(value["rid"]) ? { t, rid: value["rid"] } : undefined
+  if (t === APP_MESSAGE_TAG.sub) {
+    const { sid, path, from_seq } = value
+    if (!nonEmpty(sid) || !nonEmpty(path)) return undefined
+    if (from_seq === undefined) return { t, sid, path }
+    return nonNegInt(from_seq) ? { t, sid, path, from_seq } : undefined
+  }
+  if (t === APP_MESSAGE_TAG.unsub)
+    return nonEmpty(value["sid"]) ? { t, sid: value["sid"] } : undefined
+  if (t === APP_MESSAGE_TAG.ack)
+    return nonEmpty(value["sid"]) && nonNegInt(value["seq"])
+      ? { t, sid: value["sid"], seq: value["seq"] }
+      : undefined
+  if (t === APP_MESSAGE_TAG.cmd) {
+    const kind = oneOf(COMMAND_KIND, value["kind"])
+    return nonEmpty(value["cid"]) && nonNegInt(value["ts"]) && kind !== undefined
+      ? { t, cid: value["cid"], ts: value["ts"], kind, args: value["args"] }
+      : undefined
+  }
+  return undefined
 }
 
 export const decodeMacMessage = (value: unknown): MacMessage | undefined => {
   if (!isRecord(value)) return undefined
-  switch (value["t"]) {
-    case APP_MESSAGE_TAG.res: {
-      const { rid, status } = value
-      return string(rid) && integer(status)
-        ? { t: APP_MESSAGE_TAG.res, rid, status, body: value["body"] }
-        : undefined
-    }
-    case APP_MESSAGE_TAG.ev: {
-      const { sid, seq } = value
-      return string(sid) && integer(seq)
-        ? { t: APP_MESSAGE_TAG.ev, sid, seq, data: value["data"] }
-        : undefined
-    }
-    case APP_MESSAGE_TAG.reset: {
-      const { sid } = value
-      const reason = oneOf(RESET_REASON, value["reason"])
-      return string(sid) && reason !== undefined
-        ? { t: APP_MESSAGE_TAG.reset, sid, reason }
-        : undefined
-    }
-    case APP_MESSAGE_TAG.cmd_ack: {
-      const { cid } = value
-      const state = oneOf(COMMAND_ACK_STATE, value["state"])
-      if (!string(cid) || state === undefined) return undefined
-      return "result" in value
-        ? { t: APP_MESSAGE_TAG.cmd_ack, cid, state, result: value["result"] }
-        : { t: APP_MESSAGE_TAG.cmd_ack, cid, state }
-    }
-    default:
-      return undefined
+  const t = value["t"]
+  if (t === APP_MESSAGE_TAG.res)
+    return nonEmpty(value["rid"]) && nonNegInt(value["status"])
+      ? { t, rid: value["rid"], status: value["status"], body: value["body"] }
+      : undefined
+  if (t === APP_MESSAGE_TAG.ev)
+    return nonEmpty(value["sid"]) && nonNegInt(value["seq"])
+      ? { t, sid: value["sid"], seq: value["seq"], data: value["data"] }
+      : undefined
+  if (t === APP_MESSAGE_TAG.reset) {
+    const reason = oneOf(RESET_REASON, value["reason"])
+    return nonEmpty(value["sid"]) && reason !== undefined
+      ? { t, sid: value["sid"], reason }
+      : undefined
   }
+  if (t === APP_MESSAGE_TAG.cmd_ack) {
+    const state = oneOf(COMMAND_ACK_STATE, value["state"])
+    if (!nonEmpty(value["cid"]) || state === undefined) return undefined
+    return "result" in value
+      ? { t, cid: value["cid"], state, result: value["result"] }
+      : { t, cid: value["cid"], state }
+  }
+  return undefined
 }
 
-/** RFC 9562 UUIDv7: 48-bit ms timestamp, version 7, variant 10, 74 random bits. */
 export const uuidv7 = ({ now = Date.now(), random = randomBytes(10) } = {}): string => {
   const bytes = new Uint8Array(16)
   const view = new DataView(bytes.buffer)
@@ -296,9 +274,8 @@ export class PartAssembler {
       return value
     }
     const { mid, i, n, data } = value
-    if (!string(mid) || !integer(i) || !integer(n) || n < 1 || typeof data !== "string") {
+    if (!nonEmpty(mid) || !nonNegInt(i) || !nonNegInt(n) || n < 1 || typeof data !== "string")
       throw new Error("malformed part")
-    }
     const current = this.#current ?? { mid, n, chunks: [], bytes: 0 }
     if (current.mid !== mid || current.n !== n || current.chunks.length !== i) {
       this.#current = undefined

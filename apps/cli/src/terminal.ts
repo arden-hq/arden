@@ -1,4 +1,3 @@
-import { APPROVAL_HANDLING, CLI_OUTPUT_FORMAT } from "./cli-words.js"
 import { RUN_QUESTION_CONTINUATION } from "@arden-hq/protocol/runs"
 import { SERVER_EVENT_TYPE } from "@arden-hq/protocol"
 import {
@@ -20,7 +19,6 @@ import {
   type ToolDecision
 } from "@arden-hq/protocol/chat"
 import { parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
-import { liveSessions } from "./session-list.js"
 import { activeRunId } from "@arden-hq/protocol/sessions"
 import { HeadlessHttpError, type HeadlessRunEvent } from "@arden-hq/headless"
 import { DECISION_WORD } from "@arden-hq/protocol/permissions"
@@ -31,9 +29,15 @@ import { sleep } from "@arden-hq/std/sleep"
 import { clipLine, cutText } from "@arden-hq/std/text"
 import { randomUUID } from "node:crypto"
 
-import { plainHttpMessage, type CliClient, type CliDependencies } from "./command.js"
-import type { ApprovalHandling } from "./run.js"
-import type { CliOutputFormat, DeclinedRequest } from "./run-receipt.js"
+import {
+  liveSessions,
+  plainHttpMessage,
+  type ApprovalHandling,
+  type CliClient,
+  type CliDependencies,
+  type CliOutputFormat
+} from "./command.js"
+import type { DeclinedRequest } from "./run-receipt.js"
 
 export const progressLines = (): ((event: HeadlessRunEvent) => string | undefined) => {
   const calls = new Map<string, { readonly name: string; args: string }>()
@@ -82,55 +86,31 @@ const keyArgument = (args: string): string | undefined => {
 const DECLINED_NOTE =
   "No one was at the command line to answer this, so it was declined. Carry on without it."
 
-const APPROVAL_CHOICE = {
-  allowOnce: "allow_once",
-  alwaysAllow: "always_allow",
-  deny: "deny",
-  leave: "leave"
-} as const
+type ApprovalChoice = "allow_once" | "always_allow" | "deny" | "leave"
+type CardKind = "app_only" | "ordinary" | "unknown"
+type ConnectionChoice = "connected" | "skip"
 
-type ApprovalChoice = (typeof APPROVAL_CHOICE)[keyof typeof APPROVAL_CHOICE]
-
-const approvalLabel = (choice: ApprovalChoice): string => {
-  switch (choice) {
-    case APPROVAL_CHOICE.allowOnce:
-      return DECISION_WORD.allowOnce
-    case APPROVAL_CHOICE.alwaysAllow:
-      return DECISION_WORD.alwaysAllow
-    case APPROVAL_CHOICE.deny:
-      return DECISION_WORD.deny
-    case APPROVAL_CHOICE.leave:
-      return "Leave it waiting"
-  }
+const APPROVAL_LABELS: Record<ApprovalChoice, string> = {
+  allow_once: DECISION_WORD.allowOnce,
+  always_allow: DECISION_WORD.alwaysAllow,
+  deny: DECISION_WORD.deny,
+  leave: "Leave it waiting"
 }
 
-const CARD_KIND = { appOnly: "app_only", ordinary: "ordinary", unknown: "unknown" } as const
+const CARD_NOTES: Partial<Record<CardKind, string>> = {
+  app_only: "Only the Arden app can allow this.",
+  unknown:
+    "Arden could not check whether this can be allowed from here, so it cannot be allowed here. If this keeps happening, update Arden."
+}
 
-type CardKind = (typeof CARD_KIND)[keyof typeof CARD_KIND]
-
-const cardNote = (card: CardKind): string | undefined => {
-  switch (card) {
-    case CARD_KIND.ordinary:
-      return undefined
-    case CARD_KIND.appOnly:
-      return "Only the Arden app can allow this."
-    case CARD_KIND.unknown:
-      return "Arden could not check whether this can be allowed from here, so it cannot be allowed here. If this keeps happening, update Arden."
-  }
+const CONNECTION_LABELS: Record<ConnectionChoice, string> = {
+  connected: "I connected it in Arden, go on",
+  skip: "Skip it"
 }
 
 const approvalChoices = (card: CardKind, standing: boolean): Array<ApprovalChoice> => {
-  if (card !== CARD_KIND.ordinary) return ["deny", "leave"]
+  if (card !== "ordinary") return ["deny", "leave"]
   return standing ? ["allow_once", "always_allow", "deny"] : ["allow_once", "deny"]
-}
-
-const CONNECTION_CHOICE = { connected: "connected", skip: "skip" } as const
-
-type ConnectionChoice = (typeof CONNECTION_CHOICE)[keyof typeof CONNECTION_CHOICE]
-
-const CONNECTION_LABELS: Record<ConnectionChoice, string> = {
-  [CONNECTION_CHOICE.connected]: "I connected it in Arden, go on",
-  [CONNECTION_CHOICE.skip]: "Skip it"
 }
 
 const SKIP_QUESTION = "Answer later in Arden"
@@ -154,14 +134,13 @@ export const requestResponder = (input: {
   const runs = new Set([input.runId])
   const questions: Array<RunQuestion> = []
   const say = (line: string): void => {
-    if (input.output === CLI_OUTPUT_FORMAT.text) input.dependencies.writeStderr(`arden: ${line}\n`)
+    if (input.output === "text") input.dependencies.writeStderr(`arden: ${line}\n`)
   }
-  const ask =
-    input.handling === APPROVAL_HANDLING.decline ? undefined : input.dependencies.askInTerminal
+  const ask = input.handling === "decline" ? undefined : input.dependencies.askInTerminal
   const toolNames = new Map<string, string>()
   const toolName = (toolId: string, fallback: string): string => toolNames.get(toolId) ?? fallback
   const unanswered = (data: HeadlessRunEvent["data"], runId: string, name: string) =>
-    input.handling === APPROVAL_HANDLING.askThenDecline ? decline(data, runId) : wait(name)
+    input.handling === "ask_then_decline" ? decline(data, runId) : wait(name)
   const choose = async <Choice extends string>(
     heading: string,
     choices: ReadonlyArray<readonly [Choice, string]>
@@ -201,7 +180,7 @@ export const requestResponder = (input: {
   ): Promise<void> => {
     const card = ask === undefined ? "unknown" : await cardOf(data.name, signal)
     const offered = approvalChoices(card, data.rule_places.length > 0)
-    const note = cardNote(card)
+    const note = CARD_NOTES[card]
     const presentation =
       data.card.kind === APPROVAL_CARD.presented ? data.card.presentation : undefined
     const shown = [
@@ -215,16 +194,16 @@ export const requestResponder = (input: {
     const title = presentation?.title ?? `Arden asks to run ${name}.`
     const choice = await choose(
       [note === undefined ? title : `${title} ${note}`, ...shown].join("\n"),
-      offered.map((value) => [value, approvalLabel(value)] as const)
+      offered.map((value) => [value, APPROVAL_LABELS[value]] as const)
     )
     if (choice === undefined) return unanswered(data, runId, name)
-    if (choice === APPROVAL_CHOICE.leave) return say(`${name} stays waiting.`)
+    if (choice === "leave") return say(`${name} stays waiting.`)
     await input.client.answerApproval({
       ...answering(data, runId),
       result: "",
-      decision: decisionOf(choice !== APPROVAL_CHOICE.deny, choice === APPROVAL_CHOICE.alwaysAllow)
+      decision: decisionOf(choice !== "deny", choice === "always_allow")
     })
-    say(`${approvalLabel(choice)}: ${name}`)
+    say(`${APPROVAL_LABELS[choice]}: ${name}`)
   }
 
   const answerConnection = async (
@@ -241,7 +220,7 @@ export const requestResponder = (input: {
       toolId: data.tool_id,
       connectionId: data.connection_id,
       result: { kind: CONNECTION_RESULT.cardDefault },
-      approved: choice === CONNECTION_CHOICE.connected
+      approved: choice === "connected"
     })
     say(`${CONNECTION_LABELS[choice]}: ${data.label}`)
   }
@@ -374,7 +353,7 @@ export const requestResponder = (input: {
         return
       if (handled.has(data.tool_id)) return
       handled.add(data.tool_id)
-      if (input.handling === APPROVAL_HANDLING.decline) return decline(data, runId)
+      if (input.handling === "decline") return decline(data, runId)
       if (data.type === SERVER_EVENT_TYPE.approvalNeeded) return answerApproval(data, runId, signal)
       return answerConnection(data, runId)
     }

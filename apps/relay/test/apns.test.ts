@@ -4,7 +4,7 @@ import { createApnsPusher } from "../src/apns/apns.js"
 import type { ApnsHttpResponse, ApnsTransport } from "../src/apns/apns.js"
 
 type ApnsHttpRequest = Parameters<ApnsTransport>[0]
-import type { PushRequest } from "../src/core/pusher.js"
+import type { PushRequest } from "../src/core/relay-core.js"
 
 const throwawayKey = async () => {
   const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [

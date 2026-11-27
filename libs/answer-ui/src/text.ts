@@ -1,39 +1,29 @@
+import { isRecord } from "@arden-hq/std/json"
 import { cutText } from "@arden-hq/std/text"
 import { isReactiveAssign, type ElementNode } from "@openuidev/lang-core"
-import { isElement } from "./ast.js"
-import { CONTROL_VALUE_PROP, unboundFieldName } from "./controls.js"
+import { CONTROL_VALUE_PROP, isElement, mapElements, unboundFieldName } from "./ast.js"
 import { FORMAT, formatFigure, isFormat, type Format } from "./format.js"
 import { FORMULA_VALUE_KIND } from "./formula.js"
-import { COMPONENT_NAME, isComponentName } from "./parts.js"
+import { COMPONENT_NAME } from "./parts.js"
 import { formulaValue, PLOT_DATA_KIND, plotData, PlotSpec } from "./plot.js"
-import { isRecord } from "@arden-hq/std/json"
 
 const ANSWER_TEXT_MAX_CHARS = 4000
 const TABLE_MAX_ROWS = 20
 const LIST_MAX_ITEMS = 30
 
 export function blockText(root: ElementNode, current: (name: string) => unknown): string {
-  const text = partLines(withChoices(root, current), (value) =>
+  const chosen = mapElements(root, (node, props) => {
+    const field = unboundFieldName(node, isReactiveAssign)
+    const value = field === undefined ? undefined : current(field)
+    return {
+      ...node,
+      props: value === undefined ? props : { ...props, [CONTROL_VALUE_PROP]: value }
+    }
+  }) as ElementNode
+  const text = partLines(chosen, (value) =>
     isReactiveAssign(value) ? current(value.target) : value
   ).join("\n")
   return cutText(text, ANSWER_TEXT_MAX_CHARS)
-}
-
-function withChoices(node: ElementNode, current: (name: string) => unknown): ElementNode {
-  const props = Object.fromEntries(
-    Object.entries(node.props).map(([key, prop]) => [key, choicesIn(prop, current)])
-  )
-  const field = unboundFieldName(node, isReactiveAssign)
-  const chosen = field === undefined ? undefined : current(field)
-  return {
-    ...node,
-    props: chosen === undefined ? props : { ...props, [CONTROL_VALUE_PROP]: chosen }
-  }
-}
-
-function choicesIn(value: unknown, current: (name: string) => unknown): unknown {
-  if (Array.isArray(value)) return value.map((item) => choicesIn(item, current))
-  return isElement(value) ? withChoices(value, current) : value
 }
 
 type Read = (value: unknown) => unknown
@@ -41,8 +31,7 @@ type Read = (value: unknown) => unknown
 function partLines(node: ElementNode, read: Read): string[] {
   const props = node.props
   const prop = (key: string) => read(props[key])
-  const name = node.typeName
-  if (!isComponentName(name)) return []
+  const name: string = node.typeName
   switch (name) {
     case COMPONENT_NAME.Stack:
       return elements(props["children"]).flatMap((child) => partLines(child, read))
@@ -93,10 +82,10 @@ function partLines(node: ElementNode, read: Read): string[] {
     case COMPONENT_NAME.LineChart:
       return elements(props["series"]).map((series) => {
         const values = array(read(series.props["values"])).map(text)
-        const name = text(read(series.props["name"]))
+        const title = text(read(series.props["name"]))
         return values.length === 0
-          ? name
-          : `${name}: ${values[0]} → ${values.at(-1)} (${values.length} points)`
+          ? title
+          : `${title}: ${values[0]} → ${values.at(-1)} (${values.length} points)`
       })
     case COMPONENT_NAME.Table:
       return tableLines(elements(props["columns"]), read)
@@ -185,21 +174,7 @@ function partLines(node: ElementNode, read: Read): string[] {
       return optional(prop("caption"))
     case COMPONENT_NAME.Button:
       return [`[Button: ${text(prop("label"))}]`]
-    case COMPONENT_NAME.Option:
-    case COMPONENT_NAME.Col:
-    case COMPONENT_NAME.Row:
-    case COMPONENT_NAME.VisualCard:
-    case COMPONENT_NAME.OptionCard:
-    case COMPONENT_NAME.Step:
-    case COMPONENT_NAME.TabItem:
-    case COMPONENT_NAME.CheckItem:
-    case COMPONENT_NAME.Series:
-    case COMPONENT_NAME.Copy:
-    case COMPONENT_NAME.Chart:
-    case COMPONENT_NAME.Diagram:
-    case COMPONENT_NAME.App:
-    case COMPONENT_NAME.Rows:
-    case COMPONENT_NAME.Image:
+    default:
       return []
   }
 }
@@ -221,36 +196,23 @@ function tableLines(columns: readonly ElementNode[], read: Read): string[] {
 
 const cellText = (value: string) => value.replace(/\|/g, "\\|").replace(/\s+/g, " ").trim()
 
-const SLIDER_UNIT = { percent: "percent", count: "count" } as const
-type SliderUnit = (typeof SLIDER_UNIT)[keyof typeof SLIDER_UNIT]
-const SLIDER_UNITS: ReadonlySet<string> = new Set<SliderUnit>(Object.values(SLIDER_UNIT))
-const isSliderUnit = (unit: string): unit is SliderUnit => SLIDER_UNITS.has(unit)
-
-const SLIDER_UNIT_TEXT: Readonly<Record<SliderUnit, (shown: string) => string>> = {
-  percent: (shown) => `${shown}%`,
-  count: (shown) => shown
-}
-
 function withUnit(value: unknown, unit: string): string {
   const shown = text(value)
-  if (isSliderUnit(unit)) return SLIDER_UNIT_TEXT[unit](shown)
-  return unit ? `${shown} ${unit}` : shown
+  if (unit === "percent") return `${shown}%`
+  if (unit === "count" || !unit) return shown
+  return `${shown} ${unit}`
 }
 
 const elements = (value: unknown): ElementNode[] =>
   Array.isArray(value) ? value.filter(isElement) : []
-
 const array = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : [])
-
 function text(value: unknown): string {
   if (typeof value === "string") return value.trim()
   if (typeof value === "number" || typeof value === "boolean") return String(value)
   return ""
 }
-
 const optional = (value: unknown): string[] => {
   const line = text(value)
   return line ? [line] : []
 }
-
 const format = (value: unknown, fallback: Format): Format => (isFormat(value) ? value : fallback)

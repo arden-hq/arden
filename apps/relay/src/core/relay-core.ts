@@ -13,6 +13,7 @@ import {
   pairTokenHash,
   parseClientHeader,
   PRESENCE_STATE,
+  PUSH_STATUS,
   RELAY_ERROR_CODE,
   removeDeviceMessage,
   ROLE,
@@ -21,30 +22,94 @@ import {
 } from "@arden-hq/relay-protocol"
 import type {
   AddDeviceHeader,
+  ApnsEnvironment,
   AuthHeader,
   ClientHeader,
   Peer,
   PushHeader,
   PushOutcome,
+  PushPriority,
   PresenceState,
   RelayErrorCode,
   RelayHeader,
   Role
 } from "@arden-hq/relay-protocol"
-import { noopPusher } from "./pusher.js"
-import type { Pusher } from "./pusher.js"
-import { ENQUEUE_RESULT } from "./store.js"
-import type { DeviceRecord, Store } from "./store.js"
-import { ATTACHMENT_STATE } from "./connections.js"
-import type { Conns } from "./connections.js"
-import { Limits } from "./limits.js"
+import { ENQUEUE_RESULT, type DeviceRecord, type SqlStore } from "./sql-store.js"
+
+const Limits = {
+  authTimeoutMs: 10_000,
+  pairingTimeoutMs: 5 * 60_000,
+  staleMs: 60_000,
+  alarmMs: 30_000,
+  queueRows: 256,
+  queueBytes: 2 * 1024 * 1024,
+  queueTtlMs: 24 * 60 * 60_000,
+  pairOffers: 8,
+  pairOfferTtlMs: 60 * 60_000,
+  devices: 32,
+  leftTtlMs: 90 * 24 * 60 * 60_000
+} as const
+
+export const ATTACHMENT_STATE = {
+  challenged: "challenged",
+  pairing: "pairing",
+  authed: "authed",
+  closed: "closed"
+} as const
+
+export type Attachment =
+  | {
+      readonly state: typeof ATTACHMENT_STATE.challenged
+      readonly nonce: string
+      readonly opened: number
+    }
+  | {
+      readonly state: typeof ATTACHMENT_STATE.pairing
+      readonly dev: string
+      readonly opened: number
+    }
+  | {
+      readonly state: typeof ATTACHMENT_STATE.authed
+      readonly role: Role
+      readonly dev: string
+      readonly heard: number
+    }
+  | { readonly state: typeof ATTACHMENT_STATE.closed }
+
+export interface Conns<S> {
+  send(socket: S, frame: Uint8Array): void
+  close(socket: S, code: number, reason: string): void
+  sockets(): readonly S[]
+  attachment(socket: S): Attachment | undefined
+  setAttachment(socket: S, attachment: Attachment): void
+  lastPing(socket: S): number | undefined
+}
+
+export interface PushRequest {
+  readonly mac: string
+  readonly dev: string
+  readonly token: string
+  readonly env: ApnsEnvironment
+  readonly topic: string
+  readonly collapseId: string
+  readonly priority: PushPriority
+  readonly body: Uint8Array
+}
+
+export interface Pusher {
+  push(request: PushRequest): Promise<PushOutcome>
+}
+
+export const noopPusher: Pusher = {
+  push: () => Promise.resolve({ status: PUSH_STATUS.unavailable, reason: "NotConfigured" })
+}
 
 const UNKNOWN_DEVICE_CODE_INSTALLED_CLIENTS_READ = RELAY_ERROR_CODE.auth_failed
 
 export interface RelayCoreOptions<S> {
   readonly mac: string
   readonly conns: Conns<S>
-  readonly store: Store
+  readonly store: SqlStore
   readonly pusher?: Pusher
   readonly random?: (length: number) => Uint8Array
   readonly scheduleAlarm?: (at: number) => void
@@ -53,7 +118,7 @@ export interface RelayCoreOptions<S> {
 export class RelayCore<S> {
   readonly #mac: string
   readonly #conns: Conns<S>
-  readonly #store: Store
+  readonly #store: SqlStore
   readonly #pusher: Pusher
   readonly #random: (length: number) => Uint8Array
   readonly #scheduleAlarm: (at: number) => void
@@ -449,23 +514,15 @@ export class RelayCore<S> {
   #phonePeers(): Peer[] {
     return this.#store.listDevices().map((device: DeviceRecord): Peer => {
       const socket = this.#socketFor(device.dev)
-      return socket === undefined
-        ? {
-            dev: device.dev,
-            role: "phone",
-            name: device.name,
-            online: false,
-            state: "offline",
-            last_seen: device.lastSeen
-          }
-        : {
-            dev: device.dev,
-            role: "phone",
-            name: device.name,
-            online: true,
-            state: "online",
-            last_seen: this.#heard(socket)
-          }
+      const online = socket !== undefined
+      return {
+        dev: device.dev,
+        role: "phone",
+        name: device.name,
+        online,
+        state: online ? "online" : "offline",
+        last_seen: online ? this.#heard(socket) : device.lastSeen
+      }
     })
   }
 

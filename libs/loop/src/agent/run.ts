@@ -1,188 +1,700 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { isBackgroundCall } from "./streaming-tools.js"
-import { harnessNotice } from "./harness-notice.js"
 import { isAbortError } from "../abort.js"
-import type { DispatchOutput } from "../tools/dispatch.js"
-import { admitToolCalls, loadDeferredCalls } from "./tool-admission.js"
-import { PROVIDER_ERROR_CODE, providerErrorCode, StructuredOutputError } from "../errors.js"
-import { messageId, type ChatMessage } from "../contracts/messages.js"
-import { FinishReason, type ProviderMessage } from "../contracts/provider.js"
-import { StopReason, type AgentEvent } from "../contracts/events.js"
-import { hookCall } from "./guards.js"
 import {
+  DELIVERY_MODE,
+  FinishReason,
+  StopReason,
+  TOOL_SEARCH_MODE,
+  usageInputTokens,
+  type AgentEvent,
+  type AgentHooks,
+  type AgentStreamEvent,
+  type ChatMessage,
+  type CompletionResponse,
+  type DeliveryMode,
+  type JsonObject,
+  type Metadata,
+  type ModelProvider,
+  type ModelProviderRequest,
+  type ModelRequest,
+  type PendingToolCall,
+  type PendingToolRequest,
+  type ProviderMessage,
+  type ResponseFormat,
+  type ToolCall,
+  type ToolMeta,
+  type ToolPaused,
+  type ToolResult,
+  type ToolSearch,
+  type Toolset,
+  type Usage,
+  type UserMessage
+} from "../contracts/index.js"
+import { addUsage, loadedToolNames, messageId, zeroUsage } from "../contracts/helpers.js"
+import { PROVIDER_ERROR_CODE, providerErrorCode, StructuredOutputError } from "../errors.js"
+import { makeSemaphore, type FairReadWriteLock, type Semaphore } from "../internal/concurrency.js"
+import { decodeMessages, normalizeToolResult } from "../internal/validate.js"
+import {
+  decorateToolResult,
+  dispatchToolCalls,
+  type BackgroundedCall,
+  type DispatchOutput
+} from "../tools/dispatch.js"
+import { makeToolSearch } from "../tools/search.js"
+import { applyJsonSchemaConverter } from "../tools/tool.js"
+import type { AgentConfig } from "./agent.js"
+import {
+  BackgroundTools,
+  isBackgroundCall,
+  pendingBackgroundCalls,
+  StreamingTools,
+  type StreamedToolResults
+} from "./background-tools.js"
+import {
+  harnessNotice,
+  isConversationalInput,
+  isHumanMessage,
+  makeHistoryBuffer,
+  partitionToolEntries,
+  preloadRecord,
+  renderInteraction,
+  toolsChangedRecord,
+  type HistoryBuffer
+} from "./history.js"
+import { runModelTurn, type ModelTurnOutput } from "./model-turn.js"
+import {
+  admitToolCalls,
   appendBudgetDenials,
   appendOutputLimitContinuation,
-  maxOutputLimitContinuations,
-  nextNoProgressCount,
-  terminalCompletionText,
-  turnEndingBatchRefusal
-} from "./policy.js"
-import {
-  callModel,
-  makeRun,
-  prepare,
-  reserveToolCalls,
-  runTools,
-  toolCallLimitReached,
-  type AgentWiring,
-  type Emit,
-  type Run,
-  type StepView
-} from "./run-state.js"
-import { finalize, finalizePaused } from "./run-result.js"
-import { launchPendingBackground, resumeIncomplete } from "./run-resume.js"
-import { announceInputTaken, drainPending, isOwnerMessage, stepFinished } from "./run-input.js"
-import {
+  applyCanonicalHistorySteps,
+  applyModelRequestProjections,
+  budgetDenialResult,
   correctionContent,
   formatIssues,
+  hookCall,
+  incompleteToolStep,
+  invoke,
+  loadDeferredCalls,
+  maxOutputLimitContinuations,
+  nextNoProgressCount,
+  prepareProviderRequest,
+  recoveredTerminalText,
+  resolveModelCapabilities,
+  terminalCompletionText,
+  turnEndingBatchRefusal,
+  turnEndingToolBatchRejection,
   validateOutputText,
   type AgentOutputOptions
-} from "./structured-output.js"
+} from "./support.js"
 
-const STEP_OUTCOME = { continue: "continue", done: "done" } as const
-type StepOutcome = (typeof STEP_OUTCOME)[keyof typeof STEP_OUTCOME]
+export interface AgentWiring {
+  readonly config: AgentConfig
+  readonly provider: ModelProvider
+  readonly toolset: Toolset
+  readonly hooks: AgentHooks
+  readonly clock: () => number
+  readonly persistHost?: (host: Metadata) => JsonObject
+  readonly preloadTools?: ReadonlyArray<string>
+}
 
-export const runLoop = async (
+export type Emit = (event: AgentStreamEvent) => Promise<void>
+
+export type StepView = Omit<ModelRequest, "step" | "previousResponse"> & {
+  readonly overflowAnswered: boolean
+  readonly toolSearch?: ToolSearch
+  readonly metas: ReadonlyMap<string, ToolMeta>
+  readonly asyncMode: DeliveryMode
+}
+
+interface RunState {
+  inputAdmission: { pending: boolean }
+  streamedTools: StreamedToolResults
+  readonly startedAtMs: number
+  step: number
+  toolCalls: number
+  resultText: string
+  noProgressSteps: number
+  outputLimitContinuations: number
+  usage: Usage
+  toolTimeMs: number
+  lastResponse: CompletionResponse | null
+  modelTurnCount: number
+  structuredObject: { readonly value: unknown } | null
+  outputCorrectionUsed: boolean
+  finalTextChecked: boolean
+  deferredNames: ReadonlySet<string> | undefined
+}
+
+export interface Run {
+  readonly wiring: AgentWiring
+  readonly messages: ReadonlyArray<ChatMessage>
+  readonly history: HistoryBuffer
+  readonly state: RunState
+  readonly signal: AbortSignal
+  readonly emit: Emit
+  readonly tryEmit?: (event: AgentEvent) => boolean
+  readonly output?: AgentOutputOptions
+  readonly responseFormat: ResponseFormat | null
+  readonly semaphore: Semaphore
+  readonly groups: Map<string, FairReadWriteLock>
+  readonly stateChanges: Semaphore
+  readonly toolsController: AbortController
+  readonly toolSignal: AbortSignal
+  readonly backgroundSignal: AbortSignal
+  readonly detachBackground: () => void
+  readonly background: BackgroundTools
+}
+
+const toolCallLimitReached = (run: Run): boolean =>
+  run.wiring.config.maxToolCalls !== undefined &&
+  run.state.toolCalls >= run.wiring.config.maxToolCalls
+
+const noProgressLimitReached = (run: Run): boolean =>
+  run.wiring.config.maxNoProgressSteps > 0 &&
+  run.state.noProgressSteps >= run.wiring.config.maxNoProgressSteps
+
+const reserveToolCalls = (run: Run, count: number): boolean => {
+  const limit = run.wiring.config.maxToolCalls
+  if (limit !== undefined && run.state.toolCalls + count > limit) return false
+  run.state.toolCalls += count
+  return true
+}
+
+const checkpointHistory = (history: HistoryBuffer, wiring: AgentWiring): Promise<void> =>
+  history.checkpoint((current, change) =>
+    hookCall("onCheckpoint", () => wiring.hooks.onCheckpoint?.(current, change))
+  )
+
+const stepFinished = (run: Run): Promise<void> =>
+  run.history.checkpoint((messages, change) =>
+    hookCall("onStepFinish", () =>
+      run.wiring.hooks.onStepFinish?.(run.state.step, run.state.lastResponse, messages, change)
+    )
+  )
+
+const isOwnerMessage = (run: Run, message: ChatMessage): boolean =>
+  (run.wiring.hooks.isOwnerMessage ?? isHumanMessage)(message)
+
+const drainPending = async (run: Run): Promise<number> => {
+  const pending = await hookCall(
+    "getPendingMessages",
+    () => run.wiring.hooks.getPendingMessages?.() ?? []
+  )
+  if (pending.length === 0) return 0
+  const valid = decodeMessages(pending)
+  if (valid.some(isConversationalInput)) run.state.inputAdmission.pending = true
+  run.history.append(...valid)
+  if (valid.some((message) => isOwnerMessage(run, message)))
+    await run.emit({ _tag: "InputTaken", depth: 0, parent_id: null })
+  return valid.length
+}
+
+const finalize = async (
+  run: Run,
+  text: string,
+  reason: StopReason,
+  steps: number,
+  pausedTools: ReadonlyArray<PendingToolRequest> = []
+): Promise<void> => {
+  run.toolsController.abort()
+  const { wiring, state, messages } = run
+  const fallback = wiring.config.policy.fallbackResultText
+  const finalText =
+    reason !== StopReason.END_TURN &&
+    reason !== StopReason.PAUSED &&
+    text.trim().length === 0 &&
+    fallback !== undefined
+      ? invoke("policy.fallbackResultText", () => fallback(messages, reason) || text)
+      : text
+  const nowMs = invoke("clock", wiring.clock)
+  state.resultText = finalText
+  await run.emit({
+    text: finalText,
+    ...(state.structuredObject === null ? {} : { object: state.structuredObject.value }),
+    stop_reason: reason,
+    steps,
+    usage: state.usage,
+    last_input_tokens:
+      state.lastResponse === null ? null : usageInputTokens(state.lastResponse.usage),
+    duration_ms: Math.max(0, Math.trunc(nowMs - state.startedAtMs)),
+    tool_time_ms: state.toolTimeMs,
+    paused_tools: [...pausedTools],
+    messages: messages.map((message) => structuredClone(message))
+  })
+}
+
+const finalizePaused = async (
+  run: Run,
+  steps: number,
+  paused: ReadonlyArray<ToolPaused>
+): Promise<void> => {
+  const running = run.background.running()
+  const hold = run.wiring.hooks.holdBackgroundCalls
+  if (running.length > 0 && hold !== undefined) {
+    try {
+      await hookCall("holdBackgroundCalls", () => hold(running))
+    } catch (error) {
+      for (const call of running) call.stop()
+      throw error
+    }
+  }
+  run.detachBackground()
+  await finalize(
+    run,
+    "",
+    StopReason.PAUSED,
+    steps,
+    paused.map((e) => ({
+      tool_call_id: e.tool_id,
+      name: e.name,
+      args: { ...e.args },
+      reason: e.reason,
+      detail: e.detail
+    }))
+  )
+}
+
+const makeRun = (
   wiring: AgentWiring,
   sourceMessages: ReadonlyArray<ChatMessage>,
   emit: Emit,
   signal: AbortSignal,
-  output?: AgentOutputOptions,
-  tryEmit?: (event: AgentEvent) => boolean
-): Promise<void> => {
-  const run = makeRun({ wiring, sourceMessages, emit, signal, output, tryEmit })
-  let failure: unknown
-  let failed = false
-  try {
-    await launchPendingBackground(run)
-    if (await resumeIncomplete(run)) return
-    while (true) {
-      if ((await step(run)) === STEP_OUTCOME.done) return
-    }
-  } catch (cause) {
-    failed = true
-    failure = cause
-    if (!(isAbortError(cause) || signal.aborted)) {
-      await hookCall("onError", () => wiring.hooks.onError?.(cause))
-    }
-    throw cause
-  } finally {
-    run.toolsController.abort()
-    try {
-      await hookCall("onFinish", () =>
-        wiring.hooks.onFinish?.(run.state.resultText, run.state.step, run.messages)
-      )
-    } catch (finishCause) {
-      if (!failed) throw finishCause
-      void failure
-    }
+  output: AgentOutputOptions | undefined,
+  tryEmit: ((event: AgentEvent) => boolean) | undefined
+): Run => {
+  const history = makeHistoryBuffer(decodeMessages(sourceMessages))
+  const state: RunState = {
+    inputAdmission: { pending: false },
+    startedAtMs: invoke("clock", wiring.clock),
+    step: 0,
+    toolCalls: 0,
+    resultText: "",
+    noProgressSteps: 0,
+    outputLimitContinuations: 0,
+    usage: zeroUsage(),
+    toolTimeMs: 0,
+    lastResponse: null,
+    modelTurnCount: 0,
+    streamedTools: { ids: new Set(), output: { completions: [], paused: [] } },
+    structuredObject: null,
+    outputCorrectionUsed: false,
+    finalTextChecked: false,
+    deferredNames: undefined
   }
+  const responseFormat: ResponseFormat | null =
+    output === undefined
+      ? null
+      : {
+          name: output.name ?? "output",
+          schema: invoke("output.toJsonSchema", () =>
+            applyJsonSchemaConverter(output.toJsonSchema, output.schema)
+          )
+        }
+  const toolsController = new AbortController()
+  const backgroundController = new AbortController()
+  const stopBackground = () => backgroundController.abort()
+  if (signal.aborted) stopBackground()
+  signal.addEventListener("abort", stopBackground, { once: true })
+  toolsController.signal.addEventListener("abort", stopBackground, { once: true })
+  const background = new BackgroundTools({
+    history,
+    signal,
+    clock: () => invoke("clock", wiring.clock),
+    graceMs: wiring.config.backgroundGraceMs,
+    capacity: wiring.config.maxToolConcurrency,
+    checkpoint: () => checkpointHistory(history, wiring),
+    stop: stopBackground,
+    execute: ({ call, messages: isolated, appendMessages, metas, recovered, rejection }) =>
+      runTools(run, recovered === undefined ? [call] : [], [call.toolCall], metas, {
+        messages: isolated,
+        ...(appendMessages === undefined ? {} : { appendMessages }),
+        signal: run.backgroundSignal,
+        ...(rejection === undefined ? {} : { rejection }),
+        ...(recovered === undefined
+          ? {}
+          : { recoveredResults: new Map([[call.toolCall.id, recovered]]) })
+      })
+  })
+  const run: Run = {
+    wiring,
+    get messages() {
+      return history.messages
+    },
+    history,
+    state,
+    signal,
+    emit,
+    ...(tryEmit === undefined ? {} : { tryEmit }),
+    ...(output === undefined ? {} : { output }),
+    responseFormat,
+    semaphore: makeSemaphore(wiring.config.maxToolConcurrency),
+    groups: new Map(),
+    stateChanges: makeSemaphore(1),
+    toolsController,
+    toolSignal: AbortSignal.any([signal, toolsController.signal]),
+    backgroundSignal: backgroundController.signal,
+    detachBackground: () => {
+      signal.removeEventListener("abort", stopBackground)
+      toolsController.signal.removeEventListener("abort", stopBackground)
+    },
+    background
+  }
+  return run
 }
 
-const step = async (run: Run): Promise<StepOutcome> => {
+const prepare = async (run: Run, contextOverflow = false): Promise<StepView> => {
   const { wiring, state } = run
-  const settled = await run.background.drain({ grace: true })
-  if (settled.completions.length > 0)
-    state.noProgressSteps = nextNoProgressCount(state.noProgressSteps, settled.completions)
-  if (
-    wiring.config.maxNoProgressSteps > 0 &&
-    state.noProgressSteps >= wiring.config.maxNoProgressSteps
-  ) {
-    await finalize(run, state.resultText, StopReason.NO_PROGRESS, state.step)
-    return STEP_OUTCOME.done
+  const { config } = wiring
+  const entries = await wiring.toolset.entries()
+  const loaded = new Set([
+    ...(await wiring.toolset.loadedNames()),
+    ...loadedToolNames(run.messages)
+  ])
+  const { visible, deferred } = partitionToolEntries(entries)
+  const capabilities = await resolveModelCapabilities({
+    provider: wiring.provider,
+    model: config.model
+  })
+  const searches = capabilities.toolSearch === TOOL_SEARCH_MODE.client
+  const changed = searches ? toolsChangedRecord(state.deferredNames, deferred) : undefined
+  state.deferredNames = new Set(deferred.map((tool) => tool.name))
+  if (changed !== undefined) {
+    run.history.append(changed)
+    for (const name of changed.removed_tools ?? []) loaded.delete(name)
   }
-  if (settled.paused.length > 0) {
-    await finalizePaused(run, state.step, settled.paused)
-    return STEP_OUTCOME.done
+  const preload =
+    searches && wiring.preloadTools !== undefined
+      ? preloadRecord(wiring.preloadTools, deferred, loaded)
+      : undefined
+  if (preload !== undefined) {
+    run.history.append(preload)
+    for (const name of preload.loaded_tools ?? []) loaded.add(name)
   }
-  const drained = await drainPending(run)
-  state.inputAdmission = { pending: false }
-  const newest = run.messages.at(-1)
-  if (
-    drained === 0 &&
-    state.modelTurnCount === 0 &&
-    newest !== undefined &&
-    isOwnerMessage(run, newest)
+  const activeDeferred = searches
+    ? deferred.filter((t) => t.hosted !== true || capabilities.hostedTools.includes(t.name))
+    : []
+  const { toolChoice, overflowAnswered } = await applyCanonicalHistorySteps({
+    steps: config.prepareCanonicalHistory,
+    step: state.step,
+    history: run.history,
+    model: config.model,
+    toolChoice: config.toolChoice,
+    ...(config.reasoningEffort === undefined ? {} : { reasoningEffort: config.reasoningEffort }),
+    previousResponse: state.lastResponse,
+    contextOverflow,
+    loaded,
+    activeDeferred
+  })
+  const projected = await applyModelRequestProjections(
+    {
+      step: state.step,
+      messages: run.messages,
+      model: config.model,
+      ...(config.maxOutputTokens === undefined ? {} : { maxOutputTokens: config.maxOutputTokens }),
+      tools: visible,
+      deferredTools: deferred,
+      toolChoice,
+      ...(config.reasoningEffort === undefined ? {} : { reasoningEffort: config.reasoningEffort }),
+      ...(config.cacheScope === undefined ? {} : { cacheScope: config.cacheScope }),
+      ...(run.responseFormat === null ? {} : { responseFormat: run.responseFormat }),
+      previousResponse: state.lastResponse
+    },
+    config.projectModelRequest
   )
-    await announceInputTaken(run)
-
-  if (wiring.config.maxIterations !== undefined && state.step >= wiring.config.maxIterations) {
-    await finalize(run, state.resultText, StopReason.MAX_ITERATIONS, state.step)
-    return STEP_OUTCOME.done
+  const prepared = await prepareProviderRequest({
+    provider: wiring.provider,
+    request: projected,
+    entries
+  })
+  const metas = new Map(entries.map((entry) => [entry.meta.name, entry.meta]))
+  const asyncMode =
+    (await resolveModelCapabilities({ provider: wiring.provider, model: prepared.model }))
+      .asyncTools ?? DELIVERY_MODE.message
+  const { step: _, previousResponse: __, ...requestFields } = prepared
+  return {
+    ...requestFields,
+    overflowAnswered: contextOverflow && overflowAnswered,
+    ...(prepared.deferredTools.length === 0
+      ? {}
+      : {
+          toolSearch: makeToolSearch({
+            catalog: prepared.deferredTools.map((declaration) => ({
+              declaration,
+              meta: metas.get(declaration.name) ?? { name: declaration.name }
+            })),
+            loaded
+          })
+        }),
+    asyncMode,
+    metas
   }
-  if (toolCallLimitReached(run)) {
-    await finalize(run, state.resultText, StopReason.MAX_TOOL_CALLS, state.step)
-    return STEP_OUTCOME.done
-  }
-
-  const prepared = await prepare(run)
-
-  const { view, turn, turnStart } = await callModelPastOverflow(run, prepared)
-  const response = turn.response
-  const message = response.message
-  const rawCalls = message.tool_calls ?? []
-  const undispatched = rawCalls.filter((call) => !state.streamedTools.ids.has(call.id))
-  if (state.streamedTools.output.paused.length > 0) {
-    await finalizePaused(run, state.step + 1, state.streamedTools.output.paused)
-    return STEP_OUTCOME.done
-  }
-  if (toolCallLimitReached(run)) {
-    if (rawCalls.length > 0) {
-      appendBudgetDenials(run.history, undispatched, StopReason.MAX_TOOL_CALLS)
-    }
-    await finalize(run, state.resultText, StopReason.MAX_TOOL_CALLS, state.step)
-    return STEP_OUTCOME.done
-  }
-
-  if (response.finish_reason === FinishReason.LENGTH) {
-    const structuredReplyCannotResume = run.output !== undefined
-    if (
-      !structuredReplyCannotResume &&
-      state.outputLimitContinuations < maxOutputLimitContinuations
-    ) {
-      state.outputLimitContinuations += 1
-      appendOutputLimitContinuation(run.history, undispatched)
-      state.step += 1
-      await stepFinished(run)
-      return STEP_OUTCOME.continue
-    }
-    if (rawCalls.length > 0) {
-      appendBudgetDenials(run.history, undispatched, StopReason.MAX_OUTPUT_LENGTH)
-    }
-    await finalize(run, (message.content ?? "").trim(), StopReason.MAX_OUTPUT_LENGTH, state.step)
-    return STEP_OUTCOME.done
-  }
-  state.outputLimitContinuations = 0
-
-  if (rawCalls.length === 0 && response.continuation === true && !run.background.pending) {
-    state.step += 1
-    return STEP_OUTCOME.continue
-  }
-  return rawCalls.length === 0
-    ? settleTextTurn(run, view, message, turnStart)
-    : runToolTurn(run, view, message)
 }
 
-const callModelPastOverflow = async (run: Run, view: StepView) => {
-  const turnStart = run.messages.length
-  try {
-    return { view, turn: await callModel(run, view), turnStart }
-  } catch (cause) {
-    if (
-      providerErrorCode(cause) !== PROVIDER_ERROR_CODE.contextLengthExceeded ||
-      run.signal.aborted ||
-      run.messages.slice(turnStart).some((message) => message.role === ROLE.assistant)
-    )
-      throw cause
-    const shortened = await prepare(run, { contextOverflow: true })
-    if (!shortened.overflowAnswered) throw cause
-    run.state.modelTurnCount -= 1
-    return {
-      view: shortened,
-      turn: await callModel(run, shortened),
-      turnStart: run.messages.length
+const callModel = async (run: Run, view: StepView): Promise<ModelTurnOutput> => {
+  const { wiring, state } = run
+  const steeringInput: ChatMessage[] = []
+  const historyGate = makeSemaphore(1)
+  const withHistory = async <T>(op: () => Promise<T>): Promise<T> => {
+    const release = await historyGate.acquire()
+    try {
+      return await op()
+    } finally {
+      release()
     }
   }
+  const { overflowAnswered: _, metas: __, asyncMode: ___, ...viewFields } = view
+  const request: ModelProviderRequest = {
+    ...viewFields,
+    messages: [...view.messages],
+    renderInteraction,
+    signal: run.signal,
+    steering: {
+      take: () =>
+        withHistory(async () => {
+          const pending = decodeMessages(
+            await hookCall("getPendingMessages", () => wiring.hooks.getPendingMessages?.() ?? [])
+          )
+          steeringInput.push(...pending)
+          run.history.append(...pending)
+          if (pending.length > 0) await checkpointHistory(run.history, wiring)
+          return pending.filter((m): m is UserMessage => m.role === ROLE.user)
+        })
+    }
+  }
+  const minter = wiring.config.mintMessageId
+  const turnIndex = state.modelTurnCount++
+  const streaming = new StreamingTools({
+    run,
+    view,
+    reserveToolCall: () => reserveToolCalls(run, 1),
+    execute: (call, isolated, appendMessages) =>
+      runTools(run, [call], [call.toolCall], view.metas, {
+        messages: isolated,
+        appendMessages,
+        foreground: true
+      })
+  })
+  const turn = await runModelTurn({
+    commitOutput: withHistory,
+    onToolCallReady: (call, checkpoint) => streaming.start(call, checkpoint),
+    checkpoint: () => checkpointHistory(run.history, wiring),
+    provider: wiring.provider,
+    request,
+    history: run.history,
+    metas: view.metas,
+    emit: (event) => run.emit(event),
+    ...(wiring.toolset.displayTitle === undefined
+      ? {}
+      : { displayTitle: wiring.toolset.displayTitle }),
+    ...(wiring.persistHost === undefined ? {} : { persistHost: wiring.persistHost }),
+    ...(minter === undefined
+      ? {}
+      : { mintMessageId: (kind, position) => minter(kind, { turn: turnIndex, ...position }) })
+  })
+  state.lastResponse = turn.response
+  state.usage = addUsage(state.usage, turn.response.usage)
+  await run.history.checkpoint((current, change) =>
+    hookCall("onResponse", () => wiring.hooks.onResponse?.(turn.response, current, change))
+  )
+  state.streamedTools = await streaming.settle()
+  return steeringInput.length === 0
+    ? turn
+    : { ...turn, response: { ...turn.response, continuation: true } }
+}
+
+const runTools = async (
+  run: Run,
+  calls: ReadonlyArray<PendingToolCall>,
+  rawCalls: ReadonlyArray<ToolCall>,
+  metas: ReadonlyMap<string, ToolMeta>,
+  options: {
+    readonly messages?: ReadonlyArray<ChatMessage>
+    readonly appendMessages?: (...messages: ReadonlyArray<ChatMessage>) => void
+    readonly recoveredResults?: ReadonlyMap<string, Required<ToolResult>>
+    readonly rejection?: ToolResult
+    readonly foreground?: boolean
+    readonly signal?: AbortSignal
+  } = {}
+): Promise<DispatchOutput> => {
+  const { wiring, toolSignal } = run
+  const admission = run.state.inputAdmission
+  const output = await dispatchToolCalls({
+    messages: options.messages ?? run.messages,
+    appendMessages: options.appendMessages ?? run.history.append,
+    calls,
+    rawCalls,
+    metas,
+    toolset: wiring.toolset,
+    middleware: wiring.config.toolCallMiddlewares,
+    beforeExecute: async () => {
+      if (
+        !admission.pending &&
+        (await hookCall("hasPendingInput", () => wiring.hooks.hasPendingInput?.() ?? false))
+      )
+        admission.pending = true
+      return admission.pending
+        ? {
+            content:
+              "This call was not started because new input is waiting. Read that input before deciding the next action.",
+            preview: "Not started: new input",
+            is_error: true,
+            retryable: true
+          }
+        : undefined
+    },
+    semaphore: run.semaphore,
+    groups: run.groups,
+    stateChanges: run.stateChanges,
+    clock: wiring.clock,
+    signal: options.signal ?? toolSignal,
+    emit: (event) => (toolSignal.aborted ? Promise.resolve() : run.emit(event)),
+    ...(run.tryEmit === undefined ? {} : { tryEmit: run.tryEmit }),
+    ...(options.recoveredResults === undefined
+      ? {}
+      : { recoveredResults: options.recoveredResults }),
+    ...(options.rejection === undefined ? {} : { rejection: options.rejection }),
+    ...(options.foreground === true
+      ? {
+          background: {
+            afterMs: wiring.config.foregroundBudgetMs,
+            signal: run.backgroundSignal,
+            adopt: (backgrounded: BackgroundedCall): void => {
+              run.background.adopt(backgrounded)
+              void backgrounded.settled.then(
+                (settled) => {
+                  for (const c of settled.output.completions) run.state.toolTimeMs += c.duration_ms
+                },
+                () => undefined
+              )
+            }
+          }
+        }
+      : {})
+  })
+  for (const completion of output.completions) run.state.toolTimeMs += completion.duration_ms
+  return output
+}
+
+const launchPendingBackground = async (run: Run): Promise<void> => {
+  const { wiring } = run
+  const pending = pendingBackgroundCalls(run.messages, {
+    displayTitle: wiring.toolset.displayTitle
+  })
+  if (pending.length === 0) return
+  const entries = await wiring.toolset.entries()
+  const claimed = await hookCall(
+    "claimBackgroundCalls",
+    async () =>
+      new Map((await wiring.hooks.claimBackgroundCalls?.(pending.map((c) => c.toolCall.id))) ?? [])
+  )
+  for (const held of claimed.values()) {
+    if (run.backgroundSignal.aborted) held.stop()
+    else run.backgroundSignal.addEventListener("abort", held.stop, { once: true })
+  }
+  const unclaimed = pending.filter((c) => !claimed.has(c.toolCall.id))
+  const recovered = await hookCall(
+    "recoverToolCalls",
+    async () =>
+      new Map(
+        [
+          ...((unclaimed.length === 0
+            ? undefined
+            : await wiring.hooks.recoverToolCalls?.(unclaimed)) ?? [])
+        ].map(([id, value]) => [id, normalizeToolResult(value)])
+      )
+  )
+  await run.background.launch({
+    calls: pending,
+    metas: new Map(entries.map((entry) => [entry.meta.name, entry.meta])),
+    recovered,
+    claimed
+  })
+}
+
+const resumeIncomplete = async (run: Run): Promise<boolean> => {
+  const { wiring, state, messages } = run
+  const incomplete = incompleteToolStep(messages, wiring.toolset.displayTitle)
+  if (incomplete === null) return false
+  const entries = await wiring.toolset.entries()
+  const metas = new Map(entries.map((entry) => [entry.meta.name, entry.meta]))
+  if (wiring.toolset.metadata !== undefined) {
+    for (const name of new Set(
+      incomplete.pendingCalls.map((c) => c.name).filter((n) => !metas.has(n))
+    )) {
+      const meta = await wiring.toolset.metadata(name)
+      if (meta?.name === name) metas.set(name, meta)
+    }
+  }
+  await loadDeferredCalls({
+    calls: incomplete.pendingCalls,
+    deferredNames: new Set(
+      incomplete.pendingCalls.filter((c) => metas.get(c.name)?.deferred === true).map((c) => c.name)
+    ),
+    load: (names) =>
+      wiring.toolset.seedLoadedNames === undefined
+        ? wiring.toolset.load(names)
+        : wiring.toolset.seedLoadedNames(names)
+  })
+  const recovered = await hookCall("recoverToolCalls", async () => {
+    const raw = new Map((await wiring.hooks.recoverToolCalls?.(incomplete.pendingCalls)) ?? [])
+    const callsById = new Map(incomplete.pendingCalls.map((c) => [c.toolCall.id, c] as const))
+    return new Map(
+      [...raw].map(([id, value]) => {
+        const call = callsById.get(id)
+        return [
+          id,
+          call === undefined
+            ? normalizeToolResult(value)
+            : decorateToolResult(
+                {
+                  name: call.name,
+                  args: structuredClone(call.args),
+                  toolCallId: id,
+                  signal: run.signal,
+                  messages
+                },
+                value,
+                wiring.toolset
+              )
+        ]
+      })
+    )
+  })
+  const callsToExecute = incomplete.pendingCalls.filter((c) => !recovered.has(c.toolCall.id))
+  const missingIds = new Set(incomplete.pendingCalls.map((c) => c.toolCall.id))
+  const missingRaw = incomplete.rawToolCalls.filter((c) => missingIds.has(c.id))
+  const rejection = turnEndingToolBatchRejection(incomplete.pendingCalls, metas)
+  if (rejection === null && !reserveToolCalls(run, callsToExecute.length)) {
+    const denial = budgetDenialResult(StopReason.MAX_TOOL_CALLS)
+    const settled = new Map(recovered)
+    for (const call of callsToExecute) settled.set(call.toolCall.id, denial)
+    await runTools(run, [], missingRaw, metas, { recoveredResults: settled })
+    state.step = 1
+    await stepFinished(run)
+    await finalize(run, state.resultText, StopReason.MAX_TOOL_CALLS, 1)
+    return true
+  }
+  const executed = await runTools(run, callsToExecute, missingRaw, metas, {
+    recoveredResults: recovered,
+    ...(rejection === null ? { foreground: true } : { rejection })
+  })
+  state.step = 1
+  if (executed.paused.length > 0) {
+    await finalizePaused(run, 1, executed.paused)
+    return true
+  }
+  if (rejection === null) {
+    const terminal =
+      recoveredTerminalText(incomplete.pendingCalls, recovered, metas) ??
+      terminalCompletionText(executed.completions)
+    if (terminal !== undefined) {
+      await stepFinished(run)
+      await finalize(run, terminal, StopReason.END_TURN, 1)
+      return true
+    }
+  }
+  await stepFinished(run)
+  return false
 }
 
 const settleTextTurn = async (
@@ -190,24 +702,24 @@ const settleTextTurn = async (
   view: StepView,
   message: ProviderMessage,
   turnStart: number
-): Promise<StepOutcome> => {
+): Promise<boolean> => {
   const { wiring, state } = run
   const providerCalls = message.provider_tool_calls ?? []
-  const deferredNames = new Set(view.deferredTools.map((tool) => tool.name))
   const providerLoaded = await loadDeferredCalls({
     calls: [],
-    deferredNames,
+    deferredNames: new Set(view.deferredTools.map((t) => t.name)),
     providerCalls,
     load: (names) => wiring.toolset.load(names)
   })
-  const silentMiss =
-    providerCalls.length > 0 &&
-    view.deferredTools.length > 0 &&
-    (message.content ?? "").trim().length === 0
-  if (providerLoaded.size > 0 || silentMiss) {
+  if (
+    providerLoaded.size > 0 ||
+    (providerCalls.length > 0 &&
+      view.deferredTools.length > 0 &&
+      (message.content ?? "").trim().length === 0)
+  ) {
     state.step += 1
     await stepFinished(run)
-    return STEP_OUTCOME.continue
+    return false
   }
   if (run.background.pending) {
     const arrival = new AbortController()
@@ -219,24 +731,20 @@ const settleTextTurn = async (
       settled =
         (await drainPending(run)) > 0
           ? { completions: [], paused: [] }
-          : await run.background.drain({
-              wait: true,
-              ...(wake === undefined ? {} : { wake })
-            })
+          : await run.background.drain({ wait: true, ...(wake === undefined ? {} : { wake }) })
     } finally {
       arrival.abort()
     }
     if (settled.paused.length > 0) {
       await finalizePaused(run, state.step, settled.paused)
-      return STEP_OUTCOME.done
+      return true
     }
     if (settled.completions.length > 0)
       state.noProgressSteps = nextNoProgressCount(state.noProgressSteps, settled.completions)
     state.step += 1
-    return STEP_OUTCOME.continue
+    return false
   }
-  const pendingCount = await drainPending(run)
-  if (pendingCount > 0) return STEP_OUTCOME.continue
+  if ((await drainPending(run)) > 0) return false
   const finalText = (message.content ?? "").trim()
   if (
     !state.finalTextChecked &&
@@ -250,10 +758,8 @@ const settleTextTurn = async (
     if (correction !== undefined) {
       const rejected = run.messages
         .slice(turnStart)
-        .flatMap((record) =>
-          record.role === ROLE.assistant && typeof record.message_id === "string"
-            ? [record.message_id]
-            : []
+        .flatMap((r) =>
+          r.role === ROLE.assistant && typeof r.message_id === "string" ? [r.message_id] : []
         )
       const correctionId = messageId("text")
       run.history.append({
@@ -269,7 +775,7 @@ const settleTextTurn = async (
       })
       state.step += 1
       await stepFinished(run)
-      return STEP_OUTCOME.continue
+      return false
     }
   }
   if (run.output !== undefined) {
@@ -280,26 +786,24 @@ const settleTextTurn = async (
         run.history.append(harnessNotice("output_schema", correctionContent(validated.issues)))
         state.step += 1
         await stepFinished(run)
-        return STEP_OUTCOME.continue
+        return false
       }
       throw new StructuredOutputError(
-        `structured output failed validation after one correction retry: ${
-          formatIssues(validated.issues) || "the value does not match the schema"
-        }`,
+        `structured output failed validation after one correction retry: ${formatIssues(validated.issues) || "the value does not match the schema"}`,
         validated.issues
       )
     }
     state.structuredObject = { value: validated.value }
   }
   await finalize(run, finalText, StopReason.END_TURN, state.step)
-  return STEP_OUTCOME.done
+  return true
 }
 
 const runToolTurn = async (
   run: Run,
   view: StepView,
   message: ProviderMessage
-): Promise<StepOutcome> => {
+): Promise<boolean> => {
   const { wiring, state } = run
   const rawCalls = message.tool_calls ?? []
   const { calls, deferredNames } = admitToolCalls({
@@ -313,7 +817,6 @@ const runToolTurn = async (
     providerCalls: message.provider_tool_calls ?? [],
     load: (names) => wiring.toolset.load(names)
   })
-
   const refusal = turnEndingBatchRefusal(calls, rawCalls, view.metas)
   if (refusal !== null) {
     await runTools(run, refusal.refused, refusal.refusedRaw, view.metas, {
@@ -321,86 +824,185 @@ const runToolTurn = async (
     })
   }
   const others = calls.filter(
-    (call) =>
-      !(refusal?.refused ?? []).includes(call) && !state.streamedTools.ids.has(call.toolCall.id)
+    (c) => !(refusal?.refused ?? []).includes(c) && !state.streamedTools.ids.has(c.toolCall.id)
   )
   const othersRaw = rawCalls.filter(
-    (call) => !state.streamedTools.ids.has(call.id) && !(refusal?.refusedRaw ?? []).includes(call)
+    (c) => !state.streamedTools.ids.has(c.id) && !(refusal?.refusedRaw ?? []).includes(c)
   )
   if (refusal !== null && others.length === 0 && state.streamedTools.ids.size === 0) {
     state.noProgressSteps += 1
     state.step += 1
-    if (
-      wiring.config.maxNoProgressSteps > 0 &&
-      state.noProgressSteps >= wiring.config.maxNoProgressSteps
-    ) {
+    if (noProgressLimitReached(run)) {
       await finalize(run, state.resultText, StopReason.NO_PROGRESS, state.step)
-      return STEP_OUTCOME.done
+      return true
     }
     await stepFinished(run)
-    return STEP_OUTCOME.continue
+    return false
   }
-
   if (!reserveToolCalls(run, others.length)) {
     appendBudgetDenials(run.history, othersRaw, StopReason.MAX_TOOL_CALLS)
     await finalize(run, state.resultText, StopReason.MAX_TOOL_CALLS, state.step)
-    return STEP_OUTCOME.done
+    return true
   }
-
-  const backgroundCalls = others.filter((call) =>
-    isBackgroundCall(call, view.metas.get(call.name), view.asyncMode)
+  const backgroundCalls = others.filter((c) =>
+    isBackgroundCall(c, view.metas.get(c.name), view.asyncMode)
   )
-  const backgroundOutput = await run.background.launch({
-    calls: backgroundCalls,
-    metas: view.metas
-  })
-  const backgroundIds = new Set(backgroundCalls.map((call) => call.toolCall.id))
-  const remaining = await runTools(
+  const bgOut = await run.background.launch({ calls: backgroundCalls, metas: view.metas })
+  const bgIds = new Set(backgroundCalls.map((c) => c.toolCall.id))
+  const rem = await runTools(
     run,
-    others.filter((call) => !backgroundIds.has(call.toolCall.id)),
-    othersRaw.filter((call) => !backgroundIds.has(call.id)),
+    others.filter((c) => !bgIds.has(c.toolCall.id)),
+    othersRaw.filter((c) => !bgIds.has(c.id)),
     view.metas,
     { foreground: true }
   )
-  const executed = {
-    completions: [
-      ...state.streamedTools.output.completions,
-      ...backgroundOutput.completions,
-      ...remaining.completions
-    ],
-    paused: [...state.streamedTools.output.paused, ...backgroundOutput.paused, ...remaining.paused]
-  }
-  if (executed.paused.length > 0) {
+  const completions = [
+    ...state.streamedTools.output.completions,
+    ...bgOut.completions,
+    ...rem.completions
+  ]
+  const paused = [...state.streamedTools.output.paused, ...bgOut.paused, ...rem.paused]
+  if (paused.length > 0) {
     state.step += 1
-    await finalizePaused(run, state.step, executed.paused)
-    return STEP_OUTCOME.done
+    await finalizePaused(run, state.step, paused)
+    return true
   }
-
-  const terminal = terminalCompletionText(executed.completions)
+  const terminal = terminalCompletionText(completions)
   if (terminal !== undefined) {
     state.step += 1
     await stepFinished(run)
     await finalize(run, terminal, StopReason.END_TURN, state.step)
-    return STEP_OUTCOME.done
+    return true
   }
-
-  if (executed.completions.length > 0)
-    state.noProgressSteps = nextNoProgressCount(state.noProgressSteps, executed.completions)
-  if (
-    wiring.config.maxNoProgressSteps > 0 &&
-    state.noProgressSteps >= wiring.config.maxNoProgressSteps
-  ) {
+  if (completions.length > 0)
+    state.noProgressSteps = nextNoProgressCount(state.noProgressSteps, completions)
+  if (noProgressLimitReached(run)) {
     state.step += 1
     await finalize(run, state.resultText, StopReason.NO_PROGRESS, state.step)
-    return STEP_OUTCOME.done
+    return true
   }
-
   if (toolCallLimitReached(run)) {
     await finalize(run, state.resultText, StopReason.MAX_TOOL_CALLS, state.step)
-    return STEP_OUTCOME.done
+    return true
   }
-
   state.step += 1
   await stepFinished(run)
-  return STEP_OUTCOME.continue
+  return false
+}
+
+const step = async (run: Run): Promise<boolean> => {
+  const { wiring, state } = run
+  const settled = await run.background.drain({ grace: true })
+  if (settled.completions.length > 0)
+    state.noProgressSteps = nextNoProgressCount(state.noProgressSteps, settled.completions)
+  if (noProgressLimitReached(run)) {
+    await finalize(run, state.resultText, StopReason.NO_PROGRESS, state.step)
+    return true
+  }
+  if (settled.paused.length > 0) {
+    await finalizePaused(run, state.step, settled.paused)
+    return true
+  }
+  const drained = await drainPending(run)
+  state.inputAdmission = { pending: false }
+  const newest = run.messages.at(-1)
+  if (
+    drained === 0 &&
+    state.modelTurnCount === 0 &&
+    newest !== undefined &&
+    isOwnerMessage(run, newest)
+  )
+    await run.emit({ _tag: "InputTaken", depth: 0, parent_id: null })
+  if (wiring.config.maxIterations !== undefined && state.step >= wiring.config.maxIterations) {
+    await finalize(run, state.resultText, StopReason.MAX_ITERATIONS, state.step)
+    return true
+  }
+  if (toolCallLimitReached(run)) {
+    await finalize(run, state.resultText, StopReason.MAX_TOOL_CALLS, state.step)
+    return true
+  }
+  let view = await prepare(run)
+  let turnStart = run.messages.length
+  let turn: ModelTurnOutput
+  try {
+    turn = await callModel(run, view)
+  } catch (cause) {
+    if (
+      providerErrorCode(cause) !== PROVIDER_ERROR_CODE.contextLengthExceeded ||
+      run.signal.aborted ||
+      run.messages.slice(turnStart).some((m) => m.role === ROLE.assistant)
+    )
+      throw cause
+    view = await prepare(run, true)
+    if (!view.overflowAnswered) throw cause
+    state.modelTurnCount -= 1
+    turnStart = run.messages.length
+    turn = await callModel(run, view)
+  }
+  const { response } = turn
+  const { message } = response
+  const rawCalls = message.tool_calls ?? []
+  const undispatched = rawCalls.filter((c) => !state.streamedTools.ids.has(c.id))
+  if (state.streamedTools.output.paused.length > 0) {
+    await finalizePaused(run, state.step + 1, state.streamedTools.output.paused)
+    return true
+  }
+  if (toolCallLimitReached(run)) {
+    if (rawCalls.length > 0)
+      appendBudgetDenials(run.history, undispatched, StopReason.MAX_TOOL_CALLS)
+    await finalize(run, state.resultText, StopReason.MAX_TOOL_CALLS, state.step)
+    return true
+  }
+  if (response.finish_reason === FinishReason.LENGTH) {
+    if (run.output === undefined && state.outputLimitContinuations < maxOutputLimitContinuations) {
+      state.outputLimitContinuations += 1
+      appendOutputLimitContinuation(run.history, undispatched)
+      state.step += 1
+      await stepFinished(run)
+      return false
+    }
+    if (rawCalls.length > 0)
+      appendBudgetDenials(run.history, undispatched, StopReason.MAX_OUTPUT_LENGTH)
+    await finalize(run, (message.content ?? "").trim(), StopReason.MAX_OUTPUT_LENGTH, state.step)
+    return true
+  }
+  state.outputLimitContinuations = 0
+  if (rawCalls.length === 0 && response.continuation === true && !run.background.pending) {
+    state.step += 1
+    return false
+  }
+  return rawCalls.length === 0
+    ? settleTextTurn(run, view, message, turnStart)
+    : runToolTurn(run, view, message)
+}
+
+export const runLoop = async (
+  wiring: AgentWiring,
+  sourceMessages: ReadonlyArray<ChatMessage>,
+  emit: Emit,
+  signal: AbortSignal,
+  output?: AgentOutputOptions,
+  tryEmit?: (event: AgentEvent) => boolean
+): Promise<void> => {
+  const run = makeRun(wiring, sourceMessages, emit, signal, output, tryEmit)
+  let failed = false
+  try {
+    await launchPendingBackground(run)
+    if (await resumeIncomplete(run)) return
+    while (!(await step(run))) {}
+  } catch (cause) {
+    failed = true
+    if (!(isAbortError(cause) || signal.aborted))
+      await hookCall("onError", () => wiring.hooks.onError?.(cause))
+    throw cause
+  } finally {
+    run.toolsController.abort()
+    try {
+      await hookCall("onFinish", () =>
+        wiring.hooks.onFinish?.(run.state.resultText, run.state.step, run.messages)
+      )
+    } catch (finishCause) {
+      if (!failed) throw finishCause
+    }
+  }
 }

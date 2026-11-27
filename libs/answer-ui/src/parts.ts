@@ -447,49 +447,11 @@ export const ANSWER_PARTS = {
   Button
 } as const
 
-export const COMPONENT_NAME = {
-  Stack: "Stack",
-  Header: "Header",
-  Option: "Option",
-  Segmented: "Segmented",
-  Slider: "Slider",
-  Switch: "Switch",
-  Metric: "Metric",
-  Formula: "Formula",
-  Summary: "Summary",
-  BarChart: "BarChart",
-  Col: "Col",
-  Table: "Table",
-  Callout: "Callout",
-  Row: "Row",
-  List: "List",
-  VisualCard: "VisualCard",
-  VisualCards: "VisualCards",
-  OptionCard: "OptionCard",
-  OptionCards: "OptionCards",
-  Tile: "Tile",
-  Tiles: "Tiles",
-  Step: "Step",
-  Steps: "Steps",
-  TabItem: "TabItem",
-  Tabs: "Tabs",
-  Photo: "Photo",
-  Gallery: "Gallery",
-  Stepper: "Stepper",
-  CheckItem: "CheckItem",
-  Checklist: "Checklist",
-  Copy: "Copy",
-  Series: "Series",
-  LineChart: "LineChart",
-  Plot: "Plot",
-  Chart: "Chart",
-  Diagram: "Diagram",
-  App: "App",
-  Rows: "Rows",
-  Image: "Image",
-  Button: "Button"
-} as const satisfies { readonly [K in keyof typeof ANSWER_PARTS]: K }
-export type ComponentName = (typeof COMPONENT_NAME)[keyof typeof COMPONENT_NAME]
+export type ComponentName = keyof typeof ANSWER_PARTS
+
+export const COMPONENT_NAME = Object.fromEntries(
+  Object.keys(ANSWER_PARTS).map((key) => [key, key])
+) as { readonly [K in ComponentName]: K }
 
 export const COMPONENT_NAMES: ReadonlyArray<ComponentName> = Object.values(COMPONENT_NAME)
 
