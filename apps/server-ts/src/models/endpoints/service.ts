@@ -1,36 +1,217 @@
-import type {
-  ChatEndpointCheck,
-  ChatEndpointSaveResult,
-  ModelEndpointCheck,
-  ModelEndpointDraft,
-  ModelEndpointKind,
-  ModelEndpoints as ModelEndpointsView,
-  ModelEndpointSaveResult
-} from "@arden-hq/protocol/model-endpoints"
 import {
+  CHAT_ENDPOINT_AUTH,
+  CHAT_ENDPOINT_SERVICE,
   MODEL_ENDPOINT_AUTH,
   MODEL_ENDPOINT_FORMAT,
+  MODEL_ENDPOINT_HEALTH,
   MODEL_ENDPOINT_INPUT,
   MODEL_ENDPOINT_KIND,
   MODEL_ENDPOINT_RESULT,
-  SEARCH_ENDPOINT_MODEL_ID
+  MODEL_ENDPOINT_SLOT,
+  SEARCH_ENDPOINT_MODEL_ID,
+  type ChatEndpointCheck,
+  type ChatEndpointDraft,
+  type ChatEndpointSaveResult,
+  type ChatModelEndpoint,
+  type ModelEndpoint,
+  type ModelEndpointCheck,
+  type ModelEndpointDraft,
+  type ModelEndpointKind,
+  type ModelEndpointSaveResult,
+  type ModelEndpointSlot,
+  type ModelEndpoints as ModelEndpointsView
 } from "@arden-hq/protocol/model-endpoints"
-import { Context, Duration, Effect, Layer, Schema, Semaphore } from "effect"
-
-import type { CredentialVault } from "../../credentials/vault.js"
+import { Context, DateTime, Duration, Effect, Layer, Schema, Semaphore } from "effect"
+import {
+  decodeVaultValue,
+  readSecureDocument,
+  requireVault,
+  vaultOperation,
+  writeSecureDocument,
+  type CredentialVault,
+  type SecureDocumentTarget
+} from "../../credentials/vault.js"
 import { EmbeddingModels } from "../../embedding/models.js"
 import {
   checkEmbeddingEndpoint,
   openAiCompatibleSource
 } from "../../embedding/openai-compatible.js"
-import { ModelEndpointStore, type StoredEndpoint } from "../../persistence/model-endpoints/store.js"
+import {
+  ModelEndpointStore,
+  type EndpointHealth,
+  type ModelEndpointSettings,
+  type StoredChatEndpoint,
+  type StoredEndpoint
+} from "../../persistence/model-endpoints/store.js"
 import { ModelProviderSwitch } from "../provider-switch.js"
-import { makeChatEndpoint, type ChatEndpointRequest } from "./chat-service.js"
-import type { EndpointFailureReason } from "./failure.js"
-import { nextHealth } from "./health.js"
-import { headersOf, type ResolvedEndpoint } from "./resolved.js"
-import { endpointSecrets } from "./secrets.js"
-import { view, viewAll } from "./views.js"
+import {
+  chatGroups,
+  checkChatEndpoint,
+  discoverChatEndpoint,
+  serverModels,
+  takenFailure,
+  untaken,
+  type ChatEndpointTarget,
+  type ChatServerIdentity,
+  type TakenModels
+} from "./chat.js"
+import { runtimeFailure, type EndpointFailureReason } from "./failure.js"
+
+interface ResolvedEndpoint extends Omit<StoredEndpoint, "dimensions" | "health"> {
+  readonly secret: string
+}
+
+interface ChatEndpointRequest {
+  readonly draft: ChatEndpointDraft
+  readonly editing: string | undefined
+}
+
+const headersOf = (auth: StoredEndpoint["auth"], secret: string): Record<string, string> =>
+  auth.kind === MODEL_ENDPOINT_AUTH.bearer
+    ? { authorization: `Bearer ${secret}` }
+    : { [auth.name]: secret }
+
+const nextHealth = (
+  health: EndpointHealth,
+  failure: EndpointFailureReason | undefined
+): Effect.Effect<EndpointHealth | undefined> => {
+  if (failure === undefined)
+    return Effect.succeed(
+      health.state === MODEL_ENDPOINT_HEALTH.works ? undefined : { state: "works" }
+    )
+  const reason = runtimeFailure(failure)
+  if (health.state === MODEL_ENDPOINT_HEALTH.failing && health.reason === reason)
+    return Effect.succeed(undefined)
+  return DateTime.now.pipe(
+    Effect.map((now): EndpointHealth => ({
+      state: "failing",
+      reason,
+      since: DateTime.formatIso(now),
+      message:
+        reason === MODEL_ENDPOINT_RESULT.keyRefused
+          ? "The service refused the key"
+          : "The endpoint stopped answering"
+    }))
+  )
+}
+
+const modelView = (model: StoredChatEndpoint["models"][number]) => ({
+  id: model.id,
+  contextWindow: model.window,
+  imageInput: model.compat.imageInput === true
+})
+
+const groupOf = (
+  groups: ReturnType<typeof chatGroups>,
+  id: string
+): NonNullable<ReturnType<ReturnType<typeof chatGroups>["get"]>> => {
+  const group = groups.get(id)
+  if (group === undefined) throw new Error(`No group for model server ${id}`)
+  return group
+}
+
+const chatView = (
+  stored: StoredChatEndpoint,
+  servers: ReadonlyArray<StoredChatEndpoint>
+): ChatModelEndpoint => ({
+  kind: "chat",
+  id: stored.id,
+  service: stored.service,
+  baseUrl: stored.baseUrl,
+  host: new URL(stored.baseUrl).host,
+  group: groupOf(chatGroups(servers), stored.id).name,
+  auth: stored.auth,
+  models: stored.models.map(modelView),
+  skipped: stored.skipped,
+  health: stored.health
+})
+
+const endpointView = (kind: ModelEndpointKind, stored: StoredEndpoint): ModelEndpoint => ({
+  kind,
+  baseUrl: stored.baseUrl,
+  format: stored.format,
+  model: stored.model,
+  input: stored.input,
+  auth: stored.auth,
+  health: stored.health
+})
+
+const slotView = (kind: ModelEndpointKind, stored: StoredEndpoint | null): ModelEndpointSlot =>
+  stored === null
+    ? { state: MODEL_ENDPOINT_SLOT.unset }
+    : { state: MODEL_ENDPOINT_SLOT.saved, endpoint: endpointView(kind, stored) }
+
+const viewAll = (saved: ModelEndpointSettings): ModelEndpointsView => ({
+  search: slotView("search", saved.search),
+  chat: saved.chat.map((stored) => chatView(stored, saved.chat))
+})
+
+const placed = <S extends ChatServerIdentity>(
+  servers: ReadonlyArray<S>,
+  server: S,
+  order: ReadonlyArray<ChatServerIdentity> = servers
+): ReadonlyArray<S> => {
+  if (servers.some((saved) => saved.id === server.id))
+    return servers.map((saved) => (saved.id === server.id ? server : saved))
+  const at = order.findIndex((saved) => saved.id === server.id)
+  if (at === -1) return [...servers, server]
+  const before = new Set(order.slice(0, at).map((saved) => saved.id))
+  const index = servers.filter((saved) => before.has(saved.id)).length
+  return [...servers.slice(0, index), server, ...servers.slice(index)]
+}
+
+const takenBy = (
+  servers: ReadonlyArray<StoredChatEndpoint>,
+  editing: string | undefined
+): TakenModels => {
+  const groups = chatGroups(servers)
+  return new Map(
+    servers
+      .filter((server) => server.id !== editing)
+      .flatMap((server) =>
+        server.models.map((model) => [model.id, groupOf(groups, server.id).name] as const)
+      )
+  )
+}
+
+const isSavedChat = (stored: StoredChatEndpoint, draft: ChatEndpointDraft): boolean =>
+  stored.service === draft.service &&
+  stored.baseUrl === draft.baseUrl &&
+  (draft.service === CHAT_ENDPOINT_SERVICE.llamaCpp ||
+    JSON.stringify(stored.models.map((model) => model.id)) === JSON.stringify(draft.models)) &&
+  (draft.auth.kind === CHAT_ENDPOINT_AUTH.keep ||
+    (draft.auth.kind === CHAT_ENDPOINT_AUTH.none && stored.auth.kind === CHAT_ENDPOINT_AUTH.none))
+
+const chatHealthOf = (result: ChatEndpointCheck["result"]): EndpointFailureReason | undefined => {
+  if (result === MODEL_ENDPOINT_RESULT.works) return undefined
+  if (result === MODEL_ENDPOINT_RESULT.keyRefused || result === MODEL_ENDPOINT_RESULT.unreachable)
+    return result
+  return "wrong_format"
+}
+
+const chatTargetOf = (
+  stored: StoredChatEndpoint,
+  key: string | undefined,
+  fetch: typeof globalThis.fetch
+): ChatEndpointTarget =>
+  stored.service === CHAT_ENDPOINT_SERVICE.llamaCpp
+    ? { service: "llama.cpp", baseUrl: stored.baseUrl, key, fetch }
+    : {
+        service: stored.service,
+        models: stored.models.map((model) => model.id),
+        baseUrl: stored.baseUrl,
+        key,
+        fetch
+      }
+
+type SecretOwner = ModelEndpointKind | { readonly chat: string }
+
+const secretTarget = (owner: SecretOwner): SecureDocumentTarget => {
+  const name = typeof owner === "string" ? owner : `chat:${owner.chat}`
+  return { documentKey: `model-endpoint:${name}`, binding: `model-endpoint:${name}:v1` }
+}
+
+const SecretDocumentSchema = Schema.Struct({ secret: Schema.NonEmptyString })
 
 export class ModelEndpointsError extends Schema.TaggedError<ModelEndpointsError>()(
   "ModelEndpointsError",
@@ -91,7 +272,10 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
   const providerSwitch = yield* ModelProviderSwitch
   const models = yield* EmbeddingModels
   const revisions: Record<ModelEndpointKind, number> = { search: 0 }
+  const chatRevisions = new Map<string, number>()
+  const chatKeys = new Map<string, string>()
   const credentialLock = yield* Semaphore.make(1)
+  const chatRevisionOf = (id: string) => chatRevisions.get(id) ?? 0
 
   const storage = (message: string) => (cause: unknown) =>
     new ModelEndpointsError({ reason: "storage", message, cause })
@@ -105,44 +289,55 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
       .updateSettings(patch)
       .pipe(Effect.mapError(storage("Could not save model endpoint settings")))
 
-  const {
-    read: readSecret,
-    write: writeSecret,
-    clear: clearSecret,
-    readDocument,
-    restore: restoreDocument
-  } = endpointSecrets(options.vault, storage)
-
-  const reportUnlocked = Effect.fn("ModelEndpoints.report")(function* (
-    kind: ModelEndpointKind,
-    failure: EndpointFailureReason | undefined,
-    revision: number
-  ) {
-    if (revisions[kind] !== revision) return
-    const stored = (yield* settings())[kind]
-    if (stored === null) return
-    const next = yield* nextHealth(stored.health, failure)
-    if (next === undefined) return
-    yield* update((current) =>
-      current[kind] === null || revisions[kind] !== revision
-        ? {}
-        : { [kind]: { ...current[kind], health: next } }
+  const tryVault = <A>(message: string, run: () => Promise<A>) =>
+    Effect.tryPromise({ try: run, catch: storage(message) })
+  const clearSecret = (owner: SecretOwner) =>
+    tryVault("Could not delete the endpoint key", () =>
+      vaultOperation("Could not delete the endpoint key", () =>
+        requireVault(options.vault).clearDocument(secretTarget(owner))
+      )
     )
-  })
+  const readSecret = (owner: SecretOwner) =>
+    tryVault("Could not read the endpoint key", async () => {
+      const value = await readSecureDocument(options.vault, secretTarget(owner))
+      if (value === null) return undefined
+      return (
+        await decodeVaultValue(SecretDocumentSchema, value, "The saved endpoint key is unreadable")
+      ).secret
+    })
+  const writeSecret = (owner: SecretOwner, secret: string) =>
+    tryVault("Could not save the endpoint key", () =>
+      writeSecureDocument(options.vault, secretTarget(owner), { secret })
+    )
+  const readDocument = (owner: SecretOwner) =>
+    tryVault("Could not read the endpoint key", () =>
+      readSecureDocument(options.vault, secretTarget(owner))
+    )
+  const restoreDocument = (owner: SecretOwner, value: unknown | null) =>
+    value === null
+      ? clearSecret(owner)
+      : tryVault("Could not restore the endpoint key", () =>
+          writeSecureDocument(options.vault, secretTarget(owner), value)
+        )
+
   const report = (
     kind: ModelEndpointKind,
     failure: EndpointFailureReason | undefined,
     revision: number
-  ) => credentialLock.withPermit(reportUnlocked(kind, failure, revision))
-  const reportQuietly = (
-    kind: ModelEndpointKind,
-    failure: EndpointFailureReason | undefined,
-    revision: number
   ) =>
-    report(kind, failure, revision).pipe(
-      Effect.catch((cause) =>
-        Effect.logWarning("Could not record endpoint health", { kind, cause })
-      )
+    credentialLock.withPermit(
+      Effect.gen(function* () {
+        if (revisions[kind] !== revision) return
+        const stored = (yield* settings())[kind]
+        if (stored === null) return
+        const next = yield* nextHealth(stored.health, failure)
+        if (next === undefined) return
+        yield* update((current) =>
+          current[kind] === null || revisions[kind] !== revision
+            ? {}
+            : { [kind]: { ...current[kind], health: next } }
+        )
+      })
     )
 
   const registerSearch = (stored: StoredEndpoint, secret: string) => {
@@ -159,7 +354,12 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
               fetch: options.fetch
             },
             stored.dimensions,
-            (failure) => reportQuietly("search", failure?.reason, revision)
+            (failure) =>
+              report("search", failure?.reason, revision).pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning("Could not record endpoint health", { kind: "search", cause })
+                )
+              )
           )
         )
   }
@@ -181,34 +381,28 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
       model: draft.model,
       input: draft.input
     }
-    switch (draft.auth.kind) {
-      case MODEL_ENDPOINT_AUTH.bearer:
-        return {
-          ...base,
-          auth: { kind: "bearer" },
-          secret: draft.auth.apiKey
-        } satisfies ResolvedEndpoint
-      case MODEL_ENDPOINT_AUTH.header:
-        return {
-          ...base,
-          auth: { kind: "header", name: draft.auth.name },
-          secret: draft.auth.value
-        } satisfies ResolvedEndpoint
-      case MODEL_ENDPOINT_AUTH.keep: {
-        const stored = (yield* settings())[kind]
-        const secret = yield* readSecret(kind)
-        if (
-          stored === null ||
-          secret === undefined ||
-          new URL(stored.baseUrl).origin !== new URL(draft.baseUrl).origin
-        )
-          return yield* invalid("No key is saved for this endpoint")
-        return { ...base, auth: stored.auth, secret } satisfies ResolvedEndpoint
-      }
-    }
+    if (draft.auth.kind === MODEL_ENDPOINT_AUTH.bearer)
+      return {
+        ...base,
+        auth: { kind: "bearer" },
+        secret: draft.auth.apiKey
+      } satisfies ResolvedEndpoint
+    if (draft.auth.kind === MODEL_ENDPOINT_AUTH.header)
+      return {
+        ...base,
+        auth: { kind: "header", name: draft.auth.name },
+        secret: draft.auth.value
+      } satisfies ResolvedEndpoint
+    const stored = (yield* settings())[kind]
+    const secret = yield* readSecret(kind)
+    if (
+      stored === null ||
+      secret === undefined ||
+      new URL(stored.baseUrl).origin !== new URL(draft.baseUrl).origin
+    )
+      return yield* invalid("No key is saved for this endpoint")
+    return { ...base, auth: stored.auth, secret } satisfies ResolvedEndpoint
   })
-  const resolve = (kind: ModelEndpointKind, draft: ModelEndpointDraft) =>
-    credentialLock.withPermit(resolveUnlocked(kind, draft))
 
   const runCheck = (endpoint: ResolvedEndpoint) =>
     checkEmbeddingEndpoint({
@@ -235,16 +429,16 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
     draft: ModelEndpointDraft
   ) {
     const revision = revisions[kind]
-    const endpoint = yield* resolve(kind, draft)
+    const endpoint = yield* credentialLock.withPermit(resolveUnlocked(kind, draft))
     const result = (yield* runCheck(endpoint)).check
     const stored = (yield* settings())[kind]
-    const sameAsSaved =
+    if (
       draft.auth.kind === MODEL_ENDPOINT_AUTH.keep &&
       stored !== null &&
       stored.baseUrl === draft.baseUrl &&
       stored.format === draft.format &&
       stored.model === draft.model
-    if (sameAsSaved)
+    )
       yield* report(
         kind,
         result.result === MODEL_ENDPOINT_RESULT.works ? undefined : result.result,
@@ -257,7 +451,7 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
     kind: ModelEndpointKind,
     draft: ModelEndpointDraft
   ) {
-    const endpoint = yield* resolve(kind, draft)
+    const endpoint = yield* credentialLock.withPermit(resolveUnlocked(kind, draft))
     const { check: result, dimensions } = yield* runCheck(endpoint)
     if (result.result !== MODEL_ENDPOINT_RESULT.works) return result
     const stored: StoredEndpoint = {
@@ -283,6 +477,7 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
             )
               return yield* invalid("The saved endpoint key changed during Check")
             yield* update({ [kind]: stored })
+            revisions[kind] += 1
           } else {
             const previous = yield* readDocument(kind)
             const previousStored = (yield* settings())[kind]
@@ -298,15 +493,15 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
               )
             )
           }
-          if (draft.auth.kind === MODEL_ENDPOINT_AUTH.keep) revisions[kind] += 1
           if (kind === MODEL_ENDPOINT_KIND.search) yield* registerSearch(stored, endpoint.secret)
         })
       )
     )
-    return { result: "saved", endpoint: view(kind, stored) } satisfies ModelEndpointSaveResult
+    return {
+      result: "saved",
+      endpoint: endpointView(kind, stored)
+    } satisfies ModelEndpointSaveResult
   })
-
-  const list = () => settings().pipe(Effect.map(viewAll))
 
   const remove = Effect.fn("ModelEndpoints.remove")(function* (kind: ModelEndpointKind) {
     const next = yield* credentialLock.withPermit(
@@ -333,31 +528,282 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
     return viewAll(next)
   })
 
-  const chat = yield* makeChatEndpoint({
-    fetch: options.chatFetch,
-    lock: credentialLock,
-    settings,
-    update,
-    invalid,
-    notFound,
-    secrets: {
-      read: (id) => readSecret({ chat: id }),
-      readDocument: (id) => readDocument({ chat: id }),
-      write: (id, secret) => writeSecret({ chat: id }, secret),
-      restore: (id, value) => restoreDocument({ chat: id }, value)
-    },
-    nextHealth,
-    switch: providerSwitch,
-    listChanged: options.modelListChanged,
-    newId: () => crypto.randomUUID()
+  const savedChats = () => settings().pipe(Effect.map((all) => all.chat))
+
+  const findChat = Effect.fn("ChatEndpoint.findSaved")(function* (id: string) {
+    const stored = (yield* savedChats()).find((server) => server.id === id)
+    if (stored === undefined) return yield* notFound("No model server is saved with this id")
+    return stored
   })
-  yield* chat
-    .start()
-    .pipe(
+
+  const resolveChatUnlocked = Effect.fn("ChatEndpoint.resolve")(function* (
+    request: ChatEndpointRequest
+  ) {
+    const { draft, editing } = request
+    const base = { baseUrl: draft.baseUrl, fetch: options.chatFetch }
+    const shape =
+      draft.service === CHAT_ENDPOINT_SERVICE.llamaCpp
+        ? { service: draft.service }
+        : { service: draft.service, models: draft.models }
+    const stored = editing === undefined ? undefined : yield* findChat(editing)
+    if (draft.auth.kind === CHAT_ENDPOINT_AUTH.none)
+      return { ...shape, ...base, key: undefined } satisfies ChatEndpointTarget
+    if (draft.auth.kind === CHAT_ENDPOINT_AUTH.bearer)
+      return { ...shape, ...base, key: draft.auth.apiKey } satisfies ChatEndpointTarget
+    const key = stored === undefined ? undefined : yield* readSecret({ chat: stored.id })
+    if (
+      stored === undefined ||
+      stored.auth.kind !== CHAT_ENDPOINT_AUTH.bearer ||
+      key === undefined ||
+      new URL(stored.baseUrl).origin !== new URL(draft.baseUrl).origin
+    )
+      return yield* invalid("No key is saved for this model server")
+    return { ...shape, ...base, key } satisfies ChatEndpointTarget
+  })
+
+  const reportChat = (id: string, failure: EndpointFailureReason | undefined, seen: number) =>
+    credentialLock.withPermit(
+      Effect.gen(function* () {
+        if (chatRevisionOf(id) !== seen) return
+        const stored = (yield* savedChats()).find((server) => server.id === id)
+        if (stored === undefined) return
+        const next = yield* nextHealth(stored.health, failure)
+        if (next === undefined) return
+        yield* update((current) =>
+          chatRevisionOf(id) !== seen
+            ? {}
+            : {
+                chat: current.chat.map((server) =>
+                  server.id === id ? { ...server, health: next } : server
+                )
+              }
+        )
+      })
+    )
+
+  const installChats = (servers: ReadonlyArray<StoredChatEndpoint>) => {
+    const groups = chatGroups(servers)
+    return providerSwitch
+      .replaceServers(
+        servers.map((stored) => {
+          const seen = chatRevisionOf(stored.id)
+          return serverModels({
+            stored,
+            group: groupOf(groups, stored.id),
+            key: chatKeys.get(stored.id),
+            fetch: options.chatFetch,
+            report: (failure) =>
+              void Effect.runFork(
+                reportChat(stored.id, failure, seen).pipe(
+                  Effect.catch((cause) =>
+                    Effect.logWarning("Could not record a model server's health", {
+                      id: stored.id,
+                      cause
+                    })
+                  )
+                )
+              )
+          })
+        })
+      )
+      .pipe(
+        Effect.catch((cause) =>
+          Effect.logError("The model servers' models could not be listed", { cause })
+        )
+      )
+  }
+
+  const replaceSavedChat = Effect.fn("ChatEndpoint.replaceSaved")(function* (
+    id: string,
+    stored: StoredChatEndpoint | undefined,
+    key: string | undefined
+  ) {
+    const previousList = yield* savedChats()
+    const previousStored = previousList.find((server) => server.id === id)
+    const write = (next: StoredChatEndpoint | undefined) =>
+      update((current) => ({
+        chat:
+          next === undefined
+            ? current.chat.filter((server) => server.id !== id)
+            : placed(current.chat, next, previousList)
+      }))
+    if (key === undefined && previousStored?.auth.kind !== CHAT_ENDPOINT_AUTH.bearer)
+      return yield* write(stored)
+    const owner = { chat: id }
+    const previous = yield* readDocument(owner)
+    yield* write(undefined)
+    const written = key === undefined ? restoreDocument(owner, null) : writeSecret(owner, key)
+    return yield* written.pipe(
+      Effect.andThen(write(stored)),
       Effect.catch((cause) =>
-        Effect.logWarning("The saved model servers could not be loaded", { cause })
+        restoreDocument(owner, previous).pipe(
+          Effect.andThen(write(previousStored)),
+          Effect.andThen(Effect.fail(cause))
+        )
       )
     )
+  })
+
+  const checkChat = Effect.fn("ChatEndpoint.check")(function* (request: ChatEndpointRequest) {
+    const { draft, editing } = request
+    const seen = editing === undefined ? 0 : chatRevisionOf(editing)
+    const target = yield* credentialLock.withPermit(resolveChatUnlocked(request))
+    const servers = yield* savedChats()
+    const result = yield* Effect.promise(() =>
+      checkChatEndpoint(target, { taken: takenBy(servers, editing) })
+    )
+    const stored = servers.find((server) => server.id === editing)
+    if (stored !== undefined && isSavedChat(stored, draft))
+      yield* reportChat(stored.id, chatHealthOf(result.result), seen)
+    if (result.result !== MODEL_ENDPOINT_RESULT.works) return result
+    const checked: ChatServerIdentity = {
+      id: editing ?? "check",
+      service: draft.service,
+      baseUrl: draft.baseUrl
+    }
+    return {
+      result: "works",
+      host: new URL(draft.baseUrl).host,
+      group: groupOf(chatGroups(placed(servers, checked)), checked.id).name,
+      models: result.models.map(modelView),
+      skipped: result.skipped,
+      ms: result.ms
+    } satisfies ChatEndpointCheck
+  })
+
+  const saveChat = Effect.fn("ChatEndpoint.save")(function* (request: ChatEndpointRequest) {
+    const { draft, editing } = request
+    const target = yield* credentialLock.withPermit(resolveChatUnlocked(request))
+    const servers = yield* savedChats()
+    const result = yield* Effect.promise(() =>
+      checkChatEndpoint(target, { taken: takenBy(servers, editing) })
+    )
+    if (result.result !== MODEL_ENDPOINT_RESULT.works)
+      return result satisfies ChatEndpointSaveResult
+    const id = editing ?? crypto.randomUUID()
+    const stored: StoredChatEndpoint = {
+      id,
+      service: draft.service,
+      baseUrl: draft.baseUrl,
+      auth: target.key === undefined ? { kind: "none" } : { kind: "bearer" },
+      models: result.models,
+      skipped: result.skipped,
+      health: { state: "works" }
+    }
+    const written = yield* credentialLock.withPermit(
+      Effect.uninterruptible(
+        Effect.gen(function* () {
+          if (editing !== undefined) yield* findChat(editing)
+          const clash = takenFailure(
+            stored.models.map((model) => model.id),
+            takenBy(yield* savedChats(), editing)
+          )
+          if (clash !== undefined) return { kind: "refused", clash } as const
+          if (draft.auth.kind === CHAT_ENDPOINT_AUTH.keep) {
+            const latest = yield* resolveChatUnlocked(request)
+            if (latest.key !== target.key)
+              return yield* invalid("The saved key changed during Check")
+            yield* update((current) => ({ chat: placed(current.chat, stored) }))
+          } else yield* replaceSavedChat(id, stored, target.key)
+          if (target.key === undefined) chatKeys.delete(id)
+          else chatKeys.set(id, target.key)
+          chatRevisions.set(id, chatRevisionOf(id) + 1)
+          const next = yield* savedChats()
+          yield* installChats(next)
+          return { kind: "saved", servers: next } as const
+        })
+      )
+    )
+    if ("clash" in written) return written.clash satisfies ChatEndpointSaveResult
+    options.modelListChanged()
+    return {
+      result: "saved",
+      endpoint: chatView(stored, written.servers)
+    } satisfies ChatEndpointSaveResult
+  })
+
+  const removeChat = Effect.fn("ChatEndpoint.remove")(function* (id: string) {
+    const next = yield* credentialLock.withPermit(
+      Effect.uninterruptible(
+        Effect.gen(function* () {
+          yield* findChat(id)
+          const next = yield* replaceSavedChat(id, undefined, undefined)
+          chatKeys.delete(id)
+          chatRevisions.set(id, chatRevisionOf(id) + 1)
+          yield* installChats(next.chat)
+          return next
+        })
+      )
+    )
+    options.modelListChanged()
+    return viewAll(next)
+  })
+
+  const reprobeChat = (stored: StoredChatEndpoint, key: string | undefined, seen: number) =>
+    Effect.gen(function* () {
+      const found = yield* Effect.promise(() =>
+        discoverChatEndpoint(chatTargetOf(stored, key, options.chatFetch), new Map())
+      )
+      if (
+        found.result === MODEL_ENDPOINT_RESULT.unreachable ||
+        found.result === MODEL_ENDPOINT_RESULT.keyRefused
+      )
+        return yield* reportChat(stored.id, found.result, seen)
+      if (found.result !== MODEL_ENDPOINT_RESULT.works)
+        return yield* Effect.logWarning("A model server no longer offers its saved models", {
+          id: stored.id,
+          result: found.result
+        })
+      const changed = yield* credentialLock.withPermit(
+        Effect.gen(function* () {
+          const servers = yield* savedChats()
+          const current = servers.find((server) => server.id === stored.id)
+          if (chatRevisionOf(stored.id) !== seen || current === undefined) return false
+          const kept = untaken(found, takenBy(servers, stored.id))
+          if (kept === undefined)
+            return yield* Effect.logWarning(
+              "A model server now offers only models another server offers",
+              { id: stored.id }
+            ).pipe(Effect.as(false))
+          const updated =
+            JSON.stringify([kept.models, kept.skipped]) !==
+            JSON.stringify([current.models, current.skipped])
+          const health = (yield* nextHealth(current.health, undefined)) ?? current.health
+          const next = { ...current, models: kept.models, skipped: kept.skipped, health }
+          const all = yield* update((latest) => ({ chat: placed(latest.chat, next) }))
+          if (updated) yield* installChats(all.chat)
+          return updated
+        })
+      )
+      if (changed) options.modelListChanged()
+    }).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not ask a model server again", { id: stored.id, cause })
+      )
+    )
+
+  yield* Effect.gen(function* () {
+    const servers = yield* savedChats()
+    for (const stored of servers) {
+      if (stored.auth.kind !== CHAT_ENDPOINT_AUTH.bearer) continue
+      const key = yield* readSecret({ chat: stored.id })
+      if (key === undefined)
+        yield* Effect.logWarning("A model server's key is missing; its requests will be refused", {
+          id: stored.id
+        })
+      else chatKeys.set(stored.id, key)
+    }
+    if (servers.length === 0) return
+    yield* installChats(servers)
+    for (const stored of servers)
+      yield* Effect.forkScoped(
+        reprobeChat(stored, chatKeys.get(stored.id), chatRevisionOf(stored.id))
+      )
+  }).pipe(
+    Effect.catch((cause) =>
+      Effect.logWarning("The saved model servers could not be loaded", { cause })
+    )
+  )
 
   yield* Effect.gen(function* () {
     const stored = (yield* settings()).search
@@ -371,12 +817,12 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
   )
 
   return ModelEndpoints.of({
-    list,
+    list: () => settings().pipe(Effect.map(viewAll)),
     check,
     save,
     remove,
-    checkChat: chat.check,
-    saveChat: chat.save,
-    removeChat: (id) => chat.remove(id).pipe(Effect.map(viewAll))
+    checkChat,
+    saveChat,
+    removeChat
   })
 })

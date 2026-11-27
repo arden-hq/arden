@@ -6,10 +6,8 @@ import { focusChoiceRoutes } from "@arden-hq/protocol/sessions/focus-choices"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { Effect, Layer } from "effect"
 import { HttpRouter, HttpServer } from "effect/unstable/http"
-import { HttpApi, HttpApiBuilder } from "effect/unstable/httpapi"
 import { describe, expect, it } from "vitest"
-import { FocusChoicesApi } from "../src/http/focus-choices/api.js"
-import { FocusChoiceHandlers } from "../src/http/focus-choices/handlers.js"
+import { focusChoiceRoutes as focusChoiceHttpRoutes } from "../src/http/routes/spaces.js"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
 import { FocusChoiceStore } from "../src/persistence/focus-choices/store.js"
 import { baselineStatements } from "../src/persistence/migrations/0173_baseline.js"
@@ -414,12 +412,11 @@ describe("0209 collapse_ask_side_tables migration", () => {
         )
       )
 
-      class FocusTestApi extends HttpApi.make("arden-server").add(FocusChoicesApi) {}
       const persistence = recoveredSqlitePersistenceLayer({ dataDir: null, filename }).pipe(
         Layer.provide(PersistenceWriteQueue.layer)
       )
-      const app = HttpApiBuilder.layer(FocusTestApi).pipe(
-        Layer.provide(FocusChoiceHandlers.pipe(Layer.provide(persistence))),
+      const app = focusChoiceHttpRoutes.layer.pipe(
+        Layer.provide(persistence),
         Layer.provide(HttpServer.layerServices)
       )
 

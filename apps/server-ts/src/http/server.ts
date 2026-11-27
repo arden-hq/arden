@@ -1,18 +1,12 @@
-import { SourceTitleHandlers } from "./source-titles/handlers.js"
 import { retryingFetch } from "@arden-hq/loop/provider-kit"
 import { join } from "node:path"
 import { ComputerService } from "../computer/service.js"
-import { ComputerHandlers } from "./computer/handlers.js"
-import { TaskProposalHandlers } from "./task-proposals/handlers.js"
-import { FocusChoiceHandlers } from "./focus-choices/handlers.js"
-import { AnswerBlockHandlers } from "./answer-blocks/handlers.js"
 import { WorkerStatus } from "../automations/worker-status.js"
 import { NodeHttpServer } from "@effect/platform-node"
 import type { NodeServices } from "@effect/platform-node/NodeServices"
 import type { ServeError } from "effect/unstable/http/HttpServerError"
 import { Effect, Layer } from "effect"
 import { HttpRouter, type Etag, type HttpPlatform, type HttpServer } from "effect/unstable/http"
-import { HttpApiBuilder } from "effect/unstable/httpapi"
 import { createServer } from "node:http"
 import { BrowserClient } from "../browser/service.js"
 import { VaultKeys } from "../credentials/vault-keys.js"
@@ -35,7 +29,6 @@ import { EMPTY_MODEL_HOST_SOURCE, type ModelHostSource } from "../models/host.js
 import type { HostedServerOptions } from "../config/options.js"
 import { StructuredCompletion } from "../models/structured-completion.js"
 import { ModelEndpoints } from "../models/endpoints/service.js"
-import { ModelEndpointHandlers } from "./model-endpoints/handlers.js"
 import { ModelProviderService } from "../models/provider.js"
 import { PlanLimitNotices } from "../limits/notices.js"
 import { ModelProviderSwitch } from "../models/provider-switch.js"
@@ -54,37 +47,7 @@ import { RegistryWorkflowHost, ServerToolRegistry } from "../tools/registry.js"
 import { ManagedOutputs } from "../artifacts/managed-output/managed-output.js"
 import { wikiLayer } from "../wiki/service.js"
 import { automationWikiChangeSinkLayer } from "../automations/wiki-change-sink.js"
-import { ArdenApi } from "./api.js"
-import { RunHandlers } from "./runs/handlers.js"
-import { AutomationHandlers } from "./automations/handlers.js"
-import { ChatHandlers } from "./chat/handlers.js"
-import { ConfigHandlers } from "./config/handlers.js"
-import { ContextHandlers } from "./context/handlers.js"
-import { ContinuityHandlers } from "./continuity/handlers.js"
-import { SpaceHandlers } from "./spaces/handlers.js"
-import { EmbeddingHandlers } from "./embeddings/handlers.js"
-import { LocalModelHandlers } from "./local-models/handlers.js"
-import { HealthHandlers } from "./health/handlers.js"
-import { GoogleHandlers } from "./google/handlers.js"
-import { InboxHandlers } from "./inbox/handlers.js"
-import { IntelligenceSettingsHandlers } from "./intelligence-settings/handlers.js"
-import { LimitSettingsHandlers } from "./limit-settings/handlers.js"
-import { ModelHandlers } from "./models/handlers.js"
-import { McpHandlers } from "./mcp/handlers.js"
-import { PermissionHandlers } from "./permissions/handlers.js"
-import { SessionHandlers } from "./sessions/handlers.js"
-import { SkillHandlers } from "./skills/handlers.js"
-import { StorageHandlers } from "./storage/handlers.js"
-import { TodoHandlers } from "./todos/handlers.js"
-import { ToolHandlers } from "./tools/handlers.js"
-import { WorkHandlers } from "./work/handlers.js"
-import { ScriptHandlers } from "./scripts/handlers.js"
-import { WikiHandlers } from "./wiki/handlers.js"
-import { TerminalHandlers } from "./terminals/handlers.js"
-import { MobileHandlers } from "./mobile/handlers.js"
-import { RelayHandlers } from "./relay/handlers.js"
 import { relayLayer } from "../relay/service.js"
-import { CliToolHandlers } from "./cli-tools/handlers.js"
 import { cliToolsLayer } from "../cli-tools/service.js"
 import { AutomationRuntime } from "../automations/runtime.js"
 import { AutomationTriggerProducersRuntime } from "../automations/trigger-producers-runtime.js"
@@ -96,15 +59,12 @@ import { capabilityOfferRuntime } from "../mcp/offer-runtime.js"
 import { mcpChangeFeedRuntime } from "../mcp/change-feed.js"
 import { makeLocalOnlyMiddleware } from "./middleware/local-only.js"
 import { commandLineAccess } from "./middleware/command-line-access.js"
-import { RequestIdMiddleware } from "./middleware/request-id.js"
-import { BootIdMiddleware } from "./middleware/boot-id.js"
+import { BootIdMiddleware, LifecycleMiddleware, RequestIdMiddleware } from "./middleware/core.js"
 import { ServerLifecycle, serverLifecycleLayer } from "../runtime/lifecycle.js"
 import { deliverySchedulerLayer } from "../runtime/delivery-scheduler.js"
-import { LifecycleMiddleware } from "./middleware/lifecycle.js"
 import { rulesMoveLayer } from "../context/global-instructions.js"
 import { BrowserProcedures } from "../browser/procedures/service.js"
 import { BrowserProcedureRuntime } from "../browser/procedures/runtime.js"
-import { BrowserProcedureHandlers } from "./browser-procedures/handlers.js"
 import { ScriptRunner } from "../workflows/script-runner.js"
 import { ScriptBoot } from "../workflows/script-boot.js"
 import { DeferredCalls } from "../tools/deferred-calls.js"
@@ -131,6 +91,7 @@ import type { AutomationStoreError } from "../persistence/automations/store.js"
 import type { WikiError } from "../wiki/errors.js"
 import type { SkillError } from "../skills/errors.js"
 import type { McpStoreError } from "../persistence/mcp/store.js"
+import { healthRoutesLayer, serviceRoutesLayer } from "./routes/index.js"
 
 export type ServerLayerOptions = Omit<HostedServerOptions, "modelHost"> & {
   readonly modelHost?: ModelHostSource | undefined
@@ -383,48 +344,10 @@ const composeServer = (
     localAccess: options.localAccess,
     power: options.power
   }).pipe(Layer.provide(transport), Layer.provide(storage))
-  const handlers = Layer.merge(
-    HealthHandlers,
-    Layer.mergeAll(
-      ComputerHandlers,
-      RunHandlers,
-      AutomationHandlers,
-      ChatHandlers,
-      ConfigHandlers,
-      ContextHandlers,
-      ContinuityHandlers,
-      SpaceHandlers,
-      TaskProposalHandlers,
-      FocusChoiceHandlers,
-      AnswerBlockHandlers,
-      EmbeddingHandlers,
-      LocalModelHandlers,
-      ModelEndpointHandlers,
-      GoogleHandlers,
-      InboxHandlers,
-      IntelligenceSettingsHandlers,
-      LimitSettingsHandlers,
-      ModelHandlers,
-      McpHandlers,
-      PermissionHandlers,
-      SessionHandlers,
-      SkillHandlers,
-      StorageHandlers,
-      TodoHandlers,
-      ToolHandlers,
-      WorkHandlers,
-      ScriptHandlers,
-      BrowserProcedureHandlers,
-      WikiHandlers,
-      TerminalHandlers,
-      SourceTitleHandlers,
-      MobileHandlers,
-      RelayHandlers,
-      CliToolHandlers
-    ).pipe(Layer.provide(relay), Layer.provide(runtime), Layer.provide(services))
-  )
-  const apiRoutes = HttpApiBuilder.layer(ArdenApi).pipe(
-    Layer.provide(handlers),
+  const apiRoutes = Layer.merge(
+    healthRoutesLayer,
+    serviceRoutesLayer.pipe(Layer.provide(relay), Layer.provide(runtime), Layer.provide(services))
+  ).pipe(
     Layer.provide(commandLineAccess.pipe(Layer.provide(services))),
     Layer.provide(LifecycleMiddleware),
     Layer.provide(RequestIdMiddleware),

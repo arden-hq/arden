@@ -1,40 +1,213 @@
 import { parseJsonText } from "@arden-hq/protocol/common"
-import { formatBytes } from "@arden-hq/std/count"
-import { randomUUID } from "node:crypto"
 import { VISUALIZATION_KIND, VISUALIZATION_RUNTIME_VERSION } from "@arden-hq/protocol"
 import { VisualizationRefSchema } from "@arden-hq/protocol/effect/visualizations"
+import { formatBytes } from "@arden-hq/std/count"
+import { ERRNO } from "@arden-hq/std/errors"
+import { sha256Hex } from "@arden-hq/std/hash"
+import { Context, Effect, Layer, Schema, Semaphore, Struct } from "effect"
+import { randomUUID } from "node:crypto"
 import { chmod, cp, lstat, mkdir, readdir, rename, rm } from "node:fs/promises"
 import { basename, isAbsolute, join } from "node:path"
-import { Context, Effect, Layer, Schema, Semaphore } from "effect"
-
-import { isErrnoCode, readRegularFile, writeNewFile } from "../fs/private-store.js"
+import {
+  isErrnoCode,
+  PRIVATE_FILE_VIOLATION,
+  PrivateFileError,
+  readRegularFile,
+  writeNewFile
+} from "../fs/private-store.js"
 import { currentIso } from "../runtime/clock.js"
-import { sha256Hex } from "@arden-hq/std/hash"
 import {
-  MAX_IMAGE_BYTES,
-  MAX_FILE_BYTES,
-  MAX_BYTES,
-  SessionIdSchema,
-  type ConversationArtifactManifest,
-  type CreateImageArtifactInput,
-  type CreateFileArtifactInput,
-  type ConversationArtifact,
   ARTIFACT_SOURCE,
+  artifactRole,
+  CONVERSATION_ERROR_REASON,
+  ConversationArtifactError,
   isHtmlArtifact,
-  ConversationArtifactError
+  ManifestSchema,
+  MAX_BYTES,
+  MAX_FILE_BYTES,
+  MAX_IMAGE_BYTES,
+  SessionIdSchema,
+  type ConversationArtifact,
+  type ConversationArtifactManifest,
+  type CreateFileArtifactInput,
+  type CreateImageArtifactInput
 } from "./conversation-model.js"
-import {
-  artifactError,
-  filesystem,
-  artifactRef,
-  fileArtifactRef,
-  detectImage,
-  decodeManifest,
-  readArtifactFile,
-  writeArtifact,
-  REMOVED_PREFIX,
-  sweepRemoved
-} from "./conversation-files.js"
+
+const REMOVED_PREFIX = ".artifact-removed-"
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
+const artifactError = (
+  reason: ConversationArtifactError["reason"],
+  message: string,
+  cause?: unknown
+): ConversationArtifactError =>
+  new ConversationArtifactError({
+    reason,
+    message,
+    ...(cause === undefined ? {} : { cause })
+  })
+
+const filesystem = <A>(
+  message: string,
+  run: () => Promise<A>
+): Effect.Effect<A, ConversationArtifactError> =>
+  Effect.tryPromise({
+    try: run,
+    catch: (cause) => artifactError("storage", message, cause)
+  })
+
+const sameFields = Schema.toEquivalence(
+  ManifestSchema.mapFields(Struct.omit(["created_at", "producer_run_id", "role"]))
+)
+
+const matchesArtifact = (
+  stored: ConversationArtifactManifest,
+  replay: ConversationArtifactManifest
+): boolean => sameFields(stored, replay) && artifactRole(stored) === artifactRole(replay)
+
+const detectImage = (
+  bytes: Uint8Array
+): {
+  readonly mediaType: string
+  readonly filename: "image.png" | "image.jpg" | "image.gif" | "image.webp"
+} | null => {
+  if (bytes.length >= 8 && Buffer.from(bytes.subarray(0, 8)).equals(PNG_SIGNATURE))
+    return { mediaType: "image/png", filename: "image.png" }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)
+    return { mediaType: "image/jpeg", filename: "image.jpg" }
+  if (bytes.length >= 6) {
+    const signature = Buffer.from(bytes.subarray(0, 6)).toString("ascii")
+    if (signature === "GIF87a" || signature === "GIF89a")
+      return { mediaType: "image/gif", filename: "image.gif" }
+  }
+  if (
+    bytes.length >= 12 &&
+    Buffer.from(bytes.subarray(0, 4)).toString("ascii") === "RIFF" &&
+    Buffer.from(bytes.subarray(8, 12)).toString("ascii") === "WEBP"
+  )
+    return { mediaType: "image/webp", filename: "image.webp" }
+  return null
+}
+
+const decodeManifestBytes = (
+  bytes: Uint8Array
+): Effect.Effect<ConversationArtifactManifest, ConversationArtifactError> =>
+  Effect.try({
+    try: () => parseJsonText(new TextDecoder("utf-8", { fatal: true }).decode(bytes)),
+    catch: (cause) =>
+      artifactError("corrupt", "Visualization manifest is not valid UTF-8 JSON", cause)
+  }).pipe(
+    Effect.flatMap((value) =>
+      Schema.decodeUnknownEffect(ManifestSchema)(value).pipe(
+        Effect.mapError((cause) =>
+          artifactError("corrupt", "Visualization manifest is invalid", cause)
+        )
+      )
+    )
+  )
+
+const readArtifactFile = (
+  target: string,
+  maxBytes: number
+): Effect.Effect<Uint8Array, ConversationArtifactError> =>
+  filesystem(
+    "Visualization content could not be read",
+    async () => (await readRegularFile(target, maxBytes)).bytes
+  ).pipe(
+    Effect.catch((failure) => {
+      if (isErrnoCode(failure.cause, ERRNO.ENOENT))
+        return Effect.fail(artifactError("not_found", "Visualization was not found"))
+      if (
+        failure.cause instanceof PrivateFileError &&
+        failure.cause.reason === PRIVATE_FILE_VIOLATION.tooLarge
+      ) {
+        return Effect.fail(
+          artifactError("quota", "Visualization content exceeds its size limit", failure.cause)
+        )
+      }
+      return Effect.fail(failure)
+    })
+  )
+
+const writeArtifact = Effect.fn("ConversationArtifacts.writeArtifact")(function* (
+  root: string,
+  manifest: ConversationArtifactManifest,
+  bytes: Uint8Array
+) {
+  const ownerDirectory = join(root, manifest.ref)
+  const temporary = join(root, `.artifact-${randomUUID()}.tmp`)
+  yield* filesystem("Visualization directory could not be created", () =>
+    mkdir(root, { recursive: true, mode: 0o700 })
+  )
+  return yield* Effect.gen(function* () {
+    yield* filesystem("Visualization could not be staged", async () => {
+      await mkdir(temporary, { mode: 0o700 })
+      await writeNewFile(join(temporary, manifest.filename), bytes)
+      await writeNewFile(join(temporary, "manifest.json"), JSON.stringify(manifest))
+    })
+    const existing = yield* readArtifactFile(join(ownerDirectory, "manifest.json"), 16 * 1024).pipe(
+      Effect.catch((failure) =>
+        failure.reason === CONVERSATION_ERROR_REASON.notFound
+          ? Effect.succeed(null)
+          : Effect.fail(failure)
+      )
+    )
+    if (existing !== null) {
+      const previous = yield* decodeManifestBytes(existing)
+      if (!matchesArtifact(previous, manifest)) {
+        return yield* artifactError(
+          "conflict",
+          "Visualization call was replayed with different content or metadata"
+        )
+      }
+      return previous
+    }
+    yield* filesystem("Visualization could not be committed", () =>
+      rename(temporary, ownerDirectory)
+    )
+    return manifest
+  }).pipe(
+    Effect.ensuring(
+      filesystem("Visualization staging directory could not be removed", () =>
+        rm(temporary, { recursive: true, force: true })
+      ).pipe(Effect.ignore)
+    )
+  )
+})
+
+const sweepRemoved = (folder: string): Effect.Effect<number> =>
+  Effect.promise(async () => {
+    const names = await readdir(folder).catch(() => [])
+    const left = await Promise.all(
+      names
+        .filter((name) => name.startsWith(REMOVED_PREFIX))
+        .map((name) =>
+          rm(join(folder, name), { recursive: true, force: true, maxRetries: 2 }).then(
+            () => 0,
+            () => 1
+          )
+        )
+    )
+    return left.reduce((sum: number, one: number) => sum + one, 0)
+  })
+
+const readSourceBytes = Effect.fn("ConversationArtifacts.readSourceBytes")(function* (
+  source:
+    | { readonly kind: typeof ARTIFACT_SOURCE.path; readonly path: string }
+    | { readonly kind: typeof ARTIFACT_SOURCE.bytes; readonly bytes: Uint8Array },
+  maxBytes: number,
+  label: { readonly pathError: string; readonly sizeError: string }
+) {
+  if (source.kind === ARTIFACT_SOURCE.path && !isAbsolute(source.path))
+    return yield* artifactError("invalid", label.pathError)
+  const bytes =
+    source.kind === ARTIFACT_SOURCE.path
+      ? yield* readArtifactFile(source.path, maxBytes)
+      : Uint8Array.from(source.bytes)
+  if (bytes.byteLength > maxBytes)
+    return yield* artifactError("quota", `${label.sizeError} exceeds ${formatBytes(maxBytes)}`)
+  return bytes
+})
 
 const make = Effect.fn("ConversationArtifacts.make")(function* (root: string) {
   const permits = new Map<string, Semaphore.Semaphore>()
@@ -62,24 +235,14 @@ const make = Effect.fn("ConversationArtifacts.make")(function* (root: string) {
     input: CreateImageArtifactInput
   ) {
     const sessionId = yield* validateSessionId(input.sessionId)
-    if (input.source.kind === ARTIFACT_SOURCE.path && !isAbsolute(input.source.path)) {
-      return yield* artifactError("invalid", "Visualization image path must be absolute")
-    }
-    const bytes =
-      input.source.kind === ARTIFACT_SOURCE.path
-        ? yield* readArtifactFile(input.source.path, MAX_IMAGE_BYTES)
-        : Uint8Array.from(input.source.bytes)
-    if (bytes.byteLength > MAX_IMAGE_BYTES) {
-      return yield* artifactError(
-        "quota",
-        `Visualization image exceeds ${formatBytes(MAX_IMAGE_BYTES)}`
-      )
-    }
+    const bytes = yield* readSourceBytes(input.source, MAX_IMAGE_BYTES, {
+      pathError: "Visualization image path must be absolute",
+      sizeError: "Visualization image"
+    })
     const image = detectImage(bytes)
-    if (image === null) {
+    if (image === null)
       return yield* artifactError("invalid", "Visualization image must be PNG, JPEG, GIF, or WebP")
-    }
-    const ref = artifactRef(sessionId, input.toolCallId)
+    const ref = `viz-${sha256Hex(`${sessionId}:${input.toolCallId}`).slice(0, 32)}`
     const manifest: ConversationArtifactManifest = {
       version: 2,
       runtime_version: VISUALIZATION_RUNTIME_VERSION,
@@ -107,16 +270,10 @@ const make = Effect.fn("ConversationArtifacts.make")(function* (root: string) {
     input: CreateFileArtifactInput
   ) {
     const sessionId = yield* validateSessionId(input.sessionId)
-    if (input.source.kind === ARTIFACT_SOURCE.path && !isAbsolute(input.source.path)) {
-      return yield* artifactError("invalid", "Artifact source path must be absolute")
-    }
-    const bytes =
-      input.source.kind === ARTIFACT_SOURCE.path
-        ? yield* readArtifactFile(input.source.path, MAX_FILE_BYTES)
-        : Uint8Array.from(input.source.bytes)
-    if (bytes.byteLength > MAX_FILE_BYTES) {
-      return yield* artifactError("quota", `Artifact file exceeds ${formatBytes(MAX_FILE_BYTES)}`)
-    }
+    const bytes = yield* readSourceBytes(input.source, MAX_FILE_BYTES, {
+      pathError: "Artifact source path must be absolute",
+      sizeError: "Artifact file"
+    })
     const sourceName =
       input.source.kind === ARTIFACT_SOURCE.path
         ? basename(input.source.path)
@@ -129,7 +286,7 @@ const make = Effect.fn("ConversationArtifacts.make")(function* (root: string) {
     ) {
       return yield* artifactError("invalid", "Artifact filename is invalid")
     }
-    const ref = fileArtifactRef(sessionId, input.operationKey)
+    const ref = `file-${sha256Hex(`${sessionId}:${input.operationKey}`).slice(0, 32)}`
     const manifest: ConversationArtifactManifest = {
       version: 2,
       runtime_version: VISUALIZATION_RUNTIME_VERSION,
@@ -159,26 +316,21 @@ const make = Effect.fn("ConversationArtifacts.make")(function* (root: string) {
   ) {
     const owner = yield* validateSessionId(sessionId)
     const artifact = yield* validateRef(ref)
-    const directory = artifactDirectory(owner, artifact)
-    const manifestBytes = yield* readArtifactFile(join(directory, "manifest.json"), 16 * 1024)
-    const manifest = yield* Effect.try({
-      try: () => parseJsonText(new TextDecoder("utf-8", { fatal: true }).decode(manifestBytes)),
-      catch: (cause) =>
-        artifactError("corrupt", "Visualization manifest is not valid UTF-8 JSON", cause)
-    }).pipe(Effect.flatMap(decodeManifest))
-    if (manifest.ref !== artifact) {
+    const manifestBytes = yield* readArtifactFile(
+      join(artifactDirectory(owner, artifact), "manifest.json"),
+      16 * 1024
+    )
+    const manifest = yield* decodeManifestBytes(manifestBytes)
+    if (manifest.ref !== artifact)
       return yield* artifactError("corrupt", "Visualization manifest does not match its reference")
-    }
-    const expectedHtml = manifest.kind === VISUALIZATION_KIND.html && isHtmlArtifact(manifest)
-    const expectedImage =
-      manifest.kind === VISUALIZATION_KIND.image && manifest.filename.startsWith("image.")
-    const expectedFile =
-      manifest.kind === VISUALIZATION_KIND.file &&
-      manifest.producer_run_id !== undefined &&
-      manifest.operation_key !== undefined
-    if (!expectedHtml && !expectedImage && !expectedFile) {
+    const valid =
+      (manifest.kind === VISUALIZATION_KIND.html && isHtmlArtifact(manifest)) ||
+      (manifest.kind === VISUALIZATION_KIND.image && manifest.filename.startsWith("image.")) ||
+      (manifest.kind === VISUALIZATION_KIND.file &&
+        manifest.producer_run_id !== undefined &&
+        manifest.operation_key !== undefined)
+    if (!valid)
       return yield* artifactError("corrupt", "Visualization manifest content type is invalid")
-    }
     return manifest
   })
 
@@ -216,14 +368,12 @@ const make = Effect.fn("ConversationArtifacts.make")(function* (root: string) {
 
   const read = Effect.fn("ConversationArtifacts.read")(function* (sessionId: string, ref: string) {
     const manifest = yield* readManifest(sessionId, ref)
-    const directory = artifactDirectory(sessionId, ref)
     const bytes = yield* readArtifactFile(
-      join(directory, manifest.filename),
+      join(artifactDirectory(sessionId, ref), manifest.filename),
       MAX_BYTES[manifest.kind]
     )
-    if (bytes.byteLength !== manifest.byte_length || sha256Hex(bytes) !== manifest.sha256) {
+    if (bytes.byteLength !== manifest.byte_length || sha256Hex(bytes) !== manifest.sha256)
       return yield* artifactError("corrupt", "Visualization content does not match its manifest")
-    }
     if (manifest.kind === VISUALIZATION_KIND.image) {
       const detected = detectImage(bytes)
       if (detected?.filename !== manifest.filename || detected.mediaType !== manifest.media_type) {
@@ -242,11 +392,9 @@ const make = Effect.fn("ConversationArtifacts.make")(function* (root: string) {
   ) {
     const source = yield* validateSessionId(fromSessionId)
     const destination = yield* validateSessionId(toSessionId)
-    if (source === destination) {
+    if (source === destination)
       return yield* artifactError("invalid", "A chat cannot copy its artifacts onto itself")
-    }
-    const first = source < destination ? source : destination
-    const second = source < destination ? destination : source
+    const [first, second] = source < destination ? [source, destination] : [destination, source]
     return yield* permit(first).withPermit(
       permit(second).withPermit(
         filesystem("Conversation artifacts could not be prepared", async () => {
@@ -257,13 +405,11 @@ const make = Effect.fn("ConversationArtifacts.make")(function* (root: string) {
             throw cause
           })
           if (existing !== undefined) {
-            if (!existing.isDirectory() || existing.isSymbolicLink()) {
+            if (!existing.isDirectory() || existing.isSymbolicLink())
               throw new Error("The fork artifact directory is invalid")
-            }
             const prepared = await readRegularFile(join(target, marker), 200)
-            if (prepared.bytes.toString("utf8") !== source) {
+            if (prepared.bytes.toString("utf8") !== source)
               throw new Error("The fork artifact directory belongs to another source")
-            }
             return
           }
           const staging = join(root, `.${destination}.fork-preparing`)
@@ -275,9 +421,8 @@ const make = Effect.fn("ConversationArtifacts.make")(function* (root: string) {
             throw cause
           })
           if (sourceStatus !== undefined) {
-            if (!sourceStatus.isDirectory() || sourceStatus.isSymbolicLink()) {
+            if (!sourceStatus.isDirectory() || sourceStatus.isSymbolicLink())
               throw new Error("The source artifact directory is invalid")
-            }
             await cp(sourceDirectory, staging, {
               recursive: true,
               errorOnExist: true,
@@ -289,8 +434,7 @@ const make = Effect.fn("ConversationArtifacts.make")(function* (root: string) {
                   basename(sourcePath).startsWith(".artifact-")
                 )
                   return false
-                const status = await lstat(sourcePath)
-                if (status.isSymbolicLink())
+                if ((await lstat(sourcePath)).isSymbolicLink())
                   throw new Error("Conversation artifacts must not contain symbolic links")
                 return true
               }

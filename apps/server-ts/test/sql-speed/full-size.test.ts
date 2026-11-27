@@ -4,9 +4,8 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { setTimeout as sleep } from "node:timers/promises"
-import { HttpApi } from "effect/unstable/httpapi"
 import { expect, it } from "vitest"
-import { ArdenApi } from "../../src/http/api.js"
+import { ardenEndpoints } from "../../src/http/routes/index.js"
 import { startServer, type ServerHandle } from "../../src/index.js"
 import { BREAKDOWN_QUERIES } from "../../src/persistence/sqlite/storage.js"
 import { seedFullSizeDatabase, type FullSizeIds } from "../fixtures/full-size-database.js"
@@ -277,16 +276,8 @@ const fastest = (rows: ReadonlyArray<Logged>) => {
   return statements
 }
 
-const getRoutes = (): ReadonlyArray<string> => {
-  const routes: Array<string> = []
-  HttpApi.reflect(ArdenApi, {
-    onGroup: () => undefined,
-    onEndpoint: ({ endpoint }) => {
-      if (endpoint.method === "GET") routes.push(endpoint.path)
-    }
-  })
-  return routes
-}
+const getRoutes = (): ReadonlyArray<string> =>
+  ardenEndpoints.filter((endpoint) => endpoint.method === "GET").map((endpoint) => endpoint.path)
 
 const call = async (
   server: ServerHandle,

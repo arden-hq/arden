@@ -1,42 +1,47 @@
 import { countOf, groupedCount } from "@arden-hq/std/count"
-import type {
-  StorageFiles,
-  StorageCategory,
-  StorageCleanupAction,
-  StorageCleanupContext,
-  StorageCleanupPlan,
-  StorageCleanupRun,
-  StorageOverview,
-  StorageSettings
-} from "@arden-hq/protocol/storage"
+import { sha256Hex } from "@arden-hq/std/hash"
 import {
   STORAGE_CLEANUP_ACTION,
   STORAGE_CURRENT_SESSION,
+  STORAGE_FILE_KIND,
   STORAGE_LIMIT,
-  type StorageCleanupTarget
+  type StorageCategory,
+  type StorageCleanupAction,
+  type StorageCleanupContext,
+  type StorageCleanupPlan,
+  type StorageCleanupRun,
+  type StorageCleanupTarget,
+  type StorageFile,
+  type StorageFiles,
+  type StorageOverview,
+  type StorageSettings
 } from "@arden-hq/protocol/storage"
 import { Context, Effect, Layer, Semaphore } from "effect"
-
+import { join } from "node:path"
 import { StoragePolicyStore } from "../persistence/storage/store.js"
 import {
   StorageSessionStore,
   type StorageSessionCandidate,
   type StorageSessionProtection
 } from "../persistence/storage/session-store.js"
-import { StorageError, storageError, type StorageOperation } from "./errors.js"
 import {
   addSafe,
+  classifyStorageRootEntry,
   filesystem,
   scanInventoryUnsafe,
+  scanStorageUnitsUnsafe,
+  STORAGE_ROOT_ENTRY_KIND,
+  StorageError,
+  storageError,
   type CategoryTally,
-  type RootBucket
+  type RootBucket,
+  type StorageOperation,
+  type StorageUnit
 } from "./inventory.js"
-import { makeStorageFiles } from "./files.js"
 import { SessionFileCleanup } from "./session-file-cleanup.js"
 import { makeFreeSpaceWorker } from "./free-space.js"
 import { ServerLifecycle } from "../runtime/lifecycle.js"
 import { currentIso, currentMillis } from "../runtime/clock.js"
-import { sha256Hex } from "@arden-hq/std/hash"
 
 const DAY_MILLISECONDS = 24 * 60 * 60 * 1_000
 const GIB_BYTES = 1_024 ** 3
@@ -147,37 +152,78 @@ const protectionLabel: Record<PlanProtection, string> = {
   unfinished_todo: "unfinished todo"
 }
 
+const fileManagement = (
+  unit: StorageUnit,
+  databaseName: string | null
+): StorageFile["management"] => {
+  const known = unit.members
+    .map((member) => classifyStorageRootEntry(member.name, databaseName))
+    .find((entry) => entry.kind === STORAGE_ROOT_ENTRY_KIND.known)
+  if (known !== undefined) return { action: "inspect", reason: known.lifecycle }
+  return {
+    action: "inspect",
+    reason: unit.members.some((member) => member.kind === STORAGE_FILE_KIND.directory)
+      ? "Unknown folder. Inspect in Finder; Arden cannot establish ownership or safe deletion."
+      : "Unknown file. Inspect in Finder; Arden cannot establish ownership or safe deletion."
+  }
+}
+
 const make = Effect.fn("StorageMaintenance.make")(function* (options: StorageMaintenanceOptions) {
   const policy = yield* StoragePolicyStore
   const sessionStore = yield* StorageSessionStore
   const fileCleanup = yield* SessionFileCleanup
   const semaphore = yield* Semaphore.make(1)
-  const files = makeStorageFiles(options)
   const lifecycle = yield* ServerLifecycle
   const freeSpace = yield* makeFreeSpaceWorker(sessionStore)
   yield* lifecycle.background(freeSpace.loop)
+
+  const listFiles = Effect.fn("StorageMaintenance.files")(function* (): Effect.fn.Return<
+    StorageFiles,
+    StorageError
+  > {
+    const units = yield* filesystem("overview", "Could not inspect storage files", () =>
+      scanStorageUnitsUnsafe(options.root)
+    )
+    return {
+      rootPath: options.root,
+      files: units
+        .map((unit): StorageFile => ({
+          id: unit.id,
+          name: unit.name,
+          path: join(options.root, unit.name),
+          sizeBytes: unit.sizeBytes,
+          memberCount: unit.members.length,
+          kind: unit.members.some((member) => member.kind === STORAGE_FILE_KIND.directory)
+            ? STORAGE_FILE_KIND.directory
+            : STORAGE_FILE_KIND.file,
+          management: fileManagement(unit, options.databaseName)
+        }))
+        .sort(
+          (left, right) => right.sizeBytes - left.sizeBytes || left.name.localeCompare(right.name)
+        )
+    }
+  })
+
+  const mapStore =
+    (operation: StorageOperation) =>
+    (cause: { readonly reason: StorageError["reason"]; readonly message: string }) =>
+      storageError(operation, cause.reason, cause.message, cause)
 
   const scanInventory = (operation: StorageOperation) =>
     filesystem(operation, "Could not inspect Arden storage", () =>
       scanInventoryUnsafe(options.root, options.databaseName)
     )
 
-  const readPolicy = (operation: StorageOperation) =>
-    policy
-      .settings()
-      .pipe(Effect.mapError((cause) => storageError(operation, cause.reason, cause.message, cause)))
-
-  const measureDatabase = (operation: StorageOperation) =>
-    sessionStore
-      .breakdown()
-      .pipe(Effect.mapError((cause) => storageError(operation, cause.reason, cause.message, cause)))
-
   const buildOverview = Effect.fn("StorageMaintenance.buildOverview")(function* (
     operation: StorageOperation
   ) {
     const checkedAt = currentIso()
     const [settings, tallies, database] = yield* Effect.all(
-      [readPolicy(operation), scanInventory(operation), measureDatabase(operation)],
+      [
+        policy.settings().pipe(Effect.mapError(mapStore(operation))),
+        scanInventory(operation),
+        sessionStore.breakdown().pipe(Effect.mapError(mapStore(operation)))
+      ],
       { concurrency: 3 }
     )
     const budgetBytes = maxBytes(settings)
@@ -246,13 +292,9 @@ const make = Effect.fn("StorageMaintenance.make")(function* (options: StorageMai
   ) {
     const [settings, tallies, sessionSnapshot] = yield* Effect.all(
       [
-        readPolicy(operation),
+        policy.settings().pipe(Effect.mapError(mapStore(operation))),
         scanInventory(operation),
-        sessionStore
-          .candidates()
-          .pipe(
-            Effect.mapError((cause) => storageError(operation, cause.reason, cause.message, cause))
-          )
+        sessionStore.candidates().pipe(Effect.mapError(mapStore(operation)))
       ],
       { concurrency: 3 }
     )
@@ -395,11 +437,7 @@ const make = Effect.fn("StorageMaintenance.make")(function* (options: StorageMai
   const tidy = () =>
     semaphore.withPermit(
       Effect.gen(function* () {
-        yield* freeSpace
-          .drainNow()
-          .pipe(
-            Effect.mapError((cause) => storageError("tidy", cause.reason, cause.message, cause))
-          )
+        yield* freeSpace.drainNow().pipe(Effect.mapError(mapStore("tidy")))
         return yield* buildOverview("tidy")
       })
     )
@@ -408,13 +446,7 @@ const make = Effect.fn("StorageMaintenance.make")(function* (options: StorageMai
   const updateSettings = (settings: StorageSettings) =>
     semaphore.withPermit(
       Effect.gen(function* () {
-        yield* policy
-          .updateSettings(settings)
-          .pipe(
-            Effect.mapError((cause) =>
-              storageError("update_settings", cause.reason, cause.message, cause)
-            )
-          )
+        yield* policy.updateSettings(settings).pipe(Effect.mapError(mapStore("update_settings")))
         return yield* buildOverview("update_settings")
       })
     )
@@ -423,37 +455,20 @@ const make = Effect.fn("StorageMaintenance.make")(function* (options: StorageMai
     semaphore.withPermit(
       Effect.gen(function* () {
         const current = yield* buildPlan("execute", context)
-        if (current.id !== requestedPlanId) {
+        if (current.id !== requestedPlanId)
           return yield* storageError(
             "execute",
             "conflict",
             "Storage changed; preview cleanup again"
           )
-        }
         const deleted = yield* Effect.forEach(current.candidates, (candidate) =>
-          sessionStore
-            .deleteCandidate(candidate.session)
-            .pipe(
-              Effect.mapError((cause) =>
-                storageError("execute", cause.reason, cause.message, cause)
-              )
-            )
+          sessionStore.deleteCandidate(candidate.session).pipe(Effect.mapError(mapStore("execute")))
         ).pipe(Effect.exit)
         if (current.candidates.length > 0) yield* fileCleanup.drainAfterDelete()
         yield* deleted
-
-        if (current.candidates.length > 0) {
-          yield* freeSpace
-            .drainNow()
-            .pipe(
-              Effect.mapError((cause) =>
-                storageError("execute", cause.reason, cause.message, cause)
-              )
-            )
-        }
-
+        if (current.candidates.length > 0)
+          yield* freeSpace.drainNow().pipe(Effect.mapError(mapStore("execute")))
         const nextOverview = yield* buildOverview("execute")
-
         return {
           planId: current.id,
           reclaimedBytes: Math.max(0, current.plan.beforeBytes - nextOverview.status.totalBytes),
@@ -469,7 +484,7 @@ const make = Effect.fn("StorageMaintenance.make")(function* (options: StorageMai
     execute,
     updateSettings,
     tidy,
-    files: files.list
+    files: listFiles
   })
 })
 

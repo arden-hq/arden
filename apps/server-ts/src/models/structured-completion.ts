@@ -1,38 +1,34 @@
-import { ROLE } from "@arden-hq/std/message-vocabulary"
 import {
   createTool,
   createToolset,
   makeAgent,
   MODEL_STREAM_ITEM_TAG,
-  STRUCTURED_OUTPUT_SUPPORT,
   resolveModelCapabilities,
-  StructuredOutputError,
-  UnsupportedStructuredOutputError,
+  STRUCTURED_OUTPUT_SUPPORT,
   ToolChoice,
-  type Agent,
-  type ChatMessage,
+  UnsupportedStructuredOutputError,
   type AgentConfigInput,
+  type ChatMessage,
   type CompletionResponse,
   type ModelCapabilities,
-  type Result,
-  type Tool,
-  type Toolset
+  type ResponseFormat,
+  type Tool
 } from "@arden-hq/loop"
 import type { ModelAssignment } from "@arden-hq/protocol/models"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { Context, Effect, Layer, Schema } from "effect"
-import { STRUCTURED_OUTPUT_DIALECTS } from "./structured-output.js"
-import { ModelStore } from "../persistence/models/store.js"
-import { ModelCatalog } from "./catalog.js"
-import { outputLimitDelivery, sideCallEffort, sideCallOutputLimit } from "./side-call.js"
-import { type ModelCallUsage, UsageStore } from "../persistence/usage/store.js"
-import { meteredModelCall } from "./call-usage.js"
-import { ModelProviderService, type ModelRoute } from "./provider.js"
-import { withUntrustedDataRule } from "./instructions.js"
 import { makeModelRequestMeter, responseUsage } from "../chat/model-request-meter.js"
 import type { ServerToolRun } from "../chat/runner-contract.js"
+import { ModelStore } from "../persistence/models/store.js"
+import { type ModelCallUsage, UsageStore } from "../persistence/usage/store.js"
+import { meteredModelCall } from "./call-usage.js"
+import { ModelCatalog } from "./catalog.js"
+import { withUntrustedDataRule } from "./instructions.js"
+import { ModelProviderService, type ModelRoute } from "./provider.js"
+import { outputLimitDelivery, sideCallEffort, sideCallOutputLimit } from "./side-call.js"
+import { STRUCTURED_OUTPUT_DIALECTS } from "./structured-output.js"
 
 const RUN_MODEL_USAGE = { run: "run" } as const
-
 const STRUCTURED_ROLE = { helper: "helper" } as const
 
 interface RunModelUsage {
@@ -40,19 +36,7 @@ interface RunModelUsage {
   readonly run: NonNullable<ServerToolRun["modelUsage"]>
 }
 
-const noTools: Toolset = Object.freeze({
-  entries: () => [],
-  loadedNames: () => new Set<string>(),
-  load: () => undefined,
-  execute: () => {
-    throw new Error("Structured completion does not execute tools")
-  }
-})
-
 export type StructuredCompletionRole = typeof STRUCTURED_ROLE.helper | { readonly chat: string }
-
-const roleLabel = (role: StructuredCompletionRole): string =>
-  role === STRUCTURED_ROLE.helper ? "Helper" : "Chat"
 
 export const STRUCTURED_COMPLETION_FAILURE = {
   unavailable: "unavailable",
@@ -128,65 +112,84 @@ interface ResolvedAssignment {
   readonly route: ModelRoute
 }
 
-const agentFor = (
-  { assignment, model, efforts, outputCap, capabilities, route }: ResolvedAssignment,
-  {
-    maxOutputTokens,
-    toolChoice,
-    toolset,
-    onResponse,
-    worker,
-    maxIterations = 2,
-    projectModelRequest = []
-  }: {
+const completionError = (
+  reason: StructuredCompletionError["reason"],
+  message: string,
+  cause?: unknown
+): StructuredCompletionError =>
+  new StructuredCompletionError({ reason, message, ...(cause === undefined ? {} : { cause }) })
+
+const combinedSignal = (interrupted: AbortSignal, external?: AbortSignal): AbortSignal =>
+  external === undefined ? interrupted : AbortSignal.any([interrupted, external])
+
+const streamOnce = async (
+  resolved: ResolvedAssignment,
+  options: {
+    readonly messages: ReadonlyArray<ChatMessage>
     readonly maxOutputTokens: number
-    readonly toolChoice: ToolChoice
-    readonly toolset: Toolset
-    readonly onResponse: (response: CompletionResponse) => void | Promise<void>
-    readonly worker?: { readonly maxToolCalls: number }
-    readonly maxIterations?: number
-    readonly projectModelRequest?: AgentConfigInput["projectModelRequest"]
+    readonly responseFormat?: ResponseFormat
+    readonly signal: AbortSignal
+    readonly onText?: (delta: string) => void
+    readonly onResponse: (response: CompletionResponse) => void
   }
-): Agent => {
-  const assigned = assignment.reasoningEffort ?? undefined
-  const reasoningEffort =
-    worker === undefined
-      ? sideCallEffort({
-          assigned,
-          declared: efforts,
-          delivery: outputLimitDelivery(capabilities)
-        })
-      : assigned
-  return makeAgent(
-    {
-      model,
-      maxIterations,
-      projectModelRequest,
-      ...(worker === undefined
-        ? {}
-        : {
-            foregroundBudgetMs: Infinity,
-            maxToolConcurrency: 1,
-            maxToolCalls: worker.maxToolCalls
-          }),
-      maxOutputTokens: sideCallOutputLimit({
-        answerTokens: maxOutputTokens,
-        effort: reasoningEffort,
-        outputCap
-      }),
-      toolChoice,
-      ...(reasoningEffort === undefined ? {} : { reasoningEffort })
-    },
-    { provider: route.provider, toolset, hooks: { onResponse } }
-  )
+): Promise<string> => {
+  const reasoningEffort = sideCallEffort({
+    assigned: resolved.assignment.reasoningEffort ?? undefined,
+    declared: resolved.efforts,
+    delivery: outputLimitDelivery(resolved.capabilities)
+  })
+  const maxOutputTokens = sideCallOutputLimit({
+    answerTokens: options.maxOutputTokens,
+    effort: reasoningEffort,
+    outputCap: resolved.outputCap
+  })
+  let completed: CompletionResponse | undefined
+  for await (const item of await resolved.route.provider.stream({
+    messages: options.messages,
+    model: resolved.model,
+    maxOutputTokens,
+    ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+    tools: [],
+    deferredTools: [],
+    toolChoice: ToolChoice.NONE,
+    ...(options.responseFormat === undefined ? {} : { responseFormat: options.responseFormat }),
+    signal: options.signal,
+    renderInteraction: () => {
+      throw new Error("Structured completion has no interactions")
+    }
+  })) {
+    if (item._tag === MODEL_STREAM_ITEM_TAG.textDelta) options.onText?.(item.content)
+    else if (item._tag === MODEL_STREAM_ITEM_TAG.completed) {
+      completed = item
+      options.onResponse(item)
+    }
+  }
+  if (completed === undefined)
+    throw new Error("The model stream ended without a completed response")
+  return completed.message.content ?? ""
 }
 
-const providerFailed = (label: string) => (cause: unknown) =>
-  new StructuredCompletionError({
-    reason: "provider",
-    message: `The ${label} model request failed`,
-    cause
-  })
+const buildMessages = (
+  system: string,
+  user: string,
+  images: ReadonlyArray<CompletionImage> = []
+): ReadonlyArray<ChatMessage> => [
+  { role: ROLE.system, content: withUntrustedDataRule(system) },
+  {
+    role: ROLE.user,
+    content:
+      images.length === 0
+        ? user
+        : [
+            ...(user.length === 0 ? [] : [{ type: "text", text: user }]),
+            ...images.map((image) => ({
+              type: "image",
+              media_type: image.mediaType,
+              data: image.data
+            }))
+          ]
+  }
+]
 
 export class StructuredCompletion extends Context.Service<
   StructuredCompletion,
@@ -222,42 +225,28 @@ export class StructuredCompletion extends Context.Service<
       const resolveAssignment = Effect.fn("StructuredCompletion.resolveAssignment")(function* (
         role: StructuredCompletionRole
       ): Effect.fn.Return<ResolvedAssignment, StructuredCompletionError> {
-        const label = roleLabel(role)
+        const label = role === STRUCTURED_ROLE.helper ? "Helper" : "Chat"
         const assignment = yield* (
           role === STRUCTURED_ROLE.helper ? models.roleSelection(role) : models.selection(role.chat)
         ).pipe(
-          Effect.mapError(
-            (cause) =>
-              new StructuredCompletionError({
-                reason: "provider",
-                message: `Could not select the ${label} model`,
-                cause
-              })
+          Effect.mapError((cause) =>
+            completionError("provider", `Could not select the ${label} model`, cause)
           )
         )
         const route = modelProvider.current()
-        if (route === undefined || assignment.modelId === null) {
-          return yield* new StructuredCompletionError({
-            reason: "unavailable",
-            message: `The ${label} model is not available`
-          })
-        }
+        if (route === undefined || assignment.modelId === null)
+          return yield* completionError("unavailable", `The ${label} model is not available`)
         const definition = catalog.installed().models.get(assignment.modelId)
-        if (definition === undefined) {
-          return yield* new StructuredCompletionError({
-            reason: "unavailable",
-            message: `The ${label} model ${assignment.modelId} is not in the model list`
-          })
-        }
+        if (definition === undefined)
+          return yield* completionError(
+            "unavailable",
+            `The ${label} model ${assignment.modelId} is not in the model list`
+          )
         const model = assignment.modelId
         const capabilities = yield* Effect.tryPromise({
           try: () => resolveModelCapabilities({ provider: route.provider, model }),
           catch: (cause) =>
-            new StructuredCompletionError({
-              reason: "provider",
-              message: `Could not resolve the ${label} model capabilities`,
-              cause
-            })
+            completionError("provider", `Could not resolve the ${label} model capabilities`, cause)
         })
         return {
           assignment,
@@ -270,140 +259,98 @@ export class StructuredCompletion extends Context.Service<
         }
       })
 
-      const messages = (
-        system: string,
-        user: string,
-        images: ReadonlyArray<CompletionImage> = []
-      ): ReadonlyArray<ChatMessage> => [
-        { role: ROLE.system, content: withUntrustedDataRule(system) },
-        {
-          role: ROLE.user,
-          content:
-            images.length === 0
-              ? user
-              : [
-                  ...(user.length === 0 ? [] : [{ type: "text", text: user }]),
-                  ...images.map((image) => ({
-                    type: "image",
-                    media_type: image.mediaType,
-                    data: image.data
-                  }))
-                ]
-        }
-      ]
-
       const run = Effect.fn("StructuredCompletion.run")(function* <
         S extends Schema.ConstraintDecoder<unknown>
       >(input: StructuredCompletionInput<S>) {
         const resolved = yield* resolveAssignment(input.role)
-        const { label, model, route, capabilities } = resolved
         const unavailableMessage = (effectiveModel: string): string =>
-          `The ${label} model (${effectiveModel}) does not support constrained structured output. Choose a model with structured output support in model settings.`
-        if (capabilities.structuredOutput === STRUCTURED_OUTPUT_SUPPORT.none) {
-          return yield* new StructuredCompletionError({
-            reason: "unavailable",
-            message: unavailableMessage(model)
-          })
-        }
-        const converted = STRUCTURED_OUTPUT_DIALECTS[route.structuredOutputDialect](input.output)
-        const result = yield* metered(resolved, input.usage, (onResponse) =>
-          Effect.tryPromise({
-            try: () =>
-              agentFor(resolved, {
-                maxOutputTokens: input.maxOutputTokens,
-                toolChoice: ToolChoice.NONE,
-                toolset: noTools,
-                onResponse: (response) => {
-                  onResponse(response)
-                  input.onResponse?.(response)
-                }
-              }).run(messages(input.system, input.user, input.images), {
-                ...(input.signal === undefined ? {} : { signal: input.signal }),
-                output: {
-                  schema: Schema.toStandardSchemaV1(converted.codec),
-                  toJsonSchema: () => converted.jsonSchema,
-                  name: input.outputName
-                }
-              }),
-            catch: (cause) => {
-              if (cause instanceof UnsupportedStructuredOutputError) {
-                return new StructuredCompletionError({
-                  reason: "unavailable",
-                  message: unavailableMessage(cause.model),
-                  cause
-                })
-              }
-              if (cause instanceof StructuredOutputError) {
-                return new StructuredCompletionError({
-                  reason: "invalid_output",
-                  message: `The ${label} model returned invalid output`,
-                  cause
-                })
-              }
-              return providerFailed(label)(cause)
-            }
-          })
+          `The ${resolved.label} model (${effectiveModel}) does not support constrained structured output. Choose a model with structured output support in model settings.`
+        if (resolved.capabilities.structuredOutput === STRUCTURED_OUTPUT_SUPPORT.none)
+          return yield* completionError("unavailable", unavailableMessage(resolved.model))
+        const converted = STRUCTURED_OUTPUT_DIALECTS[resolved.route.structuredOutputDialect](
+          input.output
         )
-        if (result.object === undefined) {
-          return yield* new StructuredCompletionError({
-            reason: "invalid_output",
-            message: `The ${label} model did not return structured output`
-          })
+        const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(converted.codec))
+        const responseFormat: ResponseFormat = {
+          name: input.outputName,
+          schema: converted.jsonSchema
         }
-        return yield* Schema.decodeUnknownEffect(Schema.toType(converted.codec))(result.object, {
-          onExcessProperty: "error"
-        }).pipe(
-          Effect.mapError(
-            (cause) =>
-              new StructuredCompletionError({
-                reason: "invalid_output",
-                message: `The ${label} model returned invalid output`,
-                cause
-              })
+        const history = buildMessages(input.system, input.user, input.images)
+        return yield* metered(resolved, input.usage, (onResponse) => {
+          const ask = (messages: ReadonlyArray<ChatMessage>) =>
+            Effect.tryPromise({
+              try: (interrupted) =>
+                streamOnce(resolved, {
+                  messages,
+                  maxOutputTokens: input.maxOutputTokens,
+                  responseFormat,
+                  signal: combinedSignal(interrupted, input.signal),
+                  onResponse: (response) => {
+                    onResponse(response)
+                    input.onResponse?.(response)
+                  }
+                }),
+              catch: (cause) =>
+                cause instanceof UnsupportedStructuredOutputError
+                  ? completionError("unavailable", unavailableMessage(cause.model), cause)
+                  : completionError("provider", `The ${resolved.label} model request failed`, cause)
+            })
+          return ask(history).pipe(
+            Effect.flatMap((firstText) =>
+              decode(firstText.trim(), { onExcessProperty: "error" }).pipe(
+                Effect.catch(() =>
+                  ask([
+                    ...history,
+                    { role: ROLE.assistant, content: firstText },
+                    {
+                      role: ROLE.user,
+                      content:
+                        "Your previous response did not match the required JSON schema. Reply with valid JSON that strictly satisfies the schema."
+                    }
+                  ]).pipe(
+                    Effect.flatMap((retryText) =>
+                      decode(retryText.trim(), { onExcessProperty: "error" }).pipe(
+                        Effect.mapError((cause) =>
+                          completionError(
+                            "invalid_output",
+                            `The ${resolved.label} model returned invalid output`,
+                            cause
+                          )
+                        )
+                      )
+                    )
+                  )
+                )
+              )
+            )
           )
-        )
+        })
       })
 
       const runText = Effect.fn("StructuredCompletion.runText")(function* (
         input: TextCompletionInput
       ) {
         const resolved = yield* resolveAssignment(input.role)
-        const result = yield* metered(resolved, input.usage, (onResponse) =>
+        const raw = yield* metered(resolved, input.usage, (onResponse) =>
           Effect.tryPromise({
-            try: async (interrupted) => {
-              const agent = agentFor(resolved, {
+            try: (interrupted) =>
+              streamOnce(resolved, {
+                messages: buildMessages(input.system, input.user, input.images),
                 maxOutputTokens: input.maxOutputTokens,
-                toolChoice: ToolChoice.NONE,
-                toolset: noTools,
+                signal: combinedSignal(interrupted, input.signal),
+                ...(input.onText === undefined ? {} : { onText: input.onText }),
                 onResponse
-              })
-              const history = messages(input.system, input.user, input.images)
-              const options = {
-                signal:
-                  input.signal === undefined
-                    ? interrupted
-                    : AbortSignal.any([interrupted, input.signal])
-              }
-              const { onText } = input
-              if (onText === undefined) return agent.run(history, options)
-              let result: Result | undefined
-              for await (const event of agent.stream(history, options)) {
-                if (!("_tag" in event)) result = event
-                else if (event._tag === MODEL_STREAM_ITEM_TAG.textDelta) onText(event.content)
-              }
-              if (result === undefined) throw new Error("The text stream ended without a result")
-              return result
-            },
-            catch: providerFailed(resolved.label)
+              }),
+            catch: (cause) =>
+              completionError("provider", `The ${resolved.label} model request failed`, cause)
           })
         )
-        const text = result.text.trim()
-        if (text.length === 0 || text.length > input.maxCharacters) {
-          return yield* new StructuredCompletionError({
-            reason: "invalid_output",
-            message: `The ${resolved.label} model returned invalid text`
-          })
-        }
+        const text = raw.trim()
+        if (text.length === 0 || text.length > input.maxCharacters)
+          return yield* completionError(
+            "invalid_output",
+            `The ${resolved.label} model returned invalid text`
+          )
         return text
       })
 
@@ -433,42 +380,61 @@ export class StructuredCompletion extends Context.Service<
           toJsonSchema: (schema: Schema.Constraint): Record<string, unknown> =>
             Schema.toJsonSchemaDocument(schema).schema
         })(undefined)
+        const assigned = resolved.assignment.reasoningEffort ?? undefined
+        const reasoningEffort =
+          input.steps === undefined
+            ? sideCallEffort({
+                assigned,
+                declared: resolved.efforts,
+                delivery: outputLimitDelivery(resolved.capabilities)
+              })
+            : assigned
         const call = (
           onResponse: (response: CompletionResponse) => void | Promise<void>,
           projectModelRequest: AgentConfigInput["projectModelRequest"] = []
         ) =>
           Effect.tryPromise({
             try: () =>
-              agentFor(resolved, {
-                maxOutputTokens: input.maxOutputTokens,
-                toolChoice: ToolChoice.REQUIRED,
-                toolset,
-                onResponse,
-                projectModelRequest: [
-                  ...(projectModelRequest ?? []),
-                  ...(input.steps?.projectModelRequest ?? [])
-                ],
-                ...(input.steps === undefined
-                  ? {}
-                  : {
-                      worker: { maxToolCalls: input.steps.maxToolCalls },
-                      maxIterations: input.steps.maxIterations
-                    })
-              }).run(messages(input.system, input.user, input.images), {
+              makeAgent(
+                {
+                  model: resolved.model,
+                  maxIterations: input.steps?.maxIterations ?? 2,
+                  projectModelRequest: [
+                    ...(projectModelRequest ?? []),
+                    ...(input.steps?.projectModelRequest ?? [])
+                  ],
+                  ...(input.steps === undefined
+                    ? {}
+                    : {
+                        foregroundBudgetMs: Infinity,
+                        maxToolConcurrency: 1,
+                        maxToolCalls: input.steps.maxToolCalls
+                      }),
+                  maxOutputTokens: sideCallOutputLimit({
+                    answerTokens: input.maxOutputTokens,
+                    effort: reasoningEffort,
+                    outputCap: resolved.outputCap
+                  }),
+                  toolChoice: ToolChoice.REQUIRED,
+                  ...(reasoningEffort === undefined ? {} : { reasoningEffort })
+                },
+                { provider: resolved.route.provider, toolset, hooks: { onResponse } }
+              ).run(buildMessages(input.system, input.user, input.images), {
                 ...(input.signal === undefined ? {} : { signal: input.signal })
               }),
-            catch: providerFailed(resolved.label)
+            catch: (cause) =>
+              completionError("provider", `The ${resolved.label} model request failed`, cause)
           })
-        const usage = input.usage
-        if (usage.kind === RUN_MODEL_USAGE.run) {
+        if (input.usage.kind === RUN_MODEL_USAGE.run) {
+          const { run: runUsage } = input.usage
           const meter = makeModelRequestMeter({
-            admit: usage.run.admit,
+            admit: runUsage.admit,
             signal: input.signal ?? new AbortController().signal,
             report: () => undefined
           })
           yield* call(
             (response) =>
-              usage.run.record({ sampleId: meter.sampleId(), usage: responseUsage(response) }),
+              runUsage.record({ sampleId: meter.sampleId(), usage: responseUsage(response) }),
             [
               async (request) => {
                 await meter.admit()
@@ -477,14 +443,13 @@ export class StructuredCompletion extends Context.Service<
             ]
           )
         } else {
-          yield* metered(resolved, usage, call)
+          yield* metered(resolved, input.usage, call)
         }
-        if (submitted === undefined) {
-          return yield* new StructuredCompletionError({
-            reason: "invalid_output",
-            message: `The ${resolved.label} model did not call its result tool`
-          })
-        }
+        if (submitted === undefined)
+          return yield* completionError(
+            "invalid_output",
+            `The ${resolved.label} model did not call its result tool`
+          )
         return submitted.value
       })
 

@@ -1,7 +1,7 @@
 import { ToolExecutionError } from "@arden-hq/loop"
 import { expandHome, isWithin } from "@arden-hq/std/paths"
 import path from "node:path"
-import { realpathSync } from "node:fs"
+import { lstatSync, readFileSync, realpathSync } from "node:fs"
 import { realpath, stat } from "node:fs/promises"
 import { Effect } from "effect"
 
@@ -22,7 +22,7 @@ import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
 import { PLATFORM } from "@arden-hq/std/process"
 import { readAgentSessionMetadata } from "../sessions/agent-mode.js"
 import { isErrnoCode } from "../fs/private-store.js"
-import { gitMetadataRule } from "./git-metadata.js"
+import { GIT_DIRECTORY } from "../skills/names.js"
 import { PERSISTENCE_HOME_PATHS, secretPaths } from "../fs/protected-paths.js"
 import { toolFault, toolRefusal } from "../tools/tool-failure.js"
 import type { PermissionRules } from "../persistence/permissions/rules.js"
@@ -109,6 +109,88 @@ export const neverRuleRefusal = (target: string, access: PathAccess): ToolExecut
 export const insideLocalFolder = (policy: SessionPathPolicy, target: string): boolean => {
   const roots = [...policy.localRoots, ...(policy.writeRoot === null ? [] : [policy.writeRoot])]
   return roots.some((root) => isWithin(root, target))
+}
+
+const GIT_METADATA_PATTERNS = [
+  String.raw`/\.git$`,
+  String.raw`/\.git/(config|config\.worktree|commondir|hooks|modules|remotes|branches)(/.*)?$`,
+  String.raw`/\.git/worktrees(/[^/]+(/(commondir|gitdir|config\.worktree))?)?$`
+] as const
+
+const readPointer = (file: string, pattern: RegExp): string | undefined => {
+  try {
+    return pattern.exec(readFileSync(file, "utf8"))?.[1]
+  } catch {
+    return undefined
+  }
+}
+
+const realOrUndefined = (target: string): string | undefined => {
+  try {
+    return realpathSync(target)
+  } catch {
+    return undefined
+  }
+}
+
+const gitMetadataRule = (root: string, platform: NodeJS.Platform) => {
+  const dotGit = path.join(root, ".git")
+  let stats
+  try {
+    stats = lstatSync(dotGit)
+  } catch {
+    stats = undefined
+  }
+  let admin: string | undefined
+  let common: string | undefined
+  let other = false
+  let otherTarget: string | undefined
+  if (stats !== undefined && !stats.isDirectory()) {
+    if (!stats.isFile()) {
+      other = true
+      otherTarget = realOrUndefined(dotGit)
+    } else {
+      const pointer = readPointer(dotGit, /^gitdir:\s*(.+?)\s*$/m)
+      admin = pointer === undefined ? undefined : realOrUndefined(path.resolve(root, pointer))
+      const commonPointer =
+        admin === undefined ? undefined : readPointer(path.join(admin, "commondir"), /^(.+?)\s*$/m)
+      common =
+        admin === undefined || commonPointer === undefined
+          ? undefined
+          : realOrUndefined(path.resolve(admin, commonPointer))
+      const backLink =
+        admin === undefined ? undefined : readPointer(path.join(admin, "gitdir"), /^(.+?)\s*$/m)
+      const linked =
+        admin !== undefined &&
+        common !== undefined &&
+        path.basename(common) === GIT_DIRECTORY &&
+        path.dirname(admin) === path.join(common, "worktrees") &&
+        backLink !== undefined &&
+        realOrUndefined(path.resolve(admin, backLink)) === realOrUndefined(dotGit)
+      if (!linked) {
+        other = true
+        otherTarget = admin
+      }
+    }
+  }
+  if (other)
+    return {
+      writeProtected: [dotGit, ...(otherTarget === undefined ? [] : [otherTarget])],
+      writeProtectedPatterns: [] as ReadonlyArray<string>,
+      writeRoots: [] as ReadonlyArray<string>
+    }
+  const worktree = admin !== undefined && common !== undefined
+  if (platform !== PLATFORM.darwin)
+    return {
+      writeProtected: [dotGit, ...(worktree && admin !== undefined ? [admin] : [])],
+      writeProtectedPatterns: [] as ReadonlyArray<string>,
+      writeRoots: [] as ReadonlyArray<string>
+    }
+  return {
+    writeProtected: [] as ReadonlyArray<string>,
+    writeProtectedPatterns: GIT_METADATA_PATTERNS,
+    writeRoots: worktree && admin !== undefined && common !== undefined ? [admin, common] : []
+  }
 }
 
 const PROTECTED_ROOT_METADATA = [".agents", ".codex"] as const

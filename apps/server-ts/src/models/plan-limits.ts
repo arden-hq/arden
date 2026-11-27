@@ -1,9 +1,4 @@
 import {
-  hasPlanCredits,
-  type StoredPlanCredits as PlanCredits,
-  type StoredPlanLimitsReport as PlanLimitsReport
-} from "./plan-limits-shape.js"
-import {
   effectiveBackgroundLimit,
   KEEP_GOING,
   PLAN_STOP,
@@ -12,6 +7,12 @@ import {
   type PlanStop,
   type TokenCap
 } from "@arden-hq/protocol/settings"
+import { iso } from "../runtime/clock.js"
+import {
+  hasPlanCredits,
+  type StoredPlanCredits as PlanCredits,
+  type StoredPlanLimitsReport as PlanLimitsReport
+} from "./plan-limits-shape.js"
 
 export const stopPercent = (stop: PlanStop): number | undefined =>
   stop.kind === PLAN_STOP.at ? stop.percent : undefined
@@ -21,7 +22,6 @@ export const capTokens = (cap: TokenCap): number | undefined =>
 
 export const keepGoingUntil = (settings: LimitSettings): number | undefined =>
   settings.keepGoing.kind === KEEP_GOING.until ? Date.parse(settings.keepGoing.until) : undefined
-import { iso } from "../runtime/clock.js"
 
 export interface PlanWindowReading {
   readonly usedPercent: number
@@ -45,16 +45,14 @@ export interface PlanLimitsSource {
 }
 
 export const nextPlanReset = (reading: PlanReading | undefined, now: number): number | undefined =>
-  reading?.windows
-    .map((window) => window.resetsAt)
-    .filter((resetsAt) => resetsAt > now)
-    .reduce<number | undefined>(
-      (soonest, resetsAt) => (soonest === undefined ? resetsAt : Math.min(soonest, resetsAt)),
-      undefined
-    )
+  reading?.windows.reduce<number | undefined>((soonest, window) => {
+    if (window.resetsAt <= now) return soonest
+    return soonest === undefined ? window.resetsAt : Math.min(soonest, window.resetsAt)
+  }, undefined)
 
 const STALE_MS = 60_000
 const REFRESH_TIMEOUT_MS = 5_000
+const HOUR = 3_600_000
 
 export const currentPlanReading = async (
   source: PlanLimitsSource,
@@ -81,7 +79,6 @@ const QUOTA_PAUSE_REASON = {
 export type QuotaPauseReason = (typeof QUOTA_PAUSE_REASON)[keyof typeof QUOTA_PAUSE_REASON]
 
 export const QUOTA_DECISION = { admit: "admit", pause: "pause" } as const
-
 export type QuotaDecision =
   | { readonly kind: typeof QUOTA_DECISION.admit }
   | {
@@ -96,42 +93,47 @@ export interface QuotaLimits {
   readonly keepGoingUntil: number | undefined
 }
 
-export const quotaDecision = (input: {
+export const quotaDecision = ({
+  reading,
+  limits,
+  quotaClass,
+  itemLimitPercent,
+  now
+}: {
   readonly reading: PlanReading | undefined
   readonly limits: QuotaLimits
   readonly quotaClass: QuotaClass
   readonly itemLimitPercent: number | undefined
   readonly now: number
 }): QuotaDecision => {
-  const { reading, limits, quotaClass, itemLimitPercent, now } = input
   if (reading === undefined) return { kind: QUOTA_DECISION.admit }
   const keepGoing = limits.keepGoingUntil !== undefined && limits.keepGoingUntil > now
-  const threshold = (): {
-    readonly percent: number | undefined
-    readonly reason: QuotaPauseReason
-  } => {
-    if (quotaClass === QUOTA_CLASS.interactive)
-      return { percent: keepGoing ? undefined : limits.ardenLimitPercent, reason: "arden_limit" }
-    return [
-      { percent: limits.ardenLimitPercent, reason: "arden_limit" as const },
-      { percent: limits.backgroundLimitPercent, reason: "background_limit" as const },
-      { percent: itemLimitPercent, reason: "item_limit" as const }
-    ].reduce((lowest, candidate) =>
-      candidate.percent !== undefined &&
-      (lowest.percent === undefined || candidate.percent < lowest.percent)
-        ? candidate
-        : lowest
-    )
-  }
-  const { percent, reason } = threshold()
-  const blocking = reading.windows.flatMap((window) => {
-    if (window.resetsAt <= now) return []
-    if (window.usedPercent >= 100 && !hasPlanCredits(reading.credits))
-      return [{ reason: "plan_used_up" as const, until: window.resetsAt }]
-    return percent !== undefined && window.usedPercent >= percent
-      ? [{ reason, until: window.resetsAt }]
-      : []
-  })
+  const { percent, reason } =
+    quotaClass === QUOTA_CLASS.interactive
+      ? {
+          percent: keepGoing ? undefined : limits.ardenLimitPercent,
+          reason: "arden_limit" as const
+        }
+      : [
+          { percent: limits.ardenLimitPercent, reason: "arden_limit" as const },
+          { percent: limits.backgroundLimitPercent, reason: "background_limit" as const },
+          { percent: itemLimitPercent, reason: "item_limit" as const }
+        ].reduce((lowest, candidate) =>
+          candidate.percent !== undefined &&
+          (lowest.percent === undefined || candidate.percent < lowest.percent)
+            ? candidate
+            : lowest
+        )
+  const blocking = reading.windows.flatMap(
+    (window): ReadonlyArray<{ readonly reason: QuotaPauseReason; readonly until: number }> => {
+      if (window.resetsAt <= now) return []
+      if (window.usedPercent >= 100 && !hasPlanCredits(reading.credits))
+        return [{ reason: "plan_used_up", until: window.resetsAt }]
+      return percent !== undefined && window.usedPercent >= percent
+        ? [{ reason, until: window.resetsAt }]
+        : []
+    }
+  )
   if (blocking.length === 0) return { kind: QUOTA_DECISION.admit }
   const last = blocking.reduce((a, b) => (b.until > a.until ? b : a))
   const usedUp = blocking.some((block) => block.reason === QUOTA_PAUSE_REASON.planUsedUp)
@@ -164,15 +166,6 @@ export const automationTokenCap = (
   return limit === undefined ? undefined : capTokens(limit.cap)
 }
 
-interface WindowPace {
-  readonly elapsedShare: number
-  readonly pacePercent: number
-  readonly ahead: boolean
-  readonly reachesLimitAt: number | undefined
-}
-
-const HOUR = 3_600_000
-
 const recentRate = (
   window: PlanWindowReading,
   history: ReadonlyArray<{ readonly at: number; readonly usedPercent: number }>,
@@ -187,42 +180,6 @@ const recentRate = (
   }
   return elapsedMs > 0 ? window.usedPercent / elapsedMs : 0
 }
-
-const windowPace = (input: {
-  readonly window: PlanWindowReading
-  readonly history: ReadonlyArray<{ readonly at: number; readonly usedPercent: number }>
-  readonly limitPercent: number
-  readonly now: number
-}): WindowPace => {
-  const { window, history, limitPercent, now } = input
-  const length = window.windowSeconds * 1000
-  const elapsedShare = Math.min(1, Math.max(0, 1 - (window.resetsAt - now) / length))
-  const pacePercent = limitPercent * elapsedShare
-  const ahead = elapsedShare >= 0.1 && window.usedPercent > pacePercent + 5
-  const perMs = recentRate(window, history, elapsedShare * length, now)
-  const left = limitPercent - window.usedPercent
-  const reachesAt = perMs > 0 && left > 0 ? now + left / perMs : undefined
-  return {
-    elapsedShare,
-    pacePercent,
-    ahead,
-    reachesLimitAt: reachesAt !== undefined && reachesAt < window.resetsAt ? reachesAt : undefined
-  }
-}
-
-const windowHistory = (
-  history: ReadonlyArray<PlanReading>,
-  window: PlanWindowReading
-): ReadonlyArray<{ readonly at: number; readonly usedPercent: number }> =>
-  history.flatMap((reading) =>
-    reading.windows
-      .filter(
-        (earlier) =>
-          earlier.windowSeconds === window.windowSeconds &&
-          Math.abs(earlier.resetsAt - window.resetsAt) < HOUR
-      )
-      .map((earlier) => ({ at: reading.observedAt, usedPercent: earlier.usedPercent }))
-  )
 
 export const planLimitsReport = (
   reading: PlanReading | undefined,
@@ -239,23 +196,32 @@ export const planLimitsReport = (
             plan: reading.plan ?? null,
             credits: reading.credits ?? null,
             windows: reading.windows.map((window) => {
-              const pace = windowPace({
-                window,
-                history: windowHistory(history, window),
-                limitPercent,
-                now
-              })
+              const points = history.flatMap((item) =>
+                item.windows
+                  .filter(
+                    (earlier) =>
+                      earlier.windowSeconds === window.windowSeconds &&
+                      Math.abs(earlier.resetsAt - window.resetsAt) < HOUR
+                  )
+                  .map((earlier) => ({ at: item.observedAt, usedPercent: earlier.usedPercent }))
+              )
+              const length = window.windowSeconds * 1000
+              const elapsedShare = Math.min(1, Math.max(0, 1 - (window.resetsAt - now) / length))
+              const pacePercent = limitPercent * elapsedShare
+              const perMs = recentRate(window, points, elapsedShare * length, now)
+              const left = limitPercent - window.usedPercent
+              const reachesAt = perMs > 0 && left > 0 ? now + left / perMs : undefined
               return {
                 used_percent: window.usedPercent,
                 window_seconds: window.windowSeconds,
                 resets_at: iso(window.resetsAt),
                 pace: {
                   limit_percent: limitPercent,
-                  elapsed_percent: Math.round(pace.elapsedShare * 1000) / 10,
-                  on_pace_percent: Math.round(pace.pacePercent * 10) / 10,
-                  ahead: pace.ahead,
+                  elapsed_percent: Math.round(elapsedShare * 1000) / 10,
+                  on_pace_percent: Math.round(pacePercent * 10) / 10,
+                  ahead: elapsedShare >= 0.1 && window.usedPercent > pacePercent + 5,
                   reaches_limit_at:
-                    pace.reachesLimitAt === undefined ? null : iso(pace.reachesLimitAt)
+                    reachesAt !== undefined && reachesAt < window.resetsAt ? iso(reachesAt) : null
                 }
               }
             }),
@@ -295,8 +261,7 @@ export const planLimitNotice = (
   if (window.usedPercent >= 100 && !hasPlanCredits(reading?.credits))
     return { ...base, level: "used_up", limitPercent: null }
   const until = keepGoingUntil(settings)
-  const keepGoing = until !== undefined && until > now
-  if (arden !== null && window.usedPercent >= arden && !keepGoing)
+  if (arden !== null && window.usedPercent >= arden && !(until !== undefined && until > now))
     return { ...base, level: "arden", limitPercent: arden }
   if (background !== null && window.usedPercent >= background)
     return { ...base, level: "background", limitPercent: background }

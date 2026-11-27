@@ -2,11 +2,9 @@ import { PauseRequested, createToolset } from "@arden-hq/loop"
 import { type WikiPage, wikiDecoders, wikiRequests, wikiRoutes } from "@arden-hq/protocol/wiki"
 import { Effect, Layer } from "effect"
 import { HttpRouter, HttpServer } from "effect/unstable/http"
-import { HttpApi, HttpApiBuilder } from "effect/unstable/httpapi"
 import { expect, it } from "vitest"
 
-import { WikiApi } from "../src/http/wiki/api.js"
-import { WikiHandlers } from "../src/http/wiki/handlers.js"
+import { wikiRoutes as wikiHttpRoutes } from "../src/http/routes/wiki.js"
 import { SessionQueries } from "../src/persistence/sessions/queries.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
 import { SummaryStore } from "../src/persistence/summaries/store.js"
@@ -104,8 +102,8 @@ it("the owner restores a chosen version of any page over the route, refused once
         Layer.succeed(tag, partialService(tag.key, {}))
       )
     )
-    const app = HttpApiBuilder.layer(HttpApi.make("arden-server").add(WikiApi)).pipe(
-      Layer.provide(WikiHandlers.pipe(Layer.provide(services))),
+    const app = wikiHttpRoutes.layer.pipe(
+      Layer.provide(services),
       Layer.provide(HttpServer.layerServices)
     )
     const { handler } = HttpRouter.toWebHandler(app, { disableLogger: true })
