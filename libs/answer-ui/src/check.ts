@@ -1,8 +1,10 @@
 import { formatBytes } from "@arden-hq/std/count"
-import type { ASTNode, ParseResult } from "@openuidev/lang-core"
-import { AST_KIND } from "./ast.js"
+import { isRecord } from "@arden-hq/std/json"
+import type { ASTNode, ElementNode, ParseResult } from "@openuidev/lang-core"
+import { isAstNode, walkElements } from "./ast.js"
 import { ANSWER_UI_MAX_BYTES } from "./fence.js"
-import { formulaIssues } from "./formula-check.js"
+import { FORMULA_READ_KIND, missingVariables, readFormula } from "./formula.js"
+import { COMPONENT_NAME } from "./parts.js"
 import { BLOCK_READ_KIND, readBlock, ROOT_STATEMENT, type Statement } from "./read.js"
 import {
   readToolResult,
@@ -17,13 +19,14 @@ export interface BlockIssue {
   readonly message: string
 }
 
-const MAX_TREE_BYTES = 256 * 1024
-const MAX_PARSE_MS = 1000
-
 export interface CheckOptions {
   readonly now?: () => number
   readonly toolResult?: (callId: string) => string | undefined
 }
+
+const MAX_TREE_BYTES = 256 * 1024
+const MAX_PARSE_MS = 1000
+const QUERY_SHAPE = `write \`Query("${TOOL_RESULT_QUERY}", {call: "<tool call id>", path: "<field.path>"}, <default>)\``
 
 export function checkAnswerBlock(
   source: string,
@@ -96,12 +99,53 @@ export function checkAnswerBlock(
   ]
 }
 
-type QueryStatement = ParseResult["queryStatements"][number]
+function formulaIssues(
+  root: ElementNode | null
+): ReadonlyArray<{ readonly statementId: string | undefined; readonly message: string }> {
+  const issues: Array<{ readonly statementId: string | undefined; readonly message: string }> = []
+  walkElements(root, (el, at) => {
+    const report = (message: string) => issues.push({ statementId: at, message })
+    if (el.typeName === COMPONENT_NAME.Formula) {
+      const label = typeof el.props["label"] === "string" ? el.props["label"] : "Formula"
+      const problem = formulaProblem(el.props["fn"], el.props["vars"], [])
+      if (problem !== undefined) report(`Formula "${label}": ${problem}`)
+      return false
+    }
+    if (el.typeName === COMPONENT_NAME.Plot) {
+      const spec = el.props["spec"]
+      if (!isRecord(spec)) return false
+      const x = spec["x"]
+      if (isRecord(x) && typeof x["from"] === "number" && typeof x["to"] === "number")
+        if (!(x["to"] > x["from"])) report("Plot: x.to must be larger than x.from.")
+      if (Array.isArray(spec["series"])) {
+        spec["series"].forEach((line, index) => {
+          if (!isRecord(line)) return
+          const name = typeof line["name"] === "string" ? line["name"] : `series ${index + 1}`
+          const problem = formulaProblem(line["fn"], line["vars"], ["x"])
+          if (problem !== undefined) report(`Plot series "${name}": ${problem}`)
+        })
+      }
+      return false
+    }
+    return undefined
+  })
+  return issues
+}
 
-const QUERY_SHAPE = `write \`Query("${TOOL_RESULT_QUERY}", {call: "<tool call id>", path: "<field.path>"}, <default>)\``
+function formulaProblem(fn: unknown, vars: unknown, given: readonly string[]): string | undefined {
+  if (isAstNode(fn)) return undefined
+  if (typeof fn !== "string") return 'fn must be a string, such as "m * (1 + r)^x".'
+  const read = readFormula(fn)
+  if (read.kind === FORMULA_READ_KIND.invalid) return `${read.reason}.`
+  if (vars !== undefined && !isRecord(vars)) return undefined
+  const missing = missingVariables(read.formula, [...given, ...Object.keys(vars ?? {})])
+  if (missing.length === 0) return undefined
+  const names = missing.map((name) => `\`${name}\``).join(", ")
+  return `${names} ${missing.length === 1 ? "is" : "are"} not in vars; add ${missing.length === 1 ? "it" : "them"} to vars (a number or a $variable).`
+}
 
 function queryIssues(
-  query: QueryStatement,
+  query: ParseResult["queryStatements"][number],
   toolResult: CheckOptions["toolResult"]
 ): ReadonlyArray<string> {
   const tool = literalString(query.toolAST)
@@ -124,21 +168,16 @@ function queryIssues(
 }
 
 const literalString = (node: ASTNode | null | undefined): string | undefined =>
-  node?.k === AST_KIND.Str ? node.v : undefined
-
-const QUERY_ARG = { call: "call", path: "path" } as const
-type QueryArg = (typeof QUERY_ARG)[keyof typeof QUERY_ARG]
-const QUERY_ARGS: ReadonlySet<string> = new Set<QueryArg>(Object.values(QUERY_ARG))
-const isQueryArg = (key: string): key is QueryArg => QUERY_ARGS.has(key)
+  node?.k === "Str" ? node.v : undefined
 
 function queryArgs(
   node: ASTNode | null
 ): { readonly call: string; readonly path: string } | undefined {
-  if (node?.k !== AST_KIND.Obj) return undefined
+  if (node?.k !== "Obj") return undefined
   const fields = new Map(node.entries)
-  if (![...fields.keys()].every(isQueryArg)) return undefined
-  const call = literalString(fields.get(QUERY_ARG.call))
-  const path = fields.has(QUERY_ARG.path) ? literalString(fields.get(QUERY_ARG.path)) : ""
+  if (![...fields.keys()].every((key) => key === "call" || key === "path")) return undefined
+  const call = literalString(fields.get("call"))
+  const path = fields.has("path") ? literalString(fields.get("path")) : ""
   return call === undefined || call.length === 0 || path === undefined ? undefined : { call, path }
 }
 

@@ -1,7 +1,7 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { describe, expect, it } from "vitest"
 
-import type { ChatMessage } from "../src/contracts/messages.js"
+import type { ChatMessage } from "../src/contracts/index.js"
 import { MISSING_TOOL_OUTPUT } from "../src/providers/kit/index.js"
 import { collect } from "./kit.js"
 import {

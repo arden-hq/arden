@@ -1,12 +1,9 @@
-const ERROR_NAME = { abort: "AbortError" } as const
-type ErrorName = (typeof ERROR_NAME)[keyof typeof ERROR_NAME]
-
-export const hasAbortName = (cause: { readonly name: string }): cause is { name: ErrorName } =>
-  cause.name === ERROR_NAME.abort
+export const hasAbortName = (cause: { readonly name: string }): boolean =>
+  cause.name === "AbortError"
 
 export const abortError = (): Error => {
   const error = new Error("The operation was aborted")
-  error.name = ERROR_NAME.abort
+  error.name = "AbortError"
   return error
 }
 

@@ -1,61 +1,52 @@
+import { errorMessage } from "@arden-hq/std/errors"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
-import type { Metadata } from "../../contracts/messages.js"
+import { abortAfter, every } from "@arden-hq/std/timer"
 import {
-  isCompletionResponse,
+  DELIVERY_MODE,
   STEERING_MODE,
-  type ModelProvider,
-  type ModelProviderSession,
-  type ModelStreamItem,
   type CompletionResponse,
-  type ModelProviderRequest
-} from "../../contracts/provider.js"
+  type Metadata,
+  type ModelProvider,
+  type ModelProviderRequest,
+  type ModelProviderSession,
+  type ModelStreamItem
+} from "../../contracts/index.js"
+import { isCompletionResponse } from "../../contracts/helpers.js"
 import {
-  raceAbort,
   backoffSleep,
+  HttpStatusError,
   isRetryableFailure,
   nextRetry,
+  raceAbort,
   RetryableProviderError,
-  HttpStatusError
+  retryDelayMs
 } from "../kit/index.js"
-import { errorMessage } from "@arden-hq/std/errors"
-import { abortAfter, every } from "@arden-hq/std/timer"
-import { isResponseErrorCode, OpenAiResponsesProviderError } from "./errors.js"
 import {
   API,
   asRecord,
-  INCOMPLETE_REASON,
+  hasEncryptedReasoning,
   incompleteReason,
-  RESPONSE_EVENT_TYPE,
-  RESPONSE_ITEM_TYPE,
-  type RawResponseEvent
-} from "./items.js"
-import { makePayload, responsesRoute } from "./request.js"
-import { makeEventMapper, responseCode, responseFailureMessage } from "./response.js"
+  isResponseErrorCode,
+  isUnverifiableEncryptedReasoningRejection,
+  makePayload,
+  OpenAiResponsesProviderError,
+  responseItems,
+  responsesRoute,
+  type InputItem,
+  type RawResponseEvent,
+  type ResponsesPayload
+} from "./request.js"
 import {
-  classifyWebSocketRecovery,
-  ConnectionFailure,
-  createResponseEvent,
-  fallbackRetryDelayMs,
-  isPortable,
-  isResponseProgressEvent,
-  RECOVERED_REJECTION,
-  websocketRecoveryRetry,
-  type RecoveredRejection
-} from "./websocket-recovery.js"
-import {
-  continuationInput,
-  incrementalInput,
-  responseContinuation,
-  type ResponseContinuation
-} from "./continuation.js"
+  makeEventMapper,
+  responseCode,
+  responseErrorType,
+  responseFailureMessage,
+  responseMessage
+} from "./response.js"
 
-const RESPONSES_TRANSPORT = { sse: "sse", websocket: "websocket" } as const
-export type ResponsesTransport = (typeof RESPONSES_TRANSPORT)[keyof typeof RESPONSES_TRANSPORT]
-
-const NEXT_REQUEST = { create: "create", automatic: "automatic", required: "required" } as const
-type NextRequest = (typeof NEXT_REQUEST)[keyof typeof NEXT_REQUEST]
-
-const STEER = { submitted: "submitted", accepted: "accepted" } as const
+export type ResponsesTransport = "sse" | "websocket"
+type NextRequest = "create" | "automatic" | "required"
+type RecoveredRejection = "context" | "missing" | "encrypted_reasoning"
 
 export interface ResponsesWebSocket {
   readonly isClosed: () => boolean
@@ -69,6 +60,59 @@ export type ConnectResponsesWebSocket = (options: {
   readonly headers: Readonly<Record<string, string>>
   readonly signal: AbortSignal
 }) => Promise<ResponsesWebSocket>
+
+class ConnectionFailure extends Error {
+  constructor(cause: unknown) {
+    super("OpenAI WebSocket connection failed", { cause })
+  }
+}
+
+interface ResponseContinuation {
+  readonly responseId: string
+  readonly properties: string
+  readonly input: ReadonlyArray<string>
+  readonly pendingInput: ReadonlyArray<InputItem>
+}
+
+const createResponseEvent = (
+  payload: ResponsesPayload,
+  continuation?: { readonly previousResponseId: string; readonly input: ResponsesPayload["input"] }
+): Readonly<Record<string, unknown>> => {
+  const { stream: _, ...body } = payload
+  return {
+    type: "response.create",
+    ...body,
+    ...(continuation === undefined
+      ? {}
+      : { previous_response_id: continuation.previousResponseId, input: continuation.input })
+  }
+}
+
+const continuationInput = (
+  input: ReadonlyArray<Metadata>,
+  previous: ReadonlyArray<Metadata>,
+  steered: ReadonlyArray<Metadata>
+): ReadonlyArray<Metadata> => {
+  const seen = new Map<string, number>()
+  for (const item of [...previous, ...steered]) {
+    const key = JSON.stringify(item)
+    seen.set(key, (seen.get(key) ?? 0) + 1)
+  }
+  return input.filter((item) => {
+    if (item.role !== ROLE.user && item.type !== "function_call_output") return false
+    const key = JSON.stringify(item)
+    const count = seen.get(key) ?? 0
+    if (count === 0) return true
+    seen.set(key, count - 1)
+    return false
+  })
+}
+
+const RECOVERY_REASON: Readonly<Record<RecoveredRejection, string | undefined>> = {
+  context: "turn context mismatch",
+  missing: undefined,
+  encrypted_reasoning: "unverifiable encrypted reasoning"
+}
 
 export const openResponsesSession = (options: {
   readonly connect: ConnectResponsesWebSocket
@@ -90,24 +134,24 @@ export const openResponsesSession = (options: {
     | { readonly socket: ResponsesWebSocket; readonly events: AsyncIterator<unknown> }
     | undefined
   let saved: RawResponseEvent | undefined
-  let next: NextRequest = NEXT_REQUEST.create
+  let next: NextRequest = "create"
   let responseId: string | undefined
   let priorInput: ReadonlyArray<Metadata> = []
   let steeredInput: ReadonlyArray<Metadata> = []
   let pending:
-    | { readonly kind: typeof STEER.submitted; readonly target: string }
-    | { readonly kind: typeof STEER.accepted; readonly target: string; readonly id: string }
+    | { readonly kind: "submitted"; readonly target: string }
+    | { readonly kind: "accepted"; readonly target: string; readonly id: string }
     | undefined
   let route: { readonly model: string; readonly cacheScope: string | undefined } | undefined
   let previous: ResponseContinuation | undefined
   let socketUnavailable = false
 
-  const close = () => {
+  const close = (): void => {
     connection?.socket.close()
     connection = undefined
     saved = undefined
     pending = undefined
-    next = NEXT_REQUEST.create
+    next = "create"
     responseId = undefined
     priorInput = []
     steeredInput = []
@@ -120,12 +164,15 @@ export const openResponsesSession = (options: {
     forceRefresh: boolean
   ): AsyncGenerator<ModelStreamItem> {
     const capabilities = await options.capabilities(request.model)
+    const portable =
+      capabilities.steering !== STEERING_MODE.native &&
+      capabilities.asyncTools !== DELIVERY_MODE.native
     if (
       route !== undefined &&
       (route.model !== request.model || route.cacheScope !== request.cacheScope)
     )
       close()
-    if (isPortable(capabilities) && connection?.socket.isClosed()) close()
+    if (portable && connection?.socket.isClosed()) close()
     route = { model: request.model, cacheScope: request.cacheScope }
     const signal = AbortSignal.any([
       lifetime.signal,
@@ -138,20 +185,23 @@ export const openResponsesSession = (options: {
     const payloadRoute = responsesRoute(capabilities, options.providerId)
     let payload = makePayload(requestPayload, options.modelPrefix, options.defaultInstructions, {
       ...payloadRoute,
-      ...(recoveredRejections.has(RECOVERED_REJECTION.encryptedReasoning)
-        ? { stripEncryptedReasoning: true }
-        : {})
+      ...(recoveredRejections.has("encrypted_reasoning") ? { stripEncryptedReasoning: true } : {})
     })
-    let delta =
-      capabilities.steering === STEERING_MODE.native || previous === undefined
-        ? undefined
-        : incrementalInput(payload, previous)
+    let delta: ReadonlyArray<InputItem> | undefined
+    if (capabilities.steering !== STEERING_MODE.native && previous !== undefined) {
+      const { input, stream: _, ...props } = payload
+      if (
+        JSON.stringify(props) === previous.properties &&
+        input.length >= previous.input.length &&
+        previous.input.every((item, i) => item === JSON.stringify(input[i]))
+      )
+        delta = [...previous.pendingInput, ...input.slice(previous.input.length)]
+    }
     const additionalInput = continuationInput(payload.input, priorInput, steeredInput)
-    const automatic = next === NEXT_REQUEST.automatic
+    const automatic = next === "automatic"
     const carry = automatic ? additionalInput.filter((item) => item.role === ROLE.user) : []
     const deferredOutputs =
-      automatic &&
-      additionalInput.some((item) => item.type === RESPONSE_ITEM_TYPE.functionCallOutput)
+      automatic && additionalInput.some((item) => item.type === "function_call_output")
     const onAbort = () => connection?.socket.close()
     signal.addEventListener("abort", onAbort, { once: true })
     let polling = false
@@ -182,9 +232,8 @@ export const openResponsesSession = (options: {
       pollWork = (async () => {
         const target = responseId
         const messages = (await request.steering?.take()) ?? []
-        if (messages.length === 0 || signal.aborted) return
-        if (target === undefined) return
-        pending = { kind: STEER.submitted, target }
+        if (messages.length === 0 || signal.aborted || target === undefined) return
+        pending = { kind: "submitted", target }
         const input = makePayload(
           { ...request, messages, tools: [], deferredTools: [] },
           options.modelPrefix,
@@ -226,13 +275,12 @@ export const openResponsesSession = (options: {
     }
     try {
       connection ??= await connect()
-      if (next !== NEXT_REQUEST.automatic) {
-        if (next === NEXT_REQUEST.required && responseId !== undefined) {
-          const input = additionalInput
-          if (!input.some((item) => item.type === RESPONSE_ITEM_TYPE.functionCallOutput))
+      if (next !== "automatic") {
+        if (next === "required" && responseId !== undefined) {
+          if (!additionalInput.some((item) => item.type === "function_call_output"))
             throw new OpenAiResponsesProviderError("Steering continuation requires tool output")
           connection.socket.send(
-            createResponseEvent(payload, { previousResponseId: responseId, input })
+            createResponseEvent(payload, { previousResponseId: responseId, input: additionalInput })
           )
         } else {
           connection.socket.send(
@@ -245,26 +293,27 @@ export const openResponsesSession = (options: {
           )
         }
       }
-      next = NEXT_REQUEST.create
+      next = "create"
       priorInput = payload.input
       while (true) {
         if (pollFailure !== undefined) throw pollFailure.cause
         const deadline = abortAfter(options.idleTimeoutMs)
-        const read = await (async () => {
-          try {
-            if (saved !== undefined) return { done: false, value: saved }
-            return await raceAbort(
-              connection.events.next(),
-              AbortSignal.any([signal, deadline.signal])
-            )
-          } catch (cause) {
-            if (deadline.signal.aborted && !signal.aborted)
-              throw new RetryableProviderError("OpenAI WebSocket response stream timed out")
-            throw cause
-          } finally {
-            deadline.cancel()
-          }
-        })()
+        let read: IteratorResult<unknown>
+        try {
+          read =
+            saved !== undefined
+              ? { done: false, value: saved }
+              : await raceAbort(
+                  connection.events.next(),
+                  AbortSignal.any([signal, deadline.signal])
+                )
+        } catch (cause) {
+          if (deadline.signal.aborted && !signal.aborted)
+            throw new RetryableProviderError("OpenAI WebSocket response stream timed out")
+          throw cause
+        } finally {
+          deadline.cancel()
+        }
         saved = undefined
         if (read.done)
           throw new RetryableProviderError(
@@ -273,24 +322,52 @@ export const openResponsesSession = (options: {
         const event = asRecord(read.value)
         if (event === null || typeof event.type !== "string")
           throw new OpenAiResponsesProviderError("Invalid OpenAI WebSocket event")
-        if (isResponseProgressEvent(event.type)) progressed = true
-        const recovery = classifyWebSocketRecovery({
-          event,
-          portable: isPortable(capabilities),
-          automatic,
-          progressed,
-          hasDelta: delta !== undefined,
-          payload,
-          recoveredRejections
-        })
+        if (
+          event.type.startsWith("response.") &&
+          event.type !== "response.created" &&
+          event.type !== "response.failed"
+        )
+          progressed = true
+        const code = responseCode(event)
+        let recovery: RecoveredRejection | undefined
+        if (!progressed) {
+          if (
+            event.type === "error" &&
+            code === "native_turn_context_mismatch" &&
+            portable &&
+            !automatic &&
+            !recoveredRejections.has("context")
+          )
+            recovery = "context"
+          else if (
+            event.type === "error" &&
+            code === "previous_response_not_found" &&
+            delta !== undefined &&
+            !recoveredRejections.has("missing")
+          )
+            recovery = "missing"
+          else if (
+            (event.type === "error" || event.type === "response.failed") &&
+            isUnverifiableEncryptedReasoningRejection({
+              code,
+              type: responseErrorType(event),
+              message: responseMessage(event)
+            }) &&
+            !automatic &&
+            !recoveredRejections.has("encrypted_reasoning") &&
+            hasEncryptedReasoning(payload)
+          )
+            recovery = "encrypted_reasoning"
+        }
         if (recovery !== undefined) {
           recoveredRejections.add(recovery)
-          const retry = websocketRecoveryRetry(recovery)
-          if (retry !== undefined) yield retry
-          if (recovery === RECOVERED_REJECTION.context) {
+          const reason = RECOVERY_REASON[recovery]
+          if (reason !== undefined)
+            yield { _tag: "ProviderStreamRetry", attempt: 1, maxAttempts: 2, delayMs: 0, reason }
+          if (recovery === "context") {
             close()
             connection = await connect()
-          } else if (recovery === RECOVERED_REJECTION.missing) {
+          } else if (recovery === "missing") {
             previous = undefined
           } else {
             generating = false
@@ -315,12 +392,12 @@ export const openResponsesSession = (options: {
           priorInput = payload.input
           continue
         }
-        if (event.type === RESPONSE_EVENT_TYPE.error && isResponseErrorCode(responseCode(event)))
+        if (event.type === "error" && isResponseErrorCode(code))
           throw new OpenAiResponsesProviderError(responseFailureMessage(event))
-        if (event.type === RESPONSE_EVENT_TYPE.created) {
+        if (event.type === "response.created") {
           if (terminal !== undefined) {
             saved = event
-            next = NEXT_REQUEST.automatic
+            next = "automatic"
             yield { ...terminal, continuation: true }
             return
           }
@@ -328,13 +405,13 @@ export const openResponsesSession = (options: {
           if (typeof response?.id !== "string")
             throw new OpenAiResponsesProviderError("Missing OpenAI response identity")
           responseId = response.id
-          if (automatic || pending?.kind === STEER.accepted) {
+          if (automatic || pending?.kind === "accepted") {
             pending = undefined
             steeredInput = []
           }
           generating = true
           if (carry.length > 0) {
-            pending = { kind: STEER.submitted, target: responseId }
+            pending = { kind: "submitted", target: responseId }
             steeredInput = carry
             connection.socket.send({
               type: "response.steer",
@@ -343,19 +420,18 @@ export const openResponsesSession = (options: {
             })
           } else poll()
         }
-        if (event.type === RESPONSE_EVENT_TYPE.steerAccepted) {
+        if (event.type === "response.steer.accepted") {
           const steer = asRecord(event.steer)
           if (
             pending === undefined ||
             steer?.previous_response_id !== pending.target ||
             typeof steer.id !== "string"
-          ) {
+          )
             throw new OpenAiResponsesProviderError("Unexpected steering acknowledgement")
-          }
-          pending = { kind: STEER.accepted, target: pending.target, id: steer.id }
+          pending = { kind: "accepted", target: pending.target, id: steer.id }
           continue
         }
-        if (event.type === RESPONSE_EVENT_TYPE.steerFailed) {
+        if (event.type === "response.steer.failed") {
           pending = undefined
           failedSteer = true
           if (terminal !== undefined) {
@@ -364,57 +440,67 @@ export const openResponsesSession = (options: {
           }
           continue
         }
-        if (event.type === RESPONSE_EVENT_TYPE.steerPending) {
+        if (event.type === "response.steer.pending") {
           if (terminal === undefined)
             throw new OpenAiResponsesProviderError("Steering pending without a completed response")
-          next = NEXT_REQUEST.required
+          next = "required"
           yield { ...terminal, continuation: true }
           return
         }
-        const isTerminal =
-          event.type === RESPONSE_EVENT_TYPE.completed ||
-          event.type === RESPONSE_EVENT_TYPE.incomplete
-        if (isTerminal) {
+        if (event.type === "response.completed" || event.type === "response.incomplete") {
           generating = false
           await pollWork
           terminalRaw = event
         }
-        const steered = incompleteReason(event) === INCOMPLETE_REASON.steered
-        const mapped =
-          event.type === RESPONSE_EVENT_TYPE.incomplete && steered
-            ? map({ ...event, type: RESPONSE_EVENT_TYPE.completed })
-            : map(event)
-        for (const item of mapped) {
+        const steered = incompleteReason(event) === "steered"
+        for (const item of map(
+          event.type === "response.incomplete" && steered
+            ? { ...event, type: "response.completed" }
+            : event
+        )) {
           if (isCompletionResponse(item)) terminal = item
-          else {
-            yield item
-          }
+          else yield item
         }
         if (terminal !== undefined && pending === undefined) {
-          if (terminalRaw?.type === RESPONSE_EVENT_TYPE.incomplete && steered) {
+          if (terminalRaw?.type === "response.incomplete" && steered)
             throw new OpenAiResponsesProviderError("Steered response has no tracked steering input")
-          }
           const completedId = asRecord(terminalRaw?.response)?.id
-          previous =
-            terminalRaw?.type === RESPONSE_EVENT_TYPE.completed &&
+          previous = undefined
+          if (
+            terminalRaw?.type === "response.completed" &&
             typeof completedId === "string" &&
             capabilities.steering !== STEERING_MODE.native
-              ? responseContinuation({
-                  payload,
-                  message: terminal.message,
-                  responseId: completedId,
-                  asyncTools: new Set(
-                    [...request.tools, ...request.deferredTools].flatMap((tool) =>
-                      tool.async === true ? [tool.name] : []
-                    )
-                  ),
-                  route: {
-                    provider: options.providerId,
-                    api: API,
-                    requested_model: request.model
-                  }
-                })
-              : undefined
+          ) {
+            const out = responseItems(
+              {
+                role: ROLE.assistant,
+                tool_calls: terminal.message.tool_calls ?? [],
+                ...(terminal.message.provider_state === undefined
+                  ? {}
+                  : { provider_state: terminal.message.provider_state }),
+                ...(terminal.message.origin === undefined
+                  ? {}
+                  : { origin: terminal.message.origin })
+              },
+              new Set(
+                [...request.tools, ...request.deferredTools].flatMap((t) =>
+                  t.async === true ? [t.name] : []
+                )
+              ),
+              { provider: options.providerId, api: API, requested_model: request.model }
+            )
+            if (out !== undefined) {
+              const { input: _, stream: __, ...props } = payload
+              previous = {
+                responseId: completedId,
+                properties: JSON.stringify(props),
+                input: [...payload.input, ...out].map((i) => JSON.stringify(i)),
+                pendingInput: out.filter(
+                  (i) => i.type === "tool_search_output" && i.execution === "client"
+                )
+              }
+            }
+          }
           yield deferredOutputs || failedSteer ? { ...terminal, continuation: true } : terminal
           return
         }
@@ -429,13 +515,14 @@ export const openResponsesSession = (options: {
       signal.removeEventListener("abort", onAbort)
     }
   }
+
   return {
     close: () => {
       lifetime.abort()
       close()
     },
     stream: async function* (request): AsyncGenerator<ModelStreamItem> {
-      if (options.transport(request.model) !== RESPONSES_TRANSPORT.websocket || socketUnavailable) {
+      if (options.transport(request.model) !== "websocket" || socketUnavailable) {
         close()
         yield* await options.fallback(request)
         return
@@ -450,8 +537,10 @@ export const openResponsesSession = (options: {
       for (let attempt = 1; ; attempt++) {
         signal.throwIfAborted()
         const capabilities = await options.capabilities(request.model)
-        const boundary = next === NEXT_REQUEST.create && pending === undefined
-        const portable = isPortable(capabilities)
+        const boundary = next === "create" && pending === undefined
+        const portable =
+          capabilities.steering !== STEERING_MODE.native &&
+          capabilities.asyncTools !== DELIVERY_MODE.native
         try {
           const refresh = forceRefresh
           forceRefresh = false
@@ -475,7 +564,11 @@ export const openResponsesSession = (options: {
           if (!isRetryableFailure(cause)) throw cause
           const delayMs = nextRetry(attempt, cause, { maxAttempts: options.maxAttempts })
           if (delayMs === undefined) {
-            const fallbackDelayMs = fallbackRetryDelayMs(attempt, cause)
+            const fallbackDelayMs =
+              cause instanceof HttpStatusError &&
+              (cause.retryAfter !== null || cause.retryAfterMs !== null)
+                ? retryDelayMs(attempt, cause)
+                : 0
             socketUnavailable = true
             yield {
               _tag: "ProviderStreamRetry",

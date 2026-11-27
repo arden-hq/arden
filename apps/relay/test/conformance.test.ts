@@ -16,7 +16,7 @@ import {
   utf8
 } from "@arden-hq/relay-protocol"
 import type { Ed25519KeyPair, X25519KeyPair } from "@arden-hq/relay-protocol"
-import type { Pusher, PushRequest } from "../src/core/pusher.js"
+import type { Pusher, PushRequest } from "../src/core/relay-core.js"
 import { bunHarness } from "./harness.js"
 import type { Client, Harness } from "./harness.js"
 

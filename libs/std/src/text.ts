@@ -1,5 +1,8 @@
+declare const TextEncoder: new () => { encode(input: string): Uint8Array }
+
 const HIGH_SURROGATE = /[\uD800-\uDBFF]/u
 const LOW_SURROGATE = /[\uDC00-\uDFFF]/u
+const ENCODER = new TextEncoder()
 
 export interface CutTextOptions {
   readonly suffix?: string
@@ -23,56 +26,35 @@ export const cutText = (text: string, budget: number, options: CutTextOptions = 
 }
 
 export const upperFirst = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
-
 export const foldSpace = (text: string): string => text.trim().replace(/\s+/gu, " ")
-
 export const clipLine = (text: string, budget: number): string => cutText(foldSpace(text), budget)
-
 export const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-
 export const firstLine = (text: string): string => (text.split(/\r?\n/u, 1)[0] ?? "").trim()
+export const byteLength = (text: string): number => ENCODER.encode(text).byteLength
 
-export const byteLength = (text: string): number => {
-  let bytes = 0
-  for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index)
-    if (code < 0x80) bytes += 1
-    else if (code < 0x800) bytes += 2
-    else if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length) {
-      const next = text.charCodeAt(index + 1)
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        bytes += 4
-        index += 1
-      } else bytes += 3
-    } else bytes += 3
+const utf8FitLength = (text: string, budget: number, slice: (length: number) => string): number => {
+  let low = 0
+  let high = text.length
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2)
+    if (byteLength(slice(middle)) <= budget) low = middle
+    else high = middle - 1
   }
-  return bytes
+  return low
 }
 
 export const utf8Prefix = (text: string, budget: number): string => {
   if (byteLength(text) <= budget) return text
-  let low = 0
-  let high = text.length
-  while (low < high) {
-    const middle = Math.ceil((low + high) / 2)
-    if (byteLength(text.slice(0, middle)) <= budget) low = middle
-    else high = middle - 1
-  }
-  if (low > 0 && HIGH_SURROGATE.test(text.charAt(low - 1))) low -= 1
-  return text.slice(0, low)
+  let length = utf8FitLength(text, budget, (n) => text.slice(0, n))
+  if (length > 0 && HIGH_SURROGATE.test(text.charAt(length - 1))) length -= 1
+  return text.slice(0, length)
 }
 
 export const utf8Suffix = (text: string, budget: number): string => {
   if (byteLength(text) <= budget) return text
-  let low = 0
-  let high = text.length
-  while (low < high) {
-    const middle = Math.ceil((low + high) / 2)
-    if (byteLength(text.slice(text.length - middle)) <= budget) low = middle
-    else high = middle - 1
-  }
-  if (low > 0 && LOW_SURROGATE.test(text.charAt(text.length - low))) low -= 1
-  return text.slice(text.length - low)
+  let length = utf8FitLength(text, budget, (n) => text.slice(text.length - n))
+  if (length > 0 && LOW_SURROGATE.test(text.charAt(text.length - length))) length -= 1
+  return text.slice(text.length - length)
 }
 
 export const cutBytes = (

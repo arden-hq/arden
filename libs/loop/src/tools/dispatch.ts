@@ -1,42 +1,230 @@
+import { errorMessage } from "@arden-hq/std/errors"
+import { isRecord } from "@arden-hq/std/json"
+import { parseJsonText } from "@arden-hq/std/json-text"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { toolDisplayTitle } from "@arden-hq/std/text"
+import { after, type Timer } from "@arden-hq/std/timer"
 import { abortError, isAbortError, raceAbort } from "../abort.js"
+import {
+  callEndsTurn,
+  type AgentEvent,
+  type ChatMessage,
+  type ContentBlock,
+  type PendingToolCall,
+  type ToolArgumentErrorCode,
+  type ToolCall,
+  type ToolCallMiddleware,
+  type ToolCallRequest,
+  type ToolCompleted,
+  type ToolDisplayTitle,
+  type ToolMeta,
+  type ToolPaused,
+  type ToolPhase,
+  type ToolProgressUpdate,
+  type ToolResult,
+  type ToolStarted,
+  type Toolset
+} from "../contracts/index.js"
+import { canRunInBackground, isToolPaused, messageId } from "../contracts/helpers.js"
+import { failedToolResult, PauseRequested, ToolExecutionError, toToolFailure } from "../errors.js"
 import {
   makeFairReadWriteLock,
   makeSemaphore,
   type FairReadWriteLock,
   type Semaphore
 } from "../internal/concurrency.js"
-import { failedToolResult, PauseRequested, ToolExecutionError, toToolFailure } from "../errors.js"
-import { applyToolCallMiddleware } from "../agent/middleware.js"
-import {
-  messageId,
-  type ChatMessage,
-  type ContentBlock,
-  type ToolCall
-} from "../contracts/messages.js"
-import {
-  canRunInBackground,
-  type PendingToolCall,
-  type ToolArgumentErrorCode,
-  type ToolCallMiddleware,
-  type ToolCallRequest,
-  type ToolMeta,
-  TOOL_PHASE,
-  type ToolPhase,
-  type ToolProgressUpdate,
-  type ToolResult,
-  type Toolset
-} from "../contracts/tools.js"
-import {
-  isToolPaused,
-  type AgentEvent,
-  type ToolCompleted,
-  type ToolPaused
-} from "../contracts/events.js"
 import { EventQueue } from "../internal/stream.js"
-import { completed, makeResolved, paused, started, type ResolvedCall } from "./tool-events.js"
 import { normalizeToolResult } from "../internal/validate.js"
-import { after, type Timer } from "@arden-hq/std/timer"
+
+const ROOT = { depth: 0, parent_id: null } as const
+
+export const withToolDisplayTitleParameter = (
+  parameters: Readonly<Record<string, unknown>>,
+  toolName: string,
+  displayTitle: ToolDisplayTitle
+): Readonly<Record<string, unknown>> => {
+  const current = parameters.properties
+  if (current !== undefined && !isRecord(current))
+    throw new TypeError(`Tool '${toolName}' has non-object JSON Schema properties`)
+  const properties = current ?? {}
+  if (Object.hasOwn(properties, displayTitle.argument))
+    throw new TypeError(`Tool '${toolName}' uses reserved argument '${displayTitle.argument}'`)
+  const required = parameters.required ?? []
+  if (!Array.isArray(required))
+    throw new TypeError(`Tool '${toolName}' has a non-array JSON Schema required list`)
+  return {
+    ...parameters,
+    properties: {
+      [displayTitle.argument]: {
+        type: "string",
+        maxLength: displayTitle.maxLength,
+        description:
+          'What this call is doing, in 2-6 words in the -ing form, naming the specific thing: "Reading the Kev notes", "Searching for RunPod pricing". Shown to the user; it does not change what the tool does.'
+      },
+      ...properties
+    },
+    required: [displayTitle.argument, ...required]
+  }
+}
+
+export const sanitizeToolDisplayTitle = (
+  value: unknown,
+  displayTitle: ToolDisplayTitle
+): string | undefined => toolDisplayTitle(value, displayTitle.maxLength)
+
+export const splitToolArguments = (
+  args: Readonly<Record<string, unknown>>,
+  persistedTitle: unknown,
+  displayTitle: ToolDisplayTitle | undefined
+): { readonly args: Readonly<Record<string, unknown>>; readonly displayTitle?: string } => {
+  if (displayTitle === undefined) return { args }
+  const title =
+    sanitizeToolDisplayTitle(args[displayTitle.argument], displayTitle) ??
+    sanitizeToolDisplayTitle(persistedTitle, displayTitle)
+  return {
+    args: Object.fromEntries(Object.entries(args).filter(([k]) => k !== displayTitle.argument)),
+    ...(title === undefined ? {} : { displayTitle: title })
+  }
+}
+
+const EXPECTS_PROP = /(?:property name|property\s+name|expected ['"]?\})/i
+
+const malformedJsonMessage = (source: string, cause: unknown): string => {
+  const detail = errorMessage(cause)
+  const explicitPos = /position\s+(\d+)/i.exec(detail)?.[1]
+  let pos = 0
+  if (explicitPos !== undefined) pos = Number(explicitPos)
+  else if (/(?:unexpected\s+(?:eof|end)|unexpected end)/i.test(detail)) pos = source.length
+  else if (EXPECTS_PROP.test(detail))
+    pos = Math.max(0, Math.max(source.lastIndexOf(","), source.lastIndexOf("{")) + 1)
+  let reason = detail.replace(/\s+at position\s+\d+.*$/i, "")
+  if (EXPECTS_PROP.test(detail)) reason = "Expecting property name enclosed in double quotes"
+  else if (/(?:unexpected\s+(?:eof|end))/i.test(detail)) reason = "Expecting value"
+  return `Malformed JSON at character ${pos}: ${reason}. Retry the tool call with one valid JSON object matching its schema.`
+}
+
+export const parseToolCalls = (
+  calls: ReadonlyArray<ToolCall>,
+  displayTitleArg: ToolDisplayTitle | undefined
+): ReadonlyArray<PendingToolCall> =>
+  calls.map((toolCall) => {
+    const raw = toolCall.function.arguments
+    if (raw.length === 0) {
+      const displayTitle =
+        displayTitleArg === undefined
+          ? undefined
+          : sanitizeToolDisplayTitle(toolCall.display_title, displayTitleArg)
+      return {
+        toolCall,
+        name: toolCall.function.name,
+        args: {},
+        ...(displayTitle === undefined ? {} : { displayTitle })
+      }
+    }
+    let decoded: unknown
+    try {
+      decoded = parseJsonText(raw)
+    } catch (cause) {
+      return {
+        toolCall,
+        name: toolCall.function.name,
+        args: {},
+        argumentError: { code: "invalid_tool_arguments", message: malformedJsonMessage(raw, cause) }
+      }
+    }
+    if (!isRecord(decoded)) {
+      return {
+        toolCall,
+        name: toolCall.function.name,
+        args: {},
+        argumentError: {
+          code: "invalid_tool_arguments",
+          message:
+            "Tool arguments must be a JSON object. Retry the tool call with one valid JSON object matching its schema."
+        }
+      }
+    }
+    const projected = splitToolArguments(decoded, toolCall.display_title, displayTitleArg)
+    return {
+      toolCall,
+      name: toolCall.function.name,
+      args: projected.args,
+      ...(projected.displayTitle === undefined ? {} : { displayTitle: projected.displayTitle })
+    }
+  })
+
+export const gateUnavailableCalls = (
+  calls: ReadonlyArray<PendingToolCall>,
+  advertisedNames: ReadonlySet<string>,
+  visibleNames: ReadonlyArray<string>
+): ReadonlyArray<PendingToolCall> => {
+  let visible = "none"
+  if (visibleNames.length > 0 && visibleNames.length <= 10) visible = visibleNames.join(", ")
+  else if (visibleNames.length > 10)
+    visible = `${visibleNames.slice(0, 10).join(", ")}, ... (${visibleNames.length} tools total)`
+  return calls.map((call) =>
+    call.argumentError !== undefined || advertisedNames.has(call.name)
+      ? call
+      : {
+          ...call,
+          argumentError: {
+            code: "unavailable_tool" as const,
+            message: `Tool '${call.name}' is not available in this step: it is not in the current tool list. Use one of: ${visible}.`
+          }
+        }
+  )
+}
+
+interface ResolvedCall {
+  readonly call: PendingToolCall
+  readonly meta: ToolMeta
+}
+
+const callHost = (r: ResolvedCall): Readonly<Record<string, unknown>> => ({
+  ...(r.meta.host ?? {}),
+  ...(r.call.displayTitle === undefined ? {} : { display_title: r.call.displayTitle })
+})
+
+const startedEvent = (r: ResolvedCall, timestamp: number): ToolStarted => ({
+  ...ROOT,
+  timestamp,
+  _tag: "ToolStarted",
+  tool_id: r.call.toolCall.id,
+  name: r.call.name,
+  args: { ...r.call.args },
+  host: callHost(r)
+})
+
+const completedEvent = (
+  r: ResolvedCall,
+  result: ToolResult,
+  durationMs: number
+): ToolCompleted => ({
+  ...ROOT,
+  _tag: "ToolCompleted",
+  tool_id: r.call.toolCall.id,
+  name: r.call.name,
+  result: result.content,
+  preview: result.preview,
+  duration_ms: durationMs,
+  is_error: result.is_error ?? false,
+  data: result.data ?? null,
+  retryable: result.retryable ?? null,
+  message_extras: { ...(result.message_extras ?? {}) },
+  host: { ...callHost(r), ...(result.host ?? {}) },
+  model_content: result.model_content ?? [],
+  ends_turn: callEndsTurn(r.meta, r.call.args)
+})
+
+const pausedEvent = (r: ResolvedCall, pause: PauseRequested): ToolPaused => ({
+  ...ROOT,
+  _tag: "ToolPaused",
+  tool_id: r.call.toolCall.id,
+  name: r.call.name,
+  args: { ...r.call.args },
+  reason: pause.reason,
+  detail: pause.detail ?? ""
+})
 
 export interface DispatchInput {
   readonly messages: ReadonlyArray<ChatMessage>
@@ -87,46 +275,17 @@ export const launchReceipt = (id: string): ChatMessage => ({
     "This is still running in the background. Let the user know in a few words what you started, then end your turn; it will come back to you when it's done."
 })
 
-const SETTLEMENT = { event: "event", cancelled: "cancelled", backgrounded: "backgrounded" } as const
-
 type Settlement =
-  | { readonly kind: typeof SETTLEMENT.event; readonly event: ToolCompleted | ToolPaused }
-  | { readonly kind: typeof SETTLEMENT.cancelled }
-  | { readonly kind: typeof SETTLEMENT.backgrounded; readonly toolId: string }
+  | { readonly kind: "event"; readonly event: ToolCompleted | ToolPaused }
+  | { readonly kind: "cancelled" }
+  | { readonly kind: "backgrounded"; readonly toolId: string }
 
-const unexpectedMissingResult =
-  "Tool result unexpectedly missing — this is an internal error, not proof the tool did not run. " +
-  "Check the target's current state before retrying."
-
-const argumentPreview: Record<ToolArgumentErrorCode, string> = {
+const MISSING_RESULT =
+  "Tool result unexpectedly missing — this is an internal error, not proof the tool did not run. Check the target's current state before retrying."
+const ARG_PREVIEW: Record<ToolArgumentErrorCode, string> = {
   invalid_tool_arguments: "Invalid tool arguments",
   unavailable_tool: "Tool unavailable"
 }
-
-const sanitizeFailure = (
-  call: PendingToolCall,
-  failure?: ToolExecutionError
-): Required<ToolResult> =>
-  normalizeToolResult(
-    failure === undefined
-      ? {
-          content:
-            `Tool execution failed unexpectedly. Diagnostic reference: tool-call:${call.toolCall.id}. ` +
-            "Check the target's current state before retrying.",
-          preview: "Tool execution failed",
-          is_error: true,
-          retryable: false
-        }
-      : failedToolResult(failure)
-  )
-
-const toolRequest = (resolved: ResolvedCall, input: DispatchInput): ToolCallRequest => ({
-  name: resolved.call.name,
-  args: structuredClone(resolved.call.args),
-  toolCallId: resolved.call.toolCall.id,
-  signal: input.signal,
-  messages: input.messages
-})
 
 export const decorateToolResult = (
   request: ToolCallRequest,
@@ -172,6 +331,111 @@ const appendResults = (
   if (appended.length > 0) append(...appended)
 }
 
+const executeCall = async (
+  resolved: ResolvedCall,
+  input: DispatchInput,
+  startedAt: number,
+  hooks: Pick<ToolCallRequest, "phase" | "backgrounded">
+): Promise<Settlement> => {
+  let settledCall = false
+  const baseRequest: ToolCallRequest = {
+    name: resolved.call.name,
+    args: structuredClone(resolved.call.args),
+    toolCallId: resolved.call.toolCall.id,
+    signal: input.signal,
+    messages: input.messages
+  }
+  const elapsed = () => Math.max(0, Math.trunc(input.clock() - startedAt))
+  try {
+    if (input.signal.aborted) return { kind: "cancelled" }
+    await input.emit(startedEvent(resolved, startedAt))
+    if (resolved.call.argumentError !== undefined) {
+      const result = decorateToolResult(
+        baseRequest,
+        {
+          content: resolved.call.argumentError.message,
+          preview: ARG_PREVIEW[resolved.call.argumentError.code],
+          is_error: true,
+          retryable: false
+        },
+        input.toolset
+      )
+      return { kind: "event", event: completedEvent(resolved, result, elapsed()) }
+    }
+    const request: ToolCallRequest = {
+      ...baseRequest,
+      ...hooks,
+      ...(input.beforeExecute === undefined ? {} : { beforeExecute: input.beforeExecute }),
+      emit: (update: ToolProgressUpdate): void => {
+        try {
+          if (settledCall || input.signal.aborted || typeof update?.message !== "string") return
+          const event: AgentEvent = {
+            ...ROOT,
+            _tag: "ToolProgress",
+            tool_call_id: resolved.call.toolCall.id,
+            name: resolved.call.name,
+            message: update.message,
+            ...(update.data === undefined ? {} : { data: structuredClone(update.data) })
+          }
+          if (input.tryEmit !== undefined) input.tryEmit(event)
+          else void input.emit(event).catch(() => undefined)
+        } catch {}
+      }
+    }
+    const dispatchMw = (idx: number, current: ToolCallRequest): Promise<ToolResult> => {
+      const fn = input.middleware[idx]
+      if (fn !== undefined) return Promise.resolve(fn(current, (next) => dispatchMw(idx + 1, next)))
+      return (async () => {
+        const refusal = await current.beforeExecute?.()
+        if (refusal !== undefined)
+          return normalizeToolResult(
+            await (input.toolset.settleRefusal?.(current, refusal) ?? refusal)
+          )
+        return normalizeToolResult(await input.toolset.execute(current))
+      })()
+    }
+    let outcome: ToolResult
+    try {
+      outcome = await dispatchMw(0, request)
+    } catch (cause) {
+      throw toToolFailure(cause)
+    }
+    return {
+      kind: "event",
+      event: completedEvent(
+        resolved,
+        decorateToolResult(request, outcome, input.toolset),
+        elapsed()
+      )
+    }
+  } catch (cause) {
+    if (input.signal.aborted) return { kind: "cancelled" }
+    const failure = toToolFailure(cause)
+    if (failure instanceof PauseRequested)
+      return { kind: "event", event: pausedEvent(resolved, failure) }
+    const sanitized = normalizeToolResult(
+      failure instanceof ToolExecutionError
+        ? failedToolResult(failure)
+        : {
+            content: `Tool execution failed unexpectedly. Diagnostic reference: tool-call:${resolved.call.toolCall.id}. Check the target's current state before retrying.`,
+            preview: "Tool execution failed",
+            is_error: true,
+            retryable: false
+          }
+    )
+    return {
+      kind: "event",
+      event: completedEvent(
+        resolved,
+        decorateToolResult(baseRequest, sanitized, input.toolset),
+        elapsed()
+      )
+    }
+  } finally {
+    settledCall = true
+  }
+}
+
 const executeOne = async (
   resolved: ResolvedCall,
   input: DispatchInput,
@@ -180,187 +444,78 @@ const executeOne = async (
 ): Promise<Settlement> => {
   const changesState = resolved.meta.changes_state === true
   const unorder = changesState ? await stateChanges.acquire() : undefined
-  try {
-    return await executeInGroup(resolved, input, group, changesState)
-  } finally {
-    unorder?.()
-  }
-}
-
-const executeInGroup = async (
-  resolved: ResolvedCall,
-  input: DispatchInput,
-  group: FairReadWriteLock,
-  changesState: boolean
-): Promise<Settlement> => {
-  const unlock = await group.acquire(changesState)
+  let unlock: (() => void) | undefined
   let release: (() => void) | undefined
   let handedOff = false
   try {
+    unlock = await group.acquire(changesState)
     release = await input.semaphore.acquire()
     const startedAt = input.clock()
-    const background =
+    const bg =
       canRunInBackground(resolved.meta) && resolved.call.argumentError === undefined
         ? input.background
         : undefined
-    if (background === undefined) return await executeCall(resolved, input, startedAt, {})
-    const budget = foregroundBudget(background.afterMs)
+    if (bg === undefined) return await executeCall(resolved, input, startedAt, {})
+    let timer: Timer | undefined
+    let stopped = false
+    let expire = (): void => {}
+    const expired = new Promise<"expired">((r) => (expire = () => r("expired")))
+    const phase = (p: ToolPhase): void => {
+      timer?.cancel()
+      if (!stopped && p !== "waiting" && Number.isFinite(bg.afterMs))
+        timer = after(bg.afterMs, expire)
+    }
     let moved = (): void => {}
-    const backgrounded = new Promise<void>((resolve) => {
-      moved = resolve
-    })
-    budget.phase(TOOL_PHASE.executing)
-    const execution = executeCall(resolved, input, startedAt, {
-      phase: budget.phase,
-      backgrounded
-    })
-    const first = await Promise.race([execution, budget.expired])
-    budget.stop()
-    if (first !== FOREGROUND_EXPIRED) return first
+    const backgrounded = new Promise<void>((r) => (moved = r))
+    phase("executing")
+    const execution = executeCall(resolved, input, startedAt, { phase, backgrounded })
+    const first = await Promise.race([execution, expired])
+    stopped = true
+    timer?.cancel()
+    if (first !== "expired") return first
     handedOff = true
-    const finish = release
+    const doneRelease = release
+    const doneUnlock = unlock
     void execution.finally(() => {
-      finish()
-      unlock()
+      doneRelease()
+      doneUnlock()
     })
     moved()
-    background.adopt({
+    bg.adopt({
       call: resolved.call,
-      settled: execution.then((settlement) => backgroundSettlement(resolved, input, settlement))
+      settled: execution.then(async (settlement): Promise<CallSettlement> => {
+        if (settlement.kind !== "event") throw abortError()
+        await input.emit(settlement.event)
+        if (isToolPaused(settlement.event))
+          return { output: { completions: [], paused: [settlement.event] }, messages: [] }
+        const messages: ChatMessage[] = []
+        const id = settlement.event.tool_id
+        appendResults(
+          (...items) => messages.push(...items),
+          [resolved.call.toolCall],
+          new Map([[id, settlement.event.result]]),
+          new Map(
+            Object.keys(settlement.event.message_extras).length > 0
+              ? [[id, settlement.event.message_extras]]
+              : []
+          ),
+          new Map(
+            settlement.event.model_content.length > 0 ? [[id, settlement.event.model_content]] : []
+          ),
+          MISSING_RESULT,
+          new Set()
+        )
+        return { output: { completions: [settlement.event], paused: [] }, messages }
+      })
     })
     return { kind: "backgrounded", toolId: resolved.call.toolCall.id }
   } finally {
     if (!handedOff) {
       release?.()
-      unlock()
+      unlock?.()
     }
+    unorder?.()
   }
-}
-
-const executeCall = async (
-  resolved: ResolvedCall,
-  input: DispatchInput,
-  startedAt: number,
-  hooks: Pick<ToolCallRequest, "phase" | "backgrounded">
-): Promise<Settlement> => {
-  let settledCall = false
-  const baseRequest = toolRequest(resolved, input)
-  try {
-    if (input.signal.aborted) return { kind: "cancelled" }
-    await input.emit(started(resolved, startedAt))
-    if (resolved.call.argumentError !== undefined) {
-      const result = decorateToolResult(
-        baseRequest,
-        {
-          content: resolved.call.argumentError.message,
-          preview: argumentPreview[resolved.call.argumentError.code],
-          is_error: true,
-          retryable: false
-        },
-        input.toolset
-      )
-      const duration = Math.max(0, Math.trunc(input.clock() - startedAt))
-      return { kind: "event", event: completed(resolved, result, duration) }
-    }
-    const progressSinkThatNeverThrowsIntoTool = (update: ToolProgressUpdate): void => {
-      try {
-        if (settledCall || input.signal.aborted) return
-        if (typeof update?.message !== "string") return
-        const event: AgentEvent = {
-          _tag: "ToolProgress",
-          depth: 0,
-          parent_id: null,
-          tool_call_id: resolved.call.toolCall.id,
-          name: resolved.call.name,
-          message: update.message,
-          ...(update.data === undefined ? {} : { data: structuredClone(update.data) })
-        }
-        if (input.tryEmit !== undefined) input.tryEmit(event)
-        else void input.emit(event).catch(() => undefined)
-      } catch {}
-    }
-    const request: ToolCallRequest = {
-      ...baseRequest,
-      ...hooks,
-      ...(input.beforeExecute === undefined ? {} : { beforeExecute: input.beforeExecute }),
-      emit: progressSinkThatNeverThrowsIntoTool
-    }
-    const outcome = await applyToolCallMiddleware(
-      request,
-      async (current) => {
-        const refusal = await current.beforeExecute?.()
-        if (refusal !== undefined)
-          return normalizeToolResult(
-            await (input.toolset.settleRefusal?.(current, refusal) ?? refusal)
-          )
-        return normalizeToolResult(await input.toolset.execute(current))
-      },
-      input.middleware
-    )
-    const result = decorateToolResult(request, outcome, input.toolset)
-    const duration = Math.max(0, Math.trunc(input.clock() - startedAt))
-    return { kind: "event", event: completed(resolved, result, duration) }
-  } catch (cause) {
-    if (input.signal.aborted) return { kind: "cancelled" }
-    const duration = Math.max(0, Math.trunc(input.clock() - startedAt))
-    const failure = toToolFailure(cause)
-    if (failure instanceof PauseRequested)
-      return { kind: "event", event: paused(resolved, failure) }
-    const result = decorateToolResult(
-      baseRequest,
-      sanitizeFailure(resolved.call, failure),
-      input.toolset
-    )
-    return { kind: "event", event: completed(resolved, result, duration) }
-  } finally {
-    settledCall = true
-  }
-}
-
-const FOREGROUND_EXPIRED = "expired"
-
-const foregroundBudget = (afterMs: number) => {
-  let timer: Timer | undefined
-  let stopped = false
-  let expire = (): void => {}
-  const expired = new Promise<typeof FOREGROUND_EXPIRED>(
-    (resolve) => (expire = () => resolve(FOREGROUND_EXPIRED))
-  )
-  return {
-    expired,
-    stop: (): void => {
-      stopped = true
-      timer?.cancel()
-    },
-    phase: (phase: ToolPhase): void => {
-      timer?.cancel()
-      if (stopped || phase === TOOL_PHASE.waiting || !Number.isFinite(afterMs)) return
-      timer = after(afterMs, expire)
-    }
-  }
-}
-
-const backgroundSettlement = async (
-  resolved: ResolvedCall,
-  input: DispatchInput,
-  settlement: Settlement
-): Promise<CallSettlement> => {
-  if (settlement.kind !== SETTLEMENT.event) throw abortError()
-  const event = settlement.event
-  await input.emit(event)
-  const messages: ChatMessage[] = []
-  if (isToolPaused(event)) return { output: { completions: [], paused: [event] }, messages }
-  const id = event.tool_id
-  appendResults(
-    (...items) => messages.push(...items),
-    [resolved.call.toolCall],
-    new Map([[id, event.result]]),
-    new Map(Object.keys(event.message_extras).length > 0 ? [[id, event.message_extras]] : []),
-    new Map(event.model_content.length > 0 ? [[id, event.model_content]] : []),
-    unexpectedMissingResult,
-    new Set()
-  )
-  return { output: { completions: [event], paused: [] }, messages }
 }
 
 export const dispatchToolCalls = async (input: DispatchInput): Promise<DispatchOutput> => {
@@ -371,7 +526,10 @@ export const dispatchToolCalls = async (input: DispatchInput): Promise<DispatchO
   const backgroundedIds = new Set<string>()
   const completions: ToolCompleted[] = []
   const pausedEvents: ToolPaused[] = []
-  const resolved = input.calls.map((call) => makeResolved(call, input.metas))
+  const resolved: ResolvedCall[] = input.calls.map((call) => ({
+    call,
+    meta: input.metas.get(call.name) ?? { name: call.name }
+  }))
 
   for (const [toolId, result] of input.recoveredResults ?? []) {
     results.set(toolId, result.content)
@@ -392,23 +550,99 @@ export const dispatchToolCalls = async (input: DispatchInput): Promise<DispatchO
     if (event.model_content.length > 0) modelContent.set(event.tool_id, event.model_content)
   }
 
-  const emitEvent = async (event: AgentEvent): Promise<void> => {
-    await input.emit(event)
-  }
-
   let aborted = false
+  const settle = (): void =>
+    appendResults(
+      input.appendMessages,
+      input.rawCalls,
+      results,
+      extras,
+      modelContent,
+      aborted || input.signal.aborted ? "Tool call cancelled." : MISSING_RESULT,
+      pausedIds,
+      backgroundedIds
+    )
 
   try {
     if (input.rejection !== undefined) {
       for (const item of resolved) {
-        await emitEvent(started(item, input.clock()))
-        const result = decorateToolResult(toolRequest(item, input), input.rejection, input.toolset)
-        const event = completed(item, result, 0)
+        await input.emit(startedEvent(item, input.clock()))
+        const req: ToolCallRequest = {
+          name: item.call.name,
+          args: structuredClone(item.call.args),
+          toolCallId: item.call.toolCall.id,
+          signal: input.signal,
+          messages: input.messages
+        }
+        const event = completedEvent(
+          item,
+          decorateToolResult(req, input.rejection, input.toolset),
+          0
+        )
         record(event)
-        await emitEvent(event)
+        await input.emit(event)
       }
     } else {
-      await runBatch()
+      const groups = input.groups ?? new Map<string, FairReadWriteLock>()
+      const stateChanges = input.stateChanges ?? makeSemaphore(1)
+      const settled = new EventQueue<Settlement>(Number.POSITIVE_INFINITY)
+      const controller = new AbortController()
+      const forwardAbort = () => controller.abort()
+      if (input.signal.aborted) {
+        aborted = true
+        forwardAbort()
+      } else input.signal.addEventListener("abort", forwardAbort, { once: true })
+      const following: Array<Promise<unknown>> = []
+      const bg = input.background
+      const batchInput: DispatchInput = {
+        ...input,
+        signal: controller.signal,
+        ...(bg === undefined
+          ? {}
+          : {
+              background: {
+                ...bg,
+                adopt: (call) => {
+                  following.push(call.settled)
+                  bg.adopt(call)
+                }
+              }
+            })
+      }
+      try {
+        for (const item of resolved) {
+          const key = item.meta.concurrency_group ?? item.call.name
+          const group = groups.get(key) ?? makeFairReadWriteLock()
+          groups.set(key, group)
+          void executeOne(item, batchInput, group, stateChanges)
+            .then((s) => settled.push(s))
+            .catch(() => settled.push({ kind: "cancelled" }))
+        }
+        for (let remaining = resolved.length; remaining > 0;) {
+          const next = await raceAbort(settled.next(), input.signal)
+          if (next.done) break
+          remaining -= 1
+          if (next.value.kind === "cancelled") continue
+          if (next.value.kind === "backgrounded") {
+            backgroundedIds.add(next.value.toolId)
+            continue
+          }
+          record(next.value.event)
+          await input.emit(next.value.event)
+        }
+      } catch (cause) {
+        if (input.signal.aborted) aborted = true
+        else throw cause
+      } finally {
+        input.signal.removeEventListener("abort", forwardAbort)
+        if (bg !== undefined && following.length > 0) {
+          if (bg.signal.aborted) forwardAbort()
+          bg.signal.addEventListener("abort", forwardAbort, { once: true })
+          void Promise.allSettled(following).then(() =>
+            bg.signal.removeEventListener("abort", forwardAbort)
+          )
+        }
+      }
     }
   } catch (cause) {
     if (input.signal.aborted || isAbortError(cause)) {
@@ -420,86 +654,4 @@ export const dispatchToolCalls = async (input: DispatchInput): Promise<DispatchO
   settle()
   if (aborted) throw abortError()
   return { completions, paused: pausedEvents }
-
-  function settle(): void {
-    appendResults(
-      input.appendMessages,
-      input.rawCalls,
-      results,
-      extras,
-      modelContent,
-      aborted || input.signal.aborted ? "Tool call cancelled." : unexpectedMissingResult,
-      pausedIds,
-      backgroundedIds
-    )
-  }
-
-  async function runBatch(): Promise<void> {
-    const groups = input.groups ?? new Map<string, FairReadWriteLock>()
-    const stateChanges = input.stateChanges ?? makeSemaphore(1)
-    const settled = new EventQueue<Settlement>(Number.POSITIVE_INFINITY)
-    const controller = new AbortController()
-    const forwardAbort = () => controller.abort()
-    if (input.signal.aborted) {
-      aborted = true
-      forwardAbort()
-    } else input.signal.addEventListener("abort", forwardAbort, { once: true })
-    const following: Array<Promise<unknown>> = []
-    const background = input.background
-    const batchInput: DispatchInput = {
-      ...input,
-      signal: controller.signal,
-      ...(background === undefined
-        ? {}
-        : {
-            background: {
-              ...background,
-              adopt: (call) => {
-                following.push(call.settled)
-                background.adopt(call)
-              }
-            }
-          })
-    }
-
-    try {
-      for (const item of resolved) {
-        const key = item.meta.concurrency_group ?? item.call.name
-        const group = groups.get(key) ?? makeFairReadWriteLock()
-        groups.set(key, group)
-        void executeOne(item, batchInput, group, stateChanges)
-          .then((settlement) => settled.push(settlement))
-          .catch(() => settled.push({ kind: "cancelled" }))
-      }
-
-      let remaining = resolved.length
-      while (remaining > 0) {
-        const next = await raceAbort(settled.next(), input.signal)
-        if (next.done) break
-        remaining -= 1
-        if (next.value.kind === SETTLEMENT.cancelled) continue
-        if (next.value.kind === SETTLEMENT.backgrounded) {
-          backgroundedIds.add(next.value.toolId)
-          continue
-        }
-        record(next.value.event)
-        await emitEvent(next.value.event)
-      }
-    } catch (cause) {
-      if (input.signal.aborted) {
-        aborted = true
-      } else {
-        throw cause
-      }
-    } finally {
-      input.signal.removeEventListener("abort", forwardAbort)
-      if (background !== undefined && following.length > 0) {
-        if (background.signal.aborted) forwardAbort()
-        background.signal.addEventListener("abort", forwardAbort, { once: true })
-        void Promise.allSettled(following).then(() =>
-          background.signal.removeEventListener("abort", forwardAbort)
-        )
-      }
-    }
-  }
 }

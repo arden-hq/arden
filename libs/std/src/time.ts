@@ -1,5 +1,21 @@
 import { countOf } from "./count.js"
 
+const MINUTE_MS = 60_000
+const HOUR_MS = 3_600_000
+const DAY_MS = 86_400_000
+
+const spanParts = (
+  deltaMs: number
+): readonly [count: number, unit: "minute" | "hour" | "day" | "month", short: string] => {
+  const minutes = Math.max(1, Math.floor(deltaMs / MINUTE_MS))
+  if (minutes < 60) return [minutes, "minute", "m"]
+  const hours = Math.floor(minutes / 60)
+  if (hours < 48) return [hours, "hour", "h"]
+  const days = Math.floor(hours / 24)
+  if (days < 30) return [days, "day", "d"]
+  return [Math.floor(days / 30), "month", "mo"]
+}
+
 export const formatDuration = (ms: number, options: { readonly units?: 1 | 2 } = {}): string => {
   const seconds = Math.round(ms / 1000)
   if (seconds < 60) return `${seconds}s`
@@ -13,7 +29,7 @@ export const formatDuration = (ms: number, options: { readonly units?: 1 | 2 } =
 
 export const formatDurationFine = (ms: number): string => {
   if (Math.round(ms) < 1000) return `${Math.round(ms)}ms`
-  if (ms >= 3_600_000) return formatDuration(ms)
+  if (ms >= HOUR_MS) return formatDuration(ms)
   const tenths = Math.round(ms / 100)
   if (tenths < 600) return `${(tenths / 10).toFixed(1).replace(/\.0$/u, "")}s`
   const seconds = Math.round(ms / 1000)
@@ -23,35 +39,32 @@ export const formatDurationFine = (ms: number): string => {
     : `${Math.floor(seconds / 60)}m ${String(rest).padStart(2, "0")}s`
 }
 
-const SPAN_UNIT = { minute: "minute", hour: "hour", day: "day", month: "month" } as const
-
-type SpanUnit = (typeof SPAN_UNIT)[keyof typeof SPAN_UNIT]
-
-interface SpanTier {
-  readonly count: number
-  readonly unit: SpanUnit
-}
-
-const spanTier = (deltaMs: number): SpanTier => {
-  const minutes = Math.max(1, Math.floor(deltaMs / 60_000))
-  if (minutes < 60) return { count: minutes, unit: SPAN_UNIT.minute }
-  const hours = Math.floor(minutes / 60)
-  if (hours < 48) return { count: hours, unit: SPAN_UNIT.hour }
-  const days = Math.floor(hours / 24)
-  if (days < 30) return { count: days, unit: SPAN_UNIT.day }
-  return { count: Math.floor(days / 30), unit: SPAN_UNIT.month }
-}
-
-const COMPACT_UNIT: Record<SpanUnit, string> = { minute: "m", hour: "h", day: "d", month: "mo" }
-
 export const compactSpan = (deltaMs: number): string => {
-  const { count, unit } = spanTier(deltaMs)
-  return `${count}${COMPACT_UNIT[unit]}`
+  const [count, , short] = spanParts(deltaMs)
+  return `${count}${short}`
 }
 
 export const spanWords = (deltaMs: number): string => {
-  const { count, unit } = spanTier(deltaMs)
+  const [count, unit] = spanParts(deltaMs)
   return countOf(count, unit)
+}
+
+export const ageWords = (ms: number): string => {
+  const minutes = Math.floor(ms / MINUTE_MS)
+  let value: number
+  let unit: string
+  if (minutes < 60) {
+    value = Math.max(1, minutes)
+    unit = "minute"
+  } else if (ms / HOUR_MS < 48) {
+    value = ms / HOUR_MS
+    unit = "hour"
+  } else {
+    value = ms / DAY_MS
+    unit = "day"
+  }
+  const rounded = Math.round(value * 10) / 10
+  return `${rounded} ${rounded === 1 ? unit : `${unit}s`}`
 }
 
 const instantMs = (value: string | number): number =>
@@ -61,14 +74,15 @@ export const relativeLabel = (value: string | number, now: number): string => {
   const at = instantMs(value)
   if (!Number.isFinite(at)) return ""
   const delta = at - now
-  if (Math.abs(delta) < 60_000) return delta > 0 ? "<1m" : "now"
+  if (Math.abs(delta) < MINUTE_MS) return delta > 0 ? "<1m" : "now"
   return delta > 0 ? `in ${compactSpan(delta)}` : `${compactSpan(-delta)} ago`
 }
 
 export const utcStamp = (value: string | number): string => {
   const at = instantMs(value)
-  if (!Number.isFinite(at)) return ""
-  return `${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC`
+  return Number.isFinite(at)
+    ? `${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC`
+    : ""
 }
 
 export const utcDay = (value: string | number): string => {
@@ -110,18 +124,6 @@ export const localDayOf = (value: string | number, timeZone: string): string => 
   return `${part("year")}-${part("month")}-${part("day")}`
 }
 
-const unitWords = (value: number, unit: string): string => {
-  const rounded = Math.round(value * 10) / 10
-  return `${rounded} ${rounded === 1 ? unit : `${unit}s`}`
-}
-
-export const ageWords = (ms: number): string => {
-  const minutes = Math.floor(ms / 60_000)
-  if (minutes < 60) return unitWords(Math.max(1, minutes), "minute")
-  const hours = ms / 3_600_000
-  return hours < 48 ? unitWords(hours, "hour") : unitWords(hours / 24, "day")
-}
-
 export interface ClockOptions {
   readonly locale?: Intl.LocalesArgument
   readonly timeZone?: string
@@ -146,8 +148,6 @@ const cachedFormat = (
 const zoneOption = (options: ClockOptions): { timeZone?: string } =>
   options.timeZone === undefined ? {} : { timeZone: options.timeZone }
 
-const ICU_NARROW_AND_NO_BREAK_SPACES = /[\u202f\u00a0]/gu
-
 export const formatClock = (at: number | Date, options: ClockOptions = {}): string =>
   cachedFormat(
     "clock",
@@ -161,18 +161,22 @@ export const formatClock = (at: number | Date, options: ClockOptions = {}): stri
       })
   )
     .format(at)
-    .replace(ICU_NARROW_AND_NO_BREAK_SPACES, " ")
+    .replace(/[\u202f\u00a0]/gu, " ")
 
-const dayKey = (at: number, options: ClockOptions): string =>
-  localDayOf(at, options.timeZone ?? machineTimeZone())
-
-const dayNumber = (key: string): number => {
-  const [year, month, day] = key.split("-").map(Number)
-  return Date.UTC(year ?? 0, (month ?? 1) - 1, day ?? 1) / 86_400_000
+const dayDelta = (at: number | Date, now: number | Date, options: ClockOptions) => {
+  const atMs = at instanceof Date ? at.getTime() : at
+  const nowMs = now instanceof Date ? now.getTime() : now
+  const tz = options.timeZone ?? machineTimeZone()
+  const atKey = localDayOf(atMs, tz)
+  const nowKey = localDayOf(nowMs, tz)
+  const dayNum = (key: string) => {
+    const [year, month, day] = key.split("-").map(Number)
+    return Date.UTC(year ?? 0, (month ?? 1) - 1, day ?? 1) / DAY_MS
+  }
+  return { atMs, atKey, nowKey, days: dayNum(atKey) - dayNum(nowKey) }
 }
 
 export const DAY_WORD = { today: "Today", tomorrow: "Tomorrow", yesterday: "Yesterday" } as const
-
 export type DayWord = (typeof DAY_WORD)[keyof typeof DAY_WORD]
 
 export const formatDayWord = (
@@ -180,11 +184,7 @@ export const formatDayWord = (
   now: number | Date,
   options: ClockOptions = {}
 ): string => {
-  const atMs = at instanceof Date ? at.getTime() : at
-  const nowMs = now instanceof Date ? now.getTime() : now
-  const atKey = dayKey(atMs, options)
-  const nowKey = dayKey(nowMs, options)
-  const days = dayNumber(atKey) - dayNumber(nowKey)
+  const { atMs, atKey, nowKey, days } = dayDelta(at, now, options)
   if (days === 0) return DAY_WORD.today
   if (days === 1) return DAY_WORD.tomorrow
   if (days === -1) return DAY_WORD.yesterday
@@ -214,12 +214,8 @@ export const formatDayClock = (
   now: number | Date,
   options: ClockOptions = {}
 ): string => {
-  const days = Math.abs(
-    dayNumber(dayKey(at instanceof Date ? at.getTime() : at, options)) -
-      dayNumber(dayKey(now instanceof Date ? now.getTime() : now, options))
-  )
-  const separator = days >= 7 ? ", " : " "
-  return `${formatDayWord(at, now, options)}${separator}${formatClock(at, options)}`
+  const { days } = dayDelta(at, now, options)
+  return `${formatDayWord(at, now, options)}${Math.abs(days) >= 7 ? ", " : " "}${formatClock(at, options)}`
 }
 
 export const dayWordsInSentence = (words: string): string =>
@@ -234,7 +230,7 @@ export const wallClockWords = (text: string): string => {
   const minute = Number(match[2])
   if (hour === 24 && minute === 0) return "midnight"
   if (hour > 23 || minute > 59) return text
-  return `${hour % 12 === 0 ? 12 : hour % 12}:${match[2]} ${hour < 12 ? "AM" : "PM"}`
+  return `${hour % 12 || 12}:${match[2]} ${hour < 12 ? "AM" : "PM"}`
 }
 
 export const isoDateTimeWords = (text: string): string => {
@@ -248,13 +244,12 @@ export const isoDateTimeWords = (text: string): string => {
     !Number.isFinite(Date.parse(text))
   )
     return text
-  const day = new Date(`${parts[1]}T12:00:00Z`)
   const date = new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
     timeZone: "UTC"
-  }).format(day)
+  }).format(new Date(`${parts[1]}T12:00:00Z`))
   const hour = Number(parts[2])
   const seconds =
     parts[4] === undefined || (Number(parts[4]) === 0 && parts[5] === undefined)

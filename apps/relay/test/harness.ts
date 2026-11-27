@@ -2,8 +2,7 @@ import { setSystemTime } from "bun:test"
 import { decodeFrame, encodeFrame, parseRelayHeader } from "@arden-hq/relay-protocol"
 import type { ClientHeader, RelayHeader } from "@arden-hq/relay-protocol"
 import { startRelay } from "../src/bun/server.js"
-import { noopPusher } from "../src/core/pusher.js"
-import type { Pusher } from "../src/core/pusher.js"
+import { noopPusher, type Pusher } from "../src/core/relay-core.js"
 
 interface HarnessOptions {
   readonly pusher?: Pusher

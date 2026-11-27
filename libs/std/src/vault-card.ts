@@ -49,8 +49,22 @@ export interface CardSafeFields {
   readonly billingContactId?: string
 }
 
+export type CardRead =
+  | { readonly kind: "ok"; readonly card: CardDetails }
+  | { readonly kind: "refused"; readonly issues: Readonly<Partial<Record<CardField, CardIssue>>> }
+
+export type CardChangeRead =
+  | {
+      readonly kind: "ok"
+      readonly change: Pick<CardDetails, "expiry" | "nameOnCard" | "billingContactId">
+    }
+  | { readonly kind: "refused"; readonly issues: Readonly<Partial<Record<CardField, CardIssue>>> }
+
 const MAX_NAME_LENGTH = 128
 const CONTACT_ID = /^[0-9a-f]{24}$/
+const oneLine = (typed: string): string => typed.trim().replace(/[ \t]+/g, " ")
+const text = (value: unknown): string => (typeof value === "string" ? value : "")
+const notText = (value: unknown): boolean => value !== undefined && typeof value !== "string"
 
 export function cardDigits(typed: string): string | undefined {
   const digits = typed.replace(/[ \-]/g, "")
@@ -83,15 +97,6 @@ export function passesLuhn(digits: string): boolean {
 export const securityCodeLength = (brand: CardBrand): number =>
   brand === CARD_BRAND.americanExpress ? 4 : 3
 
-function numberIssue(typed: string): CardIssue | undefined {
-  if (typed.trim().length === 0) return "missing"
-  const digits = cardDigits(typed.trim())
-  if (digits === undefined || digits.length < 12 || digits.length > 19) return "not_number"
-  if (cardBrand(digits) === CARD_BRAND.americanExpress && digits.length !== 15)
-    return CARD_ISSUE.notValid
-  return passesLuhn(digits) ? undefined : "not_valid"
-}
-
 export function readExpiry(typed: string): CardExpiry | undefined {
   const match = /^\s*([0-9]{1,2})\s*\/\s*([0-9]{2}|[0-9]{4})\s*$/.exec(typed)
   if (match === null) return undefined
@@ -104,66 +109,71 @@ export const expiryCurrent = (expiry: CardExpiry, now: Date): boolean =>
   expiry.year > now.getFullYear() ||
   (expiry.year === now.getFullYear() && expiry.month >= now.getMonth() + 1)
 
-function expiryIssue(typed: string, now: Date): CardIssue | undefined {
-  if (typed.trim().length === 0) return "missing"
-  const expiry = readExpiry(typed)
-  if (expiry === undefined || expiry.year > now.getFullYear() + 30) return "not_expiry"
-  return expiryCurrent(expiry, now) ? undefined : "expired"
+export function cardFieldIssue(
+  field: CardField,
+  typed: string,
+  context: { readonly number: string; readonly now: Date }
+): CardIssue | undefined {
+  switch (field) {
+    case CARD_FIELD.number: {
+      if (typed.trim().length === 0) return "missing"
+      const digits = cardDigits(typed.trim())
+      if (digits === undefined || digits.length < 12 || digits.length > 19) return "not_number"
+      if (cardBrand(digits) === CARD_BRAND.americanExpress && digits.length !== 15)
+        return CARD_ISSUE.notValid
+      return passesLuhn(digits) ? undefined : "not_valid"
+    }
+    case CARD_FIELD.expiry: {
+      if (typed.trim().length === 0) return "missing"
+      const expiry = readExpiry(typed)
+      if (expiry === undefined || expiry.year > context.now.getFullYear() + 30) return "not_expiry"
+      return expiryCurrent(expiry, context.now) ? undefined : "expired"
+    }
+    case CARD_FIELD.securityCode: {
+      const code = typed.trim()
+      if (code.length === 0) return "missing"
+      const len = securityCodeLength(cardBrand(cardDigits(context.number.trim()) ?? ""))
+      return new RegExp(`^[0-9]{${len}}$`).test(code) ? undefined : "not_code"
+    }
+    case CARD_FIELD.nameOnCard: {
+      const name = oneLine(typed)
+      if (name.length === 0) return "missing"
+      if (name.length > MAX_NAME_LENGTH) return "too_long"
+      return /[\u0000-\u001f\u007f]/.test(name) ? "not_one_line" : undefined
+    }
+    case CARD_FIELD.billingContactId:
+      return typed === "" || CONTACT_ID.test(typed) ? undefined : "not_valid"
+  }
 }
 
-function codeIssue(typed: string, brand: CardBrand): CardIssue | undefined {
-  const code = typed.trim()
-  if (code.length === 0) return "missing"
-  return new RegExp(`^[0-9]{${securityCodeLength(brand)}}$`).test(code) ? undefined : "not_code"
+function collectIssues(
+  fields: readonly CardField[],
+  input: Readonly<Partial<Record<CardField, unknown>>>,
+  now: Date
+): Readonly<Partial<Record<CardField, CardIssue>>> {
+  const ctx = { number: text(input.number), now }
+  const issues: Partial<Record<CardField, CardIssue>> = {}
+  for (const field of fields) {
+    const issue = notText(input[field])
+      ? "not_one_line"
+      : cardFieldIssue(field, text(input[field]), ctx)
+    if (issue !== undefined) issues[field] = issue
+  }
+  return issues
 }
-
-const oneLine = (typed: string): string => typed.trim().replace(/[ \t]+/g, " ")
-
-function nameIssue(typed: string): CardIssue | undefined {
-  const name = oneLine(typed)
-  if (name.length === 0) return "missing"
-  if (name.length > MAX_NAME_LENGTH) return "too_long"
-  return /[\u0000-\u001f\u007f]/.test(name) ? "not_one_line" : undefined
-}
-
-const billingIssue = (id: string): CardIssue | undefined =>
-  id === "" || CONTACT_ID.test(id) ? undefined : "not_valid"
-
-export type CardRead =
-  | { readonly kind: "ok"; readonly card: CardDetails }
-  | { readonly kind: "refused"; readonly issues: Readonly<Partial<Record<CardField, CardIssue>>> }
-
-const text = (value: unknown): string => (typeof value === "string" ? value : "")
-const notText = (value: unknown): boolean => value !== undefined && typeof value !== "string"
 
 export function readCard(
   input: Readonly<Partial<Record<CardField, unknown>>>,
   now: Date
 ): CardRead {
-  const issues: Partial<Record<CardField, CardIssue>> = {}
-  for (const field of CARD_FIELDS) if (notText(input[field])) issues[field] = "not_one_line"
-  const number = issues.number ?? numberIssue(text(input.number))
-  const digits = cardDigits(text(input.number).trim()) ?? ""
-  const checked: Partial<Record<CardField, CardIssue | undefined>> = {
-    number,
-    expiry: issues.expiry ?? expiryIssue(text(input.expiry), now),
-    securityCode: issues.securityCode ?? codeIssue(text(input.securityCode), cardBrand(digits)),
-    nameOnCard: issues.nameOnCard ?? nameIssue(text(input.nameOnCard)),
-    billingContactId: issues.billingContactId ?? billingIssue(text(input.billingContactId))
-  }
-  const refused = Object.fromEntries(
-    Object.entries(checked).filter(
-      (entry): entry is [CardField, CardIssue] => entry[1] !== undefined
-    )
-  )
-  if (Object.keys(refused).length > 0) return { kind: "refused", issues: refused }
-  const expiry = readExpiry(text(input.expiry)) ?? { month: 1, year: 1 }
+  const issues = collectIssues(CARD_FIELDS, input, now)
+  if (Object.keys(issues).length > 0) return { kind: "refused", issues }
   const billing = text(input.billingContactId)
   return {
     kind: "ok",
     card: {
-      number: digits,
-      expiry,
+      number: cardDigits(text(input.number).trim()) ?? "",
+      expiry: readExpiry(text(input.expiry)) ?? { month: 1, year: 1 },
       securityCode: text(input.securityCode).trim(),
       nameOnCard: oneLine(text(input.nameOnCard)),
       ...(billing === "" ? {} : { billingContactId: billing })
@@ -171,30 +181,12 @@ export function readCard(
   }
 }
 
-export type CardChangeRead =
-  | {
-      readonly kind: "ok"
-      readonly change: Pick<CardDetails, "expiry" | "nameOnCard" | "billingContactId">
-    }
-  | { readonly kind: "refused"; readonly issues: Readonly<Partial<Record<CardField, CardIssue>>> }
-
 export function readCardChange(
   input: Readonly<Partial<Record<"expiry" | "nameOnCard" | "billingContactId", unknown>>>,
   now: Date
 ): CardChangeRead {
-  const checked: Partial<Record<CardField, CardIssue | undefined>> = {
-    expiry: notText(input.expiry) ? "not_one_line" : expiryIssue(text(input.expiry), now),
-    nameOnCard: notText(input.nameOnCard) ? "not_one_line" : nameIssue(text(input.nameOnCard)),
-    billingContactId: notText(input.billingContactId)
-      ? "not_one_line"
-      : billingIssue(text(input.billingContactId))
-  }
-  const refused = Object.fromEntries(
-    Object.entries(checked).filter(
-      (entry): entry is [CardField, CardIssue] => entry[1] !== undefined
-    )
-  )
-  if (Object.keys(refused).length > 0) return { kind: "refused", issues: refused }
+  const issues = collectIssues(["expiry", "nameOnCard", "billingContactId"], input, now)
+  if (Object.keys(issues).length > 0) return { kind: "refused", issues }
   const billing = text(input.billingContactId)
   return {
     kind: "ok",
@@ -203,25 +195,6 @@ export function readCardChange(
       nameOnCard: oneLine(text(input.nameOnCard)),
       ...(billing === "" ? {} : { billingContactId: billing })
     }
-  }
-}
-
-export function cardFieldIssue(
-  field: CardField,
-  typed: string,
-  context: { readonly number: string; readonly now: Date }
-): CardIssue | undefined {
-  switch (field) {
-    case CARD_FIELD.number:
-      return numberIssue(typed)
-    case CARD_FIELD.expiry:
-      return expiryIssue(typed, context.now)
-    case CARD_FIELD.securityCode:
-      return codeIssue(typed, cardBrand(cardDigits(context.number.trim()) ?? ""))
-    case CARD_FIELD.nameOnCard:
-      return nameIssue(typed)
-    case CARD_FIELD.billingContactId:
-      return billingIssue(typed)
   }
 }
 
@@ -242,25 +215,26 @@ export const cardTitle = (card: Pick<CardSafeFields, "brand" | "last4">): string
   `${card.brand} ending ${card.last4}`
 
 export const AMOUNT_READ = { ok: "ok", refused: "refused" } as const
-
 export type AmountRead =
   | { readonly kind: typeof AMOUNT_READ.ok; readonly text: string }
   | { readonly kind: typeof AMOUNT_READ.refused }
 
 export function readAmount(amount: string, currency: string): AmountRead {
   const code = currency.trim().toUpperCase()
-  if (!/^[A-Z]{3}$/.test(code) || !knownCurrency(code)) return { kind: "refused" }
+  const supported = (Intl as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf
+  if (
+    !/^[A-Z]{3}$/.test(code) ||
+    (supported !== undefined && !supported("currency").includes(code))
+  )
+    return { kind: "refused" }
   const match = /^([0-9]{1,9})(?:\.([0-9]+))?$/.exec(amount.trim())
   if (match === null) return { kind: "refused" }
   const format = new Intl.NumberFormat("en-US", { style: "currency", currency: code })
-  const decimals = match[2]?.length ?? 0
   const value = Number(amount.trim())
-  if (decimals > (format.resolvedOptions().maximumFractionDigits ?? 2) || !(value > 0))
+  if (
+    (match[2]?.length ?? 0) > (format.resolvedOptions().maximumFractionDigits ?? 2) ||
+    !(value > 0)
+  )
     return { kind: "refused" }
   return { kind: "ok", text: format.format(value) }
-}
-
-const knownCurrency = (code: string): boolean => {
-  const supported = (Intl as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf
-  return supported === undefined ? true : supported("currency").includes(code)
 }

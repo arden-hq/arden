@@ -1,7 +1,7 @@
 import { createStore, evaluateElementProps } from "@openuidev/lang-core"
-import { library } from "./library.js"
+import { isFieldValue } from "./ast.js"
 import { COMPONENT_NAMES } from "./parts.js"
-import { readAnswerBlock } from "./read.js"
+import { library, readAnswerBlock } from "./read.js"
 import { blockText } from "./text.js"
 
 export {
@@ -18,8 +18,8 @@ export { FORMAT, formatAxis, formatFigure, type Format } from "./format.js"
 export { FORMULA_VALUE_KIND, type FormulaValue } from "./formula.js"
 export { formulaValue, PLOT_DATA_KIND, plotData, PlotSpec, type PlotData } from "./plot.js"
 export { CHART_KIND, ChartSpec, DiagramSpec, type ChartKind } from "./specs.js"
-export { ANSWER_UI_ROOT } from "./library.js"
 export {
+  ANSWER_UI_ROOT,
   BLOCK_GUARD_KIND,
   completeStatements,
   guardBlock,
@@ -43,7 +43,10 @@ export function answerBlockText(
   if (parsed === undefined || parsed.root === null) return ""
   const store = createStore()
   store.initialize(parsed.stateDeclarations, state)
-  const read = (name: string) => unwrapFieldValue(store.get(name))
+  const read = (name: string) => {
+    const value = store.get(name)
+    return isFieldValue(value) ? value.value : value
+  }
   const root = evaluateElementProps(parsed.root, {
     ctx: { getState: read, resolveRef: () => undefined },
     library,
@@ -51,10 +54,4 @@ export function answerBlockText(
     errors: []
   })
   return blockText(root, read)
-}
-
-function unwrapFieldValue(value: unknown): unknown {
-  return typeof value === "object" && value !== null && !Array.isArray(value) && "value" in value
-    ? value.value
-    : value
 }

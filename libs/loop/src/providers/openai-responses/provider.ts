@@ -1,3 +1,4 @@
+import { parseJsonText } from "@arden-hq/std/json-text"
 import {
   MODEL_PROVIDER_PROTOCOL,
   MODEL_STREAM_ITEM_TAG,
@@ -5,50 +6,46 @@ import {
   type ModelProvider,
   type ModelProviderRequest,
   type ModelStreamItem
-} from "../../contracts/provider.js"
+} from "../../contracts/index.js"
+import {
+  checkTransportOptions,
+  DEFAULT_MAX_ATTEMPTS,
+  providerAuthHeaders,
+  SemanticResponseError,
+  SSE_DONE,
+  streamSse,
+  type ProviderAuth,
+  type ProviderAuthHeadersOptions,
+  type SseEvent,
+  type SseEventMapper
+} from "../kit/index.js"
+import {
+  asRecord,
+  DEFAULT_PROVIDER_ID,
+  hasEncryptedReasoning,
+  isUnverifiableEncryptedReasoningError,
+  makePayload,
+  OpenAiResponsesProviderError,
+  responsesRoute,
+  statusFailureCode,
+  type RawResponseEvent,
+  type ResponsesPayload
+} from "./request.js"
+import { makeEventMapper } from "./response.js"
 import {
   openResponsesSession,
   type ConnectResponsesWebSocket,
   type ResponsesTransport
 } from "./websocket.js"
-export type { ConnectResponsesWebSocket, ResponsesWebSocket } from "./websocket.js"
-import {
-  checkTransportOptions,
-  DEFAULT_MAX_ATTEMPTS,
-  type ProviderAuth,
-  type ProviderAuthHeadersOptions,
-  providerAuthHeaders,
-  SemanticResponseError,
-  SSE_DONE,
-  type SseEvent,
-  type SseEventMapper,
-  streamSse
-} from "../kit/index.js"
-import {
-  isUnverifiableEncryptedReasoningError,
-  OpenAiResponsesProviderError,
-  statusFailureCode
-} from "./errors.js"
-import {
-  asRecord,
-  DEFAULT_PROVIDER_ID,
-  RESPONSE_EVENT_TYPE,
-  type RawResponseEvent
-} from "./items.js"
-import {
-  hasEncryptedReasoning,
+
+export {
   makePayload,
-  responsesRoute,
+  OpenAiResponsesProviderError,
+  statusFailureCode,
   type ResponsesPayload
 } from "./request.js"
-import { makeEventMapper } from "./response.js"
-import { parseJsonText } from "@arden-hq/std/json-text"
-
-export { OpenAiResponsesProviderError, statusFailureCode } from "./errors.js"
-export { makePayload, type ResponsesPayload } from "./request.js"
-
+export type { ConnectResponsesWebSocket, ResponsesWebSocket } from "./websocket.js"
 export type OpenAiResponsesAuthHeadersOptions = ProviderAuthHeadersOptions
-
 export type OpenAiResponsesAuth = ProviderAuth
 
 export interface OpenAiResponsesProviderOptions {
@@ -67,7 +64,6 @@ export interface OpenAiResponsesProviderOptions {
   readonly cacheScopeHeader?: string
 }
 
-const DEFAULT_BASE_URL = "https://api.openai.com/v1"
 const LABEL = "OpenAI"
 const DEFAULT_CAPABILITIES: ModelCapabilities = Object.freeze({
   hostedTools: Object.freeze(["web_search"]),
@@ -75,11 +71,11 @@ const DEFAULT_CAPABILITIES: ModelCapabilities = Object.freeze({
   asyncTools: "message",
   steering: "boundary"
 })
-const DEFAULT_IDLE_TIMEOUT_MS = 120_000
 
 const rawEvent = (event: SseEvent): RawResponseEvent => {
-  if (event.data.trim() === SSE_DONE) return { type: RESPONSE_EVENT_TYPE.done }
-  if (event.data.trim().length === 0) return { type: event.event }
+  const trimmed = event.data.trim()
+  if (trimmed === SSE_DONE) return { type: "response.done" }
+  if (trimmed.length === 0) return { type: event.event }
   let decoded: unknown
   try {
     decoded = parseJsonText(event.data)
@@ -150,11 +146,9 @@ const streamWithEncryptedReasoningRecovery = async function* (
       request.signal?.aborted === true ||
       !hasEncryptedReasoning(payload) ||
       !isUnverifiableEncryptedReasoningError(error)
-    ) {
+    )
       throw error
-    }
   }
-  const fallback = strippedPayload()
   yield {
     _tag: "ProviderStreamRetry",
     attempt: 1,
@@ -162,7 +156,7 @@ const streamWithEncryptedReasoningRecovery = async function* (
     delayMs: 0,
     reason: "unverifiable encrypted reasoning"
   }
-  yield* streamResponse(request, options, JSON.stringify(fallback))
+  yield* streamResponse(request, options, JSON.stringify(strippedPayload()))
 }
 
 export const makeOpenAiResponsesProvider = (
@@ -174,13 +168,13 @@ export const makeOpenAiResponsesProvider = (
     maxAttempts: options.maxAttempts,
     errorClass: OpenAiResponsesProviderError
   })
-  const baseUrl = options.baseUrl ?? DEFAULT_BASE_URL
+  const baseUrl = options.baseUrl ?? "https://api.openai.com/v1"
   const resolved: ResolvedOptions = Object.freeze({
     auth: options.auth,
     fetch: options.fetch ?? globalThis.fetch,
     baseUrl: baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl,
     providerId: options.providerId ?? DEFAULT_PROVIDER_ID,
-    idleTimeoutMs: options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS,
+    idleTimeoutMs: options.idleTimeoutMs ?? 120_000,
     maxAttempts: options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS,
     cacheScopeHeader: options.cacheScopeHeader
   })

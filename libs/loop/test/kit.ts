@@ -5,7 +5,7 @@ import type {
   ModelProviderRequest,
   ModelSource,
   ModelStreamItem
-} from "../src/contracts/provider.js"
+} from "../src/contracts/index.js"
 
 export interface Deferred<A> {
   readonly promise: Promise<A>

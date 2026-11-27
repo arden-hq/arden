@@ -1,21 +1,26 @@
-import { CLI_OUTPUT_FORMAT } from "./cli-words.js"
 import type { ApprovalMode } from "@arden-hq/protocol/permissions"
-
-import { timeoutMilliseconds, UsageError, valueAfter, type CliDependencies } from "./command.js"
+import { errorMessage } from "@arden-hq/std/errors"
+import {
+  timeoutMilliseconds,
+  UsageError,
+  valueAfter,
+  type ApprovalHandling,
+  type CliDependencies,
+  type CliOutputFormat
+} from "./command.js"
+import { loginCommand, type LoginAction } from "./login.js"
 import { invalidInputReceipt } from "./run-receipt.js"
 import {
+  modelsCommand,
   runCommand,
   sessionsCommand,
   waitCommand,
-  type ApprovalHandling,
+  type ModelsOptions,
   type RunOptions,
   type SessionsOptions,
   type SessionTarget,
   type WaitOptions
 } from "./run.js"
-import { type CliOutputFormat } from "./run-receipt.js"
-import { loginCommand, type LoginAction } from "./login.js"
-import { modelsCommand, type ModelsOptions } from "./models.js"
 import {
   execCommand,
   promptCommand,
@@ -23,7 +28,6 @@ import {
   type ExecOptions,
   type ServeOptions
 } from "./serve.js"
-import { errorMessage } from "@arden-hq/std/errors"
 
 export type {
   CliOutputFormat,
@@ -32,38 +36,16 @@ export type {
   DeclinedRequest
 } from "./run-receipt.js"
 
-const CLI_COMMAND = {
-  help: "help",
-  run: "run",
-  wait: "wait",
-  sessions: "sessions",
-  models: "models",
-  serve: "serve",
-  exec: "exec",
-  prompt: "prompt",
-  login: "login",
-  logout: "logout"
-} as const
-
-const CLI_FLAG = {
-  help: "-h",
-  helpLong: "--help",
-  rest: "--",
-  output: "--output",
-  url: "--url",
-  detach: "--detach"
-} as const
-
 type ParsedCommand =
-  | { readonly kind: typeof CLI_COMMAND.help }
-  | { readonly kind: typeof CLI_COMMAND.run; readonly options: RunOptions }
-  | { readonly kind: typeof CLI_COMMAND.wait; readonly options: WaitOptions }
-  | { readonly kind: typeof CLI_COMMAND.sessions; readonly options: SessionsOptions }
-  | { readonly kind: typeof CLI_COMMAND.models; readonly options: ModelsOptions }
-  | { readonly kind: typeof CLI_COMMAND.serve; readonly options: ServeOptions }
-  | { readonly kind: typeof CLI_COMMAND.exec; readonly options: ExecOptions }
-  | { readonly kind: typeof CLI_COMMAND.prompt; readonly options: RunOptions }
-  | { readonly kind: typeof CLI_COMMAND.login; readonly action: LoginAction }
+  | { readonly kind: "help" }
+  | { readonly kind: "run"; readonly options: RunOptions }
+  | { readonly kind: "wait"; readonly options: WaitOptions }
+  | { readonly kind: "sessions"; readonly options: SessionsOptions }
+  | { readonly kind: "models"; readonly options: ModelsOptions }
+  | { readonly kind: "serve"; readonly options: ServeOptions }
+  | { readonly kind: "exec"; readonly options: ExecOptions }
+  | { readonly kind: "prompt"; readonly options: RunOptions }
+  | { readonly kind: "login"; readonly action: LoginAction }
 
 const MODE_BY_NAME = {
   "read-only": "read_only",
@@ -72,13 +54,8 @@ const MODE_BY_NAME = {
   "never-ask": "allow"
 } as const satisfies Record<string, ApprovalMode>
 
-type ModeName = keyof typeof MODE_BY_NAME
-
-const MODE_NAMES: ReadonlyArray<string> = Object.keys(MODE_BY_NAME)
-
-const isModeName = (value: string): value is ModeName => value in MODE_BY_NAME
-
-const DEFAULT_MODE_NAME: ModeName = "auto"
+const MODE_NAMES = Object.keys(MODE_BY_NAME)
+const DEFAULT_MODE_NAME: keyof typeof MODE_BY_NAME = "auto"
 
 const HELP = `Usage:
   arden <prompt> [options]
@@ -174,36 +151,27 @@ Exit status:
   json/jsonl print one command_receipt; its status is completed, submitted,
   failed, cancelled, interrupted, or timed_out.`
 
-const isOutputFormat = (value: string): value is CliOutputFormat =>
-  value === CLI_OUTPUT_FORMAT.text ||
-  value === CLI_OUTPUT_FORMAT.json ||
-  value === CLI_OUTPUT_FORMAT.jsonl
-
-const outputFormat = (value: string): CliOutputFormat => {
-  if (isOutputFormat(value)) return value
-  throw new UsageError("--output must be text, json, or jsonl")
-}
-
-const approvalMode = (value: string | undefined): ApprovalMode => {
-  const name = value ?? DEFAULT_MODE_NAME
-  if (isModeName(name)) return MODE_BY_NAME[name]
-  throw new UsageError(`--mode must be ${MODE_NAMES.join(", ")}`)
-}
-
-const positiveCount = (value: string, name: string): number => {
-  const count = Number(value)
-  if (!Number.isSafeInteger(count) || count < 1) {
-    throw new UsageError(`${name} must be a positive integer`)
-  }
-  return count
-}
-
-const FLAGS: ReadonlySet<string> = new Set([
+const FLAGS = new Set(["--continue", "--detach", "--no-wait-approval", "--status", "--verbose"])
+const COMMANDS = new Set(["run", "wait", "sessions", "models", "serve", "exec", "login", "logout"])
+const RUN_OPTIONS = new Set([
+  "--url",
+  "--session",
   "--continue",
-  "--detach",
+  "--fork",
+  "--space",
+  "--model",
+  "--image",
+  "--output-schema",
+  "--mode",
   "--no-wait-approval",
-  "--status",
-  "--verbose"
+  "--detach",
+  "--output",
+  "--timeout"
+])
+const EXEC_OPTIONS = new Set([
+  ...[...RUN_OPTIONS].filter((name) => name !== "--url" && name !== "--detach"),
+  "--config",
+  "--server-log"
 ])
 
 interface ParsedArgs {
@@ -219,11 +187,11 @@ const splitArgs = (
   const positionals: Array<string> = []
   const flags = new Set<string>()
   const values = new Map<string, Array<string>>()
-  for (let index = 0; ; index += 1) {
+  for (let index = 0; index < args.length; index += 1) {
     const argument = args[index]
     if (argument === undefined) break
-    if (isHelpFlag(argument)) return undefined
-    if (argument === CLI_FLAG.rest) {
+    if (argument === "-h" || argument === "--help") return undefined
+    if (argument === "--") {
       positionals.push(...args.slice(index + 1))
       break
     }
@@ -258,21 +226,30 @@ const single = (parsed: ParsedArgs, name: string): string | undefined => {
   return given[0]
 }
 
-const RUN_OPTIONS: ReadonlySet<string> = new Set([
-  "--url",
-  "--session",
-  "--continue",
-  "--fork",
-  "--space",
-  "--model",
-  "--image",
-  "--output-schema",
-  "--mode",
-  "--no-wait-approval",
-  "--detach",
-  "--output",
-  "--timeout"
-])
+const noPositionals = (parsed: ParsedArgs): void => {
+  if (parsed.positionals[0] !== undefined)
+    throw new UsageError(`Unexpected argument: ${parsed.positionals[0]}`)
+}
+
+const outputFormat = (value: string): CliOutputFormat => {
+  if (value === "text" || value === "json" || value === "jsonl") return value
+  throw new UsageError("--output must be text, json, or jsonl")
+}
+
+const listOutput = (parsed: ParsedArgs): "text" | "json" => {
+  const output = single(parsed, "--output") ?? "text"
+  if (output !== "text" && output !== "json") throw new UsageError("--output must be text or json")
+  return output
+}
+
+const approvalMode = (value: string | undefined): ApprovalMode => {
+  const name = value ?? DEFAULT_MODE_NAME
+  if (name in MODE_BY_NAME) return MODE_BY_NAME[name as keyof typeof MODE_BY_NAME]
+  throw new UsageError(`--mode must be ${MODE_NAMES.join(", ")}`)
+}
+
+const approvalHandling = (parsed: ParsedArgs): ApprovalHandling =>
+  parsed.flags.has("--no-wait-approval") ? "decline" : "wait"
 
 const sessionTarget = (parsed: ParsedArgs): SessionTarget => {
   const sessionId = single(parsed, "--session")
@@ -282,38 +259,30 @@ const sessionTarget = (parsed: ParsedArgs): SessionTarget => {
   if (chosen > 1) throw new UsageError("Use only one of --session, --continue, and --fork")
   const space = single(parsed, "--space")
   const model = single(parsed, "--model")
-  if (chosen === 1 && (space !== undefined || model !== undefined)) {
+  if (chosen === 1 && (space !== undefined || model !== undefined))
     throw new UsageError(
       "--space and --model start a new chat; drop --session, --continue, or --fork"
     )
-  }
   if (sessionId !== undefined) return { kind: "existing", sessionId }
   if (forkId !== undefined) return { kind: "fork", sessionId: forkId }
-  if (latest) return { kind: "latest" }
-  return { kind: "new", space, model }
+  return latest ? { kind: "latest" } : { kind: "new", space, model }
 }
-
-const approvalHandling = (parsed: ParsedArgs): ApprovalHandling =>
-  parsed.flags.has("--no-wait-approval") ? "decline" : "wait"
 
 const runOptionsOf = (parsed: ParsedArgs): RunOptions => {
   const output = outputFormat(single(parsed, "--output") ?? "text")
   const timeout = single(parsed, "--timeout")
-  const mode = approvalMode(single(parsed, "--mode"))
   const detach = parsed.flags.has("--detach")
-  if (detach && timeout !== undefined) {
+  if (detach && timeout !== undefined)
     throw new UsageError("--detach does not wait, so it takes no --timeout")
-  }
-  if (detach && parsed.flags.has("--no-wait-approval")) {
+  if (detach && parsed.flags.has("--no-wait-approval"))
     throw new UsageError("--detach leaves approvals to Arden; drop --no-wait-approval")
-  }
   return {
     promptArgument: parsed.positionals.length === 0 ? undefined : parsed.positionals.join(" "),
     urlArgument: single(parsed, "--url"),
     target: sessionTarget(parsed),
     imagePaths: parsed.values.get("--image") ?? [],
     outputSchemaPath: single(parsed, "--output-schema"),
-    approvalMode: mode,
+    approvalMode: approvalMode(single(parsed, "--mode")),
     approvals: approvalHandling(parsed),
     output,
     timeoutMs: timeout === undefined ? undefined : timeoutMilliseconds(timeout),
@@ -321,197 +290,118 @@ const runOptionsOf = (parsed: ParsedArgs): RunOptions => {
   }
 }
 
-const parseRun = (args: ReadonlyArray<string>): ParsedCommand => {
-  const parsed = splitArgs(args, RUN_OPTIONS)
-  return parsed === undefined ? { kind: "help" } : { kind: "run", options: runOptionsOf(parsed) }
-}
-
-const SERVE_OPTIONS: ReadonlySet<string> = new Set(["--config", "--verbose"])
-
-const parseServe = (args: ReadonlyArray<string>): ParsedCommand => {
-  const parsed = splitArgs(args, SERVE_OPTIONS)
-  if (parsed === undefined) return { kind: "help" }
-  const [extra] = parsed.positionals
-  if (extra !== undefined) throw new UsageError(`Unexpected argument: ${extra}`)
-  return {
-    kind: "serve",
-    options: { config: single(parsed, "--config"), verbose: parsed.flags.has("--verbose") }
-  }
-}
-
-const EXEC_OPTIONS: ReadonlySet<string> = new Set([
-  ...[...RUN_OPTIONS].filter((name) => name !== CLI_FLAG.url && name !== CLI_FLAG.detach),
-  "--config",
-  "--server-log"
-])
-
-const parseExec = (args: ReadonlyArray<string>): ParsedCommand => {
-  const parsed = splitArgs(args, EXEC_OPTIONS)
-  if (parsed === undefined) return { kind: "help" }
-  return {
-    kind: "exec",
-    options: {
-      config: single(parsed, "--config"),
-      logFile: single(parsed, "--server-log"),
-      run: runOptionsOf(parsed)
-    }
-  }
-}
-
-const WAIT_OPTIONS: ReadonlySet<string> = new Set([
-  "--url",
-  "--no-wait-approval",
-  "--output",
-  "--timeout"
-])
-
-const parseWait = (args: ReadonlyArray<string>): ParsedCommand => {
-  const parsed = splitArgs(args, WAIT_OPTIONS)
-  if (parsed === undefined) return { kind: "help" }
-  const [runId, ...extra] = parsed.positionals
-  if (runId === undefined) throw new UsageError("wait requires a run id")
-  if (extra.length > 0) throw new UsageError(`Unexpected argument: ${extra[0]}`)
-  const timeout = single(parsed, "--timeout")
-  return {
-    kind: "wait",
-    options: {
-      runId,
-      urlArgument: single(parsed, "--url"),
-      approvals: approvalHandling(parsed),
-      output: outputFormat(single(parsed, "--output") ?? "text"),
-      timeoutMs: timeout === undefined ? undefined : timeoutMilliseconds(timeout)
-    }
-  }
-}
-
-const listOutput = (parsed: ParsedArgs): "text" | "json" => {
-  const output = single(parsed, "--output") ?? "text"
-  if (output !== CLI_OUTPUT_FORMAT.text && output !== CLI_OUTPUT_FORMAT.json)
-    throw new UsageError("--output must be text or json")
-  return output
-}
-
-const SESSIONS_OPTIONS: ReadonlySet<string> = new Set(["--url", "--limit", "--output"])
-
-const parseSessions = (args: ReadonlyArray<string>): ParsedCommand => {
-  const parsed = splitArgs(args, SESSIONS_OPTIONS)
-  if (parsed === undefined) return { kind: "help" }
-  const [extra] = parsed.positionals
-  if (extra !== undefined) throw new UsageError(`Unexpected argument: ${extra}`)
-  const output = listOutput(parsed)
-  const limit = single(parsed, "--limit")
-  return {
-    kind: "sessions",
-    options: {
-      urlArgument: single(parsed, "--url"),
-      limit: limit === undefined ? 20 : positiveCount(limit, "--limit"),
-      output
-    }
-  }
-}
-
-const MODELS_OPTIONS: ReadonlySet<string> = new Set(["--url", "--output"])
-
-const parseModels = (args: ReadonlyArray<string>): ParsedCommand => {
-  const parsed = splitArgs(args, MODELS_OPTIONS)
-  if (parsed === undefined) return { kind: "help" }
-  const [extra] = parsed.positionals
-  if (extra !== undefined) throw new UsageError(`Unexpected argument: ${extra}`)
-  return {
-    kind: "models",
-    options: { urlArgument: single(parsed, "--url"), output: listOutput(parsed) }
-  }
-}
-
-const LOGIN_OPTIONS: ReadonlySet<string> = new Set(["--status"])
-
-const parseLogin = (args: ReadonlyArray<string>): ParsedCommand => {
-  const parsed = splitArgs(args, LOGIN_OPTIONS)
-  if (parsed === undefined) return { kind: "help" }
-  const [extra] = parsed.positionals
-  if (extra !== undefined) throw new UsageError(`Unexpected argument: ${extra}`)
-  return { kind: "login", action: parsed.flags.has("--status") ? "status" : "sign_in" }
-}
-
-const parseLogout = (args: ReadonlyArray<string>): ParsedCommand => {
-  const parsed = splitArgs(args, new Set())
-  if (parsed === undefined) return { kind: "help" }
-  const [extra] = parsed.positionals
-  if (extra !== undefined) throw new UsageError(`Unexpected argument: ${extra}`)
-  return { kind: "login", action: "sign_out" }
-}
-
-const parsePrompt = (args: ReadonlyArray<string>): ParsedCommand => {
-  const parsed = splitArgs(args, RUN_OPTIONS)
-  if (parsed === undefined) return { kind: "help" }
-  return { kind: "prompt", options: runOptionsOf(parsed) }
-}
-
 const parseArgs = (args: ReadonlyArray<string>): ParsedCommand => {
   const [command, ...rest] = args
+  if (command === undefined || command === "-h" || command === "--help") return { kind: "help" }
   switch (command) {
-    case undefined:
-    case CLI_FLAG.help:
-    case CLI_FLAG.helpLong:
-      return { kind: "help" }
-    case CLI_COMMAND.run:
-      return parseRun(rest)
-    case CLI_COMMAND.wait:
-      return parseWait(rest)
-    case CLI_COMMAND.sessions:
-      return parseSessions(rest)
-    case CLI_COMMAND.models:
-      return parseModels(rest)
-    case CLI_COMMAND.serve:
-      return parseServe(rest)
-    case CLI_COMMAND.exec:
-      return parseExec(rest)
-    case CLI_COMMAND.login:
-      return parseLogin(rest)
-    case CLI_COMMAND.logout:
-      return parseLogout(rest)
-    default:
-      return parsePrompt(args)
+    case "run": {
+      const parsed = splitArgs(rest, RUN_OPTIONS)
+      return parsed === undefined
+        ? { kind: "help" }
+        : { kind: "run", options: runOptionsOf(parsed) }
+    }
+    case "wait": {
+      const parsed = splitArgs(
+        rest,
+        new Set(["--url", "--no-wait-approval", "--output", "--timeout"])
+      )
+      if (parsed === undefined) return { kind: "help" }
+      const [runId, ...extra] = parsed.positionals
+      if (runId === undefined) throw new UsageError("wait requires a run id")
+      if (extra.length > 0) throw new UsageError(`Unexpected argument: ${extra[0]}`)
+      const timeout = single(parsed, "--timeout")
+      return {
+        kind: "wait",
+        options: {
+          runId,
+          urlArgument: single(parsed, "--url"),
+          approvals: approvalHandling(parsed),
+          output: outputFormat(single(parsed, "--output") ?? "text"),
+          timeoutMs: timeout === undefined ? undefined : timeoutMilliseconds(timeout)
+        }
+      }
+    }
+    case "sessions": {
+      const parsed = splitArgs(rest, new Set(["--url", "--limit", "--output"]))
+      if (parsed === undefined) return { kind: "help" }
+      noPositionals(parsed)
+      const limit = single(parsed, "--limit")
+      const count = limit === undefined ? 20 : Number(limit)
+      if (!Number.isSafeInteger(count) || count < 1)
+        throw new UsageError("--limit must be a positive integer")
+      return {
+        kind: "sessions",
+        options: { urlArgument: single(parsed, "--url"), limit: count, output: listOutput(parsed) }
+      }
+    }
+    case "models": {
+      const parsed = splitArgs(rest, new Set(["--url", "--output"]))
+      if (parsed === undefined) return { kind: "help" }
+      noPositionals(parsed)
+      return {
+        kind: "models",
+        options: { urlArgument: single(parsed, "--url"), output: listOutput(parsed) }
+      }
+    }
+    case "serve": {
+      const parsed = splitArgs(rest, new Set(["--config", "--verbose"]))
+      if (parsed === undefined) return { kind: "help" }
+      noPositionals(parsed)
+      return {
+        kind: "serve",
+        options: { config: single(parsed, "--config"), verbose: parsed.flags.has("--verbose") }
+      }
+    }
+    case "exec": {
+      const parsed = splitArgs(rest, EXEC_OPTIONS)
+      if (parsed === undefined) return { kind: "help" }
+      return {
+        kind: "exec",
+        options: {
+          config: single(parsed, "--config"),
+          logFile: single(parsed, "--server-log"),
+          run: runOptionsOf(parsed)
+        }
+      }
+    }
+    case "login": {
+      const parsed = splitArgs(rest, new Set(["--status"]))
+      if (parsed === undefined) return { kind: "help" }
+      noPositionals(parsed)
+      return { kind: "login", action: parsed.flags.has("--status") ? "status" : "sign_in" }
+    }
+    case "logout": {
+      const parsed = splitArgs(rest, new Set())
+      if (parsed === undefined) return { kind: "help" }
+      noPositionals(parsed)
+      return { kind: "login", action: "sign_out" }
+    }
+    default: {
+      const parsed = splitArgs(args, RUN_OPTIONS)
+      return parsed === undefined
+        ? { kind: "help" }
+        : { kind: "prompt", options: runOptionsOf(parsed) }
+    }
   }
-}
-
-type HelpFlag = typeof CLI_FLAG.help | typeof CLI_FLAG.helpLong
-
-const isHelpFlag = (argument: string): argument is HelpFlag =>
-  argument === CLI_FLAG.help || argument === CLI_FLAG.helpLong
-
-const COMMANDS: ReadonlySet<string> = new Set([
-  "run",
-  "wait",
-  "sessions",
-  "models",
-  "serve",
-  "exec",
-  "login",
-  "logout"
-])
-
-const receiptCommand = (first: string | undefined): "run" | "wait" | undefined => {
-  if (first === CLI_COMMAND.wait) return "wait"
-  if (first === CLI_COMMAND.run || first === CLI_COMMAND.exec) return "run"
-  return first !== undefined && COMMANDS.has(first) ? undefined : "run"
 }
 
 const machineOutputFromArgs = (
   args: ReadonlyArray<string>
 ): { readonly command: "run" | "wait"; readonly output: "json" | "jsonl" } | undefined => {
-  const command = receiptCommand(args[0])
+  const first = args[0]
+  let command: "run" | "wait" | undefined
+  if (first === "wait") command = "wait"
+  else if (first === "run" || first === "exec" || first === undefined || !COMMANDS.has(first))
+    command = "run"
   if (command === undefined) return undefined
   let output: string | undefined
-  for (let index = 0; ; index += 1) {
+  for (let index = 0; index < args.length; index += 1) {
     const argument = args[index]
-    if (argument === undefined || argument === CLI_FLAG.rest) break
-    if (argument === CLI_FLAG.output) output = args[index + 1]
+    if (argument === undefined || argument === "--") break
+    if (argument === "--output") output = args[index + 1]
     else if (argument.startsWith("--output=")) output = argument.slice("--output=".length)
   }
-  return output === CLI_OUTPUT_FORMAT.json || output === CLI_OUTPUT_FORMAT.jsonl
-    ? { command, output }
-    : undefined
+  return output === "json" || output === "jsonl" ? { command, output } : undefined
 }
 
 export const runCli = async (
@@ -524,32 +414,33 @@ export const runCli = async (
   } catch (cause) {
     const machine = machineOutputFromArgs(args)
     if (machine !== undefined) {
-      const receipt = invalidInputReceipt(machine.command, errorMessage(cause))
-      dependencies.writeStdout(`${JSON.stringify(receipt)}\n`)
+      dependencies.writeStdout(
+        `${JSON.stringify(invalidInputReceipt(machine.command, errorMessage(cause)))}\n`
+      )
       return 2
     }
     dependencies.writeStderr(`arden: ${errorMessage(cause)}\nTry 'arden --help'.\n`)
     return 2
   }
   switch (command.kind) {
-    case CLI_COMMAND.help:
+    case "help":
       dependencies.writeStdout(HELP)
       return 0
-    case CLI_COMMAND.run:
+    case "run":
       return runCommand(command.options, dependencies)
-    case CLI_COMMAND.wait:
+    case "wait":
       return waitCommand(command.options, dependencies)
-    case CLI_COMMAND.sessions:
+    case "sessions":
       return sessionsCommand(command.options, dependencies)
-    case CLI_COMMAND.models:
+    case "models":
       return modelsCommand(command.options, dependencies)
-    case CLI_COMMAND.serve:
+    case "serve":
       return serveCommand(command.options, dependencies)
-    case CLI_COMMAND.exec:
+    case "exec":
       return execCommand(command.options, dependencies)
-    case CLI_COMMAND.prompt:
+    case "prompt":
       return promptCommand(command.options, dependencies)
-    case CLI_COMMAND.login:
+    case "login":
       return loginCommand(command.action, dependencies)
   }
 }

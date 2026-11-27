@@ -1,6 +1,5 @@
 import { createHeadlessClient } from "@arden-hq/headless"
-import { liveSessions } from "../src/session-list.js"
-import { newChat, wholeFork } from "../src/session-requests.js"
+import { liveSessions, newChat, wholeFork } from "../src/run.js"
 import { commandLineRoute } from "@arden-hq/protocol/daemon"
 import { describe, expect, it } from "vitest"
 

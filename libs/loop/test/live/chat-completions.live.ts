@@ -2,14 +2,17 @@ import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { errorMessage } from "@arden-hq/std/errors"
 
 import { isAbortError } from "../../src/abort.js"
-import type { ChatMessage, StandardSchemaV1 } from "../../src/contracts/messages.js"
 import {
   usageInputTokens,
+  type ChatMessage,
   type ModelProvider,
-  type ModelProviderRequest
-} from "../../src/contracts/provider.js"
-import type { ToolDeclaration, ToolEntry, Toolset } from "../../src/contracts/tools.js"
-import { renderInteraction } from "../../src/agent/interactions.js"
+  type ModelProviderRequest,
+  type StandardSchemaV1,
+  type ToolDeclaration,
+  type ToolEntry,
+  type Toolset
+} from "../../src/contracts/index.js"
+import { renderInteraction } from "../../src/agent/history.js"
 import { makeAgent, providerErrorCode } from "../../src/index.js"
 import { makeChatCompletionsProvider } from "../../src/providers/chat-completions/provider.js"
 import { makeToolSearch } from "../../src/tools/search.js"

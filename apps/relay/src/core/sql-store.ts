@@ -1,14 +1,36 @@
 import { isPresenceState } from "@arden-hq/relay-protocol"
 import type { PresenceState } from "@arden-hq/relay-protocol"
-import { ENQUEUE_RESULT } from "./store.js"
-import type {
-  DeviceRecord,
-  EnqueueResult,
-  LeftRecord,
-  MacRecord,
-  QueuedRow,
-  Store
-} from "./store.js"
+
+export interface MacRecord {
+  readonly mac: string
+  readonly edPub: string
+  readonly state: PresenceState
+  readonly lastSeen: number
+}
+
+export interface DeviceRecord {
+  readonly dev: string
+  readonly edPub: string
+  readonly name: string
+  readonly addedAt: number
+  readonly lastSeen: number
+}
+
+export interface LeftRecord {
+  readonly dev: string
+  readonly sig: string
+  readonly at: number
+}
+
+export interface QueuedRow {
+  readonly id: string
+  readonly from: string
+  readonly body: Uint8Array
+  readonly storedAt: number
+}
+
+export const ENQUEUE_RESULT = { stored: "stored", duplicate: "duplicate" } as const
+export type EnqueueResult = (typeof ENQUEUE_RESULT)[keyof typeof ENQUEUE_RESULT]
 
 const schema = [
   `CREATE TABLE IF NOT EXISTS macs (
@@ -61,7 +83,7 @@ export const migrate = (sql: Sql): void => {
   for (const statement of schema) sql.run(statement, [])
 }
 
-export class SqlStore implements Store {
+export class SqlStore {
   readonly #sql: Sql
   readonly #mac: string
 

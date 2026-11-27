@@ -3,8 +3,7 @@ import { connect } from "node:http2"
 import type { ClientHttp2Session } from "node:http2"
 import { createApnsPusher } from "../apns/apns.js"
 import type { ApnsHttpResponse, ApnsTransport } from "../apns/apns.js"
-import { noopPusher } from "../core/pusher.js"
-import type { Pusher } from "../core/pusher.js"
+import { noopPusher, type Pusher } from "../core/relay-core.js"
 
 const requestTimeoutMs = 15_000
 

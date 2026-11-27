@@ -2,7 +2,7 @@ import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { describe, expect, it } from "vitest"
 import { makeAgent } from "../src/index.js"
 
-import type { ModelProviderRequest } from "../src/contracts/provider.js"
+import type { ModelProviderRequest } from "../src/contracts/index.js"
 import { makeOpenAiResponsesProvider } from "../src/providers/openai-responses/provider.js"
 import { collect, completionOf, recordOf, recordsOf } from "./kit.js"
 import {

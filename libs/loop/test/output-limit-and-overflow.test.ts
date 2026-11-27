@@ -14,7 +14,7 @@ import {
   MODEL_PROVIDER_PROTOCOL
 } from "../src/index.js"
 import { makeChatCompletionsProvider } from "../src/providers/chat-completions/provider.js"
-import { SemanticResponseError } from "../src/providers/kit/errors.js"
+import { SemanticResponseError } from "../src/providers/kit/index.js"
 import { makeOpenAiResponsesProvider } from "../src/providers/openai-responses/provider.js"
 import { scriptedProvider } from "./kit.js"
 

@@ -10,16 +10,16 @@ import {
   ProviderStatusError,
   type ToolHistoryWire
 } from "../src/providers/kit/index.js"
-import type { ModelProvider, ModelProviderRequest } from "../src/contracts/provider.js"
+import type { ModelProvider, ModelProviderRequest } from "../src/contracts/index.js"
 import type { ProviderErrorCode } from "../src/errors.js"
-import { ProviderError } from "../src/providers/kit/errors.js"
+import { ProviderError } from "../src/providers/kit/index.js"
 import { makeChatCompletionsProvider } from "../src/providers/chat-completions/provider.js"
 import { makeOpenAiResponsesProvider } from "../src/providers/openai-responses/provider.js"
 import {
   errorFrameFailure,
   statusFailureCode as chatCompletionsStatusCode
-} from "../src/providers/chat-completions/errors.js"
-import { statusFailureCode as responsesStatusCode } from "../src/providers/openai-responses/errors.js"
+} from "../src/providers/chat-completions/provider.js"
+import { statusFailureCode as responsesStatusCode } from "../src/providers/openai-responses/provider.js"
 
 const REJECTIONS: ReadonlyArray<
   readonly [name: string, status: number, body: string | undefined, expected: ProviderErrorCode]

@@ -5,8 +5,7 @@ const MAX_DEPTH = 24
 const MAX_ROUND_DIGITS = 10
 
 type Compute = (vars: Readonly<Record<string, number>>) => number
-
-interface FunctionDef {
+type FunctionDef = {
   readonly arity: readonly [min: number, max: number]
   readonly apply: (args: readonly number[]) => number
 }
@@ -36,7 +35,7 @@ const FUNCTIONS: Readonly<Record<string, FunctionDef>> = {
   pow: { arity: [2, 2], apply: ([x = Number.NaN, y = Number.NaN]) => x ** y }
 }
 
-const FORMULA_FUNCTIONS: readonly string[] = Object.keys(FUNCTIONS)
+const FORMULA_FUNCTIONS = Object.keys(FUNCTIONS)
 
 export interface Formula {
   readonly source: string
@@ -45,11 +44,7 @@ export interface Formula {
 }
 
 export const FORMULA_VALUE_KIND = { value: "value", invalid: "invalid" } as const
-
-interface FormulaInvalid {
-  readonly kind: typeof FORMULA_VALUE_KIND.invalid
-  readonly reason: string
-}
+type FormulaInvalid = { readonly kind: typeof FORMULA_VALUE_KIND.invalid; readonly reason: string }
 
 export const FORMULA_READ_KIND = {
   formula: "formula",
@@ -64,27 +59,24 @@ export type FormulaValue =
   | { readonly kind: typeof FORMULA_VALUE_KIND.value; readonly value: number }
   | FormulaInvalid
 
-const TOKEN_KIND = { number: "number", name: "name", symbol: "symbol", end: "end" } as const
-
-const FORMULA_SYMBOL = {
-  plus: "+",
-  minus: "-",
-  times: "*",
-  divide: "/",
-  power: "^",
-  open: "(",
-  close: ")",
-  comma: ","
-} as const
-type FormulaSymbol = (typeof FORMULA_SYMBOL)[keyof typeof FORMULA_SYMBOL]
-const FORMULA_SYMBOLS: ReadonlySet<string> = new Set<FormulaSymbol>(Object.values(FORMULA_SYMBOL))
-const isFormulaSymbol = (char: string): char is FormulaSymbol => FORMULA_SYMBOLS.has(char)
+type FormulaSymbol = "+" | "-" | "*" | "/" | "^" | "(" | ")" | ","
+const SYMBOLS: ReadonlySet<string> = new Set<FormulaSymbol>([
+  "+",
+  "-",
+  "*",
+  "/",
+  "^",
+  "(",
+  ")",
+  ","
+])
+const isSymbolChar = (char: string): char is FormulaSymbol => SYMBOLS.has(char)
 
 type Token =
-  | { readonly kind: typeof TOKEN_KIND.number; readonly value: number; readonly at: number }
-  | { readonly kind: typeof TOKEN_KIND.name; readonly name: string; readonly at: number }
-  | { readonly kind: typeof TOKEN_KIND.symbol; readonly symbol: FormulaSymbol; readonly at: number }
-  | { readonly kind: typeof TOKEN_KIND.end; readonly at: number }
+  | { readonly kind: "number"; readonly value: number; readonly at: number }
+  | { readonly kind: "name"; readonly name: string; readonly at: number }
+  | { readonly kind: "symbol"; readonly symbol: FormulaSymbol; readonly at: number }
+  | { readonly kind: "end"; readonly at: number }
 
 class FormulaProblem {
   constructor(readonly reason: string) {}
@@ -105,49 +97,48 @@ function tokenize(source: string): Token[] {
     }
     const number = NUMBER.exec(rest)
     if (number) {
-      tokens.push({ kind: TOKEN_KIND.number, value: Number(number[0]), at })
+      tokens.push({ kind: "number", value: Number(number[0]), at })
       at += number[0].length
       continue
     }
     const name = NAME.exec(rest)
     if (name) {
-      tokens.push({ kind: TOKEN_KIND.name, name: name[0], at })
+      tokens.push({ kind: "name", name: name[0], at })
       at += name[0].length
       continue
     }
     const char = rest.charAt(0)
-    if (!isFormulaSymbol(char))
+    if (!isSymbolChar(char))
       throw new FormulaProblem(
         `\`${char}\` at character ${at + 1} is not allowed; use numbers, variables, + - * / ^, parentheses and ${FORMULA_FUNCTIONS.join(", ")}`
       )
-    tokens.push({ kind: TOKEN_KIND.symbol, symbol: char, at })
+    tokens.push({ kind: "symbol", symbol: char, at })
     at += 1
   }
-  tokens.push({ kind: TOKEN_KIND.end, at })
+  tokens.push({ kind: "end", at })
   return tokens
 }
 
 const describe = (token: Token): string => {
   switch (token.kind) {
-    case TOKEN_KIND.number:
+    case "number":
       return `\`${token.value}\` at character ${token.at + 1}`
-    case TOKEN_KIND.name:
+    case "name":
       return `\`${token.name}\` at character ${token.at + 1}`
-    case TOKEN_KIND.symbol:
+    case "symbol":
       return `\`${token.symbol}\` at character ${token.at + 1}`
-    case TOKEN_KIND.end:
+    case "end":
       return "the end"
   }
 }
 
 const READ = new Map<string, FormulaRead>()
-const READ_CACHE_SIZE = 256
 
 export function readFormula(source: string): FormulaRead {
   const known = READ.get(source)
   if (known !== undefined) return known
   const read = parseFormula(source)
-  if (READ.size >= READ_CACHE_SIZE) READ.clear()
+  if (READ.size >= 256) READ.clear()
   READ.set(source, read)
   return read
 }
@@ -165,22 +156,21 @@ function parseFormula(source: string): FormulaRead {
     const variables: string[] = []
     let index = 0
     let depth = 0
-    const peek = (): Token => tokens[index] ?? { kind: TOKEN_KIND.end, at: source.length }
+    const peek = (): Token => tokens[index] ?? { kind: "end", at: source.length }
     const take = (): Token => {
       const token = peek()
       index += 1
       return token
     }
-    const isSymbol = (token: Token, symbol: FormulaSymbol) =>
-      token.kind === TOKEN_KIND.symbol && token.symbol === symbol
+    const isSym = (token: Token, symbol: FormulaSymbol) =>
+      token.kind === "symbol" && token.symbol === symbol
     const expect = (symbol: FormulaSymbol) => {
       const token = take()
-      if (!isSymbol(token, symbol))
+      if (!isSym(token, symbol))
         throw new FormulaProblem(`expected \`${symbol}\` but found ${describe(token)}`)
     }
     const nested = <T>(read: () => T): T => {
-      depth += 1
-      if (depth > MAX_DEPTH)
+      if (++depth > MAX_DEPTH)
         throw new FormulaProblem(`the formula nests deeper than ${MAX_DEPTH} levels`)
       const result = read()
       depth -= 1
@@ -191,40 +181,34 @@ function parseFormula(source: string): FormulaRead {
       let node = product()
       for (;;) {
         const token = peek()
-        if (!isSymbol(token, FORMULA_SYMBOL.plus) && !isSymbol(token, FORMULA_SYMBOL.minus))
-          return node
+        if (!isSym(token, "+") && !isSym(token, "-")) return node
         take()
         const left = node
         const right = product()
-        node = isSymbol(token, FORMULA_SYMBOL.plus)
-          ? (v) => left(v) + right(v)
-          : (v) => left(v) - right(v)
+        node = isSym(token, "+") ? (v) => left(v) + right(v) : (v) => left(v) - right(v)
       }
     }
     const product = (): Compute => {
       let node = signed()
       for (;;) {
         const token = peek()
-        if (!isSymbol(token, FORMULA_SYMBOL.times) && !isSymbol(token, FORMULA_SYMBOL.divide))
-          return node
+        if (!isSym(token, "*") && !isSym(token, "/")) return node
         take()
-        if (isSymbol(token, FORMULA_SYMBOL.times) && isSymbol(peek(), FORMULA_SYMBOL.times))
+        if (isSym(token, "*") && isSym(peek(), "*"))
           throw new FormulaProblem(`write a power with ^, not ** (character ${token.at + 1})`)
         const left = node
         const right = signed()
-        node = isSymbol(token, FORMULA_SYMBOL.times)
-          ? (v) => left(v) * right(v)
-          : (v) => left(v) / right(v)
+        node = isSym(token, "*") ? (v) => left(v) * right(v) : (v) => left(v) / right(v)
       }
     }
     const signed = (): Compute => {
       const token = peek()
-      if (isSymbol(token, FORMULA_SYMBOL.minus)) {
+      if (isSym(token, "-")) {
         take()
         const inner = nested(signed)
         return (v) => -inner(v)
       }
-      if (isSymbol(token, FORMULA_SYMBOL.plus)) {
+      if (isSym(token, "+")) {
         take()
         return nested(signed)
       }
@@ -232,7 +216,7 @@ function parseFormula(source: string): FormulaRead {
     }
     const power = (): Compute => {
       const base = primary()
-      if (!isSymbol(peek(), FORMULA_SYMBOL.power)) return base
+      if (!isSym(peek(), "^")) return base
       take()
       const exponent = nested(signed)
       return (v) => base(v) ** exponent(v)
@@ -240,22 +224,18 @@ function parseFormula(source: string): FormulaRead {
     const primary = (): Compute => {
       const token = take()
       switch (token.kind) {
-        case TOKEN_KIND.number: {
-          const value = token.value
-          return () => value
-        }
-        case TOKEN_KIND.name:
-          return isSymbol(peek(), FORMULA_SYMBOL.open)
-            ? call(token.name, token.at)
-            : variable(token.name)
-        case TOKEN_KIND.symbol:
-          if (token.symbol === FORMULA_SYMBOL.open) {
+        case "number":
+          return () => token.value
+        case "name":
+          return isSym(peek(), "(") ? call(token.name, token.at) : variable(token.name)
+        case "symbol":
+          if (token.symbol === "(") {
             const inner = nested(sum)
-            expect(FORMULA_SYMBOL.close)
+            expect(")")
             return inner
           }
           throw new FormulaProblem(`unexpected ${describe(token)}`)
-        case TOKEN_KIND.end:
+        case "end":
           throw new FormulaProblem("the formula ends too early")
       }
     }
@@ -269,18 +249,18 @@ function parseFormula(source: string): FormulaRead {
         throw new FormulaProblem(
           `\`${name}\` at character ${at + 1} is not a function; use one of ${FORMULA_FUNCTIONS.join(", ")}`
         )
-      expect(FORMULA_SYMBOL.open)
+      expect("(")
       const args = nested(() => {
         const read: Compute[] = []
-        if (isSymbol(peek(), FORMULA_SYMBOL.close)) return read
+        if (isSym(peek(), ")")) return read
         read.push(sum())
-        while (isSymbol(peek(), FORMULA_SYMBOL.comma)) {
+        while (isSym(peek(), ",")) {
           take()
           read.push(sum())
         }
         return read
       })
-      expect(FORMULA_SYMBOL.close)
+      expect(")")
       const [min, max] = def.arity
       if (args.length < min || args.length > max)
         throw new FormulaProblem(
@@ -291,14 +271,15 @@ function parseFormula(source: string): FormulaRead {
 
     const compute = sum()
     const rest = peek()
-    if (rest.kind !== TOKEN_KIND.end) throw new FormulaProblem(`unexpected ${describe(rest)}`)
+    if (rest.kind !== "end") throw new FormulaProblem(`unexpected ${describe(rest)}`)
     return { kind: FORMULA_READ_KIND.formula, formula: { source, variables, compute } }
   } catch (error) {
-    if (error instanceof FormulaProblem)
-      return { kind: FORMULA_READ_KIND.invalid, reason: error.reason }
     return {
       kind: FORMULA_READ_KIND.invalid,
-      reason: "the formula could not be read; write it more simply"
+      reason:
+        error instanceof FormulaProblem
+          ? error.reason
+          : "the formula could not be read; write it more simply"
     }
   }
 }

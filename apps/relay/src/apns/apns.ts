@@ -1,6 +1,6 @@
 import { APNS_REASON, PUSH_STATUS, toB64url, utf8 } from "@arden-hq/relay-protocol"
 import type { ApnsEnvironment, PushOutcome, PushPriority } from "@arden-hq/relay-protocol"
-import type { Pusher, PushRequest } from "../core/pusher.js"
+import type { Pusher, PushRequest } from "../core/relay-core.js"
 import { parseJsonText } from "@arden-hq/std/json-text"
 
 interface ApnsHttpRequest {
