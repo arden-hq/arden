@@ -25,11 +25,10 @@ describe("public boundary", () => {
     writeFileSync(
       entry,
       [
-        `import { InvalidAgentConfigError, createTool, createToolset, makeAgent, makeRunBudget } from ${JSON.stringify(publicRoot)}`,
+        `import { InvalidAgentConfigError, createTool, createToolset, makeAgent } from ${JSON.stringify(publicRoot)}`,
         `if (typeof makeAgent !== "function") throw new Error("missing makeAgent")`,
         `if (typeof createTool !== "function") throw new Error("missing createTool")`,
         `if (typeof createToolset !== "function") throw new Error("missing createToolset")`,
-        `if (typeof makeRunBudget !== "function") throw new Error("missing makeRunBudget")`,
         `if (!(new InvalidAgentConfigError("test") instanceof Error)) throw new Error("invalid public error")`
       ].join("\n")
     )

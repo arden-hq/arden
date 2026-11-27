@@ -44,7 +44,7 @@ export class StreamingTools {
     private readonly options: {
       readonly run: Run
       readonly view: StepView
-      readonly canStart: () => Promise<boolean>
+      readonly reserveToolCall: () => boolean
       readonly execute: (
         call: PendingToolCall,
         messages: ReadonlyArray<ChatMessage>,
@@ -56,7 +56,7 @@ export class StreamingTools {
   async start(raw: ToolCall, checkpoint: () => Promise<void>): Promise<void> {
     const { run, view } = this.options
     const meta = view.metas.get(raw.function.name)
-    if (mayEndTurn(meta) || this.ids.has(raw.id) || !(await this.options.canStart())) return
+    if (mayEndTurn(meta) || this.ids.has(raw.id)) return
     const { calls, deferredNames } = admitToolCalls({
       rawCalls: [raw],
       view,
@@ -64,7 +64,7 @@ export class StreamingTools {
     })
     const call = calls[0]
     if (call === undefined) return
-    if (!(await run.budget.reserveToolCalls(1, run.wiring.config.maxToolCalls))) return
+    if (!this.options.reserveToolCall()) return
     await loadDeferredCalls({
       calls,
       deferredNames,

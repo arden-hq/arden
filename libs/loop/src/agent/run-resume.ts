@@ -2,7 +2,7 @@ import { decorateToolResult } from "../tools/dispatch.js"
 import { StopReason } from "../contracts/events.js"
 import { normalizeToolResult } from "../internal/validate.js"
 import { pendingBackgroundCalls } from "./background-tools.js"
-import { hookCall, invoke } from "./guards.js"
+import { hookCall } from "./guards.js"
 import {
   budgetDenialResult,
   recoveredTerminalText,
@@ -12,7 +12,7 @@ import {
 import { incompleteToolStep } from "./recovery.js"
 import { finalize, finalizePaused } from "./run-result.js"
 import { stepFinished } from "./run-input.js"
-import { runTools, type Run } from "./run-state.js"
+import { reserveToolCalls, runTools, type Run } from "./run-state.js"
 import { loadDeferredCalls } from "./tool-admission.js"
 
 export const launchPendingBackground = async (run: Run): Promise<void> => {
@@ -115,14 +115,8 @@ export const resumeIncomplete = async (run: Run): Promise<boolean> => {
   const missingRaw = incomplete.rawToolCalls.filter((call) => missingIds.has(call.id))
   const rejection = turnEndingToolBatchRejection(incomplete.pendingCalls, metas)
   if (rejection === null) {
-    const reserved = await run.budget.reserveToolCalls(
-      callsToExecute.length,
-      wiring.config.maxToolCalls
-    )
-    if (!reserved) {
-      const denial = invoke("policy.budgetDenialContent", () =>
-        budgetDenialResult(StopReason.MAX_TOOL_CALLS, wiring.config.policy)
-      )
+    if (!reserveToolCalls(run, callsToExecute.length)) {
+      const denial = budgetDenialResult(StopReason.MAX_TOOL_CALLS)
       const settled = new Map(recovered)
       for (const call of callsToExecute) settled.set(call.toolCall.id, denial)
       await runTools(run, [], missingRaw, metas, { recoveredResults: settled })

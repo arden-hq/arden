@@ -15,8 +15,6 @@ const defaultForegroundBudgetMs = 10_000
 interface AgentLimits {
   readonly maxIterations?: number
   readonly maxToolCalls?: number
-  readonly maxWallTimeMs?: number
-  readonly maxCost?: number
   readonly maxNoProgressSteps: number
 }
 
@@ -72,12 +70,10 @@ const validateAgentLimits = (input: Partial<AgentLimits> = {}): AgentLimits => {
   if (
     !optionalNonNegativeInteger(limits.maxIterations) ||
     !optionalNonNegativeInteger(limits.maxToolCalls) ||
-    !optionalNonNegative(limits.maxWallTimeMs) ||
-    !optionalNonNegative(limits.maxCost) ||
     !optionalNonNegativeInteger(limits.maxNoProgressSteps)
   ) {
     throw new InvalidAgentConfigError(
-      "iteration, tool-call, and no-progress limits must be non-negative integers; wall-time and cost limits must be finite non-negative values"
+      "iteration, tool-call, and no-progress limits must be non-negative integers"
     )
   }
   return limits
@@ -86,15 +82,9 @@ const validateAgentLimits = (input: Partial<AgentLimits> = {}): AgentLimits => {
 const copyPolicy = (policy: RunPolicy | undefined): RunPolicy => {
   const source = policy ?? {}
   return Object.freeze({
-    ...(source.finalizeInstruction === undefined
-      ? {}
-      : { finalizeInstruction: source.finalizeInstruction }),
     ...(source.fallbackResultText === undefined
       ? {}
-      : { fallbackResultText: source.fallbackResultText }),
-    ...(source.budgetDenialContent === undefined
-      ? {}
-      : { budgetDenialContent: source.budgetDenialContent })
+      : { fallbackResultText: source.fallbackResultText })
   })
 }
 
@@ -103,8 +93,6 @@ const toolChoices = new Set<unknown>(Object.values(ToolChoice))
 const limitInput = (input: AgentConfigInput): Partial<AgentLimits> => ({
   ...(input.maxIterations === undefined ? {} : { maxIterations: input.maxIterations }),
   ...(input.maxToolCalls === undefined ? {} : { maxToolCalls: input.maxToolCalls }),
-  ...(input.maxWallTimeMs === undefined ? {} : { maxWallTimeMs: input.maxWallTimeMs }),
-  ...(input.maxCost === undefined ? {} : { maxCost: input.maxCost }),
   ...(input.maxNoProgressSteps === undefined
     ? {}
     : { maxNoProgressSteps: input.maxNoProgressSteps })

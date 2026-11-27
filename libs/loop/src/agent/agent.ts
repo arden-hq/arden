@@ -1,20 +1,14 @@
-import type { ToolSearchStrategy } from "../tools/search.js"
 import { abortError, isAbortError, raceAbort } from "../abort.js"
 import { validateAgentConfig, type AgentConfig, type AgentConfigInput } from "./config.js"
-import {
-  AgentCallbackError,
-  AgentInvariantError,
-  InvalidAgentConfigError,
-  LoopError
-} from "../errors.js"
+import { AgentCallbackError, AgentInvariantError, LoopError } from "../errors.js"
 import type { ChatMessage, JsonObject, Metadata } from "../contracts/messages.js"
 import type { Toolset } from "../contracts/tools.js"
-import type { CompletionResponse, ModelProvider } from "../contracts/provider.js"
-import type { AgentHooks, AgentStreamEvent, Result, RunBudget } from "../contracts/events.js"
+import type { ModelProvider } from "../contracts/provider.js"
+import type { AgentHooks, AgentStreamEvent, Result } from "../contracts/events.js"
 import { EventQueue } from "../internal/stream.js"
-import { guardBudget, guardToolset } from "./guards.js"
+import { guardToolset } from "./guards.js"
 import { runLoop } from "./run.js"
-import type { AgentCostGetter, AgentWiring, Emit } from "./run-state.js"
+import type { AgentWiring, Emit } from "./run-state.js"
 import type { AgentOutputOptions } from "./structured-output.js"
 import { errorMessage } from "@arden-hq/std/errors"
 
@@ -27,12 +21,8 @@ export interface AgentOptions {
   readonly provider: ModelProvider
   readonly toolset: Toolset
   readonly hooks?: AgentHooks
-  readonly budget?: RunBudget
-  readonly costCalculator?: (response: CompletionResponse) => number
-  readonly costGetter?: AgentCostGetter
   readonly clock?: () => number
   readonly persistHost?: (host: Metadata) => JsonObject
-  readonly toolSearchStrategy?: ToolSearchStrategy
   readonly preloadTools?: ReadonlyArray<string>
 }
 
@@ -69,26 +59,13 @@ export const makeAgent = (input: AgentConfigInput, options: AgentOptions): Agent
     throw new TypeError("makeAgent requires provider and toolset")
   }
   const config = validateAgentConfig(input)
-  if (
-    config.maxCost !== undefined &&
-    options.costCalculator === undefined &&
-    options.costGetter === undefined
-  ) {
-    throw new InvalidAgentConfigError("maxCost requires costCalculator or costGetter")
-  }
   const wiring: AgentWiring = {
     config,
     provider: options.provider,
     toolset: guardToolset(options.toolset),
     hooks: options.hooks ?? {},
-    ...(options.budget === undefined ? {} : { budget: guardBudget(options.budget) }),
-    ...(options.costCalculator === undefined ? {} : { costCalculator: options.costCalculator }),
-    ...(options.costGetter === undefined ? {} : { costGetter: options.costGetter }),
     clock: options.clock ?? monotonicNow,
     ...(options.persistHost === undefined ? {} : { persistHost: options.persistHost }),
-    ...(options.toolSearchStrategy === undefined
-      ? {}
-      : { toolSearchStrategy: options.toolSearchStrategy }),
     ...(options.preloadTools === undefined ? {} : { preloadTools: options.preloadTools })
   }
   const assertImmutable = !isProduction(process.env.NODE_ENV)

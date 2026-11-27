@@ -6,7 +6,6 @@ import {
   type ToolPaused
 } from "../contracts/events.js"
 import { hookCall, invoke } from "./guards.js"
-import { currentCost } from "./run-cost.js"
 import { type Run } from "./run-state.js"
 
 const result = async (
@@ -26,7 +25,6 @@ const result = async (
       ? invoke("policy.fallbackResultText", () => fallback(messages, reason) || text)
       : text
   const nowMs = invoke("clock", wiring.clock)
-  const cost = await currentCost(run)
   state.resultText = finalText
   return {
     text: finalText,
@@ -36,7 +34,6 @@ const result = async (
     usage: state.usage,
     last_input_tokens:
       state.lastResponse === null ? null : usageInputTokens(state.lastResponse.usage),
-    cost,
     duration_ms: Math.max(0, Math.trunc(nowMs - state.startedAtMs)),
     tool_time_ms: state.toolTimeMs,
     paused_tools: [...pausedTools],

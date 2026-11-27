@@ -10,7 +10,7 @@ The package is plain TypeScript. It has no Effect and no schema library. Its one
 
 | Import | What it gives you |
 | --- | --- |
-| `@arden-hq/loop` | `makeAgent`, `createTool`, `createToolset`, the error classes, budgets and all contract types |
+| `@arden-hq/loop` | `makeAgent`, `createTool`, `createToolset`, the error classes and all contract types |
 | `@arden-hq/loop/providers/openai-responses` | `makeOpenAiResponsesProvider`, the OpenAI Responses provider |
 | `@arden-hq/loop/providers/chat-completions` | `makeChatCompletionsProvider`, the OpenAI-compatible Chat Completions provider (llama.cpp, OpenRouter, any compatible server) |
 | `@arden-hq/loop/provider-kit` | The streamed-request loop, retry, SSE, rejection classification, tool-history ordering and abort helpers for writing another provider |
@@ -48,7 +48,7 @@ console.log(result.text, result.stop_reason)
 - **Metadata keys the loop reads.** `approval`, `background`, `detached`, `changes_state`, `concurrency_group`, `deferred`, `ends_turn`, `hosted`. A state-changing tool takes the write side of a fair read/write lock. Calls in one `concurrency_group` run one at a time.
 - **Streaming.** `agent.stream()` yields `AgentEvent` values with a `_tag`, then one `Result` without a `_tag`. Closing the iterator cancels the run, the model request and all running tools.
 - **Structured output.** Pass `output: { schema, toJsonSchema }` to `run` or `stream`. The loop validates the last text. It makes one correction retry, then fails with `StructuredOutputError`.
-- **Budgets.** `makeAgent` config accepts `maxIterations`, `maxToolCalls`, `maxWallTimeMs`, `maxCost`, `maxNoProgressSteps` and `maxToolConcurrency` (default 6). Each limit sets a `Result.stop_reason`. `makeRunBudget` builds a token budget that runs can share.
+- **Limits.** `makeAgent` config accepts `maxIterations`, `maxToolCalls`, `maxNoProgressSteps` and `maxToolConcurrency` (default 6). Each limit sets a `Result.stop_reason`.
 - **Errors.** All errors extend `LoopError` and carry a `_tag`. An abort is a plain `AbortError`, never a `LoopError`.
 
 ## Durability
@@ -112,7 +112,7 @@ One implementation per concern, in the kit, so every adapter behaves the same:
 - `projectToolHistory` turns stored tool messages into what a wire carries: a late result becomes context, media becomes a message. Run it before `orderToolHistory`.
 - `orderToolHistory` puts each tool output right after its call, holds context back while calls are pending, and closes an interrupted call with a "not recorded" output.
 - `contextBlockText` is how a `context` block reads to a model on any wire.
-- `reportedCost` reads the spend a response's usage reports, in US dollars, in OpenRouter's shape (`cost`, plus the upstream bill for a key of the person's own). It goes on `Usage.cost`, never computed from a price table. A total is the sum of every response's cost, and undefined as soon as one response reported none (llama.cpp and Codex report none), so a reported total is the whole spend and a reported 0 stays apart from "not reported". `Result.cost` is still what a host's `costCalculator` or `costGetter` says, for `maxCost`.
+- `reportedCost` reads the spend a response's usage reports, in US dollars, in OpenRouter's shape (`cost`, plus the upstream bill for a key of the person's own). It goes on `Usage.cost`, never computed from a price table. A total is the sum of every response's cost, and undefined as soon as one response reported none (llama.cpp and Codex report none), so a reported total is the whole spend and a reported 0 stays apart from "not reported".
 - `answerToolSearch` answers a client tool search: it reads the arguments (malformed ones get a correction the model can act on), runs `ToolSearch.search`, and writes the result text and `loaded_tool_names` the history keeps. `TOOL_SEARCH_TOOL_NAME` is the search's name on every wire.
 - `loadedToolNames` (in the contracts, shared with the loop) is which deferred tools a history has loaded, read only from provider-neutral fields: `provider_tool_calls[].loaded_tool_names` and `developer` records' `loaded_tools` / `removed_tools`.
 

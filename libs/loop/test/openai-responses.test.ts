@@ -171,7 +171,6 @@ describe("OpenAI Responses provider", () => {
       cache_write_tokens: 0,
       cost: undefined
     })
-    expect(result.cost).toBe(0)
   })
 
   it("carries the spend a Responses route reports in usage, as OpenRouter's Responses API does", async () => {

@@ -6,17 +6,9 @@ import {
   type ToolSearch
 } from "../contracts/tools.js"
 
-export interface ToolSearchDocument {
+interface ToolSearchDocument {
   readonly declaration: ToolDeclaration
   readonly meta: ToolMeta
-}
-
-export interface ToolSearchStrategy {
-  readonly rank: (input: {
-    readonly query: string
-    readonly limit: number
-    readonly catalog: ReadonlyArray<ToolSearchDocument>
-  }) => ReadonlyArray<string>
 }
 
 const DEFAULT_TOOL_SEARCH_LIMIT = 8
@@ -26,9 +18,7 @@ const LISTING_BUDGET = 6_000
 export const makeToolSearch = (options: {
   readonly catalog: ReadonlyArray<ToolSearchDocument>
   readonly loaded: ReadonlySet<string>
-  readonly strategy?: ToolSearchStrategy
 }): ToolSearch => {
-  const strategy = options.strategy ?? defaultToolSearchStrategy
   const byName = new Map(options.catalog.map((document) => [document.declaration.name, document]))
   return {
     description: searchDescription(options.catalog),
@@ -43,9 +33,7 @@ export const makeToolSearch = (options: {
         Math.max(1, Math.trunc(limit ?? DEFAULT_TOOL_SEARCH_LIMIT)),
         MAX_TOOL_SEARCH_LIMIT
       )
-      const matched = [
-        ...new Set(strategy.rank({ query, limit: bounded, catalog: options.catalog }))
-      ]
+      const matched = [...new Set(rankTools(query, options.catalog))]
         .filter((name) => byName.has(name))
         .slice(0, bounded)
       const companions = matched
@@ -130,44 +118,45 @@ const BM25_B = 0.75
 const NAME_WEIGHT = 3
 const COVERAGE_QUERY_WORDS = 4
 
-export const defaultToolSearchStrategy: ToolSearchStrategy = {
-  rank: ({ query, catalog }) => {
-    const trimmed = query.trim()
-    if (trimmed.toLowerCase().startsWith(SELECT_PREFIX)) {
-      return trimmed
-        .slice(SELECT_PREFIX.length)
-        .split(",")
-        .map((name) => name.trim())
-        .filter((name) => name.length > 0)
-    }
-    const normalized = trimmed.toLowerCase()
-    const words = normalized.split(/[\s,;]+/).filter((word) => word.length > 0)
-    const requested = words.map((word) => {
-      const exact = catalog.find((document) => document.declaration.name.toLowerCase() === word)
-      if (exact !== undefined) return { word, exact: [exact.declaration.name], group: [] }
-      return {
-        word,
-        exact: [],
-        group: catalog
-          .filter((document) => document.meta.group?.toLowerCase() === word)
-          .map((document) => document.declaration.name)
-          .sort()
-      }
-    })
-    const exact = requested.flatMap((request) => request.exact)
-    const group = requested.flatMap((request) => request.group)
-    const groupNames = new Set(group)
-    const rest = requested
-      .filter((request) => request.exact.length === 0 && request.group.length === 0)
-      .map((request) => request.word)
-    const ranked = rest.length === 0 ? [] : rankBm25({ query: rest.join(" "), catalog })
-    return [
-      ...exact,
-      ...ranked.filter((name) => groupNames.has(name)),
-      ...ranked.filter((name) => !groupNames.has(name)),
-      ...group
-    ]
+const rankTools = (
+  query: string,
+  catalog: ReadonlyArray<ToolSearchDocument>
+): ReadonlyArray<string> => {
+  const trimmed = query.trim()
+  if (trimmed.toLowerCase().startsWith(SELECT_PREFIX)) {
+    return trimmed
+      .slice(SELECT_PREFIX.length)
+      .split(",")
+      .map((name) => name.trim())
+      .filter((name) => name.length > 0)
   }
+  const normalized = trimmed.toLowerCase()
+  const words = normalized.split(/[\s,;]+/).filter((word) => word.length > 0)
+  const requested = words.map((word) => {
+    const exact = catalog.find((document) => document.declaration.name.toLowerCase() === word)
+    if (exact !== undefined) return { word, exact: [exact.declaration.name], group: [] }
+    return {
+      word,
+      exact: [],
+      group: catalog
+        .filter((document) => document.meta.group?.toLowerCase() === word)
+        .map((document) => document.declaration.name)
+        .sort()
+    }
+  })
+  const exact = requested.flatMap((request) => request.exact)
+  const group = requested.flatMap((request) => request.group)
+  const groupNames = new Set(group)
+  const rest = requested
+    .filter((request) => request.exact.length === 0 && request.group.length === 0)
+    .map((request) => request.word)
+  const ranked = rest.length === 0 ? [] : rankBm25({ query: rest.join(" "), catalog })
+  return [
+    ...exact,
+    ...ranked.filter((name) => groupNames.has(name)),
+    ...ranked.filter((name) => !groupNames.has(name)),
+    ...group
+  ]
 }
 
 const rankBm25 = (input: {

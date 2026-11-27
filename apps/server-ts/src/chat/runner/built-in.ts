@@ -82,9 +82,6 @@ const stoppedEarly = (reason: StopReason, maxRunSteps: number): string => {
     case StopReason.NO_PROGRESS:
       return "Stopped after repeated failed steps, before a final reply."
     case StopReason.MAX_TOOL_CALLS:
-    case StopReason.MAX_WALL_TIME:
-    case StopReason.MAX_COST:
-    case StopReason.MAX_TOKEN_BUDGET:
     case StopReason.MAX_OUTPUT_LENGTH:
       return "Stopped at a run limit before a final reply. The work so far is in this chat."
   }
