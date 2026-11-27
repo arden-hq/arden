@@ -1,5 +1,5 @@
 const { randomBytes } = require("node:crypto");
-const { daemonEnvironment } = require("./daemon-environment.cjs");
+const { daemonEnvironment } = require("./daemon-environment.ts");
 const { errorText, fieldOf } = require("./unknown.cjs");
 const {
   EXPECTED_DAEMON_HANDSHAKE,
@@ -28,22 +28,22 @@ const LOG_LEVEL_RETAINED = new Set(["WARN", "ERROR"]);
 
 /**
  * @typedef {{
- *   run: { desired: boolean, generation: number, current: import("./server-supervisor-config.cjs").RunningDaemon | null, connection: Readonly<import("./server-supervisor-config.cjs").ServerConnection> | null, state: Readonly<import("./server-supervisor-config.cjs").ServerState> },
+ *   run: { desired: boolean, generation: number, current: import("./server-supervisor-config.ts").RunningDaemon | null, connection: Readonly<import("./server-supervisor-config.ts").ServerConnection> | null, state: Readonly<import("./server-supervisor-config.ts").ServerState> },
  *   daemon: Readonly<{ processes: Pick<typeof import("electron").utilityProcess, "fork">, modulePath: string, databasePath: string, rendererOrigin: string, version: string }>,
  *   daemonLog: ReturnType<typeof import("./daemon-log.cjs").createDaemonLog>,
- *   hooks: Pick<ReturnType<typeof import("./server-supervisor-config.cjs").resolveSupervisorOptions>, "onKeepAwake" | "onLoginPath" | "onOperationalEvent" | "onProviderChange" | "onStartupPhase">,
+ *   hooks: Pick<ReturnType<typeof import("./server-supervisor-config.ts").resolveSupervisorOptions>, "onKeepAwake" | "onLoginPath" | "onOperationalEvent" | "onProviderChange" | "onStartupPhase">,
  *   relay: (message: unknown, context: import("./daemon-request-relay.cjs").RelayContext) => boolean,
  *   googleOAuthClient: unknown,
  *   announcedOperationalKeys: Set<string>,
- *   publish: (next: import("./server-supervisor-config.cjs").ServerState) => void,
+ *   publish: (next: import("./server-supervisor-config.ts").ServerState) => void,
  *   beginRecovery: (attempt: number, reason: string) => void,
  *   endKeySessions: () => void,
- *   settleProviderWaiters: (running: import("./server-supervisor-config.cjs").RunningDaemon, change: Readonly<import("./server-supervisor-config.cjs").ProviderChange> | null) => void,
- *   postCredentialChanged: (running: import("./server-supervisor-config.cjs").RunningDaemon) => void,
+ *   settleProviderWaiters: (running: import("./server-supervisor-config.ts").RunningDaemon, change: Readonly<import("./server-supervisor-config.ts").ProviderChange> | null) => void,
+ *   postCredentialChanged: (running: import("./server-supervisor-config.ts").RunningDaemon) => void,
  * }} LaunchHost
  */
 
-/** @param {LaunchHost} host @param {number} attempt @returns {Promise<Readonly<import("./server-supervisor-config.cjs").ServerState>>} */
+/** @param {LaunchHost} host @param {number} attempt @returns {Promise<Readonly<import("./server-supervisor-config.ts").ServerState>>} */
 function launchDaemon(host, attempt) {
   const {
     run,
@@ -136,7 +136,7 @@ function launchDaemon(host, attempt) {
     const stdoutCapture = captureOutput(child.stdout, "stdout", onOutputLine);
     const stderrCapture = captureOutput(child.stderr, "stderr", onOutputLine);
 
-    /** @type {import("./server-supervisor-config.cjs").RunningDaemon} */
+    /** @type {import("./server-supervisor-config.ts").RunningDaemon} */
     const running = {
       child,
       generation: launchGeneration,

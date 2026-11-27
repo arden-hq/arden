@@ -18,14 +18,15 @@ const requiredPeersOf = (name) => {
 
 const sources = readdirSync(path.join(desktop, "electron"), { recursive: true })
   .map(String)
-  .filter((file) => /\.(cjs|mjs|js)$/.test(file))
-  .filter((file) => !/(\.test\.|\.node-check\.|node_modules)/.test(file));
+  .filter((file) => /\.(cjs|mjs|js|ts)$/.test(file))
+  .filter((file) => !/(\.d\.c?ts$|\.test\.|\.node-check\.|node_modules)/.test(file));
 
 const missing = [];
 for (const file of sources) {
   const codeWithoutCommentImports = readFileSync(path.join(desktop, "electron", file), "utf8")
     .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/^\s*\/\/.*$/gm, "");
+    .replace(/^\s*\/\/.*$/gm, "")
+    .replace(/^\s*import\s+type\b[^;]*;?/gm, "");
   for (const match of codeWithoutCommentImports.matchAll(/(?:require|import)\(\s*["']([^"']+)["']\s*\)|from\s+["']([^"']+)["']/g)) {
     const specifier = match[1] ?? match[2];
     if (specifier.startsWith(".") || specifier.startsWith("node:")) continue;

@@ -259,7 +259,7 @@ export default defineConfig({
       }
     },
     {
-      files: ["apps/desktop/electron/**/*.{cjs,js,mjs}"],
+      files: ["apps/desktop/electron/**/*.{cjs,js,mjs,ts}"],
       rules: {
         "no-restricted-properties": [
           "error",
@@ -289,7 +289,10 @@ export default defineConfig({
       )
     },
     {
-      files: ["apps/desktop/electron/main.cjs", "apps/desktop/electron/local-service.cjs"],
+      files: [
+        "apps/desktop/electron/main.{cjs,ts}",
+        "apps/desktop/electron/local-service.{cjs,ts}"
+      ],
       rules: {
         "no-restricted-globals": [
           "error",

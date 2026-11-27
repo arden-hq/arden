@@ -1,4 +1,4 @@
-const { startupFailureRecord } = require("./desktop-records.cjs");
+const { startupFailureRecord } = require("./desktop-records.ts");
 
 const STARTUP_ACTION = Object.freeze({
   retry: "retry",
@@ -47,7 +47,7 @@ function createStartupFailure({
   let loaded = false;
   let asking = false;
 
-  /** @param {unknown} error @param {import("./desktop-records.cjs").StartupPhase} phase */
+  /** @param {unknown} error @param {import("./desktop-records.ts").StartupPhase} phase */
   async function recordFailure(error, phase) {
     const record = startupFailureRecord({ error, phase, version, system: system(), home });
     console.error(`[arden] startup failed (${phase}): ${record.name}: ${record.message}`);
@@ -55,7 +55,7 @@ function createStartupFailure({
     return record;
   }
 
-  /** @param {unknown} error @param {import("./desktop-records.cjs").StartupPhase} phase */
+  /** @param {unknown} error @param {import("./desktop-records.ts").StartupPhase} phase */
   async function fail(error, phase) {
     const record = await recordFailure(error, phase);
     if (windowShown || asking) return;

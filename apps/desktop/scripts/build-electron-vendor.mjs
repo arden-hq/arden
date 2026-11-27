@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { engineRoot } from "./engine.mjs";
 
 const desktopRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -66,6 +67,19 @@ await build({
   platform: "node",
   format: "cjs",
   target: "node24",
+  legalComments: "none",
+  logLevel: "warning"
+});
+
+await build({
+  entryPoints: [path.join(engineRoot(desktopRoot), "libs", "headless", "src", "chatgpt-login.ts")],
+  outfile: path.join(desktopRoot, "electron", "vendor", "chatgpt-login.cjs"),
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  target: "node24",
+  conditions: ["arden-source"],
+  nodePaths: [path.join(desktopRoot, "node_modules")],
   legalComments: "none",
   logLevel: "warning"
 });

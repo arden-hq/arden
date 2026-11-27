@@ -1,4 +1,4 @@
-const { handOver } = require("./browser-cdp-bridge.cjs");
+const { handOver } = require("./browser-cdp-adapter.ts");
 const { BrowserToolHostError } = require("./browser-tool-errors.cjs");
 const { OPERATION_TYPE } = require("./browser-tool-operation.cjs");
 

@@ -3,7 +3,7 @@ const { BrowserToolHostError } = require("./browser-tool-errors.cjs");
 const { parsePointerOperation } = require("./browser-pointer.cjs");
 const { errorMessage, isOneOf } = require("./unknown.cjs");
 const { targetOperation } = require("./browser-target.cjs");
-const { parsePermissionOperation } = require("./browser-permissions.cjs");
+const { parsePermissionOperation } = require("./browser-permissions.ts");
 const { parseCardCheckout } = require("./browser-card-fill.cjs");
 const {
   NODE_REF,

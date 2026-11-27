@@ -1,4 +1,4 @@
-const { noteBrowserUse } = require("./browser-downloads.cjs");
+const { noteBrowserUse } = require("./browser-downloads.ts");
 const { isOneOf } = require("./unknown.cjs");
 const { cutText } = require("./vendor/std.cjs");
 const { POINTER_TYPE, POINTER_TYPES, syncMenuShortcuts } = require("./browser-tab.cjs");

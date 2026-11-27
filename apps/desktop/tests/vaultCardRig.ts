@@ -21,7 +21,7 @@ export const profile = await import("../electron/ephemeral-profile.cjs");
 export const { createSiteSecretTools } = await import("../electron/browser-secret-fill.cjs");
 export const gate = await import("../electron/browser-card-gate.cjs");
 export const toolHost = await import("../electron/browser-tool-host.cjs");
-export const bridgeModule = await import("../electron/browser-cdp-bridge.cjs");
+export const bridgeModule = await import("../electron/browser-cdp-adapter.ts");
 export const { executeCredentialVaultRequest, parseCredentialVaultRequest } = await import(
   "../electron/credential-vault-broker.cjs"
 );

@@ -1,7 +1,7 @@
 const { htmlPagePath } = require("./browser-url-policy.cjs");
 
 /**
- * @typedef {Pick<InstanceType<typeof import("./browser-manager.cjs").BrowserManager>,
+ * @typedef {Pick<import("./browser-manager.ts").BrowserManager,
  *   "navigate" | "selectTab" | "createTab" | "openLocalPage">} OpenManager
  */
 

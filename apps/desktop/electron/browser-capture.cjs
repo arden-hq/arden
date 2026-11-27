@@ -1,6 +1,6 @@
 const { formatBytes } = require("./vendor/std.cjs");
 const { isRecord } = require("./unknown.cjs");
-const { visiblePanes } = require("./browser-placements.cjs");
+const { visiblePanes } = require("./browser-placements.ts");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
@@ -9,7 +9,7 @@ const MAX_SCREENSHOT_BYTES = 8 * 1024 * 1024;
 
 /**
  * @param {{ tab: import("./browser-tab.cjs").BrowserTab,
- * adapter: Pick<InstanceType<typeof import("./agent-browser-adapter.cjs").AgentBrowserAdapter>, "execute">,
+ * adapter: Pick<InstanceType<typeof import("./browser-cdp-adapter.ts").DirectCdpAdapter>, "execute">,
  * pointer: ReturnType<typeof import("./browser-pointer.cjs").createBrowserPointer>,
  * annotated: boolean, origin: string, signal?: AbortSignal }} options
  */
@@ -51,7 +51,7 @@ async function captureBrowserScreenshot({ tab, adapter, pointer, annotated, orig
   }
 }
 /**
- * @param {ReadonlyMap<string, import("./browser-placements.cjs").ViewPlacement>} placements
+ * @param {ReadonlyMap<string, import("./browser-placements.ts").ViewPlacement>} placements
  * @param {ReadonlyMap<string, import("./browser-tab.cjs").BrowserTab>} tabs
  */
 async function captureBrowserPane(placements, tabs) {

@@ -6,6 +6,7 @@ import releaseChannel from "../apps/desktop/electron/release-channel-values.cjs"
 
 export const { ERRNO } = errno
 export const { HTTP_METHOD } = http
+export const HTTP_STATUS = Object.freeze({ notFound: 404 })
 export const { RELEASE_CHANNEL } = releaseChannel
 export const NETWORK_FAMILY = Object.freeze({ ipv4: "IPv4" })
 export const CLI_FLAG = Object.freeze({ app: "--app", ephemeral: "--ephemeral", publish: "--publish", show: "--show" })

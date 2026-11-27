@@ -35,7 +35,6 @@ const CDP_METHOD = Object.freeze({
   synthesizeScrollGesture: "Input.synthesizeScrollGesture",
   synthesizeTapGesture: "Input.synthesizeTapGesture"
 });
-const CDP_METHOD_PREFIX = Object.freeze({ target: "Target.", screencast: "Page.screencast" });
 const CDP_MOUSE_EVENT = Object.freeze({
   mouseMoved: "mouseMoved",
   mousePressed: "mousePressed",
@@ -43,12 +42,9 @@ const CDP_MOUSE_EVENT = Object.freeze({
   mouseWheel: "mouseWheel"
 });
 const CDP_MOUSE_BUTTON = Object.freeze({ none: "none", left: "left" });
-const CDP_TARGET_TYPE = Object.freeze({ page: "page", iframe: "iframe" });
 
 module.exports = {
   CDP_METHOD,
-  CDP_METHOD_PREFIX,
   CDP_MOUSE_BUTTON,
-  CDP_MOUSE_EVENT,
-  CDP_TARGET_TYPE
+  CDP_MOUSE_EVENT
 };

@@ -52,7 +52,7 @@ function failedItems(reason, detail) {
     : failedLine("Arden Couldn’t Start", TRY_AGAIN);
 }
 
-/** @typedef {Readonly<import("./server-supervisor-config.cjs").ServerState> | undefined} TrayState */
+/** @typedef {Readonly<import("./server-supervisor-config.ts").ServerState> | undefined} TrayState */
 
 /** @param {TrayState} state @returns {TrayItem[]} */
 function restartingItems(state) {
@@ -62,7 +62,7 @@ function restartingItems(state) {
     : [{ label: "Arden Is Restarting…", enabled: false }];
 }
 
-/** @type {Readonly<Record<import("./server-supervisor-config.cjs").ServerStatus, (state: TrayState) => TrayItem[]>>} */
+/** @type {Readonly<Record<import("./server-supervisor-config.ts").ServerStatus, (state: TrayState) => TrayItem[]>>} */
 const STATUS_ITEMS = {
   ready: () => [],
   starting: () => [{ label: "Arden Is Starting…", enabled: false }],

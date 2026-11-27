@@ -1,4 +1,4 @@
-const { rendererPathOf } = require("./renderer-protocol.cjs");
+const { rendererPathOf } = require("./renderer-protocol.ts");
 
 const APP_PAGES = ["index.html", "quick-capture.html", "hand-note.html", "notch.html"];
 const VISUALIZATION_FRAME = "visualization-frame.html";

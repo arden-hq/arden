@@ -2,9 +2,9 @@ const { parseScopeSnapshot } = require("./browser-scope.cjs");
 const { BrowserToolHostError } = require("./browser-tool-errors.cjs");
 const { createBrowserPointer } = require("./browser-pointer.cjs");
 const { record, string } = require("./browser-tool-fields.cjs");
-const { wakeForTool } = require("./browser-residency.cjs");
+const { wakeForTool } = require("./browser-residency.ts");
 const { targetAnswerer } = require("./browser-target.cjs");
-const { answerForAgent } = require("./browser-permissions.cjs");
+const { answerForAgent } = require("./browser-permissions.ts");
 const { createSiteSecretTools } = require("./browser-secret-fill.cjs");
 const { refuseHandedOver } = require("./browser-card-gate.cjs");
 const { createBrowserLearningCapture } = require("./browser-procedure-learning.cjs");
@@ -25,10 +25,10 @@ const TAB_BOUND_OPERATIONS = new Set([
 ]);
 
 /**
- * @typedef {Pick<InstanceType<typeof import("./browser-manager.cjs").BrowserManager>,
+ * @typedef {Pick<import("./browser-manager.ts").BrowserManager,
  *   "listTabs" | "requireTab" | "navigate" | "selectTab" | "createTab" | "openLocalPage" | "closeTab" | "acquireAgentActivity" | "reportAgentPointer" | "noteAgentUse" | "downloads" | "wake" | "applyScope" | "hasSessionTab" | "permissions">} BrowserToolManager
  */
-/** @typedef {Pick<InstanceType<typeof import("./agent-browser-adapter.cjs").AgentBrowserAdapter>, "execute" | "release" | "endSession">} BrowserToolAdapter */
+/** @typedef {Pick<InstanceType<typeof import("./browser-cdp-adapter.ts").DirectCdpAdapter>, "execute" | "release" | "endSession">} BrowserToolAdapter */
 /** @typedef {Pick<ReturnType<typeof import("./site-secrets.cjs").createSiteSecrets>, "names" | "resolve" | "values" | "list">} BrowserSiteSecrets */
 /** @typedef {Pick<ReturnType<typeof import("./vault-card-pay.cjs").createCardPayments>, "grantFor" | "resolveCard">} BrowserCardPayments */
 

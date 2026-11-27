@@ -1,6 +1,6 @@
 const { spawn } = require("node:child_process");
 const { app } = require("electron");
-const { nativeHelper } = require("./native-helpers.cjs");
+const { nativeHelper } = require("./native-helpers.ts");
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
 
 function createHaptic() {

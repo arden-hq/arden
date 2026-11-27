@@ -170,7 +170,7 @@ export const baselinedRules = [
     ignores: [
       "apps/desktop/src/api/core.ts",
       "apps/desktop/electron/api-response.cjs",
-      "apps/desktop/electron/preload.cjs",
+      "apps/desktop/electron/preload.ts",
       "tooling/json-edge.mjs",
       "apps/desktop/src/public/theme-boot.js",
       "apps/desktop/src/features/chat/lib/visualization-tip.js"

@@ -35,7 +35,7 @@ const VAULT_REQUEST = Object.freeze({ request: "request" });
  * @param {{
  *   credentialBroker: (request: { forceRefresh: boolean, signal: AbortSignal }) => Promise<unknown>,
  *   credentialVault: unknown,
- *   browserBroker: (request: import("./server-supervisor-config.cjs").BrowserBrokerRequest) => unknown,
+ *   browserBroker: (request: import("./server-supervisor-config.ts").BrowserBrokerRequest) => unknown,
  * }} brokers
  */
 function createRequestRelay({ credentialBroker, credentialVault, browserBroker }) {

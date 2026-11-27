@@ -6,8 +6,7 @@ import { parseJson } from "./json-edge.mjs"
 import { locateWithin, root, fail, sleep, readJson, writeJson, isAlive, isOurDrivenApp, appFile, pickApp, session, mainPage, connect, evaluate, locate, mouse, pressKey, waitFor, touchFile, isTouchHolder, stopTouchHolder, TOUCH_MEDIA, needDevRenderer, launchApp, waitForNewApp, PAGE_OPEN, waitForOpened, withPage, setActivePid, setWantedPid, outDir, shotName } from "./drive-session.mjs"
 
 import { DRIVE_MODE, TOGGLE, TERMINAL_STATE, TERMINAL_DOCK_LABEL, SESSION_MODEL, TERMINAL_SCENE, WAIT_GONE_WORD, UNDEFINED_ARGUMENT } from "./drive-values.mjs"
-import { CLI_FLAG, HTTP_METHOD } from "./node-values.mjs"
-import http from "../apps/desktop/electron/http-values.cjs"
+import { CLI_FLAG, HTTP_METHOD, HTTP_STATUS } from "./node-values.mjs"
 import { driveCursorFiles, driveCursorReadyFile } from "../apps/desktop/electron/drive-cursor-capture.cjs"
 
 const PREFS_KEY = "arden.desktop.prefs"
@@ -30,7 +29,7 @@ async function captureLiveCursor(drive, route, tabRef, name) {
         released = true
         break
       }
-      if (response.status !== http.HTTP_STATUS.notFound) throw new Error("The seeded cursor action could not start")
+      if (response.status !== HTTP_STATUS.notFound) throw new Error("The seeded cursor action could not start")
       await sleep(100)
     }
     if (!released) throw new Error("The seeded cursor action did not reach the hover step")

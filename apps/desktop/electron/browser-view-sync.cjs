@@ -1,4 +1,4 @@
-const { resolvePlacements, parsePlacements, visiblePanes } = require("./browser-placements.cjs");
+const { resolvePlacements, parsePlacements, visiblePanes } = require("./browser-placements.ts");
 const { CAST_MODE, createScreencast, castMode } = require("./browser-screencast.cjs");
 const { captureBrowserPane, captureBrowserStill } = require("./browser-capture.cjs");
 const { TAB_OWNER } = require("./browser-tab-values.cjs");
@@ -15,7 +15,7 @@ class BrowserViewSync {
    *   emit: () => void,
    *   wake: (tabRef: string) => Promise<void> | undefined,
    *   onPreviewFrame: (frame: import("./browser-screencast.cjs").PreviewFrame) => void,
-   *   cursorOverlay: Pick<ReturnType<typeof import("./browser-cursor-overlay.cjs").createCursorOverlay>, "show" | "hide" | "prepareForDrive"> | null,
+   *   cursorOverlay: Pick<import("./browser-cursor-overlay.ts").CursorOverlay, "show" | "hide" | "prepareForDrive"> | null,
    * }} options
    */
   constructor({ tabs, emit, wake, onPreviewFrame, cursorOverlay }) {
@@ -27,7 +27,7 @@ class BrowserViewSync {
     /** @type {string | null} */
     this._previewTab = null;
     this._presented = true;
-    /** @type {Map<string, import("./browser-placements.cjs").ViewPlacement>} */
+    /** @type {Map<string, import("./browser-placements.ts").ViewPlacement>} */
     this._placements = new Map();
     /** @type {Map<string, { result: Promise<Still | null>, signal: AbortSignal }>} */
     this._stillsTaking = new Map();

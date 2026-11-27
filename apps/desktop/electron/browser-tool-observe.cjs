@@ -1,6 +1,6 @@
 const { BrowserToolHostError, hostError } = require("./browser-tool-errors.cjs");
 const { captureBrowserScreenshot } = require("./browser-capture.cjs");
-const { waitForDownload } = require("./browser-downloads.cjs");
+const { waitForDownload } = require("./browser-downloads.ts");
 const {
   agentData,
   boundPageData,
