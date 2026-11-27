@@ -1,11 +1,11 @@
-import { diffWordsWithSpace } from "diff";
+import { diffWordsWithSpace, parsePatch } from "diff";
 import { useMemo, useState } from "react";
 import { readPageEditPatch } from "@/api/memoryPageEdits";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { InlineError } from "@/components/ui/InlineError";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { sharedWordCount, wordCount } from "@/components/ui/wordDiffMarks";
+import { sharedWordCount, wordCount } from "@/components/ui/diffReviewTypes";
 import {
   pageEditRestore,
   pageEditStat,
@@ -17,7 +17,6 @@ import { userErrorText } from "@/lib/format/userErrorText";
 import { useExitDeadline } from "@/lib/motion/presence";
 import { MOTION } from "@/lib/motion/tokens";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
-import { parsePatch } from "diff";
 
 type DiffKind = "add" | "del" | "ctx" | "hunk";
 interface DiffLine {

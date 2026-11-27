@@ -224,3 +224,36 @@ export function buildDiffLineGroups(before: string, after: string): DiffLineGrou
   );
   return groups;
 }
+
+export function wordCount(text: string): number {
+  return text.split(/\s+/).filter(Boolean).length;
+}
+
+export function changedRun(
+  line: string,
+  otherLine: string
+): { head: string; changed: string; tail: string } {
+  const words = line.split(/(\s+)/);
+  const other = otherLine.split(/(\s+)/);
+  let prefix = 0;
+  while (prefix < words.length && prefix < other.length && words[prefix] === other[prefix])
+    prefix += 1;
+  let suffix = 0;
+  while (
+    suffix < words.length - prefix &&
+    suffix < other.length - prefix &&
+    words[words.length - suffix - 1] === other[other.length - suffix - 1]
+  )
+    suffix += 1;
+  const end = words.length - suffix;
+  return {
+    head: words.slice(0, prefix).join(""),
+    changed: words.slice(prefix, end).join(""),
+    tail: words.slice(end).join("")
+  };
+}
+
+export function sharedWordCount(line: string, otherLine: string): number {
+  const run = changedRun(line, otherLine);
+  return wordCount(run.head) + wordCount(run.tail);
+}
