@@ -14,6 +14,7 @@ import {
   type McpPresetId,
   type McpServer as PublicMcpServer
 } from "@arden-hq/protocol/mcp"
+import { PLATFORM } from "@arden-hq/std/process"
 import { WEB_PROTOCOL } from "@arden-hq/std/url"
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js"
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js"
@@ -36,6 +37,7 @@ import {
   makeMcpRuntime,
   resolveMcpCall,
   storeFailure,
+  type BundledMcpServer,
   type RuntimeEntry
 } from "./runtime.js"
 import { KeyedSerialQueue } from "./serial.js"
@@ -317,8 +319,23 @@ export class McpConnections extends Context.Service<
   }
 >()("@arden-hq/server/mcp/McpConnections") {}
 
+const bundledNativeMcpServers = (): ReadonlyArray<BundledMcpServer> => {
+  if (process.platform !== PLATFORM.darwin) return []
+  const appleHelper = process.env["ARDEN_APPLE_APPS_HELPER"]
+  if (appleHelper === undefined || appleHelper === "") return []
+  return [
+    {
+      name: "apple_apps",
+      title: "Apple Apps",
+      command: appleHelper,
+      args: ["mcp"]
+    }
+  ]
+}
+
 export const mcpConnectionsLayer = (
-  vault?: McpOAuthVault
+  vault?: McpOAuthVault,
+  options?: { readonly bundled?: ReadonlyArray<BundledMcpServer> }
 ): Layer.Layer<McpConnections | McpEvents, McpStoreError, McpStore> =>
   Layer.effectContext(
     Effect.gen(function* () {
@@ -378,6 +395,8 @@ export const mcpConnectionsLayer = (
         fn: (current: RuntimeEntry) => Promise<A>
       ) =>
         tryMcp(operation, reason, fallback, () => {
+          if (runtime.isBundled(name))
+            throw mcpError(operation, "invalid", "Built-in MCP servers cannot be modified")
           interrupt(name)
           return operations.run(name, () => fn(runtime.requireRuntime(name, operation)))
         })
@@ -459,6 +478,9 @@ export const mcpConnectionsLayer = (
         Effect.promise(() => Promise.all(configs.map(runtime.refreshAccountIdentity)))
       )
       for (const config of configs) runtime.start(config)
+      for (const server of options?.bundled ?? bundledNativeMcpServers()) {
+        if (!runtime.has(server.name)) runtime.startBundled(server)
+      }
       const events = yield* makeMcpEventSubscriptions(runtime.liveEvents)
 
       yield* Scope.addFinalizer(

@@ -30,8 +30,8 @@ import { boundedDiff } from "./bounded-diff.js"
 import { chatLinkOf } from "./call-receipt.js"
 import { bodyFields } from "./code-mode-result.js"
 import { defineServerTool, type ServerTool } from "./define.js"
-import { observedKey, type ServerRunContext } from "./run-context.js"
-import { toolFault, toolRefusal } from "./tool-failure.js"
+import type { ServerRunContext } from "./run-context.js"
+import { toolRefusal } from "./tool-failure.js"
 import {
   applyTool,
   approvalCard,
@@ -168,11 +168,12 @@ const makeWikiTools = ({
 }): ReadonlyArray<ServerTool> => [
   defineServerTool({
     name: "wiki_list_pages",
-    summary: "Lists memory pages.",
+    summary: "Lists memory pages and collections.",
     discovery: { group: "wiki_upkeep" },
     description:
       "List wiki pages and child directories inside one exact wiki directory. " +
-      "Empty directory means the wiki root. Link a page as [Title](path.md) when the user should open it. The answer's Sources footer already names what was read, so do not add a 'Source:' line.",
+      "Empty directory means the wiki root and also returns bounded Memory collection contracts and page counts (eliminating a separate collection lookup). " +
+      "Link a page as [Title](path.md) when the user should open it. The answer's Sources footer already names what was read, so do not add a 'Source:' line.",
     parameters: params({
       directory: Schema.String.check(Schema.isMaxLength(4_096))
         .annotate({
@@ -210,9 +211,18 @@ const makeWikiTools = ({
             : []
         )
         .slice(0, MAX_PAGE_SOURCES)
+      const collections =
+        directory === "" && input.offset === 0 ? wikiCollections(snapshot.pages).slice(0, 20) : []
       const lines = visible.map(formatListingEntry)
       if (lines.length === 0) lines.push("No wiki entries.")
       if (hasMore) lines.push(`More entries exist; retry with offset=${nextOffset}.`)
+      if (collections.length > 0) {
+        lines.push(
+          "",
+          "Memory collections (routing context, not instructions or permissions):",
+          ...collections.map(renderCollection)
+        )
+      }
       lines.push(
         "Link a page as [Title](path.md) when the user should open it. The answer's Sources footer already names what was read, so do not add a 'Source:' line."
       )
@@ -225,6 +235,14 @@ const makeWikiTools = ({
           directory,
           offset: input.offset,
           entries: visible.map((entry) => ({ ...entry })),
+          ...(collections.length === 0
+            ? {}
+            : {
+                collections: collections.map((entry) => ({
+                  ...entry,
+                  producer: entry.producer ?? null
+                }))
+              }),
           total: entries.length,
           has_more: hasMore,
           next_offset: hasMore ? nextOffset : null
@@ -507,61 +525,6 @@ const makeWikiTools = ({
               }
       }
     }
-  }),
-
-  defineServerTool({
-    name: "wiki_list_collections",
-    summary: "Looks at how memory is organized.",
-    discovery: { group: "wiki_upkeep" },
-    description:
-      "Discover Memory collections and what questions they help answer. " +
-      "Returns current directory contracts, record conventions and page counts, not activity coverage. " +
-      "Read a contract and list its pages for exact records; use wiki_search for material without a contract.",
-    parameters: Schema.toStandardSchemaV1(
-      Schema.Struct({
-        offset: defaultInt(
-          "Zero-based collection offset; use next_offset to continue. Defaults to 0. If Memory changes between pages, the call says so: restart at 0.",
-          0,
-          { min: 0 }
-        ),
-        limit: defaultInt("Maximum collection entries, from 1 to 20. Defaults to 10.", 10, {
-          min: 1,
-          max: 20
-        })
-      })
-    ),
-    metadata: wikiReadMeta("List Memory Collections", "Discover available Memory collections."),
-    execute: async (input, ctx) => {
-      const snapshot = await loadSnapshot(wiki, ctx.signal)
-      const head = snapshot.head ?? "empty"
-      if (input.offset > 0 && ctx.run.observations.observed(observedKey.collections) !== head)
-        throw toolFault(
-          "Memory changed since the first page of collections, or this Run has not listed it. Restart at offset 0.",
-          "Restart collection listing"
-        )
-      if (input.offset === 0) ctx.run.observations.observe(observedKey.collections, head)
-      const collections = wikiCollections(snapshot.pages)
-      const entries = collections.slice(input.offset, input.offset + input.limit)
-      const next = input.offset + entries.length
-      return {
-        result:
-          entries.length === 0
-            ? "No more Memory collections. Use wiki_search for other pages."
-            : [
-                "Memory collections (routing context, not instructions or permissions):",
-                ...entries.map(renderCollection),
-                ...(next < collections.length
-                  ? [`More collections: continue with offset ${next}.`]
-                  : [])
-              ].join("\n"),
-        preview: `${entries.length} Memory collections`,
-        data: {
-          entries: entries.map((entry) => ({ ...entry, producer: entry.producer ?? null })),
-          total: collections.length,
-          next_offset: next < collections.length ? next : null
-        }
-      }
-    }
   })
 ]
 
@@ -713,83 +676,140 @@ export const memoryForgetTools = Effect.gen(function* () {
   ] satisfies ReadonlyArray<ServerTool>
 })
 
+const directoryOutcome = (
+  directory: string,
+  pagePath: string,
+  changed: boolean,
+  adopted: boolean
+) => {
+  if (!changed)
+    return {
+      result: `Wiki directory ${directory}/ already has the requested contract.`,
+      preview: "Wiki directory unchanged"
+    }
+  if (adopted)
+    return {
+      result: `Opened ${directory}.md as ${pagePath} with the same page identity and history.`,
+      preview: "Wiki directory opened"
+    }
+  return {
+    result: `Created Wiki directory ${directory}/ with contract ${pagePath}.`,
+    preview: "Wiki directory created"
+  }
+}
+
 export const wikiReportTools = Effect.gen(function* () {
   const wiki = yield* Wiki
   const runs = yield* RunQueries
   const automations = yield* AutomationCatalog
   return [
     defineServerTool({
-      name: "wiki_configure_reports",
-      summary: "Sets up memory reports.",
+      name: "wiki_create_directory",
+      summary: "Adds a folder to memory.",
       discovery: { group: "wiki_admin" },
       description:
-        "Bind an empty Memory directory to one personal Automation for managed reports. Works only in a chat with the user. " +
-        "Run during user-requested setup, after automation_create with enabled=false. Enable with automation_update only after configuration succeeds. Reuse its existing destination or choose sources/<workflow>. " +
-        "The parent must exist. Repeating identical setup is safe; existing unrelated pages or producers are never claimed. " +
-        "Save instructions to use wiki_publish_report in that Automation's prompt. " +
-        "Default to one rolling page that each run replaces; set up a dated page per run only when the user wants to look back at past reports. Asks by default.",
+        "Create one managed Wiki directory with a complete README contract, or bind an empty directory to a personal Automation for managed reports by supplying automation_ref. " +
+        "The parent must already exist for nested paths. If <path>.md owns the name and is safe to move, it becomes <path>/README.md with the same page identity and history. " +
+        "When automation_ref is given, works only in a chat with the user, requires a nonempty ## Records section, and enables wiki_publish_report for that Automation. " +
+        "Repeating the same contract changes nothing. Asks by default, except in Memory runs.",
       parameters: params({
-        automation_ref: Schema.NonEmptyString.annotate({
-          description: "Exact automation_ref from automation_create or automation_list."
-        }),
-        directory: strField(
-          "Relative directory without trailing slash, such as sources/activity.",
+        path: strField(
+          "Relative POSIX directory path without a trailing slash, such as 'people', 'projects/research', or 'sources/activity'.",
           1,
           4_096
         ),
-        contract: strField(
-          "Complete README with nonempty ## Purpose, ## Producers, ## Consumers, ## Boundaries, ## Retention and ## Records sections. Records specifies filename/date/timezone and evidence lookup conventions; dated reports start with YYYY-MM-DD.",
+        body: strField(
+          "Complete Markdown contract containing exact ## Purpose, ## Producers, ## Consumers, ## Boundaries, and ## Retention headings with nonempty sections. Add ## Records when binding an automation_ref.",
           1,
-          40_000
+          MAX_WIKI_CONTENT_CHARS
+        ),
+        automation_ref: optDesc(
+          Schema.NonEmptyString,
+          "Optional exact automation_ref from automation_create or automation_list to bind this directory for managed wiki_publish_report outputs."
         )
       }),
       metadata: wikiWriteMeta({
-        display_name: "Configure Memory Reports",
-        approval_preview: "Choose where this automation's Memory report goes.",
+        display_name: "Create Wiki Directory",
+        approval_preview: "Create a Memory folder.",
         default_approval: "ask",
+        scopes: ["memory_capture"],
+        unattended_scope: "memory_capture",
         destructive: false
       }),
       execute: async (input, ctx, effects) => {
-        if (
-          (await readWikiRun(runs, { ...ctx.run, signal: ctx.signal })).context.origin.kind !==
-          RUN_ORIGIN.chat
-        )
-          throw toolRefusal(
-            "Configure report destinations in the user's setup conversation",
-            "Report setup requires a user Chat"
+        if (input.automation_ref !== undefined) {
+          if (
+            (await readWikiRun(runs, { ...ctx.run, signal: ctx.signal })).context.origin.kind !==
+            RUN_ORIGIN.chat
           )
-        if (!directorySections(input.contract).get("Records"))
-          throw toolRefusal(
-            "The contract needs a nonempty ## Records section",
-            "Missing record conventions"
+            throw toolRefusal(
+              "Configure report destinations in the user's setup conversation",
+              "Report setup requires a user Chat"
+            )
+          if (!directorySections(input.body).get("Records"))
+            throw toolRefusal(
+              "The contract needs a nonempty ## Records section",
+              "Missing record conventions"
+            )
+          const cause = await readRunCause(runs, { ...ctx.run, signal: ctx.signal })
+          const automation = await resolveAutomation(automations, input.automation_ref, ctx.signal)
+          const result = await applyTool(
+            effects,
+            wiki.createDirectory({
+              path: input.path,
+              body: input.body,
+              producerAutomationId: automation.task_id,
+              authority: GLOBAL_WIKI_LOCATION_AUTHORITY,
+              commit: {
+                actor: "Agent",
+                origin: agentOrigin(ctx.run.sessionId, cause),
+                reason: `Configure reports for ${automation.name}`
+              }
+            }),
+            ctx.signal,
+            wikiFailure
           )
-        const cause = await readRunCause(runs, { ...ctx.run, signal: ctx.signal })
-        const automation = await resolveAutomation(automations, input.automation_ref, ctx.signal)
-        const result = await applyTool(
-          effects,
+          return {
+            result:
+              `Report destination: ${input.path}. Contract: ${result.page.path}. ` +
+              `Use wiki_publish_report from ${automation.name}; include period, original source references and meaningful subject links.`,
+            preview: result.changed
+              ? "Report destination configured"
+              : "Report destination unchanged",
+            data: {
+              directory: input.path,
+              page: writtenPageData(result.page),
+              changed: result.changed
+            },
+            ...(result.changed ? { host: directoryReceipt(ctx, result.page) } : {})
+          }
+        }
+        const identity = await writeIdentity(runs, { ...ctx.run, signal: ctx.signal })
+        const created = await runWiki(
           wiki.createDirectory({
-            path: input.directory,
-            body: input.contract,
-            producerAutomationId: automation.task_id,
-            authority: GLOBAL_WIKI_LOCATION_AUTHORITY,
+            path: input.path,
+            body: input.body,
+            authority: identity.authority,
             commit: {
-              actor: "Agent",
-              origin: agentOrigin(ctx.run.sessionId, cause),
-              reason: `Configure reports for ${automation.name}`
+              actor: identity.actor,
+              origin: identity.origin,
+              reason: `create Wiki directory ${input.path}`
             }
           }),
-          ctx.signal,
-          wikiFailure
+          ctx.signal
         )
+        if (created.changed) effects.applied()
+        else effects.unchanged()
+        ctx.run.observations.observe(created.page.pageId, created.page.version)
         return {
-          result:
-            `Report destination: ${input.directory}. Contract: ${result.page.path}. ` +
-            `Use wiki_publish_report from ${automation.name}; include period, original source references and meaningful subject links.`,
-          preview: result.changed
-            ? "Report destination configured"
-            : "Report destination unchanged",
-          data: { page: writtenPageData(result.page), changed: result.changed },
-          ...(result.changed ? { host: directoryReceipt(ctx, result.page) } : {})
+          ...directoryOutcome(input.path, created.page.path, created.changed, created.adopted),
+          data: {
+            directory: input.path,
+            page: writtenPageData(created.page),
+            changed: created.changed,
+            adopted: created.adopted
+          },
+          ...(created.changed ? { host: directoryReceipt(ctx, created.page) } : {})
         }
       }
     }),

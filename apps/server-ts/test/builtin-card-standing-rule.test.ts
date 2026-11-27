@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createToolset, PauseRequested } from "@arden-hq/loop"
 import { Effect, Layer, Schema } from "effect"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { describe, expect, it } from "vitest"
 
 import { readRunRules } from "../src/execution/rules.js"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
@@ -17,26 +17,69 @@ import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
 import { recoveredSqlitePersistenceLayer } from "../src/runtime/persistence-layer.js"
 import { makeApprovalGate } from "../src/tools/approval-gate.js"
 import { defineServerTool, type ServerTool } from "../src/tools/define.js"
-import { makeMacAppsTools } from "../src/tools/mac-apps.js"
-import { makeFakeMacHelper, type FakeMacHelper } from "./fixtures/fake-mac-helper.js"
 import { gatePolicy, present, runAuthority, serverRunContext } from "./kit.js"
 
-const REMINDER = { id: "REM-1", title: "Renew passport", list: "Errands", completed: false }
-const LISTS = [{ id: "LIST-1", title: "Errands", writable: true, default: true }]
+const ReminderCreateArgs = Schema.Struct({ title: Schema.String })
+const ReminderDeleteArgs = Schema.Struct({ reminder_ref: Schema.String })
 
-let fake: FakeMacHelper
-
-beforeAll(async () => {
-  fake = await makeFakeMacHelper()
-  await fake.answer({
-    "reminders lists": { prints: LISTS },
-    "reminders get": { prints: REMINDER },
-    "reminders create": { prints: REMINDER },
-    "reminders delete": { prints: { deleted: "REM-1", title: "Renew passport" } }
+const makeStandingRuleTools = (): ReadonlyArray<ServerTool> => [
+  defineServerTool({
+    name: "mac_reminders_create",
+    description: "Add a reminder",
+    parameters: Schema.toStandardSchemaV1(ReminderCreateArgs),
+    metadata: {
+      display_name: "Add Reminder",
+      kind: "tool",
+      action: "write",
+      source: "_mac_apps",
+      effect: "external",
+      changes_state: true,
+      target: "reported",
+      concurrency_group: null,
+      destructive: false,
+      default_approval: "ask"
+    },
+    approvalPrompt: (input) => ({
+      preview: `Add ${input.title}`,
+      presentation: {
+        title: "Add this reminder?",
+        fields: [{ label: "Title", value: input.title }]
+      }
+    }),
+    execute: async (input, _ctx, effects) => {
+      effects.applied()
+      return `Added the reminder: ${input.title}`
+    }
+  }),
+  defineServerTool({
+    name: "mac_reminders_delete",
+    description: "Delete a reminder",
+    parameters: Schema.toStandardSchemaV1(ReminderDeleteArgs),
+    metadata: {
+      display_name: "Delete Reminder",
+      kind: "tool",
+      action: "write",
+      source: "_mac_apps",
+      effect: "external",
+      changes_state: true,
+      target: "reported",
+      concurrency_group: null,
+      destructive: true,
+      default_approval: "ask"
+    },
+    approvalPrompt: (input) => ({
+      preview: `Delete ${input.reminder_ref}`,
+      presentation: {
+        title: "Delete this reminder?",
+        fields: [{ label: "Reminder ref", value: input.reminder_ref }]
+      }
+    }),
+    execute: async (input, _ctx, effects) => {
+      effects.applied()
+      return `Deleted ${input.reminder_ref}`
+    }
   })
-})
-
-afterAll(() => fake.remove())
+]
 
 const Args = Schema.Struct({ outside: Schema.optionalKey(Schema.Boolean) })
 const card = { preview: "Change it", presentation: { title: "Change it?", fields: [] } }
@@ -147,7 +190,7 @@ describe("Always allow on a built-in tool's card", () => {
             approval: { follows: { kind: "chat", session_id: sessionId } }
           })
           const policy = gatePolicy("ask")
-          const toolset = createToolset(makeMacAppsTools({ path: fake.path, platform: "darwin" }), {
+          const toolset = createToolset(makeStandingRuleTools(), {
             toJsonSchema: () => ({ type: "object" }),
             approvalGate: makeApprovalGate({
               review: async () => ({ verdict: "ask", why: { kind: "failed" } }),

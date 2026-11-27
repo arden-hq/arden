@@ -35,8 +35,7 @@ export const observedKey = {
     resource === undefined ? `skill:${name}` : `skill:${name}/${resource}`,
   inferenceReview: (spaceId: string | undefined): string =>
     spaceId === undefined ? "inference-review" : `inference-review:${spaceId}`,
-  chatAction: (runId: string, toolCallId: string): string => `chat-action:${runId}:${toolCallId}`,
-  collections: "wiki-collections"
+  chatAction: (runId: string, toolCallId: string): string => `chat-action:${runId}:${toolCallId}`
 } as const
 
 const MAX_OBSERVATIONS = 256

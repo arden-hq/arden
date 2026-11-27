@@ -1,6 +1,5 @@
 import {
   COMPUTER_APP,
-  COMPUTER_STEP,
   type ComputerApp,
   type ComputerFrame,
   type ComputerStep,
@@ -140,21 +139,3 @@ export const actStep = (
   window: windowOf(window),
   frames: []
 })
-
-export function scriptStep(steps: readonly ComputerStep[]): ComputerStep | undefined {
-  const acts = steps.filter((step) => step.kind === COMPUTER_STEP.act)
-  const frames: ComputerFrame[] = []
-  let change: string | undefined
-  for (const step of steps) {
-    if (step.kind === COMPUTER_STEP.act) change = step.title
-    for (const frame of step.frames) {
-      frames.push(change === undefined ? frame : { ...frame, caption: change })
-      change = undefined
-    }
-  }
-  if (acts.length === 1 && acts[0] !== undefined) return { ...acts[0], frames }
-  const last = (acts.length > 0 ? acts : steps).at(-1)
-  if (last === undefined) return undefined
-  if (acts.length === 0) return { ...last, frames }
-  return { ...last, title: `Used ${appNameOf(last.app) ?? "an app"}`, frames }
-}

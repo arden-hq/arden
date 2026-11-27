@@ -20,22 +20,14 @@ export interface ChatPreload {
 export const SPECIAL_CHAT_PRELOAD: Readonly<Record<SpecialChat["kind"], ChatPreload>> = {
   capture: { tools: ["forward_message", "session_list", "session_move"], groups: [] },
   onboarding: {
-    tools: [
-      "ask_user",
-      "skill",
-      "wiki_read_page",
-      "wiki_create_page",
-      "wiki_edit_page",
-      "directives_get",
-      "directives_set"
-    ],
+    tools: ["wiki_create_page", "wiki_edit_page", "directives_get", "directives_set"],
     groups: ["onboarding"]
   }
 }
 
 export const SPACE_CHAT_PRELOAD: ChatPreload = {
-  tools: [],
-  groups: ["space", "tasks", "task_inference"]
+  tools: ["space_board_read", "task_get", "task_start", "task_update", "task_finish"],
+  groups: []
 }
 
 const groupOf = (tool: ServerTool): string | undefined => {
@@ -79,13 +71,6 @@ const gmailThreadBatchSources = inputs(
   ["account_ref", "google_accounts_list"],
   ["thread_refs", "email_thread_search", "email_search", "email_thread_read"]
 )
-const macCalRef = [
-  "event_ref",
-  "mac_calendar_search",
-  "mac_calendar_create_event",
-  "mac_calendar_edit_event"
-] as const
-const macRemRef = ["reminder_ref", "mac_reminders_search", "mac_reminders_create"] as const
 const wikiPathSources = inputs(["path", "wiki_search"])
 const driveFileSources = inputs(["file_ref", "drive_search"])
 const driveDocSources = inputs(["document_ref", "drive_search"])
@@ -110,7 +95,7 @@ const INPUT_SOURCES: Readonly<Record<string, ReadonlyArray<ToolInputSource>>> = 
   automation_update: autoRefSources,
   automation_delete: autoRefSources,
   automation_run: autoRefSources,
-  wiki_configure_reports: inputs(["automation_ref", "automation_create", "automation_list"]),
+  wiki_create_directory: inputs(["automation_ref", "automation_create", "automation_list"]),
   browser_snapshot: browserTabSources,
   browser_screenshot: browserTabSources,
   browser_wait: browserTabSources,
@@ -192,17 +177,6 @@ const INPUT_SOURCES: Readonly<Record<string, ReadonlyArray<ToolInputSource>>> = 
     ["account_ref", "google_accounts_list"],
     ["attachments", "drive_search", "drive_upload"]
   ),
-  mac_calendar_search: inputs(["calendar_ids", "mac_calendar_list_calendars"]),
-  mac_calendar_read_event: inputs(macCalRef),
-  mac_calendar_create_event: inputs(["calendar_id", "mac_calendar_list_calendars"]),
-  mac_calendar_edit_event: inputs(macCalRef, ["calendar_id", "mac_calendar_list_calendars"]),
-  mac_calendar_delete_event: inputs(macCalRef),
-  mac_reminders_search: inputs(["list_ids", "mac_reminders_list_lists"]),
-  mac_reminders_create: inputs(["list_id", "mac_reminders_list_lists"]),
-  mac_reminders_edit: inputs(macRemRef, ["list_id", "mac_reminders_list_lists"]),
-  mac_reminders_complete: inputs(macRemRef),
-  mac_reminders_delete: inputs(macRemRef),
-  mac_contacts_read: inputs(["contact_ref", "mac_contacts_search"]),
   drive_upload: inputs(["file", "chat_files_list"], ["account_ref", "google_accounts_list"]),
   drive_download: driveFileSources,
   drive_export: driveFileSources,
@@ -237,6 +211,7 @@ export const catalogNameProblems = (tools: ReadonlyArray<ServerTool>): ReadonlyA
       ...preload.tools.flatMap(unknown(`SPECIAL_CHAT_PRELOAD.${kind}`)),
       ...preload.groups.flatMap(unknownGroup(`SPECIAL_CHAT_PRELOAD.${kind}`))
     ]),
+    ...SPACE_CHAT_PRELOAD.tools.flatMap(unknown("SPACE_CHAT_PRELOAD")),
     ...SPACE_CHAT_PRELOAD.groups.flatMap(unknownGroup("SPACE_CHAT_PRELOAD")),
     ...Object.entries(INPUT_SOURCES).flatMap(([name, sources]) => [
       ...unknown("INPUT_SOURCES")(name),

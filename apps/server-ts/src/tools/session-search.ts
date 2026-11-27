@@ -91,7 +91,7 @@ const makeSessionSearchTool = ({
   defineServerTool({
     name: "session_search_transcripts",
     summary: "Searches your past chats.",
-    discovery: "always_loaded",
+    discovery: { group: "sessions" },
     description:
       "Full-text search across unarchived chat transcripts, one result per chat: its best-matching message and how many of its messages match, chats ranked by relevance. With session_ref it lists that chat's matching messages instead, archived or not. Old and manually created chats are included. Transcript hits are dated historical evidence, not current mutable state. Inside a Space, hits stay within that Space unless scope is all_spaces, which only the user's own chat and a Space review may use; each hit then names its Space. Optionally restrict by session_ref or recent days. Each hit includes session_ref and sequence. Use session_read with around_seq=<sequence> to inspect a hit. Read-only.",
     parameters: Schema.toStandardSchemaV1(ParametersSchema),

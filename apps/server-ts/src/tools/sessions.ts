@@ -421,7 +421,7 @@ const makeSessionTools = (services: SessionToolServices): ReadonlyArray<ServerTo
   defineServerTool({
     name: "session_read",
     summary: "Reads a chat.",
-    discovery: "always_loaded",
+    discovery: { group: "sessions" },
     description:
       "Read a bounded page of one chat by exact session_ref, on any Space or none, archived or not. Transcript messages are dated evidence. Inspect the owning current record before stating mutable status. Use one sequence cursor to page or center on a transcript-search hit. Use view actions for recorded tool calls with arguments and results, newest first; page with next_args and use action_turn_id for one recorded turn. An applied action does not by itself prove the requested outcome is complete.",
     parameters: Schema.toStandardSchemaV1(ReadParametersSchema),
