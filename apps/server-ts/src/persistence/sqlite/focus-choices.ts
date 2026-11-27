@@ -27,7 +27,7 @@ import { SessionStoreError } from "../sessions/store.js"
 import type { StoredThread } from "../sessions/thread.js"
 import { isWrittenByPerson } from "../transcript/model.js"
 import { userContent } from "../transcript/user-content.js"
-import type { FocusQuestionTargetInput, WorkStoreError } from "../work/store.js"
+import { WorkStoreError, type FocusQuestionTargetInput } from "../work/store.js"
 import { userChatSql } from "./chat-ownership.js"
 import { writeError } from "./session-rows.js"
 import { nextId, type Writer } from "./deps.js"
@@ -66,7 +66,11 @@ const failure = (reason: FocusChoiceStoreError["reason"], message: string, cause
 const mapStoreError = (message: string) => (cause: unknown) =>
   cause instanceof FocusChoiceStoreError ? cause : failure("storage", message, cause)
 
-const mapWorkStorage = (message: string) => (cause: unknown) => workError("storage", message, cause)
+const mapWorkStorage = (message: string) => (cause: unknown) => {
+  if (cause instanceof WorkStoreError) return cause
+  if (cause instanceof FocusChoiceStoreError) return workError(cause.reason, cause.message, cause)
+  return workError("storage", message, cause)
+}
 
 const eligibleTargetSql = (sql: SqlClient.SqlClient) => sql`
   archived_at IS NULL AND session_type = 'chat'
@@ -223,9 +227,7 @@ const applyThreadEventInTransaction = Effect.fn("FocusChoice.applyThreadEvent")(
     FROM run_questions AS question JOIN chat_runs AS run ON run.run_id = question.run_id
     WHERE question.question_id = ${loaded.question_id}`)[0]
   if (asked === undefined) return yield* failure("storage", "The thread's question is missing")
-  const context = yield* decodeJson(RunContextSchema, asked.context).pipe(
-    Effect.mapError(mapStoreError("Focus choice Run context is corrupt"))
-  )
+  const context = yield* decodeJson(RunContextSchema, asked.context)
 
   const targetSessionId =
     step.location === THREAD_LOCATION.target && choice.target_session_id === null
@@ -257,14 +259,11 @@ const applyThreadEventInTransaction = Effect.fn("FocusChoice.applyThreadEvent")(
   })
   yield* sql`UPDATE run_questions SET focus_choice_json = ${JSON.stringify(nextChoice)}
     WHERE question_id = ${loaded.question_id}`
-  yield* announceFocusChoice(sessionEvents, loaded.question_id, nextChoice).pipe(
-    Effect.mapError(mapStoreError("Could not announce the Focus choice"))
-  )
+  yield* announceFocusChoice(sessionEvents, loaded.question_id, nextChoice)
   yield* notifyDeliveryAfterCommit(DELIVERY_OUTBOX.revokedRuns)
   yield* sql`UPDATE automation_deliveries SET status = 'discarded'
     WHERE status = 'pending' AND json_extract(payload, '$.kind') = 'thread'
       AND json_extract(payload, '$.questionId') = ${loaded.question_id}`
-  const deliveryError = (cause: WorkStoreError) => failure("storage", cause.message, cause)
   if (step.effects.forwardToTarget && targetSessionId !== null) {
     const message = yield* triggeringMessage(sql, loaded)
     if (message === undefined)
@@ -282,7 +281,7 @@ const applyThreadEventInTransaction = Effect.fn("FocusChoice.applyThreadEvent")(
         sourceSessionId: choice.source_session_id,
         messageId: message.messageId
       })
-    }).pipe(Effect.mapError(deliveryError))
+    })
   }
   if (step.effects.answerSource) {
     yield* enqueueRunDelivery({
@@ -294,7 +293,7 @@ const applyThreadEventInTransaction = Effect.fn("FocusChoice.applyThreadEvent")(
         context,
         runId: asked.run_id
       })
-    }).pipe(Effect.mapError(deliveryError))
+    })
   }
   yield* appendQuestionChange({ sql, sessionEvents, questionId: loaded.question_id })
   return step
@@ -306,10 +305,9 @@ export const settleTypedHereInTransaction = Effect.fn("FocusChoice.settleTypedHe
       readonly input: { readonly sessionId: string; readonly clientId: string }
     }
   ) {
-    const { sql } = options
     const waiting = yield* selectChoiceRows(
-      sql,
-      sql`json_extract(q.focus_choice_json, '$.source_session_id') = ${options.input.sessionId}
+      options.sql,
+      options.sql`json_extract(q.focus_choice_json, '$.source_session_id') = ${options.input.sessionId}
         AND json_extract(q.focus_choice_json, '$.status') = 'offered'`
     )
     for (const row of waiting)
@@ -347,45 +345,36 @@ export const recordFocusChoiceInTransaction = Effect.fn("FocusChoice.recordInTra
       LEFT JOIN sessions AS owner ON owner.session_id = ${destination}
       JOIN spaces AS space ON space.space_id = owner.space_id
       WHERE run.run_id = ${options.runId} AND ${runMayActSql(sql, "run")}
-        AND ${activeSourceSql(sql, "owner")}`.pipe(
-      Effect.mapError(mapWorkStorage("Could not validate the Focus choice source"))
-    ))[0]
+        AND ${activeSourceSql(sql, "owner")}`)[0]
     if (!source?.source_session_id || source.space_id === null || source.turn_id === null)
       return yield* workError(
         "invalid",
         "Focus choices require an active conversation in the current Space"
       )
-    const context = yield* decodeJson(RunContextSchema, source.context_json).pipe(
-      Effect.mapError(mapWorkStorage("Focus choice Run context is corrupt"))
-    )
-    const resolveExisting = (sessionRef: string) =>
-      sql<{
+    const context = yield* decodeJson(RunContextSchema, source.context_json)
+    let storedTarget: InternalFocusTarget
+    if (options.target.kind === FOCUS_CHOICE_TARGET.existing) {
+      const targetRow = (yield* sql<{
         readonly session_id: string
         readonly public_ref: string
         readonly name: string | null
-      }>`
-        SELECT session_id, public_ref, name FROM sessions
-        WHERE public_ref = ${sessionRef} AND space_id = ${source.space_id}
-          AND session_id != ${source.source_session_id} AND ${eligibleTargetSql(sql)}`.pipe(
-        Effect.mapError(mapWorkStorage("Could not validate the Focus target")),
-        Effect.flatMap((rows) =>
-          rows[0] === undefined
-            ? workError(
-                "invalid",
-                "Focus target must be another active ordinary Chat in this Space. A chat on another Space takes a message instead (session_send_message)."
-              )
-            : Effect.succeed(focusChoiceModel.buildExistingTarget(rows[0]))
+      }>`SELECT session_id, public_ref, name FROM sessions
+        WHERE public_ref = ${options.target.session_ref} AND space_id = ${source.space_id}
+          AND session_id != ${source.source_session_id} AND ${eligibleTargetSql(sql)}`)[0]
+      if (targetRow === undefined)
+        return yield* workError(
+          "invalid",
+          "Focus target must be another active ordinary Chat in this Space. A chat on another Space takes a message instead (session_send_message)."
         )
-      )
-    const storedTarget: InternalFocusTarget =
-      options.target.kind === FOCUS_CHOICE_TARGET.existing
-        ? yield* resolveExisting(options.target.session_ref)
-        : focusChoiceModel.buildCreateTarget(options.target, source.turn_id)
+      storedTarget = focusChoiceModel.buildExistingTarget(targetRow)
+    } else {
+      storedTarget = focusChoiceModel.buildCreateTarget(options.target, source.turn_id)
+    }
     const capturePolicy = yield* Schema.decodeUnknownEffect(focusChoiceModel.CapturePolicySchema)({
       origin: context.origin.kind,
       task_item_id: context.task?.item_id ?? null,
       task_generation: context.task?.generation ?? null
-    }).pipe(Effect.mapError(mapWorkStorage("Focus policy capture failed")))
+    })
     const stored = focusChoiceModel.initialStoredFocusChoice({
       questionId: options.questionId,
       sourceSessionId: source.source_session_id,
@@ -395,18 +384,15 @@ export const recordFocusChoiceInTransaction = Effect.fn("FocusChoice.recordInTra
       now: options.now
     })
     yield* sql`UPDATE run_questions SET focus_choice_json = ${JSON.stringify(stored)}
-      WHERE question_id = ${options.questionId}`.pipe(
-      Effect.mapError(mapWorkStorage("Could not record the Focus choice"))
-    )
-    yield* announceFocusChoice(options.sessionEvents, options.questionId, stored).pipe(
-      Effect.mapError(mapWorkStorage("Could not announce the Focus choice"))
-    )
+      WHERE question_id = ${options.questionId}`
+    yield* announceFocusChoice(options.sessionEvents, options.questionId, stored)
     return yield* project({
       question_id: options.questionId,
       choice: stored,
       result_session_ref: null
-    }).pipe(Effect.mapError((error) => workError(error.reason, error.message, error)))
-  }
+    })
+  },
+  Effect.mapError(mapWorkStorage("Could not record the Focus choice"))
 )
 
 export const makeFocusChoiceStore = ({
@@ -417,98 +403,98 @@ export const makeFocusChoiceStore = ({
   readonly sessionEvents: SessionLifecycleEvents["Service"]
 }): FocusChoiceStore["Service"] => {
   const sql = writer.sql
-  const get: FocusChoiceStore["Service"]["get"] = (spaceId, questionId) =>
-    readRow(sql, spaceId, questionId).pipe(
-      Effect.flatMap(project),
-      Effect.mapError(mapStoreError("Could not read Focus choice"))
-    )
-
-  const resolve: FocusChoiceStore["Service"]["resolve"] = Effect.fn("FocusChoice.resolve")(
-    function* (spaceId, questionId, request) {
-      const input = yield* Schema.decodeUnknownEffect(ResolveFocusChoiceInputSchema)(request, {
-        onExcessProperty: "error"
-      }).pipe(
-        Effect.mapError((cause) => failure("invalid", "Invalid Focus choice decision", cause))
-      )
-      const now = DateTime.formatIso(yield* DateTime.now)
-      return yield* writer.transact(
-        Effect.gen(function* () {
-          const loaded = yield* readRow(sql, spaceId, questionId)
-          const precheck = focusChoiceModel.precheckFocusResolve(loaded.choice, input)
-          if (precheck.kind === RESOLVE_PRECHECK.conflict)
-            return yield* failure("conflict", precheck.message)
-          if (precheck.kind === RESOLVE_PRECHECK.apply)
+  return FocusChoiceStore.of({
+    get: (spaceId, questionId) =>
+      readRow(sql, spaceId, questionId).pipe(
+        Effect.flatMap(project),
+        Effect.mapError(mapStoreError("Could not read Focus choice"))
+      ),
+    resolve: Effect.fn("FocusChoice.resolve")(
+      function* (spaceId, questionId, request) {
+        const input = yield* Schema.decodeUnknownEffect(ResolveFocusChoiceInputSchema)(request, {
+          onExcessProperty: "error"
+        }).pipe(
+          Effect.mapError((cause) => failure("invalid", "Invalid Focus choice decision", cause))
+        )
+        const now = DateTime.formatIso(yield* DateTime.now)
+        return yield* writer.transact(
+          Effect.gen(function* () {
+            const loaded = yield* readRow(sql, spaceId, questionId)
+            const precheck = focusChoiceModel.precheckFocusResolve(loaded.choice, input)
+            if (precheck.kind === RESOLVE_PRECHECK.conflict)
+              return yield* failure("conflict", precheck.message)
+            if (precheck.kind === RESOLVE_PRECHECK.apply)
+              yield* applyThreadEventInTransaction({
+                sql,
+                sessionEvents,
+                loaded,
+                event: precheck.event,
+                clientId: input.client_id,
+                now
+              })
+            const choice = yield* readRow(sql, spaceId, questionId).pipe(Effect.flatMap(project))
+            if (choice.status === FOCUS_CHOICE_STATUS.offered || choice.decision !== input.decision)
+              return yield* failure(
+                "conflict",
+                "This Focus choice was already resolved differently"
+              )
+            return {
+              choice,
+              session_ref: choice.result_session_ref,
+              created:
+                input.decision === FOCUS_CHOICE_DECISION.openTarget &&
+                loaded.choice.target.kind === FOCUS_CHOICE_TARGET.create
+            }
+          })
+        )
+      },
+      Effect.mapError(mapStoreError("Could not resolve Focus choice"))
+    ),
+    bringBack: Effect.fn("FocusChoice.bringBack")(
+      function* (input) {
+        const now = DateTime.formatIso(yield* DateTime.now)
+        return yield* writer.transact(
+          Effect.gen(function* () {
+            const row = (yield* selectChoiceRows(
+              sql,
+              sql`q.question_id = ${input.threadId}
+                AND json_extract(q.focus_choice_json, '$.source_session_id') = ${input.sessionId}`
+            ))[0]
+            if (row === undefined)
+              return yield* failure("not_found", "No thread with that id moved from this chat")
             yield* applyThreadEventInTransaction({
               sql,
               sessionEvents,
-              loaded,
-              event: precheck.event,
-              clientId: input.client_id,
+              loaded: yield* decodeLoaded(row),
+              event: { kind: "bring_back" },
+              clientId: input.clientId,
               now
             })
-          const choice = yield* readRow(sql, spaceId, questionId).pipe(Effect.flatMap(project))
-          if (choice.status === FOCUS_CHOICE_STATUS.offered || choice.decision !== input.decision)
-            return yield* failure("conflict", "This Focus choice was already resolved differently")
-          return {
-            choice,
-            session_ref: choice.result_session_ref,
-            created:
-              input.decision === FOCUS_CHOICE_DECISION.openTarget &&
-              loaded.choice.target.kind === FOCUS_CHOICE_TARGET.create
-          }
-        })
-      )
-    },
-    Effect.mapError(mapStoreError("Could not resolve Focus choice"))
-  )
-
-  const bringBack: FocusChoiceStore["Service"]["bringBack"] = Effect.fn("FocusChoice.bringBack")(
-    function* (input) {
-      const now = DateTime.formatIso(yield* DateTime.now)
-      return yield* writer.transact(
-        Effect.gen(function* () {
-          const row = (yield* selectChoiceRows(
-            sql,
-            sql`q.question_id = ${input.threadId}
-              AND json_extract(q.focus_choice_json, '$.source_session_id') = ${input.sessionId}`
-          ))[0]
-          if (row === undefined)
-            return yield* failure("not_found", "No thread with that id moved from this chat")
-          yield* applyThreadEventInTransaction({
-            sql,
-            sessionEvents,
-            loaded: yield* decodeLoaded(row),
-            event: { kind: "bring_back" },
-            clientId: input.clientId,
-            now
           })
-        })
-      )
-    },
-    Effect.mapError(mapStoreError("Could not bring the thread back"))
-  )
-
-  const threads: FocusChoiceStore["Service"]["threads"] = (sessionId) =>
-    sql<ThreadQueryRow>`SELECT q.question_id, q.focus_choice_json,
-      source.public_ref AS source_ref, source.name AS source_name,
-      target.public_ref AS target_ref, target.name AS target_name
-    FROM run_questions AS q
-    JOIN sessions AS source ON source.session_id = json_extract(q.focus_choice_json, '$.source_session_id')
-    JOIN sessions AS target ON target.session_id = json_extract(q.focus_choice_json, '$.target_session_id')
-    WHERE q.focus_choice_json IS NOT NULL AND json_extract(q.focus_choice_json, '$.status') = 'settled'
-      AND json_extract(q.focus_choice_json, '$.transition') IS NOT NULL
-      AND (json_extract(q.focus_choice_json, '$.decision') = 'open_target' OR json_extract(q.focus_choice_json, '$.transition') = 'brought_back')
-      AND (json_extract(q.focus_choice_json, '$.source_session_id') = ${sessionId} OR json_extract(q.focus_choice_json, '$.target_session_id') = ${sessionId})
-    ORDER BY json_extract(q.focus_choice_json, '$.transitioned_at') DESC LIMIT 8`.pipe(
-      Effect.flatMap((rows) =>
-        Effect.forEach(rows, (row) =>
-          decodeJson(focusChoiceModel.StoredFocusChoiceSchema, row.focus_choice_json).pipe(
-            Effect.map((choice) => focusChoiceModel.toThreadRecord({ ...row, choice, sessionId }))
-          )
         )
-      ),
-      Effect.mapError(mapStoreError("Could not read thread locations"))
-    )
-
-  return FocusChoiceStore.of({ get, resolve, bringBack, threads })
+      },
+      Effect.mapError(mapStoreError("Could not bring the thread back"))
+    ),
+    threads: (sessionId) =>
+      sql<ThreadQueryRow>`SELECT q.question_id, q.focus_choice_json,
+        source.public_ref AS source_ref, source.name AS source_name,
+        target.public_ref AS target_ref, target.name AS target_name
+      FROM run_questions AS q
+      JOIN sessions AS source ON source.session_id = json_extract(q.focus_choice_json, '$.source_session_id')
+      JOIN sessions AS target ON target.session_id = json_extract(q.focus_choice_json, '$.target_session_id')
+      WHERE q.focus_choice_json IS NOT NULL AND json_extract(q.focus_choice_json, '$.status') = 'settled'
+        AND json_extract(q.focus_choice_json, '$.transition') IS NOT NULL
+        AND (json_extract(q.focus_choice_json, '$.decision') = 'open_target' OR json_extract(q.focus_choice_json, '$.transition') = 'brought_back')
+        AND (json_extract(q.focus_choice_json, '$.source_session_id') = ${sessionId} OR json_extract(q.focus_choice_json, '$.target_session_id') = ${sessionId})
+      ORDER BY json_extract(q.focus_choice_json, '$.transitioned_at') DESC LIMIT 8`.pipe(
+        Effect.flatMap((rows) =>
+          Effect.forEach(rows, (row) =>
+            decodeJson(focusChoiceModel.StoredFocusChoiceSchema, row.focus_choice_json).pipe(
+              Effect.map((choice) => focusChoiceModel.toThreadRecord({ ...row, choice, sessionId }))
+            )
+          )
+        ),
+        Effect.mapError(mapStoreError("Could not read thread locations"))
+      )
+  })
 }

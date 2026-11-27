@@ -1,4 +1,4 @@
-import type { ChatProjectionEvent } from "@arden-hq/protocol"
+import { PROVIDER_COST, type ChatProjectionEvent } from "@arden-hq/protocol"
 import {
   APPROVAL_ASKED,
   APPROVAL_ASKER,
@@ -18,273 +18,180 @@ import {
   SESSION_NAME,
   TODO_EXPLANATION,
   TOKEN_USAGE_SCOPE,
-  isTokenUsageScope,
-  type ApprovalPresentation
+  isTokenUsageScope
 } from "@arden-hq/protocol/chat"
-import { PROVIDER_COST } from "@arden-hq/protocol"
 import {
   ApprovalActionsDescriptorSchema,
   ApprovalPresentationSchema,
   ChatProjectionEventSchema
 } from "@arden-hq/protocol/effect/chat"
 import { RuleSavedInSchema } from "@arden-hq/protocol/effect/runs"
-import { storedApprovalPresentation } from "../tools/approval-draft.js"
-import { buildApprovalActions } from "../tools/approval-actions.js"
 import { type Effect, Option, Schema } from "effect"
 import { isJsonObject, JsonObjectSchema, type JsonObject } from "../json.js"
-import { storedToolEventUpgrades } from "./stored-tool-event.js"
+import { buildApprovalActions } from "../tools/approval-actions.js"
+import { storedApprovalPresentation } from "../tools/approval-draft.js"
 import {
   StoredAgentResultSchema,
   StoredInteractionSenderSchema,
   wireAgentResult,
   wireSender
 } from "../transcript/interaction.js"
+import { storedToolEventUpgrades } from "./stored-tool-event.js"
 
-type StoredEventUpgrade = (event: JsonObject, sessionId: string) => JsonObject
+type Upgrade = (event: JsonObject, sessionId: string) => JsonObject
 
-const withoutKeys = (event: JsonObject, keys: ReadonlyArray<string>): JsonObject =>
-  Object.fromEntries(Object.entries(event).filter(([key]) => !keys.includes(key)))
+const omit = (e: JsonObject, keys: string): JsonObject => {
+  const drop = new Set(keys.split(" "))
+  return Object.fromEntries(Object.entries(e).filter(([k]) => !drop.has(k)))
+}
+const strOr = (v: unknown, fb: string): string => (typeof v === "string" ? v : fb)
+const numOr = (v: unknown): number => (typeof v === "number" ? v : 0)
+const tStr = (v: unknown, s: string, k: string, n: string): JsonObject =>
+  typeof v === "string" ? { kind: s, [k]: v } : { kind: n }
+const tNum = (v: unknown, s: string, k: string, n: string): JsonObject =>
+  typeof v === "number" ? { kind: s, [k]: v } : { kind: n }
+const tObj = (v: unknown, s: string, k: string, n: string): JsonObject =>
+  isJsonObject(v) ? { kind: s, [k]: v } : { kind: n }
+const tagText = (v: unknown, kind: string, k: string): string | null =>
+  isJsonObject(v) && v["kind"] === kind && typeof v[k] === "string" ? v[k] : null
 
-const textOr = (value: unknown, fallback: string): string =>
-  typeof value === "string" ? value : fallback
+const asJson = Schema.decodeUnknownSync(JsonObjectSchema)
+const isWirePres = Schema.is(ApprovalPresentationSchema)
+const isWireActions = Schema.is(ApprovalActionsDescriptorSchema)
+const RulePlaces = Schema.Array(RuleSavedInSchema)
 
-const withRoute = (event: JsonObject, sessionId: string): JsonObject =>
-  isJsonObject(event["decision_route"])
-    ? event
+const withRoute: Upgrade = (e, sid) =>
+  isJsonObject(e["decision_route"])
+    ? e
     : {
-        ...event,
+        ...e,
         decision_route: {
           source_kind: "run",
-          source_session_id: textOr(event["session_id"], sessionId),
+          source_session_id: strOr(e["session_id"], sid),
           basis: "source_v1"
         }
       }
 
-const connectionNeeded: StoredEventUpgrade = (event, sessionId) => {
-  if ("account" in event) return withRoute(event, sessionId)
-  const ref = event["account_ref"]
-  return withRoute(
+const legacyApproval: Upgrade = (e, sid) =>
+  withRoute(
     {
-      ...withoutKeys(event, ["account_ref"]),
-      session_id: textOr(event["session_id"], sessionId),
-      account:
-        typeof ref === "string"
-          ? { kind: CONNECTION_ACCOUNT.account, ref }
-          : { kind: CONNECTION_ACCOUNT.default }
+      ...omit(e, "asked_at content_preview path scope expires_at presentation work"),
+      session_id: strOr(e["session_id"], sid),
+      action: strOr(e["action"], ""),
+      asked: tStr(e["asked_at"], APPROVAL_ASKED.recorded, "at", APPROVAL_ASKED.unrecorded),
+      preview: tStr(e["content_preview"], APPROVAL_PREVIEW.preview, "text", APPROVAL_PREVIEW.none),
+      diff: tStr(e["diff"], APPROVAL_DIFF.diff, "patch", APPROVAL_DIFF.none),
+      rule_places: Array.isArray(e["rule_places"]) ? e["rule_places"] : [],
+      can_attach_folder_to_space: e["can_attach_folder_to_space"] === true,
+      grant_folder: tStr(
+        e["grant_folder"],
+        APPROVAL_GRANT_FOLDER.folder,
+        "folder",
+        APPROVAL_GRANT_FOLDER.none
+      ),
+      card: tObj(e["presentation"], APPROVAL_CARD.presented, "presentation", APPROVAL_CARD.plain),
+      asker: tObj(e["work"], APPROVAL_ASKER.work, "work", APPROVAL_ASKER.chat)
     },
-    sessionId
+    sid
   )
-}
 
-const asJson = Schema.decodeUnknownSync(JsonObjectSchema)
-
-const isWirePresentation = Schema.is(ApprovalPresentationSchema)
-const isWireActions = Schema.is(ApprovalActionsDescriptorSchema)
-const StoredRulePlacesSchema = Schema.Array(RuleSavedInSchema)
-
-const withWireCard = (event: JsonObject): JsonObject => {
-  const card = event["card"]
-  if (!isJsonObject(card) || card["kind"] !== APPROVAL_CARD.presented) return event
-  if (isWirePresentation(card["presentation"])) return event
-  const presentation = storedApprovalPresentation(card["presentation"])
-  return {
-    ...event,
-    card:
-      presentation === undefined
-        ? { kind: APPROVAL_CARD.plain }
-        : { kind: APPROVAL_CARD.presented, presentation: asJson(presentation) }
+const approvalNeeded: Upgrade = (raw, sid) => {
+  let e = "asked" in raw ? raw : legacyApproval(raw, sid)
+  const card = e["card"]
+  if (
+    isJsonObject(card) &&
+    card["kind"] === APPROVAL_CARD.presented &&
+    !isWirePres(card["presentation"])
+  ) {
+    const pres = storedApprovalPresentation(card["presentation"])
+    e = {
+      ...e,
+      card:
+        pres === undefined
+          ? { kind: APPROVAL_CARD.plain }
+          : { kind: APPROVAL_CARD.presented, presentation: asJson(pres) }
+    }
   }
-}
-
-const wirePresentationOf = (event: JsonObject): ApprovalPresentation | undefined => {
-  const card = event["card"]
-  if (!isJsonObject(card) || card["kind"] !== APPROVAL_CARD.presented) return undefined
-  return isWirePresentation(card["presentation"]) ? card["presentation"] : undefined
-}
-
-const withActions = (event: JsonObject): JsonObject => {
-  if (isWireActions(event["actions"])) return event
-  const preview = event["preview"]
-  const diff = event["diff"]
-  const route = event["decision_route"]
-  const source =
-    isJsonObject(route) && route["source_kind"] === DECISION_ROUTE_SOURCE.deferred
-      ? DECISION_ROUTE_SOURCE.deferred
-      : DECISION_ROUTE_SOURCE.run
-  const rulePlaces = Option.getOrElse(
-    Schema.decodeUnknownOption(StoredRulePlacesSchema)(event["rule_places"]),
-    () => []
-  )
+  if (isWireActions(e["actions"])) return e
+  const curCard = e["card"]
+  const route = e["decision_route"]
   return {
-    ...event,
+    ...e,
     actions: asJson(
       buildApprovalActions({
-        toolName: textOr(event["name"], ""),
-        action: textOr(event["action"], ""),
-        source,
-        preview:
-          isJsonObject(preview) &&
-          preview["kind"] === APPROVAL_PREVIEW.preview &&
-          typeof preview["text"] === "string"
-            ? preview["text"]
-            : null,
-        diff:
-          isJsonObject(diff) &&
-          diff["kind"] === APPROVAL_DIFF.diff &&
-          typeof diff["patch"] === "string"
-            ? diff["patch"]
-            : null,
-        presentation: wirePresentationOf(event),
-        rulePlaces,
-        canAttachFolderToSpace: event["can_attach_folder_to_space"] === true
+        toolName: strOr(e["name"], ""),
+        action: strOr(e["action"], ""),
+        source:
+          isJsonObject(route) && route["source_kind"] === DECISION_ROUTE_SOURCE.deferred
+            ? DECISION_ROUTE_SOURCE.deferred
+            : DECISION_ROUTE_SOURCE.run,
+        preview: tagText(e["preview"], APPROVAL_PREVIEW.preview, "text"),
+        diff: tagText(e["diff"], APPROVAL_DIFF.diff, "patch"),
+        presentation:
+          isJsonObject(curCard) &&
+          curCard["kind"] === APPROVAL_CARD.presented &&
+          isWirePres(curCard["presentation"])
+            ? curCard["presentation"]
+            : undefined,
+        rulePlaces: Option.getOrElse(
+          Schema.decodeUnknownOption(RulePlaces)(e["rule_places"]),
+          () => []
+        ),
+        canAttachFolderToSpace: e["can_attach_folder_to_space"] === true
       })
     )
   }
 }
 
-const approvalNeeded: StoredEventUpgrade = (event, sessionId) =>
-  withActions(withWireCard("asked" in event ? event : legacyApprovalNeeded(event, sessionId)))
-
-const legacyApprovalNeeded: StoredEventUpgrade = (event, sessionId) => {
-  const asked = event["asked_at"]
-  const preview = event["content_preview"]
-  const diff = event["diff"]
-  const folder = event["grant_folder"]
-  const presentation = event["presentation"]
-  const work = event["work"]
-  const places = event["rule_places"]
-  return withRoute(
-    {
-      ...withoutKeys(event, [
-        "asked_at",
-        "content_preview",
-        "path",
-        "scope",
-        "expires_at",
-        "presentation",
-        "work"
-      ]),
-      session_id: textOr(event["session_id"], sessionId),
-      action: textOr(event["action"], ""),
-      asked:
-        typeof asked === "string"
-          ? { kind: APPROVAL_ASKED.recorded, at: asked }
-          : { kind: APPROVAL_ASKED.unrecorded },
-      preview:
-        typeof preview === "string"
-          ? { kind: APPROVAL_PREVIEW.preview, text: preview }
-          : { kind: APPROVAL_PREVIEW.none },
-      diff:
-        typeof diff === "string"
-          ? { kind: APPROVAL_DIFF.diff, patch: diff }
-          : { kind: APPROVAL_DIFF.none },
-      rule_places: Array.isArray(places) ? places : [],
-      can_attach_folder_to_space: event["can_attach_folder_to_space"] === true,
-      grant_folder:
-        typeof folder === "string"
-          ? { kind: APPROVAL_GRANT_FOLDER.folder, folder }
-          : { kind: APPROVAL_GRANT_FOLDER.none },
-      card: isJsonObject(presentation)
-        ? { kind: APPROVAL_CARD.presented, presentation }
-        : { kind: APPROVAL_CARD.plain },
-      asker: isJsonObject(work)
-        ? { kind: APPROVAL_ASKER.work, work }
-        : { kind: APPROVAL_ASKER.chat }
-    },
-    sessionId
-  )
+const storedCause = (c: JsonObject): JsonObject => {
+  if (c["kind"] === RUN_CAUSE.agentResult) {
+    const r = Schema.decodeUnknownOption(StoredAgentResultSchema)(c["agent_result"])
+    return Option.isSome(r) ? { ...c, agent_result: asJson(wireAgentResult(r.value)) } : c
+  }
+  if (c["kind"] !== RUN_CAUSE.interaction) return c
+  const i = c["interaction"]
+  const s = Schema.decodeUnknownOption(StoredInteractionSenderSchema)(i)
+  return Option.isSome(s) && isJsonObject(i)
+    ? { ...c, interaction: asJson({ ...wireSender(s.value), content: i["content"] ?? "" }) }
+    : c
 }
 
-const messageEnd: StoredEventUpgrade = (event) => {
-  if ("closure" in event) return event
-  const content = event["content"]
-  const start = event["content_start_seq"]
+const legacyRunStarted = (e: JsonObject): JsonObject => {
+  const [task, name] = [e["automation_task_id"], e["automation_name"]]
   return {
-    ...withoutKeys(event, ["content", "content_start_seq"]),
-    closure:
-      typeof content === "string"
-        ? { kind: MESSAGE_CLOSURE.complete, content }
-        : { kind: MESSAGE_CLOSURE.abandoned },
-    content_start:
-      typeof start === "number"
-        ? { kind: CONTENT_START.anchored, seq: start }
-        : { kind: CONTENT_START.unanchored }
-  }
-}
-
-const todoUpdated: StoredEventUpgrade = (event) => {
-  const explanation = event["explanation"]
-  if (isJsonObject(explanation)) return event
-  const toolCallId = event["tool_call_id"]
-  return {
-    ...event,
-    tool_call_id: typeof toolCallId === "string" ? toolCallId : (event["run_id"] ?? null),
-    explanation:
-      typeof explanation === "string"
-        ? { kind: TODO_EXPLANATION.given, text: explanation }
-        : { kind: TODO_EXPLANATION.none }
-  }
-}
-
-const storedCause = (cause: JsonObject): JsonObject => {
-  if (cause["kind"] === RUN_CAUSE.agentResult) {
-    const result = Schema.decodeUnknownOption(StoredAgentResultSchema)(cause["agent_result"])
-    return Option.isSome(result)
-      ? { ...cause, agent_result: asJson(wireAgentResult(result.value)) }
-      : cause
-  }
-  if (cause["kind"] !== RUN_CAUSE.interaction) return cause
-  const interaction = cause["interaction"]
-  const sender = Schema.decodeUnknownOption(StoredInteractionSenderSchema)(interaction)
-  if (Option.isNone(sender) || !isJsonObject(interaction)) return cause
-  return {
-    ...cause,
-    interaction: asJson({ ...wireSender(sender.value), content: interaction["content"] ?? "" })
-  }
-}
-
-const legacyRunStarted: StoredEventUpgrade = (event) => {
-  const question = event["question_answer"]
-  const result = event["agent_result"]
-  const interaction = event["interaction"]
-  const update = event["update"]
-  const task = event["automation_task_id"]
-  const name = event["automation_name"]
-  const prompt = event["automation_prompt"]
-  return {
-    ...withoutKeys(event, [
-      "question_answer",
-      "agent_result",
-      "interaction",
-      "update",
-      "is_meta_run",
-      "meta_client_id",
-      "integrations",
-      "integration_errors",
-      "session_name",
-      "automation_task_id",
-      "automation_name",
-      "automation_prompt",
-      "automation_context_mode"
-    ]),
+    ...omit(
+      e,
+      "question_answer agent_result interaction update is_meta_run meta_client_id integrations integration_errors session_name automation_task_id automation_name automation_prompt automation_context_mode"
+    ),
     causes: [
-      ...(isJsonObject(question)
-        ? [{ kind: RUN_CAUSE.questionAnswer, question_id: question["question_id"] ?? null }]
+      ...(isJsonObject(e["question_answer"])
+        ? [
+            {
+              kind: RUN_CAUSE.questionAnswer,
+              question_id: e["question_answer"]["question_id"] ?? null
+            }
+          ]
         : []),
-      ...(isJsonObject(result) ? [{ kind: RUN_CAUSE.agentResult, agent_result: result }] : []),
-      ...(isJsonObject(interaction) ? [{ kind: RUN_CAUSE.interaction, interaction }] : []),
-      ...(isJsonObject(update) ? [{ kind: RUN_CAUSE.update, update }] : []),
+      ...(isJsonObject(e["agent_result"])
+        ? [{ kind: RUN_CAUSE.agentResult, agent_result: e["agent_result"] }]
+        : []),
+      ...(isJsonObject(e["interaction"])
+        ? [{ kind: RUN_CAUSE.interaction, interaction: e["interaction"] }]
+        : []),
+      ...(isJsonObject(e["update"]) ? [{ kind: RUN_CAUSE.update, update: e["update"] }] : []),
       ...(typeof task === "string" && typeof name === "string"
         ? [
             {
               kind: RUN_CAUSE.automation,
               task_id: task,
               name,
-              prompt:
-                typeof prompt === "string"
-                  ? { kind: AUTOMATION_PROMPT.own, text: prompt }
-                  : { kind: AUTOMATION_PROMPT.delegated },
-              context_mode: textOr(event["automation_context_mode"], "continue")
+              prompt: tStr(
+                e["automation_prompt"],
+                AUTOMATION_PROMPT.own,
+                "text",
+                AUTOMATION_PROMPT.delegated
+              ),
+              context_mode: strOr(e["automation_context_mode"], "continue")
             }
           ]
         : [])
@@ -292,138 +199,140 @@ const legacyRunStarted: StoredEventUpgrade = (event) => {
   }
 }
 
-const runStarted: StoredEventUpgrade = (event, sessionId) => {
-  const upgraded = Array.isArray(event["causes"]) ? event : legacyRunStarted(event, sessionId)
-  const causes = upgraded["causes"]
-  return Array.isArray(causes)
-    ? {
-        ...upgraded,
-        causes: causes.map((cause) => (isJsonObject(cause) ? storedCause(cause) : cause))
-      }
-    : upgraded
-}
-
-const sessionUpdated: StoredEventUpgrade = (event) => {
-  const name = event["name"]
-  if (isJsonObject(name)) return event
+const eventUsage = (u: JsonObject): JsonObject => {
+  if (isJsonObject(u["cost"])) return u
+  const [prompt, completion, cache_read, cache_write] = [
+    numOr(u["prompt"]),
+    numOr(u["completion"]),
+    numOr(u["cache_read"]),
+    numOr(u["cache_write"])
+  ]
   return {
-    ...event,
-    name:
-      typeof name === "string" ? { kind: SESSION_NAME.named, name } : { kind: SESSION_NAME.unnamed }
-  }
-}
-
-const contextSize = (tokens: unknown) =>
-  typeof tokens === "number"
-    ? { kind: CONTEXT_SIZE.measured, input_tokens: tokens }
-    : { kind: CONTEXT_SIZE.unmeasured }
-
-const countOr = (value: unknown): number => (typeof value === "number" ? value : 0)
-
-const eventUsage = (usage: JsonObject): JsonObject => {
-  if (isJsonObject(usage["cost"])) return usage
-  const prompt = countOr(usage["prompt"])
-  const completion = countOr(usage["completion"])
-  const cacheRead = countOr(usage["cache_read"])
-  const cacheWrite = countOr(usage["cache_write"])
-  const cost = usage["cost"]
-  return {
-    ...withoutKeys(usage, ["cost", "exclusive_cost"]),
+    ...omit(u, "cost exclusive_cost"),
     prompt,
     completion,
     total:
-      typeof usage["total"] === "number"
-        ? usage["total"]
-        : prompt + completion + cacheRead + cacheWrite,
-    cache_read: cacheRead,
-    cache_write: cacheWrite,
-    cost:
-      typeof cost === "number"
-        ? { kind: PROVIDER_COST.reported, usd: cost }
-        : { kind: PROVIDER_COST.unreported }
+      typeof u["total"] === "number" ? u["total"] : prompt + completion + cache_read + cache_write,
+    cache_read,
+    cache_write,
+    cost: tNum(u["cost"], PROVIDER_COST.reported, "usd", PROVIDER_COST.unreported)
   }
 }
 
-const runUsage = (event: JsonObject): JsonObject => {
-  const usage = event["usage"]
-  if (isJsonObject(usage) && usage["kind"] === RUN_USAGE.metered && isJsonObject(usage["usage"]))
-    return { kind: RUN_USAGE.metered, usage: eventUsage(usage["usage"]) }
-  if (isJsonObject(usage) && usage["kind"] === RUN_USAGE.unmetered) return usage
-  return isJsonObject(usage)
-    ? { kind: RUN_USAGE.metered, usage: eventUsage(usage) }
-    : { kind: RUN_USAGE.unmetered }
-}
-
-const runFinished: StoredEventUpgrade = (event) => ({
-  ...withoutKeys(event, ["context_input_tokens"]),
-  usage: runUsage(event),
-  context: "context" in event ? event["context"] : contextSize(event["context_input_tokens"]),
-  message_count: countOr(event["message_count"])
+const withContext = (e: JsonObject): JsonObject => ({
+  context:
+    "context" in e
+      ? e["context"]
+      : tNum(
+          e["context_input_tokens"],
+          CONTEXT_SIZE.measured,
+          "input_tokens",
+          CONTEXT_SIZE.unmeasured
+        ),
+  message_count: numOr(e["message_count"])
 })
 
-const runError: StoredEventUpgrade = (event) => ({
-  ...withoutKeys(event, ["debug_id", "recoverable"]),
-  code: textOr(event["code"], "provider_error")
-})
+const messageEnd: Upgrade = (e) =>
+  "closure" in e
+    ? e
+    : {
+        ...omit(e, "content content_start_seq"),
+        closure: tStr(e["content"], MESSAGE_CLOSURE.complete, "content", MESSAGE_CLOSURE.abandoned),
+        content_start: tNum(
+          e["content_start_seq"],
+          CONTENT_START.anchored,
+          "seq",
+          CONTENT_START.unanchored
+        )
+      }
 
-const tokenUsage: StoredEventUpgrade = (event) => {
-  const usage = event["usage"]
-  return {
-    ...withoutKeys(event, ["context_input_tokens", "cost", "task_id", "child_run_id"]),
-    usage: eventUsage(isJsonObject(usage) ? usage : {}),
-    context: "context" in event ? event["context"] : contextSize(event["context_input_tokens"]),
-    message_count: countOr(event["message_count"]),
-    scope: isTokenUsageScope(event["scope"]) ? event["scope"] : TOKEN_USAGE_SCOPE.run
-  }
-}
-
-const runActivity: StoredEventUpgrade = (event) => {
-  if ("target" in event) return event
-  const ids = event["tool_call_ids"]
-  return {
-    ...withoutKeys(event, ["tool_call_ids"]),
-    target: Array.isArray(ids)
-      ? { kind: RUN_ACTIVITY_TARGET.calls, tool_call_ids: ids }
-      : { kind: RUN_ACTIVITY_TARGET.run }
-  }
-}
-
-const thinking: StoredEventUpgrade = (event) => ({
-  ...event,
-  run_id: textOr(event["run_id"], "")
-})
-
-const upgrades: Partial<Record<ChatProjectionEvent["type"], StoredEventUpgrade>> = {
-  connection_needed: connectionNeeded,
+const upgrades: Partial<Record<ChatProjectionEvent["type"], Upgrade>> = {
+  connection_needed: (e, sid) =>
+    "account" in e
+      ? withRoute(e, sid)
+      : withRoute(
+          {
+            ...omit(e, "account_ref"),
+            session_id: strOr(e["session_id"], sid),
+            account: tStr(
+              e["account_ref"],
+              CONNECTION_ACCOUNT.account,
+              "ref",
+              CONNECTION_ACCOUNT.default
+            )
+          },
+          sid
+        ),
   approval_needed: approvalNeeded,
   approval_resolved: withRoute,
   connection_resolved: withRoute,
   TEXT_MESSAGE_END: messageEnd,
   REASONING_MESSAGE_END: messageEnd,
-  todo_updated: todoUpdated,
-  RUN_STARTED: runStarted,
-  session_updated: sessionUpdated,
-  RUN_FINISHED: runFinished,
-  RUN_ERROR: runError,
-  token_usage: tokenUsage,
-  run_activity: runActivity,
-  thinking,
+  todo_updated: (e) =>
+    isJsonObject(e["explanation"])
+      ? e
+      : {
+          ...e,
+          tool_call_id:
+            typeof e["tool_call_id"] === "string" ? e["tool_call_id"] : (e["run_id"] ?? null),
+          explanation: tStr(e["explanation"], TODO_EXPLANATION.given, "text", TODO_EXPLANATION.none)
+        },
+  RUN_STARTED: (e) => {
+    const u = Array.isArray(e["causes"]) ? e : legacyRunStarted(e)
+    return Array.isArray(u["causes"])
+      ? { ...u, causes: u["causes"].map((c) => (isJsonObject(c) ? storedCause(c) : c)) }
+      : u
+  },
+  session_updated: (e) =>
+    isJsonObject(e["name"])
+      ? e
+      : { ...e, name: tStr(e["name"], SESSION_NAME.named, "name", SESSION_NAME.unnamed) },
+  RUN_FINISHED: (e) => {
+    const u = e["usage"]
+    let usage: JsonObject = { kind: RUN_USAGE.unmetered }
+    if (isJsonObject(u)) {
+      usage =
+        u["kind"] === RUN_USAGE.unmetered
+          ? u
+          : {
+              kind: RUN_USAGE.metered,
+              usage: eventUsage(
+                u["kind"] === RUN_USAGE.metered && isJsonObject(u["usage"]) ? u["usage"] : u
+              )
+            }
+    }
+    return { ...omit(e, "context_input_tokens"), usage, ...withContext(e) }
+  },
+  RUN_ERROR: (e) => ({
+    ...omit(e, "debug_id recoverable"),
+    code: strOr(e["code"], "provider_error")
+  }),
+  token_usage: (e) => ({
+    ...omit(e, "context_input_tokens cost task_id child_run_id"),
+    usage: eventUsage(isJsonObject(e["usage"]) ? e["usage"] : {}),
+    ...withContext(e),
+    scope: isTokenUsageScope(e["scope"]) ? e["scope"] : TOKEN_USAGE_SCOPE.run
+  }),
+  run_activity: (e) =>
+    "target" in e
+      ? e
+      : {
+          ...omit(e, "tool_call_ids"),
+          target: Array.isArray(e["tool_call_ids"])
+            ? { kind: RUN_ACTIVITY_TARGET.calls, tool_call_ids: e["tool_call_ids"] }
+            : { kind: RUN_ACTIVITY_TARGET.run }
+        },
+  thinking: (e) => ({ ...e, run_id: strOr(e["run_id"], "") }),
   ...storedToolEventUpgrades
-}
-
-const isKnownType = (type: string): type is ChatProjectionEvent["type"] =>
-  Object.hasOwn(upgrades, type)
-
-const upgradeStoredChatEvent = (data: unknown, sessionId: string): unknown => {
-  if (!isJsonObject(data)) return data
-  const type = data["type"]
-  if (typeof type !== "string" || !isKnownType(type)) return data
-  const upgrade = upgrades[type]
-  return upgrade === undefined ? data : upgrade(data, sessionId)
 }
 
 export const decodeStoredChatEvent = (
   data: unknown,
   sessionId: string
-): Effect.Effect<ChatProjectionEvent, Schema.SchemaError> =>
-  Schema.decodeUnknownEffect(ChatProjectionEventSchema)(upgradeStoredChatEvent(data, sessionId))
+): Effect.Effect<ChatProjectionEvent, Schema.SchemaError> => {
+  const upgraded =
+    isJsonObject(data) && typeof data["type"] === "string" && Object.hasOwn(upgrades, data["type"])
+      ? (upgrades[data["type"] as ChatProjectionEvent["type"]]?.(data, sessionId) ?? data)
+      : data
+  return Schema.decodeUnknownEffect(ChatProjectionEventSchema)(upgraded)
+}

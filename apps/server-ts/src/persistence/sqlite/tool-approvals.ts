@@ -12,9 +12,7 @@ import { SqlClient } from "effect/unstable/sql"
 import { type ChatProjectionEvent, SERVER_EVENT_TYPE } from "@arden-hq/protocol"
 
 import type { EventDraft } from "../events/model.js"
-import type { PermissionStoreError } from "../permissions/store.js"
 import type { PersistenceDeps } from "./deps.js"
-import type { RuleList } from "../permissions/rules.js"
 import type { SessionLifecycleEvents } from "../sessions/events.js"
 import {
   APPROVAL_EDIT_OUTCOME,
@@ -31,6 +29,7 @@ import {
   argumentsEquivalent,
   decodeIdentity,
   loadApprovalRow,
+  mapToolError,
   preserveToolError,
   requireRow,
   TOOL_APPROVAL_KIND,
@@ -110,21 +109,16 @@ export const decodePrompt = Effect.fn("SqliteToolExecutionStore.decodePrompt")(f
   if (
     prompt.presentation !== undefined &&
     (presentation === undefined || !isWirePresentation(wireApprovalPresentation(presentation)))
-  ) {
+  )
     return yield* toolError("pause", "invalid", "Invalid tool approval presentation", identity)
-  }
   const { presentation: _authored, ...rest } = prompt
   const decoded = yield* Schema.decodeUnknownEffect(ToolApprovalPromptSchema)(rest, {
     onExcessProperty: "error"
   }).pipe(
-    Effect.mapError((cause) =>
-      toolError("pause", "invalid", "Invalid tool approval prompt", identity, cause)
-    )
+    Effect.mapError(mapToolError("pause", "invalid", "Invalid tool approval prompt", identity))
   )
   return presentation === undefined ? decoded : { ...decoded, presentation }
 })
-
-const approvalIdentity = (input: Pick<PendingToolApprovalInput, "runId" | "toolCallId">) => input
 
 const canAttachFolderToSpace = (input: PendingToolApprovalInput): boolean =>
   spaceFolderGrantOf(input.toolName, input.data) !== undefined
@@ -133,79 +127,31 @@ export const cardStanding = (input: {
   readonly granted: boolean
   readonly data: JsonObject | undefined
   readonly savedIn: JsonObject[string] | undefined
-}): { readonly grantStanding?: true; readonly data?: JsonObject } => {
-  const savedIn = input.savedIn === undefined ? {} : { saved_in: input.savedIn }
-  return {
-    ...(input.granted ? { grantStanding: true } : {}),
-    ...(input.data === undefined && input.savedIn === undefined
-      ? {}
-      : { data: { ...input.data, ...savedIn } })
-  }
-}
-
-const approvalGrantPayload = (input: PendingToolApprovalInput): JsonObject => {
-  const context = input.permissionContext
-  if (context === undefined) return {}
-  const grant = { grant_principal: context.principal, rule_places: context.places }
-  if (context.mcp === null) return grant
-  return {
-    ...grant,
-    tool_source: context.mcp.source,
-    mcp_updated_at: context.mcp.serverUpdatedAt
-  }
-}
-
-export const approvalPayload = (input: PendingToolApprovalInput): JsonObject => ({
-  ...(input.description === null ? {} : { description: input.description }),
-  ...(input.presentation === undefined ? {} : { presentation: draftPayload(input.presentation) }),
-  ...(input.data === undefined ? {} : { approval_data: input.data }),
-  ...(canAttachFolderToSpace(input) ? { can_attach_folder_to_space: true } : {}),
-  ...approvalGrantPayload(input)
+}): { readonly grantStanding?: true; readonly data?: JsonObject } => ({
+  ...(input.granted ? { grantStanding: true } : {}),
+  ...(input.data === undefined && input.savedIn === undefined
+    ? {}
+    : {
+        data: { ...input.data, ...(input.savedIn === undefined ? {} : { saved_in: input.savedIn }) }
+      })
 })
 
-const approvalNeededDraft = (
-  input: PendingToolApprovalInput,
-  sourceKind: "run" | "deferred",
-  askedAt: string
-): EventDraft => {
-  const presentation =
-    input.presentation === undefined ? undefined : wireApprovalPresentation(input.presentation)
-  const rulePlaces = input.permissionContext?.places ?? []
-  const attachFolder = canAttachFolderToSpace(input)
+export const approvalPayload = (input: PendingToolApprovalInput): JsonObject => {
+  const ctx = input.permissionContext
   return {
-    event: {
-      type: "approval_needed",
-      tool_id: input.toolCallId,
-      asked: { kind: APPROVAL_ASKED.recorded, at: askedAt },
-      name: input.toolName,
-      preview: approvalPreview(input.preview),
-      diff: approvalDiff(input.diff ?? null),
-      card: approvalCard(presentation),
-      run_id: input.runId,
-      session_id: input.sessionId,
-      decision_route: {
-        source_kind: sourceKind,
-        source_session_id: input.sessionId,
-        basis: "source_v1"
-      },
-      action: input.action,
-      rule_places: rulePlaces,
-      can_attach_folder_to_space: attachFolder,
-      grant_folder: grantFolderOf(input.toolName, input.data),
-      asker: { kind: APPROVAL_ASKER.chat },
-      actions: buildApprovalActions({
-        toolName: input.toolName,
-        action: input.action,
-        kind: input.kind,
-        source: sourceKind,
-        preview: input.preview,
-        diff: input.diff ?? null,
-        presentation,
-        rulePlaces,
-        canAttachFolderToSpace: attachFolder
-      })
-    } satisfies ChatProjectionEvent,
-    runId: input.runId
+    ...(input.description === null ? {} : { description: input.description }),
+    ...(input.presentation === undefined ? {} : { presentation: draftPayload(input.presentation) }),
+    ...(input.data === undefined ? {} : { approval_data: input.data }),
+    ...(canAttachFolderToSpace(input) ? { can_attach_folder_to_space: true } : {}),
+    ...(ctx === undefined
+      ? {}
+      : {
+          grant_principal: ctx.principal,
+          rule_places: ctx.places,
+          ...(ctx.mcp === null
+            ? {}
+            : { tool_source: ctx.mcp.source, mcp_updated_at: ctx.mcp.serverUpdatedAt })
+        })
   }
 }
 
@@ -216,30 +162,62 @@ export const pendingDecisionDraft = Effect.fn("SqliteToolExecutionStore.pendingD
     askedAt: string,
     sourceKind: "run" | "deferred" = "run"
   ) {
+    const decisionRoute = {
+      source_kind: sourceKind,
+      source_session_id: input.sessionId,
+      basis: "source_v1" as const
+    }
     if (isConnectionRequiredData(input.data)) {
       const data = yield* Schema.decodeUnknownEffect(ConnectionRequiredDataSchema)(input.data, {
         onExcessProperty: "error"
       }).pipe(
-        Effect.mapError((cause) =>
-          toolError(
-            operation,
-            "corrupt",
-            "Connection recovery data is invalid",
-            approvalIdentity(input),
-            cause
-          )
+        Effect.mapError(
+          mapToolError(operation, "corrupt", "Connection recovery data is invalid", input)
         )
       )
       return {
-        event: connectionNeededEvent(pendingConnectionDecision(input, data, sourceKind), {
-          source_kind: sourceKind,
-          source_session_id: input.sessionId,
-          basis: "source_v1"
-        }),
+        event: connectionNeededEvent(
+          pendingConnectionDecision(input, data, sourceKind),
+          decisionRoute
+        ),
         runId: input.runId
       }
     }
-    return approvalNeededDraft(input, sourceKind, askedAt)
+    const presentation =
+      input.presentation === undefined ? undefined : wireApprovalPresentation(input.presentation)
+    const rulePlaces = input.permissionContext?.places ?? []
+    const attachFolder = canAttachFolderToSpace(input)
+    return {
+      event: {
+        type: "approval_needed",
+        tool_id: input.toolCallId,
+        asked: { kind: APPROVAL_ASKED.recorded, at: askedAt },
+        name: input.toolName,
+        preview: approvalPreview(input.preview),
+        diff: approvalDiff(input.diff ?? null),
+        card: approvalCard(presentation),
+        run_id: input.runId,
+        session_id: input.sessionId,
+        decision_route: decisionRoute,
+        action: input.action,
+        rule_places: rulePlaces,
+        can_attach_folder_to_space: attachFolder,
+        grant_folder: grantFolderOf(input.toolName, input.data),
+        asker: { kind: APPROVAL_ASKER.chat },
+        actions: buildApprovalActions({
+          toolName: input.toolName,
+          action: input.action,
+          kind: input.kind,
+          source: sourceKind,
+          preview: input.preview,
+          diff: input.diff ?? null,
+          presentation,
+          rulePlaces,
+          canAttachFolderToSpace: attachFolder
+        })
+      } satisfies ChatProjectionEvent,
+      runId: input.runId
+    }
   }
 )
 
@@ -252,65 +230,33 @@ export const approvedEdits = Effect.fn("SqliteToolExecutionStore.approvedEdits")
     readonly edits: ApprovalEditsInput | null
   }
 ) {
-  const edits = decision.edits
-  if (edits === null) return null
-  const identity = { runId: decision.runId, toolCallId: decision.toolCallId }
-  if (approval.kind !== TOOL_APPROVAL_KIND.approval) {
-    return yield* toolError("resolve", "invalid", "Only a tool approval takes edits", identity)
-  }
+  if (decision.edits === null) return null
+  if (approval.kind !== TOOL_APPROVAL_KIND.approval)
+    return yield* toolError("resolve", "invalid", "Only a tool approval takes edits", decision)
   const requested = yield* decodeJson(JsonObjectSchema, tool.arguments_json).pipe(
-    Effect.mapError((cause) =>
-      toolError("resolve", "corrupt", "Stored tool arguments are corrupt", identity, cause)
+    Effect.mapError(
+      mapToolError("resolve", "corrupt", "Stored tool arguments are corrupt", decision)
     )
   )
-  const outcome = edits.apply({ toolName: approval.tool_name, requested, patch: edits.patch })
+  const outcome = decision.edits.apply({
+    toolName: approval.tool_name,
+    requested,
+    patch: decision.edits.patch
+  })
   switch (outcome._tag) {
     case APPROVAL_EDIT_OUTCOME.Edited:
       return outcome.arguments
     case APPROVAL_EDIT_OUTCOME.Unchanged:
       return null
     case APPROVAL_EDIT_OUTCOME.Refused:
-      return yield* toolError("resolve", "invalid", outcome.reason, identity)
+      return yield* toolError("resolve", "invalid", outcome.reason, decision)
   }
 })
 
 type Decision = Pick<ResolveToolApprovalInput, "runId" | "toolCallId">
 
-const resolveError =
-  (decision: Decision) =>
-  (cause: { readonly reason: string; readonly message: string }): ToolExecutionStoreError =>
-    toolError(
-      "resolve",
-      cause.reason === TOOL_STORE_FAILURE.invalid
-        ? TOOL_STORE_FAILURE.invalid
-        : TOOL_STORE_FAILURE.storage,
-      cause.message,
-      decision,
-      cause
-    )
-
-const cardListNow = Effect.fn("SqliteToolExecutionStore.cardListNow")(function* (
-  sql: SqlClient.SqlClient,
-  approval: { readonly run_id: string },
-  asked: unknown,
-  decision: Decision & { readonly grantList: StandingRuleList | undefined }
-) {
-  const now = yield* runRuleList(sql, approval.run_id).pipe(Effect.mapError(resolveError(decision)))
-  const list = cardRuleList({ asked, now, picked: decision.grantList })
-  if (list === undefined)
-    return yield* toolError(
-      "resolve",
-      "conflict",
-      "The permission holder or MCP connection changed after approval was requested",
-      decision
-    )
-  return list
-})
-
-const savedInFor = (sql: SqlClient.SqlClient, list: RuleList, decision: Decision) =>
-  savedIn(sql, list).pipe(
-    Effect.mapError((cause: PermissionStoreError) => resolveError(decision)(cause))
-  )
+const HOLDER_CHANGED =
+  "The permission holder or MCP connection changed after approval was requested"
 
 export const saveCardRule = Effect.fn("SqliteToolExecutionStore.saveCardRule")(function* (
   sql: SqlClient.SqlClient,
@@ -326,8 +272,22 @@ export const saveCardRule = Effect.fn("SqliteToolExecutionStore.saveCardRule")(f
 ) {
   const { approval, payload, decision } = input
   if (payload.grant_principal === undefined) return null
-  const source = payload.tool_source
-  const serverName = Predicate.isString(source) ? parseMcpSource(source)?.serverName : undefined
+  const onErr = (cause: {
+    readonly reason: string
+    readonly message: string
+  }): ToolExecutionStoreError =>
+    toolError(
+      "resolve",
+      cause.reason === TOOL_STORE_FAILURE.invalid
+        ? TOOL_STORE_FAILURE.invalid
+        : TOOL_STORE_FAILURE.storage,
+      cause.message,
+      decision,
+      cause
+    )
+  const serverName = Predicate.isString(payload.tool_source)
+    ? parseMcpSource(payload.tool_source)?.serverName
+    : undefined
   const subjects = cardRuleSubjects({
     toolName: approval.tool_name,
     serverName,
@@ -342,7 +302,7 @@ export const saveCardRule = Effect.fn("SqliteToolExecutionStore.saveCardRule")(f
     )
   if (
     decision.grantList === GRANT_LIST.global &&
-    subjects.every((subject) => subject.kind === PERMISSION_RULE_SUBJECT.vaultKey)
+    subjects.every((s) => s.kind === PERMISSION_RULE_SUBJECT.vaultKey)
   )
     return yield* toolError(
       "resolve",
@@ -350,114 +310,88 @@ export const saveCardRule = Effect.fn("SqliteToolExecutionStore.saveCardRule")(f
       "A key's Always allow holds in this Space only",
       decision
     )
-  const list = yield* cardListNow(sql, approval, payload.grant_principal, decision)
+  const now = yield* runRuleList(sql, approval.run_id).pipe(Effect.mapError(onErr))
+  const list = cardRuleList({ asked: payload.grant_principal, now, picked: decision.grantList })
+  if (list === undefined) return yield* toolError("resolve", "conflict", HOLDER_CHANGED, decision)
   if (serverName !== undefined) {
-    const updatedAt = yield* connectorUpdatedAt(sql, serverName).pipe(
-      Effect.mapError(resolveError(decision))
-    )
+    const updatedAt = yield* connectorUpdatedAt(sql, serverName).pipe(Effect.mapError(onErr))
     if (updatedAt === undefined || updatedAt !== payload.mcp_updated_at)
-      return yield* toolError(
-        "resolve",
-        "conflict",
-        "The permission holder or MCP connection changed after approval was requested",
-        decision
-      )
+      return yield* toolError("resolve", "conflict", HOLDER_CHANGED, decision)
   }
   const wrote = yield* grantCardRulesInTransaction(sql, {
     subjects,
     list,
     source: { kind: "card", runId: approval.run_id, toolCallId: approval.tool_call_id }
-  }).pipe(Effect.mapError(resolveError(decision)))
-  return wrote ? yield* savedInFor(sql, list, decision) : null
+  }).pipe(Effect.mapError(onErr))
+  return wrote ? yield* savedIn(sql, list).pipe(Effect.mapError(onErr)) : null
 })
 
 export const makeToolCoordinatorSuspend = ({
   writer
 }: Pick<PersistenceDeps, "writer">): ToolExecutionStore["Service"]["suspend"] =>
   Effect.fn("SqliteToolExecutionStore.suspend")(function* (input, nestedToolCallId) {
-    const identity = yield* decodeIdentity(input, "pause")
+    const id = yield* decodeIdentity(input, "pause")
     const sql = writer.sql
-    const nested = identity.changesState
+    const nested = id.changesState
       ? []
       : yield* sql`SELECT 1 AS present
-          WHERE ${nestedToolCallId} IN ${descendantCalls(sql, identity.runId, identity.toolCallId)}`.pipe(
-          Effect.mapError(preserveToolError("pause", identity))
+          WHERE ${nestedToolCallId} IN ${descendantCalls(sql, id.runId, id.toolCallId)}`.pipe(
+          Effect.mapError(preserveToolError("pause", id))
         )
-    if (nested.length === 0) {
+    if (nested.length === 0)
       return yield* toolError(
         "pause",
         "invalid",
         "Only a coordinator can suspend on its nested call",
-        identity
+        id
       )
-    }
     yield* writer
       .transactInteractive(
         Effect.gen(function* () {
-          const row = yield* requireRow(sql, identity, "pause")
-          if (row.status !== TOOL_STATUS.running && row.status !== TOOL_STATUS.ready) {
-            return yield* toolError(
-              "pause",
-              "conflict",
-              "The coordinator is no longer running",
-              identity
-            )
-          }
+          const row = yield* requireRow(sql, id, "pause")
+          if (row.status !== TOOL_STATUS.running && row.status !== TOOL_STATUS.ready)
+            return yield* toolError("pause", "conflict", "The coordinator is no longer running", id)
           const pending = yield* sql<{ readonly present: number }>`
-          SELECT 1 AS present FROM pending_approvals
-          WHERE run_id = ${identity.runId} AND tool_call_id = ${nestedToolCallId}
-            AND delivery_mode = 'pause' AND status = 'pending'
-          LIMIT 1
-        `
-          if (pending.length !== 1) {
-            return yield* toolError(
-              "pause",
-              "conflict",
-              "The nested decision is not pending",
-              identity
-            )
-          }
+            SELECT 1 AS present FROM pending_approvals
+            WHERE run_id = ${id.runId} AND tool_call_id = ${nestedToolCallId}
+              AND delivery_mode = 'pause' AND status = 'pending' LIMIT 1`
+          if (pending.length !== 1)
+            return yield* toolError("pause", "conflict", "The nested decision is not pending", id)
           yield* sql`UPDATE tool_calls SET status = 'ready', ended_at = NULL
-          WHERE run_id = ${identity.runId} AND tool_call_id = ${identity.toolCallId}
-            AND status = 'running'`
+            WHERE run_id = ${id.runId} AND tool_call_id = ${id.toolCallId} AND status = 'running'`
         })
       )
-      .pipe(Effect.mapError(preserveToolError("pause", identity)))
+      .pipe(Effect.mapError(preserveToolError("pause", id)))
   })
 
 const resumeToolCoordinator = Effect.fn("SqliteToolExecutionStore.resumeCoordinator")(function* (
   sql: SqlClient.SqlClient,
-  identity: ValidToolExecutionIdentity
+  id: ValidToolExecutionIdentity
 ) {
-  if (identity.changesState) {
+  if (id.changesState)
     return yield* toolError(
       "begin",
       "corrupt",
       "A state-changing call has no approval decision",
-      identity
+      id
     )
-  }
-  const decisions = yield* sql<{ readonly total: number; readonly pending: number }>`
-      SELECT COUNT(*) AS total,
-        COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0) AS pending
-      FROM pending_approvals
-      WHERE run_id = ${identity.runId} AND delivery_mode = 'pause'
-        AND tool_call_id IN ${descendantCalls(sql, identity.runId, identity.toolCallId)}
-    `
-  if (decisions[0]?.total === 0 || decisions[0]?.pending !== 0) {
+  const [decisions] = yield* sql<{ readonly total: number; readonly pending: number }>`
+    SELECT COUNT(*) AS total,
+      COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0) AS pending
+    FROM pending_approvals
+    WHERE run_id = ${id.runId} AND delivery_mode = 'pause'
+      AND tool_call_id IN ${descendantCalls(sql, id.runId, id.toolCallId)}`
+  if (decisions?.total === 0 || decisions?.pending !== 0)
     return yield* toolError(
       "begin",
       "conflict",
       "The coordinator's nested decisions are unresolved",
-      identity
+      id
     )
-  }
   const updated = yield* sql<UpdatedToolRow>`UPDATE tool_calls SET status = 'running'
-      WHERE run_id = ${identity.runId} AND tool_call_id = ${identity.toolCallId}
-        AND status = 'ready' RETURNING status`
-  if (updated.length !== 1) {
-    return yield* toolError("begin", "conflict", "The coordinator changed before resume", identity)
-  }
+    WHERE run_id = ${id.runId} AND tool_call_id = ${id.toolCallId} AND status = 'ready' RETURNING status`
+  if (updated.length !== 1)
+    return yield* toolError("begin", "conflict", "The coordinator changed before resume", id)
 })
 
 export const ensurePendingToolApprovalInTransaction = Effect.fn(
@@ -470,42 +404,26 @@ export const ensurePendingToolApprovalInTransaction = Effect.fn(
   >,
   input: PendingToolApprovalInput,
   requestedAt: string,
-  operation: "pause" | "uncertain" | "recover"
+  op: "pause" | "uncertain" | "recover"
 ) {
-  const announced = (draft: EventDraft) =>
-    Effect.gen(function* () {
-      yield* journalAskChange(sql, sessionEvents, {
-        kind: "approval_opened",
-        runId: input.runId,
-        sessionId: input.sessionId,
-        toolCallId: input.toolCallId,
-        toolName: input.toolName
-      })
-      return draft
-    }).pipe(
-      Effect.mapError((cause) =>
-        toolError(
-          operation,
-          "storage",
-          "Could not journal the waiting decision",
-          approvalIdentity(input),
-          cause
-        )
+  const err = (r: ToolExecutionStoreError["reason"], m: string) => mapToolError(op, r, m, input)
+  const announce = (at: string) =>
+    pendingDecisionDraft(input, op, at).pipe(
+      Effect.tap(() =>
+        journalAskChange(sql, sessionEvents, {
+          kind: "approval_opened",
+          runId: input.runId,
+          sessionId: input.sessionId,
+          toolCallId: input.toolCallId,
+          toolName: input.toolName
+        }).pipe(Effect.mapError(err("storage", "Could not journal the waiting decision")))
       )
     )
   const payload = approvalPayload(input)
   const payloadJson = yield* encodeJson(JsonObjectSchema, payload).pipe(
-    Effect.mapError((cause) =>
-      toolError(
-        operation,
-        "corrupt",
-        "Tool approval payload is invalid",
-        approvalIdentity(input),
-        cause
-      )
-    )
+    Effect.mapError(err("corrupt", "Tool approval payload is invalid"))
   )
-  const existing = yield* loadApprovalRow(sql, input.runId, input.toolCallId, operation)
+  const existing = yield* loadApprovalRow(sql, input.runId, input.toolCallId, op)
   if (existing !== null) {
     if (
       existing.kind === TOOL_APPROVAL_KIND.approval &&
@@ -513,7 +431,7 @@ export const ensurePendingToolApprovalInTransaction = Effect.fn(
       existing.session_id === input.sessionId &&
       existing.tool_name === input.toolName
     ) {
-      const reopened = yield* sql<{ readonly requested_at: string }>`
+      const [asking] = yield* sql<{ readonly requested_at: string }>`
         UPDATE pending_approvals
         SET action = ${input.action}, scope = ${input.scope}, preview = ${input.preview},
             diff = ${input.diff ?? null}, status = 'pending',
@@ -523,65 +441,40 @@ export const ensurePendingToolApprovalInTransaction = Effect.fn(
             kind = ${input.kind}, payload_json = ${payloadJson}, resolution_json = NULL
         WHERE run_id = ${input.runId} AND tool_call_id = ${input.toolCallId}
           AND delivery_mode = 'pause' AND kind = 'tool_approval' AND status = 'approved'
-        RETURNING requested_at
-      `.pipe(
-        Effect.mapError((cause) =>
-          toolError(
-            operation,
-            "storage",
-            "Could not record the next tool decision",
-            approvalIdentity(input),
-            cause
-          )
-        )
+        RETURNING requested_at`.pipe(
+        Effect.mapError(err("storage", "Could not record the next tool decision"))
       )
-      const asking = reopened[0]
       if (asking === undefined)
-        return yield* toolError(
-          operation,
-          "storage",
-          "Could not record the next tool decision",
-          approvalIdentity(input)
-        )
-      return yield* announced(yield* pendingDecisionDraft(input, operation, asking.requested_at))
+        return yield* toolError(op, "storage", "Could not record the next tool decision", input)
+      return yield* announce(asking.requested_at)
     }
     const storedPayload = yield* decodeJson(JsonObjectSchema, existing.payload_json).pipe(
-      Effect.mapError((cause) =>
-        toolError(
-          operation,
-          "corrupt",
-          "Stored tool approval payload is corrupt",
-          approvalIdentity(input),
-          cause
-        )
-      )
+      Effect.mapError(err("corrupt", "Stored tool approval payload is corrupt"))
     )
-    if (
-      existing.run_id !== input.runId ||
-      existing.session_id !== input.sessionId ||
-      existing.tool_call_id !== input.toolCallId ||
-      existing.tool_name !== input.toolName ||
-      existing.action !== input.action ||
-      existing.scope !== input.scope ||
-      existing.preview !== input.preview ||
-      existing.diff !== (input.diff ?? null) ||
-      existing.status !== APPROVAL_STATUS.pending ||
-      existing.resolved_at !== null ||
-      existing.result_feedback !== null ||
-      existing.kind !== input.kind ||
-      existing.resolution_json !== null ||
-      !argumentsEquivalent(storedPayload, payload)
-    ) {
+    const sameFields =
+      existing.run_id === input.runId &&
+      existing.session_id === input.sessionId &&
+      existing.tool_call_id === input.toolCallId &&
+      existing.tool_name === input.toolName &&
+      existing.action === input.action &&
+      existing.scope === input.scope &&
+      existing.preview === input.preview &&
+      existing.diff === (input.diff ?? null) &&
+      existing.status === APPROVAL_STATUS.pending &&
+      existing.resolved_at === null &&
+      existing.result_feedback === null &&
+      existing.kind === input.kind &&
+      existing.resolution_json === null &&
+      argumentsEquivalent(storedPayload, payload)
+    if (!sameFields)
       return yield* toolError(
-        operation,
+        op,
         "conflict",
         "Tool approval already has different durable state",
-        approvalIdentity(input)
+        input
       )
-    }
     return null
   }
-
   yield* sql`
     INSERT INTO pending_approvals (
       run_id, session_id, tool_call_id, delivery_mode, tool_name, action, scope,
@@ -591,19 +484,8 @@ export const ensurePendingToolApprovalInTransaction = Effect.fn(
       ${input.runId}, ${input.sessionId}, ${input.toolCallId}, 'pause', ${input.toolName},
       ${input.action}, ${input.scope}, ${input.preview}, ${input.diff ?? null}, 'pending',
       ${requestedAt}, NULL, NULL, NULL, ${input.kind}, ${payloadJson}, NULL
-    )
-  `.pipe(
-    Effect.mapError((cause) =>
-      toolError(
-        operation,
-        "storage",
-        "Could not record pending tool approval",
-        approvalIdentity(input),
-        cause
-      )
-    )
-  )
-  return yield* announced(yield* pendingDecisionDraft(input, operation, requestedAt))
+    )`.pipe(Effect.mapError(err("storage", "Could not record pending tool approval")))
+  return yield* announce(requestedAt)
 })
 
 export const approvalInput = (
@@ -632,30 +514,22 @@ export const approvalInput = (
 
 export const setRunPending = Effect.fn("SqliteToolExecutionStore.setRunPending")(function* (
   sql: SqlClient.SqlClient,
-  identity: Pick<ToolExecutionIdentity, "runId" | "toolCallId">,
+  id: Pick<ToolExecutionIdentity, "runId" | "toolCallId">,
   timestamp: string,
-  operation: "pause" | "uncertain"
+  op: "pause" | "uncertain"
 ) {
-  const detached = yield* detachedWorkflowCalls(sql, identity.runId, [identity.toolCallId]).pipe(
-    Effect.mapError((cause) =>
-      toolError(operation, "storage", "Could not read the detached script owner", identity, cause)
-    )
+  const err = (m: string) => mapToolError(op, "storage", m, id)
+  const detached = yield* detachedWorkflowCalls(sql, id.runId, [id.toolCallId]).pipe(
+    Effect.mapError(err("Could not read the detached script owner"))
   )
-  if (detached.has(identity.toolCallId)) return
+  if (detached.has(id.toolCallId)) return
   const updated = yield* sql<UpdatedToolRow>`
-    UPDATE chat_runs
-    SET status = 'pending', updated_at = ${timestamp}
-    WHERE run_id = ${identity.runId}
-      AND status IN ${activeRunStatusList}
-    RETURNING status
-  `.pipe(
-    Effect.mapError((cause) =>
-      toolError(operation, "storage", "Could not pause the owning chat run", identity, cause)
-    )
+    UPDATE chat_runs SET status = 'pending', updated_at = ${timestamp}
+    WHERE run_id = ${id.runId} AND status IN ${activeRunStatusList} RETURNING status`.pipe(
+    Effect.mapError(err("Could not pause the owning chat run"))
   )
-  if (updated.length !== 1) {
-    return yield* toolError(operation, "conflict", "Owning chat run is not active", identity)
-  }
+  if (updated.length !== 1)
+    return yield* toolError(op, "conflict", "Owning chat run is not active", id)
 })
 
 export const appendApprovalDraft = Effect.fn("SqliteToolExecutionStore.appendApprovalDraft")(
@@ -663,59 +537,26 @@ export const appendApprovalDraft = Effect.fn("SqliteToolExecutionStore.appendApp
     sql: SqlClient.SqlClient,
     chatEvents: ChatEventStore["Service"],
     sessionId: string,
-    identity: Pick<ToolExecutionIdentity, "runId" | "toolCallId">,
-    operation: "pause" | "uncertain",
+    id: Pick<ToolExecutionIdentity, "runId" | "toolCallId">,
+    op: "pause" | "uncertain",
     draft: EventDraft | null
   ) {
     if (draft === null) return null
-    const detached = yield* detachedWorkflowCalls(sql, identity.runId, [identity.toolCallId]).pipe(
-      Effect.mapError((cause) =>
-        toolError(
-          operation,
-          "storage",
-          "Could not read the approval's script owner",
-          identity,
-          cause
-        )
-      )
+    const err = (m: string) => mapToolError(op, "storage", m, id)
+    const detached = yield* detachedWorkflowCalls(sql, id.runId, [id.toolCallId]).pipe(
+      Effect.mapError(err("Could not read the approval's script owner"))
     )
     const committed = yield* chatEvents
       .appendInTransaction({
         sessionId,
-        events: [detached.has(identity.toolCallId) ? { ...draft, admission: "detached" } : draft]
+        events: [detached.has(id.toolCallId) ? { ...draft, admission: "detached" } : draft]
       })
-      .pipe(
-        Effect.mapError((cause) =>
-          toolError(operation, "storage", "Could not append tool approval event", identity, cause)
-        )
-      )
+      .pipe(Effect.mapError(err("Could not append tool approval event")))
     yield* chatEvents
       .setCheckpointInTransaction(sessionId, committed.headSequence)
-      .pipe(
-        Effect.mapError((cause) =>
-          toolError(
-            operation,
-            "storage",
-            "Could not advance the tool approval checkpoint",
-            identity,
-            cause
-          )
-        )
-      )
-    yield* sql`
-    UPDATE chat_runs
-    SET last_seq = ${committed.headSequence}
-    WHERE run_id = ${identity.runId}
-  `.pipe(
-      Effect.mapError((cause) =>
-        toolError(
-          operation,
-          "storage",
-          "Could not advance the owning run event sequence",
-          identity,
-          cause
-        )
-      )
+      .pipe(Effect.mapError(err("Could not advance the tool approval checkpoint")))
+    yield* sql`UPDATE chat_runs SET last_seq = ${committed.headSequence} WHERE run_id = ${id.runId}`.pipe(
+      Effect.mapError(err("Could not advance the owning run event sequence"))
     )
     return committed
   }
@@ -723,49 +564,41 @@ export const appendApprovalDraft = Effect.fn("SqliteToolExecutionStore.appendApp
 
 export const appendEscalatedApprovalDraft = Effect.fn(
   "SqliteToolExecutionStore.appendEscalatedApprovalDraft"
-)(function* (
-  sql: SqlClient.SqlClient,
-  chatEvents: ChatEventStore["Service"],
-  sourceSessionId: string,
-  draft: EventDraft,
-  capturedRoutes?: ReadonlyArray<DecisionRouteRef>,
-  includeSource = false
-) {
-  if (
-    !("tool_id" in draft.event) ||
-    typeof draft.event.tool_id !== "string" ||
-    typeof draft.runId !== "string"
-  )
-    return yield* toolError("pause", "invalid", "Escalated decision has no source identity")
-  const routes =
-    capturedRoutes ??
-    (yield* loadPendingDecisionRoutes(sql, "run", draft.runId, draft.event.tool_id).pipe(
-      Effect.mapError((cause) =>
-        toolError("pause", "storage", "Could not read decision recipients", undefined, cause)
-      )
-    ))
-  yield* (yield* UnitOfWork).markTold(toldKey.card(draft.runId, draft.event.tool_id))
-  const recipients = includeSource
-    ? routes
-    : routes.filter((route) => route.viewer_session_id !== sourceSessionId)
-  const work =
-    draft.event.type === SERVER_EVENT_TYPE.approvalNeeded
-      ? workOf(
-          (yield* sql<{ readonly work_json: string | null }>`
-            SELECT COALESCE(json_extract(metadata_json, '$.run_context.belongs_to'),
-              json_extract(metadata_json, '$.run_context.origin')) AS work_json
-            FROM chat_runs WHERE run_id = ${draft.runId}`.pipe(
-            Effect.mapError((cause) =>
-              toolError("pause", "storage", "Could not read the asking run", undefined, cause)
-            )
-          ))[0]?.work_json ?? null
-        )
-      : null
-  yield* Effect.forEach(
-    recipients,
-    Effect.fn("SqliteToolExecutionStore.escalateApproval")(function* (recipient) {
-      const committed = yield* chatEvents
-        .appendInTransaction({
+)(
+  function* (
+    sql: SqlClient.SqlClient,
+    chatEvents: ChatEventStore["Service"],
+    sourceSessionId: string,
+    draft: EventDraft,
+    capturedRoutes?: ReadonlyArray<DecisionRouteRef>,
+    includeSource = false
+  ) {
+    if (
+      !("tool_id" in draft.event) ||
+      typeof draft.event.tool_id !== "string" ||
+      typeof draft.runId !== "string"
+    )
+      return yield* toolError("pause", "invalid", "Escalated decision has no source identity")
+    const routes =
+      capturedRoutes ??
+      (yield* loadPendingDecisionRoutes(sql, "run", draft.runId, draft.event.tool_id))
+    yield* (yield* UnitOfWork).markTold(toldKey.card(draft.runId, draft.event.tool_id))
+    const recipients = includeSource
+      ? routes
+      : routes.filter((route) => route.viewer_session_id !== sourceSessionId)
+    const work =
+      draft.event.type === SERVER_EVENT_TYPE.approvalNeeded
+        ? workOf(
+            (yield* sql<{ readonly work_json: string | null }>`
+              SELECT COALESCE(json_extract(metadata_json, '$.run_context.belongs_to'),
+                json_extract(metadata_json, '$.run_context.origin')) AS work_json
+              FROM chat_runs WHERE run_id = ${draft.runId}`)[0]?.work_json ?? null
+          )
+        : null
+    yield* Effect.forEach(
+      recipients,
+      Effect.fn("SqliteToolExecutionStore.escalateApproval")(function* (recipient) {
+        const committed = yield* chatEvents.appendInTransaction({
           sessionId: recipient.viewer_session_id,
           events: [
             {
@@ -785,121 +618,71 @@ export const appendEscalatedApprovalDraft = Effect.fn(
             }
           ]
         })
-        .pipe(
-          Effect.mapError((cause) =>
-            toolError(
-              "pause",
-              "storage",
-              "Could not notify the parent Chat of an agent approval",
-              undefined,
-              cause
-            )
-          )
+        yield* chatEvents.setCheckpointInTransaction(
+          recipient.viewer_session_id,
+          committed.headSequence
         )
-      yield* chatEvents
-        .setCheckpointInTransaction(recipient.viewer_session_id, committed.headSequence)
-        .pipe(
-          Effect.mapError((cause) =>
-            toolError(
-              "pause",
-              "storage",
-              "Could not checkpoint the parent agent approval",
-              undefined,
-              cause
-            )
-          )
-        )
-    }),
-    { discard: true }
-  )
-})
+      }),
+      { discard: true }
+    )
+  },
+  Effect.mapError(preserveToolError("pause"))
+)
 
 export const resumeApprovedTool = Effect.fn("SqliteToolExecutionStore.resumeApprovedTool")(
-  function* (sql: SqlClient.SqlClient, identity: ValidToolExecutionIdentity) {
-    const approval = yield* loadApprovalRow(sql, identity.runId, identity.toolCallId, "begin")
+  function* (sql: SqlClient.SqlClient, id: ValidToolExecutionIdentity) {
+    const fail = (r: ToolExecutionStoreError["reason"], m: string, c?: unknown) =>
+      toolError("begin", r, m, id, c)
+    const approval = yield* loadApprovalRow(sql, id.runId, id.toolCallId, "begin")
     if (approval === null) {
-      yield* resumeToolCoordinator(sql, identity).pipe(
-        Effect.mapError((cause) =>
-          cause instanceof ToolExecutionStoreError
-            ? cause
-            : toolError("begin", "storage", "Could not resume the coordinator", identity, cause)
-        )
+      yield* resumeToolCoordinator(sql, id).pipe(
+        Effect.mapError(preserveToolError("begin", id, "Could not resume the coordinator"))
       )
       return undefined
     }
     if (
-      approval.session_id !== identity.sessionId ||
-      approval.tool_name !== identity.toolName ||
+      approval.session_id !== id.sessionId ||
+      approval.tool_name !== id.toolName ||
       approval.kind !== TOOL_APPROVAL_KIND.approval ||
       approval.status !== APPROVAL_STATUS.approved ||
       approval.resolved_at === null ||
       approval.resolution_json === null
-    ) {
-      return yield* toolError(
-        "begin",
-        "corrupt",
-        "Approved tool execution has no approval decision",
-        identity
-      )
-    }
-    const updated = yield* sql<UpdatedToolRow>`
-    UPDATE tool_calls
-    SET status = 'running'
-    WHERE run_id = ${identity.runId} AND tool_call_id = ${identity.toolCallId}
-      AND status = 'ready'
-    RETURNING status
-  `.pipe(
-      Effect.mapError((cause) =>
-        toolError("begin", "storage", "Could not resume approved tool execution", identity, cause)
-      )
     )
-    if (updated.length !== 1) {
-      return yield* toolError(
-        "begin",
-        "conflict",
-        "Approved tool execution changed before resume",
-        identity
-      )
-    }
+      return yield* fail("corrupt", "Approved tool execution has no approval decision")
+    const updated = yield* sql<UpdatedToolRow>`
+      UPDATE tool_calls SET status = 'running'
+      WHERE run_id = ${id.runId} AND tool_call_id = ${id.toolCallId}
+        AND status = 'ready' RETURNING status`.pipe(
+      Effect.mapError((c) => fail("storage", "Could not resume approved tool execution", c))
+    )
+    if (updated.length !== 1)
+      return yield* fail("conflict", "Approved tool execution changed before resume")
     const payload = yield* decodeJson(JsonObjectSchema, approval.payload_json).pipe(
-      Effect.mapError((cause) =>
-        toolError("begin", "corrupt", "Stored tool approval payload is corrupt", identity, cause)
-      )
+      Effect.mapError((c) => fail("corrupt", "Stored tool approval payload is corrupt", c))
     )
     const approvalData = payload.approval_data
     if (
       approvalData !== undefined &&
       (typeof approvalData !== "object" || approvalData === null || Array.isArray(approvalData))
-    ) {
-      return yield* toolError("begin", "corrupt", "Stored tool approval data is invalid", identity)
-    }
+    )
+      return yield* fail("corrupt", "Stored tool approval data is invalid")
     if (isConnectionRequiredData(approvalData)) return undefined
     const resolution = yield* decodeJson(JsonObjectSchema, approval.resolution_json).pipe(
-      Effect.mapError((cause) =>
-        toolError("begin", "corrupt", "Stored tool approval resolution is corrupt", identity, cause)
-      )
+      Effect.mapError((c) => fail("corrupt", "Stored tool approval resolution is corrupt", c))
     )
     const edited =
       resolution.edited_arguments === undefined
         ? undefined
         : yield* Schema.decodeUnknownEffect(
             Schema.Struct({ requested: JsonObjectSchema, arguments: JsonObjectSchema })
-          )({ requested: identity.arguments, arguments: resolution.edited_arguments }).pipe(
-            Effect.mapError((cause) =>
-              toolError("begin", "corrupt", "Stored edited arguments are invalid", identity, cause)
-            )
+          )({ requested: id.arguments, arguments: resolution.edited_arguments }).pipe(
+            Effect.mapError((c) => fail("corrupt", "Stored edited arguments are invalid", c))
           )
     if (
       resolution.alternative !== undefined &&
       resolution.alternative !== TOOL_APPROVAL_ALTERNATIVE.draft
-    ) {
-      return yield* toolError(
-        "begin",
-        "corrupt",
-        "Stored approval alternative is invalid",
-        identity
-      )
-    }
+    )
+      return yield* fail("corrupt", "Stored approval alternative is invalid")
     return {
       approved: true as const,
       feedback: approval.result_feedback,

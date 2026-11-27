@@ -1,7 +1,6 @@
 import { slugify, uniqueName } from "@arden-hq/std/slug"
 import { escapeRegExp } from "@arden-hq/std/text"
-import { Schema } from "effect"
-
+import type { Schema } from "effect"
 import { BROWSER_ACT_ACTION, BROWSER_TARGET_KIND, BROWSER_TOOL } from "../../browser/service.js"
 import { isJsonObject, jsonText, type JsonObject } from "../json.js"
 import type { ProcedureEvidenceCall } from "./model.js"
@@ -9,36 +8,18 @@ import { parseSnapshotNode } from "./snapshot-line.js"
 import { maskPathIds } from "./start.js"
 
 type Json = Schema.Json
-type EvidenceCall = ProcedureEvidenceCall
-
 export const FIELD_ROLES = new Set(["textbox", "searchbox", "combobox", "spinbutton"])
-const CHECKED = /(?<=[[\s,])checked(?:=(?:true|false|mixed))?(?=[,\]])/gu
 const CHOICE_ROLES = new Set(["checkbox", "radio", "switch", "menuitemcheckbox", "menuitemradio"])
+const CHECKED = /(?<=[[\s,])checked(?:=(?:true|false|mixed))?(?=[,\]])/gu
 const LINK_TARGET = /^(\s*- \/url: )(\S+)/gmu
 const URL_PART = /(https?:\/\/[^\s"'<>`]+)/giu
 const ORIGIN = /^https?:\/\/[^/?#]*/iu
 const WORD = "[\\p{L}\\p{N}_]"
-const MIN_ANYWHERE = 3
-const LABEL_MAX = 80
-const OPTIONS_MAX = 20
-const STRUCTURE = new Set([
-  "action",
-  "kind",
-  "condition",
-  "origin",
-  "profile_ref",
-  "tab_ref",
-  "snapshot_ref",
-  "direction",
-  "amount",
-  "timeout_ms",
-  "max_chars",
-  "mode",
-  "disposition",
-  "depth",
-  "exact",
-  "procedure_learning"
-])
+const STRUCTURE = new Set(
+  "action kind condition origin profile_ref tab_ref snapshot_ref direction amount timeout_ms max_chars mode disposition depth exact procedure_learning".split(
+    " "
+  )
+)
 const WAIT_DATA = new Set(["text", "url"])
 
 const labelOf = (name: string): string =>
@@ -50,42 +31,38 @@ const decodedKey = (key: string): string => {
     return key
   }
 }
-const SENTINEL_EDGE = "\u0000"
-const SENTINEL_BASE = 0xf0000
-const unmatchableSentinel = (index: number) =>
-  `${SENTINEL_EDGE}${String.fromCodePoint(SENTINEL_BASE + index)}${SENTINEL_EDGE}`
-const bounded = (source: string) => new RegExp(`(?<!${WORD})(?:${source})(?!${WORD})`, "giu")
+const sentinel = (i: number): string => `\u0000${String.fromCodePoint(0xf0000 + i)}\u0000`
+const bounded = (src: string): RegExp => new RegExp(`(?<!${WORD})(?:${src})(?!${WORD})`, "giu")
 
 export interface RedactedEvidence {
-  readonly calls: ReadonlyArray<EvidenceCall>
+  readonly calls: ReadonlyArray<ProcedureEvidenceCall>
   readonly placeholders: ReadonlySet<string>
 }
 
-interface Variant {
-  readonly pattern: RegExp
-  readonly placeholder: string
-  readonly weight: number
-}
-
-const sourcesOf = (value: string): ReadonlyArray<string> => {
-  const encoded = encodeURIComponent(value)
-  const digits = value.replace(/\D/gu, "")
-  const phone = /^[\d\s().+-]+$/u.test(value) && digits.length >= 7
-  const lines = value.includes("\n")
-    ? value
+const sourcesOf = (v: string): ReadonlyArray<string> => {
+  const enc = encodeURIComponent(v)
+  const digits = v.replace(/\D/gu, "")
+  const phone = /^[\d\s().+-]+$/u.test(v) && digits.length >= 7
+  const lines = v.includes("\n")
+    ? v
         .split(/\r?\n/u)
-        .map((line) => line.trim())
-        .filter((line) => line.length >= MIN_ANYWHERE)
+        .map((l) => l.trim())
+        .filter((l) => l.length >= 3)
     : []
-  return [value, ...(encoded === value ? [] : [encoded, encoded.replaceAll("%20", "+")]), ...lines]
+  return [v, ...(enc === v ? [] : [enc, enc.replaceAll("%20", "+")]), ...lines]
     .map(escapeRegExp)
     .concat(phone ? [`\\+?${[...digits].join("[\\s().-]*")}`] : [])
 }
 
-export const redactEvidenceCalls = (calls: ReadonlyArray<EvidenceCall>): RedactedEvidence => {
+export const redactEvidenceCalls = (
+  calls: ReadonlyArray<ProcedureEvidenceCall>
+): RedactedEvidence => {
   const placeholders = new Map<string, string>()
   const fields = new Map<string, string>()
   const used = new Set<string>()
+  const typed = new Set<string>()
+  const refs = new Map<string, { readonly role: string; readonly name: string }>()
+  const choices = new Map<string, string>()
   const fresh = (name: string): string => {
     const label = uniqueName(labelOf(name), used, "_")
     used.add(label)
@@ -100,111 +77,109 @@ export const redactEvidenceCalls = (calls: ReadonlyArray<EvidenceCall>): Redacte
     placeholders.set(key, next)
     return next
   }
-  const typed = new Set<string>()
-  const typedPlaceholder = (value: string, name: string | undefined): string => {
-    const named = placeholder(value, name)
+  const typedPh = (v: string, name: string | undefined): string => {
+    const named = placeholder(v, name)
     typed.add(named)
     return named
   }
-  const refs = new Map<string, { readonly role: string; readonly name: string }>()
-  const choices = new Map<string, string>()
   const refOf = (target: JsonObject) => refs.get(jsonText(target["node_ref"]).replace(/^@/u, ""))
   const redactFields = (content: string): string =>
     content
       .split("\n")
       .map((line) => {
         const node = parseSnapshotNode(line)
-        if (node === undefined || !FIELD_ROLES.has(node.role)) return line
-        if (node.value === undefined || node.value === "") return line
+        if (node === undefined || !FIELD_ROLES.has(node.role) || !node.value) return line
         const label = node.name ?? (node.ref === undefined ? undefined : refs.get(node.ref)?.name)
         return `${line.slice(0, node.valueAt)}${placeholder(node.value, label)}`
       })
       .join("\n")
       .replace(CHECKED, "checked={checked}")
-  const typedName = (target: JsonObject): string | undefined => {
-    const named = jsonText(target["name"])
+  const typedName = (t: JsonObject): string | undefined => {
+    const named = jsonText(t["name"])
     if (named !== "") return named
-    const kind = jsonText(target["kind"])
-    if (kind === BROWSER_TARGET_KIND.label || kind === BROWSER_TARGET_KIND.placeholder)
-      return jsonText(target["value"]) || undefined
-    return refOf(target)?.name
+    const kind = jsonText(t["kind"])
+    return kind === BROWSER_TARGET_KIND.label || kind === BROWSER_TARGET_KIND.placeholder
+      ? jsonText(t["value"]) || undefined
+      : refOf(t)?.name
   }
   const redactAct = (given: JsonObject): JsonObject => {
     const target = isJsonObject(given["target"]) ? given["target"] : undefined
     const action = jsonText(given["action"])
-    const choice =
+    const ctrl = target === undefined ? undefined : refOf(target)
+    if (
       target !== undefined &&
       (action === BROWSER_ACT_ACTION.check ||
         action === BROWSER_ACT_ACTION.uncheck ||
-        (action === BROWSER_ACT_ACTION.click && CHOICE_ROLES.has(refOf(target)?.role ?? "")))
-    if (choice) {
-      const role = refOf(target)?.role
+        (action === BROWSER_ACT_ACTION.click && CHOICE_ROLES.has(ctrl?.role ?? "")))
+    ) {
       const picked = fresh("choice")
-      const label = refOf(target)?.name.trim() ?? ""
-      if (label.length >= MIN_ANYWHERE && !choices.has(label)) choices.set(label, picked)
-      const options = [...refs.values()]
-        .filter((ref) => ref.role === role)
-        .map((ref) => ref.name.trim().slice(0, LABEL_MAX))
+      const label = ctrl?.name.trim() ?? ""
+      if (label.length >= 3 && !choices.has(label)) choices.set(label, picked)
+      const opts = [...refs.values()]
+        .filter((r) => r.role === ctrl?.role)
+        .map((r) => r.name.trim().slice(0, 80))
       return {
         ...given,
         target: { node_ref: picked },
-        target_label: role ?? "choice",
-        ...(options.length === 0 ? {} : { options: [...new Set(options)].slice(0, OPTIONS_MAX) })
+        target_label: ctrl?.role ?? "choice",
+        ...(opts.length === 0 ? {} : { options: [...new Set(opts)].slice(0, 20) })
       }
     }
     const name = target === undefined ? undefined : typedName(target)
-    const control = target === undefined ? undefined : refOf(target)
     const args =
-      control === undefined
+      ctrl === undefined
         ? given
-        : { ...given, target_label: `${control.role} "${control.name.slice(0, LABEL_MAX)}"` }
+        : { ...given, target_label: `${ctrl.role} "${ctrl.name.slice(0, 80)}"` }
     if (
       (action === BROWSER_ACT_ACTION.fill || action === BROWSER_ACT_ACTION.type) &&
       typeof args["value"] === "string"
     )
-      return { ...args, value: typedPlaceholder(args["value"], name) }
-    const values = args["values"]
-    if (action === BROWSER_ACT_ACTION.select && Array.isArray(values))
+      return { ...args, value: typedPh(args["value"], name) }
+    if (action === BROWSER_ACT_ACTION.select && Array.isArray(args["values"]))
       return {
         ...args,
-        values: values.map((v) => (typeof v === "string" ? typedPlaceholder(v, name) : v))
+        values: args["values"].map((v) => (typeof v === "string" ? typedPh(v, name) : v))
       }
     return args
   }
 
-  const located = calls.map((call) => {
-    const args = call.name === BROWSER_TOOL.act ? redactAct(call.args) : call.args
-    const content = jsonText(call.result["content"])
+  const located = calls.map((c) => {
+    const args = c.name === BROWSER_TOOL.act ? redactAct(c.args) : c.args
+    const content = jsonText(c.result["content"])
     for (const line of content.split("\n")) {
       const node = parseSnapshotNode(line)
       if (node?.ref !== undefined && node.name !== undefined)
         refs.set(node.ref, { role: node.role, name: node.name })
     }
     return {
-      ...call,
+      ...c,
       args,
-      result: content === "" ? call.result : { ...call.result, content: redactFields(content) }
+      result: content === "" ? c.result : { ...c.result, content: redactFields(content) }
     }
   })
 
-  const variants: Array<Variant> = []
-  for (const [value, label] of placeholders) {
-    if (value.length < MIN_ANYWHERE) {
-      const field = fields.get(value)
-      if (field !== undefined && value !== "")
+  const variants: Array<{
+    readonly pattern: RegExp
+    readonly placeholder: string
+    readonly weight: number
+  }> = []
+  for (const [val, label] of placeholders) {
+    if (val.length < 3) {
+      const field = fields.get(val)
+      if (field !== undefined && val !== "")
         variants.push({
-          pattern: bounded(`(?<=${escapeRegExp(field)}\\s*:?\\s*)${escapeRegExp(value)}`),
+          pattern: bounded(`(?<=${escapeRegExp(field)}\\s*:?\\s*)${escapeRegExp(val)}`),
           placeholder: label,
-          weight: value.length
+          weight: val.length
         })
       continue
     }
     variants.push({
-      pattern: bounded(sourcesOf(value).join("|")),
+      pattern: bounded(sourcesOf(val).join("|")),
       placeholder: label,
-      weight: value.length
+      weight: val.length
     })
-    const first = /^(\p{L}[\p{L}'’-]{2,})(?:\s+\p{L}[\p{L}'’.-]*){1,3}$/u.exec(value)?.[1]
+    const first = /^(\p{L}[\p{L}'’-]{2,})(?:\s+\p{L}[\p{L}'’.-]*){1,3}$/u.exec(val)?.[1]
     if (first !== undefined)
       variants.push({
         pattern: bounded(escapeRegExp(first)),
@@ -213,18 +188,12 @@ export const redactEvidenceCalls = (calls: ReadonlyArray<EvidenceCall>): Redacte
       })
   }
   variants.sort((a, b) => b.weight - a.weight)
-  const scrubText = (text: string): string => {
-    const marked = variants.reduce(
-      (current, variant, index) => current.replace(variant.pattern, unmatchableSentinel(index)),
-      text
+  const scrubText = (t: string): string =>
+    variants.reduce(
+      (cur, v, i) => cur.replaceAll(sentinel(i), v.placeholder),
+      variants.reduce((cur, v, i) => cur.replace(v.pattern, sentinel(i)), t)
     )
-    return variants.reduce(
-      (current, variant, index) =>
-        current.replaceAll(unmatchableSentinel(index), variant.placeholder),
-      marked
-    )
-  }
-  const choiceVariants = [...choices]
+  const choiceVars = [...choices]
     .toSorted(([a], [b]) => b.length - a.length)
     .map(([label, picked]) => ({ pattern: bounded(escapeRegExp(label)), placeholder: picked }))
   const scrubChoices = (content: Json): Json =>
@@ -235,10 +204,7 @@ export const redactEvidenceCalls = (calls: ReadonlyArray<EvidenceCall>): Redacte
           .map((line) =>
             CHOICE_ROLES.has(parseSnapshotNode(line)?.role ?? "")
               ? line
-              : choiceVariants.reduce(
-                  (current, variant) => current.replace(variant.pattern, variant.placeholder),
-                  line
-                )
+              : choiceVars.reduce((cur, v) => cur.replace(v.pattern, v.placeholder), line)
           )
           .join("\n")
   const scrubUrl = (url: string): string => {
@@ -252,48 +218,43 @@ export const redactEvidenceCalls = (calls: ReadonlyArray<EvidenceCall>): Redacte
       .slice(queryAt + 1)
       .split("&")
       .map((pair) => {
-        const key = pair.split("=", 1)[0] ?? ""
-        return pair.includes("=") ? `${key}={${labelOf(decodedKey(key))}}` : "{value}"
+        const k = pair.split("=", 1)[0] ?? ""
+        return pair.includes("=") ? `${k}={${labelOf(decodedKey(k))}}` : "{value}"
       })
       .join("&")
     return `${origin}${scrubText(maskPathIds(beforeHash.slice(0, queryAt)))}?${query}`
   }
-  const scrubLinkTargets = (text: string): string =>
-    text.replace(LINK_TARGET, (_line, head: string, target: string) => {
-      if (/^https?:/iu.test(target)) return `${head}${target}`
-      const scheme = /^([a-z][a-z0-9+.-]*):/iu.exec(target)?.[1]
-      return `${head}${scheme === undefined ? scrubUrl(target) : `${scheme}:{value}`}`
-    })
   const scrubString = (text: string): string =>
-    scrubLinkTargets(text)
+    text
+      .replace(LINK_TARGET, (_line, head: string, target: string) => {
+        if (/^https?:/iu.test(target)) return `${head}${target}`
+        const scheme = /^([a-z][a-z0-9+.-]*):/iu.exec(target)?.[1]
+        return `${head}${scheme === undefined ? scrubUrl(target) : `${scheme}:{value}`}`
+      })
       .split(URL_PART)
-      .map((part, index) => (index % 2 === 1 ? scrubUrl(part) : scrubText(part)))
+      .map((part, i) => (i % 2 === 1 ? scrubUrl(part) : scrubText(part)))
       .join("")
-  const scrub = (value: Json): Json => {
-    if (typeof value === "string") return scrubString(value)
-    if (Array.isArray(value)) return value.map(scrub)
-    if (isJsonObject(value)) return scrubObject(value)
-    return value
+  const scrub = (v: Json): Json => {
+    if (typeof v === "string") return scrubString(v)
+    if (Array.isArray(v)) return v.map(scrub)
+    return isJsonObject(v) ? scrubObj(v) : v
   }
-  const scrubObject = (value: JsonObject, keep?: string): Record<string, Json> =>
+  const scrubObj = (v: JsonObject, keep?: string): Record<string, Json> =>
     Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [
-        key,
-        STRUCTURE.has(key) || key === keep ? item : scrub(item)
-      ])
+      Object.entries(v).map(([k, val]) => [k, STRUCTURE.has(k) || k === keep ? val : scrub(val)])
     )
   return {
-    placeholders: new Set([...typed, ...choiceVariants.map((variant) => variant.placeholder)]),
-    calls: located.map((call) => ({
-      ...call,
-      args: scrubObject(
-        call.args,
-        call.name === BROWSER_TOOL.wait && !WAIT_DATA.has(jsonText(call.args["condition"]))
+    placeholders: new Set([...typed, ...choiceVars.map((v) => v.placeholder)]),
+    calls: located.map((c) => ({
+      ...c,
+      args: scrubObj(
+        c.args,
+        c.name === BROWSER_TOOL.wait && !WAIT_DATA.has(jsonText(c.args["condition"]))
           ? "value"
           : undefined
       ),
       result: (({ content, ...rest }) => ({ ...rest, content: scrubChoices(content ?? "") }))(
-        scrubObject(call.result)
+        scrubObj(c.result)
       )
     }))
   }

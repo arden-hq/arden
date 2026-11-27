@@ -49,6 +49,7 @@ import { STORE_REASON } from "../errors.js"
 import { batchedEventOf, producerAutomationId } from "../automations/event-cause.js"
 import { decodeJson, encodeJson, type JsonColumnError } from "./json.js"
 import { inArdenWords } from "../restart-notice.js"
+import { preserveOrMap } from "./store-helpers.js"
 import { runOnlyIfSentences } from "../automations/event-words.js"
 import { shownRunStatus } from "./automation-run-outcome.js"
 import { taskStandsSql } from "./work-records.js"
@@ -102,8 +103,8 @@ export const matchEvent = (
   event: AutomationTriggerEvent
 ): { matched: EventAutomationTrigger[]; runOnlyIf: readonly [string, ...string[]] | undefined } => {
   const matched = triggers.filter(
-    (trigger): trigger is EventAutomationTrigger =>
-      trigger.type === TRIGGER_TYPE.event && rules.eventMatches(trigger, event)
+    (t): t is EventAutomationTrigger =>
+      t.type === TRIGGER_TYPE.event && rules.eventMatches(t, event)
   )
   return { matched, runOnlyIf: matched.length > 0 ? runOnlyIfSentences(matched) : undefined }
 }
@@ -139,9 +140,8 @@ export interface AutomationRunRow {
 }
 
 const chatOf = (row: AutomationRunRow) => {
-  if (row.chat_run_id !== null) {
+  if (row.chat_run_id !== null)
     return { kind: "chat_run", session_id: row.chat_session_id, run_id: row.chat_run_id } as const
-  }
   return row.chat_session_id === null
     ? ({ kind: "none" } as const)
     : ({ kind: "chat", session_id: row.chat_session_id } as const)
@@ -166,10 +166,10 @@ export const skipRan = (
   skippedRunId === undefined
     ? Effect.succeed([])
     : sql`UPDATE automation_runs
-  SET skip_json = json_set(skip_json, '$.run_with_event', json_object('kind', 'started',
-    'at', json_extract(skip_json, '$.run_with_event.at'), 'run_id', ${runId}))
-  WHERE id = ${skippedRunId} AND task_id = ${taskId}
-    AND json_extract(skip_json, '$.run_with_event.kind') IN ('queued', 'started')`
+        SET skip_json = json_set(skip_json, '$.run_with_event', json_object('kind', 'started',
+          'at', json_extract(skip_json, '$.run_with_event.at'), 'run_id', ${runId}))
+        WHERE id = ${skippedRunId} AND task_id = ${taskId}
+          AND json_extract(skip_json, '$.run_with_event.kind') IN ('queued', 'started')`
 
 export const askedToRun = AutomationSkipRunWithEventSchema.isAnyOf(["queued", "started"])
 
@@ -184,7 +184,7 @@ export const automationRunOfRow = (
       started_at: row.started_at
     }
     const result = inArdenWords(row.result)
-    if (row.skip_json !== null) {
+    if (row.skip_json !== null)
       return {
         ...base,
         status: "skipped",
@@ -192,11 +192,9 @@ export const automationRunOfRow = (
         result,
         skip: yield* decodeJson(AutomationRunSkipSchema, row.skip_json)
       }
-    }
-    const status = yield* shownRunStatus(row.outcome)
     const ran = {
       ...base,
-      status,
+      status: yield* shownRunStatus(row.outcome),
       chat: chatOf(row),
       output: outputOf(result, inArdenWords(row.error))
     }
@@ -241,55 +239,44 @@ export const jobHeldSince = (sql: SqlClient.SqlClient, task: string): Statement.
 
 const ContextModeSchema = Schema.Literals(["fresh", "continue", "fork"])
 
-const AuthoredConfigSchema = Schema.Struct({
-  ref: Schema.String,
-  name: Schema.String,
-  prompt: Schema.String,
-  model: Schema.NullOr(Schema.String),
-  contextMode: ContextModeSchema,
-  chatId: Schema.NullOr(Schema.String),
-  chatOrigin: Schema.NullOr(Schema.String),
-  handler: Schema.NullOr(Schema.String),
-  triggers: Schema.String,
-  cooldownMinutes: Schema.NullOr(Schema.Number),
-  instructionRevisionId: Schema.NullOr(Schema.Number)
-})
-
-const DefinitionPolicySchema = Schema.Struct({
-  toolScope: AutomationToolScopeSchema,
-  autoApprove: Schema.Boolean
-})
-
-const DefinitionStateSchema = Schema.Struct({
-  enabled: Schema.Boolean,
-  heldSince: Schema.NullOr(Schema.String),
-  nextRunAt: Schema.NullOr(Schema.String),
-  lastRunAt: Schema.NullOr(Schema.String),
-  lastResult: Schema.NullOr(Schema.String)
-})
-
-const AutomationOwnerSchema = Schema.Struct({
-  ...AutomationSubjectSchema.fields,
-  key: AutomationId,
-  purpose: Schema.Literals(["user_automation", "system"]),
-  authored: AuthoredConfigSchema,
-  policy: DefinitionPolicySchema,
-  state: DefinitionStateSchema
-})
-
-const TaskOwnerSchema = Schema.Struct({
-  ...TaskSubjectSchema.fields,
-  key: AutomationId,
-  spaceId: Schema.NullOr(SpaceId),
-  text: Schema.String,
-  stands: Schema.Boolean,
-  chatId: Schema.NullOr(Schema.String)
-})
-
-const WorkOwnerSchema = Schema.Union([AutomationOwnerSchema, TaskOwnerSchema])
+const WorkOwnerSchema = Schema.Union([
+  Schema.Struct({
+    ...AutomationSubjectSchema.fields,
+    key: AutomationId,
+    purpose: Schema.Literals(["user_automation", "system"]),
+    authored: Schema.Struct({
+      ref: Schema.String,
+      name: Schema.String,
+      prompt: Schema.String,
+      model: Schema.NullOr(Schema.String),
+      contextMode: ContextModeSchema,
+      chatId: Schema.NullOr(Schema.String),
+      chatOrigin: Schema.NullOr(Schema.String),
+      handler: Schema.NullOr(Schema.String),
+      triggers: Schema.String,
+      cooldownMinutes: Schema.NullOr(Schema.Number),
+      instructionRevisionId: Schema.NullOr(Schema.Number)
+    }),
+    policy: Schema.Struct({ toolScope: AutomationToolScopeSchema, autoApprove: Schema.Boolean }),
+    state: Schema.Struct({
+      enabled: Schema.Boolean,
+      heldSince: Schema.NullOr(Schema.String),
+      nextRunAt: Schema.NullOr(Schema.String),
+      lastRunAt: Schema.NullOr(Schema.String),
+      lastResult: Schema.NullOr(Schema.String)
+    })
+  }),
+  Schema.Struct({
+    ...TaskSubjectSchema.fields,
+    key: AutomationId,
+    spaceId: Schema.NullOr(SpaceId),
+    text: Schema.String,
+    stands: Schema.Boolean,
+    chatId: Schema.NullOr(Schema.String)
+  })
+])
 
 export type WorkOwner = typeof WorkOwnerSchema.Type
-
 export type DefinitionOwner = Extract<WorkOwner, { readonly kind: "automation" }>
 
 export const ownerJoin = (
@@ -313,16 +300,14 @@ export const ownerJson = (
   key: Statement.Fragment = sql`queue.task_id`
 ): Statement.Fragment => sql`CASE
   WHEN task.task_id IS NOT NULL THEN json_object(
-    'kind', 'automation', 'key', task.task_id, 'automationId', task.task_id,
-    'purpose', task.purpose,
+    'kind', 'automation', 'key', task.task_id, 'automationId', task.task_id, 'purpose', task.purpose,
     'authored', json_object(
       'ref', task.automation_ref, 'name', task.name, 'prompt', task.prompt, 'model', task.model,
       'contextMode', task.context_mode, 'chatId', task.thread_id,
       'chatOrigin', (SELECT set_chat.origin_automation_id FROM sessions AS set_chat
         WHERE set_chat.session_id = task.thread_id),
       'handler', task.handler, 'triggers', task.triggers,
-      'cooldownMinutes', task.cooldown_minutes,
-      'instructionRevisionId', task.instruction_revision_id),
+      'cooldownMinutes', task.cooldown_minutes, 'instructionRevisionId', task.instruction_revision_id),
     'policy', json_object('toolScope', task.tool_scope,
       'autoApprove', ${jsonBool(sql, sql`task.auto_approve = 1`)}),
     'state', json_object('enabled', ${jsonBool(sql, sql`task.enabled = 1`)},
@@ -332,8 +317,7 @@ export const ownerJson = (
     'kind', 'task', 'key', ${key}, 'itemId', item.item_id, 'spaceId', item.space_id,
     'text', item.text, 'stands', ${jsonBool(sql, taskStandsSql(sql, "item"))},
     'chatId', (SELECT own.session_id FROM sessions AS own
-      WHERE own.origin_automation_id = ${key} AND own.session_type = 'channel'
-        AND own.archived_at IS NULL
+      WHERE own.origin_automation_id = ${key} AND own.session_type = 'channel' AND own.archived_at IS NULL
       ORDER BY own.started_at, own.session_id LIMIT 1))
 END`
 
@@ -403,34 +387,27 @@ export type BoundAttempt = typeof BoundAttemptSchema.Type
 export const boundAttemptJson = (sql: SqlClient.SqlClient, attempt: string): Statement.Fragment => {
   const run = sql.literal(attempt)
   return sql`json_object('purpose', ${run}.purpose, 'origin', ${run}.origin,
-    'itemId', ${run}.item_id,
-    'generation', ${run}.task_generation, 'handler', ${run}.handler,
-    'contextMode', ${run}.context_mode)`
+    'itemId', ${run}.item_id, 'generation', ${run}.task_generation,
+    'handler', ${run}.handler, 'contextMode', ${run}.context_mode)`
 }
-
-type OwnerApproval =
-  | { readonly kind: typeof AUTOMATION_APPROVAL.own; readonly autoApprove: boolean }
-  | { readonly kind: typeof AUTOMATION_APPROVAL.space }
 
 export interface OwnerPolicy {
   readonly toolScope: AutomationToolScope
-  readonly approval: OwnerApproval
+  readonly approval:
+    | { readonly kind: typeof AUTOMATION_APPROVAL.own; readonly autoApprove: boolean }
+    | { readonly kind: typeof AUTOMATION_APPROVAL.space }
 }
 
-export const ownerPolicy = (owner: WorkOwner): OwnerPolicy => {
-  switch (owner.kind) {
-    case JOB_SUBJECT_KIND.automation:
-      return {
+export const ownerPolicy = (owner: WorkOwner): OwnerPolicy =>
+  owner.kind === JOB_SUBJECT_KIND.automation
+    ? {
         toolScope: owner.policy.toolScope,
         approval: { kind: "own", autoApprove: owner.policy.autoApprove }
       }
-    case JOB_SUBJECT_KIND.task:
-      return {
+    : {
         toolScope: "space",
         approval: owner.spaceId === null ? { kind: "own", autoApprove: false } : { kind: "space" }
       }
-  }
-}
 
 const decodeOwnerJson = Schema.decodeUnknownEffect(Schema.fromJsonString(WorkOwnerSchema))
 
@@ -441,32 +418,33 @@ export const decodeOwner = (
   row.owner === null
     ? Effect.succeed(undefined)
     : decodeOwnerJson(row.owner).pipe(
-        Effect.mapError((cause) =>
-          storeError(
-            operation,
-            "corrupt",
-            "Stored Automation job owner is corrupt",
-            row.task_id,
-            cause
-          )
+        Effect.mapError(
+          automationCorrupt(operation, "Stored Automation job owner is corrupt", row.task_id)
         )
       )
 
 const decodeBoundJson = Schema.decodeUnknownEffect(Schema.fromJsonString(BoundAttemptSchema))
+
+const boundAgrees = (bound: BoundAttempt, key: string): boolean => {
+  const { origin } = bound
+  return bound.purpose === JOB_PURPOSE.taskExecution
+    ? origin.kind === RUN_ORIGIN.task &&
+        origin.item_id === bound.itemId &&
+        bound.generation !== null &&
+        key === taskJobId(origin.item_id)
+    : origin.kind === RUN_ORIGIN.automation &&
+        origin.automation_id === key &&
+        bound.itemId === null &&
+        bound.generation === null
+}
 
 export const decodeBoundAttempt = (
   row: { readonly task_id: string; readonly bound: string },
   operation: StoreOperation
 ): Effect.Effect<BoundAttempt, AutomationStoreError> =>
   decodeBoundJson(row.bound).pipe(
-    Effect.mapError((cause) =>
-      storeError(
-        operation,
-        "corrupt",
-        "Stored Automation run identity is corrupt",
-        row.task_id,
-        cause
-      )
+    Effect.mapError(
+      automationCorrupt(operation, "Stored Automation run identity is corrupt", row.task_id)
     ),
     Effect.filterOrFail(
       (bound) => boundAgrees(bound, row.task_id),
@@ -475,41 +453,19 @@ export const decodeBoundAttempt = (
     )
   )
 
-const boundAgrees = (bound: BoundAttempt, key: string): boolean => {
-  const { origin } = bound
-  switch (bound.purpose) {
-    case JOB_PURPOSE.taskExecution:
-      return (
-        origin.kind === RUN_ORIGIN.task &&
-        origin.item_id === bound.itemId &&
-        bound.generation !== null &&
-        key === taskJobId(origin.item_id)
-      )
-    case JOB_PURPOSE.userAutomation:
-    case JOB_PURPOSE.system:
-      return (
-        origin.kind === RUN_ORIGIN.automation &&
-        origin.automation_id === key &&
-        bound.itemId === null &&
-        bound.generation === null
-      )
-  }
-}
-
 export const decodeOwnedAttempt = Effect.fn("AutomationRows.decodeOwnedAttempt")(function* (
   row: { readonly task_id: string; readonly bound: string },
   owner: WorkOwner,
   operation: "claim" | "renew"
 ) {
   const bound = yield* decodeBoundAttempt(row, operation)
-  if (classificationOf(owner).purpose !== bound.purpose) {
+  if (classificationOf(owner).purpose !== bound.purpose)
     return yield* storeError(
       operation,
       "conflict",
       "Automation job owner is not what its attempt was started as",
       row.task_id
     )
-  }
   return bound
 })
 
@@ -517,40 +473,23 @@ export const readWorkOwner = Effect.fn("AutomationRows.readWorkOwner")(function*
   sql: SqlClient.SqlClient,
   key: string
 ) {
-  const rows = yield* sql<{ readonly owner: string | null }>`
-    SELECT ${ownerJson(sql)} AS owner
-    FROM (SELECT ${key} AS task_id) AS queue ${ownerJoin(sql)}`
-  const owner = rows[0]?.owner ?? null
-  return owner === null ? undefined : yield* decodeOwnerJson(owner)
+  const [row] = yield* sql<{ readonly owner: string | null }>`
+    SELECT ${ownerJson(sql)} AS owner FROM (SELECT ${key} AS task_id) AS queue ${ownerJoin(sql)}`
+  return row?.owner == null ? undefined : yield* decodeOwnerJson(row.owner)
 })
 
 export const isDefinition = (owner: WorkOwner | undefined): owner is DefinitionOwner =>
   owner?.kind === JOB_SUBJECT_KIND.automation
 
-export const ownerIsOn = (owner: WorkOwner): boolean => {
-  switch (owner.kind) {
-    case JOB_SUBJECT_KIND.automation:
-      return owner.state.enabled
-    case JOB_SUBJECT_KIND.task:
-      return owner.stands
-  }
-}
+export const ownerIsOn = (owner: WorkOwner): boolean =>
+  owner.kind === JOB_SUBJECT_KIND.automation ? owner.state.enabled : owner.stands
 
-export const classificationOf = (owner: WorkOwner): JobClassification => {
-  switch (owner.kind) {
-    case JOB_SUBJECT_KIND.automation:
-      return { purpose: owner.purpose, owner_space_id: null, owner_task_id: null }
-    case JOB_SUBJECT_KIND.task:
-      return {
-        purpose: "task_execution",
-        owner_space_id: owner.spaceId,
-        owner_task_id: owner.itemId
-      }
-  }
-}
+export const classificationOf = (owner: WorkOwner): JobClassification =>
+  owner.kind === JOB_SUBJECT_KIND.automation
+    ? { purpose: owner.purpose, owner_space_id: null, owner_task_id: null }
+    : { purpose: "task_execution", owner_space_id: owner.spaceId, owner_task_id: owner.itemId }
 
 export const DESCRIPTION_SOURCE = { manual: "manual", generated: "generated" } as const
-
 type DescriptionSource = (typeof DESCRIPTION_SOURCE)[keyof typeof DESCRIPTION_SOURCE]
 
 export const strict: SchemaAST.ParseOptions = { onExcessProperty: "error" }
@@ -569,6 +508,34 @@ export const storeError = (
     ...(automationId === undefined ? {} : { automationId }),
     ...(cause === undefined ? {} : { cause })
   })
+
+export const automationStorage =
+  (
+    operation: StoreOperation,
+    message: string,
+    automationId?: string
+  ): ((cause: unknown) => AutomationStoreError) =>
+  (cause) =>
+    storeError(operation, "storage", message, automationId, cause)
+
+export const automationCorrupt =
+  (
+    operation: StoreOperation,
+    message: string,
+    automationId?: string
+  ): ((cause: unknown) => AutomationStoreError) =>
+  (cause) =>
+    storeError(operation, "corrupt", message, automationId, cause)
+
+export const preserveAutomationError = (
+  operation: StoreOperation,
+  message: string,
+  automationId?: string
+): ((cause: unknown) => AutomationStoreError) =>
+  preserveOrMap(
+    (e): e is AutomationStoreError => e instanceof AutomationStoreError,
+    automationStorage(operation, message, automationId)
+  )
 
 export const automationIdEffect = (
   automationId: string,
@@ -635,14 +602,6 @@ const BatchedEventSchema = Schema.Struct({
   run_only_if: Schema.optionalKey(Schema.NonEmptyArray(Schema.String))
 })
 
-const EventBatchSchema = Schema.Struct({
-  events: Schema.NonEmptyArray(BatchedEventSchema),
-  overflow: Schema.optionalKey(Schema.Array(BatchedEventSchema)),
-  omitted: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  unchecked: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
-  paused_since: Schema.optionalKey(Schema.String)
-})
-
 export const QueueContextSchema = Schema.Struct({
   scheduled_for: Schema.NullOr(Schema.String),
   automation_run_id: Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
@@ -650,7 +609,15 @@ export const QueueContextSchema = Schema.Struct({
   trigger_context: Schema.optionalKey(Schema.String),
   triggering_change: Schema.optionalKey(Schema.String),
   run_only_if: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
-  event_batch: Schema.optionalKey(EventBatchSchema),
+  event_batch: Schema.optionalKey(
+    Schema.Struct({
+      events: Schema.NonEmptyArray(BatchedEventSchema),
+      overflow: Schema.optionalKey(Schema.Array(BatchedEventSchema)),
+      omitted: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+      unchecked: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+      paused_since: Schema.optionalKey(Schema.String)
+    })
+  ),
   from_skipped_run: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
   person_change_at: Schema.optionalKey(Schema.String),
   handler_item: Schema.optionalKey(HandlerItemSchema)
@@ -662,14 +629,8 @@ export const decodeQueueContext = (
   operation: StoreOperation
 ): Effect.Effect<QueueContext, AutomationStoreError> =>
   decodeJson(QueueContextSchema, row.context).pipe(
-    Effect.mapError((cause) =>
-      storeError(
-        operation,
-        "corrupt",
-        "Stored Automation job context is corrupt",
-        row.task_id,
-        cause
-      )
+    Effect.mapError(
+      automationCorrupt(operation, "Stored Automation job context is corrupt", row.task_id)
     )
   )
 
@@ -679,39 +640,26 @@ export const encodeQueueContext = (
   automationId: string
 ): Effect.Effect<string, AutomationStoreError> =>
   encodeJson(QueueContextSchema, context).pipe(
-    Effect.mapError((cause) =>
-      storeError(
-        operation,
-        "storage",
-        "Could not encode the Automation job context",
-        automationId,
-        cause
-      )
+    Effect.mapError(
+      automationStorage(operation, "Could not encode the Automation job context", automationId)
     )
   )
 
-export const triggerContextForClaim = (options: {
+export const triggerContextForClaim = ({
+  context,
+  source,
+  createdAt: queued_at
+}: {
   readonly context: QueueContext
   readonly source: AutomationQueueSource
   readonly createdAt: string
 }): AutomationTriggerContext | undefined => {
-  if (options.context.trigger_context_snapshot !== undefined)
-    return options.context.trigger_context_snapshot
-  const queued_at = options.createdAt
-  switch (options.source) {
-    case AUTOMATION_OCCURRENCE.manual:
-      return { source: "manual", queued_at }
-    case AUTOMATION_OCCURRENCE.wake:
-      return { source: "wake", queued_at }
-    case AUTOMATION_OCCURRENCE.scheduled:
-      return options.context.scheduled_for === null
-        ? undefined
-        : { source: "scheduled", queued_at, scheduled_for: options.context.scheduled_for }
-    case AUTOMATION_OCCURRENCE.idle:
-    case AUTOMATION_OCCURRENCE.count:
-    case AUTOMATION_OCCURRENCE.event:
-      return undefined
-  }
+  if (context.trigger_context_snapshot !== undefined) return context.trigger_context_snapshot
+  if (source === AUTOMATION_OCCURRENCE.manual || source === AUTOMATION_OCCURRENCE.wake)
+    return { source, queued_at }
+  if (source === AUTOMATION_OCCURRENCE.scheduled && context.scheduled_for !== null)
+    return { source: "scheduled", queued_at, scheduled_for: context.scheduled_for }
+  return undefined
 }
 
 const occurrenceCauses = (context: QueueContext) => {
@@ -724,18 +672,20 @@ export const answersSchedule = (context: QueueContext, source: AutomationQueueSo
   source === AUTOMATION_OCCURRENCE.scheduled ||
   occurrenceCauses(context).some((cause) => cause.source === AUTOMATION_OCCURRENCE.scheduled)
 
-export const consumeIdleInput = Effect.fn("AutomationOccurrence.consumeIdleInput")(
-  function* (options: {
-    readonly sql: SqlClient.SqlClient
-    readonly automationId: string
-    readonly context: QueueContext
-  }) {
-    const sequences = occurrenceCauses(options.context).flatMap((cause) =>
-      cause.source === AUTOMATION_OCCURRENCE.idle ? [cause.input_sequence] : []
-    )
-    if (sequences.length === 0) return
-    yield* options.sql`UPDATE automation_idle_state
+export const consumeIdleInput = Effect.fn("AutomationOccurrence.consumeIdleInput")(function* ({
+  sql,
+  automationId,
+  context
+}: {
+  readonly sql: SqlClient.SqlClient
+  readonly automationId: string
+  readonly context: QueueContext
+}) {
+  const sequences = occurrenceCauses(context).flatMap((cause) =>
+    cause.source === AUTOMATION_OCCURRENCE.idle ? [cause.input_sequence] : []
+  )
+  if (sequences.length === 0) return
+  yield* sql`UPDATE automation_idle_state
     SET consumed_input_sequence = MAX(consumed_input_sequence, ${Math.max(...sequences)})
-    WHERE task_id = ${options.automationId}`
-  }
-)
+    WHERE task_id = ${automationId}`
+})

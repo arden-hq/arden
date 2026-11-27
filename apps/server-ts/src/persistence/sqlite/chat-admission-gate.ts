@@ -34,9 +34,9 @@ import { activeRunStatusList, stoppedRunSql } from "./status-sets.js"
 import { assertAutomationLease } from "./automation-enqueue.js"
 import { captureRunTask } from "./run-context.js"
 import { claimQueued, loadRun } from "./chat-queue.js"
-import { decodeJson, encodeJson } from "./json.js"
+import { decodeJson, decodeJsonWith, encodeJsonWith } from "./json.js"
 import { keyMessageJson, loadLiveSession, schedulingForSession } from "./chat-transcript.js"
-import { liftChat, validateInput, writeError } from "./session-rows.js"
+import { liftChat, mapFailure, validateInput, writeError } from "./session-rows.js"
 import { markOnboarding, onboardingRefusal } from "./session-lifecycle.js"
 import { readDefaultApprovalMode } from "./permission-rules.js"
 import { type StoredMessageEnvelope, StoredMessageEnvelopeSchema } from "../transcript/model.js"
@@ -85,20 +85,10 @@ const loadReceipt = Effect.fn("SqliteChatWriteStore.loadReceipt")(function* (
   requestHash: string,
   incomingMessage: StoredMessageEnvelope
 ) {
-  const rows = yield* sql<ReceiptRow>`
+  const receipt = (yield* sql<ReceiptRow>`
     SELECT request_hash, request_hash_version, run_id, status, ${keyMessageJson(sql, "receipt")} AS message_json
     FROM chat_idempotency_keys AS receipt
-    WHERE session_id = ${sessionId} AND client_id = ${clientId}
-    LIMIT 1
-  `.pipe(
-    Effect.mapError((cause) =>
-      writeError("start", "storage", "Could not inspect idempotency receipt", {
-        sessionId,
-        cause
-      })
-    )
-  )
-  const receipt = rows[0]
+    WHERE session_id = ${sessionId} AND client_id = ${clientId} LIMIT 1`)[0]
   if (receipt === undefined) return null
   if (
     receipt.request_hash_version === REQUEST_HASH_VERSION &&
@@ -109,13 +99,11 @@ const loadReceipt = Effect.fn("SqliteChatWriteStore.loadReceipt")(function* (
     const existing =
       receipt.message_json === null
         ? null
-        : yield* decodeJson(StoredMessageEnvelopeSchema, receipt.message_json).pipe(
-            Effect.mapError((cause) =>
-              writeError("start", "corrupt", "Stored Chat idempotency message is corrupt", {
-                sessionId,
-                cause
-              })
-            )
+        : yield* decodeJsonWith(StoredMessageEnvelopeSchema, receipt.message_json, (cause) =>
+            writeError("start", "corrupt", "Stored Chat idempotency message is corrupt", {
+              sessionId,
+              cause
+            })
           )
     const existingIdentity = existing === null ? null : workflowDeliveryEnvelopeIdentity(existing)
     const sameDelivery =
@@ -134,9 +122,8 @@ const loadReceipt = Effect.fn("SqliteChatWriteStore.loadReceipt")(function* (
     }
   }
   const runId = receipt.run_id
-  if ((runId === null && receipt.status !== CHAT_RECEIPT_STATUS.accepted) || runId === "") {
+  if ((runId === null && receipt.status !== CHAT_RECEIPT_STATUS.accepted) || runId === "")
     return yield* writeError("start", "corrupt", "Idempotency receipt has no run id", { sessionId })
-  }
   const status = yield* Schema.decodeUnknownEffect(ChatReceiptStatusSchema)(receipt.status).pipe(
     Effect.mapError((cause) =>
       writeError("start", "corrupt", "Idempotency receipt status is invalid", {
@@ -199,56 +186,60 @@ const chatAdmissionInputSchema = Schema.Struct({
 }).check(
   Schema.makeFilter((input) => {
     const issues: Array<Schema.FilterIssue> = []
-    if (
-      input.continuesTask !== undefined &&
-      (input.automation !== undefined || input.deliveryId !== undefined)
-    ) {
-      issues.push({ path: ["continuesTask"], issue: "is a turn of its own" })
+    const check = (cond: boolean, path: ReadonlyArray<PropertyKey>, issue: string) => {
+      if (cond) issues.push({ path, issue })
     }
-    if (input.handlerItem !== undefined && input.automation === undefined) {
-      issues.push({ path: ["handlerItem"], issue: "requires an Automation" })
-    }
-    if (input.modelId !== undefined && input.modelRole !== undefined) {
-      issues.push({ path: ["modelId"], issue: "cannot be combined with modelRole" })
-    }
-    if (input.message.role !== ROLE.user && input.message.role !== ROLE.interaction) {
-      issues.push({ path: ["message", "role"], issue: "must be a user or interaction message" })
-    }
-    if (input.automation !== undefined && input.message.role !== ROLE.interaction) {
-      issues.push({ path: ["message", "role"], issue: "an Automation's prompt is an interaction" })
-    }
-    if (input.message.message_id !== input.clientId) {
-      issues.push({ path: ["message", "message_id"], issue: "must equal clientId" })
-    }
-    if (input.message.client_id !== input.clientId) {
-      issues.push({ path: ["message", "client_id"], issue: "must equal clientId" })
-    }
-    const hasAutomationContext =
-      input.automation !== undefined && input.automationPrompt !== undefined
-    if ((input.automation === undefined) !== (input.automationLease === undefined)) {
-      issues.push({
-        path: ["automationLease"],
-        issue: "must be present exactly when Automation identity is present"
-      })
-    }
-    if ((input.automation === undefined) !== (input.automationPrompt === undefined)) {
-      issues.push({
-        path: ["automationPrompt"],
-        issue: "must be present exactly when Automation identity is present"
-      })
-    }
-    if ((input.automation === undefined) !== (input.automationContextMode === undefined)) {
-      issues.push({
-        path: ["automationContextMode"],
-        issue: "must be present exactly when Automation identity is present"
-      })
-    }
-    if (hasAutomationContext && input.message.automation === undefined) {
-      issues.push({ path: ["message", "automation"], issue: "is required for an Automation" })
-    }
-    if (!hasAutomationContext && input.message.automation !== undefined) {
-      issues.push({ path: ["message", "automation"], issue: "requires Automation context" })
-    }
+    const hasAuto = input.automation !== undefined
+    const hasAutomationContext = hasAuto && input.automationPrompt !== undefined
+    check(
+      input.continuesTask !== undefined && (hasAuto || input.deliveryId !== undefined),
+      ["continuesTask"],
+      "is a turn of its own"
+    )
+    check(input.handlerItem !== undefined && !hasAuto, ["handlerItem"], "requires an Automation")
+    check(
+      input.modelId !== undefined && input.modelRole !== undefined,
+      ["modelId"],
+      "cannot be combined with modelRole"
+    )
+    check(
+      input.message.role !== ROLE.user && input.message.role !== ROLE.interaction,
+      ["message", "role"],
+      "must be a user or interaction message"
+    )
+    check(
+      hasAuto && input.message.role !== ROLE.interaction,
+      ["message", "role"],
+      "an Automation's prompt is an interaction"
+    )
+    check(
+      input.message.message_id !== input.clientId,
+      ["message", "message_id"],
+      "must equal clientId"
+    )
+    check(
+      input.message.client_id !== input.clientId,
+      ["message", "client_id"],
+      "must equal clientId"
+    )
+    const autoPaired = "must be present exactly when Automation identity is present"
+    check(hasAuto !== (input.automationLease !== undefined), ["automationLease"], autoPaired)
+    check(hasAuto !== (input.automationPrompt !== undefined), ["automationPrompt"], autoPaired)
+    check(
+      hasAuto !== (input.automationContextMode !== undefined),
+      ["automationContextMode"],
+      autoPaired
+    )
+    check(
+      hasAutomationContext && input.message.automation === undefined,
+      ["message", "automation"],
+      "is required for an Automation"
+    )
+    check(
+      !hasAutomationContext && input.message.automation !== undefined,
+      ["message", "automation"],
+      "requires Automation context"
+    )
     return issues
   })
 )
@@ -306,52 +297,39 @@ export const admissionContext = Effect.fn("SqliteChatWriteStore.admissionContext
           prompt: valid.automationPrompt,
           contextMode: valid.automationContextMode
         }
-  const priorReceipt = yield* loadReceipt(
-    sql,
-    valid.sessionId,
-    valid.clientId,
-    valid.requestHash,
-    valid.message
-  )
-  const runtime =
-    priorReceipt === null
-      ? yield* catalog.runtime().pipe(
-          Effect.mapError((cause) =>
-            writeError("start", "storage", "Could not load the model catalog", {
-              sessionId: valid.sessionId,
-              cause
-            })
-          )
-        )
-      : null
-  const { sessionId } = valid
-  const approvalMode =
-    valid.approvalMode ??
-    (yield* readDefaultApprovalMode(sql).pipe(
-      Effect.mapError((cause) =>
-        writeError("start", "storage", "No default mode", { sessionId, cause })
-      )
-    ))
-  const runMetadata = yield* encodeJson(JsonObjectSchema, {
-    turn_id: valid.message.message_id,
-    ...(valid.outputSchema === undefined ? {} : { output_schema: valid.outputSchema }),
-    ...(automationRun === undefined
-      ? {}
-      : {
-          automation: {
-            task_id: automationRun.automationId,
-            name: automationRun.name,
-            prompt: automationRun.prompt,
-            context_mode: automationRun.contextMode
-          }
-        })
-  }).pipe(
-    Effect.mapError((cause) =>
+  const { runtime, approvalMode } = yield* Effect.gen(function* () {
+    const priorReceipt = yield* loadReceipt(
+      sql,
+      valid.sessionId,
+      valid.clientId,
+      valid.requestHash,
+      valid.message
+    )
+    const runtime = priorReceipt === null ? yield* catalog.runtime() : null
+    const approvalMode = valid.approvalMode ?? (yield* readDefaultApprovalMode(sql))
+    return { runtime, approvalMode }
+  }).pipe(Effect.mapError(mapFailure("start", { sessionId: valid.sessionId })))
+  const runMetadata = yield* encodeJsonWith(
+    JsonObjectSchema,
+    {
+      turn_id: valid.message.message_id,
+      ...(valid.outputSchema === undefined ? {} : { output_schema: valid.outputSchema }),
+      ...(automationRun === undefined
+        ? {}
+        : {
+            automation: {
+              task_id: automationRun.automationId,
+              name: automationRun.name,
+              prompt: automationRun.prompt,
+              context_mode: automationRun.contextMode
+            }
+          })
+    },
+    (cause) =>
       writeError("start", "invalid", "Chat run metadata cannot be encoded", {
         sessionId: valid.sessionId,
         cause
       })
-    )
   )
   return { valid, conflict, journalCapture, automationRun, runtime, approvalMode, runMetadata }
 })
@@ -365,71 +343,59 @@ const readDeliveryForAdmission = Effect.fn(function* (options: {
   readonly admittedWith: ReadonlyArray<string>
   readonly content: unknown
 }) {
-  const content = arrivalText(options.content)
-  const rows = yield* options.sql<{
-    readonly payload: string
-    readonly body: string
-    readonly created_at: string
-  }>`
-    SELECT payload, body, created_at FROM automation_deliveries
-    WHERE delivery_id = ${options.deliveryId} AND status = 'pending' AND payload IS NOT NULL
-      AND ${turnDeliveryKindSql(options.sql, options.sql`payload`)}
-  `.pipe(
-    Effect.mapError((cause) => workError("storage", "Could not read arrival authority", cause))
-  )
-  const row = rows[0]
-  if (!row) return yield* workError("conflict", "Arrival is no longer pending")
-  const payload = yield* decodeJson(RunDeliveryPayloadSchema, row.payload).pipe(
-    Effect.mapError((cause) => workError("storage", "Stored arrival is corrupt", cause))
-  )
-  if (payload.sessionId !== options.sessionId || arrivalBody(row.body, payload) !== content)
-    return yield* workError("invalid", "Arrival destination or content changed")
-  if (payload.kind === RUN_DELIVERY_KIND.thread) yield* threadDeliveryOwner(options.sql, payload)
-  if (payload.kind !== RUN_DELIVERY_KIND.update && payload.timeout === true) {
-    const stopped = yield* options.sql`SELECT 1 FROM chat_runs WHERE run_id = ${payload.runIds[0]}
-      AND ${stoppedRunSql()}`
-    if (stopped.length > 0) return yield* workError("conflict", "The asking run was stopped")
-  }
-  if (payload.kind === RUN_DELIVERY_KIND.answer && payload.context.task) {
-    const current = yield* captureRunTask({
-      sql: options.sql,
-      itemId: payload.context.task.item_id
-    })
-    if (current?.generation !== payload.context.task.generation) {
-      return yield* workError("conflict", "The question's Task attempt no longer has authority")
+  return yield* Effect.gen(function* () {
+    const { sql } = options
+    const content = arrivalText(options.content)
+    const row = (yield* sql<{
+      readonly payload: string
+      readonly body: string
+      readonly created_at: string
+    }>`SELECT payload, body, created_at FROM automation_deliveries
+      WHERE delivery_id = ${options.deliveryId} AND status = 'pending' AND payload IS NOT NULL
+        AND ${turnDeliveryKindSql(sql, sql`payload`)}`)[0]
+    if (!row) return yield* workError("conflict", "Arrival is no longer pending")
+    const payload = yield* decodeJson(RunDeliveryPayloadSchema, row.payload)
+    if (payload.sessionId !== options.sessionId || arrivalBody(row.body, payload) !== content)
+      return yield* workError("invalid", "Arrival destination or content changed")
+    if (payload.kind === RUN_DELIVERY_KIND.thread) yield* threadDeliveryOwner(sql, payload)
+    if (payload.kind !== RUN_DELIVERY_KIND.update && payload.timeout === true) {
+      const stopped = yield* sql`SELECT 1 FROM chat_runs WHERE run_id = ${payload.runIds[0]}
+        AND ${stoppedRunSql()}`
+      if (stopped.length > 0) return yield* workError("conflict", "The asking run was stopped")
     }
-  }
-  const active = yield* options.sql`SELECT 1 FROM chat_runs WHERE session_id = ${options.sessionId}
-    AND status IN ${activeRunStatusList}
-    AND (status = 'pending' OR NOT (${steersRun(options.sql, row.payload, options.sql`chat_runs.run_id`)}))
-    ${
-      options.admittedWith.length === 0
-        ? options.sql``
-        : options.sql`AND (client_id IS NULL OR client_id NOT IN ${options.sql.in(options.admittedWith)})`
-    } LIMIT 1`.pipe(
-    Effect.mapError((cause) => workError("storage", "Could not inspect arrival destination", cause))
+    if (payload.kind === RUN_DELIVERY_KIND.answer && payload.context.task) {
+      const current = yield* captureRunTask({ sql, itemId: payload.context.task.item_id })
+      if (current?.generation !== payload.context.task.generation)
+        return yield* workError("conflict", "The question's Task attempt no longer has authority")
+    }
+    const active = yield* sql`SELECT 1 FROM chat_runs WHERE session_id = ${options.sessionId}
+      AND status IN ${activeRunStatusList}
+      AND (status = 'pending' OR NOT (${steersRun(sql, row.payload, sql`chat_runs.run_id`)}))
+      ${
+        options.admittedWith.length === 0
+          ? sql``
+          : sql`AND (client_id IS NULL OR client_id NOT IN ${sql.in(options.admittedWith)})`
+      } LIMIT 1`
+    if (active.length > 0)
+      return yield* workError("conflict", "Arrival waits for the current Chat turn")
+    const now = DateTime.formatIso(yield* DateTime.now)
+    const siblings =
+      yield* sql`SELECT 1 WHERE ${awaitsSiblingAgents(sql, row.payload, row.created_at, now)}`
+    if (siblings.length > 0)
+      return yield* workError("conflict", "Arrival waits for the other agents to report")
+    const approvals = yield* sql`SELECT 1 FROM pending_approvals
+      WHERE session_id = ${options.sessionId} AND delivery_mode = 'pause'
+        AND status = 'pending' LIMIT 1`
+    if (approvals.length > 0)
+      return yield* workError("conflict", "Arrival waits for the pending approval")
+    return payload
+  }).pipe(
+    Effect.mapError((cause) =>
+      cause instanceof WorkStoreError
+        ? cause
+        : workError("storage", "Could not inspect arrival authority", cause)
+    )
   )
-  if (active.length > 0)
-    return yield* workError("conflict", "Arrival waits for the current Chat turn")
-  const now = DateTime.formatIso(yield* DateTime.now)
-  const siblings = yield* options.sql`SELECT 1 WHERE ${awaitsSiblingAgents(
-    options.sql,
-    row.payload,
-    row.created_at,
-    now
-  )}`.pipe(
-    Effect.mapError((cause) => workError("storage", "Could not inspect sibling agents", cause))
-  )
-  if (siblings.length > 0)
-    return yield* workError("conflict", "Arrival waits for the other agents to report")
-  const approvals = yield* options.sql`SELECT 1 FROM pending_approvals
-    WHERE session_id = ${options.sessionId} AND delivery_mode = 'pause'
-      AND status = 'pending' LIMIT 1`.pipe(
-    Effect.mapError((cause) => workError("storage", "Could not inspect pending approvals", cause))
-  )
-  if (approvals.length > 0)
-    return yield* workError("conflict", "Arrival waits for the pending approval")
-  return payload
 })
 
 const liftOwedUpdate = (
@@ -446,25 +412,11 @@ export const admissionGate = Effect.fn("SqliteChatWriteStore.admissionGate")(fun
   input: AdmissionContext & AdmissionDeps
 ) {
   const { valid, conflict, runtime, sql, sessionEvents, intelligence, limits } = input
-  const controls = yield* intelligence.settings().pipe(
-    Effect.mapError((cause) =>
-      writeError("start", "storage", "Could not read agent settings", {
-        sessionId: valid.sessionId,
-        cause
-      })
-    )
-  )
+  const controls = yield* intelligence.settings()
   const automationTokenLimit =
     valid.automation === undefined
       ? undefined
-      : yield* limits.automationTokenCap(valid.automation.automationId).pipe(
-          Effect.mapError((cause) =>
-            writeError("start", "storage", "Could not read the plan limits", {
-              sessionId: valid.sessionId,
-              cause
-            })
-          )
-        )
+      : yield* limits.automationTokenCap(valid.automation.automationId)
   const now = yield* DateTime.now
   const timestamp = DateTime.formatIso(now)
   const settleDelivery = (target: DeliveryTarget) => {
@@ -472,15 +424,14 @@ export const admissionGate = Effect.fn("SqliteChatWriteStore.admissionGate")(fun
       return Effect.void
     const chatOrRun = target.kind === "run" ? target.runId : target.sessionId
     return sql`UPDATE automation_deliveries SET status = 'delivered', delivered_at = ${timestamp},
-          destinations = ${JSON.stringify([`chat:${chatOrRun}`])}
-          WHERE delivery_id = ${valid.deliveryId} AND status = 'pending'
-            AND ${arrivalIdentitySql(sql, valid.sessionId, valid.message["content"])}`
+      destinations = ${JSON.stringify([`chat:${chatOrRun}`])}
+      WHERE delivery_id = ${valid.deliveryId} AND status = 'pending'
+        AND ${arrivalIdentitySql(sql, valid.sessionId, valid.message["content"])}`
   }
   const session = yield* loadLiveSession(sql, valid.sessionId)
   const preparing = yield* sql<{ readonly child_session_id: string }>`
-            SELECT child_session_id FROM session_fork_requests
-            WHERE child_session_id = ${valid.sessionId} AND state = 'preparing'
-          `
+    SELECT child_session_id FROM session_fork_requests
+    WHERE child_session_id = ${valid.sessionId} AND state = 'preparing'`
   if (preparing.length !== 0) {
     return yield* conflict(
       "The chat fork is still preparing its files. Retry the fork before sending."
@@ -493,12 +444,7 @@ export const admissionGate = Effect.fn("SqliteChatWriteStore.admissionGate")(fun
       sessionId: valid.sessionId
     }).pipe(
       Effect.mapError((cause) =>
-        cause instanceof WorkStoreError
-          ? conflict(cause.message)
-          : writeError("start", "storage", "Could not inspect Automation lease", {
-              sessionId: valid.sessionId,
-              cause
-            })
+        cause instanceof WorkStoreError ? conflict(cause.message) : cause
       )
     )
   }
@@ -544,7 +490,6 @@ export const admissionGate = Effect.fn("SqliteChatWriteStore.admissionGate")(fun
       } satisfies ChatWriteReceiveResult
     }
   }
-
   if (runtime === null) {
     return yield* conflict(
       "The saved request expired before it could be replayed",
@@ -552,18 +497,10 @@ export const admissionGate = Effect.fn("SqliteChatWriteStore.admissionGate")(fun
     )
   }
   if (valid.opensOnboarding === true) {
-    const refusal = yield* onboardingRefusal(sql, valid.sessionId).pipe(
-      Effect.mapError((cause) =>
-        writeError("start", "storage", "Could not check Getting started", {
-          sessionId: valid.sessionId,
-          cause
-        })
-      )
-    )
+    const refusal = yield* onboardingRefusal(sql, valid.sessionId)
     if (refusal !== undefined) return yield* conflict(refusal)
     yield* markOnboarding(sql, valid.sessionId, timestamp)
   }
-
   const arrivalConflict = (cause: { readonly message: string }) =>
     conflict(
       cause.message,
@@ -583,15 +520,11 @@ export const admissionGate = Effect.fn("SqliteChatWriteStore.admissionGate")(fun
         }).pipe(Effect.mapError(arrivalConflict))
   yield* liftOwedUpdate(sql, sessionEvents, delivery, timestamp)
   const blockedRuns = yield* sql<{ readonly run_id: string }>`
-        SELECT run_id FROM chat_runs
-        WHERE session_id = ${valid.sessionId}
-          AND status = 'error'
-          AND error_code = ${TOOL_PERSISTENCE_FAILED}
-        LIMIT 1
-      `
-  if (blockedRuns.length > 0) {
+    SELECT run_id FROM chat_runs
+    WHERE session_id = ${valid.sessionId} AND status = 'error'
+      AND error_code = ${TOOL_PERSISTENCE_FAILED} LIMIT 1`
+  if (blockedRuns.length > 0)
     return yield* conflict("A tool persistence failure must be resolved before Chat can continue")
-  }
   return {
     values: {
       runtime,

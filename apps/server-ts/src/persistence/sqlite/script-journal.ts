@@ -42,7 +42,7 @@ import { addSourceRefs, boundedSourceRefs } from "../workflows/source-refs.js"
 import { callChange } from "./run-authority.js"
 import { decodeJson } from "./json.js"
 import { descendantCalls, detachedOwnedCalls, requireLiveWorkflowOwner } from "./run-cause.js"
-import { preserveToolError, toolError, type ValidToolExecutionIdentity } from "./tool-rows.js"
+import { mapToolError, preserveToolError, type ValidToolExecutionIdentity } from "./tool-rows.js"
 import { readManagedObjectDescriptor } from "../managed-output/descriptor.js"
 import { readNestedCallFacts, withCallFacts } from "./mutation-links.js"
 import { sessionDescendants } from "./tree-walk.js"
@@ -59,32 +59,24 @@ interface CallLineage {
   readonly script: string | undefined
 }
 
-const plannedParent = (plan: ToolCallPlan | undefined) =>
-  plan === undefined || !("nesting" in plan) ? undefined : plan
-
-const callLineage = Effect.fnUntraced(function* (
-  sql: SqlClient.SqlClient,
-  runId: string,
-  parent: CallParent | undefined
-) {
-  if (parent === undefined) return { parent, script: undefined } satisfies CallLineage
-  const rows = yield* sql<{ readonly script_tool_call_id: string | null }>`
-    SELECT script_tool_call_id FROM tool_calls
-    WHERE run_id = ${runId} AND tool_call_id = ${parent.toolCallId}`
-  const inherited = rows[0]?.script_tool_call_id ?? undefined
-  const script =
-    inherited ?? (SCRIPT_NESTINGS.includes(parent.nesting.kind) ? parent.toolCallId : undefined)
-  return { parent, script } satisfies CallLineage
-})
-
 export const beginLineage = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,
   identity: ValidToolExecutionIdentity,
   plan: ToolCallPlan | undefined
 ) {
-  const lineage = yield* callLineage(sql, identity.runId, plannedParent(plan)).pipe(
-    Effect.mapError(preserveToolError("begin", identity))
-  )
+  const parent = plan !== undefined && "nesting" in plan ? plan : undefined
+  let script: string | undefined
+  if (parent !== undefined) {
+    const [row] = yield* sql<{ readonly script_tool_call_id: string | null }>`
+      SELECT script_tool_call_id FROM tool_calls
+      WHERE run_id = ${identity.runId} AND tool_call_id = ${parent.toolCallId}`.pipe(
+      Effect.mapError(preserveToolError("begin", identity))
+    )
+    script =
+      row?.script_tool_call_id ??
+      (SCRIPT_NESTINGS.includes(parent.nesting.kind) ? parent.toolCallId : undefined)
+  }
+  const lineage: CallLineage = { parent, script }
   yield* requireLiveWorkflowOwner(sql, identity, "begin", lineage)
   return lineage
 })
@@ -99,8 +91,8 @@ export const detachedLineage = (
     identity.runId,
     new Map(lineage.script === undefined ? [] : [[identity.toolCallId, lineage.script] as const])
   ).pipe(
-    Effect.mapError((cause) =>
-      toolError("begin", "storage", "Could not verify the detached workflow owner", identity, cause)
+    Effect.mapError(
+      mapToolError("begin", "storage", "Could not verify the detached workflow owner", identity)
     )
   )
 
@@ -134,6 +126,15 @@ const scriptAgentJoin = (sql: SqlClient.SqlClient, origin: string) =>
     JOIN script_agent_calls AS agent ON agent.run_id = spawn.run_id
       AND agent.tool_call_id = spawn.tool_call_id`
 
+const scriptAgentsFromSql = (sql: SqlClient.SqlClient, origin: ScriptOrigin) =>
+  sql`FROM sessions AS child ${scriptAgentJoin(sql, origin.originToolCallId)}
+    LEFT JOIN chat_runs AS run ON run.run_id = (
+      SELECT first.run_id FROM chat_runs AS first WHERE first.session_id = child.session_id
+      ORDER BY first.started_at, first.run_id LIMIT 1
+    )
+    WHERE child.parent_run_id = ${origin.originRunId} AND child.session_type = 'agent'
+    ORDER BY child.started_at, child.session_id`
+
 export const makeToolDescends =
   ({ reader }: Pick<PersistenceDeps, "reader">): ToolExecutionStore["Service"]["descends"] =>
   (call, ancestor) =>
@@ -142,15 +143,10 @@ export const makeToolDescends =
       : reader<{ readonly present: number }>`SELECT 1 AS present
           WHERE ${call.toolCallId} IN ${descendantCalls(reader, call.runId, ancestor)}`.pipe(
           Effect.map((rows) => rows.length > 0),
-          Effect.mapError((cause) =>
-            toolError("history", "storage", "Could not read the call's parents", call, cause)
+          Effect.mapError(
+            mapToolError("history", "storage", "Could not read the call's parents", call)
           )
         )
-
-interface ObservedToolCallRow {
-  readonly change: CallChange
-  readonly result_json: string | null
-}
 
 const decodeSourceRef = Schema.decodeUnknownOption(WorkflowSourceRefSchema)
 
@@ -159,38 +155,35 @@ const sourceRefsFromResult = Effect.fn("ScriptJournal.sourceRefs")(function* (
 ) {
   if (resultJson === null) return []
   const result = yield* decodeJson(Schema.Json, resultJson).pipe(Effect.option)
-  if (Option.isNone(result)) return []
-  const host = Predicate.isObject(result.value) ? result.value["host"] : undefined
+  const host =
+    Option.isSome(result) && Predicate.isObject(result.value) ? result.value["host"] : undefined
   if (!Predicate.isObject(host)) return []
-  const sourceRefs: Array<WorkflowSourceRef> = []
-  const candidates = host["source_refs"]
-  if (Array.isArray(candidates)) {
-    for (const candidate of candidates) {
-      const decoded = decodeSourceRef(candidate)
-      if (Option.isSome(decoded)) sourceRefs.push(decoded.value)
+  const refs: Array<WorkflowSourceRef> = []
+  if (Array.isArray(host["source_refs"])) {
+    for (const item of host["source_refs"]) {
+      const decoded = decodeSourceRef(item)
+      if (Option.isSome(decoded)) refs.push(decoded.value)
     }
   }
-  const descriptor = readManagedObjectDescriptor(host["managed_output"])
-  if (descriptor !== undefined && !sourceRefs.some((source) => source.ref === descriptor.ref)) {
-    sourceRefs.push({
-      ...descriptor,
+  const desc = readManagedObjectDescriptor(host["managed_output"])
+  if (desc !== undefined && !refs.some((s) => s.ref === desc.ref)) {
+    refs.push({
+      ...desc,
       provider: "arden",
       kind: "managed_output",
-      ref: descriptor.ref,
+      ref: desc.ref,
       title: "Localized tool output"
     })
   }
-  return boundedSourceRefs(sourceRefs)
+  return boundedSourceRefs(refs)
 })
 
 const observeChildRunEffects = Effect.fn("ScriptJournal.observeChild")(function* (
   sql: SqlClient.SqlClient,
   runId: string
 ) {
-  const roots = yield* sql<{ readonly session_id: string }>`
-    SELECT run.session_id FROM chat_runs AS run WHERE run.run_id = ${runId} LIMIT 1
-  `
-  const root = roots[0]
+  const [root] = yield* sql<{ readonly session_id: string }>`
+    SELECT run.session_id FROM chat_runs AS run WHERE run.run_id = ${runId} LIMIT 1`
   if (root === undefined) return { effectDisposition: "unknown" as const, sourceRefs: [] }
   const subtree = sessionDescendants(sql, {
     name: "subtree",
@@ -198,15 +191,12 @@ const observeChildRunEffects = Effect.fn("ScriptJournal.observeChild")(function*
     where: sql`walk.depth > 0 OR child.parent_run_id = ${runId}`,
     depth: { max: 64 }
   })
-  const rows = yield* sql<ObservedToolCallRow>`
+  const rows = yield* sql<{ readonly change: CallChange; readonly result_json: string | null }>`
     WITH RECURSIVE ${subtree}
-    SELECT ${callChange(sql)} AS change, call.result_json
-    FROM tool_calls AS call
+    SELECT ${callChange(sql)} AS change, call.result_json FROM tool_calls AS call
     JOIN subtree ON subtree.session_id = call.session_id
-    WHERE call.tool_name <> 'spawn_agent'
-      AND (subtree.depth > 0 OR call.run_id = ${runId})
-    ORDER BY call.started_at, call.run_id, call.tool_call_id
-  `
+    WHERE call.tool_name <> 'spawn_agent' AND (subtree.depth > 0 OR call.run_id = ${runId})
+    ORDER BY call.started_at, call.run_id, call.tool_call_id`
   let observed: WorkflowEffectDisposition = "none"
   const sourceRefs = new Map<string, WorkflowSourceRef>()
   for (const row of rows) {
@@ -215,64 +205,23 @@ const observeChildRunEffects = Effect.fn("ScriptJournal.observeChild")(function*
   }
   const open = yield* sql<{ readonly run_id: string }>`
     WITH RECURSIVE ${subtree}
-    SELECT run.run_id FROM chat_runs AS run
-    JOIN subtree ON subtree.session_id = run.session_id
-    WHERE run.status IN ${activeRunStatusList}
-      AND (subtree.depth > 0 OR run.run_id = ${runId})
+    SELECT run.run_id FROM chat_runs AS run JOIN subtree ON subtree.session_id = run.session_id
+    WHERE run.status IN ${activeRunStatusList} AND (subtree.depth > 0 OR run.run_id = ${runId})
     UNION ALL
     SELECT json_extract(session.metadata, '$.agent_trace_retained_run_id')
-    FROM sessions AS session
-    JOIN subtree ON subtree.session_id = session.session_id
+    FROM sessions AS session JOIN subtree ON subtree.session_id = session.session_id
     WHERE json_type(session.metadata, '$.agent_trace_retained_run_id') = 'text'
-      AND (subtree.depth > 0
-        OR json_extract(session.metadata, '$.agent_trace_retained_run_id') = ${runId})
-    LIMIT 1
-  `
+      AND (subtree.depth > 0 OR json_extract(session.metadata, '$.agent_trace_retained_run_id') = ${runId})
+    LIMIT 1`
   if (open[0] !== undefined) observed = mergeEffectDisposition(observed, "unknown")
   return { effectDisposition: observed, sourceRefs: [...sourceRefs.values()] }
 })
-
-const activeScriptChildRuns = Effect.fn("ScriptJournal.activeChildRuns")(function* (
-  sql: SqlClient.SqlClient,
-  origin: { readonly originRunId: string; readonly originToolCallId: string }
-) {
-  const rows = yield* sql<{ readonly run_id: string }>`
-    WITH RECURSIVE ${sessionDescendants(sql, {
-      name: "subtree",
-      from: sql`SELECT child.session_id FROM sessions AS child
-        ${scriptAgentJoin(sql, origin.originToolCallId)}
-        WHERE child.parent_run_id = ${origin.originRunId}`
-    })}
-    SELECT DISTINCT run.run_id FROM chat_runs AS run
-    JOIN subtree ON subtree.session_id = run.session_id
-    WHERE run.status IN ${activeRunStatusList}
-    ORDER BY run.started_at, run.run_id
-  `
-  return rows.map((row) => row.run_id)
-})
-
-interface ChildRow {
-  readonly parent_tool_call_id: string
-  readonly agent_key: string
-  readonly launch: number | null
-  readonly run_id: string | null
-  readonly run_status: string | null
-  readonly content: string | null
-}
-
-interface NestedRow {
-  readonly tool_call_id: string
-  readonly status: string
-  readonly is_error: number | null
-  readonly rejected: number
-  readonly change: CallChange
-}
 
 type JournalCall = NestedCall &
   NestedRun & { readonly toolCallId: string; readonly rejected: boolean }
 
 const journalError = (message: string) => (cause: unknown) =>
-  new ScriptJournalError({ message, cause })
+  cause instanceof ScriptJournalError ? cause : new ScriptJournalError({ message, cause })
 
 const isNestedStatus = Schema.is(
   Schema.Literals(["running", "ready", "completed", "paused", "uncertain"] as const)
@@ -289,156 +238,101 @@ const outputCheck = (schema: Readonly<Record<string, Schema.Json>> | undefined) 
   }
 }
 
-const readScriptChildren = Effect.fn("ScriptJournal.children")(function* (
-  sql: SqlClient.SqlClient,
-  origin: ScriptOrigin,
-  include: (id: ScriptChildId) => boolean = () => true
-) {
-  const rows = yield* sql<ChildRow>`
-    SELECT child.parent_tool_call_id, agent.agent_key, agent.launch, run.run_id,
-      run.status AS run_status,
-      (SELECT CASE WHEN json_type(message.message_json, '$.content') = 'text'
-                   THEN json_extract(message.message_json, '$.content') END
-       FROM session_messages AS message
-       WHERE message.session_id = child.session_id AND message.role = ${ROLE.assistant}
-       ORDER BY message.seq DESC
-       LIMIT 1) AS content
-    FROM sessions AS child
-    ${scriptAgentJoin(sql, origin.originToolCallId)}
-    LEFT JOIN chat_runs AS run ON run.run_id = (
-      SELECT first.run_id FROM chat_runs AS first
-      WHERE first.session_id = child.session_id
-      ORDER BY first.started_at, first.run_id
-      LIMIT 1
-    )
-    WHERE child.parent_run_id = ${origin.originRunId}
-      AND child.session_type = 'agent'
-    ORDER BY child.started_at, child.session_id
-  `.pipe(Effect.mapError(journalError("Could not read the script's agents")))
-  const matched = rows.flatMap((row) => {
-    const id = { key: row.agent_key, launch: row.launch ?? undefined }
-    return include(id) ? [{ row, id }] : []
-  })
-  return yield* Effect.forEach(
-    matched,
-    Effect.fn("ScriptJournal.child")(function* ({ row, id }) {
-      const observed =
-        row.run_id === null
-          ? { effectDisposition: "unknown" as const, sourceRefs: [] }
-          : yield* observeChildRunEffects(sql, row.run_id).pipe(
-              Effect.mapError(journalError("Could not read what a script agent changed"))
-            )
-      return {
-        toolCallId: row.parent_tool_call_id,
-        id,
-        run: scriptChildRun(row.run_status ?? undefined, row.content ?? undefined),
-        effect: observed.effectDisposition,
-        sourceRefs: observed.sourceRefs
-      } satisfies ScriptChild
+const readScriptChildren = Effect.fn("ScriptJournal.children")(
+  function* (
+    sql: SqlClient.SqlClient,
+    origin: ScriptOrigin,
+    include: (id: ScriptChildId) => boolean = () => true
+  ) {
+    const rows = yield* sql<{
+      readonly parent_tool_call_id: string
+      readonly agent_key: string
+      readonly launch: number | null
+      readonly run_id: string | null
+      readonly run_status: string | null
+      readonly content: string | null
+    }>`SELECT child.parent_tool_call_id, agent.agent_key, agent.launch, run.run_id,
+        run.status AS run_status,
+        (SELECT CASE WHEN json_type(message.message_json, '$.content') = 'text'
+                     THEN json_extract(message.message_json, '$.content') END
+         FROM session_messages AS message
+         WHERE message.session_id = child.session_id AND message.role = ${ROLE.assistant}
+         ORDER BY message.seq DESC LIMIT 1) AS content
+      ${scriptAgentsFromSql(sql, origin)}`
+    const matched = rows.flatMap((row) => {
+      const id = { key: row.agent_key, launch: row.launch ?? undefined }
+      return include(id) ? [{ row, id }] : []
     })
-  )
-})
+    return yield* Effect.forEach(
+      matched,
+      Effect.fn("ScriptJournal.child")(function* ({ row, id }) {
+        const observed =
+          row.run_id === null
+            ? { effectDisposition: "unknown" as const, sourceRefs: [] }
+            : yield* observeChildRunEffects(sql, row.run_id)
+        return {
+          toolCallId: row.parent_tool_call_id,
+          id,
+          run: scriptChildRun(row.run_status ?? undefined, row.content ?? undefined),
+          effect: observed.effectDisposition,
+          sourceRefs: observed.sourceRefs
+        } satisfies ScriptChild
+      })
+    )
+  },
+  Effect.mapError(journalError("Could not read the script's agents"))
+)
 
-const readNestedCalls = Effect.fn("ScriptJournal.nested")(function* (
-  sql: SqlClient.SqlClient,
-  origin: ScriptOrigin,
-  step?: { readonly base: string; readonly attempt: number }
-) {
-  const scripts = yield* sql<{ readonly attempt: number }>`
-    SELECT attempt FROM code_mode_scripts
-    WHERE origin_run_id = ${origin.originRunId} AND origin_tool_call_id = ${origin.originToolCallId}
-  `.pipe(Effect.mapError(journalError("Could not read the script's attempt")))
-  const attempts = Math.max(step?.attempt ?? 1, ...scripts.map((script) => script.attempt))
-  const scope =
-    step === undefined
-      ? descendantCalls(sql, origin.originRunId, origin.originToolCallId, NESTING.code)
-      : sql.in([
-          step.base,
-          ...Array.from({ length: attempts }, (_, index) => nestedRerunId(step.base, index + 1))
-        ])
-  const rows = yield* sql<NestedRow>`
-    SELECT call.tool_call_id, call.status,
-           json_extract(call.result_json, '$.is_error') AS is_error,
-           EXISTS (SELECT 1 FROM pending_approvals AS decision
-             WHERE decision.run_id = call.run_id AND decision.tool_call_id = call.tool_call_id
-               AND decision.delivery_mode = 'pause' AND decision.status = 'rejected') AS rejected,
-           ${callChange(sql)} AS change
-    FROM tool_calls AS call
-    WHERE call.run_id = ${origin.originRunId} AND call.tool_call_id IN ${scope}
-  `.pipe(Effect.mapError(journalError("Could not read the script's nested calls")))
-  const calls = rows.flatMap((row) =>
-    isNestedStatus(row.status)
-      ? [
-          {
-            toolCallId: row.tool_call_id,
-            status: row.status,
-            isError: row.is_error === 1,
-            rejected: row.rejected === 1,
-            change: row.change
-          }
-        ]
-      : []
-  )
-  return nestedRuns(calls, attempts).filter(
-    (call): call is JournalCall => step === undefined || call.base === step.base
-  )
-})
-
-const scriptAgentDecision = Effect.fn("ScriptJournal.agentDecision")(function* (
-  sql: SqlClient.SqlClient,
-  input: Parameters<ScriptJournal["Service"]["agentDecision"]>[0]
-) {
-  const children = yield* readScriptChildren(sql, input, (id) => id.key === input.key)
-  const decided = agentReuseDecision(children, outputCheck(input.schema))
-  switch (decided.kind) {
-    case AGENT_REUSE.launch:
-      return { kind: "launch" as const, launch: nextLaunch(children) }
-    case AGENT_REUSE.refuse:
-      return decided
-    case AGENT_REUSE.reuse:
-      return {
-        ...decided,
-        sourceRefs:
-          children.find((child) => child.toolCallId === decided.toolCallId)?.sourceRefs ?? []
-      }
-  }
-})
-
-const scriptNestedCall = Effect.fn("ScriptJournal.nestedCall")(function* (
-  sql: SqlClient.SqlClient,
-  input: Parameters<ScriptJournal["Service"]["nestedCall"]>[0]
-) {
-  const latest = latestNestedRuns(
-    yield* readNestedCalls(sql, input, { base: input.toolCallId, attempt: input.attempt })
-  )[0]
-  if (latest === undefined) return { kind: "run" as const, toolCallId: input.toolCallId }
-  if (latest.rejected) return { kind: "run" as const, toolCallId: latest.toolCallId }
-  switch (nestedRetryDecision(latest)) {
-    case NESTED_RETRY.reuse:
-      return { kind: "run" as const, toolCallId: latest.toolCallId }
-    case NESTED_RETRY.rerun:
-      return latest.status === TOOL_STATUS.ready
-        ? { kind: "run" as const, toolCallId: latest.toolCallId }
-        : { kind: "run" as const, toolCallId: nestedRerunId(input.toolCallId, input.attempt) }
-    case NESTED_RETRY.refuse:
-      return {
-        kind: "refuse" as const,
-        toolCallId: latest.toolCallId,
-        effect:
-          latest.change === CALL_CHANGE.applied ? WORKFLOW_EFFECT.applied : WORKFLOW_EFFECT.unknown
-      }
-  }
-})
-
-const scriptRetryVerdict = Effect.fn("ScriptJournal.retryVerdict")(function* (
-  sql: SqlClient.SqlClient,
-  origin: ScriptOrigin
-) {
-  return retryVerdict({
-    children: yield* readScriptChildren(sql, origin),
-    nested: yield* readNestedCalls(sql, origin)
-  })
-})
+const readNestedCalls = Effect.fn("ScriptJournal.nested")(
+  function* (
+    sql: SqlClient.SqlClient,
+    origin: ScriptOrigin,
+    step?: { readonly base: string; readonly attempt: number }
+  ) {
+    const scripts = yield* sql<{ readonly attempt: number }>`
+      SELECT attempt FROM code_mode_scripts
+      WHERE origin_run_id = ${origin.originRunId} AND origin_tool_call_id = ${origin.originToolCallId}`
+    const attempts = Math.max(step?.attempt ?? 1, ...scripts.map((s) => s.attempt))
+    const scope =
+      step === undefined
+        ? descendantCalls(sql, origin.originRunId, origin.originToolCallId, NESTING.code)
+        : sql.in([
+            step.base,
+            ...Array.from({ length: attempts }, (_, i) => nestedRerunId(step.base, i + 1))
+          ])
+    const rows = yield* sql<{
+      readonly tool_call_id: string
+      readonly status: string
+      readonly is_error: number | null
+      readonly rejected: number
+      readonly change: CallChange
+    }>`SELECT call.tool_call_id, call.status,
+         json_extract(call.result_json, '$.is_error') AS is_error,
+         EXISTS (SELECT 1 FROM pending_approvals AS decision
+           WHERE decision.run_id = call.run_id AND decision.tool_call_id = call.tool_call_id
+             AND decision.delivery_mode = 'pause' AND decision.status = 'rejected') AS rejected,
+         ${callChange(sql)} AS change
+      FROM tool_calls AS call
+      WHERE call.run_id = ${origin.originRunId} AND call.tool_call_id IN ${scope}`
+    const calls = rows.flatMap((r) =>
+      isNestedStatus(r.status)
+        ? [
+            {
+              toolCallId: r.tool_call_id,
+              status: r.status,
+              isError: r.is_error === 1,
+              rejected: r.rejected === 1,
+              change: r.change
+            }
+          ]
+        : []
+    )
+    return nestedRuns(calls, attempts).filter(
+      (call): call is JournalCall => step === undefined || call.base === step.base
+    )
+  },
+  Effect.mapError(journalError("Could not read the script's nested calls"))
+)
 
 interface AgentRowFields {
   readonly parent_tool_call_id: string
@@ -453,93 +347,10 @@ type AgentRow =
   | (AgentRowFields & { readonly run_id: string; readonly run_status: RuntimeRunStatus })
 
 const AGENT_MODES = ["research", "code", "work"] as const
-
-const agentMode = (mode: string | null) => AGENT_MODES.find((each) => each === mode) ?? "unrecorded"
-
-const agentStatus = (runStatus: string | null) => {
-  const run = scriptChildRun(runStatus ?? undefined, undefined)
-  switch (run.status) {
-    case SCRIPT_CHILD_RUN.active:
-      return "running"
-    case SCRIPT_CHILD_RUN.missing:
-      return "failed"
-    case SCRIPT_CHILD_RUN.completed:
-      return "completed"
-    case SCRIPT_CHILD_RUN.failed:
-    case SCRIPT_CHILD_RUN.interrupted:
-    case SCRIPT_CHILD_RUN.cancelled:
-      return "failed"
-  }
-}
-
-const readAgents = Effect.fn("ScriptJournal.agents")(function* (
-  sql: SqlClient.SqlClient,
-  origin: ScriptOrigin
-) {
-  const rows = yield* sql<AgentRow>`
-    SELECT child.parent_tool_call_id, agent.agent_key, child.public_ref, child.name,
-           json_extract(child.metadata, '$.agent.mode') AS mode, run.status AS run_status, run.run_id
-    FROM sessions AS child
-    ${scriptAgentJoin(sql, origin.originToolCallId)}
-    LEFT JOIN chat_runs AS run ON run.run_id = (
-      SELECT first.run_id FROM chat_runs AS first
-      WHERE first.session_id = child.session_id
-      ORDER BY first.started_at, first.run_id
-      LIMIT 1
-    )
-    WHERE child.parent_run_id = ${origin.originRunId}
-      AND child.session_type = 'agent'
-    ORDER BY child.started_at, child.session_id
-  `.pipe(Effect.mapError(journalError("Could not read the script's agents")))
-  const byKey = new Map<string, ScriptAgentView>()
-  for (const row of rows) {
-    byKey.set(row.agent_key, {
-      key: row.agent_key,
-      attempts: [
-        ...(byKey.get(row.agent_key)?.attempts ?? []),
-        {
-          session_ref: row.public_ref,
-          tool_call_id: row.parent_tool_call_id,
-          run:
-            row.run_id === null
-              ? { kind: AGENT_RUN.none }
-              : { kind: AGENT_RUN.run, run_id: row.run_id, status: row.run_status }
-        }
-      ],
-      label: row.name ?? "Agent",
-      mode: agentMode(row.mode),
-      status: agentStatus(row.run_status),
-      sessionRef: row.public_ref
-    })
-  }
-  return [...byKey.values()]
-})
-
 const DefinitionSchema = Schema.Struct({
   code: Schema.String,
   args: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
   max_agents: Schema.optionalKey(Schema.Int)
-})
-
-const DEFAULT_MAX_AGENTS = 100
-
-const readDefinition = Effect.fn("ScriptJournal.definition")(function* (
-  sql: SqlClient.SqlClient,
-  origin: ScriptOrigin
-) {
-  const rows = yield* sql<{ readonly arguments_json: string }>`
-    SELECT arguments_json FROM tool_calls
-    WHERE run_id = ${origin.originRunId} AND tool_call_id = ${origin.originToolCallId}
-  `.pipe(Effect.mapError(journalError("Could not read the script's code")))
-  const row = rows[0]
-  if (row === undefined) return undefined
-  const decoded = yield* decodeJson(DefinitionSchema, row.arguments_json).pipe(Effect.option)
-  if (Option.isNone(decoded)) return undefined
-  return {
-    code: decoded.value.code,
-    args: decoded.value.args ?? {},
-    maxAgents: decoded.value.max_agents ?? DEFAULT_MAX_AGENTS
-  }
 })
 
 export const makeScriptJournal = ({
@@ -547,28 +358,125 @@ export const makeScriptJournal = ({
   writer
 }: Pick<PersistenceDeps, "reader" | "writer">): ScriptJournal["Service"] =>
   ScriptJournal.of({
-    agentDecision: (input) => scriptAgentDecision(reader, input),
-    nestedCall: (input) => scriptNestedCall(reader, input),
-    retryVerdict: (origin) => scriptRetryVerdict(reader, origin),
-    awaitingDecision: (origin) => {
-      return reader<{ readonly present: number }>`SELECT 1 AS present FROM pending_approvals
+    agentDecision: Effect.fn("ScriptJournal.agentDecision")(function* (input) {
+      const children = yield* readScriptChildren(reader, input, (id) => id.key === input.key)
+      const decided = agentReuseDecision(children, outputCheck(input.schema))
+      if (decided.kind === AGENT_REUSE.launch)
+        return { kind: "launch" as const, launch: nextLaunch(children) }
+      if (decided.kind === AGENT_REUSE.refuse) return decided
+      return {
+        ...decided,
+        sourceRefs: children.find((c) => c.toolCallId === decided.toolCallId)?.sourceRefs ?? []
+      }
+    }),
+    nestedCall: Effect.fn("ScriptJournal.nestedCall")(function* (input) {
+      const latest = latestNestedRuns(
+        yield* readNestedCalls(reader, input, { base: input.toolCallId, attempt: input.attempt })
+      )[0]
+      if (latest === undefined) return { kind: "run" as const, toolCallId: input.toolCallId }
+      if (latest.rejected) return { kind: "run" as const, toolCallId: latest.toolCallId }
+      const decision = nestedRetryDecision(latest)
+      if (decision === NESTED_RETRY.reuse)
+        return { kind: "run" as const, toolCallId: latest.toolCallId }
+      if (decision === NESTED_RETRY.rerun)
+        return {
+          kind: "run" as const,
+          toolCallId:
+            latest.status === TOOL_STATUS.ready
+              ? latest.toolCallId
+              : nestedRerunId(input.toolCallId, input.attempt)
+        }
+      return {
+        kind: "refuse" as const,
+        toolCallId: latest.toolCallId,
+        effect:
+          latest.change === CALL_CHANGE.applied ? WORKFLOW_EFFECT.applied : WORKFLOW_EFFECT.unknown
+      }
+    }),
+    retryVerdict: Effect.fn("ScriptJournal.retryVerdict")(function* (origin) {
+      return retryVerdict({
+        children: yield* readScriptChildren(reader, origin),
+        nested: yield* readNestedCalls(reader, origin)
+      })
+    }),
+    awaitingDecision: (origin) =>
+      reader<{ readonly present: number }>`SELECT 1 AS present FROM pending_approvals
         WHERE run_id = ${origin.originRunId} AND delivery_mode = 'pause' AND status = 'pending'
           AND tool_call_id IN ${descendantCalls(reader, origin.originRunId, origin.originToolCallId)}
         LIMIT 1`.pipe(
         Effect.map((rows) => rows.length > 0),
         Effect.mapError(journalError("Could not read the script's pending decisions"))
-      )
-    },
+      ),
     observeChild: (runId) =>
       observeChildRunEffects(reader, runId).pipe(
         Effect.mapError(journalError("Could not read what a script agent changed"))
       ),
     activeChildRuns: (origin) =>
-      activeScriptChildRuns(reader, origin).pipe(
+      reader<{ readonly run_id: string }>`
+        WITH RECURSIVE ${sessionDescendants(reader, {
+          name: "subtree",
+          from: reader`SELECT child.session_id FROM sessions AS child
+            ${scriptAgentJoin(reader, origin.originToolCallId)}
+            WHERE child.parent_run_id = ${origin.originRunId}`
+        })}
+        SELECT DISTINCT run.run_id FROM chat_runs AS run
+        JOIN subtree ON subtree.session_id = run.session_id
+        WHERE run.status IN ${activeRunStatusList} ORDER BY run.started_at, run.run_id`.pipe(
+        Effect.map((rows) => rows.map((r) => r.run_id)),
         Effect.mapError(journalError("Could not read the script's running agents"))
       ),
-    agents: (origin) => readAgents(reader, origin),
-    definition: (origin) => readDefinition(reader, origin),
+    agents: Effect.fn("ScriptJournal.agents")(
+      function* (origin) {
+        const rows = yield* reader<AgentRow>`
+          SELECT child.parent_tool_call_id, agent.agent_key, child.public_ref, child.name,
+                 json_extract(child.metadata, '$.agent.mode') AS mode, run.status AS run_status, run.run_id
+          ${scriptAgentsFromSql(reader, origin)}`
+        const byKey = new Map<string, ScriptAgentView>()
+        for (const row of rows) {
+          const { status } = scriptChildRun(row.run_status ?? undefined, undefined)
+          let viewStatus: ScriptAgentView["status"] = "failed"
+          if (status === SCRIPT_CHILD_RUN.active) viewStatus = "running"
+          else if (status === SCRIPT_CHILD_RUN.completed) viewStatus = "completed"
+          byKey.set(row.agent_key, {
+            key: row.agent_key,
+            attempts: [
+              ...(byKey.get(row.agent_key)?.attempts ?? []),
+              {
+                session_ref: row.public_ref,
+                tool_call_id: row.parent_tool_call_id,
+                run:
+                  row.run_id === null
+                    ? { kind: AGENT_RUN.none }
+                    : { kind: AGENT_RUN.run, run_id: row.run_id, status: row.run_status }
+              }
+            ],
+            label: row.name ?? "Agent",
+            mode: AGENT_MODES.find((m) => m === row.mode) ?? "unrecorded",
+            status: viewStatus,
+            sessionRef: row.public_ref
+          })
+        }
+        return [...byKey.values()]
+      },
+      Effect.mapError(journalError("Could not read the script's agents"))
+    ),
+    definition: Effect.fn("ScriptJournal.definition")(
+      function* (origin) {
+        const [row] = yield* reader<{ readonly arguments_json: string }>`
+          SELECT arguments_json FROM tool_calls
+          WHERE run_id = ${origin.originRunId} AND tool_call_id = ${origin.originToolCallId}`
+        if (row === undefined) return undefined
+        const decoded = yield* decodeJson(DefinitionSchema, row.arguments_json).pipe(Effect.option)
+        return Option.isNone(decoded)
+          ? undefined
+          : {
+              code: decoded.value.code,
+              args: decoded.value.args ?? {},
+              maxAgents: decoded.value.max_agents ?? 100
+            }
+      },
+      Effect.mapError(journalError("Could not read the script's code"))
+    ),
     executions: (origin) =>
       writer.withToolResults(readScriptExecutions(reader, origin)).pipe(
         Effect.flatMap((saved) =>
@@ -577,10 +485,7 @@ export const makeScriptJournal = ({
             toolCallId: origin.originToolCallId
           }).pipe(
             Effect.map((calls) =>
-              saved.map((execution) => ({
-                ...execution,
-                data: withCallFacts(calls, execution.data)
-              }))
+              saved.map((ex) => ({ ...ex, data: withCallFacts(calls, ex.data) }))
             ),
             Effect.mapError(journalError("Could not read what a script's calls did"))
           )

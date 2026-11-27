@@ -34,41 +34,13 @@ const wikiEmbeddingStatements = [
       BEGIN SELECT RAISE(ABORT, 'embedding length does not match its index dimensions'); END`
 ] as const
 
-const transcriptIndexStatement = `CREATE VIRTUAL TABLE search.session_messages_fts USING fts5(
-      search_text, tokenize='unicode61 remove_diacritics 2', content='', contentless_delete=1
-      )`
-const transcriptRebuildStatement = `CREATE TABLE search.transcript_rebuild (
-      singleton_id INTEGER PRIMARY KEY CHECK(singleton_id = 1),
-      after_rowid INTEGER NOT NULL CHECK(after_rowid >= 0)
-      )`
-
 export const searchSchemaSection = {
   name: "search",
-  version: 4,
-  tables: [
-    "session_messages_fts",
-    "session_messages_fts_config",
-    "session_messages_fts_data",
-    "session_messages_fts_docsize",
-    "session_messages_fts_idx",
-    "wiki_embedding_indexes",
-    "wiki_embedding_pages",
-    "wiki_embedding_chunks",
-    "transcript_cursor",
-    "transcript_rebuild"
-  ],
+  version: 5,
+  tables: ["wiki_embedding_indexes", "wiki_embedding_pages", "wiki_embedding_chunks"],
   indexes: [],
   triggers: ["wiki_embedding_chunks_dimensions"],
-  statements: [
-    transcriptIndexStatement,
-    ...wikiEmbeddingStatements,
-    `CREATE TABLE search.transcript_cursor (
-      singleton_id INTEGER PRIMARY KEY CHECK(singleton_id = 1),
-       applied_sequence INTEGER NOT NULL CHECK(applied_sequence >= 0),
-       source_id TEXT NOT NULL CHECK(length(source_id) = 32)
-      )`,
-    transcriptRebuildStatement
-  ]
+  statements: [...wikiEmbeddingStatements]
 } as const satisfies VersionedSchemaSection
 
 export const searchSchemaUpgrades: Readonly<Record<number, ReadonlyArray<string>>> = {
@@ -98,9 +70,13 @@ export const searchSchemaUpgrades: Readonly<Record<number, ReadonlyArray<string>
     "DROP TABLE search.wiki_embedding_chunks_v2"
   ],
   3: [
-    "DROP TABLE search.session_messages_fts",
-    transcriptIndexStatement,
-    transcriptRebuildStatement,
-    "DELETE FROM search.transcript_cursor"
+    "DROP TABLE IF EXISTS search.session_messages_fts",
+    "DROP TABLE IF EXISTS search.transcript_cursor",
+    "DROP TABLE IF EXISTS search.transcript_rebuild"
+  ],
+  4: [
+    "DROP TABLE IF EXISTS search.session_messages_fts",
+    "DROP TABLE IF EXISTS search.transcript_cursor",
+    "DROP TABLE IF EXISTS search.transcript_rebuild"
   ]
 }

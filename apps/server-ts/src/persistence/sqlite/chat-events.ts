@@ -34,7 +34,7 @@ import {
 } from "./status-sets.js"
 import { appendMessagesInTransaction } from "./chat-transcript.js"
 import { communicationToldSql, currentSessionTurnId, ownMessagePredicate } from "./turns.js"
-import { decodeJson } from "./json.js"
+import { decodeJsonWith } from "./json.js"
 import { questionVisiblePredicate } from "./run-question-read.js"
 import { runColumns, runDestinationSessionId } from "./run-context.js"
 import { sessionDescendants } from "./tree-walk.js"
@@ -58,81 +58,48 @@ interface StateRow {
   readonly state_json: string
 }
 
-interface MessageRow {
-  readonly role: string
-  readonly message_json: string
-}
-
 const MessageEnvelopeSchema = Schema.Struct({
   content: Schema.optionalKey(Schema.Unknown),
   superseded: Schema.optionalKey(Schema.Unknown)
 })
 
-const storeError = (
-  operation: "list" | "save",
-  reason: "invalid" | "not_found" | "corrupt" | "storage",
-  message: string,
-  sessionId: string,
-  cause?: unknown
-) =>
-  new AnswerBlockStoreError({
-    operation,
-    reason,
-    message,
-    sessionId,
-    ...(cause === undefined ? {} : { cause })
-  })
+const blockError =
+  (operation: "list" | "save", sessionId: string) =>
+  (reason: "invalid" | "not_found" | "corrupt" | "storage", message: string, cause?: unknown) =>
+    new AnswerBlockStoreError({
+      operation,
+      reason,
+      message,
+      sessionId,
+      ...(cause === undefined ? {} : { cause })
+    })
 
 export const makeAnswerBlockStore = ({
   writer,
   reader
 }: Pick<PersistenceDeps, "writer" | "reader">): AnswerBlockStore["Service"] => {
-  const decodeRows = Effect.fn("SqliteAnswerBlockStore.decodeRows")(function* (
-    rows: ReadonlyArray<StateRow>,
-    sessionId: string
+  const readBlocks = Effect.fn("SqliteAnswerBlockStore.readBlocks")(function* (
+    sessionId: string,
+    messageId?: string
   ) {
+    const fail = blockError("list", sessionId)
+    const rows = yield* reader<StateRow>`
+      SELECT message_id, block_index, state_json FROM answer_block_state
+      WHERE session_id = ${sessionId}
+        ${messageId === undefined ? reader`` : reader`AND message_id = ${messageId}`}`.pipe(
+      Effect.mapError((cause) => fail("storage", "Could not read answer block values", cause))
+    )
     return yield* Effect.forEach(rows, (row) =>
-      decodeJson(JsonObjectSchema, row.state_json).pipe(
+      decodeJsonWith(JsonObjectSchema, row.state_json, (cause) =>
+        fail("corrupt", "Saved answer block values are corrupt", cause)
+      ).pipe(
         Effect.map((state): SavedAnswerBlockRecord => ({
           messageId: row.message_id,
           blockIndex: row.block_index,
           state
-        })),
-        Effect.mapError((cause) =>
-          storeError("list", "corrupt", "Saved answer block values are corrupt", sessionId, cause)
-        )
+        }))
       )
     )
-  })
-
-  const list = Effect.fn("SqliteAnswerBlockStore.list")(function* (sessionId: string) {
-    const rows = yield* reader<StateRow>`
-      SELECT message_id, block_index, state_json
-      FROM answer_block_state
-      WHERE session_id = ${sessionId}
-    `.pipe(
-      Effect.mapError((cause) =>
-        storeError("list", "storage", "Could not read answer block values", sessionId, cause)
-      )
-    )
-    return yield* decodeRows(rows, sessionId)
-  })
-
-  const forMessage = Effect.fn("SqliteAnswerBlockStore.forMessage")(function* (
-    sessionId: string,
-    messageId: string
-  ) {
-    const rows = yield* reader<StateRow>`
-      SELECT message_id, block_index, state_json
-      FROM answer_block_state
-      WHERE session_id = ${sessionId} AND message_id = ${messageId}
-    `.pipe(
-      Effect.mapError((cause) =>
-        storeError("list", "storage", "Could not read answer block values", sessionId, cause)
-      )
-    )
-    const saved = yield* decodeRows(rows, sessionId)
-    return new Map(saved.map((block) => [block.blockIndex, block.state]))
   })
 
   const save = Effect.fn("SqliteAnswerBlockStore.save")(function* (input: {
@@ -142,22 +109,16 @@ export const makeAnswerBlockStore = ({
     readonly state: Readonly<Record<string, unknown>>
   }) {
     const { sessionId, messageId, blockIndex } = input
-    const fail = (
-      reason: "invalid" | "not_found" | "corrupt" | "storage",
-      message: string,
-      cause?: unknown
-    ) => storeError("save", reason, message, sessionId, cause)
-    const messages = yield* reader<MessageRow>`
-      SELECT role, message_json
-      FROM session_messages
-      WHERE session_id = ${sessionId} AND message_id = ${messageId}
-      LIMIT 1
-    `.pipe(Effect.mapError((cause) => fail("storage", "Could not read the message", cause)))
-    const message = messages[0]
+    const fail = blockError("save", sessionId)
+    const message = (yield* reader<{ readonly role: string; readonly message_json: string }>`
+      SELECT role, message_json FROM session_messages
+      WHERE session_id = ${sessionId} AND message_id = ${messageId} LIMIT 1`.pipe(
+      Effect.mapError((cause) => fail("storage", "Could not read the message", cause))
+    ))[0]
     if (message === undefined || message.role !== ROLE.assistant)
       return yield* fail("not_found", "No assistant message with this id in this chat")
-    const envelope = yield* decodeJson(MessageEnvelopeSchema, message.message_json).pipe(
-      Effect.mapError((cause) => fail("corrupt", "The stored message is corrupt", cause))
+    const envelope = yield* decodeJsonWith(MessageEnvelopeSchema, message.message_json, (cause) =>
+      fail("corrupt", "The stored message is corrupt", cause)
     )
     if (envelope.superseded === true)
       return yield* fail("not_found", "This answer was replaced by its fix")
@@ -169,8 +130,8 @@ export const makeAnswerBlockStore = ({
     if (kept.kind === SAVED_BLOCK_STATE_KIND.tooLarge)
       return yield* fail("invalid", "The block's values are over the size limit")
     const stateJson = JSON.stringify(kept.state)
-    const state = yield* decodeJson(JsonObjectSchema, stateJson).pipe(
-      Effect.mapError((cause) => fail("invalid", "The block's values are not JSON", cause))
+    const state = yield* decodeJsonWith(JsonObjectSchema, stateJson, (cause) =>
+      fail("invalid", "The block's values are not JSON", cause)
     )
     const updatedAt = DateTime.formatIso(yield* DateTime.now)
     const written = yield* writer
@@ -181,20 +142,24 @@ export const makeAnswerBlockStore = ({
           WHERE EXISTS (
             SELECT 1 FROM session_messages
             WHERE session_id = ${sessionId} AND message_id = ${messageId}
-              AND json_extract(message_json, '$.superseded') IS NOT 1
-          )
+              AND json_extract(message_json, '$.superseded') IS NOT 1)
           ON CONFLICT (session_id, message_id, block_index) DO UPDATE SET
-            state_json = excluded.state_json,
-            updated_at = excluded.updated_at
-          RETURNING message_id
-        `
+            state_json = excluded.state_json, updated_at = excluded.updated_at
+          RETURNING message_id`
       )
       .pipe(Effect.mapError((cause) => fail("storage", "Could not save the block's values", cause)))
     if (written.length === 0) return yield* fail("not_found", "The message is gone or replaced")
     return { messageId, blockIndex, state }
   })
 
-  return AnswerBlockStore.of({ list, forMessage, save })
+  return AnswerBlockStore.of({
+    list: (sessionId) => readBlocks(sessionId),
+    forMessage: (sessionId, messageId) =>
+      readBlocks(sessionId, messageId).pipe(
+        Effect.map((saved) => new Map(saved.map((block) => [block.blockIndex, block.state])))
+      ),
+    save
+  })
 }
 
 const messageText = (content: unknown): string => {
@@ -205,9 +170,6 @@ const messageText = (content: unknown): string => {
     .flatMap((part) => (Predicate.isString(part.text) ? [part.text] : []))
     .join("\n\n")
 }
-
-const askingOwnerJoin = (sql: SqlClient.SqlClient) => sql`
-    LEFT JOIN scheduled_tasks AS job ON job.task_id = asking.origin_automation_id`
 
 type InScope = (item: {
   readonly itemId: string | null
@@ -221,6 +183,32 @@ interface ChatScope {
   readonly checked_at: string | null
 }
 
+interface AskerRow {
+  readonly item_id: string | null
+  readonly task_space_id: string | null
+  readonly task_text: string | null
+  readonly stable_key: string | null
+  readonly automation_name: string | null
+  readonly asking_type: string
+  readonly asking_name: string | null
+  readonly asking_ref: string
+  readonly destination_session_id: string | null
+}
+
+const askerSelect = (sql: SqlClient.SqlClient) => sql`
+  task.item_id, task.space_id AS task_space_id, task.text AS task_text, task.stable_key,
+  job.name AS automation_name, asking.session_type AS asking_type,
+  asking.name AS asking_name, asking.public_ref AS asking_ref,
+  ${runDestinationSessionId(sql, runColumns(sql, "run"))} AS destination_session_id`
+
+const askerJoins = (sql: SqlClient.SqlClient) => sql`
+  LEFT JOIN scheduled_tasks AS job ON job.task_id = asking.origin_automation_id
+  LEFT JOIN space_tasks AS task
+    ON task.item_id = json_extract(run.metadata_json, '$.run_context.task.item_id')`
+
+const refOf = (row: Pick<AskerRow, "stable_key" | "asking_ref">) =>
+  row.stable_key === null ? `session:${row.asking_ref}` : `task:${row.stable_key}`
+
 const decodeCommunication = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ communication: CommunicationEnvelopeSchema }))
 )
@@ -228,26 +216,37 @@ const decodeUpdate = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ update: ChatUpdateSchema }))
 )
 
-const arrivals = Effect.fn("SqliteChatEvents.arrivals")(function* (
-  sql: SqlClient.SqlClient,
-  options: {
-    readonly sessionId: string
-    readonly since: string
-    readonly scope: ChatScope
-    readonly spaceHome: string | null
-    readonly inScope: InScope
+const arrivalTold = (messageJson: string) => {
+  const communication = decodeCommunication(messageJson)
+  if (Option.isSome(communication)) {
+    const arrival = communication.value.communication.arrival
+    if (arrival.event === ARRIVAL_EVENT.needsYou) return undefined
+    return { ...arrival, subject: arrival.source_session_ref }
   }
-) {
-  const home = options.scope.space_conversation_id
+  const update = decodeUpdate(messageJson)
+  return Option.isSome(update) ? { ...update.value.update, subject: undefined } : undefined
+}
+
+interface EventQueryCtx {
+  readonly sql: SqlClient.SqlClient
+  readonly sessionId: string
+  readonly since: string
+  readonly scope: ChatScope
+  readonly spaceHome: string | null
+  readonly inScope: InScope
+}
+
+const arrivals = Effect.fn("SqliteChatEvents.arrivals")(function* (ctx: EventQueryCtx) {
+  const { sql, sessionId, since, scope, spaceHome, inScope } = ctx
+  const home = scope.space_conversation_id
   const spaceChats =
-    options.spaceHome === null
+    spaceHome === null
       ? []
       : (yield* sql<{ readonly session_id: string }>`SELECT session_id FROM sessions
-          WHERE space_id = ${options.spaceHome} AND session_id <> ${options.sessionId}
+          WHERE space_id = ${spaceHome} AND session_id <> ${sessionId}
             AND session_type IN ('chat', 'channel')`).map((row) => row.session_id)
   const mirrored = new Set(spaceChats)
-  const others = options.spaceHome === null && home !== null ? [home] : spaceChats
-  const sessions = [options.sessionId, ...others]
+  const others = spaceHome === null && home !== null ? [home] : spaceChats
   const rows = yield* sql<{
     readonly session_id: string
     readonly message_id: string
@@ -257,8 +256,7 @@ const arrivals = Effect.fn("SqliteChatEvents.arrivals")(function* (
     readonly source_purpose: string | null
     readonly stable_key: string | null
   }>`SELECT m.session_id, m.message_id, m.created_at, m.message_json,
-      source_run.session_id AS source_session_id, job.purpose AS source_purpose,
-      task.stable_key
+      source_run.session_id AS source_session_id, job.purpose AS source_purpose, task.stable_key
     FROM session_messages AS m
     LEFT JOIN chat_runs AS source_run
       ON source_run.run_id = json_extract(m.message_json, '$.communication.arrival.source_run_id')
@@ -267,17 +265,14 @@ const arrivals = Effect.fn("SqliteChatEvents.arrivals")(function* (
     LEFT JOIN space_tasks AS task
       ON task.item_id = COALESCE(json_extract(m.message_json, '$.communication.arrival.door.item_id'),
         json_extract(m.message_json, '$.update.door.item_id'))
-    WHERE m.session_id IN ${sql.in(sessions)}
+    WHERE m.session_id IN ${sql.in([sessionId, ...others])}
       AND m.message_id >= 'arrival:' AND m.message_id < 'arrival;'
-      AND (${communicationToldSql(sql)} OR (m.session_id <> ${options.sessionId}
+      AND (${communicationToldSql(sql)} OR (m.session_id <> ${sessionId}
         AND json_type(m.message_json, '$.update') = 'object'))
-      -- A fork copies its parent's arrivals and keeps their ids. Only the chat an arrival
-      -- came to counts, or each fork would tell the Space's main chat about it again.
-      AND (m.session_id = ${options.sessionId} OR ${ownMessagePredicate(sql)})
-      AND m.created_at > ${options.since}`
+      AND (m.session_id = ${sessionId} OR ${ownMessagePredicate(sql)})
+      AND m.created_at > ${since}`
   return rows.flatMap((row): ReadonlyArray<ChatEvent> => {
-    if (row.source_session_id === options.sessionId || row.source_purpose === JOB_PURPOSE.system)
-      return []
+    if (row.source_session_id === sessionId || row.source_purpose === JOB_PURPOSE.system) return []
     const told = arrivalTold(row.message_json)
     if (told === undefined) return []
     const { event, door, line } = told
@@ -286,9 +281,9 @@ const arrivals = Effect.fn("SqliteChatEvents.arrivals")(function* (
         ? door.item_id
         : null
     if (
-      row.session_id !== options.sessionId &&
+      row.session_id !== sessionId &&
       !mirrored.has(row.session_id) &&
-      !options.inScope({ itemId, spaceId: null })
+      !inScope({ itemId, spaceId: null })
     )
       return []
     const ref = doorRef(door, row.stable_key)
@@ -307,17 +302,6 @@ const arrivals = Effect.fn("SqliteChatEvents.arrivals")(function* (
     ]
   })
 })
-
-const arrivalTold = (messageJson: string) => {
-  const communication = decodeCommunication(messageJson)
-  if (Option.isSome(communication)) {
-    const arrival = communication.value.communication.arrival
-    if (arrival.event === ARRIVAL_EVENT.needsYou) return undefined
-    return { ...arrival, subject: arrival.source_session_ref }
-  }
-  const update = decodeUpdate(messageJson)
-  return Option.isSome(update) ? { ...update.value.update, subject: undefined } : undefined
-}
 
 const QuestionSchema = Schema.fromJsonString(
   Schema.Struct({
@@ -341,14 +325,8 @@ const ResolutionSchema = Schema.fromJsonString(
   })
 )
 
-const answers = Effect.fn("SqliteChatEvents.answers")(function* (
-  sql: SqlClient.SqlClient,
-  options: {
-    readonly sessionId: string
-    readonly since: string
-    readonly inScope: InScope
-  }
-) {
+const answers = Effect.fn("SqliteChatEvents.answers")(function* (ctx: EventQueryCtx) {
+  const { sql, sessionId, since, inScope } = ctx
   const rows = yield* sql<{
     readonly question_id: string
     readonly content: string
@@ -359,20 +337,18 @@ const answers = Effect.fn("SqliteChatEvents.answers")(function* (
     readonly destination_session_id: string | null
   }>`SELECT question.question_id, question.content, question.resolution,
       task.item_id, task.space_id AS task_space_id, task.stable_key,
-      ${runDestinationSessionId(sql, runColumns(sql, "run"))}
-        AS destination_session_id
+      ${runDestinationSessionId(sql, runColumns(sql, "run"))} AS destination_session_id
     FROM run_questions AS question
     JOIN chat_runs AS run ON run.run_id = question.run_id
     LEFT JOIN space_tasks AS task
       ON task.item_id = json_extract(run.metadata_json, '$.run_context.task.item_id')
     WHERE question.resolution IS NOT NULL
-      AND json_extract(question.resolution, '$.resolved_at') > ${options.since}
-      AND run.session_id <> ${options.sessionId}
-      AND question.focus_choice_json IS NULL`
+      AND json_extract(question.resolution, '$.resolved_at') > ${since}
+      AND run.session_id <> ${sessionId} AND question.focus_choice_json IS NULL`
   return rows.flatMap((row): ReadonlyArray<ChatEvent> => {
     if (
-      row.destination_session_id !== options.sessionId &&
-      !options.inScope({ itemId: row.item_id, spaceId: row.task_space_id })
+      row.destination_session_id !== sessionId &&
+      !inScope({ itemId: row.item_id, spaceId: row.task_space_id })
     )
       return []
     const question = Schema.decodeUnknownOption(QuestionSchema)(row.content)
@@ -392,24 +368,19 @@ const answers = Effect.fn("SqliteChatEvents.answers")(function* (
   })
 })
 
-const proposals = Effect.fn("SqliteChatEvents.proposals")(function* (
-  sql: SqlClient.SqlClient,
-  options: { readonly sessionId: string; readonly since: string; readonly spaceHome: string | null }
-) {
+const proposals = Effect.fn("SqliteChatEvents.proposals")(function* (ctx: EventQueryCtx) {
+  const { sql, sessionId, since, spaceHome } = ctx
   const rows = yield* sql<{
     readonly proposal_id: string
     readonly status: string
     readonly text: string
     readonly settled_at: string
     readonly stable_key: string | null
-  }>`SELECT proposal.proposal_id, proposal.status, proposal.text, proposal.settled_at,
-      task.stable_key
+  }>`SELECT proposal.proposal_id, proposal.status, proposal.text, proposal.settled_at, task.stable_key
     FROM task_proposals AS proposal
     LEFT JOIN space_tasks AS task ON task.item_id = proposal.item_id
-    WHERE proposal.status IN ${answeredProposalStatusList}
-      AND proposal.settled_at > ${options.since}
-      AND (proposal.source_session_id = ${options.sessionId}
-        OR proposal.space_id = ${options.spaceHome})`
+    WHERE proposal.status IN ${answeredProposalStatusList} AND proposal.settled_at > ${since}
+      AND (proposal.source_session_id = ${sessionId} OR proposal.space_id = ${spaceHome})`
   return rows.map((row): ChatEvent => ({
     kind: "proposal",
     key: `proposal:${row.proposal_id}`,
@@ -420,10 +391,8 @@ const proposals = Effect.fn("SqliteChatEvents.proposals")(function* (
   }))
 })
 
-const focusChoices = Effect.fn("SqliteChatEvents.focusChoices")(function* (
-  sql: SqlClient.SqlClient,
-  options: { readonly sessionId: string; readonly since: string }
-) {
+const focusChoices = Effect.fn("SqliteChatEvents.focusChoices")(function* (ctx: EventQueryCtx) {
+  const { sql, sessionId, since } = ctx
   const rows = yield* sql<{
     readonly choice_id: string
     readonly decision: string
@@ -442,15 +411,14 @@ const focusChoices = Effect.fn("SqliteChatEvents.focusChoices")(function* (
       ON target.session_id = json_extract(q.focus_choice_json, '$.result_session_id')
     WHERE q.focus_choice_json IS NOT NULL
       AND json_extract(q.focus_choice_json, '$.status') = 'settled'
-      AND json_extract(q.focus_choice_json, '$.source_session_id') = ${options.sessionId}
-      AND json_extract(q.focus_choice_json, '$.settled_at') > ${options.since}`
+      AND json_extract(q.focus_choice_json, '$.source_session_id') = ${sessionId}
+      AND json_extract(q.focus_choice_json, '$.settled_at') > ${since}`
   return rows.map((row): ChatEvent => ({
     kind: "focus",
     key: `focus:${row.choice_id}`,
     at: row.settled_at,
     decision:
-      row.decision === FOCUS_CHOICE_DECISION.continueHere ||
-      row.result_session_id === options.sessionId
+      row.decision === FOCUS_CHOICE_DECISION.continueHere || row.result_session_id === sessionId
         ? { kind: "here" }
         : {
             kind: "moved",
@@ -460,18 +428,15 @@ const focusChoices = Effect.fn("SqliteChatEvents.focusChoices")(function* (
   }))
 })
 
-const failedTurns = Effect.fn("SqliteChatEvents.failedTurns")(function* (
-  sql: SqlClient.SqlClient,
-  options: { readonly sessionId: string; readonly since: string }
-) {
+const failedTurns = Effect.fn("SqliteChatEvents.failedTurns")(function* (ctx: EventQueryCtx) {
+  const { sql, sessionId, since } = ctx
   const rows = yield* sql<{
     readonly run_id: string
     readonly error_code: string | null
     readonly error_message: string | null
     readonly ended_at: string
   }>`SELECT run_id, error_code, error_message, ended_at FROM chat_runs
-    WHERE session_id = ${options.sessionId} AND status IN ${erroredRunStatusList}
-      AND ended_at > ${options.since}`
+    WHERE session_id = ${sessionId} AND status IN ${erroredRunStatusList} AND ended_at > ${since}`
   return rows.map((row): ChatEvent => ({
     kind: "failed_turn",
     key: `failed:${row.run_id}`,
@@ -486,136 +451,6 @@ const plainReason = (message: string | null, code: string | null): string => {
   const line = firstLine(quoted ?? message ?? "")
   return line.length > 0 ? line : (code ?? "the run failed")
 }
-
-const waiting = Effect.fn("SqliteChatEvents.waiting")(function* (
-  sql: SqlClient.SqlClient,
-  options: {
-    readonly sessionId: string
-    readonly since: string
-    readonly inScope: InScope
-  }
-) {
-  const questionRows = yield* sql<{
-    readonly question_id: string
-    readonly content: string
-    readonly created_at: string
-    readonly item_id: string | null
-    readonly task_space_id: string | null
-    readonly task_text: string | null
-    readonly stable_key: string | null
-    readonly automation_name: string | null
-    readonly asking_type: string
-    readonly asking_name: string | null
-    readonly asking_ref: string
-    readonly destination_session_id: string | null
-  }>`SELECT question.question_id, question.content, question.created_at,
-      task.item_id, task.space_id AS task_space_id, task.text AS task_text, task.stable_key,
-      job.name AS automation_name, asking.session_type AS asking_type,
-      asking.name AS asking_name, asking.public_ref AS asking_ref,
-      ${runDestinationSessionId(sql, runColumns(sql, "run"))}
-        AS destination_session_id
-    FROM run_questions AS question
-    JOIN chat_runs AS run ON run.run_id = question.run_id
-    JOIN sessions AS asking ON asking.session_id = run.session_id
-    ${askingOwnerJoin(sql)}
-    LEFT JOIN space_tasks AS task
-      ON task.item_id = json_extract(run.metadata_json, '$.run_context.task.item_id')
-    WHERE ${questionVisiblePredicate({
-      sql,
-      run: runColumns(sql, "run"),
-      resolution: sql`question.resolution`,
-      closedAt: sql`question.closed_at`
-    })}
-      AND question.created_at > ${options.since}
-      AND run.session_id <> ${options.sessionId}
-      AND COALESCE(job.purpose, '') <> 'system'
-      AND question.focus_choice_json IS NULL`
-  const approvalRows = yield* sql<{
-    readonly run_id: string
-    readonly tool_call_id: string
-    readonly tool_name: string
-    readonly preview: string | null
-    readonly requested_at: string
-    readonly payload_json: string
-    readonly item_id: string | null
-    readonly task_space_id: string | null
-    readonly task_text: string | null
-    readonly stable_key: string | null
-    readonly automation_name: string | null
-    readonly asking_type: string
-    readonly asking_name: string | null
-    readonly asking_ref: string
-    readonly destination_session_id: string | null
-  }>`SELECT approval.run_id, approval.tool_call_id, approval.tool_name, approval.preview,
-      approval.requested_at, approval.payload_json,
-      task.item_id, task.space_id AS task_space_id, task.text AS task_text, task.stable_key,
-      job.name AS automation_name, asking.session_type AS asking_type,
-      asking.name AS asking_name, asking.public_ref AS asking_ref,
-      ${runDestinationSessionId(sql, runColumns(sql, "run"))}
-        AS destination_session_id
-    FROM pending_approvals AS approval
-    JOIN chat_runs AS run ON run.run_id = approval.run_id
-    JOIN sessions AS asking ON asking.session_id = approval.session_id
-    ${askingOwnerJoin(sql)}
-    LEFT JOIN space_tasks AS task
-      ON task.item_id = json_extract(run.metadata_json, '$.run_context.task.item_id')
-    WHERE approval.delivery_mode = 'pause' AND approval.kind = 'tool_approval'
-      AND approval.status = 'pending'
-      AND approval.action <> 'connection'
-      AND approval.requested_at > ${options.since}
-      AND approval.session_id <> ${options.sessionId}
-      AND COALESCE(job.purpose, '') <> 'system'`
-  const here = (row: {
-    readonly destination_session_id: string | null
-    readonly item_id: string | null
-    readonly task_space_id: string | null
-  }): boolean =>
-    row.destination_session_id === options.sessionId ||
-    options.inScope({ itemId: row.item_id, spaceId: row.task_space_id })
-  const refOf = (row: { readonly stable_key: string | null; readonly asking_ref: string }) =>
-    row.stable_key === null ? `session:${row.asking_ref}` : `task:${row.stable_key}`
-  const asked = questionRows.flatMap((row): ReadonlyArray<ChatEvent> => {
-    if (!here(row)) return []
-    const question = Schema.decodeUnknownOption(QuestionSchema)(row.content)
-    if (Option.isNone(question)) return []
-    return [
-      {
-        kind: "waiting",
-        key: `waiting:${row.question_id}`,
-        at: row.created_at,
-        asker: approvalAsker(row),
-        what: { kind: "question", prompt: question.value.prompt },
-        ref: refOf(row)
-      }
-    ]
-  })
-  const approved = approvalRows.flatMap((row): ReadonlyArray<ChatEvent> => {
-    if (!here(row)) return []
-    const payload = Option.getOrUndefined(
-      Schema.decodeUnknownOption(ApprovalPayloadSchema)(row.payload_json)
-    )
-    return [
-      {
-        kind: "waiting",
-        key: `waiting:${row.run_id}:${row.tool_call_id}`,
-        at: row.requested_at,
-        asker: approvalAsker(row),
-        what: {
-          kind: "approval",
-          step: approvalStep(
-            row.tool_name,
-            payload?.description ??
-              row.preview ??
-              payload?.presentation?.body?.text ??
-              payload?.presentation?.title
-          )
-        },
-        ref: refOf(row)
-      }
-    ]
-  })
-  return [...asked, ...approved]
-})
 
 const ApprovalPayloadSchema = Schema.fromJsonString(
   Schema.Struct({
@@ -638,77 +473,140 @@ const ApprovalResolutionSchema = Schema.fromJsonString(
 )
 const decodeArguments = Schema.decodeUnknownOption(Schema.fromJsonString(JsonObjectSchema))
 
-const approvals = Effect.fn("SqliteChatEvents.approvals")(function* (
-  sql: SqlClient.SqlClient,
-  options: {
-    readonly sessionId: string
-    readonly since: string
-    readonly inScope: InScope
-  }
-) {
-  const rows = yield* sql<{
-    readonly run_id: string
-    readonly tool_call_id: string
-    readonly tool_name: string
-    readonly preview: string | null
-    readonly resolved_at: string
-    readonly resolution_json: string
-    readonly payload_json: string
-    readonly arguments_json: string
-    readonly asking_session_id: string
-    readonly asking_name: string | null
-    readonly asking_type: string
-    readonly asking_ref: string
-    readonly automation_name: string | null
-    readonly item_id: string | null
-    readonly task_space_id: string | null
-    readonly task_text: string | null
-    readonly stable_key: string | null
-    readonly destination_session_id: string | null
-  }>`SELECT approval.run_id, approval.tool_call_id, approval.tool_name, approval.preview,
+const stepOf = (row: {
+  readonly tool_name: string
+  readonly preview: string | null
+  readonly payload_json: string
+}) => {
+  const payload = Option.getOrUndefined(
+    Schema.decodeUnknownOption(ApprovalPayloadSchema)(row.payload_json)
+  )
+  return approvalStep(
+    row.tool_name,
+    payload?.description ??
+      row.preview ??
+      payload?.presentation?.body?.text ??
+      payload?.presentation?.title
+  )
+}
+
+interface ApprovalBaseRow extends AskerRow {
+  readonly run_id: string
+  readonly tool_call_id: string
+  readonly tool_name: string
+  readonly preview: string | null
+  readonly payload_json: string
+}
+
+const approvalPauseWhere = (sql: SqlClient.SqlClient, sessionId: string) => sql`
+  approval.delivery_mode = 'pause' AND approval.kind = 'tool_approval'
+  AND approval.action <> 'connection' AND approval.session_id <> ${sessionId}
+  AND COALESCE(job.purpose, '') <> 'system'`
+
+const waiting = Effect.fn("SqliteChatEvents.waiting")(function* (ctx: EventQueryCtx) {
+  const { sql, sessionId, since, inScope } = ctx
+  const questionRows = yield* sql<
+    AskerRow & {
+      readonly question_id: string
+      readonly content: string
+      readonly created_at: string
+    }
+  >`SELECT question.question_id, question.content, question.created_at, ${askerSelect(sql)}
+    FROM run_questions AS question
+    JOIN chat_runs AS run ON run.run_id = question.run_id
+    JOIN sessions AS asking ON asking.session_id = run.session_id
+    ${askerJoins(sql)}
+    WHERE ${questionVisiblePredicate({
+      sql,
+      run: runColumns(sql, "run"),
+      resolution: sql`question.resolution`,
+      closedAt: sql`question.closed_at`
+    })}
+      AND question.created_at > ${since} AND run.session_id <> ${sessionId}
+      AND COALESCE(job.purpose, '') <> 'system' AND question.focus_choice_json IS NULL`
+  const approvalRows = yield* sql<ApprovalBaseRow & { readonly requested_at: string }>`
+    SELECT approval.run_id, approval.tool_call_id, approval.tool_name, approval.preview,
+      approval.requested_at, approval.payload_json, ${askerSelect(sql)}
+    FROM pending_approvals AS approval
+    JOIN chat_runs AS run ON run.run_id = approval.run_id
+    JOIN sessions AS asking ON asking.session_id = approval.session_id
+    ${askerJoins(sql)}
+    WHERE ${approvalPauseWhere(sql, sessionId)} AND approval.status = 'pending'
+      AND approval.requested_at > ${since}`
+  const here = (row: Pick<AskerRow, "destination_session_id" | "item_id" | "task_space_id">) =>
+    row.destination_session_id === sessionId ||
+    inScope({ itemId: row.item_id, spaceId: row.task_space_id })
+  const asked = questionRows.flatMap((row): ReadonlyArray<ChatEvent> => {
+    if (!here(row)) return []
+    const question = Schema.decodeUnknownOption(QuestionSchema)(row.content)
+    return Option.isNone(question)
+      ? []
+      : [
+          {
+            kind: "waiting",
+            key: `waiting:${row.question_id}`,
+            at: row.created_at,
+            asker: approvalAsker(row),
+            what: { kind: "question", prompt: question.value.prompt },
+            ref: refOf(row)
+          }
+        ]
+  })
+  const approved = approvalRows.flatMap((row): ReadonlyArray<ChatEvent> =>
+    here(row)
+      ? [
+          {
+            kind: "waiting",
+            key: `waiting:${row.run_id}:${row.tool_call_id}`,
+            at: row.requested_at,
+            asker: approvalAsker(row),
+            what: { kind: "approval", step: stepOf(row) },
+            ref: refOf(row)
+          }
+        ]
+      : []
+  )
+  return [...asked, ...approved]
+})
+
+const approvals = Effect.fn("SqliteChatEvents.approvals")(function* (ctx: EventQueryCtx) {
+  const { sql, sessionId, since, inScope } = ctx
+  const rows = yield* sql<
+    ApprovalBaseRow & {
+      readonly resolved_at: string
+      readonly resolution_json: string
+      readonly arguments_json: string
+      readonly asking_session_id: string
+    }
+  >`SELECT approval.run_id, approval.tool_call_id, approval.tool_name, approval.preview,
       approval.resolved_at, approval.resolution_json, approval.payload_json,
-      tool.arguments_json, asking.session_id AS asking_session_id, asking.name AS asking_name,
-      asking.session_type AS asking_type, asking.public_ref AS asking_ref,
-      job.name AS automation_name, task.item_id, task.space_id AS task_space_id,
-      task.text AS task_text, task.stable_key,
-      ${runDestinationSessionId(sql, runColumns(sql, "run"))}
-        AS destination_session_id
+      tool.arguments_json, asking.session_id AS asking_session_id, ${askerSelect(sql)}
     FROM pending_approvals AS approval
     JOIN chat_runs AS run ON run.run_id = approval.run_id
     JOIN tool_calls AS tool
       ON tool.run_id = approval.run_id AND tool.tool_call_id = approval.tool_call_id
     JOIN sessions AS asking ON asking.session_id = approval.session_id
-    ${askingOwnerJoin(sql)}
-    LEFT JOIN space_tasks AS task
-      ON task.item_id = json_extract(run.metadata_json, '$.run_context.task.item_id')
-    WHERE approval.delivery_mode = 'pause' AND approval.kind = 'tool_approval'
+    ${askerJoins(sql)}
+    WHERE ${approvalPauseWhere(sql, sessionId)}
       AND approval.status IN ${answeredApprovalStatusList}
-      AND approval.action <> 'connection'
-      AND approval.resolved_at > ${options.since}
-      AND approval.session_id <> ${options.sessionId}
-      AND COALESCE(job.purpose, '') <> 'system'
-      AND COALESCE(approval.result_feedback, '')
-        NOT IN ${sql.in(Object.values(RUN_END_APPROVAL_FEEDBACK))}`
+      AND approval.resolved_at > ${since}
+      AND COALESCE(approval.result_feedback, '') NOT IN ${sql.in(Object.values(RUN_END_APPROVAL_FEEDBACK))}`
   if (rows.length === 0) return []
   const children = new Set(
     (yield* sql<{ readonly session_id: string }>`WITH RECURSIVE ${sessionDescendants(sql, {
       name: "family",
-      from: sql`SELECT session_id FROM sessions WHERE parent_session_id = ${options.sessionId}`
-    })}
-      SELECT session_id FROM family`).map((row) => row.session_id)
+      from: sql`SELECT session_id FROM sessions WHERE parent_session_id = ${sessionId}`
+    })} SELECT session_id FROM family`).map((row) => row.session_id)
   )
   return rows.flatMap((row): ReadonlyArray<ChatEvent> => {
     if (
-      row.destination_session_id !== options.sessionId &&
+      row.destination_session_id !== sessionId &&
       !children.has(row.asking_session_id) &&
-      !options.inScope({ itemId: row.item_id, spaceId: row.task_space_id })
+      !inScope({ itemId: row.item_id, spaceId: row.task_space_id })
     )
       return []
     const resolution = Schema.decodeUnknownOption(ApprovalResolutionSchema)(row.resolution_json)
     if (Option.isNone(resolution)) return []
-    const payload = Option.getOrUndefined(
-      Schema.decodeUnknownOption(ApprovalPayloadSchema)(row.payload_json)
-    )
     const edited = resolution.value.edited_arguments
     const requested = Option.getOrUndefined(decodeArguments(row.arguments_json))
     const feedback = resolution.value.feedback?.trim()
@@ -721,15 +619,9 @@ const approvals = Effect.fn("SqliteChatEvents.approvals")(function* (
           resolution.value.alternative === TOOL_APPROVAL_ALTERNATIVE.draft
             ? { kind: "drafted" }
             : approvalDecision(resolution.value.approved, feedback, requested, edited),
-        step: approvalStep(
-          row.tool_name,
-          payload?.description ??
-            row.preview ??
-            payload?.presentation?.body?.text ??
-            payload?.presentation?.title
-        ),
+        step: stepOf(row),
         asker: approvalAsker(row),
-        ref: row.stable_key !== null ? `task:${row.stable_key}` : `session:${row.asking_ref}`
+        ref: refOf(row)
       }
     ]
   })
@@ -747,12 +639,9 @@ const approvalDecision = (
   return { kind: "edited" as const, changes: approvalChanges(requested, edited) }
 }
 
-const approvalAsker = (row: {
-  readonly task_text: string | null
-  readonly automation_name: string | null
-  readonly asking_type: string
-  readonly asking_name: string | null
-}): ApprovalAsker => {
+const approvalAsker = (
+  row: Pick<AskerRow, "task_text" | "automation_name" | "asking_type" | "asking_name">
+): ApprovalAsker => {
   if (row.task_text !== null) return { kind: "Task", name: row.task_text }
   if (row.automation_name !== null && row.automation_name.trim() !== "")
     return { kind: "automation", name: row.automation_name }
@@ -775,11 +664,7 @@ interface ChatEventsBatch {
 
 export const findChatEvents = Effect.fn("SqliteChatEvents.find")(function* (
   sql: SqlClient.SqlClient,
-  options: {
-    readonly sessionId: string
-    readonly now: DateTime.Utc
-    readonly timeZone?: string
-  }
+  options: { readonly sessionId: string; readonly now: DateTime.Utc; readonly timeZone?: string }
 ) {
   const { sessionId } = options
   const scope = (yield* sql<ChatScope>`SELECT s.session_type, s.space_id,
@@ -805,37 +690,37 @@ export const findChatEvents = Effect.fn("SqliteChatEvents.find")(function* (
     (spaceHome !== null && item.spaceId === spaceHome) ||
     (item.itemId !== null && started.has(item.itemId))
 
+  const ctx: EventQueryCtx = { sql, sessionId, since, scope, spaceHome, inScope }
   const byKey = new Map<string, ChatEvent>()
-  for (const event of [
-    ...(yield* arrivals(sql, { sessionId, since, scope, spaceHome, inScope })),
-    ...(yield* waiting(sql, { sessionId, since, inScope })),
-    ...(yield* answers(sql, { sessionId, since, inScope })),
-    ...(yield* approvals(sql, { sessionId, since, inScope })),
-    ...(yield* proposals(sql, { sessionId, since, spaceHome })),
-    ...(yield* focusChoices(sql, { sessionId, since })),
-    ...(yield* failedTurns(sql, { sessionId, since }))
+  for (const collector of [
+    arrivals,
+    waiting,
+    answers,
+    approvals,
+    proposals,
+    focusChoices,
+    failedTurns
   ]) {
-    if (!byKey.has(event.key)) byKey.set(event.key, event)
+    for (const event of yield* collector(ctx)) {
+      if (!byKey.has(event.key)) byKey.set(event.key, event)
+    }
   }
   const found: ReadonlyArray<ChatEvent> = [...byKey.values()]
   const delivered = new Set(
     found.length === 0
       ? []
-      : (yield* sql<{
-          readonly event_key: string
-        }>`SELECT event_key FROM chat_event_deliveries AS delivered
+      : (yield* sql<{ readonly event_key: string }>`
+          SELECT event_key FROM chat_event_deliveries AS delivered
           WHERE event_key IN ${sql.in(found.map((event) => event.key))}
             AND (delivered.session_id = ${sessionId} OR EXISTS (
               SELECT 1 FROM session_messages AS inherited
               WHERE inherited.session_id = ${sessionId}
-                AND inherited.message_id = delivered.message_id
-            ))`).map((row) => row.event_key)
+                AND inherited.message_id = delivered.message_id))`).map((row) => row.event_key)
   )
   const fresh = found.filter((event) => !delivered.has(event.key))
   if (fresh.length === 0) return { since, batch: undefined }
   const keys = fresh.map((event) => event.key)
-  const digest = sha256Hex(keys.join("\n"))
-  const messageId = `chat-events:${digest.slice(0, 32)}`
+  const messageId = `chat-events:${sha256Hex(keys.join("\n")).slice(0, 32)}`
   const existing = yield* sql`SELECT 1 FROM session_messages
     WHERE session_id = ${sessionId} AND message_id = ${messageId} LIMIT 1`
   if (existing.length > 0) return { since, batch: undefined }
@@ -847,27 +732,24 @@ export const findChatEvents = Effect.fn("SqliteChatEvents.find")(function* (
   return {
     since,
     batch: {
-      message: chatEventsMessage({
-        messageId,
-        createdAt: DateTime.formatIso(options.now),
-        lines
-      }),
+      message: chatEventsMessage({ messageId, createdAt: DateTime.formatIso(options.now), lines }),
       keys
     }
   }
 })
 
+const lookError =
+  (operation: ChatWriteOperation, sessionId: string): ((cause: unknown) => ChatWriteError) =>
+  (cause: unknown): ChatWriteError =>
+    writeError(operation, "storage", "Could not read chat events", { sessionId, cause })
+
 export const appendChatEventsBeforeTurn = Effect.fn("SqliteChatEvents.beforeTurn")(function* (
   sql: SqlClient.SqlClient,
-  options: {
-    readonly sessionId: string
-    readonly now: DateTime.Utc
-  }
+  options: { readonly sessionId: string; readonly now: DateTime.Utc }
 ) {
-  const look = yield* findChatEvents(sql, {
-    sessionId: options.sessionId,
-    now: options.now
-  }).pipe(Effect.mapError(lookError("start", options.sessionId)))
+  const look = yield* findChatEvents(sql, options).pipe(
+    Effect.mapError(lookError("start", options.sessionId))
+  )
   if (look === undefined) return
   yield* appendChatEventsInTransaction(sql, {
     ...options,
@@ -921,18 +803,10 @@ const recordChatEvents = Effect.fn("SqliteChatEvents.record")(function* (
     }
   }).pipe(
     Effect.mapError((cause) =>
-      writeError(options.operation, "storage", "Could not record chat events", {
-        sessionId,
-        cause
-      })
+      writeError(options.operation, "storage", "Could not record chat events", { sessionId, cause })
     )
   )
 })
-
-export const lookError =
-  (operation: ChatWriteOperation, sessionId: string): ((cause: unknown) => ChatWriteError) =>
-  (cause: unknown): ChatWriteError =>
-    writeError(operation, "storage", "Could not read chat events", { sessionId, cause })
 
 export const appendChatEventsInTransaction = Effect.fn("SqliteChatEvents.append")(function* (
   sql: SqlClient.SqlClient,

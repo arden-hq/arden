@@ -39,7 +39,8 @@ import {
   latestSessionRunQuery,
   loadActiveContext,
   parentTurnIdQuery,
-  sessionIdSchema,
+  preserveSessionError,
+  requireSessionId,
   sessionOriginColumns,
   sessionParentStep,
   sessionPresentations,
@@ -51,11 +52,10 @@ import {
   SESSION_IDS_PER_LIST,
   type SessionListQuery,
   SessionStore,
-  SessionStoreError,
   type StoredSession
 } from "../sessions/store.js"
-import { type CaptureForward, CaptureForwardSchema } from "../sessions/capture.js"
-import { type StoredTriage, StoredTriageSchema } from "../sessions/triage.js"
+import { CaptureForwardSchema } from "../sessions/capture.js"
+import { StoredTriageSchema } from "../sessions/triage.js"
 import { userAutomationSql } from "./authority-sql.js"
 
 const sessionListOptionsSchema = Schema.Struct({
@@ -69,10 +69,7 @@ const sessionListOptionsSchema = Schema.Struct({
   offset: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   sort: Schema.optionalKey(Schema.Literals(Object.values(SESSION_LIST_SORT))),
   cursor: Schema.optionalKey(
-    Schema.Struct({
-      at: Schema.String,
-      sessionId: Schema.NonEmptyString
-    })
+    Schema.Struct({ at: Schema.String, sessionId: Schema.NonEmptyString })
   ),
   sessionRef: Schema.optionalKey(Schema.NonEmptyString),
   includeArchived: Schema.optionalKey(Schema.Boolean),
@@ -127,12 +124,12 @@ const SessionListRowSchema = Schema.Struct({
   run_stop_reason: nullableText,
   pending_approvals_count: count,
   pending_connections_count: count,
-  triage_json: Schema.NullOr(Schema.String),
-  fork_json: Schema.NullOr(Schema.String),
+  triage_json: nullableText,
+  fork_json: nullableText,
   fork_metadata_json: Schema.String,
-  thread_source_id: Schema.NullOr(Schema.String),
-  thread_source_ref: Schema.NullOr(Schema.String),
-  summary: Schema.NullOr(Schema.String),
+  thread_source_id: nullableText,
+  thread_source_ref: nullableText,
+  summary: nullableText,
   origin: Schema.NullOr(Schema.Literals(["capture", "onboarding"])),
   parent_step_tool_call_id: nullableText
 })
@@ -141,7 +138,7 @@ const ArchivedSessionRowSchema = Schema.Struct({
   ...storedSessionColumns,
   session_type: SessionTypeSchema,
   archived_at: IsoDateTimeStringSchema,
-  first_text: Schema.NullOr(Schema.String)
+  first_text: nullableText
 })
 
 type SessionListRow = (typeof SessionListRowSchema)["Encoded"]
@@ -173,35 +170,34 @@ const listItem = Effect.fn("SqliteSessionStore.listItem")(function* (
   raw: SessionListRow,
   presentation: SessionPresentation
 ) {
+  const corrupt = (message: string) => (cause?: unknown) =>
+    storeError("list", "storage", message, raw.session_id, cause)
   const row = yield* Schema.decodeUnknownEffect(SessionListRowSchema)(raw).pipe(
-    Effect.mapError((cause) =>
-      storeError("list", "storage", "Stored session list row is corrupt", raw.session_id, cause)
-    )
+    Effect.mapError(corrupt("Stored session list row is corrupt"))
   )
-  if (row.run_id !== null && !row.run_turn_id) {
-    return yield* storeError(
-      "list",
-      "storage",
-      "Stored Chat run has no durable turn id",
-      row.session_id
-    )
-  }
+  if (row.run_id !== null && !row.run_turn_id)
+    return yield* corrupt("Stored Chat run has no durable turn id")()
   const triage =
     row.triage_json === null
       ? undefined
-      : yield* decodeJsonWith(StoredTriageSchema, row.triage_json, (cause) =>
-          storeError("list", "storage", "Stored triage decision is corrupt", row.session_id, cause)
+      : yield* decodeJsonWith(
+          StoredTriageSchema,
+          row.triage_json,
+          corrupt("Stored triage decision is corrupt")
         )
   const fork =
     row.fork_json === null
       ? undefined
-      : yield* decodeJsonWith(StoredForkSchema, row.fork_json, (cause) =>
-          storeError("list", "storage", "Stored fork origin is corrupt", row.session_id, cause)
+      : yield* decodeJsonWith(
+          StoredForkSchema,
+          row.fork_json,
+          corrupt("Stored fork origin is corrupt")
         )
-  const forkMetadata = yield* decodeJsonWith(JsonObjectSchema, row.fork_metadata_json, (cause) =>
-    storeError("list", "storage", "Stored session metadata is corrupt", row.session_id, cause)
+  const forkMetadata = yield* decodeJsonWith(
+    JsonObjectSchema,
+    row.fork_metadata_json,
+    corrupt("Stored session metadata is corrupt")
   )
-  const forkOrigin = sessionForkOriginFromMetadata(forkMetadata, row.started_at)
   const runStatus = row.run_status
   return {
     ...storedSession(row, row.session_type ?? "chat"),
@@ -228,7 +224,7 @@ const listItem = Effect.fn("SqliteSessionStore.listItem")(function* (
     pendingConnectionsCount: row.pending_connections_count,
     triage,
     fork,
-    forkOrigin,
+    forkOrigin: sessionForkOriginFromMetadata(forkMetadata, row.started_at),
     threadSource:
       row.thread_source_id === null
         ? undefined
@@ -271,48 +267,21 @@ const makeSessionListing = ({
         storeError("list", "invalid", "Invalid session-list options", undefined, cause)
       )
     )
-    const limit = input.limit ?? 100
-    const offset = input.offset ?? 0
-    const sort = input.sort ?? "activity"
-    const spaceFilter =
-      input.spaceId === undefined ? reader`` : reader`AND s.space_id = ${input.spaceId}`
     let agentFilter = reader``
     if (input.scope === SESSION_LIST_SCOPE.primary)
-      agentFilter = reader`AND s.session_type = 'chat'
-      AND s.parent_session_id IS NULL AND s.parent_message_id IS NULL`
+      agentFilter = reader`AND s.session_type = 'chat' AND s.parent_session_id IS NULL AND s.parent_message_id IS NULL`
     else if (input.scope === SESSION_LIST_SCOPE.agent)
       agentFilter = reader`AND s.session_type = 'agent'`
-    const liveFilter =
-      input.live === true ? reader`AND latest_run.status IN ${activeRunStatusList}` : reader``
     const sessions =
       input.live === true
         ? reader`(SELECT DISTINCT live_run.session_id FROM chat_runs AS live_run
             WHERE live_run.status IN ${activeRunStatusList}) AS live
           CROSS JOIN sessions AS s ON s.session_id = live.session_id`
         : reader`sessions AS s`
-    const parentFilter =
-      input.parentSessionIds === undefined || input.parentSessionIds.length === 0
-        ? reader``
-        : reader`AND s.parent_session_id IN ${reader.in(input.parentSessionIds)}`
-    const archivedFilter =
-      input.includeArchived === true ? reader`1 = 1` : reader`s.archived_at IS NULL`
-    const refFilter =
-      input.sessionRef === undefined ? reader`` : reader`AND s.public_ref = ${input.sessionRef}`
-    const sessionIdFilter =
-      input.sessionIds === undefined || input.sessionIds.length === 0
-        ? reader``
-        : reader`AND s.session_id IN ${reader.in(input.sessionIds)}`
     const orderTimestamp =
-      sort === SESSION_LIST_SORT.accessed
+      (input.sort ?? "activity") === SESSION_LIST_SORT.accessed
         ? reader`COALESCE(s.last_accessed_at, s.last_activity)`
         : reader`s.last_activity`
-    const cursorFilter =
-      input.cursor === undefined
-        ? reader``
-        : reader`AND (
-          ${orderTimestamp} < ${input.cursor.at}
-          OR (${orderTimestamp} = ${input.cursor.at} AND s.session_id < ${input.cursor.sessionId})
-        )`
     const ownCards = reader`source.session_id = s.session_id`
     const rows = yield* reader<SessionListRow>`
       SELECT s.session_id, s.public_ref, s.started_at, s.last_activity,
@@ -323,28 +292,17 @@ const makeSessionListing = ({
              s.has_unread, s.archived_at,
              (SELECT name FROM spaces WHERE space_id = s.space_id) AS space_name,
              COALESCE(${journalHeadSequenceSql(reader, reader.literal("s.session_id"))}, 0) AS latest_event_seq,
-             COALESCE((
-               SELECT checkpoint_seq FROM session_event_checkpoints
-               WHERE session_id = s.session_id
-             ), 0) AS checkpoint_seq,
+             COALESCE((SELECT checkpoint_seq FROM session_event_checkpoints WHERE session_id = s.session_id), 0) AS checkpoint_seq,
              latest_run.run_id AS run_id,
              json_extract(latest_run.metadata_json, '$.turn_id') AS run_turn_id,
              latest_run.status AS run_status,
              latest_run.error_code AS run_error_code,
              latest_run.stop_reason AS run_stop_reason,
-             (
-               SELECT COUNT(*) FROM (${pendingDecisionCards(reader, ownCards)}) AS pending_approval
-             WHERE COALESCE(
-                 json_extract(pending_approval.payload_json, '$.approval_data._tag'),
-                 ''
-               ) != 'ConnectionRequired'
+             (SELECT COUNT(*) FROM (${pendingDecisionCards(reader, ownCards)}) AS pending_approval
+              WHERE COALESCE(json_extract(pending_approval.payload_json, '$.approval_data._tag'), '') != 'ConnectionRequired'
              ) AS pending_approvals_count,
-             (
-               SELECT COUNT(*) FROM (${pendingDecisionCards(reader, ownCards)}) AS pending_connection
-               WHERE json_extract(
-                   pending_connection.payload_json,
-                   '$.approval_data._tag'
-                 ) = 'ConnectionRequired'
+             (SELECT COUNT(*) FROM (${pendingDecisionCards(reader, ownCards)}) AS pending_connection
+              WHERE json_extract(pending_connection.payload_json, '$.approval_data._tag') = 'ConnectionRequired'
              ) AS pending_connections_count,
              json_extract(s.metadata, '$.triage') AS triage_json,
              json_extract(s.metadata, '$.fork') AS fork_json,
@@ -361,29 +319,27 @@ const makeSessionListing = ({
       FROM ${sessions}
       LEFT JOIN chat_runs AS latest_run
         ON latest_run.run_id = (${reader.literal(latestSessionRunQuery)})
-      WHERE ${archivedFilter}
-        ${spaceFilter}
+      WHERE ${input.includeArchived === true ? reader`1 = 1` : reader`s.archived_at IS NULL`}
+        ${input.spaceId === undefined ? reader`` : reader`AND s.space_id = ${input.spaceId}`}
         ${agentFilter}
-        ${liveFilter}
-        ${parentFilter}
-        ${sessionIdFilter}
-        ${refFilter}
-        ${cursorFilter}
+        ${input.live === true ? reader`AND latest_run.status IN ${activeRunStatusList}` : reader``}
+        ${input.parentSessionIds?.length ? reader`AND s.parent_session_id IN ${reader.in(input.parentSessionIds)}` : reader``}
+        ${input.sessionIds?.length ? reader`AND s.session_id IN ${reader.in(input.sessionIds)}` : reader``}
+        ${input.sessionRef === undefined ? reader`` : reader`AND s.public_ref = ${input.sessionRef}`}
+        ${
+          input.cursor === undefined
+            ? reader``
+            : reader`AND (${orderTimestamp} < ${input.cursor.at}
+              OR (${orderTimestamp} = ${input.cursor.at} AND s.session_id < ${input.cursor.sessionId}))`
+        }
       ORDER BY ${orderTimestamp} DESC, s.session_id DESC
-      LIMIT ${limit} OFFSET ${offset}
-    `.pipe(
-      Effect.mapError((cause) =>
-        storeError("list", "storage", "Could not list sessions", undefined, cause)
-      )
+      LIMIT ${input.limit ?? 100} OFFSET ${input.offset ?? 0}`.pipe(
+      Effect.mapError(preserveSessionError("list", "Could not list sessions"))
     )
     const presentations = yield* sessionPresentations(
       reader,
       rows.map((row) => row.session_id)
-    ).pipe(
-      Effect.mapError((cause) =>
-        storeError("list", "storage", "Could not classify Sessions", undefined, cause)
-      )
-    )
+    ).pipe(Effect.mapError(preserveSessionError("list", "Could not classify Sessions")))
     return yield* Effect.forEach(rows, (row) => {
       const presentation = presentations.get(row.session_id)
       return presentation === undefined
@@ -409,21 +365,16 @@ const makeSessionListing = ({
       SELECT session_id, public_ref, started_at, last_activity, last_accessed_at,
              name, archived_at, visible_message_count AS message_count,
              space_id, chat_model, session_type, origin_automation_id,
-             parent_session_id, parent_run_id, parent_tool_call_id,
-             parent_message_id,
+             parent_session_id, parent_run_id, parent_tool_call_id, parent_message_id,
              ${reader.literal(parentTurnIdQuery("sessions"))} AS parent_turn_id,
              (SELECT message.search_text FROM session_messages AS message
               WHERE message.session_id = sessions.session_id
                 AND message.role IN (${ROLE.user}, ${ROLE.interaction})
                 AND TRIM(COALESCE(message.search_text, '')) <> ''
               ORDER BY message.seq LIMIT 1) AS first_text
-      FROM sessions
-      WHERE archived_at IS NOT NULL
-      ORDER BY archived_at DESC, session_id DESC
-    `.pipe(
-      Effect.mapError((cause) =>
-        storeError("list_archived", "storage", "Could not list archived sessions", undefined, cause)
-      )
+      FROM sessions WHERE archived_at IS NOT NULL
+      ORDER BY archived_at DESC, session_id DESC`.pipe(
+      Effect.mapError(preserveSessionError("list_archived", "Could not list archived sessions"))
     )
     return yield* Effect.forEach(rows, archivedListItem)
   })
@@ -435,18 +386,14 @@ const makeSessionContinue = ({
   writer,
   sessionEvents,
   chatEvents
-}: Pick<PersistenceDeps, "writer" | "sessionEvents" | "chatEvents">) => {
-  const sql = writer.sql
-  const continueRun = Effect.fn("SqliteSessionStore.continueRun")(function* (sessionId: string) {
-    const validSessionId = yield* Schema.decodeUnknownEffect(sessionIdSchema)(sessionId).pipe(
-      Effect.mapError((cause) =>
-        storeError("continue", "invalid", "Session id must not be empty", sessionId, cause)
-      )
-    )
+}: Pick<PersistenceDeps, "writer" | "sessionEvents" | "chatEvents">) => ({
+  continueRun: Effect.fn("SqliteSessionStore.continueRun")(function* (sessionId: string) {
+    const sql = writer.sql
+    const validSessionId = yield* requireSessionId(sessionId, "continue")
     return yield* writer
       .transact(
         Effect.gen(function* () {
-          const rows = yield* sql<{
+          const row = (yield* sql<{
             readonly copy: number
             readonly automation_name: string | null
             readonly space_id: string | null
@@ -459,8 +406,7 @@ const makeSessionContinue = ({
               automation.name AS automation_name, s.space_id
             FROM sessions AS s
             LEFT JOIN scheduled_tasks AS automation ON automation.task_id = s.origin_automation_id
-            WHERE s.session_id = ${validSessionId} AND s.archived_at IS NULL`
-          const row = rows[0]
+            WHERE s.session_id = ${validSessionId} AND s.archived_at IS NULL`)[0]
           if (row === undefined) return false
           if (row.copy !== 1) {
             return yield* storeError(
@@ -511,21 +457,12 @@ const makeSessionContinue = ({
         })
       )
       .pipe(
-        Effect.mapError((cause) =>
-          cause instanceof SessionStoreError
-            ? cause
-            : storeError(
-                "continue",
-                "storage",
-                "Could not continue the run in a chat",
-                validSessionId,
-                cause
-              )
+        Effect.mapError(
+          preserveSessionError("continue", "Could not continue the run in a chat", validSessionId)
         )
       )
   })
-  return { continueRun }
-}
+})
 
 const makeSessionBranch = ({ writer }: Pick<PersistenceDeps, "writer">) => {
   const sql = writer.sql
@@ -534,32 +471,24 @@ const makeSessionBranch = ({ writer }: Pick<PersistenceDeps, "writer">) => {
     function* (input: { readonly childSessionId: string }) {
       const updated = yield* writer
         .transact(
-          writer.sql`UPDATE session_fork_requests SET state = 'ready'
-        WHERE child_session_id = ${input.childSessionId} AND state = 'preparing'
-        RETURNING child_session_id`
+          sql`UPDATE session_fork_requests SET state = 'ready'
+            WHERE child_session_id = ${input.childSessionId} AND state = 'preparing'
+            RETURNING child_session_id`
         )
         .pipe(
-          Effect.mapError((cause) =>
-            storeError(
+          Effect.mapError(
+            preserveSessionError(
               "branch",
-              "storage",
               "Could not complete fork preparation",
-              input.childSessionId,
-              cause
+              input.childSessionId
             )
           )
         )
       if (updated.length > 0) return true
-      const existing = yield* writer.sql<{ readonly ready: number }>`SELECT state = 'ready' AS ready
+      const existing = yield* sql<{ readonly ready: number }>`SELECT state = 'ready' AS ready
         FROM session_fork_requests WHERE child_session_id = ${input.childSessionId}`.pipe(
-        Effect.mapError((cause) =>
-          storeError(
-            "branch",
-            "storage",
-            "Could not inspect fork preparation",
-            input.childSessionId,
-            cause
-          )
+        Effect.mapError(
+          preserveSessionError("branch", "Could not inspect fork preparation", input.childSessionId)
         )
       )
       return existing[0]?.ready === 1
@@ -592,21 +521,18 @@ const makeSessionBranch = ({ writer }: Pick<PersistenceDeps, "writer">) => {
           WHERE own.session_id = fork.child_session_id AND own.role IN (${ROLE.user}, ${ROLE.interaction})
             AND NOT EXISTS (
               SELECT 1 FROM session_messages AS copied
-              WHERE copied.session_id = fork.source_session_id AND copied.message_id = own.message_id
-            )
+              WHERE copied.session_id = fork.source_session_id AND copied.message_id = own.message_id)
         )
       ) AS owner_content
       FROM session_fork_requests AS fork
       WHERE fork.state = 'preparing'
         AND (${childSessionId} IS NULL OR fork.child_session_id = ${childSessionId})
       ORDER BY fork.child_session_id`.pipe(
-      Effect.mapError((cause) =>
-        storeError(
+      Effect.mapError(
+        preserveSessionError(
           "branch",
-          "storage",
           "Could not list preparing forks",
-          childSessionId ?? undefined,
-          cause
+          childSessionId ?? undefined
         )
       )
     )
@@ -620,36 +546,52 @@ const makeSessionBranch = ({ writer }: Pick<PersistenceDeps, "writer">) => {
   return { branch, completeBranchPreparation, preparingForks }
 }
 
-const makeSessionTriageRecords = ({ writer }: Pick<PersistenceDeps, "writer">) => {
+const makeSessionMetadataRecords = ({ writer }: Pick<PersistenceDeps, "writer">) => {
   const sql = writer.sql
-  const failure = (sessionId: string, message: string) => (cause: unknown) =>
-    cause instanceof SessionStoreError
-      ? cause
-      : storeError("triage", "storage", message, sessionId, cause)
+  const saveJsonField = <S extends Schema.Top>(
+    operation: "triage" | "capture",
+    schema: S,
+    invalidMessage: string,
+    storageMessage: string,
+    write: (
+      sessionId: string,
+      text: string
+    ) => Effect.Effect<ReadonlyArray<{ readonly session_id: string }>, unknown>
+  ) =>
+    Effect.fn(`SqliteSessionStore.save_${operation}`)(function* (
+      sessionId: string,
+      value: S["Type"]
+    ) {
+      const validSessionId = yield* requireSessionId(sessionId, operation)
+      const text = yield* encodeJsonWith(schema, value, (cause) =>
+        storeError(operation, "invalid", invalidMessage, validSessionId, cause)
+      )
+      const updated = yield* writer
+        .transact(write(validSessionId, text))
+        .pipe(Effect.mapError(preserveSessionError(operation, storageMessage, validSessionId)))
+      return updated.length > 0
+    })
 
-  const saveTriage = Effect.fn("SqliteSessionStore.saveTriage")(function* (
-    sessionId: string,
-    triage: StoredTriage
-  ) {
-    const validSessionId = yield* Schema.decodeUnknownEffect(sessionIdSchema)(sessionId).pipe(
-      Effect.mapError((cause) =>
-        storeError("triage", "invalid", "Session id must not be empty", sessionId, cause)
-      )
-    )
-    const text = yield* encodeJsonWith(StoredTriageSchema, triage, (cause) =>
-      storeError("triage", "invalid", "Triage decision cannot be stored", validSessionId, cause)
-    )
-    const updated = yield* writer
-      .transact(
-        sql<{ readonly session_id: string }>`
+  const saveTriage = saveJsonField(
+    "triage",
+    StoredTriageSchema,
+    "Triage decision cannot be stored",
+    "Could not store the triage decision",
+    (id, text) => sql<{ readonly session_id: string }>`
       UPDATE sessions SET metadata = json_set(COALESCE(metadata, '{}'), '$.triage', json(${text}))
-      WHERE session_id = ${validSessionId} AND archived_at IS NULL
-      RETURNING session_id
-    `
-      )
-      .pipe(Effect.mapError(failure(validSessionId, "Could not store the triage decision")))
-    return updated.length > 0
-  })
+      WHERE session_id = ${id} AND archived_at IS NULL RETURNING session_id`
+  )
+
+  const saveCaptureForward = saveJsonField(
+    "capture",
+    CaptureForwardSchema,
+    "Capture forward cannot be stored",
+    "Could not store the capture forward",
+    (id, text) => sql<{ readonly session_id: string }>`
+      UPDATE sessions SET metadata = json_set(metadata, '$.capture.forwarded', json(${text}))
+      WHERE session_id = ${id} AND archived_at IS NULL AND json_type(metadata, '$.capture') = 'object'
+      RETURNING session_id`
+  )
 
   const adoptSpaceConversation = Effect.fn("SqliteSessionStore.adoptSpaceConversation")(function* (
     spaceId: string,
@@ -659,8 +601,7 @@ const makeSessionTriageRecords = ({ writer }: Pick<PersistenceDeps, "writer">) =
       .transact(
         Effect.gen(function* () {
           const existing = yield* sql<{ readonly session_id: string }>`
-        SELECT session_id FROM space_conversations WHERE space_id = ${spaceId}
-      `
+            SELECT session_id FROM space_conversations WHERE space_id = ${spaceId}`
           if (existing.length > 0) {
             return yield* storeError(
               "triage",
@@ -673,7 +614,13 @@ const makeSessionTriageRecords = ({ writer }: Pick<PersistenceDeps, "writer">) =
         })
       )
       .pipe(
-        Effect.mapError(failure(sessionId, "Could not make this Chat the Space's conversation"))
+        Effect.mapError(
+          preserveSessionError(
+            "triage",
+            "Could not make this Chat the Space's conversation",
+            sessionId
+          )
+        )
       )
   })
 
@@ -681,56 +628,17 @@ const makeSessionTriageRecords = ({ writer }: Pick<PersistenceDeps, "writer">) =
     function* (spaceId: string, sessionId: string) {
       yield* writer
         .transact(
-          sql`
-      DELETE FROM space_conversations WHERE space_id = ${spaceId} AND session_id = ${sessionId}
-    `
+          sql`DELETE FROM space_conversations WHERE space_id = ${spaceId} AND session_id = ${sessionId}`
         )
-        .pipe(Effect.mapError(failure(sessionId, "Could not release the Space's conversation")))
+        .pipe(
+          Effect.mapError(
+            preserveSessionError("triage", "Could not release the Space's conversation", sessionId)
+          )
+        )
     }
   )
 
-  return { saveTriage, adoptSpaceConversation, releaseSpaceConversation }
-}
-
-const makeSessionCaptureRecords = ({ writer }: Pick<PersistenceDeps, "writer">) => {
-  const sql = writer.sql
-  const saveCaptureForward = Effect.fn("SqliteSessionStore.saveCaptureForward")(function* (
-    sessionId: string,
-    forwarded: CaptureForward
-  ) {
-    const validSessionId = yield* Schema.decodeUnknownEffect(sessionIdSchema)(sessionId).pipe(
-      Effect.mapError((cause) =>
-        storeError("capture", "invalid", "Session id must not be empty", sessionId, cause)
-      )
-    )
-    const text = yield* encodeJsonWith(CaptureForwardSchema, forwarded, (cause) =>
-      storeError("capture", "invalid", "Capture forward cannot be stored", validSessionId, cause)
-    )
-    const updated = yield* writer
-      .transact(
-        sql<{ readonly session_id: string }>`
-      UPDATE sessions SET metadata = json_set(metadata, '$.capture.forwarded', json(${text}))
-      WHERE session_id = ${validSessionId} AND archived_at IS NULL
-        AND json_type(metadata, '$.capture') = 'object'
-      RETURNING session_id
-    `
-      )
-      .pipe(
-        Effect.mapError((cause) =>
-          cause instanceof SessionStoreError
-            ? cause
-            : storeError(
-                "capture",
-                "storage",
-                "Could not store the capture forward",
-                validSessionId,
-                cause
-              )
-        )
-      )
-    return updated.length > 0
-  })
-  return { saveCaptureForward }
+  return { saveTriage, adoptSpaceConversation, releaseSpaceConversation, saveCaptureForward }
 }
 
 export const makeSessionStore = (
@@ -745,7 +653,6 @@ export const makeSessionStore = (
     ...makeSessionArchive(deps),
     ...makeSessionContinue(deps),
     ...makeSessionContext(deps),
-    ...makeSessionTriageRecords(deps),
-    ...makeSessionCaptureRecords(deps),
+    ...makeSessionMetadataRecords(deps),
     ...makeSessionOnboarding(deps)
   })

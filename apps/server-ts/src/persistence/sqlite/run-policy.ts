@@ -70,50 +70,16 @@ const intersectResourceSessions = (
     )
     return held === undefined
       ? []
-      : [
-          {
-            ...resource,
-            capabilities: meetCapabilities(resource.capabilities, held.capabilities)
-          }
-        ]
+      : [{ ...resource, capabilities: meetCapabilities(resource.capabilities, held.capabilities) }]
   })
 
-interface CopySource {
-  readonly sessionId: string
-  readonly automationId: string
-  readonly approvalMode: string | undefined
-}
-
-const copySourceRows = (sql: SqlClient.SqlClient, sessionId: Statement.Fragment) => sql`
-  SELECT source.session_id, copy.origin_automation_id AS automation_id,
-      json_extract(source.metadata, '$.approval_mode') AS approval_mode
-    FROM sessions AS copy
-    JOIN scheduled_tasks AS automation ON automation.task_id = copy.origin_automation_id
-    JOIN sessions AS source
-      ON source.session_id = COALESCE(
-        json_extract(copy.metadata, '$.fork_origin.sourceSessionId'),
-        json_extract(copy.metadata, '$.fork_of.source_session_id'))
-    WHERE copy.session_id = ${sessionId} AND copy.session_type = 'chat'
-      AND copy.parent_session_id IS NOT NULL AND ${userAutomationSql("automation")}`
-
-const readCopySource = Effect.fn("AutomationCopy.source")(function* (
-  sql: SqlClient.SqlClient,
-  sessionId: string
-) {
-  const rows = yield* sql<{
-    readonly session_id: string
-    readonly automation_id: string
-    readonly approval_mode: string | null
-  }>`${copySourceRows(sql, sql`${sessionId}`)}`
-  const row = rows[0]
-  return row === undefined
-    ? undefined
-    : ({
-        sessionId: row.session_id,
-        automationId: row.automation_id,
-        approvalMode: row.approval_mode ?? undefined
-      } satisfies CopySource)
+const ForkGrantSchema = Schema.Struct({
+  version: Schema.Literal(1),
+  source_session_id: Schema.NonEmptyString,
+  source_policy_generation: Schema.Natural
 })
+const decodeForkGrant = Schema.decodeUnknownOption(ForkGrantSchema)
+const MetadataRecordSchema = Schema.Record(Schema.String, Schema.Unknown)
 
 export const workerScopes = {
   code: RUN_CAPABILITY.agentCode,
@@ -160,24 +126,18 @@ export const runPolicyRevoked = (
         != json_extract(resource.value, '$.authority_generation'))
 )`
 
+const emptyReach = { sessions: [] as SessionResourceReach[], sourcePolicy: undefined }
+
 const sessionResourceReach = Effect.fn("RunPolicy.sessionResourceReach")(function* (
   sql: SqlClient.SqlClient,
   sessionId: string
 ) {
-  const rows = yield* sql<{ readonly metadata: string | null }>`
+  const [root] = yield* sql<{ readonly metadata: string | null }>`
     SELECT metadata FROM sessions WHERE session_id = ${sessionId} AND archived_at IS NULL`
-  const metadata = yield* decodeJson(
-    Schema.Record(Schema.String, Schema.Unknown),
-    rows[0]?.metadata ?? "{}"
+  const grant = decodeForkGrant(
+    (yield* decodeJson(MetadataRecordSchema, root?.metadata ?? "{}"))["fork_resources"]
   )
-  const grant = Schema.decodeUnknownOption(
-    Schema.Struct({
-      version: Schema.Literal(1),
-      source_session_id: Schema.NonEmptyString,
-      source_policy_generation: Schema.Natural
-    })
-  )(metadata["fork_resources"])
-  if (Option.isNone(grant)) return { sessions: [], sourcePolicy: undefined }
+  if (Option.isNone(grant)) return emptyReach
 
   const resources: SessionResourceReach[] = []
   let effectiveSourcePolicy: RunPolicy | undefined
@@ -187,7 +147,7 @@ const sessionResourceReach = Effect.fn("RunPolicy.sessionResourceReach")(functio
     if (seen.has(current.source_session_id))
       return yield* failure("The fork resource chain is cyclic")
     seen.add(current.source_session_id)
-    const sourceRows = yield* sql<{
+    const [source] = yield* sql<{
       readonly metadata: string | null
       readonly session_type: string
       readonly origin_automation_id: string | null
@@ -195,49 +155,39 @@ const sessionResourceReach = Effect.fn("RunPolicy.sessionResourceReach")(functio
     }>`SELECT metadata, session_type, origin_automation_id,
         COALESCE(json_extract(metadata, '$.policy_generation'), 0) AS generation
       FROM sessions WHERE session_id = ${current.source_session_id} AND archived_at IS NULL`
-    const source = sourceRows[0]
-    if (source === undefined) return { sessions: [], sourcePolicy: undefined }
-    const recent = yield* sql<{
+    if (source === undefined) return emptyReach
+    const [recent] = yield* sql<{
       readonly policy: string | null
       readonly authority_json: string | null
       readonly revoked: number
-    }>`
-      SELECT json_extract(metadata_json, '$.run_policy') AS policy, authority_json,
-        ${runPolicyRevoked(sql, sql`metadata_json`, sql`session_id`, false)} AS revoked FROM chat_runs
-      WHERE session_id = ${current.source_session_id} AND authority_json IS NOT NULL
+    }>`SELECT json_extract(metadata_json, '$.run_policy') AS policy, authority_json,
+        ${runPolicyRevoked(sql, sql`metadata_json`, sql`session_id`, false)} AS revoked
+      FROM chat_runs WHERE session_id = ${current.source_session_id} AND authority_json IS NOT NULL
       ORDER BY started_at DESC, run_id DESC LIMIT 1`
-    if (recent[0]?.revoked !== undefined && recent[0].revoked !== 0)
-      return { sessions: [], sourcePolicy: undefined }
-    let sourcePolicy: RunPolicy | undefined
-    if (recent[0]?.policy != null)
-      sourcePolicy = yield* decodeJson(RunPolicySchema, recent[0].policy)
+    if (recent !== undefined && recent.revoked !== 0) return emptyReach
+    const sourcePolicy =
+      recent?.policy != null ? yield* decodeJson(RunPolicySchema, recent.policy) : undefined
     if (depth === 0) effectiveSourcePolicy = sourcePolicy
-    if (recent[0] !== undefined && sourcePolicy === undefined)
+    if (recent !== undefined && sourcePolicy === undefined)
       return yield* failure("The source chat's effective resource authority is unavailable")
     if (
       sourcePolicy === undefined &&
       (source.session_type !== SESSION_TYPE.chat || source.origin_automation_id !== null)
     )
-      return { sessions: [], sourcePolicy: undefined }
-    if (recent[0]?.authority_json != null) {
-      const sourceAuthority = yield* decodeJson(RunAuthoritySchema, recent[0].authority_json)
-      if (sourceAuthority.actor.kind !== ACTOR.person)
-        return { sessions: [], sourcePolicy: undefined }
+      return emptyReach
+    if (recent?.authority_json != null) {
+      const sourceAuthority = yield* decodeJson(RunAuthoritySchema, recent.authority_json)
+      if (sourceAuthority.actor.kind !== ACTOR.person) return emptyReach
     }
     const authoritySessionId =
       sourcePolicy === undefined
         ? current.source_session_id
         : runAuthorityChat(sourcePolicy, current.source_session_id)
-    const authorities = yield* sql<{ readonly generation: number }>`
+    const [authority] = yield* sql<{ readonly generation: number }>`
       SELECT COALESCE(json_extract(metadata, '$.policy_generation'), 0) AS generation
       FROM sessions WHERE session_id = ${authoritySessionId} AND archived_at IS NULL`
-    const authority = authorities[0]
-    if (
-      authority === undefined ||
-      authority.generation !== current.source_policy_generation ||
-      (recent[0] !== undefined && recent[0].revoked !== 0)
-    )
-      return { sessions: [], sourcePolicy: undefined }
+    if (authority === undefined || authority.generation !== current.source_policy_generation)
+      return emptyReach
     resources.push(
       yield* Schema.decodeUnknownEffect(SessionResourceReachSchema)({
         session_id: current.source_session_id,
@@ -251,17 +201,9 @@ const sessionResourceReach = Effect.fn("RunPolicy.sessionResourceReach")(functio
       if (!resources.some((item) => item.session_id === inherited.session_id))
         resources.push(inherited)
     }
-    const sourceMetadata = yield* decodeJson(
-      Schema.Record(Schema.String, Schema.Unknown),
-      source.metadata ?? "{}"
+    const parent = decodeForkGrant(
+      (yield* decodeJson(MetadataRecordSchema, source.metadata ?? "{}"))["fork_resources"]
     )
-    const parent = Schema.decodeUnknownOption(
-      Schema.Struct({
-        version: Schema.Literal(1),
-        source_session_id: Schema.NonEmptyString,
-        source_policy_generation: Schema.Natural
-      })
-    )(sourceMetadata["fork_resources"])
     if (sourcePolicy === undefined && Option.isSome(parent))
       return yield* failure("The source chat's inherited resource authority is unavailable")
     if (Option.isNone(parent)) return { sessions: resources, sourcePolicy: effectiveSourcePolicy }
@@ -270,35 +212,37 @@ const sessionResourceReach = Effect.fn("RunPolicy.sessionResourceReach")(functio
   return yield* failure("The fork resource chain is too deep")
 })
 
-export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
-  sql: SqlClient.SqlClient,
-  options: {
-    readonly runId: string
-    readonly sessionId: string
-    readonly spaceId: string | null
-    readonly mode: "inline" | "worker"
-    readonly approvalMode: ApprovalMode
-    readonly automationId?: string
-    readonly automationTokenLimit?: number
-    readonly automationAttemptId?: number
-    readonly automationCapabilities?: ReadonlyArray<RunCapability>
-    readonly parentRunId?: string
-    readonly previousRunId?: string | undefined
-    readonly taskItemId?: string | undefined
-    readonly sharesRunId?: string | undefined
-    readonly workerScope?: WorkerScope
-  }
-): Effect.fn.Return<RunPolicy, WorkStoreError | SqlError.SqlError | JsonColumnError> {
-  return yield* Effect.gen(function* () {
+export const captureRunPolicy = Effect.fn("RunPolicy.capture")(
+  function* (
+    sql: SqlClient.SqlClient,
+    options: {
+      readonly runId: string
+      readonly sessionId: string
+      readonly spaceId: string | null
+      readonly mode: "inline" | "worker"
+      readonly approvalMode: ApprovalMode
+      readonly automationId?: string
+      readonly automationTokenLimit?: number
+      readonly automationAttemptId?: number
+      readonly automationCapabilities?: ReadonlyArray<RunCapability>
+      readonly parentRunId?: string
+      readonly previousRunId?: string | undefined
+      readonly taskItemId?: string | undefined
+      readonly sharesRunId?: string | undefined
+      readonly workerScope?: WorkerScope
+    }
+  ): Effect.fn.Return<
+    RunPolicy,
+    WorkStoreError | SqlError.SqlError | JsonColumnError | Schema.SchemaError
+  > {
     if (options.parentRunId !== undefined) {
-      const rows = yield* sql<{ readonly policy: string | null; readonly revoked: number }>`
+      const [row] = yield* sql<{ readonly policy: string | null; readonly revoked: number }>`
         SELECT json_extract(metadata_json, '$.run_policy') AS policy,
           ${runPolicyRevoked(sql, sql`metadata_json`, sql`session_id`, false)} AS revoked
-        FROM chat_runs WHERE run_id = ${options.parentRunId}
-      `
-      const row = rows[0]
+        FROM chat_runs WHERE run_id = ${options.parentRunId}`
       if (!row?.policy) return yield* failure("Parent Run authority is no longer available")
       const parent = yield* decodeJson(RunPolicySchema, row.policy)
+      const scope = options.workerScope ?? "all"
       if (parent.execution.mode === RUN_EXECUTION_MODE.inline) {
         const current = yield* captureRunPolicy(sql, {
           runId: options.runId,
@@ -311,7 +255,6 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
           ...(options.taskItemId === undefined ? {} : { taskItemId: options.taskItemId }),
           ...(options.workerScope === undefined ? {} : { workerScope: options.workerScope })
         })
-        const scope = options.workerScope ?? "all"
         return {
           ...current,
           capabilities: narrowCapabilities(scope, current.capabilities)
@@ -319,23 +262,21 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
       }
       if (row.revoked) return yield* failure("Parent Run authority is no longer available")
       yield* readExecutionBudget(sql, options.parentRunId)
-      const capability = options.workerScope ?? "all"
       return {
         ...parent,
         execution: { mode: "worker" },
-        capabilities: narrowCapabilities(capability, parent.capabilities)
+        capabilities: narrowCapabilities(scope, parent.capabilities)
       } satisfies RunPolicy
     }
     let space: RunPolicy["space"] = null
     let googleAccounts: RunPolicy["google_accounts"] = null
     if (options.spaceId !== null) {
-      const rows = yield* sql<{
+      const [row] = yield* sql<{
         readonly space_id: string
         readonly policy_generation: number
         readonly inference_policy: string
       }>`SELECT space_id, policy_generation, inference_policy FROM spaces
         WHERE space_id = ${options.spaceId} AND archived_at IS NULL`
-      const row = rows[0]
       if (!row) return yield* failure("The Space is archived or unavailable")
       space = {
         space_id: row.space_id,
@@ -350,13 +291,12 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
     if (options.automationId !== undefined) {
       budgetTask = { kind: "none" }
       const owner = yield* readWorkOwner(sql, options.automationId)
-      const around = yield* sql<{
+      const [facts] = yield* sql<{
         readonly default_mode: string
         readonly chat_mode: string | null
         readonly chat_id: string | null
         readonly claimed_by_hand: number
-      }>`
-        SELECT ${defaultModeSql(sql)} AS default_mode,
+      }>`SELECT ${defaultModeSql(sql)} AS default_mode,
           json_extract(chat.metadata, '$.approval_mode') AS chat_mode, chat.session_id AS chat_id,
           EXISTS (SELECT 1 FROM automation_event_queue AS queue
             JOIN automation_runs AS attempt ON attempt.id = ${options.automationAttemptId ?? null}
@@ -371,15 +311,12 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
             json_extract(run_chat.metadata, '$.fork_of.source_session_id'),
             run_chat.session_id
           )`
-      const facts = around[0]
       if (
         owner === undefined ||
         facts === undefined ||
         !(ownerIsOn(owner) || facts.claimed_by_hand === 1)
       )
         return yield* failure("The Automation is disabled or unavailable")
-      const inSpaceMode = (ownRule: ApprovalMode): ApprovalMode =>
-        isApprovalMode(facts.default_mode) ? facts.default_mode : ownRule
       if (owner.kind === JOB_SUBJECT_KIND.automation && isUserAutomationPurpose(owner.purpose)) {
         if (facts.chat_id === null) return yield* failure("The execution Chat is unavailable")
         capability = "all"
@@ -390,16 +327,28 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
       } else {
         const job = ownerPolicy(owner)
         capability = yield* Schema.decodeUnknownEffect(RunCapabilitySchema)(job.toolScope)
-        if (job.approval.kind === AUTOMATION_APPROVAL.space) approvalMode = inSpaceMode("allow")
+        if (job.approval.kind === AUTOMATION_APPROVAL.space)
+          approvalMode = isApprovalMode(facts.default_mode) ? facts.default_mode : "allow"
         else approvalMode = job.approval.autoApprove ? "allow" : "ask"
       }
       if (owner.kind === JOB_SUBJECT_KIND.task) budgetTask = { kind: "task", itemId: owner.itemId }
     } else {
-      const copy = yield* readCopySource(sql, options.sessionId)
+      const [copy] = yield* sql<{
+        readonly session_id: string
+        readonly approval_mode: string | null
+      }>`
+        SELECT source.session_id, json_extract(source.metadata, '$.approval_mode') AS approval_mode
+        FROM sessions AS copy
+        JOIN scheduled_tasks AS automation ON automation.task_id = copy.origin_automation_id
+        JOIN sessions AS source ON source.session_id = COALESCE(
+          json_extract(copy.metadata, '$.fork_origin.sourceSessionId'),
+          json_extract(copy.metadata, '$.fork_of.source_session_id'))
+        WHERE copy.session_id = ${options.sessionId} AND copy.session_type = 'chat'
+          AND copy.parent_session_id IS NOT NULL AND ${userAutomationSql("automation")}`
       if (copy !== undefined) {
-        authoritySessionId = copy.sessionId
+        authoritySessionId = copy.session_id
         approvalMode = yield* Schema.decodeUnknownEffect(ApprovalModeSchema)(
-          copy.approvalMode ?? DEFAULT_APPROVAL_MODE
+          copy.approval_mode ?? DEFAULT_APPROVAL_MODE
         )
       }
     }
@@ -426,7 +375,7 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
       }
       googleAccounts = intersectGoogleAccounts(googleAccounts, sourcePolicy.google_accounts)
     }
-    const admittedRevision =
+    let instructionRevisionId =
       options.automationAttemptId === undefined
         ? undefined
         : ((yield* sql<{ readonly instruction_revision_id: number | null }>`
@@ -434,13 +383,11 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
               WHERE id = ${options.automationAttemptId}
                 AND task_id = ${options.automationId ?? null}`)[0]?.instruction_revision_id ??
           undefined)
-    let instructionRevisionId = admittedRevision
     if (options.previousRunId !== undefined) {
-      const rows = yield* sql<{
-        readonly policy: string | null
-      }>`SELECT json_extract(metadata_json, '$.run_policy') AS policy
+      const [prevRow] = yield* sql<{ readonly policy: string | null }>`
+        SELECT json_extract(metadata_json, '$.run_policy') AS policy
         FROM chat_runs WHERE run_id = ${options.previousRunId}`
-      const previous = yield* decodeJson(RunPolicySchema, rows[0]?.policy ?? "null")
+      const previous = yield* decodeJson(RunPolicySchema, prevRow?.policy ?? "null")
       const previousRevision = previous.automation_instruction_revision_id
       if (
         previousRevision !== undefined &&
@@ -465,13 +412,15 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
     }
     const sharedOwner = resourceSessions[0]
     if (sharedOwner !== undefined) {
-      const ownerRows = yield* sql<{ readonly approval_mode: string | null }>`
+      const [ownerRow] = yield* sql<{ readonly approval_mode: string | null }>`
         SELECT json_extract(metadata, '$.approval_mode') AS approval_mode
         FROM sessions WHERE session_id = ${sharedOwner.authority_session_id} AND archived_at IS NULL`
-      const sharedApproval = yield* Schema.decodeUnknownEffect(ApprovalModeSchema)(
-        ownerRows[0]?.approval_mode ?? DEFAULT_APPROVAL_MODE
+      approvalMode = narrowerApprovalMode(
+        approvalMode,
+        yield* Schema.decodeUnknownEffect(ApprovalModeSchema)(
+          ownerRow?.approval_mode ?? DEFAULT_APPROVAL_MODE
+        )
       )
-      approvalMode = narrowerApprovalMode(approvalMode, sharedApproval)
     }
     const shared =
       options.sharesRunId === undefined
@@ -480,13 +429,13 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
             readonly budget_id: string | null
             readonly automation_id: string | null
             readonly instruction_revision_id: number | null
-          }>`
-          SELECT budget.budget_id, COALESCE(json_extract(run.metadata_json, '$.run_policy.automation_id'),
-            json_extract(run.metadata_json, '$.automation.task_id')) AS automation_id,
-            json_extract(run.metadata_json, '$.run_policy.automation_instruction_revision_id') AS instruction_revision_id
-          FROM chat_runs AS run LEFT JOIN execution_budgets AS budget
-            ON budget.budget_id = json_extract(run.metadata_json, '$.run_policy.budget_id')
-          WHERE run.run_id = ${options.sharesRunId}`)[0]
+          }>`SELECT budget.budget_id,
+              COALESCE(json_extract(run.metadata_json, '$.run_policy.automation_id'),
+                json_extract(run.metadata_json, '$.automation.task_id')) AS automation_id,
+              json_extract(run.metadata_json, '$.run_policy.automation_instruction_revision_id') AS instruction_revision_id
+            FROM chat_runs AS run LEFT JOIN execution_budgets AS budget
+              ON budget.budget_id = json_extract(run.metadata_json, '$.run_policy.budget_id')
+            WHERE run.run_id = ${options.sharesRunId}`)[0]
     if (options.taskItemId !== undefined) budgetTask = { kind: "task", itemId: options.taskItemId }
     const budgetId = yield* runBudget(sql, {
       runId: options.runId,
@@ -496,10 +445,10 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
       budgetTask,
       sharedBudgetId: shared?.budget_id
     })
-    const authority = yield* sql<{ readonly generation: number }>`
+    const [authority] = yield* sql<{ readonly generation: number }>`
       SELECT COALESCE(json_extract(metadata, '$.policy_generation'), 0) AS generation
       FROM sessions WHERE session_id = ${authoritySessionId} AND archived_at IS NULL`
-    if (authority[0] === undefined) return yield* failure("The execution Chat is unavailable")
+    if (authority === undefined) return yield* failure("The execution Chat is unavailable")
     const automationId = options.automationId ?? shared?.automation_id ?? undefined
     const sharedRevision = shared?.instruction_revision_id ?? undefined
     if (
@@ -511,7 +460,7 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
     const pinnedRevision = instructionRevisionId ?? sharedRevision
     return {
       authority_session_id: authoritySessionId,
-      authority_generation: authority[0].generation,
+      authority_generation: authority.generation,
       ...(automationId === undefined ? {} : { automation_id: automationId }),
       ...(pinnedRevision === undefined
         ? {}
@@ -525,12 +474,11 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
       resource_sessions: resourceSessions,
       space
     }
-  }).pipe(
-    Effect.mapError((cause) =>
-      cause instanceof WorkStoreError ? cause : failure("Could not bind Run policy", cause)
-    )
+  },
+  Effect.mapError((cause) =>
+    cause instanceof WorkStoreError ? cause : failure("Could not bind Run policy", cause)
   )
-})
+)
 
 type BudgetTask =
   | { readonly kind: "task"; readonly itemId: string }
@@ -548,17 +496,16 @@ const runBudget = Effect.fn("RunPolicy.budget")(function* (
 ) {
   const subject = options.budgetTask
   if (subject.kind !== "none") {
-    const task = (yield* sql<{ readonly budget_id: string }>`
+    const [task] = yield* sql<{ readonly budget_id: string }>`
       SELECT budget.budget_id
       FROM space_tasks AS item JOIN execution_budgets AS budget ON budget.task_item_id = item.item_id
       WHERE ${taskOpenSql("item")} AND item.owner = 'worker'
         AND ${
           subject.kind === "task"
             ? sql`item.item_id = ${subject.itemId}`
-            : sql`item.home_session_id = ${subject.sessionId} AND item.runs_in = 'chat'
-                AND item.blocked = 0`
+            : sql`item.home_session_id = ${subject.sessionId} AND item.runs_in = 'chat' AND item.blocked = 0`
         }
-      LIMIT 1`)[0]
+      LIMIT 1`
     if (task !== undefined) return task.budget_id
   }
   if (options.sharedBudgetId != null) {

@@ -1,5 +1,4 @@
 import {
-  APPROVAL_ATTACHMENT,
   APPROVAL_PRESENTATION_LIMITS,
   EDITABLE_KIND,
   IMAGE_RING,
@@ -19,9 +18,14 @@ import {
 import { ApprovalAttachmentSchema } from "@arden-hq/protocol/effect/chat"
 import { GoogleGrantSchema } from "@arden-hq/protocol/effect/google"
 import { isRecord } from "@arden-hq/std/json"
-import type { JsonObject } from "../json.js"
 import { cutText } from "@arden-hq/std/text"
 import { Option, Schema } from "effect"
+import type { JsonObject } from "../json.js"
+
+const LIM = APPROVAL_PRESENTATION_LIMITS
+const EditableArgs = Schema.Record(Schema.String, Schema.Json)
+const INVISIBLE =
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/gu
 
 export interface ApprovalFieldDraft {
   readonly label: string
@@ -64,296 +68,206 @@ export interface ApprovalPresentationDraft {
   readonly image?: ApprovalImageDraft
 }
 
-const text = (value: string | undefined): PresentationText =>
-  value === undefined
-    ? { kind: PRESENTATION_TEXT.none }
-    : { kind: PRESENTATION_TEXT.text, text: value }
+const txt = (v: string | undefined): PresentationText =>
+  v === undefined ? { kind: PRESENTATION_TEXT.none } : { kind: PRESENTATION_TEXT.text, text: v }
+const prev = (v: string | undefined): PreviousValue =>
+  v === undefined ? { kind: PREVIOUS_VALUE.none } : { kind: PREVIOUS_VALUE.previous, text: v }
 
-const previous = (value: string | undefined): PreviousValue =>
-  value === undefined
-    ? { kind: PREVIOUS_VALUE.none }
-    : { kind: PREVIOUS_VALUE.previous, text: value }
-
-export const wireApprovalPresentation = (
-  draft: ApprovalPresentationDraft
-): ApprovalPresentation => ({
-  attachments: draft.attachments ?? [],
-  title: draft.title,
-  subject: text(draft.subject),
-  fields: draft.fields.map((field) => ({
-    label: field.label,
-    value: field.value,
-    from: previous(field.from)
-  })),
+export const wireApprovalPresentation = (d: ApprovalPresentationDraft): ApprovalPresentation => ({
+  attachments: d.attachments ?? [],
+  title: d.title,
+  subject: txt(d.subject),
+  fields: d.fields.map((f) => ({ label: f.label, value: f.value, from: prev(f.from) })),
   body:
-    draft.body === undefined
+    d.body === undefined
       ? { kind: PRESENTATION_BODY.none }
       : {
           kind: PRESENTATION_BODY.body,
-          label: draft.body.label,
-          text: draft.body.text,
-          before: previous(draft.body.before)
+          label: d.body.label,
+          text: d.body.text,
+          before: prev(d.body.before)
         },
-  approve_label: text(draft.approve_label),
-  reject_label: text(draft.reject_label),
-  note: text(draft.note),
-  why: text(draft.why),
-  grant_label: text(draft.grant_label),
-  grant_rule: text(draft.grant_rule),
+  approve_label: txt(d.approve_label),
+  reject_label: txt(d.reject_label),
+  note: txt(d.note),
+  why: txt(d.why),
+  grant_label: txt(d.grant_label),
+  grant_rule: txt(d.grant_rule),
   needs_grant:
-    draft.needs_grant === undefined
+    d.needs_grant === undefined
       ? { kind: NEEDS_GRANT.none }
-      : { kind: NEEDS_GRANT.needed, ...draft.needs_grant },
-  editable: draft.editable ?? { kind: EDITABLE_KIND.fixed },
+      : { kind: NEEDS_GRANT.needed, ...d.needs_grant },
+  editable: d.editable ?? { kind: EDITABLE_KIND.fixed },
   image:
-    draft.image === undefined
+    d.image === undefined
       ? { kind: PRESENTATION_IMAGE.none }
       : {
           kind: PRESENTATION_IMAGE.image,
-          src: draft.image.src,
-          width: draft.image.width,
-          height: draft.image.height,
+          src: d.image.src,
+          width: d.image.width,
+          height: d.image.height,
           ring:
-            draft.image.ring === undefined
+            d.image.ring === undefined
               ? { kind: IMAGE_RING.unmarked }
-              : { kind: IMAGE_RING.marked, ...draft.image.ring }
+              : { kind: IMAGE_RING.marked, ...d.image.ring }
         }
 })
 
-export const storedApprovalPresentation = (value: unknown): ApprovalPresentation | undefined => {
-  const draft = cleanApprovalDraft(value)
+export const storedApprovalPresentation = (v: unknown): ApprovalPresentation | undefined => {
+  const draft = cleanApprovalDraft(v)
   return draft === undefined ? undefined : wireApprovalPresentation(draft)
 }
 
-const sanitizeImage = (value: unknown): ApprovalImageDraft | undefined => {
-  if (!isRecord(value)) return undefined
-  const { src, width, height, ring } = value
-  const side = (n: unknown): n is number =>
-    typeof n === "number" &&
-    Number.isInteger(n) &&
-    n > 0 &&
-    n <= APPROVAL_PRESENTATION_LIMITS.imageSide
-  if (
-    typeof src !== "string" ||
-    src.length > APPROVAL_PRESENTATION_LIMITS.imageSrc ||
-    !INLINE_IMAGE_PATTERN.test(src) ||
-    !side(width) ||
-    !side(height)
-  )
-    return undefined
-  const fraction = (n: unknown): n is number => typeof n === "number" && n >= 0 && n <= 1
-  const marked =
-    isRecord(ring) &&
-    fraction(ring.x) &&
-    fraction(ring.y) &&
-    fraction(ring.width) &&
-    fraction(ring.height)
-      ? { x: ring.x, y: ring.y, width: ring.width, height: ring.height }
-      : undefined
-  return { src, width, height, ...(marked === undefined ? {} : { ring: marked }) }
+const inline = (v: unknown, max: number): string | undefined => {
+  if (typeof v !== "string") return undefined
+  const s = v.replace(INVISIBLE, "").replace(/\s+/gu, " ").trim()
+  return s.length === 0 ? undefined : cutText(s, max)
 }
 
-const invisibleControlCharacters =
-  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/gu
-
-const sanitizeInline = (value: unknown, maximum: number): string | undefined => {
-  if (typeof value !== "string") return undefined
-  const sanitized = value.replace(invisibleControlCharacters, "").replace(/\s+/gu, " ").trim()
-  if (sanitized.length === 0) return undefined
-  return cutText(sanitized, maximum)
+const bodyText = (v: unknown): string | undefined => {
+  if (typeof v !== "string") return undefined
+  const s = v.replace(/\r\n?/gu, "\n").replace(INVISIBLE, "")
+  return s.trim().length === 0 ? undefined : cutText(s, LIM.bodyText, { suffix: "\n… [truncated]" })
 }
 
-const sanitizeBodyText = (value: unknown): string | undefined => {
-  if (typeof value !== "string") return undefined
-  const sanitized = value.replace(/\r\n?/gu, "\n").replace(invisibleControlCharacters, "")
-  if (sanitized.trim().length === 0) return undefined
-  return cutText(sanitized, APPROVAL_PRESENTATION_LIMITS.bodyText, { suffix: "\n… [truncated]" })
-}
+const INLINE_KEYS = [
+  ["subject", LIM.subject],
+  ["approve_label", LIM.decisionLabel],
+  ["reject_label", LIM.decisionLabel],
+  ["note", LIM.note],
+  ["why", LIM.why],
+  ["grant_label", LIM.decisionLabel],
+  ["grant_rule", LIM.grantRule]
+] as const
 
-export const cleanApprovalDraft = (value: unknown): ApprovalPresentationDraft | undefined => {
-  if (!isRecord(value)) return undefined
-  const title = sanitizeInline(value.title, APPROVAL_PRESENTATION_LIMITS.title)
-  if (title === undefined || !Array.isArray(value.fields)) return undefined
-  const subject = sanitizeInline(value.subject, APPROVAL_PRESENTATION_LIMITS.subject)
-  const approveLabel = sanitizeInline(
-    value.approve_label,
-    APPROVAL_PRESENTATION_LIMITS.decisionLabel
-  )
-  const rejectLabel = sanitizeInline(value.reject_label, APPROVAL_PRESENTATION_LIMITS.decisionLabel)
-  const note = sanitizeInline(value.note, APPROVAL_PRESENTATION_LIMITS.note)
-  const why = sanitizeInline(value.why, APPROVAL_PRESENTATION_LIMITS.why)
-  const grantLabel = sanitizeInline(value.grant_label, APPROVAL_PRESENTATION_LIMITS.decisionLabel)
-  const grantRule = sanitizeInline(value.grant_rule, APPROVAL_PRESENTATION_LIMITS.grantRule)
-
-  const fields: Array<ApprovalFieldDraft> = []
-  for (const rawField of value.fields.slice(0, APPROVAL_PRESENTATION_LIMITS.fields)) {
-    if (!isRecord(rawField)) continue
-    const label = sanitizeInline(rawField.label, APPROVAL_PRESENTATION_LIMITS.fieldLabel)
-    const fieldValue = sanitizeInline(rawField.value, APPROVAL_PRESENTATION_LIMITS.fieldValue)
-    const from = sanitizeInline(rawField.from, APPROVAL_PRESENTATION_LIMITS.fieldValue)
-    if (label !== undefined && fieldValue !== undefined)
-      fields.push({ label, value: fieldValue, ...(from === undefined ? {} : { from }) })
+export const cleanApprovalDraft = (v: unknown): ApprovalPresentationDraft | undefined => {
+  if (!isRecord(v)) return undefined
+  const title = inline(v.title, LIM.title)
+  if (title === undefined || !Array.isArray(v.fields)) return undefined
+  const fields = v.fields.slice(0, LIM.fields).flatMap((raw): Array<ApprovalFieldDraft> => {
+    if (!isRecord(raw)) return []
+    const [label, fieldVal, from] = [
+      inline(raw.label, LIM.fieldLabel),
+      inline(raw.value, LIM.fieldValue),
+      inline(raw.from, LIM.fieldValue)
+    ]
+    return label && fieldVal
+      ? [{ label, value: fieldVal, ...(from === undefined ? {} : { from }) }]
+      : []
+  })
+  const draft: { -readonly [K in keyof ApprovalPresentationDraft]: ApprovalPresentationDraft[K] } =
+    { title, fields }
+  for (const [k, max] of INLINE_KEYS) {
+    const cleaned = inline(v[k], max)
+    if (cleaned !== undefined) draft[k] = cleaned
   }
-
-  const attachments = Array.isArray(value.attachments)
-    ? value.attachments.slice(0, 500).map((raw): ApprovalAttachment => {
-        const item = isRecord(raw) ? raw : {}
-        const name = sanitizeInline(item.name, 512) ?? "Unnamed file"
-        const media_type = sanitizeInline(item.media_type, 256) ?? "application/octet-stream"
-        const decoded = Schema.decodeUnknownOption(ApprovalAttachmentSchema)({
-          ...item,
-          name,
-          media_type
-        })
-        return Option.isSome(decoded)
-          ? decoded.value
-          : {
-              kind: "link",
-              name,
-              media_type,
-              url: typeof item.url === "string" ? cutText(item.url, 8192) : ""
-            }
+  if (Array.isArray(v.attachments)) {
+    draft.attachments = v.attachments.slice(0, 500).map((raw): ApprovalAttachment => {
+      const item = isRecord(raw) ? raw : {}
+      const name = inline(item.name, 512) ?? "Unnamed file"
+      const media_type = inline(item.media_type, 256) ?? "application/octet-stream"
+      const dec = Schema.decodeUnknownOption(ApprovalAttachmentSchema)({
+        ...item,
+        name,
+        media_type
       })
-    : undefined
-  const editable = sanitizeEditable(value.editable)
-  const needsGrant = sanitizeGrant(value.needs_grant)
-  const image = sanitizeImage(value.image)
-
-  let body: ApprovalBodyDraft | undefined
-  if (isRecord(value.body)) {
-    const label = sanitizeInline(value.body.label, APPROVAL_PRESENTATION_LIMITS.bodyLabel)
-    const text = sanitizeBodyText(value.body.text)
-    const before = sanitizeBodyText(value.body.before)
-    if (label !== undefined && text !== undefined)
-      body = { label, text, ...(before === undefined ? {} : { before }) }
+      return Option.isSome(dec)
+        ? dec.value
+        : {
+            kind: "link",
+            name,
+            media_type,
+            url: typeof item.url === "string" ? cutText(item.url, 8192) : ""
+          }
+    })
   }
-
-  return {
-    title,
-    ...(subject === undefined ? {} : { subject }),
-    fields,
-    ...(attachments === undefined ? {} : { attachments }),
-    ...(body === undefined ? {} : { body }),
-    ...(approveLabel === undefined ? {} : { approve_label: approveLabel }),
-    ...(rejectLabel === undefined ? {} : { reject_label: rejectLabel }),
-    ...(note === undefined ? {} : { note }),
-    ...(why === undefined ? {} : { why }),
-    ...(grantLabel === undefined ? {} : { grant_label: grantLabel }),
-    ...(grantRule === undefined ? {} : { grant_rule: grantRule }),
-    ...(needsGrant === undefined ? {} : { needs_grant: needsGrant }),
-    ...(editable === undefined ? {} : { editable }),
-    ...(image === undefined ? {} : { image })
+  if (isRecord(v.body)) {
+    const [label, text, before] = [
+      inline(v.body.label, LIM.bodyLabel),
+      bodyText(v.body.text),
+      bodyText(v.body.before)
+    ]
+    if (label && text) draft.body = { label, text, ...(before === undefined ? {} : { before }) }
   }
+  if (isRecord(v.needs_grant)) {
+    const grant = Schema.decodeUnknownOption(GoogleGrantSchema)(v.needs_grant.grant)
+    const account = inline(v.needs_grant.account, LIM.fieldValue)
+    if (Option.isSome(grant) && account !== undefined)
+      draft.needs_grant = { grant: grant.value, account }
+  }
+  if (isRecord(v.editable) && Array.isArray(v.editable.fields) && isRecord(v.editable.arguments)) {
+    const eFields = v.editable.fields.filter((f): f is string => typeof f === "string")
+    const encoded = JSON.stringify(v.editable.arguments)
+    if (
+      eFields.length > 0 &&
+      eFields.length <= LIM.editableFields &&
+      encoded.length <= LIM.editableArguments
+    ) {
+      const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(EditableArgs))(encoded)
+      if (Option.isSome(decoded)) {
+        const account = inline(v.editable.account, LIM.fieldValue)
+        draft.editable =
+          account === undefined
+            ? { kind: EDITABLE_KIND.arguments, fields: eFields, arguments: decoded.value }
+            : { kind: EDITABLE_KIND.mailDraft, fields: eFields, arguments: decoded.value, account }
+      }
+    }
+  }
+  if (isRecord(v.image)) {
+    const { src, width, height, ring } = v.image
+    const side = (n: unknown): n is number =>
+      typeof n === "number" && Number.isInteger(n) && n > 0 && n <= LIM.imageSide
+    if (
+      typeof src === "string" &&
+      src.length <= LIM.imageSrc &&
+      INLINE_IMAGE_PATTERN.test(src) &&
+      side(width) &&
+      side(height)
+    ) {
+      const f = (n: unknown): n is number => typeof n === "number" && n >= 0 && n <= 1
+      const marked =
+        isRecord(ring) && f(ring.x) && f(ring.y) && f(ring.width) && f(ring.height)
+          ? { x: ring.x, y: ring.y, width: ring.width, height: ring.height }
+          : undefined
+      draft.image = { src, width, height, ...(marked === undefined ? {} : { ring: marked }) }
+    }
+  }
+  return draft
 }
 
-const sanitizeGrant = (value: unknown): ApprovalPresentationGrant | undefined => {
-  if (!isRecord(value)) return undefined
-  const decoded = Schema.decodeUnknownOption(GoogleGrantSchema)(value.grant)
-  const account = sanitizeInline(value.account, APPROVAL_PRESENTATION_LIMITS.fieldValue)
-  return Option.isSome(decoded) && account !== undefined
-    ? { grant: decoded.value, account }
-    : undefined
-}
-
-const sanitizeEditable = (value: unknown): ApprovalPresentationEditable | undefined => {
-  if (!isRecord(value) || !Array.isArray(value.fields) || !isRecord(value.arguments))
-    return undefined
-  const fields = value.fields.filter((field): field is string => typeof field === "string")
-  if (fields.length === 0 || fields.length > APPROVAL_PRESENTATION_LIMITS.editableFields) {
-    return undefined
-  }
-  const encoded = JSON.stringify(value.arguments)
-  if (encoded.length > APPROVAL_PRESENTATION_LIMITS.editableArguments) return undefined
-  const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(EditableArgumentsSchema))(
-    encoded
+const defined = (obj: Readonly<Record<string, Schema.Json | undefined>>): JsonObject =>
+  Object.fromEntries(
+    Object.entries(obj).filter((e): e is [string, Schema.Json] => e[1] !== undefined)
   )
-  if (Option.isNone(decoded)) return undefined
-  const edit = { fields, arguments: decoded.value }
-  const account = sanitizeInline(value.account, APPROVAL_PRESENTATION_LIMITS.fieldValue)
-  return account === undefined
-    ? { kind: EDITABLE_KIND.arguments, ...edit }
-    : { kind: EDITABLE_KIND.mailDraft, ...edit, account }
-}
 
-const EditableArgumentsSchema = Schema.Record(Schema.String, Schema.Json)
-
-const attachmentPayload = (attachment: ApprovalAttachment): JsonObject =>
-  attachment.kind === APPROVAL_ATTACHMENT.file
-    ? {
-        kind: attachment.kind,
-        index: attachment.index,
-        name: attachment.name,
-        media_type: attachment.media_type,
-        size: attachment.size
-      }
-    : {
-        kind: attachment.kind,
-        name: attachment.name,
-        media_type: attachment.media_type,
-        url: attachment.url
-      }
-
-const editablePayload = (editable: ApprovalPresentationEditable): JsonObject => ({
-  kind: editable.kind,
-  fields: [...editable.fields],
-  arguments: editable.arguments,
-  ...(editable.kind === EDITABLE_KIND.mailDraft ? { account: editable.account } : {})
-})
-
-const imagePayload = (image: ApprovalImageDraft): JsonObject => ({
-  src: image.src,
-  width: image.width,
-  height: image.height,
-  ...(image.ring === undefined
-    ? {}
-    : {
-        ring: {
-          x: image.ring.x,
-          y: image.ring.y,
-          width: image.ring.width,
-          height: image.ring.height
-        }
+export const draftPayload = (p: ApprovalPresentationDraft): JsonObject =>
+  defined({
+    title: p.title,
+    subject: p.subject,
+    fields: p.fields.map((f) => defined({ label: f.label, value: f.value, from: f.from })),
+    attachments: p.attachments?.map((a) => ({ ...a })),
+    body: p.body && defined({ label: p.body.label, text: p.body.text, before: p.body.before }),
+    approve_label: p.approve_label,
+    reject_label: p.reject_label,
+    note: p.note,
+    why: p.why,
+    grant_label: p.grant_label,
+    grant_rule: p.grant_rule,
+    needs_grant: p.needs_grant && { grant: p.needs_grant.grant, account: p.needs_grant.account },
+    editable:
+      p.editable &&
+      defined({
+        kind: p.editable.kind,
+        fields: [...p.editable.fields],
+        arguments: p.editable.arguments,
+        account: p.editable.kind === EDITABLE_KIND.mailDraft ? p.editable.account : undefined
+      }),
+    image:
+      p.image &&
+      defined({
+        src: p.image.src,
+        width: p.image.width,
+        height: p.image.height,
+        ring: p.image.ring && { ...p.image.ring }
       })
-})
-
-export const draftPayload = (presentation: ApprovalPresentationDraft): JsonObject => ({
-  title: presentation.title,
-  ...(presentation.subject === undefined ? {} : { subject: presentation.subject }),
-  fields: presentation.fields.map((field) => ({
-    label: field.label,
-    value: field.value,
-    ...(field.from === undefined ? {} : { from: field.from })
-  })),
-  ...(presentation.attachments === undefined
-    ? {}
-    : { attachments: presentation.attachments.map(attachmentPayload) }),
-  ...(presentation.body === undefined
-    ? {}
-    : {
-        body: {
-          label: presentation.body.label,
-          text: presentation.body.text,
-          ...(presentation.body.before === undefined ? {} : { before: presentation.body.before })
-        }
-      }),
-  ...(presentation.approve_label === undefined
-    ? {}
-    : { approve_label: presentation.approve_label }),
-  ...(presentation.reject_label === undefined ? {} : { reject_label: presentation.reject_label }),
-  ...(presentation.note === undefined ? {} : { note: presentation.note }),
-  ...(presentation.why === undefined ? {} : { why: presentation.why }),
-  ...(presentation.grant_label === undefined ? {} : { grant_label: presentation.grant_label }),
-  ...(presentation.grant_rule === undefined ? {} : { grant_rule: presentation.grant_rule }),
-  ...(presentation.needs_grant === undefined
-    ? {}
-    : {
-        needs_grant: {
-          grant: presentation.needs_grant.grant,
-          account: presentation.needs_grant.account
-        }
-      }),
-  ...(presentation.editable === undefined
-    ? {}
-    : { editable: editablePayload(presentation.editable) }),
-  ...(presentation.image === undefined ? {} : { image: imagePayload(presentation.image) })
-})
+  })

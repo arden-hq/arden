@@ -28,16 +28,8 @@ import {
 
 const ContentBlockSchema = Schema.Union([
   Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }),
-  Schema.Struct({
-    type: Schema.Literal("image"),
-    media_type: Schema.String,
-    data: Schema.String
-  }),
-  Schema.Struct({
-    type: Schema.Literal("audio"),
-    media_type: Schema.String,
-    data: Schema.String
-  }),
+  Schema.Struct({ type: Schema.Literal("image"), media_type: Schema.String, data: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("audio"), media_type: Schema.String, data: Schema.String }),
   Schema.Struct({
     type: Schema.Literal("context"),
     content_type: Schema.String,
@@ -62,7 +54,6 @@ export type PersistedToolResult = (typeof PersistedToolResultSchema)["Type"]
 export const STORED_RESULT_INLINE_BYTES = 16 * 1024
 const CONTENT_HEAD_BYTES = 4 * 1024
 const INLINE_FIELD_BYTES = 2 * 1024
-
 const INLINE_DATA_FIELDS: ReadonlySet<string> = new Set([
   "applied_change",
   "attachment_id",
@@ -96,6 +87,8 @@ type StoredToolResult = (typeof StoredToolResultSchema)["Type"]
 
 export const STORED_TOOL_RESULT_ERROR_TAG = "StoredToolResultError"
 export const STORED_TOOL_RESULT_REASON = { corrupt: "corrupt", unavailable: "unavailable" } as const
+type StoredToolResultReason =
+  (typeof STORED_TOOL_RESULT_REASON)[keyof typeof STORED_TOOL_RESULT_REASON]
 
 export class StoredToolResultError extends Schema.TaggedError<StoredToolResultError>()(
   STORED_TOOL_RESULT_ERROR_TAG,
@@ -106,13 +99,10 @@ export class StoredToolResultError extends Schema.TaggedError<StoredToolResultEr
   }
 ) {}
 
-interface ResultObject {
-  readonly text: string
-  readonly sha256: string
-  readonly bytes: number
-}
+const resultErr = (reason: StoredToolResultReason, message: string, cause?: unknown) =>
+  new StoredToolResultError({ reason, message, ...(cause === undefined ? {} : { cause }) })
 
-const resultObject = (result: PersistedToolResult): ResultObject => {
+const resultObject = (result: PersistedToolResult) => {
   const text = engineOrderedJson(withoutChangeEvidence(result))
   return { text, sha256: sha256Hex(text), bytes: Buffer.byteLength(text, "utf8") }
 }
@@ -134,12 +124,7 @@ export const publishLargeToolResult = Effect.fn("ToolResultStorage.publish")(fun
   if (store === undefined) return undefined
   return yield* Effect.tryPromise({
     try: () => store.publish({ ...call, text: object.text }),
-    catch: (cause) =>
-      new StoredToolResultError({
-        reason: STORED_TOOL_RESULT_REASON.unavailable,
-        message: "Could not save the whole tool result",
-        cause
-      })
+    catch: (cause) => resultErr("unavailable", "Could not save the whole tool result", cause)
   })
 })
 
@@ -155,15 +140,23 @@ export const storedResultJson = (
       ? slimResult(result, published)
       : result
   return encodeJson(StoredToolResultSchema, stored).pipe(
-    Effect.mapError(
-      (cause) =>
-        new StoredToolResultError({
-          reason: STORED_TOOL_RESULT_REASON.corrupt,
-          message: "Tool result must be JSON-safe",
-          cause
-        })
-    )
+    Effect.mapError((cause) => resultErr("corrupt", "Tool result must be JSON-safe", cause))
   )
+}
+
+const fits = (value: unknown): boolean =>
+  Buffer.byteLength(JSON.stringify(value), "utf8") <= INLINE_FIELD_BYTES
+
+const head = (text: string, maxBytes: number): string => {
+  if (Buffer.byteLength(text, "utf8") <= maxBytes) return text
+  let bytes = 0
+  let end = 0
+  for (const ch of text) {
+    bytes += Buffer.byteLength(ch, "utf8")
+    if (bytes > maxBytes) break
+    end += ch.length
+  }
+  return text.slice(0, end)
 }
 
 const slimResult = (
@@ -171,11 +164,12 @@ const slimResult = (
   published: ManagedObjectDescriptor
 ): StoredToolResult => {
   const data = Object.entries(result.data ?? {})
-  const kept = data.filter(([key, value]) => INLINE_DATA_FIELDS.has(key) || fits(value))
+  const kept = data.filter(([k, v]) => INLINE_DATA_FIELDS.has(k) || fits(v))
+  const keptKeys = new Set(kept.map(([k]) => k))
   const extras = result.message_extras
   const keepsExtras = extras !== undefined && fits(extras)
   const omitted = [
-    ...data.filter(([key]) => !kept.some(([name]) => name === key)).map(([key]) => `data.${key}`),
+    ...data.filter(([k]) => !keptKeys.has(k)).map(([k]) => `data.${k}`),
     ...(extras === undefined || keepsExtras ? [] : ["message_extras"])
   ]
   return {
@@ -193,36 +187,15 @@ const slimResult = (
       ref: published.ref,
       sha256: published.sha256,
       bytes: published.bytes,
-      content_chars: characters(result.content),
+      content_chars: [...result.content].length,
       omitted
     }
   }
 }
 
-const fits = (value: unknown): boolean =>
-  Buffer.byteLength(JSON.stringify(value), "utf8") <= INLINE_FIELD_BYTES
-
-const head = (text: string, maxBytes: number): string => {
-  if (Buffer.byteLength(text, "utf8") <= maxBytes) return text
-  let bytes = 0
-  let end = 0
-  for (const character of text) {
-    bytes += Buffer.byteLength(character, "utf8")
-    if (bytes > maxBytes) break
-    end += character.length
-  }
-  return text.slice(0, end)
-}
-
-const characters = (text: string): number => {
-  let pairs = 0
-  for (let index = 1; index < text.length; index += 1) {
-    const low = text.charCodeAt(index)
-    const high = text.charCodeAt(index - 1)
-    if (low >= 0xdc00 && low <= 0xdfff && high >= 0xd800 && high <= 0xdbff) pairs += 1
-  }
-  return text.length - pairs
-}
+const decodeMarker = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ stored_result: StoredResultMarkerSchema }))
+)
 
 export const storedResultDigest = (json: string): string | undefined =>
   Option.getOrUndefined(decodeMarker(json))?.stored_result.sha256
@@ -230,38 +203,28 @@ export const storedResultDigest = (json: string): string | undefined =>
 export const resultDigest = (result: PersistedToolResult): string => resultObject(result).sha256
 
 export const loadFullResult = Effect.fn("ToolResultStorage.loadFull")(function* (json: string) {
-  const stored = yield* decodeStoredRow(json)
+  const stored = yield* decodeJson(StoredToolResultSchema, json).pipe(
+    Effect.mapError((c) => resultErr("corrupt", "Stored tool result is corrupt", c))
+  )
   const marker = stored.stored_result
   if (marker === undefined) return stored
   const store = yield* ToolResultObjects
   if (store === undefined)
-    return yield* new StoredToolResultError({
-      reason: STORED_TOOL_RESULT_REASON.unavailable,
-      message: "The whole tool result is saved outside the database, which is not open"
-    })
+    return yield* resultErr(
+      "unavailable",
+      "The whole tool result is saved outside the database, which is not open"
+    )
   if (managedObjectRefParts(marker.ref)?.digest !== marker.sha256)
-    return yield* new StoredToolResultError({
-      reason: STORED_TOOL_RESULT_REASON.corrupt,
-      message: "Stored tool result names an object that does not match its digest"
-    })
+    return yield* resultErr(
+      "corrupt",
+      "Stored tool result names an object that does not match its digest"
+    )
   const text = yield* Effect.tryPromise({
     try: () => store.read(marker.ref),
-    catch: (cause) =>
-      new StoredToolResultError({
-        reason: STORED_TOOL_RESULT_REASON.unavailable,
-        message: "Could not read the whole tool result",
-        cause
-      })
+    catch: (c) => resultErr("unavailable", "Could not read the whole tool result", c)
   })
   const decoded = yield* decodeJson(PersistedToolResultSchema, text).pipe(
-    Effect.mapError(
-      (cause) =>
-        new StoredToolResultError({
-          reason: STORED_TOOL_RESULT_REASON.corrupt,
-          message: "Saved tool result is corrupt",
-          cause
-        })
-    )
+    Effect.mapError((c) => resultErr("corrupt", "Saved tool result is corrupt", c))
   )
   const full = withTaggedComputerStep(decoded)
   const evidence = stored.data?.["change_evidence"]
@@ -271,11 +234,10 @@ export const loadFullResult = Effect.fn("ToolResultStorage.loadFull")(function* 
 })
 
 const withTaggedComputerStep = (result: PersistedToolResult) => {
-  const data = result.data
+  const { data } = result
   const step: unknown = data?.["computer"]
   if (data == null || !isJsonObject(step)) return result
-  const storedApp: unknown = step["app"]
-  const app = isJsonObject(storedApp) ? storedApp : undefined
+  const app = isJsonObject(step["app"]) ? step["app"] : undefined
   if (app?.["kind"] !== undefined) return result
   const title = step["window"]
   const computer: JsonObject = {
@@ -313,31 +275,9 @@ export const fullResultJson = (json: string): Effect.Effect<string, StoredToolRe
     ? Effect.succeed(json)
     : loadFullResult(json).pipe(Effect.map((full) => JSON.stringify(full)))
 
-const decodeMarker = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ stored_result: StoredResultMarkerSchema }))
-)
-
-const decodeStoredRow = (json: string) =>
-  decodeJson(StoredToolResultSchema, json).pipe(
-    Effect.mapError(
-      (cause) =>
-        new StoredToolResultError({
-          reason: STORED_TOOL_RESULT_REASON.corrupt,
-          message: "Stored tool result is corrupt",
-          cause
-        })
-    )
-  )
-
 export type ToolOperation = ToolExecutionStoreError["operation"]
 
-const isToolStatus = (status: string): status is ToolStatus =>
-  (TOOL_STATUSES as readonly string[]).includes(status)
-
-export const APPROVAL_DELIVERY_MODE = {
-  pause: "pause",
-  deferred: "deferred"
-} as const
+export const APPROVAL_DELIVERY_MODE = { pause: "pause", deferred: "deferred" } as const
 type ApprovalDeliveryMode = (typeof APPROVAL_DELIVERY_MODE)[keyof typeof APPROVAL_DELIVERY_MODE]
 export const TOOL_APPROVAL_KIND = { approval: "tool_approval", outcome: "tool_outcome" } as const
 export const APPROVAL_STATUS = {
@@ -408,39 +348,32 @@ const ToolExecutionIdentitySchema = Schema.Struct({
 })
 
 export const argumentsEquivalent = Schema.toEquivalence(JsonObjectSchema)
-
 const rawResultEquivalent = Schema.toEquivalence(PersistedToolResultSchema)
 
-const canonicalResult = (result: PersistedToolResult) => ({
-  content: result.content,
-  preview: result.preview,
-  ...(result.is_error === true ? { is_error: true } : {}),
-  ...(result.retryable === undefined || result.retryable === null
-    ? {}
-    : { retryable: result.retryable }),
-  ...(result.data === undefined || result.data === null ? {} : { data: result.data }),
-  ...(result.message_extras === undefined || Object.keys(result.message_extras).length === 0
-    ? {}
-    : { message_extras: result.message_extras }),
-  ...(result.host === undefined || Object.keys(result.host).length === 0
-    ? {}
-    : { host: result.host }),
-  ...(result.model_content === undefined || result.model_content.length === 0
-    ? {}
-    : { model_content: result.model_content })
+const canonicalResult = (r: PersistedToolResult) => ({
+  content: r.content,
+  preview: r.preview,
+  ...(r.is_error === true ? { is_error: true } : {}),
+  ...(r.retryable == null ? {} : { retryable: r.retryable }),
+  ...(r.data == null ? {} : { data: r.data }),
+  ...(r.message_extras && Object.keys(r.message_extras).length > 0
+    ? { message_extras: r.message_extras }
+    : {}),
+  ...(r.host && Object.keys(r.host).length > 0 ? { host: r.host } : {}),
+  ...(r.model_content && r.model_content.length > 0 ? { model_content: r.model_content } : {})
 })
 
 export const resultEquivalent = (left: PersistedToolResult, right: PersistedToolResult): boolean =>
   rawResultEquivalent(canonicalResult(left), canonicalResult(right))
 
-export const canonicalToolArguments = (toolName: string, arguments_: JsonObject): JsonObject => {
-  if (toolName !== SPAWN_AGENT_TOOL || typeof arguments_.task !== "string") return arguments_
-  return { ...arguments_, task: arguments_.task.trim() }
-}
+export const canonicalToolArguments = (toolName: string, args: JsonObject): JsonObject =>
+  toolName === SPAWN_AGENT_TOOL && typeof args.task === "string"
+    ? { ...args, task: args.task.trim() }
+    : args
 
 export const toolError = (
   operation: ToolOperation,
-  reason: "invalid" | "not_found" | "conflict" | "blocked" | "corrupt" | "storage",
+  reason: ToolExecutionStoreError["reason"],
   message: string,
   identity?: Pick<ToolExecutionIdentity, "runId" | "toolCallId">,
   cause?: unknown
@@ -449,123 +382,108 @@ export const toolError = (
     operation,
     reason,
     message,
-    ...(identity === undefined
-      ? {}
-      : {
-          runId: identity.runId,
-          toolCallId: identity.toolCallId
-        }),
+    ...(identity === undefined ? {} : { runId: identity.runId, toolCallId: identity.toolCallId }),
     ...(cause === undefined ? {} : { cause })
   })
+
+export const mapToolError =
+  (
+    operation: ToolOperation,
+    reason: ToolExecutionStoreError["reason"],
+    message: string,
+    identity?: Pick<ToolExecutionIdentity, "runId" | "toolCallId">
+  ): ((cause: unknown) => ToolExecutionStoreError) =>
+  (cause) =>
+    toolError(operation, reason, message, identity, cause)
 
 export const preserveToolError =
   (
     operation: ToolOperation,
-    identity?: Pick<ToolExecutionIdentity, "runId" | "toolCallId">
+    identity?: Pick<ToolExecutionIdentity, "runId" | "toolCallId">,
+    message = `Could not ${operation} tool execution`
   ): ((cause: unknown) => ToolExecutionStoreError) =>
   (cause: unknown): ToolExecutionStoreError =>
     cause instanceof ToolExecutionStoreError
       ? cause
-      : toolError(operation, "storage", `Could not ${operation} tool execution`, identity, cause)
+      : toolError(operation, "storage", message, identity, cause)
 
 export const decodeIdentity = Effect.fn("SqliteToolExecutionStore.decodeIdentity")(function* (
   identity: ToolExecutionIdentity,
-  operation: ToolOperation
+  op: ToolOperation
 ) {
   return yield* Schema.decodeUnknownEffect(ToolExecutionIdentitySchema)(identity, {
     onExcessProperty: "error"
-  }).pipe(
-    Effect.mapError((cause) =>
-      toolError(operation, "invalid", "Invalid tool execution identity", identity, cause)
-    )
-  )
+  }).pipe(Effect.mapError(mapToolError(op, "invalid", "Invalid tool execution identity", identity)))
 })
 
 export const decodeResult = Effect.fn("SqliteToolExecutionStore.decodeResult")(function* (
   result: ToolResult,
-  operation: ToolOperation,
-  identity: Pick<ToolExecutionIdentity, "runId" | "toolCallId">
+  op: ToolOperation,
+  id: Pick<ToolExecutionIdentity, "runId" | "toolCallId">
 ) {
   return yield* Schema.decodeUnknownEffect(PersistedToolResultSchema)(result, {
     onExcessProperty: "error"
-  }).pipe(
-    Effect.mapError((cause) =>
-      toolError(operation, "invalid", "Tool result must be JSON-safe", identity, cause)
-    )
-  )
+  }).pipe(Effect.mapError(mapToolError(op, "invalid", "Tool result must be JSON-safe", id)))
 })
 
 export const loadRow = Effect.fn("SqliteToolExecutionStore.loadRow")(function* (
   sql: SqlClient.SqlClient,
-  identity: ValidToolExecutionIdentity,
-  operation: ToolOperation
+  id: ValidToolExecutionIdentity,
+  op: ToolOperation
 ) {
-  const rows = yield* sql<ToolCallRow>`
+  const [row] = yield* sql<ToolCallRow>`
     SELECT session_id, tool_name, arguments_json, changes_state, status, result_json
-    FROM tool_calls
-    WHERE run_id = ${identity.runId} AND tool_call_id = ${identity.toolCallId}
-    LIMIT 1
-  `.pipe(
-    Effect.mapError((cause) =>
-      toolError(operation, "storage", "Could not read tool execution", identity, cause)
-    )
+    FROM tool_calls WHERE run_id = ${id.runId} AND tool_call_id = ${id.toolCallId} LIMIT 1`.pipe(
+    Effect.mapError(mapToolError(op, "storage", "Could not read tool execution", id))
   )
-  return rows[0] ?? null
+  return row ?? null
 })
 
+const isToolStatus = (status: string): status is ToolStatus =>
+  (TOOL_STATUSES as readonly string[]).includes(status)
+
 export const validateRowIdentity = Effect.fn("SqliteToolExecutionStore.validateRowIdentity")(
-  function* (row: ToolCallRow, identity: ValidToolExecutionIdentity, operation: ToolOperation) {
+  function* (row: ToolCallRow, id: ValidToolExecutionIdentity, op: ToolOperation) {
     if (
-      row.session_id !== identity.sessionId ||
-      row.tool_name !== identity.toolName ||
-      row.changes_state !== Number(identity.changesState)
-    ) {
+      row.session_id !== id.sessionId ||
+      row.tool_name !== id.toolName ||
+      row.changes_state !== Number(id.changesState)
+    )
       return yield* toolError(
-        operation,
+        op,
         "conflict",
         "Tool execution identity does not match its durable record",
-        identity
+        id
       )
-    }
-    const storedArguments = yield* decodeJson(JsonObjectSchema, row.arguments_json).pipe(
-      Effect.mapError((cause) =>
-        toolError(operation, "corrupt", "Stored tool arguments are corrupt", identity, cause)
-      )
+    const storedArgs = yield* decodeJson(JsonObjectSchema, row.arguments_json).pipe(
+      Effect.mapError(mapToolError(op, "corrupt", "Stored tool arguments are corrupt", id))
     )
     if (
       !argumentsEquivalent(
-        canonicalToolArguments(identity.toolName, storedArguments),
-        canonicalToolArguments(identity.toolName, identity.arguments)
+        canonicalToolArguments(id.toolName, storedArgs),
+        canonicalToolArguments(id.toolName, id.arguments)
       )
-    ) {
-      return yield* toolError(
-        operation,
-        "conflict",
-        "Tool arguments do not match the durable record",
-        identity
-      )
-    }
-    if (!isToolStatus(row.status)) {
-      return yield* toolError(operation, "corrupt", "Stored tool status is invalid", identity)
-    }
+    )
+      return yield* toolError(op, "conflict", "Tool arguments do not match the durable record", id)
+    if (!isToolStatus(row.status))
+      return yield* toolError(op, "corrupt", "Stored tool status is invalid", id)
     return row.status
   }
 )
 
 export const decodeStoredResult = Effect.fn("SqliteToolExecutionStore.decodeStoredResult")(
-  function* (row: ToolCallRow, identity: ValidToolExecutionIdentity, operation: ToolOperation) {
-    if (row.result_json === null) {
-      return yield* toolError(operation, "corrupt", "Stored tool result is missing", identity)
-    }
+  function* (row: ToolCallRow, id: ValidToolExecutionIdentity, op: ToolOperation) {
+    if (row.result_json === null)
+      return yield* toolError(op, "corrupt", "Stored tool result is missing", id)
     return yield* loadFullResult(row.result_json).pipe(
       Effect.mapError((cause) =>
         toolError(
-          operation,
+          op,
           cause.reason === STORED_TOOL_RESULT_REASON.corrupt
             ? TOOL_STORE_FAILURE.corrupt
             : TOOL_STORE_FAILURE.storage,
           cause.message,
-          identity,
+          id,
           cause
         )
       )
@@ -575,45 +493,27 @@ export const decodeStoredResult = Effect.fn("SqliteToolExecutionStore.decodeStor
 
 export const requireRow = Effect.fn("SqliteToolExecutionStore.requireRow")(function* (
   sql: SqlClient.SqlClient,
-  identity: ValidToolExecutionIdentity,
-  operation: ToolOperation
+  id: ValidToolExecutionIdentity,
+  op: ToolOperation
 ) {
-  const row = yield* loadRow(sql, identity, operation)
-  if (row === null) {
-    return yield* toolError(operation, "not_found", "Tool execution was not started", identity)
-  }
-  const status = yield* validateRowIdentity(row, identity, operation)
-  return { row, status }
+  const row = yield* loadRow(sql, id, op)
+  if (row === null) return yield* toolError(op, "not_found", "Tool execution was not started", id)
+  return { row, status: yield* validateRowIdentity(row, id, op) }
 })
 
 export const decodePendingConnection = Effect.fn(
   "SqliteToolExecutionStore.decodePendingConnection"
-)(function* (row: ApprovalRow, operation: "pending_connections" | "resolve") {
+)(function* (row: ApprovalRow, op: "pending_connections" | "resolve") {
+  const id = { runId: row.run_id, toolCallId: row.tool_call_id }
   const payload = yield* decodeJson(JsonObjectSchema, row.payload_json).pipe(
-    Effect.mapError((cause) =>
-      toolError(
-        operation,
-        "corrupt",
-        "Stored tool approval payload is corrupt",
-        { runId: row.run_id, toolCallId: row.tool_call_id },
-        cause
-      )
-    )
+    Effect.mapError(mapToolError(op, "corrupt", "Stored tool approval payload is corrupt", id))
   )
   if (!isConnectionRequiredData(payload.approval_data)) return null
   const data = yield* Schema.decodeUnknownEffect(ConnectionRequiredDataSchema)(
     payload.approval_data,
     { onExcessProperty: "error" }
   ).pipe(
-    Effect.mapError((cause) =>
-      toolError(
-        operation,
-        "corrupt",
-        "Stored connection recovery data is corrupt",
-        { runId: row.run_id, toolCallId: row.tool_call_id },
-        cause
-      )
-    )
+    Effect.mapError(mapToolError(op, "corrupt", "Stored connection recovery data is corrupt", id))
   )
   return pendingConnectionDecision(
     { runId: row.run_id, sessionId: row.session_id, toolCallId: row.tool_call_id },
@@ -626,19 +526,18 @@ export const loadApprovalRow = Effect.fn("SqliteToolExecutionStore.loadApprovalR
   sql: SqlClient.SqlClient,
   runId: string,
   toolCallId: string,
-  operation: ToolOperation
+  op: ToolOperation
 ) {
-  const rows = yield* sql<ApprovalRow>`
+  const [row] = yield* sql<ApprovalRow>`
     SELECT run_id, session_id, tool_call_id, tool_name, action, scope,
            preview, diff, status, requested_at, resolved_at, expires_at,
            result_feedback, kind, payload_json, resolution_json
     FROM pending_approvals
     WHERE run_id = ${runId} AND tool_call_id = ${toolCallId} AND delivery_mode = 'pause'
-    LIMIT 1
-  `.pipe(
-    Effect.mapError((cause) =>
-      toolError(operation, "storage", "Could not read tool approval", { runId, toolCallId }, cause)
+    LIMIT 1`.pipe(
+    Effect.mapError(
+      mapToolError(op, "storage", "Could not read tool approval", { runId, toolCallId })
     )
   )
-  return rows[0] ?? null
+  return row ?? null
 })

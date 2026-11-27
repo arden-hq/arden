@@ -67,31 +67,6 @@ import {
 } from "./recovery-finish.js"
 import { type StoredMessageEnvelope, StoredMessageEnvelopeSchema } from "../transcript/model.js"
 
-interface PendingMessageRow {
-  readonly client_id: string
-  readonly message_id: string | null
-  readonly message_json: string | null
-}
-
-interface SpawnedChildRow {
-  readonly tool_call_id: string
-  readonly arguments_json: string
-  readonly child_session_id: string
-  readonly public_ref: string
-  readonly name: string | null
-  readonly metadata: string | null
-  readonly child_run_id: string
-}
-
-interface UnresolvedToolRow {
-  readonly run_id: string
-  readonly session_id: string
-  readonly tool_call_id: string
-  readonly tool_name: string
-  readonly changes_state: number
-  readonly status: "paused" | "uncertain"
-}
-
 const serverRestart: RecoveryCause = {
   stopReason: "server_restart",
   interruption: RESTART_INTERRUPTION,
@@ -128,9 +103,9 @@ const lastActiveAt = Effect.fn("SqlitePersistence.lastActiveAt")(function* (
   runId: string,
   fallback: string
 ) {
-  const rows = yield* sql<{ readonly updated_at: string }>`
+  const [row] = yield* sql<{ readonly updated_at: string }>`
     SELECT updated_at FROM chat_runs WHERE run_id = ${runId}`
-  return rows[0]?.updated_at ?? fallback
+  return row?.updated_at ?? fallback
 })
 
 const recoverChatRunInTransaction = Effect.fn("SqlitePersistence.recoverChatRun")(function* (
@@ -141,31 +116,27 @@ const recoverChatRunInTransaction = Effect.fn("SqlitePersistence.recoverChatRun"
   timestamp: string,
   cause: RecoveryCause
 ) {
-  if (run.turn_id === null || run.turn_id.length === 0) {
+  if (run.turn_id === null || run.turn_id.length === 0)
     return yield* recoveryError(new Error(`Active Chat run ${run.run_id} has no durable turn id`))
-  }
   const lastActive = yield* lastActiveAt(sql, run.run_id, timestamp)
-  yield* sql`
-    DELETE FROM tool_calls
-    WHERE run_id = ${run.run_id}
-      AND tool_name IN ${sql.in(REPLAYABLE_CONTROL_TOOLS)}
-      AND status = 'running'
-  `
-  const spawned = yield* sql<SpawnedChildRow>`
-    SELECT call.tool_call_id, call.arguments_json,
-           child.session_id AS child_session_id, child.public_ref, child.name, child.metadata,
-           run.run_id AS child_run_id
+  yield* sql`DELETE FROM tool_calls
+    WHERE run_id = ${run.run_id} AND tool_name IN ${sql.in(REPLAYABLE_CONTROL_TOOLS)} AND status = 'running'`
+  const spawned = yield* sql<{
+    readonly tool_call_id: string
+    readonly arguments_json: string
+    readonly child_session_id: string
+    readonly public_ref: string
+    readonly name: string | null
+    readonly metadata: string | null
+    readonly child_run_id: string
+  }>`SELECT call.tool_call_id, call.arguments_json, child.session_id AS child_session_id,
+      child.public_ref, child.name, child.metadata, run.run_id AS child_run_id
     FROM tool_calls AS call
-    JOIN sessions AS child
-      ON child.session_type = 'agent'
-     AND child.parent_run_id = call.run_id
-     AND child.parent_tool_call_id = call.tool_call_id
+    JOIN sessions AS child ON child.session_type = 'agent'
+      AND child.parent_run_id = call.run_id AND child.parent_tool_call_id = call.tool_call_id
     JOIN chat_runs AS run ON run.session_id = child.session_id
-    WHERE call.run_id = ${run.run_id}
-      AND call.tool_name = 'spawn_agent'
-      AND call.status = 'running'
-    ORDER BY call.tool_call_id, run.started_at, run.run_id
-  `
+    WHERE call.run_id = ${run.run_id} AND call.tool_name = 'spawn_agent' AND call.status = 'running'
+    ORDER BY call.tool_call_id, run.started_at, run.run_id`
   const settledSpawns = new Set<string>()
   for (const row of spawned) {
     if (settledSpawns.has(row.tool_call_id)) continue
@@ -192,47 +163,33 @@ const recoverChatRunInTransaction = Effect.fn("SqlitePersistence.recoverChatRun"
       DateTime.formatIso(yield* DateTime.now)
     )
   }
-  yield* sql`
-    DELETE FROM tool_calls
-    WHERE run_id = ${run.run_id}
-      AND tool_name = 'spawn_agent'
-      AND status = 'running'
-      AND NOT EXISTS (
-        SELECT 1
-        FROM sessions AS child
-        WHERE child.session_type = 'agent'
-          AND child.parent_run_id = tool_calls.run_id
-          AND child.parent_tool_call_id = tool_calls.tool_call_id
-      )
-  `
+  yield* sql`DELETE FROM tool_calls
+    WHERE run_id = ${run.run_id} AND tool_name = 'spawn_agent' AND status = 'running'
+      AND NOT EXISTS (SELECT 1 FROM sessions AS child WHERE child.session_type = 'agent'
+        AND child.parent_run_id = tool_calls.run_id AND child.parent_tool_call_id = tool_calls.tool_call_id)`
   yield* markRunToolExecutionsUncertainInTransaction(sql, run.run_id, timestamp, cause.ending)
   const cancelled = run.cancellation_requested === 1
-  const allowance = yield* sql<{ readonly expired: number }>`
-    SELECT ${executionBudgetExpired(sql, sql`metadata_json`)} AS expired
-    FROM chat_runs
-    WHERE run_id = ${run.run_id}
-  `
+  const [allowance] = yield* sql<{ readonly expired: number }>`
+    SELECT ${executionBudgetExpired(sql, sql`metadata_json`)} AS expired FROM chat_runs WHERE run_id = ${run.run_id}`
+  const expired = allowance?.expired === 1
   if (cancelled)
     yield* settleUnstartedToolWorkForTerminalInTransaction(sql, run.run_id, timestamp, "cancelled")
   const unresolvedTools =
-    cancelled || allowance[0]?.expired === 1
+    cancelled || expired
       ? []
-      : yield* sql<UnresolvedToolRow>`
-    SELECT call.run_id, call.session_id, call.tool_call_id, call.tool_name,
-           call.changes_state, call.status
-    FROM tool_calls AS call
-    WHERE call.run_id = ${run.run_id}
-      AND call.status = 'paused'
-      AND NOT EXISTS (
-        SELECT 1
-        FROM pending_approvals AS approval
-        WHERE approval.run_id = call.run_id
-          AND approval.tool_call_id = call.tool_call_id
-          AND approval.delivery_mode = 'pause'
-          AND approval.status = 'pending'
-      )
-    ORDER BY call.started_at, call.tool_call_id
-  `
+      : yield* sql<{
+          readonly run_id: string
+          readonly session_id: string
+          readonly tool_call_id: string
+          readonly tool_name: string
+          readonly changes_state: number
+        }>`SELECT call.run_id, call.session_id, call.tool_call_id, call.tool_name, call.changes_state
+          FROM tool_calls AS call
+          WHERE call.run_id = ${run.run_id} AND call.status = 'paused'
+            AND NOT EXISTS (SELECT 1 FROM pending_approvals AS approval
+              WHERE approval.run_id = call.run_id AND approval.tool_call_id = call.tool_call_id
+                AND approval.delivery_mode = 'pause' AND approval.status = 'pending')
+          ORDER BY call.started_at, call.tool_call_id`
   const approvalDrafts: Array<EventDraft> = []
   for (const tool of unresolvedTools) {
     const pending: PendingToolApprovalInput = {
@@ -255,12 +212,10 @@ const recoverChatRunInTransaction = Effect.fn("SqlitePersistence.recoverChatRun"
     )
     if (draft !== null) approvalDrafts.push(draft)
   }
-  const pendingApprovals = yield* sql<{ readonly count: number }>`
-    SELECT COUNT(*) AS count
-    FROM pending_approvals
-    WHERE run_id = ${run.run_id} AND delivery_mode = 'pause' AND status = 'pending'
-  `
-  if (!cancelled && allowance[0]?.expired !== 1 && (pendingApprovals[0]?.count ?? 0) > 0) {
+  const [pendingApprovals] = yield* sql<{ readonly count: number }>`
+    SELECT COUNT(*) AS count FROM pending_approvals
+    WHERE run_id = ${run.run_id} AND delivery_mode = 'pause' AND status = 'pending'`
+  if (!cancelled && !expired && (pendingApprovals?.count ?? 0) > 0) {
     const committed =
       approvalDrafts.length === 0
         ? null
@@ -270,28 +225,13 @@ const recoverChatRunInTransaction = Effect.fn("SqlitePersistence.recoverChatRun"
           })
     for (const draft of approvalDrafts)
       yield* appendEscalatedApprovalDraft(sql, chatEvents, run.session_id, draft)
-    if (committed === null) {
-      yield* sql`
-        UPDATE chat_runs
-        SET status = 'pending', updated_at = ${timestamp}
-        WHERE run_id = ${run.run_id}
-          AND status IN ${activeRunStatusList}
-      `
-    } else {
-      yield* sql`
-        UPDATE chat_runs
-        SET status = 'pending', updated_at = ${timestamp},
-            last_seq = ${committed.headSequence}
-        WHERE run_id = ${run.run_id}
-          AND status IN ${activeRunStatusList}
-      `
+    yield* sql`UPDATE chat_runs
+      SET status = 'pending', updated_at = ${timestamp},
+          last_seq = COALESCE(${committed?.headSequence ?? null}, last_seq)
+      WHERE run_id = ${run.run_id} AND status IN ${activeRunStatusList}`
+    if (committed !== null)
       yield* chatEvents.setCheckpointInTransaction(run.session_id, committed.headSequence)
-    }
-    yield* sql`
-      UPDATE sessions
-      SET last_activity = ${timestamp}
-      WHERE session_id = ${run.session_id}
-    `
+    yield* sql`UPDATE sessions SET last_activity = ${timestamp} WHERE session_id = ${run.session_id}`
     yield* sessionEvents.appendInTransaction("session_activity", run.session_id)
     return { settled: false }
   }
@@ -300,79 +240,59 @@ const recoverChatRunInTransaction = Effect.fn("SqlitePersistence.recoverChatRun"
   )
   const completed = yield* completedRunReply(sql, run.run_id, projection)
   const workflowChild = yield* scriptOwnsRun(sql, run.run_id)
-  const resumable =
+  if (
     !cancelled &&
-    allowance[0]?.expired !== 1 &&
+    !expired &&
     !workflowChild &&
     projection.length > 0 &&
     completed === undefined
-  if (resumable) {
-    yield* sql`
-      UPDATE chat_runs
+  ) {
+    yield* sql`UPDATE chat_runs
       SET status = 'pending', updated_at = ${timestamp},
           metadata_json = CASE WHEN status = 'pending' THEN metadata_json ELSE json_set(
             metadata_json, '$.resumed',
-            json_insert(
-              COALESCE(json_extract(metadata_json, '$.resumed'), '[]'),
-              '$[#]', json_object('at', ${timestamp}, 'cause', ${cause.stopReason})
-            )
+            json_insert(COALESCE(json_extract(metadata_json, '$.resumed'), '[]'),
+              '$[#]', json_object('at', ${timestamp}, 'cause', ${cause.stopReason}))
           ) END
-      WHERE run_id = ${run.run_id}
-        AND status IN ${activeRunStatusList}
-    `
-    yield* sql`
-      UPDATE sessions
-      SET last_activity = ${timestamp}
-      WHERE session_id = ${run.session_id}
-    `
+      WHERE run_id = ${run.run_id} AND status IN ${activeRunStatusList}`
+    yield* sql`UPDATE sessions SET last_activity = ${timestamp} WHERE session_id = ${run.session_id}`
     yield* sessionEvents.appendInTransaction("session_activity", run.session_id)
     return { settled: false }
   }
-  const finalReply = !cancelled ? completed : undefined
-  const pendingRows = yield* sql<PendingMessageRow>`
-    SELECT client_id, message_id, ${keyMessageJson(sql, "receipt")} AS message_json
+  const finalReply = cancelled ? undefined : completed
+  const pendingRows = yield* sql<{
+    readonly client_id: string
+    readonly message_id: string | null
+    readonly message_json: string | null
+  }>`SELECT client_id, message_id, ${keyMessageJson(sql, "receipt")} AS message_json
     FROM chat_idempotency_keys AS receipt
-    WHERE session_id = ${run.session_id}
-      AND run_id = ${run.run_id}
-      AND status = 'queued'
-    ORDER BY created_at, client_id
-  `
+    WHERE session_id = ${run.session_id} AND run_id = ${run.run_id} AND status = 'queued'
+    ORDER BY created_at, client_id`
   const queued: Array<QueuedMessage> = []
-  const knownIds = new Set(projection.map((message) => message.message_id))
+  const knownIds = new Set(projection.map((m) => m.message_id))
   for (const row of pendingRows) {
-    if (row.message_id === null || row.message_json === null) {
+    if (row.message_id === null || row.message_json === null)
       return yield* recoveryError(new Error(`Queued Chat message for ${run.run_id} is missing`))
-    }
     const message = yield* decodeJson(StoredMessageEnvelopeSchema, row.message_json)
     if (
       (message.role !== ROLE.user && message.role !== ROLE.interaction) ||
       message.message_id !== row.message_id ||
       message.client_id !== row.client_id ||
       knownIds.has(message.message_id)
-    ) {
+    )
       return yield* recoveryError(new Error(`Queued Chat message for ${run.run_id} is corrupt`))
-    }
     queued.push({ clientId: row.client_id, message })
     knownIds.add(message.message_id)
   }
-  if (
-    !workflowChild &&
-    finalReply !== undefined &&
-    queued.length > 0 &&
-    allowance[0]?.expired !== 1
-  ) {
+  if (!workflowChild && finalReply !== undefined && queued.length > 0 && !expired)
     return yield* continueFinishedRunInTransaction(sql, chatEvents, sessionEvents, {
       run,
       queued,
       timestamp,
       cause
     })
-  }
   const outcome = settlementOf(cancelled, finalReply)
-  const settleCause =
-    outcome._tag === RECOVERED_SETTLEMENT.fail && allowance[0]?.expired === 1
-      ? allowanceEnded
-      : cause
+  const settleCause = outcome._tag === RECOVERED_SETTLEMENT.fail && expired ? allowanceEnded : cause
   const pendingMessages: Array<StoredMessageEnvelope> = [
     ...(yield* settleTerminalToolsInTransaction(sql, {
       ending: cause.ending,
@@ -392,16 +312,11 @@ const recoverChatRunInTransaction = Effect.fn("SqlitePersistence.recoverChatRun"
     ...(yield* appendRecoveredMessagesInTransaction(sql, run, pendingMessages, timestamp))
   ]
   const drafts: Array<{ readonly event: ChatProjectionEvent; readonly runId: string }> = []
-  if (pendingMessages.length > 0) {
-    drafts.push({
-      event: { type: "transcript_changed" },
-      runId: run.run_id
-    })
-  }
+  if (pendingMessages.length > 0)
+    drafts.push({ event: { type: "transcript_changed" }, runId: run.run_id })
   const { openText } = yield* loadRunStreamedMessages(sql, run.session_id, run.run_id)
-  for (const messageId of openText) {
+  for (const messageId of openText)
     drafts.push({ event: textEnd(messageId, run.session_id, undefined), runId: run.run_id })
-  }
   drafts.push({
     event: terminalEvent(outcome, run, nextProjection.length, settleCause),
     runId: run.run_id
@@ -417,46 +332,28 @@ const recoverChatRunInTransaction = Effect.fn("SqlitePersistence.recoverChatRun"
     timestamp,
     settledToolStatus[outcome._tag]
   )
-  switch (outcome._tag) {
-    case RECOVERED_SETTLEMENT.finish:
-      yield* sql`
-        UPDATE chat_runs
-        SET status = 'completed', stop_reason = 'end_turn',
-            error_code = NULL, error_message = NULL,
-            updated_at = ${timestamp}, ended_at = ${timestamp},
-            last_seq = ${committed.headSequence},
-            metadata_json = json_set(metadata_json, '$.recovered_terminal',
-              json_object('at', ${timestamp}, 'cause', ${cause.stopReason}))
-        WHERE run_id = ${run.run_id}
-      `
-      yield* sql`
-        UPDATE chat_idempotency_keys
-        SET status = CASE WHEN status = 'running' THEN 'completed' ELSE 'interrupted' END,
-            updated_at = ${timestamp}
-        WHERE run_id = ${run.run_id}
-          AND status IN ${unfinishedRequestStatusList}
-      `
-      break
-    case RECOVERED_SETTLEMENT.cancel:
-    case RECOVERED_SETTLEMENT.fail:
-      yield* sql`
-        UPDATE chat_runs
-        SET status = ${outcome._tag === RECOVERED_SETTLEMENT.cancel ? "cancelled" : "interrupted"},
-            stop_reason = ${outcome._tag === RECOVERED_SETTLEMENT.cancel ? "cancelled" : settleCause.stopReason},
-            error_code = ${outcome._tag === RECOVERED_SETTLEMENT.cancel ? null : settleCause.errorCode},
-            error_message = ${outcome._tag === RECOVERED_SETTLEMENT.cancel ? null : settleCause.interruption},
-            updated_at = ${timestamp},
-            ended_at = ${timestamp},
-            last_seq = ${committed.headSequence}
-        WHERE run_id = ${run.run_id}
-      `
-      yield* sql`
-        UPDATE chat_idempotency_keys
-        SET status = ${outcome._tag === RECOVERED_SETTLEMENT.cancel ? "cancelled" : "interrupted"}, updated_at = ${timestamp}
-        WHERE run_id = ${run.run_id}
-          AND status IN ${unfinishedRequestStatusList}
-      `
-      break
+  if (outcome._tag === RECOVERED_SETTLEMENT.finish) {
+    yield* sql`UPDATE chat_runs
+      SET status = 'completed', stop_reason = 'end_turn', error_code = NULL, error_message = NULL,
+          updated_at = ${timestamp}, ended_at = ${timestamp}, last_seq = ${committed.headSequence},
+          metadata_json = json_set(metadata_json, '$.recovered_terminal',
+            json_object('at', ${timestamp}, 'cause', ${cause.stopReason}))
+      WHERE run_id = ${run.run_id}`
+    yield* sql`UPDATE chat_idempotency_keys
+      SET status = CASE WHEN status = 'running' THEN 'completed' ELSE 'interrupted' END, updated_at = ${timestamp}
+      WHERE run_id = ${run.run_id} AND status IN ${unfinishedRequestStatusList}`
+  } else {
+    const isCancel = outcome._tag === RECOVERED_SETTLEMENT.cancel
+    yield* sql`UPDATE chat_runs
+      SET status = ${isCancel ? "cancelled" : "interrupted"},
+          stop_reason = ${isCancel ? "cancelled" : settleCause.stopReason},
+          error_code = ${isCancel ? null : settleCause.errorCode},
+          error_message = ${isCancel ? null : settleCause.interruption},
+          updated_at = ${timestamp}, ended_at = ${timestamp}, last_seq = ${committed.headSequence}
+      WHERE run_id = ${run.run_id}`
+    yield* sql`UPDATE chat_idempotency_keys
+      SET status = ${isCancel ? "cancelled" : "interrupted"}, updated_at = ${timestamp}
+      WHERE run_id = ${run.run_id} AND status IN ${unfinishedRequestStatusList}`
   }
   yield* chatEvents.setCheckpointInTransaction(run.session_id, committed.headSequence)
   yield* settleRun(
@@ -468,11 +365,7 @@ const recoverChatRunInTransaction = Effect.fn("SqlitePersistence.recoverChatRun"
       terminal: runTerminal(outcome, settleCause)
     }
   )
-  yield* sql`
-    UPDATE sessions
-    SET last_activity = ${timestamp}
-    WHERE session_id = ${run.session_id}
-  `
+  yield* sql`UPDATE sessions SET last_activity = ${timestamp} WHERE session_id = ${run.session_id}`
   yield* appendRunSettledInTransaction(sql, sessionEvents, run.run_id)
   yield* sessionEvents.appendInTransaction("session_activity", run.session_id)
   return { settled: true }
@@ -512,26 +405,15 @@ const quarantineChatRunInTransaction = Effect.fn("SqlitePersistence.quarantineCh
             }
           ]
         })
-  yield* sql`
-    UPDATE chat_runs
-    SET status = 'interrupted',
-        stop_reason = 'recovery_failed',
-        error_code = 'run_interrupted',
-        error_message = ${unrecoverable},
-        updated_at = ${timestamp},
-        ended_at = ${timestamp},
+  yield* sql`UPDATE chat_runs
+    SET status = 'interrupted', stop_reason = 'recovery_failed', error_code = 'run_interrupted',
+        error_message = ${unrecoverable}, updated_at = ${timestamp}, ended_at = ${timestamp},
         last_seq = COALESCE(${committed?.headSequence ?? null}, last_seq)
-    WHERE run_id = ${run.run_id}
-  `
-  yield* sql`
-    UPDATE chat_idempotency_keys
-    SET status = 'interrupted', updated_at = ${timestamp}
-    WHERE run_id = ${run.run_id}
-      AND status IN ${unfinishedRequestStatusList}
-  `
-  if (committed !== undefined) {
+    WHERE run_id = ${run.run_id}`
+  yield* sql`UPDATE chat_idempotency_keys SET status = 'interrupted', updated_at = ${timestamp}
+    WHERE run_id = ${run.run_id} AND status IN ${unfinishedRequestStatusList}`
+  if (committed !== undefined)
     yield* chatEvents.setCheckpointInTransaction(run.session_id, committed.headSequence)
-  }
   const reply = yield* durableFinalReply(sql, run.run_id)
   yield* settleRun(
     { sql, sessionEvents, chatEvents },
@@ -548,11 +430,7 @@ const quarantineChatRunInTransaction = Effect.fn("SqlitePersistence.quarantineCh
       }
     }
   )
-  yield* sql`
-    UPDATE sessions
-    SET last_activity = ${timestamp}
-    WHERE session_id = ${run.session_id}
-  `
+  yield* sql`UPDATE sessions SET last_activity = ${timestamp} WHERE session_id = ${run.session_id}`
   yield* appendRunSettledInTransaction(sql, sessionEvents, run.run_id)
   yield* sessionEvents.appendInTransaction("session_activity", run.session_id)
 })
@@ -581,68 +459,66 @@ const recoverEachChatRun = Effect.fn("SqlitePersistence.recoverEachChatRun")(fun
     const where =
       after === undefined
         ? sql`1`
-        : sql`
-      (run.session_id, run.started_at, run.run_id) > (${after.session_id}, ${after.started_at}, ${after.run_id})`
+        : sql`(run.session_id, run.started_at, run.run_id) > (${after.session_id}, ${after.started_at}, ${after.run_id})`
     const runs = yield* writer.transact(select(where)).pipe(Effect.mapError(recoveryError))
     if (runs.length === 0) break
     for (const candidate of runs) {
-      const recover = writer.transact(
-        Effect.gen(function* () {
-          const [run] = yield* select(sql`run.run_id = ${candidate.run_id}`)
-          if (run === undefined) return { settled: false }
-          const timestamp = DateTime.formatIso(yield* DateTime.now)
-          return yield* recoverChatRunInTransaction(
-            sql,
-            chatEvents,
-            sessionEvents,
-            run,
-            timestamp,
-            cause
-          )
-        })
-      )
-      const recovered = yield* recover.pipe(
-        Effect.catch((failure) =>
-          Effect.logError("Chat run recovery failed; quarantining the run").pipe(
-            Effect.annotateLogs({
-              runId: candidate.run_id,
-              sessionId: candidate.session_id,
-              failure
-            }),
-            Effect.andThen(
-              writer.transact(
-                Effect.gen(function* () {
-                  const [run] = yield* select(sql`run.run_id = ${candidate.run_id}`)
-                  if (run === undefined) return { settled: false }
-                  const timestamp = DateTime.formatIso(yield* DateTime.now)
-                  yield* quarantineChatRunInTransaction(
-                    sql,
-                    chatEvents,
-                    sessionEvents,
-                    run,
-                    timestamp,
-                    cause
-                  )
-                  return { settled: true }
-                })
-              )
-            ),
-            Effect.catch((quarantineFailure) =>
-              Effect.logError("Chat run quarantine failed; the run stays open").pipe(
-                Effect.annotateLogs({
-                  runId: candidate.run_id,
-                  sessionId: candidate.session_id,
-                  failure: quarantineFailure
-                }),
-                Effect.as({ settled: false })
+      const recovered = yield* writer
+        .transact(
+          Effect.gen(function* () {
+            const [run] = yield* select(sql`run.run_id = ${candidate.run_id}`)
+            if (run === undefined) return { settled: false }
+            return yield* recoverChatRunInTransaction(
+              sql,
+              chatEvents,
+              sessionEvents,
+              run,
+              DateTime.formatIso(yield* DateTime.now),
+              cause
+            )
+          })
+        )
+        .pipe(
+          Effect.catch((failure) =>
+            Effect.logError("Chat run recovery failed; quarantining the run").pipe(
+              Effect.annotateLogs({
+                runId: candidate.run_id,
+                sessionId: candidate.session_id,
+                failure
+              }),
+              Effect.andThen(
+                writer.transact(
+                  Effect.gen(function* () {
+                    const [run] = yield* select(sql`run.run_id = ${candidate.run_id}`)
+                    if (run === undefined) return { settled: false }
+                    yield* quarantineChatRunInTransaction(
+                      sql,
+                      chatEvents,
+                      sessionEvents,
+                      run,
+                      DateTime.formatIso(yield* DateTime.now),
+                      cause
+                    )
+                    return { settled: true }
+                  })
+                )
+              ),
+              Effect.catch((quarantineFailure) =>
+                Effect.logError("Chat run quarantine failed; the run stays open").pipe(
+                  Effect.annotateLogs({
+                    runId: candidate.run_id,
+                    sessionId: candidate.session_id,
+                    failure: quarantineFailure
+                  }),
+                  Effect.as({ settled: false })
+                )
               )
             )
           )
         )
-      )
       if (recovered.settled) settled.push(candidate.run_id)
     }
-    after = runs[runs.length - 1]
+    after = runs.at(-1)
   }
   return settled
 })
@@ -668,8 +544,7 @@ export const interruptActiveChatRunsAfterRestart = Effect.fn(
           FROM pending_approvals AS approval
           JOIN chat_runs AS run ON run.run_id = approval.run_id
           WHERE approval.delivery_mode = 'pause' AND approval.kind = 'tool_outcome'
-            AND approval.status = 'pending'
-            AND run.status IN ${terminalRunStatusList}`
+            AND approval.status = 'pending' AND run.status IN ${terminalRunStatusList}`
         for (const source of stale) {
           const lineage = yield* sql.unsafe<{
             readonly session_id: string
@@ -678,19 +553,14 @@ export const interruptActiveChatRunsAfterRestart = Effect.fn(
           }>(decisionLineageSql("?"), [source.session_id])
           const valid =
             lineage.length > 0 &&
-            lineage.every((row) => row.edge_valid === 1) &&
-            lineage.some((row) => row.session_type !== SESSION_TYPE.agent)
-          const side = valid
-            ? lineage.find((row) => row.session_type === SESSION_TYPE.chat)
-            : undefined
+            lineage.every((r) => r.edge_valid === 1) &&
+            lineage.some((r) => r.session_type !== SESSION_TYPE.agent)
+          const side = valid ? lineage.find((r) => r.session_type === SESSION_TYPE.chat) : undefined
           if (side !== undefined) {
             const retained = yield* sql`SELECT 1 FROM session_fork_requests AS fork
-              JOIN sessions AS parent ON parent.session_id = fork.source_session_id
-                AND parent.session_type = 'chat'
+              JOIN sessions AS parent ON parent.session_id = fork.source_session_id AND parent.session_type = 'chat'
               WHERE fork.child_session_id = ${side.session_id} AND fork.state = 'ready'
-                AND json_valid(fork.request_json)
-                AND ${sql.literal(disposableForkSql("fork"))}
-              LIMIT 1`
+                AND json_valid(fork.request_json) AND ${sql.literal(disposableForkSql("fork"))} LIMIT 1`
             if (retained.length > 0) continue
           }
           yield* sql`DELETE FROM pending_approvals
@@ -702,22 +572,18 @@ export const interruptActiveChatRunsAfterRestart = Effect.fn(
     .pipe(Effect.mapError(recoveryError))
   yield* recoverEachChatRun(
     deps,
-    (where) =>
-      sql<RecoveryCandidate>`
-        SELECT run.run_id, run.session_id, run.started_at,
-               json_extract(run.metadata_json, '$.turn_id') AS turn_id,
-               CASE WHEN ${runCancellationRequested(sql, sql`run.metadata_json`)} OR EXISTS (
-                 SELECT 1 FROM space_tasks AS task
-                 WHERE task.item_id = json_extract(run.metadata_json, '$.run_context.task.item_id')
-                   AND task.status = 'cancelled'
-               ) THEN 1 ELSE 0 END AS cancellation_requested,
-               run.assistant_message_id
-        FROM chat_runs AS run
-        WHERE run.status IN ${activeRunStatusList}
-          AND ${where}
-        ORDER BY run.session_id, run.started_at, run.run_id
-        LIMIT ${RECOVERY_PAGE_SIZE}
-      `,
+    (where) => sql<RecoveryCandidate>`
+      SELECT run.run_id, run.session_id, run.started_at,
+             json_extract(run.metadata_json, '$.turn_id') AS turn_id,
+             CASE WHEN ${runCancellationRequested(sql, sql`run.metadata_json`)} OR EXISTS (
+               SELECT 1 FROM space_tasks AS task
+               WHERE task.item_id = json_extract(run.metadata_json, '$.run_context.task.item_id')
+                 AND task.status = 'cancelled'
+             ) THEN 1 ELSE 0 END AS cancellation_requested,
+             run.assistant_message_id
+      FROM chat_runs AS run
+      WHERE run.status IN ${activeRunStatusList} AND ${where}
+      ORDER BY run.session_id, run.started_at, run.run_id LIMIT ${RECOVERY_PAGE_SIZE}`,
     serverRestart
   )
   yield* deps.writer
@@ -752,25 +618,19 @@ export const interruptStrandedChatRuns = Effect.fn("SqlitePersistence.interruptS
     const sql = deps.writer.sql
     const settled = yield* recoverEachChatRun(
       deps,
-      (where) =>
-        sql<RecoveryCandidate>`
+      (where) => sql<RecoveryCandidate>`
         SELECT run.run_id, run.session_id, run.started_at,
                json_extract(run.metadata_json, '$.turn_id') AS turn_id,
                ${runCancellationRequested(sql, sql`run.metadata_json`)} AS cancellation_requested,
                run.assistant_message_id
         FROM chat_runs AS run
-        -- The first line repeats idx_chat_runs_active's own condition, so SQLite
-        -- reads that short list of unfinished runs instead of every run.
         WHERE run.status IN ${activeRunStatusList} AND (
-            -- Turns the lost process was running; their background work is the script's.
             run.status IN ${modelTurnRunStatusList}
             OR (run.status = 'pending' AND ${executionBudgetExpired(sql, sql`run.metadata_json`)})
           )
           AND ${where}
           AND ${ownedRunIds.length === 0 ? sql`1` : sql`run.run_id NOT IN ${sql.in(ownedRunIds)}`}
-        ORDER BY run.session_id, run.started_at, run.run_id
-        LIMIT ${RECOVERY_PAGE_SIZE}
-      `,
+        ORDER BY run.session_id, run.started_at, run.run_id LIMIT ${RECOVERY_PAGE_SIZE}`,
       lostOwner
     )
     yield* deps.writer

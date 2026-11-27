@@ -1,75 +1,75 @@
-import { makeToolApprovalPolicy } from "../../tools/approval-policy.js"
-import { ApprovalPolicyStore } from "../../persistence/permissions/approval-policy.js"
-import { PermissionRules } from "../../persistence/permissions/rules.js"
-import { VaultKeys } from "../../credentials/vault-keys.js"
-import { DataRoot } from "../../runtime/data-root.js"
-import type { ModelRoute } from "../../models/provider.js"
-import { chatOutputOptions } from "../../models/structured-output.js"
 import { StopReason } from "@arden-hq/loop"
+import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
 import { Effect } from "effect"
 import { join } from "node:path"
 
 import { systemHandlerForAutomation } from "../../automations/system.js"
-import { loadLocalInstructions } from "../../context/local-instructions.js"
-import { LOCAL_TARGET_KIND } from "../../execution/local-target.js"
-import {
-  CONTEXT_COMPACTION_FAILURE,
-  ContextCompaction,
-  type ContextCompactionError
-} from "../../context/service.js"
-import { ModelCatalog } from "../../models/catalog.js"
-import { renderLocalTimeContext } from "../../context/system-context.js"
-import { composeTurnContext, type TurnContextServices } from "../../context/turn-context.js"
-import { readSpecialChat } from "../../context/special-chat.js"
-import {
-  omittedSkills,
-  SESSION_ORIGIN_SOURCE,
-  type SessionOrigin
-} from "../../context/session-origin.js"
-import { renderTodoReminder } from "../../context/todo-reminder.js"
-import { renderThreadContext } from "../../context/thread.js"
+import { CliTools } from "../../cli-tools/service.js"
 import {
   chatSystemPrompt,
   globalInstructionManifest,
   loadForRun
 } from "../../context/global-instructions.js"
-import { RULES_PAGE_PATH } from "../../wiki/code-owned-pages.js"
-import { RUN_EXECUTION_MODE, runPolicyOf } from "../../execution/policy.js"
+import { loadLocalInstructions } from "../../context/local-instructions.js"
+import {
+  CONTEXT_COMPACTION_FAILURE,
+  ContextCompaction,
+  type ContextCompactionError
+} from "../../context/service.js"
+import {
+  omittedSkills,
+  SESSION_ORIGIN_SOURCE,
+  type SessionOrigin
+} from "../../context/session-origin.js"
+import { readSpecialChat } from "../../context/special-chat.js"
+import { renderLocalTimeContext } from "../../context/system-context.js"
+import { renderThreadContext } from "../../context/thread.js"
+import { renderTodoReminder } from "../../context/todo-reminder.js"
+import { composeTurnContext, type TurnContextServices } from "../../context/turn-context.js"
+import { VaultKeys } from "../../credentials/vault-keys.js"
 import { authorityScopes } from "../../execution/authority.js"
-import { boundAuthority } from "../run-authority.js"
+import { LOCAL_TARGET_KIND } from "../../execution/local-target.js"
+import { RUN_EXECUTION_MODE, runPolicyOf } from "../../execution/policy.js"
 import { Memory } from "../../memory/service.js"
-import { SPACE_CHAT_PRELOAD, SPECIAL_CHAT_PRELOAD } from "../../tools/tool-catalog.js"
+import { ModelCatalog } from "../../models/catalog.js"
+import type { ModelRoute } from "../../models/provider.js"
+import { chatOutputOptions } from "../../models/structured-output.js"
+import { AnswerBlockStore } from "../../persistence/answer-blocks/store.js"
 import { AutomationCatalog } from "../../persistence/automations/catalog.js"
-import { AutomationQueue } from "../../persistence/automations/queue.js"
-import { eventTextTools } from "../../persistence/automations/event-text.js"
 import { RUN_EVENTS_SOURCE } from "../../persistence/automations/event-batch.js"
-import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
+import { eventTextTools } from "../../persistence/automations/event-text.js"
+import type { AutomationId } from "../../persistence/automations/model.js"
+import { AutomationQueue } from "../../persistence/automations/queue.js"
 import { ChatWriteStore } from "../../persistence/chat/store.js"
-import { SpaceStore } from "../../persistence/spaces/store.js"
+import { FocusChoiceStore } from "../../persistence/focus-choices/store.js"
+import { ApprovalPolicyStore } from "../../persistence/permissions/approval-policy.js"
+import { PermissionRules } from "../../persistence/permissions/rules.js"
 import { RunQueries } from "../../persistence/runs/queries.js"
 import { SessionQueries } from "../../persistence/sessions/queries.js"
-import { TranscriptQueries } from "../../persistence/transcript/queries.js"
 import { IntelligenceSettingsStore } from "../../persistence/settings/store.js"
+import { SpaceStore } from "../../persistence/spaces/store.js"
 import { TodoStore } from "../../persistence/todos/store.js"
-import { FocusChoiceStore } from "../../persistence/focus-choices/store.js"
-import { AnswerBlockStore } from "../../persistence/answer-blocks/store.js"
+import { TranscriptQueries } from "../../persistence/transcript/queries.js"
 import { WorkStore } from "../../persistence/work/store.js"
+import { DataRoot } from "../../runtime/data-root.js"
 import { readAgentSessionMetadata } from "../../sessions/agent-mode.js"
-import { CliTools } from "../../cli-tools/service.js"
 import { SkillCatalog } from "../../skills/service.js"
 import {
   policyPathOptions,
   resolveLocalPath,
   sessionPathPolicy
 } from "../../storage/local-paths.js"
+import { makeToolApprovalPolicy } from "../../tools/approval-policy.js"
 import { ServerToolRegistry } from "../../tools/registry.js"
+import { SPACE_CHAT_PRELOAD, SPECIAL_CHAT_PRELOAD } from "../../tools/tool-catalog.js"
+import { RULES_PAGE_PATH } from "../../wiki/code-owned-pages.js"
 import { Wiki } from "../../wiki/service.js"
 import { makeLoopChatRunner } from "../loop-runner.js"
 import { LOOP_COMPACTION_RESULT, type LoopChatCompactionResult } from "../loop-runner-options.js"
-import type { ChatRunner } from "../runner-contract.js"
 import type { StoredMessageDecodeError } from "../message-errors.js"
+import { boundAuthority } from "../run-authority.js"
 import { toChatRunnerMessages } from "../run-driver-support.js"
-import type { AutomationId } from "../../persistence/automations/model.js"
+import type { ChatRunner } from "../runner-contract.js"
 
 const stoppedEarly = (reason: StopReason, maxRunSteps: number): string => {
   switch (reason) {
@@ -101,6 +101,7 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
   const dataRoot = yield* DataRoot
   const chat = yield* ChatWriteStore
   const transcript = yield* TranscriptQueries
+  const rules = yield* PermissionRules
   const services: TurnContextServices = {
     sessions: yield* SessionQueries,
     runs: yield* RunQueries,
@@ -116,11 +117,8 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
     focusChoices: yield* FocusChoiceStore,
     answerBlocks: yield* AnswerBlockStore,
     chat,
-    permissions: makeToolApprovalPolicy({
-      policy: yield* ApprovalPolicyStore,
-      rules: yield* PermissionRules
-    }),
-    rules: yield* PermissionRules,
+    permissions: makeToolApprovalPolicy({ policy: yield* ApprovalPolicyStore, rules }),
+    rules,
     dataDir: dataRoot.dir
   }
   const rulesFile = join(dataRoot.wiki.workingRoot, RULES_PAGE_PATH)
@@ -130,56 +128,50 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
   const automations = yield* AutomationCatalog
   const automationQueue = yield* AutomationQueue
   const settingsStore = yield* IntelligenceSettingsStore
-  const readAssistantName = (): Promise<string> =>
-    Effect.runPromise(
-      settingsStore.settings().pipe(Effect.map((current): string => current.assistantName))
-    )
-  const sessionOrigin = (sessionId: string, runAutomationId: AutomationId | null) =>
-    services.sessions.loadHeaderSnapshot(sessionId).pipe(
-      Effect.flatMap((snapshot) => {
-        if (snapshot === null) {
-          return Effect.succeed<SessionOrigin>({
-            source: SESSION_ORIGIN_SOURCE.personal,
-            header: null,
-            starting: undefined,
-            special: undefined
-          })
-        }
-        const header = snapshot.header
-        if (header.sessionType === SESSION_TYPE.agent) {
-          const agent = readAgentSessionMetadata(snapshot.metadata)
-          if (agent === null) {
-            return Effect.fail(new Error("Agent Session metadata is invalid"))
-          }
-          return Effect.succeed<SessionOrigin>({
-            source: SESSION_ORIGIN_SOURCE.agent,
-            mode: agent.mode,
-            header
-          })
-        }
-        const automationId = runAutomationId ?? header.originAutomationId
-        return automationId === null
-          ? Effect.succeed<SessionOrigin>({
-              source: SESSION_ORIGIN_SOURCE.personal,
-              header,
-              starting: renderThreadContext(snapshot.metadata["thread"]),
-              special: readSpecialChat(snapshot.metadata)
-            })
-          : automations.originPolicy(automationId).pipe(
-              Effect.map((policy): SessionOrigin => ({
-                source: SESSION_ORIGIN_SOURCE.scheduledTask,
-                automationId,
-                policy,
-                header,
-                fork:
-                  snapshot.metadata["fork_origin"] !== undefined ||
-                  snapshot.metadata["fork_of"] !== undefined,
-                ownRun: runAutomationId !== null
-              }))
-            )
-      })
-    )
   const vaultKeys = yield* VaultKeys
+
+  const runEffect = <A, E>(effect: Effect.Effect<A, E>, signal?: AbortSignal): Promise<A> =>
+    signal === undefined ? Effect.runPromise(effect) : Effect.runPromise(effect, { signal })
+
+  const sessionOrigin = Effect.fn("Chat.sessionOrigin")(function* (
+    sessionId: string,
+    runAutomationId: AutomationId | null
+  ): Effect.fn.Return<SessionOrigin, unknown> {
+    const snapshot = yield* services.sessions.loadHeaderSnapshot(sessionId)
+    if (snapshot === null) {
+      return {
+        source: SESSION_ORIGIN_SOURCE.personal,
+        header: null,
+        starting: undefined,
+        special: undefined
+      }
+    }
+    const { header, metadata } = snapshot
+    if (header.sessionType === SESSION_TYPE.agent) {
+      const agent = readAgentSessionMetadata(metadata)
+      if (agent === null) return yield* Effect.fail(new Error("Agent Session metadata is invalid"))
+      return { source: SESSION_ORIGIN_SOURCE.agent, mode: agent.mode, header }
+    }
+    const automationId = runAutomationId ?? header.originAutomationId
+    if (automationId === null) {
+      return {
+        source: SESSION_ORIGIN_SOURCE.personal,
+        header,
+        starting: renderThreadContext(metadata["thread"]),
+        special: readSpecialChat(metadata)
+      }
+    }
+    const policy = yield* automations.originPolicy(automationId)
+    return {
+      source: SESSION_ORIGIN_SOURCE.scheduledTask,
+      automationId,
+      policy,
+      header,
+      fork: metadata["fork_origin"] !== undefined || metadata["fork_of"] !== undefined,
+      ownRun: runAutomationId !== null
+    }
+  })
+
   return (route: ModelRoute): ChatRunner =>
     endsKeySessions(
       vaultKeys.end,
@@ -192,13 +184,16 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
           input.outputSchema === null
             ? undefined
             : chatOutputOptions(input.outputSchema, route.structuredOutputDialect),
-        systemPrompt: async () => {
-          const [assistantName, current] = await Promise.all([
-            readAssistantName(),
-            Effect.runPromise(loadForRun(services.wiki))
-          ])
-          return chatSystemPrompt(assistantName, rulesFile, current)
-        },
+        systemPrompt: () =>
+          runEffect(
+            Effect.all([settingsStore.settings(), loadForRun(services.wiki)], {
+              concurrency: "unbounded"
+            }).pipe(
+              Effect.map(([settings, current]) =>
+                chatSystemPrompt(settings.assistantName, rulesFile, current)
+              )
+            )
+          ),
         ...(workFolder === undefined ? {} : { localInstructionDirectories: [workFolder] }),
         localInstructions: async ({ sessionId, runId, signal, target, targetKind }) => {
           const policy = await sessionPathPolicy(services, { sessionId, runId, signal })
@@ -216,17 +211,18 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
               })
         },
         recordLocalInstructions: ({ runId, sources }) =>
-          Effect.runPromise(
-            Effect.gen(function* () {
-              const load = yield* loadForRun(services.wiki)
-              yield* chat.recordLocalInstructions({
-                runId,
-                sources: [...globalInstructionManifest(rulesFile, load), ...sources]
-              })
-            })
+          runEffect(
+            loadForRun(services.wiki).pipe(
+              Effect.flatMap((load) =>
+                chat.recordLocalInstructions({
+                  runId,
+                  sources: [...globalInstructionManifest(rulesFile, load), ...sources]
+                })
+              )
+            )
           ),
         toolset: (run) =>
-          Effect.runPromise(
+          runEffect(
             Effect.gen(function* () {
               const policy = yield* services.runs.get(run.runId).pipe(Effect.flatMap(runPolicyOf))
               const origin = yield* sessionOrigin(run.sessionId, run.automationId)
@@ -248,19 +244,20 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
             })
           ),
         preloadTools: ({ sessionId, runId, automationId }) =>
-          Effect.runPromise(
+          runEffect(
             Effect.gen(function* () {
               const origin = yield* sessionOrigin(sessionId, automationId)
-              if (origin.source === SESSION_ORIGIN_SOURCE.scheduledTask && origin.fork) {
-                const [primary] = authorityScopes(
+              if (
+                origin.source === SESSION_ORIGIN_SOURCE.agent ||
+                (origin.source === SESSION_ORIGIN_SOURCE.scheduledTask && origin.fork)
+              ) {
+                const scopes = authorityScopes(
                   yield* boundAuthority(services.runs, { runId, sessionId })
                 )
-                return registry.ownedTools([primary])
-              }
-              if (origin.source === SESSION_ORIGIN_SOURCE.agent)
                 return registry.ownedTools(
-                  authorityScopes(yield* boundAuthority(services.runs, { runId, sessionId }))
+                  origin.source === SESSION_ORIGIN_SOURCE.agent ? scopes : [scopes[0]]
                 )
+              }
               if (origin.source === SESSION_ORIGIN_SOURCE.personal && origin.special !== undefined)
                 return registry.preloadTools(SPECIAL_CHAT_PRELOAD[origin.special.kind])
               const base =
@@ -284,7 +281,7 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
         },
         localTime: renderLocalTimeContext,
         todoReminder: ({ sessionId, signal }) =>
-          Effect.runPromise(
+          runEffect(
             services.todos.get(sessionId).pipe(
               Effect.map(renderTodoReminder),
               Effect.catchCause((cause) =>
@@ -293,12 +290,12 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
                 )
               )
             ),
-            { signal }
+            signal
           ),
         ownerWords: ({ sessionId, messageIds, signal }) =>
-          Effect.runPromise(transcript.ownerWordsIn(sessionId, messageIds), { signal }),
+          runEffect(transcript.ownerWordsIn(sessionId, messageIds), signal),
         systemContext: (input) =>
-          Effect.runPromise(
+          runEffect(
             sessionOrigin(input.sessionId, input.automationId).pipe(
               Effect.flatMap((origin) => composeTurnContext(services, origin, input))
             )
@@ -312,7 +309,7 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
             })
           ),
         compact: (input) =>
-          Effect.runPromise(
+          runEffect(
             compaction
               .automatic({
                 sessionId: input.sessionId,
@@ -341,9 +338,8 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
                     if (
                       cause.reason === CONTEXT_COMPACTION_FAILURE.conflict ||
                       cause.reason === CONTEXT_COMPACTION_FAILURE.notFound
-                    ) {
+                    )
                       return Effect.succeed({ kind: LOOP_COMPACTION_RESULT.unchanged })
-                    }
                     if (cause.reason === CONTEXT_COMPACTION_FAILURE.unavailable) {
                       return Effect.logDebug(
                         "Automatic context compaction unavailable",

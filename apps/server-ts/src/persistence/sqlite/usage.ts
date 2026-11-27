@@ -72,6 +72,38 @@ const originKey = (origin: Origin): string | null =>
     ? null
     : JSON.stringify([origin.kind, origin.entity, origin.occurrence])
 
+const unrecordedSource = (run: RunRow | undefined): UsageSource | null => {
+  if (run === undefined) return null
+  if (run.kind === RUN_ORIGIN.task && run.entity !== null)
+    return {
+      task_id: null,
+      item_id: run.entity,
+      space_id: run.task_space_id,
+      name: run.task_name?.trim() || "Task work",
+      purpose: "task_execution",
+      handler: null,
+      outcome: null,
+      available_task: run.available_task,
+      available_space: run.available_space,
+      available_job: null
+    }
+  const automationId = run.automation_id ?? (run.kind === RUN_ORIGIN.automation ? run.entity : null)
+  return automationId === null
+    ? null
+    : {
+        task_id: automationId,
+        name: run.automation_name?.trim() || "Background work",
+        item_id: null,
+        space_id: null,
+        available_task: null,
+        available_job: run.available_job,
+        available_space: null,
+        purpose: null,
+        handler: null,
+        outcome: null
+      }
+}
+
 export const backgroundUsage = Effect.fn("Usage.background")(function* (
   sql: SqlClient.SqlClient,
   since: string,
@@ -129,9 +161,6 @@ export const backgroundUsage = Effect.fn("Usage.background")(function* (
       AND space.archived_at IS NULL
     LEFT JOIN chat_runs final ON final.run_id = a.chat_run_id
     LEFT JOIN sessions session ON session.session_id = a.chat_session_id
-    -- Three ways an attempt belongs to the window, each found through its own
-    -- index and then joined by id. Written as one OR across three columns,
-    -- SQLite read every attempt.
     WHERE a.id IN (
         SELECT id FROM automation_runs WHERE started_at >= ${since} AND started_at < ${until}
         UNION
@@ -154,36 +183,30 @@ export const backgroundUsage = Effect.fn("Usage.background")(function* (
     if (attempt.task_id !== null && key !== null) byOrigin.set(key, attempt)
     if (attempt.chat_run_id !== null) direct.set(attempt.chat_run_id, attempt)
   }
-  interface Owner {
-    readonly source: UsageSource
-    readonly attemptId: number | null
-  }
+  type Owner = { readonly source: UsageSource; readonly attemptId: number | null }
   const owners = new Map<string, Owner | null>()
   const ownerOf = (runId: string, path = new Set<string>()): Owner | null => {
     if (owners.has(runId)) return owners.get(runId) ?? null
     if (path.has(runId)) return null
     path.add(runId)
     const run = byRun.get(runId)
-    const parent =
-      run?.parent_run_id === null || run?.parent_run_id === undefined
-        ? null
-        : ownerOf(run.parent_run_id, path)
+    const parent = run?.parent_run_id ? ownerOf(run.parent_run_id, path) : null
     const key = run === undefined ? null : originKey(run)
     const attempt = (key === null ? undefined : byOrigin.get(key)) ?? direct.get(runId)
     const source = unrecordedSource(run)
-    const historical = source === null ? null : { source, attemptId: null }
-    const recorded = attempt === undefined ? null : { source: attempt, attemptId: attempt.id }
-    const owner = parent ?? recorded ?? historical
+    const owner =
+      parent ??
+      (attempt ? { source: attempt, attemptId: attempt.id } : null) ??
+      (source ? { source, attemptId: null } : null)
     owners.set(runId, owner)
     return owner
   }
   const inWindow = (at: string) => at >= since && at < until
   type MutableOutcome = { -readonly [K in keyof UsageAutomationOutcome]: UsageAutomationOutcome[K] }
-  interface Group {
-    readonly attempt: UsageSource
-    readonly outcomes: Map<string, MutableOutcome>
-  }
-  const groups = new Map<string, Group>()
+  const groups = new Map<
+    string,
+    { readonly attempt: UsageSource; readonly outcomes: Map<string, MutableOutcome> }
+  >()
   const outcomeFor = (attempt: UsageSource): MutableOutcome => {
     const groupKey = JSON.stringify([
       attempt.task_id,
@@ -221,8 +244,7 @@ export const backgroundUsage = Effect.fn("Usage.background")(function* (
   }
   for (const run of runs) {
     if (!inWindow(run.started_at)) continue
-    const owner = ownerOf(run.run_id)
-    const source = owner?.source ?? null
+    const source = ownerOf(run.run_id)?.source ?? null
     if (source === null) continue
     const outcome = outcomeFor(source)
     if (!run.accounted) {
@@ -246,6 +268,8 @@ export const backgroundUsage = Effect.fn("Usage.background")(function* (
           kind: "automation",
           target: { kind: AUTOMATION_DESTINATION.automation, task_id: attempt.available_job }
         }
+      const sum = (pick: (o: MutableOutcome) => number) =>
+        values.reduce((acc, o) => acc + pick(o), 0)
       return {
         task_id: attempt.task_id,
         item_id: attempt.item_id,
@@ -254,68 +278,26 @@ export const backgroundUsage = Effect.fn("Usage.background")(function* (
         purpose: attempt.purpose,
         handler: attempt.handler,
         destination,
-        checks: values.reduce((sum, outcome) => sum + outcome.checks, 0),
-        runs: values.reduce((sum, outcome) => sum + outcome.runs, 0),
-        unaccounted_runs: values.reduce((sum, outcome) => sum + outcome.unaccounted_runs, 0),
-        total: values.reduce((sum, outcome) => sum + outcome.total, 0),
-        cache_read: values.reduce((sum, outcome) => sum + outcome.cache_read, 0),
+        checks: sum((o) => o.checks),
+        runs: sum((o) => o.runs),
+        unaccounted_runs: sum((o) => o.unaccounted_runs),
+        total: sum((o) => o.total),
+        cache_read: sum((o) => o.cache_read),
         outcomes: values.sort((a, b) => b.total - a.total || b.checks - a.checks)
       }
     })
     .sort((a, b) => b.total - a.total || b.checks - a.checks || a.name.localeCompare(b.name))
 })
 
-const unrecordedSource = (run: RunRow | undefined) => {
-  if (run === undefined) return null
-  if (run.kind === RUN_ORIGIN.task && run.entity !== null)
-    return {
-      task_id: null,
-      item_id: run.entity,
-      space_id: run.task_space_id,
-      name: run.task_name?.trim() || "Task work",
-      purpose: "task_execution" as const,
-      handler: null,
-      outcome: null,
-      available_task: run.available_task,
-      available_space: run.available_space,
-      available_job: null
-    }
-  const automationId = run.automation_id ?? (run.kind === RUN_ORIGIN.automation ? run.entity : null)
-  return automationId === null
-    ? null
-    : {
-        task_id: automationId,
-        name: run.automation_name?.trim() || "Background work",
-        item_id: null,
-        space_id: null,
-        available_task: null,
-        available_job: run.available_job,
-        available_space: null,
-        purpose: null,
-        handler: null,
-        outcome: null
-      }
-}
-
 const error = (
   operation: UsageStoreError["operation"],
   reason: UsageStoreError["reason"],
   message: string,
   cause?: unknown
-) =>
-  new UsageStoreError({
-    operation,
-    reason,
-    message,
-    ...(cause === undefined ? {} : { cause })
-  })
+) => new UsageStoreError({ operation, reason, message, ...(cause === undefined ? {} : { cause }) })
 
 const storage = (operation: UsageStoreError["operation"], message: string) => (cause: unknown) =>
   cause instanceof UsageStoreError ? cause : error(operation, "storage", message, cause)
-
-interface CountRow {
-  readonly rows: number
-}
 
 interface DailyRow {
   readonly day: string
@@ -374,6 +356,8 @@ interface ModelCallRow {
   readonly responded_at: string | null
 }
 
+const withCost = (cost: number | null) => (cost === null ? {} : { cost })
+
 const callUsage = (row: ModelCallRow): RunUsage | null =>
   row.prompt === null ||
   row.completion === null ||
@@ -390,8 +374,6 @@ const callUsage = (row: ModelCallRow): RunUsage | null =>
         ...withCost(row.cost)
       }
 
-const withCost = (cost: number | null) => (cost === null ? {} : { cost })
-
 const knownCostSum = (column: string): string =>
   `CASE WHEN count(*) = count(${column}) THEN coalesce(sum(${column}), 0) END`
 
@@ -402,248 +384,172 @@ export const makeUsageStore = Effect.fn("SqliteUsageStore.make")(function* ({
   writer
 }: Pick<PersistenceDeps, "writer">) {
   const sql = writer.sql
-  const counted = yield* sql<CountRow>`
+  const counted = yield* sql<{ readonly rows: number }>`
     SELECT EXISTS (SELECT 1 FROM usage_daily) AS rows
   `.pipe(Effect.mapError(storage("backfill", "Could not inspect the usage rollup")))
   if (counted[0]?.rows === 0) {
     yield* writer
       .run(
-        sql`
-      INSERT INTO usage_daily (
-        day, space_id, origin, session_type, model_id, kind,
-        total_tokens, output_tokens, cache_read_tokens, cache_write_tokens, runs, cost
-      )
-      SELECT
-        date(r.started_at),
-        coalesce(s.space_id, ''),
-        CASE
-          WHEN s.origin_automation_id IS NOT NULL
+        sql`INSERT INTO usage_daily (
+          day, space_id, origin, session_type, model_id, kind,
+          total_tokens, output_tokens, cache_read_tokens, cache_write_tokens, runs, cost
+        )
+        SELECT
+          date(r.started_at), coalesce(s.space_id, ''),
+          CASE WHEN s.origin_automation_id IS NOT NULL
             OR json_extract(r.metadata_json, '$.automation') IS NOT NULL
-          THEN 'automation'
-          ELSE 'user'
-        END,
-        s.session_type,
-        coalesce(r.model_id, ''),
-        'chat',
-        sum(json_extract(r.metadata_json, '$.accounted_usage.total')),
-        sum(json_extract(r.metadata_json, '$.accounted_usage.completion')),
-        sum(json_extract(r.metadata_json, '$.accounted_usage.cache_read')),
-        sum(json_extract(r.metadata_json, '$.accounted_usage.cache_write')),
-        count(*),
-        ${sql.literal(knownCostSum("json_extract(r.metadata_json, '$.accounted_usage.cost')"))}
-      FROM chat_runs r
-      JOIN sessions s ON s.session_id = r.session_id
-      WHERE json_extract(r.metadata_json, '$.accounted_usage') IS NOT NULL
-      GROUP BY 1, 2, 3, 4, 5, 6
-    `
+            THEN 'automation' ELSE 'user' END,
+          s.session_type, coalesce(r.model_id, ''), 'chat',
+          sum(json_extract(r.metadata_json, '$.accounted_usage.total')),
+          sum(json_extract(r.metadata_json, '$.accounted_usage.completion')),
+          sum(json_extract(r.metadata_json, '$.accounted_usage.cache_read')),
+          sum(json_extract(r.metadata_json, '$.accounted_usage.cache_write')),
+          count(*),
+          ${sql.literal(knownCostSum("json_extract(r.metadata_json, '$.accounted_usage.cost')"))}
+        FROM chat_runs r JOIN sessions s ON s.session_id = r.session_id
+        WHERE json_extract(r.metadata_json, '$.accounted_usage') IS NOT NULL
+        GROUP BY 1, 2, 3, 4, 5, 6`
       )
       .pipe(Effect.mapError(storage("backfill", "Could not backfill the usage rollup")))
   }
 
-  const report = Effect.fn("SqliteUsageStore.report")(function* (options: {
-    readonly days: number
-    readonly throughDay?: string
-  }) {
-    if (!Number.isInteger(options.days) || options.days < 1 || options.days > 365) {
-      return yield* error("report", "invalid", "The usage window must be 1 to 365 days")
-    }
-    const now = yield* DateTime.now
-    const throughDay = options.throughDay ?? utcDay(now, 0)
-    const end = Option.getOrUndefined(DateTime.make(`${throughDay}T00:00:00.000Z`))
-    if (end === undefined || utcDayOf(DateTime.toEpochMillis(end)) !== throughDay) {
-      return yield* error("report", "invalid", "throughDay must be a valid UTC calendar date")
-    }
-    const since = utcDay(end, options.days - 1)
-    const until = utcDay(end, -1)
-    const untilIso = `${until}T00:00:00.000Z`
-    const sinceIso = `${since}T00:00:00.000Z`
+  return UsageStore.of({
+    report: Effect.fn("SqliteUsageStore.report")(
+      function* (options) {
+        if (!Number.isInteger(options.days) || options.days < 1 || options.days > 365)
+          return yield* error("report", "invalid", "The usage window must be 1 to 365 days")
+        const now = yield* DateTime.now
+        const throughDay = options.throughDay ?? utcDay(now, 0)
+        const end = Option.getOrUndefined(DateTime.make(`${throughDay}T00:00:00.000Z`))
+        if (end === undefined || utcDayOf(DateTime.toEpochMillis(end)) !== throughDay)
+          return yield* error("report", "invalid", "throughDay must be a valid UTC calendar date")
+        const since = utcDay(end, options.days - 1)
+        const until = utcDay(end, -1)
+        const sinceIso = `${since}T00:00:00.000Z`
+        const untilIso = `${until}T00:00:00.000Z`
 
-    const daily = yield* sql<DailyRow>`
-      SELECT
-        u.day,
-        u.space_id,
-        d.name AS space_name,
-        u.origin,
-        u.session_type,
-        u.model_id,
-        u.kind,
-        u.total_tokens AS total,
-        u.output_tokens AS output,
-        u.cache_read_tokens AS cache_read,
-        u.cache_write_tokens AS cache_write,
-        u.runs,
-        u.cost
-      FROM usage_daily u
-      LEFT JOIN spaces d ON d.space_id = u.space_id
-      WHERE u.day >= ${since} AND u.day < ${until}
-      ORDER BY u.day ASC, u.total_tokens DESC
-    `.pipe(Effect.mapError(storage("report", "Could not read the usage rollup")))
+        const daily = yield* sql<DailyRow>`
+          SELECT u.day, u.space_id, d.name AS space_name, u.origin, u.session_type, u.model_id, u.kind,
+            u.total_tokens AS total, u.output_tokens AS output, u.cache_read_tokens AS cache_read,
+            u.cache_write_tokens AS cache_write, u.runs, u.cost
+          FROM usage_daily u LEFT JOIN spaces d ON d.space_id = u.space_id
+          WHERE u.day >= ${since} AND u.day < ${until}
+          ORDER BY u.day ASC, u.total_tokens DESC`
+        const topSessions = yield* sql<TopSessionRow>`
+          SELECT s.session_id, s.name, d.space_id, d.name AS space_name, s.session_type,
+            sum(json_extract(r.metadata_json, '$.accounted_usage.total')) AS total,
+            sum(json_extract(r.metadata_json, '$.accounted_usage.completion')) AS output,
+            sum(json_extract(r.metadata_json, '$.accounted_usage.cache_read')) AS cache_read,
+            sum(json_extract(r.metadata_json, '$.accounted_usage.cache_write')) AS cache_write,
+            count(*) AS runs,
+            ${sql.literal(knownCostSum("json_extract(r.metadata_json, '$.accounted_usage.cost')"))} AS cost,
+            cast(avg(json_extract(r.metadata_json, '$.terminal_result.last_input_tokens')) AS INTEGER) AS average_last_input
+          FROM chat_runs r JOIN sessions s ON s.session_id = r.session_id
+          LEFT JOIN spaces d ON d.space_id = s.space_id
+          WHERE r.started_at >= ${sinceIso} AND r.started_at < ${untilIso}
+            AND json_extract(r.metadata_json, '$.accounted_usage') IS NOT NULL
+          GROUP BY s.session_id ORDER BY total DESC LIMIT 12`
+        const automations = yield* backgroundUsage(sql, sinceIso, untilIso)
 
-    const topSessions = yield* sql<TopSessionRow>`
-      SELECT
-        s.session_id,
-        s.name,
-        d.space_id,
-        d.name AS space_name,
-        s.session_type,
-        sum(json_extract(r.metadata_json, '$.accounted_usage.total')) AS total,
-        sum(json_extract(r.metadata_json, '$.accounted_usage.completion')) AS output,
-        sum(json_extract(r.metadata_json, '$.accounted_usage.cache_read')) AS cache_read,
-        sum(json_extract(r.metadata_json, '$.accounted_usage.cache_write')) AS cache_write,
-        count(*) AS runs,
-        ${sql.literal(knownCostSum("json_extract(r.metadata_json, '$.accounted_usage.cost')"))} AS cost,
-        cast(avg(json_extract(r.metadata_json, '$.terminal_result.last_input_tokens')) AS INTEGER)
-          AS average_last_input
-      FROM chat_runs r
-      JOIN sessions s ON s.session_id = r.session_id
-      LEFT JOIN spaces d ON d.space_id = s.space_id
-      WHERE r.started_at >= ${sinceIso} AND r.started_at < ${untilIso}
-        AND json_extract(r.metadata_json, '$.accounted_usage') IS NOT NULL
-      GROUP BY s.session_id
-      ORDER BY total DESC
-      LIMIT 12
-    `.pipe(Effect.mapError(storage("report", "Could not read per-session usage")))
-
-    const automations = yield* backgroundUsage(sql, sinceIso, untilIso).pipe(
-      Effect.mapError(storage("report", "Could not read background-work usage"))
+        return {
+          days: options.days,
+          since,
+          daily: daily.map(({ cost, ...row }) => ({
+            ...row,
+            space_id: row.space_id === "" ? null : row.space_id,
+            session_type: row.session_type === "" ? null : row.session_type,
+            model_id: row.model_id === "" ? null : row.model_id,
+            ...withCost(cost)
+          })),
+          top_sessions: topSessions.map(({ cost, ...row }) => ({ ...row, ...withCost(cost) })),
+          automations
+        } satisfies UsageReport
+      },
+      Effect.mapError(storage("report", "Could not read usage report"))
+    ),
+    sessionUsage: Effect.fn("SqliteUsageStore.sessionUsage")(
+      function* (options) {
+        const runs = yield* sql<SessionRunRow>`
+          SELECT r.run_id, json_extract(r.metadata_json, '$.turn_id') AS turn_id, t.turn_index,
+            r.status, r.started_at, r.ended_at, r.model_id, r.reasoning_effort,
+            json_extract(r.metadata_json, '$.terminal_result.duration_ms') AS duration_ms,
+            json_extract(r.metadata_json, '$.terminal_result.tool_time_ms') AS tool_time_ms,
+            json_extract(r.metadata_json, '$.terminal_result.steps') AS steps
+          FROM chat_runs r
+          LEFT JOIN session_turns t ON t.session_id = r.session_id
+            AND t.turn_id = json_extract(r.metadata_json, '$.turn_id')
+          WHERE r.session_id = ${options.sessionId}
+            AND json_extract(r.metadata_json, '$.turn_id') IS NOT NULL
+          ORDER BY r.started_at DESC, r.run_id DESC LIMIT ${options.limit}`
+        const calls =
+          runs.length === 0
+            ? []
+            : yield* sql<ModelCallRow>`
+          SELECT run_id, json_extract(usage_json, '$.prompt') AS prompt,
+            json_extract(usage_json, '$.completion') AS completion,
+            json_extract(usage_json, '$.cache_read') AS cache_read,
+            json_extract(usage_json, '$.cache_write') AS cache_write,
+            json_extract(usage_json, '$.total') AS total,
+            json_extract(usage_json, '$.cost') AS cost, admitted_at, responded_at
+          FROM run_model_usage WHERE run_id IN ${sql.in(runs.map((r) => r.run_id))} ORDER BY rowid`
+        const callsByRun = Map.groupBy(calls, (call) => call.run_id)
+        return {
+          session_id: options.sessionId,
+          runs: runs.map((run) => ({
+            run_id: run.run_id,
+            turn_id: run.turn_id,
+            turn_index: run.turn_index,
+            status: run.status,
+            started_at: run.started_at,
+            ended_at: run.ended_at,
+            model_id: run.model_id,
+            reasoning_effort: run.reasoning_effort,
+            timing:
+              run.duration_ms === null || run.tool_time_ms === null || run.steps === null
+                ? null
+                : {
+                    duration_ms: run.duration_ms,
+                    tool_time_ms: run.tool_time_ms,
+                    steps: run.steps
+                  },
+            calls: (callsByRun.get(run.run_id) ?? []).map((call) => ({
+              usage: callUsage(call),
+              admitted_at: call.admitted_at,
+              responded_at: call.responded_at
+            }))
+          }))
+        } satisfies StoredSessionUsage
+      },
+      Effect.mapError(storage("session", "Could not read the chat's Runs"))
+    ),
+    recordModelCall: Effect.fn("SqliteUsageStore.recordModelCall")(
+      function* (input) {
+        const day = utcDay(yield* DateTime.now, 0)
+        const sessionId = input.owner.type === USAGE_OWNER.session ? input.owner.sessionId : null
+        const spaceId = input.owner.type === USAGE_OWNER.space ? input.owner.spaceId : ""
+        const { usage } = input
+        yield* writer.run(
+          sql`INSERT INTO usage_daily (
+              day, space_id, origin, session_type, model_id, kind,
+              total_tokens, output_tokens, cache_read_tokens, cache_write_tokens, runs, cost
+            )
+            SELECT ${day}, coalesce(s.space_id, ${spaceId}),
+              CASE WHEN s.origin_automation_id IS NOT NULL THEN 'automation' ELSE 'user' END,
+              coalesce(s.session_type, ''), ${input.modelId}, ${input.kind},
+              ${usage.total}, ${usage.completion}, ${usage.cache_read}, ${usage.cache_write}, 1,
+              ${usage.cost ?? null}
+            FROM (SELECT 1) AS call LEFT JOIN sessions s ON s.session_id = ${sessionId}
+            WHERE true
+            ON CONFLICT (day, space_id, origin, session_type, model_id, kind) DO UPDATE SET
+              total_tokens = total_tokens + excluded.total_tokens,
+              output_tokens = output_tokens + excluded.output_tokens,
+              cache_read_tokens = cache_read_tokens + excluded.cache_read_tokens,
+              cache_write_tokens = cache_write_tokens + excluded.cache_write_tokens,
+              runs = runs + excluded.runs,
+              ${sql.literal(DAILY_COST_SUM)}`
+        )
+      },
+      Effect.mapError(storage("record", "Could not record model-call usage"))
     )
-
-    return {
-      days: options.days,
-      since,
-      daily: daily.map((row) => ({
-        day: row.day,
-        space_id: row.space_id === "" ? null : row.space_id,
-        space_name: row.space_name,
-        origin: row.origin,
-        session_type: row.session_type === "" ? null : row.session_type,
-        model_id: row.model_id === "" ? null : row.model_id,
-        kind: row.kind,
-        total: row.total,
-        output: row.output,
-        cache_read: row.cache_read,
-        cache_write: row.cache_write,
-        ...withCost(row.cost),
-        runs: row.runs
-      })),
-      top_sessions: topSessions.map((row) => ({
-        session_id: row.session_id,
-        name: row.name,
-        space_id: row.space_id,
-        space_name: row.space_name,
-        session_type: row.session_type,
-        total: row.total,
-        output: row.output,
-        cache_read: row.cache_read,
-        cache_write: row.cache_write,
-        ...withCost(row.cost),
-        runs: row.runs,
-        average_last_input: row.average_last_input
-      })),
-      automations
-    } satisfies UsageReport
   })
-
-  const sessionUsage = Effect.fn("SqliteUsageStore.sessionUsage")(function* (options: {
-    readonly sessionId: string
-    readonly limit: number
-  }) {
-    const runs = yield* sql<SessionRunRow>`
-      SELECT
-        r.run_id,
-        json_extract(r.metadata_json, '$.turn_id') AS turn_id,
-        t.turn_index,
-        r.status,
-        r.started_at,
-        r.ended_at,
-        r.model_id,
-        r.reasoning_effort,
-        json_extract(r.metadata_json, '$.terminal_result.duration_ms') AS duration_ms,
-        json_extract(r.metadata_json, '$.terminal_result.tool_time_ms') AS tool_time_ms,
-        json_extract(r.metadata_json, '$.terminal_result.steps') AS steps
-      FROM chat_runs r
-      LEFT JOIN session_turns t
-        ON t.session_id = r.session_id AND t.turn_id = json_extract(r.metadata_json, '$.turn_id')
-      WHERE r.session_id = ${options.sessionId}
-        AND json_extract(r.metadata_json, '$.turn_id') IS NOT NULL
-      ORDER BY r.started_at DESC, r.run_id DESC
-      LIMIT ${options.limit}
-    `.pipe(Effect.mapError(storage("session", "Could not read the chat's Runs")))
-    const calls =
-      runs.length === 0
-        ? []
-        : yield* sql<ModelCallRow>`
-      SELECT
-        run_id,
-        json_extract(usage_json, '$.prompt') AS prompt,
-        json_extract(usage_json, '$.completion') AS completion,
-        json_extract(usage_json, '$.cache_read') AS cache_read,
-        json_extract(usage_json, '$.cache_write') AS cache_write,
-        json_extract(usage_json, '$.total') AS total,
-        json_extract(usage_json, '$.cost') AS cost,
-        admitted_at,
-        responded_at
-      FROM run_model_usage
-      WHERE run_id IN ${sql.in(runs.map((run) => run.run_id))}
-      ORDER BY rowid
-    `.pipe(Effect.mapError(storage("session", "Could not read the Runs' model calls")))
-    const callsByRun = Map.groupBy(calls, (call) => call.run_id)
-    return {
-      session_id: options.sessionId,
-      runs: runs.map((run) => ({
-        run_id: run.run_id,
-        turn_id: run.turn_id,
-        turn_index: run.turn_index,
-        status: run.status,
-        started_at: run.started_at,
-        ended_at: run.ended_at,
-        model_id: run.model_id,
-        reasoning_effort: run.reasoning_effort,
-        timing:
-          run.duration_ms === null || run.tool_time_ms === null || run.steps === null
-            ? null
-            : { duration_ms: run.duration_ms, tool_time_ms: run.tool_time_ms, steps: run.steps },
-        calls: (callsByRun.get(run.run_id) ?? []).map((call) => ({
-          usage: callUsage(call),
-          admitted_at: call.admitted_at,
-          responded_at: call.responded_at
-        }))
-      }))
-    } satisfies StoredSessionUsage
-  })
-
-  const recordModelCall: UsageStore["Service"]["recordModelCall"] = Effect.fn(
-    "SqliteUsageStore.recordModelCall"
-  )(function* (input) {
-    const day = utcDay(yield* DateTime.now, 0)
-    const sessionId = input.owner.type === USAGE_OWNER.session ? input.owner.sessionId : null
-    const spaceId = input.owner.type === USAGE_OWNER.space ? input.owner.spaceId : ""
-    const { usage } = input
-    yield* writer
-      .run(
-        sql`
-      INSERT INTO usage_daily (
-        day, space_id, origin, session_type, model_id, kind,
-        total_tokens, output_tokens, cache_read_tokens, cache_write_tokens, runs, cost
-      )
-      SELECT ${day}, coalesce(s.space_id, ${spaceId}),
-        CASE WHEN s.origin_automation_id IS NOT NULL THEN 'automation' ELSE 'user' END,
-        coalesce(s.session_type, ''), ${input.modelId}, ${input.kind},
-        ${usage.total}, ${usage.completion}, ${usage.cache_read}, ${usage.cache_write}, 1,
-        ${usage.cost ?? null}
-      FROM (SELECT 1) AS call LEFT JOIN sessions s ON s.session_id = ${sessionId}
-      WHERE true
-      ON CONFLICT (day, space_id, origin, session_type, model_id, kind) DO UPDATE SET
-        total_tokens = total_tokens + excluded.total_tokens,
-        output_tokens = output_tokens + excluded.output_tokens,
-        cache_read_tokens = cache_read_tokens + excluded.cache_read_tokens,
-        cache_write_tokens = cache_write_tokens + excluded.cache_write_tokens,
-        runs = runs + excluded.runs,
-        ${sql.literal(DAILY_COST_SUM)}
-    `
-      )
-      .pipe(Effect.mapError(storage("record", "Could not record model-call usage")))
-  })
-
-  return UsageStore.of({ report, sessionUsage, recordModelCall })
 })

@@ -2,10 +2,11 @@ import { DateTime, Effect, Schema } from "effect"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { SESSION_FORK_DISPOSITION } from "@arden-hq/protocol/sessions"
 
+import type { BranchOptions, SessionStore } from "../sessions/store.js"
 import { JsonObjectSchema } from "../json.js"
 import { appendMessagesInTransaction } from "./chat-transcript.js"
 import { copyIntoOwnerChat } from "./memory.js"
-import { decodeJson, encodeJson } from "./json.js"
+import { decodeJson, decodeWith, encodeJson } from "./json.js"
 import { friendlySessionRef } from "../public-ref.js"
 import { nextId, type PersistenceDeps } from "./deps.js"
 import { openPendingApprovalSql } from "./status-sets.js"
@@ -23,57 +24,14 @@ import {
   messageListEquivalent,
   OptionalInputTokens,
   prepareForkContext,
+  preserveSessionError,
   replaceActiveContext,
+  requireSessionId,
   sessionForkOriginMetadata,
-  sessionIdSchema,
   sessionNameSchema,
   storeError
 } from "./session-rows.js"
-import { type BranchOptions, type SessionStore, SessionStoreError } from "../sessions/store.js"
 import { withoutTurnStamp } from "../transcript/model.js"
-
-const makeBranchLoad = (sql: PersistenceDeps["writer"]["sql"]) => {
-  const loadBranchedSession = Effect.fn("SessionBranch.loadPrepared")(function* (
-    sessionId: string
-  ) {
-    const rows = yield* sql<{
-      readonly session_id: string
-      readonly name: string | null
-      readonly started_at: string
-      readonly last_activity: string
-      readonly space_id: string | null
-      readonly source_session_id: string
-      readonly source_session_ref: string
-      readonly through_sequence: number
-      readonly source_message_id: string | null
-      readonly created_at: string
-    }>`SELECT s.session_id, s.name, s.started_at, s.last_activity, s.space_id,
-                 json_extract(s.metadata, '$.fork_origin.sourceSessionId') AS source_session_id,
-                 json_extract(s.metadata, '$.fork_origin.sourceSessionRef') AS source_session_ref,
-                 json_extract(s.metadata, '$.fork_origin.throughSequence') AS through_sequence,
-                 json_extract(s.metadata, '$.fork_origin.sourceMessageId') AS source_message_id,
-                 json_extract(s.metadata, '$.fork_origin.createdAt') AS created_at
-          FROM sessions AS s WHERE s.session_id = ${sessionId}`
-    const row = rows[0]
-    if (row === undefined) return undefined
-    const forkOrigin = yield* makeSessionForkOrigin({
-      sourceSessionId: row.source_session_id,
-      sourceSessionRef: row.source_session_ref,
-      throughSequence: row.through_sequence,
-      sourceMessageId: row.source_message_id,
-      createdAt: row.created_at
-    })
-    return {
-      sessionId: row.session_id,
-      name: row.name ?? undefined,
-      startedAt: row.started_at,
-      lastActivity: row.last_activity,
-      spaceId: row.space_id ?? undefined,
-      forkOrigin
-    }
-  })
-  return loadBranchedSession
-}
 
 const BranchOptionsSchema = Schema.Struct({
   disposition: Schema.optionalKey(
@@ -102,52 +60,80 @@ interface BranchSourceRow {
   readonly source_policy_generation: number
 }
 
+const loadBranchedSession = Effect.fn("SessionBranch.loadPrepared")(function* (
+  sql: PersistenceDeps["writer"]["sql"],
+  sessionId: string
+) {
+  const row = (yield* sql<{
+    readonly session_id: string
+    readonly name: string | null
+    readonly started_at: string
+    readonly last_activity: string
+    readonly space_id: string | null
+    readonly source_session_id: string
+    readonly source_session_ref: string
+    readonly through_sequence: number
+    readonly source_message_id: string | null
+    readonly created_at: string
+  }>`SELECT s.session_id, s.name, s.started_at, s.last_activity, s.space_id,
+      json_extract(s.metadata, '$.fork_origin.sourceSessionId') AS source_session_id,
+      json_extract(s.metadata, '$.fork_origin.sourceSessionRef') AS source_session_ref,
+      json_extract(s.metadata, '$.fork_origin.throughSequence') AS through_sequence,
+      json_extract(s.metadata, '$.fork_origin.sourceMessageId') AS source_message_id,
+      json_extract(s.metadata, '$.fork_origin.createdAt') AS created_at
+    FROM sessions AS s WHERE s.session_id = ${sessionId}`)[0]
+  if (row === undefined) return undefined
+  const forkOrigin = yield* makeSessionForkOrigin({
+    sourceSessionId: row.source_session_id,
+    sourceSessionRef: row.source_session_ref,
+    throughSequence: row.through_sequence,
+    sourceMessageId: row.source_message_id,
+    createdAt: row.created_at
+  })
+  return {
+    sessionId: row.session_id,
+    name: row.name ?? undefined,
+    startedAt: row.started_at,
+    lastActivity: row.last_activity,
+    spaceId: row.space_id ?? undefined,
+    forkOrigin
+  }
+})
+
 export const makeBranchCreation = (
   writer: PersistenceDeps["writer"]
 ): SessionStore["Service"]["branch"] => {
   const sql = writer.sql
-  const loadBranchedSession = makeBranchLoad(sql)
-  const branch = Effect.fn("SqliteSessionStore.branch")(function* (
+  return Effect.fn("SqliteSessionStore.branch")(function* (
     sessionId: string,
     options: BranchOptions
   ) {
-    const validSessionId = yield* Schema.decodeUnknownEffect(sessionIdSchema)(sessionId).pipe(
-      Effect.mapError((cause) =>
-        storeError("branch", "invalid", "Session id must not be empty", sessionId, cause)
-      )
-    )
-    const valid = yield* Schema.decodeUnknownEffect(BranchOptionsSchema)(options, {
-      onExcessProperty: "error"
-    }).pipe(
-      Effect.mapError((cause) =>
-        storeError("branch", "invalid", "Invalid branch request", validSessionId, cause)
-      )
+    const validSessionId = yield* requireSessionId(sessionId, "branch")
+    const valid = yield* decodeWith(BranchOptionsSchema, options, (cause) =>
+      storeError("branch", "invalid", "Invalid branch request", validSessionId, cause)
     )
     const branchId = yield* nextId
     const requestId = valid.requestId ?? `fork:${branchId}`
     const requestJson = branchRequest(valid, validSessionId)
-    const now = yield* DateTime.now
-    const timestamp = DateTime.formatIso(now)
+    const timestamp = DateTime.formatIso(yield* DateTime.now)
 
     return yield* writer
       .transact(
         Effect.gen(function* () {
-          const previous = yield* sql<{
+          const previous = (yield* sql<{
             readonly source_session_id: string
             readonly request_json: string
             readonly child_session_id: string
-          }>`
-            SELECT source_session_id, request_json, child_session_id
-            FROM session_fork_requests WHERE request_id = ${requestId}
-          `
-          if (previous[0] !== undefined) {
+          }>`SELECT source_session_id, request_json, child_session_id
+            FROM session_fork_requests WHERE request_id = ${requestId}`)[0]
+          if (previous !== undefined) {
             const adopting =
               valid.disposition === SESSION_FORK_DISPOSITION.disposable &&
-              previous[0].request_json ===
+              previous.request_json ===
                 branchRequest({ ...valid, disposition: "retained" }, validSessionId)
             if (
-              previous[0].source_session_id !== validSessionId ||
-              (previous[0].request_json !== requestJson && !adopting)
+              previous.source_session_id !== validSessionId ||
+              (previous.request_json !== requestJson && !adopting)
             ) {
               return yield* storeError(
                 "branch",
@@ -159,13 +145,12 @@ export const makeBranchCreation = (
             if (adopting) {
               const busy = yield* sql`WITH RECURSIVE ${sessionDescendants(sql, {
                 name: "owned",
-                from: sql`SELECT ${previous[0].child_session_id} AS session_id`,
+                from: sql`SELECT ${previous.child_session_id} AS session_id`,
                 where: sql`child.session_type = 'agent'`
               })}
               SELECT 1 FROM owned JOIN sessions AS s ON s.session_id = owned.session_id
               WHERE ${sessionBlockingWorkPredicate(sql)}
-                OR EXISTS (SELECT 1 FROM session_queued_messages AS queued
-                  WHERE queued.session_id = s.session_id)
+                OR EXISTS (SELECT 1 FROM session_queued_messages AS queued WHERE queued.session_id = s.session_id)
                 OR EXISTS (SELECT 1 FROM pending_approvals AS approval
                   WHERE approval.session_id = s.session_id AND ${openPendingApprovalSql("approval")})
                 OR EXISTS (SELECT 1 FROM tool_calls AS tool_call
@@ -177,11 +162,11 @@ export const makeBranchCreation = (
                   "branch",
                   "conflict",
                   "This branch still has work running. Let it finish first.",
-                  previous[0].child_session_id
+                  previous.child_session_id
                 )
               }
               const adopted = yield* sql`UPDATE sessions SET parent_session_id = ${validSessionId}
-                WHERE session_id = ${previous[0].child_session_id} AND session_type = 'chat'
+                WHERE session_id = ${previous.child_session_id} AND session_type = 'chat'
                   AND parent_session_id IS NULL AND parent_message_id IS NULL
                   AND archived_at IS NULL RETURNING session_id`
               if (adopted.length === 0) {
@@ -195,68 +180,31 @@ export const makeBranchCreation = (
               yield* sql`UPDATE session_fork_requests SET request_json = ${requestJson}
                 WHERE request_id = ${requestId}`
             }
-            return yield* loadBranchedSession(previous[0].child_session_id)
+            return yield* loadBranchedSession(sql, previous.child_session_id)
           }
 
-          const sources = yield* sql<BranchSourceRow>`
-        SELECT source.public_ref, source.name, source.space_id, source.metadata,
-          COALESCE(json_extract(authority.metadata, '$.policy_generation'), 0) AS source_policy_generation
-        FROM sessions AS source
-        LEFT JOIN chat_runs AS latest_policy ON latest_policy.run_id = (
-          SELECT run.run_id FROM chat_runs AS run
-          WHERE run.session_id = source.session_id
-            AND json_type(run.metadata_json, '$.run_policy') = 'object'
-          ORDER BY run.started_at DESC, run.run_id DESC LIMIT 1
-        )
-        LEFT JOIN sessions AS authority ON authority.session_id = ${runAuthorityChatSql(
-          sql,
-          sql`latest_policy.metadata_json`,
-          sql`COALESCE(latest_policy.session_id, source.session_id)`
-        )}
-        WHERE source.session_id = ${validSessionId} AND source.archived_at IS NULL
-        LIMIT 1
-      `.pipe(
-            Effect.mapError((cause) =>
-              storeError(
-                "branch",
-                "storage",
-                "Could not load the source session",
-                validSessionId,
-                cause
-              )
+          const source = (yield* sql<BranchSourceRow>`
+            SELECT source.public_ref, source.name, source.space_id, source.metadata,
+              COALESCE(json_extract(authority.metadata, '$.policy_generation'), 0) AS source_policy_generation
+            FROM sessions AS source
+            LEFT JOIN chat_runs AS latest_policy ON latest_policy.run_id = (
+              SELECT run.run_id FROM chat_runs AS run
+              WHERE run.session_id = source.session_id
+                AND json_type(run.metadata_json, '$.run_policy') = 'object'
+              ORDER BY run.started_at DESC, run.run_id DESC LIMIT 1
             )
-          )
-          const source = sources[0]
+            LEFT JOIN sessions AS authority ON authority.session_id = ${runAuthorityChatSql(
+              sql,
+              sql`latest_policy.metadata_json`,
+              sql`COALESCE(latest_policy.session_id, source.session_id)`
+            )}
+            WHERE source.session_id = ${validSessionId} AND source.archived_at IS NULL LIMIT 1`)[0]
           if (source === undefined) return undefined
 
-          const projection = yield* loadActiveContext(sql, validSessionId).pipe(
-            Effect.mapError((cause) =>
-              storeError(
-                "branch",
-                "storage",
-                "Source session projection is corrupt",
-                validSessionId,
-                cause
-              )
-            )
-          )
-
+          const projection = yield* loadActiveContext(sql, validSessionId)
           const transcriptRows = yield* sql<BranchMessageRow>`
-        SELECT seq, message_id, role, message_json, client_id, created_at
-        FROM session_messages
-        WHERE session_id = ${validSessionId}
-        ORDER BY seq ASC
-      `.pipe(
-            Effect.mapError((cause) =>
-              storeError(
-                "branch",
-                "storage",
-                "Could not load the source transcript",
-                validSessionId,
-                cause
-              )
-            )
-          )
+            SELECT seq, message_id, role, message_json, client_id, created_at
+            FROM session_messages WHERE session_id = ${validSessionId} ORDER BY seq ASC`
           const transcript = yield* Effect.forEach(transcriptRows, (row) =>
             decodeTranscriptRow(row, {
               operation: "branch",
@@ -265,18 +213,7 @@ export const makeBranchCreation = (
             })
           )
           const compacted = yield* sql<{ readonly found: number }>`
-            SELECT EXISTS(SELECT 1 FROM chat_compactions WHERE session_id = ${validSessionId}) AS found
-          `.pipe(
-            Effect.mapError((cause) =>
-              storeError(
-                "branch",
-                "storage",
-                "Could not inspect source history",
-                validSessionId,
-                cause
-              )
-            )
-          )
+            SELECT EXISTS(SELECT 1 FROM chat_compactions WHERE session_id = ${validSessionId}) AS found`
           if (valid.upToMessageId !== undefined) {
             const reconstructable =
               (compacted[0]?.found ?? 0) === 0 &&
@@ -317,29 +254,9 @@ export const makeBranchCreation = (
                     (row.message_id === lastSelected.message_id ||
                       row.client_id === lastSelected.client_id)
                 )
-          const sourceMetadata = yield* decodeJson(JsonObjectSchema, source.metadata ?? "{}").pipe(
-            Effect.mapError((cause) =>
-              storeError(
-                "branch",
-                "storage",
-                "Source session metadata is corrupt",
-                validSessionId,
-                cause
-              )
-            )
-          )
+          const sourceMetadata = yield* decodeJson(JsonObjectSchema, source.metadata ?? "{}")
           const lastInputTokens = yield* Schema.decodeUnknownEffect(OptionalInputTokens)(
             sourceMetadata.last_input_tokens ?? null
-          ).pipe(
-            Effect.mapError((cause) =>
-              storeError(
-                "branch",
-                "storage",
-                "Source input-token metadata is corrupt",
-                validSessionId,
-                cause
-              )
-            )
           )
           const forkOrigin = yield* makeSessionForkOrigin({
             sourceSessionId: validSessionId,
@@ -367,28 +284,19 @@ export const makeBranchCreation = (
               ? {}
               : { last_input_tokens: lastInputTokens }),
             ...(sourceMetadata.cli === undefined ? {} : { cli: sourceMetadata.cli })
-          }).pipe(
-            Effect.mapError((cause) =>
-              storeError(
-                "branch",
-                "storage",
-                "Could not encode branch metadata",
-                validSessionId,
-                cause
-              )
-            )
-          )
+          })
           const name = valid.name ?? (source.name === null ? null : `${source.name} (branch)`)
 
-          if (valid.shareResources === true && source.space_id === null)
+          if (valid.shareResources === true && source.space_id === null) {
             return yield* storeError(
               "branch",
               "invalid",
               "This chat is in no Space, so a branch of it cannot share its resources. Branch it without sharing.",
               validSessionId
             )
+          }
           const branchSpaceId = yield* ownerChatSpace(sql, source.space_id)
-          const branch = {
+          const base = {
             sessionId: branchId,
             publicRef: friendlySessionRef(branchId),
             startedAt: timestamp,
@@ -402,49 +310,29 @@ export const makeBranchCreation = (
             sql,
             session:
               valid.disposition === SESSION_FORK_DISPOSITION.disposable
-                ? {
-                    ...branch,
-                    type: "chat",
-                    parent: { sessionId: validSessionId, messageId: null }
-                  }
-                : { ...branch, type: "chat", parent: null },
+                ? { ...base, type: "chat", parent: { sessionId: validSessionId, messageId: null } }
+                : { ...base, type: "chat", parent: null },
             lifecycle: { kind: "silent", reason: "branch" }
-          }).pipe(
-            Effect.mapError((cause) =>
-              storeError("branch", "storage", "Could not create branch session", branchId, cause)
-            )
-          )
+          })
           yield* copyIntoOwnerChat(sql, {
             from: validSessionId,
             to: branchId,
             throughSeq: boundaryRow?.seq ?? -1
-          }).pipe(
-            Effect.mapError((cause) =>
-              storeError("branch", "storage", "Could not copy branch transcript", branchId, cause)
-            )
-          )
+          })
           yield* sql`INSERT INTO chat_event_deliveries
             (session_id, event_key, message_id, delivered_at)
             SELECT ${branchId}, delivery.event_key, delivery.message_id, delivery.delivered_at
             FROM chat_event_deliveries AS delivery
             WHERE delivery.session_id = ${validSessionId} AND EXISTS (
               SELECT 1 FROM session_messages AS copied
-              WHERE copied.session_id = ${branchId} AND copied.message_id = delivery.message_id
-            )`
+              WHERE copied.session_id = ${branchId} AND copied.message_id = delivery.message_id)`
           yield* sql`
-        INSERT INTO answer_block_state (session_id, message_id, block_index, state_json, updated_at)
-        SELECT ${branchId}, saved.message_id, saved.block_index, saved.state_json, saved.updated_at
-        FROM answer_block_state AS saved
-        WHERE saved.session_id = ${validSessionId}
-          AND EXISTS (
-            SELECT 1 FROM session_messages
-            WHERE session_id = ${branchId} AND message_id = saved.message_id
-          )
-      `.pipe(
-            Effect.mapError((cause) =>
-              storeError("branch", "storage", "Could not copy answer block values", branchId, cause)
-            )
-          )
+            INSERT INTO answer_block_state (session_id, message_id, block_index, state_json, updated_at)
+            SELECT ${branchId}, saved.message_id, saved.block_index, saved.state_json, saved.updated_at
+            FROM answer_block_state AS saved
+            WHERE saved.session_id = ${validSessionId} AND EXISTS (
+              SELECT 1 FROM session_messages
+              WHERE session_id = ${branchId} AND message_id = saved.message_id)`
           const normalizedContext = yield* prepareForkContext({
             history: selectedMessages,
             parentSessionId: validSessionId,
@@ -477,38 +365,13 @@ export const makeBranchCreation = (
               timestamp,
               "fork_session",
               `fork:${branchId}`
-            ).pipe(
-              Effect.mapError((cause) =>
-                storeError(
-                  "branch",
-                  "storage",
-                  "Could not close source tool calls",
-                  branchId,
-                  cause
-                )
-              )
             )
           }
-          yield* replaceActiveContext(sql, branchId, normalizedContext).pipe(
-            Effect.mapError((cause) =>
-              storeError("branch", "storage", "Could not set the branch context", branchId, cause)
-            )
-          )
-          yield* rebuildSessionTurns(sql, branchId).pipe(
-            Effect.mapError((cause) =>
-              storeError("branch", "storage", "Could not rebuild branch turns", branchId, cause)
-            )
-          )
-
-          yield* sql`
-            INSERT INTO session_fork_requests
+          yield* replaceActiveContext(sql, branchId, normalizedContext)
+          yield* rebuildSessionTurns(sql, branchId)
+          yield* sql`INSERT INTO session_fork_requests
               (request_id, source_session_id, request_json, child_session_id, state)
-            VALUES (${requestId}, ${validSessionId}, ${requestJson}, ${branchId}, 'preparing')
-          `.pipe(
-            Effect.mapError((cause) =>
-              storeError("branch", "storage", "Could not record fork preparation", branchId, cause)
-            )
-          )
+            VALUES (${requestId}, ${validSessionId}, ${requestJson}, ${branchId}, 'preparing')`
 
           return {
             sessionId: branchId,
@@ -521,18 +384,9 @@ export const makeBranchCreation = (
         })
       )
       .pipe(
-        Effect.mapError((cause) =>
-          cause instanceof SessionStoreError
-            ? cause
-            : storeError(
-                "branch",
-                "storage",
-                "Could not create session branch",
-                validSessionId,
-                cause
-              )
+        Effect.mapError(
+          preserveSessionError("branch", "Could not create session branch", validSessionId)
         )
       )
   })
-  return branch
 }

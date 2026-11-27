@@ -27,7 +27,7 @@ import {
   executionBudgetExpired,
   readExecutionBudget
 } from "./execution-budgets.js"
-import { appendChatEventsInTransaction, findChatEvents, lookError } from "./chat-events.js"
+import { appendChatEventsInTransaction, findChatEvents } from "./chat-events.js"
 import {
   appendedHistoryTail,
   appendMessagesInTransaction,
@@ -92,22 +92,23 @@ const checkpointInputSchema = Schema.Struct({
   eventSequence: Schema.optionalKey(Schema.Natural),
   lastInputTokens: Schema.optionalKey(Schema.Natural)
 }).check(
-  Schema.makeFilter((input) => {
-    const issues: Array<Schema.FilterIssue> = []
-    if (
-      new Set(input.messages.map((message) => message.message_id)).size !== input.messages.length
-    ) {
-      issues.push({ path: ["messages"], issue: "message ids must be unique" })
-    }
-    return issues
-  })
+  Schema.makeFilter((input) =>
+    new Set(input.messages.map((message) => message.message_id)).size === input.messages.length
+      ? undefined
+      : { path: ["messages"], issue: "message ids must be unique" }
+  )
 )
 
-const makeChatCheckpoint = ({
-  writer,
-  chatEvents,
-  sessionEvents
-}: Pick<PersistenceDeps, "writer" | "chatEvents" | "sessionEvents">) => {
+type ChatDeps = Pick<PersistenceDeps, "writer" | "chatEvents" | "sessionEvents">
+
+type ChatStoreDeps = ChatDeps & {
+  readonly catalog: ModelCatalog["Service"]
+  readonly intelligence: IntelligenceSettingsStore["Service"]
+  readonly limits: LimitSettingsStore["Service"]
+  readonly rules: ChatRules["Service"]
+}
+
+const makeChatCheckpoint = ({ writer, chatEvents, sessionEvents }: ChatDeps) => {
   const sql = writer.sql
   const peekPendingInput = Effect.fn("SqliteChatWriteStore.peekPendingInput")(function* (
     runId: string
@@ -123,6 +124,7 @@ const makeChatCheckpoint = ({
       )
       .pipe(Effect.mapError(mapFailure("drain", { runId })))
   })
+
   const drainPending = Effect.fn("SqliteChatWriteStore.drainPending")(function* (
     runIdInput: string
   ) {
@@ -134,23 +136,16 @@ const makeChatCheckpoint = ({
       .transactInteractive(
         Effect.gen(function* () {
           const run = yield* loadRun(sql, runId, "drain")
-          if (!isForegroundRunStatus(run.status)) {
-            return []
-          }
+          if (!isForegroundRunStatus(run.status)) return []
           const pending = yield* loadPendingInTransaction(sql, run, "drain")
           const look =
             run.automation_context_mode === AUTOMATION_CONTEXT_MODE.fresh
               ? undefined
-              : yield* findChatEvents(sql, { sessionId: run.session_id, now }).pipe(
-                  Effect.mapError(lookError("drain", run.session_id))
-                )
+              : yield* findChatEvents(sql, { sessionId: run.session_id, now })
           const news = look?.batch === undefined ? undefined : look
-          if (pending.events.length === 0 && news === undefined) {
-            return pending.messages
-          }
-          if (hasToolIntent(yield* loadLastActiveMessageFor(sql, run.session_id, "drain"))) {
+          if (pending.events.length === 0 && news === undefined) return pending.messages
+          if (hasToolIntent(yield* loadLastActiveMessageFor(sql, run.session_id, "drain")))
             return []
-          }
           if (news !== undefined) {
             yield* appendChatEventsInTransaction(sql, {
               sessionId: run.session_id,
@@ -170,29 +165,19 @@ const makeChatCheckpoint = ({
             run.turn_id
           )
           yield* markPendingIngested(sql, run, timestamp, "drain")
-          const committed = yield* chatEvents
-            .appendInTransaction({
-              sessionId: run.session_id,
-              events: [
-                ...pending.events.map((entry) => ({
-                  ...entry,
-                  event: { ...entry.event, applied_at: timestamp } satisfies ChatProjectionEvent
-                })),
-                {
-                  event: { type: "transcript_changed" } satisfies ChatProjectionEvent,
-                  runId: run.run_id
-                }
-              ]
-            })
-            .pipe(
-              Effect.mapError((cause) =>
-                writeError("drain", "storage", "Could not commit pending-message events", {
-                  sessionId: run.session_id,
-                  runId: run.run_id,
-                  cause
-                })
-              )
-            )
+          const committed = yield* chatEvents.appendInTransaction({
+            sessionId: run.session_id,
+            events: [
+              ...pending.events.map((entry) => ({
+                ...entry,
+                event: { ...entry.event, applied_at: timestamp } satisfies ChatProjectionEvent
+              })),
+              {
+                event: { type: "transcript_changed" } satisfies ChatProjectionEvent,
+                runId: run.run_id
+              }
+            ]
+          })
           yield* setCheckpoint(
             sql,
             chatEvents,
@@ -213,33 +198,19 @@ const makeChatCheckpoint = ({
     input: ChatWriteCheckpointInput
   ) {
     const valid = yield* validateInput(checkpointInputSchema, input, "checkpoint")
-    const now = yield* DateTime.now
-    const timestamp = DateTime.formatIso(now)
+    const timestamp = DateTime.formatIso(yield* DateTime.now)
 
     return yield* writer
       .transactInteractive(
         Effect.gen(function* () {
           const run = yield* loadRun(sql, valid.runId, "checkpoint")
-          if (!isActiveRunStatus(run.status)) {
-            return yield* writeError("checkpoint", "invalid", "Chat run is not active", {
-              sessionId: run.session_id,
-              runId: run.run_id
-            })
-          }
+          const ids = { sessionId: run.session_id, runId: run.run_id }
+          if (!isActiveRunStatus(run.status))
+            return yield* writeError("checkpoint", "invalid", "Chat run is not active", ids)
           const tail =
             valid.appendFrom === undefined
-              ? yield* historyTail(
-                  sql,
-                  { sessionId: run.session_id, runId: run.run_id },
-                  input.messages,
-                  "checkpoint"
-                )
-              : yield* appendedHistoryTail(
-                  sql,
-                  { sessionId: run.session_id, runId: run.run_id },
-                  valid.appendFrom,
-                  input.messages
-                )
+              ? yield* historyTail(sql, ids, input.messages, "checkpoint")
+              : yield* appendedHistoryTail(sql, ids, valid.appendFrom, input.messages)
           const appended = yield* validateInput(MessageListSchema, tail, "checkpoint")
           yield* rejectTranscriptIds(sql, run, appended, "checkpoint")
           if (appended.some((message) => message.role === ROLE.system)) {
@@ -247,21 +218,15 @@ const makeChatCheckpoint = ({
               "checkpoint",
               "invalid",
               "Chat history cannot append system messages",
-              {
-                sessionId: run.session_id,
-                runId: run.run_id
-              }
+              ids
             )
           }
           const checkpointRows =
             valid.eventSequence === undefined
               ? []
               : yield* sql<{ readonly checkpoint_seq: number }>`
-              SELECT checkpoint_seq
-              FROM session_event_checkpoints
-              WHERE session_id = ${run.session_id}
-              LIMIT 1
-            `
+                  SELECT checkpoint_seq FROM session_event_checkpoints
+                  WHERE session_id = ${run.session_id} LIMIT 1`
           const nextCheckpoint = valid.eventSequence ?? 0
           const advancesCheckpoint =
             valid.eventSequence !== undefined &&
@@ -294,27 +259,17 @@ const makeChatCheckpoint = ({
           }
           if (appended.length === 0 && advancesCheckpoint) {
             yield* sql`
-            UPDATE sessions
-            SET last_activity = CASE
-              WHEN ${turnTouchesRecencySql(sql, { sessionId: run.session_id, turnId: run.turn_id })}
-              THEN ${timestamp} ELSE last_activity END
-            WHERE session_id = ${run.session_id}
-          `
+              UPDATE sessions
+              SET last_activity = CASE
+                WHEN ${turnTouchesRecencySql(sql, { sessionId: run.session_id, turnId: run.turn_id })}
+                THEN ${timestamp} ELSE last_activity END
+              WHERE session_id = ${run.session_id}`
           }
           if (valid.lastInputTokens !== undefined && valid.lastInputTokens > 0) {
             yield* sql`
-            UPDATE sessions
-            SET metadata = json_set(COALESCE(metadata, '{}'), '$.last_input_tokens', ${valid.lastInputTokens})
-            WHERE session_id = ${run.session_id}
-          `.pipe(
-              Effect.mapError((cause) =>
-                writeError("checkpoint", "storage", "Could not update session context usage", {
-                  sessionId: run.session_id,
-                  runId: run.run_id,
-                  cause
-                })
-              )
-            )
+              UPDATE sessions
+              SET metadata = json_set(COALESCE(metadata, '{}'), '$.last_input_tokens', ${valid.lastInputTokens})
+              WHERE session_id = ${run.session_id}`
           }
           if (advancesCheckpoint) {
             yield* setCheckpoint(
@@ -329,19 +284,15 @@ const makeChatCheckpoint = ({
           if (appended.length > 0 || advancesCheckpoint) {
             yield* sessionEvents.appendInTransaction("session_activity", run.session_id)
           }
-          const state = yield* sql<{
+          const current = (yield* sql<{
             readonly context_generation: number
             readonly active_message_count: number
-          }>`
-            SELECT context_generation, active_message_count FROM sessions
-            WHERE session_id = ${run.session_id}
-          `
-          const current = state[0]
-          if (current === undefined) {
+          }>`SELECT context_generation, active_message_count FROM sessions
+            WHERE session_id = ${run.session_id}`)[0]
+          if (current === undefined)
             return yield* writeError("checkpoint", "invalid", "Chat session no longer exists", {
               runId: run.run_id
             })
-          }
           return {
             contextGeneration: current.context_generation,
             activeCount: current.active_message_count,
@@ -361,9 +312,7 @@ const makeChatRecovery = ({
   chatEvents,
   sessionEvents,
   intelligence
-}: Pick<PersistenceDeps, "writer" | "chatEvents" | "sessionEvents"> & {
-  readonly intelligence: IntelligenceSettingsStore["Service"]
-}) => {
+}: ChatDeps & { readonly intelligence: IntelligenceSettingsStore["Service"] }) => {
   const sql = writer.sql
   const interruptStranded = Effect.fn("SqliteChatWriteStore.interruptStranded")(function* (input: {
     readonly ownedRunIds: ReadonlyArray<string>
@@ -378,47 +327,31 @@ const makeChatRecovery = ({
 
   const sideRunsAwaitingApproval = Effect.fn("SqliteChatWriteStore.sideRunsAwaitingApproval")(
     function* () {
-      const rows = yield* sql<{ readonly run_id: string }>`SELECT DISTINCT run.run_id
-        FROM chat_runs run JOIN pending_approvals approval ON approval.run_id = run.run_id
-        WHERE run.status = 'pending' AND approval.delivery_mode = 'pause'
-          AND approval.status = 'pending' AND approval.kind = 'tool_approval'
-        ORDER BY run.run_id`.pipe(
-        Effect.mapError((cause) =>
-          writeError("interrupt_stranded", "storage", "Could not list older Side chat approvals", {
-            cause
-          })
-        )
-      )
-      const scoped = yield* Effect.forEach(rows, (row) =>
-        noApprovalForRun(sql, row.run_id).pipe(
-          Effect.map((noApproval) => (noApproval ? row.run_id : undefined)),
-          Effect.mapError((cause) =>
-            writeError("interrupt_stranded", "storage", "Could not inspect Side chat approval", {
-              runId: row.run_id,
-              cause
-            })
+      return yield* Effect.gen(function* () {
+        const rows = yield* sql<{ readonly run_id: string }>`SELECT DISTINCT run.run_id
+          FROM chat_runs run JOIN pending_approvals approval ON approval.run_id = run.run_id
+          WHERE run.status = 'pending' AND approval.delivery_mode = 'pause'
+            AND approval.status = 'pending' AND approval.kind = 'tool_approval'
+          ORDER BY run.run_id`
+        const scoped = yield* Effect.forEach(rows, (row) =>
+          noApprovalForRun(sql, row.run_id).pipe(
+            Effect.map((noApproval) => (noApproval ? row.run_id : undefined))
           )
         )
-      )
-      return scoped.filter((runId): runId is string => runId !== undefined)
+        return scoped.filter((runId): runId is string => runId !== undefined)
+      }).pipe(Effect.mapError(mapFailure("interrupt_stranded")))
     }
   )
 
   const listResumable = Effect.fn("SqliteChatWriteStore.listResumable")(function* () {
     const now = DateTime.formatIso(yield* DateTime.now)
     const rows = yield* sql<{ readonly run_id: string }>`
-      SELECT run.run_id
-      FROM chat_runs AS run
-      -- The first line repeats idx_chat_runs_active's own condition, so SQLite
-      -- reads that short list of unfinished runs instead of every run.
+      SELECT run.run_id FROM chat_runs AS run
       WHERE run.status IN ${activeRunStatusList} AND run.status = 'pending'
         AND NOT ${quotaPaused(sql, sql`run.metadata_json`, now)}
         AND NOT ${awaitingApproval(sql, sql`run.run_id`)}
-      ORDER BY run.updated_at, run.started_at, run.run_id
-    `.pipe(
-      Effect.mapError((cause) =>
-        writeError("list_resumable", "storage", "Could not list resumable Chat runs", { cause })
-      )
+      ORDER BY run.updated_at, run.started_at, run.run_id`.pipe(
+      Effect.mapError(mapFailure("list_resumable"))
     )
     return rows.map((row) => row.run_id)
   })
@@ -427,11 +360,7 @@ const makeChatRecovery = ({
     const runId = yield* validateInput(Schema.NonEmptyString, runIdInput, "claim_resume")
     const controls = yield* intelligence
       .settings()
-      .pipe(
-        Effect.mapError((cause) =>
-          writeError("claim_resume", "storage", "Could not read agent settings", { runId, cause })
-        )
-      )
+      .pipe(Effect.mapError(mapFailure("claim_resume", { runId })))
     const timestamp = DateTime.formatIso(yield* DateTime.now)
     return yield* writer
       .transact(
@@ -442,16 +371,7 @@ const makeChatRecovery = ({
           const automationContextMode = yield* runAutomationContextMode(run, "claim_resume")
           const outputSchema = yield* runOutputSchema(run, "claim_resume")
           const unresolved = yield* sql<{ readonly present: number }>`
-        SELECT ${awaitingApproval(sql, sql`${run.run_id}`)} AS present
-      `.pipe(
-            Effect.mapError((cause) =>
-              writeError("claim_resume", "storage", "Could not inspect pending tool decisions", {
-                runId: run.run_id,
-                sessionId: run.session_id,
-                cause
-              })
-            )
-          )
+            SELECT ${awaitingApproval(sql, sql`${run.run_id}`)} AS present`
           if (unresolved[0]?.present === 1) return null
           yield* requireReceiptForRun(sql, run, "claim_resume")
           const session = yield* loadSession(sql, run.session_id, "claim_resume")
@@ -472,36 +392,19 @@ const makeChatRecovery = ({
               { runId: run.run_id, sessionId: run.session_id }
             )
           }
-
           const claimed = yield* sql<{ readonly run_id: string }>`
-        UPDATE chat_runs
-        SET status = 'running', stop_reason = NULL, updated_at = ${timestamp},
-            ended_at = NULL, error_code = NULL, error_message = NULL,
-            metadata_json = json_remove(metadata_json, '$.quota_pause')
-        WHERE run_id = ${run.run_id} AND status = 'pending'
-          AND NOT ${executionBudgetExpired(sql, sql`metadata_json`)}
-          AND NOT ${quotaPaused(sql, sql`metadata_json`, timestamp)}
-        RETURNING run_id
-      `.pipe(
-            Effect.mapError((cause) =>
-              writeError("claim_resume", "storage", "Could not claim paused Chat run", {
-                runId: run.run_id,
-                sessionId: run.session_id,
-                cause
-              })
-            )
-          )
+            UPDATE chat_runs
+            SET status = 'running', stop_reason = NULL, updated_at = ${timestamp},
+                ended_at = NULL, error_code = NULL, error_message = NULL,
+                metadata_json = json_remove(metadata_json, '$.quota_pause')
+            WHERE run_id = ${run.run_id} AND status = 'pending'
+              AND NOT ${executionBudgetExpired(sql, sql`metadata_json`)}
+              AND NOT ${quotaPaused(sql, sql`metadata_json`, timestamp)}
+            RETURNING run_id`
           if (claimed.length !== 1) return null
-          yield* sql`
-        UPDATE chat_idempotency_keys
-        SET status = 'running', updated_at = ${timestamp}
-        WHERE run_id = ${run.run_id} AND client_id = ${run.client_id}
-      `
-          yield* sql`
-        UPDATE sessions
-        SET last_activity = ${timestamp}
-        WHERE session_id = ${run.session_id}
-      `
+          yield* sql`UPDATE chat_idempotency_keys SET status = 'running', updated_at = ${timestamp}
+            WHERE run_id = ${run.run_id} AND client_id = ${run.client_id}`
+          yield* sql`UPDATE sessions SET last_activity = ${timestamp} WHERE session_id = ${run.session_id}`
           const resumed = yield* chatEvents.appendInTransaction({
             sessionId: run.session_id,
             events: [
@@ -530,50 +433,29 @@ const makeChatRecovery = ({
             run.turn_id,
             "claim_resume"
           )
-          const assistantMessagePersisted = mintedMessageIds.includes(run.assistant_message_id)
-          const { started } = yield* loadRunStreamedMessages(sql, run.session_id, run.run_id).pipe(
-            Effect.mapError((cause) =>
-              writeError("claim_resume", "storage", "Could not load the run's streamed messages", {
-                runId: run.run_id,
-                sessionId: run.session_id,
-                cause
-              })
-            )
-          )
+          const { started } = yield* loadRunStreamedMessages(sql, run.session_id, run.run_id)
           const staleIds = [
             ...new Set([
-              ...(assistantMessagePersisted ? [] : [run.assistant_message_id]),
+              ...(mintedMessageIds.includes(run.assistant_message_id)
+                ? []
+                : [run.assistant_message_id]),
               ...staleStreamedIds(new Set(mintedMessageIds), started)
             ])
           ]
-          const reset =
-            staleIds.length === 0
-              ? null
-              : yield* chatEvents
-                  .appendInTransaction({
-                    sessionId: run.session_id,
-                    events: [
-                      {
-                        event: {
-                          type: "model_response_reset",
-                          message_ids: staleIds,
-                          tool_call_ids: []
-                        } satisfies ChatProjectionEvent,
-                        runId: run.run_id
-                      }
-                    ]
-                  })
-                  .pipe(
-                    Effect.mapError((cause) =>
-                      writeError(
-                        "claim_resume",
-                        "storage",
-                        "Could not reset the resumed assistant message",
-                        { runId: run.run_id, sessionId: run.session_id, cause }
-                      )
-                    )
-                  )
-          if (reset !== null) {
+          if (staleIds.length > 0) {
+            const reset = yield* chatEvents.appendInTransaction({
+              sessionId: run.session_id,
+              events: [
+                {
+                  event: {
+                    type: "model_response_reset",
+                    message_ids: staleIds,
+                    tool_call_ids: []
+                  } satisfies ChatProjectionEvent,
+                  runId: run.run_id
+                }
+              ]
+            })
             yield* setCheckpoint(
               sql,
               chatEvents,
@@ -583,15 +465,7 @@ const makeChatRecovery = ({
               "claim_resume"
             )
           }
-          const head = yield* readHeadSequence(sql, run.session_id).pipe(
-            Effect.mapError((cause) =>
-              writeError("claim_resume", "storage", "Could not load Chat event head", {
-                runId: run.run_id,
-                sessionId: run.session_id,
-                cause
-              })
-            )
-          )
+          const head = yield* readHeadSequence(sql, run.session_id)
           yield* sessionEvents.appendInTransaction("session_activity", run.session_id)
           return {
             runId: run.run_id,
@@ -617,36 +491,20 @@ const makeChatRecovery = ({
   return { interruptStranded, sideRunsAwaitingApproval, listResumable, claimResume }
 }
 
-const makeChatAdmission = ({
-  writer,
-  chatEvents,
-  sessionEvents,
-  catalog,
-  intelligence,
-  limits,
-  rules
-}: Pick<PersistenceDeps, "writer" | "chatEvents" | "sessionEvents"> & {
-  readonly catalog: ModelCatalog["Service"]
-  readonly intelligence: IntelligenceSettingsStore["Service"]
-  readonly limits: LimitSettingsStore["Service"]
-  readonly rules: ChatRules["Service"]
-}) => {
-  const sql = writer.sql
+const makeChatAdmission = (storeDeps: ChatStoreDeps) => {
   const deps: AdmissionDeps = {
-    sql,
-    chatEvents,
-    sessionEvents,
-    catalog,
-    intelligence,
-    limits,
-    rules
+    sql: storeDeps.writer.sql,
+    chatEvents: storeDeps.chatEvents,
+    sessionEvents: storeDeps.sessionEvents,
+    catalog: storeDeps.catalog,
+    intelligence: storeDeps.intelligence,
+    limits: storeDeps.limits,
+    rules: storeDeps.rules
   }
   const prepareReceive = Effect.fn("SqliteChatWriteStore.prepareReceive")(function* (
     input: ChatWriteReceiveInput
   ) {
     const context = yield* admissionContext(deps, input)
-    const { valid } = context
-
     const admit = Effect.gen(function* () {
       const gate = yield* admissionGate({ ...context, ...deps })
       if ("done" in gate) return gate.done
@@ -654,9 +512,9 @@ const makeChatAdmission = ({
       if ("done" in message) return message.done
       return yield* admissionStart({ ...context, ...deps, ...gate.values, ...message.values })
     })
-    return writer
+    return storeDeps.writer
       .transactInteractive(admit)
-      .pipe(Effect.mapError(mapFailure("start", { sessionId: valid.sessionId })))
+      .pipe(Effect.mapError(mapFailure("start", { sessionId: context.valid.sessionId })))
   })
 
   const receive: ChatWriteStore["Service"]["receive"] = (input) =>
@@ -676,11 +534,10 @@ const makeChatAdmission = ({
   }
 }
 
-const makeStopEndedWork = ({
-  writer,
-  sessionEvents
-}: Pick<PersistenceDeps, "writer" | "sessionEvents">) => {
+const makeChatWriteStore = (deps: ChatStoreDeps): ChatWriteStore["Service"] => {
+  const { writer, sessionEvents, limits } = deps
   const sql = writer.sql
+
   const stopEndedWork: ChatWriteStore["Service"]["stopEndedWork"] = Effect.fn(
     "SqliteChatWriteStore.stopEndedWork"
   )(function* (input) {
@@ -720,24 +577,7 @@ const makeStopEndedWork = ({
         )
       )
   })
-  return { stopEndedWork }
-}
 
-const makeChatWriteStore = ({
-  writer,
-  chatEvents,
-  sessionEvents,
-  catalog,
-  intelligence,
-  limits,
-  rules
-}: Pick<PersistenceDeps, "writer" | "chatEvents" | "sessionEvents"> & {
-  readonly catalog: ModelCatalog["Service"]
-  readonly intelligence: IntelligenceSettingsStore["Service"]
-  readonly limits: LimitSettingsStore["Service"]
-  readonly rules: ChatRules["Service"]
-}) => {
-  const sql = writer.sql
   const recordModelUsage: ChatWriteStore["Service"]["recordModelUsage"] = Effect.fn(
     function* (input) {
       const valid = yield* validateInput(
@@ -774,25 +614,19 @@ const makeChatWriteStore = ({
       yield* writer
         .transactInteractive(
           Effect.gen(function* () {
-            const rows = yield* sql<{
-              readonly existing: string | null
-            }>`SELECT json_extract(metadata_json, '$.local_instructions') AS existing
-        FROM chat_runs WHERE run_id = ${input.runId}`
-            if (rows[0] === undefined)
+            const row = (yield* sql<{ readonly existing: string | null }>`
+              SELECT json_extract(metadata_json, '$.local_instructions') AS existing
+              FROM chat_runs WHERE run_id = ${input.runId}`)[0]
+            if (row === undefined)
               return yield* writeError("checkpoint", "not_found", "Run not found")
-            if (rows[0].existing === encoded) return
+            if (row.existing === encoded) return
             yield* sql`UPDATE chat_runs SET metadata_json = json_set(metadata_json,
-        '$.local_instructions', json(${encoded})) WHERE run_id = ${input.runId}`
+                '$.local_instructions', json(${encoded})) WHERE run_id = ${input.runId}`
           })
         )
         .pipe(Effect.mapError(mapFailure("checkpoint", { runId: input.runId })))
     }
   )
-
-  const recordMemoryContext: ChatWriteStore["Service"]["recordMemoryContext"] = (input) =>
-    writer
-      .transactInteractive(recordMemoryContextInTransaction(sql, input))
-      .pipe(Effect.mapError(mapFailure("checkpoint", { runId: input.runId })))
 
   return ChatWriteStore.of({
     executionBudget: (runId) =>
@@ -806,13 +640,7 @@ const makeChatWriteStore = ({
       const settings =
         plan === undefined
           ? undefined
-          : yield* limits
-              .settings()
-              .pipe(
-                Effect.mapError((cause) =>
-                  writeError("start", "storage", "Could not read the plan limits", { runId, cause })
-                )
-              )
+          : yield* limits.settings().pipe(Effect.mapError(mapFailure("start", { runId })))
       const now = yield* DateTime.now
       return yield* writer
         .transactInteractive(
@@ -852,22 +680,17 @@ const makeChatWriteStore = ({
     }),
     recordModelUsage,
     recordLocalInstructions,
-    recordMemoryContext,
-    ...makeChatAdmission({
-      writer,
-      chatEvents,
-      sessionEvents,
-      catalog,
-      intelligence,
-      limits,
-      rules
-    }),
-    ...makeChatCheckpoint({ writer, chatEvents, sessionEvents }),
-    ...makeChatTerminal({ writer, chatEvents, sessionEvents }),
-    ...makeStopEndedWork({ writer, sessionEvents }),
-    ...makeAgentSpawner({ writer, chatEvents, sessionEvents, intelligence, rules }),
-    ...makeChatQueue({ writer }),
-    ...makeChatRecovery({ writer, chatEvents, sessionEvents, intelligence })
+    recordMemoryContext: (input) =>
+      writer
+        .transactInteractive(recordMemoryContextInTransaction(sql, input))
+        .pipe(Effect.mapError(mapFailure("checkpoint", { runId: input.runId }))),
+    stopEndedWork,
+    ...makeChatAdmission(deps),
+    ...makeChatCheckpoint(deps),
+    ...makeChatTerminal(deps),
+    ...makeAgentSpawner(deps),
+    ...makeChatQueue(deps),
+    ...makeChatRecovery(deps)
   })
 }
 

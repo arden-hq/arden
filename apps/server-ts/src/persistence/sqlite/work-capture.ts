@@ -1,6 +1,9 @@
 import { type TaskRecord, type TaskSourceRecord } from "../work/task-record.js"
-import { decodeKeyedTaskDraftEffect } from "../work/task-input.js"
-import { type ChatTaskDraft, type KeyedTaskDraft } from "../work/task-input.js"
+import {
+  decodeKeyedTaskDraftEffect,
+  type ChatTaskDraft,
+  type KeyedTaskDraft
+} from "../work/task-input.js"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { cutText, firstLine } from "@arden-hq/std/text"
 import { captureMutationVersions } from "./mutation-links.js"
@@ -26,15 +29,17 @@ import { makeSpaceJobSql } from "./space-jobs.js"
 import { taskWaker } from "./space-row.js"
 import type { SessionLifecycleEvents } from "../sessions/events.js"
 import {
-  decodeWorkItem as decodeWithSources,
   ensureTaskBudget,
   isOrdinaryChat,
+  loadWorkItem,
   makeWorkSourceSql,
-  readWorkState,
+  preserveWorkError,
   requireInChatHome,
   workItemColumns,
-  type WorkItemRow
+  type WorkItemRow,
+  workStorage
 } from "./work-items.js"
+import { workError } from "./work-records.js"
 import { taskScopeSql } from "./task-next-move.js"
 import type { Writer } from "./deps.js"
 import type { UnitOfWork } from "../unit-of-work.js"
@@ -44,15 +49,10 @@ import type { SqlError } from "effect/unstable/sql/SqlError"
 
 const taskKey = (text: string): string => slugify(text, { max: 60, fallback: "task" })
 
-const workError = (reason: WorkStoreError["reason"], message: string, cause?: unknown) =>
-  new WorkStoreError({ reason, message, ...(cause === undefined ? {} : { cause }) })
-
 const freeItemId = Effect.fn("Work.freeItemId")(function* (sql: SqlClient.SqlClient, base: string) {
   const taken = new Set(
     (yield* sql<{ readonly item_id: string }>`SELECT item_id FROM space_tasks
-      WHERE item_id = ${base} OR item_id GLOB ${`${base}:*`}`.pipe(
-      Effect.mapError((cause) => workError("storage", "Could not read the Task ids", cause))
-    )).map((row) => row.item_id)
+      WHERE item_id = ${base} OR item_id GLOB ${`${base}:*`}`).map((row) => row.item_id)
   )
   let candidate = base
   for (let n = 2; taken.has(candidate); n += 1) candidate = `${base}:${n}`
@@ -60,25 +60,13 @@ const freeItemId = Effect.fn("Work.freeItemId")(function* (sql: SqlClient.SqlCli
 })
 
 const taskItemId = (scope: TaskScope, key: string): string => {
-  switch (scope.kind) {
-    case TASK_SCOPE.space:
-      return `work:${scope.spaceId}:${key}`
-    case TASK_SCOPE.chat:
-      return `work:chat:${scope.sessionId}:${key}`
-    case TASK_SCOPE.none:
-      return `work:none:${key}`
-  }
+  if (scope.kind === TASK_SCOPE.space) return `work:${scope.spaceId}:${key}`
+  return scope.kind === TASK_SCOPE.chat ? `work:chat:${scope.sessionId}:${key}` : `work:none:${key}`
 }
 
 const scopeWords = (scope: TaskScope): string => {
-  switch (scope.kind) {
-    case TASK_SCOPE.space:
-      return "on that Space"
-    case TASK_SCOPE.chat:
-      return "in this chat"
-    case TASK_SCOPE.none:
-      return "outside any Space"
-  }
+  if (scope.kind === TASK_SCOPE.space) return "on that Space"
+  return scope.kind === TASK_SCOPE.chat ? "in this chat" : "outside any Space"
 }
 
 export interface WorkCaptureSql {
@@ -115,7 +103,11 @@ export interface WorkCaptureSql {
   readonly freeKey: (scope: TaskScope, text: string) => Effect.Effect<string, WorkStoreError>
 }
 
-export const makeWorkCaptureSql = (options: {
+export const makeWorkCaptureSql = ({
+  writer,
+  sessionEvents,
+  taskEvent
+}: {
   readonly writer: Writer
   readonly sessionEvents: SessionLifecycleEvents["Service"]
   readonly taskEvent: (
@@ -127,37 +119,31 @@ export const makeWorkCaptureSql = (options: {
     runId?: string
   ) => Effect.Effect<void, WorkStoreError, UnitOfWork>
 }): WorkCaptureSql => {
-  const { writer, sessionEvents, taskEvent } = options
   const sql = writer.sql
   const spaceJobs = makeSpaceJobSql(sql, sessionEvents)
   const sources = makeWorkSourceSql(sql)
-  const decodeWorkItem = (row: WorkItemRow) =>
-    sources
-      .read([row.item_id])
-      .pipe(
-        Effect.flatMap((byItem) =>
-          readWorkState(sql, [row.item_id]).pipe(
-            Effect.flatMap((activity) =>
-              decodeWithSources(row, byItem.get(row.item_id) ?? [], activity.get(row.item_id))
-            )
-          )
-        )
-      )
+  const preserveCreate = preserveWorkError("Could not complete Space task creation")
 
-  const createInTransaction = Effect.fn("Work.captureInTransaction")(function* (options: {
-    readonly scope: TaskScope
-    readonly input: KeyedTaskDraft
-    readonly actor: SpaceTaskActor
-    readonly taskSources: ReadonlyArray<TaskSourceRecord>
-    readonly capture: SpaceTaskCaptureInput
-    readonly runId?: string
-    readonly toolCallId?: string
-    readonly settledInference?: boolean
-    readonly reuseExisting?: boolean
-    readonly fromChat?: string
-    readonly originMessageId?: string
-    readonly causedBy?: string
-  }) {
+  const requireScope = Effect.fn("Work.requireScope")(function* (scope: TaskScope) {
+    if (scope.kind === TASK_SCOPE.space) {
+      const spaces =
+        yield* sql`SELECT 1 FROM spaces WHERE space_id = ${scope.spaceId} AND archived_at IS NULL`
+      if (spaces.length === 0) return yield* workError("not_found", "Space not found")
+    } else if (scope.kind === TASK_SCOPE.chat) {
+      const [chat] = yield* sql<{ readonly space_id: string | null }>`SELECT space_id FROM sessions
+        WHERE session_id = ${scope.sessionId} AND session_type = 'chat' AND archived_at IS NULL`
+      if (chat === undefined) return yield* workError("not_found", "Chat not found")
+      if (chat.space_id !== null)
+        return yield* workError(
+          "invalid",
+          "This chat is in a Space; its Tasks belong to that Space"
+        )
+    }
+  })
+
+  const createInTransaction = Effect.fn("Work.captureInTransaction")(function* (
+    options: Parameters<WorkCaptureSql["createInTransaction"]>[0]
+  ) {
     const {
       scope,
       input,
@@ -191,7 +177,9 @@ export const makeWorkCaptureSql = (options: {
         )
     }
     const now = DateTime.formatIso(yield* DateTime.now)
-    const itemId = yield* freeItemId(sql, taskItemId(scope, validInput.key))
+    const itemId = yield* freeItemId(sql, taskItemId(scope, validInput.key)).pipe(
+      Effect.mapError(workStorage("Could not read the Task ids"))
+    )
     const recordVersions = yield* captureMutationVersions(sql, {
       domain: "task",
       id: itemId,
@@ -201,9 +189,7 @@ export const makeWorkCaptureSql = (options: {
           : undefined
     })
     const originalBody =
-      validInput.body === undefined || validInput.body === null
-        ? validInput.text
-        : `${validInput.text}\n\n${validInput.body}`
+      validInput.body == null ? validInput.text : `${validInput.text}\n\n${validInput.body}`
 
     return yield* Effect.gen(function* () {
       if (runId) yield* assertRunTaskAuthority(sql, runId)
@@ -218,13 +204,12 @@ export const makeWorkCaptureSql = (options: {
         yield* requireInChatHome(sql, { sessionId: home, itemId })
       }
 
-      const existing = (yield* sql<WorkItemRow>`
+      const [existing] = yield* sql<WorkItemRow>`
         SELECT ${workItemColumns(sql, "item")} FROM space_tasks AS item
-        WHERE item.stable_key = ${validInput.key} AND ${taskScopeSql(sql, scope)}
-        LIMIT 1`)[0]
+        WHERE item.stable_key = ${validInput.key} AND ${taskScopeSql(sql, scope)} LIMIT 1`
       if (existing !== undefined) {
         if (validCapture.basis === SPACE_TASK_CAPTURE_BASIS.inferred && reuseExisting)
-          return yield* decodeWorkItem(existing)
+          return yield* loadWorkItem(sql, existing)
         return yield* workError(
           "conflict",
           validCapture.basis === SPACE_TASK_CAPTURE_BASIS.inferred
@@ -233,7 +218,7 @@ export const makeWorkCaptureSql = (options: {
         )
       }
 
-      const rows = yield* sql<WorkItemRow>`
+      const [row] = yield* sql<WorkItemRow>`
         INSERT INTO space_tasks (
           item_id, space_id, home_session_id, stable_key, text, body, status, owner,
           runs_in, token_budget, blocked, waiting_on, due_at, next_attempt_at, created_at,
@@ -246,64 +231,38 @@ export const makeWorkCaptureSql = (options: {
           ${runsIn}, ${validInput.token_budget ?? null},
           0, NULL, NULL, NULL, ${now}, ${now}, NULL, ${actor},
           (SELECT COALESCE(MAX(item.seq), 0) + 1 FROM space_tasks AS item WHERE ${taskScopeSql(sql, scope)}),
-          0, ${JSON.stringify(validCapture)},
-          ${originMessageId ?? null}, ${originalBody}
-        )
-        RETURNING ${workItemColumns(sql)}
-      `
-      const row = rows[0]
+          0, ${JSON.stringify(validCapture)}, ${originMessageId ?? null}, ${originalBody}
+        ) RETURNING ${workItemColumns(sql)}`
       if (row === undefined) return yield* workError("storage", "Could not create Space task")
 
       yield* sources.add({ itemId: row.item_id, sources: taskSources, now })
       if (row.runs_in === SPACE_TASK_RUNS_IN.chat || row.token_budget !== null)
         yield* ensureTaskBudget(sql, row.item_id, row.token_budget)
       yield* taskEvent(row.space_id, row.item_id, "created", row.text, now, causedBy)
-
       yield* spaceJobs.queueTaskWake(row.item_id, now, taskWaker(causedBy))
 
       const [saved] =
         yield* sql<WorkItemRow>`SELECT ${workItemColumns(sql)} FROM space_tasks WHERE item_id = ${row.item_id}`
       if (saved === undefined) return yield* workError("storage", "Created Task disappeared")
-      const task = yield* decodeWorkItem(saved)
+      const task = yield* loadWorkItem(sql, saved)
       yield* recordVersions
       return task
-    }).pipe(
-      Effect.mapError((cause) =>
-        cause instanceof WorkStoreError
-          ? cause
-          : workError("storage", "Could not complete Space task creation", cause)
-      )
-    )
+    }).pipe(Effect.mapError(preserveCreate))
   })
 
-  const requireScope = Effect.fn("Work.requireScope")(function* (scope: TaskScope) {
-    switch (scope.kind) {
-      case TASK_SCOPE.space: {
-        const spaces = yield* sql`SELECT 1 FROM spaces
-          WHERE space_id = ${scope.spaceId} AND archived_at IS NULL`.pipe(
-          Effect.mapError((cause) => workError("storage", "Could not validate the Space", cause))
-        )
-        if (spaces.length === 0) return yield* workError("not_found", "Space not found")
-        return
-      }
-      case TASK_SCOPE.chat: {
-        const chats = yield* sql<{ readonly space_id: string | null }>`SELECT space_id FROM sessions
-          WHERE session_id = ${scope.sessionId} AND session_type = 'chat' AND archived_at IS NULL`.pipe(
-          Effect.mapError((cause) => workError("storage", "Could not validate the chat", cause))
-        )
-        const chat = chats[0]
-        if (chat === undefined) return yield* workError("not_found", "Chat not found")
-        if (chat.space_id !== null)
-          return yield* workError(
-            "invalid",
-            "This chat is in a Space; its Tasks belong to that Space"
-          )
-        return
-      }
-      case TASK_SCOPE.none:
-        return
-    }
-  })
+  const freeKey = Effect.fn("Work.freeKey")(
+    function* (scope: TaskScope, text: string) {
+      const base = taskKey(text)
+      const taken = new Set(
+        (yield* sql<{ readonly stable_key: string }>`
+          SELECT item.stable_key FROM space_tasks AS item
+          WHERE (item.stable_key = ${base} OR item.stable_key LIKE ${`${base}-%`})
+            AND ${taskScopeSql(sql, scope)}`).map((row) => row.stable_key)
+      )
+      return uniqueName(base, taken)
+    },
+    Effect.mapError(workStorage("Could not read the Task keys"))
+  )
 
   const createFor = Effect.fn("SqliteWorkStore.createFor")(function* (
     scope: TaskScope,
@@ -333,13 +292,7 @@ export const makeWorkCaptureSql = (options: {
           })
         })
       )
-      .pipe(
-        Effect.mapError((cause) =>
-          cause instanceof WorkStoreError
-            ? cause
-            : workError("storage", "Could not complete Space task creation", cause)
-        )
-      )
+      .pipe(Effect.mapError(preserveCreate))
   })
 
   const create: WorkStore["Service"]["create"] = Effect.fn("Work.create")(function* (scope, input) {
@@ -348,11 +301,9 @@ export const makeWorkCaptureSql = (options: {
     return yield* writer
       .transact(
         Effect.gen(function* () {
-          const chats = yield* sql<{ readonly space_id: string | null }>`
+          const [chat] = yield* sql<{ readonly space_id: string | null }>`
             SELECT space_id FROM sessions
-            WHERE session_id = ${scope.sessionId} AND archived_at IS NULL
-              AND session_type = 'chat'`
-          const chat = chats[0]
+            WHERE session_id = ${scope.sessionId} AND archived_at IS NULL AND session_type = 'chat'`
           if (chat === undefined) return yield* workError("not_found", "Chat not found")
           if (chat.space_id !== null && !(yield* isOrdinaryChat(sql, scope.sessionId)))
             return yield* workError("invalid", "This chat cannot hold a Task.")
@@ -368,35 +319,21 @@ export const makeWorkCaptureSql = (options: {
           })
         })
       )
-      .pipe(
-        Effect.mapError((cause) =>
-          cause instanceof WorkStoreError
-            ? cause
-            : workError("storage", "Could not complete Space task creation", cause)
-        )
-      )
+      .pipe(Effect.mapError(preserveCreate))
   })
 
   const createFromChat: WorkStore["Service"]["createFromChat"] = Effect.fn("Work.createFromChat")(
     function* (options) {
-      if (options.capture.basis === SPACE_TASK_CAPTURE_BASIS.inferred) {
+      if (options.capture.basis === SPACE_TASK_CAPTURE_BASIS.inferred)
         return yield* workError(
           "invalid",
           "Chat creates Tasks only for explicit tracking or long-horizon requests. Inferred capture belongs to the Space inference flow."
         )
-      }
-      const rows = yield* sql<{ readonly turn_id: unknown }>`
+      const [run] = yield* sql<{ readonly turn_id: unknown }>`
         SELECT json_extract(run.metadata_json, '$.turn_id') AS turn_id FROM chat_runs AS run
         WHERE run.run_id = ${options.runId} AND run.session_id = ${options.sessionId}
-          AND ${runMayActSql(sql, "run")}
-      `.pipe(
-        Effect.mapError((cause) =>
-          workError("storage", "Could not resolve the originating Chat turn", cause)
-        )
-      )
-      const turnId = yield* Schema.decodeUnknownEffect(Schema.NonEmptyString)(
-        rows[0]?.turn_id
-      ).pipe(
+          AND ${runMayActSql(sql, "run")}`
+      const turnId = yield* Schema.decodeUnknownEffect(Schema.NonEmptyString)(run?.turn_id).pipe(
         Effect.mapError((cause) =>
           workError(
             "invalid",
@@ -405,61 +342,33 @@ export const makeWorkCaptureSql = (options: {
           )
         )
       )
-      const origin = yield* sql<{ readonly message_id: string }>`
+      const [origin] = yield* sql<{ readonly message_id: string }>`
         SELECT message_id FROM session_messages
         WHERE session_id = ${options.sessionId} AND message_id = ${turnId}
-          AND role IN (${ROLE.user}, ${ROLE.interaction})
-      `.pipe(
-        Effect.mapError((cause) =>
-          workError("storage", "Could not read the originating user message", cause)
-        )
-      )
+          AND role IN (${ROLE.user}, ${ROLE.interaction})`
       return yield* createFor(
         options.scope,
         options.input,
         "worker",
-        [
-          {
-            kind: "chat",
-            session_id: options.sessionId,
-            turn_id: turnId,
-            revision: turnId
-          }
-        ],
+        [{ kind: "chat", session_id: options.sessionId, turn_id: turnId, revision: turnId }],
         options.capture,
         options.runId,
         options.sessionId,
-        origin[0]?.message_id,
+        origin?.message_id,
         options.toolCallId
       )
-    }
+    },
+    Effect.mapError(preserveWorkError("Could not resolve the originating Chat turn"))
   )
-
-  const freeKey = Effect.fn("Work.freeKey")(function* (scope: TaskScope, text: string) {
-    const base = taskKey(text)
-    const taken = new Set(
-      (yield* sql<{ readonly stable_key: string }>`
-        SELECT item.stable_key FROM space_tasks AS item
-        WHERE (item.stable_key = ${base} OR item.stable_key LIKE ${`${base}-%`})
-          AND ${taskScopeSql(sql, scope)}`.pipe(
-        Effect.mapError((cause) => workError("storage", "Could not read the Task keys", cause))
-      )).map((row) => row.stable_key)
-    )
-    return uniqueName(base, taken)
-  })
 
   const createInChat: WorkStore["Service"]["createInChat"] = Effect.fn("Work.createInChat")(
     function* (sessionId, input) {
-      const chats = yield* sql<{
+      const [chat] = yield* sql<{
         readonly space_id: string | null
         readonly space_conversation: number
-      }>`
-        SELECT space_id, EXISTS (SELECT 1 FROM space_conversations AS conversation
-          WHERE conversation.session_id = sessions.session_id) AS space_conversation
-        FROM sessions WHERE session_id = ${sessionId} AND archived_at IS NULL`.pipe(
-        Effect.mapError((cause) => workError("storage", "Could not read the chat", cause))
-      )
-      const chat = chats[0]
+      }>`SELECT space_id, EXISTS (SELECT 1 FROM space_conversations AS c
+          WHERE c.session_id = sessions.session_id) AS space_conversation
+        FROM sessions WHERE session_id = ${sessionId} AND archived_at IS NULL`
       if (chat === undefined) return yield* workError("not_found", "Chat not found")
       const scope: TaskScope =
         chat.space_id === null
@@ -484,14 +393,9 @@ export const makeWorkCaptureSql = (options: {
         undefined,
         sessionId
       )
-    }
+    },
+    Effect.mapError(preserveWorkError("Could not read the chat"))
   )
 
-  return {
-    create,
-    createFromChat,
-    createInChat,
-    createInTransaction,
-    freeKey
-  }
+  return { create, createFromChat, createInChat, createInTransaction, freeKey }
 }

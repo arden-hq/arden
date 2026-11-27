@@ -40,7 +40,7 @@ import {
 import { captureChildTask, recordChildAttempt, withCausedBelongsTo } from "./run-context.js"
 import { captureRunPolicy, workerScopes } from "./run-policy.js"
 import { chatHref } from "../../sessions/chat-href.js"
-import { decodeJson, encodeJson } from "./json.js"
+import { decodeJsonWith, encodeJsonWith } from "./json.js"
 import { delegateAuthority } from "./run-authority.js"
 import { delegatedCauses } from "../transcript/run-causes.js"
 import { detachedWorkflowCalls } from "./run-cause.js"
@@ -88,31 +88,14 @@ interface SpawnParentRow extends RunRow {
   readonly session_metadata: string | null
 }
 
-interface SpawnLineageRow {
-  readonly root_session_id: string
-  readonly agent_depth: number
-}
-
-interface ExistingChildRow {
-  readonly output_schema: string | null
+interface ExistingChildRow extends Omit<RunRow, "client_id" | "approval_mode"> {
   readonly space_id: string | null
-  readonly session_id: string
   readonly public_ref: string
   readonly name: string | null
   readonly metadata: string | null
   readonly chat_model: string | null
   readonly session_type: string
-  readonly run_id: string
-  readonly status: string
-  readonly assistant_message_id: string
-  readonly model_id: string | null
-  readonly reasoning_effort: string | null
-  readonly last_seq: number | null
   readonly head_sequence: number | null
-  readonly automation_task_id: string | null
-  readonly automation_name: string | null
-  readonly automation_context_mode: string | null
-  readonly turn_id: string
 }
 
 const spawnError = (
@@ -170,16 +153,13 @@ export const agentSpawnResult = (
     status: "running",
     mode
   } satisfies PersistedChildAgentMetadata
-
   return {
     content: [
       `Started independent ${mode} agent [${sessionRef}](${chatHref({ publicRef: sessionRef })}).`,
       "Continue independent work. Use agent_message with this reference to coordinate or nudge. Its final result is delivered here automatically; do not claim its findings before that notification arrives."
     ].join(" "),
     preview: "Agent started",
-    data: {
-      child_agent: childAgent
-    },
+    data: { child_agent: childAgent },
     host: mutationReceiptHost({
       identity: spawn,
       outcome: "applied",
@@ -194,7 +174,7 @@ export const agentSpawnResult = (
   }
 }
 
-const SpawnAgentInputBaseSchema = Schema.Struct({
+const spawnAgentBaseFields = {
   taskItemId: Schema.optionalKey(Schema.NonEmptyString),
   outputSchema: Schema.optionalKey(JsonObjectSchema),
   parent: Schema.Struct({
@@ -216,108 +196,77 @@ const SpawnAgentInputBaseSchema = Schema.Struct({
     })
   ),
   forkHistory: Schema.optionalKey(Schema.Array(Schema.Record(Schema.String, Schema.Unknown)))
-})
+}
 
 const spawnAgentInputSchema = Schema.Union([
+  Schema.Struct({ ...spawnAgentBaseFields, mode: Schema.Literal(AGENT_MODE.research) }),
+  Schema.Struct({ ...spawnAgentBaseFields, mode: Schema.Literal(AGENT_MODE.work) }),
   Schema.Struct({
-    ...SpawnAgentInputBaseSchema.fields,
-    mode: Schema.Literal(AGENT_MODE.research)
-  }),
-  Schema.Struct({
-    ...SpawnAgentInputBaseSchema.fields,
-    mode: Schema.Literal(AGENT_MODE.work)
-  }),
-  Schema.Struct({
-    ...SpawnAgentInputBaseSchema.fields,
+    ...spawnAgentBaseFields,
     mode: Schema.Literal(AGENT_MODE.code),
     requestedWorkingDirectory: Schema.optionalKey(Schema.NonEmptyString),
-    workspace: Schema.Struct({
-      root: Schema.NonEmptyString,
-      cwd: Schema.NonEmptyString
-    })
+    workspace: Schema.Struct({ root: Schema.NonEmptyString, cwd: Schema.NonEmptyString })
   })
 ]).check(
   Schema.makeFilter((input) => {
-    const argumentTask = input.parent.arguments.task
-    const argumentName = input.parent.arguments.name
-    const argumentMode = input.parent.arguments.mode
-    const argumentWorkingDirectory = input.parent.arguments.working_directory
-    const argumentModel = input.parent.arguments.model
-    const argumentReasoningEffort = input.parent.arguments.reasoning_effort
+    const args = input.parent.arguments
     const issues: Array<Schema.FilterIssue> = []
-    if (input.parent.arguments.task_item_id !== input.taskItemId) {
-      issues.push({
-        path: ["parent", "arguments", "task_item_id"],
-        issue: "must match the attached Task"
-      })
+    const check = (cond: boolean, path: ReadonlyArray<PropertyKey>, issue: string) => {
+      if (cond) issues.push({ path, issue })
     }
-    if (!isDeepStrictEqual(input.parent.arguments.output_schema, input.outputSchema)) {
-      issues.push({
-        path: ["parent", "arguments", "output_schema"],
-        issue: "must match output schema"
-      })
-    }
-    if (input.parent.toolName !== SPAWN_AGENT_TOOL) {
-      issues.push({ path: ["parent", "toolName"], issue: "must be spawn_agent" })
-    }
-    if (!input.parent.changesState) {
-      issues.push({ path: ["parent", "changesState"], issue: "must be true" })
-    }
-    if (typeof argumentTask !== "string" || argumentTask.trim() !== input.task) {
-      issues.push({
-        path: ["parent", "arguments", "task"],
-        issue: "must match task after trimming"
-      })
-    }
-    if (
-      (input.name === undefined && argumentName !== undefined) ||
-      (input.name !== undefined &&
-        (typeof argumentName !== "string" || argumentName.trim() !== input.name))
-    ) {
-      issues.push({
-        path: ["parent", "arguments", "name"],
-        issue: "must match name after trimming"
-      })
-    }
-    if (argumentMode !== input.mode) {
-      issues.push({ path: ["parent", "arguments", "mode"], issue: "must match mode" })
-    }
-    if ((input.parent.arguments.fork_context === true) !== (input.forkHistory !== undefined)) {
-      issues.push({
-        path: ["parent", "arguments", "fork_context"],
-        issue: "must be true exactly when the parent's history is forked"
-      })
-    }
-    if (argumentModel !== input.model) {
-      issues.push({ path: ["parent", "arguments", "model"], issue: "must match model" })
-    }
-    if (input.forkHistory !== undefined && input.model !== undefined) {
-      issues.push({ path: ["model"], issue: "a forked child inherits the parent model" })
-    }
-    if (argumentReasoningEffort !== input.reasoningEffort) {
-      issues.push({
-        path: ["parent", "arguments", "reasoning_effort"],
-        issue: "must match reasoning effort"
-      })
-    }
+    const checkArg = (cond: boolean, key: string, issue: string) =>
+      check(cond, ["parent", "arguments", key], issue)
+    checkArg(args.task_item_id !== input.taskItemId, "task_item_id", "must match the attached Task")
+    checkArg(
+      !isDeepStrictEqual(args.output_schema, input.outputSchema),
+      "output_schema",
+      "must match output schema"
+    )
+    check(input.parent.toolName !== SPAWN_AGENT_TOOL, ["parent", "toolName"], "must be spawn_agent")
+    check(!input.parent.changesState, ["parent", "changesState"], "must be true")
+    checkArg(
+      typeof args.task !== "string" || args.task.trim() !== input.task,
+      "task",
+      "must match task after trimming"
+    )
+    checkArg(
+      (input.name === undefined && args.name !== undefined) ||
+        (input.name !== undefined &&
+          (typeof args.name !== "string" || args.name.trim() !== input.name)),
+      "name",
+      "must match name after trimming"
+    )
+    checkArg(args.mode !== input.mode, "mode", "must match mode")
+    checkArg(
+      (args.fork_context === true) !== (input.forkHistory !== undefined),
+      "fork_context",
+      "must be true exactly when the parent's history is forked"
+    )
+    checkArg(args.model !== input.model, "model", "must match model")
+    check(
+      input.forkHistory !== undefined && input.model !== undefined,
+      ["model"],
+      "a forked child inherits the parent model"
+    )
+    checkArg(
+      args.reasoning_effort !== input.reasoningEffort,
+      "reasoning_effort",
+      "must match reasoning effort"
+    )
     if (input.mode !== AGENT_MODE.code) {
-      if (argumentWorkingDirectory !== undefined) {
-        issues.push({
-          path: ["parent", "arguments", "working_directory"],
-          issue: "is available only when mode is code"
-        })
-      }
+      checkArg(
+        args.working_directory !== undefined,
+        "working_directory",
+        "is available only when mode is code"
+      )
     } else {
-      if (
-        (input.requestedWorkingDirectory === undefined && argumentWorkingDirectory !== undefined) ||
-        (input.requestedWorkingDirectory !== undefined &&
-          argumentWorkingDirectory !== input.requestedWorkingDirectory)
-      ) {
-        issues.push({
-          path: ["parent", "arguments", "working_directory"],
-          issue: "must match requestedWorkingDirectory"
-        })
-      }
+      checkArg(
+        (input.requestedWorkingDirectory === undefined && args.working_directory !== undefined) ||
+          (input.requestedWorkingDirectory !== undefined &&
+            args.working_directory !== input.requestedWorkingDirectory),
+        "working_directory",
+        "must match requestedWorkingDirectory"
+      )
       if (!path.isAbsolute(input.workspace.root) || !path.isAbsolute(input.workspace.cwd)) {
         issues.push({ path: ["workspace"], issue: "must contain absolute paths" })
       } else if (!isWithin(input.workspace.root, input.workspace.cwd)) {
@@ -328,159 +277,142 @@ const spawnAgentInputSchema = Schema.Union([
   })
 )
 
+const runMetadataColumns = (sql: PersistenceDeps["writer"]["sql"]) => sql`
+  json_extract(run.metadata_json, '$.turn_id') AS turn_id,
+  json_extract(run.metadata_json, '$.output_schema') AS output_schema,
+  json_extract(run.metadata_json, '$.automation.task_id') AS automation_task_id,
+  json_extract(run.metadata_json, '$.automation.name') AS automation_name,
+  json_extract(run.metadata_json, '$.automation.context_mode') AS automation_context_mode`
+
+const settleSpawn = (
+  sql: PersistenceDeps["writer"]["sql"],
+  child: { readonly sessionId: string; readonly sessionRef: string; readonly name: string | null },
+  runId: string,
+  mode: AgentMode,
+  parent: ChatWriteSpawnAgentInput["parent"]
+) =>
+  DateTime.now.pipe(
+    Effect.flatMap((now) =>
+      settleToolExecutionInTransaction(
+        sql,
+        parent,
+        agentSpawnResult(child, runId, mode, parent),
+        DateTime.formatIso(now)
+      )
+    )
+  )
+
 const existingSpawnChild = Effect.fn("SqliteChatWriteStore.existingSpawnChild")(function* (
   sql: PersistenceDeps["writer"]["sql"],
   valid: typeof spawnAgentInputSchema.Type,
   controls: Effect.Success<ReturnType<IntelligenceSettingsStore["Service"]["settings"]>>
 ) {
-  const existingRows = yield* sql<ExistingChildRow>`
-        SELECT session.session_id, session.public_ref, session.name, session.metadata, session.chat_model,
-               session.session_type, session.space_id,
-               run.run_id, run.status, run.assistant_message_id, run.model_id,
-               run.reasoning_effort, run.last_seq,
-               ${journalHeadSequenceSql(sql, sql.literal("session.session_id"))} AS head_sequence,
-               json_extract(run.metadata_json, '$.turn_id') AS turn_id,
-               json_extract(run.metadata_json, '$.output_schema') AS output_schema,
-               json_extract(run.metadata_json, '$.automation.task_id') AS automation_task_id,
-               json_extract(run.metadata_json, '$.automation.name') AS automation_name,
-               json_extract(run.metadata_json, '$.automation.context_mode') AS automation_context_mode
-        FROM sessions AS session
-        JOIN chat_runs AS run ON run.session_id = session.session_id
-        WHERE session.session_type = 'agent'
-          AND session.parent_run_id = ${valid.parent.runId}
-          AND session.parent_tool_call_id = ${valid.parent.toolCallId}
-          AND session.archived_at IS NULL
-        ORDER BY run.started_at, run.run_id
-        LIMIT 1
-      `
-  const existing = existingRows[0]
-  if (existing !== undefined) {
-    if (!isActiveRunStatus(existing.status)) {
-      return yield* spawnError(
-        "invalid_parent",
-        "The existing child agent run is no longer active",
-        valid.parent
-      )
-    }
-    const existingMetadata = yield* decodeJson(JsonObjectSchema, existing.metadata ?? "{}").pipe(
-      Effect.mapError((cause) =>
-        writeError("spawn_agent", "corrupt", "Agent metadata is corrupt", {
-          sessionId: existing.session_id,
-          runId: existing.run_id,
-          cause
-        })
-      )
+  const existing = (yield* sql<ExistingChildRow>`
+    SELECT session.session_id, session.public_ref, session.name, session.metadata, session.chat_model,
+           session.session_type, session.space_id, run.run_id, run.status,
+           run.assistant_message_id, run.model_id, run.reasoning_effort, run.last_seq,
+           ${journalHeadSequenceSql(sql, sql.literal("session.session_id"))} AS head_sequence,
+           ${runMetadataColumns(sql)}
+    FROM sessions AS session
+    JOIN chat_runs AS run ON run.session_id = session.session_id
+    WHERE session.session_type = 'agent'
+      AND session.parent_run_id = ${valid.parent.runId}
+      AND session.parent_tool_call_id = ${valid.parent.toolCallId}
+      AND session.archived_at IS NULL
+    ORDER BY run.started_at, run.run_id LIMIT 1`)[0]
+  if (existing === undefined) return undefined
+  if (!isActiveRunStatus(existing.status)) {
+    return yield* spawnError(
+      "invalid_parent",
+      "The existing child agent run is no longer active",
+      valid.parent
     )
-    const agent = readAgentSessionMetadata(existingMetadata)
-    if (
-      agent === null ||
-      agent.mode !== valid.mode ||
-      (agent.mode === AGENT_MODE.code && agent.workspace === null)
-    ) {
-      return yield* writeError("spawn_agent", "corrupt", "Agent sandbox metadata is invalid", {
-        sessionId: existing.session_id,
-        runId: existing.run_id
-      })
-    }
-    const result = agentSpawnResult(
-      {
-        sessionId: existing.session_id,
-        sessionRef: existing.public_ref,
-        name: existing.name
-      },
+  }
+  const existingIds = { sessionId: existing.session_id, runId: existing.run_id }
+  const existingMetadata = yield* decodeJsonWith(
+    JsonObjectSchema,
+    existing.metadata ?? "{}",
+    (cause) =>
+      writeError("spawn_agent", "corrupt", "Agent metadata is corrupt", { ...existingIds, cause })
+  )
+  const agent = readAgentSessionMetadata(existingMetadata)
+  if (
+    agent === null ||
+    agent.mode !== valid.mode ||
+    (agent.mode === AGENT_MODE.code && agent.workspace === null)
+  ) {
+    return yield* writeError(
+      "spawn_agent",
+      "corrupt",
+      "Agent sandbox metadata is invalid",
+      existingIds
+    )
+  }
+  return {
+    result: yield* settleSpawn(
+      sql,
+      { sessionId: existing.session_id, sessionRef: existing.public_ref, name: existing.name },
       existing.run_id,
       agent.mode,
       valid.parent
-    )
-    const settled = yield* settleToolExecutionInTransaction(
-      sql,
-      valid.parent,
-      result,
-      DateTime.formatIso(yield* DateTime.now)
-    )
-    const activeMessages = yield* loadActiveMessages(sql, existing.session_id, "spawn_agent")
-    const automation = yield* runAutomationOrigin(existing, "spawn_agent")
-    const automationContextMode = yield* runAutomationContextMode(existing, "spawn_agent")
-    const scheduling = yield* schedulingForSession(
-      sql,
-      existing.session_id,
-      existing.session_type,
-      controls.maxConcurrentAgents,
-      "spawn_agent"
-    )
-    const mintedMessageIds = yield* loadMintedMessageIds(
-      sql,
-      existing.session_id,
-      existing.turn_id,
-      "spawn_agent"
-    )
-    return {
-      result: settled,
-      child: {
-        runId: existing.run_id,
-        sessionId: existing.session_id,
-        assistantMessageId: existing.assistant_message_id,
-        mintedMessageIds,
-        model: existing.model_id,
-        reasoningEffort: existing.reasoning_effort,
-        approvalMode: "allow",
-        outputSchema: yield* runOutputSchema(existing, "spawn_agent"),
-        automation,
-        automationContextMode,
-        turnId: existing.turn_id,
-        activeMessages,
-        eventSequence: existing.head_sequence ?? existing.last_seq ?? 0,
-        scheduling
-      }
-    } satisfies ChatWriteSpawnAgentResult
-  }
-  return undefined
+    ),
+    child: {
+      runId: existing.run_id,
+      sessionId: existing.session_id,
+      assistantMessageId: existing.assistant_message_id,
+      mintedMessageIds: yield* loadMintedMessageIds(
+        sql,
+        existing.session_id,
+        existing.turn_id,
+        "spawn_agent"
+      ),
+      model: existing.model_id,
+      reasoningEffort: existing.reasoning_effort,
+      approvalMode: "allow",
+      outputSchema: yield* runOutputSchema(existing, "spawn_agent"),
+      automation: yield* runAutomationOrigin(existing, "spawn_agent"),
+      automationContextMode: yield* runAutomationContextMode(existing, "spawn_agent"),
+      turnId: existing.turn_id,
+      activeMessages: yield* loadActiveMessages(sql, existing.session_id, "spawn_agent"),
+      eventSequence: existing.head_sequence ?? existing.last_seq ?? 0,
+      scheduling: yield* schedulingForSession(
+        sql,
+        existing.session_id,
+        existing.session_type,
+        controls.maxConcurrentAgents,
+        "spawn_agent"
+      )
+    }
+  } satisfies ChatWriteSpawnAgentResult
 })
 
 const loadSpawnParent = Effect.fn("SqliteChatWriteStore.loadSpawnParent")(function* (
   sql: PersistenceDeps["writer"]["sql"],
   valid: typeof spawnAgentInputSchema.Type
 ) {
-  const parentRows = yield* sql<SpawnParentRow>`
-        SELECT run.run_id, run.session_id, run.status, run.client_id,
-               json_extract(run.metadata_json, '$.turn_id') AS turn_id,
-               run.assistant_message_id, run.model_id, run.reasoning_effort,
-               run.last_seq,
-               json_extract(run.metadata_json, '$.automation.task_id') AS automation_task_id,
-               json_extract(run.metadata_json, '$.automation.name') AS automation_name,
-               json_extract(run.metadata_json, '$.automation.context_mode') AS automation_context_mode,
-               session.public_ref, session.name, session.space_id, session.origin_automation_id,
-               session.archived_at, session.session_type,
-               session.metadata AS session_metadata
-        FROM chat_runs AS run
-        JOIN sessions AS session ON session.session_id = run.session_id
-        WHERE run.run_id = ${valid.parent.runId}
-          AND run.session_id = ${valid.parent.sessionId}
-        LIMIT 1
-      `
-  const parent = parentRows[0]
+  const parent = (yield* sql<SpawnParentRow>`
+    SELECT run.run_id, run.session_id, run.status, run.client_id,
+           run.assistant_message_id, run.model_id, run.reasoning_effort, run.last_seq,
+           ${runMetadataColumns(sql)},
+           session.public_ref, session.name, session.space_id, session.origin_automation_id,
+           session.archived_at, session.session_type, session.metadata AS session_metadata
+    FROM chat_runs AS run JOIN sessions AS session ON session.session_id = run.session_id
+    WHERE run.run_id = ${valid.parent.runId} AND run.session_id = ${valid.parent.sessionId} LIMIT 1`)[0]
   const detached =
     parent === undefined
       ? new Set<string>()
-      : yield* detachedWorkflowCalls(sql, valid.parent.runId, [valid.parent.toolCallId]).pipe(
-          Effect.mapError((cause) =>
-            writeError("spawn_agent", "storage", "Could not verify the detached workflow owner", {
-              runId: valid.parent.runId,
-              sessionId: valid.parent.sessionId,
-              cause
-            })
-          )
-        )
+      : yield* detachedWorkflowCalls(sql, valid.parent.runId, [valid.parent.toolCallId])
   const activeParent = parent?.status === STORED_RUN_STATUS.running || detached.size > 0
-  if (parent === undefined || !activeParent || parent.archived_at !== null) {
+  if (parent === undefined || !activeParent || parent.archived_at !== null)
     return yield* spawnError("invalid_parent", "The parent agent run is not active", valid.parent)
-  }
-  if (typeof parent.turn_id !== "string" || parent.turn_id.length === 0) {
-    return yield* writeError("spawn_agent", "corrupt", "Parent Chat run has no durable turn id", {
-      runId: parent.run_id,
-      sessionId: parent.session_id
-    })
-  }
+  const parentIds = { runId: parent.run_id, sessionId: parent.session_id }
+  if (typeof parent.turn_id !== "string" || parent.turn_id.length === 0)
+    return yield* writeError(
+      "spawn_agent",
+      "corrupt",
+      "Parent Chat run has no durable turn id",
+      parentIds
+    )
   const parentAutomation = yield* runAutomationOrigin(parent, "spawn_agent")
   const parentAutomationContextMode = yield* runAutomationContextMode(parent, "spawn_agent")
   if (parentAutomation !== null && parentAutomationContextMode === null) {
@@ -488,7 +420,7 @@ const loadSpawnParent = Effect.fn("SqliteChatWriteStore.loadSpawnParent")(functi
       "spawn_agent",
       "corrupt",
       "Parent Automation run has no captured context mode",
-      { runId: parent.run_id, sessionId: parent.session_id }
+      parentIds
     )
   }
   return { parent, parentAutomation, parentAutomationContextMode }
@@ -513,17 +445,8 @@ export const makeAgentSpawner = ({
     return writer
       .transactInteractive(
         Effect.gen(function* () {
-          const controls = yield* intelligence.settings().pipe(
-            Effect.mapError((cause) =>
-              writeError("spawn_agent", "storage", "Could not read agent settings", {
-                runId: valid.parent.runId,
-                sessionId: valid.parent.sessionId,
-                cause
-              })
-            )
-          )
-          const now = yield* DateTime.now
-          const timestamp = DateTime.formatIso(now)
+          const controls = yield* intelligence.settings()
+          const timestamp = DateTime.formatIso(yield* DateTime.now)
           const { parent, parentAutomation, parentAutomationContextMode } = yield* loadSpawnParent(
             sql,
             valid
@@ -533,18 +456,19 @@ export const makeAgentSpawner = ({
 
           yield* requireRunningToolExecutionInTransaction(sql, valid.parent)
 
-          const lineageRows = yield* sql<SpawnLineageRow>`
-        WITH RECURSIVE ${sessionAncestors(sql, {
-          name: "lineage",
-          from: sql`SELECT session_id FROM sessions WHERE session_id = ${valid.parent.sessionId}`,
-          depth: { max: 64 }
-        })}
-        SELECT
-          (SELECT session_id FROM lineage ORDER BY depth DESC LIMIT 1) AS root_session_id,
-          COALESCE(SUM(CASE WHEN session.session_type = 'agent' THEN 1 ELSE 0 END), 0) AS agent_depth
-        FROM lineage JOIN sessions AS session ON session.session_id = lineage.session_id
-      `
-          const lineage = lineageRows[0]
+          const lineage = (yield* sql<{
+            readonly root_session_id: string
+            readonly agent_depth: number
+          }>`
+            WITH RECURSIVE ${sessionAncestors(sql, {
+              name: "lineage",
+              from: sql`SELECT session_id FROM sessions WHERE session_id = ${valid.parent.sessionId}`,
+              depth: { max: 64 }
+            })}
+            SELECT
+              (SELECT session_id FROM lineage ORDER BY depth DESC LIMIT 1) AS root_session_id,
+              COALESCE(SUM(CASE WHEN session.session_type = 'agent' THEN 1 ELSE 0 END), 0) AS agent_depth
+            FROM lineage JOIN sessions AS session ON session.session_id = lineage.session_id`)[0]
           if (lineage === undefined || typeof lineage.root_session_id !== "string") {
             return yield* spawnError(
               "invalid_parent",
@@ -568,26 +492,28 @@ export const makeAgentSpawner = ({
           const childClientId = spawnClientId(valid.parent.runId, valid.parent.toolCallId)
           const childRef = friendlySessionRef(childSessionId)
           const childName = valid.name ?? textBefore(valid.task, "\n").slice(0, 160)
+          const parentIds = { sessionId: parent.session_id, runId: parent.run_id }
           const parentAgent =
             parent.session_type !== SESSION_TYPE.agent
               ? null
               : readAgentSessionMetadata(
-                  yield* decodeJson(JsonObjectSchema, parent.session_metadata ?? "{}").pipe(
-                    Effect.mapError((cause) =>
+                  yield* decodeJsonWith(
+                    JsonObjectSchema,
+                    parent.session_metadata ?? "{}",
+                    (cause) =>
                       writeError("spawn_agent", "corrupt", "Parent agent metadata is corrupt", {
-                        sessionId: parent.session_id,
-                        runId: parent.run_id,
+                        ...parentIds,
                         cause
                       })
-                    )
                   )
                 )
-          if (parent.session_type === SESSION_TYPE.agent && parentAgent === null) {
-            return yield* writeError("spawn_agent", "corrupt", "Parent agent metadata is invalid", {
-              sessionId: parent.session_id,
-              runId: parent.run_id
-            })
-          }
+          if (parent.session_type === SESSION_TYPE.agent && parentAgent === null)
+            return yield* writeError(
+              "spawn_agent",
+              "corrupt",
+              "Parent agent metadata is invalid",
+              parentIds
+            )
           if (
             parentAgent !== null &&
             parentAgent.mode !== AGENT_MODE.work &&
@@ -616,26 +542,29 @@ export const makeAgentSpawner = ({
                   ? parentAgent.researchWorkspaceId
                   : rules.researchWorkspaceId(childSessionId)
             }
-          } else if (valid.mode === AGENT_MODE.work) agent = { mode: "work" }
-          else agent = { mode: "code", workspace: valid.workspace }
-          const forkOriginRows =
+          } else if (valid.mode === AGENT_MODE.work) {
+            agent = { mode: "work" }
+          } else {
+            agent = { mode: "code", workspace: valid.workspace }
+          }
+          const forkOriginRow =
             valid.forkHistory === undefined
-              ? []
-              : yield* sql<{
+              ? undefined
+              : (yield* sql<{
                   readonly through_sequence: number | null
                   readonly source_message_id: string | null
                 }>`SELECT MAX(seq) AS through_sequence,
-                  (SELECT message_id FROM session_messages WHERE session_id = ${parent.session_id}
-                    ORDER BY seq DESC LIMIT 1) AS source_message_id
-                FROM session_messages WHERE session_id = ${parent.session_id}`
+                    (SELECT message_id FROM session_messages WHERE session_id = ${parent.session_id}
+                      ORDER BY seq DESC LIMIT 1) AS source_message_id
+                  FROM session_messages WHERE session_id = ${parent.session_id}`)[0]
           const forkOrigin =
             valid.forkHistory === undefined
               ? undefined
               : yield* makeSessionForkOrigin({
                   sourceSessionId: parent.session_id,
                   sourceSessionRef: parent.public_ref,
-                  throughSequence: forkOriginRows[0]?.through_sequence ?? -1,
-                  sourceMessageId: forkOriginRows[0]?.source_message_id ?? null,
+                  throughSequence: forkOriginRow?.through_sequence ?? -1,
+                  sourceMessageId: forkOriginRow?.source_message_id ?? null,
                   createdAt: timestamp
                 }).pipe(
                   Effect.mapError((cause) =>
@@ -645,29 +574,28 @@ export const makeAgentSpawner = ({
                     })
                   )
                 )
-          const metadata = {
-            ...agentSessionMetadata(agent),
-            ...(forkOrigin === undefined
-              ? {}
-              : { fork_origin: sessionForkOriginMetadata(forkOrigin) }),
-            ...(valid.forkHistory === undefined
-              ? {}
-              : { fork: { at: timestamp, turn_id: parent.turn_id } })
-          }
-          const metadataJson = yield* encodeJson(JsonObjectSchema, metadata).pipe(
-            Effect.mapError((cause) =>
-              writeError("spawn_agent", "invalid", "Agent metadata cannot be encoded", {
-                runId: valid.parent.runId,
-                cause
-              })
-            )
+          const invalidRun = (message: string) => (cause: unknown) =>
+            writeError("spawn_agent", "invalid", message, { runId: valid.parent.runId, cause })
+          const invalidFromCause = (cause: { readonly message: string }) =>
+            writeError("spawn_agent", "invalid", cause.message, { runId: parent.run_id, cause })
+          const metadataJson = yield* encodeJsonWith(
+            JsonObjectSchema,
+            {
+              ...agentSessionMetadata(agent),
+              ...(forkOrigin === undefined
+                ? {}
+                : { fork_origin: sessionForkOriginMetadata(forkOrigin) }),
+              ...(valid.forkHistory === undefined
+                ? {}
+                : { fork: { at: timestamp, turn_id: parent.turn_id } })
+            },
+            invalidRun("Agent metadata cannot be encoded")
           )
-          const task = rules.agentAssignment(agent, valid.task)
           const childMessage: StoredMessageEnvelope = {
             message_id: childClientId,
             client_id: childClientId,
             role: ROLE.interaction,
-            content: task,
+            content: rules.agentAssignment(agent, valid.task),
             ...storedSender({
               kind: INTERACTION_KIND.assignment,
               from: { source: INTERACTION_SOURCE.agent, id: parent.public_ref, name: parent.name },
@@ -688,11 +616,7 @@ export const makeAgentSpawner = ({
               })
             },
             { sessionId: childSessionId, causingRunId: parent.run_id, sender: undefined }
-          ).pipe(
-            Effect.mapError((cause) =>
-              writeError("spawn_agent", "invalid", cause.message, { runId: parent.run_id, cause })
-            )
-          )
+          ).pipe(Effect.mapError(invalidFromCause))
           const childPolicy = yield* captureRunPolicy(sql, {
             runId: childRunId,
             sessionId: childSessionId,
@@ -702,55 +626,38 @@ export const makeAgentSpawner = ({
             parentRunId: parent.run_id,
             ...(childRunContext.task === null ? {} : { taskItemId: childRunContext.task.item_id }),
             workerScope: workerScopes[valid.mode]
-          }).pipe(
-            Effect.mapError((cause) =>
-              writeError("spawn_agent", "invalid", cause.message, { runId: parent.run_id, cause })
-            )
-          )
+          }).pipe(Effect.mapError(invalidFromCause))
           const childAuthority = yield* delegateAuthority(sql, parent.run_id, {
             mode: valid.mode,
             sessionId: childSessionId,
             parentRunId: parent.run_id,
             workspaceRoot: agent.mode === AGENT_MODE.code ? agent.workspace.root : null,
             taskItemId: childRunContext.task?.item_id ?? null
-          }).pipe(
-            Effect.mapError((cause) =>
-              writeError("spawn_agent", "storage", "Could not record the agent's authority", {
-                runId: parent.run_id,
-                cause
-              })
-            )
+          })
+          const runMetadataJson = yield* encodeJsonWith(
+            JsonObjectSchema,
+            {
+              turn_id: childMessage.message_id,
+              ...(valid.outputSchema === undefined ? {} : { output_schema: valid.outputSchema }),
+              run_context: childRunContext,
+              run_policy: childPolicy,
+              parent_run_id: parent.run_id,
+              ...(parentAutomation === null
+                ? {}
+                : {
+                    automation: {
+                      task_id: parentAutomation.automationId,
+                      name: parentAutomation.name,
+                      context_mode: parentAutomationContextMode
+                    }
+                  })
+            },
+            invalidRun("Agent run metadata cannot be encoded")
           )
-          const runMetadataJson = yield* encodeJson(JsonObjectSchema, {
-            turn_id: childMessage.message_id,
-            ...(valid.outputSchema === undefined ? {} : { output_schema: valid.outputSchema }),
-            run_context: childRunContext,
-            run_policy: childPolicy,
-            parent_run_id: parent.run_id,
-            ...(parentAutomation === null
-              ? {}
-              : {
-                  automation: {
-                    task_id: parentAutomation.automationId,
-                    name: parentAutomation.name,
-                    context_mode: parentAutomationContextMode
-                  }
-                })
-          }).pipe(
-            Effect.mapError((cause) =>
-              writeError("spawn_agent", "invalid", "Agent run metadata cannot be encoded", {
-                runId: valid.parent.runId,
-                cause
-              })
-            )
-          )
-          const messageJson = yield* encodeJson(StoredMessageEnvelopeSchema, childMessage).pipe(
-            Effect.mapError((cause) =>
-              writeError("spawn_agent", "invalid", "Agent task cannot be encoded", {
-                runId: valid.parent.runId,
-                cause
-              })
-            )
+          const messageJson = yield* encodeJsonWith(
+            StoredMessageEnvelopeSchema,
+            childMessage,
+            invalidRun("Agent task cannot be encoded")
           )
 
           const { projection, committed, settled } = yield* insertSession({
@@ -799,30 +706,20 @@ export const makeAgentSpawner = ({
                   childMessage.message_id
                 )
                 yield* sql`
-              INSERT INTO chat_runs (
-                run_id, session_id, status, started_at, updated_at, metadata_json,
-                client_id, assistant_message_id, model_id, reasoning_effort, authority_json
-              ) VALUES (
-                ${childRunId}, ${childSessionId}, 'running', ${timestamp}, ${timestamp}, ${runMetadataJson},
-                ${childClientId}, ${childAssistantMessageId}, ${childModel},
-                ${childEffort},
-                ${JSON.stringify(childAuthority)}
-              )
-            `
+                  INSERT INTO chat_runs (
+                    run_id, session_id, status, started_at, updated_at, metadata_json,
+                    client_id, assistant_message_id, model_id, reasoning_effort, authority_json
+                  ) VALUES (
+                    ${childRunId}, ${childSessionId}, 'running', ${timestamp}, ${timestamp},
+                    ${runMetadataJson}, ${childClientId}, ${childAssistantMessageId}, ${childModel},
+                    ${childEffort}, ${JSON.stringify(childAuthority)})`
                 yield* recordChildAttempt({
                   sql,
                   runId: childRunId,
                   sessionId: childSessionId,
                   context: childRunContext,
                   now: timestamp
-                }).pipe(
-                  Effect.mapError((cause) =>
-                    writeError("spawn_agent", "storage", cause.message, {
-                      runId: childRunId,
-                      cause
-                    })
-                  )
-                )
+                })
                 yield* insertChatKey(sql, {
                   sessionId: childSessionId,
                   clientId: childClientId,
@@ -833,36 +730,22 @@ export const makeAgentSpawner = ({
                   status: "running",
                   at: timestamp
                 })
-
-                const committed = yield* chatEvents
-                  .appendInTransaction({
-                    sessionId: childSessionId,
-                    events: [
-                      {
-                        event: {
-                          type: "RUN_STARTED",
-                          run_id: childRunId,
-                          session_id: childSessionId,
-                          turn_id: childMessage.message_id,
-                          causes: delegatedCauses(parentAutomation, parentAutomationContextMode)
-                        } satisfies ChatProjectionEvent,
-                        runId: childRunId
-                      },
-                      {
-                        event: assistantTextStart(childAssistantMessageId),
-                        runId: childRunId
-                      }
-                    ]
-                  })
-                  .pipe(
-                    Effect.mapError((cause) =>
-                      writeError("spawn_agent", "storage", "Could not commit child run events", {
-                        sessionId: childSessionId,
-                        runId: childRunId,
-                        cause
-                      })
-                    )
-                  )
+                const committed = yield* chatEvents.appendInTransaction({
+                  sessionId: childSessionId,
+                  events: [
+                    {
+                      event: {
+                        type: "RUN_STARTED",
+                        run_id: childRunId,
+                        session_id: childSessionId,
+                        turn_id: childMessage.message_id,
+                        causes: delegatedCauses(parentAutomation, parentAutomationContextMode)
+                      } satisfies ChatProjectionEvent,
+                      runId: childRunId
+                    },
+                    { event: assistantTextStart(childAssistantMessageId), runId: childRunId }
+                  ]
+                })
                 yield* setCheckpoint(
                   sql,
                   chatEvents,
@@ -871,18 +754,12 @@ export const makeAgentSpawner = ({
                   committed.headSequence,
                   "spawn_agent"
                 )
-
-                const result = agentSpawnResult(
+                const settled = yield* settleSpawn(
+                  sql,
                   { sessionId: childSessionId, sessionRef: childRef, name: childName },
                   childRunId,
                   valid.mode,
                   valid.parent
-                )
-                const settled = yield* settleToolExecutionInTransaction(
-                  sql,
-                  valid.parent,
-                  result,
-                  DateTime.formatIso(yield* DateTime.now)
                 )
                 return { projection, committed, settled }
               })

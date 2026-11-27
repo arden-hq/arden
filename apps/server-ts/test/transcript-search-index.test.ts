@@ -164,7 +164,7 @@ it("finds messages by their text and cuts snippets, and forgets a deleted chat",
   })
 })
 
-it("opens without filling a new index, and a search meanwhile says it is still indexing", async () => {
+it("keeps the main-DB FTS5 index immediately searchable across reopen without async lag", async () => {
   await withDirectory(async (directory) => {
     const { filename, sessionId, sessionRef } = await kettleNotes(directory)
     const result = await openAt(
@@ -177,7 +177,7 @@ it("opens without filling a new index, and a search meanwhile says it is still i
       })
     )
     expect(result).toEqual({
-      atOpen: { hits: [], indexing: true },
+      atOpen: { hits: ALL_NOTES, indexing: false },
       filled: { hits: ALL_NOTES, indexing: false }
     })
   })

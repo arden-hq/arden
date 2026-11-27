@@ -453,14 +453,6 @@ export const seedFullSizeDatabase = (filename: string, options: SeedOptions = {}
     if (broken.length > 0)
       throw new Error(`Seeded rows break foreign keys: ${JSON.stringify(broken.slice(0, 5))}`)
     database.exec("COMMIT")
-    database.prepare("ATTACH DATABASE ? AS search").run(join(dirname(filename), "search.sqlite"))
-    database.exec("BEGIN IMMEDIATE")
-    database.exec(`INSERT INTO search.session_messages_fts (rowid, search_text)
-      SELECT message_rowid, search_text FROM main.session_messages WHERE search_text IS NOT NULL`)
-    database.exec(`UPDATE search.transcript_cursor
-      SET applied_sequence = (SELECT head_sequence FROM main.transcript_search_clock WHERE singleton_id = 1)`)
-    database.exec("DELETE FROM main.transcript_search_changes")
-    database.exec("COMMIT")
   } catch (cause) {
     if (database.isTransaction) database.exec("ROLLBACK")
     throw cause
