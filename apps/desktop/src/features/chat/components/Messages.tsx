@@ -243,12 +243,14 @@ export function Messages(): React.JSX.Element {
     segments: windowSegments,
     firstIndex,
     keyAt,
-    attachWindow
+    attachWindow,
+    measureRow
   } = useChatWindow({
     sessionId: currentSessionId,
     entries: virtualEntries,
     layoutContent,
     engine,
+    scrollRef,
     pinnedKey: running && activeTurnIndex >= 0 ? runs[activeTurnIndex]?.key : undefined,
     opening:
       entryDestination.kind === "target" && entryDestination.index !== undefined
@@ -439,10 +441,12 @@ export function Messages(): React.JSX.Element {
                     <ChatRow
                       key={segment.key}
                       rowKey={segment.key}
+                      dataIndex={segment.index}
                       gap={segment.gap}
                       joinAbove={segment.joinAbove}
                       joinBelow={segment.joinBelow}
                       observe={engine.observe}
+                      measure={measureRow}
                     >
                       {renderSegment(segment.index, segment.key)}
                     </ChatRow>

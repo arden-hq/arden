@@ -53,9 +53,10 @@ import {
   isServerOfPreset,
   serverDetailText
 } from "@/features/settings/lib/mcpSetup";
-import { useCachedRead } from "@/hooks/useCachedRead";
+import { useQuery } from "@tanstack/react-query";
 import { useMutationState } from "@/hooks/useMutationState";
 import { moduleState } from "@/lib/data/moduleState";
+import { queryClient } from "@/lib/data/queryClient";
 import { createRateLimit } from "@/lib/data/rateLimit";
 import { isWindowPresented, subscribeWindowPresentation } from "@/lib/dom/windowPresentation";
 import { formatRelativePastAgo } from "@/lib/format/format";
@@ -115,13 +116,19 @@ function viewKey(view: View): string {
 }
 
 export function ConnectionsTab(): React.JSX.Element {
-  const read = useCachedRead("connections", readConnections);
-  const { google, github, cliTools } = read.value ?? {};
-  const presets = read.value?.presets ?? [];
+  const read = useQuery(
+    {
+      queryKey: ["connections"],
+      queryFn: readConnections
+    },
+    queryClient
+  );
+  const { google, github, cliTools } = read.data ?? {};
+  const presets = read.data?.presets ?? [];
   const sharedServers = mcpServersRemote.useValue();
-  const servers = sharedServers ?? read.value?.servers ?? [];
-  const error = read.loading || read.error === null ? null : userErrorText(read.error);
-  const { refresh } = read;
+  const servers = sharedServers ?? read.data?.servers ?? [];
+  const error = read.isFetching || read.error === null ? null : userErrorText(read.error);
+  const refresh = () => read.refetch();
   const [view, setView] = useState<View>({ kind: "list" });
   const [query, setQuery] = useState("");
   const { busy: checkingCliTools, run: runCliCheck } = useMutationState();
@@ -147,7 +154,7 @@ export function ConnectionsTab(): React.JSX.Element {
     [refreshWhenVisible]
   );
 
-  const loaded = read.value !== undefined;
+  const loaded = read.data !== undefined;
   const editing = view.kind === "edit" ? servers.find((s) => s.name === view.name) : undefined;
   const managedPreset = view.kind === "preset" ? presets.find((p) => p.id === view.id) : undefined;
   const needle = query.trim().toLowerCase();

@@ -20,8 +20,9 @@ import {
   type TurnCall,
   type TurnUsage
 } from "@/features/inspect/lib/inspect";
+import { useQuery } from "@tanstack/react-query";
 import { formatDurationFine } from "@arden-hq/std/time";
-import { useCachedRead } from "@/hooks/useCachedRead";
+import { queryClient } from "@/lib/data/queryClient";
 import { useThrottledRun } from "@/lib/react/useTimeout";
 import { useMutationState } from "@/hooks/useMutationState";
 import { compactCount } from "@arden-hq/std/count";
@@ -47,12 +48,18 @@ export function TurnUsageSection({
   const running = useStore(selectCurrentSessionRunning);
   const usage = useStore((state) => state.usage);
   const tick = useThrottledTick(active && running ? usage : undefined, LIVE_GAP_MS);
-  const read = useCachedRead(
-    active ? sessionId : null,
-    (id, signal) => getSessionUsageApi(id, RUN_LIMIT, signal),
-    { epoch: `${running}:${tick}` }
+  const read = useQuery(
+    {
+      queryKey: ["session-usage", sessionId ?? null, running, tick],
+      queryFn: ({ signal }) => {
+        if (sessionId === null) throw new Error("Missing sessionId");
+        return getSessionUsageApi(sessionId, RUN_LIMIT, signal);
+      },
+      enabled: active && sessionId !== null
+    },
+    queryClient
   );
-  const report = read.value?.session_id === sessionId ? read.value : undefined;
+  const report = read.data?.session_id === sessionId ? read.data : undefined;
   const turns = useMemo(() => (report === undefined ? [] : turnUsage(report.runs)), [report]);
   return (
     <>
@@ -68,8 +75,8 @@ export function TurnUsageSection({
               <Button
                 size="sm"
                 variant="ghost"
-                disabled={sessionId === null || read.loading}
-                onClick={() => void read.refresh()}
+                disabled={sessionId === null || read.isFetching}
+                onClick={() => void read.refetch()}
               >
                 Refresh
               </Button>
@@ -246,7 +253,13 @@ interface EventPages {
 }
 
 function RunEvents({ runId, startedAt }: { runId: string; startedAt: string }) {
-  const first = useCachedRead(runId, (id, signal) => fetchRunEvents(id, 0, signal));
+  const first = useQuery(
+    {
+      queryKey: ["run-events", runId],
+      queryFn: ({ signal }) => fetchRunEvents(runId, 0, signal)
+    },
+    queryClient
+  );
   const [later, setLater] = useState<EventPages>();
   const more = useMutationState();
   const { busy: loadingMore, error: moreError } = more;
@@ -254,7 +267,7 @@ function RunEvents({ runId, startedAt }: { runId: string; startedAt: string }) {
   const flight = useRef<AbortController | null>(null);
   useOnMount(() => () => flight.current?.abort());
 
-  const page = first.value;
+  const page = first.data;
   const pages: EventPages | undefined =
     page === undefined
       ? undefined

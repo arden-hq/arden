@@ -91,56 +91,6 @@ export function parseUnifiedPatch(patch: string): UnifiedPatchHunk[] {
   return hunks;
 }
 
-export interface PatchLine {
-  kind: PatchLineKind;
-  text: string;
-}
-
-export const PATCH_LINE_KIND = {
-  hunk: "hunk",
-  added: "added",
-  removed: "removed",
-  context: "context"
-} as const;
-type PatchLineKind = (typeof PATCH_LINE_KIND)[keyof typeof PATCH_LINE_KIND];
-
-export function patchLines(patch: string): PatchLine[] {
-  const lines: PatchLine[] = [];
-  let oldLeft = 0;
-  let newLeft = 0;
-  for (const text of patch.split("\n")) {
-    if (oldLeft <= 0 && newLeft <= 0) {
-      const counts = hunkCounts(text);
-      if (counts) {
-        [oldLeft, newLeft] = counts;
-        lines.push({ kind: "hunk", text });
-      }
-      continue;
-    }
-    if (text.startsWith("\\")) continue;
-    if (text.startsWith("+")) {
-      newLeft -= 1;
-      lines.push({ kind: "added", text });
-    } else if (text.startsWith("-")) {
-      oldLeft -= 1;
-      lines.push({ kind: "removed", text });
-    } else {
-      oldLeft -= 1;
-      newLeft -= 1;
-      lines.push({ kind: "context", text });
-    }
-  }
-  while (lines.at(-1)?.kind === PATCH_LINE_KIND.context && lines.at(-1)?.text === "") lines.pop();
-  return lines;
-}
-
-function hunkCounts(text: string): [number, number] | undefined {
-  if (!text.startsWith("@@")) return undefined;
-  const match = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(text);
-  if (!match) return [Infinity, Infinity];
-  return [Number(match[1] ?? 1), Number(match[2] ?? 1)];
-}
-
 export interface DiffLineGroup {
   id: string;
   kind: DiffLineGroupKind;

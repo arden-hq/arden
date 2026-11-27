@@ -1,25 +1,11 @@
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { MultiFileDiff, PatchDiff, type FileDiffOptions } from "@pierre/diffs/react";
+import { useMemo, useSyncExternalStore } from "react";
 import clsx from "clsx";
-import {
-  buildDiffLineGroups,
-  patchLines,
-  type DiffLineGroup,
-  type RawDiffRendererProps,
-  DIFF_LINE_GROUP_KIND,
-  PATCH_LINE_KIND,
-  DIFF_REVIEW_LAYOUT
-} from "@/components/ui/diffReviewTypes";
+import { DIFF_REVIEW_LAYOUT, type RawDiffRendererProps } from "@/components/ui/diffReviewTypes";
 import { DiffFileHeader } from "@/components/ui/DiffFileHeader";
 import { withCssVars } from "@/lib/dom/cssVars";
 import { onThemeChange } from "@/lib/theme/themeChanges";
 import { rootThemeIsDark } from "@/lib/theme/rootTheme";
-import { type RelativeSide } from "@/lib/relativeSide";
-
-type Change = "added" | "removed";
-
-const COLLAPSE_THRESHOLD = 7;
-const LEADING_CONTEXT = 1;
-const TRAILING_CONTEXT = 2;
 
 function lineCount(content: string) {
   return content === "" ? 0 : content.split("\n").length;
@@ -27,289 +13,6 @@ function lineCount(content: string) {
 
 function useDarkTheme() {
   return useSyncExternalStore(onThemeChange, rootThemeIsDark);
-}
-
-function RawCell({
-  side,
-  line,
-  number,
-  change
-}: {
-  side: RelativeSide;
-  line: string | undefined;
-  number: number | undefined;
-  change: Change | undefined;
-}) {
-  const placeholder = line === undefined;
-  return (
-    <div
-      role="cell"
-      data-side={side}
-      data-change-line={change}
-      data-placeholder={placeholder ? side : undefined}
-      aria-label={placeholder ? `No ${side} line` : undefined}
-      className={clsx(
-        "grid grid-cols-[4ch_minmax(0,1fr)] min-w-0 min-h-4.75 h-full font-mono text-[length:var(--code-font-size)] leading-[var(--leading-metadata)]",
-        change === "removed" && "bg-bad-soft",
-        change === "added" && "bg-ok-soft",
-        placeholder && "bg-surface-soft/35"
-      )}
-    >
-      <span
-        aria-hidden
-        data-line-number={number}
-        className="px-1 select-none border-r border-line text-right tabular-nums text-muted"
-      >
-        {number ?? ""}
-      </span>
-      {placeholder ? (
-        <span aria-hidden className="block min-w-0 px-2 border-l-2 border-transparent" />
-      ) : (
-        <code
-          data-raw-line
-          className={clsx(
-            "block min-w-0 px-2 break-words text-ink",
-            change === "removed" && "border-l-2 border-bad/70",
-            change === "added" && "border-l-2 border-ok/70"
-          )}
-          style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
-        >
-          {line}
-        </code>
-      )}
-    </div>
-  );
-}
-
-function lineNumber(group: DiffLineGroup, side: RelativeSide, index: number) {
-  return (side === "before" ? group.beforeStart : group.afterStart) + index + 1;
-}
-
-function pairedLine(group: DiffLineGroup, index: number) {
-  const common = group.kind === DIFF_LINE_GROUP_KIND.common;
-  return (
-    <div
-      key={`${group.id}:pair:${index}`}
-      role="row"
-      data-paired-row
-      data-context-row={common ? "true" : undefined}
-      data-change-row={common ? undefined : "true"}
-      className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-stretch divide-x divide-line"
-    >
-      <RawCell
-        side="before"
-        line={group.beforeLines[index]}
-        number={
-          group.beforeLines[index] === undefined ? undefined : lineNumber(group, "before", index)
-        }
-        change={common || group.beforeLines[index] === undefined ? undefined : "removed"}
-      />
-      <RawCell
-        side="after"
-        line={group.afterLines[index]}
-        number={
-          group.afterLines[index] === undefined ? undefined : lineNumber(group, "after", index)
-        }
-        change={common || group.afterLines[index] === undefined ? undefined : "added"}
-      />
-    </div>
-  );
-}
-
-function CollapsibleGroup({
-  group,
-  total,
-  columnSpan = 1,
-  expanded,
-  onToggle,
-  renderLine
-}: {
-  group: DiffLineGroup;
-  total: number;
-  columnSpan?: number;
-  expanded: boolean;
-  onToggle: () => void;
-  renderLine: (index: number) => React.JSX.Element;
-}) {
-  const range = (from: number, to: number) =>
-    Array.from({ length: Math.max(0, to - from) }, (_, offset) => renderLine(from + offset));
-  if (group.kind === DIFF_LINE_GROUP_KIND.changed || total < COLLAPSE_THRESHOLD)
-    return <>{range(0, total)}</>;
-  return (
-    <>
-      {range(0, LEADING_CONTEXT)}
-      <ExpandRow
-        hidden={total - LEADING_CONTEXT - TRAILING_CONTEXT}
-        expanded={expanded}
-        onToggle={onToggle}
-        columnSpan={columnSpan}
-      />
-      {expanded && range(LEADING_CONTEXT, total - TRAILING_CONTEXT)}
-      {range(total - TRAILING_CONTEXT, total)}
-    </>
-  );
-}
-
-function ExpandRow({
-  hidden,
-  expanded,
-  onToggle,
-  columnSpan = 1
-}: {
-  hidden: number;
-  expanded: boolean;
-  onToggle: () => void;
-  columnSpan?: number;
-}) {
-  return (
-    <div role="row" className="grid grid-cols-1">
-      <div role="cell" aria-colspan={columnSpan}>
-        <button
-          type="button"
-          aria-label={`${expanded ? "Hide" : "Show"} ${hidden} unchanged lines`}
-          aria-expanded={expanded}
-          onClick={onToggle}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter" && event.key !== " ") return;
-            event.preventDefault();
-            onToggle();
-          }}
-          className="sticky left-0 my-1 w-full rounded-house border border-line bg-surface-soft px-2 py-1 font-sans text-2xs text-muted hover:text-ink"
-        >
-          {expanded ? "Hide" : "Show"} {hidden} unchanged lines
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function SplitComparison({
-  groups,
-  expanded,
-  onToggle
-}: {
-  groups: DiffLineGroup[];
-  expanded: ReadonlySet<string>;
-  onToggle: (id: string) => void;
-}) {
-  return (
-    <section role="table" aria-label="Split raw Markdown comparison" className="min-w-0 bg-bg-main">
-      <div
-        role="row"
-        className="scroll-head z-[var(--z-sticky)] grid grid-cols-2 divide-x divide-line border-b border-line bg-surface"
-      >
-        <div
-          role="columnheader"
-          aria-label="Before raw Markdown"
-          className="py-2 px-3 text-2xs font-semibold text-muted"
-        >
-          Before
-        </div>
-        <div
-          role="columnheader"
-          aria-label="After raw Markdown"
-          className="py-2 px-3 text-2xs font-semibold text-muted"
-        >
-          After
-        </div>
-      </div>
-      <div role="rowgroup" data-raw-diff-lines>
-        {groups.map((group) => (
-          <CollapsibleGroup
-            key={group.id}
-            group={group}
-            total={Math.max(group.beforeLines.length, group.afterLines.length)}
-            columnSpan={2}
-            expanded={expanded.has(group.id)}
-            onToggle={() => onToggle(group.id)}
-            renderLine={(index) => pairedLine(group, index)}
-          />
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function StackedPane({
-  side,
-  groups,
-  expanded,
-  onToggle
-}: {
-  side: RelativeSide;
-  groups: DiffLineGroup[];
-  expanded: ReadonlySet<string>;
-  onToggle: (id: string) => void;
-}) {
-  const label = side === "before" ? "Before raw Markdown" : "After raw Markdown";
-  return (
-    <section role="table" aria-label={label} className="min-w-0 bg-bg-main">
-      <h2 className="scroll-head z-[var(--z-sticky)] border-b border-line bg-surface py-2 px-3 text-2xs font-semibold text-muted">
-        {side === "before" ? "Before" : "After"}
-      </h2>
-      <div role="rowgroup" data-raw-diff-lines>
-        {groups.map((group) => {
-          const sideLines = side === "before" ? group.beforeLines : group.afterLines;
-          const change =
-            group.kind === DIFF_LINE_GROUP_KIND.changed ? SIDE_CHANGE[side] : undefined;
-          return (
-            <CollapsibleGroup
-              key={`${side}:${group.id}`}
-              group={group}
-              total={sideLines.length}
-              expanded={expanded.has(group.id)}
-              onToggle={() => onToggle(group.id)}
-              renderLine={(index) => (
-                <div role="row" key={`${group.id}:${side}:${index}`}>
-                  <RawCell
-                    side={side}
-                    line={sideLines[index]}
-                    number={lineNumber(group, side, index)}
-                    change={change}
-                  />
-                </div>
-              )}
-            />
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
-function UnifiedPatch({ patch }: { patch: string }) {
-  return (
-    <section
-      role="table"
-      aria-label="Unified raw file diff"
-      className="py-1 font-mono text-[length:var(--code-font-size)] leading-[var(--leading-metadata)]"
-    >
-      <div role="rowgroup" data-raw-diff-lines>
-        {patchLines(patch).map((line, index) => (
-          <div
-            role="row"
-            key={index}
-            data-patch-line={line.kind}
-            className={clsx(
-              line.kind === PATCH_LINE_KIND.hunk && "text-muted",
-              line.kind === PATCH_LINE_KIND.added && "bg-ok-soft",
-              line.kind === PATCH_LINE_KIND.removed && "bg-bad-soft"
-            )}
-          >
-            <code
-              role="cell"
-              className={clsx(
-                "block min-h-4.75 ps-[calc(var(--diff-inset,0.75rem)+1ch)] pe-[var(--diff-inset,0.75rem)] -indent-[1ch] whitespace-pre-wrap [overflow-wrap:anywhere]",
-                line.kind !== PATCH_LINE_KIND.hunk && "text-ink"
-              )}
-            >
-              {line.text || " "}
-            </code>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
 }
 
 export function RawDiffRenderer({
@@ -322,31 +25,37 @@ export function RawDiffRenderer({
   fileHeader = false
 }: RawDiffRendererProps): React.JSX.Element {
   const dark = useDarkTheme();
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const groups = useMemo(
-    () => (rawPatch === undefined ? buildDiffLineGroups(before.content, after.content) : []),
-    [before.content, after.content, rawPatch]
-  );
-  const toggle = (id: string) =>
-    setExpanded((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
   const surface = bare ? "transparent" : "var(--color-bg-main)";
   const style = withCssVars({
     "--diff-review-bg": surface,
     "--diff-review-fg": "var(--color-ink)",
+    "--diffs-bg": surface,
+    "--diffs-fg": "var(--color-ink)",
+    "--diffs-font-family": "var(--mono)",
+    "--diffs-font-size": "var(--code-font-size)",
+    "--diffs-line-height": "var(--leading-metadata)",
     background: surface,
     color: "var(--color-ink)",
     userSelect: "text",
     transition: reducedMotion ? "none" : undefined
   });
+  const options = useMemo<FileDiffOptions<undefined, undefined>>(
+    () => ({
+      diffStyle: layout === DIFF_REVIEW_LAYOUT.split ? "split" : "unified",
+      overflow: "wrap",
+      disableLineNumbers: false,
+      expandUnchanged: false,
+      disableFileHeader: true,
+      disableBackground: bare,
+      themeType: dark ? "dark" : "light"
+    }),
+    [bare, dark, layout]
+  );
+
   return (
     <div
       data-raw-diff-renderer
-      data-renderer="local"
+      data-renderer="pierre"
       data-layout={layout}
       data-language="markdown"
       data-wrap="true"
@@ -371,21 +80,16 @@ export function RawDiffRenderer({
           <DiffFileHeader path={after.path || before.path} />
         </div>
       )}
-      {rawPatch !== undefined && <UnifiedPatch patch={rawPatch} />}
-      {rawPatch === undefined &&
-        (layout === DIFF_REVIEW_LAYOUT.split ? (
-          <SplitComparison groups={groups} expanded={expanded} onToggle={toggle} />
-        ) : (
-          <div className="grid grid-cols-1 divide-y divide-line">
-            <StackedPane side="before" groups={groups} expanded={expanded} onToggle={toggle} />
-            <StackedPane side="after" groups={groups} expanded={expanded} onToggle={toggle} />
-          </div>
-        ))}
+      {rawPatch !== undefined ? (
+        <PatchDiff patch={rawPatch} options={options} disableWorkerPool />
+      ) : (
+        <MultiFileDiff
+          oldFile={{ name: before.path, contents: before.content }}
+          newFile={{ name: after.path, contents: after.content }}
+          options={options}
+          disableWorkerPool
+        />
+      )}
     </div>
   );
 }
-
-const SIDE_CHANGE: Record<RelativeSide, Change> = {
-  before: "removed",
-  after: "added"
-};

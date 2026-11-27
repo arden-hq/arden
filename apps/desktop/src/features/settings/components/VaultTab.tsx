@@ -2,10 +2,11 @@ import { useState, type ReactNode } from "react";
 import { Text } from "@/components/layout/Text";
 import { Section, Stack } from "@/components/layout/Layout";
 import { SettingsRows } from "@/components/layout/SettingsRows";
+import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/Button";
-import { useCachedRead } from "@/hooks/useCachedRead";
 import { getModelEndpointsApi } from "@/api/modelEndpoints";
 import { browserBridge, vaultBridge } from "@/lib/desktop/bridge";
+import { queryClient } from "@/lib/data/queryClient";
 import { useStore } from "@/stores";
 import { formatRelativePastAgo } from "@/lib/format/format";
 import {
@@ -115,20 +116,20 @@ function useItemDialog<Saved>() {
 const readPasswords = (): Promise<SavedSiteSecret[]> => browserBridge().listSiteSecrets();
 
 function PasswordsSection() {
-  const read = useCachedRead("site-secrets", readPasswords);
+  const read = useQuery({ queryKey: ["site-secrets"], queryFn: readPasswords }, queryClient);
   const { dialog, open, close } = useItemDialog<SavedSiteSecret>();
-  const reread = () => void read.refresh();
+  const reread = () => void read.refetch();
 
   return (
     <Section label="Passwords">
       <VaultSection
-        failed={!read.loading && read.error !== null ? "the passwords" : undefined}
-        loading={read.value === undefined}
+        failed={!read.isFetching && read.error !== null ? "the passwords" : undefined}
+        loading={read.data === undefined}
         addLabel="Add a password"
         onAdd={() => open({ kind: "add" })}
         onRetry={reread}
       >
-        {read.value?.map((saved) => (
+        {read.data?.map((saved) => (
           <SettingsDataRow
             key={passwordKey(saved)}
             columns="model"
@@ -179,22 +180,25 @@ const readModelServerKeys = async (): Promise<ModelServerKey[]> => {
 };
 
 function KeysSection() {
-  const read = useCachedRead("vault-keys", readKeys);
-  const servers = useCachedRead("vault-model-server-keys", readModelServerKeys);
+  const read = useQuery({ queryKey: ["vault-keys"], queryFn: readKeys }, queryClient);
+  const servers = useQuery(
+    { queryKey: ["vault-model-server-keys"], queryFn: readModelServerKeys },
+    queryClient
+  );
   const openPanel = useStore((state) => state.openPanel);
   const { dialog, open, close } = useItemDialog<SavedVaultKey>();
-  const reread = () => void read.refresh();
+  const reread = () => void read.refetch();
 
   return (
     <Section label="Keys">
       <VaultSection
-        failed={!read.loading && read.error !== null ? "the keys" : undefined}
-        loading={read.value === undefined}
+        failed={!read.isFetching && read.error !== null ? "the keys" : undefined}
+        loading={read.data === undefined}
         addLabel="Add a key"
         onAdd={() => open({ kind: "add" })}
         onRetry={reread}
       >
-        {read.value?.map((saved) => (
+        {read.data?.map((saved) => (
           <SettingsDataRow
             key={saved.name}
             columns="model"
@@ -204,7 +208,7 @@ function KeysSection() {
             cell={savedCell(saved.savedAt)}
           />
         ))}
-        {servers.value?.map((server) => (
+        {servers.data?.map((server) => (
           <SettingsDataRow
             key={server.id}
             columns="model"
@@ -238,20 +242,20 @@ function KeysSection() {
 const readCards = (): Promise<SavedVaultCard[]> => vaultBridge().listCards();
 
 function CardsSection() {
-  const read = useCachedRead("vault-cards", readCards);
+  const read = useQuery({ queryKey: ["vault-cards"], queryFn: readCards }, queryClient);
   const { dialog, open, close } = useItemDialog<SavedVaultCard>();
-  const reread = () => void read.refresh();
+  const reread = () => void read.refetch();
 
   return (
     <Section label="Cards">
       <VaultSection
-        failed={!read.loading && read.error !== null ? "the cards" : undefined}
-        loading={read.value === undefined}
+        failed={!read.isFetching && read.error !== null ? "the cards" : undefined}
+        loading={read.data === undefined}
         addLabel="Add a card"
         onAdd={() => open({ kind: "add" })}
         onRetry={reread}
       >
-        {read.value?.map((saved) => (
+        {read.data?.map((saved) => (
           <SettingsDataRow
             key={saved.id}
             columns="model"
@@ -278,20 +282,20 @@ function CardsSection() {
 const readContacts = (): Promise<SavedVaultContact[]> => vaultBridge().listContacts();
 
 function ContactsSection() {
-  const read = useCachedRead("vault-contacts", readContacts);
+  const read = useQuery({ queryKey: ["vault-contacts"], queryFn: readContacts }, queryClient);
   const { dialog, open, close } = useItemDialog<SavedVaultContact>();
-  const reread = () => void read.refresh();
+  const reread = () => void read.refetch();
 
   return (
     <Section label="Contact details">
       <VaultSection
-        failed={!read.loading && read.error !== null ? "the contact details" : undefined}
-        loading={read.value === undefined}
+        failed={!read.isFetching && read.error !== null ? "the contact details" : undefined}
+        loading={read.data === undefined}
         addLabel="Add contact details"
         onAdd={() => open({ kind: "add" })}
         onRetry={reread}
       >
-        {read.value?.map((saved) => (
+        {read.data?.map((saved) => (
           <SettingsDataRow
             key={saved.id}
             columns="model"

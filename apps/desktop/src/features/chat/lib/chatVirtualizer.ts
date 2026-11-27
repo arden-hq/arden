@@ -14,9 +14,8 @@ export type ChatWindowOpening =
 
 export const TAIL_OPENING: ChatWindowOpening = { kind: "tail" };
 
-const CHAT_VIRTUAL_ESTIMATED_HEIGHT_PX = 280;
-const CHAT_VIRTUAL_OVERSCAN = 4;
-const CHAT_ROW_HEIGHT_EPSILON_PX = 0.5;
+export const CHAT_VIRTUAL_ESTIMATED_HEIGHT_PX = 280;
+export const CHAT_VIRTUAL_OVERSCAN = 4;
 
 const CHAT_GAP_KIND = {
   none: "none",
@@ -157,44 +156,24 @@ export function sameChatRowEdges(a: ChatRowEdges | undefined, b: ChatRowEdges): 
   );
 }
 
-export interface ChatVirtualLayout {
-  keys: string[];
-  indexByKey: Map<string, number>;
-  topOffsetsPx: number[];
-  heightsPx: number[];
-  gapsBefore: ChatGapKind[];
-  joinsBefore: boolean[];
-  totalHeightPx: number;
+export interface ChatEntryGeometry {
+  readonly indexByKey: ReadonlyMap<string, number>;
+  readonly gapsBefore: readonly ChatGapKind[];
+  readonly joinsBefore: readonly boolean[];
 }
 
-interface ChatVirtualRange {
-  startIndex: number;
-  endIndex: number;
-}
-
-export function buildChatVirtualLayout(
+export function computeChatEntryGeometry(
   entries: readonly ChatVirtualEntry[],
-  measuredHeightsByKey: ReadonlyMap<string, number>,
-  ladder: ChatGapLadder = DEFAULT_CHAT_GAP_LADDER,
   edges: ReadonlyMap<string, ChatRowEdges> = NO_EDGES
-): ChatVirtualLayout {
-  const keys: string[] = [];
+): ChatEntryGeometry {
   const indexByKey = new Map<string, number>();
-  const topOffsetsPx: number[] = [];
-  const heightsPx: number[] = [];
   const gapsBefore: ChatGapKind[] = [];
   const joinsBefore: boolean[] = [];
-  let totalHeightPx = 0;
 
   entries.forEach((entry, index) => {
     if (indexByKey.has(entry.key)) {
       throw new Error(`Duplicate chat virtual row key: ${entry.key}`);
     }
-    const measured = measuredHeightsByKey.get(entry.key);
-    const height = Math.max(
-      1,
-      measured ?? entry.estimatedHeightPx ?? CHAT_VIRTUAL_ESTIMATED_HEIGHT_PX
-    );
     const above = entries[index - 1];
     const aboveEdges = above === undefined ? undefined : edges.get(above.key);
     const ownEdges = edges.get(entry.key);
@@ -214,46 +193,18 @@ export function buildChatVirtualLayout(
     if (index === 0) gap = "none";
     else if (stacks) gap = "stack";
     else if (meetsBelow !== null && meetsAbove !== null) gap = "block";
-    totalHeightPx += ladder[gap];
-    keys.push(entry.key);
     gapsBefore.push(gap);
     indexByKey.set(entry.key, index);
     for (const block of entry.blockKeys ?? []) indexByKey.set(block, index);
-    topOffsetsPx.push(totalHeightPx);
-    heightsPx.push(height);
-    totalHeightPx += height;
   });
 
-  return { keys, indexByKey, topOffsetsPx, heightsPx, gapsBefore, joinsBefore, totalHeightPx };
+  return { indexByKey, gapsBefore, joinsBefore };
 }
 
 function roleOfEdge(edge: Exclude<ChatRowEdge, null>): "user" | "agent" | "system" {
   if (edge === "user") return "user";
   if (edge === "card") return "system";
   return "agent";
-}
-
-export function visibleChatRange({
-  layout,
-  scrollTopPx,
-  viewportHeightPx,
-  overscanCount = CHAT_VIRTUAL_OVERSCAN
-}: {
-  layout: ChatVirtualLayout;
-  scrollTopPx: number;
-  viewportHeightPx: number;
-  overscanCount?: number;
-}): ChatVirtualRange {
-  const count = layout.keys.length;
-  if (count === 0) return { startIndex: 0, endIndex: 0 };
-  const viewportStart = Math.max(0, scrollTopPx);
-  const viewportEnd = Math.max(viewportStart, viewportStart + Math.max(0, viewportHeightPx));
-  const first = firstItemEndingAfter(layout, viewportStart);
-  const lastExclusive = firstItemStartingAtOrAfter(layout, viewportEnd);
-  return {
-    startIndex: Math.max(0, first - overscanCount),
-    endIndex: Math.min(count, Math.max(first + 1, lastExclusive) + overscanCount)
-  };
 }
 
 export type ChatWindowSegment =
@@ -266,164 +217,6 @@ export type ChatWindowSegment =
       readonly joinAbove: boolean;
       readonly joinBelow: boolean;
     };
-
-export function chatWindowSegments(
-  layout: ChatVirtualLayout,
-  drawn: readonly number[],
-  ladder: ChatGapLadder
-): ChatWindowSegment[] {
-  const segments: ChatWindowSegment[] = [];
-  let end = 0;
-  for (const index of drawn) {
-    const key = layout.keys[index];
-    const top = layout.topOffsetsPx[index];
-    const height = layout.heightsPx[index];
-    const gap = layout.gapsBefore[index];
-    if (key === undefined || top === undefined || height === undefined || gap === undefined)
-      continue;
-    const spacer = top - ladder[gap] - end;
-    if (spacer > 0) segments.push({ kind: "spacer", key: `spacer:${key}`, heightPx: spacer });
-    segments.push({
-      kind: "row",
-      key,
-      index,
-      gap,
-      joinAbove: layout.joinsBefore[index] === true,
-      joinBelow: layout.joinsBefore[index + 1] === true
-    });
-    end = top + height;
-  }
-  const rest = layout.totalHeightPx - end;
-  if (segments.length > 0 && rest > 0)
-    segments.push({ kind: "spacer", key: "spacer:end", heightPx: rest });
-  return segments;
-}
-
-export function planChatWindow({
-  layout,
-  entries,
-  heights,
-  ladder,
-  edges,
-  pagePx,
-  topPx,
-  heightPx,
-  pinned
-}: {
-  readonly layout: ChatVirtualLayout;
-  readonly entries: readonly ChatVirtualEntry[];
-  readonly heights: ReadonlyMap<string, number>;
-  readonly ladder: ChatGapLadder;
-  readonly edges: ReadonlyMap<string, ChatRowEdges>;
-  readonly pagePx: ReadonlyMap<string, number>;
-  readonly topPx: number;
-  readonly heightPx: number;
-  readonly pinned: readonly number[];
-}): {
-  readonly layout: ChatVirtualLayout;
-  readonly drawn: number[];
-  readonly heights: ReadonlyMap<string, number>;
-} {
-  const rows = [...pagePx].filter(([key]) => layout.indexByKey.has(key));
-  const recordedHeights = recordChatRowHeights({ heights, rows });
-  let changed = false;
-  for (const [key, next] of rows) {
-    const index = layout.indexByKey.get(key);
-    if (index === undefined) continue;
-    const estimate = layout.heightsPx[index] ?? next;
-    const recorded = Math.max(1, recordedHeights.get(key) ?? estimate);
-    if (Math.abs(recorded - estimate) >= CHAT_ROW_HEIGHT_EPSILON_PX) changed = true;
-  }
-  const planned = changed
-    ? buildChatVirtualLayout(entries, recordedHeights, ladder, edges)
-    : layout;
-  return {
-    layout: planned,
-    drawn: chatDrawnIndexes({ layout: planned, topPx, heightPx, pinned }),
-    heights: recordedHeights
-  };
-}
-
-function chatDrawnIndexes({
-  layout,
-  topPx,
-  heightPx,
-  pinned
-}: {
-  readonly layout: ChatVirtualLayout;
-  readonly topPx: number;
-  readonly heightPx: number;
-  readonly pinned: readonly number[];
-}): number[] {
-  const range = visibleChatRange({ layout, scrollTopPx: topPx, viewportHeightPx: heightPx });
-  const indexes = new Set(rangeIndexes(range));
-  for (const index of pinned) if (index >= 0 && index < layout.keys.length) indexes.add(index);
-  return [...indexes].sort((left, right) => left - right);
-}
-
-export function chatOpeningIndexes({
-  layout,
-  heightPx,
-  at
-}: {
-  readonly layout: ChatVirtualLayout;
-  readonly heightPx: number;
-  readonly at: ChatWindowOpening;
-}): number[] {
-  const topPx =
-    at.kind === "tail"
-      ? layout.totalHeightPx - heightPx
-      : (layout.topOffsetsPx[at.index] ?? 0) - heightPx / 2;
-  return rangeIndexes(
-    visibleChatRange({ layout, scrollTopPx: Math.max(0, topPx), viewportHeightPx: heightPx })
-  );
-}
-
-function rangeIndexes(range: ChatVirtualRange): number[] {
-  const indexes: number[] = [];
-  for (let index = range.startIndex; index < range.endIndex; index += 1) indexes.push(index);
-  return indexes;
-}
-
-function firstItemEndingAfter(layout: ChatVirtualLayout, value: number): number {
-  let low = 0;
-  let high = layout.keys.length;
-  while (low < high) {
-    const mid = Math.floor((low + high) / 2);
-    const end = (layout.topOffsetsPx[mid] ?? 0) + (layout.heightsPx[mid] ?? 0);
-    if (end <= value) low = mid + 1;
-    else high = mid;
-  }
-  return Math.min(low, Math.max(0, layout.keys.length - 1));
-}
-
-function firstItemStartingAtOrAfter(layout: ChatVirtualLayout, value: number): number {
-  let low = 0;
-  let high = layout.keys.length;
-  while (low < high) {
-    const mid = Math.floor((low + high) / 2);
-    if ((layout.topOffsetsPx[mid] ?? 0) < value) low = mid + 1;
-    else high = mid;
-  }
-  return low;
-}
-
-export function recordChatRowHeights({
-  heights,
-  rows
-}: {
-  readonly heights: ReadonlyMap<string, number>;
-  readonly rows: Iterable<readonly [string, number]>;
-}): ReadonlyMap<string, number> {
-  let updated: Map<string, number> | undefined;
-  for (const [key, next] of rows) {
-    const measured = (updated ?? heights).get(key);
-    if (measured !== undefined && Math.abs(next - measured) < CHAT_ROW_HEIGHT_EPSILON_PX) continue;
-    updated ??= new Map(heights);
-    updated.set(key, next);
-  }
-  return updated ?? heights;
-}
 
 export function chatTurnRows({
   runs,

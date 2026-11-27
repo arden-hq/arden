@@ -64,13 +64,14 @@ import {
 import { readAttachments } from "@/features/chat/lib/composerAttachments";
 import { withAttachedFiles } from "@/features/chat/lib/composerHelpers";
 import { AGENT_FALLBACK_TITLE, resolveAgentChatPeekTitle } from "@/features/chat/lib/header";
+import { useQuery } from "@tanstack/react-query";
 import { forkedParentName, ongoingTopLevelCall } from "@/features/chat/lib/messageShared";
-import { useCachedRead } from "@/hooks/useCachedRead";
 import { useMutationState } from "@/hooks/useMutationState";
 import { useRunDetail } from "@/hooks/useRunDetail";
 import { useScrollEngine } from "@/hooks/useScrollEngine";
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
 import { LOAD_PHASE } from "@/lib/data/loadView";
+import { queryClient } from "@/lib/data/queryClient";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { fileName } from "@/lib/navigation/fileLocation";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
@@ -709,25 +710,35 @@ function PeekUserRow({
 
 function SavedAgentWork({ sessionId, turnId }: { sessionId: string; turnId: string }) {
   const [before, setBefore] = useState<string>();
-  const read = useCachedRead(JSON.stringify([sessionId, turnId, before]), async () => {
-    const loaded = await loadTurnWorkPage({ sessionId, turnId, ...(before ? { before } : {}) });
-    return {
-      steps: loaded.items.flatMap(activityItemsOf),
-      earlier: loaded.page.has_more_before ? (pageBefore(loaded.page) ?? undefined) : undefined
-    };
-  });
+  const read = useQuery(
+    {
+      queryKey: ["agent-turn-work", sessionId, turnId, before ?? null],
+      queryFn: async () => {
+        const loaded = await loadTurnWorkPage({
+          sessionId,
+          turnId,
+          ...(before ? { before } : {})
+        });
+        return {
+          steps: loaded.items.flatMap(activityItemsOf),
+          earlier: loaded.page.has_more_before ? (pageBefore(loaded.page) ?? undefined) : undefined
+        };
+      }
+    },
+    queryClient
+  );
   return (
     <>
       <WorkResults items={[]}>
         {[
-          read.loading && <Skeleton key="loading" height="1.75rem" />,
+          read.isFetching && <Skeleton key="loading" height="1.75rem" />,
           read.error && (
-            <Button key="failure" variant="ghost" onClick={() => void read.refresh()}>
+            <Button key="failure" variant="ghost" onClick={() => void read.refetch()}>
               Couldn’t load results. Retry
             </Button>
           ),
-          read.value?.earlier && (
-            <Button key="earlier" variant="ghost" onClick={() => setBefore(read.value?.earlier)}>
+          read.data?.earlier && (
+            <Button key="earlier" variant="ghost" onClick={() => setBefore(read.data?.earlier)}>
               Earlier results
             </Button>
           ),
@@ -738,7 +749,7 @@ function SavedAgentWork({ sessionId, turnId }: { sessionId: string; turnId: stri
           )
         ]}
       </WorkResults>
-      <WorkEvidence items={read.value?.steps ?? []} sessionId={sessionId} />
+      <WorkEvidence items={read.data?.steps ?? []} sessionId={sessionId} />
     </>
   );
 }

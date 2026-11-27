@@ -1,7 +1,6 @@
 import type { SpaceTask } from "@arden-hq/protocol/spaces/work";
 import { stateOf, waitOf, type WorkState } from "@/domain/work/workState";
-import { type RemotePhase } from "@/lib/data/remoteCollection";
-import { LOAD_PHASE } from "@/lib/data/loadView";
+import { LOAD_PHASE, type RemotePhase } from "@/lib/data/loadView";
 
 type TaskActor = "Arden" | "You" | "Someone else" | "No one";
 

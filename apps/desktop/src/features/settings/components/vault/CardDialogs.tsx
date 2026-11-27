@@ -7,9 +7,10 @@ import { ConfirmAction } from "@/components/ui/ConfirmAction";
 import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { InlineError } from "@/components/ui/InlineError";
+import { useQuery } from "@tanstack/react-query";
 import { Select } from "@/components/ui/Select";
-import { useCachedRead } from "@/hooks/useCachedRead";
 import { useMutationState } from "@/hooks/useMutationState";
+import { queryClient } from "@/lib/data/queryClient";
 import { SAVE_FAILED } from "@/domain/vault/vaultWords";
 import { vaultBridge } from "@/lib/desktop/bridge";
 import {
@@ -39,7 +40,7 @@ export function CardDialog({
   saved
 }: DialogProps & { saved?: SavedVaultCard }): React.JSX.Element {
   const formId = useId();
-  const contacts = useCachedRead("vault-contacts", readContacts);
+  const contacts = useQuery({ queryKey: ["vault-contacts"], queryFn: readContacts }, queryClient);
   const [form, setForm] = useState<CardForm>(() => cardForm(saved));
   const [left, setLeft] = useState<ReadonlySet<CardField>>(new Set());
   const [exists, setExists] = useState(false);
@@ -175,7 +176,7 @@ export function CardDialog({
           label={CARD_FIELD_LABEL.billingContactId}
           size="sm"
           value={form.billingContactId}
-          options={billingChoices(contacts.value ?? [])}
+          options={billingChoices(contacts.data ?? [])}
           onChange={(value) => edit("billingContactId", value)}
         />
         {saving.error !== null && <InlineError>{SAVE_FAILED}</InlineError>}

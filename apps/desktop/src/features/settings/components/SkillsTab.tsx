@@ -40,8 +40,9 @@ import {
   SettingsSegmented,
   SettingsSkeletonRows
 } from "@/features/settings/components/SettingsPage";
-import { useCachedRead } from "@/hooks/useCachedRead";
+import { useQuery } from "@tanstack/react-query";
 import { useMutationState } from "@/hooks/useMutationState";
+import { queryClient } from "@/lib/data/queryClient";
 import { copyText } from "@/lib/desktop/clipboard";
 import { userErrorText } from "@/lib/format/userErrorText";
 import type { MenuEntry } from "@/lib/menu/model";
@@ -75,10 +76,10 @@ export function SkillsTab(): ReactElement {
   const setSkillsInStore = useStore((s) => s.setSkills);
   const { busy, saved, error, run } = useMutationState();
   const [view, setView] = useState<View>("installed");
-  const read = useCachedRead("skills", readSkills);
-  const loadError = read.loading || read.error === null ? null : userErrorText(read.error);
-  const skills = read.error === null ? (read.value ?? null) : NO_SKILLS;
-  const { refresh } = read;
+  const read = useQuery({ queryKey: ["skills"], queryFn: readSkills }, queryClient);
+  const loadError = read.isFetching || read.error === null ? null : userErrorText(read.error);
+  const skills = read.error === null ? (read.data ?? null) : NO_SKILLS;
+  const refresh = () => read.refetch();
   const [marketplaceResult, setMarketplaceResult] = useState<MarketplaceResult | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
@@ -144,7 +145,7 @@ export function SkillsTab(): ReactElement {
   const toggle = (skill: Skill, enabled: boolean) => {
     const apply = (items: Skill[]) =>
       items.map((item) => (item.name === skill.name ? { ...item, enabled } : item));
-    read.mutate((cur) => (cur ? apply(cur) : cur));
+    queryClient.setQueryData<Skill[]>(["skills"], (cur) => (cur ? apply(cur) : cur));
     setSkillsInStore(apply(useStore.getState().skills));
     void run(async () => {
       try {

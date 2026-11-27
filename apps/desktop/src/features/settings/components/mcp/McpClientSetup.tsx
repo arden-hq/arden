@@ -10,9 +10,10 @@ import {
   type McpClientApp,
   type McpClientImportReceipt
 } from "@/features/settings/lib/mcpSetup";
-import { useCachedRead } from "@/hooks/useCachedRead";
+import { useQuery } from "@tanstack/react-query";
 import { useCopy } from "@/hooks/useCopy";
 import { useMutationState } from "@/hooks/useMutationState";
+import { queryClient } from "@/lib/data/queryClient";
 import { mcpBridge } from "@/lib/desktop/bridge";
 import { openAuthorization } from "@/lib/desktop/openAuthorization";
 
@@ -35,8 +36,14 @@ export function McpClientSetup({
   const [copied, copy] = useCopy();
   const appId: McpClientApp = preset.id === "github" ? "github" : "slack";
   const { title } = preset;
-  const read = useCachedRead(`${title} app`, () => mcpBridge().clientState(appId));
-  const source: ClientSource | undefined = read.value?.source;
+  const read = useQuery(
+    {
+      queryKey: ["mcp-client-state", appId, title],
+      queryFn: () => mcpBridge().clientState(appId)
+    },
+    queryClient
+  );
+  const source: ClientSource | undefined = read.data?.source;
   const { busy, error, run } = useMutationState();
   const failure =
     error ??
@@ -52,7 +59,7 @@ export function McpClientSetup({
       const receipt: McpClientImportReceipt = await mcpBridge().importClient(appId);
       if (receipt.status === "failed") throw new Error(mcpClientImportError(receipt.reason, title));
       if (receipt.status === "cancelled") return;
-      await read.refresh();
+      await read.refetch();
       await onChanged();
       await connect();
     });
@@ -99,7 +106,7 @@ export function McpClientSetup({
         <SettingsError
           title="Setup needs attention"
           message={failure}
-          onRetry={() => void read.refresh()}
+          onRetry={() => void read.refetch()}
         />
       )}
       {children(

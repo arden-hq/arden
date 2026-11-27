@@ -31,8 +31,9 @@ import {
   SettingsError,
   SettingsSkeletonRows
 } from "@/features/settings/components/SettingsPage";
-import { useCachedRead } from "@/hooks/useCachedRead";
+import { useQuery } from "@tanstack/react-query";
 import { useMutationState } from "@/hooks/useMutationState";
+import { queryClient } from "@/lib/data/queryClient";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores";
@@ -105,8 +106,15 @@ export function ArchiveTab(): React.JSX.Element {
   const connected = useStore((s) => s.connected);
   const chats = archivedSessionsRemote.useValue();
   const spaces = archivedSpacesRemote.useValue();
-  const read = useCachedRead(connected ? "archive" : null, readArchive);
-  const loadError = read.loading || read.error === null ? null : userErrorText(read.error);
+  const read = useQuery(
+    {
+      queryKey: ["archive"],
+      queryFn: readArchive,
+      enabled: connected
+    },
+    queryClient
+  );
+  const loadError = read.isFetching || read.error === null ? null : userErrorText(read.error);
   const [query, setQuery] = useState("");
 
   const chatEntries = useMemo(() => chats?.map(chatEntry) ?? null, [chats]);
@@ -140,7 +148,7 @@ export function ArchiveTab(): React.JSX.Element {
         <SettingsError
           title="Couldn’t load your archive"
           message={loadError}
-          onRetry={() => void read.refresh()}
+          onRetry={() => void read.refetch()}
         />
       )}
       {loading && (

@@ -1,12 +1,13 @@
+import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { openWorkflowReference } from "@/actions/workflows";
 import { InlineError } from "@/components/ui/InlineError";
 import { Spinner } from "@/components/ui/Spinner";
 import { isCodeMode } from "@/domain/activity/agent";
 import { WorkResults } from "@/features/chat/components/WorkResults";
-import { useCachedRead } from "@/hooks/useCachedRead";
 import { useReconciledWorkflowTrace } from "@/hooks/useDurableWorkflow";
 import { LOAD_PHASE } from "@/lib/data/loadView";
+import { queryClient } from "@/lib/data/queryClient";
 import type { ActivityItem } from "@/stores";
 import { ACTIVITY_ITEM_PRESENTATION, type ScriptCallItem } from "@/stores/activity-types";
 import { workflowRunFromItem, settledTrace } from "@/stores/workflow-trace";
@@ -75,22 +76,26 @@ export function WorkflowDelivery({
   workflowRef: string;
   sessionId: string;
 }): React.JSX.Element {
-  const read = useCachedRead(JSON.stringify([sessionId, workflowRef]), () =>
-    openWorkflowReference({ workflowRef, sessionId })
+  const read = useQuery(
+    {
+      queryKey: ["workflow-delivery", sessionId, workflowRef],
+      queryFn: () => openWorkflowReference({ workflowRef, sessionId })
+    },
+    queryClient
   );
   return (
     <>
       <WorkResults items={[]}>
         {[
           read.error && (
-            <InlineError key="failure" onRetry={() => void read.refresh()}>
+            <InlineError key="failure" onRetry={() => void read.refetch()}>
               Couldn’t load the result.
             </InlineError>
           ),
-          read.loading && <Spinner key="loading" label="Loading result" />
+          read.isFetching && <Spinner key="loading" label="Loading result" />
         ]}
       </WorkResults>
-      {read.value && <WorkflowWork item={read.value} sessionId={sessionId} />}
+      {read.data && <WorkflowWork item={read.data} sessionId={sessionId} />}
     </>
   );
 }

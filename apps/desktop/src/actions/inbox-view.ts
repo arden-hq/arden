@@ -1,15 +1,12 @@
-import { RefreshQueue } from "@/lib/data/refreshQueue";
 import { fetchInbox as fetchInboxApi } from "@/api/inbox";
-import { getState } from "@/stores";
 import { LOAD_PHASE } from "@/lib/data/loadView";
+import { fetchLatestQuery } from "@/lib/data/queryClient";
+import { getState } from "@/stores";
 
-const refreshes = new RefreshQueue<string>();
 export function fetchInbox(): Promise<boolean> {
-  return refreshes
-    .invalidate("inbox", async () => {
-      await loadInbox();
-    })
-    .then(() => getState().inbox.phase === LOAD_PHASE.ready);
+  return fetchLatestQuery(["inbox"], loadInbox).catch(
+    () => getState().inbox.phase === LOAD_PHASE.ready
+  );
 }
 
 async function loadInbox(): Promise<boolean> {
