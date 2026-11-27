@@ -133,7 +133,7 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
   defineServerTool({
     name: "permission_offer",
     summary: "Offers you a lasting permission change to approve.",
-    discovery: "always_loaded",
+    discovery: { group: "arden_settings" },
     description:
       'Offer the person a lasting permission change after they say, in their own message in this turn, what you may or may not do ("you can call GitHub when you want", "you can always upload my CV", "stop asking me about clicks", "all granted"). When their words name what and whether, offer it at once; ask only what they left out with ask_user. Offer in any approval mode: a rule holds for every chat of its Space or everywhere. The card names the change and where it holds, and only their tap saves it, so never say it is saved before they answer. The offer does not wait: carry on with the work, and their answer arrives at your next step. If the offer is refused, say so; never ask a plain question in its place, since a plain answer saves nothing. Read rules with permissions_read before changing or removing one.',
     parameters: Schema.toStandardSchemaV1(PermissionOfferParametersSchema),
@@ -173,7 +173,7 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
   defineServerTool({
     name: "permissions_read",
     summary: "Reads what Arden may do without asking here.",
-    discovery: "always_loaded",
+    discovery: { group: "arden_settings" },
     description:
       "Read this chat's approval mode, the permission rules it follows (its Space's list and Everywhere, with each rule's id), and the tools whose own check still asks for some calls in this mode whatever the rules say. Call it before you tell the user what a mode or rule covers, and before you offer to change or remove a rule. Works only in the user's own chat.",
     parameters: EMPTY_PARAMS,

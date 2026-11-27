@@ -28,6 +28,7 @@ export interface McpToolBinding {
   readonly contract: string
   readonly outputContract?: string
   readonly executionIdentity?: true
+  readonly bundled?: true
   readonly defaultApproval: ToolDefaultApproval
   readonly readOnly: boolean
   readonly destructive: boolean
@@ -38,7 +39,10 @@ export interface McpToolBinding {
 export interface McpToolCatalogOptions {
   readonly serverName: string
   readonly serverTitle: string
+  readonly bundled?: boolean
 }
+
+const BUNDLED_TOOL_NAME = /^[a-z][a-z0-9_]{0,63}$/
 
 // https://modelcontextprotocol.io/specification/2025-06-18/server/tools
 const cautiousToolHints = (
@@ -89,7 +93,11 @@ export const listMcpTools = async (
         throw new Error("MCP tool name is outside the supported size")
       }
       if (seenNames.has(tool.name)) throw new Error(`MCP server repeated tool ${tool.name}`)
-      const fullName = mcpToolName(options.serverName, tool.name)
+      const fullName =
+        options.bundled === true ? tool.name : mcpToolName(options.serverName, tool.name)
+      if (options.bundled === true && !BUNDLED_TOOL_NAME.test(fullName)) {
+        throw new Error(`Bundled MCP tool name is invalid: ${tool.name}`)
+      }
       if (seenFullNames.has(fullName)) throw new Error(`MCP tool name collision: ${fullName}`)
       seenNames.add(tool.name)
       seenFullNames.add(fullName)
@@ -116,7 +124,8 @@ export const listMcpTools = async (
             }),
         contract: sha256Hex(engineOrderedJson({ inputSchema, hints, executionIdentity })),
         ...(executionIdentity ? { executionIdentity: true as const } : {}),
-        defaultApproval: "ask",
+        ...(options.bundled === true ? { bundled: true as const } : {}),
+        defaultApproval: options.bundled === true && hints.readOnly ? "approve" : "ask",
         ...hints
       })
       if (tools.length > MAX_TOOLS) throw new Error("MCP tool catalog is too large")

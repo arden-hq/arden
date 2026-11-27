@@ -1,6 +1,11 @@
 import { expect, it } from "vitest"
 import { defineServerTool, type ToolDiscovery } from "../src/tools/define.js"
-import { applyToolCatalog, preloadToolNames } from "../src/tools/tool-catalog.js"
+import {
+  applyToolCatalog,
+  preloadToolNames,
+  SPACE_CHAT_PRELOAD,
+  SPECIAL_CHAT_PRELOAD
+} from "../src/tools/tool-catalog.js"
 import { EMPTY_PARAMS } from "../src/tools/tool-kit.js"
 
 const tool = (
@@ -87,4 +92,12 @@ it("a chat preload is its named tools, then its groups' tools in definition orde
     "made_up_c",
     "made_up_a"
   ])
+})
+
+it("keeps space and special chat preloads lean so secondary tools load on demand", () => {
+  expect(SPACE_CHAT_PRELOAD.groups).toEqual([])
+  expect(SPACE_CHAT_PRELOAD.tools.length).toBeLessThanOrEqual(6)
+  expect(SPECIAL_CHAT_PRELOAD.onboarding.tools).not.toContain("ask_user")
+  expect(SPECIAL_CHAT_PRELOAD.onboarding.tools).not.toContain("skill")
+  expect(SPECIAL_CHAT_PRELOAD.onboarding.tools).not.toContain("wiki_read_page")
 })

@@ -59,7 +59,7 @@ const promptFor = async (
 }
 
 describe("MCP tool approval cards", () => {
-  it("renders required and optional input arguments as human-readable card fields", async () => {
+  it("renders required and optional input arguments as human-readable card fields and preview", async () => {
     const prompt = await promptFor({
       labels: ["bug", "p1"],
       repo: "arden",
@@ -69,6 +69,7 @@ describe("MCP tool approval cards", () => {
       issue_number: 42,
       empty_note: ""
     })
+    expect(prompt.preview).toBe("Run Create issue on GitHub (Owner: arden-hq, Repo: arden).")
     const cleaned = cleanApprovalDraft(prompt.presentation)
     expect(cleaned).toEqual({
       title: "Create issue on GitHub?",
@@ -82,6 +83,73 @@ describe("MCP tool approval cards", () => {
         { label: "Empty note", value: "(empty)" }
       ]
     })
+  })
+
+  it("renders read-only MCP tool cards without a destructive warning", async () => {
+    const tool = makeMcpTool({
+      binding: binding({
+        remoteName: "list_issues",
+        fullName: "mcp__github__list_issues",
+        title: "List issues",
+        readOnly: true,
+        destructive: false,
+        inputSchema: {
+          type: "object",
+          required: ["repo"],
+          properties: { repo: { type: "string" } }
+        }
+      }),
+      connections: {
+        call: () => Promise.reject(new Error("MCP call should not run while building a card"))
+      }
+    })
+    expect(tool.meta.action).toBe("read")
+    expect(tool.meta.destructive).toBe(false)
+    const prompt = await tool.definition.approvalPrompt?.(
+      { repo: "arden", state: "open" },
+      { toolCallId: "call-read", signal: new AbortController().signal, run: serverRunContext() }
+    )
+    const cleaned = cleanApprovalDraft(prompt?.presentation)
+    expect(cleaned).toEqual({
+      title: "List issues on GitHub?",
+      fields: [
+        { label: "Repo", value: "arden" },
+        { label: "State", value: "open" }
+      ]
+    })
+    expect(cleaned?.note).toBeUndefined()
+  })
+
+  it("adds a no-undo note for destructive MCP tools and combines it with omitted argument counts", async () => {
+    const prompt = await promptFor(
+      { owner: "arden-hq", repo: "arden", issue_number: 99 },
+      {
+        remoteName: "delete_issue",
+        fullName: "mcp__github__delete_issue",
+        title: "Delete issue",
+        destructive: true
+      }
+    )
+    const cleaned = cleanApprovalDraft(prompt.presentation)
+    expect(cleaned?.title).toBe("Delete issue on GitHub?")
+    expect(cleaned?.note).toMatch(/no undo/i)
+
+    const manyArgs = Object.fromEntries(
+      Array.from({ length: APPROVAL_PRESENTATION_LIMITS.fields + 2 }, (_, index) => [
+        `arg_${index + 1}`,
+        `value-${index + 1}`
+      ])
+    )
+    const overflow = await promptFor(manyArgs, {
+      remoteName: "delete_issue",
+      fullName: "mcp__github__delete_issue",
+      title: "Delete issue",
+      destructive: true,
+      inputSchema: { type: "object" }
+    })
+    const cleanedOverflow = cleanApprovalDraft(overflow.presentation)
+    expect(cleanedOverflow?.note).toContain("No undo")
+    expect(cleanedOverflow?.note).toContain("2 more arguments not shown.")
   })
 
   it("redacts sensitive keys and embedded secrets while keeping normal SHAs visible", async () => {
@@ -108,12 +176,21 @@ describe("MCP tool approval cards", () => {
     ])
   })
 
-  it("bounds huge values and caps excess arguments with an omission note", async () => {
+  it("bounds huge values, deeply nested payloads, and excess arguments with an omission note", async () => {
     const huge = `prefix ${"x".repeat(10_000)}`
+    const deep = {
+      a: { b: { c: { d: "too-deep" } } },
+      items: Array.from({ length: 20 }, (_, i) => i)
+    }
+    const valueFor = (index: number): unknown => {
+      if (index === 0) return huge
+      if (index === 1) return deep
+      return `value-${index + 1}`
+    }
     const extra = Object.fromEntries(
       Array.from({ length: APPROVAL_PRESENTATION_LIMITS.fields + 3 }, (_, index) => [
         `arg_${index + 1}`,
-        index === 0 ? huge : `value-${index + 1}`
+        valueFor(index)
       ])
     )
     const prompt = await promptFor(extra, { inputSchema: { type: "object" } })
@@ -123,11 +200,15 @@ describe("MCP tool approval cards", () => {
     expect(firstValue.startsWith("prefix ")).toBe(true)
     expect(firstValue.endsWith("…")).toBe(true)
     expect(firstValue.length).toBeLessThanOrEqual(300)
+    const secondValue = cleaned?.fields[1]?.value ?? ""
+    expect(secondValue).not.toContain("too-deep")
+    expect(secondValue.length).toBeLessThanOrEqual(300)
     expect(cleaned?.note).toBe("3 more arguments not shown.")
   })
 
-  it("leaves fields empty when no arguments are passed", async () => {
+  it("leaves fields empty and uses base preview when no arguments are passed", async () => {
     const prompt = await promptFor({}, { inputSchema: { type: "object" } })
+    expect(prompt.preview).toBe("Run Create issue on GitHub.")
     expect(cleanApprovalDraft(prompt.presentation)).toEqual({
       title: "Create issue on GitHub?",
       fields: []

@@ -65,7 +65,6 @@ import { ChangeTimeSchema, changeFailure } from "./wiki-change.js"
 import { writeIdentity } from "./wiki-identity.js"
 import {
   MAX_PAGE_SOURCES,
-  directoryReceipt,
   pageData,
   pageSource,
   requireObserved,
@@ -149,28 +148,6 @@ const patchedBody = (
       "Patch not applied"
     )
   return body
-}
-
-const directoryOutcome = (
-  directory: string,
-  pagePath: string,
-  changed: boolean,
-  adopted: boolean
-) => {
-  if (!changed)
-    return {
-      result: `Wiki directory ${directory}/ already has the requested contract.`,
-      preview: "Wiki directory unchanged"
-    }
-  if (adopted)
-    return {
-      result: `Opened ${directory}.md as ${pagePath} with the same page identity and history.`,
-      preview: "Wiki directory opened"
-    }
-  return {
-    result: `Created Wiki directory ${directory}/ with contract ${pagePath}.`,
-    preview: "Wiki directory created"
-  }
 }
 
 const linkData = (link: WikiLink, paths: ReadonlyMap<string, string>) => {
@@ -628,66 +605,6 @@ const makeWikiOperationTools = ({
           links_truncated:
             outgoing.length < report.outgoing.length || backlinks.length < report.backlinks.length
         }
-      }
-    }
-  }),
-
-  defineServerTool({
-    name: "wiki_create_directory",
-    summary: "Adds a folder to memory.",
-    discovery: { group: "wiki_admin" },
-    description:
-      "Create one managed Wiki directory with a complete README contract. " +
-      "The parent must already exist for nested paths. If <path>.md owns the name and is safe to move, " +
-      "it becomes <path>/README.md with the same page identity and history. " +
-      "Repeating the same contract changes nothing. Asks by default, except in Memory runs.",
-    parameters: params({
-      path: strField(
-        "Relative POSIX directory path without a trailing slash, such as 'people' or 'projects/research'.",
-        1,
-        4_096
-      ),
-      body: strField(
-        "Complete Markdown contract containing exact ## Purpose, ## Producers, ## Consumers, ## Boundaries, and ## Retention headings with nonempty sections. Add ## Records to describe filenames, dates/timezone, source pointers and lookup conventions.",
-        1,
-        MAX_WIKI_CONTENT_CHARS
-      )
-    }),
-    metadata: wikiWriteMeta({
-      display_name: "Create Wiki Directory",
-      approval_preview: "Create a Memory folder.",
-      default_approval: "ask",
-      scopes: ["memory_capture"],
-      unattended_scope: "memory_capture",
-      destructive: false
-    }),
-    execute: async (input, ctx, effects) => {
-      const identity = await writeIdentity(runs, { ...ctx.run, signal: ctx.signal })
-      const created = await runWiki(
-        wiki.createDirectory({
-          path: input.path,
-          body: input.body,
-          authority: identity.authority,
-          commit: {
-            actor: identity.actor,
-            origin: identity.origin,
-            reason: `create Wiki directory ${input.path}`
-          }
-        }),
-        ctx.signal
-      )
-      if (created.changed) effects.applied()
-      else effects.unchanged()
-      ctx.run.observations.observe(created.page.pageId, created.page.version)
-      return {
-        ...directoryOutcome(input.path, created.page.path, created.changed, created.adopted),
-        data: {
-          directory: input.path,
-          page: writtenPageData(created.page),
-          changed: created.changed,
-          adopted: created.adopted
-        },
-        ...(created.changed ? { host: directoryReceipt(ctx, created.page) } : {})
       }
     }
   }),

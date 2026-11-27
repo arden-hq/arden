@@ -122,7 +122,6 @@ export const TOOL_META: Record<string, ToolMeta> = {
   wiki_links: { verb: "Read memory links", icon: "book" },
   wiki_page_history: { verb: "Read a page's history", icon: "book" },
   wiki_list_changes: { verb: "Listed memory changes", icon: "book" },
-  wiki_list_collections: { verb: "Listed memory collections", icon: "book" },
   wiki_create_page: { verb: "Saved to memory", icon: "brain" },
   wiki_edit_page: { verb: "Edited memory", icon: "brain" },
   wiki_patch_page: { verb: "Edited memory", icon: "brain" },
@@ -131,7 +130,6 @@ export const TOOL_META: Record<string, ToolMeta> = {
   wiki_move_page: { verb: "Moved a memory page", icon: "brain" },
   wiki_restore_page: { verb: "Restored a memory page", icon: "brain" },
   wiki_create_directory: { verb: "Created a memory folder", icon: "brain" },
-  wiki_configure_reports: { verb: "Set up memory reports", icon: "brain" },
   wiki_publish_report: { verb: "Published a memory report", icon: "brain" },
 
   session_search_transcripts: { verb: "Searched transcripts", icon: "history" },

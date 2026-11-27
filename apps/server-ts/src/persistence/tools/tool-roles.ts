@@ -5,23 +5,22 @@ export const SPAWN_AGENT_TOOL = "spawn_agent"
 export const AGENT_MESSAGE_TOOL = "agent_message"
 export const BROWSER_TASK_TOOL = "browser_task"
 export const BROWSER_PERMISSION_TOOL = "browser_permission"
-export const COMPUTER_TOOL = "computer_repl"
 
 const RETIRED_DYNAMIC_WORKFLOW_TOOL = "dynamic_workflow"
+const RETIRED_COMPUTER_TOOL = "computer_repl"
 
 export const ROLE_TOOLS = [
   CODE_MODE_TOOL,
   WORKFLOW_RETRY_TOOL,
   WORKFLOW_CANCEL_TOOL,
   SPAWN_AGENT_TOOL,
-  BROWSER_TASK_TOOL,
-  COMPUTER_TOOL
+  BROWSER_TASK_TOOL
 ] as const
 
 export const NESTED_CALL_MARKERS = {
   [CODE_MODE_TOOL]: ":code:",
   [BROWSER_TASK_TOOL]: ":task:",
-  [COMPUTER_TOOL]: ":computer:"
+  [RETIRED_COMPUTER_TOOL]: ":computer:"
 } as const
 
 export type NestedCallMarker = (typeof NESTED_CALL_MARKERS)[keyof typeof NESTED_CALL_MARKERS]
@@ -65,7 +64,7 @@ export interface CallParent {
 const NESTED_CALL_NESTING = {
   [CODE_MODE_TOOL]: NESTING.code,
   [BROWSER_TASK_TOOL]: NESTING.task,
-  [COMPUTER_TOOL]: NESTING.computer
+  [RETIRED_COMPUTER_TOOL]: NESTING.computer
 } as const
 
 export const nestedCallNesting = (toolName: string): NestingKind | undefined =>

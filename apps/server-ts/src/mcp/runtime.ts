@@ -120,10 +120,18 @@ interface ConnectOptions {
   readonly retryAttempt?: number
   readonly refreshPath?: boolean
 }
+export interface BundledMcpServer {
+  readonly name: string
+  readonly title: string
+  readonly command: string
+  readonly args: ReadonlyArray<string>
+}
+
 export interface McpRuntime {
   readonly get: (name: string) => RuntimeEntry | undefined
   readonly liveEvents: (name: string) => McpLiveEvents | undefined
   readonly has: (name: string) => boolean
+  readonly isBundled: (name: string) => boolean
   readonly names: () => ReadonlyArray<string>
   readonly requireRuntime: (name: string, operation: McpOperation) => RuntimeEntry
   readonly snapshotOne: (entry: RuntimeEntry) => PublicMcpServer
@@ -134,6 +142,7 @@ export interface McpRuntime {
   readonly onConnected: (listener: (config: McpStoredServer) => void) => () => void
   readonly onChanged: (listener: (name: string) => void) => () => void
   readonly start: (config: McpStoredServer) => RuntimeEntry
+  readonly startBundled: (server: BundledMcpServer) => RuntimeEntry
   readonly forget: (name: string) => void
   readonly interruptConnection: (name: string) => void
   readonly replaceCredentialIdentity: (config: McpStoredServer, op: McpOperation) => Promise<void>
@@ -283,6 +292,7 @@ export const makeMcpRuntime = ({
   readonly tokenAuth: McpTokenAuth
 }): McpRuntime => {
   const runtimes = new Map<string, RuntimeEntry>()
+  const bundledTitles = new Map<string, string>()
   const connectedListeners = new Set<(config: McpStoredServer) => void>()
   const changeListeners = new Set<(name: string) => void>()
   const accountIdentities = new Map<string, string | null>()
@@ -443,7 +453,12 @@ export const makeMcpRuntime = ({
         })
       )
       startedConfigs.add(config)
-      const catalogOptions = { serverName: config.name, serverTitle: mcpServiceTitle(config) }
+      const bundledTitle = bundledTitles.get(config.name)
+      const catalogOptions = {
+        serverName: config.name,
+        serverTitle: bundledTitle ?? mcpServiceTitle(config),
+        ...(bundledTitle === undefined ? {} : { bundled: true })
+      }
       const tools = await listMcpTools(client, catalogOptions)
       const events = channel.offersEvents
         ? await listMcpEvents(channel).catch((cause: unknown) => {
@@ -592,11 +607,13 @@ export const makeMcpRuntime = ({
         : undefined
     },
     has: (name) => runtimes.has(name),
-    names: () => [...runtimes.keys()],
+    isBundled: (name) => bundledTitles.has(name),
+    names: () => [...runtimes.keys()].filter((name) => !bundledTitles.has(name)),
     requireRuntime,
     snapshotOne,
     snapshot: () =>
       [...runtimes.values()]
+        .filter((entry) => !bundledTitles.has(entry.config.name))
         .sort((a, b) => a.config.name.localeCompare(b.config.name))
         .map(snapshotOne),
     bindings: () => [...runtimes.values()].filter(isConnected).flatMap((e) => e.tools),
@@ -619,6 +636,24 @@ export const makeMcpRuntime = ({
     start: (config) => {
       const entry = reset(config, config.enabled ? "starting" : "disabled")
       if (config.enabled) void connect(config).catch(() => undefined)
+      return entry
+    },
+    startBundled: (server) => {
+      bundledTitles.set(server.name, server.title)
+      const config: McpStoredServer = {
+        name: server.name,
+        presetId: null,
+        enabled: true,
+        transport: {
+          type: MCP_TRANSPORT.stdio,
+          command: server.command,
+          args: server.args,
+          environmentKeys: [],
+          cwd: null
+        }
+      }
+      const entry = reset(config, "starting")
+      void connect(config).catch(() => undefined)
       return entry
     },
     forget: (name) => {

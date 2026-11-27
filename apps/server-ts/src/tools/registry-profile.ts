@@ -17,7 +17,7 @@ import {
 } from "@arden-hq/protocol/tools"
 import { Effect, Schema } from "effect"
 import { capabilityTools } from "./capability.js"
-import { macTools } from "./mac-apps.js"
+import { computerTools } from "./computer.js"
 import { codeModeTools } from "./code-mode.js"
 import { sessionSearchTools } from "./session-search.js"
 import { chatSummaryTools } from "./chat-summary.js"
@@ -69,7 +69,7 @@ export const builtinTools = Effect.all([
   chatSummaryTools,
   capabilityTools,
   codeModeTools,
-  macTools,
+  computerTools,
   workflowTools,
   sessionTools,
   sessionActionTools,
