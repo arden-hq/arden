@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer"
 import {
   ACTIVE_WORK,
+  CANONICAL_TURN_WORK,
   callResult,
   CONTEXT_LIMIT,
   CONTEXT_MODEL,
@@ -72,6 +73,8 @@ import {
   type StampedTranscriptMessageRecord
 } from "./history-rows.js"
 import { chatOpenTimer, logChatOpenTiming } from "./open-timing.js"
+import { projectHistoryTranscript } from "./transcript-history.js"
+import { projectTurnBoundaryPositions, projectTurnWorkTranscript } from "./transcript-projection.js"
 
 const TURN_WORK_PAGE_CARRIERS = 100
 const TURN_DETAILS_PAGES = 10
@@ -455,7 +458,7 @@ export class ChatHistory extends Context.Service<ChatHistory, ChatHistoryShape>(
               activeRun: run !== null
             })
 
-          const history = {
+          const baseHistory = {
             messages,
             active_work_tail: activeWorkTail,
             runtime: {
@@ -479,6 +482,10 @@ export class ChatHistory extends Context.Service<ChatHistory, ChatHistoryShape>(
               tool_calls: toolCallCounts.get(shell.turnId) ?? [],
               ending: turnEnding(shell.failure)
             }))
+          }
+          const history: HistoryRows = {
+            ...baseHistory,
+            transcript: projectHistoryTranscript(baseHistory)
           }
           return {
             history,
@@ -527,7 +534,38 @@ export class ChatHistory extends Context.Service<ChatHistory, ChatHistoryShape>(
             snapshot.results,
             parentSource
           )
-          return input.view === TURN_WORK_VIEW.compact ? compactTurnWork(response) : response
+          const settled =
+            input.view === TURN_WORK_VIEW.compact ? compactTurnWork(response) : response
+          const startSeq = shells[0]?.messageStartSeq ?? 1
+          const conversationSlice = yield* transcript.conversationPage({
+            _tag: "After",
+            sessionId: input.sessionId,
+            sequence: Math.max(0, startSeq - 1),
+            limit: TURN_WORK_PAGE_CARRIERS
+          })
+          const turnConversationRecords = (yield* requireTurnStamps(
+            conversationSlice.records,
+            input.sessionId
+          )).filter((record) => record.envelope.turn_id === input.turnId)
+          const conversationMessages = yield* projectConversationMessages(
+            transcript,
+            tools,
+            input.sessionId,
+            turnConversationRecords,
+            parentSource
+          )
+          return {
+            ...settled,
+            transcript: {
+              kind: CANONICAL_TURN_WORK.projected,
+              rows: projectTurnWorkTranscript({
+                sessionId: input.sessionId,
+                turnId: input.turnId,
+                messages: settled.messages,
+                boundaries: projectTurnBoundaryPositions(conversationMessages, input.turnId)
+              })
+            }
+          }
         })
 
         const getTurnDetails = Effect.fn("ChatHistory.getTurnDetails")(function* (
@@ -716,7 +754,8 @@ const projectTurnWork = Effect.fn("ChatHistory.projectTurnWork")(function* (
   return {
     turn_id: turnId,
     messages,
-    page: historyPage(carrierPage)
+    page: historyPage(carrierPage),
+    transcript: { kind: CANONICAL_TURN_WORK.none }
   }
 })
 
@@ -734,7 +773,7 @@ export const snapshotJsonBytes = (value: unknown): number => encodeSnapshotJson(
 
 export type HistoryRows = Pick<
   HistoryResponse,
-  "messages" | "active_work_tail" | "runtime" | "page" | "turn_shells"
+  "messages" | "active_work_tail" | "runtime" | "page" | "turn_shells" | "transcript"
 >
 
 const boundActiveWorkTail = (
@@ -809,7 +848,7 @@ export const boundConversationWindow = <H extends HistoryRows>(history: H, capac
   }
   if (start === 0) return history
   const messages = history.messages.slice(start)
-  return {
+  const boundedBase = {
     ...history,
     messages,
     page: {
@@ -818,6 +857,9 @@ export const boundConversationWindow = <H extends HistoryRows>(history: H, capac
       has_more_before: true
     }
   }
+  return history.transcript === undefined
+    ? boundedBase
+    : { ...boundedBase, transcript: projectHistoryTranscript(boundedBase) }
 }
 
 const unresolvedBudget = (input: {
