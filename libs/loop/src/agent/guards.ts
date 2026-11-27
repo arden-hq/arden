@@ -1,11 +1,9 @@
-import { validateBudgetSnapshot } from "./budget.js"
 import type { MaybePromise } from "../contracts/messages.js"
 import type { ToolEntry, ToolMeta, Toolset } from "../contracts/tools.js"
-import type { RunBudget } from "../contracts/events.js"
 import { AgentCallbackError, HookError, ToolsetError } from "../errors.js"
 import { errorMessage } from "@arden-hq/std/errors"
 
-export const callbackFailure = (operation: string, cause: unknown): AgentCallbackError =>
+const callbackFailure = (operation: string, cause: unknown): AgentCallbackError =>
   new AgentCallbackError(operation, `${operation} failed: ${errorMessage(cause)}`, cause)
 
 export const invoke = <A>(operation: string, body: () => A): A => {
@@ -110,30 +108,3 @@ export const guardToolset = (toolset: Toolset): Toolset => {
       : { decorateResult: (request, result) => decorateResult.call(toolset, request, result) })
   }
 }
-
-export const guardBudget = (budget: RunBudget): RunBudget => ({
-  snapshot: async () => {
-    try {
-      return validateBudgetSnapshot(await budget.snapshot())
-    } catch (cause) {
-      throw callbackFailure("budget.snapshot", cause)
-    }
-  },
-  reserveToolCalls: async (count: number, limit?: number) => {
-    try {
-      const reserved = await budget.reserveToolCalls(count, limit)
-      if (typeof reserved !== "boolean")
-        throw new TypeError("budget.reserveToolCalls must return a boolean")
-      return reserved
-    } catch (cause) {
-      throw callbackFailure("budget.reserveToolCalls", cause)
-    }
-  },
-  addOutputTokens: async (count: number) => {
-    try {
-      return validateBudgetSnapshot(await budget.addOutputTokens(count))
-    } catch (cause) {
-      throw callbackFailure("budget.addOutputTokens", cause)
-    }
-  }
-})

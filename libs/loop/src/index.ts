@@ -4,7 +4,6 @@ export type { InputEnvelope } from "./agent/interactions.js"
 export { makeAgent } from "./agent/agent.js"
 export { resolveModelCapabilities } from "./agent/provider-capabilities.js"
 export type { Agent, AgentInvocationOptions, AgentOptions } from "./agent/agent.js"
-export type { AgentCostGetter } from "./agent/run-state.js"
 export { HISTORY_CHANGE_KIND, type HistoryChange } from "./agent/history-journal.js"
 export type { AgentOutputOptions } from "./agent/structured-output.js"
 
@@ -74,7 +73,6 @@ export {
   TOOL_EXECUTION
 } from "./contracts/messages.js"
 export { decodeMessage } from "./internal/validate.js"
-export { makeRunBudget } from "./agent/budget.js"
 
 export {
   createTool,
@@ -107,10 +105,8 @@ export {
 } from "./tools/truncate.js"
 export type { TruncateToolResultOptions } from "./tools/truncate.js"
 
-export { defaultToolSearchStrategy, makeToolSearch } from "./tools/search.js"
 export { splitToolArguments } from "./tools/display-title.js"
 export { makeFairReadWriteLock } from "./internal/concurrency.js"
-export type { ToolSearchDocument, ToolSearchStrategy } from "./tools/search.js"
 
 export type {
   AssistantMessage,
@@ -219,9 +215,6 @@ export type {
   ReasoningEnded,
   ReasoningStarted,
   Result,
-  RunBudget,
-  RunBudgetOptions,
-  RunBudgetSnapshot,
   RunPolicy,
   TextDelta,
   TextEnded,

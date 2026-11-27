@@ -203,7 +203,6 @@ export class BackgroundTools {
     options: {
       readonly grace?: boolean
       readonly wait?: boolean
-      readonly maxWaitMs?: number
       readonly wake?: Promise<void>
     } = {}
   ): Promise<DispatchOutput> {
@@ -217,22 +216,7 @@ export class BackgroundTools {
         ...[...this.jobs.values()].map((job) => job.settled),
         ...(options.wake === undefined ? [] : [options.wake])
       ])
-      let timeout: Timer | undefined
-      try {
-        const maxWaitMs = options.maxWaitMs
-        const waiting =
-          maxWaitMs === undefined
-            ? completion
-            : Promise.race([
-                completion,
-                new Promise<void>((resolve) => {
-                  timeout = after(Math.max(0, maxWaitMs), resolve)
-                })
-              ])
-        await raceAbort(waiting, this.options.signal)
-      } finally {
-        timeout?.cancel()
-      }
+      await raceAbort(completion, this.options.signal)
     }
     let changed = false
     const completions: DispatchOutput["completions"][number][] = []

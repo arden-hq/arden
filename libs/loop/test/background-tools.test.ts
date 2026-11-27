@@ -298,26 +298,6 @@ it("does not execute a background call if the launch checkpoint fails", async ()
   expect(executions).toBe(0)
 })
 
-it("bounds a pending tool wait by the invocation wall-time limit and aborts its signal", async () => {
-  let signal: AbortSignal | undefined
-  let step = 0
-  const result = await makeAgent(
-    { model: "test", maxWallTimeMs: 30, backgroundGraceMs: 0 },
-    {
-      provider: {
-        protocolVersion: MODEL_PROVIDER_PROTOCOL,
-        stream: () => [++step === 1 ? response([call], "") : response([], "Independent")]
-      },
-      toolset: toolset((request) => {
-        signal = request.signal
-        return new Promise(() => undefined)
-      })
-    }
-  ).run([{ role: ROLE.user, content: "Go" }])
-  expect(result.stop_reason).toBe("max_wall_time")
-  expect(signal?.aborted).toBe(true)
-})
-
 it.each(["native", "message"] as const)(
   "settles post-answer background continuations on %s",
   async (mode) => {

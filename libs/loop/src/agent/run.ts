@@ -6,9 +6,9 @@ import type { DispatchOutput } from "../tools/dispatch.js"
 import { admitToolCalls, loadDeferredCalls } from "./tool-admission.js"
 import { PROVIDER_ERROR_CODE, providerErrorCode, StructuredOutputError } from "../errors.js"
 import { messageId, type ChatMessage } from "../contracts/messages.js"
-import { FinishReason, ToolChoice, type ProviderMessage } from "../contracts/provider.js"
+import { FinishReason, type ProviderMessage } from "../contracts/provider.js"
 import { StopReason, type AgentEvent } from "../contracts/events.js"
-import { hookCall, invoke } from "./guards.js"
+import { hookCall } from "./guards.js"
 import {
   appendBudgetDenials,
   appendOutputLimitContinuation,
@@ -21,13 +21,14 @@ import {
   callModel,
   makeRun,
   prepare,
+  reserveToolCalls,
   runTools,
+  toolCallLimitReached,
   type AgentWiring,
   type Emit,
   type Run,
   type StepView
 } from "./run-state.js"
-import { stopForBudget } from "./run-cost.js"
 import { finalize, finalizePaused } from "./run-result.js"
 import { launchPendingBackground, resumeIncomplete } from "./run-resume.js"
 import { announceInputTaken, drainPending, isOwnerMessage, stepFinished } from "./run-input.js"
@@ -78,15 +79,6 @@ export const runLoop = async (
   }
 }
 
-const remainingWallTime = (run: Run): { readonly maxWaitMs?: number } => {
-  const { wiring, state } = run
-  return wiring.config.maxWallTimeMs === undefined
-    ? {}
-    : {
-        maxWaitMs: wiring.config.maxWallTimeMs - (invoke("clock", wiring.clock) - state.startedAtMs)
-      }
-}
-
 const step = async (run: Run): Promise<StepOutcome> => {
   const { wiring, state } = run
   const settled = await run.background.drain({ grace: true })
@@ -118,18 +110,12 @@ const step = async (run: Run): Promise<StepOutcome> => {
     await finalize(run, state.resultText, StopReason.MAX_ITERATIONS, state.step)
     return STEP_OUTCOME.done
   }
-  const initialBudgetStop = await stopForBudget(run)
-  if (initialBudgetStop !== null) {
-    await finalize(run, state.resultText, initialBudgetStop, state.step)
+  if (toolCallLimitReached(run)) {
+    await finalize(run, state.resultText, StopReason.MAX_TOOL_CALLS, state.step)
     return STEP_OUTCOME.done
   }
 
   const prepared = await prepare(run)
-  const preparedBudgetStop = await stopForBudget(run)
-  if (preparedBudgetStop !== null) {
-    await finalize(run, state.resultText, preparedBudgetStop, state.step)
-    return STEP_OUTCOME.done
-  }
 
   const { view, turn, turnStart } = await callModelPastOverflow(run, prepared)
   const response = turn.response
@@ -140,14 +126,11 @@ const step = async (run: Run): Promise<StepOutcome> => {
     await finalizePaused(run, state.step + 1, state.streamedTools.output.paused)
     return STEP_OUTCOME.done
   }
-  const afterModelBudgetStop = await stopForBudget(run)
-  if (afterModelBudgetStop !== null) {
+  if (toolCallLimitReached(run)) {
     if (rawCalls.length > 0) {
-      invoke("policy.budgetDenialContent", () => {
-        appendBudgetDenials(run.history, undispatched, afterModelBudgetStop, wiring.config.policy)
-      })
+      appendBudgetDenials(run.history, undispatched, StopReason.MAX_TOOL_CALLS)
     }
-    await finalize(run, state.resultText, afterModelBudgetStop, state.step)
+    await finalize(run, state.resultText, StopReason.MAX_TOOL_CALLS, state.step)
     return STEP_OUTCOME.done
   }
 
@@ -164,14 +147,7 @@ const step = async (run: Run): Promise<StepOutcome> => {
       return STEP_OUTCOME.continue
     }
     if (rawCalls.length > 0) {
-      invoke("policy.budgetDenialContent", () => {
-        appendBudgetDenials(
-          run.history,
-          undispatched,
-          StopReason.MAX_OUTPUT_LENGTH,
-          wiring.config.policy
-        )
-      })
+      appendBudgetDenials(run.history, undispatched, StopReason.MAX_OUTPUT_LENGTH)
     }
     await finalize(run, (message.content ?? "").trim(), StopReason.MAX_OUTPUT_LENGTH, state.step)
     return STEP_OUTCOME.done
@@ -245,8 +221,7 @@ const settleTextTurn = async (
           ? { completions: [], paused: [] }
           : await run.background.drain({
               wait: true,
-              ...(wake === undefined ? {} : { wake }),
-              ...remainingWallTime(run)
+              ...(wake === undefined ? {} : { wake })
             })
     } finally {
       arrival.abort()
@@ -366,11 +341,8 @@ const runToolTurn = async (
     return STEP_OUTCOME.continue
   }
 
-  const reserved = await run.budget.reserveToolCalls(others.length, wiring.config.maxToolCalls)
-  if (!reserved) {
-    invoke("policy.budgetDenialContent", () => {
-      appendBudgetDenials(run.history, othersRaw, StopReason.MAX_TOOL_CALLS, wiring.config.policy)
-    })
+  if (!reserveToolCalls(run, others.length)) {
+    appendBudgetDenials(run.history, othersRaw, StopReason.MAX_TOOL_CALLS)
     await finalize(run, state.resultText, StopReason.MAX_TOOL_CALLS, state.step)
     return STEP_OUTCOME.done
   }
@@ -423,22 +395,8 @@ const runToolTurn = async (
     return STEP_OUTCOME.done
   }
 
-  const afterToolsBudgetStop = await stopForBudget(run)
-  if (afterToolsBudgetStop !== null) {
-    const finalizeInstruction = wiring.config.policy.finalizeInstruction
-    if (afterToolsBudgetStop === StopReason.MAX_TOKEN_BUDGET && finalizeInstruction !== undefined) {
-      const { toolSearch: _, ...searchless } = view
-      const finalizeView: StepView = {
-        ...searchless,
-        messages: run.messages,
-        tools: [],
-        deferredTools: [],
-        toolChoice: ToolChoice.NONE
-      }
-      const finalTurn = await callModel(run, finalizeView, finalizeInstruction)
-      state.resultText = (finalTurn.response.message.content ?? "").trim()
-    }
-    await finalize(run, state.resultText, afterToolsBudgetStop, state.step)
+  if (toolCallLimitReached(run)) {
+    await finalize(run, state.resultText, StopReason.MAX_TOOL_CALLS, state.step)
     return STEP_OUTCOME.done
   }
 

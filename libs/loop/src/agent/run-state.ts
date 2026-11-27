@@ -1,14 +1,12 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { StreamingTools, type StreamedToolResults } from "./streaming-tools.js"
 import { BackgroundTools } from "./background-tools.js"
-import { makeRunBudget } from "./budget.js"
 import { makeSemaphore, type FairReadWriteLock, type Semaphore } from "../internal/concurrency.js"
 import type { AgentConfig } from "./config.js"
 import { dispatchToolCalls, type BackgroundedCall, type DispatchOutput } from "../tools/dispatch.js"
-import { AgentCallbackError } from "../errors.js"
 import { applyJsonSchemaConverter } from "../tools/tool.js"
 import { renderInteraction } from "./interactions.js"
-import { makeToolSearch, type ToolSearchStrategy } from "../tools/search.js"
+import { makeToolSearch } from "../tools/search.js"
 import { applyCanonicalHistorySteps, applyModelRequestProjections } from "./middleware.js"
 import { prepareProviderRequest, resolveModelCapabilities } from "./provider-capabilities.js"
 import { runModelTurn } from "./model-turn.js"
@@ -41,33 +39,20 @@ import {
   type ResponseFormat,
   type Usage
 } from "../contracts/provider.js"
-import {
-  type AgentEvent,
-  type AgentHooks,
-  type AgentStreamEvent,
-  type RunBudget
-} from "../contracts/events.js"
-import { withBudgetReminder } from "./policy.js"
+import { type AgentEvent, type AgentHooks, type AgentStreamEvent } from "../contracts/events.js"
 import type { AgentOutputOptions } from "./structured-output.js"
 import { hookCall, invoke } from "./guards.js"
 import { decodeMessages } from "../internal/validate.js"
 import { partitionToolEntries, preloadRecord, toolsChangedRecord } from "./tool-records.js"
 import { makeHistoryBuffer, type HistoryBuffer } from "./history-journal.js"
-import { stopForBudget } from "./run-cost.js"
-
-export type AgentCostGetter = number | PromiseLike<number> | (() => number | PromiseLike<number>)
 
 export interface AgentWiring {
   readonly config: AgentConfig
   readonly provider: ModelProvider
   readonly toolset: Toolset
   readonly hooks: AgentHooks
-  readonly budget?: RunBudget
-  readonly costCalculator?: (response: CompletionResponse) => number
-  readonly costGetter?: AgentCostGetter
   readonly clock: () => number
   readonly persistHost?: (host: Metadata) => JsonObject
-  readonly toolSearchStrategy?: ToolSearchStrategy
   readonly preloadTools?: ReadonlyArray<string>
 }
 
@@ -78,11 +63,11 @@ interface RunState {
   streamedTools: StreamedToolResults
   readonly startedAtMs: number
   step: number
+  toolCalls: number
   resultText: string
   noProgressSteps: number
   outputLimitContinuations: number
   usage: Usage
-  localCost: number
   toolTimeMs: number
   lastResponse: CompletionResponse | null
   modelTurnCount: number
@@ -97,7 +82,6 @@ export interface Run {
   readonly messages: ReadonlyArray<ChatMessage>
   readonly history: HistoryBuffer
   readonly state: RunState
-  readonly budget: RunBudget
   readonly signal: AbortSignal
   readonly emit: Emit
   readonly tryEmit?: (event: AgentEvent) => boolean
@@ -111,6 +95,18 @@ export interface Run {
   readonly backgroundSignal: AbortSignal
   readonly detachBackground: () => void
   readonly background: BackgroundTools
+}
+
+export const toolCallLimitReached = (run: Run): boolean => {
+  const limit = run.wiring.config.maxToolCalls
+  return limit !== undefined && run.state.toolCalls >= limit
+}
+
+export const reserveToolCalls = (run: Run, count: number): boolean => {
+  const limit = run.wiring.config.maxToolCalls
+  if (limit !== undefined && run.state.toolCalls + count > limit) return false
+  run.state.toolCalls += count
+  return true
 }
 
 export type StepView = Omit<ModelRequest, "step" | "previousResponse"> & {
@@ -139,11 +135,11 @@ export const makeRun = (input: {
     inputAdmission: { pending: false },
     startedAtMs: invoke("clock", wiring.clock),
     step: 0,
+    toolCalls: 0,
     resultText: "",
     noProgressSteps: 0,
     outputLimitContinuations: 0,
     usage: zeroUsage(),
-    localCost: 0,
     toolTimeMs: 0,
     lastResponse: null,
     modelTurnCount: 0,
@@ -194,7 +190,6 @@ export const makeRun = (input: {
     },
     history,
     state,
-    budget: wiring.budget ?? makeRunBudget(),
     signal,
     emit: input.emit,
     ...(input.tryEmit === undefined ? {} : { tryEmit: input.tryEmit }),
@@ -298,10 +293,7 @@ export const prepare = async (
               declaration,
               meta: metas.get(declaration.name) ?? { name: declaration.name }
             })),
-            loaded,
-            ...(wiring.toolSearchStrategy === undefined
-              ? {}
-              : { strategy: wiring.toolSearchStrategy })
+            loaded
           })
         }),
     messages: prepared.messages,
@@ -324,15 +316,9 @@ export const prepare = async (
   }
 }
 
-export const callModel = async (
-  run: Run,
-  view: StepView,
-  instruction: string | null = null
-): Promise<ModelTurnOutput> => {
+export const callModel = async (run: Run, view: StepView): Promise<ModelTurnOutput> => {
   const { wiring, state } = run
-  const requestSnapshot = [...view.messages]
-  const requestMessages =
-    instruction === null ? requestSnapshot : withBudgetReminder(requestSnapshot, instruction)
+  const requestMessages = [...view.messages]
   const steeringInput: ChatMessage[] = []
   const historyGate = makeSemaphore(1)
   const withHistory = async <T>(operation: () => Promise<T>): Promise<T> => {
@@ -375,7 +361,7 @@ export const callModel = async (
   const streaming = new StreamingTools({
     run,
     view,
-    canStart: async () => (await stopForBudget(run)) === null,
+    reserveToolCall: () => reserveToolCalls(run, 1),
     execute: (call, isolated, appendMessages) =>
       runTools(run, [call], [call.toolCall], view.metas, {
         messages: isolated,
@@ -404,18 +390,6 @@ export const callModel = async (
   })
   state.lastResponse = turn.response
   state.usage = addUsage(state.usage, turn.response.usage)
-  await run.budget.addOutputTokens(turn.response.usage.completion_tokens)
-  const costCalculator = wiring.costCalculator
-  if (costCalculator !== undefined) {
-    const added = invoke("costCalculator", () => costCalculator(turn.response))
-    if (!Number.isFinite(added) || added < 0) {
-      throw new AgentCallbackError(
-        "costCalculator",
-        "costCalculator returned a non-finite or negative cost"
-      )
-    }
-    state.localCost += added
-  }
   await run.history.checkpoint((current, change) =>
     hookCall("onResponse", () => wiring.hooks.onResponse?.(turn.response, current, change))
   )

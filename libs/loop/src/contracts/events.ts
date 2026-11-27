@@ -16,9 +16,6 @@ export const StopReason = {
   MAX_ITERATIONS: "max_iterations",
   MAX_TOOL_CALLS: "max_tool_calls",
   NO_PROGRESS: "no_progress",
-  MAX_WALL_TIME: "max_wall_time",
-  MAX_COST: "max_cost",
-  MAX_TOKEN_BUDGET: "max_token_budget",
   MAX_OUTPUT_LENGTH: "max_output_length",
   CANCELLED: "cancelled",
   PAUSED: "paused"
@@ -216,7 +213,6 @@ export interface Result {
   readonly steps: number
   readonly usage: Usage
   readonly last_input_tokens: number | null
-  readonly cost: number
   readonly duration_ms: number
   readonly tool_time_ms: number
   readonly paused_tools: ReadonlyArray<PendingToolRequest>
@@ -261,26 +257,6 @@ export interface AgentHooks {
   readonly checkFinalText?: (text: string) => MaybePromise<string | undefined>
 }
 
-export interface RunBudgetSnapshot {
-  readonly toolCalls: number
-  readonly outputTokens: number
-  readonly totalOutputTokens?: number
-}
-
-export interface RunBudget {
-  readonly snapshot: () => MaybePromise<RunBudgetSnapshot>
-  readonly reserveToolCalls: (count: number, limit?: number) => MaybePromise<boolean>
-  readonly addOutputTokens: (count: number) => MaybePromise<RunBudgetSnapshot>
-}
-
-export interface RunBudgetOptions {
-  readonly toolCalls?: number
-  readonly outputTokens?: number
-  readonly totalOutputTokens?: number
-}
-
 export interface RunPolicy {
-  readonly finalizeInstruction?: string
   readonly fallbackResultText?: (messages: ReadonlyArray<ChatMessage>, reason: StopReason) => string
-  readonly budgetDenialContent?: (reason: StopReason) => string
 }

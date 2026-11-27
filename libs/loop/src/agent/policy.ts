@@ -7,46 +7,9 @@ import {
   type ToolMeta,
   type ToolResult
 } from "../contracts/tools.js"
-import {
-  StopReason,
-  type RunBudgetSnapshot,
-  type RunPolicy,
-  type ToolCompleted
-} from "../contracts/events.js"
-import type { AgentConfig } from "./config.js"
+import { StopReason, type ToolCompleted } from "../contracts/events.js"
 import type { HistoryBuffer } from "./history-journal.js"
 import { normalizeToolResult } from "../internal/validate.js"
-
-interface BudgetStopInput {
-  readonly config: AgentConfig
-  readonly budget: RunBudgetSnapshot
-  readonly startedAtMs: number
-  readonly nowMs: number
-  readonly cost: number
-}
-
-export const budgetStopReason = (input: BudgetStopInput): StopReason | null => {
-  if (
-    input.config.maxToolCalls !== undefined &&
-    input.budget.toolCalls >= input.config.maxToolCalls
-  ) {
-    return StopReason.MAX_TOOL_CALLS
-  }
-  if (
-    input.config.maxWallTimeMs !== undefined &&
-    input.nowMs - input.startedAtMs >= input.config.maxWallTimeMs
-  ) {
-    return StopReason.MAX_WALL_TIME
-  }
-  if (input.config.maxCost !== undefined && input.cost >= input.config.maxCost)
-    return StopReason.MAX_COST
-  if (
-    input.budget.totalOutputTokens !== undefined &&
-    input.budget.outputTokens >= input.budget.totalOutputTokens
-  )
-    return StopReason.MAX_TOKEN_BUDGET
-  return null
-}
 
 export const turnEndingToolBatchRejection = (
   calls: ReadonlyArray<PendingToolCall>,
@@ -99,11 +62,9 @@ export const terminalCompletionText = (
   return terminal.result.trim() || terminal.preview.trim() || undefined
 }
 
-export const budgetDenialResult = (reason: StopReason, policy: RunPolicy): Required<ToolResult> =>
+export const budgetDenialResult = (reason: StopReason): Required<ToolResult> =>
   normalizeToolResult({
-    content:
-      policy.budgetDenialContent?.(reason) ??
-      `Tool call denied: the run hit its ${reason.replaceAll("_", " ")} limit. Stop calling tools and summarize.`,
+    content: `Tool call denied: the run hit its ${reason.replaceAll("_", " ")} limit. Stop calling tools and summarize.`,
     preview: "Tool call denied",
     is_error: true,
     retryable: false
@@ -123,9 +84,8 @@ const denialMessages = (
 export const appendBudgetDenials = (
   history: Pick<HistoryBuffer, "append">,
   calls: ReadonlyArray<ToolCall>,
-  reason: StopReason,
-  policy: RunPolicy
-): void => history.append(...denialMessages(calls, budgetDenialResult(reason, policy).content))
+  reason: StopReason
+): void => history.append(...denialMessages(calls, budgetDenialResult(reason).content))
 
 export const maxOutputLimitContinuations = 2
 
@@ -145,20 +105,6 @@ export const appendOutputLimitContinuation = (
         "and do not repeat what you already wrote. Split the remaining work into smaller steps."
     )
   )
-}
-
-export const withBudgetReminder = (
-  messages: ReadonlyArray<ChatMessage>,
-  reminder: string
-): ReadonlyArray<ChatMessage> => {
-  const first = messages[0]
-  if (first?.role !== ROLE.system) return [{ role: ROLE.system, content: reminder }, ...messages]
-  const content = first.content
-  const system =
-    typeof content === "string"
-      ? { ...first, content: `${content}\n\n${reminder}` }
-      : { ...first, content: [...content, { type: "text", text: reminder }] }
-  return [system, ...messages.slice(1)]
 }
 
 export const recoveredTerminalText = (

@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest"
 import {
   ToolExecutionError,
   makeAgent,
-  makeRunBudget,
   type ToolCallRequest,
   type ToolEntry,
   type ToolResult,
@@ -59,37 +58,27 @@ const toolset = (
   return { shape, calls }
 }
 
-describe("budgets, limits, and forced finalization", () => {
-  it("stops on token budget with ONE forced finalization call: no tools, toolChoice none", async () => {
-    const budget = makeRunBudget({ totalOutputTokens: 50 })
+describe("limits and no-progress stopping", () => {
+  it("stops when maxToolCalls is reached", async () => {
     const model = scriptedProvider([
       [
         response({
           finishReason: "tool_calls",
-          toolCalls: [{ id: "evidence-1", name: "evidence" }],
-          completionTokens: 10
+          toolCalls: [{ id: "t1", name: "evidence" }]
         })
-      ],
-      [response({ content: "final answer", completionTokens: 5 })]
+      ]
     ])
-    const tools = toolset([tool("evidence")], async () => {
-      await budget.addOutputTokens(75)
-      return { content: "child evidence", preview: "evidence" }
-    })
+    const tools = toolset([tool("evidence")], () => ({
+      content: "child evidence",
+      preview: "evidence"
+    }))
     const agent = makeAgent(
-      {
-        model: "test-model",
-        policy: { finalizeInstruction: "FINALIZE NOW" }
-      },
-      { provider: model.shape, toolset: tools.shape, budget }
+      { model: "test-model", maxToolCalls: 1 },
+      { provider: model.shape, toolset: tools.shape }
     )
     const final = await agent.run([{ role: ROLE.user, content: "use evidence" }])
-    expect(final.stop_reason).toBe("max_token_budget")
-    expect(final.text).toBe("final answer")
-    expect(model.requests).toHaveLength(2)
-    expect(model.requests[1]?.tools).toEqual([])
-    expect(model.requests[1]?.toolChoice).toBe("none")
-    expect(JSON.stringify(model.requests[1]?.messages)).toContain("FINALIZE NOW")
+    expect(final.stop_reason).toBe("max_tool_calls")
+    expect(tools.calls).toHaveLength(1)
   })
 
   it("stops after N all-error non-retryable steps with NO_PROGRESS", async () => {
